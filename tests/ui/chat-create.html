@@ -37,7 +37,7 @@ async function waitFor(fn, what, tries = 80) {
 }
 
 const TODAY = new Date().toLocalDay();
-const TASK_PATH = '/BASE/$base/USER/task/' + TODAY + '/1791000000001.U1.task';
+const TASK_PATH = '/BASE/$organization/USER/task/' + TODAY + '/1791000000001.U1.task';
 
 /** Задача-заглушка: то, что вернул бы WORK.get_item(путь .task). */
 function fakeTask(calls) {
@@ -239,11 +239,11 @@ await test('SQL-логи подразделения (logs mode: bodies с logsFi
 
 await test('при наличии старой задачи («Гранит») в ленте создание новой задачи не раскрывает старую ни во время save_file, ни после обновления логов', async () => {
     stubGeolocation({ getCurrentPosition() {} });
-    const OLD_PATH = '/BASE/$base/USER/task/' + TODAY + '/1791000000000.U1.task';
-    const NEW_PATH = '/BASE/$base/USER/task/' + TODAY + '/1791000000005.U1.task';
+    const OLD_PATH = '/BASE/$organization/USER/task/' + TODAY + '/1791000000000.U1.task';
+    const NEW_PATH = '/BASE/$organization/USER/task/' + TODAY + '/1791000000005.U1.task';
     const oldLogRow = {
         day: TODAY,
-        logsFilePath: `/BASE/$base/logs/${TODAY}/1791000000000.U1.logs`,
+        logsFilePath: `/BASE/$organization/logs/${TODAY}/1791000000000.U1.logs`,
         time: 1791000000000,
         sender: 'U1',
         content: JSON.stringify({ name: 'Гранит', items: [] }),
@@ -253,7 +253,7 @@ await test('при наличии старой задачи («Гранит») �
     };
     const newLogRow = {
         day: TODAY,
-        logsFilePath: `/BASE/$base/logs/${TODAY}/1791000000005.U1.logs`,
+        logsFilePath: `/BASE/$organization/logs/${TODAY}/1791000000005.U1.logs`,
         time: 1791000000005,
         sender: 'U1',
         content: JSON.stringify({ name: 'Новый запрос', items: [] }),

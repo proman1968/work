@@ -11,8 +11,8 @@
 import '/oda/oda.js';
 await import('/$server/$folder/lib/class-picker/class-picker.js');
 import objectsProto from '/$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js';
-import postingsProto from '/MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/postings/$handler/postings.js';
-import databaseProto from '/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/database.js';
+import postingsProto from '/MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js';
+import databaseProto from '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/database/$handler/database.js';
 // cloneProto обнуляет imports, поэтому компоненты из них стенд грузит сам.
 // oda-packets нужен как полоса периодов: без неё элемент остаётся обычным HTMLElement.
 await import('/oda//packets.js');
@@ -760,7 +760,7 @@ await test('database: представление База данных ренд�
     const calls = [];
     const item = {
         path: '/ORGANIZATIONS/Маслоторг',
-        type: '$base',
+        type: '$organization',
         fetch: async (method, params = {}, body) => {
             calls.push({ method, params, body });
             if (method === 'sql_databases') {
@@ -770,7 +770,7 @@ await test('database: представление База данных ренд�
                     databases: [{
                         id: 'base:/ORGANIZATIONS/Маслоторг',
                         label: 'Маслоторг (work.db)',
-                        file: 'ORGANIZATIONS/Маслоторг/$base/#system/work.db',
+                        file: 'ORGANIZATIONS/Маслоторг/$organization/#system/work.db',
                         totalBytes: 913408,
                         userVersion: 5,
                         journalMode: 'wal',
@@ -781,7 +781,7 @@ await test('database: представление База данных ренд�
             if (method === 'sql_schema') {
                 return {
                     dbId: 'base:/ORGANIZATIONS/Маслоторг',
-                    file: 'ORGANIZATIONS/Маслоторг/$base/#system/work.db',
+                    file: 'ORGANIZATIONS/Маслоторг/$organization/#system/work.db',
                     totalBytes: 913408,
                     userVersion: 5,
                     journalMode: 'wal',

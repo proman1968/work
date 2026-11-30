@@ -3,7 +3,7 @@
  * справочник, операция, счёт, пользователь, модель ИИ, сервис, узел сети).
  *
  * Декомпозирован на тематические подмодули в `./class/`:
- *  - `scaffold.js`  — матрица вложенности типов (ALLOWED_CHILD_TYPES), скаффолдинг модулей и баз;
+ *  - `scaffold.js`  — разбор объявлений дочерних типов и цепочек типов в ветках `$folder`, скаффолдинг модулей и баз;
  *  - `script.js`    — сериализация, сравнение (diff) и разделение слоёв self/inherit для class.js;
  *  - `feed.js`      — лента событий и сообщения (logs, chatSource, save_message, append_log_includes);
  *  - `security.js`  — роли, доступ (canSee/canWrite/assertAccess), рабочие места (places/link_tree) и секреты;
@@ -37,8 +37,11 @@ import { KLADR_METHODS } from '../modules/kladr/index.js';
 import { DATA_TYPES } from '../data/classes.js';
 import {
     looksLikeFileId,
-    ALLOWED_CHILD_TYPES,
+    readOwnChildTypesSync,
     readDeclaredChildTypesSync,
+    readOwnAncestorSync,
+    findTypePathOnDisk,
+    isTypeAbstractInBranch,
     extractStubClassJsSync,
     scaffoldModuleTreeSync,
     ensureBaseModulesDomainSync,
@@ -63,7 +66,60 @@ import { classSearchMethods } from './class/search.js';
 import { classArchiveMethods } from './class/archive.js';
 import * as LOGS from './logs.js';
 
-export { looksLikeFileId, ALLOWED_CHILD_TYPES };
+export { looksLikeFileId };
+
+async function collectTypeOwners(cls, includeSelf = false) {
+    const chain = [];
+    const seen = new Set();
+    const walkAnc = async (node) => {
+        if (!node)
+            return;
+        const key = node.real_dir || node.path || '';
+        if (key && seen.has(key))
+            return;
+        if (key)
+            seen.add(key);
+        const metaDir = node.meta_folder?.real_dir || (node.real_dir && node.type ? path.join(node.real_dir, node.type) : '');
+        const rawAnc = readOwnAncestorSync(metaDir);
+        if (rawAnc && globalThis.WORK) {
+            const target = await globalThis.WORK.get_item(rawAnc).catch(() => null);
+            if (target && target !== node)
+                await walkAnc(target);
+        }
+        chain.push(node);
+    };
+    const parents = [];
+    for (let cur = cls?.$parent; cur; cur = cur.$parent)
+        parents.unshift(cur);
+    if (globalThis.WORK && parents[0] !== globalThis.WORK)
+        parents.unshift(globalThis.WORK);
+    for (const p of parents)
+        await walkAnc(p);
+    if (cls && cls !== globalThis.WORK) {
+        if (includeSelf) {
+            await walkAnc(cls);
+        }
+        else {
+            const metaDir = cls.meta_folder?.real_dir || (cls.real_dir && cls.type ? path.join(cls.real_dir, cls.type) : '');
+            const rawAnc = readOwnAncestorSync(metaDir);
+            if (rawAnc && globalThis.WORK) {
+                const target = await globalThis.WORK.get_item(rawAnc).catch(() => null);
+                if (target && target !== cls)
+                    await walkAnc(target);
+            }
+        }
+    }
+    return chain;
+}
+
+function ownerClassBranchDir(owner) {
+    if (!owner)
+        return '';
+    const type = owner.meta_folder?.id || owner.type;
+    if (!owner.real_dir || !type)
+        return '';
+    return path.join(owner.real_dir, type, '$folder', '$class');
+}
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -71,22 +127,13 @@ export class $class extends $folder {
     static sourceUrl = import.meta.url;
     static safeNodeName = safeNodeName;
 
-    /** Базовые роли (прикладные объявляются в `ROLES` class.js, см. declared_roles). */
-    static ROLES = { BOSS: 'BOSS', USER: 'USER' };
-
-    /** @deprecated Зона = имя роли (папка роли в метапапке), вне зон — SYSTEM. См. access/policy.js. */
-    static ZONES = { SYSTEM: 'SYSTEM', MANAGEMENT: 'BOSS', WORK: 'USER' };
-
-    /** @deprecated Зона роли = папка с именем роли. */
-    static ZONES_MAP = {
-        [$class.ROLES.BOSS]: $class.ZONES.MANAGEMENT,
-        [$class.ROLES.USER]: $class.ZONES.WORK,
-    };
+    /** Встроенная роль (прикладные роли объявляются в `#security.ROLES` или `ROLES` class.js, см. declared_roles). */
+    static ROLES = { BOSS: 'BOSS' };
 
     static POLICY = POLICY;
 
     /** Уровни доступа к методам. */
-    static ACCESS_LEVEL = { READ: 'read', WRITE: 'write', BOSS: 'BOSS', ADMIN: 'BOSS' };
+    static ACCESS_LEVEL = { READ: 'read', WRITE: 'write', BOSS: 'BOSS' };
 
     /** Проверить, что путь childPath находится внутри parentPath. */
     static isPathInside(childPath, parentPath) {
@@ -135,16 +182,20 @@ export class $class extends $folder {
                 return this.DATA?.systemBlocked === true;
             },
             get roleIds() {
-                const out = {};
-                for (const role of [$class.ROLES.BOSS, $class.ROLES.USER])
-                    out[role] = this._roleIds(role).filter(id => !WORKPLACES.isPseudoUser(id));
-                if (out.USER) {
-                    const seen = new Set(out.USER);
-                    for (const u of WORKPLACES.placeUserIds(this.DATA?.['#security']))
-                        if (!WORKPLACES.isPseudoUser(u) && !seen.has(u)) {
-                            seen.add(u);
-                            out.USER.push(u);
-                        }
+                const declared = this._declaredRolesSync();
+                const out = {
+                    BOSS: this._roleIds($class.ROLES.BOSS, declared).filter(id => !WORKPLACES.isPseudoUser(id)),
+                };
+                const placeIds = WORKPLACES.placeUserIds(this.DATA?.['#security'])
+                    .filter(id => !WORKPLACES.isPseudoUser(id));
+                if (placeIds.length)
+                    out.ROLES = placeIds;
+                for (const role of Object.keys(declared)) {
+                    if (role === $class.ROLES.BOSS || declared[role].place)
+                        continue;
+                    const ids = this._roleIds(role, declared).filter(id => !WORKPLACES.isPseudoUser(id));
+                    if (ids.length)
+                        out[role] = ids;
                 }
                 return out;
             },
@@ -236,13 +287,74 @@ export class $class extends $folder {
         return super.info(arg);
     }
 
+    static async resolveTypeChain(cls, type, { includeSelf = false } = {}) {
+        if (!type)
+            return ['$class'];
+        if (type === '$class')
+            return ['$class'];
+        const owners = await collectTypeOwners(cls, includeSelf);
+        for (const owner of owners) {
+            const branchDir = ownerClassBranchDir(owner);
+            const found = findTypePathOnDisk(branchDir, type);
+            if (found)
+                return found;
+        }
+        // Fallback для тестов-моков WORK.$folder.find_item без ФС
+        if (globalThis.WORK?.$folder && typeof globalThis.WORK.$folder.find_item === 'function' && !fs.existsSync(ownerClassBranchDir(globalThis.WORK))) {
+            const folder = await globalThis.WORK.$folder.find_item(type, item => item.id?.[0] === '$' && item.id !== '$file');
+            if (folder?.path)
+                return folder.path.split('/').slice(3);
+        }
+        return ['$class', type];
+    }
+
+    static async isAbstractType(cls, type) {
+        if (!type || type === '$class')
+            return true;
+        const owners = await collectTypeOwners(cls, true);
+        for (const owner of owners) {
+            const branchDir = ownerClassBranchDir(owner);
+            const found = findTypePathOnDisk(branchDir, type);
+            if (found)
+                return isTypeAbstractInBranch(branchDir, found);
+        }
+        return false;
+    }
+
+    /** Проверить правило 2.1: папка типа в ветке `$folder/$class` не может противоречить цепочке выше. */
+    static async assertTypeBranchChain(owner, segsAfterClass) {
+        if (!Array.isArray(segsAfterClass) || !segsAfterClass.length)
+            return;
+        const owners = await collectTypeOwners(owner, false);
+        for (let i = 0; i < segsAfterClass.length; i++) {
+            const type = segsAfterClass[i];
+            if (!type || type[0] !== '$' || type === '$folder' || type === '$file' || type === '$class')
+                continue;
+            const proposed = ['$class', ...segsAfterClass.slice(0, i + 1)];
+            let declared = null;
+            for (const up of owners) {
+                if (up === owner)
+                    continue;
+                const found = findTypePathOnDisk(ownerClassBranchDir(up), type);
+                if (found) {
+                    declared = found;
+                    break;
+                }
+            }
+            if (!declared) {
+                const ownFound = findTypePathOnDisk(ownerClassBranchDir(owner), type);
+                if (ownFound)
+                    declared = ownFound;
+            }
+            if (declared && declared.join('/') !== proposed.join('/')) {
+                throw new Error(`цепочка типа ${type} (${proposed.join('/')}) противоречит объявлению выше (${declared.join('/')})`);
+            }
+        }
+    }
+
     get type_chain() {
-        const type = this.type;
-        return this.constructor.type_chain[type] ??= new AsyncPromise(async () => {
-            const folder = await WORK.$folder.find_item(type, item => item.id?.[0] === '$' && item.id !== '$file');
-            if (!folder)
-                return [this.constructor.name, type];
-            return folder.path.split('/').slice(3);
+        return this[R].cache.type_chain ??= new AsyncPromise(async () => {
+            return $class.resolveTypeChain(this, this.type);
         });
     }
 
@@ -269,7 +381,7 @@ export class $class extends $folder {
 
     /** Сохранить class.js этого класса (слои self/inherit). */
     async save(params = {}) {
-        await this.assertAccess(params, $class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         const { post } = params;
 
         const self_folder = this.meta_folder;
@@ -411,7 +523,7 @@ export class $class extends $folder {
 
     /** Быстрое включение/блокировка модуля ($module) чек-боксом в дереве. */
     async set_enabled(params = {}) {
-        await this.assertAccess(params, $class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         if (this.type !== '$module')
             throw new Error('set_enabled: метод применим только к модулю ($module)');
         const nextEnabled = !(params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
@@ -477,11 +589,11 @@ export class $class extends $folder {
     }
 
     get type() {
-        return this.meta_folder.id;
+        return this.meta_folder?.id;
     }
 
     get $folder() {
-        return this.constructor.inherit(WORK.$folder, this.meta_folder);
+        return this.meta_folder ? this.constructor.inherit(WORK.$folder, this.meta_folder) : null;
     }
 
     /** Типы файлов данных класса: сам `$folder/$file/$data` и его подтипы. */
@@ -552,11 +664,10 @@ export class $class extends $folder {
         return null;
     }
 
-    /** Допустимые типы дочерних классов внутри этого узла (кроме $file и $folder). */
+    /** Допустимые типы дочерних классов внутри этого узла (из ветки `$folder` узла и его типа). */
     get allowed_child_types() {
-        return Promise.resolve().then(() => {
-            if (this === globalThis.WORK || this.constructor?.name === '$server' || this.type === '$server')
-                return [...ALLOWED_CHILD_TYPES.$server];
+        return Promise.resolve().then(async () => {
+            const isRoot = !this.parent;
             const myType = this.type;
             const declared = [];
             const add = list => {
@@ -565,23 +676,22 @@ export class $class extends $folder {
                         declared.push(t);
                 }
             };
-            for (let p = this; p && p instanceof $class; p = p.$parent) {
-                if (p !== this && p.type !== myType)
-                    break;
-                add(readDeclaredChildTypesSync(p.real_dir, p.type));
+            if (!isRoot) {
+                for (let p = this; p && p instanceof $class; p = p.$parent) {
+                    if (p !== this && p.type !== myType)
+                        break;
+                    add(readOwnChildTypesSync(p.real_dir, p.type));
+                }
             }
-            if (myType === '$domain' && !declared.length && this.id)
-                add(readDeclaredChildTypesSync('./' + this.id, '$domain'));
-            if (myType === '$domain') {
-                return declared.length
-                    ? [...new Set([...declared, '$domain'])]
-                    : ['$domain', '$base', '$project', '$module', '$catalog', '$struct', '$operation', '$register'];
+            try {
+                const distr = await this.$distr_folder;
+                for (const dir of await $folder._collectSameTypeBranchDirs(distr, myType))
+                    add(readDeclaredChildTypesSync(dir));
             }
-            if (myType in ALLOWED_CHILD_TYPES)
-                return [...new Set([...declared, ...ALLOWED_CHILD_TYPES[myType]])];
-            if (myType === '$class')
-                return declared.length ? declared : ['$class'];
-            return declared.length ? declared : [myType];
+            catch { /* без типизатора */ }
+            if (myType === '$class' && !declared.length)
+                return ['$class'];
+            return declared;
         });
     }
 
@@ -595,7 +705,7 @@ export class $class extends $folder {
         if (looksLikeFileId(id))
             throw new Error('create создаёт только класс. Файл — save_file({ filename, post })');
         const allowed = await this.allowed_child_types;
-        const parentType = (this === globalThis.WORK || this.constructor?.name === '$server') ? '$server' : this.type;
+        const parentType = this.type;
         let type = p.type;
         if (!type) {
             if (parentType === '$class')
@@ -616,6 +726,8 @@ export class $class extends $folder {
             throw new Error('create: type должен быть типизатором с именем ($…)');
         if (type === '$class' && parentType !== '$class')
             throw new Error('create: $class — абстрактный базовый тип и не может находиться в дереве');
+        if (type !== '$class' && await $class.isAbstractType(this, type))
+            throw new Error(`create: ${type} — абстрактный тип и не может создаваться как узел`);
         if (!allowed.includes(type))
             throw new Error(`create: внутри ${this.path || '/'} (${parentType}) нельзя создать тип ${type}; допустимы: ${allowed.join(', ') || 'нет'}`);
         if (type === '$class')
@@ -624,18 +736,19 @@ export class $class extends $folder {
         const inOrg = this.path === '/ORGANIZATIONS' || String(this.path || '').startsWith('/ORGANIZATIONS/');
         const inProject = this.path === '/PROJECTS' || String(this.path || '').startsWith('/PROJECTS/');
         const inOrgOrProject = inOrg || inProject;
-        const rawPreset = (((type === '$base' && inOrg) || (type === '$project' && inProject)) && typeof p.preset === 'string')
+        const rawPreset = (((type === '$organization' && inOrg) || (type === '$project' && inProject)) && typeof p.preset === 'string')
             ? p.preset.trim().toLowerCase()
             : '';
         const basePreset = ['empty', 'standard', 'demo'].includes(rawPreset) ? rawPreset : '';
         const srcModDir = (type === '$module' && inOrgOrProject) ? path.join('./MODULES', id) : '';
+        const srcModAnc = srcModDir ? '/' + srcModDir.replace(/^\.?[\\/]+/, '').split(path.sep).join('/') : '';
         const srcModClassFile = srcModDir ? path.join(srcModDir, '$module', 'class.js') : '';
 
         let post = p.post;
         const explicitIcon = typeof p.icon === 'string' ? p.icon.trim() : '';
         const defaultIcon = explicitIcon || (type === '$structure' ? inferStructureIcon(p.label, id) : '');
         if (post == null) {
-            if (type === '$base' && basePreset) {
+            if (type === '$organization' && basePreset) {
                 post = buildBasePassportClassJs({
                     id,
                     label: p.label || id,
@@ -653,7 +766,7 @@ export class $class extends $folder {
             }
             else if (srcModClassFile && fs.existsSync(srcModClassFile)) {
                 const customLabel = (p.label && p.label !== id && p.label !== rawId) ? p.label : '';
-                post = extractStubClassJsSync(srcModClassFile, customLabel);
+                post = extractStubClassJsSync(srcModClassFile, customLabel, true, srcModAnc);
                 if (explicitIcon)
                     post = ensureIconField(post, explicitIcon);
             }
@@ -695,12 +808,12 @@ export class $class extends $folder {
         if (allowScaffold && inOrgOrProject) {
             const targetDir = path.join(this.real_dir, id);
             if (type === '$module' && srcModDir && fs.existsSync(srcModDir)) {
-                scaffoldModuleTreeSync(srcModDir, targetDir);
+                scaffoldModuleTreeSync(srcModDir, targetDir, srcModAnc);
                 const createdItem = await this._get_next_item(id, ctor);
                 createdItem?.reset?.();
                 this.reset();
             }
-            else if (type === '$base' || type === '$project') {
+            else if (type === '$organization' || type === '$project') {
                 const isProj = type === '$project';
                 if (basePreset) {
                     const explicitMods = p.modules !== undefined
@@ -726,7 +839,7 @@ export class $class extends $folder {
                             rootDir: process.cwd(),
                             orgId: id,
                             domainDir: isProj ? 'PROJECTS' : 'ORGANIZATIONS',
-                            metaName: isProj ? '$project' : '$base',
+                            metaName: isProj ? '$project' : '$organization',
                             flatProject: isProj,
                             author: $class.resolveUid(p) || 'demo',
                         });
@@ -736,6 +849,7 @@ export class $class extends $folder {
                     ensureBaseModulesDomainSync(targetDir);
                     for (const modId of parseModuleList(p.modules)) {
                         const modSrc = path.join('./MODULES', modId);
+                        const modAnc = '/' + modSrc.replace(/^\.?[\\/]+/, '').split(path.sep).join('/');
                         const modSrcClass = path.join(modSrc, '$module', 'class.js');
                         if (!fs.existsSync(modSrcClass))
                             continue;
@@ -743,9 +857,9 @@ export class $class extends $folder {
                         const modDstClass = path.join(modDst, '$module', 'class.js');
                         if (!fs.existsSync(modDstClass)) {
                             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-                            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, modId), 'utf-8');
+                            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, modId, true, modAnc), 'utf-8');
                         }
-                        scaffoldModuleTreeSync(modSrc, modDst);
+                        scaffoldModuleTreeSync(modSrc, modDst, modAnc);
                     }
                 }
                 const createdItem = await this._get_next_item(id, ctor);

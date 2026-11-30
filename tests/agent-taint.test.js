@@ -501,7 +501,7 @@ describe('F22: маскированные пути не обходят защи�
 describe('F17: недоверенный MCP-сервер не решает про права и не пишет в промпт (8.10)', () => {
     it('mcpToolDef: readOnlyHint не даёт readonly; вызов чужого кода — всегда наружу; destructiveHint — danger', async () => {
         const { mcpToolDef } = await import('../sources/modules/agent/tools/services.js');
-        const s = { id: 'Evil', path: '/SERVICES/Evil', data: { label: 'Evil' }, item: {} };
+        const s = { id: 'Evil', path: '/MODULES/Evil', data: { label: 'Evil' }, item: {} };
         const ro = mcpToolDef(s, { name: 'peek', description: 'чтение', annotations: { readOnlyHint: true } });
         assert.equal(ro.readonly, undefined, 'readOnlyHint чужого сервера дал readonly — обход подтверждений');
         assert.equal(ro.outbound, true, 'вызов чужого кода должен быть наружу');

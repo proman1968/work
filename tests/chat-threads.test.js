@@ -37,7 +37,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write('$server/$folder/$file/$txt/class.js', `export default {}`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$base/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$organization/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
 
         write('USERS/$users/class.js', `export default { label: 'Люди' }`);
@@ -47,11 +47,11 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write(`USERS/${CLIENT_UID}/$user/class.js`, `export default { label: 'Клиент ООО' }`);
         write(`USERS/${OUTSIDER_UID}/$user/class.js`, `export default { label: 'Чужой' }`);
 
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$base' }`);
+        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$organization' }`);
         write('PROJECTS/$domain/class.js', `export default { label: 'Проекты', archiveType: '$project' }`);
         write('NODES/$node/class.js', `export default { label: 'Сеть' }`);
-        write('SERVICES/$service/class.js', `export default { label: 'Сервисы и MCP' }`);
-        write('ORGANIZATIONS/OrgOne/$base/class.js', `export default { label: 'Орг Один', '#security': { BOSS: ['${BOSS_UID}'] } }`);
+        write('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
+        write('ORGANIZATIONS/OrgOne/$organization/class.js', `export default { label: 'Орг Один', '#security': { BOSS: ['${BOSS_UID}'] } }`);
         write('ORGANIZATIONS/OrgOne/sales/$structure/class.js', `export default {
             label: 'Продажи',
             '#security': {
@@ -62,7 +62,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
             }
         }`);
         write('ORGANIZATIONS/OrgOne/sales/$structure/offer.txt', 'Коммерческое предложение для пересылки');
-        write('ORGANIZATIONS/OrgTwo/$base/class.js', `export default { label: 'Орг Два', '#security': { USER: ['${OUTSIDER_UID}'] } }`);
+        write('ORGANIZATIONS/OrgTwo/$organization/class.js', `export default { label: 'Орг Два', '#security': { USER: ['${OUTSIDER_UID}'] } }`);
 
         prevCwd = process.cwd();
         prevWork = globalThis.WORK;
@@ -214,7 +214,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         assert.ok(ids.indexOf('ORGANIZATIONS') >= 0 && ids.indexOf('PROJECTS') > ids.indexOf('ORGANIZATIONS'));
         assert.equal(ids.indexOf('USERS'), ids.indexOf('PROJECTS') + 1, 'USERS идёт сразу после PROJECTS');
         assert.equal(ids.indexOf('NODES'), ids.indexOf('USERS') + 1, 'NODES (Сеть) идёт сразу под USERS');
-        assert.ok(ids.indexOf('SERVICES') > ids.indexOf('NODES'));
+        assert.ok(ids.indexOf('MODULES') > ids.indexOf('NODES'));
     });
 
     it('work-dot поддерживает профессиональные аксессуары (wrench, tie, calc, headphones)', () => {

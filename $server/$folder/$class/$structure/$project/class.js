@@ -1,6 +1,7 @@
 export default {
     icon: 'carbon:rocket',
     label: 'Проект',
+    db: true,
     METADATA: {
         STATIC: [
             { id: 'code', label: 'Код проекта', type: 'string' },

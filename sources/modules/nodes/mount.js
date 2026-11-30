@@ -181,7 +181,7 @@ export async function resolveMountRoles(nodeRoot, params = {}) {
         || (await nodeRoot.roles(params).catch(() => [])).includes('BOSS');
 
     if (isAdmin) {
-        return [...new Set([...grantRoles, ...nonSystemRoles, 'USER'])];
+        return [...new Set([...grantRoles, ...nonSystemRoles])];
     }
     if (!uid || params.session?.principal?.kind === 'node')
         return [];
@@ -189,11 +189,9 @@ export async function resolveMountRoles(nodeRoot, params = {}) {
     const assigned = [];
     for (const r of [...new Set([...grantRoles, ...nonSystemRoles])]) {
         const list = nodeRoot._roleIds(r, declared);
-        if (list.includes(uid) || list.includes('USERS') || list.includes('GUESTS') || list.includes('GUEST'))
+        if (list.includes(uid) || list.includes('USERS') || list.includes('GUESTS'))
             assigned.push(r);
     }
-    if (!assigned.includes('USER') && await nodeRoot._isPlaceMember(uid))
-        assigned.push('USER');
     return assigned;
 }
 

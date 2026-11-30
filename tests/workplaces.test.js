@@ -38,7 +38,6 @@ before(async () => {
     write('BASE/direction/$structure/class.js', `export default { label: 'Направление' }`);
     write('BASE/direction/sales/$structure/class.js', `export default { label: 'Продажи',
         '#security': {
-            USER: ['${USER1}'],
             BOSS: ['${BOSS}'],
             LINKS: [{ id: '/OTHER', access: 'read' }],
             ROLES: [
@@ -88,18 +87,18 @@ describe('подразделения: ссылки #security', () => {
         assert.equal(await ops.data_access(as(BOSS)), 'read');
     });
 
-    it('назначение на место даёт USER и членство', async () => {
+    it('назначение на место даёт роль места и членство', async () => {
         const sales = await WORK.get_item('/BASE/direction/sales');
-        assert.deepEqual(await sales.roles(as(USER1)), ['USER']);
-        assert.equal(await sales.hasLocalRole({ ...as(USER1), role: 'USER' }), true);
-        const users = await sales.members({ role: 'USER' });
+        assert.deepEqual(await sales.roles(as(USER1)), ['heads/seller']);
+        assert.equal(await sales.hasLocalRole({ ...as(USER1), role: 'heads/seller' }), true);
+        const users = await sales.members({});
         assert.ok(users.some(u => u.id === USER1), 'продавец в members');
         assert.ok(users.some(u => u.id === USER2), 'руководитель в members');
     });
 
     it('hasSecurity в info: панель при заполненной #security', async () => {
         const sales = await WORK.get_item('/BASE/direction/sales');
-        assert.equal((await sales.info({})).hasSecurity, true, 'есть ROLES, LINKS и USER');
+        assert.equal((await sales.info({})).hasSecurity, true, 'есть BOSS, ROLES и LINKS');
         const other = await WORK.get_item('/OTHER');
         assert.equal((await other.info({})).hasSecurity, false, 'пусто — панели нет');
     });
@@ -134,16 +133,17 @@ describe('подразделения: ссылки #security', () => {
     it('смена #security через save сразу меняет права', async () => {
         const sales = await WORK.get_item('/BASE/direction/sales');
         const acc = await WORK.get_item('/DATA/REGISTER/62');
-        await sales.save({ post: `{ label: 'Продажи', '#security': { USER: ['${USER1}'],
+        await sales.save({ post: `{ label: 'Продажи', '#security': {
+            ROLES: [{ id: 'staff', label: 'Сотрудник', USERS: ['${USER1}'] }],
             LINKS: [{ id: '/DATA/REGISTER/62', access: 'write' }] } }`, ...as(ADMIN) });
         assert.equal(await acc.data_access(as(USER1)), 'write');
         assert.equal((await invoke(acc, 'db_journal', as(USER1))).total, 0);
-        assert.equal((await sales.info({})).hasSecurity, true, 'остались USER и LINKS — панель есть');
+        assert.equal((await sales.info({})).hasSecurity, true, 'остались ROLES и LINKS — панель есть');
     });
 
     it('каркас подразделений (isStructureAncestor) и скрытие MODULES от обычного сотрудника', async () => {
         write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-        write('ORGANIZATIONS/ORG1/$base/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${ADMIN}'] } }`);
+        write('ORGANIZATIONS/ORG1/$organization/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${ADMIN}'] } }`);
         write('ORGANIZATIONS/ORG1/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
         write('ORGANIZATIONS/ORG1/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
         write('ORGANIZATIONS/ORG1/MODULES/Reg/ITEMS/$catalog/class.js', `export default { label: 'Номенклатура', ${FIELDS} }`);
@@ -195,13 +195,13 @@ describe('подразделения: ссылки #security', () => {
         const other = await WORK.get_item('/OTHER');
         const anon = { session: {} };
 
-        // Неавторизованный гость получает роль USER на витрине через GUESTS и доступ read к ITEMS
-        assert.deepEqual(await portal.roles(anon), ['USER']);
+        // Неавторизованный гость получает роль visitors на витрине через GUESTS и доступ read к ITEMS
+        assert.deepEqual(await portal.roles(anon), ['visitors']);
         assert.equal(await items.data_access(anon), 'read');
         assert.equal(await other.data_access(anon), null, 'место с USERS гостю недоступно');
 
         // Любой вошедший пользователь (даже NOBODY) получает доступ и к месту GUESTS, и к месту USERS
-        assert.deepEqual(await portal.roles(as(NOBODY)), ['USER']);
+        assert.deepEqual(await portal.roles(as(NOBODY)), ['visitors', 'all_staff']);
         assert.equal(await items.data_access(as(NOBODY)), 'read');
         assert.equal(await other.data_access(as(NOBODY)), 'write');
     });
@@ -233,11 +233,11 @@ describe('подразделения: ссылки #security', () => {
         const clientDocsCls = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/CLIENT_DOCS');
         const ordersCls = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/ORDERS');
 
-        assert.deepEqual(await office.roles(as(USER1)), ['USER'], 'сотрудник на внутреннем месте получает USER');
-        assert.deepEqual(await office.roles(as(USER2)), ['CLIENT'], 'пользователь на external-месте получает CLIENT, а не USER');
+        assert.deepEqual(await office.roles(as(USER1)), ['managers'], 'сотрудник на внутреннем месте получает роль места');
+        assert.deepEqual(await office.roles(as(USER2)), ['buyers'], 'пользователь на external-месте получает внешнюю роль места');
         assert.equal(await office.canSee(note, as(USER1)), true, 'внутренний сотрудник видит файл отдела');
-        assert.equal(await office.canSee(note, as(USER2)), false, 'внешний CLIENT не видит внутренние файлы отдела');
-        assert.equal(await office.canWrite(office, { ...as(USER2), filename: 'hack.txt' }), false, 'CLIENT не пишет в файлы отдела');
+        assert.equal(await office.canSee(note, as(USER2)), false, 'внешняя роль не видит внутренние файлы отдела');
+        assert.equal(await office.canWrite(office, { ...as(USER2), filename: 'hack.txt' }), false, 'внешняя роль не пишет в файлы отдела');
 
         assert.equal(await clientDocsCls.data_access(as(USER2)), 'read', 'привязанный к клиентскому месту класс доступен');
         assert.equal(await ordersCls.data_access(as(USER2)), null, 'общие LINKS подразделения клиенту недоступны');

@@ -44,7 +44,7 @@ import { DataError } from './errors.js';
 import { localDay } from './time.js';
 import { buildWorkspace } from './workspace.js';
 import * as SQL_INSPECTOR from './sql-inspector.js';
-import { normalizeSecurity, walkPlaces, trailKey, hasAccess } from '../server/access/workplaces.js';
+import { normalizeSecurity, walkPlaces, trailKey, hasAccess, isOpenToGuests } from '../server/access/workplaces.js';
 
 /** Ссылки рабочих мест — модулем по требованию: links.js тянет сервер, который сам импортирует этот модуль. */
 const linksModule = () => import('../server/access/links.js');
@@ -52,7 +52,7 @@ const linksModule = () => import('../server/access/links.js');
 const storeStates = new Map();
 let dirtyGeneration = 1;
 
-/** Путь организации ($base) или проекта ($project) для вызова: из параметра `base` или из пути элемента `/ORGANIZATIONS/<Имя>` / `/PROJECTS/<Имя>`. */
+/** Путь организации ($organization) или проекта ($project) для вызова: из параметра `base` или из пути элемента `/ORGANIZATIONS/<Имя>` / `/PROJECTS/<Имя>`. */
 export function resolveBasePath(item, p = {}) {
     if (typeof p?.base === 'string' && p.base.trim())
         return '/' + p.base.trim().replace(/^\/+|\/+$/g, '');
@@ -73,7 +73,7 @@ export function markClassesDirty() {
     clearScanCache();
 }
 
-/** БД данных организации ($base) с актуальным кэшем классов. */
+/** БД данных организации ($organization) с актуальным кэшем классов. */
 export async function dataStore(basePath = '') {
     const key = String(basePath ?? '').trim().replace(/\/+$/, '');
     const db = await dataDb(key);
@@ -144,7 +144,7 @@ function getDbSummary(db) {
         countFor(clsPath, clsType = '') {
             const cls = getClass(db, clsPath);
             const type = cls?.type || clsType;
-            if (!type || type === '$base' || type === '$project' || type === '$structure' || type === '$domain')
+            if (!type || type === '$organization' || type === '$project' || type === '$structure' || type === '$domain')
                 return 0;
             const key = `${type}:${cls?.cid || clsPath}`;
             if (subtreeCounts.has(key))
@@ -379,8 +379,7 @@ async function fullAccess(item, p, requiredLevel = 'read') {
     const req = typeof requiredLevel === 'boolean' ? (requiredLevel ? 'write' : 'read') : (requiredLevel || 'read');
     if (!p?.session || DEV_MODE || p.session.$user === globalThis.WORK)
         return true;
-    const users = item.DATA?.['#security']?.USER;
-    if (req === 'read' && Array.isArray(users) && (users.includes('GUEST') || users.includes('GUESTS')))
+    if (req === 'read' && isOpenToGuests(item.DATA?.['#security']))
         return true;
     if (await item._isWorkBoss?.(p).catch(() => false))
         return true;
@@ -401,7 +400,7 @@ async function scopeOf(item, p, db, cls, requiredLevel = 'read') {
     return { full, links, grants: full ? null : scopeGrants(db, cls, links, { uid, minAccess: req }) };
 }
 
-const admin = async (item, p) => item.assertAccess(p, item.constructor.ACCESS_LEVEL.ADMIN);
+const admin = async (item, p) => item.assertAccess(p, item.constructor.ACCESS_LEVEL.BOSS);
 
 /**
  * Обёртка метода: права RWCD (`read`/`write`/`create`/`delete`/`admin`), БД, класс вызова, видимость (`vis`).
@@ -715,9 +714,9 @@ function schemaSubtree(db, cls) {
             }
         }
     }
-    const rootModPath = cls.path.replace(/^\/(ORGANIZATIONS|PROJECTS|BASES)\/[^/]+/, '');
+    const clsSchema = classSchema(db, cls.cid);
     const defaultIcon = cls.own?.icon
-        || (rootModPath !== cls.path ? getClass(db, rootModPath)?.own?.icon : '')
+        || clsSchema?.icon
         || (fam === 'operation' ? 'carbon:task-complete' : 'carbon:catalog');
     for (const c of Object.values(classes)) {
         const parts = [];
@@ -810,7 +809,7 @@ export const DATA_METHODS = Object.freeze({
     /**
      * Рабочее пространство пользователя в подразделении вызова и вложенных: подразделения и места
      * с меню (ссылки мест на классы), контексты работы и описание классов меню — см. workspace.js.
-     * Вызывается на подразделении (`$structure`, `$base`); права — чтение подразделения.
+     * Вызывается на подразделении (`$structure`, `$organization`); права — чтение подразделения.
      */
     db_workspace: { level: 'read', fn: async (item, p = {}) => {
         const basePath = resolveBasePath(item, p);

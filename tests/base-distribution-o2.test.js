@@ -95,8 +95,8 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true });
             fs.cpSync(path.join(ROOT, 'ORGANIZATIONS/$domain'), path.join(tmp, 'ORGANIZATIONS/$domain'), { recursive: true });
             const orgDir = path.join(tmp, 'ORGANIZATIONS', 'КладрТест');
-            fs.mkdirSync(path.join(orgDir, '$base'), { recursive: true });
-            fs.writeFileSync(path.join(orgDir, '$base', 'class.js'), buildBasePassportClassJs({ id: 'КладрТест', preset: 'standard' }));
+            fs.mkdirSync(path.join(orgDir, '$organization'), { recursive: true });
+            fs.writeFileSync(path.join(orgDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: 'КладрТест', preset: 'standard' }));
             scaffoldBaseOrganizationSync({ targetDir: orgDir, orgId: 'КладрТест', modulesRoot: path.join(tmp, 'MODULES'), preset: 'standard' });
 
             process.chdir(tmp);
@@ -115,7 +115,7 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             assert.equal(imp.inserted, 1);
 
             // Проверка создания физлица со ссылкой паспорта на /MODULES/KLADR/Подразделения МВД
-            const dbFile = path.join(orgDir, '$base', '#system', 'work.db');
+            const dbFile = path.join(orgDir, '$organization', '#system', 'work.db');
             const db = await openDataDb(dbFile);
             await refreshClasses(db, tmp);
             for (const c of classesOfType(db, DATA_TYPES)) {

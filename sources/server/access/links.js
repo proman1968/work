@@ -1,6 +1,6 @@
 /**
  * Ссылки подразделений (#security структур) на прикладные классы.
- * Подразделение — класс типа $structure или его наследника ($base, $server);
+ * Подразделение — класс типа $structure или его наследника ($organization, $server);
  * в его `#security`: общие LINKS (всем назначенным) и дерево прикладных ролей
  * ROLES (должности) со своими USERS и LINKS. Ссылка распространяется на всё
  * поддерево класса. Реестр строится лениво обходом структур, сбрасывается
@@ -14,7 +14,7 @@ import * as POLICY from './policy.js';
 import * as WORKPLACES from './workplaces.js';
 
 /** Типы, на которые ссылки не действуют (структура видна по своим правилам). */
-export const NO_LINK_TYPES = new Set(['$structure', '$group', '$user', '$base', '$project', '$server']);
+export const NO_LINK_TYPES = new Set(['$structure', '$group', '$user', '$organization', '$project', '$server']);
 
 /** Имена метапапок, в которых лежит class.js подразделения. */
 const STRUCTURE_METAS = WORKPLACES.STRUCTURE_META_NAMES;
@@ -161,7 +161,8 @@ export async function linkLevel(cls, params = {}) {
                 if (!roles.length)
                     return null;
                 const sec = g.DATA?.['#security'];
-                return { roles, sec, memberTrails: WORKPLACES.memberTrailKeys(sec, subject) };
+                const declared = g._declaredRolesSync();
+                return { roles, sec, declared, memberTrails: WORKPLACES.memberTrailKeys(sec, subject) };
             })());
         }
         const s = await seenStruct.get(structure);
@@ -175,7 +176,7 @@ export async function linkLevel(cls, params = {}) {
             else if (!params?.session?.twinRoleOnly && s.roles.includes('BOSS'))
                 best = takeRank(best, 'read');
         }
-        else if (!params?.session?.twinRoleOnly && (s.roles.includes('BOSS') || s.roles.includes('USER'))) {
+        else if (!params?.session?.twinRoleOnly && s.roles.some(r => r === 'BOSS' || !s.declared[r]?.external)) {
             best = takeRank(best, s.roles.includes('BOSS') && WORKPLACES.hasAccess(access, 'write') ? 'admin' : access);
         }
     }
@@ -254,10 +255,11 @@ export async function scopeLinks(cls, params = {}, minAccess = 'read') {
                 if (!roles.length)
                     return null;
                 const sec = g.DATA?.['#security'];
+                const declared = g._declaredRolesSync();
                 const labels = {};
                 for (const { node, trail } of WORKPLACES.walkPlaces(WORKPLACES.normalizeSecurity(sec).places))
                     labels[WORKPLACES.trailKey(trail)] = node.label;
-                return { roles, sec, labels, places: WORKPLACES.memberTrailKeys(sec, subject) };
+                return { roles, sec, declared, labels, places: WORKPLACES.memberTrailKeys(sec, subject) };
             })());
         }
         const s = await seen.get(set.structure);
@@ -266,7 +268,7 @@ export async function scopeLinks(cls, params = {}, minAccess = 'read') {
 
         const relations = [];
         if (!set.place) {
-            if (s.roles.includes('BOSS') || s.roles.includes('USER'))
+            if (s.roles.some(r => r === 'BOSS' || !s.declared[r]?.external))
                 relations.push({ relation: 'member', downgrade: false });
         }
         else {
@@ -397,11 +399,11 @@ export async function grantsWrite(cls, params, requiredLevel = 'write') {
 
 /**
  * Каркас дерева вверх от подразделения пользователя: если у пользователя есть роль
- * во вложенном подразделении S, то предки S ($domain, $base, $structure) видны
+ * во вложенном подразделении S, то предки S ($domain, $organization, $structure) видны
  * пользователю как каркас дерева (SYSTEM/NESTED), не открывая чужие ветки и MODULES.
  */
 export async function isStructureAncestor(cls, item, params = {}) {
-    if (!cls || !['$domain', '$base', '$project', '$structure'].includes(cls.type))
+    if (!cls || !['$domain', '$organization', '$project', '$structure'].includes(cls.type))
         return false;
     if (item?.type === '$module' || (item?.type === '$domain' && item?.id === 'MODULES'))
         return false;

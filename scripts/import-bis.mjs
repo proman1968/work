@@ -1,10 +1,10 @@
 /**
  * Полная миграция предприятия ООО «Бизнес Интер Софт» из ранней версии ODANT
  * (`D:\business\d.WORK\d.ООО__Бизнес_Инт`) в архитектуру WORK:
- *   - развёртывание дерева классов в `/ORGANIZATIONS/Бизнес Интер Софт` (`$base`, `$structure`, `MODULES/Register`);
+ *   - развёртывание дерева классов в `/ORGANIZATIONS/Бизнес Интер Софт` (`$organization`, `$structure`, `MODULES/Register`);
  *   - декодирование бинарных пакетов `OBX\x01` (`.oml`) и текстовых XML (`.ocl` / `.oml`);
  *   - импорт всех справочников, первичных документов (2006–2026 гг.) и бухгалтерского журнала (19 432 документа журнала)
- *     в изолированную БД `ORGANIZATIONS/Бизнес Интер Софт/$base/#system/work.db` с явной двойной записью
+ *     в изолированную БД `ORGANIZATIONS/Бизнес Интер Софт/$organization/#system/work.db` с явной двойной записью
  *     в классы счетов (`account_entries`) и 100%-ной сверкой ОСВ.
  *
  * Запуск:
@@ -26,7 +26,7 @@ const ORG_NAME = 'Бизнес Интер Софт';
 const ORG_BASE = `/ORGANIZATIONS/${ORG_NAME}`;
 const REG_PREFIX = `${ORG_BASE}/MODULES/Register`;
 const ORG_DIR_DISK = path.join(ROOT_DIR, 'ORGANIZATIONS', ORG_NAME);
-const DB_FILE = path.join(ORG_DIR_DISK, '$base', '#system', 'work.db');
+const DB_FILE = path.join(ORG_DIR_DISK, '$organization', '#system', 'work.db');
 
 /** Прочитать все `<OBJECT>` из папки `CLASS/data` указанного класса старой базы. */
 function readClassObjects(srcOrgDir, relClassPath) {
@@ -69,8 +69,8 @@ function writeClassJs(relPathFromOrg, type, objLiteralCode) {
 }
 
 export function scaffoldBisClasses() {
-    // 1.1. Паспорт организации ($base)
-    writeClassJs('', '$base', `{
+    // 1.1. Паспорт организации ($organization)
+    writeClassJs('', '$organization', `{
     label: "ООО «Бизнес Интер Софт»",
     full_name: "Общество с ограниченной ответственностью «Бизнес Интер Софт»",
     inn: "6234049193",
@@ -306,12 +306,14 @@ export function scaffoldBisClasses() {
     }
 
     writeClassJs('MODULES/Register', '$module', `{
-    label: "Учётная система"
+    label: "Учётная система",
+    ancestor: "/MODULES/Register"
 }`);
 
     // 1.4. Раздел STRUCTS ($struct)
     writeClassJs('MODULES/Register/STRUCTS', '$struct', `{
-    label: "Структуры"
+    label: "Структуры",
+    ancestor: "/MODULES/Register/STRUCTS"
 }`);
     writeClassJs('MODULES/Register/STRUCTS/Адрес', '$struct', `{
     label: "Адрес",
@@ -325,7 +327,8 @@ export function scaffoldBisClasses() {
     }
 }`);
     writeClassJs('MODULES/Register/STRUCTS/Паспорт', '$struct', `{
-    label: "Паспорт"
+    label: "Паспорт",
+    ancestor: "/MODULES/Register/STRUCTS/Паспорт"
 }`);
     writeClassJs('MODULES/Register/STRUCTS/Банковский счёт', '$struct', `{
     label: "Банковский счёт",
@@ -429,11 +432,14 @@ export function scaffoldBisClasses() {
 
     // 1.5. Раздел CATALOGS ($catalog и $virtual)
     writeClassJs('MODULES/Register/CATALOGS', '$catalog', `{
-    label: "Справочники"
+    label: "Справочники",
+    ancestor: "/MODULES/Register/CATALOGS"
 }`);
     writeClassJs('MODULES/Register/CATALOGS/Субъекты', '$catalog', `{
     label: "Контрагенты и лица",
-    icon: "carbon:enterprise",
+    icon: "carbon:enterprise"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "phone", label: "Телефон" },
@@ -544,7 +550,9 @@ export function scaffoldBisClasses() {
 }`);
     writeClassJs('MODULES/Register/CATALOGS/Номенклатура', '$catalog', `{
     label: "Номенклатура",
-    icon: "carbon:box",
+    icon: "carbon:box"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "base_unit", label: "Единица измерения", required: false },
@@ -574,7 +582,9 @@ export function scaffoldBisClasses() {
 }`);
     writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Затраты', '$catalog', `{
     label: "Затраты",
-    icon: "carbon:tool-box",
+    icon: "carbon:tool-box"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Затраты/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "category", label: "Категория затрат" },
@@ -590,7 +600,9 @@ export function scaffoldBisClasses() {
     }
     writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс', '$catalog', `{
     label: "Прайс",
-    icon: "carbon:catalog",
+    icon: "carbon:catalog"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "category", label: "Раздел прайса" },
@@ -668,7 +680,8 @@ export function scaffoldBisClasses() {
 
     // 1.6. Раздел REGISTER ($register и рабочие счета $account)
     writeClassJs('MODULES/Register/REGISTER', '$register', `{
-    label: "Журнал проводок"
+    label: "Журнал проводок",
+    ancestor: "/MODULES/Register/REGISTER"
 }`);
     writeClassJs('MODULES/Register/REGISTER/01', '$account', `{
     label: "01 Основные средства",
@@ -994,7 +1007,9 @@ export function scaffoldBisClasses() {
 }`);
     writeClassJs('MODULES/Register/REGISTER/91', '$account', `{
     label: "91 Прочие доходы и расходы",
-    icon: "carbon:chart-bar",
+    icon: "carbon:chart-bar"
+}`);
+    writeClassJs('MODULES/Register/REGISTER/91/$account/$folder/$class/$data/$register', '$account', `{
     METADATA: {
         FIELDS: [
             { id: "item", removed: true }
@@ -1026,6 +1041,9 @@ export function scaffoldBisClasses() {
     // 1.7. Раздел OPERATIONS ($operation — классы первичных документов и операций)
     writeClassJs('MODULES/Register/OPERATIONS', '$operation', `{
     label: "Операции и документы",
+    ancestor: "/MODULES/Register/OPERATIONS"
+}`);
+    writeClassJs('MODULES/Register/OPERATIONS/$operation/$folder/$class/$data', '$operation', `{
     METADATA: {
         FIELDS: [
             { id: "num", label: "Номер" },

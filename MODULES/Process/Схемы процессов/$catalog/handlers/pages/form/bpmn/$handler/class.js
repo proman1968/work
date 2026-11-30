@@ -3,7 +3,6 @@ export default {
     icon: 'carbon:flow',
     order: 12,
     allowSave: true,
-    roles: ['BOSS', 'USER'],
     async allowUse($context, params) {
         const t = $context?.type;
         if (t && t !== '$catalog' && t !== '$class')

@@ -950,7 +950,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         // - а класс «Номенклатура» НЕ трогает
         const sampleTok = ['owk1', 'test', 'sig'].join('.');
         writeRel(workRoot, '#system/owner-token.json', JSON.stringify({ token: sampleTok, hubUrl: 'https://work.odant.org' }));
-        writeRel(workRoot, 'ORGANIZATIONS/Маслоторг/$base/#system/work.db', 'SQLITE_USER_DATABASE_BYTES');
+        writeRel(workRoot, 'ORGANIZATIONS/Маслоторг/$organization/#system/work.db', 'SQLITE_USER_DATABASE_BYTES');
         writeRel(workRoot, 'USERS/U00000000000BOSS/$user/class.js', 'export default { label: "Директор" };\n');
         writeRel(workRoot, 'MODULES/Register/CATALOGS/Контрагенты/$catalog/class.js', 'export default { label: "Контрагенты (доработано клиентом)", customField: true };\n');
 
@@ -983,7 +983,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.ok(nomenclatureDisk.includes('Номенклатура v2 из npm'), 'Неизменённый класс обновился');
 
         assert.equal(
-            fs.readFileSync(path.join(workRoot, 'ORGANIZATIONS/Маслоторг/$base/#system/work.db'), 'utf8'),
+            fs.readFileSync(path.join(workRoot, 'ORGANIZATIONS/Маслоторг/$organization/#system/work.db'), 'utf8'),
             'SQLITE_USER_DATABASE_BYTES',
             'База данных организации полностью сохранена'
         );
@@ -1367,8 +1367,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
         // 1) Режим «empty» (1. Пустая)
         const emptyDir = path.join(orgsTestRoot, 'ORGANIZATIONS', 'ПустаяОрг');
-        fs.mkdirSync(path.join(emptyDir, '$base'), { recursive: true });
-        fs.writeFileSync(path.join(emptyDir, '$base', 'class.js'), buildBasePassportClassJs({ id: 'ПустаяОрг', preset: 'empty' }));
+        fs.mkdirSync(path.join(emptyDir, '$organization'), { recursive: true });
+        fs.writeFileSync(path.join(emptyDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: 'ПустаяОрг', preset: 'empty' }));
         scaffoldBaseOrganizationSync({
             targetDir: emptyDir,
             orgId: 'ПустаяОрг',
@@ -1380,8 +1380,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
 
         // 2) Режим «standard» (2. С типовой конфигурацией)
         const stdDir = path.join(orgsTestRoot, 'ORGANIZATIONS', 'ТиповаяОрг');
-        fs.mkdirSync(path.join(stdDir, '$base'), { recursive: true });
-        fs.writeFileSync(path.join(stdDir, '$base', 'class.js'), buildBasePassportClassJs({ id: 'ТиповаяОрг', preset: 'standard' }));
+        fs.mkdirSync(path.join(stdDir, '$organization'), { recursive: true });
+        fs.writeFileSync(path.join(stdDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: 'ТиповаяОрг', preset: 'standard' }));
         scaffoldBaseOrganizationSync({
             targetDir: stdDir,
             orgId: 'ТиповаяОрг',
@@ -1397,8 +1397,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         // 3) Режим «demo» (3. С демоданными — «Моё предприятие»)
         const demoId = 'Моё предприятие';
         const demoDir = path.join(orgsTestRoot, 'ORGANIZATIONS', demoId);
-        fs.mkdirSync(path.join(demoDir, '$base'), { recursive: true });
-        fs.writeFileSync(path.join(demoDir, '$base', 'class.js'), buildBasePassportClassJs({ id: demoId, preset: 'demo' }));
+        fs.mkdirSync(path.join(demoDir, '$organization'), { recursive: true });
+        fs.writeFileSync(path.join(demoDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: demoId, preset: 'demo' }));
         scaffoldBaseOrganizationSync({
             targetDir: demoDir,
             orgId: demoId,
@@ -1408,8 +1408,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const seedRes = await seedBaseTemplateDemoData({ rootDir: orgsTestRoot, orgId: demoId });
         assert.equal(seedRes.seeded, true);
 
-        const dbFile = path.join(demoDir, '$base', '#system', 'work.db');
-        assert.ok(fs.existsSync(dbFile), 'Создана изолированная БД Моё предприятие/$base/#system/work.db');
+        const dbFile = path.join(demoDir, '$organization', '#system', 'work.db');
+        assert.ok(fs.existsSync(dbFile), 'Создана изолированная БД Моё предприятие/$organization/#system/work.db');
         const db = await openDataDb(dbFile);
         try {
             await refreshClasses(db, orgsTestRoot);

@@ -41,16 +41,16 @@ before(async () => {
     write('$server/$folder/$file/$md/class.js', `export default {}`);
     for (const u of ['a1', 'b1', 'w1', 'u1', 'u2', 'c1'])
         write(`USERS/${u}/$user/class.js`, `export default { label: '${u}' }`);
-    write('ORG/$class/class.js', `export default { label: 'ORG', '#security': { BOSS: ['b1'], USER: ['u2'] } }`);
+    write('ORG/$class/class.js', `export default { label: 'ORG', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { BOSS: ['b1'], WORKER: ['u2'] } }`);
     write('ORG/$class/BOSS/plan.md', '# План руководителя');
-    write('ORG/$class/$folder/USER/instr.md', '# Инструкция для исполнителей ниже');
+    write('ORG/$class/$folder/WORKER/instr.md', '# Инструкция для исполнителей ниже');
     write('ORG/$class/$folder/BOSS/order.md', '# Распоряжение руководителям ниже');
     write('ORG/DEPT/$class/class.js', `export default {
     label: 'DEPT',
-    ROLES: { CUSTOMER: { label: 'Покупатель' } },
-    '#security': { USER: ['u1'], CUSTOMER: ['c1'] }
+    ROLES: { WORKER: { label: 'Сотрудник' }, CUSTOMER: { label: 'Покупатель' } },
+    '#security': { WORKER: ['u1'], CUSTOMER: ['c1'] }
 }`);
-    write('ORG/DEPT/$class/USER/work.md', 'рабочий файл');
+    write('ORG/DEPT/$class/WORKER/work.md', 'рабочий файл');
     write('ORG/DEPT/$class/BOSS/boss.md', 'файл руководителя отдела');
     write('ORG/DEPT/$class/CUSTOMER/price.md', 'прайс');
     write('ORG/DEPT/$class/readme.md', 'о подразделении');
@@ -66,8 +66,8 @@ after(async () => {
 
 describe('policy: чистые правила', () => {
     it('область — первая папка после последнего $-сегмента', () => {
-        const roles = ['ADMIN', 'BOSS', 'USER', 'GUEST', 'CUSTOMER'];
-        assert.deepEqual(POLICY.areaOfPath('/A/$class/USER/x.md', '/A', roles), { kind: 'zone', role: 'USER' });
+        const roles = ['BOSS', 'WORKER', 'CUSTOMER'];
+        assert.deepEqual(POLICY.areaOfPath('/A/$class/WORKER/x.md', '/A', roles), { kind: 'zone', role: 'WORKER' });
         assert.deepEqual(POLICY.areaOfPath('/A/$class/$folder/$class/$structure/BOSS/x.md', '/A', roles), { kind: 'zone', role: 'BOSS' });
         assert.deepEqual(POLICY.areaOfPath('/A/$class/logs/2026-01-01/1.u.logs', '/A', roles), { kind: 'logs' });
         assert.deepEqual(POLICY.areaOfPath('/A/$class/#secret/k.json', '/A', roles), { kind: 'secret' });
@@ -77,47 +77,50 @@ describe('policy: чистые правила', () => {
     });
 
     it('чтение и запись по ролям', () => {
-        const R = POLICY.normalizeRoles({ CUSTOMER: {} });
+        const R = POLICY.normalizeRoles({ WORKER: {}, CUSTOMER: {}, BUYER: { external: true } });
         const zone = r => ({ kind: 'zone', role: r });
-        assert.equal(POLICY.canRead(R.USER, zone('USER')), true);
-        assert.equal(POLICY.canRead(R.USER, zone('BOSS')), false);
-        assert.equal(POLICY.canRead(R.USER, { kind: 'system' }), true);
-        assert.equal(POLICY.canRead(R.USER, { kind: 'logs' }), false, 'USER не видит ленту точки');
-        assert.equal(POLICY.canRead(R.USER, { kind: 'logs' }, { ownEntry: true }), true, 'но видит свои записи');
-        assert.equal(POLICY.canRead(R.BOSS, zone('USER')), true, 'BOSS видит всё');
+        assert.equal(POLICY.canRead(R.WORKER, zone('WORKER')), true);
+        assert.equal(POLICY.canRead(R.WORKER, zone('BOSS')), false);
+        assert.equal(POLICY.canRead(R.WORKER, { kind: 'system' }), true);
+        assert.equal(POLICY.canRead(R.WORKER, { kind: 'logs' }), false, 'не-BOSS не видит ленту точки');
+        assert.equal(POLICY.canRead(R.WORKER, { kind: 'logs' }, { ownEntry: true }), true, 'но видит свои записи');
+        assert.equal(POLICY.canRead(R.BOSS, zone('WORKER')), true, 'BOSS видит всё');
         assert.equal(POLICY.canRead(R.BOSS, { kind: 'secret' }), true, 'BOSS видит и секреты');
-        assert.equal(POLICY.canRead(R.CUSTOMER, zone('CUSTOMER')), true, 'прикладная роль — как USER');
-        assert.equal(POLICY.canWrite(R.USER, zone('USER'), { local: true }), true);
-        assert.equal(POLICY.canWrite(R.USER, { kind: 'system' }, { local: true }), false);
+        assert.equal(POLICY.canRead(R.CUSTOMER, zone('CUSTOMER')), true);
+        assert.equal(POLICY.canRead(R.BUYER, { kind: 'files' }), false, 'external-роль не читает файлы точки');
+        assert.equal(POLICY.canRead(R.BUYER, { kind: 'system' }), true, 'external-роль читает систему точки');
+        assert.equal(POLICY.canWrite(R.WORKER, zone('WORKER'), { local: true }), true);
+        assert.equal(POLICY.canWrite(R.WORKER, { kind: 'system' }, { local: true }), false);
+        assert.equal(POLICY.canWrite(R.BUYER, { kind: 'files' }, { local: true }), false, 'external-роль не пишет в файлы точки');
         assert.equal(POLICY.canWrite(R.BOSS, zone('BOSS'), { local: false }), true, 'BOSS пишет в своей точке и ниже');
         assert.equal(POLICY.canWrite(R.BOSS, { kind: 'system' }), true);
     });
 
-    it('normalizeRoles: базовые + прикладные, мусор отбрасывается', () => {
+    it('normalizeRoles: BOSS + прикладные, мусор отбрасывается', () => {
         const R = POLICY.normalizeRoles({ CUSTOMER: { label: 'Покупатель', color: 'green', scope: 'bad', write: 'all' }, lower: {}, BOSS: { label: 'Шеф', principals: ['user', 'node'] } });
         assert.equal(R.CUSTOMER.label, 'Покупатель');
         assert.equal(R.CUSTOMER.color, 'green');
         assert.equal(R.CUSTOMER.scope, undefined, 'полей поведения больше нет');
         assert.deepEqual(R.CUSTOMER.principals, ['user', 'node']);
         assert.equal(R.BOSS.label, 'Шеф');
-        assert.deepEqual(R.BOSS.principals, ['user'], 'системные роли — только пользователи');
+        assert.deepEqual(R.BOSS.principals, ['user'], 'системная роль BOSS — только пользователи');
         assert.equal(R.lower, undefined);
-        assert.ok(POLICY.isSystemRole('BOSS') && !POLICY.isSystemRole('USER') && !POLICY.isSystemRole('CUSTOMER'));
+        assert.ok(POLICY.isSystemRole('BOSS') && !POLICY.isSystemRole('WORKER') && !POLICY.isSystemRole('CUSTOMER'));
     });
 });
 
 describe('ядро: canSee / canWrite по модели', () => {
-    it('USER видит систему, свою зону и унаследованную зону, но не зону BOSS', async () => {
+    it('прикладная роль видит систему, свою зону и унаследованную зону, но не зону BOSS', async () => {
         const dept = await WORK.get_item('/ORG/DEPT');
         const meta = dept.meta_folder;
         const p = as('u1');
-        assert.equal(await dept.canSee(await meta.get_item('USER/work.md'), p), true);
+        assert.equal(await dept.canSee(await meta.get_item('WORKER/work.md'), p), true);
         assert.equal(await dept.canSee(await meta.get_item('readme.md'), p), true, 'система точки');
         assert.equal(await dept.canSee(await meta.get_item('BOSS/boss.md'), p), false, 'зона BOSS закрыта');
         assert.equal(await dept.canSee(await meta.get_item('CUSTOMER/price.md'), p), false, 'зона CUSTOMER закрыта');
-        const instr = await WORK.get_item('/ORG/DEPT/$class/$folder/USER/instr.md');
-        assert.ok(instr, 'инструкция из $folder/USER вышестоящего класса видна по наследованию');
-        assert.equal(await dept.canSee(instr, p), true, 'USER видит унаследованную зону USER');
+        const instr = await WORK.get_item('/ORG/DEPT/$class/$folder/WORKER/instr.md');
+        assert.ok(instr, 'инструкция из $folder/WORKER вышестоящего класса видна по наследованию');
+        assert.equal(await dept.canSee(instr, p), true, 'видит унаследованную зону WORKER');
         const order = await WORK.get_item('/ORG/DEPT/$class/$folder/BOSS/order.md');
         assert.equal(await dept.canSee(order, p), false, 'унаследованная зона BOSS закрыта');
     });
@@ -126,7 +129,7 @@ describe('ядро: canSee / canWrite по модели', () => {
         const dept = await WORK.get_item('/ORG/DEPT');
         const org = await WORK.get_item('/ORG');
         assert.deepEqual(await dept.roles(as('b1')), ['BOSS'], 'BOSS наследуется вниз');
-        assert.equal(await dept.canSee(await dept.meta_folder.get_item('USER/work.md'), as('b1')), true);
+        assert.equal(await dept.canSee(await dept.meta_folder.get_item('WORKER/work.md'), as('b1')), true);
         const deptBoss = await dept.meta_folder._get_next_item('BOSS', FS.$folder);
         assert.equal(await dept.canWrite(deptBoss, as('b1', 'BOSS')), true, 'BOSS родителя управляет и дочерним отделом');
         const orgBoss = await org.meta_folder._get_next_item('BOSS', FS.$folder);
@@ -135,13 +138,13 @@ describe('ядро: canSee / canWrite по модели', () => {
         assert.equal(await org.canWrite(orgDist, as('b1', 'BOSS')), true, 'распределяемый слой $folder/BOSS — тоже своя зона');
     });
 
-    it('USER вышестоящей точки не видит нижестоящую (роли действуют в своей точке)', async () => {
+    it('прикладная роль вышестоящей точки не видит нижестоящую (роли действуют в своей точке)', async () => {
         const dept = await WORK.get_item('/ORG/DEPT');
         assert.deepEqual(await dept.roles(as('u2')), []);
         assert.equal(await dept.canSee(await dept.meta_folder.get_item('readme.md'), as('u2')), false);
     });
 
-    it('BOSS корня WORK (он же $structure) пишет в системные пути своей точки, USER — нет', async () => {
+    it('BOSS корня WORK (он же $structure) пишет в системные пути своей точки, обычная роль — нет', async () => {
         // Корень WORK — это $server, наследник $structure, поэтому BOSS корня обязан проходить
         // туда, куда пишется .task промпта с корня (/$server/task), и системные пути /$server.
         const L = FS.$class.ACCESS_LEVEL;
@@ -150,32 +153,32 @@ describe('ядро: canSee / canWrite по модели', () => {
         assert.equal(await WORK.canWrite(task, as('w1', 'BOSS')), true, 'BOSS корня пишет в /$server/task');
         await WORK.assertAccess({ ...as('w1', 'BOSS'), filename: 'prompt.task' }, L.WRITE, task);
         await WORK.assertAccess(as('w1', 'BOSS'), L.WRITE, WORK);
-        assert.equal(await WORK.canWrite(task, as('u1', 'USER')), false, 'USER не пишет в системные метаданные корня');
+        assert.equal(await WORK.canWrite(task, as('u1', 'WORKER')), false, 'обычная роль не пишет в системные метаданные корня');
         await assert.rejects(
-            WORK.assertAccess({ ...as('u1', 'USER'), filename: 'prompt.task' }, L.WRITE, task),
+            WORK.assertAccess({ ...as('u1', 'WORKER'), filename: 'prompt.task' }, L.WRITE, task),
             /Доступ запрещён/,
         );
         await assert.rejects(
-            WORK.assertAccess({ ...as('w1', 'USER'), filename: 'prompt.task' }, L.WRITE, task),
+            WORK.assertAccess({ ...as('w1', 'WORKER'), filename: 'prompt.task' }, L.WRITE, task),
             /Доступ запрещён/,
-            'принудительный role=USER не обходит ограничения системных путей',
+            'принудительный role=WORKER не обходит ограничения системных путей',
         );
     });
 
-    it('work_zone через шлюз: возвращает единое хранилище точки, рабочие файлы доступны на запись, а системные метаданные защищены от не-админов', async () => {
+    it('work_zone через шлюз: возвращает единое хранилище точки, рабочие файлы доступны на запись, а системные метаданные защищены от не-BOSS', async () => {
         const { invoke, canRead } = await import('../sources/server/access/gateway.js');
         const dept = await WORK.get_item('/ORG/DEPT');
-        const storage = await invoke(dept, 'work_zone', { role: 'USER', session: { uid: 'u1' } });
+        const storage = await invoke(dept, 'work_zone', { role: 'WORKER', session: { uid: 'u1' } });
         assert.equal(storage.path, dept.storage_folder.path, 'work_zone возвращает единое хранилище (meta_folder) без подпапки роли');
         assert.equal(await canRead(storage, { session: { uid: 'u1' } }), true);
-        // Сотрудник USER может сохранять обычные файлы в общее хранилище подразделения
-        assert.equal(await dept.canWrite(storage, { ...as('u1', 'USER'), filename: 'contract.docx', folder: 'docx' }), true);
+        // Сотрудник может сохранять обычные файлы в общее хранилище подразделения
+        assert.equal(await dept.canWrite(storage, { ...as('u1', 'WORKER'), filename: 'contract.docx', folder: 'docx' }), true);
         // Но НЕ может менять системные метаданные (class.js, readme.md, $folder/..., handlers/..., #secret/...)
-        assert.equal(await dept.canWrite(storage, { ...as('u1', 'USER'), filename: 'class.js' }), false, 'не-админ не может менять class.js');
-        assert.equal(await dept.canWrite(storage, { ...as('u1', 'USER'), filename: 'readme.md' }), false, 'не-админ не может менять системный readme.md');
-        assert.equal(await dept.canWrite(storage, { ...as('u1', 'USER'), folder: '$folder', filename: 'class.js' }), false, 'не-админ не может менять слои $folder');
-        assert.equal(await dept.canWrite(storage, { ...as('u1', 'USER'), folder: 'handlers', filename: 'hack.js' }), false, 'не-админ не может писать в handlers');
-        assert.equal(await dept.canWrite(storage, { ...as('u1', 'USER'), folder: '#secret', filename: 'k.json' }), false, 'не-админ не может писать в #secret');
+        assert.equal(await dept.canWrite(storage, { ...as('u1', 'WORKER'), filename: 'class.js' }), false, 'не-BOSS не может менять class.js');
+        assert.equal(await dept.canWrite(storage, { ...as('u1', 'WORKER'), filename: 'readme.md' }), false, 'не-BOSS не может менять системный readme.md');
+        assert.equal(await dept.canWrite(storage, { ...as('u1', 'WORKER'), folder: '$folder', filename: 'class.js' }), false, 'не-BOSS не может менять слои $folder');
+        assert.equal(await dept.canWrite(storage, { ...as('u1', 'WORKER'), folder: 'handlers', filename: 'hack.js' }), false, 'не-BOSS не может писать в handlers');
+        assert.equal(await dept.canWrite(storage, { ...as('u1', 'WORKER'), folder: '#secret', filename: 'k.json' }), false, 'не-BOSS не может писать в #secret');
     });
 
     it('прикладная роль CUSTOMER: назначение, зона, запись', async () => {
@@ -185,7 +188,7 @@ describe('ядро: canSee / canWrite по модели', () => {
         assert.deepEqual(await dept.roles(as('c1')), ['CUSTOMER']);
         const price = await dept.meta_folder.get_item('CUSTOMER/price.md');
         assert.equal(await dept.canSee(price, as('c1')), true);
-        assert.equal(await dept.canSee(await dept.meta_folder.get_item('USER/work.md'), as('c1')), false);
+        assert.equal(await dept.canSee(await dept.meta_folder.get_item('WORKER/work.md'), as('c1')), false);
         const zone = await dept.work_zone({ role: 'CUSTOMER' });
         assert.equal(await dept.canWrite(zone, as('c1', 'CUSTOMER')), true);
         const members = await dept.members({ role: 'CUSTOMER' });
@@ -218,7 +221,7 @@ describe('ядро: canSee / canWrite по модели', () => {
         const dept = await WORK.get_item('/ORG/DEPT');
         const secret = '/ORG/$class/BOSS/plan.md';
         await assert.rejects(
-            dept.save_message({ ...as('u1', 'USER'), message: 'смотри', includes: [secret] }),
+            dept.save_message({ ...as('u1', 'WORKER'), message: 'смотри', includes: [secret] }),
             /Доступ запрещён/,
         );
     });
@@ -229,14 +232,14 @@ describe('ядро: canSee / canWrite по модели', () => {
         const u2Cab = await WORK.get_item('/USERS/u2');
 
         // 1. chatSource всегда возвращает сам открытый узел (без подмены на /USERS/<uid>)
-        assert.equal(await dept.chatSource(as('u1', 'USER')), '/ORG/DEPT', 'USER -> лента подразделения');
+        assert.equal(await dept.chatSource(as('u1', 'WORKER')), '/ORG/DEPT', 'WORKER -> лента подразделения');
         assert.equal(await dept.chatSource(as('b1', 'BOSS')), '/ORG/DEPT', 'BOSS -> лента подразделения');
         assert.equal(await dept.chatSource({ ...as('b1', 'BOSS'), local: true }), '/ORG/DEPT', 'BOSS с local: true -> лог подразделения');
 
         // 2. Отправка сообщения в подразделении с получателем u2 пишет в подразделение и получателю u2,
         //    НЕ сваливая копию в личный кабинет автора u1
         const msg = 'Документ согласован #' + Date.now();
-        await dept.save_message({ ...as('u1', 'USER'), message: msg, receivers: ['u2'] });
+        await dept.save_message({ ...as('u1', 'WORKER'), message: msg, receivers: ['u2'] });
 
         const deptRowsLocal = await dept.read_log_bodies({ role: 'BOSS', session: { uid: 'b1' }, local: true });
         const deptRowsBossDialog = await dept.read_log_bodies({ role: 'BOSS', session: { uid: 'b1' }, feedMode: 'dialog' });
@@ -249,7 +252,7 @@ describe('ядро: canSee / canWrite по модели', () => {
         assert.ok(u2Rows.some(r => r.content === msg && r.sender === 'u1' && r.receivers?.includes('u2')), 'прямому получателю u2 запись доставлена');
 
         // 3. При просмотре чужого профиля /USERS/u2 пользователь u1 не видит приватные записи u2
-        await u2Cab.save_message({ ...as('u2', 'USER'), message: 'Личная заметка u2 #' + Date.now() });
+        await u2Cab.save_message({ ...as('u2', 'WORKER'), message: 'Личная заметка u2 #' + Date.now() });
         const visibleForU1OnU2 = await u2Cab.read_log_bodies({ session: { uid: 'u1' } });
         assert.ok(!visibleForU1OnU2.some(r => String(r.content || '').startsWith('Личная заметка u2')), 'чужой пользователь не видит личные заметки владельца профиля');
     });
@@ -261,19 +264,19 @@ describe('RAG: проекции точки', () => {
         const { scopeDocs, invalidateLayers } = await import('../sources/modules/rag/scope.js');
         await store.open();
         const put = (p) => store.upsertDoc({ path: p, kind: 'file', hash: 'h:' + p, mtime: 1, class_dir: '', title: p });
-        put('/ORG/$class/$folder/USER/instr.md');
+        put('/ORG/$class/$folder/WORKER/instr.md');
         put('/ORG/$class/$folder/BOSS/order.md');
-        put('/ORG/DEPT/$class/USER/work.md');
+        put('/ORG/DEPT/$class/WORKER/work.md');
         put('/ORG/DEPT/$class/BOSS/boss.md');
         put('/ORG/DEPT/$class/readme.md');
         invalidateLayers();
         const dept = await WORK.get_item('/ORG/DEPT');
         const declared = await dept.declared_roles;
-        const userDocs = await scopeDocs(dept, declared.USER, 'u1');
-        const vpaths = userDocs.map(d => d.virtual).sort();
-        assert.ok(vpaths.includes('/ORG/DEPT/$class/USER/work.md'), 'своя зона');
+        const workerDocs = await scopeDocs(dept, declared.WORKER, 'u1');
+        const vpaths = workerDocs.map(d => d.virtual).sort();
+        assert.ok(vpaths.includes('/ORG/DEPT/$class/WORKER/work.md'), 'своя зона');
         assert.ok(vpaths.includes('/ORG/DEPT/$class/readme.md'), 'система');
-        assert.ok(vpaths.includes('/ORG/DEPT/$class/$folder/USER/instr.md'), 'унаследованная зона — виртуальный путь в точке');
+        assert.ok(vpaths.includes('/ORG/DEPT/$class/$folder/WORKER/instr.md'), 'унаследованная зона — виртуальный путь в точке');
         assert.ok(!vpaths.some(p => p.includes('/BOSS/')), 'зоны BOSS нет');
         const bossDocs = await scopeDocs(dept, declared.BOSS, 'b1');
         assert.ok(bossDocs.some(d => d.virtual.endsWith('/BOSS/boss.md')));

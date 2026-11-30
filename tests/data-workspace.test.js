@@ -30,7 +30,7 @@ describe('buildWorkspace: чистая часть', () => {
             cls('/D/OPS', '$operation', 'Операции', { icon: 'icons:ops' }),
             cls('/D/OPS/SALE', '$operation', 'Продажа'),
             cls('/D/REG/62', '$account', 'Расчёты'),
-            cls('/BASE/ORG', '$base', 'Организация'),
+            cls('/BASE/ORG', '$organization', 'Организация'),
             cls('/BASE/ORG/SALES', '$structure', 'Продажи'),
             cls('/BASE/ORG/BUY', '$structure', 'Закупки'),
         ]);
@@ -39,7 +39,7 @@ describe('buildWorkspace: чистая часть', () => {
 
     const link = (id, access = 'read', scope) => ({ id, access, ...(scope ? { scope } : {}) });
     const unit = (path, label, parent, roles, security, admin = false) =>
-        ({ cid: path, path, label, type: path === '/BASE/ORG' ? '$base' : '$structure', parent, own: {}, roles, admin, security });
+        ({ cid: path, path, label, type: path === '/BASE/ORG' ? '$organization' : '$structure', parent, own: {}, roles, admin, security });
     const salesSecurity = {
         LINKS: [link('/D/CAT/ITEMS', 'write')],
         ROLES: [{
@@ -150,8 +150,8 @@ describe('db_workspace: метод класса', () => {
         for (const uid of [ADMIN, SELLER, STRANGER])
             write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
         copy('DATA/$domain/class.js');
-        copy('DATA/OPERATIONS/$operation/$folder/$class/$operation/class.js');
-        copy('DATA/CATALOGS/$catalog/$folder/$class/$catalog/class.js');
+        copy('DATA/OPERATIONS/$operation/$folder/$class/$data/$operation/class.js');
+        copy('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js');
         cls('DATA/OPERATIONS', '$operation', `{ label: 'Операции', icon: 'icons:ops' }`);
         cls('DATA/OPERATIONS/SALE', '$operation', `{ label: 'Продажа' }`);
         cls('DATA/CATALOGS', '$catalog', `{ label: 'Справочники' }`);

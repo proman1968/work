@@ -35,7 +35,7 @@ export async function prewarm(root, depth = 2) {
     };
     await walk(root, depth);
     try {
-        await root.handlers?.({ path: '', role: 'ADMIN' });
+        await root.handlers?.({ path: '', role: 'BOSS' });
     }
     catch { /* ignore */ }
     return { classes, ms: Date.now() - t0 };

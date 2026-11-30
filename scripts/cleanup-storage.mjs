@@ -30,7 +30,7 @@ function canonicalTypeFolder(filename) {
     return ext;
 }
 
-/** Найти все метапапки ($user, $base, $structure, $register, $catalog, $operation, $account и т.д.) в USERS и ORGANIZATIONS. */
+/** Найти все метапапки ($user, $organization, $structure, $register, $catalog, $operation, $account и т.д.) в USERS и ORGANIZATIONS. */
 function findMetaFolders(baseDir) {
     const out = [];
     function walk(dir) {

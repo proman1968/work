@@ -31,7 +31,7 @@ const row = (rep, acc, key) => rep.rows.find(r => r.account === acc && (key ? r.
 
 before(async () => {
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-data-reports-'));
-    cls('BASE', '$base', `{ label: 'Организация' }`);
+    cls('BASE', '$organization', `{ label: 'Организация' }`);
     cls('BASE/SALES', '$structure', `{ label: 'Отдел продаж' }`);
 
     cls('DATA/CATALOGS', '$catalog', `{ label: 'Справочники' }`);

@@ -27,21 +27,21 @@ async function distributedDataJsDir(storage) {
 describe('$class.$distr_folder', () => {
     it('matches _collect_tilde axis ($folder of class + type_chain)', async () => {
         globalThis.WORK = new $server();
-        const item = await WORK.get_item('/SERVICES');
+        const item = await WORK.get_item('/MODULES/Register');
         assert.ok(item instanceof $class);
-        assert.equal(item.type, '$service');
+        assert.equal(item.type, '$module');
 
         const resolved = await item.$distr_folder;
         const expected = await expectedDistributedFolder(item);
         assert.equal(resolved.path, expected.path);
         // Ось — inherit-прокси: $folder класса (якорь — метапапка) + шаги type_chain.
-        // type_chain $service = ['$class', '$service'] → путь заканчивается $folder/$class/$service.
-        assert.match(resolved.path, /\/\$folder\/\$class\/\$service$/);
+        // type_chain $module = ['$class', '$module'] → путь заканчивается $folder/$class/$module.
+        assert.match(resolved.path, /\/\$folder\/\$class\/\$module$/);
     });
 
     it('distributed folder is parent of class.js layer in ~/class.js chain', async () => {
         globalThis.WORK = new $server();
-        const item = await WORK.get_item('/SERVICES');
+        const item = await WORK.get_item('/MODULES/Register');
 
         const resolved = await item.$distr_folder;
         const distDataDir = await distributedDataJsDir(item);
@@ -54,10 +54,10 @@ describe('$class.$distr_folder', () => {
 
     it('does not resolve to meta/$class/$type shortcut path', async () => {
         globalThis.WORK = new $server();
-        const item = await WORK.get_item('/SERVICES');
+        const item = await WORK.get_item('/MODULES/Register');
 
         const resolved = await item.$distr_folder;
-        const wrongShortcut = item.meta_folder.path + '/$class/$service';
+        const wrongShortcut = item.meta_folder.path + '/$class/$module';
         assert.notEqual(resolved.path, wrongShortcut);
     });
 });

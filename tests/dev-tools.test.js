@@ -59,7 +59,7 @@ before(async () => {
     write(path.join(root, '$server/class.js'), `export default { '#security': { BOSS: ['admin'] } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(path.join(root, p, 'class.js'), 'export default {}');
-    write(path.join(root, 'BOX/$class/class.js'), `export default { label: 'К', '#security': { USER: ['${UID}'] } }`);
+    write(path.join(root, 'BOX/$class/class.js'), `export default { label: 'К', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${UID}'] } }`);
     write(path.join(root, 'BOX/$class/ai/memory.md'), 'память места\n');
     write(path.join(root, 'BOX/doc/a.md'), 'первая UNIQUE строка\nобычная строка\nтретья UNIQUE строка\n');
     write(path.join(root, 'BOX/doc/deep/b.js'), 'function greet() { return "UNIQUE"; } // case test\n');
@@ -78,7 +78,7 @@ before(async () => {
     write(path.join(root, 'PRIV/x.md'), 'здесь HIDDENWORD\n');
     write(path.join(root, `USERS/${UID}/$user/class.js`), `export default { label: 'U' }`);
     write(path.join(root, `USERS/${UID}/$user/#secret/notes.md`), 'мой HIDDENWORD в заметках\n');
-    write(path.join(root, 'MODELS/$class/class.js'), `export default { label: 'М', '#security': { USER: ['${UID}'] } }`);
+    write(path.join(root, 'MODELS/$class/class.js'), `export default { label: 'М', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${UID}'] } }`);
     write(path.join(root, 'MODELS/m1/$ai/class.js'), `export default { model: 'm1' } // MODELWORD\n`);
     // 6.6: проверки сервера — скрипты package.json + #system/dev.json
     write(path.join(root, 'package.json'), JSON.stringify({

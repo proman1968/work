@@ -30,7 +30,7 @@ before(async () => {
         write(p + '/class.js', 'export default {}');
     for (const uid of [ADMIN, BOSS, USER1, USER2])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
-    write('WITH/$class/class.js', `export default { label: 'С описанием', '#security': { BOSS: ['${BOSS}'], USER: ['${USER1}', '${USER2}', 'GUEST'] } }`);
+    write('WITH/$class/class.js', `export default { label: 'С описанием', '#security': { BOSS: ['${BOSS}'], ROLES: [{ id: 'staff', USERS: ['${USER1}', '${USER2}', 'GUESTS'] }] } }`);
     write('WITH/$class/readme.md', '# описание');
     write('WITHOUT/$class/class.js', `export default { label: 'Без описания' }`);
     write('PLAIN/doc/readme.MD', '# в папке');
@@ -58,14 +58,14 @@ describe('флаги строки дерева', () => {
         assert.equal(typeof parent.text, 'string');
     });
 
-    it('roleIds: uid по ролям, литерал GUEST отброшен; без назначений — пустые массивы', async () => {
+    it('roleIds: uid по ролям, литерал GUESTS отброшен; без назначений — пустые массивы', async () => {
         const withR = await WORK.get_item('/WITH');
         const without = await WORK.get_item('/WITHOUT');
-        assert.deepEqual((await withR.info({})).roleIds, { BOSS: [BOSS], USER: [USER1, USER2] });
-        assert.deepEqual((await without.info({})).roleIds, { BOSS: [], USER: [] });
+        assert.deepEqual((await withR.info({})).roleIds, { BOSS: [BOSS], ROLES: [USER1, USER2] });
+        assert.deepEqual((await without.info({})).roleIds, { BOSS: [] });
         const root = await WORK.get_item('/');
         const list = JSON.parse(JSON.stringify(await root.items));
-        assert.deepEqual(list.find(i => i.id === 'WITH').roleIds.USER, [USER1, USER2], 'в списке @items');
+        assert.deepEqual(list.find(i => i.id === 'WITH').roleIds.ROLES, [USER1, USER2], 'в списке @items');
     });
 
     it('корень WORK ($server — тоже наследник $structure) отдаёт для строки дерева BOSS и hasSecurity', async () => {
@@ -117,16 +117,16 @@ describe('флаги строки дерева', () => {
     it('roleIds совпадает со старым ответом users/bosses', async () => {
         const withR = await WORK.get_item('/WITH');
         const info = await withR.info({});
-        assert.deepEqual((await withR.users).map(u => u.id), info.roleIds.USER);
+        assert.deepEqual((await withR.users).map(u => u.id), info.roleIds.ROLES);
         assert.deepEqual((await withR.bosses).map(u => u.id), info.roleIds.BOSS);
     });
 
-    it("tree: 'main' (главное дерево среды): скрывает классы внутри $module и $base, сохраняя $provider -> $ai и корень $server", async () => {
-        write('$server/$folder/$class/$structure/class.js', `export default { mainTreeChildren: ['$structure', '$base', '$project'] }`);
+    it("tree: 'main' (главное дерево среды): скрывает классы внутри $module и $organization, сохраняя $provider -> $ai и корень $server", async () => {
+        write('$server/$folder/$class/$structure/class.js', `export default { mainTreeChildren: ['$structure', '$organization', '$project'] }`);
         write('$server/$folder/$class/$structure/$server/class.js', `export default { label: 'WORK', mainTreeChildren: null }`);
         write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-        write('ORGANIZATIONS/OrgA/$base/class.js', `export default { label: 'Орг А', mainTreeChildren: ['$structure', '$base', '$project'] }`);
-        write('ORGANIZATIONS/OrgA/Sales/$structure/class.js', `export default { label: 'Продажи', mainTreeChildren: ['$structure', '$base', '$project'] }`);
+        write('ORGANIZATIONS/OrgA/$organization/class.js', `export default { label: 'Орг А', mainTreeChildren: ['$structure', '$organization', '$project'] }`);
+        write('ORGANIZATIONS/OrgA/Sales/$structure/class.js', `export default { label: 'Продажи', mainTreeChildren: ['$structure', '$organization', '$project'] }`);
         write('ORGANIZATIONS/OrgA/MODULES/Reg/$module/class.js', `export default { label: 'Учёт', mainTreeChildren: [] }`);
         write('ORGANIZATIONS/OrgA/MODULES/Reg/Товары/$catalog/class.js', `export default { label: 'Товары' }`);
 
@@ -139,21 +139,19 @@ describe('флаги строки дерева', () => {
         write('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
         write('MODULES/Reg/$module/class.js', `export default { label: 'Учёт', mainTreeChildren: [] }`);
         write('MODULES/Reg/CATALOGS/Склады/$catalog/class.js', `export default { label: 'Склады' }`);
+        write('MODULES/Telegram/$module/class.js', `export default { label: 'Telegram', mainTreeChildren: [] }`);
+        write('MODULES/Telegram/note.txt', 'x');
 
         write('MODELS/$ai/class.js', `export default { label: 'Модели' }`);
         write('MODELS/Local/$provider/class.js', `export default { label: 'Local', mainTreeChildren: ['$ai'] }`);
         write('MODELS/Local/Qwen/$ai/class.js', `export default { label: 'Qwen', mainTreeChildren: [] }`);
         write('MODELS/Local/Qwen/readme.md', '# модель');
 
-        write('SERVICES/$service/class.js', `export default { label: 'Сервисы', mainTreeChildren: [] }`);
-        write('SERVICES/Telegram/$service/class.js', `export default { label: 'Telegram', mainTreeChildren: [] }`);
-        write('SERVICES/Telegram/note.txt', 'x');
-
         WORK.reset();
 
         const rootMain = await WORK.info({ deep: 3, branch: 'classes', tree: 'main' });
         const rootIds = (rootMain.items || []).map(i => i.id);
-        for (const sec of ['ORGANIZATIONS', 'PROJECTS', 'USERS', 'NODES', 'MODULES', 'MODELS', 'SERVICES'])
+        for (const sec of ['ORGANIZATIONS', 'PROJECTS', 'USERS', 'NODES', 'MODULES', 'MODELS'])
             assert.ok(rootIds.includes(sec), `корень WORK в главном дереве содержит ${sec} (получено: ${rootIds.join(', ')})`);
 
         const orgInRoot = rootMain.items.find(i => i.id === 'ORGANIZATIONS')?.items?.find(i => i.id === 'OrgA');
@@ -162,7 +160,7 @@ describe('флаги строки дерева', () => {
 
         const orgTree = await (await WORK.get_item('/ORGANIZATIONS/OrgA')).info({ deep: 2, tree: 'main' });
         assert.equal(orgTree.mainTree, true);
-        assert.deepEqual(orgTree.items.map(i => i.id), ['Sales'], 'в главном дереве $base видны только подразделения, без MODULES');
+        assert.deepEqual(orgTree.items.map(i => i.id), ['Sales'], 'в главном дереве $organization видны только подразделения, без MODULES');
 
         const modRoot = await (await WORK.get_item('/MODULES')).info({ deep: 3, tree: 'main' });
         const regInMain = modRoot.items.find(i => i.id === 'Reg');
@@ -179,8 +177,7 @@ describe('флаги строки дерева', () => {
         const qwen = localProv.items.find(i => i.id === 'Qwen');
         assert.ok(qwen && qwen.hasItems === false, 'модели $ai видны внутри $provider как конечные листья');
 
-        const srvRoot = await (await WORK.get_item('/SERVICES')).info({ deep: 2, tree: 'main' });
-        const tg = srvRoot.items.find(i => i.id === 'Telegram');
-        assert.ok(tg && tg.hasItems === false, 'в /SERVICES сервисы видны, но их внутренние файлы не раскрываются');
+        const tg = modRoot.items.find(i => i.id === 'Telegram');
+        assert.ok(tg && tg.hasItems === false, 'в /MODULES модули-коннекторы видны, но их внутренние файлы не раскрываются');
     });
 });

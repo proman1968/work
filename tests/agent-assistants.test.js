@@ -39,7 +39,7 @@ before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-assist-'));
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
-    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$base'])
+    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$organization', '$server/$folder/$class/$structure/$organization/$folder/$class/$structure'])
         write(p + '/class.js', 'export default {}');
     // типы файлов данных проекта: лента (.logs) — запись дня, а не обычный файл
     for (const rel of ['$server/$folder/$file/$data/class.js', '$server/$folder/$file/$logs/class.js'])
@@ -60,32 +60,32 @@ before(async () => {
     for (const [uid, label] of [[ADMIN, 'Админ Главный'], [BOSS, 'Сидоров Босс'], [IVAN, 'Иванов Иван'], [PETR, 'Иванова Пётр']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
     write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-    write('ORGANIZATIONS/TestOrg/$base/class.js', `export default { label: 'ТестОрг', '#security': { BOSS: ['${BOSS}'] } }`);
-    write('ORG/$class/class.js', `export default { label: 'ORG', '#security': { BOSS: ['${BOSS}'], USER: ['${IVAN}'] }, METADATA: { FIELDS: [
+    write('ORGANIZATIONS/TestOrg/$organization/class.js', `export default { label: 'ТестОрг', '#security': { BOSS: ['${BOSS}'] } }`);
+    write('ORG/$class/class.js', `export default { label: 'ORG', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { BOSS: ['${BOSS}'], WORKER: ['${IVAN}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true }, { id: 'time', type: 'timestamp', required: true },
         { id: 'code', label: 'Код', required: true }, { id: 'price', label: 'Цена', type: 'Number' },
         { id: 'active', type: 'Boolean' },
     ] } }`);
     // справочник учётного ядра — цель import_objects
     write('DATA/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
-    write('DATA/CATALOGS/$catalog/$folder/$class/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Register/CATALOGS/$catalog/$folder/$class/$catalog/class.js'), 'utf-8'));
-    write('DATA/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', '#security': { USER: ['${IVAN}', '${PETR}'] } }`);
-    write('DATA/CATALOGS/GOODS/$catalog/class.js', `export default { label: 'Товары', '#security': { USER: ['${IVAN}', '${PETR}'] }, METADATA: { FIELDS: [
+    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
+    write('DATA/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] } }`);
+    write('DATA/CATALOGS/GOODS/$catalog/class.js', `export default { label: 'Товары', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true }, { id: 'code', label: 'Код', required: true },
         { id: 'price', label: 'Цена', type: 'Number' }, { id: 'active', type: 'Boolean' },
     ] } }`);
-    write('ORG/$class/USER/work.md', 'рабочее');
-    write('ORG/$class/USER/tpl/letter.md', 'Уважаемый {{client.name}}! Счёт №{{number}} на {{sum}} руб.');
+    write('ORG/$class/WORKER/work.md', 'рабочее');
+    write('ORG/$class/WORKER/tpl/letter.md', 'Уважаемый {{client.name}}! Счёт №{{number}} на {{sum}} руб.');
     write('ORG/$class/BOSS/plan.md', 'план');
     // «бомба»-таблица: 2 МБ нулей, сжатых в ~1 КБ (степень сжатия >200) — до старта WORK
     {
         const AdmZip = (await import('adm-zip')).default;
         const z = new AdmZip();
         z.addFile('xl/worksheets/sheet1.xml', Buffer.alloc(2 * 1024 * 1024));
-        write('ORG/$class/USER/бомба.xlsx', z.toBuffer());
+        write('ORG/$class/WORKER/бомба.xlsx', z.toBuffer());
         const zd = new AdmZip();
         zd.addFile('word/document.xml', Buffer.alloc(2 * 1024 * 1024));
-        write('ORG/$class/USER/бомба.docx', zd.toBuffer());
+        write('ORG/$class/WORKER/бомба.docx', zd.toBuffer());
     }
     process.chdir(tmp);
     globalThis.WORK = new $server();
@@ -170,23 +170,23 @@ describe('отчёты и права', () => {
     it('access: область, роли, назначенные сверху', async () => {
         const r = JSON.parse(await tool('access').run({ path: '/ORG/$class/BOSS/plan.md' }, as(BOSS)));
         assert.deepEqual(r.area, { kind: 'zone', role: 'BOSS' });
-        const boss = r.roles.find(x => x.role === 'BOSS'), user = r.roles.find(x => x.role === 'USER');
+        const boss = r.roles.find(x => x.role === 'BOSS'), worker = r.roles.find(x => x.role === 'WORKER');
         assert.equal(boss.read, true);
-        assert.equal(user.read, false);
+        assert.equal(worker.read, false);
         assert.deepEqual(boss.assigned, [BOSS]);
         await assert.rejects(tool('access').run({ path: '/ORG/$class/BOSS/plan.md' }, as('ZZ00000000000009')), /Доступ запрещён/);
     });
 
     it('assign: только BOSS; меняет #security своего слоя без наследуемого', async () => {
-        await assert.rejects(tool('assign').run({ path: '/ORG', role: 'USER', add: ['Иванова Пётр'] }, as(IVAN)), /Доступ запрещён/);
-        const res = await tool('assign').run({ path: '/ORG', role: 'USER', add: ['Иванова Пётр'], remove: [IVAN] }, as(BOSS));
+        await assert.rejects(tool('assign').run({ path: '/ORG', role: 'WORKER', add: ['Иванова Пётр'] }, as(IVAN)), /Доступ запрещён/);
+        const res = await tool('assign').run({ path: '/ORG', role: 'WORKER', add: ['Иванова Пётр'], remove: [IVAN] }, as(BOSS));
         assert.match(res, new RegExp(PETR));
         const text = fs.readFileSync(path.join(tmp, 'ORG/$class/class.js'), 'utf-8');
         assert.match(text, new RegExp(PETR));
         assert.doesNotMatch(text, new RegExp(IVAN));
         assert.match(text, /BOSS:/, 'другие роли сохранены');
         const org = await WORK.get_item('/ORG');
-        assert.deepEqual(await org.roles({ session: { uid: PETR } }), ['USER']);
+        assert.deepEqual(await org.roles({ session: { uid: PETR } }), ['WORKER']);
         await assert.rejects(tool('assign').run({ path: '/ORG', role: 'NOPE', add: [IVAN] }, as(ADMIN)), /не объявлена/);
         await assert.rejects(tool('assign').run({ path: '/ORG', role: 'BOSS', add: ['25552181BAA7A14'] }, as(ADMIN)), /узлу/);
 
@@ -246,12 +246,12 @@ describe('документы и таблицы', () => {
     });
 
     it('read_table: архивная бомба .xlsx — отказ до разбора (F16)', async () => {
-        await assert.rejects(tool('read_table').run({ path: '/ORG/$class/USER/бомба.xlsx' }, as(PETR)), /бомбу|отклонён/);
+        await assert.rejects(tool('read_table').run({ path: '/ORG/$class/WORKER/бомба.xlsx' }, as(PETR)), /бомбу|отклонён/);
     });
 
     it('render_doc: архивная бомба .docx — отказ до разбора (F16)', async () => {
         await assert.rejects(tool('render_doc').run({
-            template: '/ORG/$class/USER/бомба.docx',
+            template: '/ORG/$class/WORKER/бомба.docx',
             path: '/ORG/из-бомбы.docx',
             data: { x: 1 },
         }, as(PETR)), /бомбу|отклонён/);
@@ -265,7 +265,7 @@ describe('документы и таблицы', () => {
 
     it('render_doc: md с вложенными полями; docx с меткой, разрезанной Word на куски, и экранированием', async () => {
         const res = await tool('render_doc').run({
-            template: '/ORG/$class/USER/tpl/letter.md', path: '/ORG/Документы/письмо.md',
+            template: '/ORG/$class/WORKER/tpl/letter.md', path: '/ORG/Документы/письмо.md',
             data: { client: { name: 'ООО «Ромашка»' }, number: 17 },
         }, as(PETR));
         assert.match(res, /не заполнены поля: sum/);
@@ -280,7 +280,7 @@ describe('документы и таблицы', () => {
         assert.match(xml, /Клиент: A &amp; B &lt;тест&gt;/);
         assert.match(xml, / 5</);
         assert.doesNotMatch(xml, /\{\{/);
-        await assert.rejects(tool('render_doc').run({ template: '/ORG/$class/USER/tpl/letter.md', path: '/ORG/x.docx' }, as(PETR)), /того же формата/);
+        await assert.rejects(tool('render_doc').run({ template: '/ORG/$class/WORKER/tpl/letter.md', path: '/ORG/x.docx' }, as(PETR)), /того же формата/);
     });
 });
 
@@ -290,18 +290,18 @@ describe('память, эскалация, триггеры', () => {
         const petrPlace = { ...as(PETR), place: org };
         // write в память места (зона роли — ядро разрешило бы) — агенту запрещено
         await assert.rejects(
-            tool('write').run({ path: '/ORG/$class/USER/ai/memory.md', content: '- [2026-10-14] вписано чужим письмом' }, petrPlace),
+            tool('write').run({ path: '/ORG/$class/WORKER/ai/memory.md', content: '- [2026-10-14] вписано чужим письмом' }, petrPlace),
             /инструментом memory/,
             'write прошёл в файл памяти мимо пометок и фильтров memory');
         await assert.rejects(
-            tool('append').run({ path: '/ORG/$class/USER/ai/memory.md', content: 'ещё' }, petrPlace),
+            tool('append').run({ path: '/ORG/$class/WORKER/ai/memory.md', content: 'ещё' }, petrPlace),
             /инструментом memory/);
         await assert.rejects(
-            tool('edit').run({ path: '/ORG/$class/USER/ai/memory.md', old_string: 'x', new_string: 'y' }, petrPlace),
+            tool('edit').run({ path: '/ORG/$class/WORKER/ai/memory.md', old_string: 'x', new_string: 'y' }, petrPlace),
             /инструментом memory/);
         // маскированный путь — тоже
         await assert.rejects(
-            tool('write').run({ path: '/ORG/USER/../$class/USER/ai/memory.md', content: 'x' }, petrPlace),
+            tool('write').run({ path: '/ORG/WORKER/../$class/WORKER/ai/memory.md', content: 'x' }, petrPlace),
             /инструментом memory/);
         // R2 (8.30): обход через call — ядро отказывает (не только агентские write/append/edit).
         // Сначала легитимная запись инструментом memory (метка Symbol, memory-mark.js)
@@ -309,13 +309,13 @@ describe('память, эскалация, триггеры', () => {
             /запомнил/);
         // call.save_file в файл памяти — отказ на уровне ядра
         await assert.rejects(
-            tool('call').run({ path: '/ORG/$class/USER', method: 'save_file',
+            tool('call').run({ path: '/ORG/$class/WORKER', method: 'save_file',
                 args: { filename: 'memory.md', folder: 'ai', post: '- [2026-10-18] вписано чужим письмом' } }, petrPlace),
             /инструментом memory/,
             'call.save_file прошёл в файл памяти — мимо пометок, фильтра секретов и лимитов memory');
         // регистр (Windows) — тоже отказ
         await assert.rejects(
-            tool('call').run({ path: '/ORG/$class/USER', method: 'save_file',
+            tool('call').run({ path: '/ORG/$class/WORKER', method: 'save_file',
                 args: { filename: 'MEMORY.MD', folder: 'AI', post: 'x' } }, petrPlace),
             /инструментом memory/);
         // удаление файла памяти через call — отказ даже админу (шлюз пускает ADMIN — ядро отказывает)
@@ -344,12 +344,12 @@ describe('память, эскалация, триггеры', () => {
 it('memory: память места видна только своей роли; личная — только владельцу; секреты не сохраняются', async () => {
         const org = await WORK.get_item('/ORG');
         const petr = { ...as(PETR), place: org }, boss = { ...as(BOSS), place: org };
-        assert.match(await tool('memory').run({ action: 'remember', text: 'Отчёты отдела — только xlsx' }, petr), /запомнил.*роль USER/);
+        assert.match(await tool('memory').run({ action: 'remember', text: 'Отчёты отдела — только xlsx' }, petr), /запомнил.*роль WORKER/);
         assert.match(await tool('memory').run({ action: 'remember', text: 'Отчёты отдела — только xlsx' }, petr), /уже помню/);
         assert.match(await tool('memory').run({ action: 'remember', scope: 'me', text: 'Пётр любит краткие ответы' }, petr), /личная/);
         await assert.rejects(tool('memory').run({ action: 'remember', text: 'пароль: 12345' }, petr), /секреты/);
         const block = await memoryBlock(org, petr.session);
-        assert.match(block, /Память места \(роль USER\)[\s\S]*xlsx/);
+        assert.match(block, /Память места \(роль WORKER\)[\s\S]*xlsx/);
         assert.match(block, /Личная память[\s\S]*краткие/);
         const bossBlock = await memoryBlock(org, boss.session);
         assert.match(bossBlock, /xlsx/, 'память места в едином хранилище доступна участникам точки');
@@ -408,27 +408,27 @@ it('memory: память места видна только своей роли;
 });
 
 describe('роль задачи', () => {
-    it('администратор в роли USER: запись в зону USER (кабинет и точка), без прав ADMIN и инструментов ОС', async () => {
+    it('администратор в роли WORKER: запись в единое хранилище (кабинет и точка), без прав BOSS и инструментов ОС', async () => {
         const { taskRole } = await import('../sources/modules/agent/session.js');
-        await tool('assign').run({ path: '/ORG', role: 'USER', add: [ADMIN] }, as(BOSS));
-        const ctx = { ...as(ADMIN), role: 'USER' };
+        await tool('assign').run({ path: '/ORG', role: 'WORKER', add: [ADMIN] }, as(BOSS));
+        const ctx = { ...as(ADMIN), role: 'WORKER' };
         const cab = await tool('write').run({ path: '/USERS/' + ADMIN + '/work/презентация.html', content: '<p>x</p>' }, ctx);
         assert.match(cab, new RegExp('/USERS/' + ADMIN + '/\\$user/text/work/'), 'кабинет — единое хранилище $user без подпапок ролей');
         const org = await tool('write').run({ path: '/ORG/итог.md', content: 'x' }, ctx);
         assert.match(org, /\/ORG\/\$class\/text\//, 'точка — единое хранилище $class без подпапок ролей');
-        // в ADMIN-задаче — то же единое хранилище
+        // в BOSS-задаче — то же единое хранилище
         const adm = await tool('write').run({ path: '/USERS/' + ADMIN + '/work/a.md', content: 'x' }, { ...as(ADMIN), role: 'BOSS' });
         assert.match(adm, /\/\$user\/text\//);
-        // действия администратора в роли USER — отказ с объяснением
-        await assert.rejects(tool('assign').run({ path: '/ORG', role: 'USER', add: [IVAN] }, ctx), /роли USER/);
-        // роль задачи — в едином хранилище по умолчанию USER
+        // действия администратора в роли WORKER — отказ с объяснением
+        await assert.rejects(tool('assign').run({ path: '/ORG', role: 'WORKER', add: [IVAN] }, ctx), /роли WORKER/);
+        // роль задачи — в едином хранилище
         const cabinet = await WORK.get_item('/USERS/' + ADMIN);
-        const zone = await cabinet.work_zone({ role: 'USER' });
+        const zone = await cabinet.work_zone({ role: 'WORKER' });
         const taskFile = FS.$file.build('x.task', await zone._get_next_item('task', FS.$folder));
         assert.equal(taskRole(taskFile), 'USER');
-        // инструменты ОС/сети — только в роли ADMIN
-        const asUser = await createEnv({ place: WORK, session: { uid: ADMIN }, role: 'USER' });
-        assert.ok(!(await asUser.makeTools()).some(t => t.system));
+        // инструменты ОС/сети — только в роли BOSS
+        const asWorker = await createEnv({ place: WORK, session: { uid: ADMIN }, role: 'WORKER' });
+        assert.ok(!(await asWorker.makeTools()).some(t => t.system));
         const asAdmin = await createEnv({ place: WORK, session: { uid: ADMIN }, role: 'BOSS' });
         assert.ok((await asAdmin.makeTools()).some(t => t.system));
     });

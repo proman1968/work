@@ -181,7 +181,7 @@ function resolveKladrDbPath(pointPath = '') {
         return {
             basePath: m[1],
             prefix: `${m[1]}/MODULES/KLADR`,
-            dbFile: path.resolve('.' + m[1], isProj ? '$project' : '$base', '#system', 'work.db'),
+            dbFile: path.resolve('.' + m[1], isProj ? '$project' : '$organization', '#system', 'work.db'),
         };
     }
     return {
@@ -321,14 +321,14 @@ export const KLADR_METHODS = Object.freeze({
     kladr_seed_base: {
         level: 'write',
         fn: async function (params = {}) {
-            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.ADMIN);
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
             return seedKladrToDb({ pointPath: this.path });
         },
     },
     kladr_import_rows: {
         level: 'write',
         fn: async function (params = {}) {
-            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.ADMIN);
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
             const post = params.post || params;
             return importKladrRows({ pointPath: this.path, kind: post.kind || 'mvd', rows: post.rows || [] });
         },

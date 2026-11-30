@@ -1,7 +1,7 @@
 /**
  * Тесты каналов уведомлений в мессенджеры Telegram и MAX (`sources/modules/notify/`):
  *  - адаптеры Telegram Bot API и MAX Bot API (getMe, sendMessage, getUpdates);
- *  - привязка ботов к точкам $structure / $base / $server с шифрованием secret-box и наследованием вверх;
+ *  - привязка ботов к точкам $structure / $organization / $server с шифрованием secret-box и наследованием вверх;
  *  - одноразовые коды привязки личных чатов пользователей и групповых чатов подразделений (/start <CODE>);
  *  - формальное членство пользователей в подразделении через #security (BOSS, ADMIN, USER, ROLES);
  *  - персональная (notifyPersonal) и общая по подразделению (notifyDepartment) доставка + расписания (every: 15).
@@ -51,7 +51,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
 
         // Структура организации и подразделений с #security (BOSS, ADMIN, USER, ROLES)
         writeJsonOrJs('$server/class.js', 'export default { isSystem: true };\n');
-        writeJsonOrJs('ORGANIZATIONS/Маслоторг/$base/class.js', `export default {
+        writeJsonOrJs('ORGANIZATIONS/Маслоторг/$organization/class.js', `export default {
     label: "Маслоторг",
     "#security": {
         "ADMIN": ["U_ADMIN"],
@@ -149,7 +149,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         }
     });
 
-    it('привязка ботов к точкам $structure / $base / $server и наследование от вышестоящей точки', async () => {
+    it('привязка ботов к точкам $structure / $organization / $server и наследование от вышестоящей точки', async () => {
         // 1. На корневом сервере задаём резервный бот
         await savePointConfig('/', {
             bot: {
@@ -172,7 +172,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         assert.equal(salesInheritedFromServer.inherited, true);
         assert.equal(salesInheritedFromServer.sourcePath, '/');
 
-        // 3. Привязываем бот к организации $base «Маслоторг»
+        // 3. Привязываем бот к организации $organization «Маслоторг»
         await savePointConfig('/ORGANIZATIONS/Маслоторг', {
             bot: {
                 id: 'bot_maslotorg',

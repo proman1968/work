@@ -257,7 +257,7 @@ const DEFAULT_MENTION_ITEMS = [
     { kind: 'tool', id: 'write_table', icon: 'carbon:tools', description: 'Сохранить таблицу или выгрузку в файл Excel (.xlsx) или .csv' },
     { kind: 'tool', id: 'read_table', icon: 'carbon:tools', description: 'Прочитать строки и листы из таблицы .xlsx или .csv' },
     { kind: 'tool', id: 'create_office_file', icon: 'carbon:tools', description: 'Создать офисный документ Word (.docx), таблицу Excel (.xlsx) или презентацию (.pptx)' },
-    { kind: 'tool', id: 'web_search', icon: 'carbon:tools', description: 'Поиск актуальной информации в интернете через коннекторы /SERVICES' },
+    { kind: 'tool', id: 'web_search', icon: 'carbon:tools', description: 'Поиск актуальной информации в интернете через коннекторы /MODULES' },
     { kind: 'tool', id: 'install_skill', icon: 'carbon:plug', description: 'Установить внешний навык (SKILL.md) из OpenCode, Claude или GitHub' },
 ];
 
@@ -268,7 +268,7 @@ async function fetchServerMentionsCatalog() {
     if (_cachedServerMentions && Date.now() - _cachedServerMentionsAt < 60_000)
         return _cachedServerMentions;
     try {
-        const srv = await globalThis.WORK?.get_item?.('/SERVICES');
+        const srv = await globalThis.WORK?.get_item?.('/MODULES');
         if (!srv || typeof srv.fetch !== 'function')
             return null;
         const res = await srv.fetch('mentions_catalog', {});

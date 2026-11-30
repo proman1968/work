@@ -13,7 +13,7 @@ import {
 } from '../sources/data/sql-inspector.js';
 
 describe('Инспектор и редактор SQL-баз (sql-inspector + form/database)', () => {
-    it('sql_databases: на уровне $server возвращает .data/work.db, .index/work.db и базы организаций, а на $base — строго изолированную БД организации', async () => {
+    it('sql_databases: на уровне $server возвращает .data/work.db, .index/work.db и базы организаций, а на $organization — строго изолированную БД организации', async () => {
         const serverRes = await listSqlDatabases({ path: '/', type: '$server' });
         assert.equal(serverRes.scope, 'server');
         const ids = serverRes.databases.map(d => d.id);
@@ -21,16 +21,16 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
         assert.ok(ids.includes('index'), 'должна быть индексная БД сервера .index/work.db');
         assert.ok(ids.includes('base:/ORGANIZATIONS/Маслоторг'), 'должна быть БД организации Маслоторг');
 
-        const baseRes = await listSqlDatabases({ path: '/ORGANIZATIONS/Маслоторг', type: '$base' });
+        const baseRes = await listSqlDatabases({ path: '/ORGANIZATIONS/Маслоторг', type: '$organization' });
         assert.equal(baseRes.scope, 'base');
         assert.equal(baseRes.databases.length, 1);
         assert.equal(baseRes.databases[0].id, 'base:/ORGANIZATIONS/Маслоторг');
-        assert.match(baseRes.databases[0].file, /ORGANIZATIONS\/Маслоторг\/\$base\/#system\/work\.db$/);
+        assert.match(baseRes.databases[0].file, /ORGANIZATIONS\/Маслоторг\/\$organization\/#system\/work\.db$/);
     });
 
-    it('sql_schema: возвращает таблицы, колонки, PK, индексы и логические связи схемы WORK, изолируя $base от чужих dbId', async () => {
-        const baseItem = { path: '/ORGANIZATIONS/Маслоторг', type: '$base' };
-        // Даже если передать dbId: 'index', на $base должна открыться только её собственная БД
+    it('sql_schema: возвращает таблицы, колонки, PK, индексы и логические связи схемы WORK, изолируя $organization от чужих dbId', async () => {
+        const baseItem = { path: '/ORGANIZATIONS/Маслоторг', type: '$organization' };
+        // Даже если передать dbId: 'index', на $organization должна открыться только её собственная БД
         const schema = await getSqlSchema(baseItem, { dbId: 'index' });
         assert.equal(schema.dbId, 'base:/ORGANIZATIONS/Маслоторг');
 
@@ -166,7 +166,7 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
         );
     });
 
-    it('представление form/database видно только для ADMIN и только на $server и $base (не на $structure)', async () => {
+    it('представление form/database видно только для ADMIN и только на $server и $organization (не на $structure)', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
         const prevWork = globalThis.WORK;
@@ -201,8 +201,8 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
 
             const baseBossViews = await viewsOf(baseItem, 'BOSS');
             const baseUserViews = await viewsOf(baseItem, 'USER');
-            assert.ok(baseBossViews.includes('system'), 'на $base у BOSS должно быть представление system');
-            assert.ok(!baseUserViews.includes('system'), 'на $base у USER не должно быть представления system');
+            assert.ok(baseBossViews.includes('system'), 'на $organization у BOSS должно быть представление system');
+            assert.ok(!baseUserViews.includes('system'), 'на $organization у USER не должно быть представления system');
 
             const salesBossViews = await viewsOf(salesItem, 'BOSS');
             assert.ok(salesBossViews.includes('system') && !salesBossViews.includes('database'), 'на подразделении $structure админка объединена в system без отдельной вкладки database');
@@ -230,7 +230,7 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
             time: 1799999999001,
             sender: 'USER',
             ext: 'task',
-            path: '/ORGANIZATIONS/Маслоторг/$base/task/2026-11-04/1799999999001.USER.task',
+            path: '/ORGANIZATIONS/Маслоторг/$organization/task/2026-11-04/1799999999001.USER.task',
             content: '{"name":"Удалённый таск","items":[]}',
         });
         assert.ok(saved?.logsFilePath);
@@ -240,7 +240,7 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
 
         const delRes = await deleteLogEntry(fakeStorage, {
             stubPath: saved.logsFilePath,
-            path: '/ORGANIZATIONS/Маслоторг/$base/task/2026-11-04/1799999999001.USER.task',
+            path: '/ORGANIZATIONS/Маслоторг/$organization/task/2026-11-04/1799999999001.USER.task',
             time: 1799999999001,
             sender: 'USER',
         });

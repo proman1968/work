@@ -1,10 +1,10 @@
 /**
  * Полная миграция предприятия ООО МА «Деловая сфера» из ранней версии ODANT
  * (`D:\business\d.WORK\d.ООО_МА__Деловая`) в архитектуру WORK:
- *   - развёртывание дерева классов в `/ORGANIZATIONS/Деловая сфера` (`$base`, `$structure`, `MODULES/Register`);
+ *   - развёртывание дерева классов в `/ORGANIZATIONS/Деловая сфера` (`$organization`, `$structure`, `MODULES/Register`);
  *   - декодирование бинарных пакетов `OBX\x01` (`.oml`) и текстовых XML (`.ocl` / `.oml`);
  *   - импорт всех справочников, первичных документов (2001–2026 гг.) и бухгалтерского журнала
- *     в изолированную БД `ORGANIZATIONS/Деловая сфера/$base/#system/work.db` с явной двойной записью
+ *     в изолированную БД `ORGANIZATIONS/Деловая сфера/$organization/#system/work.db` с явной двойной записью
  *     в классы счетов (`account_entries`) и 100%-ной сверкой ОСВ.
  *
  * Запуск:
@@ -25,7 +25,7 @@ const ORG_NAME = 'Деловая сфера';
 const ORG_BASE = `/ORGANIZATIONS/${ORG_NAME}`;
 const REG_PREFIX = `${ORG_BASE}/MODULES/Register`;
 const ORG_DIR_DISK = path.join(ROOT_DIR, 'ORGANIZATIONS', ORG_NAME);
-const DB_FILE = path.join(ORG_DIR_DISK, '$base', '#system', 'work.db');
+const DB_FILE = path.join(ORG_DIR_DISK, '$organization', '#system', 'work.db');
 
 /* ============================================================================
  * 1. Декодер бинарного формата ODANT Binary XML v1 (OBX\x01) и текстового XML
@@ -185,8 +185,8 @@ function writeClassJs(relPathFromOrg, type, objLiteralCode) {
 }
 
 export function scaffoldDelovayaClasses() {
-    // 2.1. Паспорт организации ($base)
-    writeClassJs('', '$base', `{
+    // 2.1. Паспорт организации ($organization)
+    writeClassJs('', '$organization', `{
     label: "ООО МА «Деловая сфера»",
     full_name: "ООО «Маркетинговое агентство «Деловая сфера»",
     inn: "6227007668",
@@ -393,12 +393,14 @@ export function scaffoldDelovayaClasses() {
     }
 
     writeClassJs('MODULES/Register', '$module', `{
-    label: "Учётная система"
+    label: "Учётная система",
+    ancestor: "/MODULES/Register"
 }`);
 
     // 2.4. Раздел STRUCTS ($struct)
     writeClassJs('MODULES/Register/STRUCTS', '$struct', `{
-    label: "Структуры"
+    label: "Структуры",
+    ancestor: "/MODULES/Register/STRUCTS"
 }`);
     writeClassJs('MODULES/Register/STRUCTS/Адрес', '$struct', `{
     label: "Адрес",
@@ -412,7 +414,8 @@ export function scaffoldDelovayaClasses() {
     }
 }`);
     writeClassJs('MODULES/Register/STRUCTS/Паспорт', '$struct', `{
-    label: "Паспорт"
+    label: "Паспорт",
+    ancestor: "/MODULES/Register/STRUCTS/Паспорт"
 }`);
     writeClassJs('MODULES/Register/STRUCTS/Банковский счёт', '$struct', `{
     label: "Банковский счёт",
@@ -516,11 +519,14 @@ export function scaffoldDelovayaClasses() {
 
     // 2.5. Раздел CATALOGS ($catalog и $virtual)
     writeClassJs('MODULES/Register/CATALOGS', '$catalog', `{
-    label: "Справочники"
+    label: "Справочники",
+    ancestor: "/MODULES/Register/CATALOGS"
 }`);
     writeClassJs('MODULES/Register/CATALOGS/Субъекты', '$catalog', `{
     label: "Контрагенты и лица",
-    icon: "carbon:enterprise",
+    icon: "carbon:enterprise"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "phone", label: "Телефон" },
@@ -614,7 +620,9 @@ export function scaffoldDelovayaClasses() {
 }`);
     writeClassJs('MODULES/Register/CATALOGS/Номенклатура', '$catalog', `{
     label: "Номенклатура",
-    icon: "carbon:box",
+    icon: "carbon:box"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "base_unit", label: "Единица измерения", required: false },
@@ -661,7 +669,9 @@ export function scaffoldDelovayaClasses() {
     // Отраслевые справочники маркетингового агентства
     writeClassJs('MODULES/Register/CATALOGS/Интервьюеры', '$catalog', `{
     label: "Интервьюеры",
-    icon: "carbon:group",
+    icon: "carbon:group"
+}`);
+    writeClassJs('MODULES/Register/CATALOGS/Интервьюеры/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "fio", label: "ФИО" },
@@ -728,7 +738,8 @@ export function scaffoldDelovayaClasses() {
 
     // 2.6. Раздел REGISTER ($register и 20 рабочих счетов $account + 3 группы 68, 69, 90)
     writeClassJs('MODULES/Register/REGISTER', '$register', `{
-    label: "Журнал проводок"
+    label: "Журнал проводок",
+    ancestor: "/MODULES/Register/REGISTER"
 }`);
     writeClassJs('MODULES/Register/REGISTER/01', '$account', `{
     label: "01 Основные средства",
@@ -897,7 +908,8 @@ export function scaffoldDelovayaClasses() {
 
     // 2.7. Раздел OPERATIONS ($operation — 20 классов документов)
     writeClassJs('MODULES/Register/OPERATIONS', '$operation', `{
-    label: "Операции и документы"
+    label: "Операции и документы",
+    ancestor: "/MODULES/Register/OPERATIONS"
 }`);
 
     writeClassJs('MODULES/Register/OPERATIONS/Заказы', '$operation', `{

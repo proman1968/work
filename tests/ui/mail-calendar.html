@@ -141,12 +141,12 @@ await test('Система: левое боковое меню .sys-sidebar бе
     assert(!deniedEl.$('.sys-sidebar'), 'меню Системы скрыто от не-BOSS');
     deniedEl.remove();
 
-    // 2. Для BOSS меню Системы открыто (у $base есть и Классы и модули)
+    // 2. Для BOSS меню Системы открыто (у $organization есть и Классы и модули)
     const el = document.createElement('test-sys-view');
     el.style.cssText = 'display:flex;width:900px;height:550px;';
     document.body.appendChild(el);
     el.$item = {
-        id: 'OrgDemo', path: '/ORGANIZATIONS/OrgDemo', type: '$base',
+        id: 'OrgDemo', path: '/ORGANIZATIONS/OrgDemo', type: '$organization',
         isBoss: Promise.resolve(true),
         METADATA: Promise.resolve({ STATIC: [], FIELDS: [] }),
         get body() {
@@ -170,6 +170,18 @@ await test('Система: левое боковое меню .sys-sidebar бе
             });
         },
         async fetch(method, params, post) {
+            if (method === 'handlers') {
+                return {
+                    items: [
+                        { id: 'staff', type: '$handler', label: 'Пользователи', icon: 'icons:supervisor-account', order: 20, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js' },
+                        { id: 'modules', type: '$handler', label: 'Классы и модули', icon: 'odant:module', order: 30, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/modules/$handler/modules.js' },
+                        { id: 'messengers', type: '$handler', label: 'Мессенджеры', icon: 'communication:phonelink-ring', order: 60, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/messengers/$handler/messengers.js' },
+                        { id: 'agent', type: '$handler', label: 'Агент и правила', icon: 'bootstrap:robot', order: 70, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/agent/$handler/agent.js' },
+                        { id: 'database', type: '$handler', label: 'База данных', icon: 'carbon:data-base', order: 80, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/database/$handler/database.js' },
+                        { id: 'files', type: '$handler', label: 'Файлы', icon: 'fontawesome:r-folder-open', order: 90, importUrl: '/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/files/$handler/files.js' },
+                    ],
+                };
+            }
             if (method === 'security_update') {
                 const parsed = typeof post === 'string' ? JSON.parse(post) : (post || {});
                 return { ok: true, security: parsed.security || {} };
@@ -188,7 +200,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
                         { path: '/ORGANIZATIONS/OrgDemo/sales', id: 'sales', label: 'Продажи', type: '$structure', icon: 'odant:structure' },
                     ],
                     organizationsTree: [{
-                        id: 'OrgDemo', path: '/ORGANIZATIONS/OrgDemo', type: '$base', label: 'ООО Демо', icon: 'odant:base', isSelf: true,
+                        id: 'OrgDemo', path: '/ORGANIZATIONS/OrgDemo', type: '$organization', label: 'ООО Демо', icon: 'odant:base', isSelf: true,
                         children: [{
                             id: 'sales', path: '/ORGANIZATIONS/OrgDemo/sales', type: '$structure', label: 'Продажи', icon: 'odant:structure', isSelf: false, children: [],
                         }],
@@ -237,12 +249,12 @@ await test('Система: левое боковое меню .sys-sidebar бе
     };
     const nav = await waitFor(() => el.$('.sys-sidebar'), 'левое боковое меню Системы');
     const labels = [...nav.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
-    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент и правила'), 'разделы Системы у $base включают Классы и модули');
+    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент и правила'), 'разделы Системы у $organization включают Классы и модули');
     assert(!labels.includes('Поиск'), 'Поиск вынесен из Системы');
 
     // 3. Проверка вкладки Пользователи: кликабельная плашка BOSS без кнопки Назначить, 2 подгруппы (Пользователи / Классы), RWCD-движок и иерархический пикер
     const staffEl = await waitFor(() => el.$('system-tab-staff'), 'смонтирована вкладка Пользователи');
-    assert(staffEl.$item?.set !== undefined || typeof (await import('/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/staff.js')).default.$item?.set === 'function', '$item имеет сеттер reload');
+    assert(staffEl.$item?.set !== undefined || typeof (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js')).default.$item?.set === 'function', '$item имеет сеттер reload');
     const rootRoleNode = await waitFor(() => staffEl.$('staff-role-node'), () => `единое дерево ролей (nodes=${staffEl.$$('staff-role-node')?.length}, err=${staffEl.error}, secRoles=${staffEl.security?.ROLES?.length})`);
     await waitFor(() => {
         const pill = staffEl.$('.boss-pill.inherited');
@@ -334,7 +346,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     if (el.currentTabId !== 'modules') el.selectTab('modules');
     await waitFor(() => el.$('system-tab-modules'), 'смонтирована вкладка Классы и модули');
 
-    const staffSrc = await fetch('/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/staff.js').then(r => r.text());
+    const staffSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js').then(r => r.text());
     assert(!staffSrc.includes('<oda-messenger-settings'), 'нет дублирующих настроек мессенджеров на вкладке Пользователи');
     assert(staffSrc.includes('WORK.showDropdown') && staffSrc.includes('window.prompt'), 'используются штатный showDropdown и нативный prompt');
     assert(staffSrc.includes('onBossDrop') && staffSrc.includes('onRoleDrop'), 'поддержан drag&drop людей, подразделений, серверов и классов');
@@ -345,35 +357,77 @@ await test('Система: левое боковое меню .sys-sidebar бе
     if (el.currentTabId !== 'agent') el.selectTab('agent');
     const agentEl = await waitFor(() => el.$('system-tab-agent'), 'смонтирована вкладка Агент и правила');
     assert(agentEl.maskPreview.ok && agentEl.maskPreview.text.includes('5-го числа'), 'расшифровка ODANT-маски YYYY-MM-05T10:15:00: ' + agentEl.maskPreview.text);
-    const agentSrc = await fetch('/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/agent.js').then(r => r.text());
+    const agentSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/agent/$handler/agent.js').then(r => r.text());
     assert(agentSrc.includes('Системная инструкция для агента этого подразделения'), 'есть редактор системного промпта');
     assert(agentSrc.includes('Автоматические реакции'), 'блок переименован в Автоматические реакции');
     assert(agentSrc.includes('Повторять задачу'), 'можно выбрать готовую задачу в расписание');
     el.remove();
 
-    // 5. Проверка адаптации вкладок form/system для $module, /MODELS, /SERVICES и класса данных ($catalog)
-    const tabsOf = async (fakeItem) => {
+    // 5. Проверка адаптации вкладок form/system через реальный ~ для $module (в т.ч. с SCHEMA/mcp), /MODULES, /MODELS и класса данных ($catalog)
+    const prevDevMode = WORK.DEV_MODE;
+    WORK.DEV_MODE = true;
+    try {
+        const tabsOf = async (itemPath) => {
+            const realItem = await WORK.get_item(itemPath);
+            assert(realItem, 'найден узел ' + itemPath);
+            const node = document.createElement('test-sys-view');
+            node.style.cssText = 'width:800px;height:500px;display:flex;';
+            document.body.appendChild(node);
+            node.$item = realItem;
+            const navEl = await waitFor(() => {
+                const nav = node.$('.sys-sidebar');
+                if (!nav || !node.tabs?.length) return null;
+                const btns = [...nav.querySelectorAll('.sys-tab')];
+                return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
+            }, () => 'меню Системы для ' + itemPath + ' (tabs=' + JSON.stringify((node.tabs||[]).map(x=>[x.id, x.label])) + ', btns=' + [...(node.$('.sys-sidebar')?.querySelectorAll('.sys-tab')||[])].map(b=>b.textContent.trim()).join('|') + ')');
+            const tabLabels = [...navEl.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
+            const activeId = node.currentTabId;
+            node.remove();
+            return { tabLabels, activeId };
+        };
+        const modTabs = await tabsOf('/MODULES/Register');
+        assert(modTabs.activeId === 'modules' && modTabs.tabLabels.includes('Классы') && modTabs.tabLabels.includes('Файлы') && !modTabs.tabLabels.includes('Пользователи'), 'у $module открывается вкладка Классы без Пользователей: ' + modTabs.tabLabels.join(', '));
+
+        const provTabs = await tabsOf('/MODELS/Local');
+        assert(provTabs.activeId === 'ai' && provTabs.tabLabels.includes('Модели ИИ') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODELS/Local открывается Модели ИИ без Агента: ' + provTabs.tabLabels.join(', '));
+
+        const srvTabs = await tabsOf('/MODULES/Telegram');
+        assert(srvTabs.activeId === 'mcp' && srvTabs.tabLabels.includes('Сервисы и MCP') && !srvTabs.tabLabels.includes('Агент и правила'), 'у модуля с SCHEMA открывается Сервисы и MCP без Агента: ' + srvTabs.tabLabels.join(', '));
+
+        const catTabs = await tabsOf('/MODULES/Register/CATALOGS/Склады');
+        assert(catTabs.tabLabels.includes('Файлы') && !catTabs.tabLabels.includes('Агент и правила') && !catTabs.tabLabels.includes('Пользователи'), 'у $catalog нет Агента и Пользователей: ' + catTabs.tabLabels.join(', '));
+    }
+    finally {
+        WORK.DEV_MODE = prevDevMode;
+    }
+});
+
+await test('form/system: карточка модели — Модели ИИ, Свойства и Файлы, содержимое загружается', async () => {
+    const prevDevMode = WORK.DEV_MODE;
+    WORK.DEV_MODE = true;
+    try {
+        const modelItem = await WORK.get_item('/MODELS/Yandex/YandexGPT 5 Lite');
+        assert(modelItem, 'найдена модель /MODELS/Yandex/YandexGPT 5 Lite');
         const node = document.createElement('test-sys-view');
         node.style.cssText = 'width:800px;height:500px;display:flex;';
         document.body.appendChild(node);
-        node.$item = { isBoss: true, ...fakeItem };
-        const navEl = await waitFor(() => node.$('.sys-sidebar'), 'меню Системы для ' + fakeItem.path);
-        const tabLabels = [...navEl.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
-        const activeId = node.currentTabId;
+        node.$item = modelItem;
+        const navEl = await waitFor(() => {
+            const nav = node.$('.sys-sidebar');
+            if (!nav || !node.tabs?.length) return null;
+            const btns = [...nav.querySelectorAll('.sys-tab')];
+            return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
+        }, 'меню Системы у модели');
+        const labels = [...navEl.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
+        assert(labels.includes('Модели ИИ') && labels.includes('Свойства') && labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Модели ИИ, Свойства и Файлы: ' + labels.join(', '));
+        const card = await waitFor(() => node.$('system-tab-ai-model'), 'смонтирована карточка модели');
+        await waitFor(() => card.info, 'карточка модели получила данные узла');
+        assert(card.info.id === 'YandexGPT 5 Lite', 'в карточке данные открытой модели');
         node.remove();
-        return { tabLabels, activeId };
-    };
-    const modTabs = await tabsOf({ path: '/MODULES/Register', id: 'Register', label: 'Учёт', type: '$module', METADATA: Promise.resolve({}), fetch: async () => ({}) });
-    assert(modTabs.activeId === 'modules' && modTabs.tabLabels.includes('Классы') && modTabs.tabLabels.includes('Файлы') && !modTabs.tabLabels.includes('Пользователи'), 'у $module открывается вкладка Классы без Пользователей: ' + modTabs.tabLabels.join(', '));
-
-    const provTabs = await tabsOf({ path: '/MODELS/Local', id: 'Local', label: 'Local', type: '$provider', DATA: { protocol: 'local' }, METADATA: Promise.resolve({}), fetch: async () => ({}) });
-    assert(provTabs.activeId === 'ai' && provTabs.tabLabels.includes('Модели ИИ') && provTabs.tabLabels.includes('Агент и правила'), 'у /MODELS/Local открывается Модели ИИ: ' + provTabs.tabLabels.join(', '));
-
-    const srvTabs = await tabsOf({ path: '/SERVICES/Telegram', id: 'Telegram', label: 'Telegram', type: '$service', METADATA: Promise.resolve({}), fetch: async () => ({}) });
-    assert(srvTabs.activeId === 'mcp' && srvTabs.tabLabels.includes('Сервисы и MCP') && srvTabs.tabLabels.includes('Агент и правила'), 'у $service открывается Сервисы и MCP: ' + srvTabs.tabLabels.join(', '));
-
-    const catTabs = await tabsOf({ path: '/ORGANIZATIONS/OrgDemo/MODULES/Register/CATALOGS/Товары', id: 'Товары', label: 'Товары', type: '$catalog', METADATA: Promise.resolve({}), fetch: async () => ({}) });
-    assert(catTabs.tabLabels.includes('Файлы') && catTabs.tabLabels.includes('Агент и правила') && !catTabs.tabLabels.includes('Пользователи'), 'у $catalog доступны Файлы и Агент и правила: ' + catTabs.tabLabels.join(', '));
+    }
+    finally {
+        WORK.DEV_MODE = prevDevMode;
+    }
 });
 window.__done = true;
 </script>

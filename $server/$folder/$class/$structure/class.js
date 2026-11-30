@@ -1,5 +1,5 @@
 export default {
-    mainTreeChildren: ['$structure', '$base', '$project'],
+    mainTreeChildren: ['$structure', '$organization', '$project'],
     ACCESS: {
         sql_databases: 'admin',
         sql_schema: 'admin',

@@ -24,9 +24,15 @@ function cls(rel, type, body) {
     fs.writeFileSync(full, `export default ${body}`, 'utf-8');
 }
 
+function branch(rel, type, targetChain, body) {
+    const full = path.join(tmp, rel, type, '$folder', ...targetChain, 'class.js');
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, `export default ${body}`, 'utf-8');
+}
+
 before(async () => {
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-data-objects-'));
-    cls('BASE', '$base', `{ label: 'Организация' }`);
+    cls('BASE', '$organization', `{ label: 'Организация' }`);
     cls('BASE/SALES', '$structure', `{ label: 'Отдел продаж' }`);
     cls('BASE/STOCK', '$structure', `{ label: 'Склад' }`);
 
@@ -39,7 +45,8 @@ before(async () => {
         { id: 'unit', required: true }, { id: 'coef', type: 'Number', required: true } ] } }`);
 
     cls('DATA/CATALOGS', '$catalog', `{ label: 'Справочники' }`);
-    cls('DATA/CATALOGS/SUBJECTS', '$catalog', `{ label: 'Субъекты', METADATA: { FIELDS: [
+    cls('DATA/CATALOGS/SUBJECTS', '$catalog', `{ label: 'Субъекты' }`);
+    branch('DATA/CATALOGS/SUBJECTS', '$catalog', ['$class', '$catalog'], `{ METADATA: { FIELDS: [
         { id: 'name', label: 'Наименование', required: true }, { id: 'inn', label: 'ИНН' }, { id: 'reg_date', type: 'date' } ] } }`);
     cls('DATA/CATALOGS/SUBJECTS/LEGAL', '$catalog', `{ label: 'Юридические лица', METADATA: { FIELDS: [{ id: 'kpp', label: 'КПП' }] } }`);
     cls('DATA/CATALOGS/SUBJECTS/PERSONS', '$catalog', `{ label: 'Физические лица', METADATA: { FIELDS: [
@@ -53,7 +60,8 @@ before(async () => {
         { id: 'units', type: '/DATA/STRUCTS/UNIT', table: true } ] } }`);
 
     cls('DATA/REGISTER', '$register', `{ label: 'Журнал' }`);
-    cls('DATA/REGISTER/62', '$account', `{ label: 'Расчёты с покупателями', METADATA: { FIELDS: [
+    cls('DATA/REGISTER/62', '$account', `{ label: 'Расчёты с покупателями' }`);
+    branch('DATA/REGISTER/62', '$account', ['$class', '$account'], `{ METADATA: { FIELDS: [
         { id: 'counterparty', type: 'Link', catalog: '/DATA/CATALOGS/SUBJECTS', analytic: true } ] } }`);
     cls('DATA/REGISTER/62/62.01', '$account', `{ label: 'Расчёты в рублях' }`);
     cls('DATA/REGISTER/90', '$account', `{ label: 'Продажи' }`);
@@ -62,9 +70,11 @@ before(async () => {
     cls('DATA/REGISTER/70', '$account', `{ label: 'Расчёты с персоналом', METADATA: { FIELDS: [
         { id: 'employee', type: 'Link', target: '/DATA/CATALOGS/STAFF', analytic: true } ] } }`);
 
-    cls('DATA/OPERATIONS', '$operation', `{ label: 'Операции', METADATA: { FIELDS: [
-        { id: 'name', label: 'Наименование' }, { id: 'sum', type: 'Money', label: 'Сумма' }, { id: 'note', to_inherit: false } ] } }`);
-    cls('DATA/OPERATIONS/SALES', '$operation', `{ label: 'Реализация', METADATA: {
+    cls('DATA/OPERATIONS', '$operation', `{ label: 'Операции', METADATA: { FIELDS: [{ id: 'note', to_inherit: false }] } }`);
+    branch('DATA/OPERATIONS', '$operation', ['$class', '$operation'], `{ METADATA: { FIELDS: [
+        { id: 'name', label: 'Наименование' }, { id: 'sum', type: 'Money', label: 'Сумма' } ] } }`);
+    cls('DATA/OPERATIONS/SALES', '$operation', `{ label: 'Реализация' }`);
+    branch('DATA/OPERATIONS/SALES', '$operation', ['$class', '$operation'], `{ METADATA: {
         FIELDS: [{ id: 'client', type: 'Link', catalog: '/DATA/CATALOGS/CLIENTS', required: true }],
         POSTINGS: [{ id: 'main', amount: 'sum', debit: { account: '/DATA/REGISTER/62/62.01', analytics: { counterparty: 'client' } }, credit: { account: '/DATA/REGISTER/90' } }] } }`);
     cls('DATA/OPERATIONS/SALES/RETAIL', '$operation', `{ label: 'Розница' }`);
@@ -308,17 +318,18 @@ describe('объекты', () => {
         );
     });
 
-    it('трёхосевое наследование (Types → Ancestor → Parent → Сам класс) и разрешение ссылок внутри $base', async () => {
+    it('единый механизм наследования ($folder → types → ancestor → self) и разрешение ссылок внутри $organization', async () => {
         cls('MODULES/GEO', '$module', `{ label: 'Гео', METADATA: { FIELDS: [
             { id: 'lat', label: 'Широта из миксина', type: 'Number' },
-            { id: 'sum', label: 'Сумма из миксина', type: 'Money' },
             { id: 'note', label: 'Из миксина' } ] } }`);
-        cls('ORGANIZATIONS/MY_ORG', '$base', `{ label: 'Моё предприятие' }`);
-        cls('ORGANIZATIONS/MY_ORG/DATA/CATALOGS/CLIENTS', '$virtual', `{ label: 'Клиенты базы' }`);
-        cls('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS', '$operation', `{ label: 'Операции базы', METADATA: { FIELDS: [
-            { id: 'sum', label: 'Сумма из Parent базы', type: 'Money' } ] } }`);
+        cls('ORGANIZATIONS/MY_ORG', '$organization', `{ label: 'Моё предприятие' }`);
+        cls('ORGANIZATIONS/MY_ORG/DATA/CATALOGS/CLIENTS', '$virtual', `{ label: 'Клиенты базы', ancestor: '/DATA/CATALOGS/CLIENTS' }`);
+        cls('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS', '$operation', `{ label: 'Операции базы' }`);
+        branch('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS', '$operation', ['$class', '$operation'], `{ METADATA: { FIELDS: [
+            { id: 'sum', label: 'Сумма из $folder базы', type: 'Money' } ] } }`);
         cls('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS/SALES/RETAIL', '$operation', `{
             label: 'Розница базы',
+            ancestor: '/DATA/OPERATIONS/SALES/RETAIL',
             types: ['/MODULES/GEO'],
             METADATA: { FIELDS: [{ id: 'note', label: 'Из собственного класса' }, { id: 'local_tag', label: 'Метка' }] }
         }`);
@@ -327,15 +338,15 @@ describe('объекты', () => {
         const s = classSchema(db, '/ORGANIZATIONS/MY_ORG/DATA/OPERATIONS/SALES/RETAIL');
         assert.equal(s.ancestor, '/DATA/OPERATIONS/SALES/RETAIL');
         assert.deepEqual(s.types, ['/MODULES/GEO']);
-        // 1. Types дал lat; 2. Ancestor дал name, sum, client и POSTINGS; 3. Parent базы переопределил sum.label; 4. Own переопределил note.label и добавил local_tag
+        // 1. $folder базы перекрыл $folder предков ancestor (sum); 2. Types дал lat и note; 3. Ancestor дал name, client и POSTINGS; 4. Own перекрыл note и добавил local_tag
         assert.equal(s.fields.find(f => f.id === 'lat').label, 'Широта из миксина');
-        assert.equal(s.fields.find(f => f.id === 'name').label, 'Наименование', 'унаследовано от Ancestor');
-        assert.equal(s.fields.find(f => f.id === 'sum').label, 'Сумма из Parent базы', 'Parent приоритетнее Ancestor и Types');
+        assert.equal(s.fields.find(f => f.id === 'name').label, 'Наименование', 'унаследовано от $folder ancestor');
+        assert.equal(s.fields.find(f => f.id === 'sum').label, 'Сумма из $folder базы', 'ветка $folder организации приоритетнее ветки $folder эталона');
         assert.equal(s.fields.find(f => f.id === 'note').label, 'Из собственного класса', 'Own приоритетнее всех');
         assert.equal(s.fields.find(f => f.id === 'local_tag').label, 'Метка');
         assert.equal(s.fields.find(f => f.id === 'client').target, '/ORGANIZATIONS/MY_ORG/DATA/CATALOGS/CLIENTS',
-            'ссылка на справочник разрешена в локальный класс внутри $base');
-        assert.equal(s.postings.length, 1, 'правила проводок унаследованы по Ancestor');
+            'ссылка на справочник разрешена в локальный класс внутри $organization по ancestor');
+        assert.equal(s.postings.length, 1, 'правила проводок унаследованы через $folder ancestor');
     });
 
     it('настраиваемый авто-нумератор операций (NUMERATOR): автоприсвоение номера и обнуление с началом нового года', async () => {

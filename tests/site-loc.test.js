@@ -4,14 +4,14 @@ import { structureKind, isStructureNode, STRUCTURE_TYPES, parseSiteHash, buildSi
 
 describe('site-loc: узлы оргструктуры', () => {
     it('вид узла по типу', () => {
-        assert.equal(structureKind('$base'), 'org');
+        assert.equal(structureKind('$organization'), 'org');
         assert.equal(structureKind('$structure'), 'unit');
         assert.equal(structureKind('$user'), '', 'кабинет — не узел структуры');
         assert.equal(structureKind('$class'), '', 'данные — не узел структуры');
     });
 
     it('узлы структуры в навигации', () => {
-        assert.deepEqual([...STRUCTURE_TYPES], ['$structure', '$base']);
+        assert.deepEqual([...STRUCTURE_TYPES], ['$structure', '$organization']);
         assert.equal(isStructureNode({ type: '$structure' }), true);
         assert.equal(isStructureNode({ type: '$server' }), false, 'корень WORK — не дочерний узел');
         assert.equal(isStructureNode(null), false);

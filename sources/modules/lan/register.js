@@ -32,17 +32,17 @@ export async function register(args, ctx) {
         throw new Error('Укажите URL публикации 1С: /имяБазы/odata/standard.odata/');
     const id = safeNodeName(args.name || found.label || found.host);
     if (!id || /^[$#.]/.test(id)) throw new Error('Недопустимое имя сервиса');
-    const services = await WORK.get_item('/SERVICES');
-    if (!services) throw new Error('Нет /SERVICES');
-    let root = await services.get_item('LAN');
+    const modulesRoot = await WORK.get_item('/MODULES');
+    if (!modulesRoot) throw new Error('Нет /MODULES');
+    let root = await modulesRoot.get_item('LAN');
     const params = { session: ctx.session, role: 'BOSS' };
     if (!root) {
-        await services.create({ ...params, id: 'LAN', type: '$service', post: 'export default { label: "Локальная сеть", enabled: true }' });
-        services.reset();
-        root = await services.get_item('LAN');
+        await modulesRoot.create({ ...params, id: 'LAN', type: '$domain', post: 'export default { label: "Локальная сеть" }' });
+        modulesRoot.reset();
+        root = await modulesRoot.get_item('LAN');
     }
     if (await root.get_item(id)) throw new Error('Сервис с таким именем уже существует');
-    await root.create({ ...params, id, type: '$service', post: serviceSource({
+    await root.create({ ...params, id, type: '$module', post: serviceSource({
         label: args.name || found.label, lanKind: kind, endpoint: url.href, host: found.host, port: found.port,
         enabled: true, capabilities: ['lan', kind], '#security': {},
     }) });

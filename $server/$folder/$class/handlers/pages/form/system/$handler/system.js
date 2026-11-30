@@ -1,15 +1,3 @@
-import staffProto from './tabs/staff.js';
-import modulesProto from './tabs/modules.js';
-import messengersProto from './tabs/messengers.js';
-import databaseProto from './tabs/database.js';
-import licenseProto from './tabs/license.js';
-import agentProto from './tabs/agent.js';
-import aiRootProto from './tabs/ai-root.js';
-import aiProviderProto from './tabs/ai-provider.js';
-import aiLocalProto from './tabs/ai-local.js';
-import aiModelProto from './tabs/ai-model.js';
-import './tabs/mcp.js';
-
 function cloneProto(raw) {
     const proto = Object.defineProperties(
         Object.create(Object.getPrototypeOf(raw)),
@@ -22,27 +10,17 @@ function cloneProto(raw) {
     return proto;
 }
 
-function regTab(tag, raw) {
+async function regTab(tag, raw) {
     if (!customElements.get(tag) && !ODA.telemetry?.[tag]) {
         const proto = cloneProto(raw);
         proto.is = tag;
-        ODA(proto);
+        await ODA(proto);
     }
+    await ODA.waitReg?.(tag);
 }
 
-regTab('system-tab-staff', staffProto);
-regTab('system-tab-modules', modulesProto);
-regTab('system-tab-messengers', messengersProto);
-regTab('system-tab-database', databaseProto);
-regTab('system-tab-license', licenseProto);
-regTab('system-tab-agent', agentProto);
-regTab('system-tab-ai-root', aiRootProto);
-regTab('system-tab-ai-provider', aiProviderProto);
-regTab('system-tab-ai-local', aiLocalProto);
-regTab('system-tab-ai-model', aiModelProto);
-
 export default {
-    imports: 'oda//icon, oda//button, ~/lib//editor-form, ~/lib//tree.js',
+    imports: 'oda//icon, oda//button',
     template: /* html */`
         <style>
             :host {
@@ -102,26 +80,6 @@ export default {
                 min-height: 0;
                 overflow: hidden;
             }
-            .req-wrap {
-                @apply --vertical;
-                @apply --flex;
-                overflow: hidden;
-            }
-            .req-bar {
-                @apply --horizontal;
-                align-items: center;
-                justify-content: space-between;
-                flex-wrap: wrap;
-                gap: 10px;
-                padding: 10px 16px;
-                border-bottom: 1px solid var(--subtle-border, var(--border-color));
-                background: var(--content-background);
-                flex-shrink: 0;
-            }
-            .req-status {
-                font-size: 12.5px;
-                color: var(--muted-color);
-            }
             @media (max-width: 768px) {
                 :host {
                     flex-direction: column;
@@ -150,9 +108,6 @@ export default {
                     flex-shrink: 0;
                     padding: 7px 11px;
                 }
-                .req-bar {
-                    padding: 8px 12px;
-                }
             }
         </style>
 
@@ -160,71 +115,49 @@ export default {
             Раздел «Система» доступен только руководителю подразделения (BOSS).
         </div>
 
-        <nav ~if="!isBossDenied" class="sys-sidebar" aria-label="Разделы системы">
-            <button type="button" class="sys-tab" ~for="mainTabs"
-                ~class="{ active: currentTabId === $for.item.id }"
-                @tap="selectTab($for.item.id)">
-                <oda-icon :icon="$for.item.icon" icon-size="16"></oda-icon>
-                <span>{{$for.item.label}}</span>
-            </button>
+        <nav ~if="!isBossDenied && tabs.length" class="sys-sidebar" aria-label="Разделы системы">
+            <div ~for="mainTabs" style="display:contents;">
+                <button type="button" class="sys-tab"
+                    ~class="{ active: currentTabId === $for.item.id }"
+                    @tap="selectTab($for.item.id)">
+                    <oda-icon :icon="$for.item.icon" icon-size="16"></oda-icon>
+                    <span>{{$for.item.label}}</span>
+                </button>
+            </div>
             <div class="sys-sep" ~if="mainTabs.length && infraTabs.length"></div>
-            <button type="button" class="sys-tab" ~for="infraTabs"
-                ~class="{ active: currentTabId === $for.item.id }"
-                @tap="selectTab($for.item.id)">
-                <oda-icon :icon="$for.item.icon" icon-size="16"></oda-icon>
-                <span>{{$for.item.label}}</span>
-            </button>
+            <div ~for="infraTabs" style="display:contents;">
+                <button type="button" class="sys-tab"
+                    ~class="{ active: currentTabId === $for.item.id }"
+                    @tap="selectTab($for.item.id)">
+                    <oda-icon :icon="$for.item.icon" icon-size="16"></oda-icon>
+                    <span>{{$for.item.label}}</span>
+                </button>
+            </div>
         </nav>
 
-        <div ~if="!isBossDenied" class="sys-body">
-            <div ~if="currentTabId === 'requisites'" class="req-wrap">
-                <div class="req-bar">
-                    <span style="font-weight:700;font-size:14px;">Реквизиты и свойства</span>
-                    <div class="horizontal" style="gap:8px;align-items:center;">
-                        <span ~if="reqStatus" class="req-status">{{reqStatus}}</span>
-                        <oda-button ~if="dataAccessNode" icon="icons:save" info-invert @tap="saveRequisites()">Сохранить</oda-button>
-                    </div>
-                </div>
-                <item-editor-form ~if="dataAccessNode" flex :data-access-node="dataAccessNode"></item-editor-form>
-                <div ~if="!dataAccessNode" style="padding:20px;color:var(--muted-color);">Для этого узла статические поля не объявлены.</div>
-            </div>
-
-            <user-profile ~if="currentTabId === 'profile'" flex></user-profile>
-            <system-tab-ai-root ~if="currentTabId === 'ai' && aiMode === 'root'" flex :$item="$item"></system-tab-ai-root>
-            <system-tab-ai-local ~if="currentTabId === 'ai' && aiMode === 'local'" flex :$item="$item"></system-tab-ai-local>
-            <system-tab-ai-provider ~if="currentTabId === 'ai' && aiMode === 'provider'" flex :$item="$item"></system-tab-ai-provider>
-            <system-tab-ai-model ~if="currentTabId === 'ai' && aiMode === 'model'" flex :$item="$item"></system-tab-ai-model>
-            <work-mcp-manager ~if="currentTabId === 'mcp'" flex :$item="$item"></work-mcp-manager>
-            <system-tab-staff ~if="currentTabId === 'staff'" flex :$item="$item" :focused-trail="pendingPlace"></system-tab-staff>
-            <system-tab-modules ~if="currentTabId === 'modules'" flex :$item="$item"></system-tab-modules>
-            <item-tree ~if="currentTabId === 'files'" flex :$item="storageFolder" show-size hide-system items-selector="entries" hide-tops="1" hide-roots="1"></item-tree>
-            <system-tab-messengers ~if="currentTabId === 'messengers'" flex :$item="$item"></system-tab-messengers>
-            <system-tab-database ~if="currentTabId === 'database'" flex :$item="$item"></system-tab-database>
-            <system-tab-license ~if="currentTabId === 'license'" flex :$item="$item"></system-tab-license>
-            <system-tab-agent ~if="currentTabId === 'agent'" flex :$item="$item"></system-tab-agent>
-        </div>
+        <div ~if="!isBossDenied" class="sys-body" id="tabBody"></div>
     `,
     activeTab: '',
     pendingPlace: '',
-    hasStaticFields: false,
     isBossDenied: false,
-    dataAccessNode: null,
-    requisitesBody: null,
-    reqStatus: '',
+    tabs: [],
     $item: {
         $def: null,
         set(n) {
-            if (n) {
-                this._checkBoss(n);
-                this._syncRequisites(n);
-            }
+            if (n)
+                this._onItemChange(n);
         }
     },
     async attached() {
-        if (this.$item) {
-            await this._checkBoss(this.$item);
-            await this._syncRequisites(this.$item);
-        }
+        if (this.$item)
+            await this._onItemChange(this.$item);
+    },
+    async _onItemChange(item) {
+        await this._checkBoss(item);
+        if (this.isBossDenied)
+            return;
+        await this._loadTabs(item);
+        await this._mountActiveTab();
     },
     async _checkBoss(item) {
         try {
@@ -239,105 +172,130 @@ export default {
             this.isBossDenied = true;
         }
     },
-    get storageFolder() {
-        return this.$item?.storage_folder;
-    },
-    get _itemNormPath() {
-        return String(this.$item?.path || this.$item?.short || '').replace(/\/+$/, '') || '/';
-    },
-    get aiMode() {
-        const t = this.$item?.type;
-        const p = this._itemNormPath;
-        if (t === '$ai')
-            return p === '/MODELS' ? 'root' : 'model';
-        if (t === '$provider') {
-            const proto = String(this.$item?.protocol || this.$item?.DATA?.protocol || '').toLowerCase();
-            if (p === '/MODELS/Local' || p.startsWith('/MODELS/Local/') || p === '/MODELS/Halogen' || p.startsWith('/MODELS/Halogen/') || proto === 'local' || proto === 'halogen')
-                return 'local';
-            return 'provider';
+    async _loadTabs(item) {
+        const seq = (this._loadSeq = (this._loadSeq || 0) + 1);
+        try {
+            const role = this.$form?.activeRole || 'BOSS';
+            const root = typeof item?.fetch === 'function'
+                ? await item.fetch('handlers', { path: '/pages/form/system/$handler/tabs', role }).catch(() => null)
+                : null;
+            if (seq !== this._loadSeq)
+                return;
+            const raw = Array.isArray(root?.items) ? root.items : [];
+            const visible = raw.filter(t => t && (t.type === '$handler' || !t.type) && t.usable !== false && t.allowUse !== false);
+            visible.sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
+            const handlers = new Map();
+            const list = [];
+            for (const t of visible) {
+                const d = t?.DATA || t || {};
+                const id = String(t?.id || d.id || '');
+                if (!id)
+                    continue;
+                handlers.set(id, t);
+                list.push({
+                    id,
+                    label: String(d.label || (typeof t?.label === 'string' ? t.label : '') || id),
+                    icon: String(d.icon || (typeof t?.icon === 'string' ? t.icon : '') || 'icons:settings'),
+                    group: String(d.group || (typeof t?.group === 'string' ? t.group : '') || 'main'),
+                    tag: String(d.tag || (typeof t?.tag === 'string' ? t.tag : '') || ('system-tab-' + id)),
+                    importUrl: typeof t?.importView === 'function'
+                        ? ''
+                        : String(d.importUrl || (typeof t?.importUrl === 'string' ? t.importUrl : '') || ''),
+                });
+            }
+            this._tabHandlers = handlers;
+            this.tabs = list;
         }
-        return '';
-    },
-    get isOrgGroup() {
-        const t = this.$item?.type;
-        return t === '$server' || t === '$base' || t === '$project' || t === '$structure' || t === '$user';
-    },
-    get isServiceNode() {
-        const t = this.$item?.type;
-        const p = this._itemNormPath;
-        return t === '$service' || p === '/SERVICES' || p.startsWith('/SERVICES/');
+        catch {
+            if (seq === this._loadSeq)
+                this.tabs = [];
+        }
     },
     get mainTabs() {
-        const t = this.$item?.type;
-        const tabs = [];
-        if (this.aiMode) {
-            tabs.push({ id: 'ai', label: 'Модели ИИ', icon: 'carbon:chip' });
-            if (this.hasStaticFields)
-                tabs.push({ id: 'requisites', label: 'Реквизиты', icon: 'editor:mode-edit' });
-            tabs.push({ id: 'files', label: 'Файлы', icon: 'fontawesome:r-folder-open' });
-            return tabs;
-        }
-        if (this.isServiceNode) {
-            tabs.push({ id: 'mcp', label: 'Сервисы и MCP', icon: 'carbon:plug' });
-            if (this.hasStaticFields)
-                tabs.push({ id: 'requisites', label: 'Реквизиты', icon: 'editor:mode-edit' });
-            tabs.push({ id: 'files', label: 'Файлы', icon: 'fontawesome:r-folder-open' });
-            return tabs;
-        }
-        if (t === '$module') {
-            tabs.push({ id: 'modules', label: 'Классы', icon: 'odant:module' });
-            if (this.hasStaticFields)
-                tabs.push({ id: 'requisites', label: 'Реквизиты', icon: 'editor:mode-edit' });
-            tabs.push({ id: 'files', label: 'Файлы', icon: 'fontawesome:r-folder-open' });
-            return tabs;
-        }
-        if (this.hasStaticFields)
-            tabs.push({ id: 'requisites', label: 'Реквизиты', icon: 'editor:mode-edit' });
-        if (this.isOrgGroup) {
-            if (t === '$user')
-                tabs.push({ id: 'profile', label: 'Профиль и токены', icon: 'icons:account-circle' });
-            tabs.push({ id: 'staff', label: 'Пользователи', icon: 'icons:supervisor-account' });
-            if (t === '$base' || t === '$project')
-                tabs.push({ id: 'modules', label: 'Классы и модули', icon: 'odant:module' });
-        }
-        tabs.push({ id: 'files', label: 'Файлы', icon: 'fontawesome:r-folder-open' });
-        return tabs;
+        return (this.tabs || []).filter(t => t.group !== 'infra');
     },
     get infraTabs() {
-        const t = this.$item?.type;
-        const tabs = [];
-        if (this.isOrgGroup) {
-            if (t !== '$user')
-                tabs.push({ id: 'messengers', label: 'Мессенджеры', icon: 'communication:phonelink-ring' });
-            if (t !== '$user')
-                tabs.push({ id: 'agent', label: 'Агент и правила', icon: 'bootstrap:robot' });
-            if (t === '$server' || t === '$base' || t === '$project')
-                tabs.push({ id: 'database', label: 'База данных', icon: 'carbon:data-base' });
-            if (t === '$server')
-                tabs.push({ id: 'license', label: 'Лицензия', icon: 'carbon:certificate' });
-            return tabs;
-        }
-        if (t && t !== '$module' && t !== '$user')
-            tabs.push({ id: 'agent', label: 'Агент и правила', icon: 'bootstrap:robot' });
-        return tabs;
+        return (this.tabs || []).filter(t => t.group === 'infra');
     },
-    get availableTabs() {
-        return [...this.mainTabs, ...this.infraTabs];
+    get currentTab() {
+        const list = this.tabs || [];
+        return list.find(t => t.id === this.activeTab) || list[0] || null;
     },
     get currentTabId() {
-        const tabs = this.availableTabs;
-        if (tabs.some(t => t.id === this.activeTab))
-            return this.activeTab;
-        return tabs[0]?.id || 'files';
+        return this.currentTab?.id || '';
     },
-    selectTab(id) {
+    async selectTab(id) {
         this.activeTab = id;
-        if (id === 'profile' && !customElements.get('user-profile'))
-            import('/sources/modules/user-profile/user-profile.js').catch(() => {});
+        await this._mountActiveTab();
+    },
+    async _mountActiveTab() {
+        const tab = this.currentTab;
+        if (!tab || !this.$item || this.isBossDenied)
+            return;
+        const seq = (this._mountSeq = (this._mountSeq || 0) + 1);
+        let body = this.$('#tabBody');
+        for (let i = 0; !body && i < 10; i++) {
+            await new Promise(r => setTimeout(r, 15));
+            body = this.$('#tabBody');
+        }
+        if (!body || seq !== this._mountSeq)
+            return;
+
+        const tag = tab.tag;
+        const handler = this._tabHandlers?.get(tab.id) || null;
+        if (!customElements.get(tag)) {
+            if (typeof handler?.importView === 'function')
+                await handler.importView(tag);
+            else if (tab.importUrl) {
+                const mod = await import(tab.importUrl);
+                if (mod?.default)
+                    await regTab(tag, mod.default);
+            }
+            await ODA.waitReg?.(tag);
+            if (seq !== this._mountSeq || this.currentTab?.id !== tab.id)
+                return;
+        }
+        if (!customElements.get(tag)) {
+            console.error(`[form/system] вкладка '${tab.id}' не зарегистрирована как <${tag}>`);
+            return;
+        }
+
+        this._tabControls ??= {};
+        const key = `${tab.id}::${tag}`;
+        let el = this._tabControls[key];
+        let isNew = false;
+        if (!el) {
+            isNew = true;
+            const props = { $item: this.$item, $handler: handler };
+            if (this.pendingPlace)
+                props.focusedTrail = this.pendingPlace;
+            el = ODA.createComponent(tag, props);
+            el.setAttribute('flex', '');
+            el.style.flex = '1';
+            this._tabControls[key] = el;
+        }
+        if (!el.isConnected || el.parentElement !== body)
+            body.appendChild(el);
+        for (const ch of [...body.children]) {
+            const active = ch === el;
+            ch.hidden = !active;
+            ch.style.display = active ? '' : 'none';
+        }
+        if (!isNew) {
+            el.$handler = handler;
+            el.$item = this.$item;
+            if (this.pendingPlace && 'focusedTrail' in el)
+                el.focusedTrail = this.pendingPlace;
+        }
     },
     async applyNav(nav = {}) {
-        if (nav.place)
+        if (nav.place) {
             this.pendingPlace = String(nav.place);
+            for (const el of Object.values(this._tabControls || {})) {
+                if (el && 'focusedTrail' in el)
+                    el.focusedTrail = this.pendingPlace;
+            }
+        }
         if (nav.tab) {
             if (nav.tab === 'search' && this.$item && typeof window?.execute === 'function') {
                 window.execute(this.$item, { view: 'search', ...(nav.q ? { q: nav.q } : {}) });
@@ -345,40 +303,7 @@ export default {
             }
             const tabMap = { folder: 'files', editor: 'requisites', provider: 'ai', trainer: 'ai', mcp: 'mcp' };
             const tabId = tabMap[nav.tab] || String(nav.tab);
-            this.selectTab(tabId);
+            await this.selectTab(tabId);
         }
     },
-    async _syncRequisites(item) {
-        this.reqStatus = '';
-        this.dataAccessNode = null;
-        this.requisitesBody = null;
-        try {
-            const md = await item.METADATA;
-            const raw = md?.STATIC?.length ? md.STATIC : md?.FIELDS;
-            const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.fields) ? raw.fields : []);
-            this.hasStaticFields = list.length > 0;
-            if (!this.hasStaticFields)
-                return;
-            const node = await item.dataAccessRoot;
-            this.dataAccessNode = node?.children?.find(n => n.field.id === 'STATIC')
-                || node?.children?.find(n => n.field.id === 'FIELDS')
-                || null;
-            this.requisitesBody = node ? await node.getDataRoot() : null;
-        }
-        catch {
-            this.hasStaticFields = false;
-        }
-    },
-    async saveRequisites() {
-        if (!this.$item?.save || !this.requisitesBody)
-            return;
-        this.reqStatus = 'Сохранение…';
-        try {
-            await this.$item.save(this.requisitesBody);
-            this.reqStatus = 'Сохранено';
-        }
-        catch (e) {
-            this.reqStatus = String(e?.message || e);
-        }
-    },
-}
+};

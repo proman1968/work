@@ -23,13 +23,33 @@ export class $handler extends $class {
     async _roleAllowed(params = {}) {
         await this.init;
         const allowed = this.DATA?.roles;
+        const allowExternal = this.DATA?.allowExternal !== false;
+        const ctx = (params.$context instanceof FS.$folder) ? params.$context : await this.$context;
+
+        if (!allowExternal && ctx && ('declared_roles' in ctx || typeof ctx._declaredRolesSync === 'function')) {
+            await ctx.init?.catch?.(() => {});
+            const declared = typeof ctx._declaredRolesSync === 'function'
+                ? ctx._declaredRolesSync()
+                : await Promise.resolve(ctx.declared_roles).catch(() => ({}));
+            if (params.role) {
+                if (declared[params.role]?.external)
+                    return false;
+            }
+            else if (!DEV_MODE && params.session && typeof ctx.roles === 'function') {
+                const myRoles = await ctx.roles(params).catch(() => []);
+                const uid = $class.resolveUid(params);
+                const selfOwned = Boolean(ctx.id && ctx.id === uid);
+                if (!selfOwned && !myRoles.some(r => r === 'BOSS' || !declared[r]?.external))
+                    return false;
+            }
+        }
+
         if (!Array.isArray(allowed) || !allowed.length)
             return true;
         if (params.role)
             return allowed.includes(params.role);
         if (DEV_MODE)
             return true;
-        const ctx = (params.$context instanceof FS.$folder) ? params.$context : await this.$context;
         if (ctx && typeof ctx.roles === 'function' && params.session) {
             const myRoles = await ctx.roles(params).catch(() => []);
             if (myRoles.some(r => allowed.includes(r)))
@@ -116,6 +136,12 @@ export class $handler extends $class {
         data.hasSettings = Boolean(this.DATA?.hasSettings || typeof this.DATA?.showSettings === 'function');
         if (this.DATA?.order != null)
             data.order = this.DATA.order;
+        if (this.DATA?.group)
+            data.group = this.DATA.group;
+        if (this.DATA?.tag)
+            data.tag = this.DATA.tag;
+        if (this.DATA?.isModuleSelf != null)
+            data.isModuleSelf = Boolean(this.DATA.isModuleSelf);
         return data;
     }
     async canSee(item, params = {}) {

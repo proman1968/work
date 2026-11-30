@@ -14,10 +14,10 @@ globalThis.WORK = {};
 await import('../$server/$folder/lib/class-picker/class-picker.js');
 const objects = (await import('../$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js')).default;
 const objectsMeta = (await import('../$server/$folder/$class/handlers/pages/form/objects/$handler/class.js')).default;
-const postings = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/postings/$handler/postings.js')).default;
-const journal = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$register/handlers/pages/form/journal/$handler/journal.js')).default;
-const sheet = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$register/handlers/pages/form/sheet/$handler/sheet.js')).default;
-const virtual = (await import('../MODULES/Register/CATALOGS/$catalog/$folder/$class/$virtual/handlers/pages/form/virtual/$handler/virtual.js')).default;
+const postings = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js')).default;
+const journal = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/journal/$handler/journal.js')).default;
+const sheet = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/sheet.js')).default;
+const virtual = (await import('../MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/virtual.js')).default;
 await import('../oda/components/inputs/link/link.js');
 
 function host(proto, calls, extra = {}) {
@@ -987,7 +987,7 @@ describe('ОСВ (form/sheet)', () => {
     });
 
     it('название представления «Обороты», блокировка нижних сервисов (нет выбора / нет проводок / нет аналитик) и dblclick в Анализ или Обороты', async () => {
-        const sheetMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$register/handlers/pages/form/sheet/$handler/class.js')).default;
+        const sheetMeta = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js')).default;
         assert.equal(sheetMeta.label, 'Обороты');
 
         const opened = [];
@@ -1294,11 +1294,11 @@ describe('архитектура представлений формы (VIEW п�
     });
 
     it('$handler Счетов (turnovers, analysis, postings) объявлены как сервисные представления с порядком 1..3', async () => {
-        const turnoversMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/turnovers/$handler/class.js')).default;
-        const analysisMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/analysis/$handler/class.js')).default;
-        const postingsMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/postings/$handler/class.js')).default;
-        const turnoversView = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/turnovers/$handler/turnovers.js')).default;
-        const analysisView = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$account/handlers/pages/form/analysis/$handler/analysis.js')).default;
+        const turnoversMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/turnovers/$handler/class.js')).default;
+        const analysisMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/analysis/$handler/class.js')).default;
+        const postingsMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default;
+        const turnoversView = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/turnovers/$handler/turnovers.js')).default;
+        const analysisView = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/analysis/$handler/analysis.js')).default;
 
         assert.equal(turnoversMeta.label, 'Обороты');
         assert.equal(turnoversMeta.service, true);
@@ -1315,7 +1315,7 @@ describe('архитектура представлений формы (VIEW п�
         assert.equal(postingsMeta.order, 3);
     });
 
-    it('фильтрация списка VIEW (handlers //form) строго соответствует роли (BOSS / USER)', async () => {
+    it('фильтрация списка VIEW (handlers //form) строго соответствует роли (BOSS / прикладная роль / external)', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
         const prevWork = globalThis.WORK;
@@ -1334,14 +1334,14 @@ describe('архитектура представлений формы (VIEW п�
             };
 
             assert.deepEqual(await viewsOf(reg, 'BOSS'), ['journal', 'sheet', 'system'], 'Журнал проводок: у BOSS отчёты и Система (без отдельного folder)');
-            assert.deepEqual(await viewsOf(reg, 'USER'), ['journal', 'sheet'], 'Журнал проводок: у USER рабочие виды без Системы');
+            assert.deepEqual(await viewsOf(reg, 'head/manager'), ['journal', 'sheet'], 'Журнал проводок: у прикладной роли рабочие виды без Системы');
 
             assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки и Система (без отдельных editor и folder)');
-            assert.deepEqual(await viewsOf(acc, 'USER'), ['turnovers', 'analysis', 'postings'], 'Счёт: у USER Обороты, Анализ, Проводки');
+            assert.deepEqual(await viewsOf(acc, 'head/manager'), ['turnovers', 'analysis', 'postings'], 'Счёт: у прикладной роли Обороты, Анализ, Проводки');
 
             const modNode = await WORK.get_item('/MODULES/Register');
             assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['system'], 'Модуль: у BOSS единое представление Система');
-            assert.deepEqual(await viewsOf(modNode, 'USER'), [], 'Модуль: для USER Система недоступна');
+            assert.deepEqual(await viewsOf(modNode, 'head/manager'), [], 'Модуль: для не-BOSS Система недоступна');
 
             const accBossRoot = await acc.handlers({ path: '//form', role: 'BOSS' });
             const serviceIds = (accBossRoot?.items || [])
@@ -1351,8 +1351,21 @@ describe('архитектура представлений формы (VIEW п�
             assert.deepEqual(serviceIds, ['turnovers', 'analysis', 'postings'], 'сервисные $handler счёта для подвала формы');
 
             assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'calendar', 'email', 'search', 'system'], 'Подразделение: у BOSS 5 представлений формы $structure (включая Поиск и Систему)');
-            assert.deepEqual(await viewsOf(sales, 'USER'), ['chat', 'calendar', 'email', 'search'], 'Подразделение: у USER 4 рабочих представления формы');
-            assert.deepEqual(await viewsOf(sales, 'CLIENT'), ['chat'], 'Подразделение: у внешнего CLIENT в форме только диалог');
+            assert.deepEqual(await viewsOf(sales, 'head/manager'), ['chat', 'calendar', 'email', 'search'], 'Подразделение: у внутренней должности 4 рабочих представления формы');
+
+            // Проверяем ограничение для внешней роли (external: true) через _declaredRolesSync
+            await sales.init;
+            const origDeclared = sales._declaredRolesSync;
+            sales._declaredRolesSync = () => ({ ...origDeclared.call(sales), buyers: { id: 'buyers', label: 'Клиенты', external: true } });
+            try {
+                assert.deepEqual(await viewsOf(sales, 'buyers'), ['chat'], 'Подразделение: у внешней роли (external: true) в форме только диалог');
+                const pClient = await sales.handlers({ path: '/pages', role: 'buyers' });
+                const clientPages = (pClient?.items || []).filter(i => i.type === '$handler' && i.usable !== false).map(i => i.id);
+                assert.ok(clientPages.includes('data'), `У подразделения для внешней роли доступна страница навигатора pages/data (получено: ${clientPages.join(', ')})`);
+            }
+            finally {
+                sales._declaredRolesSync = origDeclared;
+            }
 
             const fsSync = await import('node:fs');
             const pathMod = await import('node:path');
@@ -1366,7 +1379,7 @@ describe('архитектура представлений формы (VIEW п�
                     .filter(i => i.type === '$handler' && i.usable !== false)
                     .map(i => i.id);
             };
-            for (const r of ['BOSS', 'USER', 'CLIENT']) {
+            for (const r of ['BOSS', 'head/manager']) {
                 const pIds = await pagesOf(sales, r);
                 assert.ok(pIds.includes('data'), `У подразделения для ${r} доступна отдельная страница навигатора pages/data (получено: ${pIds.join(', ')})`);
             }

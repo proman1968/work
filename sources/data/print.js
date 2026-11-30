@@ -16,8 +16,8 @@
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { getClass, ancestors, classesOfType } from './classes.js';
-import { classSchema, findAncestor, classBasePath } from './schema.js';
+import { getClass, classesOfType } from './classes.js';
+import { classSchema, classBasePath } from './schema.js';
 import { readObject } from './objects.js';
 import { normValue } from './posting.js';
 import { compile, round, toNumber } from './expr.js';
@@ -33,45 +33,19 @@ const num = v => toNumber(v, msg => { throw new DataError(msg); });
 
 /* ---------- шаблоны класса ---------- */
 
-const SEMANTIC_PRINT_ANCESTORS = {
-    'Платёжное поручение': '/MODULES/Register/OPERATIONS/Платежи с расчётного счёта',
-    'Списание со счёта': '/MODULES/Register/OPERATIONS/Платежи с расчётного счёта',
-    'Банковский ордер': '/MODULES/Register/OPERATIONS/Платежи с расчётного счёта',
-    'Инкассовые поручения': '/MODULES/Register/OPERATIONS/Платежи с расчётного счёта',
-    'Счета': '/MODULES/Register/OPERATIONS/Реализация/Покупателю',
-    'Расходные накладные': '/MODULES/Register/OPERATIONS/Реализация/Покупателю',
-};
-
-/** Файлы шаблонов класса по цепочке предков: имя → { name, file, source (путь класса), label }. */
+/** Файлы шаблонов класса по слоям наследования: имя → { name, file, source (путь класса), label }. */
 export async function printTemplates(db, root, ref) {
-    const cls = getClass(db, ref);
-    if (!cls)
+    const schema = classSchema(db, ref);
+    if (!schema)
         throw new DataError(`класс ${ref} не найден`);
-    const chain = ancestors(db, cls.cid);
-    const layers = [];
-    for (const c of chain) {
-        const anc = findAncestor(db, c);
-        if (anc) {
-            for (const ac of ancestors(db, anc.cid)) {
-                if (!layers.some(x => x.cid === ac.cid))
-                    layers.push(ac);
-            }
-        }
-        const leafName = String(c.path || '').split('/').filter(Boolean).pop() || '';
-        const semPath = SEMANTIC_PRINT_ANCESTORS[leafName];
-        if (semPath) {
-            const semCls = getClass(db, semPath) || { cid: semPath, path: semPath, type: '$operation' };
-            if (!layers.some(x => x.path === semCls.path))
-                layers.push(semCls);
-        }
-    }
-    for (const c of chain) {
-        if (!layers.some(x => x.cid === c.cid))
-            layers.push(c);
-    }
     const found = new Map();
-    for (const c of layers) {
-        const dir = path.join(root, ...c.path.split('/').filter(Boolean), c.type, 'print');
+    for (const layer of schema.layers || []) {
+        const segs = layer.path === '/'
+            ? [layer.type]
+            : [...String(layer.path || '').split('/').filter(Boolean), layer.type];
+        const dir = layer.branchKey
+            ? path.join(root, ...segs, '$folder', ...layer.branchKey.split('/'), 'print')
+            : path.join(root, ...segs, 'print');
         let names = [];
         try {
             names = (await fsp.readdir(dir)).filter(n => n.toLowerCase().endsWith(EXT));
@@ -82,7 +56,7 @@ export async function printTemplates(db, root, ref) {
         }
         for (const file of names.sort()) {
             const name = file.slice(0, -EXT.length);
-            found.set(name, { name, file: path.join(dir, file), source: c.path });
+            found.set(name, { name, file: path.join(dir, file), source: layer.path });
         }
     }
     const out = [];
@@ -311,12 +285,12 @@ function partyOf(body, out, objs) {
     };
 }
 
-/** Реквизиты организации: название и значения из class.js корня `$base` (ИНН, КПП, адрес, банк …). */
+/** Реквизиты организации: название и значения из class.js корня `$organization` (ИНН, КПП, адрес, банк …). */
 const ORG_FIELDS = ['full_name', 'inn', 'kpp', 'ogrn', 'okpo', 'okato', 'address', 'phone', 'email', 'director', 'chief_accountant', 'bank', 'bik', 'account', 'corr'];
 
 function orgOf(db, op = null) {
     const bp = (op?.cid && classBasePath(db, op.cid)) || (op?.unit && classBasePath(db, op.unit)) || '';
-    const root = (bp && getClass(db, bp)) ?? getClass(db, 'org') ?? classesOfType(db, '$base')[0] ?? classesOfType(db, '$project')[0];
+    const root = (bp && getClass(db, bp)) ?? getClass(db, 'org') ?? classesOfType(db, '$organization')[0] ?? classesOfType(db, '$project')[0];
     const own = root?.own ?? {};
     const org = { name: root?.label ?? '' };
     for (const k of ORG_FIELDS)

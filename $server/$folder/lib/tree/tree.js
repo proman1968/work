@@ -6,8 +6,8 @@ function rawItem(it) {
     return it?.[R]?.target || it;
 }
 
-const MAIN_TREE_ENV_TYPES = new Set(['$domain', '$structure', '$base', '$project', '$module', '$users', '$user', '$node', '$provider', '$ai', '$service']);
-const MAIN_TREE_LEAF_TYPES = new Set(['$project', '$module', '$user', '$ai', '$service']);
+const MAIN_TREE_ENV_TYPES = new Set(['$domain', '$structure', '$organization', '$project', '$module', '$users', '$user', '$node', '$provider', '$ai']);
+const MAIN_TREE_LEAF_TYPES = new Set(['$project', '$module', '$user', '$ai']);
 
 function isRootSectionNode(it) {
     const p = String(it?.path || it?.short || '').replace(/\/+$/, '');
@@ -33,25 +33,18 @@ function filterMainTreeItems(items, parent) {
         return items || [];
     if (parent.type === '$server')
         return items;
-    if (isRootSectionNode(parent)) {
-        const pPath = String(parent.path || parent.short || '');
-        if (pPath === '/SERVICES')
-            return items.filter(f => f && (MAIN_TREE_ENV_TYPES.has(f.type) || (f.type === '$folder' && !f.isType)));
+    if (isRootSectionNode(parent))
         return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
-    }
     if (isMainTreeLeaf(parent))
         return [];
     if (Array.isArray(parent.DATA?.mainTreeChildren)) {
         const allow = new Set(parent.DATA.mainTreeChildren);
         return items.filter(f => f && allow.has(f.type));
     }
-    if (parent.type === '$base' || parent.type === '$structure')
-        return items.filter(f => f && (f.type === '$structure' || f.type === '$base' || f.type === '$project'));
+    if (parent.type === '$organization' || parent.type === '$structure')
+        return items.filter(f => f && (f.type === '$structure' || f.type === '$organization' || f.type === '$project'));
     if (parent.type === '$provider')
         return items.filter(f => f?.type === '$ai');
-    const pPath = String(parent.path || '');
-    if (pPath === '/SERVICES' || pPath.startsWith('/SERVICES/'))
-        return items.filter(f => f && (f.type === '$service' || (f.type === '$folder' && !f.isType)));
     return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
 }
 
@@ -71,7 +64,7 @@ export function knownHasItems(it, pdp = {}) {
             return false;
         if (it.DATA?.mainTree === true && typeof it.DATA?.hasItems === 'boolean')
             return it.DATA.hasItems;
-        if (it.type === '$base' || it.type === '$structure')
+        if (it.type === '$organization' || it.type === '$structure')
             return undefined;
     }
     // __version — реактивная зависимость: после события changed флаг удаляется и пересчитывается по items
@@ -162,7 +155,7 @@ export default {
         hideFiles: false,
         onlyClasses: false, // только CORE.$class (site)
         onlyChatModels: false, // только языковые модели ($ai с поддержкой chat)
-        cleanStructure: false, // внутри $base/$structure/$project показывать только дочерние $structure (без MODULES, файлов и мест)
+        cleanStructure: false, // внутри $organization/$structure/$project показывать только дочерние $structure (без MODULES, файлов и мест)
         showPlaces: false, // показывать рабочие места (isPlace) в дереве; по умолчанию скрыты (перенесены в form/staff)
         execute: null,
     },
@@ -252,7 +245,7 @@ export default {
                 }
             }
             if (Array.isArray(parsed?.expanded)) {
-                const topDomains = new Set(['/', '/ORGANIZATIONS', '/PROJECTS', '/MODULES', '/MODELS', '/NODES', '/SERVICES', '/SYSTEM']);
+                const topDomains = new Set(['/', '/ORGANIZATIONS', '/PROJECTS', '/MODULES', '/MODELS', '/NODES', '/SYSTEM']);
                 for (const p of parsed.expanded) {
                     const s = String(p || '');
                     if (topDomains.has(s))
@@ -568,7 +561,7 @@ export default {
         let items = applyTreeFilters(await $item?.[this.itemsSelector], this);
         // тот же фильтр, что у узла (oda-tree-node.items): вне отладки неадмину корень показывает только классы —
         // иначе предзагрузка тянет @items скрытых узлов (node_modules, USERS, файлов корня)
-        if ($item?.type === '$server' && items instanceof Array && !WORK?.DEV_MODE && !(await $item.isAdmin))
+        if ($item?.type === '$server' && items instanceof Array && !WORK?.DEV_MODE && !(await $item.isBoss))
             items = items.filter(f => f instanceof CORE.$class);
         if (this.cleanStructure)
             items = filterMainTreeItems(items, $item);
@@ -808,7 +801,7 @@ ODA({is: 'oda-tree-node',
             return false;
         const t = it.type;
         const isNetServer = t === '$node' && it.id !== 'NODES';
-        return it instanceof CORE.$user || t === '$user' || t === '$base' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
+        return it instanceof CORE.$user || t === '$user' || t === '$organization' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
     },
     get isDepartmentNode() {
         return false;
@@ -826,7 +819,7 @@ ODA({is: 'oda-tree-node',
             return false;
         const t = it.type;
         // $server (корень WORK) и $project — тоже наследники $structure: на них показываем BOSS.
-        return t === '$base' || t === '$project' || t === '$structure' || t === '$server';
+        return t === '$organization' || t === '$project' || t === '$structure' || t === '$server';
     },
     get isModule() {
         const it = this.$item;
@@ -856,7 +849,7 @@ ODA({is: 'oda-tree-node',
             return false;
         this.$item.__version;
         const t = this.$item?.type;
-        if (t !== '$structure' && t !== '$base' && t !== '$project' && t !== '$server')
+        if (t !== '$structure' && t !== '$organization' && t !== '$project' && t !== '$server')
             return false;
         return !!this.$item?.DATA?.hasSecurity;
     },
@@ -1096,8 +1089,7 @@ ODA({is: 'oda-tree-node',
         return loadRaw().then(async raw => {
             let items = applyTreeFilters(raw, this.$pdp);
             if (this.$item?.type === '$server') {
-                //const allAdmins = await this.$item?.allAdmins;
-                if (!WORK?.DEV_MODE && !(await this.$item.isAdmin)) {
+                if (!WORK?.DEV_MODE && !(await this.$item.isBoss)) {
                     items = items.filter(f => f instanceof CORE.$class);
                 }
             }
@@ -1106,7 +1098,7 @@ ODA({is: 'oda-tree-node',
             }
             if (this.$pdp?.cleanStructure && this.$item?.path === '/USERS' && Array.isArray(items) && globalThis.WORK?.uid) {
                 try {
-                    const isAdm = Boolean(WORK?.DEV_MODE || await globalThis.WORK.isAdmin?.catch?.(() => false));
+                    const isAdm = Boolean(WORK?.DEV_MODE || await globalThis.WORK.isBoss?.catch?.(() => false));
                     if (!isAdm) {
                         const contacts = await globalThis.WORK.fetch('/', 'visible_contacts').catch(() => []);
                         if (Array.isArray(contacts)) {

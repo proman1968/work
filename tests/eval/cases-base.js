@@ -9,6 +9,6 @@ export const base = {
     [`USERS/${U.petrov}/$user/class.js`]: `export default { label: 'Петров Пётр' }`,
     [`USERS/${U.admin}/$user/class.js`]: `export default { label: 'Админ' }`,
     '$server/class.js': `export default { label: 'EVAL', '#security': { BOSS: ['${U.admin}'] } }`,
-    'ORG/$base/class.js': `export default { label: 'ООО Ромашка', '#security': { BOSS: ['${U.boss}'], USER: ['${U.user}', '${U.petrov}'] } }`,
-    'ORG/$base/readme.md': '# ООО Ромашка\nОтчёты кладутся в папку «Отчёты». Поручения — через ленту с получателями и сроком.',
+    'ORG/$organization/class.js': `export default { label: 'ООО Ромашка', '#security': { BOSS: ['${U.boss}'], USER: ['${U.user}', '${U.petrov}'] } }`,
+    'ORG/$organization/readme.md': '# ООО Ромашка\nОтчёты кладутся в папку «Отчёты». Поручения — через ленту с получателями и сроком.',
 };

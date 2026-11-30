@@ -23,14 +23,6 @@ import {
 const ACCESS_DENIED = 'Доступ запрещён';
 const REMOTE_SYNC_TTL_MS = 4_000;
 
-const MODULE_TYPE_FALLBACK = {
-    $register: '/MODULES/Register/REGISTER',
-    $account: '/MODULES/Register/REGISTER/$register/$folder/$class/$account',
-    $virtual: '/MODULES/Register/CATALOGS/$catalog/$folder/$class/$virtual',
-    $operation: '/MODULES/Register/OPERATIONS',
-    $catalog: '/MODULES/Register/CATALOGS',
-};
-
 export class $node extends $class {
     static sourceUrl = import.meta.url;
 
@@ -115,7 +107,7 @@ export class $node extends $class {
                     if (t === '$virtual') return 'virtual';
                     if (t === '$register') return 'sheet';
                     if (t === '$account') return 'postings';
-                    if (t === '$base' || t === '$structure') return 'chat';
+                    if (t === '$organization' || t === '$structure') return 'chat';
                     if (t === '$file') return 'file';
                 }
                 return undefined;
@@ -127,7 +119,7 @@ export class $node extends $class {
         if (this._isMountedRemote && this.type === '$file') {
             const dot = String(this.id || '').lastIndexOf('.');
             const ext = dot > 0 ? '$' + String(this.id).slice(dot + 1).toLowerCase() : '$file';
-            return this.constructor.type_chain[ext] ??= new AsyncPromise(async () => {
+            return this[R].cache.type_chain ??= new AsyncPromise(async () => {
                 let folder = await WORK.$folder.children;
                 folder = folder.find(f => f.id === '$file');
                 folder = await folder?.find_item(ext, item => item.id?.[0] === '$');
@@ -136,45 +128,22 @@ export class $node extends $class {
                 return folder.path.split('/').slice(3);
             });
         }
-        const type = this.type;
-        return this.constructor.type_chain[type] ??= new AsyncPromise(async () => {
-            const folder = await WORK.$folder.find_item(type, item => item.id?.[0] === '$' && item.id !== '$file');
-            if (!folder)
-                return ['$class', type];
-            return folder.path.split('/').slice(3);
+        return this[R].cache.type_chain ??= new AsyncPromise(async () => {
+            return $class.resolveTypeChain(this, this.type);
         });
     }
 
-    /** Для смонтированных элементов подставляем эталонный класс модуля в _tilde_layers, чтобы работали его формы. */
+    /** Для смонтированных элементов подставляем продолжаемый класс (ancestor) в _tilde_layers. */
     async _remotePeerMetaFolders() {
         if (!this._isMountedRemote)
             return [];
         const out = [];
-        const rp = String(this._remotePath || '');
-        const m = /^(?:\/ORGANIZATIONS\/[^/]+)?\/MODULES\/([^/]+)(\/.*)?$/.exec(rp);
-        if (m) {
-            const modPath = `/MODULES/${m[1]}${m[2] || ''}`;
+        const ancPath = typeof this.DATA?.ancestor === 'string' ? this.DATA.ancestor.trim() : '';
+        if (ancPath) {
             try {
-                const peer = await globalThis.WORK?.get_item(modPath);
-                if (peer) {
-                    for (let p = peer; p && p instanceof $class; p = p.$parent) {
-                        if (p.type === this.type && p.meta_folder)
-                            out.unshift(p.meta_folder);
-                        else if (p.meta_folder) {
-                            const decl = await p.meta_folder.get_item('$folder/$class/' + this.type).catch(() => null);
-                            if (decl)
-                                out.unshift(decl);
-                        }
-                    }
-                }
-            }
-            catch { /* ignore */ }
-        }
-        if (!out.length && MODULE_TYPE_FALLBACK[this.type]) {
-            try {
-                const fb = await globalThis.WORK?.get_item(MODULE_TYPE_FALLBACK[this.type]);
-                if (fb)
-                    out.push(fb.meta_folder || fb);
+                const peer = await globalThis.WORK?.get_item(ancPath);
+                if (peer)
+                    out.push(peer);
             }
             catch { /* ignore */ }
         }
@@ -505,7 +474,7 @@ export class $node extends $class {
 
     /** Добавить узел сети в реестр (/NODES). */
     async node_add(params = {}) {
-        await this.assertAccess(params, $class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         await this._assertRegistry();
         const { addNode } = await import('../modules/nodes/registry.js');
         return addNode(this, params);
@@ -520,7 +489,7 @@ export class $node extends $class {
 
     /** Обновить карточку узла (/NODES/<узел>): роли и выданные нашему серверу точки (grants). */
     async node_refresh(params = {}) {
-        await this.assertAccess(params, $class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         await this._assertNode();
         const { refreshNode } = await import('../modules/nodes/registry.js');
         return refreshNode(this, params);

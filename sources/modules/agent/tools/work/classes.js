@@ -2,18 +2,17 @@
  * Инструменты конструирования, анализа, переноса и удаления классов WORK:
  *   - update_class       — декларативная правка метаданных/полей/проводок/LAYOUT через штатные слои ($class.save)
  *   - inspect_class_tree — 5-уровневый аудит поддерева (типы, 3-осевое наследование, связи, work.db, ROLES) + simulate
- *   - move_class         — переименование/перенос класса с проверкой ALLOWED_CHILD_TYPES, ссылок и миграцией work.db
+ *   - move_class         — переименование/перенос класса с проверкой allowed_child_types, ссылок и миграцией work.db
  *   - delete_class       — безопасное удаление класса с блокировкой при наличии данных/зависимостей и dry_run
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { FS } from '../../../../server/index.js';
-import { ALLOWED_CHILD_TYPES } from '../../../../server/class/scaffold.js';
 import { safeNodeName } from '../../../../server/safe-node-name.js';
 import { dataStore, resolveBasePath, markClassesDirty } from '../../../../data/api.js';
 import { getClass, descendants, isLeaf, DATA_TYPES, STRUCTURE_TYPES, MODULE_TYPES } from '../../../../data/classes.js';
-import { classSchema, checkSchema, analyticSlots, findAncestor, classBasePath, FAMILY } from '../../../../data/schema.js';
+import { classSchema, checkSchema, analyticSlots, classBasePath, FAMILY } from '../../../../data/schema.js';
 import { tx } from '../../../../data/db.js';
 import { beforeWrite, recordWrite } from '../../undo.js';
 import { invalidateWorkCaches } from '../../../../host/watch.js';
@@ -23,7 +22,7 @@ import {
 } from './common.js';
 
 const ROOT_PROTECTED_CLASSES = new Set([
-    '/', '/$server', '/$server/$folder', '/ORGANIZATIONS', '/PROJECTS', '/MODULES', '/USERS', '/MODELS', '/SERVICES', '/NODES', '/DATA',
+    '/', '/$server', '/$server/$folder', '/ORGANIZATIONS', '/PROJECTS', '/MODULES', '/USERS', '/MODELS', '/NODES', '/DATA',
 ]);
 
 function isSystemTypifierPath(normPath) {
@@ -38,7 +37,7 @@ function assertClassScope(targetPath, ctx, actionLabel) {
     if (isSystemTypifierPath(norm)) {
         if (cone)
             throw new Error(`${actionLabel}: системные классы /$server изменяются с уровня WORK (BOSS), а не из организации «${cone[1]}»`);
-        if (ctx?.role && ctx.role !== 'BOSS' && ctx.role !== 'ADMIN')
+        if (ctx?.role && ctx.role !== 'BOSS')
             throw new Error(`${actionLabel}: системные классы /$server требуют роль BOSS`);
         return norm;
     }
@@ -230,17 +229,17 @@ function dbCountsForSubtree(db, cids, targetPath) {
     };
 }
 
-/** Определить разрешённых детей для контейнера в файловом дереве (с учётом ALLOWED_CHILD_TYPES). */
+/** Определить разрешённых детей для контейнера в файловом дереве (из ветки `$folder`). */
 async function allowedChildrenFor(item) {
     if (typeof item?.allowed_child_types === 'function' || item?.allowed_child_types) {
         try {
             const list = await item.allowed_child_types;
-            if (Array.isArray(list) && list.length)
+            if (Array.isArray(list))
                 return list;
         }
-        catch { /* fallback */ }
+        catch { /* ignore */ }
     }
-    return ALLOWED_CHILD_TYPES[item?.type] || [];
+    return [];
 }
 
 /** Рекурсивно обойти файловое поддерево классов на заданную глубину. */
@@ -263,7 +262,7 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
                 treeIssues.push(`${cls.path}: несколько метапапок (${dirs.join(', ')})`);
         }
 
-        // Проверка #security.ROLES на $structure / $base
+        // Проверка #security.ROLES на $structure / $organization
         const sec = cls.DATA?.['#security'];
         if (sec && Array.isArray(sec.ROLES)) {
             const roleIds = new Set();
@@ -284,10 +283,10 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
                         roleIssues.push(`${cls.path}: битая ссылка LINKS в рабочем месте «${rid || r?.label}» → ${lp}`);
                 }
             }
-            if ((cls.type === '$structure' || cls.type === '$base') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
-                // Проверяем наличие BOSS выше не обязательно ошибка, но полезно отметить, если у $base нет BOSS
-                if (cls.type === '$base')
-                    roleIssues.push(`${cls.path}: у организации ($base) не назначен руководитель (BOSS)`);
+            if ((cls.type === '$structure' || cls.type === '$organization') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
+                // Проверяем наличие BOSS выше не обязательно ошибка, но полезно отметить, если у $organization нет BOSS
+                if (cls.type === '$organization')
+                    roleIssues.push(`${cls.path}: у организации ($organization) не назначен руководитель (BOSS)`);
             }
         }
 
@@ -315,7 +314,7 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
     return { nodes, treeIssues, roleIssues };
 }
 
-/** Проверка конфликтов 3-осевого наследования (Types → Ancestor → Parent → Self) для одного класса. */
+/** Проверка конфликтов наследования слоёв (ветки $folder → types → ancestor → self) для одного класса. */
 function analyzeInheritanceConflicts(db, cls) {
     const conflicts = [];
     const fieldOrigins = [];
@@ -323,33 +322,13 @@ function analyzeInheritanceConflicts(db, cls) {
     if (!schema)
         return { schema: null, conflicts, fieldOrigins };
 
-    const layers = [];
-    const seenLayer = new Set();
-    const addLayer = (axis, c) => {
-        if (!c || seenLayer.has(c.cid + ':' + axis))
-            return;
-        seenLayer.add(c.cid + ':' + axis);
-        layers.push({ axis, cid: c.cid, path: c.path, own: c.own || {} });
-    };
-
-    for (const t of schema.types || []) {
-        const tc = getClass(db, t);
-        if (tc)
-            addLayer('Types', tc);
-    }
-    const anc = findAncestor(db, cls);
-    if (anc)
-        addLayer('Ancestor', anc);
-    // Parent chain (same family)
-    let cur = cls.parent ? getClass(db, cls.parent) : null;
-    const pChain = [];
-    while (cur && FAMILY[cur.type] === schema.family) {
-        pChain.unshift(cur);
-        cur = cur.parent ? getClass(db, cur.parent) : null;
-    }
-    for (const p of pChain)
-        addLayer('Parent', p);
-    addLayer('Self', cls);
+    const axisLabel = { branch: 'Branch', types: 'Types', ancestor: 'Ancestor', self: 'Self' };
+    const layers = (schema.layers || []).map(l => ({
+        axis: axisLabel[l.axis] || l.axis || 'Self',
+        cid: l.cid,
+        path: l.branchKey ? `${l.path}/${l.type}/$folder/${l.branchKey}` : l.path,
+        own: l.own || {},
+    }));
 
     const seenField = new Map(); // id -> { type, required, axis, path }
     for (const l of layers) {
@@ -869,7 +848,7 @@ export const moveClass = {
 
         const srcType = srcItem.type;
         const allowed = await allowedChildrenFor(newParent);
-        if (allowed.length && !allowed.includes(srcType)) {
+        if (!allowed.includes(srcType)) {
             throw new Error(
                 `move_class: внутри ${newParentPath} (${newParent.type}) нельзя разместить тип ${srcType}; допустимы: ${allowed.join(', ')}`
             );
@@ -879,9 +858,9 @@ export const moveClass = {
             throw new Error(`move_class: целевой путь ${dstPath} уже существует`);
 
         // Доступ администратора на источник и приёмник
-        if (ctx?.role && ctx.role !== 'BOSS' && ctx.role !== 'ADMIN')
+        if (ctx?.role && ctx.role !== 'BOSS')
             throw new Error(`Доступ запрещён: задача выполняется в роли ${ctx.role}, перенос класса требует BOSS`);
-        await srcItem.assertAccess({ session: ctx.session, role: 'BOSS' }, FS.$class.ACCESS_LEVEL.ADMIN);
+        await srcItem.assertAccess({ session: ctx.session, role: 'BOSS' }, FS.$class.ACCESS_LEVEL.BOSS);
         await newParent.assertAccess({ session: ctx.session, role: 'BOSS' }, FS.$class.ACCESS_LEVEL.WRITE);
 
         const srcBase = resolveBasePath(srcPath);
@@ -1065,9 +1044,9 @@ export const deleteClass = {
             );
         }
 
-        if (ctx?.role && ctx.role !== 'BOSS' && ctx.role !== 'ADMIN')
+        if (ctx?.role && ctx.role !== 'BOSS')
             throw new Error(`Доступ запрещён: задача выполняется в роли ${ctx.role}, удаление класса требует BOSS`);
-        await item.assertAccess({ session: ctx.session, role: 'BOSS' }, FS.$class.ACCESS_LEVEL.ADMIN);
+        await item.assertAccess({ session: ctx.session, role: 'BOSS' }, FS.$class.ACCESS_LEVEL.BOSS);
 
         if (db && subCids.length && args.allow_purge_data) {
             const ph = subCids.map(() => '?').join(',');

@@ -1,5 +1,6 @@
 export default {
     label: 'Номенклатура',
+    ancestor: '/MODULES/Register/CATALOGS/Номенклатура',
     icon: 'carbon:box',
     METADATA: {
         FIELDS: [

@@ -3,7 +3,7 @@
  *
  * Позволяет администратору (`ADMIN`) просматривать структуру (таблицы, колонки,
  * индексы, физические и логические связи ER) и содержимое всех SQL-баз:
- *  - на уровне организации (`$base`) — изолированной БД `<Организация>/$base/#system/work.db`;
+ *  - на уровне организации (`$organization`) — изолированной БД `<Организация>/$organization/#system/work.db`;
  *  - на уровне сервера (`$server`) — прикладной БД `./.data/work.db`, индексной БД `./.index/work.db`
  *    и баз организаций `/ORGANIZATIONS/*`.
  * Поддерживает фильтрацию, поиск, переходы по внешним ключам, редактирование, добавление и удаление строк.
@@ -134,22 +134,22 @@ function inspectDbQuickStats(db, absFile) {
 }
 
 /**
- * Проверить права ADMIN на элементе вызова.
+ * Проверить права BOSS на элементе вызова.
  */
 async function assertAdminAccess(item, params = {}) {
     if (item && typeof item.assertAccess === 'function')
-        await item.assertAccess(params, 'ADMIN');
+        await item.assertAccess(params, 'BOSS');
 }
 
 /**
- * Список доступных SQL-баз для текущего контекста (`$server` или `$base`).
+ * Список доступных SQL-баз для текущего контекста (`$server` или `$organization`).
  */
 export async function listSqlDatabases(item, params = {}) {
     await assertAdminAccess(item, params);
     const rootDir = process.cwd();
     const itemBasePath = resolveBasePath(item);
 
-    // Если открыта конкретная организация ($base) — показываем строго её изолированную БД
+    // Если открыта конкретная организация ($organization) — показываем строго её изолированную БД
     if (itemBasePath) {
         const orgName = itemBasePath.split('/').filter(Boolean).pop() || itemBasePath;
         const absFile = baseDbFile(rootDir, itemBasePath);
@@ -200,7 +200,7 @@ export async function listSqlDatabases(item, params = {}) {
     });
 
     // 3. Изолированные БД всех организаций в /ORGANIZATIONS и проектов в /PROJECTS
-    for (const [domName, metaDirName] of [['ORGANIZATIONS', '$base'], ['PROJECTS', '$project']]) {
+    for (const [domName, metaDirName] of [['ORGANIZATIONS', '$organization'], ['PROJECTS', '$project']]) {
         const domDir = path.resolve(rootDir, domName);
         if (!fs.existsSync(domDir))
             continue;
@@ -235,7 +235,7 @@ export async function listSqlDatabases(item, params = {}) {
 
 /**
  * Открыть целевую БД по контексту элемента и параметру `dbId`.
- * Гарантирует, что из контекста `$base` нельзя обратиться к чужой БД.
+ * Гарантирует, что из контекста `$organization` нельзя обратиться к чужой БД.
  */
 export async function resolveSqlDatabase(item, params = {}) {
     await assertAdminAccess(item, params);

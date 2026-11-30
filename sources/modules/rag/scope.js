@@ -50,8 +50,7 @@ function baseInPoint(dir, cls) {
 
 /**
  * Физические слои точки, ближний первым: [{dir, base}].
- * Слой — папка из _tilde_layers и цепочка её inherit_ancestor; физическая папка звена —
- * его собственный `dir` (у унаследованного прокси real_dir указывает на источник).
+ * Слой — папка из ~ и цепочки наследования; собирается в folder.js (resolveLayerDirs).
  * @param {object} cls $class-точка
  */
 export async function layersOf(cls) {
@@ -60,31 +59,14 @@ export async function layersOf(cls) {
     if (hit && Date.now() - hit.at < LAYER_TTL)
         return hit.layers;
     const layers = [];
-    const seen = new Set();
-    let folders = [];
+    let rawDirs = [];
     try {
-        folders = await cls._tilde_layers();
+        rawDirs = await cls.resolveLayerDirs();
     }
     catch { /* нет слоёв */ }
-    for (let i = folders.length - 1; i >= 0; i--) {
-        let d = folders[i];
-        for (let hops = 0; d && hops < 40; hops++) {
-            for (const raw of new Set([d.dir, d.real_dir])) {
-                const dir = workPathOf(raw);
-                if (seen.has(dir))
-                    continue;
-                seen.add(dir);
-                layers.push({ dir, base: baseInPoint(dir, cls), order: layers.length });
-            }
-            let next;
-            try {
-                next = await d.inherit_ancestor;
-            }
-            catch { next = null; }
-            if (!next || next === d)
-                break;
-            d = next;
-        }
+    for (const raw of rawDirs) {
+        const dir = workPathOf(raw);
+        layers.push({ dir, base: baseInPoint(dir, cls), order: layers.length });
     }
     // Ближний первым: сама точка → вышестоящие классы по дереву → корневые типы;
     // при равенстве — более специфичный тип (длиннее хвост), затем порядок сборки ~.
@@ -268,9 +250,7 @@ export async function buildContexts(point, params = {}) {
             return [OWNER_ROLE];
         let ids = await cls.roles(params);
         if (!ids.length) {
-            if (await isOpenAccess(cls))
-                ids = ['USER'];
-            else if (!cls.hasAssignments?.() && cls.$parent) {
+            if (!cls.hasAssignments?.() && cls.$parent) {
                 // точка без назначений — действуют права ближайшей назначенной выше
                 // (как pass-through в canSee): её роли, но область этой точки
                 for (let p = cls.$parent; p && !ids.length; p = p.$parent) {
@@ -344,12 +324,6 @@ export async function buildContexts(point, params = {}) {
         }
     }
     return { contexts, uid, system, P, cabinet };
-}
-
-async function isOpenAccess(cls) {
-    await cls.init;
-    const users = cls.DATA?.['#security']?.USER;
-    return Array.isArray(users) && (users.includes('GUEST') || users.includes('GUESTS'));
 }
 
 /** Вес слоя: собственный/ближний выше унаследованного. */

@@ -159,7 +159,7 @@ before(async () => {
 
     // Напишем локальное подразделение, где чужой узел PARTNER_HOST_ID назначен на роль CUSTOMER (для проверки node_grants без RAG)
     write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-    write('ORGANIZATIONS/Маслоторг/$base/class.js', `export default {
+    write('ORGANIZATIONS/Маслоторг/$organization/class.js', `export default {
         label: 'ООО Маслоторг',
         ROLES: { CUSTOMER: { label: 'Покупатель', principals: ['user', 'node'] } },
         '#security': { CUSTOMER: ['${PARTNER_HOST_ID}'] }

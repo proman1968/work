@@ -14,9 +14,9 @@ import { trialBalance, accountTurnovers, accountCard, virtualMembers, readEntry 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORG_BASE = '/ORGANIZATIONS/Деловая сфера';
 const REG = `${ORG_BASE}/MODULES/Register`;
-const DB_FILE = path.join(ROOT_DIR, 'ORGANIZATIONS', 'Деловая сфера', '$base', '#system', 'work.db');
+const DB_FILE = path.join(ROOT_DIR, 'ORGANIZATIONS', 'Деловая сфера', '$organization', '#system', 'work.db');
 
-const HAS_DELOVAYA = fs.existsSync(path.join(ROOT_DIR, 'ORGANIZATIONS', 'Деловая сфера', '$base', 'class.js'));
+const HAS_DELOVAYA = fs.existsSync(path.join(ROOT_DIR, 'ORGANIZATIONS', 'Деловая сфера', '$organization', 'class.js'));
 
 describe('Миграция ООО МА «Деловая сфера» (ODANT -> WORK)', { skip: !HAS_DELOVAYA }, () => {
     before(async () => {
@@ -28,7 +28,7 @@ describe('Миграция ООО МА «Деловая сфера» (ODANT -> W
         const orgItem = await WORK.get_item(ORG_BASE);
         assert.ok(orgItem, 'Узел /ORGANIZATIONS/Деловая сфера должен существовать');
         await orgItem.init;
-        assert.equal(orgItem.type, '$base');
+        assert.equal(orgItem.type, '$organization');
         assert.equal(orgItem.DATA.label, 'ООО МА «Деловая сфера»');
         assert.equal(orgItem.DATA.inn, '6227007668');
         assert.equal(orgItem.DATA.kpp, '623401001');
@@ -158,8 +158,8 @@ describe('Миграция ООО МА «Деловая сфера» (ODANT -> W
 
 const BIS_BASE = '/ORGANIZATIONS/Бизнес Интер Софт';
 const BIS_REG = `${BIS_BASE}/MODULES/Register`;
-const BIS_DB_FILE = path.join(ROOT_DIR, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$base', '#system', 'work.db');
-const HAS_BIS = fs.existsSync(path.join(ROOT_DIR, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$base', 'class.js'));
+const BIS_DB_FILE = path.join(ROOT_DIR, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$organization', '#system', 'work.db');
+const HAS_BIS = fs.existsSync(path.join(ROOT_DIR, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$organization', 'class.js'));
 
 describe('Миграция ООО «Бизнес Интер Софт» (ODANT -> WORK)', { skip: !HAS_BIS }, () => {
     before(async () => {
@@ -171,7 +171,7 @@ describe('Миграция ООО «Бизнес Интер Софт» (ODANT ->
         const orgItem = await WORK.get_item(BIS_BASE);
         assert.ok(orgItem, 'Узел /ORGANIZATIONS/Бизнес Интер Софт должен существовать');
         await orgItem.init;
-        assert.equal(orgItem.type, '$base');
+        assert.equal(orgItem.type, '$organization');
         assert.equal(orgItem.DATA.label, 'ООО «Бизнес Интер Софт»');
         assert.equal(orgItem.DATA.inn, '6234049193');
         assert.equal(orgItem.DATA.kpp, '623401001');
@@ -206,18 +206,18 @@ describe('Миграция ООО «Бизнес Интер Софт» (ODANT ->
     });
 });
 
-describe('Архивация $base и развёртывание из архива в /ORGANIZATIONS', () => {
+describe('Архивация $organization и развёртывание из архива в /ORGANIZATIONS', () => {
     before(async () => {
         globalThis.WORK ??= new $server();
         await WORK.init;
     });
 
-    it('хендлер «Архивация» у $base и «Загрузить из архива» у /ORGANIZATIONS: полный цикл упаковки и распаковки базы', async () => {
+    it('хендлер «Архивация» у $organization и «Загрузить из архива» у /ORGANIZATIONS: полный цикл упаковки и распаковки базы', async () => {
         const maslotorg = await WORK.get_item('/ORGANIZATIONS/Маслоторг');
         assert.ok(maslotorg, 'Организация Маслоторг должна существовать');
         const baseMethods = await maslotorg.handlers({ path: '/methods', role: 'BOSS' });
         const archiveHandler = (baseMethods?.items || []).find(i => i.id === 'archive');
-        assert.ok(archiveHandler, 'У $base должен быть хендлер archive');
+        assert.ok(archiveHandler, 'У $organization должен быть хендлер archive');
         assert.equal(archiveHandler.label, 'Архивация');
         assert.equal(!!archiveHandler.isService, false);
 
@@ -248,8 +248,8 @@ describe('Архивация $base и развёртывание из архив
             assert.equal(imported.ok, true);
             assert.equal(imported.id, tempName);
             assert.equal(imported.path, `/ORGANIZATIONS/${tempName}`);
-            assert.ok(fs.existsSync(path.join(tempDir, '$base', 'class.js')), 'Паспорт $base/class.js должен быть распакован');
-            assert.ok(fs.existsSync(path.join(tempDir, '$base', '#system', 'work.db')), 'БД work.db должна быть распакована');
+            assert.ok(fs.existsSync(path.join(tempDir, '$organization', 'class.js')), 'Паспорт $organization/class.js должен быть распакован');
+            assert.ok(fs.existsSync(path.join(tempDir, '$organization', '#system', 'work.db')), 'БД work.db должна быть распакована');
         } finally {
             await closeBaseDb(`/ORGANIZATIONS/${tempName}`);
             if (fs.existsSync(tempDir))
@@ -274,7 +274,7 @@ describe('Единое наследование restore / archive и отказ 
         await orgsDomain.init;
         await projectsDomain.init;
         await modulesDomain.init;
-        assert.equal(orgsDomain.DATA?.archiveType, '$base');
+        assert.equal(orgsDomain.DATA?.archiveType, '$organization');
         assert.equal(projectsDomain.DATA?.archiveType, '$project');
         assert.equal(modulesDomain.DATA?.archiveType, undefined);
 
@@ -298,12 +298,12 @@ describe('Единое наследование restore / archive и отказ 
         );
     });
 
-    it('archive наследуется от /$server/$folder/$class/$structure только для $base/$project, distro без isButton/button', async () => {
+    it('archive наследуется от /$server/$folder/$class/$structure только для $organization/$project, distro без isButton/button', async () => {
         const maslotorg = await WORK.get_item('/ORGANIZATIONS/Маслоторг');
         assert.ok(maslotorg, 'Организация Маслоторг должна существовать');
         const baseMethods = await maslotorg.handlers({ path: '/methods', role: 'BOSS' });
         const archive = (baseMethods?.items || []).find(i => i.id === 'archive');
-        assert.ok(archive && archive.usable !== false, 'У $base должен быть активен единый archive');
+        assert.ok(archive && archive.usable !== false, 'У $organization должен быть активен единый archive');
         assert.equal(archive.isButton, undefined);
         assert.equal('button' in archive, false);
 

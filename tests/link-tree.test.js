@@ -39,7 +39,7 @@ before(async () => {
     write('BASE/direction/$structure/class.js', `export default { label: 'Направление' }`);
     write('BASE/direction/sales/$structure/class.js', `export default { label: 'Продажи',
         '#security': {
-            USER: ['${USER1}'],
+            ROLES: [{ id: 'sales_mgr', label: 'Менеджер', USERS: ['${USER1}'] }],
             LINKS: [
                 { id: '/DATA/OPERATIONS/Финансы/Платежи/Поставщик', access: 'create' },
                 { id: '/DATA/OPERATIONS/Финансы/Платежи/Покупатель', access: 'write' },

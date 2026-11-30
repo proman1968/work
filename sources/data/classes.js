@@ -19,7 +19,7 @@ import { tx } from './db.js';
 export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$operation', '$account', '$register']);
 
 /** Типы классов орг-структуры (подразделения), проектов, доменов и модулей. */
-export const STRUCTURE_TYPES = Object.freeze(['$structure', '$base', '$project']);
+export const STRUCTURE_TYPES = Object.freeze(['$structure', '$organization', '$project']);
 export const MODULE_TYPES = Object.freeze(['$module']);
 export const DOMAIN_TYPES = Object.freeze(['$domain']);
 
@@ -97,16 +97,81 @@ async function readOwn(file) {
     return data;
 }
 
+/** Прочитать ветку `$folder/$class` внутри метапапки класса: слои class.js и объявленные цепочки типов. */
+async function readBranch(metaDir) {
+    const branchDir = path.join(metaDir, '$folder', '$class');
+    let stat;
+    try {
+        stat = await fsp.stat(branchDir);
+    }
+    catch {
+        return {};
+    }
+    if (!stat.isDirectory())
+        return {};
+    const layers = {};
+    const chains = {};
+    const queue = [{ dir: branchDir, chain: ['$class'] }];
+    while (queue.length) {
+        const { dir, chain } = queue.shift();
+        const key = chain.join('/');
+        const own = await readOwn(path.join(dir, 'class.js'));
+        if (Object.keys(own).length)
+            layers[key] = own;
+        let entries;
+        try {
+            entries = await fsp.readdir(dir, { withFileTypes: true });
+        }
+        catch {
+            continue;
+        }
+        for (const ent of entries
+            .filter(e => e.isDirectory() && e.name.startsWith('$') && e.name !== '$folder' && e.name !== '$file')
+            .sort((a, b) => a.name.localeCompare(b.name))) {
+            const nextChain = [...chain, ent.name];
+            if (!chains[ent.name])
+                chains[ent.name] = nextChain;
+            queue.push({ dir: path.join(dir, ent.name), chain: nextChain });
+        }
+    }
+    return (Object.keys(layers).length || Object.keys(chains).length) ? { layers, chains } : {};
+}
+
 /**
  * Найти классы в дереве.
  * Идентификатор класса `cid` равен его пути `path`.
  * @param {string} rootDir Корень WORK на диске
  * @param {readonly string[]} [roots] Корневые папки сканирования (отсутствующие пропускаются)
- * @returns {Promise<{ classes: Array<{cid, path, type, label, own}>, problems: string[] }>}
+ * @returns {Promise<{ classes: Array<{cid, path, type, label, own, branch}>, problems: string[] }>}
  */
 export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
     const classes = [];
     const problems = [];
+
+    try {
+        const rootEnts = await fsp.readdir(rootDir, { withFileTypes: true });
+        for (const ent of rootEnts) {
+            if (!ent.isDirectory() || !ent.name.startsWith('$') || ent.name === '$folder' || ent.name === '$file')
+                continue;
+            const metaDir = path.join(rootDir, ent.name);
+            const hasMeta = await fsp.stat(path.join(metaDir, 'class.js')).then(() => true, () => false)
+                || await fsp.stat(path.join(metaDir, '$folder')).then(() => true, () => false);
+            if (!hasMeta)
+                continue;
+            const own = await readOwn(path.join(metaDir, 'class.js'));
+            const branch = await readBranch(metaDir);
+            classes.push({
+                cid: '/',
+                path: '/',
+                type: ent.name,
+                label: typeof own.label === 'string' && own.label ? own.label : 'WORK',
+                own,
+                branch,
+            });
+            break;
+        }
+    }
+    catch { /* в минимальных тестах нет корневой метапапки */ }
 
     async function visit(rel, probList = problems) {
         let entries;
@@ -128,14 +193,19 @@ export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
             if (metas.length > 1)
                 probList.push(`${clsPath}: несколько метапапок (${metas.join(', ')}), выбран ${type}`);
             let own = {};
+            let branch = {};
             try {
                 own = await readOwn(path.join(rootDir, rel, type, 'class.js'));
             }
             catch (e) {
                 probList.push(`${clsPath}: class.js не загружен — ${e.message}`);
             }
+            try {
+                branch = await readBranch(path.join(rootDir, rel, type));
+            }
+            catch { /* без ветки $folder */ }
             const label = typeof own.label === 'string' && own.label ? own.label : path.basename(rel);
-            selfItem = { cid: clsPath, path: clsPath, type, label, own };
+            selfItem = { cid: clsPath, path: clsPath, type, label, own, branch };
         }
         const childDirs = dirs.filter(name => !name.startsWith('$') && !name.startsWith('.') && !name.startsWith('#') && !SKIP.has(name));
         const subLists = await Promise.all(childDirs.map(name => visit(path.join(rel, name), probList)));
@@ -205,19 +275,23 @@ function hashOf(own) {
 export function syncClasses(db, classes) {
     const byPath = new Map(classes.map(c => [c.path, c]));
     const parentOf = c => {
-        for (let p = path.posix.dirname(c.path); p !== '/' && p !== '.'; p = path.posix.dirname(p)) {
+        if (c.path === '/')
+            return null;
+        for (let p = path.posix.dirname(c.path); ; p = path.posix.dirname(p)) {
             const hit = byPath.get(p);
             if (hit)
                 return hit.cid;
+            if (p === '/' || p === '.')
+                break;
         }
         return null;
     };
     return tx(db, () => {
         const old = new Map(db.prepare('SELECT cid, path, parent, type, label, hash FROM classes').all().map(r => [r.cid, r]));
         const upsert = db.prepare(`
-            INSERT INTO classes (cid, path, parent, type, label, own, hash) VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO classes (cid, path, parent, type, label, own, branch, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(cid) DO UPDATE SET path = excluded.path, parent = excluded.parent, type = excluded.type,
-                label = excluded.label, own = excluded.own, hash = excluded.hash`);
+                label = excluded.label, own = excluded.own, branch = excluded.branch, hash = excluded.hash`);
         let changed = 0;
         const del = db.prepare('DELETE FROM classes WHERE cid = ?');
         const keep = new Set(classes.map(c => c.cid));
@@ -230,13 +304,14 @@ export function syncClasses(db, classes) {
         }
         for (const c of classes) {
             const parent = parentOf(c);
-            const hash = hashOf(c.own);
+            const branchObj = c.branch || {};
+            const hash = hashOf({ own: c.own, branch: branchObj });
             const prev = old.get(c.cid);
             if (prev && prev.path === c.path && prev.parent === parent && prev.type === c.type && prev.label === c.label && prev.hash === hash)
                 continue;
             if (prev?.path !== c.path)
                 db.prepare('DELETE FROM classes WHERE path = ? AND cid <> ?').run(c.path, c.cid);
-            upsert.run(c.cid, c.path, parent, c.type, c.label, JSON.stringify(c.own), hash);
+            upsert.run(c.cid, c.path, parent, c.type, c.label, JSON.stringify(c.own), JSON.stringify(branchObj), hash);
             changed++;
         }
         if (changed || removed) {
@@ -291,7 +366,7 @@ function getClassIndex(db) {
     const nonVirtualChildParents = new Set();
     const allSortedByPath = [];
 
-    const rows = db.prepare('SELECT cid, path, parent, type, label, own FROM classes ORDER BY path').all();
+    const rows = db.prepare('SELECT cid, path, parent, type, label, own, branch FROM classes ORDER BY path').all();
     for (const r of rows) {
         const item = {
             cid: r.cid,
@@ -300,6 +375,7 @@ function getClassIndex(db) {
             type: r.type,
             label: r.label,
             own: r.own ? JSON.parse(r.own) : {},
+            branch: r.branch ? JSON.parse(r.branch) : {},
         };
         byCid.set(item.cid, item);
         byPath.set(item.path, item);

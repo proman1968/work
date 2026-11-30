@@ -1,6 +1,6 @@
 /**
- * Утилиты создания классов, матрица допустимых дочерних типов (ALLOWED_CHILD_TYPES)
- * и развёртывание каркаса модулей (scaffoldModuleTreeSync) внутри организаций ($base).
+ * Утилиты создания классов, разбор объявлений дочерних типов и цепочек типов в ветках `$folder`,
+ * и развёртывание каркаса модулей (scaffoldModuleTreeSync) внутри организаций ($organization) и проектов ($project).
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -16,55 +16,114 @@ export function looksLikeFileId(id) {
     return /\.[A-Za-z][A-Za-z0-9]{0,15}$/.test(s);
 }
 
-/**
- * Матрица допустимых дочерних типов внутри контейнера (кроме $file и $folder, которые разрешены везде).
- * Абстрактный $class нигде не создаётся; в корне $server допустимы только домены ($domain).
- */
-export const ALLOWED_CHILD_TYPES = Object.freeze({
-    $server:    Object.freeze(['$domain']),
-    $domain:    Object.freeze(['$domain']),
-    $base:      Object.freeze(['$structure', '$base', '$domain', '$module']),
-    $project:   Object.freeze(['$domain', '$module']),
-    $structure: Object.freeze(['$structure']),
-    $module:    Object.freeze(['$domain', '$module', '$catalog', '$struct', '$operation', '$register']),
-    $catalog:   Object.freeze(['$catalog', '$virtual']),
-    $virtual:   Object.freeze(['$virtual']),
-    $struct:    Object.freeze(['$struct']),
-    $operation: Object.freeze(['$operation']),
-    $register:  Object.freeze(['$register', '$account']),
-    $account:   Object.freeze(['$account']),
-    $users:     Object.freeze(['$user']),
-    $user:      Object.freeze([]),
-    $provider:  Object.freeze(['$ai']),
-    $ai:        Object.freeze(['$provider', '$ai']),
-    $service:   Object.freeze(['$service']),
-    $node:      Object.freeze(['$node']),
-});
-
-/** Прочитать собственные объявления дочерних $-типов из папки <dir>/<type>/$folder/$class. */
-export function readDeclaredChildTypesSync(realDir, type) {
-    if (!realDir || !type)
-        return [];
-    const declDir = path.join(realDir, type, '$folder', '$class');
-    if (!fs.existsSync(declDir))
-        return [];
+function readOwnBoolSync(classFile, key) {
     try {
-        return fs.readdirSync(declDir, { withFileTypes: true })
-            .filter(d => d.isDirectory() && d.name[0] === '$' && d.name !== '$class' && d.name !== '$file' && d.name !== '$folder')
-            .map(d => d.name);
+        if (!fs.existsSync(classFile))
+            return undefined;
+        const src = fs.readFileSync(classFile, 'utf-8');
+        const m = new RegExp('\\b' + key + '\\s*:\\s*(true|false)\\b').exec(src);
+        return m ? m[1] === 'true' : undefined;
     }
     catch {
-        return [];
+        return undefined;
     }
+}
+
+/** Прочитать собственное поле ancestor из <metaRealDir>/class.js без вызова init. */
+export function readOwnAncestorSync(metaRealDir) {
+    if (!metaRealDir)
+        return '';
+    try {
+        const file = path.join(String(metaRealDir), 'class.js');
+        if (!fs.existsSync(file))
+            return '';
+        const src = fs.readFileSync(file, 'utf-8');
+        const m = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(src);
+        return m ? m[2].trim() : '';
+    }
+    catch {
+        return '';
+    }
+}
+
+/** Найти первое объявление `type` внутри ветки `$folder/$class` на диске (BFS), не заходя в `$folder`/`$file`. */
+export function findTypePathOnDisk(classBranchDir, type) {
+    if (!classBranchDir || !type || !fs.existsSync(classBranchDir))
+        return null;
+    const queue = [{ dir: classBranchDir, chain: ['$class'] }];
+    while (queue.length) {
+        const { dir, chain } = queue.shift();
+        let entries;
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        }
+        catch {
+            continue;
+        }
+        const subDirs = entries
+            .filter(e => e.isDirectory() && e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file')
+            .sort((a, b) => a.name.localeCompare(b.name));
+        for (const ent of subDirs) {
+            const nextChain = [...chain, ent.name];
+            if (ent.name === type)
+                return nextChain;
+            queue.push({ dir: path.join(dir, ent.name), chain: nextChain });
+        }
+    }
+    return null;
+}
+
+/** Проверить, отмечен ли тип `abstract: true` по пути объявления в ветке `$folder/$class`. */
+export function isTypeAbstractInBranch(classBranchDir, chain) {
+    if (!classBranchDir || !Array.isArray(chain) || chain.length < 2)
+        return false;
+    const clsFile = path.join(classBranchDir, ...chain.slice(1), 'class.js');
+    return readOwnBoolSync(clsFile, 'abstract') === true;
+}
+
+/** Собрать допустимые дочерние $-типы из ветки `$folder/$class` (с `class.js` и без `abstract: true`). */
+export function readDeclaredChildTypesSync(branchDir) {
+    if (!branchDir || !fs.existsSync(branchDir))
+        return [];
+    const out = [];
+    const walk = (dir) => {
+        let entries;
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        }
+        catch {
+            return;
+        }
+        for (const d of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+            if (!d.isDirectory() || d.name[0] !== '$' || d.name === '$class' || d.name === '$file' || d.name === '$folder')
+                continue;
+            const sub = path.join(dir, d.name);
+            const clsFile = path.join(sub, 'class.js');
+            if (fs.existsSync(clsFile) && readOwnBoolSync(clsFile, 'abstract') !== true) {
+                if (!out.includes(d.name))
+                    out.push(d.name);
+            }
+            walk(sub);
+        }
+    };
+    walk(branchDir);
+    return out;
+}
+
+/** Прочитать собственные объявления дочерних $-типов из `<dir>/<type>/$folder/$class`. */
+export function readOwnChildTypesSync(realDir, type) {
+    if (!realDir || !type)
+        return [];
+    return readDeclaredChildTypesSync(path.join(realDir, type, '$folder', '$class'));
 }
 
 const SCAFFOLD_SKIP = new Set(['node_modules', 'history', 'logs']);
 
 /**
- * Сформировать тонкий class.js (только label, icon и $public.form) из эталонного class.js модуля:
- * все поля (FIELDS), правила проводок (POSTINGS), структуры и обработчики наследуются по оси Ancestor.
+ * Сформировать тонкий class.js (label, ancestor, icon и $public.form) из эталонного class.js модуля:
+ * все поля (FIELDS), правила проводок (POSTINGS), структуры и обработчики наследуются через ancestor.
  */
-export function extractStubClassJsSync(srcClassFile, fallbackLabel = '', isModule = false) {
+export function extractStubClassJsSync(srcClassFile, fallbackLabel = '', isModule = false, ancestorPath = '') {
     let text = '';
     try {
         if (srcClassFile && fs.existsSync(srcClassFile))
@@ -75,11 +134,14 @@ export function extractStubClassJsSync(srcClassFile, fallbackLabel = '', isModul
     const iconMatch = /\bicon\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(text);
     const formMatch = /\$public\s*:\s*\{[^}]*\bform\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/s.exec(text);
     const label = (fallbackLabel || labelMatch?.[2] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const ancestor = String(ancestorPath || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const icon = isModule ? '' : (iconMatch?.[2] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const form = (formMatch?.[2] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const lines = ['export default {'];
     if (label)
         lines.push(`    label: '${label}',`);
+    if (ancestor)
+        lines.push(`    ancestor: '${ancestor}',`);
     if (icon)
         lines.push(`    icon: '${icon}',`);
     if (form)
@@ -92,9 +154,12 @@ export function extractStubClassJsSync(srcClassFile, fallbackLabel = '', isModul
  * Развернуть каркас всех вложенных классов эталонного модуля `/MODULES/<id>`
  * в целевую папку модуля внутри организации (`<base>/MODULES/<id>`).
  */
-export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir) {
+export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir, ancestorBase = '') {
     if (!srcModuleDir || !dstModuleDir || !fs.existsSync(srcModuleDir))
         return 0;
+    const relFromCwd = path.relative(process.cwd(), path.resolve(srcModuleDir)).split(path.sep).join('/');
+    const autoBase = (relFromCwd && !relFromCwd.startsWith('..')) ? '/' + relFromCwd : '';
+    const ancRoot = (ancestorBase || autoBase).replace(/\/+$/, '');
     let created = 0;
     function walk(rel) {
         const curSrc = rel ? path.join(srcModuleDir, rel) : srcModuleDir;
@@ -112,26 +177,11 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir) {
             if (rel && fs.existsSync(srcFile)) {
                 const dstFile = path.join(dstModuleDir, rel, type, 'class.js');
                 if (!fs.existsSync(dstFile)) {
+                    const relPosix = rel.split(path.sep).join('/');
+                    const ancPath = ancRoot ? `${ancRoot}/${relPosix}` : '';
                     fs.mkdirSync(path.dirname(dstFile), { recursive: true });
-                    fs.writeFileSync(dstFile, extractStubClassJsSync(srcFile, path.basename(rel)), 'utf-8');
+                    fs.writeFileSync(dstFile, extractStubClassJsSync(srcFile, path.basename(rel), false, ancPath), 'utf-8');
                     created++;
-                }
-            }
-            const declDir = path.join(curSrc, type, '$folder', '$class');
-            if (fs.existsSync(declDir)) {
-                for (const d of fs.readdirSync(declDir, { withFileTypes: true })) {
-                    if (!d.isDirectory() || d.name[0] !== '$')
-                        continue;
-                    const srcDecl = path.join(declDir, d.name, 'class.js');
-                    if (!fs.existsSync(srcDecl))
-                        continue;
-                    const dstDecl = rel
-                        ? path.join(dstModuleDir, rel, type, '$folder', '$class', d.name, 'class.js')
-                        : path.join(dstModuleDir, type, '$folder', '$class', d.name, 'class.js');
-                    if (!fs.existsSync(dstDecl)) {
-                        fs.mkdirSync(path.dirname(dstDecl), { recursive: true });
-                        fs.writeFileSync(dstDecl, extractStubClassJsSync(srcDecl, d.name.slice(1)), 'utf-8');
-                    }
                 }
             }
         }
@@ -145,7 +195,7 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir) {
     return created;
 }
 
-/** Гарантировать наличие домена MODULES/$domain внутри организации ($base). */
+/** Гарантировать наличие домена MODULES/$domain внутри организации ($organization). */
 export function ensureBaseModulesDomainSync(baseDir) {
     if (!baseDir)
         return;

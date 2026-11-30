@@ -1,6 +1,6 @@
 /**
  * site ($server) — лендинг WORK: презентация платформы, возможности, вход.
- * Организации (дочерние $base) — карточками со ссылкой на их сайты.
+ * Организации (дочерние $organization) — карточками со ссылкой на их сайты.
  * Геттер structureChildren — из слоя $structure (склейка ~).
  */
 export default {
@@ -245,7 +245,7 @@ export default {
         return !!WORK.uid;
     },
     get orgs() {
-        return Promise.resolve(this.structureChildren).then(l => (l || []).filter(i => i.type === '$base')).catch(() => []);
+        return Promise.resolve(this.structureChildren).then(l => (l || []).filter(i => i.type === '$organization')).catch(() => []);
     },
     start() {
         const user = this.$('item-site-user');

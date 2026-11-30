@@ -687,7 +687,7 @@ ODA({is: 'work-form',
             database: 'Поясни состав таблиц изолированной SQLite-базы данных и назначение текущей таблицы.',
             trainer: 'Поясни доступные модели ИИ, режим работы встроенного сервера ИИ, установку моделей в 1 клик и шаги дообучения.',
             provider: 'Поясни настройку API-ключа провайдера ИИ в #secret, проверку связи и подключение моделей в 1 клик.',
-            mcp: 'Поясни подключённые MCP-серверы в /SERVICES, способы добавления новых MCP (через стандартный JSON mcpServers или пресеты) и работу с внешними навыками SKILL.md (включая @grill-me).',
+            mcp: 'Поясни подключённые MCP-серверы в /MODULES, способы добавления новых MCP (через стандартный JSON mcpServers или пресеты) и работу с внешними навыками SKILL.md (включая @grill-me).',
         };
         const tailHint = viewHints[viewId] || 'Расскажи, что здесь отображается, какие данные сейчас представлены и какие действия доступны.';
         const title = `Консультация: ${label}${focusSubject ? ' — ' + focusSubject : ''}${viewLabel ? ' (' + viewLabel + ')' : ''}`;
@@ -871,7 +871,7 @@ ODA({is: 'work-form',
     get formViews() {
         const $item = this.currentItem;
         const role = this.activeRole;
-        if (!$item || !role)
+        if (!$item)
             return [];
         return this.loadFormViews($item, role);
     },
@@ -883,7 +883,7 @@ ODA({is: 'work-form',
     },
     async loadFormViews($item, role) {
         try {
-            const root = await $item.fetch('handlers', { path: '//form', role });
+            const root = await $item.fetch('handlers', { path: '//form', ...(role ? { role } : {}) });
             // usable — серверный предикат allowUse ($context — открытый элемент);
             // allowUse — немигрированные клиентские геттеры (возвращают Promise).
             let views = (root?.items || []).filter(item =>
@@ -909,7 +909,7 @@ ODA({is: 'work-form',
         const $item = targetItem || this.currentItem;
         const role = $item?.role || this.activeRole;
         let views = $item === this.currentItem ? await this.formViews : await this.loadFormViews($item, role);
-        if ((!Array.isArray(views) || !views.length) && $item && role)
+        if ((!Array.isArray(views) || !views.length) && $item)
             views = await this.loadFormViews($item, role);
         if (name) {
             const legacyViews = { folder: 'system', editor: 'system', provider: 'system', trainer: 'system', mcp: 'system' };
@@ -918,7 +918,7 @@ ODA({is: 'work-form',
             if (inList)
                 return inList;
             if ($item && lookup === 'object') {
-                const view = await $item.get_item(`/~/handlers//form/${lookup}`, undefined, { role, contextPath: $item.short });
+                const view = await $item.get_item(`/~/handlers//form/${lookup}`, undefined, { ...(role ? { role } : {}), contextPath: $item.short });
                 if (view)
                     return view;
             }
@@ -928,7 +928,7 @@ ODA({is: 'work-form',
         const ownDefault = (views || []).find(v => v.id === ownId);
         if (ownDefault)
             return ownDefault;
-        const isStruct = ['$server', '$base', '$project', '$structure', '$user'].includes($item?.type);
+        const isStruct = ['$server', '$organization', '$project', '$structure', '$user'].includes($item?.type);
         const preferred = isStruct
             ? ['chat', 'calendar', 'email', 'search', 'system']
             : ['objects', 'virtual', 'sheet', 'turnovers', 'postings', 'map', 'bpmn', 'network', 'system'];
@@ -1018,7 +1018,7 @@ ODA({is: 'work-form',
     },
     get showConsultantBtn() {
         const t = this.currentItem?.type;
-        return Boolean(t) && !['$server', '$base', '$project', '$structure', '$user'].includes(t);
+        return Boolean(t) && !['$server', '$organization', '$project', '$structure', '$user'].includes(t);
     },
     get hasClassTree() {
         if (this._noClassTreeFlag)
@@ -1029,7 +1029,7 @@ ODA({is: 'work-form',
         if (!root)
             return false;
         const t = root.type;
-        if (t === '$file' || t === '$handler' || t === '$structure' || t === '$base' || t === '$project' || t === '$server' || t === '$user')
+        if (t === '$file' || t === '$handler' || t === '$structure' || t === '$organization' || t === '$project' || t === '$server' || t === '$user')
             return false;
         if (!this._rootHasChildClasses)
             return false;

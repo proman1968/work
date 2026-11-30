@@ -212,7 +212,7 @@ await test('Мобильная адаптация Почты, Системы и 
         short: '/ORGANIZATIONS/O1',
         type: '$structure',
         role: 'BOSS',
-        isAdmin: true,
+        isBoss: true,
         async fetch() { return { accounts: [], messages: [] }; },
     };
     document.body.appendChild(email);
@@ -240,9 +240,22 @@ await test('Мобильная адаптация Почты, Системы и 
         short: '/ORGANIZATIONS/O1',
         type: '$structure',
         role: 'BOSS',
-        isAdmin: true,
+        isBoss: true,
         async roles() { return ['BOSS']; },
-        async fetch() { return {}; },
+        async fetch(method) {
+            if (method === 'handlers') {
+                return {
+                    items: [
+                        { id: 'staff', type: '$handler', label: 'Пользователи', icon: 'icons:supervisor-account', order: 20, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js' },
+                        { id: 'modules', type: '$handler', label: 'Классы и модули', icon: 'odant:module', order: 30, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/modules/$handler/modules.js' },
+                        { id: 'messengers', type: '$handler', label: 'Мессенджеры', icon: 'communication:phonelink-ring', order: 60, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/messengers/$handler/messengers.js' },
+                        { id: 'agent', type: '$handler', label: 'Агент и правила', icon: 'bootstrap:robot', order: 70, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/agent/$handler/agent.js' },
+                        { id: 'files', type: '$handler', label: 'Файлы', icon: 'fontawesome:r-folder-open', order: 90, importUrl: '/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/files/$handler/files.js' },
+                    ],
+                };
+            }
+            return {};
+        },
     };
     document.body.appendChild(sys);
     try {
@@ -311,7 +324,7 @@ await test('Мобильный режим (390x844): верхний бар work-
         id: 'Маслоторг',
         path: '/ORGANIZATIONS/Маслоторг',
         short: '/ORGANIZATIONS/Маслоторг',
-        type: '$base',
+        type: '$organization',
         label: 'ООО «Маслоторг»',
         icon: 'odant:base',
         DATA: { label: 'ООО «Маслоторг»' },

@@ -1,5 +1,5 @@
 /**
- * Одноразовые приглашения пользователей на рабочие места (`$base`, `$structure`, `$project`).
+ * Одноразовые приглашения пользователей на рабочие места (`$organization`, `$structure`, `$project`).
  * Каналы доставки: копируемая ссылка, Email (`getMailer`), Telegram / MAX (`sources/modules/notify`).
  */
 import fs from 'node:fs';
@@ -281,8 +281,7 @@ export const INVITE_METHODS = Object.freeze({
     invite_list: {
         level: 'read',
         fn: async function (params = {}) {
-            if (!(await this.isAdmin))
-                throw new Error('Только руководитель (BOSS) может просматривать приглашения');
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
             return listPointInvites(this.path);
         },
     },
@@ -290,7 +289,7 @@ export const INVITE_METHODS = Object.freeze({
     invite_revoke: {
         level: 'write',
         fn: async function (params = {}) {
-            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.ADMIN);
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
             const token = params.post?.token ?? params.token ?? '';
             const id = params.post?.id ?? params.id ?? '';
             const rev = revokeInvite({ pointPath: this.path, token, id });
@@ -302,7 +301,7 @@ export const INVITE_METHODS = Object.freeze({
     invite_create: {
         level: 'write',
         fn: async function (params = {}) {
-            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.ADMIN);
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
             const post = (params.post && typeof params.post === 'object') ? params.post : params;
             const trail = String(post.trail || '').trim();
             const channel = normalizeChannel(post.channel || 'link');

@@ -1,6 +1,6 @@
 /**
  * Единое представление «Планировщик» (form/scheduler): канбан-доска по статусам и недельный план,
- * работает на классе Задачи и этапы (/MODULES/Process), в $project, $base, $structure и соло в корне WORK.
+ * работает на классе Задачи и этапы (/MODULES/Process), в $project, $organization, $structure и соло в корне WORK.
  */
 const STATUSES = ['К выполнению', 'В работе', 'На проверке', 'Выполнено'];
 

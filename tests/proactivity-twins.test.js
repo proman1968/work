@@ -35,7 +35,7 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/$folder/$file/class.js', `export default {}`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$base/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$organization/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
         write('$server/$folder/$class/$operation/class.js', `export default { label: 'Операция' }`);
         write('$server/$folder/$class/$module/class.js', `export default { label: 'Модуль' }`);
@@ -44,8 +44,8 @@ describe('Проактивность Агентов $structure, when-преди�
         write(`USERS/${BOSS_UID}/$user/class.js`, `export default { label: 'Босс' }`);
         write(`USERS/${USER_UID}/$user/class.js`, `export default { label: 'Менеджер' }`);
 
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$base' }`);
-        write('ORGANIZATIONS/OrgOne/$base/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${BOSS_UID}'] } }`);
+        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$organization' }`);
+        write('ORGANIZATIONS/OrgOne/$organization/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${BOSS_UID}'] } }`);
         write('ORGANIZATIONS/OrgOne/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
         write('ORGANIZATIONS/OrgOne/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
         write('ORGANIZATIONS/OrgOne/MODULES/Alpha/$module/class.js', `export default { label: 'Альфа' }`);
@@ -61,9 +61,9 @@ describe('Проактивность Агентов $structure, when-преди�
         }`);
         write('ORGANIZATIONS/OrgOne/warehouse/$structure/class.js', `export default {
             label: 'Склад',
-            '#security': { USER: ['${USER_UID}'] }
+            '#security': { ROLES: [{ id: 'keeper', label: 'Кладовщик', USERS: ['${USER_UID}'] }] }
         }`);
-        write('ORGANIZATIONS/OrgTwo/$base/class.js', `export default { label: 'Чужая Орг', '#security': { BOSS: ['OTHER_BOSS'] } }`);
+        write('ORGANIZATIONS/OrgTwo/$organization/class.js', `export default { label: 'Чужая Орг', '#security': { BOSS: ['OTHER_BOSS'] } }`);
 
         prevCwd = process.cwd();
         prevWork = globalThis.WORK;
@@ -404,7 +404,7 @@ describe('Проактивность Агентов $structure, when-преди�
             runner: async ({ place, session }) => {
                 assert.equal(session.twinRoleOnly, true, 'включён ограниченный режим роли подразделения');
                 const r = await place.roles({ session });
-                assert.deepEqual(r, ['USER'], 'в целевом узле выдана только роль USER без прав BOSS');
+                assert.deepEqual(r, ['for_warehouse'], 'в целевом узле выдана только роль подразделения без прав BOSS');
                 assert.equal(await LINKS.dataAccess(saleCls, { session }), 'read', 'привязанный класс доступен строго на чтение');
                 return { status: 'done', content: 'Продажи за период: 200 000' };
             },
@@ -419,11 +419,11 @@ describe('Проактивность Агентов $structure, when-преди�
             assert.ok(resolveMember(sales, m), `метод ${m} разрешается на $structure`);
         }
 
-        // 4.1 Единый контекст agent_staff_context: унаследованный BOSS сверху и дерево классов $base
+        // 4.1 Единый контекст agent_staff_context: унаследованный BOSS сверху и дерево классов $organization
         const staffCtx = await sales.agent_staff_context(as(BOSS_UID));
         assert.ok(staffCtx.inheritedBoss || staffCtx.users.some(u => u.id === BOSS_UID));
-        assert.ok(Array.isArray(staffCtx.baseClasses) && staffCtx.baseClasses.some(m => m.id === 'Reg'), 'в контексте роли есть модули вышестоящего $base');
-        assert.deepEqual(staffCtx.baseClasses.map(m => m.id), ['Alpha', 'Reg'], 'модули $base отсортированы по названию, а не по порядку файлов');
+        assert.ok(Array.isArray(staffCtx.baseClasses) && staffCtx.baseClasses.some(m => m.id === 'Reg'), 'в контексте роли есть модули вышестоящего $organization');
+        assert.deepEqual(staffCtx.baseClasses.map(m => m.id), ['Alpha', 'Reg'], 'модули $organization отсортированы по названию, а не по порядку файлов');
         const assertSorted = (nodes) => {
             const labels = nodes.map(n => String(n.label || n.id || ''));
             assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' })), 'дочерние классы отсортированы по названию');
@@ -459,11 +459,11 @@ describe('Проактивность Агентов $structure, when-преди�
         LINKS.reset();
         const nodeSession = {
             uid: 'AABBCCDDEEFF001',
-            principal: { kind: 'node', id: 'AABBCCDDEEFF001', roles: ['USER'] },
+            principal: { kind: 'node', id: 'AABBCCDDEEFF001', roles: ['partner_role'] },
         };
-        assert.deepEqual(await sales.roles({ session: nodeSession }), ['USER'], 'удалённый сервер сети получает роль USER в подразделении');
+        assert.deepEqual(await sales.roles({ session: nodeSession }), ['partner_role'], 'удалённый сервер сети получает роль места в подразделении');
         assert.equal(await LINKS.dataAccess(saleCls, { session: nodeSession }), 'read', 'удалённый сервер сети получает доступ к привязанному классу роли');
         const grants = await WORK.node_grants({ session: nodeSession });
-        assert.ok(grants.some(g => g.point === '/ORGANIZATIONS/OrgOne/sales' && g.role === 'USER'), 'node_grants видит назначение узла на подразделение');
+        assert.ok(grants.some(g => g.point === '/ORGANIZATIONS/OrgOne/sales' && g.role === 'partner_role'), 'node_grants видит назначение узла на подразделение');
     });
 });

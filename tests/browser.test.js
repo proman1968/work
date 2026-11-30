@@ -88,7 +88,7 @@ it('fill_secret: первый раз вопрос, потом разрешено
 it('import/export: roundtrip между деревом и песочницей', async () => {
     setDockerForTests(fakeDocker());
     write(path.join(root, 'USERS', 'user9', '$user', 'class.js'), `export default { label: 'U9' }`);
-    write(path.join(root, 'BOX', '$class', 'class.js'), `export default { label: 'Box', '#security': { USER: ['user9'] } }`);
+    write(path.join(root, 'BOX', '$class', 'class.js'), `export default { label: 'Box', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['user9'] } }`);
     const imp = sandboxTools.find(t => t.name === 'sandbox_import');
     const exp = sandboxTools.find(t => t.name === 'sandbox_export');
     const c = ctx('user9');

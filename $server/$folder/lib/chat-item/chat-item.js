@@ -113,7 +113,7 @@ ODA({is: 'chat-item',
         </style>
         <div vertical ~if="!compact && !hideAvatar && !expanded && !isTask" ~style="{padding: '0px 8px', order: (!isTask && !isSender) ? 2 : 0}">
             <div flex></div>
-            <item-icon class="sender" icon-size="24" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" default="bootstrap:robot"></item-icon>
+            <item-icon class="sender" icon-size="24" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" :default="isAgentSender ? 'bootstrap:robot' : ''"></item-icon>
         </div>
         <div class="card" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
             <div class="title" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;">
@@ -454,10 +454,10 @@ ODA({is: 'chat-item',
             return true;
         const pdpRole = owner?.role;
         if (pdpRole)
-            return pdpRole === 'BOSS' || pdpRole === 'ADMIN';
+            return pdpRole === 'BOSS';
         const wf = typeof document !== 'undefined' ? document.querySelector?.('pages-form')?.$?.('work-form') : null;
         if (wf?.activeRole)
-            return wf.activeRole === 'BOSS' || wf.activeRole === 'ADMIN';
+            return wf.activeRole === 'BOSS';
         return true;
     },
     async deleteMissingLog(e) {
@@ -473,12 +473,7 @@ ODA({is: 'chat-item',
             sender: this.log?.sender || '',
         };
         try {
-            try {
-                await owner.fetch('delete_log_entry', { ...payload, role: 'BOSS' });
-            }
-            catch {
-                await owner.fetch('delete_log_entry', { ...payload, role: 'ADMIN' });
-            }
+            await owner.fetch('delete_log_entry', { ...payload, role: 'BOSS' });
             let p = this.parentElement || this.host || this.getRootNode?.()?.host;
             while (p && p.localName !== 'chat-day')
                 p = p.parentElement || p.host || p.getRootNode?.()?.host;
@@ -797,6 +792,7 @@ ODA({is: 'chat-item',
                 const nextRow = n?.logRow || n?.DATA?.logRow;
                 if (nextRow && typeof nextRow === 'object' && typeof nextRow.then !== 'function') {
                     this.log = { ...nextRow };
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'fileLabel', 'fileTime', 'logContent');
                 }
                 return;
             }
@@ -813,6 +809,7 @@ ODA({is: 'chat-item',
             if (logRow && typeof logRow === 'object' && typeof logRow.then !== 'function') {
                 const data = { ...logRow };
                 this.log = data;
+                this.invalidate('sender', 'isAgentSender', 'isTask', 'fileLabel', 'fileTime', 'logContent');
                 if (data.sender && !this.senderIsReady)
                     this.senderId = data.sender;
                 else if (!this.senderIsReady)
@@ -827,6 +824,7 @@ ODA({is: 'chat-item',
                     if (!data?.time)
                         return;
                     this.log = { ...data };
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'fileLabel', 'fileTime', 'logContent');
                     if (data.sender && !this.senderIsReady)
                         this.senderId = data.sender;
                     else if (!this.senderIsReady)

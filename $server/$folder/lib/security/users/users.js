@@ -102,10 +102,7 @@ export default {
         return !this.place && this.role === 'BOSS';
     },
     get securityKey() {
-        switch (this.role) {
-            case 'BOSS': return 'BOSS';
-            default:     return 'USER';
-        }
+        return this.role || 'BOSS';
     },
     get _sourceUsers() {
         if (this.place)
@@ -176,7 +173,7 @@ export default {
             for (const id of rawIds) {
                 if (id === 'USERS')
                     pseudo.push({ id: 'USERS', label: 'Все пользователи (USERS)', icon: 'icons:supervisor-account' });
-                else if (id === 'GUESTS' || id === 'GUEST')
+                else if (id === 'GUESTS')
                     pseudo.push({ id: 'GUESTS', label: 'Все гости (GUESTS)', icon: 'icons:language' });
                 else if (id)
                     realIds.push(id);

@@ -1,0 +1,1401 @@
+{
+  "about": "Реестр отклонений кода от канона docs/architecture.md (п. 10). Только сокращается: новое отклонение роняет tests/architecture.test.js, исправленное вычёркивается командой node scripts/check-architecture.mjs --prune. Вручную не дополняется.",
+  "invariants": {
+    "1": {
+      "invariant": "В ядре нет имён типов, кроме базиса.",
+      "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
+      "total": 879,
+      "files": {
+        "run.mjs": {
+          "$server": 1
+        },
+        "sources/client.js": {
+          "$user (идентификатор)": 1,
+          "$users (идентификатор)": 1
+        },
+        "sources/client/class.js": {
+          "$domain": 1,
+          "$module": 1,
+          "$structure": 1,
+          "$virtual": 1
+        },
+        "sources/client/file.js": {
+          "$users (идентификатор)": 2
+        },
+        "sources/client/index.js": {
+          "$user (идентификатор)": 2
+        },
+        "sources/client/user.js": {
+          "$user (идентификатор)": 2
+        },
+        "sources/data/api.js": {
+          "$account": 2,
+          "$catalog": 4,
+          "$domain": 1,
+          "$operation": 3,
+          "$organization": 1,
+          "$project": 1,
+          "$register": 2,
+          "$structure": 1,
+          "$user (идентификатор)": 2,
+          "$virtual": 5
+        },
+        "sources/data/choices.js": {
+          "$catalog": 1,
+          "$virtual": 1
+        },
+        "sources/data/classes.js": {
+          "$account": 1,
+          "$catalog": 1,
+          "$domain": 1,
+          "$module": 1,
+          "$operation": 1,
+          "$organization": 1,
+          "$project": 1,
+          "$register": 1,
+          "$struct": 1,
+          "$structure": 1,
+          "$virtual": 3
+        },
+        "sources/data/db.js": {
+          "$account": 2,
+          "$catalog": 1,
+          "$operation": 1,
+          "$organization": 2,
+          "$project": 1
+        },
+        "sources/data/objects.js": {
+          "$operation": 1,
+          "$virtual": 3
+        },
+        "sources/data/posting.js": {
+          "$account": 2
+        },
+        "sources/data/print.js": {
+          "$operation": 2,
+          "$organization": 1,
+          "$project": 1
+        },
+        "sources/data/reports.js": {
+          "$account": 2,
+          "$virtual": 5
+        },
+        "sources/data/schema.js": {
+          "$account": 1,
+          "$account (идентификатор)": 1,
+          "$catalog": 1,
+          "$catalog (идентификатор)": 1,
+          "$module (идентификатор)": 1,
+          "$operation (идентификатор)": 1,
+          "$organization": 1,
+          "$organization (идентификатор)": 1,
+          "$project": 1,
+          "$project (идентификатор)": 1,
+          "$register (идентификатор)": 1,
+          "$struct": 4,
+          "$struct (идентификатор)": 1,
+          "$structure (идентификатор)": 1,
+          "$virtual": 1,
+          "$virtual (идентификатор)": 1
+        },
+        "sources/data/sql-inspector.js": {
+          "$account": 1,
+          "$catalog": 1,
+          "$operation": 1,
+          "$organization": 1,
+          "$project": 1,
+          "$virtual": 1
+        },
+        "sources/host/auth-methods.js": {
+          "$server (идентификатор)": 9,
+          "$user": 2,
+          "$user (идентификатор)": 17,
+          "$users (идентификатор)": 11
+        },
+        "sources/host/auto-updater.js": {
+          "$ai": 1,
+          "$domain": 8,
+          "$organization": 1,
+          "$project": 1,
+          "$server": 19,
+          "$structure": 11,
+          "$users": 3
+        },
+        "sources/host/http-server.js": {
+          "$server": 1,
+          "$server (идентификатор)": 5
+        },
+        "sources/host/mail.js": {
+          "$server": 1
+        },
+        "sources/host/push.js": {
+          "$user": 1
+        },
+        "sources/host/watch.js": {
+          "$server": 2,
+          "$server (идентификатор)": 7
+        },
+        "sources/host/websocket.js": {
+          "$server (идентификатор)": 6,
+          "$user (идентификатор)": 10
+        },
+        "sources/modules/a2a/server.js": {
+          "$user (идентификатор)": 5,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/connections.js": {
+          "$user": 1
+        },
+        "sources/modules/agent/extensions.js": {
+          "$domain": 1,
+          "$module": 1,
+          "$server": 1
+        },
+        "sources/modules/agent/index.js": {
+          "$organization": 1,
+          "$project": 1,
+          "$server": 5,
+          "$structure": 1,
+          "$user": 1,
+          "$user (идентификатор)": 1
+        },
+        "sources/modules/agent/node-rules.js": {
+          "$account": 1,
+          "$catalog": 2,
+          "$domain": 6,
+          "$module": 8,
+          "$node": 1,
+          "$operation": 1,
+          "$organization": 6,
+          "$project": 6,
+          "$register": 1,
+          "$server": 1,
+          "$struct": 1,
+          "$structure": 7,
+          "$user": 2,
+          "$user (идентификатор)": 3,
+          "$virtual": 1
+        },
+        "sources/modules/agent/permissions.js": {
+          "$server": 1
+        },
+        "sources/modules/agent/plugins.js": {
+          "$module": 1,
+          "$server": 4
+        },
+        "sources/modules/agent/recovery.js": {
+          "$user (идентификатор)": 1,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/resources.js": {
+          "$server": 1
+        },
+        "sources/modules/agent/scheduler.js": {
+          "$user (идентификатор)": 1,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/scope.js": {
+          "$node": 1,
+          "$project": 1,
+          "$server": 5,
+          "$structure": 1
+        },
+        "sources/modules/agent/session.js": {
+          "$user": 2,
+          "$user (идентификатор)": 1
+        },
+        "sources/modules/agent/tools/browser.js": {
+          "$user": 4
+        },
+        "sources/modules/agent/tools/docs.js": {
+          "$virtual": 1
+        },
+        "sources/modules/agent/tools/memory.js": {
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/tools/meta.js": {
+          "$server": 1
+        },
+        "sources/modules/agent/tools/os-proc.js": {
+          "$server": 5
+        },
+        "sources/modules/agent/tools/work/access.js": {
+          "$organization": 4,
+          "$server": 1,
+          "$structure": 4,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/tools/work/classes.js": {
+          "$module": 4,
+          "$organization": 3,
+          "$server": 6,
+          "$structure": 1,
+          "$virtual": 1
+        },
+        "sources/modules/agent/tools/work/common.js": {
+          "$server": 2,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/tools/work/data.js": {
+          "$account": 5,
+          "$catalog": 4,
+          "$operation": 6,
+          "$organization": 1,
+          "$register": 3,
+          "$server": 3,
+          "$struct": 3,
+          "$structure": 4,
+          "$virtual": 6
+        },
+        "sources/modules/agent/tools/work/fs.js": {
+          "$server": 1
+        },
+        "sources/modules/agent/triggers.js": {
+          "$organization": 1,
+          "$project": 1,
+          "$server": 1,
+          "$structure": 1,
+          "$user (идентификатор)": 1,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/agent/twin-bus.js": {
+          "$organization": 2,
+          "$project": 2,
+          "$server": 1,
+          "$structure": 3,
+          "$user (идентификатор)": 2
+        },
+        "sources/modules/agent/voice.js": {
+          "$account": 1,
+          "$catalog": 1,
+          "$task": 1,
+          "$user": 1
+        },
+        "sources/modules/ai-schema.js": {
+          "$ai": 1
+        },
+        "sources/modules/call/call.js": {
+          "$user (идентификатор)": 4
+        },
+        "sources/modules/kladr/index.js": {
+          "$organization": 1,
+          "$project": 1
+        },
+        "sources/modules/lan/register.js": {
+          "$domain": 1,
+          "$module": 1
+        },
+        "sources/modules/license/index.js": {
+          "$ai": 2,
+          "$server (идентификатор)": 1,
+          "$user (идентификатор)": 2
+        },
+        "sources/modules/mcp/server.js": {
+          "$user (идентификатор)": 5,
+          "$users (идентификатор)": 1
+        },
+        "sources/modules/mcp/tokens.js": {
+          "$user": 1
+        },
+        "sources/modules/nodes/inbound.js": {
+          "$user (идентификатор)": 1
+        },
+        "sources/modules/nodes/mount.js": {
+          "$user (идентификатор)": 2
+        },
+        "sources/modules/nodes/registry.js": {
+          "$node": 1
+        },
+        "sources/modules/notify/index.js": {
+          "$domain": 1,
+          "$organization": 3,
+          "$project": 1,
+          "$server": 3,
+          "$structure": 3,
+          "$user": 2
+        },
+        "sources/modules/rag/extract.js": {
+          "$user": 1
+        },
+        "sources/modules/rag/indexer.js": {
+          "$data": 2,
+          "$server": 1
+        },
+        "sources/modules/rag/scope.js": {
+          "$user (идентификатор)": 1
+        },
+        "sources/modules/sandbox/manager.js": {
+          "$user (идентификатор)": 1
+        },
+        "sources/modules/sandbox/vnc-proxy.js": {
+          "$server (идентификатор)": 3
+        },
+        "sources/modules/trainer/dataset.js": {
+          "$account": 1,
+          "$catalog": 4,
+          "$operation": 2,
+          "$organization": 1,
+          "$server": 1,
+          "$struct": 1,
+          "$virtual": 4
+        },
+        "sources/modules/trainer/halogen.js": {
+          "$ai": 9,
+          "$provider": 1
+        },
+        "sources/modules/trainer/huggingface.js": {
+          "$ai": 2
+        },
+        "sources/modules/trainer/index.js": {
+          "$ai": 4
+        },
+        "sources/modules/trainer/local-engine.js": {
+          "$ai": 7,
+          "$organization": 1,
+          "$provider": 3,
+          "$structure": 1
+        },
+        "sources/modules/trainer/paths.js": {
+          "$ai": 1,
+          "$provider": 2
+        },
+        "sources/modules/trainer/providers.js": {
+          "$ai": 12,
+          "$provider": 11
+        },
+        "sources/modules/trainer/transfer.js": {
+          "$ai": 6,
+          "$provider": 1
+        },
+        "sources/server/access/audit.js": {
+          "$user (идентификатор)": 1
+        },
+        "sources/server/access/gateway.js": {
+          "$method (идентификатор)": 1,
+          "$node (идентификатор)": 2,
+          "$server (идентификатор)": 2,
+          "$timer (идентификатор)": 1,
+          "$trigger (идентификатор)": 1,
+          "$user (идентификатор)": 3,
+          "$users (идентификатор)": 1
+        },
+        "sources/server/access/invites.js": {
+          "$user (идентификатор)": 1
+        },
+        "sources/server/access/links.js": {
+          "$domain": 2,
+          "$module": 1,
+          "$organization": 2,
+          "$project": 2,
+          "$server": 1,
+          "$structure": 3,
+          "$user": 1
+        },
+        "sources/server/access/policy.js": {
+          "$method": 1,
+          "$timer": 1,
+          "$trigger": 1
+        },
+        "sources/server/access/workplaces.js": {
+          "$organization": 1,
+          "$project": 1,
+          "$server": 1,
+          "$structure": 1,
+          "$user (идентификатор)": 1
+        },
+        "sources/server/chat-threads.js": {
+          "$server": 1,
+          "$structure": 1,
+          "$user": 8,
+          "$user (идентификатор)": 5
+        },
+        "sources/server/class.js": {
+          "$ai": 6,
+          "$data": 2,
+          "$domain": 2,
+          "$module": 16,
+          "$organization": 4,
+          "$project": 5,
+          "$provider": 4,
+          "$server (идентификатор)": 2,
+          "$structure": 2,
+          "$user (идентификатор)": 1
+        },
+        "sources/server/class/archive.js": {
+          "$domain": 1,
+          "$organization": 8,
+          "$project": 9
+        },
+        "sources/server/class/base-template.js": {
+          "$module": 4,
+          "$organization": 1,
+          "$structure": 1
+        },
+        "sources/server/class/distro.js": {
+          "$domain": 2,
+          "$node": 1,
+          "$provider": 1,
+          "$server": 4,
+          "$users": 1
+        },
+        "sources/server/class/feed.js": {
+          "$user": 2,
+          "$user (идентификатор)": 6
+        },
+        "sources/server/class/mail-calendar.js": {
+          "$method": 2,
+          "$server": 2,
+          "$structure": 1,
+          "$user": 6,
+          "$user (идентификатор)": 5,
+          "$users (идентификатор)": 2
+        },
+        "sources/server/class/scaffold.js": {
+          "$domain": 2,
+          "$module": 1
+        },
+        "sources/server/class/search.js": {
+          "$catalog": 2,
+          "$domain": 2,
+          "$module": 3,
+          "$operation": 3,
+          "$organization": 1,
+          "$project": 1,
+          "$structure": 2
+        },
+        "sources/server/class/security.js": {
+          "$account (идентификатор)": 1,
+          "$catalog (идентификатор)": 1,
+          "$domain": 2,
+          "$domain (идентификатор)": 1,
+          "$module": 2,
+          "$module (идентификатор)": 1,
+          "$operation (идентификатор)": 1,
+          "$register (идентификатор)": 1,
+          "$server": 1,
+          "$struct (идентификатор)": 1,
+          "$structure": 2,
+          "$user (идентификатор)": 4,
+          "$users": 1,
+          "$users (идентификатор)": 1,
+          "$virtual (идентификатор)": 1
+        },
+        "sources/server/file.js": {
+          "$server (идентификатор)": 1,
+          "$user": 1,
+          "$user (идентификатор)": 4
+        },
+        "sources/server/folder.js": {
+          "$account": 1,
+          "$ai": 3,
+          "$catalog": 1,
+          "$data": 2,
+          "$domain": 3,
+          "$method": 3,
+          "$method (идентификатор)": 2,
+          "$module": 6,
+          "$node": 2,
+          "$operation": 1,
+          "$organization": 4,
+          "$project": 4,
+          "$provider": 2,
+          "$register": 1,
+          "$server": 3,
+          "$server (идентификатор)": 6,
+          "$struct": 1,
+          "$structure": 4,
+          "$timer (идентификатор)": 1,
+          "$trigger (идентификатор)": 1,
+          "$user": 2,
+          "$user (идентификатор)": 4,
+          "$users": 2,
+          "$virtual": 1
+        },
+        "sources/server/handler.js": {
+          "$method (идентификатор)": 1,
+          "$timer (идентификатор)": 1,
+          "$trigger (идентификатор)": 1
+        },
+        "sources/server/index.js": {
+          "$method (идентификатор)": 4,
+          "$node (идентификатор)": 6,
+          "$timer (идентификатор)": 4,
+          "$trigger (идентификатор)": 4,
+          "$user (идентификатор)": 6
+        },
+        "sources/server/logs.js": {
+          "$node (идентификатор)": 3,
+          "$organization": 2,
+          "$project": 2,
+          "$server": 2,
+          "$user (идентификатор)": 10,
+          "$users (идентификатор)": 2
+        },
+        "sources/server/node.js": {
+          "$account": 1,
+          "$catalog": 1,
+          "$domain": 1,
+          "$node": 2,
+          "$node (идентификатор)": 6,
+          "$operation": 1,
+          "$organization": 1,
+          "$register": 1,
+          "$structure": 1,
+          "$user (идентификатор)": 1,
+          "$virtual": 1
+        },
+        "sources/server/server.js": {
+          "$node": 1,
+          "$server": 1,
+          "$server (идентификатор)": 7,
+          "$timer": 1,
+          "$trigger": 1,
+          "$user": 2,
+          "$user (идентификатор)": 12,
+          "$users (идентификатор)": 1
+        },
+        "sources/server/user.js": {
+          "$server (идентификатор)": 1,
+          "$user": 2,
+          "$user (идентификатор)": 3
+        },
+        "sources/work.js": {
+          "$server (идентификатор)": 5
+        }
+      }
+    },
+    "2": {
+      "invariant": "В коде нет корневых путей дерева.",
+      "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
+      "total": 490,
+      "files": {
+        "$server/$folder/$class/$domain/handlers/methods/restore/$handler/class.js": {
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1
+        },
+        "$server/$folder/$class/$module/handlers/pages/form/system/$handler/tabs/mcp/$handler/mcp.js": {
+          "/MODULES": 14
+        },
+        "$server/$folder/$class/$structure/$server/handlers/methods/distro/$handler/class.js": {
+          "/MODELS": 2,
+          "/MODULES": 2
+        },
+        "$server/$folder/$class/$structure/handlers/pages/data/$handler/data.js": {
+          "/MODULES": 1,
+          "/PROJECTS": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/explorer/$handler/explorer.js": {
+          "/NODES": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js": {
+          "/USERS": 2
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/messengers/$handler/messengers.js": {
+          "/USERS": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js": {
+          "/MODULES": 3,
+          "/NODES": 7,
+          "/ORGANIZATIONS": 2,
+          "/PROJECTS": 7,
+          "/USERS": 10
+        },
+        "$server/$folder/$class/ai/config.js": {
+          "/MODELS": 3
+        },
+        "$server/$folder/$class/handlers/pages/form/object/$handler/object.js": {
+          "/PROJECTS": 1
+        },
+        "$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js": {
+          "/PROJECTS": 1
+        },
+        "$server/$folder/$file/$task/class.js": {
+          "/MODELS": 4
+        },
+        "$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js": {
+          "/USERS": 1
+        },
+        "$server/$folder/handlers/methods/create/$handler/class.js": {
+          "/MODELS": 3,
+          "/MODULES": 1,
+          "/ORGANIZATIONS": 3,
+          "/PROJECTS": 3
+        },
+        "$server/$folder/handlers/pages/form/$handler/form.js": {
+          "/MODULES": 1,
+          "/USERS": 1
+        },
+        "$server/$folder/lib/chat-item/chat-item.js": {
+          "/MODELS": 2
+        },
+        "$server/$folder/lib/consultant/consultant.js": {
+          "/MODELS": 5,
+          "/MODULES": 5,
+          "/ORGANIZATIONS": 1,
+          "/USERS": 1
+        },
+        "$server/$folder/lib/icon/icon.js": {
+          "/MODELS": 1
+        },
+        "$server/$folder/lib/local-models-transfer/local-models-transfer.js": {
+          "/MODELS": 9
+        },
+        "$server/$folder/lib/node/node.js": {
+          "/MODELS": 1,
+          "/NODES": 2,
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1
+        },
+        "$server/$folder/lib/prompt-bar/prompt-bar.js": {
+          "/MODELS": 2,
+          "/MODULES": 2
+        },
+        "$server/$folder/lib/security/security.js": {
+          "/USERS": 1
+        },
+        "$server/$folder/lib/security/users/users.js": {
+          "/USERS": 1
+        },
+        "$server/$folder/lib/tree/tree.js": {
+          "/MODELS": 2,
+          "/MODULES": 3,
+          "/NODES": 3,
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1,
+          "/USERS": 1
+        },
+        "oda/components/inputs/link/link.js": {
+          "/MODULES": 1,
+          "/ORGANIZATIONS": 2
+        },
+        "sources/client.js": {
+          "/USERS": 5
+        },
+        "sources/client/file.js": {
+          "/USERS": 4
+        },
+        "sources/data/api.js": {
+          "/MODULES": 1,
+          "/PROJECTS": 1
+        },
+        "sources/data/classes.js": {
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1
+        },
+        "sources/data/db.js": {
+          "/PROJECTS": 1
+        },
+        "sources/data/posting.js": {
+          "/MODULES": 1
+        },
+        "sources/data/sql-inspector.js": {
+          "/NODES": 1,
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 2
+        },
+        "sources/host/auth-methods.js": {
+          "/USERS": 1
+        },
+        "sources/host/auto-updater.js": {
+          "/MODELS": 4,
+          "/NODES": 4,
+          "/ORGANIZATIONS": 5,
+          "/PROJECTS": 5
+        },
+        "sources/host/watch.js": {
+          "/MODELS": 1,
+          "/MODULES": 1,
+          "/NODES": 1,
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1
+        },
+        "sources/modules/agent/extensions.js": {
+          "/MODULES": 14
+        },
+        "sources/modules/agent/index.js": {
+          "/MODELS": 4,
+          "/MODULES": 1,
+          "/NODES": 1,
+          "/ORGANIZATIONS": 2,
+          "/USERS": 2
+        },
+        "sources/modules/agent/node-rules.js": {
+          "/MODULES": 5,
+          "/NODES": 2,
+          "/ORGANIZATIONS": 4,
+          "/PROJECTS": 9,
+          "/USERS": 5
+        },
+        "sources/modules/agent/permissions.js": {
+          "/MODELS": 1,
+          "/MODULES": 1,
+          "/NODES": 1
+        },
+        "sources/modules/agent/scope.js": {
+          "/NODES": 2,
+          "/USERS": 1
+        },
+        "sources/modules/agent/tools/meta.js": {
+          "/MODELS": 1,
+          "/MODULES": 1,
+          "/NODES": 1,
+          "/USERS": 2
+        },
+        "sources/modules/agent/tools/net.js": {
+          "/MODULES": 1
+        },
+        "sources/modules/agent/tools/sandbox.js": {
+          "/USERS": 1
+        },
+        "sources/modules/agent/tools/services.js": {
+          "/MODULES": 2
+        },
+        "sources/modules/agent/tools/work/classes.js": {
+          "/MODELS": 1,
+          "/MODULES": 6,
+          "/NODES": 1,
+          "/ORGANIZATIONS": 2,
+          "/PROJECTS": 1,
+          "/USERS": 1
+        },
+        "sources/modules/agent/tools/work/common.js": {
+          "/MODELS": 1,
+          "/ORGANIZATIONS": 2,
+          "/PROJECTS": 2
+        },
+        "sources/modules/agent/tools/work/data.js": {
+          "/MODULES": 5,
+          "/ORGANIZATIONS": 2
+        },
+        "sources/modules/agent/tools/work/fs.js": {
+          "/MODULES": 1
+        },
+        "sources/modules/agent/twin-bus.js": {
+          "/PROJECTS": 1
+        },
+        "sources/modules/agent/voice.js": {
+          "/MODELS": 6
+        },
+        "sources/modules/kladr/index.js": {
+          "/MODULES": 1,
+          "/PROJECTS": 2
+        },
+        "sources/modules/lan/register.js": {
+          "/MODULES": 2
+        },
+        "sources/modules/license/index.js": {
+          "/MODELS": 4
+        },
+        "sources/modules/mcp-marketplaces/ozon.js": {
+          "/MODULES": 1
+        },
+        "sources/modules/mcp-marketplaces/wildberries.js": {
+          "/MODULES": 1
+        },
+        "sources/modules/mcp-marketplaces/yandex-market.js": {
+          "/MODULES": 1
+        },
+        "sources/modules/nodes/registry.js": {
+          "/NODES": 1
+        },
+        "sources/modules/notify/index.js": {
+          "/ORGANIZATIONS": 6,
+          "/PROJECTS": 2,
+          "/USERS": 2
+        },
+        "sources/modules/rag/embedder.js": {
+          "/MODELS": 1
+        },
+        "sources/modules/rag/indexer.js": {
+          "/MODELS": 1,
+          "/NODES": 1,
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1
+        },
+        "sources/modules/rag/scope.js": {
+          "/ORGANIZATIONS": 2,
+          "/PROJECTS": 2,
+          "/USERS": 1
+        },
+        "sources/modules/support/index.js": {
+          "/USERS": 1
+        },
+        "sources/modules/trainer/dataset.js": {
+          "/MODULES": 1,
+          "/ORGANIZATIONS": 6
+        },
+        "sources/modules/trainer/halogen.js": {
+          "/MODELS": 32
+        },
+        "sources/modules/trainer/huggingface.js": {
+          "/MODELS": 12
+        },
+        "sources/modules/trainer/index.js": {
+          "/MODELS": 26,
+          "/ORGANIZATIONS": 3
+        },
+        "sources/modules/trainer/local-engine.js": {
+          "/MODELS": 10,
+          "/MODULES": 3,
+          "/ORGANIZATIONS": 3
+        },
+        "sources/modules/trainer/paths.js": {
+          "/MODELS": 2
+        },
+        "sources/modules/trainer/providers.js": {
+          "/MODELS": 19
+        },
+        "sources/modules/trainer/runner.js": {
+          "/MODELS": 6,
+          "/ORGANIZATIONS": 1
+        },
+        "sources/modules/trainer/transfer.js": {
+          "/MODELS": 6
+        },
+        "sources/server/access/workplaces.js": {
+          "/NODES": 6,
+          "/PROJECTS": 1,
+          "/USERS": 1
+        },
+        "sources/server/chat-threads.js": {
+          "/ORGANIZATIONS": 2,
+          "/PROJECTS": 2,
+          "/USERS": 2
+        },
+        "sources/server/class.js": {
+          "/MODELS": 2,
+          "/MODULES": 3,
+          "/ORGANIZATIONS": 4,
+          "/PROJECTS": 4
+        },
+        "sources/server/class/archive.js": {
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 1
+        },
+        "sources/server/class/base-template.js": {
+          "/ORGANIZATIONS": 3,
+          "/PROJECTS": 1
+        },
+        "sources/server/class/distro.js": {
+          "/MODELS": 10,
+          "/NODES": 3,
+          "/ORGANIZATIONS": 2,
+          "/PROJECTS": 2
+        },
+        "sources/server/class/search.js": {
+          "/MODULES": 1
+        },
+        "sources/server/class/security.js": {
+          "/MODULES": 1,
+          "/ORGANIZATIONS": 1,
+          "/PROJECTS": 2
+        },
+        "sources/server/logs.js": {
+          "/PROJECTS": 3
+        },
+        "sources/server/node.js": {
+          "/NODES": 2
+        },
+        "sources/server/user.js": {
+          "/USERS": 1
+        }
+      }
+    },
+    "3": {
+      "invariant": "Поведение определяется свойствами и файлами типа; списков типов нет.",
+      "measure": "Ядро и системный типизатор (кроме форм): массивы, объекты и switch, перечисляющие типы.",
+      "total": 28,
+      "files": {
+        "$server/$folder/$class/$structure/class.js": {
+          "$organization $project $structure": 1
+        },
+        "$server/$folder/lib/site-loc/site-loc.js": {
+          "$organization $structure": 2
+        },
+        "$server/$folder/lib/tree/tree.js": {
+          "$ai $domain $module $node $organization $project $provider $structure $user $users": 1,
+          "$ai $module $project $user": 1
+        },
+        "sources/data/api.js": {
+          "$account $catalog $operation $register $virtual": 1,
+          "$catalog $operation": 1
+        },
+        "sources/data/classes.js": {
+          "$account $catalog $operation $register $struct $virtual": 1,
+          "$organization $project $structure": 1
+        },
+        "sources/data/schema.js": {
+          "$account $catalog $module $operation $organization $project $register $struct $structure $virtual": 1
+        },
+        "sources/modules/agent/node-rules.js": {
+          "$account $catalog $operation $register $struct $virtual": 1,
+          "$domain $folder $structure": 1,
+          "$domain $organization $project $structure": 1,
+          "$organization $project $structure": 3
+        },
+        "sources/modules/agent/scope.js": {
+          "$node $project $server $structure": 1
+        },
+        "sources/modules/agent/triggers.js": {
+          "$organization $project $server $structure": 1
+        },
+        "sources/modules/agent/twin-bus.js": {
+          "$organization $project $server $structure": 1
+        },
+        "sources/server/access/gateway.js": {
+          "$class $folder $users": 1
+        },
+        "sources/server/access/links.js": {
+          "$domain $organization $project $structure": 1,
+          "$organization $project $server $structure $user": 1
+        },
+        "sources/server/access/policy.js": {
+          "$file $handler $method $timer $trigger": 1
+        },
+        "sources/server/access/workplaces.js": {
+          "$organization $project $server $structure": 1
+        },
+        "sources/server/class/security.js": {
+          "$account $catalog $domain $module $operation $register $struct $virtual": 1
+        },
+        "sources/server/folder.js": {
+          "$ai $domain $module $node $organization $project $provider $structure $user $users": 1,
+          "$organization $project $structure": 1
+        },
+        "sources/server/index.js": {
+          "$class $file $folder $handler $method $node $timer $trigger $user": 1
+        }
+      }
+    },
+    "4": {
+      "invariant": "Всё наследуемое собирается одной функцией через `~`.",
+      "measure": "Ядро вне sources/server/folder.js: обращения к послойным примитивам и собственным сборщикам слоёв.",
+      "total": 23,
+      "files": {
+        "sources/modules/agent/tools/work/common.js": {
+          "type_chain": 1
+        },
+        "sources/server/access/gateway.js": {
+          "inherit_ancestor": 1,
+          "type_chain": 1
+        },
+        "sources/server/access/links.js": {
+          "type_chain": 1
+        },
+        "sources/server/class.js": {
+          "type_chain": 4
+        },
+        "sources/server/class/security.js": {
+          "type_chain": 1
+        },
+        "sources/server/file.js": {
+          "inherit_ancestor": 4,
+          "type_chain": 3
+        },
+        "sources/server/node.js": {
+          "type_chain": 4
+        },
+        "sources/server/server.js": {
+          "inherit_ancestor": 1,
+          "type_chain": 1
+        },
+        "sources/server/user.js": {
+          "type_chain": 1
+        }
+      }
+    },
+    "5": {
+      "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
+      "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
+      "total": 61,
+      "files": {
+        "oda/components/inputs/link/link.js": {
+          ".startsWith(/MODULES/)": 1,
+          "/^(\\/ORGANIZATIONS\\/[^/]+)/": 1,
+          "/^(\\/ORGANIZATIONS\\/[^/]+\\/MODULES\\/[^/]+)/": 1
+        },
+        "sources/data/api.js": {
+          ".startsWith(/MODULES/)": 1
+        },
+        "sources/data/posting.js": {
+          ".startsWith(/MODULES/)": 1
+        },
+        "sources/host/auto-updater.js": {
+          ".startsWith($server/$folder/$class/handlers/)": 1,
+          ".startsWith($server/$folder/$file/)": 1,
+          ".startsWith($server/$folder/handlers/)": 1,
+          ".startsWith($server/$folder/lib/)": 1,
+          ".startsWith(NODES/$nodes/)": 1,
+          ".startsWith(NODES/)": 1,
+          ".startsWith(ORGANIZATIONS/$domain/)": 1,
+          ".startsWith(ORGANIZATIONS/)": 1,
+          ".startsWith(PROJECTS/$domain/)": 1,
+          ".startsWith(PROJECTS/)": 1,
+          ".startsWith(USERS/$users/)": 1,
+          ".startsWith(USERS/)": 1,
+          "/^models\\/\\$ai\\//": 1
+        },
+        "sources/host/http-server.js": {
+          "/^\\/(\\$server|sources|oda)(\\/|$)/": 1
+        },
+        "sources/host/watch.js": {
+          ".startsWith(/$server)": 1,
+          ".startsWith(/MODULES)": 1
+        },
+        "sources/modules/agent/node-rules.js": {
+          "/^(\\/MODULES\\/[^/]+)/": 1
+        },
+        "sources/modules/agent/scope.js": {
+          ".startsWith(/$server/)": 2
+        },
+        "sources/modules/agent/tools/os-proc.js": {
+          ".includes(/$server/)": 1
+        },
+        "sources/modules/agent/tools/work/classes.js": {
+          ".startsWith(/$server/)": 1,
+          ".startsWith(/MODULES/)": 2
+        },
+        "sources/modules/agent/tools/work/data.js": {
+          ".startsWith(/$server/)": 2,
+          ".startsWith(/MODULES/)": 2
+        },
+        "sources/modules/agent/tools/work/fs.js": {
+          ".startsWith(/$server)": 1,
+          ".startsWith(/MODULES)": 1
+        },
+        "sources/modules/agent/voice.js": {
+          ".startsWith(/MODELS/Local/)": 2,
+          "/^\\/MODELS\\/[^/]+\\/[^/]+$/": 1,
+          "/^\\/MODELS\\/odant\\//": 1
+        },
+        "sources/modules/kladr/index.js": {
+          ".startsWith(/PROJECTS/)": 1
+        },
+        "sources/modules/notify/index.js": {
+          ".startsWith(USERS/)": 1,
+          "/^ORGANIZATIONS\\/[^/]+$/": 1,
+          "/^PROJECTS\\/[^/]+$/": 1,
+          "/^\\/?USERS\\//": 1,
+          "/^\\/USERS\\/([^/$]+)$/": 1
+        },
+        "sources/modules/rag/extract.js": {
+          "/\\/([^/$][^/]*)\\/\\$user\\/logs\\//": 1
+        },
+        "sources/modules/trainer/index.js": {
+          "/^\\/?MODELS\\/Local\\//": 1
+        },
+        "sources/modules/trainer/paths.js": {
+          ".includes(/$provider/#adapters/)": 1
+        },
+        "sources/modules/trainer/runner.js": {
+          "/^\\/?MODELS\\/Local\\//": 1
+        },
+        "sources/server/access/workplaces.js": {
+          "/^\\/NODES(?:\\/|$)/": 1,
+          "/^\\/NODES\\/([^/]+)(?:\\/(.*))?$/": 1,
+          "/^\\/NODES\\/[^/]+(?:\\/.*)?$/": 1,
+          "/^\\/USERS\\/([^/]+)$/": 1
+        },
+        "sources/server/class.js": {
+          ".startsWith(/MODELS/)": 1,
+          ".startsWith(/MODULES/)": 2,
+          ".startsWith(/ORGANIZATIONS/)": 1,
+          ".startsWith(/PROJECTS/)": 1
+        },
+        "sources/server/class/distro.js": {
+          "/^(\\$server)\\/(logs|task|xlsx|docx|pdf|pptx)(\\/|$)/": 1
+        },
+        "sources/server/class/search.js": {
+          ".endsWith(/MODULES)": 1
+        },
+        "sources/server/class/security.js": {
+          ".startsWith(/MODULES/)": 1,
+          "/^(\\/(?:ORGANIZATIONS|PROJECTS)\\/[^/]+\\/MODULES\\/[^/]+|\\/MODULES\\/[…": 1
+        }
+      }
+    },
+    "6": {
+      "invariant": "Папка `ai/` есть только у структур и у модулей (как поставка).",
+      "measure": "Дерево: папки ai/ у типов, в цепочке которых нет $structure или $module.",
+      "total": 2,
+      "files": {
+        "$server/$folder/$class/ai": {
+          "$class": 1
+        },
+        "MODULES/Register/REGISTER/$register/ai": {
+          "$class/$data/$register": 1
+        }
+      }
+    },
+    "7": {
+      "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
+      "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
+      "total": 111,
+      "files": {
+        "$server/$folder/$class/$structure/$organization/handlers/pages/site/$handler/site.js": {
+          "$organization": 2,
+          "$structure": 1
+        },
+        "$server/$folder/$class/$structure/$server/handlers/pages/site/$handler/site.js": {
+          "$organization": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/data/$handler/data.js": {
+          "$server": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
+          "$ai": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js": {
+          "$ai": 1,
+          "$operation": 4,
+          "$user": 15
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/search/$handler/search.js": {
+          "$operation": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js": {
+          "$account": 1,
+          "$catalog": 1,
+          "$domain": 1,
+          "$module": 1,
+          "$node": 1,
+          "$operation": 1,
+          "$organization": 6,
+          "$project": 6,
+          "$register": 1,
+          "$server": 1,
+          "$struct": 1,
+          "$structure": 2,
+          "$user": 8,
+          "$virtual": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/site/$handler/site.js": {
+          "$organization": 3,
+          "$server": 1,
+          "$structure": 2
+        },
+        "$server/$folder/$class/handlers/pages/form/object/$handler/class.js": {
+          "$catalog": 1,
+          "$operation": 1,
+          "$virtual": 1
+        },
+        "$server/$folder/$class/handlers/pages/form/object/$handler/object.js": {
+          "$operation": 1
+        },
+        "$server/$folder/$class/handlers/pages/form/objects/$handler/class.js": {
+          "$catalog": 1,
+          "$operation": 1,
+          "$virtual": 1
+        },
+        "$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js": {
+          "$catalog": 1,
+          "$virtual": 1
+        },
+        "$server/$folder/handlers/pages/form/$handler/form.js": {
+          "$account": 4,
+          "$catalog": 3,
+          "$operation": 3,
+          "$organization": 3,
+          "$project": 3,
+          "$register": 3,
+          "$server": 3,
+          "$struct": 3,
+          "$structure": 3,
+          "$user": 3,
+          "$virtual": 3
+        },
+        "MODULES/Geo/Карта/$catalog/handlers/pages/form/map/$handler/class.js": {
+          "$catalog": 1,
+          "$operation": 1
+        },
+        "MODULES/Process/Схемы процессов/$catalog/handlers/pages/form/bpmn/$handler/class.js": {
+          "$catalog": 1
+        }
+      }
+    },
+    "8": {
+      "invariant": "У сущности одно описание: списков в коде, дублирующих папки дерева, нет.",
+      "measure": "Ядро без oda/: списки с именами узлов /MODELS, /SERVICES, /MODULES и константы *_PRESETS, *_TEMPLATES, *_CATALOG.",
+      "total": 13,
+      "files": {
+        "sources/modules/agent/connections.js": {
+          "PROVIDERS: bitrix24 telegram yandex": 1
+        },
+        "sources/modules/agent/extensions.js": {
+          "MCP_PRESETS": 1,
+          "PROMPT_TOOLS_CATALOG": 1
+        },
+        "sources/modules/agent/voice.js": {
+          "VOICE_DESIGN_PRESETS": 1
+        },
+        "sources/modules/trainer/downloader.js": {
+          "SOURCE_PRESETS": 1
+        },
+        "sources/modules/trainer/halogen.js": {
+          "HALOGEN_MODELS_CATALOG": 1
+        },
+        "sources/modules/trainer/providers.js": {
+          "AI_PROVIDER_PRESETS": 1,
+          "AI_PROVIDER_PRESETS: gigachat mtsai tbank yandex": 1
+        },
+        "sources/server/class.js": {
+          "explicitMods: geo register": 1
+        },
+        "sources/server/class/base-template.js": {
+          "BASE_TEMPLATE_PRESETS": 1,
+          "PROJECT_TEMPLATE_PRESETS": 1,
+          "modList: geo kladr process register": 2
+        }
+      }
+    },
+    "9": {
+      "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
+      "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
+      "total": 127,
+      "files": {
+        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js": {
+          "устаревш": 1
+        },
+        "$server/$folder/$file/$ics/handlers/preview/$handler/preview.js": {
+          "legacy": 3
+        },
+        "$server/$folder/$file/$task/class.js": {
+          "deprecated": 2
+        },
+        "$server/$folder/$file/$task/handlers/pages/form/file/$handler/file.js": {
+          "legacy": 3
+        },
+        "$server/$folder/handlers/pages/form/$handler/form.js": {
+          "legacy": 10
+        },
+        "$server/$folder/lib/editor-form/editor-form.js": {
+          "legacy": 1
+        },
+        "$server/$folder/lib/email/settings.js": {
+          "legacy": 2
+        },
+        "$server/$folder/lib/node/node.js": {
+          "для совместимости": 1
+        },
+        "$server/$folder/lib/security/security.js": {
+          "deprecated": 1
+        },
+        "oda/components/packets/packets.js": {
+          "для совместимости": 1,
+          "обратной совместим": 2
+        },
+        "sources/client.js": {
+          "устаревш": 1
+        },
+        "sources/client/class.js": {
+          "устаревш": 1
+        },
+        "sources/host/auto-updater.js": {
+          "legacy": 17,
+          "устаревш": 3
+        },
+        "sources/host/http-server.js": {
+          "legacy": 1
+        },
+        "sources/modules/agent/resources.js": {
+          "для совместимости": 1
+        },
+        "sources/modules/agent/session.js": {
+          "legacy": 7
+        },
+        "sources/modules/agent/tools/memory.js": {
+          "устаревш": 1
+        },
+        "sources/modules/license/index.js": {
+          "legacy": 2
+        },
+        "sources/modules/notify/index.js": {
+          "legacy": 5
+        },
+        "sources/modules/trainer/halogen.js": {
+          "legacy": 6
+        },
+        "sources/modules/trainer/huggingface.js": {
+          "legacy": 4,
+          "устаревш": 1
+        },
+        "sources/modules/trainer/index.js": {
+          "устаревш": 1
+        },
+        "sources/modules/trainer/local-engine.js": {
+          "legacy": 3
+        },
+        "sources/modules/trainer/paths.js": {
+          "legacy": 19
+        },
+        "sources/modules/trainer/providers.js": {
+          "legacy": 2
+        },
+        "sources/modules/trainer/runner.js": {
+          "legacy": 6,
+          "устаревш": 1
+        },
+        "sources/modules/trainer/transfer.js": {
+          "legacy": 3
+        },
+        "sources/server/class/feed.js": {
+          "deprecated": 4
+        },
+        "sources/server/class/security.js": {
+          "deprecated": 1,
+          "legacy": 2
+        },
+        "sources/server/file.js": {
+          "deprecated": 2
+        },
+        "sources/server/folder.js": {
+          "deprecated": 4
+        },
+        "sources/server/logs.js": {
+          "deprecated": 1,
+          "обратной совместим": 1
+        }
+      }
+    },
+    "10": {
+      "invariant": "Встроенная роль одна — `BOSS`.",
+      "measure": "Ядро и системный типизатор: роли ADMIN, GUEST, USER, CLIENT как строки и ключи.",
+      "total": 14,
+      "files": {
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js": {
+          "GUEST": 2,
+          "USER": 3
+        },
+        "sources/modules/agent/mcp-pool.js": {
+          "USER": 1
+        },
+        "sources/modules/agent/scope.js": {
+          "USER": 4
+        },
+        "sources/modules/agent/session.js": {
+          "USER": 2
+        },
+        "sources/server/chat-threads.js": {
+          "CLIENT": 1,
+          "USER": 1
+        }
+      }
+    },
+    "11": {
+      "invariant": "Выжимка канона совпадает с каноном; каждый путь, упомянутый в документах, существует.",
+      "measure": "Документы: пути в обратных кавычках, которых нет в репозитории.",
+      "total": 7,
+      "files": {
+        "docs/architecture.md": {
+          "$server/$folder/$class/$structure/ai/skills": 1,
+          "$server/ai/skills": 1,
+          "Маслоторг/$organization/$folder": 1,
+          "Маслоторг/$organization/$folder/$class/$module": 1,
+          "Маслоторг/$organization/$folder/$class/$structure": 1,
+          "Маслоторг/MODULES/1C": 1,
+          "Маслоторг/MODULES/1C/$module": 1
+        }
+      }
+    }
+  }
+}

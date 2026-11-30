@@ -1,6 +1,6 @@
 /**
  * Единый системный компонент настройки ботов мессенджеров (Telegram / MAX)
- * и привязки личных/групповых чатов к точкам оргмодели (`$structure`, `$base`, `$server`, `$user`).
+ * и привязки личных/групповых чатов к точкам оргмодели (`$structure`, `$organization`, `$server`, `$user`).
  *
  * Используется единообразно:
  *  - в представлении «Роли и места» (`form/staff`) для привязки бота к точке и контроля участников подразделения;
@@ -202,7 +202,7 @@ export const MESSENGER_SETTINGS_DEF = {
                 </div>
             </div>
 
-            <!-- Привязка бота к точке $structure / $base / $server (для ADMIN) -->
+            <!-- Привязка бота к точке $structure / $organization / $server (для ADMIN) -->
             <div class="subcard" ~if="canEdit">
                 <div class="row" style="justify-content: space-between;">
                     <span style="font-weight: 600;">Бот точки «{{pointLabel}}» (наследуется дочерними подразделениями)</span>
@@ -336,7 +336,7 @@ export const MESSENGER_SETTINGS_DEF = {
         if (!this.$item?.fetch)
             return;
         try {
-            if (!this.canEdit && (WORK?.DEV_MODE || await this.$item.isAdmin))
+            if (!this.canEdit && (WORK?.DEV_MODE || await this.$item.isBoss))
                 this.canEdit = true;
             const st = await this.$item.fetch('messenger_status');
             if (st)
@@ -476,7 +476,7 @@ export async function openMessengerSettingsDialog($item) {
         return null;
     if (typeof ODA === 'function' && !customElements?.get?.('oda-messenger-settings'))
         ODA(MESSENGER_SETTINGS_DEF);
-    const canEdit = Boolean(globalThis.WORK?.DEV_MODE || await targetItem.isAdmin);
+    const canEdit = Boolean(globalThis.WORK?.DEV_MODE || await targetItem.isBoss);
     const el = ODA.createElement('oda-messenger-settings', {
         $item: targetItem,
         canEdit,

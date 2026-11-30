@@ -246,7 +246,7 @@ export default {
         if (!storage)
             throw new Error('Нет контекста хранения');
 
-        const role = storage.constructor?.ROLES?.USER || 'USER';
+        const role = params.role || undefined;
         const session = params.session;
 
         const [{ ImapFlow }, emailUtils, emailSettings] = await Promise.all([

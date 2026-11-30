@@ -68,7 +68,7 @@ before(async () => {
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-sec-'));
     for (const u of [ADMIN, USER, BOSS])
         keys[u] = rsa();
-    write('$server/class.js', `export default { label: 'SEC', '#security': { BOSS: ['${ADMIN}'] } }`);
+    write('$server/class.js', `export default { label: 'SEC', ROLES: { PARTNER: { label: 'Партнёр', principals: ['user', 'node'] } }, '#security': { BOSS: ['${ADMIN}'] } }`);
     write('$server/$folder/class.js', `export default {}`);
     write('$server/$folder/$class/class.js', `export default {}`);
     write('$server/$folder/$file/class.js', `export default {}`);
@@ -78,11 +78,11 @@ before(async () => {
     write('ORG/$class/class.js', `export default { label: 'ORG', '#security': { BOSS: ['${BOSS}'] } }`);
     write('ORG/DEPT/$class/class.js', `export default {
     label: 'DEPT',
-    ROLES: { CUSTOMER: { label: 'Покупатель' } },
-    '#security': { USER: ['${USER}'], CUSTOMER: ['${serverId}'] }
+    ROLES: { WORKER: { label: 'Сотрудник' }, CUSTOMER: { label: 'Покупатель' } },
+    '#security': { WORKER: ['${USER}'], CUSTOMER: ['${serverId}'] }
 }`);
-    write('ORG/DEPT/$class/USER/work.md', 'рабочий файл');
-    write('ORG/DEPT/$class/USER/range.md', 'abcdefgh');
+    write('ORG/DEPT/$class/WORKER/work.md', 'рабочий файл');
+    write('ORG/DEPT/$class/WORKER/range.md', 'abcdefgh');
     write('ORG/DEPT/$class/BOSS/boss.md', 'файл руководителя');
     write('ORG/DEPT/$class/CUSTOMER/price.md', 'прайс для покупателей');
     write('ORG/DEPT/$class/logs/2026-01-01/1.x.logs', JSON.stringify({ time: 1, sender: USER, content: 'моё' }));
@@ -130,6 +130,7 @@ describe('аутентификация', () => {
         assert.ok(fin.ssid && fin.ssid !== start.ssid, 'ssid ротируется при входе');
         assert.equal($server.sessions[fin.ssid]?.uid, USER);
         assert.equal($server.sessions[start.ssid], undefined, 'старый ssid удалён');
+        await req('/?user_exit', { cookie: fin.ssid });
     });
 
     it('подпись чужим ключом не принимается', async () => {
@@ -211,7 +212,7 @@ describe('шлюз методов', () => {
 
     it('CSRF: изменение без заголовка клиента / с чужого Origin отвергается', async () => {
         const user = await sessionOf(USER);
-        const target = '/ORG/DEPT?save_file&filename=csrf.md&role=USER';
+        const target = '/ORG/DEPT?save_file&filename=csrf.md&role=WORKER';
         const cross = await req(target, { cookie: user, headers: { 'x-work-wsid': null, origin: 'https://evil.example' }, method: 'POST', body: 'x' });
         assert.match(cross.text, /Доступ запрещён/);
         const bare = await req(target, { cookie: user, headers: { 'x-work-wsid': null }, method: 'POST', body: 'x' });
@@ -225,19 +226,19 @@ describe('шлюз методов', () => {
 describe('запись: пути и исполняемое', () => {
     it('выход за пределы папки через folder / filename невозможен', async () => {
         const user = await sessionOf(USER);
-        const up = await req('/ORG/DEPT?save_file&filename=x.md&folder=../../../..&role=USER', { cookie: user, method: 'POST', body: 'x', headers: { 'content-type': 'text/plain' } });
+        const up = await req('/ORG/DEPT?save_file&filename=x.md&folder=../../../..&role=WORKER', { cookie: user, method: 'POST', body: 'x', headers: { 'content-type': 'text/plain' } });
         assert.equal(up.status, 400);
         assert.match(up.text, /Недопустимый путь/);
-        const name = await req('/ORG/DEPT?save_file&filename=../../../../$server/class.js&role=USER', { cookie: user, method: 'POST', body: 'export default {}', headers: { 'content-type': 'text/plain' } });
+        const name = await req('/ORG/DEPT?save_file&filename=../../../../$server/class.js&role=WORKER', { cookie: user, method: 'POST', body: 'export default {}', headers: { 'content-type': 'text/plain' } });
         assert.ok(!fs.readFileSync(path.join(tmp, '$server/class.js'), 'utf-8').startsWith('export default {}'), 'корневой class.js не перезаписан ' + name.text);
-        assert.match(fs.readFileSync(path.join(tmp, 'ORG/DEPT/$class/class.js'), 'utf-8'), /USER:/);
+        assert.match(fs.readFileSync(path.join(tmp, 'ORG/DEPT/$class/class.js'), 'utf-8'), /WORKER:/);
     });
 
     it('в своей зоне нельзя создать $-папку с class.js (исполнение кода)', async () => {
         const user = await sessionOf(USER);
-        const r = await req('/ORG/DEPT?save_file&filename=class.js&folder=$handler&role=USER', { cookie: user, method: 'POST', body: 'export default { execute(){} }', headers: { 'content-type': 'text/plain' } });
+        const r = await req('/ORG/DEPT?save_file&filename=class.js&folder=$handler&role=WORKER', { cookie: user, method: 'POST', body: 'export default { execute(){} }', headers: { 'content-type': 'text/plain' } });
         assert.equal(r.status, 400);
-        assert.ok(!fs.existsSync(path.join(tmp, 'ORG/DEPT/$class/USER/$handler')));
+        assert.ok(!fs.existsSync(path.join(tmp, 'ORG/DEPT/$class/WORKER/$handler')));
     });
 });
 
@@ -248,33 +249,33 @@ describe('чтение', () => {
         assert.match(r.text, /Доступ запрещён|Нет доступа/);
     });
 
-    it('USER не видит зону BOSS, BOSS сверху видит', async () => {
+    it('WORKER не видит зону BOSS, BOSS сверху видит', async () => {
         const user = await sessionOf(USER);
         const boss = await sessionOf(BOSS);
         assert.match((await req('/ORG/DEPT/$class/BOSS/boss.md', { cookie: user })).text, /Доступ запрещён/);
         assert.equal((await req('/ORG/DEPT/$class/BOSS/boss.md', { cookie: boss })).text, 'файл руководителя');
-        assert.equal((await req('/ORG/DEPT/$class/USER/work.md', { cookie: user })).text, 'рабочий файл');
+        assert.equal((await req('/ORG/DEPT/$class/WORKER/work.md', { cookie: user })).text, 'рабочий файл');
     });
 
     it('info(deep) не показывает недоступное', async () => {
         const user = await sessionOf(USER);
         const r = JSON.parse((await req('/ORG/DEPT/$class?info&deep=1&items=entries', { cookie: user })).text);
         const ids = (r.entries || []).map(e => e.id);
-        assert.ok(ids.includes('USER'));
+        assert.ok(ids.includes('WORKER'));
         assert.ok(!ids.includes('BOSS'), 'зона BOSS скрыта: ' + ids);
     });
 
-    it('лента точки: USER получает только свои записи', async () => {
+    it('лента точки: WORKER получает только свои записи', async () => {
         const user = await sessionOf(USER);
         const rows = JSON.parse((await req('/ORG/DEPT?read_log_bodies&day=2026-01-01', { cookie: user })).text);
         assert.deepEqual(rows.map(r => r.content), ['моё']);
     });
 
     it('активное содержимое из зоны отдаётся в песочнице', async () => {
-        write('ORG/DEPT/$class/USER/page.html', '<script>alert(1)</script>');
-        (await WORK.get_item('/ORG/DEPT/$class/USER')).reset();
+        write('ORG/DEPT/$class/WORKER/page.html', '<script>alert(1)</script>');
+        (await WORK.get_item('/ORG/DEPT/$class/WORKER')).reset();
         const user = await sessionOf(USER);
-        const r = await req('/ORG/DEPT/$class/USER/page.html', { cookie: user });
+        const r = await req('/ORG/DEPT/$class/WORKER/page.html', { cookie: user });
         const csp = r.headers.get('content-security-policy');
         assert.match(csp, /^sandbox /, 'песочница');
         assert.match(csp, /allow-scripts/, 'скрипты презентаций работают');
@@ -306,8 +307,8 @@ describe('сеть WORK: узлы', () => {
         assert.equal(card.protocol, 'work-node/2');
         assert.equal(card.id, serverId);
         assert.ok(card.publicKey && card.fingerprint);
-        assert.ok(card.roles.some(r => r.id === 'USER'));
-        assert.ok(!card.roles.some(r => r.id === 'ADMIN'), 'роли только для пользователей не публикуются');
+        assert.ok(card.roles.some(r => r.id === 'PARTNER'));
+        assert.ok(!card.roles.some(r => r.id === 'BOSS'), 'роли только для пользователей не публикуются');
     });
 
     it('представитель действует на узле в своей роли', async () => {
@@ -319,7 +320,7 @@ describe('сеть WORK: узлы', () => {
 
     it('узел не выходит за назначенную роль и точку', async () => {
         const user = await sessionOf(USER);
-        const r = await req('/NODES/SELF?remote&as=CUSTOMER&path=/ORG/DEPT/$class/USER/work.md&method=read_text', { cookie: user, json: {} });
+        const r = await req('/NODES/SELF?remote&as=CUSTOMER&path=/ORG/DEPT/$class/WORKER/work.md&method=read_text', { cookie: user, json: {} });
         assert.match(r.text, /Доступ запрещён/);
     });
 
@@ -353,8 +354,10 @@ describe('сеть WORK: узлы', () => {
         const nodeItem = await WORK.get_item('/NODES/SELF');
         const session = { uid: serverId, $user: nodeItem, principal: { kind: 'node', id: serverId, roles: ['CUSTOMER'] } };
         write('NODES/SELF/$node/CUSTOMER/notes.md', 'наши внутренние заметки');
+        nodeItem.meta_folder?.reset?.();
         nodeItem.reset();
         const notes = await nodeItem.meta_folder.get_item('CUSTOMER/notes.md');
+        assert.ok(notes, 'notes найден');
         assert.equal(await nodeItem.canSee(notes, { session }), false);
     });
 
@@ -575,7 +578,7 @@ describe('http-сервер: маршруты до дерева и отдача 
         const load = await req('/ORG/DEPT?load', { cookie: admin });
         assert.equal(load.status, 200, load.text);
         assert.match(load.headers.get('content-type') || '', /javascript/);
-        const dl = await req('/ORG/DEPT/$class/USER/work.md?download', { cookie: admin });
+        const dl = await req('/ORG/DEPT/$class/WORKER/work.md?download', { cookie: admin });
         assert.equal(dl.status, 200);
         assert.match(dl.headers.get('content-type') || '', /octet-stream/);
         assert.match(dl.headers.get('content-disposition') || '', /work\.md/);
@@ -584,15 +587,15 @@ describe('http-сервер: маршруты до дерева и отдача 
 
     it('Range: частичная отдача — те же права, что у download; без прав — отказ', async () => {
         const admin = await sessionOf(ADMIN);
-        const full = await req('/ORG/DEPT/$class/USER/range.md', { cookie: admin });
+        const full = await req('/ORG/DEPT/$class/WORKER/range.md', { cookie: admin });
         assert.equal(full.status, 200, full.text);
         assert.equal(full.text, 'abcdefgh');
-        const part = await req('/ORG/DEPT/$class/USER/range.md', { cookie: admin, headers: { range: 'bytes=0-3' } });
+        const part = await req('/ORG/DEPT/$class/WORKER/range.md', { cookie: admin, headers: { range: 'bytes=0-3' } });
         assert.equal(part.status, 206, part.text);
         assert.match(part.headers.get('content-range') || '', /^bytes 0-3\//);
         assert.equal(part.text, 'abcd', 'ровно запрошенные байты');
         // анонимный запрос диапазона — без прав на чтение
-        const denied = await req('/ORG/DEPT/$class/USER/range.md', { headers: { range: 'bytes=0-3' } });
+        const denied = await req('/ORG/DEPT/$class/WORKER/range.md', { headers: { range: 'bytes=0-3' } });
         assert.equal(denied.status, 400);
         assert.match(denied.text, /Доступ|доступ/);
     });
@@ -603,7 +606,7 @@ describe('http-сервер: маршруты до дерева и отдача 
         fd.append('message', 'multipart-сообщение');
         fd.append('metadata', JSON.stringify({ path: '/ORG/DEPT/CUSTOMER/price.md' }));
         fd.append('file', new Blob(['содержимое загруженного multipart'], { type: 'text/plain' }), 'up-multipart.txt');
-        const res = await fetch(base + encodeURI('/ORG/DEPT?save_files&role=USER'), {
+        const res = await fetch(base + encodeURI('/ORG/DEPT?save_files&role=WORKER'), {
             method: 'POST',
             headers: { cookie: 'ssid=' + user, 'x-work-wsid': 'test' },
             body: fd,
@@ -621,7 +624,7 @@ describe('http-сервер: маршруты до дерева и отдача 
         const user = await sessionOf(USER);
         const fd = new FormData();
         fd.append('message', new Blob(['файл-сообщение'], { type: 'text/plain' }), 'msg.txt');
-        const res = await fetch(base + encodeURI('/ORG/DEPT?save_files&role=USER'), {
+        const res = await fetch(base + encodeURI('/ORG/DEPT?save_files&role=WORKER'), {
             method: 'POST',
             headers: { cookie: 'ssid=' + user, 'x-work-wsid': 'test' },
             body: fd,
@@ -630,7 +633,7 @@ describe('http-сервер: маршруты до дерева и отдача 
         assert.equal(res.status, 200, text);
         assert.match(text, /файл-сообщение/);
         // битая multipart-форма — ошибка разбора, а не падение и не тихий пропуск
-        const broken = await fetch(base + encodeURI('/ORG/DEPT?save_files&role=USER'), {
+        const broken = await fetch(base + encodeURI('/ORG/DEPT?save_files&role=WORKER'), {
             method: 'POST',
             headers: { cookie: 'ssid=' + user, 'x-work-wsid': 'test', 'content-type': 'multipart/form-data; boundary=zz' },
             body: 'это не multipart-тело',
@@ -640,11 +643,11 @@ describe('http-сервер: маршруты до дерева и отдача 
 
     it('ETag/304 и кэш статики: повторная загрузка — без тела', async () => {
         const admin = await sessionOf(ADMIN);
-        const one = await req('/ORG/DEPT/$class/USER/work.md', { cookie: admin });
+        const one = await req('/ORG/DEPT/$class/WORKER/work.md', { cookie: admin });
         assert.equal(one.status, 200);
         const etag = one.headers.get('etag');
         assert.ok(etag, 'файл отдаёт ETag');
-        const two = await req('/ORG/DEPT/$class/USER/work.md', { cookie: admin, headers: { 'if-none-match': etag } });
+        const two = await req('/ORG/DEPT/$class/WORKER/work.md', { cookie: admin, headers: { 'if-none-match': etag } });
         assert.equal(two.status, 304, 'повтор — без тела');
         assert.equal(two.text, '');
     });

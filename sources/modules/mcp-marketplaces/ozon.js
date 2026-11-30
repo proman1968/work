@@ -12,7 +12,7 @@ function getOzonCreds() {
     if (!clientId || !apiKey) {
         return {
             notConfigured: true,
-            hint: 'Укажите Client-Id и Api-Key кабинета Ozon Seller в секретах сервиса /SERVICES/Marketplaces/Ozon: #secret/ozon_client_id и #secret/ozon_api_key.',
+            hint: 'Укажите Client-Id и Api-Key кабинета Ozon Seller в секретах модуля /MODULES/Marketplaces/Ozon: #secret/ozon_client_id и #secret/ozon_api_key.',
         };
     }
     return { clientId, apiKey };

@@ -1,7 +1,7 @@
 /**
  * site ($structure) — рабочая зона подразделения / должностной группы:
  * шапка с описанием и составом, дочерние подразделения и группы, доступные ссылки на классы.
- * Слои $base и $server переопределяют template и жизненный цикл (ready/attached/detached).
+ * Слои $organization и $server переопределяют template и жизненный цикл (ready/attached/detached).
  */
 export default {
     icon: 'iconoir:internet',
@@ -131,7 +131,7 @@ export default {
                 <div class="card" ~for="units" @tap="openNode($for.item)">
                     <item-icon :$item="$for.item" :icon-size="32"></item-icon>
                     <div class="name">{{$for.item.label}}</div>
-                    <span class="chip">{{$for.item.type === '$base' ? 'организация' : 'подразделение'}}</span>
+                    <span class="chip">{{$for.item.type === '$organization' ? 'организация' : 'подразделение'}}</span>
                 </div>
             </div>
         </section>
@@ -152,7 +152,7 @@ export default {
     `,
     loaded: false,
     get kindLabel() {
-        return { '$base': 'Организация', '$structure': 'Подразделение', '$server': 'WORK' }[this.$item?.type] || '';
+        return { '$organization': 'Организация', '$structure': 'Подразделение', '$server': 'WORK' }[this.$item?.type] || '';
     },
     get description() {
         return Promise.resolve(this.$item?.body).then(b => b?.description || '').catch(() => '');
@@ -168,7 +168,7 @@ export default {
         if (!this.$item)
             return [];
         return Promise.resolve(this.$item.items).then(items =>
-            (items || []).filter(i => i instanceof CORE.$class && ['$structure', '$base'].includes(i.type))
+            (items || []).filter(i => i instanceof CORE.$class && ['$structure', '$organization'].includes(i.type))
         ).catch(() => []);
     },
     get units() {

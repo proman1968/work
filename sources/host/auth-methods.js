@@ -423,11 +423,8 @@ async function ensureBootstrapBoss(uid, params = {}) {
     await WORK.init;
     const data = await WORK.DATA;
     data['#security'] ??= {};
-    delete data['#security'].ADMIN;
-    for (const k of ['BOSS', 'USER']) {
-        data['#security'][k] ??= [];
-        data['#security'][k].add(uid);
-    }
+    data['#security'].BOSS ??= [];
+    data['#security'].BOSS.add(uid);
     await WORK.save({ post: WORK.constructor.toScript(data), session: { $user: WORK }, sockets: params.sockets });
     WORK.reset();
     return true;

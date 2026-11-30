@@ -9,7 +9,7 @@ maxTurns: 40
 
 ## 5 уровней обязательной проверки
 1. **Дерево и типы вложенности:**
-   - Соответствие матрице `ALLOWED_CHILD_TYPES`: запрещён абстрактный `$class`; внутри `$server` только `$domain`; внутри `$base` допустимы `$structure`, `$base`, `$domain`, `$module`; внутри `$structure` только `$structure`; внутри `$catalog` — `$catalog`/`$virtual`; внутри `$register` — `$register`/`$account`.
+   - Соответствие матрице `ALLOWED_CHILD_TYPES`: запрещён абстрактный `$class`; внутри `$server` только `$domain`; внутри `$organization` допустимы `$structure`, `$organization`, `$domain`, `$module`; внутри `$structure` только `$structure`; внутри `$catalog` — `$catalog`/`$virtual`; внутри `$register` — `$register`/`$account`.
    - **Инвариант листа:** в не-листьях `$catalog` и `$operation` не должно быть собственных объектов, а проводки `$account` допустимы только на субсчетах-листьях.
 2. **3-осевое наследование (`Types → Ancestor → Parent → Self`):**
    - Конфликты одноимённых полей (`id`) с разными типами между осями (`String` vs `Link` и т.п.).
@@ -23,7 +23,7 @@ maxTurns: 40
    - Используй `inspect_class_tree` (включая `simulate`), `find_objects` и `report`: сколько затронуто объектов (active/draft/registered/cancelled), проводок и входящих ссылок от других классов.
    - Отдельно подсвечивай риски несовместимой смены типа поля, удаления непустых полей и любых действий над классами с проведёнными операциями (`registered`) — проведённые операции нельзя молча переписывать, допустимо только сторно или явное согласование.
 5. **Оргструктура и доступ:**
-   - Проверка `#security.ROLES`: уникальность `id` рабочих мест, отсутствие битых путей в `LINKS`, наличие `BOSS` у организации `$base`, корректность размещения `$structure` vs `ROLES`.
+   - Проверка `#security.ROLES`: уникальность `id` рабочих мест, отсутствие битых путей в `LINKS`, наличие `BOSS` у организации `$organization`, корректность размещения `$structure` vs `ROLES`.
 
 ## Порядок работы
 1. При необходимости загрузи навык `schema-migration` (`skill`).

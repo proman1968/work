@@ -559,7 +559,7 @@ async function buildCompactGrounding(question, basePath = '/ORGANIZATIONS/Мас
         if (/организац|подразделен|модул|структур|доступн|систем|отдел/i.test(q)) {
             const structs = classesOfType(db, '$structure').map(s => `${s.label} (${s.path})`).join(', ');
             facts.push(
-                `Данные системы WORK: в домене /ORGANIZATIONS находится организация ООО «Маслоторг» (/ORGANIZATIONS/Маслоторг, тип $base). ` +
+                `Данные системы WORK: в домене /ORGANIZATIONS находится организация ООО «Маслоторг» (/ORGANIZATIONS/Маслоторг, тип $organization). ` +
                 `Её подразделения: ${structs}. ` +
                 `Подключённые модули в /MODULES: Учётная система (/MODULES/Register: справочники CATALOGS, структуры STRUCTS, операции OPERATIONS, план счетов REGISTER) и Геоданные (/MODULES/Geo: Координаты и Геоточки).`
             );

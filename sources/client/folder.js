@@ -1,20 +1,19 @@
 import { $item } from '../core.js';
 
 /**
- * Эффективная роль точки: предпочитаемая, если доступна (включая USER
- * для просмотра); иначе ближайшая к ней по порядку, при равной
- * удалённости — более слабая; без предпочтения — сильнейшая из своих.
+ * Эффективная роль точки: предпочитаемая, если доступна;
+ * иначе ближайшая к ней по порядку, при равной удалённости — более слабая;
+ * без предпочтения — сильнейшая из своих. Если ролей нет — пустая строка.
  * @param {string[]} mine Свои роли в точке
  * @param {string[]} order Порядок ролей точки
  * @param {string} preferred Предпочитаемая роль приложения
- * @returns {string} Роль или 'GUEST'
+ * @returns {string}
  */
 export function effectiveRole(mine = [], order = [], preferred = '') {
     mine = Array.isArray(mine) ? [...new Set(mine)] : [];
     if (!mine.length)
-        return 'USER';
-    const selectable = mine.includes('USER') ? mine : [...mine, 'USER'];
-    if (preferred && selectable.includes(preferred))
+        return '';
+    if (preferred && mine.includes(preferred))
         return preferred;
     const rank = r => {
         const i = order.indexOf(r);
@@ -99,19 +98,18 @@ export class $folder extends $item {
         if (this.DATA?.declaredRoles && typeof this.DATA.declaredRoles === 'object')
             return Promise.resolve(Object.keys(this.DATA.declaredRoles));
         return this._roleOrder ??= Promise.resolve(this.fetch('declared_roles'))
-            .then(d => (d && typeof d === 'object' ? Object.keys(d) : ['BOSS', 'USER']))
-            .catch(() => ['BOSS', 'USER']);
+            .then(d => (d && typeof d === 'object' ? Object.keys(d) : ['BOSS']))
+            .catch(() => ['BOSS']);
     }
     /**
-     * Роли для переключателя: свои + USER, чтобы смотреть глазами исполнителя
+     * Роли для переключателя: доступные пользователю роли точки
      * (в режиме отладки сервера — все объявленные роли точки).
      * @returns {Promise<string[]>}
      */
     get selectableRoles() {
         if (WORK?.DEV_MODE)
             return this.roleOrder;
-        return Promise.all([this.myRoles]).then(([mine]) =>
-            mine.includes('USER') ? mine : [...mine, 'USER']);
+        return this.myRoles;
     }
     /**
      * Эффективная роль точки: предпочитаемая (если доступна здесь),
@@ -169,10 +167,6 @@ export class $folder extends $item {
             return Promise.resolve(true);
         return Promise.resolve(this.roles).then(roles => roles.includes('BOSS'));
     }
-    /** @deprecated алиас isBoss */
-    get isAdmin() {
-        return this.isBoss;
-    }
     get expanded() {
         return false
     }
@@ -185,13 +179,7 @@ export class $folder extends $item {
     get users() {
         return this.get_item('/@users');
     }
-    get admins() {
-        return null;
-    }
     get bosses() {
-        return null;
-    }
-    get allAdmins() {
         return null;
     }
     get allBosses() {

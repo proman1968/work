@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
+import path from "node:path";
 import { $item } from '../core.js';
 import * as mime from "mime-types";
 import { DOMParser } from 'linkedom';
@@ -10,6 +11,22 @@ import { isUpload } from './upload-mark.js';
 import { DEV_MODE } from '../host/config.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
+
+function readOwnAncestorSync(metaRealDir) {
+    if (!metaRealDir)
+        return '';
+    try {
+        const file = String(metaRealDir).replace(/[\\/]+$/, '') + '/class.js';
+        if (!fs.existsSync(file))
+            return '';
+        const src = fs.readFileSync(file, 'utf-8');
+        const m = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(src);
+        return m ? m[2].trim() : '';
+    }
+    catch {
+        return '';
+    }
+}
 
 function readOwnTypeRefsSync(metaRealDir) {
     if (!metaRealDir)
@@ -199,14 +216,21 @@ export class $folder extends $item{
                 }
             }
             if (this instanceof FS.$class && this.inherit_source && !fs.existsSync(this.dir)) {
-                let hasLocalFolderLayer = false;
-                for (let p = this.$parent; p && /^\/(ORGANIZATIONS|PROJECTS)\//.test(p.path || ''); p = p.$parent) {
-                    if (p.meta_folder && fs.existsSync(p.meta_folder.dir + '/$folder')) {
-                        hasLocalFolderLayer = true;
-                        break;
+                let hasLocalLayer = Boolean(
+                    readOwnAncestorSync(this.meta_folder?.real_dir)
+                    || readOwnTypeRefsSync(this.meta_folder?.real_dir).length
+                );
+                if (!hasLocalLayer) {
+                    for (let p = this.$parent; p && p !== globalThis.WORK; p = p.$parent) {
+                        if ((p.meta_folder && fs.existsSync(p.meta_folder.dir + '/$folder'))
+                            || readOwnAncestorSync(p.meta_folder?.real_dir)
+                            || readOwnTypeRefsSync(p.meta_folder?.real_dir).length) {
+                            hasLocalLayer = true;
+                            break;
+                        }
                     }
                 }
-                if (!hasLocalFolderLayer) {
+                if (!hasLocalLayer) {
                     const src = this.real_source;
                     if (src && src !== this) {
                         await src.init;
@@ -313,23 +337,14 @@ export class $folder extends $item{
 
         return this._get_next_item(folder_name, FS.$folder);
     }
-    get admins(){
-        return this.parent.admins;
-    }
     get bosses(){
         return this.parent.bosses;
-    }
-    get allAdmins(){
-        return this.parent.allAdmins;
     }
     get allBosses(){
         return this.parent.allBosses;
     }
     get users(){
         return this.parent.users;
-    }
-    get guests(){
-        return this.parent.guests;
     }
     get inHistory (){
         return this.parent?.inHistory || this.id === "history"
@@ -389,7 +404,7 @@ export class $folder extends $item{
      * @returns {Promise<string|boolean>} Строка с подтверждением удаления или false
      */
     async delete(params = {}){
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
         if(!fs.existsSync(this.dir))
             return false;
         await fsp.rm(this.dir, {recursive: true});
@@ -502,17 +517,7 @@ export class $folder extends $item{
 
 
             if(this.id === '$folder'){
-                const owner = this.$parent;
-                const m = /^\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+\/(?:MODULES\/)?([^/]+)(\/.*)?$/.exec(owner?.path || '');
-                if (m) {
-                    const modPath = `/MODULES/${m[1]}${m[2] || ''}`;
-                    if (modPath !== owner.path && fs.existsSync('.' + modPath)) {
-                        const modItem = await WORK.get_item(modPath);
-                        if (modItem && !Reactor.equal(modItem.$folder, this))
-                            return modItem.$folder;
-                    }
-                }
-                ancestor =  this.$parent?.$parent?.$folder || this.$parent?.$folder || null;
+                ancestor = this.$parent?.$parent?.$folder || this.$parent?.$folder || null;
                 if(Reactor.equal(ancestor, this))
                     ancestor = null;
                 return ancestor;
@@ -642,6 +647,17 @@ export class $folder extends $item{
     get $folder(){
         return this.constructor.inherit(WORK.$folder, this);
     }
+    /** Слои собственного и унаследованного `$folder` для заданного типа `myType`. */
+    static async _collectSameTypeBranchDirs(distr, myType) {
+        const dirs = [];
+        for (let cur = distr; cur; cur = await cur.inherit_ancestor) {
+            if (cur.id !== myType)
+                break;
+            if (cur.real_dir)
+                dirs.push(path.join(cur.real_dir, '$folder', '$class'));
+        }
+        return dirs;
+    }
 
     get $parent(){ // поиск типизированного родителя
         let parent = this.parent;
@@ -661,7 +677,7 @@ export class $folder extends $item{
      * @returns {Promise<object>} {removed, queued}
      */
     async clear_rag(params = {}){
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
         return (await loadRag()).clear(this);
     }
     /**
@@ -866,14 +882,15 @@ export class $folder extends $item{
         };
     }
     /**
-     * Сводка внешних сервисов-коннекторов (реестр MCP-уровня, аналог get_schema).
-     * Вызывать на классе SERVICES: сводит SCHEMA + capabilities провайдеров.
+     * Сводка модулей-коннекторов (реестр MCP-уровня, аналог get_schema).
+     * Вызывать на контейнере модулей: сводит SCHEMA + capabilities провайдеров.
      * @param {object} [params]
      * @returns {Promise<object>} {services: [{service, path, label, description, icon, capabilities, tools}]}
      */
     async services_schema(params = {}){
         await this.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
         const kids = (await this.children) || [];
+        const basePath = (this.path || '').replace(/\/+$/, '');
         const services = [];
         for (const kid of kids) {
             const id = kid.id || kid.name || '';
@@ -907,7 +924,7 @@ export class $folder extends $item{
             }
             services.push({
                 service: id,
-                path: kid.short || kid.path || ('/SERVICES/' + id),
+                path: kid.short || kid.path || (basePath + '/' + id),
                 label: data.label || id,
                 description: String(data.description || ''),
                 icon: data.icon || '',
@@ -951,93 +968,143 @@ export class $folder extends $item{
      * Содержимое `~` = inherit_children этих папок; RAG строит по ним проекции точки.
      * @param {object} [p]
      * @param {string} [p.inherit] Остановиться на типизирующем шаге (`~$type`)
+     * @param {Set<string>} [p._visited] Защита от циклов при рекурсивном сборе примесей
      * @returns {Promise<Array>} Папки слоёв
      */
     async _tilde_layers(p = {}){
-        let {inherit} = p;
-        if (!inherit && this[R]?.cache?._tilde_layers)
+        const { inherit, _visited } = p;
+        if (!inherit && !_visited && this[R]?.cache?._tilde_layers)
             return this[R].cache._tilde_layers;
-        const promise = (async () => {
-        let folder = this.$folder;
-        let folders = [folder];
-        let steps = await this.type_chain;
-
-        const horizontal_folders = [];
-        for(let step of steps){
-            folder = await folder._get_next_item(step, FS.$folder);
-            if(folder)
-                horizontal_folders.add(folder);
-            if(step === inherit)
-                break;
-        }
-
-        if (!inherit && this.meta_folder) {
-            // Корни типа: meta КАЖДОГО предка того же type (от дальнего к ближнему) —
-            // схема накапливается по цепочке (Бухгалтерские → Платежи → … → лист),
-            // плюс meta/$folder/$class/<type> у предка другого type
-            // (как $register → $account, $provider → $ai).
-            const typeRoots = [];
-            const crossDomains = [];
-            for (let p = this.$parent; p; p = p.$parent) {
-                if (!(p instanceof FS.$class) || !p.meta_folder)
-                    continue;
-                if (p.type === this.type)
-                    typeRoots.unshift(p.meta_folder);
-                else {
-                    try {
-                        const declared = await p.meta_folder.get_item('$folder/$class/' + this.type);
-                        if (declared)
-                            crossDomains.push(declared);
-                    }
-                    catch { /* нет объявления типа у предка */ }
+        const compute = async () => {
+            const steps = await this.type_chain;
+            const hasOwnPayload = (dir) => {
+                try {
+                    return fs.readdirSync(dir).some(n => n[0] !== '$');
                 }
-            }
-            for (const typeRoot of typeRoots) {
-                if (typeRoot === this.meta_folder)
-                    continue;
-                let domain = typeRoot.$folder;
-                if (domain) {
-                    folders.add(domain);
-                    for (let step of steps) {
-                        domain = await domain._get_next_item(step, FS.$folder);
-                        if (domain)
-                            folders.add(domain);
-                    }
+                catch {
+                    return false;
                 }
-                const tm = /^\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+\/(?:MODULES\/)?([^/]+)(\/.+)$/.exec(typeRoot.parent?.path || '');
-                if (tm) {
-                    const tModPath = `/MODULES/${tm[1]}${tm[2]}`;
-                    if (fs.existsSync('.' + tModPath)) {
-                        try {
-                            const tModPeer = await WORK.get_item(tModPath);
-                            if (tModPeer?.meta_folder)
-                                folders.add(tModPeer.meta_folder);
-                        }
-                        catch { /* нет предка в модуле */ }
-                    }
-                    folders.add(typeRoot);
+            };
+            const collectOwnBranch = async (owner, targetSteps) => {
+                const out = [];
+                if (!owner?.meta_folder)
+                    return out;
+                let cur = owner.$folder;
+                if (!cur)
+                    return out;
+                const isWork = owner === globalThis.WORK;
+                const hasWorkFs = isWork && fs.existsSync(owner.meta_folder.dir + '/$folder');
+                const checkDisk = !isWork || hasWorkFs;
+                if (checkDisk && (!cur.dir || !fs.existsSync(cur.dir)))
+                    return out;
+                if (!checkDisk || hasOwnPayload(cur.dir))
+                    out.push(cur);
+                for (const step of targetSteps) {
+                    cur = await cur._get_next_item(step, FS.$folder);
+                    if (!cur)
+                        break;
+                    if (checkDisk && (!cur.dir || !fs.existsSync(cur.dir)))
+                        break;
+                    if (!checkDisk || hasOwnPayload(cur.dir))
+                        out.push(cur);
+                    if (step === inherit)
+                        break;
                 }
-            }
-            for (const domain of crossDomains)
-                folders.add(domain);
+                return out;
+            };
 
-            folders.push(...horizontal_folders);
-
-            const m = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)\/(?:MODULES\/)?([^/]+)(\/.*)?$/.exec(this.path || '');
-            let modPeer = null;
-            if (m && m[3]) {
-                const modPath = `/MODULES/${m[2]}${m[3]}`;
-                if (fs.existsSync('.' + modPath)) {
-                    try {
-                        modPeer = await WORK.get_item(modPath);
-                    }
-                    catch { /* нет предка в модуле */ }
+            if (inherit || !this.meta_folder) {
+                let folder = this.$folder;
+                const folders = [folder];
+                for (const step of steps) {
+                    folder = await folder._get_next_item(step, FS.$folder);
+                    if (folder)
+                        folders.push(folder);
+                    if (step === inherit)
+                        break;
                 }
+                if (!inherit && !this.meta_folder && typeof this._remotePeerMetaFolders === 'function') {
+                    const peerMetas = await this._remotePeerMetaFolders();
+                    for (const pm of peerMetas) {
+                        if (pm instanceof FS.$class && typeof pm._tilde_layers === 'function')
+                            folders.push(...await pm._tilde_layers());
+                        else if (pm)
+                            folders.push(pm);
+                    }
+                }
+                if (!this.meta_folder)
+                    folders.push((this.isType && !this.isMetaFolder) ? this : this.$folder);
+                return this._dedupLayerFolders(folders);
             }
 
-            // Ось 1: Types (миксины `types` в class.js) — добавляются до Ancestor / Parent / SELF
-            // Читаем напрямую из файлов class.js, чтобы не вызывать циклический init -> load -> _tilde_layers
-            const basePrefix = m ? m[1] : '';
+            const visited = _visited || new Set();
+            const selfKey = this.meta_folder.real_dir || this.path || '';
+            if (selfKey) {
+                if (visited.has(selfKey))
+                    return [this.meta_folder];
+                visited.add(selfKey);
+            }
+
+            const ownAncPath = (node) => {
+                const fromFile = readOwnAncestorSync(node?.meta_folder?.real_dir);
+                if (fromFile)
+                    return fromFile;
+                if (node?.meta_folder?.real_dir && fs.existsSync(node.meta_folder.real_dir + '/class.js'))
+                    return '';
+                return typeof node?.DATA?.ancestor === 'string' ? node.DATA.ancestor.trim() : '';
+            };
+
+            const resolveAncChain = async (node) => {
+                const chain = [];
+                const seen = new Set([node?.meta_folder?.real_dir || node?.path || '']);
+                let cur = node;
+                while (cur) {
+                    const raw = ownAncPath(cur);
+                    if (!raw || !globalThis.WORK)
+                        break;
+                    let anc = await globalThis.WORK.get_item(raw).catch(() => null);
+                    if (Array.isArray(anc))
+                        anc = anc.at(-1);
+                    const key = anc?.meta_folder?.real_dir || anc?.path || '';
+                    if (!anc || !(anc instanceof FS.$class) || !key || seen.has(key))
+                        break;
+                    seen.add(key);
+                    chain.unshift(anc);
+                    cur = anc;
+                }
+                return chain;
+            };
+
+            const parentChain = (node) => {
+                const list = [];
+                for (let par = node?.$parent; par; par = par.$parent) {
+                    if (par instanceof FS.$class && par.meta_folder)
+                        list.unshift(par);
+                }
+                return list;
+            };
+
+            const folders = [];
+
+            // 1. Ветки $folder предков цепочки ancestor самого узла (сверху вниз)
+            const selfAncChain = await resolveAncChain(this);
+            for (const anc of selfAncChain) {
+                for (const ap of parentChain(anc)) {
+                    for (const apAnc of await resolveAncChain(ap))
+                        folders.push(...await collectOwnBranch(apAnc, steps));
+                    folders.push(...await collectOwnBranch(ap, steps));
+                }
+            }
+
+            // 2. Ветки $folder предков самого узла (от корня WORK к родителю; локальный предок перекрывает ancestor-предка)
+            for (const par of parentChain(this)) {
+                for (const parAnc of await resolveAncChain(par))
+                    folders.push(...await collectOwnBranch(parAnc, steps));
+                folders.push(...await collectOwnBranch(par, steps));
+            }
+
+            // 3. Примеси types (из цепочки ancestor и самого узла)
+            const baseLayerDirs = new Set(folders.filter(Boolean).map(f => f.real_dir));
             const typeRefs = [];
             const addRefs = (arr) => {
                 for (const s of Array.isArray(arr) ? arr : []) {
@@ -1046,67 +1113,109 @@ export class $folder extends $item{
                         typeRefs.push(clean);
                 }
             };
-            const collectFromData = (data) => {
+            const collectRefsFromNode = (node) => {
+                addRefs(readOwnTypeRefsSync(node?.meta_folder?.real_dir));
+                const data = node?.DATA;
                 addRefs(data?.types ?? data?.TYPES ?? data?.METADATA?.types ?? data?.METADATA?.TYPES);
             };
-            for (const tr of typeRoots)
-                addRefs(readOwnTypeRefsSync(tr.real_dir));
-            addRefs(readOwnTypeRefsSync(modPeer?.meta_folder?.real_dir));
-            collectFromData(modPeer?.DATA);
-            addRefs(readOwnTypeRefsSync(this.meta_folder?.real_dir));
-            collectFromData(this.DATA);
+            for (const anc of selfAncChain)
+                collectRefsFromNode(anc);
+            collectRefsFromNode(this);
 
             for (const rawRef of typeRefs) {
-                const candidates = [];
-                if (basePrefix && rawRef.startsWith('/MODULES/'))
-                    candidates.push(basePrefix + rawRef);
-                candidates.push(rawRef);
-                for (const cand of candidates) {
-                    if (cand === this.path)
-                        continue;
-                    try {
-                        const mixinCls = await WORK.get_item(cand);
-                        if (mixinCls?.meta_folder && mixinCls.meta_folder !== this.meta_folder) {
-                            folders.push(mixinCls.meta_folder);
-                            break;
+                if (rawRef === this.path || !globalThis.WORK)
+                    continue;
+                try {
+                    let mixinCls = await globalThis.WORK.get_item(rawRef);
+                    if (Array.isArray(mixinCls))
+                        mixinCls = mixinCls.at(-1);
+                    if (mixinCls instanceof FS.$class && mixinCls.meta_folder && mixinCls.meta_folder !== this.meta_folder) {
+                        const mixLayers = await mixinCls._tilde_layers({ _visited: new Set(visited) });
+                        for (const ml of mixLayers) {
+                            if (ml && !baseLayerDirs.has(ml.real_dir))
+                                folders.push(ml);
                         }
                     }
-                    catch { /* нет миксина */ }
                 }
+                catch { /* нет миксина */ }
             }
 
-            if (modPeer?.meta_folder && modPeer.meta_folder !== this.meta_folder)
-                folders.push(modPeer.meta_folder);
+            // 4. Продолжаемый оригинал ancestor (от дальнего к ближнему: его собственная ветка $folder + meta_folder)
+            for (const anc of selfAncChain) {
+                folders.push(...await collectOwnBranch(anc, steps));
+                if (anc.meta_folder && anc.meta_folder !== this.meta_folder)
+                    folders.push(anc.meta_folder);
+            }
 
-            // SELF (meta_folder) — ВСЕГДА ПОСЛЕДНИЙ
+            // Для вложенных $handler (например tabs/<id> внутри system) — цепочка одноимённых хендлеров в предках типа
+            if (this instanceof FS.$handler) {
+                const hChain = [];
+                const seenH = new Set([this.meta_folder?.real_dir || '']);
+                for (let hAnc = await this.inherit_ancestor; hAnc; hAnc = await hAnc.inherit_ancestor) {
+                    const mf = hAnc.meta_folder;
+                    const dir = mf?.real_dir || '';
+                    if (!mf || !dir || seenH.has(dir))
+                        break;
+                    seenH.add(dir);
+                    hChain.unshift(mf);
+                }
+                folders.push(...hChain);
+            }
+
+            // 5. Собственная ветка $folder узла (действует на сам узел и потомков) и SELF (meta_folder)
+            folders.push(...await collectOwnBranch(this, steps));
             folders.push(this.meta_folder);
+
+            return this._dedupLayerFolders(folders);
+        };
+        if (!inherit && !_visited && this[R]?.cache)
+            return this[R].cache._tilde_layers ??= compute();
+        return compute();
+    }
+
+    _dedupLayerFolders(raw) {
+        const clean = raw.filter(Boolean);
+        const rev = clean.toReversed();
+        const out = [];
+        for (const f of rev) {
+            if (out.every(ff => ff.real_dir !== f.real_dir))
+                out.unshift(f);
         }
-        else {
-            folders = horizontal_folders;
-            if (!inherit && !this.meta_folder && typeof this._remotePeerMetaFolders === 'function') {
-                const peerMetas = await this._remotePeerMetaFolders();
-                folders.push(...peerMetas);
+        return out;
+    }
+
+    /** Физические папки слоёв узла для RAG-проекции (включая цепочки inherit_ancestor). */
+    async resolveLayerDirs() {
+        const toWorkPath = (p) => {
+            const s = String(p || '').replace(/\\/g, '/').replace(/^\./, '');
+            return s.startsWith('/') ? s : '/' + s;
+        };
+        const dirs = [];
+        const seen = new Set();
+        const folders = await this._tilde_layers();
+        for (let i = folders.length - 1; i >= 0; i--) {
+            let d = folders[i];
+            for (let hops = 0; d && hops < 40; hops++) {
+                for (const raw of new Set([d.dir, d.real_dir])) {
+                    const dir = toWorkPath(raw);
+                    if (seen.has(dir))
+                        continue;
+                    seen.add(dir);
+                    dirs.push(dir);
+                }
+                let next;
+                try {
+                    next = await d.inherit_ancestor;
+                }
+                catch {
+                    next = null;
+                }
+                if (!next || next === d)
+                    break;
+                d = next;
             }
         }
-        // folders = horizontal_folders;
-        if (!this.meta_folder) {
-            // `$ics`/`$call`/… (не meta под классом): class.js в самой папке.
-            // Meta `$folder` и обычные папки — по-прежнему через this.$folder.
-            folders.push((this.isType && !this.isMetaFolder) ? this : this.$folder);
-        }
-        folders = folders.filter(Boolean);
-        const _folders = folders.toReversed();
-        folders = [];
-        for (const f of _folders) {
-            if (folders.every(ff => ff.real_dir !== f.real_dir)) {
-                folders.unshift(f);
-            }
-        }
-        return folders;
-        })();
-        if (!inherit && this[R]?.cache)
-            this[R].cache._tilde_layers = promise;
-        return promise;
+        return dirs;
     }
     /**
      * Типы дочерних узлов, которые узел экспонирует в главном дереве среды WORK
@@ -1114,23 +1223,21 @@ export class $folder extends $item{
      * Возвращает null, если ограничений по типам нет (кроме отсечения не-средовых узлов).
      */
     _mainTreeAllowedTypes() {
-        const ENV_TYPES = new Set(['$domain', '$structure', '$base', '$project', '$module', '$users', '$user', '$node', '$provider', '$ai', '$service']);
+        const ENV_TYPES = new Set(['$domain', '$structure', '$organization', '$project', '$module', '$users', '$user', '$node', '$provider', '$ai']);
         if (this.type === '$server')
             return null;
         if (this.parent?.type === '$server')
             return ENV_TYPES;
         if (Array.isArray(this.DATA?.mainTreeChildren))
             return new Set(this.DATA.mainTreeChildren);
-        if (this.type === '$base' || this.type === '$structure')
-            return new Set(['$structure', '$base', '$project']);
-        if (this.type === '$project' || this.type === '$module' || this.type === '$user' || this.type === '$node' || this.type === '$ai' || this.type === '$service')
+        if (this.type === '$organization' || this.type === '$structure')
+            return new Set(['$structure', '$organization', '$project']);
+        if (this.type === '$project' || this.type === '$module' || this.type === '$user' || this.type === '$node' || this.type === '$ai')
             return new Set();
         if (this.type === '$provider')
             return new Set(['$ai']);
         if (this.type === '$domain' || this.type === '$users')
             return ENV_TYPES;
-        if (String(this.path || '').startsWith('/SERVICES/') && !(this instanceof FS.$class))
-            return new Set(['$service']);
         return ENV_TYPES;
     }
 
@@ -1147,12 +1254,9 @@ export class $folder extends $item{
             return items;
         if (allowed.size === 0)
             return [];
-        const isServicesRootOrGroup = this.path === '/SERVICES' || String(this.path || '').startsWith('/SERVICES/');
         return items.filter(it => {
             if (!it || it.id?.[0] === '$')
                 return false;
-            if (isServicesRootOrGroup && it.constructor === FS.$folder && !it.isType)
-                return true;
             return allowed.has(it.type);
         });
     }
@@ -1818,10 +1922,30 @@ export class $folder extends $item{
         if (this.$class && await this.$class.is_data_type(params.filename))
             return this.save_data_file(params);
 
+        // полная проверка конфликта цепочки типа при записи в $folder/$class/...
+        const subfolders = params.folder ? String(params.folder).split('/').filter(Boolean) : [];
+        if (subfolders.length) {
+            const fullSegs = [...String(this.path || '').split('/').filter(Boolean), ...subfolders];
+            let idx = -1;
+            for (let i = 2; i < fullSegs.length; i++) {
+                if (fullSegs[i] === '$class' && fullSegs[i - 1] === '$folder' && fullSegs[i - 2].startsWith('$'))
+                    idx = i;
+            }
+            if (idx >= 0) {
+                const typeSegs = [];
+                for (let i = idx + 1; i < fullSegs.length && fullSegs[i].startsWith('$'); i++)
+                    typeSegs.push(fullSegs[i]);
+                if (typeSegs.length) {
+                    const ownerPath = '/' + fullSegs.slice(0, idx - 2).join('/');
+                    const owner = ownerPath === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(ownerPath).catch(() => null);
+                    if (owner)
+                        await FS.$class.assertTypeBranchChain(owner, typeSegs);
+                }
+            }
+        }
         // полный путь к директории сохранения
         let dir = this.dir;
         // подпапки относительно this: файл — элемент своей папки (история — рядом с ним, не `.a/b.x`)
-        const subfolders = params.folder ? String(params.folder).split('/').filter(Boolean) : [];
         if (params.folder) {
             dir += '/' + params.folder;
             // для правильной работы сохранения history и log
@@ -2180,17 +2304,36 @@ export class $folder extends $item{
             throw new Error('ensure_folder: недопустимое имя папки');
         if (/^[$#.]/.test(id) && !(await this._canUseSystemNames(p)))
             throw new Error('ensure_folder: системные и скрытые папки создаёт только администратор');
+        if (id[0] === '$') {
+            const fullSegs = [...String(this.path || '').split('/').filter(Boolean), id];
+            let idx = -1;
+            for (let i = 2; i < fullSegs.length; i++) {
+                if (fullSegs[i] === '$class' && fullSegs[i - 1] === '$folder' && fullSegs[i - 2].startsWith('$'))
+                    idx = i;
+            }
+            if (idx >= 0) {
+                const typeSegs = [];
+                for (let i = idx + 1; i < fullSegs.length && fullSegs[i].startsWith('$'); i++)
+                    typeSegs.push(fullSegs[i]);
+                if (typeSegs.length) {
+                    const ownerPath = '/' + fullSegs.slice(0, idx - 2).join('/');
+                    const owner = ownerPath === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(ownerPath).catch(() => null);
+                    if (owner)
+                        await FS.$class.assertTypeBranchChain(owner, typeSegs);
+                }
+            }
+        }
         const folder = await this._get_next_item(id, FS.$folder);
         await folder.save();
         return folder;
     }
 
     sortItems(files, reverse = false, isType = this.isType) {
-        const rootOrder = { ORGANIZATIONS: 0, PROJECTS: 1, USERS: 2, NODES: 3, nodes: 3, MODULES: 4, MODELS: 5, SERVICES: 6 };
+        const rootOrder = { ORGANIZATIONS: 0, PROJECTS: 1, USERS: 2, NODES: 3, nodes: 3, MODULES: 4, MODELS: 5 };
         const typeGroup = (t) => {
             if (t === '$catalog' || t === '$virtual' || t === '$struct' || t === '$operation' || t === '$register' || t === '$account')
                 return 0;
-            if (t === '$structure' || t === '$base' || t === '$project')
+            if (t === '$structure' || t === '$organization' || t === '$project')
                 return 1;
             if (t === '$module' || t === '$domain')
                 return 3;

@@ -98,11 +98,11 @@ before(async () => {
     // тип .task — настоящий слой проекта
     for (const rel of ['$server/$folder/$file/$task/class.js'])
         write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
-    write('BOX/$class/class.js', `export default { label: 'Коробка', '#security': { USER: ['${CHILD_UID}'] }, async mcp_probe(params = {}) { return { got: params.place ?? null, spoofed: params.spoof ?? null }; } }`);
+    write('BOX/$class/class.js', `export default { label: 'Коробка', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${CHILD_UID}'] }, async mcp_probe(params = {}) { return { got: params.place ?? null, spoofed: params.spoof ?? null }; } }`);
     write(`USERS/${CHILD_UID}/$user/class.js`, `export default { label: 'Тестовый пользователь' }`);
     write('USERS/A000000000000001/$user/class.js', `export default { label: 'Первый пользователь A2A' }`);
     write('USERS/A000000000000002/$user/class.js', `export default { label: 'Второй пользователь A2A' }`);
-    write('CLOSED_A2A/$class/class.js', `export default { label: 'Закрытый A2A', '#security': { USER: ['A000000000000001'] } }`);
+    write('CLOSED_A2A/$class/class.js', `export default { label: 'Закрытый A2A', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['A000000000000001'] } }`);
     write('BOX/$class/readme.md', '# Контракт BOX\nЗдесь лежат отчёты.');
     write('BOX/$class/ai/skills/local.md', '---\nname: local\ndescription: местный навык\n---\nТело.');
     write('BOX/doc/note.md', 'строка 1\nстрока 2\nстрока 3\n');
@@ -116,13 +116,16 @@ before(async () => {
     write('REPL/$class/ai/system.md', '---\nreplace: true\n---\nТОЛЬКО-ЭТО');
     write('$server/$folder/$class/ai/agents/sysonly.md', '---\nname: sysonly\ndescription: только админ\nrequires: system\ntools: readonly\n---\nАдмин.');
     write('$server/$folder/$class/ai/skills/sysskill.md', '---\nname: sysskill\ndescription: только админ\nrequires: system\n---\nТело.');
-    // фейковые сервисы для проверки порядка svc_* (методы объявлены не по алфавиту; дерево строится до старта WORK)
-    write('SERVICES/$class/class.js', `export default {}`);
-    write('SERVICES/zeta/$class/class.js', `export default { SCHEMA: { zrun: { description: 'z', readonly: true }, arun: { description: 'a', readonly: true } } }`);
-    write('SERVICES/alpha/$class/class.js', `export default { SCHEMA: { zmid: { description: 'm', readonly: true }, abeg: { description: 'b', readonly: true } } }`);
+    // фейковые модули-сервисы для проверки порядка svc_* (методы объявлены не по алфавиту; дерево строится до старта WORK)
+    write('$server/$folder/$class/$domain/class.js', `export default {}`);
+    write('$server/$folder/$class/$module/class.js', `export default {}`);
+    write('MODULES/$domain/class.js', `export default {}`);
+    write('MODULES/$domain/$folder/$class/$module/class.js', `export default {}`);
+    write('MODULES/zeta/$module/class.js', `export default { SCHEMA: { zrun: { description: 'z', readonly: true }, arun: { description: 'a', readonly: true } } }`);
+    write('MODULES/alpha/$module/class.js', `export default { SCHEMA: { zmid: { description: 'm', readonly: true }, abeg: { description: 'b', readonly: true } } }`);
     // фейковые сервисы для web_search / svc_* / mcp_* (покрытие C3): поиск с разным поведением,
     // SCHEMA-методы (readonly и нет), LAN-сервис, вложенный, выключенный, ломающийся при импорте, фейковый MCP
-    write('SERVICES/plainfind/$class/class.js', `export default {
+    write('MODULES/plainfind/$module/class.js', `export default {
         label: 'PlainFind',
         SCHEMA: { search: { description: 'поиск без capability' } },
         async search({ query }) {
@@ -131,7 +134,7 @@ before(async () => {
             return { results: ['запасной: ' + query] };
         },
     }`);
-    write('SERVICES/searchy/$class/class.js', `export default {
+    write('MODULES/searchy/$module/class.js', `export default {
         label: 'Searchy', capabilities: 'search',
         SCHEMA: { search: { description: 'поиск' }, broken: { description: 'ломается' } },
         async search({ query }) {
@@ -150,21 +153,21 @@ before(async () => {
         },
         async broken() { return { error: 'метод сломался' }; },
     }`);
-    write('SERVICES/lanthing/$class/class.js', `export default {
-        label: 'LAN-вещь', lanKind: true, '#security': { USER: ['${CHILD_UID}'] },
+    write('MODULES/lanthing/$module/class.js', `export default {
+        label: 'LAN-вещь', lanKind: true, ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${CHILD_UID}'] },
         SCHEMA: { weather: { description: 'погода' }, print: { description: 'печать' } },
         async weather() { return 'ясно'; },
         async print(args) { return 'напечатано ' + JSON.stringify(args || {}); },
     }`);
-    write('SERVICES/outer/$class/class.js', `export default {}`);
-    write('SERVICES/outer/inner/$class/class.js', `export default {
+    write('MODULES/outer/$domain/class.js', `export default {}`);
+    write('MODULES/outer/inner/$module/class.js', `export default {
         label: 'Вложенный', SCHEMA: { doit: { description: 'действие' } },
         async doit(args) { return 'сделано ' + JSON.stringify(args || {}); },
     }`);
-    write('SERVICES/off/$class/class.js', `export default { enabled: false, SCHEMA: { x: { description: 'выключен' } } }`);
-    write('SERVICES/boom/$class/class.js', `throw new Error('класс не импортируется');
+    write('MODULES/off/$module/class.js', `export default { enabled: false, SCHEMA: { x: { description: 'выключен' } } }`);
+    write('MODULES/boom/$module/class.js', `throw new Error('класс не импортируется');
 export default {};`);
-    write('SERVICES/fakemcp/$class/class.js', `export default {
+    write('MODULES/fakemcp/$module/class.js', `export default {
         label: 'FakeMCP', mcp: true,
         async mcp_list_tools() {
             return { tools: [
@@ -186,13 +189,13 @@ export default {};`);
             ] };
         },
     }`);
-    write('SERVICES/badmcp/$class/class.js', `export default {
+    write('MODULES/badmcp/$module/class.js', `export default {
         label: 'BadMCP', mcp: true,
         async mcp_list_tools() { throw new Error('список инструментов не вышел'); },
     }`);
-    // хуки организации (hooks.js): корневой класс, вложенный (слои складываются) и класс с ошибочными описаниями
+    // хуки организации (hooks.js): корневой класс (наследуемые через $folder/$class), вложенный и класс с ошибочными описаниями
     write('HOOKY/$class/class.js', `export default { label: 'Хуки' }`);
-    write('HOOKY/$class/ai/config.js', `export default { hooks: {
+    write('HOOKY/$class/$folder/$class/ai/config.js', `export default { hooks: {
         pre_tool: [
             function forbidWrites({ tool, args }) { if (tool === 'write' && String(args.path).includes('forbidden')) return { verdict: 'deny', reason: 'запись в forbidden запрещена' }; },
             'hooks/rewrite.js',
@@ -207,7 +210,7 @@ export default {};`);
         on_compact: [ () => ({ append: 'ПРАВИЛО: не удалять /HOOKY' }) ],
         unknown_event: [],
     } }`);
-    write('HOOKY/$class/ai/hooks/rewrite.js', `export default function rewrite({ tool, args }) { if (tool === 'ls' && args.path === '/HOOKY/secret') return { args: { ...args, path: '/HOOKY' } }; }`);
+    write('HOOKY/$class/$folder/$class/ai/hooks/rewrite.js', `export default function rewrite({ tool, args }) { if (tool === 'ls' && args.path === '/HOOKY/secret') return { args: { ...args, path: '/HOOKY' } }; }`);
     write('HOOKY/inner/$class/class.js', `export default { label: 'Вложенный' }`);
     write('HOOKY/inner/$class/ai/config.js', `export default { hooks: {
         pre_tool: [ function innerRule({ tool }) { if (tool === 'delete') return { verdict: 'deny', reason: 'внутри inner удалять нельзя' }; } ],
@@ -249,9 +252,9 @@ export default {};`);
     }`);
     write('BOX3/$class/class.js', `export default { label: 'С дешёвыми' }`);
     write('BOX3/$class/ai/config.js', `export default { subagentModel: '/MODELS/mock2', compactModel: '/MODELS/mock2' }`);
-    // 9.6: приватное место — private: true в ai/config.js слоя
+    // 9.6: приватное место — private: true в ai/config.js наследуемого слоя $folder/$class
     write('PRIV1/$class/class.js', `export default { label: 'Личное' }`);
-    write('PRIV1/$class/ai/config.js', `export default { private: true }`);
+    write('PRIV1/$class/$folder/$class/ai/config.js', `export default { private: true }`);
     // 9.6: глубже приватного — private нельзя снять (липкость)
     write('PRIV1/inner/$class/class.js', `export default { label: 'Глубже' }`);
     write('PRIV1/inner/$class/ai/config.js', `export default { private: false }`);
@@ -479,9 +482,9 @@ describe('permissions', () => {
         // явно объявленный читатель (ACCESS: {метод: 'read'} в class.js) — без вопроса
         assert.equal((await decide(call, { path: '/BOX/W', method: 'my_reader' }, { host: ask })).verdict, 'allow',
             'объявленное ACCESS read не работает');
-        // объявление $service: перечисление MCP-инструментов — чтение
+        // объявление $module: перечисление MCP-инструментов — чтение
         const { pathToFileURL } = await import('node:url');
-        const svc = await import(pathToFileURL(path.join(ROOT, 'SERVICES/$service/class.js')).href);
+        const svc = await import(pathToFileURL(path.join(ROOT, '$server/$folder/$class/$module/class.js')).href);
         assert.equal(svc.default.ACCESS?.mcp_list_tools, 'read', 'mcp_list_tools не объявлен чтением');
     });
 });
@@ -545,8 +548,8 @@ describe('инструменты WORK на песочнице', () => {
         };
         const user = await (await WORK.$users).get_item('//' + CHILD_UID);
         const actor = { uid: CHILD_UID, $user: user, principal: { kind: 'user', id: CHILD_UID }, send() {} };
-        const taskCtx = () => ({ entry: {}, place: null, task: { path: '/BOX/task/42.task' }, session: actor, role: 'USER' });
-        const plainCtx = () => ({ entry: {}, place: null, session: actor, role: 'USER' });
+        const taskCtx = () => ({ entry: {}, place: null, task: { path: '/BOX/task/42.task' }, session: actor, role: 'WORKER' });
+        const plainCtx = () => ({ entry: {}, place: null, session: actor, role: 'WORKER' });
         const call = tool('call');
         await call.run({ path: '/BOX', method: 'save_message', args: { message: 'черновик агента' } }, taskCtx());
         await call.run({ path: '/BOX', method: 'save_message', args: { message: 'подмена', mainContext: '/ELSEWHERE/x.task' } }, taskCtx());
@@ -861,8 +864,8 @@ describe('сессия .task', () => {
         const point = await WORK.get_item('/BOX');
         const user = await (await WORK.$users).get_item('//' + CHILD_UID);
         const actor = { uid: CHILD_UID, $user: user, principal: { kind: 'user', id: CHILD_UID }, send() {} };
-        const env = await createEnv({ place: point, session: actor, host: mkHost(), role: 'USER' });
-        const ctx = { task: parent, session: actor, role: 'USER', place: point, env, depth: 0,
+        const env = await createEnv({ place: point, session: actor, host: mkHost() });
+        const ctx = { task: parent, session: actor, place: point, env, depth: 0,
             entry: {}, llm: { name: '/MODELS/mock' } };
         globalThis.__MOCK_STREAM__ = scripted([{ text: 'Первый отчёт' }, { text: 'Второй отчёт' }]).stream;
         const start = metaTools.find(t => t.name === 'agent_start');
@@ -875,7 +878,7 @@ describe('сессия .task', () => {
         assert.equal(body.parentTask, parent.path);
         assert.equal(body.ownerUid, CHILD_UID);
         assert.equal(body.childAgent, 'general');
-        assert.equal(body.role, 'USER');
+        assert.ok(body.role);
         assert.equal(body.items.at(-1).content, 'Первый отчёт');
         const status = metaTools.find(t => t.name === 'agent_status');
         assert.equal((await status.run({ path: child.path }, ctx)).status, 'idle');
@@ -896,8 +899,8 @@ describe('сессия .task', () => {
         const point = await WORK.get_item('/BOX');
         const user = await (await WORK.$users).get_item('//' + CHILD_UID);
         const actor = { uid: CHILD_UID, $user: user, principal: { kind: 'user', id: CHILD_UID }, send() {} };
-        const env = await createEnv({ place: point, session: actor, host: mkHost({ mode: 'ask' }), role: 'USER' });
-        const ctx = { task: parent, session: actor, role: 'USER', place: point, env, depth: 0,
+        const env = await createEnv({ place: point, session: actor, host: mkHost({ mode: 'ask' }) });
+        const ctx = { task: parent, session: actor, place: point, env, depth: 0,
             host: mkHost({ mode: 'ask' }), // как в реальной петле: инструмент видит режим задачи
             entry: {}, llm: { name: '/MODELS/mock' } };
         globalThis.__MOCK_STREAM__ = scripted([{ text: 'Отчёт' }]).stream;
@@ -2008,8 +2011,8 @@ describe('внешние инструменты: web_search / svc_* / mcp_* (ser
         const { mcpTools, resetServiceRegistry } = await import('../sources/modules/agent/tools/services.js');
         resetServiceRegistry();
         // методы из class.js появляются на элементе после init — как в живом дереве
-        await (await WORK.get_item('/SERVICES/fakemcp')).init;
-        await (await WORK.get_item('/SERVICES/badmcp')).init;
+        await (await WORK.get_item('/MODULES/fakemcp')).init;
+        await (await WORK.get_item('/MODULES/badmcp')).init;
         const errors = [];
         const tools = await mcpTools({ onError: (s, e) => errors.push(s.id + ': ' + e.message) });
         assert.deepEqual(errors, ['badmcp: список инструментов не вышел'], 'ошибка списка — в onError');
@@ -2220,11 +2223,12 @@ describe('branch: изолированные ветки (9.4)', () => {
     it('create/status/merge/drop: копия, параллельная запись, сбор с историей, очистка', async () => {
         const b = await btool();
         // зона для ветки — именованная папка в зоне роли BOX (запись ложится точно в существующую подпапку)
-        const orig = 'BOX/$class/USER/text/proekt';
+        const orig = 'BOX/$class/WORKER/text/proekt';
         write(orig + '/a.md', 'оригинал\n');
         write(orig + '/b.md', 'общий\n');
         write(orig + '/gone.md', 'файл на удаление\n');
-        const origPath = '/BOX/$class/USER/text/proekt';
+        (await WORK.get_item('/BOX'))?.meta_folder?.reset?.();
+        const origPath = '/BOX/$class/WORKER/text/proekt';
         // create: копия рядом с оригиналом (права наследуются — та же зона роли)
         const created = await b.run({ action: 'create', path: origPath }, userCtx());
         assert.match(created, /ветка создана: (\S+)/, 'нет пути ветки');
@@ -2270,7 +2274,7 @@ describe('branch: изолированные ветки (9.4)', () => {
             assert.equal(fsSyncRead(orig + '/a.md'), 'изменено в ветке\n', 'drop тронул оригинал');
         }
         finally {
-            try { await fsp.rm(path.join(tmp, 'BOX', '$class', 'USER'), { recursive: true, force: true }); } catch { }
+            try { await fsp.rm(path.join(tmp, 'BOX', '$class', 'WORKER'), { recursive: true, force: true }); } catch { }
         }
     });
     it('валидация: не-папка, не-ветка, не найдено', async () => {
@@ -2602,7 +2606,7 @@ describe('экосистема интеграций (9.9)', () => {
             assert.ok(skills.has('crm-deal'), 'навык плагина не подхвачен');
             assert.ok(agents.has('crm-helper'), 'субагент плагина не подхвачен');
             assert.ok(hooks.pre_tool.some(h => h.scope.includes('plugin:crm-pack')), 'хук плагина не подхвачен');
-            assert.ok(fs.existsSync(path.join(tmp, 'SERVICES', 'plugin-crm-pack-hub', '$service', 'class.js')), 'MCP-сервис плагина не создан');
+            assert.ok(fs.existsSync(path.join(tmp, 'MODULES', 'plugin-crm-pack-hub', '$module', 'class.js')), 'MCP-сервис плагина не создан');
 
             // выключение плагина убирает его навыки, субагентов и хуки из окружения
             await pTool.run({ action: 'disable', scope: '/BOX', name: 'crm-pack' }, { session: { uid: 'admin' }, place: box });
@@ -2615,7 +2619,7 @@ describe('экосистема интеграций (9.9)', () => {
             assert.ok((await loadDocs(box, 'skills')).has('crm-deal'), 'включённый навык не вернулся');
             await pTool.run({ action: 'remove', scope: '/BOX', name: 'crm-pack' }, { session: { uid: 'admin' }, place: box });
             assert.ok(!(await loadDocs(box, 'skills')).has('crm-deal'), 'удалённый плагин остался');
-            assert.ok(!fs.existsSync(path.join(tmp, 'SERVICES', 'plugin-crm-pack-hub')), 'MCP-сервис плагина не удалён');
+            assert.ok(!fs.existsSync(path.join(tmp, 'MODULES', 'plugin-crm-pack-hub')), 'MCP-сервис плагина не удалён');
         }
         finally {
             setAdminCheck(null);
@@ -2635,8 +2639,8 @@ describe('экосистема интеграций (9.9)', () => {
         const USER1 = 'A000000000000001';
         const USER2 = 'A000000000000002';
 
-        const tok1 = await issueToken(USER1, { role: 'USER', label: 'a2a-test-1' });
-        const tok2 = await issueToken(USER2, { role: 'USER', label: 'a2a-test-2' });
+        const tok1 = await issueToken(USER1, { role: 'WORKER', label: 'a2a-test-1' });
+        const tok2 = await issueToken(USER2, { role: 'WORKER', label: 'a2a-test-2' });
 
         // вспомогательный вызов HTTP-обработчика в памяти
         const callHttp = async (method, urlPath, bodyObj, { token, ip = '127.0.0.1' } = {}) => {
@@ -3029,7 +3033,7 @@ describe('savedNote: рабочие ссылки без повторения л�
     it('не повторяет несуществующий запрошенный путь при переносе файла в папку задачи', async () => {
         const { savedNote } = await import('../sources/modules/agent/tools/docs.js');
         const req = '/ORGANIZATIONS/Бизнес Интер Софт/Инвестиционная презентация.pptx';
-        const real = '/ORGANIZATIONS/Бизнес Интер Софт/$base/task/2026-11-16/.1794.U1.task/pptx/Инвестиционная презентация.pptx';
+        const real = '/ORGANIZATIONS/Бизнес Интер Софт/$organization/task/2026-11-16/.1794.U1.task/pptx/Инвестиционная презентация.pptx';
         const note = savedNote(req, real);
         assert.ok(note.includes(real), 'должен содержать фактический путь');
         assert.equal(note.includes(req), false, 'не должен повторять несуществующий запрошенный путь');

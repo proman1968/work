@@ -181,7 +181,7 @@ export class $server extends $class {
         return tlsAgentFor
     }
     get system_types(){
-        return '$server, $user, $handler, $trigger, $task'
+        return '$server, $user, $handler, $trigger, $timer'
     }
     /**
      * Отправить WebSocket сообщение всем подключённым сокетам.
@@ -232,7 +232,8 @@ export class $server extends $class {
         return $folder.build('$folder', this.meta_folder);
     }
     get $users(){
-        return this._get_next_item('USERS', $user);
+        const usersPath = String(this.DATA?.users || 'USERS').replace(/^\/+/, '');
+        return this._get_next_item(usersPath, $user);
     }
     get id(){
         return serverId;
@@ -245,7 +246,7 @@ export class $server extends $class {
     }
 
     async npm(p = {module: ""}){
-        await this.assertAccess(p, $class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(p, $class.ACCESS_LEVEL.BOSS);
         if (!/^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(@[a-z0-9][\w.^~=-]*)?$/i.test(String(p.module || '')))
             throw new Error('npm: недопустимое имя пакета');
         const _result = await installPackageSpawn(p.module, './node_modules', {
@@ -594,8 +595,6 @@ export class $server extends $class {
                     if (cls._roleIds(roleId, declared).includes(principal.id))
                         addGrant(cls.path || '/', cls.label, roleId, roleDef.label || roleId);
                 }
-                if (declared.USER?.principals?.includes('node') && await cls._isPlaceMember?.(principal.id))
-                    addGrant(cls.path || '/', cls.label, 'USER', declared.USER.label || 'USER');
                 const kids = (await cls.items) || [];
                 for (const k of kids) {
                     if (k instanceof $class && k.type !== '$node' && k.type !== '$user')
@@ -608,26 +607,26 @@ export class $server extends $class {
         return out;
     }
     /**
-     * Журнал безопасности за день: входы, отказы в доступе, действия ADMIN, запросы узлов.
+     * Журнал безопасности за день: входы, отказы в доступе, действия BOSS, запросы узлов.
      * @param {object} [params]
      * @param {string} [params.day] Дата YYYY-MM-DD (по умолчанию сегодня, UTC)
      * @param {number} [params.limit] Максимум записей
      * @returns {Promise<Array>} Записи по убыванию времени
      */
     async security_log(params = {}){
-        await this.assertAccess(params, $server.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, $server.ACCESS_LEVEL.BOSS);
         const { readAudit } = await import('./access/audit.js');
         return readAudit(params.day || undefined, Math.min(5000, Number(params.limit) || 500));
     }
     /**
-     * Панель наблюдаемости агентов (9.3, ADMIN): задачи в работе и ожидающие человека,
+     * Панель наблюдаемости агентов (9.3, BOSS): задачи в работе и ожидающие человека,
      * стоимость за день и месяц (по пользователям), последние записи журнала безопасности,
      * песочницы. Данные одним вызовом — рисует UI и докладывает агент (инструмент panel).
      * @param {object} [params]
      * @returns {Promise<object>} сводка
      */
     async agent_panel(params = {}) {
-        await this.assertAccess(params, $server.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, $server.ACCESS_LEVEL.BOSS);
         const out = { time: new Date().toISOString() };
         // задачи: незаконченные .task (в работе / ждут человека)
         try {
@@ -676,8 +675,8 @@ export class $server extends $class {
     /**
      * Перезапустить сервер в обычном режиме (без WORK_DEV).
      * Проверка — явно здесь, а не через assertAccess: в режиме отладки
-     * assertAccess ничего не проверяет. Только вошедший ADMIN корня;
-     * узлы сети не проходят (у ADMIN принципал только user).
+     * assertAccess ничего не проверяет. Только вошедший BOSS корня;
+     * узлы сети не проходят (у BOSS принципал только user).
      * Перезапуск одноразовый: режим никуда не записывается.
      * @param {object} [params]
      * @returns {Promise<boolean>} true — перезапуск запланирован

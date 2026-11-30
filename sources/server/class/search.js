@@ -172,7 +172,7 @@ export const classSearchMethods = {
                     await scanFolderFiles(cur.meta_folder, cur, 0);
             }
 
-            if (cur.type === '$base' || cur.type === '$project' || cur.type === '$structure') {
+            if (cur.type === '$organization' || cur.type === '$project' || cur.type === '$structure') {
                 const sec = cur.DATA?.['#security'];
                 if (sec) {
                     const { common, places } = WORKPLACES.normalizeSecurity(sec);
@@ -261,7 +261,7 @@ export const classSearchMethods = {
             catch { /* ignore */ }
         }
 
-        const isAdm = DEV_MODE || (await this.roles(params).catch(() => [])).includes('ADMIN') || await this._isWorkAdmin(params).catch(() => false);
+        const isAdm = DEV_MODE || (await this.roles(params).catch(() => [])).includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
         const filteredNodes = isAdm
             ? nodes
             : nodes.filter(n => n.type !== '$module' && !(n.type === '$domain' && n.path.endsWith('/MODULES')));

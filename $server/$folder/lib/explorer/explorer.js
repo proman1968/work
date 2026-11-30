@@ -693,7 +693,7 @@ export default {
             }
             if (this.$item?.type === '$server' && !WORK.DEV_MODE) {
                 try {
-                    const isAdm = await this.$item.isAdmin;
+                    const isAdm = await this.$item.isBoss;
                     this.hideTops = isAdm ? 0 : 1;
                 }
                 catch { /* ignore */ }

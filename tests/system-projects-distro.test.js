@@ -153,8 +153,8 @@ test('3. Создание автономного дистрибутива (па�
         // Организация, проект, пользователь и секреты (ДОЛЖНЫ БЫТЬ ИСКЛЮЧЕНЫ из клона!)
         fs.mkdirSync(path.join(srcRoot, 'ORGANIZATIONS', '$domain'), { recursive: true });
         fs.writeFileSync(path.join(srcRoot, 'ORGANIZATIONS', '$domain', 'class.js'), 'export default { label: "Организации" }\n');
-        fs.mkdirSync(path.join(srcRoot, 'ORGANIZATIONS', 'Маслоторг', '$base', '#system'), { recursive: true });
-        fs.writeFileSync(path.join(srcRoot, 'ORGANIZATIONS', 'Маслоторг', '$base', '#system', 'work.db'), 'sqlite-data');
+        fs.mkdirSync(path.join(srcRoot, 'ORGANIZATIONS', 'Маслоторг', '$organization', '#system'), { recursive: true });
+        fs.writeFileSync(path.join(srcRoot, 'ORGANIZATIONS', 'Маслоторг', '$organization', '#system', 'work.db'), 'sqlite-data');
 
         fs.mkdirSync(path.join(srcRoot, 'PROJECTS', '$domain'), { recursive: true });
         fs.writeFileSync(path.join(srcRoot, 'PROJECTS', '$domain', 'class.js'), 'export default { label: "Проекты" }\n');
@@ -233,15 +233,15 @@ test('4. Вызов distro_info через шлюз безопасности GAT
     assert.ok(info && typeof info.coreBytes === 'number' && info.coreFiles > 0, 'GATEWAY.invoke(WORK, "distro_info") должен возвращать статистику дистрибутива');
 });
 
-test('5. Предустановленный набор российских Сервисов и MCP в /SERVICES (ЦБ РФ, DaData/ЕГРЮЛ/БИК, Производственный календарь РФ, 1С, Битрикс24, Яндекс.Диск)', async () => {
+test('5. Предустановленный набор российских Сервисов и MCP в /MODULES (ЦБ РФ, DaData/ЕГРЮЛ/БИК, Производственный календарь РФ, 1С, Битрикс24, Яндекс.Диск)', async () => {
     const { listMcpCatalog } = await import('../sources/modules/agent/extensions.js');
     const catalog = await listMcpCatalog();
     const connectorIds = catalog.connectors.map(c => c.id);
 
     // ArgoCD удалён, а российские сервисы предустановлены
-    assert.ok(!connectorIds.includes('ArgoCD'), 'ArgoCD должен быть убран из /SERVICES');
+    assert.ok(!connectorIds.includes('ArgoCD'), 'ArgoCD должен быть убран из /MODULES');
     for (const expectedId of ['CBR', 'DaData', 'RuCalendar', '1C', 'Bitrix24', 'YandexDisk', 'Telegram', 'Yandex', 'SearXNG', 'DuckDuckGo', 'Weather']) {
-        assert.ok(connectorIds.includes(expectedId), `Сервис ${expectedId} должен присутствовать в /SERVICES`);
+        assert.ok(connectorIds.includes(expectedId), `Модуль-сервис ${expectedId} должен присутствовать в /MODULES`);
     }
 
     // Пресеты MCP включают российские шаблоны
@@ -251,7 +251,7 @@ test('5. Предустановленный набор российских Се
     }
 
     // Проверка DaData.validate_requisites (контрольные разряды ИНН, ОГРН, БИК и расчётного счёта)
-    const dadata = (await import('../SERVICES/DaData/$service/class.js')).default;
+    const dadata = (await import('../MODULES/DaData/$module/class.js')).default;
     const validCheck = await dadata.validate_requisites({
         inn: '7707083893',              // ПАО Сбербанк (валидный 10-значный ИНН)
         ogrn: '1027700132195',          // ПАО Сбербанк (валидный 13-значный ОГРН)
@@ -266,7 +266,7 @@ test('5. Предустановленный набор российских Се
     assert.equal(badInn.inn.valid, false, 'Битый ИНН должен отклоняться проверкой контрольной суммы');
 
     // Проверка Производственного календаря РФ (RuCalendar)
-    const ruCal = (await import('../SERVICES/RuCalendar/$service/class.js')).default;
+    const ruCal = (await import('../MODULES/RuCalendar/$module/class.js')).default;
     const victoryDay = await ruCal.check_date({ date: '2026-05-09' });
     assert.equal(victoryDay.isHoliday, true);
     assert.equal(victoryDay.isWorking, false);

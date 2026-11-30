@@ -318,10 +318,10 @@ describe('словарь API: members / assertAccess / work_zone / find_item', (
         assert.equal(all.length, 1, 'один пользователь во всех ролях — дедупликация по id');
     });
 
-    it('members по массивам BOSS/USER, без role — все роли', async () => {
+    it('members по массивам BOSS/ROLES, без role — все роли', async () => {
         write('USERS/u2/$user/class.js', `export default { label: 'U2' }`);
         write('MBOX2/$class/class.js',
-            `export default { label: 'MBOX2', '#security': { BOSS: ['u1', 'u2'], USER: ['u2'] } }`);
+            `export default { label: 'MBOX2', ROLES: { STAFF: { label: 'Сотрудник' } }, '#security': { BOSS: ['u1', 'u2'], STAFF: ['u2'] } }`);
         WORK.reset();
         (await WORK.$users).reset();
 
@@ -332,23 +332,23 @@ describe('словарь API: members / assertAccess / work_zone / find_item', (
         assert.deepEqual(all.map(u => u.id).sort(), ['u1', 'u2'], 'дедупликация по id');
     });
 
-    it('USERS:["GUEST"] — открытый доступ, литерал не резолвится в пользователя', async () => {
+    it('GUESTS — открытый доступ, маркер не резолвится в пользователя', async () => {
         write('MBOX3/$class/class.js',
-            `export default { label: 'MBOX3', '#security': { USER: ['GUEST'] } }`);
+            `export default { label: 'MBOX3', ROLES: { VISITORS: { label: 'Гости' } }, '#security': { VISITORS: ['GUESTS'] } }`);
         WORK.reset();
 
         const mbox3 = await WORK.get_item('/MBOX3');
         const visible = await mbox3.canSee(mbox3, { session: { uid: 'anon' } });
-        assert.equal(visible, true, 'GUEST открывает видимость любому');
-        const users = await mbox3.members({ role: 'USER' });
-        assert.deepEqual(users, [], 'литерал GUEST не попадает в назначенных');
+        assert.equal(visible, true, 'GUESTS открывает видимость любому');
+        const users = await mbox3.members({ role: 'VISITORS' });
+        assert.deepEqual(users, [], 'литерал GUESTS не попадает в назначенных');
     });
 
     it('bosses — локальные, allBosses — с наследованием', async () => {
         write('ORG/$class/class.js',
             `export default { label: 'ORG', '#security': { BOSS: ['u1'] } }`);
         write('ORG/DEPT/$class/class.js',
-            `export default { label: 'DEPT', '#security': { BOSS: ['u2'], USER: ['u2'] } }`);
+            `export default { label: 'DEPT', ROLES: { STAFF: { label: 'Сотрудник' } }, '#security': { BOSS: ['u2'], STAFF: ['u2'] } }`);
         WORK.reset();
         (await WORK.$users).reset();
 
@@ -373,22 +373,20 @@ describe('словарь API: members / assertAccess / work_zone / find_item', (
         const mbox = await WORK.get_item('/MBOX');
         const slash = p => p.replaceAll('\\', '/');
         const metaPath = slash(mbox.meta_folder.path);
-        const zone = await mbox.work_zone({ role: 'USER' });
+        const zone = await mbox.work_zone({ role: 'STAFF' });
         assert.equal(slash(zone.path), metaPath, 'единое хранилище — сама метапапка без подпапки роли');
-        const legacy = await mbox.get_storage({ role: 'USER' });
+        const legacy = await mbox.get_storage({ role: 'STAFF' });
         assert.equal(legacy.path, zone.path, 'алиас возвращает ту же папку');
         const def = await mbox.work_zone({});
         assert.equal(slash(def.path), metaPath, 'без роли — то же единое хранилище');
-        for (const role of ['ADMIN', 'BOSS', 'GUEST']) {
-            const z = await mbox.work_zone({ role });
-            assert.equal(slash(z.path), metaPath, role + ' использует то же единое хранилище');
-        }
+        const z = await mbox.work_zone({ role: 'BOSS' });
+        assert.equal(slash(z.path), metaPath, 'BOSS использует то же единое хранилище');
     });
 
     it('прикладная роль из ROLES class.js: единое хранилище, члены по #security', async () => {
         write('USERS/u3/$user/class.js', `export default { label: 'U3' }`);
         write('GUESTBOX/$class/class.js',
-            `export default { label: 'GUESTBOX', ROLES: { PARTNER: { label: 'Партнёр' } }, '#security': { PARTNER: ['u3'] } }`);
+            `export default { label: 'GUESTBOX', ROLES: { PARTNER: { label: 'Партнёр' }, STAFF: { label: 'Сотрудник' } }, '#security': { PARTNER: ['u3'] } }`);
         WORK.reset();
         (await WORK.$users).reset();
 
@@ -403,20 +401,20 @@ describe('словарь API: members / assertAccess / work_zone / find_item', (
         assert.deepEqual(all.map(u => u.id), ['u3'], 'assignedUsers включает прикладные роли');
     });
 
-    it('PARTNER видит систему и зону PARTNER, но не зону USER; пишет только в PARTNER', async () => {
+    it('PARTNER видит систему и зону PARTNER, но не зону STAFF; пишет только в PARTNER', async () => {
         const gbox = await WORK.get_item('/GUESTBOX');
         const partners = await gbox.meta_folder._get_next_item('PARTNER', FS.$folder);
-        const work = await gbox.meta_folder._get_next_item('USER', FS.$folder);
+        const work = await gbox.meta_folder._get_next_item('STAFF', FS.$folder);
         const handlers = await gbox.meta_folder._get_next_item('handlers', FS.$folder);
         const params = { session: { uid: 'u3' }, role: 'PARTNER' };
 
         assert.equal(await gbox.canSee(gbox, params), true, 'видит свой класс');
         assert.equal(await gbox.canSee(partners, params), true, 'видит зону PARTNER');
         assert.equal(await gbox.canSee(handlers, params), true, 'видит систему точки');
-        assert.equal(await gbox.canSee(work, params), false, 'не видит зону USER');
+        assert.equal(await gbox.canSee(work, params), false, 'не видит зону STAFF');
 
         assert.equal(await gbox.canWrite(partners, params), true, 'пишет в PARTNER');
-        assert.equal(await gbox.canWrite(work, params), false, 'не пишет в USER');
+        assert.equal(await gbox.canWrite(work, params), false, 'не пишет в STAFF');
         assert.equal(await gbox.canWrite(handlers, params), false, 'не пишет в систему');
     });
 

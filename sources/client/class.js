@@ -61,23 +61,29 @@ export class $class extends $folder{
             return this.fetch(method);
         return Promise.resolve(WORK.usersByIds(ids));
     }
-    get admins(){
-        return this._roleUsers('BOSS', 'bosses');
-    }
     get bosses(){
         return this._roleUsers('BOSS', 'bosses');
-    }
-    get allAdmins(){
-        return this.allBosses;
     }
     get allBosses(){
         return this.fetch('allBosses');
     }
     get users(){
-        return this._roleUsers('USER', 'users');
-    }
-    get guests(){
-        return Promise.resolve([]);
+        const roleIds = this.DATA?.roleIds;
+        if (!roleIds || typeof roleIds !== 'object')
+            return this.fetch('users');
+        const seen = new Set();
+        const ids = [];
+        for (const [k, list] of Object.entries(roleIds)) {
+            if (k === 'BOSS' || !Array.isArray(list))
+                continue;
+            for (const id of list) {
+                if (id && !seen.has(id)) {
+                    seen.add(id);
+                    ids.push(id);
+                }
+            }
+        }
+        return Promise.resolve(WORK.usersByIds(ids));
     }
     import(){
         const url = (this.short || '/') + '?load' + `&version=${this.__version}`;

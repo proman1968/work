@@ -57,7 +57,7 @@ describe('наблюдатель за кодом', () => {
         assert.equal(isCodeChange(p('BASE', 'doc', 'history', '2026', 'a.md')), false);
         assert.equal(isCodeChange(p('REGISTER', '$register', 'class.js')), true);
         assert.equal(isCodeChange(p('BASE', 'direction', '$structure', 'class.js')), true);
-        assert.equal(isCodeChange(p('SERVICES', 'Yandex', '$service', 'readme.md')), true);
+        assert.equal(isCodeChange(p('MODULES', 'Yandex', '$module', 'readme.md')), true);
         assert.equal(isCodeChange(p('oda', 'components', 'tree', 'tree.js')), true);
     });
 

@@ -1,5 +1,6 @@
 export default {
     label: 'Транспорт',
+    ancestor: '/MODULES/Register/CATALOGS/Транспорт',
     icon: 'carbon:delivery',
     METADATA: {
         FIELDS: [

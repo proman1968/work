@@ -505,7 +505,7 @@ export async function onChatEvent({ storage, thread, message, params = {} } = {}
 
         // Базовая субъектная реакция узла $structure на прямое сообщение (без .task),
         // если нет явного правила chat:message и включён autoReply (в т.ч. обращения сотрудников/клиентов).
-        const STRUCT_TYPES = new Set(['$server', '$base', '$project', '$structure']);
+        const STRUCT_TYPES = new Set(['$server', '$organization', '$project', '$structure']);
         const text = String(message.content || '').trim();
         const allowDefaultReply = n === 0
             && !message.taskPath

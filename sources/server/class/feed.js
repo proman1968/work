@@ -26,7 +26,7 @@ export const classFeedMethods = {
 
     /**
      * Источник логов чата для пользователя.
-     * Каждый узел ($server, $base, $project, $structure, $user) хранит и показывает свою собственную ленту,
+     * Каждый узел ($server, $organization, $project, $structure, $user) хранит и показывает свою собственную ленту,
      * без подмены на /USERS/<uid>.
      */
     async chatSource(params = {}) {
@@ -80,7 +80,7 @@ export const classFeedMethods = {
         const node = params.session.principal?.kind === 'node';
         if (!node && this.id === uid)
             return;
-        if (globalThis.WORK && !node && await this._isWorkAdmin(params))
+        if (globalThis.WORK && !node && await this._isWorkBoss(params))
             return;
         if ((await this.roles(params)).length)
             return;
@@ -397,7 +397,7 @@ export const classFeedMethods = {
         }
         if (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK)
             return null;
-        if (globalThis.WORK && await this._isWorkAdmin(params))
+        if (globalThis.WORK && await this._isWorkBoss(params))
             return null;
         const roles = await this.roles(params);
         const full = roles.some(r => POLICY.isSystemRole(r));

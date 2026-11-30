@@ -34,8 +34,15 @@ before(async () => {
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
+    for (const rel of [
+        '$server/$folder/$class/$data/class.js',
+        '$server/$folder/$class/$data/$register/class.js',
+        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/$account/class.js',
+        '$server/$folder/$class/$data/$register/$account/class.js',
+    ])
+        write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
     copy('DATA/REGISTER/$register/class.js');
-    copy('DATA/REGISTER/$register/$folder/$class/$account/class.js');
+    copy('DATA/REGISTER/$register/$folder/$class/$data/$register/$account/class.js');
     process.chdir(tmp);
     globalThis.WORK = new $server();
 });

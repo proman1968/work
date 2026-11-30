@@ -332,7 +332,7 @@ export class $file extends $folder{
     async delete(params = {}){
         // R2 (final 8.30): файл памяти не удаляется руками (даже админом) — только инструмент memory
         assertNotMemory(this.dir, params);
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
         await fsp.unlink(this.dir);
         await REFS.removeTarget(this.path).catch(() => {});
         globalThis.WORK_RAG?.invalidate?.(this.dir);

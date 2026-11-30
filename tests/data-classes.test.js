@@ -25,7 +25,7 @@ before(async () => {
     write('DATA/$domain/class.js', `export default { label: 'Данные' }`);
     // журнал и счета
     write('DATA/REGISTER/$register/class.js', `export default { label: 'Журнал' }`);
-    write('DATA/REGISTER/$register/$folder/$class/$account/class.js', `export default { label: 'Счёт (тип)' }`);
+    write('DATA/REGISTER/$register/$folder/$class/$data/$register/$account/class.js', `export default { label: 'Счёт (тип)' }`);
     write('DATA/REGISTER/62/$account/class.js', `export default { label: 'Расчёты с покупателями',
         METADATA: { FIELDS: [{ id: 'counterparty', type: 'Link', catalog: '/DATA/CATALOGS/SUBJECTS', analytic: true }] } }`);
     write('DATA/REGISTER/62/62.01/$account/class.js', `export default { label: 'Расчёты в рублях' }`);
@@ -45,7 +45,7 @@ before(async () => {
     // класс без class.js — cid = путь
     fs.mkdirSync(path.join(tmp, 'DATA/CATALOGS/EMPTY/$catalog'), { recursive: true });
     // структура
-    write('BASE/$base/class.js', `export default { label: 'Организация' }`);
+    write('BASE/$organization/class.js', `export default { label: 'Организация' }`);
     write('BASE/SALES/$structure/class.js', `export default { label: 'Отдел продаж' }`);
     write('BASE/SALES/#secret/x/$structure/class.js', `export default { label: 'секрет' }`);
 });
@@ -142,7 +142,7 @@ describe('кэш дерева классов', () => {
         assert.equal(isLeaf(db, '/DATA/REGISTER/62/62.01'), true);
         assert.equal(isLeaf(db, '/DATA/REGISTER/62'), false);
         assert.deepEqual(classesOfType(db, '$account').map(c => c.cid), ['/DATA/REGISTER/62', '/DATA/REGISTER/62/62.01', '/DATA/REGISTER/62/62.02']);
-        assert.deepEqual(classesOfType(db, ['$base', '$structure']).map(c => c.cid), ['/BASE', '/BASE/SALES']);
+        assert.deepEqual(classesOfType(db, ['$organization', '$structure']).map(c => c.cid), ['/BASE', '/BASE/SALES']);
     });
 
     it('повторная синхронизация без изменений ничего не пишет', () => {

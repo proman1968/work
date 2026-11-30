@@ -165,8 +165,8 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
             fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true });
             fs.cpSync(path.join(ROOT, 'ORGANIZATIONS/$domain'), path.join(tmp, 'ORGANIZATIONS/$domain'), { recursive: true });
             const orgDir = path.join(tmp, 'ORGANIZATIONS', 'ТестТорг');
-            fs.mkdirSync(path.join(orgDir, '$base'), { recursive: true });
-            fs.writeFileSync(path.join(orgDir, '$base', 'class.js'), buildBasePassportClassJs({ id: 'ТестТорг', label: 'ООО «ТестТорг»', preset: 'demo' }));
+            fs.mkdirSync(path.join(orgDir, '$organization'), { recursive: true });
+            fs.writeFileSync(path.join(orgDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: 'ТестТорг', label: 'ООО «ТестТорг»', preset: 'demo' }));
             scaffoldBaseOrganizationSync({
                 targetDir: orgDir,
                 orgId: 'ТестТорг',
@@ -177,7 +177,7 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
             assert.equal(seeded.seeded, true);
             assert.ok(seeded.objectsCount >= 15);
 
-            const dbFile = path.join(orgDir, '$base', '#system', 'work.db');
+            const dbFile = path.join(orgDir, '$organization', '#system', 'work.db');
             const db = await openDataDb(dbFile);
             await refreshClasses(db, tmp);
             const tb = trialBalance(db, { to: `${new Date().getFullYear()}-12-31` });

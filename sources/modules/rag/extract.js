@@ -39,6 +39,13 @@ export function diskOf(p) {
 /** Путь на диске / real_dir (`./a/b`, `a\\b`) → физический путь WORK (`/a/b`). */
 export function workPathOf(p) {
     let s = String(p ?? '').replace(/\\/g, '/');
+    const cwd = process.cwd().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (s === cwd || s.startsWith(cwd + '/')) {
+        s = s.slice(cwd.length);
+        return s ? s.replace(/\/+$/, '') : '';
+    }
+    if (s.startsWith('/') && !/^\/[A-Za-z]:/.test(s))
+        return s.replace(/\/+$/, '');
     if (path.isAbsolute(s)) {
         s = path.relative(process.cwd(), s).replace(/\\/g, '/');
         if (s.startsWith('..'))
@@ -342,9 +349,9 @@ async function readClass(p) {
         declared = await cls.declared_roles;
         for (const role of Object.keys(declared))
             for (const uid of cls._roleIds?.(role, declared) || [])
-                if (uid !== 'GUEST' && uid !== 'GUESTS' && uid !== 'USERS')
+                if (uid !== 'GUESTS' && uid !== 'USERS')
                     assignments.push({ role, uid });
-        const custom = Object.keys(declared).filter(r => !['BOSS', 'USER'].includes(r));
+        const custom = Object.keys(declared).filter(r => r !== 'BOSS');
         if (custom.length)
             lines.push('Роли: ' + custom.map(r => declared[r].label || r).join(', '));
     }

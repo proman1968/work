@@ -1,6 +1,6 @@
 /**
  * Внутренний межагентный канал WORK (`twin_ask`):
- * позволяет Агенту одного структурного узла ($structure/$base/$project/$server)
+ * позволяет Агенту одного структурного узла ($structure/$organization/$project/$server)
  * задать структурированный вопрос или запросить действие у Агента другого узла
  * с жёстким лимитом глубины (maxDepth = 3), защитой от циклов (visited),
  * сквозной авторизацией инициатора и изоляцией от Control Plane.
@@ -11,7 +11,7 @@ import { FS } from '../../server/index.js';
 
 export const MAX_TWIN_DEPTH = 3;
 
-const STRUCT_TYPES = new Set(['$server', '$base', '$project', '$structure']);
+const STRUCT_TYPES = new Set(['$server', '$organization', '$project', '$structure']);
 
 function normPath(p) {
     const s = String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -49,7 +49,7 @@ export function setTwinRunner(fn) {
  * Вызвать Агента целевого узла в Service Plane.
  * @param {object} opts
  * @param {string} opts.fromPath Путь вызывающего узла
- * @param {string} opts.targetPath Путь целевого узла ($structure/$base/$project/$server)
+ * @param {string} opts.targetPath Путь целевого узла ($structure/$organization/$project/$server)
  * @param {string} opts.question Суть запроса
  * @param {object} opts.session Сессия инициатора
  * @param {number} [opts.depth=0]
@@ -150,7 +150,7 @@ export const twinAskTool = {
     parameters: {
         type: 'object',
         properties: {
-            target: { type: 'string', description: 'WORK-путь целевого узла ($structure, $base, $project, /)' },
+            target: { type: 'string', description: 'WORK-путь целевого узла ($structure, $organization, $project, /)' },
             question: { type: 'string', description: 'Чёткий запрос или поручение для Агента целевого узла' },
         },
         required: ['target', 'question'],

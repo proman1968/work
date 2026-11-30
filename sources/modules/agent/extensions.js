@@ -5,8 +5,8 @@
  *     - автообнаружение локально установленных на хосте навыков (`~/.config/opencode/skills`, `~/.claude/skills`, `~/.agents/skills`);
  *     - импорт навыков в 1 клик с хоста, по URL / GitHub-ссылке или из текста `SKILL.md`;
  *     - явная активация навыков по упоминанию `@<skill-id>` в чате / задаче / Консультанте.
- *  2. MCP-серверы в `/SERVICES`:
- *     - каталог установленных MCP-серверов и коннекторов `/SERVICES`;
+ *  2. MCP-серверы и коннекторы в `/MODULES`:
+ *     - каталог установленных MCP-серверов и коннекторов `/MODULES`;
  *     - установка из стандартного JSON (`{ "mcpServers": { ... } }` / `{ "mcp": { ... } }`), из пресетов или формы;
  *     - живая проверка `mcp_list_tools`, включение/выключение и удаление MCP-серверов.
  */
@@ -21,8 +21,10 @@ import { ENGINE_AI, loadDocs } from './resources.js';
 
 export const SKILL_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SECRET_KEY_NAME = /(key|token|secret|auth|password|bearer|credential)/i;
+const MODULE_META = '$module';
+const DOMAIN_META = '$domain';
 
-/** Пресеты популярных MCP-серверов для быстрой установки в /SERVICES (с фокусом на РФ и локальную инфраструктуру). */
+/** Пресеты популярных MCP-серверов для быстрой установки в /MODULES (с фокусом на РФ и локальную инфраструктуру). */
 export const MCP_PRESETS = [
     {
         id: '1c-mcp',
@@ -536,7 +538,7 @@ export const PROMPT_TOOLS_CATALOG = [
     { id: 'create_office_file', description: 'Создать офисный документ Word (.docx), таблицу Excel (.xlsx) или презентацию (.pptx)' },
     { id: 'export_presentation', description: 'Сформировать презентацию .pptx или .pdf по списку слайдов' },
     { id: 'export_pdf', description: 'Сформировать защищённый печатный документ .pdf из HTML' },
-    { id: 'web_search', description: 'Поиск актуальной информации в интернете через коннекторы /SERVICES' },
+    { id: 'web_search', description: 'Поиск актуальной информации в интернете через коннекторы /MODULES' },
     { id: 'web_fetch', description: 'Прочитать содержимое веб-страницы по URL' },
     { id: 'install_skill', description: 'Установить внешний навык (SKILL.md) из OpenCode, Claude или GitHub' },
 ];
@@ -567,7 +569,7 @@ export async function listSkillsCatalog(place = null) {
  * Собрать быстрый каталог автодополнения `@` для `work-prompt-bar` (как в OpenCode):
  *  - `skills` — навыки WORK + внешние навыки OpenCode/Claude на ПК;
  *  - `agents` — субагенты WORK (`analyst`, `explore`, `general`, `auditor`, `developer` и др.);
- *  - `tools`  — прикладные инструменты и подключённые MCP-серверы из `/SERVICES`.
+ *  - `tools`  — прикладные инструменты и подключённые MCP-серверы из `/MODULES`.
  */
 export async function getPromptMentionsCatalog(place = null) {
     const [skillsCat, agentsMap, mcpCat] = await Promise.all([
@@ -788,7 +790,7 @@ export function formatMentionedAgentsAndToolsBlock(promptText, agentsMap) {
 }
 
 // ============================================================================
-// УПРАВЛЕНИЕ MCP-СЕРВЕРАМИ В /SERVICES
+// УПРАВЛЕНИЕ MCP-СЕРВЕРАМИ В /MODULES
 // ============================================================================
 
 function normalizeMcpServerId(rawId) {
@@ -893,14 +895,14 @@ export function parseMcpInstallInput(input = {}) {
     });
 }
 
-/** Список всех сервисов и MCP-серверов в /SERVICES (до 2 уровней вложенности) + каталог пресетов. */
+/** Список всех модулей-коннекторов и MCP-серверов в /MODULES (до 2 уровней вложенности) + каталог пресетов. */
 export async function listMcpCatalog() {
-    const servicesDir = path.join(process.cwd(), 'SERVICES');
+    const modulesDir = path.join(process.cwd(), 'MODULES');
     const mcpServers = [];
     const connectors = [];
 
     const readServiceData = async (relId) => {
-        const workPath = '/SERVICES/' + relId;
+        const workPath = '/MODULES/' + relId;
         let data = null;
         try {
             const item = await globalThis.WORK?.get_item?.(workPath);
@@ -910,7 +912,7 @@ export async function listMcpCatalog() {
         catch { /* fallback to reading class.js */ }
 
         if (!data) {
-            const clsFile = path.join(servicesDir, ...relId.split('/'), '$service', 'class.js');
+            const clsFile = path.join(modulesDir, ...relId.split('/'), MODULE_META, 'class.js');
             if (fs.existsSync(clsFile)) {
                 try {
                     const raw = await fsp.readFile(clsFile, 'utf-8');
@@ -959,7 +961,7 @@ export async function listMcpCatalog() {
                         mcp: data.mcp,
                     });
                 }
-                else if (data.SCHEMA || level > 1) {
+                else if (data.SCHEMA) {
                     const schemaTools = data.SCHEMA && typeof data.SCHEMA === 'object' ? Object.keys(data.SCHEMA) : [];
                     connectors.push({
                         id: relId,
@@ -979,8 +981,8 @@ export async function listMcpCatalog() {
         }
     };
 
-    if (fs.existsSync(servicesDir))
-        await scanDir(servicesDir, '', 1);
+    if (fs.existsSync(modulesDir))
+        await scanDir(modulesDir, '', 1);
 
     return {
         mcpServers,
@@ -989,18 +991,26 @@ export async function listMcpCatalog() {
     };
 }
 
-/** Установить один или несколько MCP-серверов в `/SERVICES/<id>/$service/class.js`. */
+/** Установить один или несколько MCP-серверов в `/MODULES/<id>/$module/class.js`. */
 export async function installMcpServers(input = {}, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
         throw new Error('Доступ запрещён: устанавливать MCP-серверы может только руководитель (BOSS)');
 
     const specs = parseMcpInstallInput(input);
-    const servicesDir = path.join(process.cwd(), 'SERVICES');
-    await fsp.mkdir(servicesDir, { recursive: true });
+    const modulesDir = path.join(process.cwd(), 'MODULES');
+    await fsp.mkdir(modulesDir, { recursive: true });
     const installed = [];
 
     for (const spec of specs) {
-        const srvDir = path.join(servicesDir, ...spec.id.split('/'), '$service');
+        const segs = spec.id.split('/');
+        if (segs.length > 1) {
+            const parentDir = path.join(modulesDir, segs[0]);
+            if (!fs.existsSync(path.join(parentDir, DOMAIN_META, 'class.js')) && !fs.existsSync(path.join(parentDir, MODULE_META, 'class.js'))) {
+                await fsp.mkdir(path.join(parentDir, DOMAIN_META), { recursive: true });
+                await fsp.writeFile(path.join(parentDir, DOMAIN_META, 'class.js'), `export default { label: ${JSON.stringify(segs[0])} };\n`, 'utf-8');
+            }
+        }
+        const srvDir = path.join(modulesDir, ...segs, MODULE_META);
         const secretDir = path.join(srvDir, '#secret');
         await fsp.mkdir(srvDir, { recursive: true });
 
@@ -1027,31 +1037,31 @@ export async function installMcpServers(input = {}, ctx = {}) {
             enabled: spec.enabled !== false,
             mcp: spec.mcp,
         };
-        const code = `/** MCP-сервер ${spec.label} (/SERVICES/${spec.id}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
+        const code = `/** MCP-сервер ${spec.label} (/MODULES/${spec.id}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
         await fsp.writeFile(path.join(srvDir, 'class.js'), code, 'utf-8');
-        installed.push({ id: spec.id, path: '/SERVICES/' + spec.id, label: spec.label, mcp: spec.mcp });
+        installed.push({ id: spec.id, path: '/MODULES/' + spec.id, label: spec.label, mcp: spec.mcp });
     }
 
     resetServiceRegistry();
     try {
-        const srvRoot = await globalThis.WORK?.get_item?.('/SERVICES').catch(() => null);
-        srvRoot?.reset?.();
+        const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
+        modRoot?.reset?.();
     }
     catch { /* ignore */ }
 
     return { installed };
 }
 
-/** Включить или выключить сервис / MCP-сервер в `/SERVICES/<id>`. */
+/** Включить или выключить модуль-коннектор / MCP-сервер в `/MODULES/<id>`. */
 export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
-        throw new Error('Доступ запрещён: управлять сервисами и MCP может только руководитель (BOSS)');
+        throw new Error('Доступ запрещён: управлять модулями и MCP может только руководитель (BOSS)');
     const cleanId = normalizeMcpServerId(id);
-    const clsFile = path.join(process.cwd(), 'SERVICES', ...cleanId.split('/'), '$service', 'class.js');
+    const clsFile = path.join(process.cwd(), 'MODULES', ...cleanId.split('/'), MODULE_META, 'class.js');
     if (!fs.existsSync(clsFile))
-        throw new Error(`Сервис /SERVICES/${cleanId} не найден`);
+        throw new Error(`Модуль /MODULES/${cleanId} не найден`);
 
-    const item = await globalThis.WORK?.get_item?.('/SERVICES/' + cleanId).catch(() => null);
+    const item = await globalThis.WORK?.get_item?.('/MODULES/' + cleanId).catch(() => null);
     const current = (item && typeof item.import === 'function' ? await item.import().catch(() => null) : null) || {};
     const flag = Boolean(enabled);
 
@@ -1073,41 +1083,41 @@ export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
         enabled: flag,
         mcp: current.mcp || {},
     };
-    await fsp.writeFile(clsFile, `/** MCP-сервер ${updated.label} (/SERVICES/${cleanId}). */\nexport default ${JSON.stringify(updated, null, 4)};\n`, 'utf-8');
+    await fsp.writeFile(clsFile, `/** MCP-сервер ${updated.label} (/MODULES/${cleanId}). */\nexport default ${JSON.stringify(updated, null, 4)};\n`, 'utf-8');
     resetServiceRegistry();
     item?.reset?.();
     return { id: cleanId, enabled: updated.enabled };
 }
 
-/** Удалить MCP-сервер `/SERVICES/<id>`. */
+/** Удалить MCP-сервер `/MODULES/<id>`. */
 export async function removeMcpServer({ id }, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
         throw new Error('Доступ запрещён: удалять MCP-серверы может только руководитель (BOSS)');
     const cleanId = normalizeMcpServerId(id);
-    const targetDir = path.join(process.cwd(), 'SERVICES', ...cleanId.split('/'));
+    const targetDir = path.join(process.cwd(), 'MODULES', ...cleanId.split('/'));
     if (!fs.existsSync(targetDir))
-        throw new Error(`MCP-сервер /SERVICES/${cleanId} не найден`);
+        throw new Error(`MCP-сервер /MODULES/${cleanId} не найден`);
     await fsp.rm(targetDir, { recursive: true, force: true });
     resetServiceRegistry();
     try {
-        const srvRoot = await globalThis.WORK?.get_item?.('/SERVICES').catch(() => null);
-        srvRoot?.reset?.();
+        const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
+        modRoot?.reset?.();
     }
     catch { /* ignore */ }
     return { id: cleanId, removed: true };
 }
 
-/** Проверить соединение с MCP-сервером `/SERVICES/<id>` и получить список его инструментов (`mcp_list_tools`). */
+/** Проверить соединение с MCP-сервером `/MODULES/<id>` и получить список его инструментов (`mcp_list_tools`). */
 export async function inspectMcpServer({ id, place }, ctx = {}) {
     const cleanId = normalizeMcpServerId(id);
-    const srvRoot = await globalThis.WORK?.get_item?.('/SERVICES').catch(() => null);
-    srvRoot?.reset?.();
-    const item = await globalThis.WORK?.get_item?.('/SERVICES/' + cleanId);
+    const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
+    modRoot?.reset?.();
+    const item = await globalThis.WORK?.get_item?.('/MODULES/' + cleanId);
     if (!item || Array.isArray(item))
-        throw new Error(`MCP-сервер /SERVICES/${cleanId} не найден`);
+        throw new Error(`MCP-сервер /MODULES/${cleanId} не найден`);
     await item.init;
     const res = await item.mcp_list_tools({
-        place: place || '/SERVICES/' + cleanId,
+        place: place || '/MODULES/' + cleanId,
         session: ctx?.session,
     });
     if (res?.error)

@@ -58,9 +58,27 @@ before(async () => {
         '$server/$folder/$class',
         '$server/$folder/$file',
         '$server/$folder/$class/$domain',
+        '$server/$folder/$class/$domain/$folder/$class/$domain',
         '$server/$folder/$class/$module',
+        '$server/$folder/$class/$module/$folder/$class/$domain',
+        '$server/$folder/$class/$module/$folder/$class/$module',
+        '$server/$folder/$class/$module/$folder/$class/$data/$catalog',
+        '$server/$folder/$class/$module/$folder/$class/$data/$struct',
+        '$server/$folder/$class/$module/$folder/$class/$data/$operation',
+        '$server/$folder/$class/$module/$folder/$class/$data/$register',
         '$server/$folder/$class/$structure',
-        '$server/$folder/$class/$structure/$base',
+        '$server/$folder/$class/$structure/$folder/$class/$structure',
+        '$server/$folder/$class/$structure/$organization',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$structure',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$organization',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$domain',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$module',
+        '$server/$folder/$class/$data',
+        '$server/$folder/$class/$data/$catalog',
+        '$server/$folder/$class/$data/$catalog/$folder/$class/$data/$catalog',
+        '$server/$folder/$class/$data/$operation',
+        '$server/$folder/$class/$data/$register',
+        '$server/$folder/$class/$data/$register/$account',
     ]) {
         write(p + '/class.js', 'export default {}');
     }
@@ -91,23 +109,24 @@ before(async () => {
     } }`);
 
     cls('ORGANIZATIONS', '$domain', `{ label: 'Организации' }`);
-    cls('ORGANIZATIONS/OrgA', '$base', `{ label: 'ООО Альфа', '#security': { BOSS: ['${ADMIN}'] } }`);
+    cls('ORGANIZATIONS/OrgA', '$organization', `{ label: 'ООО Альфа', '#security': { BOSS: ['${ADMIN}'] } }`);
     cls('ORGANIZATIONS/OrgA/MODULES', '$domain', `{ label: 'Модули' }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register', '$module', `{ label: 'Учёт Альфа' }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register/CATALOGS', '$catalog', `{ label: 'Справочники' }`);
+    cls('ORGANIZATIONS/OrgA/MODULES/Register', '$module', `{ label: 'Учёт Альфа', ancestor: '/MODULES/Register' }`);
+    cls('ORGANIZATIONS/OrgA/MODULES/Register/CATALOGS', '$catalog', `{ label: 'Справочники', ancestor: '/MODULES/Register/CATALOGS' }`);
     cls('ORGANIZATIONS/OrgA/MODULES/Register/CATALOGS/ITEMS', '$catalog', `{
         label: 'Товары Альфа',
+        ancestor: '/MODULES/Register/CATALOGS/ITEMS',
         async customPing() { return 'pong'; },
         METADATA: {
             FIELDS: [{ id: 'sku', label: 'Артикул', type: 'String' }],
             LAYOUT: [{ id: 'name', span: 6 }, { id: 'sku', span: 4 }],
         },
     }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register/REGISTER', '$register', `{ label: 'Счета' }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/ORGANIZATIONS/OrgA/MODULES/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register/REGISTER/60', '$account', `{ label: 'Поставщики' }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register/OPERATIONS', '$operation', `{ label: 'Операции' }`);
-    cls('ORGANIZATIONS/OrgA/MODULES/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', METADATA: {
+    cls('ORGANIZATIONS/OrgA/MODULES/Register/REGISTER', '$register', `{ label: 'Счета', ancestor: '/MODULES/Register/REGISTER' }`);
+    cls('ORGANIZATIONS/OrgA/MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', ancestor: '/MODULES/Register/REGISTER/41', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/ORGANIZATIONS/OrgA/MODULES/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
+    cls('ORGANIZATIONS/OrgA/MODULES/Register/REGISTER/60', '$account', `{ label: 'Поставщики', ancestor: '/MODULES/Register/REGISTER/60' }`);
+    cls('ORGANIZATIONS/OrgA/MODULES/Register/OPERATIONS', '$operation', `{ label: 'Операции', ancestor: '/MODULES/Register/OPERATIONS' }`);
+    cls('ORGANIZATIONS/OrgA/MODULES/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', ancestor: '/MODULES/Register/OPERATIONS/BUY', METADATA: {
         FIELDS: [
             { id: 'item', label: 'Товар', type: 'Link', catalog: '/ORGANIZATIONS/OrgA/MODULES/Register/CATALOGS/ITEMS', required: true },
             { id: 'sum', label: 'Сумма', type: 'Money', required: true },

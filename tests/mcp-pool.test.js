@@ -110,9 +110,9 @@ describe('mcp-pool', () => {
         pool.closeAll();
     });
 
-    it('проводка: $service передаёт вызывающего в пул (F20) — изоляция доходит до class.js', async () => {
+    it('проводка: $module передаёт вызывающего в пул (F20) — изоляция доходит до class.js', async () => {
         const { pathToFileURL } = await import('node:url');
-        const svc = await import(pathToFileURL(path.resolve(import.meta.dirname, '../SERVICES/$service/class.js')).href);
+        const svc = await import(pathToFileURL(path.resolve(import.meta.dirname, '../$server/$folder/$class/$module/class.js')).href);
         const captured = [];
         const prev = globalThis.WORK_MCP;
         globalThis.WORK_MCP = async () => ({
@@ -122,7 +122,7 @@ describe('mcp-pool', () => {
             },
         });
         try {
-            const owner = { path: '/SERVICES/Fake', mcp: { command: 'fake-cmd' } };
+            const owner = { path: '/MODULES/Fake', mcp: { command: 'fake-cmd' } };
             const r = await svc.default.mcp_call_tool.call(owner, {
                 name: 'x', arguments: {}, place: '/ORG', session: { uid: 'EU00000000000001' },
             });

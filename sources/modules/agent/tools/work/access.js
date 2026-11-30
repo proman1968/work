@@ -5,6 +5,7 @@
 import { absPath, mustItem, classOf, callAs, resolvePeople } from './common.js';
 import { isAccessDenied } from '../../util.js';
 import { FS } from '../../../../server/index.js';
+import { isOpenToGuests } from '../../../../server/access/workplaces.js';
 
 export const access = {
         name: 'access',
@@ -27,7 +28,7 @@ export const access = {
             const area = point.areaOf(target);
             const rows = [];
             for (const [id, role] of Object.entries(declared)) {
-                const local = point._roleIds(id, declared).filter(u => u !== 'GUEST');
+                const local = point._roleIds(id, declared).filter(u => u !== 'GUESTS');
                 const inherited = [];
                 if (POLICY.isSystemRole(id))
                     for (let p = point.$parent; p; p = p.$parent)
@@ -48,7 +49,7 @@ export const access = {
             const readRoles = async (targetPoint) => typeof targetPoint.roles === 'function'
                 ? targetPoint.roles({ session: ctx?.session })
                 : FS.$class.prototype.roles.call(targetPoint, { session: ctx?.session });
-            const open = (point.DATA?.['#security']?.USER || []).some(u => u === 'GUEST' || u === 'GUESTS');
+            const open = isOpenToGuests(point.DATA?.['#security']);
             return JSON.stringify({
                 path: target.path, point: point.path || '/', area,
                 openToAll: open || undefined,
@@ -64,12 +65,12 @@ export const assign = {
         risk: 'write',
         outbound: true, // смена прав доступа после чтения внешнего содержимого — только с подтверждением (taint.js)
         target: args => absPath(String(args?.path || '') + '/class.js', null),
-        description: 'Назначить/снять роли (BOSS, USER) или создать/изменить рабочее место в #security.ROLES подразделения ($structure/$base). Требует BOSS.',
+        description: 'Назначить/снять роль BOSS или создать/изменить рабочее место в #security.ROLES подразделения ($structure/$organization). Требует BOSS.',
         parameters: {
             type: 'object',
             properties: {
-                path: { type: 'string', description: 'WORK-путь ($structure или $base)' },
-                role: { type: 'string', description: 'Системная роль (BOSS, USER) или id места' },
+                path: { type: 'string', description: 'WORK-путь ($structure или $organization)' },
+                role: { type: 'string', description: 'Роль BOSS или id места' },
                 place: { type: 'string', description: 'id или путь места в ROLES (напр. researcher)' },
                 label: { type: 'string', description: 'Название должности по-русски' },
                 icon: { type: 'string', description: 'Иконка' },
@@ -100,9 +101,9 @@ export const assign = {
             const declared = await cls.declared_roles;
             const roleKey = String(args.role || '').trim().toUpperCase();
             const declaredRole = (!args.place && !args.label && !Array.isArray(args.links) && roleKey) ? declared[roleKey] : null;
-            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.type === '$structure' || cls.type === '$base');
+            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.type === '$structure' || cls.type === '$organization');
 
-            // Проверяем, относится ли вызов к рабочему месту (#security.ROLES) в подразделении ($structure / $base)
+            // Проверяем, относится ли вызов к рабочему месту (#security.ROLES) в подразделении ($structure / $organization)
             const hasExistingPlace = (rolesList, targetKey) => {
                 if (!Array.isArray(rolesList) || !targetKey)
                     return false;
@@ -124,7 +125,7 @@ export const assign = {
 
             if (isWorkplaceCall) {
                 if (!isStruct)
-                    throw new Error('assign: рабочие места (#security.ROLES) поддерживаются только в подразделениях ($structure) и организациях ($base)');
+                    throw new Error('assign: рабочие места (#security.ROLES) поддерживаются только в подразделениях ($structure) и организациях ($organization)');
                 const rawTrail = String(args.place || args.role || args.label || '').trim();
                 if (!rawTrail)
                     throw new Error('assign: укажи place (id рабочего места) и/или label (название рабочего места)');
@@ -197,6 +198,7 @@ export const assign = {
                     post: 'export default ' + FS.$class.toScript(copy),
                     message: 'рабочее место ' + trailStr + ' («' + (targetPlace.label || targetPlace.id) + '»)',
                 }, ctx, 'BOSS');
+                cls.meta_folder?.reset?.();
                 cls.reset();
                 return 'рабочее место ' + trailStr + ' («' + (targetPlace.label || targetPlace.id) + '») в ' + cls.path + ' (#security.ROLES)'
                     + (targetPlace.USERS?.length ? ', сотрудники: ' + targetPlace.USERS.join(', ') : '');

@@ -147,7 +147,7 @@ export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), a
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const targets = [
-        [path.join(root, 'ORGANIZATIONS', 'Маслоторг', '$base', '#system', 'work.db'), '/ORGANIZATIONS/Маслоторг/MODULES/Register', '/ORGANIZATIONS/Маслоторг'],
+        [path.join(root, 'ORGANIZATIONS', 'Маслоторг', '$organization', '#system', 'work.db'), '/ORGANIZATIONS/Маслоторг/MODULES/Register', '/ORGANIZATIONS/Маслоторг'],
     ];
     for (const [dbFile, prefix, orgBase] of targets) {
         const db = await openDataDb(dbFile);
@@ -166,7 +166,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         db.close();
     }
 
-    const delovayaDb = path.join(root, 'ORGANIZATIONS', 'Деловая сфера', '$base', '#system', 'work.db');
+    const delovayaDb = path.join(root, 'ORGANIZATIONS', 'Деловая сфера', '$organization', '#system', 'work.db');
     const workParent = 'D:/business/d.WORK';
     if (!fs.existsSync(delovayaDb) && fs.existsSync(workParent)) {
         const found = fs.readdirSync(workParent).find(d => d.includes('Деловая'));
@@ -177,7 +177,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         }
     }
 
-    const bisDb = path.join(root, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$base', '#system', 'work.db');
+    const bisDb = path.join(root, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$organization', '#system', 'work.db');
     if (!fs.existsSync(bisDb) && fs.existsSync(workParent)) {
         const found = fs.readdirSync(workParent).find(d => d.includes('Бизнес_Инт'));
         if (found) {

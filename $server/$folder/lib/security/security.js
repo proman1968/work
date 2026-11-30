@@ -17,15 +17,15 @@ export default {
         $type: Object,
         set(n) {},
     },
-    /** @deprecated отображает только первого админа; используй item-users с role="ADMIN". */
+    /** @deprecated отображает только первого руководителя; используй item-users с role="BOSS". */
     get admin() {
-        return Promise.resolve(this.$item?.allAdmins).then(admins => {
+        return Promise.resolve(this.$item?.allBosses).then(admins => {
             return this.admin = admins?.length ? admins.last : null;
         })
     },
-    /** Можно ли менять назначения: только ADMIN точки. */
+    /** Можно ли менять назначения: только BOSS точки. */
     get canEdit() {
-        return Promise.resolve(this.$item?.isAdmin).then(v => !!v).catch(() => false);
+        return Promise.resolve(this.$item?.isBoss).then(v => !!v).catch(() => false);
     },
     $listeners: {
         dragover(e) {

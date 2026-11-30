@@ -16,7 +16,7 @@
 import { isOutbound } from './taint.js';
 
 /** Зоны самоизменения системы: правки только с подтверждением. */
-export const PROTECTED_PREFIXES = ['/$server', '/sources', '/oda', '/MODELS', '/SERVICES', '/NODES', '/torus'];
+export const PROTECTED_PREFIXES = ['/$server', '/sources', '/oda', '/MODULES', '/MODELS', '/NODES', '/torus'];
 
 /** Канонический WORK-путь для проверок: прямые слэши, без пустых и «.» сегментов, «..» свёрнуты.
  *  null — путь вылезает выше корня (неканонизируемый): проверки обязаны считать его защищённым. */

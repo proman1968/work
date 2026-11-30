@@ -83,7 +83,7 @@ describe('F29: write_table csv — формулы из чужих данных �
         const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-f29-'));
         const write = (rel, data) => { fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true }); fs.writeFileSync(path.join(tmp, rel), data); };
         write('$server/class.js', `export default { label: 'F29' }`);
-        write('ORG/$class/class.js', `export default { label: 'ORG', '#security': { USER: ['u1'] } }`);
+        write('ORG/$class/class.js', `export default { label: 'ORG', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['u1'] } }`);
         for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file']) write(p + '/class.js', 'export default {}');
         process.chdir(tmp);
         globalThis.WORK = new $server();

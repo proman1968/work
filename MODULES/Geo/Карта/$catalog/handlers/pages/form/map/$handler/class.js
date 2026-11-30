@@ -3,7 +3,6 @@ export default {
     icon: 'carbon:map',
     order: 15,
     allowSave: false,
-    roles: ['BOSS', 'USER'],
     async allowUse($context, params) {
         const t = $context?.type;
         if (t && t !== '$catalog' && t !== '$operation' && t !== '$class')

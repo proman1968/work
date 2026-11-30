@@ -208,9 +208,9 @@
                 }
             },
             get showRebootButton(){
-                // только реальный ADMIN корня; в DEV права не обходятся — роли читаются напрямую
+                // только реальный BOSS корня; в DEV права не обходятся — роли читаются напрямую
                 if (!this.$item) return false;
-                return Promise.resolve(this.$item.isAdmin).catch(() => false);
+                return Promise.resolve(this.$item.isBoss).catch(() => false);
             },
             get buttonText(){
                 return this.rebooting ?'перезапуск' : 'переключить в обычный';

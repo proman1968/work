@@ -4,7 +4,7 @@
  *
  * Источники данных:
  * 1) `tasks`      — завершённые задачи ИИ и Консультанта (`*.task` в `/USERS` и подразделениях);
- * 2) `accounting` — реальные проведённые операции, двойные проводки (`account_entries`) и отчёты ОСВ из `work.db` организации (`$base`);
+ * 2) `accounting` — реальные проведённые операции, двойные проводки (`account_entries`) и отчёты ОСВ из `work.db` организации (`$organization`);
  * 3) `classes`    — метаданные классов (`class.js`), контракты (`readme.md`) и навыки ИИ (`ai/skills/*.md`) из `/MODULES` и `/ORGANIZATIONS`.
  */
 import fs from 'node:fs';
@@ -25,7 +25,7 @@ const SECRET_PATTERNS = [
 ];
 
 const SYSTEM_PROMPT_WORK = `Ты — ИИ-ассистент и учётный аналитик платформы WORK (архитектура ODANT).
-Ты работаешь с объектно-иерархической моделью данных (домены /MODULES и /ORGANIZATIONS, изолированные БД $base, трёхосевое наследование Types → Ancestor → Parent → Сам класс, справочники $catalog и $virtual, структуры $struct с table: true, операции $operation с правилами POSTINGS и явной двойной записью в классы счетов $account).
+Ты работаешь с объектно-иерархической моделью данных (домены /MODULES и /ORGANIZATIONS, изолированные БД $organization, трёхосевое наследование Types → Ancestor → Parent → Сам класс, справочники $catalog и $virtual, структуры $struct с table: true, операции $operation с правилами POSTINGS и явной двойной записью в классы счетов $account).
 Используй штатные инструменты describe_class, find_objects, register_operation и report.`;
 
 export function scrubSecrets(text) {

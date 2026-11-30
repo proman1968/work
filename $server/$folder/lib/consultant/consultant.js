@@ -198,8 +198,8 @@ export const CONSULTANT_PROMPTS = Object.freeze([
         category: 'system',
         scenario: 7,
         icon: 'carbon:plug',
-        label: 'Прожарка архитектуры (@grill-me), внешние навыки и MCP (/SERVICES)',
-        prompt: '@grill-me Давай проведём архитектурное интервью по нашей задаче и проверим подключённые MCP-серверы в /SERVICES и навыки ИИ.',
+        label: 'Прожарка архитектуры (@grill-me), внешние навыки и MCP (/MODULES)',
+        prompt: '@grill-me Давай проведём архитектурное интервью по нашей задаче и проверим подключённые MCP-серверы в /MODULES и навыки ИИ.',
     },
 ]);
 
@@ -511,7 +511,7 @@ ODA({
             <button class="dialog-btn" no-flex ~if="uiReady && canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить живой голосовой диалог' : 'Живой голосовой диалог (с взаимным перебиванием)'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice()">
                 <work-voice-bars :on="voiceOn"></work-voice-bars>
             </button>
-            <oda-button no-flex icon="carbon:plug" :icon-size="16" title="Центр расширений ИИ: MCP-серверы (/SERVICES) и Навыки (Skills)" @tap="openMcpAndSkills"></oda-button>
+            <oda-button no-flex icon="carbon:plug" :icon-size="16" title="Центр расширений ИИ: MCP-серверы (/MODULES) и Навыки (Skills)" @tap="openMcpAndSkills"></oda-button>
             <oda-button no-flex icon="carbon:idea" :icon-size="16" title="Типовые сценарии и промпты" @tap="togglePrompts"></oda-button>
             <oda-button no-flex icon="carbon:recently-viewed" :icon-size="16" title="Мои консультации (из личных логов)" @tap="toggleHistory"></oda-button>
             <oda-button no-flex icon="carbon:chat" :icon-size="16" title="Открыть ленту пользователя" @tap="openUserFeed"></oda-button>
@@ -672,7 +672,7 @@ ODA({
                 prompt: `Покажи схему операции «${lbl}» (${ctx.path}), её проводки и последние зарегистрированные документы.`,
             };
         }
-        if (t === '$structure' || t === '$base' || t === '$server') {
+        if (t === '$structure' || t === '$organization' || t === '$server') {
             return {
                 icon: 'icons:supervisor-account',
                 label: `Проверить роли BOSS, рабочие места и ленту «${lbl}»`,
@@ -1055,7 +1055,7 @@ ODA({
                     for (const file of files) {
                         if (!(file instanceof File))
                             continue;
-                        const up = await this.taskItem.save_file(file, { encoding: 'utf-8', role: 'USER', ignore_save_logs: true, mainContext: this.taskItem.path });
+                        const up = await this.taskItem.save_file(file, { encoding: 'utf-8', ...(WORK.preferredRole ? { role: WORK.preferredRole } : {}), ignore_save_logs: true, mainContext: this.taskItem.path });
                         const p = up?.logFullPath || up?.path;
                         if (p)
                             attachments.push({ path: p.startsWith('/') ? p : '/' + p, name: file.name });
@@ -1094,12 +1094,9 @@ ODA({
             if (contextPath)
                 body.contextPath = contextPath;
 
-            const role = (WORK.preferredRole && ['BOSS', 'USER'].includes(WORK.preferredRole))
-                ? WORK.preferredRole
-                : 'USER';
             const saveParams = {
                 encoding: 'utf-8',
-                role,
+                ...(WORK.preferredRole ? { role: WORK.preferredRole } : {}),
                 sender: WORK.uid || cabinet?.id || '',
                 prompt: text,
                 ...(location ? { location: JSON.stringify(location), ...(location.tz ? { tz: location.tz } : {}) } : {}),
@@ -1353,7 +1350,7 @@ ODA({
     },
 
     async openMcpAndSkills() {
-        const srv = await WORK.get_item('/SERVICES').catch(() => null);
+        const srv = await WORK.get_item('/MODULES').catch(() => null);
         if (!srv)
             return;
         const exec = window.top?.execute || window.execute;

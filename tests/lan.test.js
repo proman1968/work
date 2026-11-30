@@ -44,10 +44,13 @@ before(async () => {
     write('$server/class.js', `export default { '#security': { BOSS: ['admin'] } }`);
     write('$server/$folder/class.js', 'export default {}');
     write('$server/$folder/$class/class.js', 'export default {}');
-    write('$server/$folder/$class/$service/class.js', 'export default {}');
+    write('$server/$folder/$class/$domain/class.js', 'export default {}');
+    write('$server/$folder/$class/$domain/$folder/$class/$domain/class.js', 'export default {}');
+    write('$server/$folder/$class/$module/class.js', 'export default {}');
     write('$server/$folder/$file/class.js', 'export default {}');
-    write('SERVICES/$service/class.js', 'export default {}');
-    write('TARGET/$class/class.js', `export default { '#security': { USER: ['worker'] } }`);
+    write('MODULES/$domain/class.js', 'export default {}');
+    write('MODULES/$domain/$folder/$class/$module/class.js', 'export default {}');
+    write('TARGET/$class/class.js', `export default { ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['worker'] } }`);
     process.chdir(tmp); globalThis.WORK = new $server();
     server = http.createServer(async (req, res) => {
         const chunks = []; for await (const c of req) chunks.push(c);
@@ -128,7 +131,7 @@ it('кандидат регистрируется классом сервиса,
     store.merge([{ host: '127.0.0.1', port: server.address().port, kind: 'web', url: base, label: 'Device' }]);
     const id = Object.keys(store.load())[0];
     const result = await register({ id, name: 'Device' }, { session });
-    assert.equal(result.path, '/SERVICES/LAN/Device');
+    assert.equal(result.path, '/MODULES/LAN/Device');
     const service = await WORK.get_item(result.path);
     assert.equal(service.DATA.lanKind, 'web'); assert.equal(typeof service.status, 'function');
     assert.equal((await service.status({ session })).status, 200);
@@ -147,22 +150,23 @@ it('OData: имена сущностей, фильтры и лимит; сете
 });
 it('eSCL скан сохраняется с правами получателя в WORK; задание очищается', async () => {
     const service = { DATA: { lanKind: 'scanner', endpoint: base + '/eSCL/' }, canSee: async () => true };
-    const saved = await execute(service, 'scan', { session: { uid: 'worker' }, to: '/TARGET', role: 'USER' });
-    assert.ok(saved.path.includes('/USER/'));
+    const saved = await execute(service, 'scan', { session: { uid: 'worker' }, to: '/TARGET', role: 'WORKER' });
+    assert.ok(saved.path.includes('/$class/'));
     const file = await WORK.get_item(saved.path);
     assert.equal((await file.load({ encoding: null })).toString(), '%PDF-scan');
     assert.equal(deleteCount, 1);
     assert.equal(pageAttempts, 2, 'страница запрошена повторно после 503');
-    await assert.rejects(execute(service, 'scan', { session: { uid: 'outsider' }, to: '/TARGET', role: 'USER' }), /Доступ запрещён/);
+    await assert.rejects(execute(service, 'scan', { session: { uid: 'outsider' }, to: '/TARGET', role: 'WORKER' }), /Доступ запрещён/);
     assert.equal(deleteCount, 1, 'без прав на сохранение задание не создаётся');
 });
 it('IPP печать проверяет доступ к документу и MIME до Print-Job', async () => {
-    write('TARGET/$class/USER/doc.pdf', '%PDF-document');
-    const folder = await WORK.get_item('/TARGET/$class/USER'); folder.reset();
+    write('TARGET/$class/WORKER/doc.pdf', '%PDF-document');
+    (await WORK.get_item('/TARGET'))?.meta_folder?.reset?.();
+    const folder = await WORK.get_item('/TARGET/$class/WORKER'); folder?.reset?.();
     const service = { DATA: { lanKind: 'printer', endpoint: base + '/ipp/print' }, canSee: async () => true };
-    await execute(service, 'print', { session: { uid: 'worker' }, path: '/TARGET/$class/USER/doc.pdf' });
+    await execute(service, 'print', { session: { uid: 'worker' }, path: '/TARGET/$class/WORKER/doc.pdf' });
     assert.equal(printCount, 1);
-    await assert.rejects(execute(service, 'print', { session: { uid: 'outsider' }, path: '/TARGET/$class/USER/doc.pdf' }), /Доступ запрещён/);
+    await assert.rejects(execute(service, 'print', { session: { uid: 'outsider' }, path: '/TARGET/$class/WORKER/doc.pdf' }), /Доступ запрещён/);
     assert.equal(printCount, 1);
 });
 

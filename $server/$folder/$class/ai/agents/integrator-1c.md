@@ -1,6 +1,6 @@
 ---
 name: integrator-1c
-description: Интегратор 1С — чтение справочников, документов и регистров 1С через OData-публикацию (зарегистрированный сервис /SERVICES/LAN/…), сверка с объектами WORK, выгрузка данных 1С в таблицы и объекты $data. Только чтение 1С. Не поручай запись в 1С и регистрацию сервиса.
+description: Интегратор 1С — чтение справочников, документов и регистров 1С через OData-публикацию (зарегистрированный модуль /MODULES/LAN/…), сверка с объектами WORK, выгрузка данных 1С в таблицы и объекты $data. Только чтение 1С. Не поручай запись в 1С и регистрацию сервиса.
 tools: [svc_*_catalogs, svc_*_query, svc_*_status, ls, read, query, describe_class, find_objects, read_table, write_table, import_objects, write]
 effort: medium
 maxTurns: 60

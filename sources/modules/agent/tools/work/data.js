@@ -90,7 +90,7 @@ export const createClass = {
             properties: {
                 parent: { type: 'string', description: 'WORK-путь родителя' },
                 id: { type: 'string', description: 'Имя (для $structure — snake_case)' },
-                type: { type: 'string', description: 'Типизатор ($structure, $base, $catalog, $operation, $account, $struct, $virtual, $handler…)' },
+                type: { type: 'string', description: 'Типизатор ($structure, $organization, $catalog, $operation, $account, $struct, $virtual, $handler…)' },
                 label: { type: 'string', description: 'Название по-русски' },
                 icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
                 class_js: { type: 'string', description: 'Содержимое class.js' },
@@ -164,7 +164,7 @@ export const call = {
         name: 'call',
         risk: 'write',
         // опасные методы и операции администратора — действие наружу (taint.js)
-        outbound: args => DANGER_METHODS.has(String(args?.method || '')) || GATEWAY.MEMBERS[String(args?.method || '')] === GATEWAY.LEVEL.ADMIN,
+        outbound: args => DANGER_METHODS.has(String(args?.method || '')) || GATEWAY.MEMBERS[String(args?.method || '')] === GATEWAY.LEVEL.BOSS,
         target: target('path'),
         description: 'Вызвать серверный метод элемента WORK (см. schema): path + method + args. Для чтения, записи и бизнес-операций классов, для которых нет отдельного инструмента.',
         parameters: {
@@ -185,7 +185,7 @@ export const call = {
             const level = GATEWAY.MEMBERS[m];
             if (DANGER_METHODS.has(m))
                 return { verdict: 'ask', reason: 'метод ' + m + ' — опасная операция' };
-            if (level === GATEWAY.LEVEL.ADMIN)
+            if (level === GATEWAY.LEVEL.BOSS)
                 return { verdict: 'ask', reason: 'метод ' + m + ' — операция администратора' };
             if (level && level !== GATEWAY.LEVEL.READ)
                 return null; // пишущий метод ядра — дальше decide
@@ -220,7 +220,7 @@ export const call = {
                 throw new Error('метод ' + m + ' недоступен агенту');
             const a = args.args && typeof args.args === 'object' ? args.args : {};
             forceTaskContext(m, a, ctx);
-            // место задачи для MCP-клиентов ($service: roots/list): с сервера, не из аргументов модели
+            // место задачи для MCP-клиентов ($module: roots/list): с сервера, не из аргументов модели
             if (m.startsWith('mcp_') && ctx?.place?.path)
                 a.place = ctx.place.path;
             const res = await callAs(item, m, a, ctx, undefined, { gateway: true });

@@ -71,7 +71,7 @@ export default {
                 if (!owner)
                     throw new Error('create класса: нужен контекст $class');
                 const createParams = { type, id: name, label: el.moduleLabel || el.name };
-                if (type === '$base' || type === '$project') {
+                if (type === '$organization' || type === '$project') {
                     if (el.basePreset)
                         createParams.preset = el.basePreset;
                     if (Array.isArray(el.selectedModules))
@@ -418,7 +418,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
     selectedModules: ['Register', 'Geo'],
     basePreset: 'standard',
     basePresets: [
-        { id: 'empty', label: '1. Пустая', desc: 'Только паспорт организации ($base) без предустановленных отделов и демоданных' },
+        { id: 'empty', label: '1. Пустая', desc: 'Только паспорт организации ($organization) без предустановленных отделов и демоданных' },
         { id: 'standard', label: '2. С типовой конфигурацией', desc: '8 типовых подразделений и рабочих мест + справочники, операции и полный план счетов' },
         { id: 'demo', label: '3. С демоданными', desc: 'Типовая конфигурация + контрагенты, номенклатура, сотрудники и проведённые операции' },
     ],
@@ -448,10 +448,10 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
         return p === '/MODELS' || p.startsWith('/MODELS/');
     },
     get showBasePreset() {
-        return this.isInOrganizations && (this.type === '$base' || this.type === '$project');
+        return this.isInOrganizations && (this.type === '$organization' || this.type === '$project');
     },
     get showBaseModules() {
-        return this.isInOrganizations && (this.type === '$base' || this.type === '$project') && this.availableModules?.length > 0;
+        return this.isInOrganizations && (this.type === '$organization' || this.type === '$project') && this.availableModules?.length > 0;
     },
     get showModulePicker() {
         return this.isInOrganizations && this.type === '$module' && this.availableModules?.length > 0;
@@ -561,7 +561,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
         if (this.filter) {
             let path = null;
             switch (this.filter) {
-                case '$base':
+                case '$organization':
                     path = '/$server/$folder/$class/$structure';
                     break;
                 case '$role':

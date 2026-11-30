@@ -28,6 +28,12 @@ export class $handler extends $class{
     get order(){
         return this.DATA?.order ?? 99;
     }
+    get group(){
+        return this.DATA?.group || 'main';
+    }
+    get tag(){
+        return this.DATA?.tag || '';
+    }
     get usable(){
         return this.DATA?.usable;
     }
@@ -35,7 +41,7 @@ export class $handler extends $class{
         return this.DATA?.allowUse;
     }
     async import(path, is){
-        path = this.short + '/~/' + (path || this.id);
+        path = (this.path || this.short) + '/~/' + (path || this.id);
         if(!path.endsWith('.js'))
             path += '.js'
         const module = await import(path);
@@ -121,7 +127,7 @@ export class $handler extends $class{
     async getModule() {
         const $item = Reactor.activate(this);
         $item.$context = await $item.$context;
-        const module = await import(`${$item.short}/~/class.js`);
+        const module = await import(`${$item.path || $item.short}/~/class.js`);
         return module.default;
     }
 }

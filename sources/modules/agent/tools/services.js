@@ -1,9 +1,9 @@
 /**
  * Внешний мир как инструменты:
- *  - web_search / web_fetch — через сервисы-коннекторы /SERVICES с capability search / методом fetch_url;
- *  - svc_* — методы SCHEMA сервисов (Weather, ArgoCD, …);
- *  - mcp_* — инструменты MCP-серверов (сервисы с полем mcp), список кэшируется.
- * Реестр строится из дерева: новый сервис/MCP в /SERVICES — новые инструменты без кода.
+ *  - web_search / web_fetch — через модули-коннекторы /MODULES с capability search / методом fetch_url;
+ *  - svc_* — методы SCHEMA модулей (Weather, CBR, …);
+ *  - mcp_* — инструменты MCP-серверов (модули с полем mcp), список кэшируется.
+ * Реестр строится из дерева: новый модуль/MCP в /MODULES — новые инструменты без кода.
  */
 import { log } from '../log.js';
 import { clip } from '../util.js';
@@ -20,14 +20,14 @@ let registry = null;
 let registryAt = 0;
 const mcpCache = new Map();
 
-/** Сервисы из /SERVICES (два уровня вложенности): { id, path, item, data }. */
+/** Модули-коннекторы и MCP из /MODULES (два уровня вложенности): { id, path, item, data }. */
 export async function listServices(force = false) {
     if (!force && registry && Date.now() - registryAt < REGISTRY_TTL)
         return registry;
     const out = [];
     let root = null;
     try {
-        root = await WORK.get_item('/SERVICES');
+        root = await WORK.get_item('/MODULES');
     }
     catch (e) { log.debug('services.list', e); /* нет каталога */ }
     const walk = async (folder, level, prefix) => {
@@ -133,7 +133,7 @@ export const webTools = [
             const services = (await listServices()).filter(s => s.data.SCHEMA?.search)
                 .sort((a, b) => Number(caps(b.data).includes('search')) - Number(caps(a.data).includes('search')));
             if (!services.length)
-                throw new Error('нет поисковых сервисов в /SERVICES');
+                throw new Error('нет поисковых сервисов в /MODULES');
             const errors = [];
             for (const s of services) {
                 try {

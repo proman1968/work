@@ -1,28 +1,23 @@
 /**
- * Схема класса данных, собранная по трёхосевому наследованию, и её проверка.
+ * Схема класса данных, собранная по единому механизму наследования (ветка `$folder` + `types` + `ancestor` + сам класс),
+ * и её проверка.
  *
- * Трёхосевое наследование метаданных (приоритет от базового к приоритетному):
- *   1. Types (миксины: `types` в class.js) — расширяющие классы;
- *   2. Ancestor (одноимённый класс в корневом модуле /MODULES или /DATA, либо явный `ancestor`/`extends`);
- *   3. Parent (цепочка предков одного семейства в текущем дереве);
- *   4. Сам класс (собственный слой class.js).
- *
- * Правила слияния слоёв:
- *   - FIELDS   — слияние по id: более приоритетный слой уточняет свойства поля, новые поля — в конец;
+ * Правила слияния слоёв (от слабого к сильному: ветки `$folder` предков → примеси `types` → оригинал `ancestor` → собственный `$folder` → сам класс):
+ *   - FIELDS   — слияние по id: более сильный слой уточняет свойства поля, новые поля — в конец;
  *                `removed: true` убирает унаследованное поле; поле с `to_inherit: false`
- *                действует только в своём классе (и его прямом наследнике по Ancestor);
+ *                действует только в своём классе;
  *   - POSTINGS — слияние по id: debit/credit и их analytics уточняются по ключам;
  *                `removed: true` убирает унаследованное правило;
  *   - OVERLAY  — поля записей-расширений виртуального справочника (как FIELDS);
  *   - AUTO_REGISTER, SOURCE — ближайшее определённое значение;
- *   - STATIC   — свойства самого класса (с учётом Ancestor).
+ *   - STATIC   — статические свойства класса (из слоёв `$folder` и собственного слоя).
  *
  * Если поле ссылается на класс-структуру ($struct):
  *   - при `table: false` (по умолчанию) тип поля — `'struct'` (вложенный объект со всеми полями структуры, рекурсивно);
  *   - при `table: true` тип поля — `'table'` (массив объектов этой структуры).
  * Если поле ссылается на справочник ($catalog, $virtual) — тип поля `'link'`.
  */
-import { getClass, ancestors, isLeaf, classesGeneration } from './classes.js';
+import { getClass, ancestors, descendants, isLeaf, classesGeneration } from './classes.js';
 import { compile, BUILTIN_FUNCTIONS } from './expr.js';
 import { formatFio } from './fio.js';
 
@@ -32,7 +27,7 @@ export const FAMILY = Object.freeze({
     $struct: 'struct',
     $operation: 'operation',
     $account: 'account', $register: 'account',
-    $structure: 'structure', $base: 'structure', $project: 'structure',
+    $structure: 'structure', $organization: 'structure', $project: 'structure',
     $module: 'module',
 });
 
@@ -112,88 +107,138 @@ function mergeRule(prev, raw) {
     return r;
 }
 
-/** Путь организации ($base) или проекта ($project), внутри которых находится класс (или '' для корня). */
+/** Путь организации ($organization) или проекта ($project), внутри которых находится класс (или '' для корня). */
 export function classBasePath(db, cid) {
     const chain = ancestors(db, cid, { self: true });
     for (let i = chain.length - 1; i >= 0; i--) {
-        if (chain[i].type === '$base' || chain[i].type === '$project')
+        if (chain[i].type === '$organization' || chain[i].type === '$project')
             return chain[i].path;
     }
-    const m = /^(\/MODULES\/[^/]+)\//.exec(String(cid || ''));
-    if (m)
-        return m[1];
     return '';
 }
 
+function getDbCache(db) {
+    let byDb = cache.get(db);
+    if (!byDb || byDb.gen !== classesGeneration(db)) {
+        byDb = { gen: classesGeneration(db), map: new Map(), ancByBase: new Map() };
+        cache.set(db, byDb);
+    }
+    return byDb;
+}
+
+function ancestorMapForBase(db, basePath) {
+    const byDb = getDbCache(db);
+    let ancMap = byDb.ancByBase.get(basePath);
+    if (ancMap)
+        return ancMap;
+    ancMap = new Map();
+    const descCids = descendants(db, basePath, { self: false });
+    for (const localCid of descCids) {
+        let cur = getClass(db, localCid);
+        const seen = new Set([localCid]);
+        while (cur) {
+            const rawAnc = cur.own?.ancestor ?? cur.own?.METADATA?.ancestor;
+            if (typeof rawAnc !== 'string' || !rawAnc.trim())
+                break;
+            const ancCid = rawAnc.trim();
+            if (seen.has(ancCid))
+                break;
+            seen.add(ancCid);
+            if (!ancMap.has(ancCid))
+                ancMap.set(ancCid, localCid);
+            cur = getClass(db, ancCid);
+        }
+    }
+    byDb.ancByBase.set(basePath, ancMap);
+    return ancMap;
+}
+
 /**
- * Разрешить ссылку на класс в контексте организации ($base):
- * если внутри $base материализован одноимённый класс (`basePath + refPath`),
- * используется он, иначе — указанный путь `refPath`.
+ * Разрешить ссылку на класс в контексте организации ($organization) или проекта ($project):
+ * если внутри `basePath` есть класс, продолжающий `refPath` через `ancestor`, используется он;
+ * иначе — указанный путь `refPath`.
  */
 export function resolveInBase(db, basePath, refPath) {
     const ref = String(refPath ?? '').trim();
     if (!ref || !basePath || !ref.startsWith('/') || ref === basePath || ref.startsWith(basePath + '/'))
         return ref;
-    const candidates = [basePath + ref];
-    if (ref.startsWith('/DATA/'))
-        candidates.push(basePath + '/MODULES/Register' + ref.slice('/DATA'.length), basePath + ref.slice('/DATA'.length));
-    else if (ref.startsWith('/MODULES/')) {
-        candidates.push(basePath + ref.slice('/MODULES'.length));
-        if (ref.startsWith('/MODULES/Register/'))
-            candidates.push(basePath + '/DATA' + ref.slice('/MODULES/Register'.length), basePath + ref.slice('/MODULES/Register'.length));
-    }
-    for (const cand of candidates) {
-        if (getClass(db, cand))
-            return cand;
-    }
-    return ref;
+    return ancestorMapForBase(db, basePath).get(ref) || ref;
 }
 
 /**
- * Найти класс-предок по оси Ancestor (одноимённый класс в корневом модуле /MODULES или /DATA,
- * либо явно указанный в `ancestor`/`extends`).
+ * Найти продолжаемый класс по явной ссылке `ancestor` в `class.js`.
  */
 export function findAncestor(db, cls) {
     if (!cls)
         return null;
-    const explicit = cls.own?.ancestor ?? cls.own?.extends ?? cls.own?.METADATA?.ancestor ?? cls.own?.METADATA?.extends;
+    const explicit = cls.own?.ancestor ?? cls.own?.METADATA?.ancestor;
     if (typeof explicit === 'string' && explicit.trim()) {
         const hit = getClass(db, explicit.trim());
         if (hit && hit.cid !== cls.cid)
             return hit;
     }
-    const basePath = classBasePath(db, cls.cid);
-    if (!basePath || cls.path === basePath)
-        return null;
-    const rel = cls.path.slice(basePath.length);
-    if (!rel || rel === '/')
-        return null;
-    const candidates = [rel];
-    if (rel.startsWith('/DATA/'))
-        candidates.push('/MODULES/Register' + rel.slice('/DATA'.length));
-    else if (rel.startsWith('/MODULES/Register/'))
-        candidates.push('/DATA' + rel.slice('/MODULES/Register'.length));
-    else if (!rel.startsWith('/MODULES/'))
-        candidates.push('/MODULES' + rel, '/DATA' + rel, '/MODULES/Register' + rel);
-
-    for (const cand of candidates) {
-        if (cand === cls.cid)
-            continue;
-        const hit = getClass(db, cand);
-        if (hit && FAMILY[hit.type] === FAMILY[cls.type])
-            return hit;
-    }
     return null;
 }
 
-/** Цепочка предков одного семейства от корня семейства до cls включительно. */
-function sameFamilyChain(db, cls) {
-    const family = FAMILY[cls.type] || 'other';
-    const chain = ancestors(db, cls.cid);
-    let from = chain.length - 1;
-    while (from > 0 && FAMILY[chain[from - 1].type] === family)
-        from--;
-    return chain.slice(from);
+/** Цепочка явных ссылок `ancestor` от дальнего к ближнему (без самого `cls`). */
+function ancestorChain(db, cls) {
+    const chain = [];
+    const seen = new Set([cls?.cid]);
+    let cur = cls;
+    while (cur) {
+        const anc = findAncestor(db, cur);
+        if (!anc || seen.has(anc.cid))
+            break;
+        seen.add(anc.cid);
+        chain.unshift(anc);
+        cur = anc;
+    }
+    return chain;
+}
+
+/** Цепочка типа из веток `$folder/$class` предков (и их `ancestor`), иначе `['$class', type]`. */
+function resolveTypeChain(db, cls) {
+    const type = cls?.type;
+    if (!type || type === '$class')
+        return ['$class'];
+    const parents = ancestors(db, cls.cid, { self: false });
+    for (const p of parents) {
+        for (const pa of ancestorChain(db, p)) {
+            const hit = pa.branch?.chains?.[type];
+            if (Array.isArray(hit) && hit.length)
+                return hit;
+        }
+        const hit = p.branch?.chains?.[type];
+        if (Array.isArray(hit) && hit.length)
+            return hit;
+    }
+    return ['$class', type];
+}
+
+/** Слои `class.js` из ветки `$folder/$class` узла `node` вдоль `steps`. */
+function branchLayers(node, steps, axis, inherited, isMixin = false) {
+    const layers = node?.branch?.layers;
+    if (!layers || typeof layers !== 'object')
+        return [];
+    const out = [];
+    for (let i = 1; i <= steps.length; i++) {
+        const branchKey = steps.slice(0, i).join('/');
+        const own = layers[branchKey];
+        if (own && typeof own === 'object') {
+            out.push({
+                key: `${node.cid}|${branchKey}`,
+                axis,
+                cid: node.cid,
+                path: node.path,
+                type: node.type,
+                branchKey,
+                own,
+                inherited,
+                isMixin,
+            });
+        }
+    }
+    return out;
 }
 
 /** Список ссылок `types` (миксинов) из собственного слоя класса. */
@@ -306,86 +351,124 @@ function normalizeLayout(raw) {
 }
 
 /**
- * Схема класса по трёхосевому наследованию: Types → Ancestor → Parent → Сам класс.
+ * Схема класса по единому механизму наследования:
+ * ветки `$folder` предков → примеси `types` → продолжаемый `ancestor` → собственный `$folder` и сам класс.
  * @param {import('node:sqlite').DatabaseSync} db
  * @param {string} ref путь класса
  * @param {Set<string>} [seenStructs] защита от циклов вложенных структур
- * @returns {{cid, path, type, family, label, leaf, ancestor: string|null, types: string[],
+ * @returns {{cid, path, type, family, label, icon, leaf, ancestor: string|null, types: string[],
  *            fields: object[], postings: object[], overlay: object[], autoRegister: boolean,
- *            source: object|null, layout: object|null, static: object[]} | null}
+ *            source: object|null, layout: object|null, static: object[], layers: object[]} | null}
  */
-export function classSchema(db, ref, seenStructs = new Set()) {
+export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new Set()) {
     const cls = getClass(db, ref);
     if (!cls)
         return null;
-    let byDb = cache.get(db);
-    if (!byDb || byDb.gen !== classesGeneration(db)) {
-        byDb = { gen: classesGeneration(db), map: new Map() };
-        cache.set(db, byDb);
+    const byDb = getDbCache(db);
+    if (!seenMixins.size) {
+        const hit = byDb.map.get(cls.cid);
+        if (hit)
+            return hit;
     }
-    const hit = byDb.map.get(cls.cid);
-    if (hit)
-        return hit;
 
     const family = FAMILY[cls.type] || 'other';
     const basePath = classBasePath(db, cls.cid);
-    const parentChain = sameFamilyChain(db, cls); // [P_0, ..., cls]
+    const steps = resolveTypeChain(db, cls);
+    const selfAncChain = ancestorChain(db, cls);
+    const parentList = ancestors(db, cls.cid, { self: false });
 
-    // Находим глубочайший класс в цепочке Parent, у которого есть Ancestor в корне/модуле
-    let matchedAnc = null;
-    let matchedAtSelf = false;
-    for (let i = parentChain.length - 1; i >= 0; i--) {
-        const a = findAncestor(db, parentChain[i]);
-        if (a) {
-            matchedAnc = a;
-            matchedAtSelf = (i === parentChain.length - 1);
-            break;
+    const rawLayers = [];
+
+    // 1. Ветки $folder предков цепочки ancestor самого класса (сверху вниз)
+    for (const anc of selfAncChain) {
+        for (const ap of ancestors(db, anc.cid, { self: false })) {
+            for (const apAnc of ancestorChain(db, ap))
+                rawLayers.push(...branchLayers(apAnc, steps, 'branch', true));
+            rawLayers.push(...branchLayers(ap, steps, 'branch', true));
         }
     }
-    const ancChain = matchedAnc ? sameFamilyChain(db, matchedAnc) : [];
 
-    // Собираем все ссылки Types (миксины) из Ancestor-цепочки и Parent-цепочки
+    // 2. Ветки $folder предков самого класса (от корня к родителю; локальный предок перекрывает ancestor-предка)
+    for (const p of parentList) {
+        for (const pAnc of ancestorChain(db, p))
+            rawLayers.push(...branchLayers(pAnc, steps, 'branch', true));
+        rawLayers.push(...branchLayers(p, steps, 'branch', true));
+    }
+
+    // 3. Примеси types (из цепочки ancestor и самого класса)
+    const baseKeys = new Set(rawLayers.map(l => l.key));
     const typeRefs = [];
-    for (const l of [...ancChain, ...parentChain]) {
-        for (const t of ownTypes(l.own)) {
+    for (const layer of [...selfAncChain, cls]) {
+        for (const t of ownTypes(layer.own)) {
             const resolved = resolveInBase(db, basePath, t);
             if (!typeRefs.includes(resolved) && resolved !== cls.cid)
                 typeRefs.push(resolved);
         }
     }
-
-    // 1. Types (миксины) → 2. Ancestor → 3. Parent → 4. Сам класс
-    const sequence = [];
-    const visitedTypeCids = new Set([cls.cid]);
+    const nextMixins = new Set(seenMixins);
+    nextMixins.add(cls.cid);
     for (const tRef of typeRefs) {
         const tCls = getClass(db, tRef);
-        if (!tCls || visitedTypeCids.has(tCls.cid))
+        if (!tCls || nextMixins.has(tCls.cid))
             continue;
-        visitedTypeCids.add(tCls.cid);
-        const tChain = sameFamilyChain(db, tCls);
-        tChain.forEach((tl, idx) => {
-            sequence.push({ layer: tl, inherited: idx < tChain.length - 1 });
+        const mixSchema = classSchema(db, tCls.cid, seenStructs, nextMixins);
+        for (const ml of mixSchema?.layers || []) {
+            if (!baseKeys.has(ml.key))
+                rawLayers.push({ ...ml, axis: 'types', inherited: true, isMixin: true });
+        }
+    }
+
+    // 4. Оригиналы цепочки ancestor (от дальнего к ближнему: собственная ветка $folder + корень метапапки)
+    for (const anc of selfAncChain) {
+        rawLayers.push(...branchLayers(anc, steps, 'ancestor', false));
+        rawLayers.push({
+            key: `${anc.cid}|self`,
+            axis: 'ancestor',
+            cid: anc.cid,
+            path: anc.path,
+            type: anc.type,
+            branchKey: null,
+            own: anc.own || {},
+            inherited: false,
+            isMixin: false,
         });
     }
-    ancChain.forEach((al, idx) => {
-        const isDirectAncestorOfSelf = matchedAtSelf && idx === ancChain.length - 1;
-        sequence.push({ layer: al, inherited: !isDirectAncestorOfSelf });
+
+    // 5. Собственная ветка $folder узла (действует на сам узел и потомков) и собственный слой class.js
+    rawLayers.push(...branchLayers(cls, steps, 'self', false));
+    rawLayers.push({
+        key: `${cls.cid}|self`,
+        axis: 'self',
+        cid: cls.cid,
+        path: cls.path,
+        type: cls.type,
+        branchKey: null,
+        own: cls.own || {},
+        inherited: false,
+        isMixin: false,
     });
-    parentChain.slice(0, -1).forEach(pl => {
-        sequence.push({ layer: pl, inherited: true });
-    });
-    sequence.push({ layer: cls, inherited: false });
+
+    // Дедупликация по (cid, branchKey|self): оставляем последнее (наиболее сильное) вхождение
+    const sequence = [];
+    const seenKeys = new Set();
+    for (let i = rawLayers.length - 1; i >= 0; i--) {
+        const l = rawLayers[i];
+        if (!seenKeys.has(l.key)) {
+            seenKeys.add(l.key);
+            sequence.unshift(l);
+        }
+    }
 
     const NUM_FIELD_CANDIDATES = ['num', 'doc_number', 'order_number', 'number', 'doc_num'];
     let fields = [], postings = [], overlay = [], staticFields = [];
-    let autoRegister = false, source = null, norms = null, numerator = null, layout = null;
-    for (const { layer, inherited } of sequence) {
+    let autoRegister = false, source = null, norms = null, numerator = null, layout = null, icon = '';
+    for (const layer of sequence) {
         const own = layer.own || {};
         const meta = own.METADATA || {};
-        fields = mergeById(fields, meta.FIELDS, inherited, mergeField);
-        postings = mergeById(postings, meta.POSTINGS, inherited, mergeRule);
-        overlay = mergeById(overlay, own.OVERLAY ?? meta.OVERLAY, inherited, mergeField);
-        if (!inherited && Array.isArray(meta.STATIC))
+        fields = mergeById(fields, meta.FIELDS, layer.inherited, mergeField);
+        postings = mergeById(postings, meta.POSTINGS, layer.inherited, mergeRule);
+        overlay = mergeById(overlay, own.OVERLAY ?? meta.OVERLAY, layer.inherited, mergeField);
+        if (!layer.isMixin && Array.isArray(meta.STATIC))
             staticFields = mergeById(staticFields, meta.STATIC, false, mergeField);
         if (typeof own.AUTO_REGISTER === 'boolean')
             autoRegister = own.AUTO_REGISTER;
@@ -393,6 +476,8 @@ export function classSchema(db, ref, seenStructs = new Set()) {
             source = { ...(source || {}), ...clone(own.SOURCE) };
         if (own.NORMS !== undefined)
             norms = clone(own.NORMS);
+        if (typeof own.icon === 'string' && own.icon)
+            icon = own.icon;
         const rawLayout = own.LAYOUT ?? meta.LAYOUT;
         if (rawLayout === false) {
             layout = null;
@@ -441,15 +526,15 @@ export function classSchema(db, ref, seenStructs = new Set()) {
     // Если виртуальный справочник вложен в реальный справочник ($catalog) и не задал SOURCE.registry явно —
     // его реестром-источником по умолчанию служит ближайший родительский справочник.
     if (cls.type === '$virtual' && source && !source.registry) {
-        for (let i = parentChain.length - 2; i >= 0; i--) {
-            if (parentChain[i].type === '$catalog' && parentChain[i].parent) {
-                source.registry = parentChain[i].cid;
+        for (let i = parentList.length - 1; i >= 0; i--) {
+            if (parentList[i].type === '$catalog' && parentList[i].parent) {
+                source.registry = parentList[i].cid;
                 break;
             }
         }
     }
 
-    // Привязываем ссылки на счета и источники виртуального справочника к контексту $base
+    // Привязываем ссылки на счета и источники виртуального справочника к контексту $organization / $project
     if (basePath) {
         postings = postings.map(r => ({
             ...r,
@@ -474,6 +559,7 @@ export function classSchema(db, ref, seenStructs = new Set()) {
         type: cls.type,
         family,
         label: cls.label,
+        icon,
         leaf,
         abstract: Boolean(cls.own?.abstract),
         ancestor: directAnc ? directAnc.cid : null,
@@ -487,8 +573,10 @@ export function classSchema(db, ref, seenStructs = new Set()) {
         norms,
         layout,
         static: staticFields,
+        layers: sequence,
     };
-    byDb.map.set(cls.cid, schema);
+    if (!seenMixins.size)
+        byDb.map.set(cls.cid, schema);
     return schema;
 }
 

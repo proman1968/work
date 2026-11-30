@@ -22,7 +22,7 @@ export const MIGRATIONS = [
         cid    TEXT PRIMARY KEY,           -- стабильный id класса (CID в class.js, иначе путь)
         path   TEXT NOT NULL UNIQUE,       -- путь в дереве WORK (для показа и поиска)
         parent TEXT,                       -- cid ближайшего класса-предка по пути
-        type   TEXT NOT NULL,              -- метапапка: $catalog, $operation, $account, $base, ...
+        type   TEXT NOT NULL,              -- метапапка: $catalog, $operation, $account, $organization, ...
         label  TEXT NOT NULL,
         own    TEXT NOT NULL DEFAULT '{}', -- собственный слой class.js (JSON без функций и геттеров)
         hash   TEXT NOT NULL DEFAULT ''    -- хеш own: обнаружение изменений
@@ -157,7 +157,7 @@ export const MIGRATIONS = [
     CREATE INDEX account_entries_entry    ON account_entries(entry_id);
     CREATE INDEX account_entries_op       ON account_entries(op_id);
     `,
-    // 3 — журнал событий и лент ($class, $user, $structure, $base) в SQLite вместо файлов .logs
+    // 3 — журнал событий и лент ($class, $user, $structure, $organization) в SQLite вместо файлов .logs
     `
     CREATE TABLE IF NOT EXISTS logs (
         id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -233,6 +233,10 @@ export const MIGRATIONS = [
     );
     CREATE INDEX IF NOT EXISTS chat_messages_thread_id ON chat_messages(thread_id, id DESC);
     `,
+    // 7 — кэш ветки $folder/$class каждого класса для сборки схемы по единому механизму наследования
+    `
+    ALTER TABLE classes ADD COLUMN branch TEXT NOT NULL DEFAULT '{}';
+    `,
 ];
 
 /** Применить недостающие миграции. @returns {number} версия схемы после миграции */
@@ -267,22 +271,22 @@ let openedFile = '';
 const openedByBase = new Map();
 
 /**
- * Путь к файлу БД конкретной организации ($base) или проекта ($project):
- * `<Организация>/$base/#system/work.db` или `<Проект>/$project/#system/work.db`.
+ * Путь к файлу БД конкретной организации ($organization) или проекта ($project):
+ * `<Организация>/$organization/#system/work.db` или `<Проект>/$project/#system/work.db`.
  * Для пустого basePath (режим по умолчанию) — `./.data/work.db`.
  */
 export function baseDbFile(rootDir = process.cwd(), basePath = '') {
     const norm = String(basePath ?? '').trim().replace(/\/+$/, '');
     if (norm && norm !== '/') {
         const rel = norm.replace(/^\/+/, '');
-        const metaDir = /^PROJECTS(\/|$)/i.test(rel) ? '$project' : '$base';
+        const metaDir = /^PROJECTS(\/|$)/i.test(rel) ? '$project' : '$organization';
         return path.resolve(rootDir, rel, metaDir, '#system', DATA_FILE);
     }
     return path.resolve(rootDir, DATA_DIR, DATA_FILE);
 }
 
 /**
- * БД данных организации ($base) или сервера по умолчанию.
+ * БД данных организации ($organization) или сервера по умолчанию.
  * @param {string} [basePath] Путь организации (например, '/ORGANIZATIONS/Маслоторг'); пусто — дефолтная БД
  * @param {string} [rootDir] Корневая директория сервера (по умолчанию process.cwd())
  */

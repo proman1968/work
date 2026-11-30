@@ -1,5 +1,6 @@
 export default {
     label: 'Склады и резервуары',
+    ancestor: '/MODULES/Register/CATALOGS/Склады',
     icon: 'carbon:store',
     METADATA: {
         FIELDS: [

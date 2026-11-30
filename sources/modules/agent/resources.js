@@ -9,8 +9,8 @@
  *   ai/agents/*.md      — субагенты (фронтматтер: name, description, tools, model, maxTurns, requires)
  *   ai/skills/*.md      — навыки (фронтматтер: name, description, requires; тело — инструкция)
  *
- * Слои: пакет движка /$server/$folder/$class/ai, затем метапапки классов от корня к месту задачи
- * (<класс>/$тип/ai/…). Ближний слой перекрывает дальний по имени — место уточняет общее.
+ * Слои: собираются штатным механизмом `~` (`~/ai/...`) от корня/типа к месту задачи.
+ * Ближний слой перекрывает дальний по имени — место уточняет общее.
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -31,35 +31,39 @@ async function safe(fn, fallback = null) {
     }
 }
 
-/** Классы от корня к месту (без корня WORK). */
-function classChain(place) {
-    const chain = [];
-    let cur = place;
-    const seen = new Set();
-    while (cur && cur !== globalThis.WORK && !seen.has(cur)) {
-        seen.add(cur);
-        if (cur instanceof FS.$class)
-            chain.unshift(cur);
-        cur = cur.$parent ?? null;
-    }
-    return chain;
+function targetPlace(place) {
+    return (place instanceof FS.$class ? place : place?.$parent) || globalThis.WORK;
 }
 
-/** Папки ai/ по слоям: [пакет движка, …метапапки классов → место]. */
-export async function aiDirs(place) {
-    const dirs = [];
-    const engine = await safe(() => WORK.get_item(ENGINE_AI));
-    if (engine)
-        dirs.push({ dir: engine, scope: 'engine' });
-    for (const cls of classChain(place)) {
-        const meta = await safe(() => cls.meta_folder);
-        const dir = meta && await safe(() => meta._get_next_item('ai', FS.$folder));
-        if (dir && !Array.isArray(dir) && dir.path !== engine?.path) {
-            dir.reset?.();
-            dirs.push({ dir, scope: cls.path, owner: cls });
-        }
+function scopeOfAiDir(dir) {
+    const real = dir?.real_source || dir;
+    if (!real)
+        return '/';
+    const owner = real.$owner;
+    if (owner === globalThis.WORK || real.path === ENGINE_AI)
+        return 'engine';
+    return owner?.path || real.parent?.path || '/';
+}
+
+/** Папки ai/ по слоям ~ (от базового слоя к месту задачи, без дубликатов real_dir). */
+export async function aiLayers(place) {
+    const target = targetPlace(place);
+    if (!target || typeof target.get_item !== 'function')
+        return [];
+    const raw = await safe(() => target.get_item('~/ai'), null);
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+        const dir = item?.real_source || item;
+        const key = dir?.real_dir || dir?.dir || dir?.path;
+        if (!dir || !key || seen.has(key))
+            continue;
+        seen.add(key);
+        dir.reset?.();
+        out.push({ dir, scope: scopeOfAiDir(dir), owner: dir.$owner || null });
     }
-    return dirs;
+    return out;
 }
 
 async function textOf(file) {
@@ -93,10 +97,17 @@ async function enabledPluginsOf(aiDir, scope) {
     return out;
 }
 
-/** Документы *.md и папочные <id>/SKILL.md каталога sub по слоям (включая включённые плагины ai/plugins/<id>) → Map(name → { name, meta, body, path, scope }). */
+/** Документы *.md и папочные <id>/SKILL.md каталога sub по слоям ~ (включая включённые плагины ai/plugins/<id>) → Map(name → { name, meta, body, path, scope }). */
 export async function loadDocs(place, sub) {
     const out = new Map();
-    for (const { dir, scope } of await aiDirs(place)) {
+    const put = (name, entry) => {
+        if (sub !== 'triggers' && (entry.meta?.enabled === false || entry.meta?.enabled === 'false')) {
+            out.delete(name);
+            return;
+        }
+        out.set(name, entry);
+    };
+    for (const { dir, scope } of await aiLayers(place)) {
         // 9.9: сначала документы из включённых плагинов этого слоя, затем собственные файлы слоя (могут уточнить плагин)
         for (const p of await enabledPluginsOf(dir, scope)) {
             const subDir = path.join(p.dir, sub);
@@ -118,7 +129,7 @@ export async function loadDocs(place, sub) {
                         continue;
                     const { meta, body } = parseFrontmatter(text);
                     const name = String(meta.name || ent.name);
-                    out.set(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + ent.name + '/SKILL.md', scope: p.scope, baseDir: path.join(subDir, ent.name) });
+                    put(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + ent.name + '/SKILL.md', scope: p.scope, baseDir: path.join(subDir, ent.name) });
                     continue;
                 }
                 const f = ent.name;
@@ -127,7 +138,7 @@ export async function loadDocs(place, sub) {
                 const text = await safe(() => fsp.readFile(path.join(subDir, f), 'utf-8'), '');
                 const { meta, body } = parseFrontmatter(text);
                 const name = String(meta.name || f.replace(/\.md$/i, ''));
-                out.set(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + f, scope: p.scope });
+                put(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + f, scope: p.scope });
             }
         }
         // Читаем также папочные навыки <id>/SKILL.md напрямую с диска слоя (для совместимости со стандартом OpenCode/Claude)
@@ -144,22 +155,52 @@ export async function loadDocs(place, sub) {
                 const { meta, body } = parseFrontmatter(text);
                 const name = String(meta.name || ent.name);
                 const workPath = (dir.path || ENGINE_AI) + '/' + sub + '/' + ent.name + '/SKILL.md';
-                out.set(name, { name, meta, body, path: workPath, scope, baseDir: path.join(diskSub, ent.name) });
+                put(name, { name, meta, body, path: workPath, scope, baseDir: path.join(diskSub, ent.name) });
             }
         }
         const folder = await safe(() => dir.get_item(sub));
-        if (!folder || Array.isArray(folder))
+        if (!folder || Array.isArray(folder) || folder.inherit_source)
             continue;
         folder.reset?.();
-        const kids = (await safe(() => folder.children, [])) || [];
+        const kids = folder._collect_own()
+            .filter(f => f instanceof FS.$file)
+            .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
         for (const f of kids) {
             if (!/\.md$/i.test(f?.id || '') || /^readme\.md$/i.test(f.id))
                 continue;
             const text = await safe(() => textOf(f), '');
             const { meta, body } = parseFrontmatter(text);
             const name = String(meta.name || f.id.replace(/\.md$/i, ''));
-            out.set(name, { name, meta, body, path: f.path, scope });
+            put(name, { name, meta, body, path: f.path, scope });
         }
+    }
+    return out;
+}
+
+/** Слои system.md по ~ (от базового к месту задачи). */
+export async function loadSystemLayers(place) {
+    const target = targetPlace(place);
+    if (!target || typeof target.get_item !== 'function')
+        return [];
+    const raw = await safe(() => target.get_item('~/ai/system.md'), null);
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+        const f = item?.real_source || item;
+        const key = f?.real_dir || f?.dir || f?.path;
+        if (!f || !key || seen.has(key))
+            continue;
+        seen.add(key);
+        const { meta, body } = parseFrontmatter(await safe(() => textOf(f), ''));
+        if (!body)
+            continue;
+        out.push({
+            scope: scopeOfAiDir(f.parent),
+            text: String(body).trim(),
+            body,
+            replace: meta?.replace === true || meta?.replace === 'true',
+        });
     }
     return out;
 }
@@ -170,29 +211,32 @@ export async function loadDocs(place, sub) {
  */
 export async function loadSystem(place) {
     let text = '';
-    for (const { dir } of await aiDirs(place)) {
-        const f = await safe(() => dir.get_item('system.md'));
-        if (!f || Array.isArray(f))
-            continue;
-        const { meta, body } = parseFrontmatter(await safe(() => textOf(f), ''));
-        if (!body)
-            continue;
-        text = !text || meta.replace === true ? body : text + '\n\n' + body;
-    }
+    for (const { body, replace } of await loadSystemLayers(place))
+        text = !text || replace ? body : text + '\n\n' + body;
     return text;
 }
 
-/** Данные config.js каждого слоя по порядку (движок → место): [{ scope, dir, data }]. */
+/** Данные config.js каждого слоя по ~ (движок → место): [{ scope, dir, data }]. */
 async function configLayers(place) {
+    const target = targetPlace(place);
+    if (!target || typeof target.get_item !== 'function')
+        return [];
+    const raw = await safe(() => target.get_item('~/ai/config.js'), null);
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const seen = new Set();
     const out = [];
-    for (const { dir, scope } of await aiDirs(place)) {
-        const f = await safe(() => dir.get_item('config.js'));
-        if (!f || Array.isArray(f))
+    for (const item of list) {
+        const f = item?.real_source || item;
+        const key = f?.real_dir || f?.dir || f?.path;
+        if (!f || !key || seen.has(key))
             continue;
+        seen.add(key);
         const mod = await safe(() => f.importScript(), null);
         const data = mod && typeof mod === 'object' ? (mod.default && typeof mod.default === 'object' ? mod.default : mod) : null;
-        if (data && typeof data === 'object')
-            out.push({ scope, dir, data });
+        if (data && typeof data === 'object') {
+            const dir = f.parent?.real_source || f.parent;
+            out.push({ scope: scopeOfAiDir(dir), dir, data });
+        }
     }
     return out;
 }
@@ -233,7 +277,7 @@ const HOOK_MODULE = /^hooks\/[\w.-]+\.m?js$/;
 export async function loadHooks(place) {
     const hooks = emptyHooks();
     // 9.9: хуки из включённых плагинов ai/plugins/<id>/hooks/<event>.js
-    for (const { dir, scope } of await aiDirs(place)) {
+    for (const { dir, scope } of await aiLayers(place)) {
         for (const p of await enabledPluginsOf(dir, scope)) {
             const hDir = path.join(p.dir, 'hooks');
             for (const event of HOOK_EVENTS) {

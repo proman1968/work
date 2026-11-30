@@ -56,7 +56,7 @@ export default {
         if (!it || this.isUser || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace))
             return null;
         const t = it.type;
-        if (t !== '$base' && t !== '$project' && t !== '$structure' && t !== '$server')
+        if (t !== '$organization' && t !== '$project' && t !== '$structure' && t !== '$server')
             return null;
         it.__version;
         const bossIds = it.DATA?.roleIds?.BOSS;

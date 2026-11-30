@@ -40,7 +40,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
         write('$server/$folder/$file/$task/class.js', `export default { point: true }`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$base/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$organization/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
 
         write('USERS/$users/class.js', `export default { label: 'Люди' }`);
@@ -48,8 +48,8 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
         write(`USERS/${USER1_UID}/$user/class.js`, `export default { label: 'Сотрудник 1' }`);
         write(`USERS/${USER2_UID}/$user/class.js`, `export default { label: 'Сотрудник 2' }`);
 
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$base' }`);
-        write('ORGANIZATIONS/OrgMC/$base/class.js', `export default { label: 'Орг Почта', '#security': { BOSS: ['${BOSS_UID}'] } }`);
+        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$organization' }`);
+        write('ORGANIZATIONS/OrgMC/$organization/class.js', `export default { label: 'Орг Почта', '#security': { BOSS: ['${BOSS_UID}'] } }`);
         write('ORGANIZATIONS/OrgMC/logistics/$structure/class.js', `export default {
             label: 'Логистика',
             '#security': {

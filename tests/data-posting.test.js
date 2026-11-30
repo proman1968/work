@@ -32,7 +32,7 @@ const sumOf = (list, key = 'amount') => list.reduce((s, e) => s + e[key], 0);
 
 before(async () => {
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-data-posting-'));
-    cls('BASE', '$base', `{ label: 'Организация' }`);
+    cls('BASE', '$organization', `{ label: 'Организация' }`);
     cls('BASE/SALES', '$structure', `{ label: 'Отдел продаж' }`);
 
     cls('DATA/CATALOGS', '$catalog', `{ label: 'Справочники' }`);

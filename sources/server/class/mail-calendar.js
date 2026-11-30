@@ -1,5 +1,5 @@
 /**
- * Серверное ядро Почты (.eml) и Календаря (.ics) для структурных узлов WORK ($server/$base/$project/$structure/$user).
+ * Серверное ядро Почты (.eml) и Календаря (.ics) для структурных узлов WORK ($server/$organization/$project/$structure/$user).
  * Используется как UI-формами (form/email, form/calendar), так и инструментами ИИ-агента.
  */
 import crypto from 'node:crypto';
@@ -48,25 +48,26 @@ async function assertReadAccess(storage, params = {}) {
     if (!storage)
         throw new Error('Узел не задан');
     if (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK)
-        return { uid: resolveActorUid(storage, params), isBoss: true, roles: ['BOSS'] };
+        return { uid: resolveActorUid(storage, params), isBoss: true, hasInternalRole: true, roles: ['BOSS'] };
     const uid = resolveActorUid(storage, params);
     if (!uid)
         throw new Error(ACCESS_DENIED);
     if (storage.type === '$user') {
         if (storage.id !== uid)
             throw new Error(ACCESS_DENIED);
-        return { uid, isBoss: true, roles: ['BOSS', 'USER'] };
+        return { uid, isBoss: true, hasInternalRole: true, roles: ['BOSS'] };
     }
     const roles = await storage.roles?.(params).catch(() => []) || [];
+    const declared = await storage.declared_roles?.catch?.(() => ({})) || {};
     const isBoss = roles.includes('BOSS');
-    const isUser = roles.includes('USER');
-    const isClientOnly = roles.includes('CLIENT') && !isBoss && !isUser;
+    const hasInternalRole = isBoss || roles.some(r => !declared[r]?.external);
+    const isClientOnly = !hasInternalRole && roles.some(r => declared[r]?.external);
     if (isClientOnly)
         throw new Error(ACCESS_DENIED);
     const canSee = await storage.canSee?.(storage, params).catch(() => false);
-    if (!isBoss && !isUser && !canSee)
+    if (!hasInternalRole && !canSee)
         throw new Error(ACCESS_DENIED);
-    return { uid, isBoss, roles };
+    return { uid, isBoss, hasInternalRole, roles };
 }
 
 async function assertWriteAccess(storage, params = {}) {
@@ -75,7 +76,7 @@ async function assertWriteAccess(storage, params = {}) {
         return access;
     if (storage.type === '$user')
         return access;
-    const canWrite = access.isBoss || access.roles.includes('USER') || (await storage.canWrite?.(storage, params).catch(() => false));
+    const canWrite = access.isBoss || access.hasInternalRole || (await storage.canWrite?.(storage, params).catch(() => false));
     if (!canWrite)
         throw new Error(ACCESS_DENIED);
     return access;

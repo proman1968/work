@@ -1,10 +1,10 @@
 /**
- * Прикладные роли подразделения ($structure и наследники: $base, $server).
+ * Прикладные роли подразделения ($structure и наследники: $organization, $server).
  * Хранятся в `#security` класса:
  *   '#security': {
- *       BOSS: [...], USER: [...],
+ *       BOSS: [...],
  *       LINKS: [{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }],
- *       ROLES: [{ id, label?, icon?, USERS: [...], LINKS: [...], ROLES: [...] }],
+ *       ROLES: [{ id, label?, icon?, external?, USERS: [...], LINKS: [...], ROLES: [...] }],
  *   }
  * 4-уровневая накопительная модель доступа RWCD (+ явный запрет `none`):
  *  - none   (0) — явный запрет (переопределяет унаследованное от родительской папки/класса право);
@@ -27,7 +27,7 @@
  */
 
 /** Имена метапапок типов-структур (в них лежит class.js подразделения/организации/проекта). */
-export const STRUCTURE_META_NAMES = Object.freeze(['$structure', '$base', '$project', '$server']);
+export const STRUCTURE_META_NAMES = Object.freeze(['$structure', '$organization', '$project', '$server']);
 
 /** Допустимые уровни доступа на ссылке (RWCD + явный запрет none). */
 export const ACCESS_LEVELS = Object.freeze(['none', 'read', 'write', 'create', 'delete']);
@@ -81,7 +81,7 @@ export function maxAccess(a, b) {
     return (ACCESS_RANK[b] || 0) > (ACCESS_RANK[a] || 0) ? b : a;
 }
 
-/** Групповые псевдо-субъекты для назначения на рабочие места и в USER. */
+/** Групповые псевдо-субъекты для назначения на рабочие места. */
 export const PSEUDO_USERS = Object.freeze({
     USERS: 'USERS',
     GUESTS: 'GUESTS',
@@ -89,7 +89,7 @@ export const PSEUDO_USERS = Object.freeze({
 
 /** Проверка, является ли идентификатор групповым псевдо-субъектом. */
 export function isPseudoUser(id) {
-    return id === 'USERS' || id === 'GUESTS' || id === 'GUEST';
+    return id === 'USERS' || id === 'GUESTS';
 }
 
 /** Проверка, является ли идентификатор путём структурного подразделения (/ORGANIZATIONS/...). */
@@ -181,7 +181,7 @@ export function matchesUserList(list, subject) {
             }
             // Для удалённого узла локальные псевдо-субъекты 'USERS' не подставляются —
             // только явное назначение узла/его пользователя/подразделения или 'GUESTS'.
-            if (list.includes('GUESTS') || list.includes('GUEST'))
+            if (list.includes('GUESTS'))
                 return true;
             return false;
         }
@@ -190,7 +190,7 @@ export function matchesUserList(list, subject) {
         return matchesUserList(list, uid);
     }
     const uid = subject;
-    if (list.includes('GUESTS') || list.includes('GUEST'))
+    if (list.includes('GUESTS'))
         return true;
     if (!uid)
         return false;
@@ -210,12 +210,10 @@ export function nodePlaceTrails(security, nodePath) {
         .map(({ trail }) => trailKey(trail));
 }
 
-/** Открыта ли точка для неавторизованных гостей (через USER или любое рабочее место ROLES). */
+/** Открыта ли точка для неавторизованных гостей (через любое рабочее место ROLES с GUESTS). */
 export function isOpenToGuests(security) {
     if (!security || typeof security !== 'object')
         return false;
-    if (matchesUserList(security.USER, null))
-        return true;
     const { places } = normalizeSecurity(security);
     return walkPlaces(places).some(({ node }) => matchesUserList(node.USERS, null));
 }
@@ -359,12 +357,20 @@ export function isPlaceMember(security, uid) {
     return memberTrailKeys(security, uid, { includeExternal: false }).length > 0;
 }
 
-/** Назначен ли uid как внешний клиент (роль CLIENT в #security или место с external: true). */
+/** Назначен ли uid как внешний клиент (место с external: true). */
 export function isClientMember(security, uid) {
-    if (matchesUserList(security?.CLIENT, uid))
-        return true;
     const { places } = normalizeSecurity(security);
     return walkPlaces(places).some(({ node }) => Boolean(node.external) && matchesUserList(node.USERS, uid));
+}
+
+/** Список USERS узла рабочего места по его trailKey ('head' или 'head/manager'). */
+export function placeUsersByTrail(security, trail) {
+    const key = String(trail || '');
+    if (!key)
+        return [];
+    const { places } = normalizeSecurity(security);
+    const hit = walkPlaces(places).find(x => trailKey(x.trail) === key);
+    return hit ? [...hit.node.USERS] : [];
 }
 
 /** Назначен ли uid на место placeKey или на любое место выше него. */

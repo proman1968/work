@@ -9,7 +9,7 @@
  *   hooks/<event>.js   — модули хуков (pre_tool, post_tool, on_stop, on_compact)
  *
  * MCP-серверы из manifest.mcp ({ <srv>: { command, args, env } | { url, headers } })
- * синхронизируются в /SERVICES/plugin-<name>-<srv>/$service/class.js (наследуют $service:
+ * синхронизируются в /MODULES/plugin-<name>-<srv>/$module/class.js (наследуют $module:
  * пул процессов, Streamable HTTP, резолв secret:ФАЙЛ). Открытые секреты в manifest.mcp
  * запрещены — только ссылки secret:<имя>.
  * Управлять плагинами (install/enable/disable/remove) может только ADMIN.
@@ -146,14 +146,14 @@ async function resolveAiDir(scopePath) {
     return { dir, scope: cls.path, item: await meta.get_item('ai').catch(() => null), meta };
 }
 
-/** Синхронизировать MCP-серверы плагина с каталогом /SERVICES. */
+/** Синхронизировать MCP-серверы плагина с каталогом /MODULES. */
 async function syncPluginMcp(pluginName, mcpMap, enabled) {
-    const servicesRoot = path.join(process.cwd(), 'SERVICES');
-    if (!fs.existsSync(servicesRoot))
+    const modulesRoot = path.join(process.cwd(), 'MODULES');
+    if (!fs.existsSync(modulesRoot))
         return;
     for (const [srvId, cfg] of Object.entries(mcpMap || {})) {
         const folderName = 'plugin-' + pluginName + '-' + srvId;
-        const srvDir = path.join(servicesRoot, folderName, '$service');
+        const srvDir = path.join(modulesRoot, folderName, '$module');
         await fsp.mkdir(srvDir, { recursive: true });
         const spec = {
             label: pluginName + ':' + srvId,
@@ -166,12 +166,12 @@ async function syncPluginMcp(pluginName, mcpMap, enabled) {
     resetServiceRegistry();
 }
 
-/** Удалить MCP-серверы плагина из /SERVICES. */
+/** Удалить MCP-серверы плагина из /MODULES. */
 async function removePluginMcp(pluginName, mcpMap) {
-    const servicesRoot = path.join(process.cwd(), 'SERVICES');
+    const modulesRoot = path.join(process.cwd(), 'MODULES');
     for (const srvId of Object.keys(mcpMap || {})) {
         const folderName = 'plugin-' + pluginName + '-' + srvId;
-        await fsp.rm(path.join(servicesRoot, folderName), { recursive: true, force: true }).catch(() => {});
+        await fsp.rm(path.join(modulesRoot, folderName), { recursive: true, force: true }).catch(() => {});
     }
     resetServiceRegistry();
 }
@@ -289,11 +289,11 @@ export async function removePlugin({ scope, name }, ctx) {
     return { name: id, scope: target.scope, removed: true };
 }
 
-/** Список установленных плагинов по слоям места (aiDirs). */
+/** Список установленных плагинов по слоям места (~). */
 export async function listPlugins(place) {
-    const { aiDirs } = await import('./resources.js');
+    const { aiLayers } = await import('./resources.js');
     const out = [];
-    for (const { dir, scope } of await aiDirs(place)) {
+    for (const { dir, scope } of await aiLayers(place)) {
         const pluginsDir = path.join(dir.dir, 'plugins');
         let entries;
         try {

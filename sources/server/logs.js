@@ -1,6 +1,6 @@
 /**
- * Подсистема логов класса в SQLite (`logs` в `<Организация>/$base/#system/work.db`
- * для узлов внутри организации `$base` и в `./.data/work.db` для `/USERS` и сервера).
+ * Подсистема логов класса в SQLite (`logs` в `<Организация>/$organization/#system/work.db`
+ * для узлов внутри организации `$organization` и в `./.data/work.db` для `/USERS` и сервера).
  *
  * Записи логов больше не раскладываются тысячами мелких файлов `.logs` по папкам
  * `<meta>/logs/YYYY-MM-DD/`. При этом публичный фасад `$class` полностью сохранён:
@@ -48,14 +48,14 @@ export function buildStubPath(storage, day, time, sender) {
 
 /**
  * Определить SQLite БД для хранения логов конкретного узла `storage`:
- * - если узел находится внутри организации (`$base`), используется БД этой организации `<Организация>/$base/#system/work.db`;
+ * - если узел находится внутри организации (`$organization`), используется БД этой организации `<Организация>/$organization/#system/work.db`;
  * - иначе (личные кабинеты `/USERS/<uid>`, `/NODES`, корневой `WORK`) — корневая БД сервера `./.data/work.db`.
  */
 export async function dbForStorage(storage) {
     const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
     let basePath = '';
     for (let cur = storage; cur; cur = cur.$parent || cur.parent) {
-        if ((cur?.type === '$base' || cur?.type === '$project') && cur.path) {
+        if ((cur?.type === '$organization' || cur?.type === '$project') && cur.path) {
             basePath = cur.path;
             break;
         }
@@ -64,7 +64,7 @@ export async function dbForStorage(storage) {
         const fp = feedPathOf(storage);
         const m = fp.match(/^\/(ORGANIZATIONS|PROJECTS|BASES)\/([^/]+)/);
         if (m) {
-            const metaDir = m[1] === 'PROJECTS' ? '$project' : '$base';
+            const metaDir = m[1] === 'PROJECTS' ? '$project' : '$organization';
             const candidate = path.resolve(rootDir, m[1], m[2], metaDir);
             if (fs.existsSync(candidate))
                 basePath = `/${m[1]}/${m[2]}`;
@@ -654,7 +654,7 @@ export async function appendIncludes(storage, entryPath, includePaths = [], para
                 continue;
 
             const uid = FS.$class.resolveUid(params);
-            if (!internal && uid !== row.sender && !(await storage._isWorkAdmin?.(params)))
+            if (!internal && uid !== row.sender && !(await storage._isWorkBoss?.(params)))
                 throw new Error('Доступ запрещён');
 
             row.includes ??= [];
@@ -702,7 +702,7 @@ export async function appendIncludes(storage, entryPath, includePaths = [], para
                 if (!matchesEntry(target, row, stub) && !(row?.path && sameLogPath(row.path.startsWith('/') ? row.path : '/' + row.path, target, shortTarget)))
                     continue;
                 const uid = FS.$class.resolveUid(params);
-                if (!internal && uid !== row.sender && !(await storage._isWorkAdmin?.(params)))
+                if (!internal && uid !== row.sender && !(await storage._isWorkBoss?.(params)))
                     throw new Error('Доступ запрещён');
                 row.includes ??= [];
                 for (const p of includePaths) {

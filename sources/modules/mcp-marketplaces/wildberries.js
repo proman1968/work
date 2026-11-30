@@ -21,7 +21,7 @@ function getWbToken() {
     if (!token) {
         return {
             notConfigured: true,
-            hint: 'Укажите API-токен Wildberries Seller в секрете сервиса /SERVICES/Marketplaces/Wildberries: #secret/wb_api_token.',
+            hint: 'Укажите API-токен Wildberries Seller в секрете модуля /MODULES/Marketplaces/Wildberries: #secret/wb_api_token.',
         };
     }
     return { token };

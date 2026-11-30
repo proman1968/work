@@ -1,5 +1,6 @@
 export default {
     label: 'Поступление товара',
+    ancestor: '/MODULES/Register/OPERATIONS/Поступление товара',
     icon: 'carbon:delivery-truck',
     METADATA: {
         FIELDS: [

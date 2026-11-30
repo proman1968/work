@@ -62,7 +62,7 @@ describe('logs.js: чистые функции', () => {
         assert.equal(LOGS.matchesEntry('', row, stub), false);
     });
 
-    it('SQL-хранение логов: логи организации живут в её $base/#system/work.db, логи кабинетов — в .data/work.db, файлы .logs на диске не создаются', async () => {
+    it('SQL-хранение логов: логи организации живут в её $organization/#system/work.db, логи кабинетов — в .data/work.db, файлы .logs на диске не создаются', async () => {
         const fs = await import('node:fs');
         const fsp = await import('node:fs/promises');
         const os = await import('node:os');
@@ -71,10 +71,10 @@ describe('logs.js: чистые функции', () => {
         const prevWork = globalThis.WORK;
         const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-sql-logs-'));
         try {
-            fs.mkdirSync(path.join(tmp, 'ORGANIZATIONS', 'OrgA', '$base', '#system'), { recursive: true });
+            fs.mkdirSync(path.join(tmp, 'ORGANIZATIONS', 'OrgA', '$organization', '#system'), { recursive: true });
             globalThis.WORK = { id: 'WORK', type: '$server', real_dir: tmp, dir: tmp, path: '' };
 
-            const orgBase = { id: 'OrgA', type: '$base', path: '/ORGANIZATIONS/OrgA', real_dir: path.join(tmp, 'ORGANIZATIONS', 'OrgA'), parent: globalThis.WORK };
+            const orgBase = { id: 'OrgA', type: '$organization', path: '/ORGANIZATIONS/OrgA', real_dir: path.join(tmp, 'ORGANIZATIONS', 'OrgA'), parent: globalThis.WORK };
             const salesDept = { id: 'sales', type: '$structure', path: '/ORGANIZATIONS/OrgA/sales', real_dir: path.join(tmp, 'ORGANIZATIONS', 'OrgA', 'sales'), parent: orgBase, $parent: orgBase };
             const userCab = { id: 'ivan', type: '$user', path: '/USERS/ivan', real_dir: path.join(tmp, 'USERS', 'ivan'), parent: globalThis.WORK };
 
@@ -91,7 +91,7 @@ describe('logs.js: чистые функции', () => {
             assert.equal(fs.existsSync(path.join(tmp, 'ORGANIZATIONS', 'OrgA', 'sales', '$structure', 'logs')), false, 'папка logs подразделения на диске не создаётся');
             assert.equal(fs.existsSync(path.join(tmp, 'USERS', 'ivan', '$user', 'logs')), false, 'папка logs кабинета на диске не создаётся');
 
-            // 2. Запись подразделения лежит в БД организации OrgA ($base/#system/work.db)
+            // 2. Запись подразделения лежит в БД организации OrgA ($organization/#system/work.db)
             const orgDb = await dataDb('/ORGANIZATIONS/OrgA', tmp);
             const orgLogCount = orgDb.prepare('SELECT COUNT(*) AS c FROM logs WHERE feed_path = ?').get('/ORGANIZATIONS/OrgA/sales').c;
             assert.equal(orgLogCount, 1, 'запись подразделения сохранена в work.db организации');

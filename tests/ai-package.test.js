@@ -6,7 +6,10 @@ import '../sources/reactor.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { $server } from '../sources/server/server.js';
+import { loadDocs, loadSystem } from '../sources/modules/agent/resources.js';
 import { parseFrontmatter } from '../sources/modules/agent/util.js';
 import { workTools, accountingTools, classTools } from '../sources/modules/agent/tools/work.js';
 import { twinTools } from '../sources/modules/agent/twin-bus.js';
@@ -228,5 +231,69 @@ describe('ai/: system.md, config.js, prompt', () => {
     it('сумма описаний субагентов и навыков укладывается в бюджет system', () => {
         const total = [...agents, ...skills, ...placeSkills].reduce((n, d) => n + Math.min(400, d.meta.description.length) + d.meta.name.length + 4, 0);
         assert.ok(total < 16000, 'списки агентов и навыков в system: ' + total + ' символов');
+    });
+
+    it('сборка ai/ через ~: ветки $folder, ancestor и отключение навыка (enabled: false)', async () => {
+        const prevCwd = process.cwd();
+        const prevWork = globalThis.WORK;
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-ai-tilde-'));
+        const w = (rel, text) => {
+            const p = path.join(tmp, rel);
+            fs.mkdirSync(path.dirname(p), { recursive: true });
+            fs.writeFileSync(p, text, 'utf-8');
+        };
+        try {
+            w('$server/class.js', `export default { label: 'WORK' }`);
+            w('$server/$folder/class.js', `export default {}`);
+            w('$server/$folder/$file/class.js', `export default {}`);
+            w('$server/$folder/$class/class.js', `export default {}`);
+            w('$server/$folder/$class/$domain/class.js', `export default {}`);
+            w('$server/$folder/$class/$structure/class.js', `export default {}`);
+            w('$server/$folder/$class/$structure/$organization/class.js', `export default { db: true }`);
+            w('$server/$folder/$class/$data/class.js', `export default { abstract: true }`);
+            w('$server/$folder/$class/$data/$register/class.js', `export default { objects: true }`);
+            w('$server/$folder/$class/$module/class.js', `export default {}`);
+
+            w('$server/$folder/$class/ai/system.md', 'BASE-SYS');
+            w('$server/$folder/$class/$structure/ai/system.md', 'STRUCT-SYS');
+            w('$server/$folder/$class/ai/skills/base-skill.md', '---\nname: base-skill\ndescription: базовый навык для всех\n---\nТело базового навыка.');
+            w('$server/$folder/$class/ai/skills/off-skill.md', '---\nname: off-skill\ndescription: отключаемый навык\n---\nТело отключаемого навыка.');
+
+            w('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
+            w('MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
+            w('MODULES/Reg/REG/$register/class.js', `export default { label: 'Журнал' }`);
+            w('MODULES/Reg/REG/$register/ai/skills/reg-skill.md', '---\nname: reg-skill\ndescription: навык журнала\n---\nТело навыка журнала.');
+
+            w('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
+            w('ORGANIZATIONS/Org/$organization/class.js', `export default { label: 'Орг' }`);
+            w('ORGANIZATIONS/Org/$organization/$folder/$class/$structure/ai/system.md', 'ORG-BRANCH-SYS');
+            w('ORGANIZATIONS/Org/Dept/$structure/class.js', `export default { label: 'Отдел' }`);
+            w('ORGANIZATIONS/Org/Dept/$structure/ai/system.md', 'DEPT-SYS');
+            w('ORGANIZATIONS/Org/Dept/$structure/ai/skills/off-skill.md', '---\nname: off-skill\ndescription: отключаемый навык\nenabled: false\n---\nОтключено.');
+            w('ORGANIZATIONS/Org/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
+            w('ORGANIZATIONS/Org/MODULES/Reg/$module/class.js', `export default { label: 'Учёт', ancestor: '/MODULES/Reg' }`);
+            w('ORGANIZATIONS/Org/MODULES/Reg/REG/$register/class.js', `export default { label: 'Журнал', ancestor: '/MODULES/Reg/REG' }`);
+
+            process.chdir(tmp);
+            globalThis.WORK = new $server();
+
+            const dept = await WORK.get_item('/ORGANIZATIONS/Org/Dept');
+            const sys = await loadSystem(dept);
+            assert.match(sys, /BASE-SYS[\s\S]*STRUCT-SYS[\s\S]*ORG-BRANCH-SYS[\s\S]*DEPT-SYS/);
+
+            const deptSkills = await loadDocs(dept, 'skills');
+            assert.ok(deptSkills.has('base-skill'), 'базовый навык унаследован через ~');
+            assert.ok(!deptSkills.has('off-skill'), 'навык с enabled: false отключён потомком');
+
+            const orgReg = await WORK.get_item('/ORGANIZATIONS/Org/MODULES/Reg/REG');
+            const regSkills = await loadDocs(orgReg, 'skills');
+            assert.ok(regSkills.has('reg-skill'), 'навык оригинала унаследован через ancestor и ~');
+            assert.ok(regSkills.has('base-skill'), 'базовый навык тоже доступен');
+        }
+        finally {
+            process.chdir(prevCwd);
+            globalThis.WORK = prevWork;
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
     });
 });

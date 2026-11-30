@@ -226,7 +226,7 @@ describe('вертикальный конус контекста: только �
         // Вниз (внутри своего подразделения) и вверх (к своей организации, её MODULES и WORK) — разрешено
         assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/Бухгалтерия/Отдел расчётов', deptCtx).ok, true);
         assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт', deptCtx).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/$base/readme.md', deptCtx).ok, true);
+        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/$organization/readme.md', deptCtx).ok, true);
         assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/MODULES/Register/REGISTER/51', deptCtx).ok, true);
         assert.equal(inVerticalCone('/ORGANIZATIONS/Бизнес Интер Софт/MODULES/Register', deptCtx.place.path), true);
         // Влево-вправо (соседнее подразделение той же организации или другая организация) — запрещено

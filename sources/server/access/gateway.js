@@ -10,7 +10,7 @@
  *  - read   — право чтения элемента (canSee; для класса — allowAccess: он сам или вложенный виден);
  *  - call   — read + защита от CSRF (методы class.js / `$method` проверяют остальное сами);
  *  - write  — вошедший субъект + защита от CSRF; точное право записи проверяет сам метод;
- *  - admin  — защита от CSRF + ADMIN.
+ *  - boss   — защита от CSRF + BOSS.
  */
 import { FS } from '../index.js';
 import { DEV_MODE } from '../../host/config.js';
@@ -23,7 +23,7 @@ import { NOTIFY_METHODS } from '../../modules/notify/index.js';
 import { INVITE_METHODS } from './invites.js';
 import { KLADR_METHODS } from '../../modules/kladr/index.js';
 
-export const LEVEL = Object.freeze({ PUBLIC: 'public', USER: 'user', READ: 'read', CALL: 'call', WRITE: 'write', ADMIN: 'admin' });
+export const LEVEL = Object.freeze({ PUBLIC: 'public', AUTH: 'user', READ: 'read', CALL: 'call', WRITE: 'write', BOSS: 'admin' });
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -42,31 +42,31 @@ export const MEMBERS = Object.freeze({
     logs: L.READ, logs_dates: L.READ, log_files: L.READ, read_log_bodies: L.READ,
     read_log_entry: L.READ, log_index: L.READ, chatSource: L.READ,
     chat_thread_open: L.CALL, chat_threads_list: L.READ, chat_messages_list: L.READ,
-    chat_send: L.WRITE, chat_mark_read: L.WRITE, chat_action: L.WRITE, chat_unread_summary: L.USER, visible_contacts: L.USER,
+    chat_send: L.WRITE, chat_mark_read: L.WRITE, chat_action: L.WRITE, chat_unread_summary: L.AUTH, visible_contacts: L.AUTH,
     mail_accounts: L.READ, mail_list: L.READ, mail_read: L.READ,
     mail_draft_save: L.WRITE, mail_send: L.WRITE, mail_state: L.WRITE, mail_refresh: L.WRITE,
     calendar_list: L.READ, calendar_save: L.WRITE,
-    agent_rules_list: L.READ, agent_rule_save: L.ADMIN, agent_schedule_save: L.ADMIN, agent_proactivity_save: L.ADMIN,
-    agent_system_get: L.READ, agent_system_save: L.ADMIN, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.ADMIN, agent_base_class_create: L.ADMIN, agent_tasks_list: L.READ,
-    security_update: L.ADMIN,
+    agent_rules_list: L.READ, agent_rule_save: L.BOSS, agent_schedule_save: L.BOSS, agent_proactivity_save: L.BOSS,
+    agent_system_get: L.READ, agent_system_save: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
+    security_update: L.BOSS,
     roles: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
     work_zone: L.READ, places: L.READ,
-    data_access: L.READ, link_tree: L.READ, search_tree: L.USER,
-    voice_config: L.READ, dot_look: L.READ, voice_speak: L.CALL, voice_transcribe: L.CALL, voice_interim: L.CALL, voice_set_prefs: L.USER,
+    data_access: L.READ, link_tree: L.READ, search_tree: L.AUTH,
+    voice_config: L.READ, dot_look: L.READ, voice_speak: L.CALL, voice_transcribe: L.CALL, voice_interim: L.CALL, voice_set_prefs: L.AUTH,
     // геттеры (свойства и списки)
     size: L.READ, METADATA: L.READ, type: L.READ, type_chain: L.READ, label: L.READ, icon: L.READ,
     id: L.READ, name: L.READ, path: L.READ, short: L.READ, online: L.READ, lastModified: L.READ,
     isInherit: L.READ, isCustom: L.READ, time: L.READ, history: L.READ, status: L.READ,
     items: L.READ, entries: L.READ, files: L.READ, folders: L.READ, children: L.READ,
-    users: L.READ, guests: L.READ, admins: L.READ, bosses: L.READ, allAdmins: L.READ,
+    users: L.READ, bosses: L.READ,
     allBosses: L.READ, assignedUsers: L.READ, declared_roles: L.READ, data_types: L.READ, messengerBot: L.READ,
     inherit_ancestor: L.READ, ancestor: L.READ, tilde: L.READ, contentType: L.READ,
     $parent: L.READ, $owner: L.READ, $class: L.READ, $folder: L.READ, $users: L.READ,
     types: L.READ, system_types: L.READ, allowed_child_types: L.READ,
     // вошедший
-    proxy: L.USER, node_grants: L.USER, mcp_token_create: L.USER, mcp_token_list: L.USER, mcp_token_revoke: L.USER,
+    proxy: L.AUTH, node_grants: L.AUTH, mcp_token_create: L.AUTH, mcp_token_list: L.AUTH, mcp_token_revoke: L.AUTH,
     // сеть WORK
-    network_graph: L.READ, remote: L.WRITE, node_add: L.ADMIN, node_refresh: L.ADMIN,
+    network_graph: L.READ, remote: L.WRITE, node_add: L.BOSS, node_refresh: L.BOSS,
     // запись (точное право — внутри метода)
     save_file: L.WRITE, save_files: L.WRITE, save_includes: L.WRITE, save_message: L.WRITE, office_save: L.WRITE,
     append_log_includes: L.WRITE, save: L.WRITE, edit: L.WRITE, edit_file: L.WRITE,
@@ -88,10 +88,10 @@ export const MEMBERS = Object.freeze({
     ...Object.fromEntries(Object.entries(KLADR_METHODS).map(([name, m]) => [name, m.level])),
     remove_push_subscription: L.WRITE, send_push_notification: L.WRITE,
     // администрирование
-    delete: L.ADMIN, npm: L.ADMIN, restart_normal: L.ADMIN, restart_server: L.ADMIN, read_secret: L.ADMIN,
-    save_secret: L.ADMIN, clear_rag: L.ADMIN, security_log: L.ADMIN, agent_panel: L.ADMIN,
-    set_enabled: L.ADMIN, export_archive: L.READ, import_archive: L.ADMIN, delete_log_entry: L.WRITE,
-    distro_info: L.READ, export_distro: L.READ, version_status: L.READ, version_update_restart: L.ADMIN,
+    delete: L.BOSS, npm: L.BOSS, restart_normal: L.BOSS, restart_server: L.BOSS, read_secret: L.BOSS,
+    save_secret: L.BOSS, clear_rag: L.BOSS, security_log: L.BOSS, agent_panel: L.BOSS,
+    set_enabled: L.BOSS, export_archive: L.READ, import_archive: L.BOSS, delete_log_entry: L.WRITE,
+    distro_info: L.READ, export_distro: L.READ, version_status: L.READ, version_update_restart: L.BOSS,
 });
 
 /** Никогда не вызываются снаружи, даже если объявлены в class.js. */
@@ -219,7 +219,7 @@ export async function canRead(item, params) {
 /** Проверить уровень до вызова. */
 export async function authorize(item, name, level, params, ctx = {}) {
     const uid = FS.$class.resolveUid(params);
-    const needsCsrf = level === L.CALL || level === L.WRITE || level === L.ADMIN;
+    const needsCsrf = level === L.CALL || level === L.WRITE || level === L.BOSS;
     // подписанный запрос узла сети — намерение доказано подписью, cookie не участвуют
     const signed = params?.session?.principal?.kind === 'node';
     if (needsCsrf && ctx.transport === 'http' && !signed && !isSameOriginRequest(ctx.request))
@@ -227,7 +227,7 @@ export async function authorize(item, name, level, params, ctx = {}) {
     switch (level) {
         case L.PUBLIC:
             return;
-        case L.USER:
+        case L.AUTH:
             if (!DEV_MODE && !uid && params?.session)
                 deny(item, name, params, 'anonymous');
             return;
@@ -240,9 +240,9 @@ export async function authorize(item, name, level, params, ctx = {}) {
             if (!DEV_MODE && !uid && params?.session && params.session.$user !== globalThis.WORK)
                 deny(item, name, params, 'anonymous');
             return;
-        case L.ADMIN:
+        case L.BOSS:
             try {
-                await item.assertAccess(params, FS.$class.ACCESS_LEVEL.ADMIN);
+                await item.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
             }
             catch {
                 deny(item, name, params, 'admin');

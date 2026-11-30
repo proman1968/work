@@ -1,6 +1,6 @@
 /**
- * Загрузка организации ($base) или проекта ($project) из ZIP-архива
- * в домен с объявленным свойством archiveType ('$base' | '$project').
+ * Загрузка организации ($organization) или проекта ($project) из ZIP-архива
+ * в домен с объявленным свойством archiveType ('$organization' | '$project').
  */
 const sanitizeTargetName = (name = '') => String(name)
     .replace(/\.zip$/i, '')
@@ -38,7 +38,7 @@ export default {
             return false;
         await $context.init;
         const archiveType = $context.DATA?.archiveType;
-        return archiveType === '$base' || archiveType === '$project';
+        return archiveType === '$organization' || archiveType === '$project';
     },
     async execute(directFile, directOpts) {
         const ctx = await (this.$context || this.$item?.$context);
@@ -46,8 +46,8 @@ export default {
             return;
         await ctx.init?.catch?.(() => {});
         const archiveType = ctx.DATA?.archiveType || ctx.archiveType
-            || (ctx.id === 'PROJECTS' ? '$project' : ctx.id === 'ORGANIZATIONS' ? '$base' : '');
-        if (archiveType !== '$base' && archiveType !== '$project')
+            || (ctx.id === 'PROJECTS' ? '$project' : ctx.id === 'ORGANIZATIONS' ? '$organization' : '');
+        if (archiveType !== '$organization' && archiveType !== '$project')
             return;
 
         const isProject = archiveType === '$project';

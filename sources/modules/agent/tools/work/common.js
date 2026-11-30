@@ -10,7 +10,7 @@ import { beforeWrite, recordWrite } from '../../undo.js';
 import { FS } from '../../../../server/index.js';
 import * as GATEWAY from '../../../../server/access/gateway.js';
 
-const ROLE_ORDER = ['BOSS', 'USER'];
+const ROLE_ORDER = ['BOSS'];
 const READ_LINES = 2000;
 const LINE_MAX = 2000;
 
@@ -186,8 +186,8 @@ export async function rolesIn(item, session) {
 
 /**
  * Порядок ролей для действия в item с учётом роли задачи (ctx.role — «шляпа», в которой работает
- * пользователь): сначала она, затем другие его роли здесь. Не в роли ADMIN — никогда ADMIN и не
- * обход «администратор WORK» (без роли): агент не расширяет права сверх выбранной роли.
+ * пользователь): сначала она, затем другие его роли здесь. Не в роли BOSS — никогда BOSS и не
+ * обход «руководитель WORK» (без роли): агент не расширяет права сверх выбранной роли.
  * Без роли задачи (разовый запуск, REST) — прежний порядок: без роли, затем по силе.
  */
 export async function roleOrder(item, session, ctx) {
@@ -195,7 +195,7 @@ export async function roleOrder(item, session, ctx) {
     const active = ctx?.role;
     if (!active)
         return [undefined, ...own];
-    if (active === 'BOSS' || active === 'ADMIN')
+    if (active === 'BOSS')
         return [undefined, 'BOSS', ...own.filter(r => r !== 'BOSS')];
     return [active, ...own.filter(r => r !== active && r !== 'BOSS')];
 }
@@ -221,10 +221,8 @@ export async function callAs(item, method, params, ctx, roleFirst, opts = {}) {
     if (typeof item?.[method] !== 'function')
         throw new Error('у ' + (item?.path || '?') + ' нет метода ' + method);
     // явная роль тоже не выходит за роль задачи (кроме BOSS-задачи)
-    if ((roleFirst === 'BOSS' || roleFirst === 'ADMIN') && ctx?.role && ctx.role !== 'BOSS' && ctx.role !== 'ADMIN')
+    if (roleFirst === 'BOSS' && ctx?.role && ctx.role !== 'BOSS')
         throw new Error('Доступ запрещён: задача выполняется в роли ' + ctx.role + ', действие требует BOSS');
-    if (roleFirst === 'ADMIN')
-        roleFirst = 'BOSS';
     const roles = roleFirst ? [roleFirst] : await roleOrder(item, session, ctx);
     let lastErr;
     for (const role of roles) {
@@ -425,7 +423,7 @@ export async function resolveParent(path, ctx) {
 
 const SYSTEM_META_FOLDERS = new Set(['handlers', 'methods', 'triggers', 'timers', 'hooks', 'ai', 'logs', 'DATA', 'INDEX']);
 const STANDARD_TYPE_OR_ROLE_FOLDERS = new Set([
-    'USER', 'ADMIN', 'BOSS', 'GUEST', '$work', 'work',
+    'BOSS', '$work', 'work',
     'text', 'image', 'video', 'audio', 'pdf', 'xlsx', 'xls', 'csv', 'docx', 'doc', 'pptx', 'ppt', 'html', 'md', 'json', 'etc',
 ]);
 
@@ -435,7 +433,7 @@ function isTaskArtifactTarget(parent, filename, folder, ctx) {
     if (!filename || filename === 'class.js' || filename === 'readme.md' || /^[$#.]/.test(filename))
         return false;
     const rootSeg = String(parent?.path || '').split('/').filter(Boolean)[0] || '';
-    if (['sources', 'oda', '$server', 'MODELS', 'SERVICES', 'MODULES', 'tests', 'scripts'].includes(rootSeg)) {
+    if (['sources', 'oda', '$server', 'MODELS', 'MODULES', 'tests', 'scripts'].includes(rootSeg)) {
         if (parent !== ctx?.place)
             return false;
     }
@@ -451,7 +449,7 @@ function isTaskArtifactTarget(parent, filename, folder, ctx) {
         return true;
     if (parent?.isMetaFolder)
         return true;
-    if (parent?.parent?.isMetaFolder && !SYSTEM_META_FOLDERS.has(parent.id) && !['USER', 'ADMIN', 'BOSS', 'GUEST'].includes(parent.id))
+    if (parent?.parent?.isMetaFolder && !SYSTEM_META_FOLDERS.has(parent.id) && parent.id !== 'BOSS')
         return true;
     return false;
 }

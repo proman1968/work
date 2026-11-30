@@ -3,5 +3,5 @@ export default {
     icon: 'carbon:map-boundary',
     order: 5,
     allowSave: false,
-    roles: ['BOSS', 'USER'],
+    allowExternal: false,
 }

@@ -21,7 +21,7 @@ let tmp, prev;
 const as = uid => ({ session: { uid, principal: { kind: 'user', id: uid } } });
 const Y = new Date().getFullYear() - 1;
 const d = md => `${Y}-${md}`;
-const SEC = `'#security': { USER: ['${USER1}'] }`;
+const SEC = `ROLES: { STAFF: { label: 'Сотрудник' } }, '#security': { STAFF: ['${USER1}'] }`;
 
 function write(rel, content) {
     const full = path.join(tmp, rel);
@@ -44,14 +44,47 @@ before(async () => {
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$domain', '$server/$folder/$class/$module', '$server/$folder/$class/$structure'])
         write(p + '/class.js', 'export default {}');
+    for (const rel of [
+        '$server/$folder/$class/$domain/$folder/$class/$domain/class.js',
+        '$server/$folder/$class/$module/$folder/$class/$domain/class.js',
+        '$server/$folder/$class/$module/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$structure/$folder/$class/$structure/class.js',
+        '$server/$folder/$class/$structure/$server/class.js',
+        '$server/$folder/$class/$structure/$server/$folder/$class/$domain/class.js',
+        '$server/$folder/$class/$structure/$organization/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$structure/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$structure/$organization/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$domain/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$data/$catalog/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$data/$struct/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$data/$operation/class.js',
+        '$server/$folder/$class/$structure/$organization/$folder/$class/$data/$register/class.js',
+        '$server/$folder/$class/$data/class.js',
+        '$server/$folder/$class/$data/$catalog/class.js',
+        '$server/$folder/$class/$data/$catalog/$folder/$class/$data/$catalog/class.js',
+        '$server/$folder/$class/$data/$catalog/$folder/$class/$data/$catalog/$virtual/class.js',
+        '$server/$folder/$class/$data/$catalog/$virtual/class.js',
+        '$server/$folder/$class/$data/$catalog/$virtual/$folder/$class/$data/$catalog/$virtual/class.js',
+        '$server/$folder/$class/$data/$operation/class.js',
+        '$server/$folder/$class/$data/$operation/$folder/$class/$data/$operation/class.js',
+        '$server/$folder/$class/$data/$register/class.js',
+        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/class.js',
+        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/$account/class.js',
+        '$server/$folder/$class/$data/$register/$account/class.js',
+        '$server/$folder/$class/$data/$register/$account/$folder/$class/$data/$register/$account/class.js',
+        '$server/$folder/$class/$data/$struct/class.js',
+        '$server/$folder/$class/$data/$struct/$folder/$class/$data/$struct/class.js',
+    ])
+        copy(rel);
     for (const [uid, label] of [[ADMIN, 'Админ'], [USER1, 'Продавец'], [NOBODY, 'Чужой']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
     copy('DATA/$domain/class.js');
-    for (const t of ['$catalog', '$virtual'])
-        copy(`DATA/CATALOGS/$catalog/$folder/$class/${t}/class.js`);
-    for (const t of ['$register', '$account'])
-        copy(`DATA/REGISTER/$register/$folder/$class/${t}/class.js`);
-    copy('DATA/OPERATIONS/$operation/$folder/$class/$operation/class.js');
+    for (const t of ['$catalog', '$catalog/$virtual'])
+        copy(`DATA/CATALOGS/$catalog/$folder/$class/$data/${t}/class.js`);
+    for (const t of ['$register', '$register/$account'])
+        copy(`DATA/REGISTER/$register/$folder/$class/$data/${t}/class.js`);
+    copy('DATA/OPERATIONS/$operation/$folder/$class/$data/$operation/class.js');
 
     cls('DATA/CATALOGS', '$catalog', `{ label: 'Справочники', ${SEC} }`);
     cls('DATA/CATALOGS/SUBJECTS', '$catalog', `{ label: 'Субъекты', ${SEC}, METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);
@@ -62,7 +95,7 @@ before(async () => {
         { id: 'counterparty', type: 'Link', catalog: '/DATA/CATALOGS/SUBJECTS', analytic: true, required: true }] } }`);
     cls('DATA/REGISTER/90', '$account', `{ label: 'Продажи', ${SEC} }`);
     cls('DATA/OPERATIONS', '$operation', `{ label: 'Операции', ${SEC} }`);
-    cls('DATA/OPERATIONS/SALE', '$operation', `{ label: 'Продажа', ${SEC}, METADATA: {
+    cls('DATA/OPERATIONS/SALE', '$operation', `{ label: 'Продажа', ${SEC}, NUMERATOR: false, METADATA: {
         FIELDS: [{ id: 'client', type: 'Link', catalog: '/DATA/CATALOGS/CLIENTS', required: true }, { id: 'sum', type: 'Money', required: true }],
         POSTINGS: [{ id: 'main', amount: 'sum',
             debit: { account: '/DATA/REGISTER/62', analytics: { counterparty: 'client' } }, credit: { account: '/DATA/REGISTER/90' } }] } }`);
@@ -173,8 +206,8 @@ describe('методы учётного ядра у классов', () => {
             }) };
             return h;
         };
-        const REG = 'MODULES/Register/REGISTER/$register/$folder/$class';
-        const j = await form(`${REG}/$register/handlers/pages/form/journal/$handler/journal.js`, '/DATA/REGISTER');
+        const REG = 'MODULES/Register/REGISTER/$register';
+        const j = await form(`${REG}/handlers/pages/form/journal/$handler/journal.js`, '/DATA/REGISTER');
         await j.reload();
         assert.equal(j.error, '');
         assert.equal(j.items.length, 5, 'со сторно и прежними версиями');
@@ -185,14 +218,14 @@ describe('методы учётного ядра у классов', () => {
             [['Продажа', '62 Расчёты с покупателями', 'ООО «Альфа»', '90 Продажи']]);
         assert.equal(j.names.paths['/DATA/REGISTER/90'], '/DATA/REGISTER/90');
 
-        const s = await form(`${REG}/$register/handlers/pages/form/sheet/$handler/sheet.js`, '/DATA/REGISTER');
+        const s = await form(`${REG}/handlers/pages/form/sheet/$handler/sheet.js`, '/DATA/REGISTER');
         s.by = 'counterparty';
         await s.reload();
         assert.equal(s.error, '');
         assert.deepEqual(s.displayRows.map(r => r.label), ['62 Расчёты с покупателями', 'ООО «Альфа»', '90 Продажи']);
         assert.equal(s.totals.close_debit, s.totals.close_credit, 'итоги сходятся');
 
-        const c = await form(`${REG}/$account/handlers/pages/form/postings/$handler/postings.js`, '/DATA/REGISTER/62');
+        const c = await form(`${REG}/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js`, '/DATA/REGISTER/62');
         await c.loadSlots();
         assert.deepEqual(c.slots.map(x => [x.id, x.catalog]), [['counterparty', '/DATA/CATALOGS/SUBJECTS']]);
         c.filters = { counterparty: alpha.id };
@@ -204,7 +237,7 @@ describe('методы учётного ядра у классов', () => {
 
         // форма состава регистрирует окно правки (ODA) при импорте — в node достаточно заглушки
         globalThis.ODA ??= def => def;
-        const v = await form('MODULES/Register/CATALOGS/$catalog/$folder/$class/$virtual/handlers/pages/form/virtual/$handler/virtual.js', '/DATA/CATALOGS/CLIENTS');
+        const v = await form('MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/virtual.js', '/DATA/CATALOGS/CLIENTS');
         await v.loadSlots();
         await v.reload();
         assert.equal(v.error, '');
@@ -261,15 +294,15 @@ describe('методы учётного ядра у классов', () => {
         assert.ok(await item('/DATA/CATALOGS/EMPTY/SUB'), 'у класса без объектов — можно');
     });
 
-    it('изоляция БД организаций ($base) в /ORGANIZATIONS и наследование по Ancestor', async () => {
-        for (const p of ['$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$base'])
+    it('изоляция БД организаций ($organization) в /ORGANIZATIONS и наследование по Ancestor', async () => {
+        for (const p of ['$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$organization'])
             write(p + '/class.js', 'export default {}');
         cls('ORGANIZATIONS', '$domain', `{ label: 'Организации', ${SEC} }`);
         for (const [org, label] of [['ORG_A', 'А'], ['ORG_B', 'Б']]) {
-            cls(`ORGANIZATIONS/${org}`, '$base', `{ label: 'Организация ${label}', ${SEC} }`);
+            cls(`ORGANIZATIONS/${org}`, '$organization', `{ label: 'Организация ${label}', ${SEC} }`);
             cls(`ORGANIZATIONS/${org}/DATA`, '$domain', `{ label: 'Данные ${label}', ${SEC} }`);
             cls(`ORGANIZATIONS/${org}/DATA/CATALOGS`, '$catalog', `{ label: 'Справочники ${label}', ${SEC} }`);
-            cls(`ORGANIZATIONS/${org}/DATA/CATALOGS/SUBJECTS`, '$catalog', `{ label: 'Субъекты ${label}', ${SEC} }`);
+            cls(`ORGANIZATIONS/${org}/DATA/CATALOGS/SUBJECTS`, '$catalog', `{ label: 'Субъекты ${label}', ancestor: '/DATA/CATALOGS/SUBJECTS', ${SEC} }`);
         }
         globalThis.WORK.reset();
 
@@ -290,12 +323,12 @@ describe('методы учётного ядра у классов', () => {
         assert.deepEqual(listB.items.map(o => o.title), ['Только в Б']);
         assert.notEqual(objA.id, objB.id);
 
-        assert.ok(fs.existsSync(path.join(tmp, 'ORGANIZATIONS/ORG_A/$base/#system/work.db')), 'БД внутри папки ORG_A');
-        assert.ok(fs.existsSync(path.join(tmp, 'ORGANIZATIONS/ORG_B/$base/#system/work.db')), 'БД внутри папки ORG_B');
+        assert.ok(fs.existsSync(path.join(tmp, 'ORGANIZATIONS/ORG_A/$organization/#system/work.db')), 'БД внутри папки ORG_A');
+        assert.ok(fs.existsSync(path.join(tmp, 'ORGANIZATIONS/ORG_B/$organization/#system/work.db')), 'БД внутри папки ORG_B');
     });
 
     it('матрица вложенности типов (allowed_child_types): запрет абстрактного $class и чужих типов в контейнерах', async () => {
-        copy('ORGANIZATIONS/$domain/$folder/$class/$base/class.js');
+        copy('ORGANIZATIONS/$domain/$folder/$class/$structure/$organization/class.js');
         copy('MODULES/$domain/class.js');
         copy('MODULES/$domain/$folder/$class/$module/class.js');
         globalThis.WORK.reset();
@@ -309,26 +342,27 @@ describe('методы учётного ядра у классов', () => {
         const customDom = await item('/CUSTOM_DOM');
         assert.equal(customDom.type, '$domain');
 
-        // 2. В домене /ORGANIZATIONS ($domain) разрешены $base (и группирующий $domain), но не $catalog/$module/$class
+        // 2. В домене /ORGANIZATIONS ($domain) разрешены $organization (и группирующий $domain), но не $catalog/$module/$class
         const orgs = await item('/ORGANIZATIONS');
         assert.equal(orgs.type, '$domain');
-        assert.deepEqual(await orgs.allowed_child_types, ['$base', '$domain']);
+        assert.deepEqual(await orgs.allowed_child_types, ['$organization', '$domain']);
         await assert.rejects(orgs.create({ id: 'BAD_MOD', type: '$module', ...as(ADMIN) }), /нельзя создать тип \$module/);
         await assert.rejects(orgs.create({ id: 'BAD_CLS', type: '$class', ...as(ADMIN) }), /абстрактный/);
         await orgs.create({ id: 'ORG_C', ...as(ADMIN), post: `export default { label: 'Орг С', ${SEC} }` });
         const orgC = await item('/ORGANIZATIONS/ORG_C');
-        assert.equal(orgC.type, '$base', 'по умолчанию в ORGANIZATIONS создаётся $base');
+        assert.equal(orgC.type, '$organization', 'по умолчанию в ORGANIZATIONS создаётся $organization');
 
-        // 3. Внутри $base разрешены $structure, $base, $domain, $module, но не $account или $class
-        assert.deepEqual(await orgC.allowed_child_types, ['$structure', '$base', '$domain', '$module']);
+        // 3. Внутри $organization разрешены $structure, $organization, $domain, $module и классы данных, но не $account, $virtual или $class
+        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$domain', '$module', '$operation', '$organization', '$register', '$struct', '$structure']);
         await assert.rejects(orgC.create({ id: 'ACC', type: '$account', ...as(ADMIN) }), /нельзя создать тип \$account/);
+        await assert.rejects(orgC.create({ id: 'DAT', type: '$data', ...as(ADMIN) }), /абстрактный тип/);
         await orgC.create({ id: 'SALES', type: '$structure', ...as(ADMIN), post: `export default { label: 'Отдел продаж', ${SEC} }` });
         const sales = await item('/ORGANIZATIONS/ORG_C/SALES');
         assert.equal(sales.type, '$structure');
 
         // 4. Внутри $structure разрешены только вложенные $structure
         assert.deepEqual(await sales.allowed_child_types, ['$structure']);
-        await assert.rejects(sales.create({ id: 'SUB_BASE', type: '$base', ...as(ADMIN) }), /нельзя создать тип \$base/);
+        await assert.rejects(sales.create({ id: 'SUB_BASE', type: '$organization', ...as(ADMIN) }), /нельзя создать тип \$organization/);
         await sales.create({ id: 'GROUP1', ...as(ADMIN), post: `export default { label: 'Группа 1', ${SEC} }` });
         assert.equal((await item('/ORGANIZATIONS/ORG_C/SALES/GROUP1')).type, '$structure');
 
@@ -337,11 +371,11 @@ describe('методы учётного ядра у классов', () => {
         assert.deepEqual(await clients.allowed_child_types, ['$virtual']);
         await assert.rejects(clients.create({ id: 'REAL_SUB', type: '$catalog', ...as(ADMIN) }), /нельзя создать/);
 
-        // 6. Создание новой организации ($base) с подключением модуля ($module) из /MODULES
+        // 6. Создание новой организации ($organization) с подключением модуля ($module) из /MODULES
         write('MODULES/MiniReg/$module/class.js', `export default { label: 'Мини-учёт' }`);
-        write('MODULES/MiniReg/$module/$folder/$class/$catalog/class.js', `export default { label: 'Справочник' }`);
+        write('MODULES/MiniReg/$module/$folder/$class/$data/$catalog/class.js', `export default { label: 'Справочник' }`);
         write('MODULES/MiniReg/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', $public: { form: 'objects' } }`);
-        write('MODULES/MiniReg/CATALOGS/$catalog/$folder/$class/$catalog/class.js', `export default { label: 'Справочник' }`);
+        write('MODULES/MiniReg/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', `export default { label: 'Справочник' }`);
         write('MODULES/MiniReg/CATALOGS/ITEMS/$catalog/class.js', `export default { label: 'Товары', ${SEC}, METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);
         globalThis.WORK.reset();
 
@@ -354,7 +388,7 @@ describe('методы учётного ядра у классов', () => {
         assert.ok(schemaNew.schema.fields.some(f => f.id === 'name' && f.required));
         const createdItem = await orgNewItems.db_create({ post: { name: 'Товар Ромашки' }, ...as(ADMIN) });
         assert.equal(createdItem.title, 'Товар Ромашки');
-        assert.ok(fs.existsSync(path.join(tmp, 'ORGANIZATIONS/ORG_NEW/$base/#system/work.db')));
+        assert.ok(fs.existsSync(path.join(tmp, 'ORGANIZATIONS/ORG_NEW/$organization/#system/work.db')));
 
         // 7. Блокировка модуля ($module) чек-боксом внутри базы и на уровне всей системы WORK
         const baseMod = await item('/ORGANIZATIONS/ORG_NEW/MODULES/MiniReg');

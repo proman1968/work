@@ -1,0 +1,188 @@
+/**
+ * Инварианты канона (docs/architecture.md, п. 10) и «храповик» реестра отклонений.
+ * Реестр docs/architecture-deviations.json только сокращается: новое отклонение роняет тест,
+ * исправленное вычёркивается командой `node scripts/check-architecture.mjs --prune`.
+ */
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+    ROOT, CANON, DIGEST, REGISTRY, INVARIANTS, BASIS,
+    scanAll, scanCode, scanAiFolders, scanDocs, docPaths, treeFacts, listFiles, diff, total, loadRegistry,
+} from '../scripts/check-architecture.mjs';
+
+const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf-8').replace(/\r\n/g, '\n');
+const canon = read(CANON);
+const section = (text, head) => {
+    const from = text.indexOf('\n## ' + head);
+    assert.ok(from >= 0, 'нет раздела «' + head + '»');
+    const to = text.indexOf('\n## ', from + 4);
+    return text.slice(from, to < 0 ? undefined : to);
+};
+const typeWords = text => new Set(text.match(/\$[A-Za-z][\w-]*/g) || []);
+
+describe('канон: реестр отклонений только сокращается', () => {
+    const scan = scanAll();
+    const registry = loadRegistry();
+    const skip = scan ? false : 'нет git — список файлов недоступен';
+
+    it('п. 10 канона и сканер перечисляют одни и те же инварианты', () => {
+        const listed = [...section(canon, '10. Инварианты').matchAll(/^(\d+)\. (.+)$/gm)].map(m => [m[1], m[2]]);
+        assert.deepEqual(Object.fromEntries(listed), Object.fromEntries(Object.entries(INVARIANTS).map(([k, v]) => [String(k), v])));
+    });
+
+    it('базис ядра в сканере совпадает с п. 9 канона', () => {
+        const m = canon.match(/знает только базис: ([^\n]+?)\.\n/);
+        assert.ok(m, 'в п. 9 канона нет перечня базиса');
+        assert.deepEqual([...typeWords(m[1])], BASIS);
+    });
+
+    it('реестр есть и описывает ровно инварианты канона', () => {
+        assert.ok(registry, 'нет ' + REGISTRY);
+        assert.deepEqual(Object.keys(registry.invariants), Object.keys(INVARIANTS));
+        for (const [id, entry] of Object.entries(registry.invariants)) {
+            assert.equal(entry.invariant, INVARIANTS[id]);
+            assert.equal(entry.total, total(entry.files), 'итог инварианта ' + id + ' не сходится с записями');
+        }
+    });
+
+    it('все файлы кода разобраны', { skip }, () => {
+        assert.deepEqual(Object.keys(scan[0] || {}), []);
+    });
+
+    for (const [id, title] of Object.entries(INVARIANTS)) {
+        it(id + '. ' + title, { skip }, () => {
+            const { added, stale } = diff(scan[id], registry?.invariants[id]?.files);
+            assert.deepEqual(added, [], 'новые отклонения от канона — устранить, в реестр они не добавляются');
+            assert.deepEqual(stale, [], 'отклонения исправлены — вычеркнуть: node scripts/check-architecture.mjs --prune');
+        });
+    }
+});
+
+describe('канон: выжимка WORK-CANON', () => {
+    const digest = read(DIGEST).trim();
+    const map = section('\n' + digest, 'Технологическая карта');
+
+    it('AGENTS.md и ai/system.md содержат один и тот же блок', () => {
+        const m = read('AGENTS.md').match(/<!-- WORK-CANON:START -->\n([\s\S]*?)\n<!-- WORK-CANON:END -->/);
+        assert.ok(m, 'в AGENTS.md нет маркеров WORK-CANON');
+        assert.equal(m[1].trim(), digest);
+    });
+
+    it('три правила канона приведены дословно', () => {
+        const rules = [...section(canon, '1. Модель на одной странице').matchAll(/^\d+\. \*\*.+$/gm)].map(m => m[0]);
+        assert.equal(rules.length, 3);
+        for (const rule of rules)
+            assert.ok(map.includes(rule), 'в выжимке нет правила: ' + rule);
+    });
+
+    it('выжимка ссылается на канон и не называет типов и корневых узлов, которых в нём нет', () => {
+        assert.ok(map.includes('`' + CANON + '`'));
+        const known = typeWords(canon);
+        assert.deepEqual([...typeWords(map)].filter(t => !known.has(t)), []);
+        const files = listFiles();
+        for (const root of files ? treeFacts(files).roots : []) {
+            if (map.includes('/' + root))
+                assert.ok(canon.includes('/' + root), 'корневой узел /' + root + ' есть в выжимке, но не в каноне');
+        }
+    });
+});
+
+describe('канон: сканер находит то, что должен', () => {
+    const facts = treeFacts([
+        '$server/$folder/$class/$structure/$base/class.js',
+        '$server/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$catalog/class.js',
+        '$server/$folder/$file/$task/class.js',
+        'MODULES/$domain/class.js',
+        'MODELS/$ai/class.js',
+        'MODELS/GigaChat/$provider/class.js',
+        'MODELS/Yandex/$provider/class.js',
+        'USERS/$users/class.js',
+        'sources/server/folder.js',
+        'docs/architecture.md',
+        'ORGANIZATIONS/$domain/class.js',
+        'ORGANIZATIONS/Маслоторг/$base/class.js',
+    ]);
+    const core = (code, file = 'sources/x.js') => scanCode(file, code, facts, { core: true });
+    const form = code => scanCode('$server/$folder/$class/handlers/pages/form/a/$handler/a.js', code, facts, { typizer: true, form: true });
+
+    it('словарь дерева: типы, корневые узлы, цепочки, сущности', () => {
+        assert.ok(facts.nonBasis.has('$base') && !facts.nonBasis.has('$folder'));
+        assert.deepEqual([...facts.roots].sort(), ['MODELS', 'MODULES', 'ORGANIZATIONS', 'USERS']);
+        assert.deepEqual(facts.chains.get('$base'), ['$class', '$structure', '$base']);
+        assert.deepEqual([...facts.entities].sort(), ['gigachat', 'yandex']);
+    });
+
+    it('1: имя типа в строке и идентификаторе; базис и комментарии не считаются', () => {
+        const r = core("// '$module'\nif (a.type === '$base' || b instanceof FS.$structure || c === '$folder') {}");
+        assert.deepEqual(r[1], { 'sources/x.js': { '$base': 1, '$structure (идентификатор)': 1 } });
+    });
+
+    it('2: корневой путь считается, хвост конкатенации и имя папки модулей — нет', () => {
+        const r = core("get('/MODULES/Register'); get(org + '/MODULES'); get(`${org}/MODULES/x`); x === 'MODULES'; join(root, 'MODELS'); /^\\/USERS\\//.test(p);");
+        assert.deepEqual(r[2], { 'sources/x.js': { '/MODULES': 1, '/MODELS': 1, '/USERS': 1 } });
+    });
+
+    it('3: перечень типов в массиве, объекте и switch; перечень базиса — нет', () => {
+        const r = core("const a = ['$base', '$structure']; const b = { $catalog: 1, $module: 2 }; const c = ['$folder', '$file']; switch (t) { case '$base': case '$task': break; }");
+        assert.deepEqual(r[3], { 'sources/x.js': { '$base $structure': 1, '$catalog $module': 1, '$base $task': 1 } });
+    });
+
+    it('4: послойные примитивы вне sources/server/folder.js', () => {
+        assert.deepEqual(core('await x._tilde_layers(); y.type_chain;')[4], { 'sources/x.js': { _tilde_layers: 1, type_chain: 1 } });
+        assert.equal(core('await x._tilde_layers();', 'sources/server/folder.js')[4], undefined);
+    });
+
+    it('5: регулярное выражение и строковая проверка пути', () => {
+        const r = core("/^\\/MODULES\\/([^/]+)/.exec(p); p.startsWith('/USERS/'); p.includes('/$base/'); p.startsWith('/'); /^\\d+$/.test(p);");
+        assert.equal(total(r[5]), 3);
+    });
+
+    it('6: ai/ у типа данных — отклонение, у структуры и модуля — нет', () => {
+        const r = scanAiFolders([
+            'MODULES/Register/Товары/$catalog/ai/skills/a.md',
+            '$server/$folder/$class/ai/system.md',
+            '$server/$folder/$class/$structure/ai/system.md',
+            'ORGANIZATIONS/Маслоторг/$base/ai/memory.md',
+            'MODULES/Register/$module/ai/skills/b.md',
+        ], facts);
+        assert.deepEqual(Object.keys(r[6]).sort(), ['$server/$folder/$class/ai', 'MODULES/Register/Товары/$catalog/ai']);
+    });
+
+    it('7: тип в кавычках в коде и в шаблоне формы', () => {
+        const r = form("const t = x.type === '$base'; const h = `<div ~if=\"$item.type === '$module'\"></div>`;");
+        assert.equal(total(r[7]), 2);
+        assert.equal(r[3], undefined, 'формы считаются инвариантом 7, а не 3');
+    });
+
+    it('8: список с именами узлов дерева и константа-набор шаблонов', () => {
+        const r = core('const P = { gigachat: {}, yandex: {}, other: {} }; const MCP_PRESETS = []; const Q = { gigachat: 1 };');
+        assert.deepEqual(r[8], { 'sources/x.js': { 'P: gigachat yandex': 1, MCP_PRESETS: 1 } });
+    });
+
+    it('9: слова о совместимости', () => {
+        assert.equal(total(core('// legacy-путь, оставлен для совместимости\nconst a = 1; /** @deprecated */')[9]), 3);
+    });
+
+    it('10: лишние встроенные роли; BOSS и маркеры USERS/GUESTS — нет', () => {
+        const r = core("const roles = ['BOSS', 'USER', 'USERS', 'GUESTS']; const m = { ADMIN: 1 };");
+        assert.deepEqual(r[10], { 'sources/x.js': { USER: 1, ADMIN: 1 } });
+    });
+
+    it('11: пути документов — от корня и от /ORGANIZATIONS; относительные и служебные не проверяются', () => {
+        const text = 'См. `sources/none.js:10-20`, `sources/server/folder.js`, `ai/skills/`, `/X/~/class.js`, `Маслоторг/$organization/x`, `Маслоторг/$base/#system/work.db`.\n```\n`sources/in-code-block.js`\n```';
+        assert.deepEqual(docPaths(text).sort(), ['ai/skills', 'sources/none.js', 'sources/server/folder.js', 'Маслоторг/$base', 'Маслоторг/$organization']);
+        const r = scanDocs(['docs/architecture.md'], facts, () => text);
+        assert.deepEqual(r[11], { 'docs/architecture.md': { 'sources/none.js': 1, 'Маслоторг/$organization': 1 } });
+    });
+
+    it('сверка: новое отклонение и устаревшая запись', () => {
+        const registered = { 'a.js': { $base: 2, $module: 1 } };
+        assert.deepEqual(diff({ 'a.js': { $base: 2, $module: 1 } }, registered), { added: [], stale: [] });
+        assert.deepEqual(diff({ 'a.js': { $base: 3, $module: 1 } }, registered).added, ['a.js → $base: 2 → 3']);
+        assert.deepEqual(diff({ 'a.js': { $base: 2 } }, registered).stale, ['a.js → $module: 1 → 0']);
+        assert.deepEqual(diff({ 'b.js': { $base: 1 } }, {}).added, ['b.js → $base: 0 → 1']);
+    });
+});

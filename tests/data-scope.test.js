@@ -60,11 +60,11 @@ before(async () => {
     for (const uid of [ADMIN, N1, J1, S1, M1, BOSS, NOBODY])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
     copy('DATA/$domain/class.js');
-    for (const t of ['$catalog', '$virtual'])
-        copy(`DATA/CATALOGS/$catalog/$folder/$class/${t}/class.js`);
-    for (const t of ['$register', '$account'])
-        copy(`DATA/REGISTER/$register/$folder/$class/${t}/class.js`);
-    copy('DATA/OPERATIONS/$operation/$folder/$class/$operation/class.js');
+    for (const t of ['$catalog', '$catalog/$virtual'])
+        copy(`DATA/CATALOGS/$catalog/$folder/$class/$data/${t}/class.js`);
+    for (const t of ['$register', '$register/$account'])
+        copy(`DATA/REGISTER/$register/$folder/$class/$data/${t}/class.js`);
+    copy('DATA/OPERATIONS/$operation/$folder/$class/$data/$operation/class.js');
 
     cls('BASE/NORTH', '$structure', `{ label: 'Север', '#security': { BOSS: ['${BOSS}'], ROLES: [
         { id: 'sales', label: 'Продажи', USERS: ['${N1}', '${M1}'], LINKS: ${SALES_LINKS},
@@ -235,7 +235,7 @@ describe('видимость данных по scope ссылок рабочих
         }) };
         return h;
     };
-    const REG = 'MODULES/Register/REGISTER/$register/$folder/$class';
+    const REG = 'MODULES/Register/REGISTER/$register';
 
     it('форма объектов: место записи из нескольких, фильтр подразделения', async () => {
         const f = await form('$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js', SALE, M1);
@@ -261,7 +261,7 @@ describe('видимость данных по scope ссылок рабочих
     });
 
     it('формы отчётов: фильтр подразделения из видимых', async () => {
-        const j = await form(`${REG}/$register/handlers/pages/form/journal/$handler/journal.js`, '/DATA/REGISTER', M1);
+        const j = await form(`${REG}/handlers/pages/form/journal/$handler/journal.js`, '/DATA/REGISTER', M1);
         await j.loadScope();
         assert.deepEqual(j.units.map(u => u.label).sort(), ['Север', 'Юг']);
         await j.reload();
@@ -270,14 +270,14 @@ describe('видимость данных по scope ссылок рабочих
         await j.reload();
         assert.deepEqual(j.items.map(e => e.amount), [1000]);
 
-        const s = await form(`${REG}/$register/handlers/pages/form/sheet/$handler/sheet.js`, '/DATA/REGISTER', M1);
+        const s = await form(`${REG}/handlers/pages/form/sheet/$handler/sheet.js`, '/DATA/REGISTER', M1);
         await s.loadScope();
         s.unit = NORTH;
         await s.reload();
         assert.equal(s.error, '');
         assert.equal(s.total.closing.debit, 110);
 
-        const c = await form(`${REG}/$account/handlers/pages/form/postings/$handler/postings.js`, '/DATA/REGISTER/62', M1);
+        const c = await form(`${REG}/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js`, '/DATA/REGISTER/62', M1);
         await c.loadScope();
         c.unit = SOUTH;
         await c.reload();

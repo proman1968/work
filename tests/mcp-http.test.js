@@ -1,13 +1,13 @@
 /**
- * Remote MCP-клиент WORK (SERVICES/$service, hardening 3.4): переиспользование Mcp-Session-Id на сервис
+ * Remote MCP-клиент WORK ($server/$folder/$class/$module, hardening 3.4): переиспользование Mcp-Session-Id на модуль
  * (один initialize на серию вызовов, сброс и один повтор при 404/400 «session»), roots/list → место задачи
  * (не -32601), честный отказ на чужие запросы сервера, секреты `secret:ФАЙЛ` в headers.
- * Настоящий HTTP-сервер (Streamable HTTP, JSON и SSE) и настоящий класс $service.
+ * Настоящий HTTP-сервер (Streamable HTTP, JSON и SSE) и настоящий класс $module.
  */
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import $service from '../SERVICES/$service/class.js';
+import $module from '../$server/$folder/$class/$module/class.js';
 
 let server, base;
 const state = {};
@@ -95,18 +95,18 @@ beforeEach(() => {
 
 after(() => server.close());
 
-// ── клиент: $service.mcp_call_tool с фиктивным владельцем ────────────────────
+// ── клиент: $module.mcp_call_tool с фиктивным владельцем ────────────────────
 
 let n = 0;
 /** Владелец-сервис + функция вызова инструмента (place — место задачи, как в call агента). */
 function make(mcp) {
     const owner = {
-        path: '/SERVICES/t' + (++n),
+        path: '/MODULES/t' + (++n),
         mcp,
         read_secret: async () => ({ value: 'Bearer sekret' }),
     };
     return (name, args = {}, place) =>
-        $service.mcp_call_tool.call(owner, { name, arguments: args, place });
+        $module.mcp_call_tool.call(owner, { name, arguments: args, place });
 }
 
 const text = r => r?.content?.map(c => c.text).join('\n') ?? JSON.stringify(r);
@@ -131,11 +131,11 @@ describe('remote MCP-клиент: сессия и roots', () => {
     });
 
     it('устаревший sid в кэше (404 «Сессия не найдена») — сброс, initialize, один повтор', async () => {
-        const owner = { path: '/SERVICES/stale', mcp: { url: base }, read_secret: async () => ({ value: 'x' }) };
+        const owner = { path: '/MODULES/stale', mcp: { url: base }, read_secret: async () => ({ value: 'x' }) };
         globalThis.WORK_MCP_HTTP_SESSIONS.set(owner.path + '\n' + base, 'nope'); // сессия «пережила» рестарт сервера
-        const r = await $service.mcp_call_tool.call(owner, { name: 'echo', arguments: { text: 'z' } });
+        const r = await $module.mcp_call_tool.call(owner, { name: 'echo', arguments: { text: 'z' } });
         assert.match(text(r), /echo z sid=s1/);
-        assert.equal(JSON.parse(text(await $service.mcp_call_tool.call(owner, { name: 'init-count' }))).inits, 1);
+        assert.equal(JSON.parse(text(await $module.mcp_call_tool.call(owner, { name: 'init-count' }))).inits, 1);
     });
 
     it('запрос roots/list сервера (SSE): место задачи, не -32601; без места — пустые корни', async () => {
@@ -165,8 +165,8 @@ describe('remote MCP-клиент: сессия и roots', () => {
     });
 
     it('mcp_list_tools работает; ошибка сервера — с текстом сервера', async () => {
-        const owner = { path: '/SERVICES/list', mcp: { url: base }, read_secret: async () => ({ value: 'x' }) };
-        const list = await $service.mcp_list_tools.call(owner, {});
+        const owner = { path: '/MODULES/list', mcp: { url: base }, read_secret: async () => ({ value: 'x' }) };
+        const list = await $module.mcp_list_tools.call(owner, {});
         assert.match(list.error, /no tools\/list/);
     });
 });
@@ -176,8 +176,8 @@ describe('remote MCP-клиент: сессия и roots', () => {
 
 describe('F21: remote-MCP — редиректы, лимиты ответов, учётные данные в URL', () => {
     const mk = url => {
-        const owner = { path: '/SERVICES/f21-' + Math.random().toString(36).slice(2, 6), mcp: { url }, read_secret: async () => ({ value: 'Bearer sekret' }) };
-        return (name, args = {}, place) => $service.mcp_call_tool.call(owner, { name, arguments: args, place });
+        const owner = { path: '/MODULES/f21-' + Math.random().toString(36).slice(2, 6), mcp: { url }, read_secret: async () => ({ value: 'Bearer sekret' }) };
+        return (name, args = {}, place) => $module.mcp_call_tool.call(owner, { name, arguments: args, place });
     };
     /** Минимальный MCP-сервер: initialize/notifications/echo + спец-методы F21. */
     function fakeMcp(extra = {}) {

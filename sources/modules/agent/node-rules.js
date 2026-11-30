@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { loadDocs, aiDirs } from './resources.js';
+import { loadDocs, loadSystemLayers } from './resources.js';
 import { parseFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
@@ -15,6 +15,7 @@ import { FS } from '../../server/index.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 const SAFE_RULE_NAME_RE = /^[A-Za-z0-9\u0400-\u04FF_-]{1,64}$/;
+const STRUCTURE_TYPE = '$structure';
 /** Единый порядок классов и модулей в дереве прав: по названию, без зависимости от порядка файлов. */
 const TREE_LABEL_COLLATOR = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
 function compareTreeLabels(a, b) {
@@ -316,7 +317,7 @@ export async function collectQuietDigest(storage) {
 const lastDigestDayByNode = new Map();
 
 /**
- * Проверить узлы $base/$project/$structure и отправить тихую сводку BOSS только при наличии реальных событий.
+ * Проверить узлы $organization/$project/$structure и отправить тихую сводку BOSS только при наличии реальных событий.
  */
 export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
     const WORK = globalThis.WORK;
@@ -333,7 +334,7 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
                 list.push(base);
                 const sub = (await base.items) || [];
                 for (const child of sub) {
-                    if (child && child.type === '$structure' && child.id?.[0] !== '$')
+                    if (child && child.type === STRUCTURE_TYPE && child.id?.[0] !== '$')
                         list.push(child);
                 }
             }
@@ -389,7 +390,7 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
             for (const item of items) {
                 if (!item || item.id?.[0] === '$') continue;
                 list.push(item);
-                if (item.type === '$base' || item.type === '$project') {
+                if (item.type === '$organization' || item.type === '$project') {
                     const sub = (await item.items) || [];
                     for (const child of sub) {
                         if (child && child.type === '$structure' && child.id?.[0] !== '$')
@@ -464,17 +465,48 @@ export async function recordBossSettingTask(storage, params = {}, { title = 'Н�
     }
 }
 
+function nodeMetaDir(storage) {
+    return storage?.meta_folder?.real_dir || storage?.meta_folder?.dir
+        || (storage?.real_dir ? path.join(storage.real_dir, storage.type || '$class') : '');
+}
+
+function ownSystemFiles(metaDir) {
+    if (!metaDir)
+        return [];
+    return [
+        path.join(metaDir, '$folder', '$class', STRUCTURE_TYPE, 'ai', 'system.md'),
+        path.join(metaDir, 'ai', 'system.md'),
+    ];
+}
+
+function resetNodeSystemCaches(storage) {
+    const resetChildren = (folder) => {
+        if (!folder)
+            return;
+        folder.reset?.();
+        for (const item of Object.values(folder.__items__ || {})) {
+            if (item && item !== folder)
+                resetChildren(item);
+        }
+    };
+    resetChildren(storage?.meta_folder);
+    for (const sub of Object.values(storage?.__items__ || {})) {
+        if (sub instanceof FS.$class)
+            sub.reset?.();
+    }
+    storage?.reset?.();
+}
+
 /**
- * Прочитать собственную инструкцию узла (`$structure/ai/system.md`) и унаследованные слои сверху.
+ * Прочитать собственную инструкцию узла (`$folder/$class/$structure/ai/system.md`) и унаследованные слои сверху.
  */
 export async function getNodeAgentSystem(storage, params = {}) {
     await assertBoss(storage, params);
-    const metaDir = storage?.meta_folder?.real_dir || storage?.meta_folder?.dir
-        || (storage?.real_dir ? path.join(storage.real_dir, storage.type || '$class') : '');
-    const ownFile = metaDir ? path.join(metaDir, 'ai', 'system.md') : '';
+    const metaDir = nodeMetaDir(storage);
+    const ownFile = ownSystemFiles(metaDir).find(f => fs.existsSync(f)) || '';
     let ownText = '';
     let replace = false;
-    if (ownFile && fs.existsSync(ownFile)) {
+    if (ownFile) {
         try {
             const raw = await fsp.readFile(ownFile, 'utf8');
             const parsed = parseFrontmatter(raw);
@@ -485,21 +517,15 @@ export async function getNodeAgentSystem(storage, params = {}) {
     }
     const inherited = [];
     try {
-        const dirs = await aiDirs(storage);
+        const layers = await loadSystemLayers(storage);
         const ownPath = storage?.path || '/';
-        for (const { dir, scope } of dirs) {
-            if (scope === ownPath)
+        for (const layer of layers) {
+            if (layer.scope === ownPath)
                 continue;
-            const f = await dir.get_item('system.md').catch(() => null);
-            const raw = f && typeof f.load === 'function' ? await f.load({ encoding: 'utf-8' }).catch(() => '') : '';
-            const text = String(raw || '').trim();
-            if (!text)
-                continue;
-            const parsed = parseFrontmatter(text);
             inherited.push({
-                scope: scope === 'engine' ? 'Базовые правила системы WORK' : scope,
-                text: String(parsed.body || text).trim(),
-                replace: parsed.meta?.replace === true || parsed.meta?.replace === 'true',
+                scope: layer.scope === 'engine' ? 'Базовые правила системы WORK' : layer.scope,
+                text: layer.text,
+                replace: layer.replace,
             });
         }
     }
@@ -508,29 +534,31 @@ export async function getNodeAgentSystem(storage, params = {}) {
 }
 
 /**
- * Сохранить собственную инструкцию агента узла (`$structure/ai/system.md`).
+ * Сохранить собственную инструкцию агента узла (в ветке `$folder/$class/$structure/ai/system.md`, чтобы действовала на узел и его подчинённые структуры).
  */
 export async function saveNodeAgentSystem(storage, params = {}) {
     await assertBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const text = String(post.text ?? '').trim();
     const replace = Boolean(post.replace);
-    const metaDir = storage?.meta_folder?.real_dir || storage?.meta_folder?.dir
-        || (storage?.real_dir ? path.join(storage.real_dir, storage.type || '$class') : '');
+    const metaDir = nodeMetaDir(storage);
     if (!metaDir)
         throw new Error('Не найдена метапапка узла');
-    const filePath = path.join(metaDir, 'ai', 'system.md');
+    const [branchFile, ownFile] = ownSystemFiles(metaDir);
     if (!text && !replace) {
-        if (fs.existsSync(filePath))
-            await fsp.rm(filePath, { force: true });
+        for (const fp of [branchFile, ownFile]) {
+            if (fs.existsSync(fp))
+                await fsp.rm(fp, { force: true });
+        }
     }
     else {
-        await fsp.mkdir(path.dirname(filePath), { recursive: true });
+        await fsp.mkdir(path.dirname(branchFile), { recursive: true });
         const content = replace ? `---\nreplace: true\n---\n${text}\n` : `${text}\n`;
-        await fsp.writeFile(filePath, content, 'utf8');
+        await fsp.writeFile(branchFile, content, 'utf8');
+        if (fs.existsSync(ownFile))
+            await fsp.rm(ownFile, { force: true });
     }
-    storage?.meta_folder?.reset?.();
-    storage?.reset?.();
+    resetNodeSystemCaches(storage);
     audit('agent_system_save', { point: storage.path, replace, length: text.length, params });
     await recordBossSettingTask(storage, params, {
         title: 'Обновлена инструкция агента узла',
@@ -648,7 +676,7 @@ export async function listNodeStructures(storage, params = {}) {
             return;
         await node.init?.catch?.(() => {});
         const p = String(node.path || '').replace(/\/+$/, '') || '/';
-        if (['$base', '$project', '$structure'].includes(node.type) && p !== selfPath && !seen.has(p)) {
+        if (['$organization', '$project', '$structure'].includes(node.type) && p !== selfPath && !seen.has(p)) {
             seen.add(p);
             out.push({
                 path: p,
@@ -663,7 +691,7 @@ export async function listNodeStructures(storage, params = {}) {
             if (!ch || ch.id?.[0] === '$')
                 continue;
             await ch.init?.catch?.(() => {});
-            if (['$domain', '$base', '$project', '$structure'].includes(ch.type))
+            if (['$domain', '$organization', '$project', '$structure'].includes(ch.type))
                 await visit(ch, depth + 1);
         }
     };
@@ -709,9 +737,9 @@ export async function listNodeNetworkNodes(storage, params = {}) {
 }
 
 /**
- * Единый контекст для вкладки «Пользователи» и «Классы и модули» подразделения / $base:
+ * Единый контекст для вкладки «Пользователи» и «Классы и модули» подразделения / $organization:
  * реальные пользователи, подразделения, серверы сети, унаследованный BOSS,
- * полное дерево классов вышестоящего $base и доступные модули /MODULES.
+ * полное дерево классов вышестоящего $organization и доступные модули /MODULES.
  */
 export async function getNodeStaffContext(storage, params = {}) {
     await assertBoss(storage, params);
@@ -817,7 +845,7 @@ export async function getNodeStaffContext(storage, params = {}) {
             await node.init?.catch?.(() => {});
             if (!node.id || node.id[0] === '$')
                 return null;
-            if (!['$base', '$project', '$structure'].includes(node.type))
+            if (!['$organization', '$project', '$structure'].includes(node.type))
                 return null;
             // Проверяем видимость для текущего пользователя (не показываем чужие скрытые организации)
             if (typeof node.canSee === 'function') {
@@ -831,7 +859,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 path: p,
                 label: node.DATA?.label || node.label || node.id,
                 type: node.type,
-                icon: node.DATA?.icon || node.icon || (node.type === '$base' ? 'odant:base' : node.type === '$project' ? 'odant:project' : 'odant:structure'),
+                icon: node.DATA?.icon || node.icon || (node.type === '$organization' ? 'odant:base' : node.type === '$project' ? 'odant:project' : 'odant:structure'),
                 isSelf: p === selfPath,
                 children: [],
             };
@@ -844,7 +872,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 if (!ch || ch.id?.[0] === '$')
                     continue;
                 await ch.init?.catch?.(() => {});
-                if (['$base', '$project', '$structure'].includes(ch.type)) {
+                if (['$organization', '$project', '$structure'].includes(ch.type)) {
                     const built = await visit(ch, depth + 1);
                     if (built)
                         entry.children.push(built);
@@ -869,7 +897,7 @@ export async function getNodeStaffContext(storage, params = {}) {
         listNodeNetworkNodes(storage, params).catch(() => ({ nodes: [] })),
     ]);
 
-    // 4. Полное дерево всех классов, установленных в вышестоящий $base ($project)
+    // 4. Полное дерево всех классов, установленных в вышестоящий $organization ($project)
     const baseMatch = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(selfPath);
     const basePath = baseMatch ? baseMatch[1] : '';
     const modRootPath = basePath ? `${basePath}/MODULES` : '/MODULES';
@@ -956,7 +984,7 @@ export async function getNodeStaffContext(storage, params = {}) {
 }
 
 /**
- * Подключить эталонный модуль из `/MODULES/<id>` в `<$base>/MODULES`.
+ * Подключить эталонный модуль из `/MODULES/<id>` в `<$organization>/MODULES`.
  */
 export async function installBaseModule(storage, params = {}) {
     await assertBoss(storage, params);
@@ -990,7 +1018,7 @@ export async function installBaseModule(storage, params = {}) {
 }
 
 /**
- * Создать новый класс или подкласс внутри `<$base>/MODULES`.
+ * Создать новый класс или подкласс внутри `<$organization>/MODULES`.
  */
 export async function createBaseClass(storage, params = {}) {
     await assertBoss(storage, params);

@@ -31,8 +31,7 @@ export default {
         } catch { /* ниже — встроенные */ }
         return {
             BOSS: 'fontawesome:s-user-tie',
-            USER: 'fontawesome:s-user-pen',
-        }[role] || '';
+        }[role] || 'fontawesome:s-user-pen';
     },
     iconSize: 24,
     async nextRole() {

@@ -2,10 +2,10 @@
  * Модуль каналов уведомлений в мессенджеры Telegram и MAX (`sources/modules/notify/index.js`).
  *
  * Архитектура:
- *  1. Боты привязываются к точкам оргмодели (`$structure`, `$base`, `$server`, `$user`)
+ *  1. Боты привязываются к точкам оргмодели (`$structure`, `$organization`, `$server`, `$user`)
  *     в `<meta_folder>/#secret/messengers.json` (шифрование `secret-box.js`).
  *  2. Если у точки нет собственного бота, используется бот вышестоящей точки по цепочке
- *     `$parent` вплоть до `$base` и `$server` (`resolveBotForPoint`).
+ *     `$parent` вплоть до `$organization` и `$server` (`resolveBotForPoint`).
  *  3. Пользователи формально связаны с подразделениями через `#security` (`BOSS`, `ADMIN`, `USER`, `ROLES`).
  *     Личный `chat_id` пользователя привязывается по одноразовому коду `/start <CODE>` и хранится
  *     в `USERS/<uid>/$user/#secret/messengers.json`.
@@ -96,7 +96,7 @@ export function normalizePointConfig(raw = {}) {
     };
 }
 
-/** Определить путь на диске к `#secret/messengers.json` для точки ($structure / $base / $server / $user). */
+/** Определить путь на диске к `#secret/messengers.json` для точки ($structure / $organization / $server / $user). */
 export function pointSecretPaths(point) {
     const root = process.cwd();
     if (!point)
@@ -135,7 +135,7 @@ export function pointSecretPaths(point) {
         metaName = '$user';
     }
     else if (/^ORGANIZATIONS\/[^/]+$/.test(rel)) {
-        metaName = '$base';
+        metaName = '$organization';
     }
     else if (/^PROJECTS\/[^/]+$/.test(rel)) {
         metaName = '$project';
@@ -321,7 +321,7 @@ export function sanitizeBotForUi(bot, extra = {}) {
 }
 
 /**
- * Построить цепочку точек от текущей вверх до корня ($structure -> ... -> $base -> $server).
+ * Построить цепочку точек от текущей вверх до корня ($structure -> ... -> $organization -> $server).
  * Работает как с живыми объектами WORK ($class/$folder/$file), так и со строковыми путями.
  */
 export async function buildPointChain(point) {
@@ -368,7 +368,7 @@ export async function buildPointChain(point) {
 
     if (cur && typeof cur === 'object') {
         for (let n = cur; n; n = n.$parent || n.parent) {
-            // Пропускаем промежуточные технические папки и домен /ORGANIZATIONS или /USERS, но оставляем $structure/$base/$user/$server
+            // Пропускаем промежуточные технические папки и домен /ORGANIZATIONS или /USERS, но оставляем $structure/$organization/$user/$server
             if (n.isMetaFolder)
                 continue;
             const t = n.type || '';
@@ -412,7 +412,7 @@ export async function buildPointChain(point) {
 }
 
 /**
- * Найти эффективного бота для точки с наследованием вверх по цепочке $structure -> $base -> $server.
+ * Найти эффективного бота для точки с наследованием вверх по цепочке $structure -> $organization -> $server.
  * Если у самой точки нет бота, берётся ближайший активный бот вышестоящей точки.
  */
 export async function resolveBotForPoint(point) {
@@ -497,7 +497,7 @@ export async function getPointMemberUids(point, { roles = null } = {}) {
 
     // Личный кабинет /USERS/<uid>
     const userMatch = target.path.match(/^\/USERS\/([^/$]+)$/);
-    if (userMatch && userMatch[1] !== 'GUEST')
+    if (userMatch && userMatch[1] !== 'GUESTS')
         return [userMatch[1]];
 
     let sec = null;
@@ -534,7 +534,7 @@ export async function getPointMemberUids(point, { roles = null } = {}) {
         }
     }
 
-    if (!filterRoles || filterRoles.has('USER') || filterRoles.has('ROLES')) {
+    if (!filterRoles || filterRoles.has('ROLES')) {
         for (const id of WORKPLACES.placeUserIds(sec)) {
             if (typeof id === 'string' && id && !WORKPLACES.isPseudoUser(id))
                 uids.add(id);
@@ -545,7 +545,7 @@ export async function getPointMemberUids(point, { roles = null } = {}) {
 }
 
 /**
- * Найти все точки ($base / $structure), к которым пользователь формально привязан в #security.
+ * Найти все точки ($organization / $structure), к которым пользователь формально привязан в #security.
  */
 export async function findUserPoints(uid) {
     if (!uid || WORKPLACES.isPseudoUser(uid))
@@ -564,7 +564,7 @@ export async function findUserPoints(uid) {
         catch {
             return;
         }
-        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$base' || e.name === '$structure'));
+        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$organization' || e.name === '$structure'));
         if (metaEntry && relParts.length >= 2) {
             const pointPath = '/' + relParts.join('/');
             const members = await getPointMemberUids(pointPath);
@@ -913,7 +913,7 @@ export async function collectActiveBots() {
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
             catch { return; }
-            if (entries.some(e => e.isDirectory() && (e.name === '$base' || e.name === '$structure')))
+            if (entries.some(e => e.isDirectory() && (e.name === '$organization' || e.name === '$structure')))
                 addFromConfig(await readPointConfig('/' + relParts.join('/')));
             for (const e of entries) {
                 if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#') || e.name.startsWith('.'))
@@ -1046,7 +1046,7 @@ export async function notifyPersonal(uid, message, { point = null, fallbackPush 
 }
 
 /**
- * Общая доставка сообщения по подразделению ($structure / $base):
+ * Общая доставка сообщения по подразделению ($structure / $organization):
  *  - в привязанный групповой чат подразделения (`groupChatId`), если он настроен;
  *  - и/или веером всем формально привязанным участникам подразделения (`#security`: BOSS, ADMIN, USER, ROLES).
  */
@@ -1297,7 +1297,7 @@ export const NOTIFY_METHODS = Object.freeze({
     messenger_save_config: {
         level: 'admin',
         fn: async function (p = {}) {
-            await this.assertAccess(p, this.constructor.ACCESS_LEVEL.ADMIN);
+            await this.assertAccess(p, this.constructor.ACCESS_LEVEL.BOSS);
             const body = unpackParams(p);
             if (body.bot && body.bot.token && !isMaskedOrEmpty(body.bot.token) && body.verify !== false) {
                 try {
@@ -1324,7 +1324,7 @@ export const NOTIFY_METHODS = Object.freeze({
             const body = unpackParams(p);
             const target = body.target === 'group' ? 'group' : 'user';
             if (target === 'group')
-                await this.assertAccess(p, this.constructor.ACCESS_LEVEL.ADMIN);
+                await this.assertAccess(p, this.constructor.ACCESS_LEVEL.BOSS);
             const uid = this.constructor.resolveUid?.(p) || body.uid || '';
             if (target === 'user' && !uid)
                 throw new Error('Для привязки личного чата необходима авторизация пользователя');
@@ -1353,12 +1353,12 @@ export const NOTIFY_METHODS = Object.freeze({
             const body = unpackParams(p);
             const callerUid = this.constructor.resolveUid?.(p) || '';
             if (body.target === 'group') {
-                await this.assertAccess(p, this.constructor.ACCESS_LEVEL.ADMIN);
+                await this.assertAccess(p, this.constructor.ACCESS_LEVEL.BOSS);
                 await savePointConfig(this, { groupChatId: '', groupTitle: '', groupKind: '' });
             }
             else {
                 const targetUid = body.uid && body.uid !== callerUid
-                    ? (await this.assertAccess(p, this.constructor.ACCESS_LEVEL.ADMIN), body.uid)
+                    ? (await this.assertAccess(p, this.constructor.ACCESS_LEVEL.BOSS), body.uid)
                     : (callerUid || body.uid);
                 if (!targetUid)
                     throw new Error('Не указан пользователь для отвязки чата');
@@ -1378,7 +1378,7 @@ export const NOTIFY_METHODS = Object.freeze({
             const label = this.label || this.DATA?.label || this.id || 'WORK';
             const text = String(body.text || `Проверка связи WORK от точки «${label}»`).trim();
             if (scope === 'department') {
-                await this.assertAccess(p, this.constructor.ACCESS_LEVEL.ADMIN);
+                await this.assertAccess(p, this.constructor.ACCESS_LEVEL.BOSS);
                 return notifyDepartment(this, {
                     title: `🔔 Проверка подразделения «${label}»`,
                     body: text,

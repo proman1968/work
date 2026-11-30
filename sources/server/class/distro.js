@@ -5,7 +5,7 @@
  * Что входит в дистрибутив:
  *  - Ядро и UI (`sources`, `oda`, `$server`, `scripts`, `rules`, `run.mjs`, `package.json`),
  *    презентационные материалы и пользовательская документация (`docs`, `readme.md`, `whitepaper.*`);
- *  - Настроенные эталонные модули (`/MODULES/**`) и сервисы (`/SERVICES/**`);
+ *  - Настроенные эталонные модули и коннекторы (`/MODULES/**`);
  *  - Чистые системные метапапки доменов (`/ORGANIZATIONS/$domain`, `/PROJECTS/$domain`,
  *    `/USERS/$users`, `/NODES/$node` / `/NODES/$nodes`) БЕЗ пользователей, организаций и проектов;
  *  - Опционально: `node_modules` (для 100% офлайн-запуска без `npm install`);
@@ -62,7 +62,6 @@ const CORE_DIRS = [
     'rules',
     'docs',
     'MODULES',
-    'SERVICES',
     'ORGANIZATIONS/$domain',
     'PROJECTS/$domain',
     'USERS/$users',
@@ -736,7 +735,7 @@ export const serverDistroMethods = {
      * Получить сводку компонентов и размеров перед созданием дистрибутива (доступно BOSS сервера).
      */
     async distro_info(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const rootDir = path.resolve(this.dir || process.cwd());
 
         const coreEntries = collectDistroEntriesSync(rootDir, {
@@ -793,7 +792,7 @@ export const serverDistroMethods = {
      * - `mode: 'zip'`      — отдать потоковый ZIP64-архив для скачивания в браузере.
      */
     async export_distro(params = {}) {
-        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.ADMIN);
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const rootDir = path.resolve(this.dir || process.cwd());
         const post = (params.post && typeof params.post === 'object' && !Buffer.isBuffer(params.post)) ? params.post : {};
 

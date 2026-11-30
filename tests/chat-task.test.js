@@ -61,7 +61,7 @@ describe('chat-task: создание задачи (runCreateTask)', () => {
         const deps = {
             calls,
             upload: async f => { calls.push('upload:' + f.name); return 'USERS/U1/up/' + f.name; },
-            save: async ({ body, name }, params) => { calls.push('save'); deps.saved = { body, name, params }; return { logFullPath: 'BASE/$base/USER/task/2026-10-08/1791000000000.U1.task' }; },
+            save: async ({ body, name }, params) => { calls.push('save'); deps.saved = { body, name, params }; return { logFullPath: 'BASE/$organization/USER/task/2026-10-08/1791000000000.U1.task' }; },
             location: async () => ({ lat: 54.6, lon: 39.7 }),
             tz: () => 'Europe/Moscow',
             ...over,
@@ -82,7 +82,7 @@ describe('chat-task: создание задачи (runCreateTask)', () => {
         assert.equal(deps.saved.body.model, '/MODELS/m');
         assert.equal(deps.saved.body.effort, undefined, 'effort не хардкодится из UI — выбирается моделью по сложности');
         assert.deepEqual(deps.saved.body.items, []);
-        assert.equal(res.path, '/BASE/$base/USER/task/2026-10-08/1791000000000.U1.task');
+        assert.equal(res.path, '/BASE/$organization/USER/task/2026-10-08/1791000000000.U1.task');
     });
 
     it('вложения грузятся параллельно, прогресс считается', async () => {
