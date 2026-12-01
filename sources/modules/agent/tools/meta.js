@@ -189,6 +189,66 @@ export const metaTools = [
         },
     },
     {
+        name: 'move_task',
+        planSafe: true,
+        permission: () => ({ verdict: 'allow' }),
+        description: 'Предложить пользователю перенести текущую задачу в надлежащий узел (например, в корень WORK «/» для системных/серверных/сетевых задач, правок ядра, /$server, /MODULES, /USERS, /NODES, или в другое подразделение/организацию) и продолжить выполнение там. Перед переносом проверяет права пользователя в целевом узле.',
+        parameters: {
+            type: 'object',
+            properties: {
+                target_path: { type: 'string', description: 'Целевой WORK-путь («/» для корня WORK или путь подразделения/организации/узла)' },
+                reason: { type: 'string', description: 'Коротко и по-человечески, почему задачу нужно перенести туда' },
+            },
+            required: ['target_path', 'reason'],
+        },
+        async run(args, ctx) {
+            const { host, entry, turn } = ctx;
+            if ((ctx.depth || 0) > 0)
+                return { error: 'Субагент не может переносить родительскую задачу.' };
+            const { resolveTargetPlace, checkTargetMoveAccess } = await import('../scope.js');
+            const { normalizeWorkPath } = await import('../permissions.js');
+            const { MovedError } = await import('../loop.js');
+            const placePath = normalizeWorkPath(ctx.contextPath || ctx.place?.path || '/') || '/';
+            const resolved = await resolveTargetPlace(args.target_path || '/');
+            if (placePath === resolved.path)
+                return `Задача уже находится в узле ${resolved.path} («${resolved.label}»).`;
+            const needAdmin = resolved.path === '/';
+            const access = await checkTargetMoveAccess(resolved.node, ctx.session, { needAdmin });
+            if (!access.allowed)
+                return { error: (access.reason || 'У вас нет прав доступа к целевому узлу.') + ' Используй escalate, чтобы запросить права у руководителя (BOSS).' };
+            if (typeof host.wait !== 'function')
+                return { error: 'В автономном запуске перенос задачи недоступен.' };
+            const reason = String(args.reason || '').trim() || `Требуется контекст узла ${resolved.path}`;
+            entry.status = 'waiting';
+            entry.moveRequest = {
+                targetPath: resolved.path,
+                targetLabel: resolved.label,
+                targetRole: access.targetRole,
+                reason,
+            };
+            await host.save();
+            const res = await host.wait({
+                kind: 'move',
+                item: turn.id,
+                call: entry.id,
+                targetPath: resolved.path,
+                targetLabel: resolved.label,
+                targetRole: access.targetRole,
+                reason,
+            }) || {};
+            delete entry.moveRequest;
+            if (!res.accept) {
+                entry.status = 'denied';
+                entry.answer = res.content ? String(res.content) : 'Перенос отклонён пользователем';
+                return entry.answer;
+            }
+            if (res.moved)
+                throw new MovedError(res.moved);
+            entry.status = 'ok';
+            return `Задача перенесена в ${resolved.path}.`;
+        },
+    },
+    {
         name: 'task',
         concurrent: true,
         planSafe: true,

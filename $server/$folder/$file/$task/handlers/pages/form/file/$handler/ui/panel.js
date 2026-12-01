@@ -45,6 +45,8 @@ ODA({ is: 'microchat-panel',
     get placeholder() {
         if (this.waiting?.kind === 'question')
             return 'Ответьте выше или напишите свой ответ…';
+        if (this.waiting?.kind === 'move')
+            return 'Подтвердите перенос выше или напишите, что сделать иначе…';
         if (this.waiting?.kind === 'approval')
             return 'Напишите, что сделать иначе (действие будет отклонено)…';
         if (this.status === 'needs_review')
@@ -56,7 +58,11 @@ ODA({ is: 'microchat-panel',
             case 'running': return this.$pdp?.voiceOn
                 ? 'Живой диалог · говорите или пишите, чтобы перебить ИИ · Esc — остановить'
                 : 'Агент работает · сообщение встанет в очередь · Esc — остановить';
-            case 'waiting': return this.waiting?.kind === 'approval' ? 'Нужно ваше разрешение — выше в ленте' : 'Агент ждёт ответа — выше в ленте';
+            case 'waiting': return this.waiting?.kind === 'approval'
+                ? 'Нужно ваше разрешение — выше в ленте'
+                : this.waiting?.kind === 'move'
+                    ? 'Нужно подтвердить перенос задачи — выше в ленте'
+                    : 'Агент ждёт ответа — выше в ленте';
             case 'stopped': return 'Остановлено';
             case 'error': return 'Работа прервана ошибкой';
             case 'needs_review': return 'После перезапуска результат действия неизвестен — проверьте перед продолжением';

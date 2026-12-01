@@ -662,6 +662,18 @@ class WebSocketEvents {
                 if(item)
                     item.fire(data.type, data);
             } break;
+            case 'task.moved': {
+                WORK.chatEvents ??= new EventTarget();
+                if (data.oldPath || data.path) {
+                    const p = data.oldPath || data.path;
+                    let item = CORE.$item.ITEMS[p];
+                    if (!item)
+                        item = Object.values(CORE.$item.ITEMS).find(i => i.short === p || i.path === p);
+                    if (item)
+                        item.fire('task.moved', data);
+                }
+                WORK.chatEvents.dispatchEvent(new CustomEvent('task.moved', { detail: data }));
+            } break;
             case 'chat:message':
             case 'chat:read': {
                 WORK.chatEvents ??= new EventTarget();

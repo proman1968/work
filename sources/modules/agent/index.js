@@ -74,8 +74,8 @@ export { resetServiceRegistry } from './tools/services.js';
 /** Запасная модель, если ни один слой ai/config.js её не задал. */
 export const DEFAULT_MODEL = '/MODELS/odant/Qwen3.8 27b';
 
-/** Инструменты, которых у субагентов нет: диалог с человеком, план, настройки подключений, плагинов и расписаний. */
-const SUBAGENT_DENY = new Set(['ask_user', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push', 'plugin']);
+/** Инструменты, которых у субагентов нет: диалог с человеком, план, перенос, настройки подключений, плагинов и расписаний. */
+const SUBAGENT_DENY = new Set(['ask_user', 'move_task', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push', 'plugin']);
 
 /** 9.6: исходящие инструменты — вырезаются в режиме «данные не покидают сервер» (private места):
  *  поиск/запросы в интернете, внешние сервисы и MCP, подключения и запросы с их заголовками,
@@ -649,7 +649,7 @@ async function placeBlock(place, session, location, contextPath) {
             const orgName = cone?.[1] || '';
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник подразделения «${label}»${orgName ? ` (организация «${orgName}»)` : ''}, путь ${place.path}. Отвечай и действуй от первого лица этого подразделения.`);
         }
-        else if (pt === '$base') {
+        else if (pt === '$organization') {
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник организации «${label}» (${place.path}). Отвечай и действуй от первого лица этой организации.`);
         }
         else if (pt === '$project') {
@@ -669,6 +669,9 @@ async function placeBlock(place, session, location, contextPath) {
                 ? `подразделение «/${cone.join('/')}» организации «${cone[1]}»`
                 : `организация «${cone[1]}» (/ORGANIZATIONS/${cone[1]})`;
             lines.push(`- Границы контекста: ${scopeDesc}. Движение разрешено только «вниз» (дочерние элементы точки) или «вверх» (учётные модули своей организации /ORGANIZATIONS/${cone[1]}/MODULES и общие данные уровня WORK). Выход «влево-вправо» в другие организации или соседние подразделения запрещён; если данных в этом контексте нет — сообщи, что в данной организации/подразделении их нет.`);
+        }
+        if ((place.path || '/') !== '/') {
+            lines.push('- Перенос задачи: если запрос требует системных действий (ОС, процессы, сеть, ядро WORK, /$server, /MODULES, /USERS, /NODES) или работы в другом подразделении/организации — не выполняй его здесь, вызови `move_task` (для системных — в `/`, для другого узла — в его путь), чтобы перенести задачу с разрешения пользователя и продолжить там.');
         }
     }
     const user = session?.$user;

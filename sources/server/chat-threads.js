@@ -1,6 +1,6 @@
 /**
  * Ядро бесед мессенджера WORK (`chat_threads`, `chat_participants`, `chat_messages`):
- *  - kind = 'twin'  : персональный диалог пользователя с Агентом узла ($server/$base/$project/$structure);
+ *  - kind = 'twin'  : персональный диалог пользователя с Агентом узла ($server/$organization/$project/$structure);
  *                     хранится в work.db организации/проекта (или .data/work.db для корня $server).
  *                     BOSS узла может просматривать взаимодействия пользователей/клиентов с этим Агентом.
  *  - kind = 'dm'    : приватный диалог Человек ↔ Человек (включая диалог со своим $user-двойником);
@@ -16,7 +16,7 @@ import * as WORKPLACES from './access/workplaces.js';
 import { baseDbFile, dataDb, tx } from '../data/db.js';
 import { DEV_MODE } from '../host/config.js';
 
-function notifyChatEvent(uids, payload) {
+export function notifyChatEvent(uids, payload) {
     import('../host/websocket.js')
         .then(m => m.broadcastChatEvent?.(uids, payload))
         .catch(() => {});
@@ -172,7 +172,7 @@ export async function openThread(storage, params = {}) {
         return getThreadWithMeta(db, threadId, uid);
     }
 
-    // kind === 'twin': персональный диалог пользователя с Агентом узла ($server/$base/$project/$structure)
+    // kind === 'twin': персональный диалог пользователя с Агентом узла ($server/$organization/$project/$structure)
     if (!DEV_MODE && params?.session && params.session.$user !== globalThis.WORK) {
         const canSee = await storage.canSee?.(storage, params).catch(() => false);
         const roles = await storage.roles?.(params).catch(() => []);
@@ -536,7 +536,7 @@ export async function unreadSummary(storage, params = {}) {
  * Вычисляемый список контактов («Люди») для левого навигатора (Q18):
  *  - свой $user закреплён первым;
  *  - BOSS WORK (или DEV_MODE) видит всех /USERS;
- *  - обычный пользователь видит коллег из общих $base/$project и внешних клиентов/собеседников.
+ *  - обычный пользователь видит коллег из общих $organization/$project и внешних клиентов/собеседников.
  */
 export async function visibleContacts(storage, params = {}) {
     const uid = resolveActorUid(storage, params);
@@ -571,7 +571,7 @@ export async function visibleContacts(storage, params = {}) {
             visibleIds.add(id);
     }
     else if (uid) {
-        // Ищем коллег по всем $base и $project, где участвует текущий пользователь
+        // Ищем коллег по всем $organization и $project, где участвует текущий пользователь
         const collectFromContainer = async (domainPath) => {
             const dom = await globalThis.WORK?.get_item?.(domainPath).catch(() => null);
             const containers = dom ? ((await dom.items) || []).filter(c => c && c.id && c.id[0] !== '$') : [];
@@ -701,4 +701,15 @@ export async function resolveApproval(storage, params = {}) {
         message: updated,
     });
     return { ok: true, message: updated };
+}
+
+/** Удалить сообщения беседы, привязанные к перенесённой задаче (`task_path`). */
+export async function deleteTaskMessages(storage, taskPath) {
+    const raw = String(taskPath || '').trim();
+    if (!storage || !raw)
+        return { ok: true, deleted: 0 };
+    const norm = REFS.normPath(raw);
+    const db = await dbForThreadStorage(storage, storage?.type === '$user' ? 'dm' : 'twin');
+    const res = db.prepare('DELETE FROM chat_messages WHERE task_path = ? OR task_path = ?').run(raw, norm);
+    return { ok: true, deleted: Number(res?.changes) || 0 };
 }

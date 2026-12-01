@@ -395,6 +395,15 @@ ODA({ is: 'microchat-tool',
 
         <div class="answer" ~if="answerText">↳ {{answerText}}</div>
 
+        <div class="ask" ~if="isMove">
+            <div class="q">Перенести задачу в «{{moveInfo.targetLabel}}» и продолжить?</div>
+            <div class="why" ~if="moveInfo.reason">{{moveInfo.targetPath}} — {{moveInfo.reason}}</div>
+            <div class="btns">
+                <oda-button hide-icon accent-invert label="Перенести и продолжить" @tap="approve(true)"></oda-button>
+                <oda-button hide-icon class="ghost danger" label="Отмена" @tap="approve(false)"></oda-button>
+            </div>
+        </div>
+
         <div class="ask" ~if="isApproval">
             <div class="q">Разрешить «{{meta.label}}»{{target ? ': ' + target : ''}}?</div>
             <div class="why" ~if="data?.reason">{{data.reason}}</div>
@@ -518,6 +527,14 @@ ODA({ is: 'microchat-tool',
     },
     get duration() { return fmtDuration(this.data?.durationMs); },
     get isApproval() { return this.data?.status === 'approval'; },
+    get isMove() { return this.data?.status === 'waiting' && (!!this.data?.moveRequest || this.data?.name === 'move_task'); },
+    get moveInfo() {
+        const mr = this.data?.moveRequest || {};
+        const targetPath = String(mr.targetPath || this.data?.args?.target_path || '/');
+        const targetLabel = String(mr.targetLabel || (targetPath === '/' ? 'WORK' : targetPath.split('/').pop()) || 'WORK');
+        const reason = String(mr.reason || this.data?.args?.reason || '');
+        return { targetPath, targetLabel, reason };
+    },
     get isQuestion() { return this.data?.status === 'waiting' && this.data?.name === 'ask_user'; },
     get isConnect() { return this.data?.status === 'waiting' && this.data?.name === 'connect_service' && !!this.data?.connect; },
     get isPage() { return !!this.data?.page?.url; },

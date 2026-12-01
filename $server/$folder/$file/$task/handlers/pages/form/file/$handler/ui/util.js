@@ -22,6 +22,7 @@ export const TOOL_META = {
     web_fetch: { label: 'Страница', icon: 'carbon:link' },
     todo_write: { label: 'План', icon: 'carbon:list-checked' },
     ask_user: { label: 'Вопрос', icon: 'carbon:help' },
+    move_task: { label: 'Перенос задачи', icon: 'carbon:move' },
     task: { label: 'Субагент', icon: 'carbon:bot' },
     agent_start: { label: 'Продолжимый агент', icon: 'carbon:bot' },
     agent_status: { label: 'Статус агента', icon: 'carbon:task' },

@@ -17,6 +17,7 @@
  * События в UI (session.send): chat.start / chat.done (занятость), task.state { status },
  * task.delta { item, field, token } (стрим), { path } — файл изменился (перечитать).
  */
+import fsp from 'node:fs/promises';
 import { log } from './log.js';
 import { runLoop, maybeCompact } from './loop.js';
 import { createEnv, shouldEnforceAgentLicense } from './index.js';
@@ -24,6 +25,10 @@ import { assertAgentSystemLicensed } from '../license/index.js';
 import { genId } from './util.js';
 import { collectUndo, applyUndo } from './undo.js';
 import { getItem, callAs, writeFile } from './tools/work.js';
+import { resolveTargetPlace, checkTargetMoveAccess } from './scope.js';
+import * as LOGS from '../../server/logs.js';
+import * as CHAT from '../../server/chat-threads.js';
+import * as REFS from '../../server/access/refs.js';
 
 const RUNS = new Map();
 const MODES = ['auto', 'ask', 'plan'];
@@ -201,6 +206,8 @@ export const PUSH_BODY_MAX = 180;
 /** Состояние задачи словами для тела уведомления. */
 function pushStateText(kind, detail) {
     if (kind === 'waiting') {
+        if (detail.waitingKind === 'move')
+            return 'Нужен перенос задачи';
         if (detail.waitingKind === 'approval')
             return 'Нужно ваше разрешение';
         if (detail.waitingKind === 'question')
@@ -363,7 +370,17 @@ function makeHost(s, session) {
         /** Состав контекста последнего хода (оценка): лимит модели, system, схемы инструментов, диалог. */
         noteContext: c => { body.context = { ...c, time: Date.now() }; },
         wait: req => {
-            body.waiting = { kind: req.kind, item: req.item, call: req.call };
+            body.waiting = {
+                kind: req.kind,
+                item: req.item,
+                call: req.call,
+                ...(req.kind === 'move' ? {
+                    targetPath: req.targetPath,
+                    targetLabel: req.targetLabel,
+                    targetRole: req.targetRole,
+                    reason: req.reason,
+                } : {}),
+            };
             setStatus(s, session, 'waiting');
             send(s, session, { type: 'chat.done' });
             const p = new Promise(resolve => s.waiters.set(req.call, resolve));
@@ -371,12 +388,13 @@ function makeHost(s, session) {
             const hit = findCall(body.items, req.call)?.entry;
             // 9.7: разрешение — с кнопками «Разрешить/Отклонить» в уведомлении (reason — что именно)
             pushNotify(s, session, 'waiting', req.kind === 'question' ? req.question
-                : req.kind === 'connect' ? 'подключить ' + (hit?.connect?.label || hit?.connect?.provider || 'сервис')
-                    : 'разрешить: ' + (req.reason || req.tool || ''),
+                : req.kind === 'move' ? ('перенести в ' + (req.targetLabel || req.targetPath || 'WORK'))
+                    : req.kind === 'connect' ? 'подключить ' + (hit?.connect?.label || hit?.connect?.provider || 'сервис')
+                        : 'разрешить: ' + (req.reason || req.tool || ''),
                 { waitingKind: req.kind, call: req.call, reason: req.reason || req.tool || '' });
             return p.then(res => {
                 delete body.waiting;
-                if (!s.controller?.signal.aborted) {
+                if (!s.controller?.signal.aborted && !s.movedAway) {
                     setStatus(s, session, 'running');
                     send(s, session, { type: 'chat.start' });
                 }
@@ -481,6 +499,7 @@ async function assertTaskOwner(file, params) {
 /** Запуск петли (фоном). Возвращает сразу; ход работы — событиями и сохранениями. */
 function start(s, session, file, licenseOpts = {}) {
     const body = s.body;
+    s.movedAway = false;
     s.controller = new AbortController();
     s.startedAt = Date.now();
     setStatus(s, session, 'running');
@@ -489,6 +508,7 @@ function start(s, session, file, licenseOpts = {}) {
     s.running = (async () => {
         let restart;
         let aborted;
+        let movedAway = false;
         try {
             if (shouldEnforceAgentLicense(licenseOpts)) {
                 assertAgentSystemLicensed({ license: licenseOpts.license, systemDir: licenseOpts.systemDir });
@@ -518,7 +538,7 @@ function start(s, session, file, licenseOpts = {}) {
                 effort: body.effort || def?.meta.effort,
                 maxTurns: Number(def?.meta.maxTurns || env.config.maxTurns) || undefined,
             });
-            body.status = res.status === 'done' ? 'idle' : res.status;
+            body.status = (res.status === 'done' || res.status === 'moved') ? 'idle' : res.status;
         }
         catch (e) {
             if (!e?.reported)
@@ -526,6 +546,7 @@ function start(s, session, file, licenseOpts = {}) {
             body.status = 'error';
         }
         finally {
+            movedAway = !!s.movedAway;
             s.body = body;
             delete body.waiting;
             s.waiters.clear();
@@ -533,18 +554,27 @@ function start(s, session, file, licenseOpts = {}) {
             s.interrupted = false;
             aborted = !!s.controller?.signal.aborted && !wasInterrupted;
             s.controller = null;
-            // реплики, пришедшие под конец (или при стопе/перебивании), не теряются: в ленту; без стопа (или при перебивании) — новый прогон
-            const rest = body.queue || [];
-            delete body.queue;
-            for (const u of rest) {
-                if (u.voice)
-                    body.voice = true;
-                body.items.push({ ...u, queued: undefined });
+            if (movedAway) {
+                delete body.queue;
+                s.running = null;
+                RUNS.delete(s.key);
             }
-            restart = rest.length > 0 && !aborted && body.status !== 'error';
-            await save(s, session);
-            s.running = null;
+            else {
+                // реплики, пришедшие под конец (или при стопе/перебивании), не теряются: в ленту; без стопа (или при перебивании) — новый прогон
+                const rest = body.queue || [];
+                delete body.queue;
+                for (const u of rest) {
+                    if (u.voice)
+                        body.voice = true;
+                    body.items.push({ ...u, queued: undefined });
+                }
+                restart = rest.length > 0 && !aborted && body.status !== 'error';
+                await save(s, session);
+                s.running = null;
+            }
         }
+        if (movedAway)
+            return;
         if (restart) {
             start(s, session, file);
             return;
@@ -594,6 +624,7 @@ function applyOffline(body, reply) {
     }
     else {
         entry.status = 'denied';
+        delete entry.moveRequest;
         delete entry.approvalScope;
         delete entry.approvalLabel;
         delete entry.alwaysLabel;
@@ -791,6 +822,301 @@ function normAttachments(list) {
     return arr.map(a => typeof a === 'string' ? { path: a, name: a.split('/').pop() } : a).filter(a => a?.path);
 }
 
+/**
+ * Определить, является ли перенос на текущем шаге первым шагом задачи (move)
+ * или сменой темы в уже работавшей задаче (fork).
+ */
+export function isFirstTurnOfTask(body) {
+    const items = Array.isArray(body?.items) ? body.items : [];
+    let lastUserIdx = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i]?.type === 'user') {
+            lastUserIdx = i;
+            break;
+        }
+    }
+    if (lastUserIdx <= 0)
+        return true;
+    for (let i = 0; i < lastUserIdx; i++) {
+        const it = items[i];
+        if (!it)
+            continue;
+        if (it.type === 'user' || it.type === 'summary')
+            return false;
+        if (it.type === 'assistant' && (String(it.content || '').trim() || (it.tools || []).some(t => t.status === 'ok')))
+            return false;
+    }
+    return true;
+}
+
+function buildForkSummary(body, targetPath, oldPath) {
+    const items = Array.isArray(body?.items) ? body.items : [];
+    const lines = [`Контекст: продолжение диалога из задачи ${oldPath}.`];
+    // При переносе в корень WORK (/) даём краткую выжимку предыдущего шага; при межотдельском переносе — только нейтральную ссылку
+    if (targetPath === '/') {
+        let lastUser = '';
+        let lastAsst = '';
+        for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i];
+            if (!lastAsst && it?.type === 'assistant' && !it.error && String(it.content || '').trim())
+                lastAsst = String(it.content).replace(/\s+/g, ' ').trim().slice(0, 220);
+            if (!lastUser && it?.type === 'user' && String(it.content || '').trim() && i < items.length - 1) {
+                lastUser = String(it.content).replace(/\s+/g, ' ').trim().slice(0, 160);
+                break;
+            }
+        }
+        if (lastUser)
+            lines.push(`Предыдущий запрос: «${lastUser}»`);
+        if (lastAsst)
+            lines.push(`Предыдущий результат: «${lastAsst}»`);
+    }
+    return lines.join('\n');
+}
+
+async function copyTaskAttachments(attachments, targetTaskItem, newTaskPath, session, { deleteSource = false } = {}) {
+    if (!Array.isArray(attachments) || !attachments.length || !targetTaskItem?.save_file)
+        return attachments || [];
+    const moved = [];
+    for (const att of attachments) {
+        if (!att?.path)
+            continue;
+        try {
+            let src = await globalThis.WORK?.get_item?.(att.path);
+            if (Array.isArray(src))
+                src = src[src.length - 1] || null;
+            if (!src) {
+                moved.push(att);
+                continue;
+            }
+            let buf = null;
+            if (src.real_dir)
+                buf = await fsp.readFile(src.real_dir).catch(() => null);
+            if (!buf && typeof src.load === 'function') {
+                const raw = await src.load({ session });
+                buf = Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw ?? ''), 'utf-8');
+            }
+            if (!buf) {
+                moved.push(att);
+                continue;
+            }
+            const name = String(att.name || att.path.split('/').pop() || 'file');
+            const fLog = await targetTaskItem.save_file({
+                filename: name,
+                post: buf,
+                encoding: 'binary',
+                ignore_save_logs: true,
+                mainContext: newTaskPath,
+                session,
+            });
+            const rawNew = fLog?.logFullPath || (typeof fLog?.path?.then === 'function' ? await fLog.path : fLog?.path) || '';
+            const newPath = rawNew ? (rawNew.startsWith('/') ? rawNew : '/' + rawNew) : att.path;
+            moved.push({ ...att, path: newPath, name });
+            if (deleteSource && src.real_dir) {
+                await fsp.rm(src.real_dir, { force: true }).catch(() => {});
+                src.parent?.reset?.();
+                await REFS.removeTarget(att.path).catch(() => {});
+            }
+        }
+        catch (e) {
+            log.debug('task.moveAttachment', e);
+            moved.push(att);
+        }
+    }
+    return moved;
+}
+
+/**
+ * Выполнить перенос (1-й шаг) или ответвление (2-й+ шаг) задачи в целевой узел и продолжить её там.
+ */
+export async function performTaskMove({ file, s, body, session, waiting }) {
+    const resolved = await resolveTargetPlace(waiting?.targetPath || '/');
+    const access = await checkTargetMoveAccess(resolved.node, session, {
+        needAdmin: resolved.path === '/',
+        needBoss: waiting?.targetRole === 'BOSS',
+    });
+    if (!access.allowed)
+        throw new Error(access.reason || 'Недостаточно прав для переноса в целевой узел');
+
+    const targetPlace = resolved.node;
+    const targetRole = access.targetRole || 'USER';
+    const uid = String(session?.uid || taskOwnerUid(file) || 'system');
+    const oldPath = file.path;
+    const oldOwner = file.$class || file.$owner || file.$parent || null;
+    const mode = isFirstTurnOfTask(body) ? 'move' : 'fork';
+    const safeName = String(body.name || body.title || 'task')
+        .replace(/[<>:"/\\|?*\n\r]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 90) || 'task';
+
+    let nextItems = [];
+    let moveAttachmentsList = [];
+    if (mode === 'move') {
+        nextItems = JSON.parse(JSON.stringify(body.items || []));
+        // Закрываем ожидающий вызов сообщением о переносе, чтобы модель продолжила выполнение в новом узле
+        const hit = waiting?.call ? findCall(nextItems, waiting.call) : null;
+        if (hit?.entry) {
+            delete hit.entry.moveRequest;
+            hit.entry.status = 'ok';
+            hit.entry.durationMs = 0;
+            hit.entry.result = `Задача перенесена в узел «${resolved.label}» (${resolved.path}). Теперь ты работаешь в целевом узле — выполни исходный запрос здесь.`;
+        }
+    }
+    else {
+        // Ответвление: берём последний user turn (с его вложениями) + краткую выжимку контекста
+        const origItems = body.items || [];
+        let lastUser = null;
+        for (let i = origItems.length - 1; i >= 0; i--) {
+            if (origItems[i]?.type === 'user') {
+                lastUser = origItems[i];
+                break;
+            }
+        }
+        const summary = buildForkSummary(body, resolved.path, oldPath);
+        const userText = String(lastUser?.content || '').trim();
+        const combinedPrompt = [summary, userText].filter(Boolean).join('\n\n');
+        moveAttachmentsList = Array.isArray(lastUser?.attachments) ? lastUser.attachments : [];
+        nextItems = [{
+            id: genId(),
+            type: 'user',
+            time: Date.now(),
+            content: combinedPrompt,
+            ...(lastUser?.voice ? { voice: true } : {}),
+            ...(moveAttachmentsList.length ? { attachments: JSON.parse(JSON.stringify(moveAttachmentsList)) } : {}),
+        }];
+    }
+
+    const newBody = {
+        type: 'task',
+        version: 2,
+        name: safeName,
+        ...(body.title ? { title: body.title } : {}),
+        created: mode === 'move' ? (body.created || Date.now()) : Date.now(),
+        updated: Date.now(),
+        ...(body.model ? { model: body.model } : {}),
+        ...(body.effort ? { effort: body.effort } : {}),
+        mode: body.mode || 'auto',
+        role: targetRole,
+        contextPath: resolved.path,
+        ...(body.tz ? { tz: body.tz } : {}),
+        ...(body.location ? { location: body.location } : {}),
+        ...(body.voice ? { voice: true } : {}),
+        status: 'idle',
+        items: nextItems,
+        todos: mode === 'move' ? (body.todos || []) : [],
+        allowed: mode === 'move' ? (body.allowed || []) : [],
+        results: [],
+    };
+
+    const saveLog = await targetPlace.save_file({
+        filename: safeName + '.task',
+        post: JSON.stringify(newBody, null, 2),
+        role: targetRole,
+        skip_file_handler: true,
+        session,
+        sender: uid,
+        encoding: 'utf-8',
+    });
+    const rawNewPath = saveLog?.logFullPath || (typeof saveLog?.path?.then === 'function' ? await saveLog.path : saveLog?.path) || '';
+    const newPath = rawNewPath ? (rawNewPath.startsWith('/') ? rawNewPath : '/' + rawNewPath) : '';
+    if (!newPath)
+        throw new Error('Не удалось создать задачу в целевом узле ' + resolved.path);
+
+    let newTaskItem = await globalThis.WORK.get_item(newPath);
+    if (Array.isArray(newTaskItem))
+        newTaskItem = newTaskItem[newTaskItem.length - 1] || null;
+    if (!newTaskItem)
+        throw new Error('Перенесённая задача не найдена по пути ' + newPath);
+
+    // Перенос / копирование вложений
+    const newState = stateOf(newTaskItem);
+    newState.body = normalizeBody(newBody);
+    const includePaths = [];
+    if (mode === 'move') {
+        for (const it of newState.body.items) {
+            if (it?.type === 'user' && Array.isArray(it.attachments) && it.attachments.length) {
+                it.attachments = await copyTaskAttachments(it.attachments, newTaskItem, newPath, session, { deleteSource: true });
+                for (const a of it.attachments)
+                    if (a?.path) includePaths.push(a.path);
+            }
+        }
+    }
+    else if (moveAttachmentsList.length) {
+        const copied = await copyTaskAttachments(moveAttachmentsList, newTaskItem, newPath, session, { deleteSource: false });
+        if (newState.body.items[0])
+            newState.body.items[0].attachments = copied;
+        for (const a of copied)
+            if (a?.path) includePaths.push(a.path);
+    }
+    await save(newState, session);
+    if (includePaths.length && typeof targetPlace.append_log_includes === 'function')
+        await targetPlace.append_log_includes({ entryPath: newPath, includePaths, session }).catch(() => {});
+
+    // Регистрация сообщения в twin-чате целевого узла (как в chat.js)
+    if (typeof CHAT.sendMessage === 'function') {
+        const firstPromptText = String((newState.body.items.find(i => i?.type === 'user')?.content) || safeName);
+        await CHAT.sendMessage(targetPlace, {
+            uid,
+            kind: targetPlace.type === '$user' ? 'dm' : 'twin',
+            ...(targetPlace.type === '$user' ? { peerId: targetPlace.id } : {}),
+            message: firstPromptText,
+            taskPath: newPath,
+            session,
+        }).catch(() => {});
+    }
+
+    if (mode === 'move') {
+        s.movedAway = true;
+        delete body.waiting;
+        // Полная очистка исходной задачи из исходного узла
+        if (file.real_dir)
+            await fsp.rm(file.real_dir, { force: true }).catch(() => {});
+        file.parent?.reset?.();
+        if (oldOwner) {
+            await LOGS.deleteLogEntry(oldOwner, { path: oldPath }).catch(() => {});
+            await CHAT.deleteTaskMessages(oldOwner, oldPath).catch(() => {});
+            oldOwner.reset?.();
+        }
+        await REFS.removeTarget(oldPath).catch(() => {});
+        await REFS.removeEntry(oldPath).catch(() => {});
+    }
+    else {
+        // В исходной задаче закрываем перенесённый шаг ссылкой на новую задачу
+        const hit = waiting?.call ? findCall(body.items, waiting.call) : null;
+        if (hit?.entry) {
+            delete hit.entry.moveRequest;
+            hit.entry.status = 'ok';
+            hit.entry.durationMs = 0;
+            hit.entry.result = `Продолжено в новой задаче в «${resolved.label}»: ${newPath}`;
+        }
+        delete body.waiting;
+        body.items.push({
+            id: genId(),
+            type: 'assistant',
+            time: Date.now(),
+            content: `Запрос перенесён в новую задачу в «${resolved.label}»: ${newPath}`,
+        });
+        body.status = 'idle';
+        await save(s, session);
+    }
+
+    // Запускаем выполнение в целевом узле
+    start(newState, session, newTaskItem);
+
+    const moved = {
+        mode,
+        oldPath,
+        newPath,
+        targetNodePath: resolved.path,
+        targetLabel: resolved.label,
+        targetRole,
+    };
+    session?.send?.({ type: 'task.moved', path: oldPath, ...moved });
+    if (uid && uid !== 'system')
+        CHAT.notifyChatEvent([uid], { type: 'task.moved', path: oldPath, ...moved });
+    return moved;
+}
+
 /** Подтверждение вызова / ответ формой. { call, accept, always, content, values }
  * @param {any} file  элемент .task
  * @param {{ [key: string]: any }} params
@@ -808,6 +1134,15 @@ export async function approve(file, params = {}) {
         content: p.content,
         values: p.values && typeof p.values === 'object' ? p.values : undefined,
     };
+    if (body.waiting?.kind === 'move' && reply.accept) {
+        const moved = await performTaskMove({ file, s, body, session: p.session, waiting: body.waiting });
+        if (call && s.waiters.has(call)) {
+            const resolve = s.waiters.get(call);
+            s.waiters.delete(call);
+            resolve({ accept: true, moved });
+        }
+        return { ok: true, moved };
+    }
     if (call && s.waiters.has(call)) {
         const resolve = s.waiters.get(call);
         s.waiters.delete(call);

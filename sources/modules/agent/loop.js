@@ -24,6 +24,14 @@
 import { log } from './log.js';
 import { genId, clip, estimateTokens, resultText, StopError, throwIfStopped } from './util.js';
 import { decide, resolveApprovalScope } from './permissions.js';
+import { checkOutOfScopeForMove, MOVE_EXEMPT_TOOLS } from './scope.js';
+
+export class MovedError extends Error {
+    constructor(moved) {
+        super('task_moved');
+        this.moved = moved;
+    }
+}
 import { newNonce, wrapUntrusted, taintSources, untrustedNames } from './taint.js';
 import { runPreTool, runAppend, runNotify } from './hooks.js';
 import { costOf, recordUsage, budgetExceeded } from './cost.js';
@@ -305,6 +313,8 @@ async function runLoopCore(opts) {
         }
     }
     catch (e) {
+        if (e instanceof MovedError)
+            return { status: 'moved', moved: e.moved };
         if (e instanceof StopError || host.signal?.aborted) {
             markInterrupted(items, 'interrupted');
             await host.save();
@@ -722,6 +732,61 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         }
         if (pre.verdict === 'ask' && !preapproved)
             hookAsk = pre;
+    }
+    // Проверка границ контекста (Q2, Q3, Q6, Q9): системные и неместные действия перехватываются ДО выполнения
+    if (!MOVE_EXEMPT_TOOLS.has(tool.name) && ctx.place) {
+        const scopeHit = await checkOutOfScopeForMove(tool, entry.args || {}, ctx);
+        if (scopeHit) {
+            if (ctx.depth > 0) {
+                entry.status = 'denied';
+                entry.error = `${scopeHit.reason} Субагент не может переносить родительскую задачу — верни это ограничение в отчёт.`;
+                await host.save();
+                await noteAudit(tool, entry, ctx, 'deny', 'scope_subagent', { reason: clip(entry.error, 300) });
+                return;
+            }
+            if (!scopeHit.allowed) {
+                entry.status = 'denied';
+                entry.error = (scopeHit.denyReason || scopeHit.reason) + ' Используй escalate, чтобы запросить права у руководителя (BOSS).';
+                await host.save();
+                await noteAudit(tool, entry, ctx, 'deny', 'scope_access', { reason: clip(entry.error, 300) });
+                return;
+            }
+            if (typeof host.wait !== 'function') {
+                entry.status = 'denied';
+                entry.error = `${scopeHit.reason} В автономном запуске перенос недоступен — выполни действие из узла ${scopeHit.targetPath}.`;
+                await host.save();
+                await noteAudit(tool, entry, ctx, 'deny', 'scope_headless', { reason: clip(entry.error, 300) });
+                return;
+            }
+            entry.status = 'waiting';
+            entry.moveRequest = {
+                targetPath: scopeHit.targetPath,
+                targetLabel: scopeHit.targetLabel,
+                targetRole: scopeHit.targetRole,
+                reason: scopeHit.reason,
+            };
+            await host.save();
+            const moveRes = await host.wait({
+                kind: 'move',
+                item: it.id,
+                call: entry.id,
+                targetPath: scopeHit.targetPath,
+                targetLabel: scopeHit.targetLabel,
+                targetRole: scopeHit.targetRole,
+                reason: scopeHit.reason,
+            }) || {};
+            throwIfStopped(host.signal);
+            delete entry.moveRequest;
+            if (!moveRes.accept) {
+                entry.status = 'denied';
+                entry.answer = moveRes.content ? String(moveRes.content) : 'Перенос отклонён пользователем';
+                await host.save();
+                await noteAudit(tool, entry, ctx, 'ask', 'denied_move', { reason: clip(scopeHit.reason, 300) });
+                return;
+            }
+            if (moveRes.moved)
+                throw new MovedError(moveRes.moved);
+        }
     }
     /** @type {Verdict} */
     let decision = preapproved ? { verdict: 'allow' } : await decide(tool, entry.args || {}, ctx);

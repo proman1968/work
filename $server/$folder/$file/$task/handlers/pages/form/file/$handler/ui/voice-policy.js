@@ -281,15 +281,19 @@ export function attentionText(tool, kind) {
         const target = q(tool?.target, 80);
         return 'Нужно ваше разрешение: ' + what + (target ? ', ' + target : '') + '. Подтвердите на экране.';
     }
+    if (kind === 'move') {
+        const target = q(tool?.moveRequest?.targetLabel || tool?.moveRequest?.targetPath || tool?.args?.target_path || 'WORK', 80);
+        return 'Нужно перенести задачу в ' + target + ' и продолжить там. Подтвердите на экране.';
+    }
     return 'Нужно ваше действие на экране.';
 }
 
-/** Что агент ждёт от человека сейчас: 'question' | 'approval' | 'connect' | '' (нет ожидания). */
+/** Что агент ждёт от человека сейчас: 'question' | 'approval' | 'move' | 'connect' | '' (нет ожидания). */
 export function waitingKind(data) {
     if (data?.status !== 'waiting')
         return '';
     const k = data?.waiting?.kind;
-    return k === 'question' ? 'question' : k === 'approval' ? 'approval' : k ? 'connect' : 'approval';
+    return k === 'question' ? 'question' : k === 'approval' ? 'approval' : k === 'move' ? 'move' : k ? 'connect' : 'approval';
 }
 
 /**
