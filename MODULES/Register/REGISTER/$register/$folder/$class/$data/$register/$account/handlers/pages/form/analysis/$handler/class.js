@@ -1,8 +1,14 @@
-/** Мета хендлера form/analysis (Экран 2 ODANT: Анализ счёта). Визуалка — analysis.js. */
+/**
+ * form/analysis — Экран 2 ODANT: Анализ счёта в разрезе аналитик (`db_sheet`).
+ */
+import postingsMod from '../../postings/$handler/class.js';
+const postingsProto = postingsMod?.component || {};
+const proto = Object.defineProperties({}, Object.getOwnPropertyDescriptors(postingsProto));
+proto.mode = 'analysis';
 export default {
-    icon: 'odant:grid',
-    label: 'Анализ',
-    service: true,
-    isService: true,
-    order: 2,
-}
+  icon: 'odant:grid',
+  label: 'Анализ',
+  service: true,
+  order: 2,
+  component: proto
+};

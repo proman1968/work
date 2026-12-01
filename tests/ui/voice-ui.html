@@ -343,7 +343,7 @@ await test('save_file: ошибка сервера отклоняет проми
 });
 
 await test('модули формы задачи, чата и Консультанта поддерживают голосовой диалог с перебиванием', async () => {
-    const file = (await import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/file.js')).default;
+    const file = (await import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/class.js')).default.component;
     assert(typeof file.toggleVoice === 'function' && typeof file._bindItem === 'function', 'шелл задачи');
     const task = await import('/$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js');
     eq(task.taskKeyOf('/a/2026-10-08/5.U.task'), '5.U.task');

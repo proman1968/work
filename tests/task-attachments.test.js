@@ -38,7 +38,7 @@ it('общий чат передаёт имя исходного файла от
     const defs = [];
     globalThis.ODA = def => { defs.push(def); return def; };
     try {
-        await import('../$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js');
+        await import('../$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js');
         const chat = defs.find(d => d.is === 'oda-chat');
         assert.ok(chat);
         const file = new File(['xlsx'], 'себестоимость июнь.xlsx');

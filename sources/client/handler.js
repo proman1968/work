@@ -1,14 +1,27 @@
 import { $class } from './class.js';
 
+/** Детерминированный короткий хэш пути хендлера для уникального имени custom element по слою. */
+function hashPath(str) {
+    let h = 2166136261;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+}
+
+function makeViewTag(id, pathStr) {
+    const slug = String(id || 'view').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'view';
+    return `work-v-${slug}-${hashPath(pathStr)}`;
+}
+
 export class $handler extends $class{
     get size(){
         return 0;
     }
     get service(){
-        return Boolean(this.DATA?.service || this.DATA?.isService);
-    }
-    get isService(){
-        return Boolean(this.DATA?.isService || this.DATA?.service);
+        return Boolean(this.DATA?.service);
     }
     get isButton(){
         return Boolean(this.DATA?.isButton);
@@ -22,8 +35,17 @@ export class $handler extends $class{
     get allowTools(){
         return this.DATA?.allowTools !== false;
     }
-    get hiddenInViewList(){
-        return Boolean(this.DATA?.hiddenInViewList);
+    get enabled(){
+        return this.DATA?.enabled !== false;
+    }
+    get hidden(){
+        return Boolean(this.DATA?.hidden);
+    }
+    get default(){
+        return Boolean(this.DATA?.default);
+    }
+    get layout(){
+        return this.DATA?.layout || '';
     }
     get order(){
         return this.DATA?.order ?? 99;
@@ -34,6 +56,9 @@ export class $handler extends $class{
     get tag(){
         return this.DATA?.tag || '';
     }
+    get isModuleSelf(){
+        return Boolean(this.DATA?.isModuleSelf);
+    }
     get usable(){
         return this.DATA?.usable;
     }
@@ -41,49 +66,60 @@ export class $handler extends $class{
         return this.DATA?.allowUse;
     }
     async import(path, is){
-        path = (this.path || this.short) + '/~/' + (path || this.id);
+        path = (this.path || this.short) + '/~/' + (path || 'class.js');
         if(!path.endsWith('.js'))
-            path += '.js'
+            path += '.js';
         const module = await import(path);
-        const rawProto = module?.default;
-        if (!rawProto || typeof rawProto !== 'object')
-            return rawProto;
-        const want = is || rawProto.is || ('item-' + this.id);
-        // Всегда клонируем экспорт ES-модуля с сохранением дескрипторов (геттеры/сеттеры),
-        // чтобы регистрация в WORK/ODA не мутировала общий кэшированный объект module.default.
-        const prototype = Object.defineProperties(
-            Object.create(Object.getPrototypeOf(rawProto)),
-            Object.getOwnPropertyDescriptors(rawProto)
-        );
-        if (Array.isArray(rawProto.extends))
-            prototype.extends = [...rawProto.extends];
-        if (Array.isArray(rawProto.imports))
-            prototype.imports = [...rawProto.imports];
-        prototype.is = want;
-        await WORK(prototype);
-        return await prototype;
-    }
-    /** Визуалка: `{id}.js` в метапапке, иначе class.js. `is` — тег страницы (pages-explorer), иначе item-{id}. */
-    async importView(is) {
-        try {
-            return await this.import(this.id, is);
-        } catch {
-            return await this.import('class.js', is);
+        const rawExport = module?.default;
+        if (!rawExport || typeof rawExport !== 'object')
+            return rawExport;
+        // Единая точка входа class.js: визуальный компонент лежит в поле `component`
+        // (строка с именем тега или объект ODA-компонента). Если `component` отсутствует,
+        // это декларативный хендлер-контейнер (например form/system с дочерними суб-представлениями).
+        const comp = rawExport.component;
+        if (typeof comp === 'string' && comp) {
+            await ODA.waitReg?.(comp);
+            return { is: comp };
         }
+        if (!comp || typeof comp !== 'object')
+            return null;
+        const rawPath = this.path || this.short || this.id;
+        const want = is || comp.is || rawExport.tag || makeViewTag(this.id, rawPath);
+        // Клонируем описание компонента с сохранением дескрипторов (геттеры/сеттеры),
+        // чтобы регистрация в WORK/ODA не мутировала кэшированный ES-модуль.
+        const prototype = Object.defineProperties(
+            Object.create(Object.getPrototypeOf(comp)),
+            Object.getOwnPropertyDescriptors(comp)
+        );
+        if (Array.isArray(comp.extends))
+            prototype.extends = [...comp.extends];
+        if (Array.isArray(comp.imports))
+            prototype.imports = [...comp.imports];
+        prototype.is = want;
+        if (!customElements.get(want))
+            await WORK(prototype);
+        await ODA.waitReg?.(want);
+        return prototype;
+    }
+    /** Визуальный компонент представления — всегда из class.js (поле component). */
+    async importView(is) {
+        return await this.import('class.js', is);
     }
     async execute(...params) {
         const rawPath = String(this.path || this.short || '');
-        const formViewMatch = rawPath.match(/\/handlers\/pages\/form(?:\/([^/$]+))?/);
+        const formViewMatch = rawPath.match(/\/handlers\/pages\/form(?:\/(.+?))?(?:\/\$handler)?$/);
         if (formViewMatch && window.execute) {
-            const viewId = formViewMatch[1] || (this.id && this.id !== 'form' ? this.id : '');
+            const viewPath = formViewMatch[1]
+                ? formViewMatch[1].split('/').filter(s => s && s[0] !== '$').join('/')
+                : (this.id && this.id !== 'form' ? this.id : '');
             const rawSelf = this[R]?.target || this;
             const hasOwnCtx = Object.prototype.hasOwnProperty.call(rawSelf, '$context') || Object.prototype.hasOwnProperty.call(this, '$context');
             const ctx = hasOwnCtx ? await this.$context : null;
             if (ctx && ctx.type !== '$handler') {
-                window.execute(ctx, viewId ? { view: viewId } : undefined);
+                window.execute(ctx, viewPath ? { view: viewPath } : undefined);
                 return;
             }
-            window.execute(this, viewId ? { view: viewId } : undefined);
+            window.execute(this, viewPath ? { view: viewPath } : undefined);
             return;
         }
 

@@ -193,7 +193,7 @@ await test('oda-tabs: шеврон ▾ открывает список откр�
 });
 
 await test('work-form: кнопка #classTreeToggleBtn видна и #formTabsBar на фоне --main-color', async () => {
-    const formUrl = '/$server/$folder/handlers/pages/form/$handler/form.js';
+    const formUrl = '/$server/$folder/handlers/pages/form/$handler/class.js';
     const formMod = await import(formUrl);
     await ODA.waitReg('work-form');
     const wf = document.createElement('work-form');

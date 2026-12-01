@@ -195,9 +195,9 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
             assert.ok(!pageIds.includes('agents'), 'незаказанного хендлера agents в pages быть не должно');
             const formNode = (pagesNode.items || []).find(i => i.id === 'form');
             assert.equal(formNode?.type, '$handler', 'pages/form должен быть $handler, а не $folder');
-            assert.equal(formNode?.label, 'VIEWS', 'pages/form должен иметь label VIEWS');
+            assert.equal(formNode?.label, 'Формы', 'pages/form должен иметь label Формы');
             const formChildIds = (formNode?.items || []).map(i => i.id);
-            assert.ok(formChildIds.includes('system'), 'в контекстном меню WORK внутри VIEWS должно быть представление system');
+            assert.ok(formChildIds.includes('system'), 'в контекстном меню WORK внутри Форм должно быть представление system');
 
             const baseBossViews = await viewsOf(baseItem, 'BOSS');
             const baseUserViews = await viewsOf(baseItem, 'USER');

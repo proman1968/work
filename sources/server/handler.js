@@ -61,17 +61,19 @@ export class $handler extends $class {
         return true;
     }
     async allowAccess(params) {
-        if (!(await this._roleAllowed(params)))
-            return false;
-        if (!(await this._usable(params?.$context, params)))
-            return false;
+        if (!params?._forHandlersMerge) {
+            if (!(await this._roleAllowed(params)))
+                return false;
+            if (!(await this._usable(params?.$context, params)))
+                return false;
+        }
         const $context = await this.$context;
         if (!$context)
             return true;
         return $context.allowAccess(params);
     }
     /**
-     * Применимость хендлера к конкретному элементу (`allowUse` из class.js).
+     * Применимость хендлера к конкретному элементу (`enabled` и `allowUse` из class.js).
      * Форма предиката: boolean или `async allowUse($context, params)`.
      * Контекст — живым элементом (списки handlers) либо путём в
      * `params.contextPath` (прямой запрос вида; резолвится с проверкой
@@ -84,6 +86,8 @@ export class $handler extends $class {
      */
     async _usable($context, params = {}) {
         await this.init;
+        if (this.DATA?.enabled === false)
+            return false;
         const desc = Object.getOwnPropertyDescriptor(this.DATA || {}, 'allowUse');
         if (!desc)
             return true;
@@ -114,25 +118,34 @@ export class $handler extends $class {
     }
     async info(p = {}) {
         const data = await super.info(p);
+        if (this.DATA?.enabled === false)
+            data.enabled = false;
         try {
             data.usable = await this._usable(p.$context, p);
         }
         catch { data.usable = true; }
-        if (this.DATA?.service || this.DATA?.isService) {
+        if (p?._forHandlersMerge) {
+            try {
+                data._roleAllowed = await this._roleAllowed(p);
+            }
+            catch { data._roleAllowed = true; }
+        }
+        if (this.DATA?.service)
             data.service = true;
-            data.isService = true;
-        }
-        if (this.DATA?.isButton) {
+        if (this.DATA?.isButton)
             data.isButton = true;
-        }
         if (this.DATA?.allowList)
             data.allowList = true;
         if (this.DATA?.allowSave != null)
             data.allowSave = Boolean(this.DATA.allowSave);
         if (this.DATA?.allowTools != null)
             data.allowTools = Boolean(this.DATA.allowTools);
-        if (this.DATA?.hiddenInViewList)
-            data.hiddenInViewList = true;
+        if (this.DATA?.hidden)
+            data.hidden = true;
+        if (this.DATA?.default != null)
+            data.default = Boolean(this.DATA.default);
+        if (this.DATA?.layout)
+            data.layout = this.DATA.layout;
         data.hasSettings = Boolean(this.DATA?.hasSettings || typeof this.DATA?.showSettings === 'function');
         if (this.DATA?.order != null)
             data.order = this.DATA.order;

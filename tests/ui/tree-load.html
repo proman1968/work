@@ -207,7 +207,7 @@ await test('prefetch: info точки входа с глубиной, списк
 
 await test('Консультант ИИ: переключатель ИИ в проводнике, кнопка Консультант на форме и создание .task в личных логах', async () => {
     const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
-    await import('/$server/$folder/handlers/pages/form/$handler/form.js');
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
     await import('/$server/$folder/lib/consultant/consultant.js');
     await ODA.waitReg('work-form');
     await ODA.waitReg('item-consultant');
@@ -434,10 +434,10 @@ await test('Проводник: порядок вкладок [контекст,
         window.open = prevOpen;
     }
 
-    const storageProto = (await import('/$server/$folder/$class/handlers/pages/storage/$handler/storage.js')).default;
+    const storageProto = (await import('/$server/$folder/$class/handlers/pages/storage/$handler/class.js')).default.component;
     eq(storageProto.extends, 'item-explorer', 'pages/storage открывается в новой вкладке как полноценный item-explorer');
 
-    const dataProto = (await import('/$server/$folder/$class/$structure/handlers/pages/data/$handler/data.js')).default;
+    const dataProto = (await import('/$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js')).default.component;
     assert(dataProto.template.includes(':hide-left-tabs="true"'), 'pages/data скрывает левую фиолетовую полосу вкладок oda-app-layout');
     if (!customElements.get('test-data-page-view')) {
         ODA({ is: 'test-data-page-view', ...dataProto });
@@ -516,16 +516,16 @@ await test('Проводник: порядок вкладок [контекст,
         rootTree.remove();
     }
 
-    const formMod = await import('/$server/$folder/handlers/pages/form/$handler/form.js');
+    const formMod = await import('/$server/$folder/handlers/pages/form/$handler/class.js');
     assert(formMod, 'модуль work-form загружен');
     await ODA.waitReg('work-form');
     const wf = document.createElement('work-form');
     wf.currentItem = { type: '$organization' };
-    eq(wf.showConsultantBtn, false, 'кнопка ИИ-консультанта скрыта на $organization');
-    wf.currentItem = { type: '$structure' };
-    eq(wf.showConsultantBtn, false, 'кнопка ИИ-консультанта скрыта на $structure');
+    wf.formViews = [{ id: 'chat' }, { id: 'system' }];
+    eq(wf.showConsultantBtn, false, 'кнопка ИИ-консультанта скрыта на узлах с собственным чатом');
     wf.currentItem = { type: '$catalog' };
-    eq(wf.showConsultantBtn, true, 'кнопка ИИ-консультанта показана на $catalog');
+    wf.formViews = [{ id: 'objects' }, { id: 'system' }];
+    eq(wf.showConsultantBtn, true, 'кнопка ИИ-консультанта показана на классах данных без чата');
     eq('canOpenDataPage' in wf, false, 'кнопка Данные удалена из шапки work-form');
 
     const { isChatModel, setUserPreferredModel, getUserPreferredModel } = await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');

@@ -30,7 +30,7 @@
         const component_name = "{handler-type}-" + handler;
         handler = await WORK.get_item(item_path + '/~/handlers//' + handler);
         let module = await handler.importView(component_name);
-        const el = document.createElement(component_name);
+        const el = document.createElement(module?.is || component_name);
         el.$handler = handler;
         el.view_name ??= '{view_name}';
         el.$item = $item;

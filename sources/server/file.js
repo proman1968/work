@@ -453,7 +453,7 @@ export class $file extends $folder{
             if (ancestor && ancestor.real_dir !== this.real_dir) {
                 const selfData = await this.load();
                 const ancestorData = await ancestor.inherit();
-                return MERGE.mergeScripts(selfData, ancestorData);
+                return MERGE.mergeScripts(ancestorData, selfData);
             }
             return this.load();
         });

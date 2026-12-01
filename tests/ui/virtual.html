@@ -9,7 +9,8 @@
  * клик открывает форму реестра, «Изменить» — окно правки расширения.
  */
 import '/oda/oda.js';
-import virtualProto from '/MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/virtual.js';
+import virtualMod from '/MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js';
+const virtualProto = virtualMod.component;
 // окно правки расширения: форма полей и showModal (cloneProto обнуляет imports — грузим сами)
 await import('/oda/components/layouts/editor-form/editor-form.js');
 await import('/oda/components/containers/containers.js');

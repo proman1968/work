@@ -8,7 +8,8 @@
  * параметры уходят в fetch, ошибка видна, клик по счёту открывает его форму.
  */
 import '/oda/oda.js';
-import sheetProto from '/MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/sheet.js';
+import sheetMod from '/MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js';
+const sheetProto = sheetMod.component;
 
 const results = [];
 window.__results = results;

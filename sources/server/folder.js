@@ -114,15 +114,42 @@ export class $folder extends $item{
         return item;
     }
 
-    /** Импорты с абсолютным WORK-путём (`/$server/…`, `/oda/…`) — для браузера; на сервере не резолвятся из data: URL. */
+    /**
+     * Импорты с WORK-путём (`/…`) или относительным путём (`./…`, `../…`) — браузерные;
+     * при чтении метаданных `class.js` на сервере из `data:` URL они не резолвятся,
+     * поэтому заменяются на пустые заглушки (импорты `node:*` и пакеты npm сохраняются).
+     */
     static stripAbsoluteImports(script) {
-        return script.replace(/^\s*import\s+(['"])(\/[^'"]+)\1\s*;?\s*$/gm, '');
+        return String(script || '')
+            // import '...'
+            .replace(/^\s*import\s+(['"])(?:\.{1,2}\/|\/)[^'"]+\1\s*;?\s*$/gm, '')
+            // import * as ns from '...'
+            .replace(/^\s*import\s+\*\s+as\s+([A-Za-z_$][\w$]*)\s+from\s+(['"])(?:\.{1,2}\/|\/)[^'"]+\2\s*;?\s*$/gm, 'const $1 = {};')
+            // import Def, { a, b as c } from '...'
+            .replace(/^\s*import\s+([A-Za-z_$][\w$]*)\s*,\s*\{([\s\S]*?)\}\s*from\s+(['"])(?:\.{1,2}\/|\/)[^'"]+\3\s*;?\s*$/gm, (_, def, named) => {
+                const vars = named.split(',').map(s => s.trim()).filter(Boolean).map(s => {
+                    const parts = s.split(/\s+as\s+/);
+                    return (parts[1] || parts[0]).trim();
+                }).filter(Boolean);
+                return `const ${def} = {}${vars.length ? ', ' + vars.map(v => `${v} = undefined`).join(', ') : ''};`;
+            })
+            // import { a, b as c } from '...'
+            .replace(/^\s*import\s+\{([\s\S]*?)\}\s*from\s+(['"])(?:\.{1,2}\/|\/)[^'"]+\2\s*;?\s*$/gm, (_, named) => {
+                const vars = named.split(',').map(s => s.trim()).filter(Boolean).map(s => {
+                    const parts = s.split(/\s+as\s+/);
+                    return (parts[1] || parts[0]).trim();
+                }).filter(Boolean);
+                return vars.length ? `const ${vars.map(v => `${v} = undefined`).join(', ')};` : '';
+            })
+            // import Def from '...'
+            .replace(/^\s*import\s+([A-Za-z_$][\w$]*)\s+from\s+(['"])(?:\.{1,2}\/|\/)[^'"]+\2\s*;?\s*$/gm, 'const $1 = {};');
     }
 
     static __script_cache__ = new Map();
 
     static async importScript(script, sourceUrl = '') {
         globalThis.ODA ??= () => {};
+        globalThis.customElements ??= { get: () => undefined, define: () => {} };
         const clean = this.stripAbsoluteImports(script);
         let protoPromise = this.__script_cache__.get(clean);
         if (!protoPromise) {
@@ -452,44 +479,52 @@ export class $folder extends $item{
                 tree = tree.filter(el => !coveredByLater.has(el?.real_dir));
             }
         }
-        // Представления с `roles` в class.js — только своим ролям.
-        // Применимость (`allowUse`) вложенных уровней отсекает
-        // visibleOnly→allowAccess внутри info(p), корень при точном пути
-        // (сам $handler) фильтруем здесь.
-        tree = (await Promise.all(tree.map(async el => {
-            if (el && typeof el._roleAllowed === 'function' && !(await el._roleAllowed(p)))
-                return null;
-            if (el && typeof el._usable === 'function' && !(await el._usable(p.$context, p)))
-                return null;
-            return el;
-        }))).filter(Boolean);
-        tree = tree.map(el=>el.info(p));
-        tree = await Promise.all(tree);
-        const deepCollapseTree = (list)=>{
-            if(!list) return;
-            let result = (list || []).reduce((res, el)=>{
-                let old = res.find(f=>f.id === el.id);
-                if(!old)
+        // Собираем слои с _forHandlersMerge: true, чтобы отключение/переопределение
+        // в более близком слое (enabled: false, allowUse: false, roles) схлопнулось
+        // поверх слабого слоя ДО отсечения недоступных узлов.
+        const mergeParams = Object.assign({}, p, { _forHandlersMerge: true });
+        tree = await Promise.all(tree.filter(Boolean).map(el => el.info(mergeParams)));
+        const deepCollapseTree = (list) => {
+            if (!list) return;
+            let result = (list || []).reduce((res, el) => {
+                let old = res.find(f => f.id === el.id);
+                if (!old)
                     res.push(el);
                 else {
                     const mergedItems = [...(old.items || []), ...(el.items || [])];
-                    if (el.type || !old.type)
+                    if (old.type === '$handler' && el.type !== '$handler') {
+                        // Контейнерная папка без собственного $handler — добавляем только её детей
+                    }
+                    else if (el.type || !old.type) {
                         Object.assign(old, el);
+                    }
                     if (mergedItems.length)
                         old.items = mergedItems;
                 }
                 return res;
-            }, [])
+            }, []);
 
-            result = result.map(el=>{
-                el.items = deepCollapseTree(el.items);
+            result = result.map(el => {
+                if (Array.isArray(el.items))
+                    el.items = deepCollapseTree(el.items);
                 return el;
-            })
+            });
             return result;
-        }
+        };
+        const pruneHandlers = (node) => {
+            if (!node) return null;
+            if (node.enabled === false || node.usable === false || node._roleAllowed === false)
+                return null;
+            delete node._roleAllowed;
+            if (Array.isArray(node.items)) {
+                node.items = node.items.map(pruneHandlers).filter(Boolean);
+                node.hasItems = node.items.length > 0;
+            }
+            return node;
+        };
         tree = deepCollapseTree(tree);
-        tree = tree[0];
-        return tree
+        tree = pruneHandlers(tree[0]);
+        return tree;
     }
     get id(){
         return (this.inherit_source || this.DATA)?.id;
@@ -1147,9 +1182,9 @@ export class $folder extends $item{
                     folders.push(anc.meta_folder);
             }
 
-            // Для вложенных $handler (например tabs/<id> внутри system) — цепочка одноимённых хендлеров в предках типа
+            // Для вложенных $handler — цепочка одноимённых хендлеров в предках типа (включая их ancestor)
             if (this instanceof FS.$handler) {
-                const hChain = [];
+                const hNodes = [];
                 const seenH = new Set([this.meta_folder?.real_dir || '']);
                 for (let hAnc = await this.inherit_ancestor; hAnc; hAnc = await hAnc.inherit_ancestor) {
                     const mf = hAnc.meta_folder;
@@ -1157,9 +1192,15 @@ export class $folder extends $item{
                     if (!mf || !dir || seenH.has(dir))
                         break;
                     seenH.add(dir);
-                    hChain.unshift(mf);
+                    hNodes.unshift(hAnc);
                 }
-                folders.push(...hChain);
+                for (const hAnc of hNodes) {
+                    for (const a of await resolveAncChain(hAnc)) {
+                        if (a.meta_folder && a.meta_folder !== this.meta_folder)
+                            folders.push(a.meta_folder);
+                    }
+                    folders.push(hAnc.meta_folder);
+                }
             }
 
             // 5. Собственная ветка $folder узла (действует на сам узел и потомков) и SELF (meta_folder)
@@ -1544,7 +1585,8 @@ export class $folder extends $item{
                                 file = (FS[meta] || FS.$class)
                                 // file = $class;
                         }
-                        else if (id === 'form' && this.id === 'pages' && this.parent?.id === 'handlers') {
+                        else if ((this.id === 'pages' && this.parent?.id === 'handlers')
+                            || (this instanceof FS.$handler && !this.isMetaFolder && String(this.path || '').includes('/handlers/pages/'))) {
                             file = FS.$handler;
                         }
                     }

@@ -10,61 +10,109 @@ export const MERGE =
             const ast1 = parser.parse(code1, { sourceType: 'module' });
             const ast2 = parser.parse(code2, { sourceType: 'module' });
 
-            // Объединяем ноды с сохранением порядка
-            const mergedNodes = [];
-
-            // Индексы для отслеживания позиций export default
-            let exportDefaultIndex1 = -1;
-            let exportDefaultIndex2 = -1;
             let exportDefault1 = null;
             let exportDefault2 = null;
+            const imports1 = [];
+            const imports2 = [];
+            const body1 = [];
+            const body2 = [];
 
-            // Находим позиции export default в первом файле
-            ast1.program.body.forEach((node, index) => {
-                if (t.isExportDefaultDeclaration(node)) {
-                    exportDefaultIndex1 = index;
+            for (const node of ast1.program.body) {
+                if (t.isExportDefaultDeclaration(node))
                     exportDefault1 = node;
-                }
-            });
-
-            // Находим позиции export default во втором файле
-            ast2.program.body.forEach((node, index) => {
-                if (t.isExportDefaultDeclaration(node)) {
-                    exportDefaultIndex2 = index;
+                else if (t.isImportDeclaration(node))
+                    imports1.push(node);
+                else
+                    body1.push(node);
+            }
+            for (const node of ast2.program.body) {
+                if (t.isExportDefaultDeclaration(node))
                     exportDefault2 = node;
+                else if (t.isImportDeclaration(node))
+                    imports2.push(node);
+                else
+                    body2.push(node);
+            }
+
+            // Собираем имена верхнего уровня, объявленные в более сильном слое (ast2),
+            // чтобы не получить SyntaxError от дублей при наследовании class.js с компонентами.
+            const collectDeclaredNames = (nodes, imps) => {
+                const names = new Set();
+                for (const imp of imps) {
+                    for (const spec of imp.specifiers || []) {
+                        if (spec.local?.name)
+                            names.add(spec.local.name);
+                    }
                 }
-            });
+                for (const node of nodes) {
+                    if ((t.isFunctionDeclaration(node) || t.isClassDeclaration(node)) && node.id?.name)
+                        names.add(node.id.name);
+                    else if (t.isVariableDeclaration(node)) {
+                        for (const decl of node.declarations) {
+                            if (t.isIdentifier(decl.id))
+                                names.add(decl.id.name);
+                            else if (t.isObjectPattern(decl.id) || t.isArrayPattern(decl.id)) {
+                                const collectPat = (pat) => {
+                                    if (!pat) return;
+                                    if (t.isIdentifier(pat)) names.add(pat.name);
+                                    else if (t.isAssignmentPattern(pat)) collectPat(pat.left);
+                                    else if (t.isRestElement(pat)) collectPat(pat.argument);
+                                    else if (t.isObjectPattern(pat)) pat.properties.forEach(p => collectPat(t.isRestElement(p) ? p.argument : p.value));
+                                    else if (t.isArrayPattern(pat)) pat.elements.forEach(collectPat);
+                                };
+                                collectPat(decl.id);
+                            }
+                        }
+                    }
+                }
+                return names;
+            };
 
-            // Объединяем ноды, сохраняя порядок
-            let i = 0, j = 0;
-            const len1 = ast1.program.body.length;
-            const len2 = ast2.program.body.length;
+            const strongerNames = collectDeclaredNames(body2, imports2);
+            const strongerSideEffectImports = new Set(
+                imports2.filter(n => !n.specifiers?.length).map(n => n.source?.value)
+            );
 
-            while (i < len1 || j < len2) {
-                // Если это export default, пропускаем — добавим позже
-                if (i === exportDefaultIndex1) {
-                    i++;
+            const mergedImports = [];
+            for (const imp of imports1) {
+                if (!imp.specifiers?.length) {
+                    if (!strongerSideEffectImports.has(imp.source?.value))
+                        mergedImports.push(t.cloneNode(imp, true));
                     continue;
                 }
-                if (j === exportDefaultIndex2) {
-                    j++;
-                    continue;
-                }
-
-                // Добавляем ноды в порядке их появления
-                if (i < len1 && j < len2) {
-                    mergedNodes.push(ast1.program.body[i]);
-                    mergedNodes.push(ast2.program.body[j]);
-                    i++;
-                    j++;
-                } else if (i < len1) {
-                    mergedNodes.push(ast1.program.body[i]);
-                    i++;
-                } else if (j < len2) {
-                    mergedNodes.push(ast2.program.body[j]);
-                    j++;
+                const keptSpecs = imp.specifiers.filter(s => !strongerNames.has(s.local?.name));
+                if (keptSpecs.length) {
+                    const cloned = t.cloneNode(imp, true);
+                    cloned.specifiers = keptSpecs.map(s => t.cloneNode(s, true));
+                    mergedImports.push(cloned);
                 }
             }
+            for (const imp of imports2)
+                mergedImports.push(t.cloneNode(imp, true));
+
+            const filteredBody1 = [];
+            for (const node of body1) {
+                if ((t.isFunctionDeclaration(node) || t.isClassDeclaration(node)) && node.id?.name && strongerNames.has(node.id.name))
+                    continue;
+                if (t.isVariableDeclaration(node)) {
+                    const keptDecls = node.declarations.filter(d => !(t.isIdentifier(d.id) && strongerNames.has(d.id.name)));
+                    if (!keptDecls.length)
+                        continue;
+                    if (keptDecls.length !== node.declarations.length) {
+                        const cloned = t.cloneNode(node, true);
+                        cloned.declarations = keptDecls.map(d => t.cloneNode(d, true));
+                        filteredBody1.push(cloned);
+                        continue;
+                    }
+                }
+                filteredBody1.push(t.cloneNode(node, true));
+            }
+
+            const mergedNodes = [
+                ...mergedImports,
+                ...filteredBody1,
+                ...body2.map(n => t.cloneNode(n, true)),
+            ];
 
             // Добавляем объединённый export default
             let mergedExportDefault = null;
@@ -87,39 +135,45 @@ export const MERGE =
         }
         catch(e) {
             console.error('Merge error:', e);
-            return (code1 || code2);
+            return (code2 || code1);
         }
     },
     deepMergeArrays(props1, props2){
         const mergedArray = t.cloneNode(props1, true);
-        const getKey = (prop) => {
-            let key = prop?.properties?.find(p=>p.key?.name === 'id');
-            if(!key){
-                return {
-                    value: prop
-                }
+        const getElemId = (node) => {
+            if (!node) return null;
+            if (t.isObjectExpression(node)) {
+                const idProp = node.properties?.find(p =>
+                    t.isObjectProperty(p) && !p.computed
+                    && ((t.isIdentifier(p.key) && p.key.name === 'id') || (t.isStringLiteral(p.key) && p.key.value === 'id'))
+                );
+                if (idProp && (t.isStringLiteral(idProp.value) || t.isNumericLiteral(idProp.value)))
+                    return { kind: 'object', id: idProp.value.value };
+                return null;
             }
-            return key;
+            if (t.isStringLiteral(node) || t.isNumericLiteral(node) || t.isBooleanLiteral(node))
+                return { kind: 'primitive', id: node.value };
+            return null;
         };
 
         props2.value.elements.forEach(prop => {
-            const key = getKey(prop);
+            const key = getElemId(prop);
             if (key) {
-                let exist = mergedArray.value.elements.find(node=>{
-                    return getKey(node)?.value?.value === key?.value?.value
+                const existIdx = mergedArray.value.elements.findIndex(node => {
+                    const k = getElemId(node);
+                    return k && k.kind === key.kind && k.id === key.id;
                 });
-                if (!exist){
-                    mergedArray.value.elements.push(t.cloneNode(prop, true))
+                if (existIdx === -1) {
+                    mergedArray.value.elements.push(t.cloneNode(prop, true));
                 }
-                else if(prop.type === 'ObjectExpression'){
-                    let idx = mergedArray.value.elements.indexOf(exist);
-
-                    let mergedInnerProps = MERGE.deepMergeObjectExpressions(exist.properties, prop.properties);
-                    mergedArray.value.elements.splice(idx, 1, t.objectExpression(mergedInnerProps));
+                else if (key.kind === 'object' && t.isObjectExpression(prop)) {
+                    const exist = mergedArray.value.elements[existIdx];
+                    const mergedInnerProps = MERGE.deepMergeObjectExpressions(exist.properties, prop.properties);
+                    mergedArray.value.elements.splice(existIdx, 1, t.objectExpression(mergedInnerProps));
                 }
             } else {
-                // Для объекта без ID просто добавляем
-                mergedArray.value.elements.push(t.cloneNode(prop, true))
+                // Для объектов без id и сложных выражений — добавляем без схлопывания
+                mergedArray.value.elements.push(t.cloneNode(prop, true));
             }
         });
         return mergedArray;
@@ -127,90 +181,81 @@ export const MERGE =
     deepMergeObjectExpressions(props1, props2) {
         const mergedMap = new Map();
 
-        // Функция для получения ключа свойства
-        const getKey = (prop) => {
-            if (!prop.key) return null;
-
-            if (t.isIdentifier(prop.key)) {
-                return prop.key.name + ':' + prop.kind;
-            } else if (t.isStringLiteral(prop.key)) {
+        // Нормализованное имя ключа (единое для foo:, 'foo':, get foo(), foo(){})
+        const getKeyName = (prop) => {
+            if (!prop?.key || prop.computed) return null;
+            if (t.isIdentifier(prop.key))
+                return prop.key.name;
+            if (t.isStringLiteral(prop.key))
                 return prop.key.value;
-            } else if (t.isNumericLiteral(prop.key)) {
+            if (t.isNumericLiteral(prop.key))
                 return prop.key.value.toString();
-            } else if (t.isTemplateLiteral(prop.key)) {
-                // Для шаблонных строк используем их текстовое представление
+            if (t.isTemplateLiteral(prop.key) && !prop.key.expressions?.length)
                 return prop.key.quasis.map(q => q.value.cooked).join('');
-            }
             return null;
         };
 
-        // Функция для глубокого клонирования AST ноды
+        // Ключ слота: для get/set храним отдельные слоты name:get и name:set,
+        // чтобы в одном объекте могли жить оба аксессора; обычное свойство/метод — name.
+        const getSlotKey = (prop) => {
+            const name = getKeyName(prop);
+            if (name === null) return null;
+            if (t.isObjectMethod(prop) && (prop.kind === 'get' || prop.kind === 'set'))
+                return `${name}:${prop.kind}`;
+            return name;
+        };
+
         const cloneNode = (node) => t.cloneNode(node, true);
 
-        // Добавляем свойства из первого объекта
-        props1.forEach(prop => {
-            const key = getKey(prop);
-            if (key) {
-                mergedMap.set(key, cloneNode(prop));
-            } else {
-                // Для свойств без ключа (спред-операторы) просто добавляем
-                mergedMap.set(Symbol('spread'), prop);
-            }
-        });
-
-        // Объединяем со свойствами второго объекта
-        props2.forEach(prop => {
-            const key = getKey(prop);
-
-            if (!key) {
-                // Для спред-операторов
-                mergedMap.set(Symbol('spread_' + mergedMap.size), prop);
+        const setProp = (prop, isSecondLayer) => {
+            const name = getKeyName(prop);
+            const slot = getSlotKey(prop);
+            if (!slot) {
+                mergedMap.set(Symbol('spread_' + mergedMap.size), cloneNode(prop));
                 return;
             }
+            if (!isSecondLayer) {
+                mergedMap.set(slot, cloneNode(prop));
+                return;
+            }
+            // Если второй слой задаёт обычное свойство/метод, оно перекрывает get/set предка;
+            // если задаёт get или set — перекрывает обычное свойство/метод предка, сохраняя парный аксессор.
+            if (t.isObjectMethod(prop) && (prop.kind === 'get' || prop.kind === 'set')) {
+                mergedMap.delete(name);
+                mergedMap.set(slot, cloneNode(prop));
+                return;
+            }
+            mergedMap.delete(`${name}:get`);
+            mergedMap.delete(`${name}:set`);
 
-            const existing = mergedMap.get(key);
-
+            const existing = mergedMap.get(slot);
             if (!existing) {
-                // Новое свойство
-                mergedMap.set(key, cloneNode(prop));
-            } else {
-                // Свойство уже существует
-                if (t.isObjectProperty(existing) && t.isObjectProperty(prop)) {
-                    // Если оба свойства являются объектами с вложенными объектами
-                    if (t.isObjectExpression(existing.value) && t.isObjectExpression(prop.value)) {
-                        // Рекурсивное глубокое слияние
-                        const mergedInnerProps = MERGE.deepMergeObjectExpressions(
-                            existing.value.properties,
-                            prop.value.properties
-                        );
-                        const mergedProp = t.objectProperty(
-                            prop.key,
-                            t.objectExpression(mergedInnerProps)
-                        );
-                        mergedMap.set(key, mergedProp);
-                    }
-                    else if(t.isArrayExpression(existing.value) && t.isArrayExpression(prop.value)){
-                        const mergedProp = MERGE.deepMergeArrays(
-                            existing,
-                            prop
-                        );
-                        mergedMap.set(key, mergedProp);
-                    }
-                    else {
-                        // Перезаписываем (приоритет у второго файла)
-                        mergedMap.set(key, cloneNode(prop));
-                    }
-                } else if (t.isObjectMethod(existing) && t.isObjectMethod(prop)) {
-                    // Для методов — перезаписываем
-                    mergedMap.set(key, cloneNode(prop));
-                } else {
-                    // Разные типы свойств — перезаписываем
-                    mergedMap.set(key, cloneNode(prop));
+                mergedMap.set(slot, cloneNode(prop));
+                return;
+            }
+            if (t.isObjectProperty(existing) && t.isObjectProperty(prop)) {
+                if (t.isObjectExpression(existing.value) && t.isObjectExpression(prop.value)) {
+                    const mergedInnerProps = MERGE.deepMergeObjectExpressions(
+                        existing.value.properties,
+                        prop.value.properties
+                    );
+                    mergedMap.set(slot, t.objectProperty(
+                        cloneNode(prop.key),
+                        t.objectExpression(mergedInnerProps)
+                    ));
+                    return;
+                }
+                if (t.isArrayExpression(existing.value) && t.isArrayExpression(prop.value)) {
+                    mergedMap.set(slot, MERGE.deepMergeArrays(existing, prop));
+                    return;
                 }
             }
-        });
+            mergedMap.set(slot, cloneNode(prop));
+        };
 
-        // Преобразуем Map в массив
+        props1.forEach(prop => setProp(prop, false));
+        props2.forEach(prop => setProp(prop, true));
+
         return Array.from(mergedMap.values());
     },
 

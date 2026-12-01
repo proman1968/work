@@ -189,7 +189,7 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
         const prevOda = globalThis.ODA;
         globalThis.ODA = (spec) => { if (spec?.is) captured[spec.is] = spec; };
         try {
-            await import(`../$server/$folder/handlers/pages/form/$handler/form.js?t=${Date.now()}`);
+            await import(`../$server/$folder/handlers/pages/form/$handler/class.js?t=${Date.now()}`);
         }
         finally {
             globalThis.ODA = prevOda;
@@ -210,8 +210,9 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
         // 2. Для класса с дочерним классом _detectHasChildClasses возвращает true
         const groupMock = {
             type: '$catalog',
+            objects: true,
             hasItems: true,
-            async fetch() { return { items: [{ id: 'Юр. лица', type: '$catalog' }] }; },
+            async fetch() { return { items: [{ id: 'Юр. лица', type: '$catalog', objects: true }] }; },
         };
         assert.equal(await formMod._detectHasChildClasses(groupMock), true, 'У группы с подклассами левое дерево включено');
 

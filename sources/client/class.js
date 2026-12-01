@@ -4,6 +4,9 @@ export class $class extends $folder{
     get $class(){
         return this;
     }
+    get objects(){
+        return Boolean(this.DATA?.objects);
+    }
     get $public(){
         return {
             icon:{

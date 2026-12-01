@@ -226,7 +226,8 @@ describe('видимость данных по scope ссылок рабочих
     /** Обработчик формы с $item.fetch как по HTTP (параметры строками) от имени uid. */
     const form = async (rel, target, uid) => {
         globalThis.ODA ??= def => def;
-        const h = Object.create((await import(`../${rel}`)).default);
+        const mod = (await import(`../${rel}`)).default;
+        const h = Object.create(mod?.component || mod);
         const it = await item(target);
         h.$item = { fetch: (m, p = {}, post) => invoke(it, m, {
             ...Object.fromEntries(Object.entries(p).map(([k, v]) => [k, String(v)])),
@@ -238,7 +239,7 @@ describe('видимость данных по scope ссылок рабочих
     const REG = 'MODULES/Register/REGISTER/$register';
 
     it('форма объектов: место записи из нескольких, фильтр подразделения', async () => {
-        const f = await form('$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js', SALE, M1);
+        const f = await form('$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js', SALE, M1);
         await f.loadSchema();
         await f.loadScope();
         assert.equal(f.showContext, true);
@@ -254,14 +255,14 @@ describe('видимость данных по scope ссылок рабочих
         assert.ok(f.rows.length >= 2 && f.rows.every(r => r.id !== saleN.id), 'только Юг');
         await invoke(await item(SALE), 'db_delete', { id: f.editing.id, ...as(M1) });
 
-        const single = await form('$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js', SALE, N1);
+        const single = await form('$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js', SALE, N1);
         await single.loadScope();
         assert.equal(single.showContext, false, 'одно место — без выбора');
         assert.equal(single.units.length, 1, 'одно подразделение — фильтр не показывается');
     });
 
     it('формы отчётов: фильтр подразделения из видимых', async () => {
-        const j = await form(`${REG}/handlers/pages/form/journal/$handler/journal.js`, '/DATA/REGISTER', M1);
+        const j = await form(`${REG}/handlers/pages/form/journal/$handler/class.js`, '/DATA/REGISTER', M1);
         await j.loadScope();
         assert.deepEqual(j.units.map(u => u.label).sort(), ['Север', 'Юг']);
         await j.reload();
@@ -270,14 +271,14 @@ describe('видимость данных по scope ссылок рабочих
         await j.reload();
         assert.deepEqual(j.items.map(e => e.amount), [1000]);
 
-        const s = await form(`${REG}/handlers/pages/form/sheet/$handler/sheet.js`, '/DATA/REGISTER', M1);
+        const s = await form(`${REG}/handlers/pages/form/sheet/$handler/class.js`, '/DATA/REGISTER', M1);
         await s.loadScope();
         s.unit = NORTH;
         await s.reload();
         assert.equal(s.error, '');
         assert.equal(s.total.closing.debit, 110);
 
-        const c = await form(`${REG}/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js`, '/DATA/REGISTER/62', M1);
+        const c = await form(`${REG}/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js`, '/DATA/REGISTER/62', M1);
         await c.loadScope();
         c.unit = SOUTH;
         await c.reload();

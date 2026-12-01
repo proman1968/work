@@ -27,7 +27,8 @@ import {
 import { encodeTarHeader } from '../sources/modules/trainer/tar-stream.js';
 import { MEMBERS } from '../sources/server/access/gateway.js';
 import transferHandlerMeta from '../MODELS/Local/$provider/handlers/methods/transfer/$handler/class.js';
-import trainerFormMeta from '../MODELS/Local/$provider/handlers/pages/form/system/$handler/tabs/ai/$handler/ai.js';
+import trainerFormMod from '../MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js';
+const trainerFormMeta = trainerFormMod.component;
 
 async function createSampleLocalRoot(rootDir) {
     const localRoot = path.join(rootDir, 'MODELS', 'Local');
@@ -423,7 +424,7 @@ describe('Выгрузка и загрузка локальных моделей
 
     it('chat-item[expanded] поднимает z-index и скрывает внешний композер чата', async () => {
         const chatItemSrc = await fsp.readFile(path.join(process.cwd(), '$server/$folder/lib/chat-item/chat-item.js'), 'utf-8');
-        const chatSrc = await fsp.readFile(path.join(process.cwd(), '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js'), 'utf-8');
+        const chatSrc = await fsp.readFile(path.join(process.cwd(), '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js'), 'utf-8');
         assert.match(chatItemSrc, /:host\(\[expanded\]\)[\s\S]*z-index:\s*30/);
         assert.ok(chatItemSrc.includes('chat-item-expanded'));
         assert.ok(chatSrc.includes('@chat-item-expanded="onCardExpanded($event)"'));

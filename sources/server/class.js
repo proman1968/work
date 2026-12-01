@@ -284,7 +284,10 @@ export class $class extends $folder {
             this.DATA.aiStatusReason = act.reason;
         }
         const arg = Object.assign({}, p);
-        return super.info(arg);
+        const out = await super.info(arg);
+        if (this.DATA?.objects && out && typeof out === 'object')
+            out.objects = true;
+        return out;
     }
 
     static async resolveTypeChain(cls, type, { includeSelf = false } = {}) {

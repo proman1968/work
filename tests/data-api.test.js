@@ -195,7 +195,8 @@ describe('методы учётного ядра у классов', () => {
 
     it('формы журнала, ОСВ, карточки счёта и состава — на ответах ядра', async () => {
         const form = async (rel, path) => {
-            const proto = (await import(`../${rel}`)).default;
+            const mod = (await import(`../${rel}`)).default;
+            const proto = mod?.component || mod;
             const h = Object.create(proto);
             const target = await item(path);
             // как по HTTP: параметры строками, права — сессии пользователя
@@ -207,7 +208,7 @@ describe('методы учётного ядра у классов', () => {
             return h;
         };
         const REG = 'MODULES/Register/REGISTER/$register';
-        const j = await form(`${REG}/handlers/pages/form/journal/$handler/journal.js`, '/DATA/REGISTER');
+        const j = await form(`${REG}/handlers/pages/form/journal/$handler/class.js`, '/DATA/REGISTER');
         await j.reload();
         assert.equal(j.error, '');
         assert.equal(j.items.length, 5, 'со сторно и прежними версиями');
@@ -218,14 +219,14 @@ describe('методы учётного ядра у классов', () => {
             [['Продажа', '62 Расчёты с покупателями', 'ООО «Альфа»', '90 Продажи']]);
         assert.equal(j.names.paths['/DATA/REGISTER/90'], '/DATA/REGISTER/90');
 
-        const s = await form(`${REG}/handlers/pages/form/sheet/$handler/sheet.js`, '/DATA/REGISTER');
+        const s = await form(`${REG}/handlers/pages/form/sheet/$handler/class.js`, '/DATA/REGISTER');
         s.by = 'counterparty';
         await s.reload();
         assert.equal(s.error, '');
         assert.deepEqual(s.displayRows.map(r => r.label), ['62 Расчёты с покупателями', 'ООО «Альфа»', '90 Продажи']);
         assert.equal(s.totals.close_debit, s.totals.close_credit, 'итоги сходятся');
 
-        const c = await form(`${REG}/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js`, '/DATA/REGISTER/62');
+        const c = await form(`${REG}/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js`, '/DATA/REGISTER/62');
         await c.loadSlots();
         assert.deepEqual(c.slots.map(x => [x.id, x.catalog]), [['counterparty', '/DATA/CATALOGS/SUBJECTS']]);
         c.filters = { counterparty: alpha.id };
@@ -237,7 +238,7 @@ describe('методы учётного ядра у классов', () => {
 
         // форма состава регистрирует окно правки (ODA) при импорте — в node достаточно заглушки
         globalThis.ODA ??= def => def;
-        const v = await form('MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/virtual.js', '/DATA/CATALOGS/CLIENTS');
+        const v = await form('MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js', '/DATA/CATALOGS/CLIENTS');
         await v.loadSlots();
         await v.reload();
         assert.equal(v.error, '');

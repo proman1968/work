@@ -4,9 +4,9 @@
 <body>
 <script type="module">
 await import('/sources/client.js');
-const calMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/calendar/$handler/calendar.js');
-const emailMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/email.js');
-const sysMod = await import('/$server/$folder/$class/handlers/pages/form/system/$handler/system.js');
+const calMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/calendar/$handler/class.js');
+const emailMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/class.js');
+await import('/$server/$folder/handlers/pages/form/$handler/class.js');
 
 function cloneProto(src, is) {
     const proto = {};
@@ -16,13 +16,28 @@ function cloneProto(src, is) {
     return proto;
 }
 
-await ODA(cloneProto(calMod.default, 'test-cal-view'));
-await ODA(cloneProto(emailMod.default, 'test-email-view'));
-await ODA(cloneProto(sysMod.default, 'test-sys-view'));
+await ODA(cloneProto(calMod.default.component, 'test-cal-view'));
+await ODA(cloneProto(emailMod.default.component, 'test-email-view'));
 
 await ODA.waitReg('test-cal-view');
 await ODA.waitReg('test-email-view');
-await ODA.waitReg('test-sys-view');
+await ODA.waitReg('work-subview-container');
+
+async function mockTab(id, label, icon, order, url, group = 'main') {
+    return {
+        id, type: '$handler', label, icon, order, group,
+        async importView() {
+            const tag = `system-tab-${id}`;
+            if (!customElements.get(tag)) {
+                const mod = (await import(url)).default;
+                const comp = mod?.component || mod;
+                await ODA(cloneProto(comp, tag));
+                await ODA.waitReg(tag);
+            }
+            return { is: tag };
+        },
+    };
+}
 
 const results = [];
 window.__results = results;
@@ -132,17 +147,9 @@ await test('Почта: 4 папки, светлое левое меню, без
 });
 
 await test('Система: левое боковое меню .sys-sidebar без вкладки Поиск и доступ только для BOSS', async () => {
-    // 1. Для обычного сотрудника (не BOSS) доступ к Системе закрыт
-    const deniedEl = document.createElement('test-sys-view');
-    deniedEl.style.cssText = 'display:flex;width:900px;height:550px;';
-    document.body.appendChild(deniedEl);
-    deniedEl.isBossDenied = true;
-    await waitFor(() => deniedEl.$('.denied-msg')?.textContent.includes('только руководителю'), 'сообщение о доступе только BOSS');
-    assert(!deniedEl.$('.sys-sidebar'), 'меню Системы скрыто от не-BOSS');
-    deniedEl.remove();
-
-    // 2. Для BOSS меню Системы открыто (у $organization есть и Классы и модули)
-    const el = document.createElement('test-sys-view');
+    // 1. Для BOSS меню Системы открыто через универсальный контейнер work-subview-container
+    const el = document.createElement('work-subview-container');
+    el.$handler = { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system' };
     el.style.cssText = 'display:flex;width:900px;height:550px;';
     document.body.appendChild(el);
     el.$item = {
@@ -172,14 +179,14 @@ await test('Система: левое боковое меню .sys-sidebar бе
         async fetch(method, params, post) {
             if (method === 'handlers') {
                 return {
-                    items: [
-                        { id: 'staff', type: '$handler', label: 'Пользователи', icon: 'icons:supervisor-account', order: 20, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js' },
-                        { id: 'modules', type: '$handler', label: 'Классы и модули', icon: 'odant:module', order: 30, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/modules/$handler/modules.js' },
-                        { id: 'messengers', type: '$handler', label: 'Мессенджеры', icon: 'communication:phonelink-ring', order: 60, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/messengers/$handler/messengers.js' },
-                        { id: 'agent', type: '$handler', label: 'Агент и правила', icon: 'bootstrap:robot', order: 70, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/agent/$handler/agent.js' },
-                        { id: 'database', type: '$handler', label: 'База данных', icon: 'carbon:data-base', order: 80, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/database/$handler/database.js' },
-                        { id: 'files', type: '$handler', label: 'Файлы', icon: 'fontawesome:r-folder-open', order: 90, importUrl: '/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/files/$handler/files.js' },
-                    ],
+                    items: await Promise.all([
+                        mockTab('staff', 'Пользователи', 'icons:supervisor-account', 20, '/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js'),
+                        mockTab('modules', 'Классы и модули', 'odant:module', 30, '/$server/$folder/$class/$structure/handlers/pages/form/system/modules/$handler/class.js'),
+                        mockTab('messengers', 'Мессенджеры', 'communication:phonelink-ring', 60, '/$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js', 'infra'),
+                        mockTab('agent', 'Агент и правила', 'bootstrap:robot', 70, '/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js', 'infra'),
+                        mockTab('database', 'База данных', 'carbon:data-base', 80, '/$server/$folder/$class/$structure/handlers/pages/form/system/database/$handler/class.js', 'infra'),
+                        mockTab('files', 'Файлы', 'fontawesome:r-folder-open', 90, '/$server/$folder/handlers/pages/form/folder/$handler/class.js'),
+                    ]),
                 };
             }
             if (method === 'security_update') {
@@ -247,14 +254,14 @@ await test('Система: левое боковое меню .sys-sidebar бе
             return {};
         },
     };
-    const nav = await waitFor(() => el.$('.sys-sidebar'), 'левое боковое меню Системы');
-    const labels = [...nav.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
+    const nav = await waitFor(() => el.$('.sub-nav'), 'левое боковое меню Системы');
+    const labels = [...nav.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
     assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент и правила'), 'разделы Системы у $organization включают Классы и модули');
     assert(!labels.includes('Поиск'), 'Поиск вынесен из Системы');
 
     // 3. Проверка вкладки Пользователи: кликабельная плашка BOSS без кнопки Назначить, 2 подгруппы (Пользователи / Классы), RWCD-движок и иерархический пикер
     const staffEl = await waitFor(() => el.$('system-tab-staff'), 'смонтирована вкладка Пользователи');
-    assert(staffEl.$item?.set !== undefined || typeof (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js')).default.$item?.set === 'function', '$item имеет сеттер reload');
+    assert(staffEl.$item?.set !== undefined || typeof (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js')).default.component.$item?.set === 'function', '$item имеет сеттер reload');
     const rootRoleNode = await waitFor(() => staffEl.$('staff-role-node'), () => `единое дерево ролей (nodes=${staffEl.$$('staff-role-node')?.length}, err=${staffEl.error}, secRoles=${staffEl.security?.ROLES?.length})`);
     await waitFor(() => {
         const pill = staffEl.$('.boss-pill.inherited');
@@ -341,23 +348,23 @@ await test('Система: левое боковое меню .sys-sidebar бе
     }, 'кнопка ↩ сбрасывает переопределение и возвращает наследование от родителя');
 
     // Проверяем вкладку "Классы и модули"
-    const modTabBtn = [...nav.querySelectorAll('.sys-tab')].find(b => b.textContent.includes('Классы и модули'));
+    const modTabBtn = [...nav.querySelectorAll('.sub-btn')].find(b => b.textContent.includes('Классы и модули'));
     modTabBtn.dispatchEvent(new MouseEvent('tap', { bubbles: true, composed: true }));
-    if (el.currentTabId !== 'modules') el.selectTab('modules');
+    if (el.activeId !== 'modules') el.selectTab('modules');
     await waitFor(() => el.$('system-tab-modules'), 'смонтирована вкладка Классы и модули');
 
-    const staffSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js').then(r => r.text());
+    const staffSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js').then(r => r.text());
     assert(!staffSrc.includes('<oda-messenger-settings'), 'нет дублирующих настроек мессенджеров на вкладке Пользователи');
     assert(staffSrc.includes('WORK.showDropdown') && staffSrc.includes('window.prompt'), 'используются штатный showDropdown и нативный prompt');
     assert(staffSrc.includes('onBossDrop') && staffSrc.includes('onRoleDrop'), 'поддержан drag&drop людей, подразделений, серверов и классов');
 
     // 4. Проверка вкладки Агент и правила: инструкция, скрытая форма реакций и ODANT-маска времени
-    const agentTabBtn = [...nav.querySelectorAll('.sys-tab')].find(b => b.textContent.includes('Агент и правила'));
+    const agentTabBtn = [...nav.querySelectorAll('.sub-btn')].find(b => b.textContent.includes('Агент и правила'));
     agentTabBtn.dispatchEvent(new MouseEvent('tap', { bubbles: true, composed: true }));
-    if (el.currentTabId !== 'agent') el.selectTab('agent');
+    if (el.activeId !== 'agent') el.selectTab('agent');
     const agentEl = await waitFor(() => el.$('system-tab-agent'), 'смонтирована вкладка Агент и правила');
     assert(agentEl.maskPreview.ok && agentEl.maskPreview.text.includes('5-го числа'), 'расшифровка ODANT-маски YYYY-MM-05T10:15:00: ' + agentEl.maskPreview.text);
-    const agentSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/agent/$handler/agent.js').then(r => r.text());
+    const agentSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js').then(r => r.text());
     assert(agentSrc.includes('Системная инструкция для агента этого подразделения'), 'есть редактор системного промпта');
     assert(agentSrc.includes('Автоматические реакции'), 'блок переименован в Автоматические реакции');
     assert(agentSrc.includes('Повторять задачу'), 'можно выбрать готовую задачу в расписание');
@@ -370,18 +377,19 @@ await test('Система: левое боковое меню .sys-sidebar бе
         const tabsOf = async (itemPath) => {
             const realItem = await WORK.get_item(itemPath);
             assert(realItem, 'найден узел ' + itemPath);
-            const node = document.createElement('test-sys-view');
+            const node = document.createElement('work-subview-container');
+            node.$handler = { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system' };
             node.style.cssText = 'width:800px;height:500px;display:flex;';
             document.body.appendChild(node);
             node.$item = realItem;
             const navEl = await waitFor(() => {
-                const nav = node.$('.sys-sidebar');
+                const nav = node.$('.sub-nav');
                 if (!nav || !node.tabs?.length) return null;
-                const btns = [...nav.querySelectorAll('.sys-tab')];
+                const btns = [...nav.querySelectorAll('.sub-btn')];
                 return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
-            }, () => 'меню Системы для ' + itemPath + ' (tabs=' + JSON.stringify((node.tabs||[]).map(x=>[x.id, x.label])) + ', btns=' + [...(node.$('.sys-sidebar')?.querySelectorAll('.sys-tab')||[])].map(b=>b.textContent.trim()).join('|') + ')');
-            const tabLabels = [...navEl.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
-            const activeId = node.currentTabId;
+            }, () => 'меню Системы для ' + itemPath + ' (tabs=' + JSON.stringify((node.tabs||[]).map(x=>[x.id, x.label])) + ', btns=' + [...(node.$('.sub-nav')?.querySelectorAll('.sub-btn')||[])].map(b=>b.textContent.trim()).join('|') + ')');
+            const tabLabels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
+            const activeId = node.activeId;
             node.remove();
             return { tabLabels, activeId };
         };
@@ -408,19 +416,20 @@ await test('form/system: карточка модели — Модели ИИ, С
     try {
         const modelItem = await WORK.get_item('/MODELS/Yandex/YandexGPT 5 Lite');
         assert(modelItem, 'найдена модель /MODELS/Yandex/YandexGPT 5 Lite');
-        const node = document.createElement('test-sys-view');
+        const node = document.createElement('work-subview-container');
+        node.$handler = { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system' };
         node.style.cssText = 'width:800px;height:500px;display:flex;';
         document.body.appendChild(node);
         node.$item = modelItem;
         const navEl = await waitFor(() => {
-            const nav = node.$('.sys-sidebar');
+            const nav = node.$('.sub-nav');
             if (!nav || !node.tabs?.length) return null;
-            const btns = [...nav.querySelectorAll('.sys-tab')];
+            const btns = [...nav.querySelectorAll('.sub-btn')];
             return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
         }, 'меню Системы у модели');
-        const labels = [...navEl.querySelectorAll('.sys-tab')].map(b => b.textContent.trim());
+        const labels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
         assert(labels.includes('Модели ИИ') && labels.includes('Свойства') && labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Модели ИИ, Свойства и Файлы: ' + labels.join(', '));
-        const card = await waitFor(() => node.$('system-tab-ai-model'), 'смонтирована карточка модели');
+        const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована карточка модели');
         await waitFor(() => card.info, 'карточка модели получила данные узла');
         assert(card.info.id === 'YandexGPT 5 Lite', 'в карточке данные открытой модели');
         node.remove();

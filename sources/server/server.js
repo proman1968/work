@@ -290,12 +290,12 @@ export class $server extends $class {
     getIndexForPage(folder, context){
         let handler = folder;
         let page = handler;
-        // Поднимаемся к корневому handler внутри pages (структура handlers/pages/<page>[/<view>]).
-        // Проверка parent.id !== 'pages' надёжнее проверки type === '$handler',
-        // потому что промежуточные папки (например form) при наследовании могут
-        // иметь тип $folder, если у них нет собственной метапапки $handler.
-        while (page?.parent && page.parent.id !== 'pages')
+        // Поднимаемся к корневому handler внутри pages (структура handlers/pages/<page>[/<view>[/<subview>...]]).
+        const relParts = [];
+        while (page?.parent && page.parent.id !== 'pages') {
+            relParts.unshift(page.id);
             page = page.parent;
+        }
         context ??= page.parent?.$parent;
         if(!context)
             throw new Error('Context not found')
@@ -303,7 +303,7 @@ export class $server extends $class {
         text = text.replaceAll('{item_path}', context.short || '/');
         text = text.replaceAll('{item_icon_path}', `${context.path}/~/icon.png`);
         text = text.replaceAll('{handler}', page.id);
-        text = text.replaceAll('{view_name}', page === handler?'':handler.id);
+        text = text.replaceAll('{view_name}', relParts.join('/'));
         text = text.replaceAll('{handler-type}', page.parent.id);
         text = text.replaceAll('{server-label}', this.label);
         text = text.replaceAll('{server-icon}', this.icon);

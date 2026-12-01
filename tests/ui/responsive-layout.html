@@ -10,9 +10,9 @@
 await import('/sources/client.js');
 await import('/$server/$folder/lib/support/support.js');
 await import('/$server/$folder/lib/calendar-form/calendar-form.js');
-const calMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/calendar/$handler/calendar.js');
-const emailMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/email.js');
-const sysMod = await import('/$server/$folder/$class/handlers/pages/form/system/$handler/system.js');
+const calMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/calendar/$handler/class.js');
+const emailMod = await import('/$server/$folder/$class/$structure/handlers/pages/form/email/$handler/class.js');
+await import('/$server/$folder/handlers/pages/form/$handler/class.js');
 
 function cloneProto(src, is) {
     const proto = {};
@@ -21,15 +21,14 @@ function cloneProto(src, is) {
     proto.is = is;
     return proto;
 }
-await ODA(cloneProto(calMod.default, 'resp-cal-view'));
-await ODA(cloneProto(emailMod.default, 'resp-email-view'));
-await ODA(cloneProto(sysMod.default, 'resp-sys-view'));
+await ODA(cloneProto(calMod.default.component, 'resp-cal-view'));
+await ODA(cloneProto(emailMod.default.component, 'resp-email-view'));
 await ODA.waitReg('work-support-panel');
 await ODA.waitReg('work-support-remote-bar');
 await ODA.waitReg('calendar-form');
 await ODA.waitReg('resp-cal-view');
 await ODA.waitReg('resp-email-view');
-await ODA.waitReg('resp-sys-view');
+await ODA.waitReg('work-subview-container');
 
 const results = [];
 window.__results = results;
@@ -232,9 +231,22 @@ await test('Мобильная адаптация Почты, Системы и 
         email.remove();
     }
 
-    // 2. Система
-    const sys = document.createElement('resp-sys-view');
+    // 2. Система (универсальный контейнер work-subview-container)
+    const sys = document.createElement('work-subview-container');
+    sys.$handler = { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system' };
     sys.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;';
+    const mkRespTab = (id, label, icon, order, url, group = 'main') => ({
+        id, type: '$handler', label, icon, order, group,
+        async importView() {
+            const tag = `resp-tab-${id}`;
+            if (!customElements.get(tag)) {
+                const mod = (await import(url)).default;
+                await ODA(cloneProto(mod?.component || mod, tag));
+                await ODA.waitReg(tag);
+            }
+            return { is: tag };
+        },
+    });
     sys.$item = {
         path: '/ORGANIZATIONS/O1',
         short: '/ORGANIZATIONS/O1',
@@ -246,11 +258,11 @@ await test('Мобильная адаптация Почты, Системы и 
             if (method === 'handlers') {
                 return {
                     items: [
-                        { id: 'staff', type: '$handler', label: 'Пользователи', icon: 'icons:supervisor-account', order: 20, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js' },
-                        { id: 'modules', type: '$handler', label: 'Классы и модули', icon: 'odant:module', order: 30, importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/modules/$handler/modules.js' },
-                        { id: 'messengers', type: '$handler', label: 'Мессенджеры', icon: 'communication:phonelink-ring', order: 60, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/messengers/$handler/messengers.js' },
-                        { id: 'agent', type: '$handler', label: 'Агент и правила', icon: 'bootstrap:robot', order: 70, group: 'infra', importUrl: '/$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/agent/$handler/agent.js' },
-                        { id: 'files', type: '$handler', label: 'Файлы', icon: 'fontawesome:r-folder-open', order: 90, importUrl: '/$server/$folder/$class/handlers/pages/form/system/$handler/tabs/files/$handler/files.js' },
+                        mkRespTab('staff', 'Пользователи', 'icons:supervisor-account', 20, '/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js'),
+                        mkRespTab('modules', 'Классы и модули', 'odant:module', 30, '/$server/$folder/$class/$structure/handlers/pages/form/system/modules/$handler/class.js'),
+                        mkRespTab('messengers', 'Мессенджеры', 'communication:phonelink-ring', 60, '/$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js', 'infra'),
+                        mkRespTab('agent', 'Агент и правила', 'bootstrap:robot', 70, '/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js', 'infra'),
+                        mkRespTab('files', 'Файлы', 'fontawesome:r-folder-open', 90, '/$server/$folder/handlers/pages/form/folder/$handler/class.js'),
                     ],
                 };
             }
@@ -259,9 +271,9 @@ await test('Мобильная адаптация Почты, Системы и 
     };
     document.body.appendChild(sys);
     try {
-        await waitFor(() => sys.$('.sys-sidebar'), 'система смонтирована');
+        await waitFor(() => sys.$('.sub-nav'), 'система смонтирована');
         await sleep(60);
-        const navR = sys.$('.sys-sidebar').getBoundingClientRect();
+        const navR = sys.$('.sub-nav').getBoundingClientRect();
         assert(navR.width >= 370, `Система 390px: навигация должна быть сверху на всю ширину (получено ${navR.width})`);
         assert(sys.scrollWidth <= sys.clientWidth + 2, `Система 390px: нет горизонтального переполнения (${sys.scrollWidth} > ${sys.clientWidth})`);
     }
@@ -309,7 +321,7 @@ await test('Мобильный режим (390x844): верхний бар work-
     assert(typeof chatMeta.showSettings !== 'function' && !chatMeta.hasSettings, 'у form/chat убрана шестерёнка настроек мессенджеров');
 
     // 3. Верхний бар work-form на 390px: flex-wrap: wrap, gap: 8px, кнопки не уходят за правый край
-    await import('/$server/$folder/handlers/pages/form/$handler/form.js');
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
     await ODA.waitReg('work-form');
     const wf = document.createElement('work-form');
     wf.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;';

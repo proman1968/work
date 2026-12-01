@@ -569,31 +569,37 @@
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
       "total": 490,
       "files": {
+        "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
+          "/PROJECTS": 1
+        },
+        "$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js": {
+          "/PROJECTS": 1
+        },
         "$server/$folder/$class/$domain/handlers/methods/restore/$handler/class.js": {
           "/ORGANIZATIONS": 1,
           "/PROJECTS": 1
         },
-        "$server/$folder/$class/$module/handlers/pages/form/system/$handler/tabs/mcp/$handler/mcp.js": {
+        "$server/$folder/$class/$module/handlers/pages/form/system/mcp/$handler/class.js": {
           "/MODULES": 14
         },
         "$server/$folder/$class/$structure/$server/handlers/methods/distro/$handler/class.js": {
           "/MODELS": 2,
           "/MODULES": 2
         },
-        "$server/$folder/$class/$structure/handlers/pages/data/$handler/data.js": {
+        "$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js": {
           "/MODULES": 1,
           "/PROJECTS": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/explorer/$handler/explorer.js": {
+        "$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js": {
           "/NODES": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "/USERS": 2
         },
-        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/messengers/$handler/messengers.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js": {
           "/USERS": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "/MODULES": 3,
           "/NODES": 7,
           "/ORGANIZATIONS": 2,
@@ -602,12 +608,6 @@
         },
         "$server/$folder/$class/ai/config.js": {
           "/MODELS": 3
-        },
-        "$server/$folder/$class/handlers/pages/form/object/$handler/object.js": {
-          "/PROJECTS": 1
-        },
-        "$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js": {
-          "/PROJECTS": 1
         },
         "$server/$folder/$file/$task/class.js": {
           "/MODELS": 4
@@ -621,7 +621,7 @@
           "/ORGANIZATIONS": 3,
           "/PROJECTS": 3
         },
-        "$server/$folder/handlers/pages/form/$handler/form.js": {
+        "$server/$folder/handlers/pages/form/$handler/class.js": {
           "/MODULES": 1,
           "/USERS": 1
         },
@@ -1130,30 +1130,37 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
       "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 111,
+      "total": 71,
       "files": {
-        "$server/$folder/$class/$structure/$organization/handlers/pages/site/$handler/site.js": {
+        "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
+          "$catalog": 1,
+          "$virtual": 1
+        },
+        "$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js": {
+          "$operation": 1
+        },
+        "$server/$folder/$class/$structure/$organization/handlers/pages/site/$handler/class.js": {
           "$organization": 2,
           "$structure": 1
         },
-        "$server/$folder/$class/$structure/$server/handlers/pages/site/$handler/site.js": {
+        "$server/$folder/$class/$structure/$server/handlers/pages/site/$handler/class.js": {
           "$organization": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/data/$handler/data.js": {
+        "$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js": {
           "$server": 1
         },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "$ai": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "$ai": 1,
           "$operation": 4,
           "$user": 15
         },
-        "$server/$folder/$class/$structure/handlers/pages/form/search/$handler/search.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/search/$handler/class.js": {
           "$operation": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "$account": 1,
           "$catalog": 1,
           "$domain": 1,
@@ -1169,40 +1176,10 @@
           "$user": 8,
           "$virtual": 1
         },
-        "$server/$folder/$class/$structure/handlers/pages/site/$handler/site.js": {
+        "$server/$folder/$class/$structure/handlers/pages/site/$handler/class.js": {
           "$organization": 3,
           "$server": 1,
           "$structure": 2
-        },
-        "$server/$folder/$class/handlers/pages/form/object/$handler/class.js": {
-          "$catalog": 1,
-          "$operation": 1,
-          "$virtual": 1
-        },
-        "$server/$folder/$class/handlers/pages/form/object/$handler/object.js": {
-          "$operation": 1
-        },
-        "$server/$folder/$class/handlers/pages/form/objects/$handler/class.js": {
-          "$catalog": 1,
-          "$operation": 1,
-          "$virtual": 1
-        },
-        "$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js": {
-          "$catalog": 1,
-          "$virtual": 1
-        },
-        "$server/$folder/handlers/pages/form/$handler/form.js": {
-          "$account": 4,
-          "$catalog": 3,
-          "$operation": 3,
-          "$organization": 3,
-          "$project": 3,
-          "$register": 3,
-          "$server": 3,
-          "$struct": 3,
-          "$structure": 3,
-          "$user": 3,
-          "$virtual": 3
         },
         "MODULES/Geo/Карта/$catalog/handlers/pages/form/map/$handler/class.js": {
           "$catalog": 1,
@@ -1251,9 +1228,9 @@
     "9": {
       "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
       "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
-      "total": 127,
+      "total": 117,
       "files": {
-        "$server/$folder/$class/$structure/handlers/pages/form/system/$handler/tabs/staff/$handler/staff.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "устаревш": 1
         },
         "$server/$folder/$file/$ics/handlers/preview/$handler/preview.js": {
@@ -1262,11 +1239,8 @@
         "$server/$folder/$file/$task/class.js": {
           "deprecated": 2
         },
-        "$server/$folder/$file/$task/handlers/pages/form/file/$handler/file.js": {
+        "$server/$folder/$file/$task/handlers/pages/form/file/$handler/class.js": {
           "legacy": 3
-        },
-        "$server/$folder/handlers/pages/form/$handler/form.js": {
-          "legacy": 10
         },
         "$server/$folder/lib/editor-form/editor-form.js": {
           "legacy": 1
@@ -1362,7 +1336,7 @@
       "measure": "Ядро и системный типизатор: роли ADMIN, GUEST, USER, CLIENT как строки и ключи.",
       "total": 14,
       "files": {
-        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js": {
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "GUEST": 2,
           "USER": 3
         },

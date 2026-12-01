@@ -20,7 +20,7 @@ import {
 } from '../sources/modules/office/index.js';
 
 globalThis.ODA = def => def;
-const { evaluateSheetFormula } = await import('../$server/$folder/$file/$office/handlers/pages/form/file/$handler/file.js');
+const { evaluateSheetFormula } = await import('../$server/$folder/$file/$office/handlers/pages/form/file/$handler/class.js');
 
 describe('локальный офисный пакет WORK (xlsx / docx / pptx + WebDAV)', () => {
     it('detectOfficeKind распознаёт таблицы, документы и презентации', () => {
@@ -259,7 +259,7 @@ describe('локальный офисный пакет WORK (xlsx / docx / pptx 
     });
 
     it('oda-office-editor и инлайн-превью $office: шаблон без <template ~if>, чистый тулбар без дублирующих кнопок и хендлер preview', async () => {
-        const editorSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/$file/$office/handlers/pages/form/file/$handler/file.js'), 'utf-8');
+        const editorSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/$file/$office/handlers/pages/form/file/$handler/class.js'), 'utf-8');
         assert.ok(!/<template\s+~if=/.test(editorSrc), 'в шаблоне oda-office-editor нет <template ~if=...>, скрывавшего сетку в VNode');
         assert.ok(editorSrc.includes('class="office-view-wrap" ~if="kind === \'spreadsheet\'"'), 'режим таблицы обёрнут в flex-контейнер .office-view-wrap');
         assert.ok(!editorSrc.includes('class="kind-badge"'), 'из тулбара убрана надпись ДОКУМЕНТ WORD / ТАБЛИЦА EXCEL');

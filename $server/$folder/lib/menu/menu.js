@@ -78,8 +78,9 @@ export default {
                 return node;
             node.$context = $item;
             if (Array.isArray(node.items)) {
-                for (const ch of node.items)
-                    stampContext(ch);
+                node.items = node.items
+                    .filter(ch => ch && !(ch.hidden || ch.DATA?.hidden))
+                    .map(ch => stampContext(ch));
             }
             return node;
         };

@@ -148,9 +148,8 @@ before(async () => {
 
     copy('sources/page.html');
     copy('$server/$folder/handlers/pages/form/$handler/class.js');
-    copy('$server/$folder/handlers/pages/form/$handler/form.js');
-    copy('$server/$folder/$class/handlers/pages/form/objects/$handler/class.js');
-    copy('$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js');
+    copy('$server/$folder/$class/$data/class.js');
+    copy('$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js');
     copy('NODES/$node/class.js');
     copy('NODES/$node/$folder/$class/$node/class.js');
 

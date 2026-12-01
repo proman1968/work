@@ -3,7 +3,5 @@ export default {
     label: 'Система',
     roles: ['BOSS'],
     order: 100,
-    allowUse() {
-        return true;
-    },
-}
+    layout: 'sidebar',
+};

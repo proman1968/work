@@ -12,12 +12,12 @@ globalThis.ODA = (def) => { defs.push(def); return def; };
 globalThis.WORK = {};
 
 await import('../$server/$folder/lib/class-picker/class-picker.js');
-const objects = (await import('../$server/$folder/$class/handlers/pages/form/objects/$handler/objects.js')).default;
-const objectsMeta = (await import('../$server/$folder/$class/handlers/pages/form/objects/$handler/class.js')).default;
-const postings = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/postings.js')).default;
-const journal = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/journal/$handler/journal.js')).default;
-const sheet = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/sheet.js')).default;
-const virtual = (await import('../MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/virtual.js')).default;
+const objectsMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js')).default;
+const objects = objectsMeta.component;
+const postings = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default.component;
+const journal = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/journal/$handler/class.js')).default.component;
+const sheet = (await import('../MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js')).default.component;
+const virtual = (await import('../MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js')).default.component;
 await import('../oda/components/inputs/link/link.js');
 
 function host(proto, calls, extra = {}) {
@@ -268,7 +268,8 @@ describe('форма объектов', () => {
         assert.equal(await objectsMeta.allowUse(ctx([{ id: 'a' }], null)), true, 'собственные поля');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'operation', type: '$operation', fields: [{ id: 'sum' }] })), true, 'поля группы операций');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'catalog', type: '$registry', fields: [{ id: 'name' }] })), true);
-        assert.equal(await objectsMeta.allowUse(ctx([], { family: 'catalog', type: '$virtual', fields: [{ id: 'name' }] })), false, 'виртуальный — своя форма');
+        const virtObjectsOverride = (await import('../MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/objects/$handler/class.js')).default;
+        assert.equal(virtObjectsOverride.enabled, false, 'виртуальный справочник отключает objects через enabled: false — у него своя форма virtual');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'account', type: '$account', fields: [] })), false);
         assert.equal(await objectsMeta.allowUse({ METADATA: { FIELDS: [] }, db_schema: async () => { throw new Error('нет доступа'); } }), false, 'нет доступа — формы нет');
     });
@@ -1139,7 +1140,7 @@ describe('состав виртуального справочника (form/vir
 
 describe('архитектура представлений формы (VIEW по ролям), $handler счетов и Ведомость', () => {
     it('компактная кнопка Консультант (bootstrap:robot) и сервисная панель item-tools в подвале work-form', () => {
-        const formSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/handlers/pages/form/$handler/form.js'), 'utf-8');
+        const formSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/handlers/pages/form/$handler/class.js'), 'utf-8');
         const svgSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../oda/tools/icons/lib/svg/odant.svg'), 'utf-8');
         assert.match(formSrc, /id="consultantBtn"[^>]*icon="bootstrap:robot"/, 'кнопка Консультант с иконкой ИИ-бота');
         assert.match(formSrc, /~if="showConsultantBtn"[^>]*id="consultantBtn"/, 'кнопка Консультант скрывается для $structure-узлов и видна только на прикладных формах');
@@ -1205,9 +1206,9 @@ describe('архитектура представлений формы (VIEW п�
     });
 
     it('Обороты, Анализ, стандартная вьюха объекта (form/object с allowTools: false) и вкладки в футере work-form', async () => {
-        const objectMeta = (await import('../$server/$folder/$class/handlers/pages/form/object/$handler/class.js')).default;
-        const objectView = (await import('../$server/$folder/$class/handlers/pages/form/object/$handler/object.js')).default;
-        const formSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/handlers/pages/form/$handler/form.js'), 'utf-8');
+        const objectMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js')).default;
+        const objectView = objectMeta.component;
+        const formSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/handlers/pages/form/$handler/class.js'), 'utf-8');
 
         // 1. Хендлер редактора объекта имеет allowTools: false и является стандартной вьюхой
         assert.equal(objectMeta.allowTools, false, 'у хендлера редактора объектов allowTools: false');
@@ -1297,8 +1298,8 @@ describe('архитектура представлений формы (VIEW п�
         const turnoversMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/turnovers/$handler/class.js')).default;
         const analysisMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/analysis/$handler/class.js')).default;
         const postingsMeta = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js')).default;
-        const turnoversView = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/turnovers/$handler/turnovers.js')).default;
-        const analysisView = (await import('../MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/analysis/$handler/analysis.js')).default;
+        const turnoversView = turnoversMeta.component;
+        const analysisView = analysisMeta.component;
 
         assert.equal(turnoversMeta.label, 'Обороты');
         assert.equal(turnoversMeta.service, true);
@@ -1367,11 +1368,8 @@ describe('архитектура представлений формы (VIEW п�
                 sales._declaredRolesSync = origDeclared;
             }
 
-            const fsSync = await import('node:fs');
-            const pathMod = await import('node:path');
-            const sysSrc = fsSync.readFileSync(pathMod.resolve(import.meta.dirname, '../$server/$folder/$class/handlers/pages/form/system/$handler/system.js'), 'utf8');
-            assert.ok(sysSrc.includes('.sys-sidebar'), 'в представлении Система разделы расположены в левом боковом меню');
-            assert.ok(!sysSrc.includes('system-tab-search'), 'Поиск вынесен из Системы в самостоятельное представление form/search');
+            const sysMeta = (await import('../$server/$folder/$class/handlers/pages/form/system/$handler/class.js')).default;
+            assert.equal(sysMeta.layout, 'sidebar', 'в представлении Система разделы расположены в левом боковом меню (layout: sidebar)');
 
             const pagesOf = async (item, role) => {
                 const root = await item.handlers({ path: '/pages', role });
@@ -1405,11 +1403,11 @@ describe('архитектура представлений формы (VIEW п�
     });
 
     it('системность UI: allowSave по активному виду, верхняя кнопка Save, незастревающие кнопки внизу, кликабельные ссылки, контекстное меню объекта и вкладки проводника', async () => {
-        const objectsMeta = (await import('../$server/$folder/$class/handlers/pages/form/objects/$handler/class.js')).default;
-        const objectMeta = (await import('../$server/$folder/$class/handlers/pages/form/object/$handler/class.js')).default;
-        const structExplorer = (await import('../$server/$folder/$class/$structure/handlers/pages/explorer/$handler/explorer.js')).default;
+        const objectsMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js')).default;
+        const objectMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js')).default;
+        const structExplorer = (await import('../$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
         const baseExplorer = (await import('../$server/$folder/lib/explorer/explorer.js')).default;
-        const formSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/handlers/pages/form/$handler/form.js'), 'utf-8');
+        const formSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/handlers/pages/form/$handler/class.js'), 'utf-8');
 
         assert.equal(objectsMeta.allowSave, false, 'у табличного представления Объекты (form/objects) allowSave: false');
         assert.equal(objectMeta.allowSave, true, 'у представления Объект (form/object) allowSave: true');
@@ -1466,7 +1464,7 @@ describe('архитектура представлений формы (VIEW п�
             await h.onCellLinkClick({ detail: { row: h.tableRows[0], column: { field: clientCol } } });
             assert.equal(openedTabs.length, 1, 'клик по синей ссылке открывает связанный объект во вкладке');
             assert.equal(openedTabs[0].path, '/DATA/CATALOGS/C');
-            assert.equal(openedTabs[0].nav.view, 'object');
+            assert.equal(openedTabs[0].nav.view, 'objects/object');
             assert.equal(openedTabs[0].nav.id, 'c1');
 
             await h.onRowContextMenu({ detail: { row: h.tableRows[0], originalEvent: {} } });
@@ -1511,7 +1509,7 @@ describe('архитектура представлений формы (VIEW п�
         assert.deepEqual(opTree[1].children.map(c => c.label), ['Возврат от покупателя', 'Покупателю']);
 
         // Проверка активности Save на новом объекте и динамического изменения заголовка вкладки по мере редактирования
-        const objectView = (await import('../$server/$folder/$class/handlers/pages/form/object/$handler/object.js')).default;
+        const objectView = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js')).default.component;
         let lastTabLabel = '';
         const objHost = host(objectView, [], {
             self: {
@@ -1737,7 +1735,7 @@ describe('архитектура представлений формы (VIEW п�
             await linkInst.openLinkedObject();
             assert.deepEqual(openedLinkNav, {
                 path: '/ORGANIZATIONS/Бизнес Интер Софт/MODULES/Register/CATALOGS/Субъекты',
-                nav: { view: 'object', id: 'subj_1', label: 'Скоморохов Д.С.' },
+                nav: { view: 'objects/object', id: 'subj_1', label: 'Скоморохов Д.С.' },
             }, 'клик по ссылке в режиме readonly открывает карточку связанного объекта во вкладке формы');
         }
         finally {

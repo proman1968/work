@@ -136,7 +136,7 @@ owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>
 
 * `sources/host/auto-updater.js` — манифест поставки `#system/package-manifest.json`, проверка релизов в `npm` и безопасное обновление с сохранением пользовательских баз, файлов, настроек и изменённых классов.
 * `sources/modules/license/index.js` — клиентское ядро лицензирования, пиннинг `TRUSTED_AUTHORITY_PUBLIC_KEYS`, проверка токена `owk1...`, чтение/запись файлов `*.lic.json` в `#system`, блокировка агентской системы до базовой лицензии (`assertAgentSystemLicensed`) и контроль сессий (`assertWorkplaceAvailableForLogin`).
-* `$server/$folder/$class/$structure/$server/handlers/pages/form/system/$handler/tabs/license/$handler/license.js` — интерфейс управления лицензиями, привязки токена владельца и автообновления в проводнике WORK.
+* `$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js` — интерфейс управления лицензиями, привязки токена владельца и автообновления в проводнике WORK.
 * `license-server/src/crypto.js` — криптографическое ядро центра сертификации `work.odant.org` (подпись токенов `owk1...`, файлов `.lic.json` и сертификатов).
 * `license-server/src/catalog.js`, `license-server/src/store.js`, `license-server/src/server.js` — каталог продуктов (комплект 5 млн ₽, базовая лицензия без железа 4 млн ₽, срочные лицензии кратно годам), оплата через ЮKassa и по счёту-договору для юрлиц, выдача токенов и синхронизация лицензий.
 * `tests/license-and-deploy.test.js` — комплексные автоматические тесты всех сценариев (включая защиту от поддельного `license-server` и автообновление через `npm`).

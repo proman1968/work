@@ -682,7 +682,7 @@ ODA({is: 'oda-link-input',
             const target = await WORK.get_item(targetPath);
             if (!target)
                 return;
-            const nav = { view: 'object', id: objId, label: String(this.text || objId) };
+            const nav = { view: 'objects/object', id: objId, label: String(this.text || objId) };
             if (formHost && typeof formHost.openInForm === 'function') {
                 await formHost.openInForm(target, nav);
             }

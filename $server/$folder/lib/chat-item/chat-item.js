@@ -341,9 +341,9 @@ ODA({is: 'chat-item',
             return;
         const wf = document.querySelector?.('pages-form')?.$?.('work-form') || this.domHost?.domHost;
         if (wf && typeof wf.openFormTab === 'function')
-            await wf.openFormTab(clsItem, { view: 'object', objectId });
+            await wf.openFormTab(clsItem, { view: 'objects/object', objectId });
         else if (typeof window.top?.execute === 'function')
-            window.top.execute(clsItem, { view: 'object', objectId });
+            window.top.execute(clsItem, { view: 'objects/object', objectId });
     },
     colorMode: {
         $def: 'light',
