@@ -6,7 +6,7 @@ import * as CORE from '../server/index.js';
 import { $server } from '../server/server.js';
 import { audit } from '../server/access/audit.js';
 import { inspectInvite, consumeInvite } from '../server/access/invites.js';
-import { assertWorkplaceAvailableForLogin } from '../modules/license/index.js';
+import { assertWorkplaceAvailableForLogin, sendLoginCodeViaLicenseHub } from '../modules/license/index.js';
 
 const REGISTER_CODE_TTL_MS = 10 * 60 * 1000;
 const REGISTER_MAX_ATTEMPTS = 5;
@@ -114,7 +114,21 @@ export const authMethods = {
             if (DEV_MODE) {
                 return "На Вашу почту отправлено письмо с одноразовым кодом, введите его для продолжения регистрации.";
             }
-            throw new Error('Почтовый сервер не настроен. Администратор (BOSS) может настроить почтовый ящик в корне WORK → представление «Почта» (⚙️ Почтовые ящики) или в файле #system/mail.json');
+            // Подключённый (лицензированный) клиент без собственного SMTP отправляет код через сервер поддержки
+            let relayError = '';
+            try {
+                const relayed = await sendLoginCodeViaLicenseHub({ email, code });
+                if (relayed?.ok)
+                    return "На Вашу почту отправлено письмо с одноразовым кодом, введите его для продолжения регистрации.";
+            }
+            catch (relayErr) {
+                relayError = relayErr?.message || String(relayErr);
+                console.warn('[auth] Код входа не отправлен через сервер поддержки:', relayError);
+            }
+            throw new Error(
+                'Почтовый сервер не настроен. Администратор (BOSS) может настроить почтовый ящик в корне WORK → представление «Почта» (⚙️ Почтовые ящики) или в файле #system/mail.json'
+                + (relayError ? `, либо подключить лицензию к серверу поддержки (${relayError})` : '')
+            );
         }
         const fromUser = activeMailer.fromUser || activeMailer.transport?.options?.auth?.user || 'noreply@localhost';
         const mailOptions = {

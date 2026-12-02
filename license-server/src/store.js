@@ -1863,6 +1863,103 @@ export class LicenseStore {
     }
 
     /**
+     * Проверить, что запрос пришёл от подключённого (лицензированного) клиента WORK.
+     * Клиент подтверждает себя либо токеном владельца (owk1...), либо парой licenseId + HWID
+     * (и, при наличии, отпечатком узла nodeFingerprint).
+     *
+     * Возвращает данные сервера, от имени которого разрешено отправлять служебные письма.
+     */
+    authorizeConnectedClient({ licenseId = '', hwid = '', nodeFingerprint = '', token = '' } = {}) {
+        const cleanToken = String(token || '').trim();
+        let lic = null;
+        let owner = null;
+
+        if (cleanToken) {
+            const parsed = parseOwnerAccessToken(cleanToken);
+            if (!verifyOwnerAccessToken(cleanToken, this.authorityKeys.publicKey)) {
+                const err = new Error('Подпись токена владельца не прошла криптографическую проверку');
+                err.statusCode = 401;
+                throw err;
+            }
+            const { accountId, email, tokenId, secret, licenseId: tokenLicenseId } = parsed.payload;
+            owner = Object.values(this.state.users || {}).find(
+                u => u.userId === accountId || (email && String(u.email || '').toLowerCase() === String(email).toLowerCase())
+            ) || null;
+            if (!owner) {
+                const err = new Error('Владелец, указанный в токене, не найден на сервере поддержки');
+                err.statusCode = 404;
+                throw err;
+            }
+            if (tokenLicenseId && this.state.licenses[tokenLicenseId])
+                lic = this.state.licenses[tokenLicenseId];
+            if (!lic) {
+                lic = Object.values(this.state.licenses).find(
+                    l => l && l.hubTokenId === tokenId && (l.ownerAccountId === owner.userId || l.ownerEmail === owner.email)
+                ) || null;
+            }
+            if (!lic && owner.licenseId)
+                lic = this.state.licenses[owner.licenseId] || null;
+            const matchesServerToken = Boolean(lic?.hubTokenId && lic.hubTokenId === tokenId && lic.hubTokenSecret === secret);
+            const matchesOwnerToken = Boolean(owner.hubTokenId && owner.hubTokenId === tokenId && owner.hubTokenSecret === secret);
+            if (!matchesServerToken && !matchesOwnerToken) {
+                const err = new Error('Токен владельца был отозван или перевыпущен в личном кабинете');
+                err.statusCode = 401;
+                throw err;
+            }
+            if (!lic) {
+                const err = new Error('К токену владельца не привязана лицензия сервера');
+                err.statusCode = 404;
+                throw err;
+            }
+        }
+        else {
+            const cleanHwid = String(hwid || '').trim().toUpperCase();
+            if (!licenseId || !cleanHwid) {
+                const err = new Error('Для подключения клиента нужны licenseId и hwid (или токен владельца)');
+                err.statusCode = 400;
+                throw err;
+            }
+            lic = this.findLicense(licenseId);
+            if (!lic) {
+                const err = new Error('Лицензия не найдена');
+                err.statusCode = 404;
+                throw err;
+            }
+            const boundHwid = String(lic.hardware?.hwid || '').trim().toUpperCase();
+            if (boundHwid && boundHwid !== cleanHwid) {
+                const err = new Error('HWID не совпадает с привязанным к лицензии оборудованием');
+                err.statusCode = 403;
+                throw err;
+            }
+            const cleanFp = String(nodeFingerprint || '').trim();
+            const boundFp = String(lic.hardware?.nodeFingerprint || '').trim();
+            if (cleanFp && boundFp && cleanFp !== boundFp) {
+                const err = new Error('Отпечаток узла не совпадает с привязанным к лицензии');
+                err.statusCode = 403;
+                throw err;
+            }
+        }
+
+        const now = Date.now();
+        const hasActiveAddon = (lic.addonSubscriptions || []).some(
+            sub => sub && sub.status === 'active' && Number(sub.expiresAt) > now
+        );
+        if (lic.baseActivated === false && !hasActiveAddon) {
+            const err = new Error('Лицензия клиента не активирована');
+            err.statusCode = 403;
+            throw err;
+        }
+
+        return {
+            licenseId: lic.licenseId,
+            serverName: lic.serverName || 'Сервер WORK',
+            customerName: lic.customer?.name || '',
+            ownerEmail: lic.ownerEmail || lic.customer?.email || '',
+            hwid: lic.hardware?.hwid || '',
+        };
+    }
+
+    /**
      * Создать заказ на покупку ПАК (5 млн ₽), отдельно базовой постоянной лицензии без железа (4 млн ₽),
      * дополнительных годовых лицензий и прочих товаров/услуг (оплата через ЮKassa или по счёту/договору для юрлиц).
      */

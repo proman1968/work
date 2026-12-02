@@ -52,8 +52,19 @@ export function renderAdminPage({ publicKey = '', assetVersion = '' } = {}) {
     <div class="bg-grid" aria-hidden="true"></div>
     <div class="bg-vignette" aria-hidden="true"></div>
 
+    <!-- Проверка сохранённой сессии администратора: показывается вместо формы входа, чтобы она не мигала -->
+    <div class="admin-auth-gate" id="adminBoot" style="display:none">
+        <div class="card card-glow admin-login-card" style="text-align:center">
+            <div class="modal-head" style="justify-content:center;margin-bottom:14px">
+                <img src="/assets/odant-logo.png" alt="ODANT">
+            </div>
+            <div class="h3" style="font-size:19px;margin:0 0 6px">Админ-панель ODANT-WORK</div>
+            <div class="small muted" id="adminBootNotice">Проверяем сессию администратора…</div>
+        </div>
+    </div>
+
     <!-- Экран защищённого входа администратора (по Email и одноразовому коду из письма) -->
-    <div class="admin-auth-gate" id="adminLoginScreen">
+    <div class="admin-auth-gate" id="adminLoginScreen" style="display:none">
         <div class="card card-glow admin-login-card">
             <div class="modal-head" style="margin-bottom:18px">
                 <img src="/assets/odant-logo.png" alt="ODANT">

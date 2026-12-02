@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>work-subview-container (UI-тесты)</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+await ODA.waitReg('work-subview-container');
+
+ODA({
+    is: 'test-subview-alpha',
+    template: `<div class="alpha-marker">Alpha View</div>`,
+    allowSave: false,
+});
+ODA({
+    is: 'test-subview-beta',
+    template: `<div class="beta-marker">Beta View</div>`,
+    allowSave: true,
+    isChanged: true,
+    saveCount: 0,
+    save() { this.saveCount++; },
+});
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+
+const makeTab = (id, label, tag, order) => ({
+    id,
+    label,
+    icon: 'icons:settings',
+    type: '$handler',
+    order,
+    DATA: { label, icon: 'icons:settings', order },
+    async importView() {
+        return { is: tag };
+    },
+});
+
+await test('work-subview-container: сразу монтирует первую вкладку и переключает фокус в меню после IntersectionObserver', async () => {
+    const t1 = makeTab('alpha', 'Описание и тестирование', 'test-subview-alpha', 1);
+    const t2 = makeTab('beta', 'Свойства', 'test-subview-beta', 2);
+    const t3 = makeTab('gamma', 'Файлы', 'test-subview-alpha', 3);
+
+    const handler = {
+        id: 'system',
+        type: '$handler',
+        layout: 'sidebar',
+        items: [t1, t2, t3],
+        DATA: { layout: 'sidebar', items: [t1, t2, t3] },
+    };
+    const item = {
+        id: 'test-node',
+        short: '/MODULES/Модели/Local/test',
+        async fetch() { return { items: [t1, t2, t3] }; },
+    };
+
+    const el = ODA.createComponent('work-subview-container', {
+        $item: item,
+        $context: item,
+        $handler: handler,
+        layout: 'sidebar',
+        depth: 0,
+    });
+    el.style.width = '800px';
+    el.style.height = '500px';
+    document.body.appendChild(el);
+
+    // Ждём рендер + IntersectionObserver
+    await tick(250);
+
+    const body = el.$('#subBody');
+    assert(body, '#subBody существует');
+    eq(body.children.length, 1, 'первая вкладка сразу смонтирована в #subBody без клика');
+    eq(body.children[0].localName, 'test-subview-alpha', 'смонтирован компонент первой вкладки');
+    assert(!body.children[0].hidden && body.children[0].style.display !== 'none', 'первая вкладка видима');
+
+    const btns = [...el.$$('.sub-btn')];
+    eq(btns.length, 3, 'в меню 3 кнопки');
+    assert(btns[0].classList.contains('active') && btns[0].getAttribute('data-active') === '1', 'фокус на 1-й кнопке');
+    assert(!btns[1].classList.contains('active') && !btns[1].getAttribute('data-active'), '2-я кнопка неактивна');
+
+    // Кликаем на вторую кнопку (Свойства)
+    btns[1].click();
+    await tick(150);
+
+    eq(el.activeId, 'beta', 'activeId переключился на beta');
+    eq(body.children.length, 2, 'смонтирована 2-я вкладка');
+    assert(body.children[0].hidden && body.children[0].style.display === 'none', '1-я вкладка скрыта');
+    assert(!body.children[1].hidden && body.children[1].style.display !== 'none', '2-я вкладка видна');
+
+    const btnsAfter = [...el.$$('.sub-btn')];
+    assert(!btnsAfter[0].classList.contains('active') && !btnsAfter[0].getAttribute('data-active'), 'фокус снят с 1-й кнопки');
+    assert(btnsAfter[1].classList.contains('active') && btnsAfter[1].getAttribute('data-active') === '1', 'фокус перешёл на 2-ю кнопку');
+    eq(el.allowSave, true, 'allowSave делегируется активной вкладке');
+    eq(el.isChanged, true, 'isChanged делегируется активной вкладке');
+
+    el.remove();
+});
+
+await test('work-subview-container: корректная работа через async fetch handlers', async () => {
+    const t1 = makeTab('one', 'Первая', 'test-subview-alpha', 1);
+    const t2 = makeTab('two', 'Вторая', 'test-subview-beta', 2);
+
+    const handler = {
+        id: 'system',
+        type: '$handler',
+        layout: 'sidebar',
+        DATA: { layout: 'sidebar' },
+    };
+    const item = {
+        id: 'test-node-2',
+        short: '/MODULES/Модели/Local/test2',
+        async fetch() {
+            await tick(40);
+            return { items: [t1, t2] };
+        },
+    };
+
+    const el = ODA.createComponent('work-subview-container', {
+        $item: item,
+        $context: item,
+        $handler: handler,
+        layout: 'sidebar',
+        depth: 0,
+    });
+    el.style.width = '800px';
+    el.style.height = '500px';
+    document.body.appendChild(el);
+
+    await tick(250);
+
+    const body = el.$('#subBody');
+    eq(body.children.length, 1, 'первая вкладка смонтирована после async fetch');
+    eq(body.children[0].localName, 'test-subview-alpha', 'верный тег первой вкладки');
+
+    const btns = [...el.$$('.sub-btn')];
+    btns[1].click();
+    await tick(120);
+
+    const btnsAfter = [...el.$$('.sub-btn')];
+    assert(!btnsAfter[0].classList.contains('active'), '1-я кнопка больше не active');
+    assert(btnsAfter[1].classList.contains('active'), '2-я кнопка стала active');
+
+    el.remove();
+});
+
+await test('work-form + work-subview-container: открытие сразу на "Система" и переключение суб-вкладок', async () => {
+    await ODA.waitReg('work-form');
+    const t1 = makeTab('about', 'Описание и тестирование', 'test-subview-alpha', 1);
+    const t2 = makeTab('requisites', 'Свойства', 'test-subview-beta', 2);
+    const t3 = makeTab('files', 'Файлы', 'test-subview-alpha', 3);
+
+    const sysHandler = {
+        id: 'system',
+        label: 'Система',
+        icon: 'icons:settings',
+        type: '$handler',
+        order: 100,
+        layout: 'sidebar',
+        items: [t1, t2, t3],
+        DATA: { label: 'Система', icon: 'icons:settings', order: 100, layout: 'sidebar', items: [t1, t2, t3] },
+        async importView() { return null; },
+    };
+    const fetchCalls = [];
+    const item = {
+        id: 'qwen3-asr',
+        label: 'Qwen3-ASR 1.7B',
+        short: '/MODULES/Модели/Local/Qwen3-ASR',
+        path: '/MODULES/Модели/Local/Qwen3-ASR',
+        type: '$ai',
+        DATA: { label: 'Qwen3-ASR 1.7B', objects: false },
+        async ensureRole() {},
+        async fetch(cmd, opts) {
+            fetchCalls.push({ cmd, opts });
+            if (cmd === 'handlers')
+                return { items: [sysHandler] };
+            return null;
+        },
+    };
+
+    const wf = ODA.createComponent('work-form', { $item: item });
+    wf.style.width = '1000px';
+    wf.style.height = '600px';
+    document.body.appendChild(wf);
+
+    await tick(350);
+
+    const svc = wf.view_control;
+    assert(svc && svc.localName === 'work-subview-container', 'смонтирован work-subview-container');
+    const btns = [...svc.$$('.sub-btn')];
+    const body = svc.$('#subBody');
+    let loadErr = '';
+    try { await svc._loadingPromise; } catch (e) { loadErr = String(e?.stack || e); }
+    const rh = svc.$handler?.[R]?.target || svc.$handler;
+    const hasOwnItems = rh ? Object.prototype.hasOwnProperty.call(rh, 'items') : false;
+    assert(body && body.children.length === 1, `первая суб-вкладка сразу смонтирована при открытии work-form (body=${!!body}, ch=${body?.children?.length}, tabs=${svc.tabs?.length}, activeId=${svc.activeId}, fetchCalls=${JSON.stringify(fetchCalls)}, loadSeq=${svc._loadSeq})`);
+    eq(body.children[0].localName, 'test-subview-alpha', 'открыта первая суб-вкладка');
+    eq(btns.length, 3, 'все 3 кнопки суб-вкладок отображаются');
+    assert(btns[0].classList.contains('active'), 'фокус на 1-й суб-вкладке');
+
+    btns[1].click();
+    await tick(180);
+
+    const btnsAfter = [...svc.$$('.sub-btn')];
+    assert(!btnsAfter[0].classList.contains('active') && !btnsAfter[0].getAttribute('data-active'), 'фокус ушёл с 1-й кнопки');
+    assert(btnsAfter[1].classList.contains('active') && btnsAfter[1].getAttribute('data-active') === '1', 'фокус перешёл на 2-ю кнопку');
+    assert(!body.children[1].hidden && body.children[1].style.display !== 'none', '2-я суб-вкладка показана');
+    eq(wf.allowSave, true, 'кнопка Save в шапке work-form включилась');
+    eq(wf.isViewChanged, true, 'isViewChanged обновился в work-form');
+
+    wf.remove();
+});
+
+await test('work-form + work-subview-container: переключение с другого вида на "Система" (async fetch)', async () => {
+    await ODA.waitReg('work-form');
+    const t1 = makeTab('about', 'Описание и тестирование', 'test-subview-alpha', 1);
+    const t2 = makeTab('requisites', 'Свойства', 'test-subview-beta', 2);
+
+    const overviewHandler = {
+        id: 'overview',
+        label: 'Обзор',
+        icon: 'icons:dashboard',
+        type: '$handler',
+        order: 1,
+        default: true,
+        DATA: { label: 'Обзор', icon: 'icons:dashboard', order: 1, default: true },
+        async importView() { return { is: 'test-subview-alpha' }; },
+    };
+    const sysHandler = {
+        id: 'system',
+        label: 'Система',
+        icon: 'icons:settings',
+        type: '$handler',
+        order: 100,
+        layout: 'sidebar',
+        DATA: { label: 'Система', icon: 'icons:settings', order: 100, layout: 'sidebar' },
+        async importView() { return null; },
+    };
+    const item = {
+        id: 'qwen3-asr-2',
+        label: 'Qwen3-ASR 1.7B',
+        short: '/MODULES/Модели/Local/Qwen3-ASR-2',
+        path: '/MODULES/Модели/Local/Qwen3-ASR-2',
+        type: '$ai',
+        DATA: { label: 'Qwen3-ASR 1.7B', objects: false },
+        async ensureRole() {},
+        async fetch(cmd, opts) {
+            if (cmd === 'handlers') {
+                if (opts?.path === '//form')
+                    return { items: [overviewHandler, sysHandler] };
+                if (opts?.path === '/pages/form/system') {
+                    await tick(30);
+                    return { items: [t1, t2] };
+                }
+            }
+            return null;
+        },
+    };
+
+    const wf = ODA.createComponent('work-form', { $item: item });
+    wf.style.width = '1000px';
+    wf.style.height = '600px';
+    document.body.appendChild(wf);
+
+    await tick(200);
+    eq(wf.view?.id, 'overview', 'сначала открыт Обзор');
+
+    wf.switchView(wf.formViews.find(v => v.id === 'system'));
+    await tick(300);
+
+    const svc = wf.view_control;
+    assert(svc && svc.localName === 'work-subview-container', 'переключились на work-subview-container');
+    const body = svc.$('#subBody');
+    assert(body && body.children.length === 1, 'после переключения сразу смонтирована 1-я суб-вкладка');
+    const btns = [...svc.$$('.sub-btn')];
+    eq(btns.length, 2, '2 суб-вкладки загружены');
+    assert(btns[0].classList.contains('active'), 'фокус на 1-й кнопке');
+
+    btns[1].click();
+    await tick(180);
+
+    const btnsAfter = [...svc.$$('.sub-btn')];
+    assert(!btnsAfter[0].classList.contains('active'), 'фокус снят с 1-й кнопки');
+    assert(btnsAfter[1].classList.contains('active'), 'фокус перешёл на 2-ю кнопку');
+    assert(!body.children[1].hidden && body.children[1].style.display !== 'none', '2-я суб-вкладка открыта');
+
+    wf.remove();
+});
+window.__done = true;
+</script>
+</body>
+</html>

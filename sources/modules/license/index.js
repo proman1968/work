@@ -1123,6 +1123,59 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
 }
 
 /**
+ * Отправить одноразовый код входа/регистрации на Email через сервер поддержки,
+ * когда на локальном WORK не настроен собственный почтовый сервер (SMTP).
+ *
+ * Работает только для подключённых (активированных) клиентов: запрос подтверждается
+ * парой licenseId + HWID/отпечатком узла или привязанным токеном владельца (owk1...).
+ */
+export async function sendLoginCodeViaLicenseHub({
+    email,
+    code,
+    hubUrl,
+    systemDir,
+    licensePath,
+    trustedPublicKey = '',
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const lic = loadLocalLicense(licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
+    if (lic.unlicensed) {
+        throw new Error(
+            'Локальная система не подключена к серверу поддержки: привяжите лицензию владельца '
+            + 'или настройте почтовый сервер в #system/mail.json'
+        );
+    }
+
+    const binding = loadOwnerTokenBinding(sysDir);
+    const baseUrl = String(hubUrl || binding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const hw = getHardwareIdentity();
+    const res = await fetchImpl(`${baseUrl}/api/license/send-login-code`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(binding?.token ? { Authorization: `Bearer ${binding.token}` } : {}),
+        },
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(15000)
+            : undefined,
+        body: JSON.stringify({
+            email,
+            ...(code ? { code } : {}),
+            licenseId: lic.licenseId,
+            hwid: lic.hardware?.hwid || hw.hwid,
+            nodeFingerprint: lic.hardware?.nodeFingerprint || hw.nodeFingerprint,
+            ...(binding?.token ? { token: binding.token } : {}),
+        }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(data?.error || `Сервер поддержки (${baseUrl}) отклонил отправку кода (HTTP ${res.status})`);
+    }
+    return data;
+}
+
+/**
  * Создать заказ (через ЮKassa или по договору/счёту для юрлиц) на сервере work.odant.org.
  */
 export async function createHubCheckoutOrder(params = {}) {

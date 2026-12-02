@@ -53,13 +53,27 @@
     window.toggleTheme = toggleTheme;
 
     /* ================= Вкладки ================= */
-    function moveIndicator() {
+    let indicatorPlaced = false;
+    function moveIndicator({ animate = true } = {}) {
         const active = $('.tab.active');
         const ind = $('#tabInd');
         if (!ind) return;
-        if (!active) { ind.style.width = '0px'; return; }
-        ind.style.left = active.offsetLeft + 'px';
-        ind.style.width = active.offsetWidth + 'px';
+        const left = active ? active.offsetLeft : 0;
+        const width = active ? active.offsetWidth : 0;
+        // Первое позиционирование и пересчёт после шрифтов/ресайза — без анимации,
+        // чтобы индикатор не «проезжал» по всем пунктам меню при загрузке страницы.
+        if (!indicatorPlaced || !animate) {
+            const prevTransition = ind.style.transition;
+            ind.style.transition = 'none';
+            ind.style.left = left + 'px';
+            ind.style.width = width + 'px';
+            void ind.offsetWidth;
+            ind.style.transition = prevTransition;
+            indicatorPlaced = true;
+            return;
+        }
+        ind.style.left = left + 'px';
+        ind.style.width = width + 'px';
     }
     function switchStage(id, { scroll = true } = {}) {
         if (id === 'addons' && !isUserReadyForOrders()) {
@@ -608,6 +622,19 @@
         return { seats, years, tier, disc, gross, saved, net, perSeat };
     }
 
+    /** Итоги докупки мест и кнопки оплаты — единая разметка для сборщика и для пересчёта при вводе. */
+    function renderAddonQuoteSummary(lid, q) {
+        const id = esc(lid);
+        return `<div class="small">
+                    Выбрано: <b>${q.seats} раб. мест</b> × <b>${q.years} г.</b> · Тариф <b>${esc(q.tier.name)}</b> · Цена за место: <b>${rub(q.perSeat)}</b>${q.disc > 0 ? ` <span class="tag ok" style="margin-left:4px">скидка −${q.disc}% (−${rub(q.saved)})</span>` : ''}
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span style="font-size:15px;font-weight:800;margin-right:4px">Итого: ${rub(q.net)}</span>
+                    <button type="button" class="btn btn-primary btn-sm" style="padding:6px 12px;font-size:12.5px" data-submit-addon="${id}" data-pay-mode="yookassa">Оплатить ЮKassa</button>
+                    <button type="button" class="btn btn-ghost btn-sm" style="padding:6px 12px;font-size:12.5px" data-submit-addon="${id}" data-pay-mode="invoice">Счёт юрлицу</button>
+                </div>`;
+    }
+
     function renderServerAddonBuilderHtml(lid, srvName) {
         const cfg = openServerAddonBuilders.get(lid);
         if (!cfg) return '';
@@ -661,16 +688,7 @@
                 </div>
             </div>
 
-            <div id="addonQuoteSummary-${esc(lid)}" style="margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--field);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-                <div class="small">
-                    Выбрано: <b>${q.seats} раб. мест</b> × <b>${q.years} г.</b> · Тариф <b>${esc(q.tier.name)}</b> · Цена за место: <b>${rub(q.perSeat)}</b>${q.disc > 0 ? ` <span class="tag ok" style="margin-left:4px">скидка −${q.disc}% (−${rub(q.saved)})</span>` : ''}
-                </div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <span style="font-size:15px;font-weight:800;margin-right:4px">Итого: ${rub(q.net)}</span>
-                    <button type="button" class="btn btn-primary btn-sm" style="padding:6px 12px;font-size:12.5px" data-submit-addon="${esc(lid)}" data-pay-mode="yookassa">Оплатить ЮKassa</button>
-                    <button type="button" class="btn btn-ghost btn-sm" style="padding:6px 12px;font-size:12.5px" data-submit-addon="${esc(lid)}" data-pay-mode="invoice">Счёт юрлицу</button>
-                </div>
-            </div>
+            <div id="addonQuoteSummary-${esc(lid)}" style="margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--field);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">${renderAddonQuoteSummary(lid, q)}</div>
         </div>`;
     }
 
@@ -2400,14 +2418,7 @@
             const q = calcInlineAddonQuote(prev);
             const sumBox = $(`#addonQuoteSummary-${lid}`);
             if (sumBox) {
-                sumBox.innerHTML = `<div class="small">
-                    Выбрано: <b>${q.seats} раб. мест</b> × <b>${q.years} г.</b> · Тариф <b>${esc(q.tier.name)}</b> · Цена за место: <b>${rub(q.perSeat)}</b>${q.disc > 0 ? ` <span class="tag ok" style="margin-left:4px">скидка −${q.disc}% (−${rub(q.saved)})</span>` : ''}
-                </div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <span style="font-size:15px;font-weight:800;margin-right:4px">Итого: ${rub(q.net)}</span>
-                    <button type="button" class="btn btn-primary btn-sm" style="padding:6px 12px;font-size:12.5px" data-submit-addon="${esc(lid)}" data-pay-mode="yookassa">Оплатить ЮKassa</button>
-                    <button type="button" class="btn btn-ghost btn-sm" style="padding:6px 12px;font-size:12.5px" data-submit-addon="${esc(lid)}" data-pay-mode="invoice">Счёт юрлицу</button>
-                </div>`;
+                sumBox.innerHTML = renderAddonQuoteSummary(lid, q);
             }
             $$(`[data-addon-preset="${lid}"]`).forEach(btn => {
                 btn.classList.toggle('btn-primary', Number(btn.dataset.seats) === q.seats);
@@ -2430,7 +2441,7 @@
                 refreshCabinetUser();
             }
         });
-        window.addEventListener('resize', moveIndicator);
+        window.addEventListener('resize', () => moveIndicator({ animate: false }));
         window.addEventListener('hashchange', () => { const id = location.hash.slice(1); if (id && id !== currentStage) switchStage(id, { scroll: false }); });
     }
 
@@ -2448,7 +2459,7 @@
             ? 'addons'
             : (requestedInitialStage && requestedInitialStage !== 'addons' && requestedInitialStage !== 'admin' ? requestedInitialStage : 'product');
         switchStage(targetStage, { scroll: false });
-        if (document.fonts?.ready) document.fonts.ready.then(moveIndicator);
+        if (document.fonts?.ready) document.fonts.ready.then(() => moveIndicator({ animate: false }));
         initMap().then(() => selectRegion(selectedCode || 'RU-SVE'));
         restoreSession().then(() => checkReturnedOrderPayment());
         refreshCatalogRegions();

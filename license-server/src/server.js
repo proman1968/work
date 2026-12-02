@@ -6,6 +6,7 @@
  *  - POST /api/quote                       — Расчёт стоимости заказа;
  *  - POST /api/license/issue               — Выпуск базовой лицензии ПАК (5 вечных мест + 1 год поддержки);
  *  - POST /api/license/sync                — Онлайн-синхронизация лицензии с ПАК клиента (привязка HWID + node-key.json);
+ *  - POST /api/license/send-login-code     — Отправка кода входа на Email для подключённого клиента без собственного SMTP;
  *  - GET  /api/license/:id                 — Статус и сертификат лицензии;
  *  - POST /api/orders/checkout             — Создание заказа и платежа ЮKassa;
  *  - POST /api/payments/yookassa/webhook   — Webhook уведомлений ЮKassa (payment.succeeded / payment.canceled);
@@ -182,27 +183,47 @@ function loadSmtpConfig(store = null) {
 }
 
 /**
+ * Экранирование значений, попадающих в HTML-письмо (имя сервера задаётся клиентом).
+ */
+function escapeHtml(value = '') {
+    return String(value).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+    }[ch]));
+}
+
+/**
  * Отправка реального письма с 6-значным кодом подтверждения (через nodemailer — точно как в sources/host/auth-methods.js,
  * с полноценными RFC 5322 заголовками Date, Message-ID и text+html, чтобы Gmail доставлял письмо мгновенно).
  */
 let _cachedTransporter = null;
-async function sendOtpEmail({ to, code, store = null, isTest = false }) {
+async function sendOtpEmail({ to, code, store = null, isTest = false, client = null }) {
     const cfg = loadSmtpConfig(store);
     const senderName = cfg.senderName || 'ODANT-WORK';
     const fromAddr = cfg.fromEmail || cfg.user;
-    const subject = isTest ? `Тестовое письмо SMTP · ${senderName}` : `Код подтверждения ${senderName}`;
+    const clientName = String(client?.serverName || client?.customerName || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 80);
+    const subject = isTest
+        ? `Тестовое письмо SMTP · ${senderName}`
+        : (clientName ? `Код входа · ${clientName}` : `Код подтверждения ${senderName}`);
     const textBody = isTest
         ? `Почтовый сервер SMTP (${cfg.host}:${cfg.port}) успешно настроен и отправляет письма от ${senderName} <${fromAddr}>.`
-        : `Ваш одноразовый код: ${code}\n\nДействует 10 минут.`;
+        : `Ваш одноразовый код: ${code}\n\nДействует 10 минут.${clientName ? `\n\nСервер: ${clientName}` : ''}`;
     const htmlBody = isTest
         ? `<h2>Проверка SMTP прошла успешно</h2><p>Почтовый сервер <b>${cfg.host}:${cfg.port}</b> подключён и доставляет письма от <b>${senderName} &lt;${fromAddr}&gt;</b>.</p>`
         : `
         <h2>Код подтверждения</h2>
-        <p>Ваш код для входа/регистрации на work.odant.org:</p>
+        <p>Ваш код для входа в систему WORK:</p>
         <h1 style="font-size: 48px; letter-spacing: 10px; font-weight: bold; text-align: center;">
         ${code}
         </h1>
         <p>Код действителен <strong>10 минут</strong>. Ни с кем не делитесь.</p>
+        ${clientName ? `<p>Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}
         <p>Если это не вы — просто проигнорируйте письмо.</p>
         <p>С уважением,<br>${senderName}</p>
     `;
@@ -311,6 +332,21 @@ async function sendOtpEmail({ to, code, store = null, isTest = false }) {
 
 export function createLicenseServerApp(options = {}) {
     const pendingOtpCodes = new Map(); // email -> { code, expiresAt, attempts }
+    const clientLoginCodeLimits = new Map(); // ключ -> [метки времени]
+    const sendEmail = options.sendEmail || sendOtpEmail;
+
+    function consumeClientLoginCodeLimit(key, max, windowMs = 3600_000) {
+        const now = Date.now();
+        const list = (clientLoginCodeLimits.get(key) || []).filter(t => now - t < windowMs);
+        if (list.length >= max) {
+            clientLoginCodeLimits.set(key, list);
+            return false;
+        }
+        list.push(now);
+        clientLoginCodeLimits.set(key, list);
+        return true;
+    }
+
     const store = options.store || new LicenseStore({
         dataDir: options.dataDir || resolvePersistentDataDir(),
         adminLogin: options.adminLogin,
@@ -901,6 +937,49 @@ export function createLicenseServerApp(options = {}) {
                     canonicalHubUrl: body.canonicalHubUrl || reqOrigin,
                 });
                 return sendJson(res, 200, result);
+            }
+
+            // 5.2 Отправка кода входа/регистрации на Email подключённого клиента,
+            // у которого на локальном WORK не настроен собственный почтовый сервер (SMTP).
+            if (req.method === 'POST' && pathname === '/api/license/send-login-code') {
+                const body = await readJsonBody(req);
+                const cleanEmail = String(body.email || '').trim().toLowerCase();
+                if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
+                    return sendJson(res, 400, { error: 'Укажите корректный email адрес' });
+
+                let code = String(body.code || '').trim();
+                if (code && !/^\d{6}$/.test(code))
+                    return sendJson(res, 400, { error: 'Код подтверждения должен состоять из 6 цифр' });
+
+                const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim() || body.token || '';
+                const client = store.authorizeConnectedClient({
+                    licenseId: body.licenseId || '',
+                    hwid: body.hwid || '',
+                    nodeFingerprint: body.nodeFingerprint || '',
+                    token: authToken,
+                });
+
+                if (!consumeClientLoginCodeLimit(`email:${cleanEmail}`, 5)
+                    || !consumeClientLoginCodeLimit(`license:${client.licenseId}`, 60)) {
+                    return sendJson(res, 429, { error: 'Слишком много запросов кода для этого адреса или клиента. Повторите позже.' });
+                }
+
+                const generated = !code;
+                if (generated)
+                    code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+
+                if (!options.skipEmailSend)
+                    await sendEmail({ to: cleanEmail, code, store, client });
+
+                console.log('[work.odant.org] Login code sent to', cleanEmail, 'for license', client.licenseId, generated ? '(generated)' : '');
+                return sendJson(res, 200, {
+                    ok: true,
+                    email: cleanEmail,
+                    licenseId: client.licenseId,
+                    serverName: client.serverName,
+                    message: `На адрес ${cleanEmail} отправлено письмо с 6-значным кодом подтверждения.`,
+                    ...(generated ? { code } : {}),
+                });
             }
 
             // 6. Получение лицензии по ID / HWID

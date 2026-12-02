@@ -17,6 +17,7 @@
     let activeTab = 'clients';
     let admCountdownTimer = null;
     let remoteSession = null;
+    let indicatorPlaced = false;
     const expandedClients = new Set();
     const expandedFranchisers = new Set();
 
@@ -98,7 +99,13 @@
     }
 
     /* ================= Авторизация администратора (по Email и 6-значному коду) ================= */
+    function hideAdminBoot() {
+        const boot = $('#adminBoot');
+        if (boot) boot.style.display = 'none';
+    }
+
     function showLoginGate(errMsg = '') {
+        hideAdminBoot();
         $('#adminLoginScreen').style.display = '';
         $('#adminAppShell').style.display = 'none';
         if ($('#admLoginError')) $('#admLoginError').textContent = errMsg;
@@ -120,13 +127,26 @@
         setTimeout(() => $('#admLoginEmail')?.focus(), 50);
     }
 
-    function moveIndicator() {
+    function moveIndicator({ animate = true } = {}) {
         const active = $('#tabs .tab.active');
         const ind = $('#tabInd');
         if (!ind) return;
-        if (!active) { ind.style.width = '0px'; return; }
-        ind.style.left = active.offsetLeft + 'px';
-        ind.style.width = active.offsetWidth + 'px';
+        const left = active ? active.offsetLeft : 0;
+        const width = active ? active.offsetWidth : 0;
+        // Первое позиционирование (и пересчёт после загрузки шрифтов/ресайза) — без анимации,
+        // иначе индикатор «пробегает» по всем пунктам меню от «О платформе» до «Админ-панель».
+        if (!indicatorPlaced || !animate) {
+            const prevTransition = ind.style.transition;
+            ind.style.transition = 'none';
+            ind.style.left = left + 'px';
+            ind.style.width = width + 'px';
+            void ind.offsetWidth;
+            ind.style.transition = prevTransition;
+            indicatorPlaced = true;
+            return;
+        }
+        ind.style.left = left + 'px';
+        ind.style.width = width + 'px';
     }
 
     function applyStaffRoleVisibility(role = 'ADMIN') {
@@ -146,12 +166,13 @@
     }
 
     function showAdminApp(login = 'Администратор', role = 'ADMIN') {
+        hideAdminBoot();
         $('#adminLoginScreen').style.display = 'none';
         $('#adminAppShell').style.display = '';
         if ($('#admUserLabel')) $('#admUserLabel').textContent = login;
         if ($('#admProfileEmail')) $('#admProfileEmail').textContent = login;
         applyStaffRoleVisibility(role);
-        requestAnimationFrame(moveIndicator);
+        moveIndicator({ animate: false });
     }
 
     async function sendAdminOtpCode() {
@@ -1956,15 +1977,31 @@
                 $$('.modal.open').forEach(m => m.classList.remove('open'));
             }
         });
-        window.addEventListener('resize', moveIndicator);
+        window.addEventListener('resize', () => moveIndicator({ animate: false }));
+
+        // Клик по уже открытой вкладке «Админ-панель» не должен перезагружать страницу:
+        // иначе сбрасывается выбранный слева раздел и заново мелькает экран входа.
+        $('#tileAdmin')?.addEventListener('click', (e) => {
+            if (location.pathname === '/admin' || location.pathname === '/admin/')
+                e.preventDefault();
+        });
     }
 
     function start() {
         applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
         bind();
         setTab('clients');
-        if (document.fonts?.ready) document.fonts.ready.then(moveIndicator);
-        checkAdminSession();
+        if (document.fonts?.ready) document.fonts.ready.then(() => moveIndicator({ animate: false }));
+        // Если в браузере сохранена сессия — сначала показываем нейтральный экран проверки,
+        // а форму входа открываем только после ответа сервера (или сразу, если сессии нет).
+        if (getStoredToken()) {
+            const boot = $('#adminBoot');
+            if (boot) boot.style.display = '';
+            checkAdminSession();
+        }
+        else {
+            showLoginGate('');
+        }
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

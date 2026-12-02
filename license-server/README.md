@@ -23,6 +23,14 @@
 4. **ЮKassa** (`/api/orders/checkout`, `/api/payments/yookassa/webhook`) — чеки 54-ФЗ, выпуск и продление сертификатов `Ed25519` (`WORK-LIC-v1`) с привязкой к `HWID` и ключу узла `#system/node-key.json`.
 5. **Боты поддержки** — `/api/bots/max/webhook`, `/api/bots/telegram/webhook`, `/api/bots/vk/webhook`.
 6. **ИИ-агент** — `POST /api/agent/chat`: консультации, расчёт лицензий, вакантные франшизы по субъекту, контакты.
+7. **Отправка кода входа для подключённых клиентов** — `POST /api/license/send-login-code`: локальный WORK без собственного SMTP просит сервер поддержки отправить 6-значный код на Email пользователя. Запрос подтверждается токеном владельца (`owk1...`) либо парой `licenseId` + `HWID` (и `nodeFingerprint`); сервер проверяет лицензию, ограничивает частоту и отправляет письмо со своего SMTP.
+   ```json
+   // запрос
+   { "email": "user@company.ru", "code": "123456", "licenseId": "WORK-PAK-...", "hwid": "PAK-..." }
+   // ответ
+   { "ok": true, "email": "user@company.ru", "licenseId": "WORK-PAK-...", "serverName": "Сервер WORK #1" }
+   ```
+   Поле `code` необязательно: если клиент его не передал, сервер сгенерирует код и вернёт его в ответе (для тонких клиентов). На стороне WORK письмо отправляет `sendLoginCodeViaLicenseHub()` из `sources/modules/license/index.js`: при отсутствии почтового сервера код уходит через привязанный сервер поддержки, а если лицензия не активирована — возвращается прежняя подсказка про `#system/mail.json`.
 
 ## Запуск
 

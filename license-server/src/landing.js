@@ -390,9 +390,6 @@ export function renderLandingPage({ publicKey = '', regions = null, assetVersion
                     <div id="cabSecRequisites" style="display:none">
                         <div class="sec-bar" style="margin-bottom:12px">
                             <h2 class="sec-title">Реквизиты организации (Лицензиата)</h2>
-                            <div class="sec-controls">
-                                <button type="button" class="btn btn-primary btn-sm" data-action="save-requisites">Сохранить реквизиты</button>
-                            </div>
                         </div>
                         <div class="sec-box">
                             <div class="sec-item">
@@ -451,7 +448,7 @@ export function renderLandingPage({ publicKey = '', regions = null, assetVersion
                                 </div>
                                 <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;gap:12px;flex-wrap:wrap">
                                     <div class="small" id="reqSaveStatus" style="color:var(--ok);font-weight:600"></div>
-                                    <button type="button" class="btn btn-primary" data-action="save-requisites">Сохранить реквизиты в Личном кабинете</button>
+                                    <button type="button" class="btn btn-primary" data-action="save-requisites">Сохранить реквизиты</button>
                                 </div>
                             </div>
                         </div>

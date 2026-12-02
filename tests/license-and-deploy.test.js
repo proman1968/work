@@ -33,6 +33,8 @@ import {
     inspectPreinstalledModels,
     bindOwnerTokenAndSync,
     syncWithLicenseHub,
+    sendLoginCodeViaLicenseHub,
+    getHardwareIdentity,
     createHubCheckoutOrder,
 } from '../sources/modules/license/index.js';
 
@@ -63,12 +65,17 @@ describe('ПАК WORK: спецификация, лицензирование, �
     let hubApp;
     let hubServer;
     let hubUrl;
+    const sentEmails = [];
 
     before(async () => {
         tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-lic-test-'));
         hubApp = createLicenseServerApp({
             dataDir: path.join(tmpDir, 'hub-data'),
             publicOrigin: 'http://127.0.0.1:0',
+            sendEmail: async (msg) => {
+                sentEmails.push(msg);
+                return { ok: true, messageId: `test-${sentEmails.length}` };
+            },
         });
         hubServer = await hubApp.listen(0, '127.0.0.1');
         const addr = hubServer.address();
@@ -157,6 +164,118 @@ describe('ПАК WORK: спецификация, лицензирование, �
         // Попытка подделки количества мест ломает Ed25519 подпись
         const forged = { ...rawCert, baseSeats: 100 };
         assert.equal(verifyLicenseCertificate(forged, hubApp.store.authorityKeys.publicKey), false);
+    });
+
+    it('3.1 Отправка кода входа на Email через сервер поддержки для подключённого клиента без собственного SMTP', async () => {
+        const clientDir = path.join(tmpDir, 'relay-client');
+        const clientLicFile = path.join(clientDir, 'license.json');
+        await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile, systemDir: clientDir });
+
+        const local = loadLocalLicense(clientLicFile, { systemDir: clientDir });
+        assert.equal(local.unlicensed, undefined, 'Клиент получил активированную лицензию');
+        assert.equal(local.hubUrl, hubUrl, 'Локальная лицензия помнит URL сервера поддержки');
+
+        const before = sentEmails.length;
+        const relayed = await sendLoginCodeViaLicenseHub({
+            email: 'employee@client.ru',
+            code: '654321',
+            systemDir: clientDir,
+            licensePath: clientLicFile,
+        });
+        assert.equal(relayed.ok, true);
+        assert.equal(relayed.licenseId, local.licenseId);
+        assert.equal(sentEmails.length, before + 1, 'Письмо отправлено через SMTP сервера поддержки');
+        const mail = sentEmails.at(-1);
+        assert.equal(mail.to, 'employee@client.ru');
+        assert.equal(mail.code, '654321');
+        assert.equal(mail.client.licenseId, local.licenseId);
+        assert.match(mail.client.serverName, /Сервер WORK/);
+
+        // Если клиент не передал код, сервер генерирует его сам и возвращает в ответе
+        const generatedRes = await fetch(`${hubUrl}/api/license/send-login-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'generated@client.ru',
+                licenseId: local.licenseId,
+                hwid: local.hardware?.hwid || getHardwareIdentity().hwid,
+            }),
+        });
+        const generatedJson = await generatedRes.json();
+        assert.equal(generatedRes.status, 200);
+        assert.match(generatedJson.code, /^\d{6}$/);
+        assert.equal(sentEmails.at(-1).code, generatedJson.code);
+
+        // Токен владельца (owk1...) также подтверждает подключённого клиента
+        const owner = hubApp.store.registerOrLoginUser({
+            email: 'relay-owner@client.ru',
+            companyName: 'Relay Client',
+            licenseId: local.licenseId,
+        });
+        const ownerToken = hubApp.store.generateUserHubToken(owner.sessionKey, {
+            licenseId: local.licenseId,
+            hubUrl,
+        });
+        const tokenRes = await fetch(`${hubUrl}/api/license/send-login-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken.token}` },
+            body: JSON.stringify({ email: 'token@client.ru', code: '444444', token: ownerToken.token }),
+        });
+        assert.equal(tokenRes.status, 200);
+        assert.equal(sentEmails.at(-1).code, '444444');
+
+        // Чужой HWID не может отправлять код от имени лицензии
+        const badHwidRes = await fetch(`${hubUrl}/api/license/send-login-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'attacker@client.ru',
+                code: '111111',
+                licenseId: local.licenseId,
+                hwid: 'PAK-0000-0000-0000-0000',
+            }),
+        });
+        assert.equal(badHwidRes.status, 403);
+
+        // Без licenseId/HWID запрос отклоняется
+        const noAuthRes = await fetch(`${hubUrl}/api/license/send-login-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: 'nobody@client.ru', code: '222222' }),
+        });
+        assert.equal(noAuthRes.status, 400);
+
+        // Неактивированная лицензия не может отправлять код
+        const inactive = hubApp.store.issueOrUpdateLicense({
+            licenseId: 'WORK-PAK-INACTIVE',
+            hwid: 'PAK-INACTIVE',
+            baseActivated: false,
+            customer: { email: 'inactive@client.ru' },
+        });
+        const inactiveRes = await fetch(`${hubUrl}/api/license/send-login-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'inactive@client.ru',
+                code: '555555',
+                licenseId: inactive.licenseId,
+                hwid: 'PAK-INACTIVE',
+            }),
+        });
+        assert.equal(inactiveRes.status, 403);
+
+        // Неизвестная лицензия
+        const unknownRes = await fetch(`${hubUrl}/api/license/send-login-code`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'unknown@client.ru',
+                code: '333333',
+                licenseId: 'WORK-PAK-UNKNOWN',
+                hwid: getHardwareIdentity().hwid,
+            }),
+        });
+        assert.equal(unknownRes.status, 404);
     });
 
     it('4. Подсчёт рабочих мест по одновременным активным сессиям (concurrent sessions) и лимит 10 вечных + N годовых', () => {
@@ -1445,7 +1564,10 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const { getMailer } = await import('../sources/host/mail.js');
 
         const prevNoMail = process.env.WORK_NO_MAIL;
+        const prevCwd = process.cwd();
+        const isolatedCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'work-clean-pc-'));
         process.env.WORK_NO_MAIL = '1';
+        process.chdir(isolatedCwd);
         try {
             assert.equal(getMailer(), null, 'Почтовый сервер отключён (эмуляция чистого ПК)');
             const firstEmail = 'boss@new-pc.local';
@@ -1482,6 +1604,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
             }
         }
         finally {
+            process.chdir(prevCwd);
+            try { fs.rmSync(isolatedCwd, { recursive: true, force: true }); } catch {}
             if (prevNoMail === undefined)
                 delete process.env.WORK_NO_MAIL;
             else

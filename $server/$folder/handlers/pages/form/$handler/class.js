@@ -170,6 +170,17 @@ ODA({
                 height: 22px;
                 margin: 0 2px;
             }
+            .sub-row {
+                display: flex;
+                flex-direction: column;
+                width: 100%;
+                flex-shrink: 0;
+            }
+            :host([layout="tabs"]) .sub-row {
+                width: auto;
+                flex-direction: row;
+                align-items: center;
+            }
             .sub-btn {
                 @apply --horizontal;
                 align-items: center;
@@ -231,6 +242,11 @@ ODA({
                     height: 22px;
                     margin: 0 2px;
                 }
+                .sub-row {
+                    width: auto;
+                    flex-direction: row;
+                    align-items: center;
+                }
                 .sub-btn {
                     width: auto;
                     white-space: nowrap;
@@ -240,7 +256,7 @@ ODA({
             }
         </style>
         <nav ~if="groupedItems.length" class="sub-nav" aria-label="Разделы">
-            <div ~for="groupedItems" style="display:contents;">
+            <div ~for="groupedItems" class="sub-row">
                 <div ~if="$for.item.isSep" class="sub-sep"></div>
                 <button ~if="!$for.item.isSep" type="button" class="sub-btn"
                         :data-active="$for.item.active ? '1' : ''"
@@ -269,11 +285,24 @@ ODA({
     _loadSeq: 0,
     _attachedDone: false,
     _pendingSubView: '',
-    $handler: null,
+    _pendingMountTabId: '',
+    _loadingFor: null,
+    _loadingHandler: null,
+    _loadingPromise: null,
+    _loadedFor: null,
+    _loadedHandler: null,
+    _attemptedMountIds: null,
+    $handler: {
+        $def: null,
+        set(n) {
+            if (n && this.$item)
+                this._loadTabs(this.$item);
+        }
+    },
     $item: {
         $def: null,
         set(n) {
-            if (n)
+            if (n && this.$handler)
                 this._loadTabs(n);
         }
     },
@@ -363,11 +392,31 @@ ODA({
     },
     attached() {
         this._attachedDone = true;
-        if (this.$item && (!this.tabs || !this.tabs.length)) {
+        if (this.$item && !this.tabs?.length && !this._loadingPromise) {
             this._loadTabs(this.$item);
         }
-        else if (this.activeId && !this.$?.('#subBody')?.children?.length) {
-            const tab = (this.tabs || []).find(t => t.id === this.activeId);
+        else if (this.activeId) {
+            const body = this.$?.('#subBody');
+            if (!body) {
+                this._pendingMountTabId = this.activeId;
+                this.render?.(true);
+            }
+            else if (!body.children?.length && !this._controls?.[this.activeId] && !this._attemptedMountIds?.has(this.activeId)) {
+                const tab = (this.tabs || []).find(t => t.id === this.activeId);
+                if (tab)
+                    this._mountTab(tab, this._pendingSubView || '');
+            }
+        }
+    },
+    onRender() {
+        const body = this.$?.('#subBody');
+        if (!body)
+            return;
+        const targetId = this._pendingMountTabId
+            || (!body.children?.length && this.activeId && !this._controls?.[this.activeId] ? this.activeId : '');
+        if (targetId && !this._attemptedMountIds?.has(targetId)) {
+            this._pendingMountTabId = '';
+            const tab = (this.tabs || []).find(t => t.id === targetId);
             if (tab)
                 this._mountTab(tab, this._pendingSubView || '');
         }
@@ -381,7 +430,27 @@ ODA({
         }
         return this.$handler?.id ? `/pages/form/${this.$handler.id}` : '/pages/form';
     },
-    async _loadTabs(item) {
+    _loadTabs(item) {
+        const handler = this.$handler || null;
+        if (item && this._loadingPromise && this._loadingFor === item && this._loadingHandler === handler)
+            return this._loadingPromise;
+        if (item && this._loadedFor === item && this._loadedHandler === handler && this.tabs?.length)
+            return Promise.resolve();
+        this._loadingFor = item || null;
+        this._loadingHandler = handler;
+        const p = this._doLoadTabs(item).then(() => {
+            if (this._loadingFor === item && this._loadingHandler === handler) {
+                this._loadedFor = item || null;
+                this._loadedHandler = handler;
+            }
+        }).finally(() => {
+            if (this._loadingPromise === p)
+                this._loadingPromise = null;
+        });
+        this._loadingPromise = p;
+        return p;
+    },
+    async _doLoadTabs(item) {
         const seq = ++this._loadSeq;
         if (!item) {
             this.tabs = [];
@@ -408,6 +477,8 @@ ODA({
             t.$context = item;
         this.tabs = list;
         this._controls = {};
+        this._attemptedMountIds = new Set();
+        this._pendingMountTabId = '';
         const body = this.$?.('#subBody');
         if (body)
             body.innerHTML = '';
@@ -429,6 +500,7 @@ ODA({
         if (!tab)
             return;
         this.activeId = id;
+        this.render?.(true);
         await this._mountTab(tab, nestedSubView);
         this.$form?.syncFromView?.(this);
     },
@@ -438,11 +510,16 @@ ODA({
         const seq = ++this._mountSeq;
         const body = this.$?.('#subBody');
         if (!body) {
+            this._pendingMountTabId = tab.id;
             this._pendingSubView = nestedSubView || '';
+            this.render?.(true);
             return;
         }
+        this._pendingMountTabId = '';
         this._pendingSubView = '';
         this._controls ||= {};
+        this._attemptedMountIds ||= new Set();
+        this._attemptedMountIds.add(tab.id);
         let el = this._controls[tab.id];
         if (!el) {
             const mod = await tab.importView();
@@ -457,9 +534,9 @@ ODA({
             }
             else if (this.depth < 6 && (tab.layout || tab.DATA?.layout || (Array.isArray(tab.DATA?.items) && tab.DATA.items.length))) {
                 el = ODA.createComponent('work-subview-container', {
+                    $handler: tab,
                     $item: this.$item,
                     $context: this.$item,
-                    $handler: tab,
                     layout: tab.layout || tab.DATA?.layout || 'sidebar',
                     role: this.role,
                     subViewPath: nestedSubView,
@@ -478,6 +555,9 @@ ODA({
             ch.hidden = ch !== el;
             ch.style.display = ch === el ? '' : 'none';
         }
+        if (el[R]?.states)
+            el[R].states.sleep = false;
+        el.render?.(true);
         if (nestedSubView && typeof el.applyNav === 'function')
             await el.applyNav({ subView: nestedSubView });
         this.$form?.syncFromView?.(this);
@@ -2339,10 +2419,10 @@ ODA({is: 'work-form',
                 }
                 else if (n.layout || n.DATA?.layout || (Array.isArray(n.DATA?.items) && n.DATA.items.length)) {
                     el = ODA.createComponent('work-subview-container', {
+                        $handler: n,
                         $item: tabItem,
                         $context: tabItem,
                         slot: 'main',
-                        $handler: n,
                         layout: n.layout || n.DATA?.layout || 'sidebar',
                         role: this.activeRole,
                         subViewPath: nav?.subView || '',
