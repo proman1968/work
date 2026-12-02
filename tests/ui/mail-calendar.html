@@ -153,7 +153,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     el.style.cssText = 'display:flex;width:900px;height:550px;';
     document.body.appendChild(el);
     el.$item = {
-        id: 'OrgDemo', path: '/ORGANIZATIONS/OrgDemo', type: '$organization',
+        id: 'OrgDemo', path: '/PROJECTS/OrgDemo', type: '$project',
         isBoss: Promise.resolve(true),
         METADATA: Promise.resolve({ STATIC: [], FIELDS: [] }),
         get body() {
@@ -165,7 +165,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
                         label: 'Главный бухгалтер',
                         readonly: true,
                         USERS: ['U_REAL', 'AABBCCDDEEFF001', 'U_GHOST'],
-                        LINKS: [{ id: '/ORGANIZATIONS/OrgDemo/MODULES/Register/OPERATIONS/Зарплата', access: 'read' }],
+                        LINKS: [{ id: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/OPERATIONS/Зарплата', access: 'read' }],
                         ROLES: [{
                             id: 'acc',
                             label: 'Бухгалтер',
@@ -204,12 +204,12 @@ await test('Система: левое боковое меню .sys-sidebar бе
                         { id: 'U_TOP', path: '/USERS/U_TOP', type: '$user', label: 'Главный Босс', icon: '', iconColor: '', children: [] },
                     ],
                     structures: [
-                        { path: '/ORGANIZATIONS/OrgDemo/sales', id: 'sales', label: 'Продажи', type: '$structure', icon: 'odant:structure' },
+                        { path: '/PROJECTS/OrgDemo/sales', id: 'sales', label: 'Продажи', type: '$structure', icon: 'odant:structure' },
                     ],
                     organizationsTree: [{
-                        id: 'OrgDemo', path: '/ORGANIZATIONS/OrgDemo', type: '$organization', label: 'ООО Демо', icon: 'odant:base', isSelf: true,
+                        id: 'OrgDemo', path: '/PROJECTS/OrgDemo', type: '$project', label: 'ООО Демо', icon: 'odant:base', isSelf: true,
                         children: [{
-                            id: 'sales', path: '/ORGANIZATIONS/OrgDemo/sales', type: '$structure', label: 'Продажи', icon: 'odant:structure', isSelf: false, children: [],
+                            id: 'sales', path: '/PROJECTS/OrgDemo/sales', type: '$structure', label: 'Продажи', icon: 'odant:structure', isSelf: false, children: [],
                         }],
                     }],
                     projectsTree: [],
@@ -219,29 +219,29 @@ await test('Система: левое боковое меню .sys-sidebar бе
                     inheritedBoss: { fromPath: '/', fromLabel: 'WORK', users: [{ id: 'U_TOP', label: 'Главный Босс', icon: 'icons:person', iconColor: '' }] },
                     baseClasses: [{
                         id: 'Register',
-                        path: '/ORGANIZATIONS/OrgDemo/MODULES/Register',
+                        path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register',
                         label: 'Бухучёт',
                         icon: 'odant:module',
                         children: [{
                             id: 'CATALOGS',
-                            path: '/ORGANIZATIONS/OrgDemo/MODULES/Register/CATALOGS',
+                            path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/CATALOGS',
                             label: 'Справочники',
                             icon: 'carbon:catalog',
                             children: [{
                                 id: 'Склады',
-                                path: '/ORGANIZATIONS/OrgDemo/MODULES/Register/CATALOGS/Склады',
+                                path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/CATALOGS/Склады',
                                 label: 'Склады',
                                 icon: 'odant:class',
                                 children: [],
                             }],
                         }, {
                             id: 'OPERATIONS',
-                            path: '/ORGANIZATIONS/OrgDemo/MODULES/Register/OPERATIONS',
+                            path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/OPERATIONS',
                             label: 'Операции',
                             icon: 'carbon:task-complete',
                             children: [{
                                 id: 'Зарплата',
-                                path: '/ORGANIZATIONS/OrgDemo/MODULES/Register/OPERATIONS/Зарплата',
+                                path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/OPERATIONS/Зарплата',
                                 label: 'Зарплата',
                                 icon: 'odant:class',
                                 children: [],
@@ -256,7 +256,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     };
     const nav = await waitFor(() => el.$('.sub-nav'), 'левое боковое меню Системы');
     const labels = [...nav.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент и правила'), 'разделы Системы у $organization включают Классы и модули');
+    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент и правила'), 'разделы Системы у $project включают Классы и модули');
     assert(!labels.includes('Поиск'), 'Поиск вынесен из Системы');
 
     // 3. Проверка вкладки Пользователи: кликабельная плашка BOSS без кнопки Назначить, 2 подгруппы (Пользователи / Классы), RWCD-движок и иерархический пикер
@@ -370,7 +370,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     assert(agentSrc.includes('Повторять задачу'), 'можно выбрать готовую задачу в расписание');
     el.remove();
 
-    // 5. Проверка адаптации вкладок form/system через реальный ~ для $module (в т.ч. с SCHEMA/mcp), /MODULES, /MODELS и класса данных ($catalog)
+    // 5. Проверка адаптации вкладок form/system через реальный ~ для $module (в т.ч. с SCHEMA/mcp), /MODULES, /MODULES/Модели и класса данных ($catalog)
     const prevDevMode = WORK.DEV_MODE;
     WORK.DEV_MODE = true;
     try {
@@ -393,16 +393,16 @@ await test('Система: левое боковое меню .sys-sidebar бе
             node.remove();
             return { tabLabels, activeId };
         };
-        const modTabs = await tabsOf('/MODULES/Register');
+        const modTabs = await tabsOf('/MODULES/Учёт и процессы/Register');
         assert(modTabs.activeId === 'modules' && modTabs.tabLabels.includes('Классы') && modTabs.tabLabels.includes('Файлы') && !modTabs.tabLabels.includes('Пользователи'), 'у $module открывается вкладка Классы без Пользователей: ' + modTabs.tabLabels.join(', '));
 
-        const provTabs = await tabsOf('/MODELS/Local');
-        assert(provTabs.activeId === 'ai' && provTabs.tabLabels.includes('Модели ИИ') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODELS/Local открывается Модели ИИ без Агента: ' + provTabs.tabLabels.join(', '));
+        const provTabs = await tabsOf('/MODULES/Модели/Local');
+        assert(provTabs.activeId === 'ai' && provTabs.tabLabels.includes('Модели ИИ') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODULES/Модели/Local открывается Модели ИИ без Агента: ' + provTabs.tabLabels.join(', '));
 
-        const srvTabs = await tabsOf('/MODULES/Telegram');
+        const srvTabs = await tabsOf('/MODULES/Коннекторы/Telegram');
         assert(srvTabs.activeId === 'mcp' && srvTabs.tabLabels.includes('Сервисы и MCP') && !srvTabs.tabLabels.includes('Агент и правила'), 'у модуля с SCHEMA открывается Сервисы и MCP без Агента: ' + srvTabs.tabLabels.join(', '));
 
-        const catTabs = await tabsOf('/MODULES/Register/CATALOGS/Склады');
+        const catTabs = await tabsOf('/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
         assert(catTabs.tabLabels.includes('Файлы') && !catTabs.tabLabels.includes('Агент и правила') && !catTabs.tabLabels.includes('Пользователи'), 'у $catalog нет Агента и Пользователей: ' + catTabs.tabLabels.join(', '));
     }
     finally {
@@ -414,8 +414,8 @@ await test('form/system: карточка модели — Модели ИИ, С
     const prevDevMode = WORK.DEV_MODE;
     WORK.DEV_MODE = true;
     try {
-        const modelItem = await WORK.get_item('/MODELS/Yandex/YandexGPT 5 Lite');
-        assert(modelItem, 'найдена модель /MODELS/Yandex/YandexGPT 5 Lite');
+        const modelItem = await WORK.get_item('/MODULES/Модели/Yandex/YandexGPT 5 Lite');
+        assert(modelItem, 'найдена модель /MODULES/Модели/Yandex/YandexGPT 5 Lite');
         const node = document.createElement('work-subview-container');
         node.$handler = { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system' };
         node.style.cssText = 'width:800px;height:500px;display:flex;';

@@ -98,7 +98,7 @@ describe('path-syntax', () => {
     });
 
     it('formatDatedFileLabel formats date.user.ext files with readable date and user label', () => {
-        const path = '/ORGANIZATIONS/Маслоторг/finances/~/task/2026-10-27/1793110507596.CA4E097FF6C1D387.task';
+        const path = '/PROJECTS/Маслоторг/finances/~/task/2026-10-27/1793110507596.CA4E097FF6C1D387.task';
         const parsed = $file.parseDatedFileName(path);
         assert.ok(parsed);
         assert.equal(parsed.timestamp, '1793110507596');

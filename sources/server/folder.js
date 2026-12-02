@@ -1186,13 +1186,73 @@ export class $folder extends $item{
             if (this instanceof FS.$handler) {
                 const hNodes = [];
                 const seenH = new Set([this.meta_folder?.real_dir || '']);
+                const seenAncPath = new Set([this.path || '']);
                 for (let hAnc = await this.inherit_ancestor; hAnc; hAnc = await hAnc.inherit_ancestor) {
+                    const pKey = hAnc.path || '';
+                    if (!pKey || seenAncPath.has(pKey))
+                        break;
+                    seenAncPath.add(pKey);
                     const mf = hAnc.meta_folder;
                     const dir = mf?.real_dir || '';
                     if (!mf || !dir || seenH.has(dir))
-                        break;
+                        continue;
                     seenH.add(dir);
                     hNodes.unshift(hAnc);
+                }
+                // Если хендлер лежит внутри метапапки экземпляра (Local/$provider/handlers/pages/form)
+                // или внутри вложенного типа-ветки (MODELS/$ai/$folder/$class/$provider/handlers/pages/form),
+                // подбираем одноимённые хендлеры из слоёв владельца (включая базовый /$server/$folder/handlers/pages/form).
+                let cur = this;
+                const relSegs = [];
+                while (cur && !cur.isMetaFolder && !cur.isType) {
+                    relSegs.unshift(cur.id);
+                    cur = cur.parent;
+                }
+                const relPath = relSegs.join('/');
+                let ownerLayers = [];
+                if (cur?.isMetaFolder && cur.parent instanceof FS.$class && relSegs.length) {
+                    const owner = cur.parent;
+                    const ownerKey = owner.meta_folder?.real_dir || owner.path || '';
+                    if (ownerKey && !visited.has(ownerKey))
+                        ownerLayers = await owner._tilde_layers({ _visited: new Set(visited) });
+                }
+                else if (cur?.isType && relSegs.length) {
+                    const typeSteps = [];
+                    let tp = cur;
+                    while (tp && tp.id !== '$folder') {
+                        typeSteps.unshift(tp.id);
+                        tp = tp.parent;
+                    }
+                    const branchOwner = (tp?.id === '$folder' && tp.parent?.isMetaFolder && tp.parent.parent instanceof FS.$class)
+                        ? tp.parent.parent
+                        : null;
+                    if (branchOwner) {
+                        for (const par of [...parentChain(branchOwner), branchOwner]) {
+                            for (const parAnc of await resolveAncChain(par))
+                                ownerLayers.push(...await collectOwnBranch(parAnc, typeSteps));
+                            ownerLayers.push(...await collectOwnBranch(par, typeSteps));
+                        }
+                    }
+                }
+                if (ownerLayers.length) {
+                    const ownerHNodes = [];
+                    for (const ol of ownerLayers) {
+                        if (!ol || ol.real_dir === cur.real_dir || !ol.real_dir)
+                            continue;
+                        if (!fs.existsSync(path.join(ol.real_dir, relPath)))
+                            continue;
+                        let hNode = await ol.get_item(relPath).catch(() => null);
+                        if (Array.isArray(hNode))
+                            hNode = hNode.at(-1);
+                        const mf = hNode?.meta_folder;
+                        const dir = mf?.real_dir || '';
+                        if (!mf || !dir || seenH.has(dir) || !fs.existsSync(dir))
+                            continue;
+                        seenH.add(dir);
+                        ownerHNodes.push(hNode);
+                    }
+                    if (ownerHNodes.length)
+                        hNodes.unshift(...ownerHNodes);
                 }
                 for (const hAnc of hNodes) {
                     for (const a of await resolveAncChain(hAnc)) {
@@ -1264,16 +1324,20 @@ export class $folder extends $item{
      * Возвращает null, если ограничений по типам нет (кроме отсечения не-средовых узлов).
      */
     _mainTreeAllowedTypes() {
-        const ENV_TYPES = new Set(['$domain', '$structure', '$organization', '$project', '$module', '$users', '$user', '$node', '$provider', '$ai']);
+        const ENV_TYPES = new Set(['$domain', '$structure', '$project', '$module', '$provider', '$mcp', '$users', '$user', '$node', '$ai']);
         if (this.type === '$server')
             return null;
-        if (this.parent?.type === '$server')
-            return ENV_TYPES;
         if (Array.isArray(this.DATA?.mainTreeChildren))
             return new Set(this.DATA.mainTreeChildren);
-        if (this.type === '$organization' || this.type === '$structure')
-            return new Set(['$structure', '$organization', '$project']);
-        if (this.type === '$project' || this.type === '$module' || this.type === '$user' || this.type === '$node' || this.type === '$ai')
+        const p = String(this.path || '');
+        if ((this.type === '$domain' && (this.id === 'MODULES' || /\/MODULES$/.test(p)))
+            || (this.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p)))
+            return new Set(['$folder', '$module', '$provider', '$mcp']);
+        if (this.parent?.type === '$server')
+            return ENV_TYPES;
+        if (this.type === '$project' || this.type === '$structure')
+            return new Set(['$structure', '$project']);
+        if (this.type === '$module' || this.type === '$mcp' || this.type === '$user' || this.type === '$node' || this.type === '$ai')
             return new Set();
         if (this.type === '$provider')
             return new Set(['$ai']);
@@ -1363,7 +1427,7 @@ export class $folder extends $item{
             if (p?.tree === 'main') {
                 if (this._isMainTreeLeaf())
                     return false;
-                if (this instanceof FS.$class && this.type === '$module' && await this.isModuleBlocked())
+                if (this instanceof FS.$class && (this.type === '$module' || this.type === '$provider' || this.type === '$mcp') && await this.isModuleBlocked())
                     return false;
                 let items = await this[list];
                 if (p?.session)
@@ -2371,13 +2435,13 @@ export class $folder extends $item{
     }
 
     sortItems(files, reverse = false, isType = this.isType) {
-        const rootOrder = { ORGANIZATIONS: 0, PROJECTS: 1, USERS: 2, NODES: 3, nodes: 3, MODULES: 4, MODELS: 5 };
+        const rootOrder = { PROJECTS: 0, USERS: 1, NODES: 2, nodes: 2, MODULES: 3 };
         const typeGroup = (t) => {
             if (t === '$catalog' || t === '$virtual' || t === '$struct' || t === '$operation' || t === '$register' || t === '$account')
                 return 0;
-            if (t === '$structure' || t === '$organization' || t === '$project')
+            if (t === '$structure' || t === '$project')
                 return 1;
-            if (t === '$module' || t === '$domain')
+            if (t === '$module' || t === '$provider' || t === '$mcp' || t === '$domain')
                 return 3;
             return 2;
         };

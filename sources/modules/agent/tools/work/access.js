@@ -65,11 +65,11 @@ export const assign = {
         risk: 'write',
         outbound: true, // смена прав доступа после чтения внешнего содержимого — только с подтверждением (taint.js)
         target: args => absPath(String(args?.path || '') + '/class.js', null),
-        description: 'Назначить/снять роль BOSS или создать/изменить рабочее место в #security.ROLES подразделения ($structure/$organization). Требует BOSS.',
+        description: 'Назначить/снять роль BOSS или создать/изменить рабочее место в #security.ROLES подразделения ($structure/$project). Требует BOSS.',
         parameters: {
             type: 'object',
             properties: {
-                path: { type: 'string', description: 'WORK-путь ($structure или $organization)' },
+                path: { type: 'string', description: 'WORK-путь ($structure или $project)' },
                 role: { type: 'string', description: 'Роль BOSS или id места' },
                 place: { type: 'string', description: 'id или путь места в ROLES (напр. researcher)' },
                 label: { type: 'string', description: 'Название должности по-русски' },
@@ -101,9 +101,9 @@ export const assign = {
             const declared = await cls.declared_roles;
             const roleKey = String(args.role || '').trim().toUpperCase();
             const declaredRole = (!args.place && !args.label && !Array.isArray(args.links) && roleKey) ? declared[roleKey] : null;
-            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.type === '$structure' || cls.type === '$organization');
+            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.type === '$structure' || cls.type === '$project');
 
-            // Проверяем, относится ли вызов к рабочему месту (#security.ROLES) в подразделении ($structure / $organization)
+            // Проверяем, относится ли вызов к рабочему месту (#security.ROLES) в подразделении ($structure / $project)
             const hasExistingPlace = (rolesList, targetKey) => {
                 if (!Array.isArray(rolesList) || !targetKey)
                     return false;
@@ -125,7 +125,7 @@ export const assign = {
 
             if (isWorkplaceCall) {
                 if (!isStruct)
-                    throw new Error('assign: рабочие места (#security.ROLES) поддерживаются только в подразделениях ($structure) и организациях ($organization)');
+                    throw new Error('assign: рабочие места (#security.ROLES) поддерживаются только в подразделениях ($structure) и организациях ($project)');
                 const rawTrail = String(args.place || args.role || args.label || '').trim();
                 if (!rawTrail)
                     throw new Error('assign: укажи place (id рабочего места) и/или label (название рабочего места)');

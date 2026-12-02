@@ -93,7 +93,7 @@ function isDroppedRemoteSubject(info) {
 function isDroppedStructure(info) {
   if (!info) return false;
   if (isDroppedRemoteSubject(info)) return false;
-  if (['$structure', '$organization', '$project', '$server'].includes(info.type)) return true;
+  if (['$structure', '$project', '$server'].includes(info.type)) return true;
   return /^\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+(?:\/[^/]+)*$/.test(info.path || '') && !String(info.path || '').includes('/MODULES/');
 }
 function isDroppedNetworkNode(info) {
@@ -279,7 +279,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-boss-menu')) {
 
 // ---------------------------------------------------------------------------
 // Иерархический выбор участника роли:
-//   Пользователи (/USERS), Организации (/ORGANIZATIONS), Проекты (/PROJECTS), Сеть (/NODES + ленивое раскрытие)
+//   Пользователи (/USERS), Организации (/PROJECTS), Проекты (/PROJECTS), Сеть (/NODES + ленивое раскрытие)
 // ---------------------------------------------------------------------------
 if (typeof ODA === 'function' && !customElements.get('staff-member-menu')) {
   ODA({
@@ -487,7 +487,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-member-menu')) {
           const idUpper = String(it.id).toUpperCase();
           const isDomainGroup = (t === '$domain' || t === '$folder') && ['USERS', 'ORGANIZATIONS', 'PROJECTS'].includes(idUpper);
           const isUser = t === '$user' || /\/USERS\/[^/]+$/i.test(p);
-          const isUnit = ['$organization', '$project', '$structure'].includes(t);
+          const isUnit = ['$project', '$structure'].includes(t);
           if (!isDomainGroup && !isUser && !isUnit) continue;
           const lbl = it.DATA?.label || it.label || it.id;
           const icon = it.DATA?.icon || it.icon || (isUser ? 'icons:person' : isDomainGroup ? idUpper === 'USERS' ? 'social:people' : idUpper === 'PROJECTS' ? 'odant:project' : 'odant:base' : 'odant:structure');
@@ -499,7 +499,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-member-menu')) {
             icon,
             iconColor: it.iconColor || '',
             round: isUser,
-            tag: isUser ? 'пользователь' : t === '$organization' ? 'организация' : t === '$project' ? 'проект' : isUnit ? 'подразделение' : '',
+            tag: isUser ? 'пользователь' : t === '$project' ? 'организация' : t === '$project' ? 'проект' : isUnit ? 'подразделение' : '',
             selectable: !isDomainGroup,
             lazyPath: isUser ? '' : p,
             remoteNodeLabel,
@@ -1422,7 +1422,7 @@ export default {
       const memberEntries = [];
       for (const id of Array.isArray(usersList) ? usersList : []) {
         if (typeof id !== 'string' || !id) continue;
-        // Удалённый субъект внутри /NODES/<Узел>[/USERS/... | /ORGANIZATIONS/...]
+        // Удалённый субъект внутри /NODES/<Узел>[/USERS/... | /PROJECTS/...]
         const remoteMatch = /^\/NODES\/([^/]+)(?:\/(.*))?$/i.exec(normPath(id));
         if (remoteMatch) {
           const nodeSeg = remoteMatch[1];
@@ -1467,7 +1467,7 @@ export default {
         }
         if (id.startsWith('/')) {
           const st = this.structureMap?.[id] || this.structureMap?.[normPath(id)];
-          const isBase = st?.type === '$organization' || /^\/ORGANIZATIONS\/[^/]+$/i.test(normPath(id));
+          const isBase = st?.type === '$project' || /^\/ORGANIZATIONS\/[^/]+$/i.test(normPath(id));
           const isProj = st?.type === '$project' || /^\/PROJECTS\/[^/]+$/i.test(normPath(id));
           memberEntries.push({
             id,
@@ -1819,10 +1819,10 @@ export default {
         value: s.path,
         label: s.label || s.id,
         title: s.path,
-        icon: s.icon || (s.type === '$organization' ? 'odant:base' : s.type === '$project' ? 'odant:project' : 'odant:structure'),
+        icon: s.icon || (s.type === '$project' ? 'odant:base' : s.type === '$project' ? 'odant:project' : 'odant:structure'),
         iconColor: '',
         round: false,
-        tag: s.isSelf ? 'текущий узел' : s.type === '$organization' ? 'организация' : s.type === '$project' ? 'проект' : 'подразделение',
+        tag: s.isSelf ? 'текущий узел' : s.type === '$project' ? 'организация' : s.type === '$project' ? 'проект' : 'подразделение',
         selectable: !s.isSelf,
         disabled: Boolean(s.isSelf && (!s.children || !s.children.length)),
         children: mapStructures(s.children || [])

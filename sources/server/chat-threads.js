@@ -1,6 +1,6 @@
 /**
  * Ядро бесед мессенджера WORK (`chat_threads`, `chat_participants`, `chat_messages`):
- *  - kind = 'twin'  : персональный диалог пользователя с Агентом узла ($server/$organization/$project/$structure);
+ *  - kind = 'twin'  : персональный диалог пользователя с Агентом узла ($server/$project/$project/$structure);
  *                     хранится в work.db организации/проекта (или .data/work.db для корня $server).
  *                     BOSS узла может просматривать взаимодействия пользователей/клиентов с этим Агентом.
  *  - kind = 'dm'    : приватный диалог Человек ↔ Человек (включая диалог со своим $user-двойником);
@@ -172,7 +172,7 @@ export async function openThread(storage, params = {}) {
         return getThreadWithMeta(db, threadId, uid);
     }
 
-    // kind === 'twin': персональный диалог пользователя с Агентом узла ($server/$organization/$project/$structure)
+    // kind === 'twin': персональный диалог пользователя с Агентом узла ($server/$project/$project/$structure)
     if (!DEV_MODE && params?.session && params.session.$user !== globalThis.WORK) {
         const canSee = await storage.canSee?.(storage, params).catch(() => false);
         const roles = await storage.roles?.(params).catch(() => []);
@@ -182,7 +182,11 @@ export async function openThread(storage, params = {}) {
     const nodePath = LOGS.feedPathOf(storage);
     const threadId = twinThreadId(nodePath, uid);
     const roles = await storage.roles?.(params).catch(() => []) || [];
-    const partRole = roles.includes('BOSS') ? 'owner' : (roles.includes('CLIENT') && !roles.includes('USER') ? 'client' : 'member');
+    // Внешний клиент — субъект, у которого нет ни одной внутренней роли (BOSS или не-external должность).
+    const declared = storage._declaredRolesSync?.() || {};
+    const hasInternal = roles.includes('BOSS') || roles.some(id => !declared[id]?.external);
+    const isExternalOnly = !hasInternal && roles.some(id => declared[id]?.external);
+    const partRole = roles.includes('BOSS') ? 'owner' : (isExternalOnly ? 'client' : 'member');
     const title = String(params.title || storage.DATA?.label || storage.label || storage.id || nodePath).trim();
     tx(db, () => {
         db.prepare(`
@@ -470,7 +474,7 @@ export async function unreadSummary(storage, params = {}) {
 
     if (storage?.type === '$server' && !params.kind) {
         const rootDir = rootDirOf();
-        for (const container of ['ORGANIZATIONS', 'PROJECTS']) {
+        for (const container of ['PROJECTS']) {
             const dir = path.join(rootDir, container);
             if (!fs.existsSync(dir))
                 continue;
@@ -536,7 +540,7 @@ export async function unreadSummary(storage, params = {}) {
  * Вычисляемый список контактов («Люди») для левого навигатора (Q18):
  *  - свой $user закреплён первым;
  *  - BOSS WORK (или DEV_MODE) видит всех /USERS;
- *  - обычный пользователь видит коллег из общих $organization/$project и внешних клиентов/собеседников.
+ *  - обычный пользователь видит коллег из общих $project/$project и внешних клиентов/собеседников.
  */
 export async function visibleContacts(storage, params = {}) {
     const uid = resolveActorUid(storage, params);
@@ -571,7 +575,7 @@ export async function visibleContacts(storage, params = {}) {
             visibleIds.add(id);
     }
     else if (uid) {
-        // Ищем коллег по всем $organization и $project, где участвует текущий пользователь
+        // Ищем коллег по всем $project и $project, где участвует текущий пользователь
         const collectFromContainer = async (domainPath) => {
             const dom = await globalThis.WORK?.get_item?.(domainPath).catch(() => null);
             const containers = dom ? ((await dom.items) || []).filter(c => c && c.id && c.id[0] !== '$') : [];
@@ -620,7 +624,6 @@ export async function visibleContacts(storage, params = {}) {
                 }
             }
         };
-        await collectFromContainer('/ORGANIZATIONS');
         await collectFromContainer('/PROJECTS');
 
         // Добавляем всех собеседников из открытых DM/групп в .data/work.db

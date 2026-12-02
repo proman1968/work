@@ -234,7 +234,7 @@ ODA({is: 'chat-item',
         if (this.log?.sender === '$twin' || this.log?.chatMessage?.sender === '$twin')
             return true;
         const act = String(this.log?.actor || '');
-        if (act === 'AI' || act.startsWith('/MODELS/'))
+        if (act === 'AI' || act.startsWith('/MODULES/Модели/'))
             return true;
         if (Array.isArray(this.log?.receivers) && this.log?.receivers.length === 1 && this.log.receivers[0] === this.log?.sender && !this.log?.path)
             return true;
@@ -248,7 +248,7 @@ ODA({is: 'chat-item',
         const act = String(this.log?.actor || '');
         if (this.log?.actorLabel)
             return String(this.log.actorLabel);
-        if (act.startsWith('/MODELS/'))
+        if (act.startsWith('/MODULES/Модели/'))
             return 'ИИ-агент (' + act.split('/').pop() + ')';
         return 'ИИ-агент WORK';
     },

@@ -32,7 +32,7 @@ export const NORMS = Object.freeze({
  * @param {object} [opts] { since — с какого дня действуют нормативы (по умолчанию 1 января текущего года), author }
  * @returns {Record<string, string>} id созданных объектов по коротким именам
  */
-export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/ORGANIZATIONS/Маслоторг/MODULES/Register' } = {}) {
+export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register' } = {}) {
     const ids = {};
     const make = (key, cid, body, extra = {}) => {
         ids[key] = createObject(db, { cid, body, author, ...extra }).id;
@@ -69,7 +69,7 @@ export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, auth
 /**
  * Провести стартовый пакет демо-операций (поступление, фасовка, реализация, платежи, кадры, зарплата, письмо).
  */
-export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/ORGANIZATIONS/Маслоторг/MODULES/Register', orgBase = '/ORGANIZATIONS/Маслоторг' } = {}) {
+export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', orgBase = '/PROJECTS/Маслоторг' } = {}) {
     const d = md => `${year}-${md}`;
     const post = (subpath, md, body, unitSub, place = 'head') => {
         const o = createObject(db, {
@@ -147,7 +147,7 @@ export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), a
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const targets = [
-        [path.join(root, 'ORGANIZATIONS', 'Маслоторг', '$organization', '#system', 'work.db'), '/ORGANIZATIONS/Маслоторг/MODULES/Register', '/ORGANIZATIONS/Маслоторг'],
+        [path.join(root, 'PROJECTS', 'Маслоторг', '$project', '#system', 'work.db'), '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', '/PROJECTS/Маслоторг'],
     ];
     for (const [dbFile, prefix, orgBase] of targets) {
         const db = await openDataDb(dbFile);
@@ -166,24 +166,24 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         db.close();
     }
 
-    const delovayaDb = path.join(root, 'ORGANIZATIONS', 'Деловая сфера', '$organization', '#system', 'work.db');
+    const delovayaDb = path.join(root, 'PROJECTS', 'Деловая сфера', '$project', '#system', 'work.db');
     const workParent = 'D:/business/d.WORK';
     if (!fs.existsSync(delovayaDb) && fs.existsSync(workParent)) {
         const found = fs.readdirSync(workParent).find(d => d.includes('Деловая'));
         if (found) {
             const { importDelovayaData } = await import('./import-delovaya.mjs');
             const res = await importDelovayaData(path.join(workParent, found));
-            console.log(`[/ORGANIZATIONS/Деловая сфера] Импортировано объектов: ${res.stats.catalogs + res.stats.operations}, двойных проводок: ${res.stats.doubleEntries}.`);
+            console.log(`[/PROJECTS/Деловая сфера] Импортировано объектов: ${res.stats.catalogs + res.stats.operations}, двойных проводок: ${res.stats.doubleEntries}.`);
         }
     }
 
-    const bisDb = path.join(root, 'ORGANIZATIONS', 'Бизнес Интер Софт', '$organization', '#system', 'work.db');
+    const bisDb = path.join(root, 'PROJECTS', 'Бизнес Интер Софт', '$project', '#system', 'work.db');
     if (!fs.existsSync(bisDb) && fs.existsSync(workParent)) {
         const found = fs.readdirSync(workParent).find(d => d.includes('Бизнес_Инт'));
         if (found) {
             const { importBisData } = await import('./import-bis.mjs');
             const res = await importBisData(path.join(workParent, found));
-            console.log(`[/ORGANIZATIONS/Бизнес Интер Софт] Импортировано объектов: ${res.stats.catalogs + res.stats.operations}, двойных проводок: ${res.stats.doubleEntries}.`);
+            console.log(`[/PROJECTS/Бизнес Интер Софт] Импортировано объектов: ${res.stats.catalogs + res.stats.operations}, двойных проводок: ${res.stats.doubleEntries}.`);
         }
     }
 }

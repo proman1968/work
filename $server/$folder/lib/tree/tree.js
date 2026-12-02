@@ -6,12 +6,21 @@ function rawItem(it) {
     return it?.[R]?.target || it;
 }
 
-const MAIN_TREE_ENV_TYPES = new Set(['$domain', '$structure', '$organization', '$project', '$module', '$users', '$user', '$node', '$provider', '$ai']);
-const MAIN_TREE_LEAF_TYPES = new Set(['$project', '$module', '$user', '$ai']);
+const MAIN_TREE_ENV_TYPES = new Set(['$domain', '$structure', '$project', '$module', '$provider', '$mcp', '$users', '$user', '$node', '$ai']);
+const MAIN_TREE_LEAF_TYPES = new Set(['$module', '$mcp', '$user', '$ai']);
 
 function isRootSectionNode(it) {
     const p = String(it?.path || it?.short || '').replace(/\/+$/, '');
     return p !== '' && p !== '/' && /^\/[^/]+$/.test(p);
+}
+
+function isModulesContainer(it) {
+    if (!it)
+        return false;
+    const p = String(it.path || it.short || '').replace(/\/+$/, '');
+    if (it.type === '$domain' && (it.id === 'MODULES' || /\/MODULES$/.test(p)))
+        return true;
+    return it.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p);
 }
 
 function isMainTreeLeaf(it) {
@@ -33,16 +42,18 @@ function filterMainTreeItems(items, parent) {
         return items || [];
     if (parent.type === '$server')
         return items;
-    if (isRootSectionNode(parent))
-        return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
-    if (isMainTreeLeaf(parent))
-        return [];
     if (Array.isArray(parent.DATA?.mainTreeChildren)) {
         const allow = new Set(parent.DATA.mainTreeChildren);
         return items.filter(f => f && allow.has(f.type));
     }
-    if (parent.type === '$organization' || parent.type === '$structure')
-        return items.filter(f => f && (f.type === '$structure' || f.type === '$organization' || f.type === '$project'));
+    if (isModulesContainer(parent))
+        return items.filter(f => f && (f.type === '$folder' || f.type === '$module' || f.type === '$provider' || f.type === '$mcp'));
+    if (isRootSectionNode(parent))
+        return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
+    if (isMainTreeLeaf(parent))
+        return [];
+    if (parent.type === '$project' || parent.type === '$structure')
+        return items.filter(f => f && (f.type === '$structure' || f.type === '$project'));
     if (parent.type === '$provider')
         return items.filter(f => f?.type === '$ai');
     return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
@@ -64,12 +75,13 @@ export function knownHasItems(it, pdp = {}) {
             return false;
         if (it.DATA?.mainTree === true && typeof it.DATA?.hasItems === 'boolean')
             return it.DATA.hasItems;
-        if (it.type === '$organization' || it.type === '$structure')
+        if (it.type === '$project' || it.type === '$structure')
             return undefined;
     }
     // __version — реактивная зависимость: после события changed флаг удаляется и пересчитывается по items
     it.__version;
-    if (it.type === '$module' && (it.DATA?.enabled === false || it.DATA?.blocked === true || it.DATA?.systemBlocked === true))
+    if ((it.type === '$module' || it.type === '$provider' || it.type === '$mcp')
+        && (it.DATA?.enabled === false || it.DATA?.blocked === true || it.DATA?.systemBlocked === true))
         return false;
     const v = it.DATA?.hasItems;
     return typeof v === 'boolean' ? v : undefined;
@@ -86,7 +98,7 @@ function nodeStateKey(it) {
 function isChatModelNode(f) {
     if (!f)
         return false;
-    if (f.id === 'MODELS')
+    if (f.path === '/MODULES/Модели' || f.id === 'Модели')
         return true;
     if (f.type === '$provider')
         return (f.aiActive ?? f.DATA?.aiActive) !== false;
@@ -155,7 +167,7 @@ export default {
         hideFiles: false,
         onlyClasses: false, // только CORE.$class (site)
         onlyChatModels: false, // только языковые модели ($ai с поддержкой chat)
-        cleanStructure: false, // внутри $organization/$structure/$project показывать только дочерние $structure (без MODULES, файлов и мест)
+        cleanStructure: false, // внутри $project/$structure/$project показывать только дочерние $structure (без MODULES, файлов и мест)
         showPlaces: false, // показывать рабочие места (isPlace) в дереве; по умолчанию скрыты (перенесены в form/staff)
         execute: null,
     },
@@ -245,7 +257,7 @@ export default {
                 }
             }
             if (Array.isArray(parsed?.expanded)) {
-                const topDomains = new Set(['/', '/ORGANIZATIONS', '/PROJECTS', '/MODULES', '/MODELS', '/NODES', '/SYSTEM']);
+                const topDomains = new Set(['/', '/PROJECTS', '/MODULES', '/NODES', '/SYSTEM']);
                 for (const p of parsed.expanded) {
                     const s = String(p || '');
                     if (topDomains.has(s))
@@ -801,7 +813,7 @@ ODA({is: 'oda-tree-node',
             return false;
         const t = it.type;
         const isNetServer = t === '$node' && it.id !== 'NODES';
-        return it instanceof CORE.$user || t === '$user' || t === '$organization' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
+        return it instanceof CORE.$user || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
     },
     get isDepartmentNode() {
         return false;
@@ -819,27 +831,43 @@ ODA({is: 'oda-tree-node',
             return false;
         const t = it.type;
         // $server (корень WORK) и $project — тоже наследники $structure: на них показываем BOSS.
-        return t === '$organization' || t === '$project' || t === '$structure' || t === '$server';
+        return t === '$project' || t === '$structure' || t === '$server';
     },
     get isModule() {
         const it = this.$item;
-        return Boolean(it && !isLinkNode(it) && it.type === '$module');
+        return Boolean(it && !isLinkNode(it) && (it.type === '$module' || it.type === '$provider' || it.type === '$mcp'));
+    },
+    get isToggleableUser() {
+        const it = this.$item;
+        if (!it || isLinkNode(it) || it.type !== '$user')
+            return false;
+        if (globalThis.WORK?.uid && it.id === globalThis.WORK.uid)
+            return false;
+        const tree = this.$pdp?.tree;
+        return Boolean(globalThis.WORK?.DEV_MODE || tree?._isRootBoss);
     },
     get isModuleBlocked() {
-        if (!this.isModule)
+        if (!this.isModule && this.$item?.type !== '$user')
             return false;
         this.$item.__version;
+        if (this.$item?.type === '$user')
+            return this.$item.DATA?.enabled === false || this.$item.DATA?.blocked === true;
         return this.$item.DATA?.enabled === false || this.$item.DATA?.blocked === true || this.$item.DATA?.systemBlocked === true;
     },
     get moduleCheckboxTitle() {
+        if (this.isToggleableUser) {
+            return this.isModuleBlocked
+                ? 'Пользователь отключён (клик — включить учётную запись)'
+                : 'Пользователь активен (клик — отключить учётную запись)';
+        }
         if (!this.isModule)
             return '';
         if (this.$item?.DATA?.systemBlocked)
-            return 'Модуль заблокирован на уровне системы WORK (/MODULES/' + this.$item.id + ')';
+            return 'Модуль отключён на уровне системы WORK (' + this.$item.path + ')';
         const inWorkRoot = String(this.$item?.path || '').startsWith('/MODULES/');
         if (this.isModuleBlocked)
-            return inWorkRoot ? 'Модуль заблокирован во всей системе WORK (клик — включить)' : 'Модуль заблокирован в этой базе (клик — включить)';
-        return inWorkRoot ? 'Модуль активен в системе WORK (клик — заблокировать во всей системе)' : 'Модуль активен в базе (клик — заблокировать в базе)';
+            return inWorkRoot ? 'Модуль отключён во всей системе WORK (клик — включить)' : 'Модуль отключён в этом проекте (клик — включить)';
+        return inWorkRoot ? 'Модуль включён в системе WORK (клик — отключить во всей системе)' : 'Модуль включён в проекте (клик — отключить в проекте)';
     },
     get hasSecurity(){
         // Ветка настройки — только у подразделений ($structure и наследники)
@@ -849,7 +877,7 @@ ODA({is: 'oda-tree-node',
             return false;
         this.$item.__version;
         const t = this.$item?.type;
-        if (t !== '$structure' && t !== '$organization' && t !== '$project' && t !== '$server')
+        if (t !== '$structure' && t !== '$project' && t !== '$server')
             return false;
         return !!this.$item?.DATA?.hasSecurity;
     },
@@ -918,7 +946,7 @@ ODA({is: 'oda-tree-node',
         return !this.$pdp.expanderOrder || !!this.expanderIcon;
     },
     get showCheckbox() {
-        if (this.isModule)
+        if (this.isModule || this.isToggleableUser)
             return true;
         return (this.$pdp.checkMode !== 'none') && !this.isCategory;// || !!this.checkboxIcon;
     },
@@ -1015,7 +1043,7 @@ ODA({is: 'oda-tree-node',
     checked: {
         async set(n) {
             if (n !== undefined) {
-                if (this.isModule && this.$pdp.checkMode === 'none') {
+                if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
                     await this._toggleModuleEnabled(!!n);
                     return;
                 }
@@ -1033,7 +1061,7 @@ ODA({is: 'oda-tree-node',
             }
         },
         get(){
-            if (this.isModule && this.$pdp.checkMode === 'none') {
+            if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
                 this.$item.__version;
                 return !this.isModuleBlocked;
             }
@@ -1044,14 +1072,16 @@ ODA({is: 'oda-tree-node',
         const it = this.$item;
         if (!it?.fetch)
             return;
-        if (nextEnabled && it.DATA?.systemBlocked)
+        if (this.isModule && nextEnabled && it.DATA?.systemBlocked)
             return;
         try {
             const res = await it.fetch('set_enabled', { enabled: nextEnabled });
             if (it.DATA && res && typeof res === 'object') {
                 it.DATA.enabled = res.enabled;
-                it.DATA.localEnabled = res.localEnabled;
-                it.DATA.systemBlocked = res.systemBlocked;
+                if ('localEnabled' in res) it.DATA.localEnabled = res.localEnabled;
+                if ('systemBlocked' in res) it.DATA.systemBlocked = res.systemBlocked;
+                if ('moduleStatus' in res) it.DATA.moduleStatus = res.moduleStatus;
+                if ('moduleStatusReason' in res) it.DATA.moduleStatusReason = res.moduleStatusReason;
             }
             if (!res?.enabled)
                 this.expanded = false;
@@ -1089,7 +1119,10 @@ ODA({is: 'oda-tree-node',
         return loadRaw().then(async raw => {
             let items = applyTreeFilters(raw, this.$pdp);
             if (this.$item?.type === '$server') {
-                if (!WORK?.DEV_MODE && !(await this.$item.isBoss)) {
+                const isRootBoss = Boolean(WORK?.DEV_MODE || await this.$item.isBoss);
+                if (this.$pdp?.tree)
+                    this.$pdp.tree._isRootBoss = isRootBoss;
+                if (!isRootBoss) {
                     items = items.filter(f => f instanceof CORE.$class);
                 }
             }
@@ -1243,7 +1276,7 @@ ODA({is: 'oda-tree-node',
     iconUnchecked: 'icons:check-box-outline-blank',
     iconIntermediate: 'icons:check-box-indeterminate',
     get checkboxIcon() {
-        if (this.isModule && this.$pdp.checkMode === 'none')
+        if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none')
             return this.checked ? this.iconChecked : this.iconUnchecked;
         if (this.$pdp.checkMode === 'none') {
             return '';

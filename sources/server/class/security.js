@@ -115,7 +115,7 @@ export const classSecurityMethods = {
         return Array.isArray(list) ? list.filter(v => typeof v === 'string') : [];
     },
 
-    /** Класс — подразделение ($structure или наследник: $organization, $server). */
+    /** Класс — подразделение ($structure или наследник: $project, $server). */
     async _isStructure() {
         try {
             return (await this.type_chain).includes('$structure');
@@ -285,19 +285,31 @@ export const classSecurityMethods = {
                 continue;
             }
             explicitPaths.set(id, e);
-            const modMatch = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+\/MODULES\/[^/]+|\/MODULES\/[^/]+)\/(.+)$/.exec(id);
-            if (modMatch) {
-                try {
-                    let modItem = await globalThis.WORK?.get_item(modMatch[1]);
-                    if (Array.isArray(modItem))
-                        modItem = modItem.at(-1);
-                    if (modItem && typeof modItem.isModuleBlocked === 'function' && await modItem.isModuleBlocked())
-                        continue;
+            let modPrefix = '';
+            let restPath = '';
+            const mBase = /^((?:\/PROJECTS\/[^/]+)?\/MODULES)\/(.+)$/.exec(id);
+            if (mBase) {
+                const tailSegs = mBase[2].split('/').filter(Boolean);
+                for (let k = 1; k <= Math.min(2, tailSegs.length); k++) {
+                    const candPath = mBase[1] + '/' + tailSegs.slice(0, k).join('/');
+                    let candItem = await globalThis.WORK?.get_item(candPath).catch(() => null);
+                    if (Array.isArray(candItem))
+                        candItem = candItem.at(-1);
+                    if (candItem && (candItem.type === '$module' || candItem.type === '$provider' || candItem.type === '$mcp')) {
+                        if (typeof candItem.isModuleBlocked === 'function' && await candItem.isModuleBlocked()) {
+                            modPrefix = '__BLOCKED__';
+                            break;
+                        }
+                        modPrefix = candPath;
+                        restPath = tailSegs.slice(k).join('/');
+                        break;
+                    }
                 }
-                catch { /* ignore */ }
             }
-            const segs = modMatch ? modMatch[2].split('/').filter(Boolean) : id.split('/').filter(Boolean);
-            let prefix = modMatch ? modMatch[1] : '', parent = null;
+            if (modPrefix === '__BLOCKED__')
+                continue;
+            const segs = modPrefix ? restPath.split('/').filter(Boolean) : id.split('/').filter(Boolean);
+            let prefix = modPrefix || '', parent = null;
             segs.forEach((seg, i) => {
                 prefix += '/' + seg;
                 let n = byPath.get(prefix);
@@ -722,8 +734,6 @@ export const classSecurityMethods = {
             }
             return false;
         };
-        if (await checkContainer('/ORGANIZATIONS'))
-            return true;
         if (await checkContainer('/PROJECTS'))
             return true;
         return false;

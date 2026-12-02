@@ -317,11 +317,11 @@ export async function detectHardware({ force = false } = {}) {
 }
 
 /**
- * Инвентарь локальных моделей и обученных LoRA-адаптеров в `/MODELS/Local`.
+ * Инвентарь локальных моделей и обученных LoRA-адаптеров в `/MODULES/Модели/Local`.
  */
 export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
     const localRoot = localRootDir(rootDir);
-    const legacyHalogenRoot = path.join(rootDir, 'MODELS', 'Halogen');
+    const legacyHalogenRoot = path.join(rootDir, 'MODULES', 'Модели', 'Halogen');
 
     // Автоматическая миграция и очистка устаревшей дублирующей папки MODELS/Halogen
     if (fs.existsSync(legacyHalogenRoot)) {
@@ -381,7 +381,7 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
             continue;
 
         const isDownloading = activeDownloads.some(
-            d => d.folderName === e.name || d.modelPath === `/MODELS/Local/${e.name}`
+            d => d.folderName === e.name || d.modelPath === `/MODULES/Модели/Local/${e.name}`
         );
         const aiClassFile = modelClassFile(rootDir, e.name, 'Local');
         const weightsDir = modelWeightsDir(rootDir, e.name, 'Local');
@@ -444,7 +444,7 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
                 incompatibleOnPlatform: incompatible,
                 incompatibleReason: incompatible ? incompatibleReason : '',
                 weightFormat: wInsp.weightFormat,
-                path: `/MODELS/Local/${e.name}`,
+                path: `/MODULES/Модели/Local/${e.name}`,
                 hasClass: fs.existsSync(aiClassFile),
                 weightFiles,
                 sizeGb: +(sizeBytes / (1024 ** 3)).toFixed(2),
@@ -455,14 +455,14 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
 }
 
 /**
- * Полностью удалить локальную модель `/MODELS/Local/<modelId>` вместе с её весами `#weights` и узлом `$ai`.
+ * Полностью удалить локальную модель `/MODULES/Модели/Local/<modelId>` вместе с её весами `#weights` и узлом `$ai`.
  */
 export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}) {
     const cleanId = String(modelId || '').replace(/^\/?MODELS\/Local\//i, '').replace(/[<>:"/\\|?*]/g, '').trim();
     if (!cleanId || cleanId.startsWith('$') || cleanId.startsWith('.'))
         throw new Error('Некорректное имя удаляемой модели: ' + modelId);
-    const targetDir = path.join(rootDir, 'MODELS', 'Local', cleanId);
-    const localRoot = path.join(rootDir, 'MODELS', 'Local');
+    const targetDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', cleanId);
+    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     const rel = path.relative(localRoot, targetDir);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel))
         throw new Error('Запрещённый путь удаления: ' + targetDir);
@@ -476,7 +476,7 @@ export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}
                 await fsp.rm(buboDir, { recursive: true, force: true }).catch(() => {});
         }
     }
-    return { ok: true, deletedId: cleanId, deletedPath: `/MODELS/Local/${cleanId}` };
+    return { ok: true, deletedId: cleanId, deletedPath: `/MODULES/Модели/Local/${cleanId}` };
 }
 
 /**
@@ -487,7 +487,7 @@ export async function startTrainingJob({
     adapterName = 'Маслоторг-Ассистент-LoRA',
     baseModel = '',
     datasetName = 'work-sft-dataset',
-    basePath = '/ORGANIZATIONS/Маслоторг',
+    basePath = '/PROJECTS/Маслоторг',
     mode = 'sft', // 'sft' | 'grpo'
     loraR = 0,
     loraAlpha = 0,
@@ -710,7 +710,7 @@ export function stopTrainingJob(jobId) {
 }
 
 /**
- * Опубликовать обученный LoRA-адаптер как самостоятельную модель `$ai` в `/MODELS/Local/<Имя>`.
+ * Опубликовать обученный LoRA-адаптер как самостоятельную модель `$ai` в `/MODULES/Модели/Local/<Имя>`.
  */
 export async function publishTrainedAdapter(jobId, {
     rootDir = process.cwd(),

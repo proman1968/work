@@ -48,26 +48,25 @@ export function buildStubPath(storage, day, time, sender) {
 
 /**
  * Определить SQLite БД для хранения логов конкретного узла `storage`:
- * - если узел находится внутри организации (`$organization`), используется БД этой организации `<Организация>/$organization/#system/work.db`;
+ * - если узел находится внутри проекта (`$project`), используется БД этого проекта `<Проект>/$project/#system/work.db`;
  * - иначе (личные кабинеты `/USERS/<uid>`, `/NODES`, корневой `WORK`) — корневая БД сервера `./.data/work.db`.
  */
 export async function dbForStorage(storage) {
     const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
     let basePath = '';
     for (let cur = storage; cur; cur = cur.$parent || cur.parent) {
-        if ((cur?.type === '$organization' || cur?.type === '$project') && cur.path) {
+        if (cur?.type === '$project' && cur.path) {
             basePath = cur.path;
             break;
         }
     }
     if (!basePath) {
         const fp = feedPathOf(storage);
-        const m = fp.match(/^\/(ORGANIZATIONS|PROJECTS|BASES)\/([^/]+)/);
+        const m = fp.match(/^\/PROJECTS\/([^/]+)/);
         if (m) {
-            const metaDir = m[1] === 'PROJECTS' ? '$project' : '$organization';
-            const candidate = path.resolve(rootDir, m[1], m[2], metaDir);
+            const candidate = path.resolve(rootDir, 'PROJECTS', m[1], '$project');
             if (fs.existsSync(candidate))
-                basePath = `/${m[1]}/${m[2]}`;
+                basePath = `/PROJECTS/${m[1]}`;
         }
     }
     return dataDb(basePath, rootDir);

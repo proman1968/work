@@ -798,13 +798,13 @@ function normalizeMcpServerId(rawId) {
         .trim()
         .replace(/\\/g, '/')
         .split('/')
-        .map(seg => seg.trim().replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, ''))
+        .map(seg => seg.trim().replace(/[^\p{L}\p{N}_\s-]+/gu, '-').replace(/^-+|-+$/g, ''))
         .filter(Boolean);
     if (!parts.length || parts.length > 2)
-        throw new Error(`Недопустимое имя MCP-сервера «${rawId}» (латиница, цифры, дефис, подчёркивание; допускается 1 подраздел)`);
+        throw new Error(`Недопустимое имя MCP-сервера «${rawId}» (буквы, цифры, дефис, подчёркивание; допускается 1 папка-группа)`);
     for (const seg of parts) {
-        if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,48}$/.test(seg))
-            throw new Error(`Недопустимое имя MCP-сервера «${rawId}» (используйте латиницу, цифры, дефис или подчёркивание)`);
+        if (!/^[\p{L}\p{N}][\p{L}\p{N}_\s-]{0,48}$/u.test(seg))
+            throw new Error(`Недопустимое имя MCP-сервера «${rawId}»`);
     }
     return parts.join('/');
 }
@@ -912,8 +912,11 @@ export async function listMcpCatalog() {
         catch { /* fallback to reading class.js */ }
 
         if (!data) {
-            const clsFile = path.join(modulesDir, ...relId.split('/'), MODULE_META, 'class.js');
-            if (fs.existsSync(clsFile)) {
+            const modDir = path.join(modulesDir, ...relId.split('/'));
+            const clsFile = ['$mcp', MODULE_META]
+                .map(m => path.join(modDir, m, 'class.js'))
+                .find(f => fs.existsSync(f));
+            if (clsFile) {
                 try {
                     const raw = await fsp.readFile(clsFile, 'utf-8');
                     const m = raw.match(/export\s+default\s+(\{[\s\S]*\})\s*;?\s*$/);
@@ -991,7 +994,7 @@ export async function listMcpCatalog() {
     };
 }
 
-/** Установить один или несколько MCP-серверов в `/MODULES/<id>/$module/class.js`. */
+/** Установить один или несколько MCP-серверов в `/MODULES/MCP/<id>/$mcp/class.js`. */
 export async function installMcpServers(input = {}, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
         throw new Error('Доступ запрещён: устанавливать MCP-серверы может только руководитель (BOSS)');
@@ -1002,15 +1005,11 @@ export async function installMcpServers(input = {}, ctx = {}) {
     const installed = [];
 
     for (const spec of specs) {
-        const segs = spec.id.split('/');
-        if (segs.length > 1) {
-            const parentDir = path.join(modulesDir, segs[0]);
-            if (!fs.existsSync(path.join(parentDir, DOMAIN_META, 'class.js')) && !fs.existsSync(path.join(parentDir, MODULE_META, 'class.js'))) {
-                await fsp.mkdir(path.join(parentDir, DOMAIN_META), { recursive: true });
-                await fsp.writeFile(path.join(parentDir, DOMAIN_META, 'class.js'), `export default { label: ${JSON.stringify(segs[0])} };\n`, 'utf-8');
-            }
-        }
-        const srvDir = path.join(modulesDir, ...segs, MODULE_META);
+        const rawSegs = spec.id.split('/');
+        // Если группа не указана явно — устанавливаем в обычную папку /MODULES/MCP/
+        const segs = rawSegs.length === 1 ? ['MCP', rawSegs[0]] : rawSegs;
+        const fullRelId = segs.join('/');
+        const srvDir = path.join(modulesDir, ...segs, '$mcp');
         const secretDir = path.join(srvDir, '#secret');
         await fsp.mkdir(srvDir, { recursive: true });
 
@@ -1037,9 +1036,9 @@ export async function installMcpServers(input = {}, ctx = {}) {
             enabled: spec.enabled !== false,
             mcp: spec.mcp,
         };
-        const code = `/** MCP-сервер ${spec.label} (/MODULES/${spec.id}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
+        const code = `/** MCP-сервер ${spec.label} (/MODULES/${fullRelId}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
         await fsp.writeFile(path.join(srvDir, 'class.js'), code, 'utf-8');
-        installed.push({ id: spec.id, path: '/MODULES/' + spec.id, label: spec.label, mcp: spec.mcp });
+        installed.push({ id: fullRelId, path: '/MODULES/' + fullRelId, label: spec.label, mcp: spec.mcp });
     }
 
     resetServiceRegistry();
@@ -1052,13 +1051,35 @@ export async function installMcpServers(input = {}, ctx = {}) {
     return { installed };
 }
 
-/** Включить или выключить модуль-коннектор / MCP-сервер в `/MODULES/<id>`. */
+function resolveExistingModuleRelId(rawId) {
+    const cleanId = normalizeMcpServerId(rawId);
+    const modulesDir = path.join(process.cwd(), 'MODULES');
+    const directDir = path.join(modulesDir, ...cleanId.split('/'));
+    for (const meta of ['$mcp', MODULE_META, '$provider']) {
+        const f = path.join(directDir, meta, 'class.js');
+        if (fs.existsSync(f))
+            return { cleanId, clsFile: f, meta, targetDir: directDir };
+    }
+    if (!cleanId.includes('/') && fs.existsSync(modulesDir)) {
+        const groups = ['MCP', ...fs.readdirSync(modulesDir).filter(g => g !== 'MCP' && !/^[$.#]/.test(g))];
+        for (const g of groups) {
+            const candDir = path.join(modulesDir, g, cleanId);
+            for (const meta of ['$mcp', MODULE_META, '$provider']) {
+                const f = path.join(candDir, meta, 'class.js');
+                if (fs.existsSync(f))
+                    return { cleanId: `${g}/${cleanId}`, clsFile: f, meta, targetDir: candDir };
+            }
+        }
+    }
+    return { cleanId, clsFile: '', meta: '$mcp', targetDir: directDir };
+}
+
+/** Включить или выключить модуль-коннектор / MCP-сервер в `/MODULES/<группа>/<id>`. */
 export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
         throw new Error('Доступ запрещён: управлять модулями и MCP может только руководитель (BOSS)');
-    const cleanId = normalizeMcpServerId(id);
-    const clsFile = path.join(process.cwd(), 'MODULES', ...cleanId.split('/'), MODULE_META, 'class.js');
-    if (!fs.existsSync(clsFile))
+    const { cleanId, clsFile } = resolveExistingModuleRelId(id);
+    if (!clsFile)
         throw new Error(`Модуль /MODULES/${cleanId} не найден`);
 
     const item = await globalThis.WORK?.get_item?.('/MODULES/' + cleanId).catch(() => null);
@@ -1089,12 +1110,11 @@ export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
     return { id: cleanId, enabled: updated.enabled };
 }
 
-/** Удалить MCP-сервер `/MODULES/<id>`. */
+/** Удалить MCP-сервер `/MODULES/<группа>/<id>`. */
 export async function removeMcpServer({ id }, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
         throw new Error('Доступ запрещён: удалять MCP-серверы может только руководитель (BOSS)');
-    const cleanId = normalizeMcpServerId(id);
-    const targetDir = path.join(process.cwd(), 'MODULES', ...cleanId.split('/'));
+    const { cleanId, targetDir } = resolveExistingModuleRelId(id);
     if (!fs.existsSync(targetDir))
         throw new Error(`MCP-сервер /MODULES/${cleanId} не найден`);
     await fsp.rm(targetDir, { recursive: true, force: true });
@@ -1107,19 +1127,26 @@ export async function removeMcpServer({ id }, ctx = {}) {
     return { id: cleanId, removed: true };
 }
 
-/** Проверить соединение с MCP-сервером `/MODULES/<id>` и получить список его инструментов (`mcp_list_tools`). */
+/** Проверить соединение с MCP-сервером `/MODULES/<группа>/<id>` и получить список его инструментов (`mcp_list_tools`). */
 export async function inspectMcpServer({ id, place }, ctx = {}) {
-    const cleanId = normalizeMcpServerId(id);
+    const { cleanId } = resolveExistingModuleRelId(id);
     const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
     modRoot?.reset?.();
-    const item = await globalThis.WORK?.get_item?.('/MODULES/' + cleanId);
+    const workPath = '/MODULES/' + cleanId;
+    const item = await globalThis.WORK?.get_item?.(workPath);
     if (!item || Array.isArray(item))
-        throw new Error(`MCP-сервер /MODULES/${cleanId} не найден`);
+        throw new Error(`MCP-сервер ${workPath} не найден`);
     await item.init;
     const res = await item.mcp_list_tools({
-        place: place || '/MODULES/' + cleanId,
+        place: place || workPath,
         session: ctx?.session,
     });
+    try {
+        const { reportModuleConnect } = await import('../../server/class/module-status.js');
+        reportModuleConnect(workPath, !res?.error, res?.error || '');
+        item.reset?.();
+    }
+    catch { /* ignore */ }
     if (res?.error)
         return { id: cleanId, ok: false, error: String(res.error), tools: [] };
     const tools = Array.isArray(res?.tools) ? res.tools.map(t => ({

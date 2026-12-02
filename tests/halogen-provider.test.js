@@ -33,7 +33,7 @@ import {
 import { selectFilesToDownload } from '../sources/modules/trainer/huggingface.js';
 import { listLocalModelsAndAdapters } from '../sources/modules/trainer/runner.js';
 
-describe('Единый локальный контур /MODELS/Local для машинок Halo (AMD Ryzen AI Max+ PRO 495 · 192 ГБ RAM: Linux + Windows 11 + WORK Fallback)', () => {
+describe('Единый локальный контур /MODULES/Модели/Local для машинок Halo (AMD Ryzen AI Max+ PRO 495 · 192 ГБ RAM: Linux + Windows 11 + WORK Fallback)', () => {
     let WORK;
     let mockServer;
     let mockPort = 0;
@@ -43,7 +43,7 @@ describe('Единый локальный контур /MODELS/Local для ма
 
     before(async () => {
         const { $server } = await import('../sources/server/server.js');
-        const { default: aiProto } = await import('../MODELS/$ai/$folder/$class/$ai/class.js');
+        const { default: aiProto } = await import('../$server/$folder/$class/$ai/class.js');
         if (!globalThis.WORK)
             globalThis.WORK = new $server();
         WORK = globalThis.WORK;
@@ -245,9 +245,9 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
     });
 
-    it('1. Провайдер /MODELS/Local в чистой поставке пуст, поддерживает установку всех 8 моделей Halo (iGPU Flash + 7 NPU) и вкладку trainer', async () => {
-        const provider = await WORK.get_item('/MODELS/Local');
-        assert.ok(provider, 'узел /MODELS/Local существует');
+    it('1. Провайдер /MODULES/Модели/Local в чистой поставке пуст, поддерживает установку всех 8 моделей Halo (iGPU Flash + 7 NPU) и вкладку trainer', async () => {
+        const provider = await WORK.get_item('/MODULES/Модели/Local');
+        assert.ok(provider, 'узел /MODULES/Модели/Local существует');
         await provider.init;
         assert.equal(provider.type, '$provider');
         assert.equal(provider.protocol, 'local');
@@ -255,9 +255,9 @@ describe('Единый локальный контур /MODELS/Local для ма
         const tmpCheck = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halo-nodes-'));
         try {
             const registered = await ensureHalogenModelNodes(tmpCheck, { onlyWithWeights: false });
-            assert.equal(registered.length, 8, 'все 8 моделей Halo регистрируются в /MODELS/Local');
+            assert.equal(registered.length, 8, 'все 8 моделей Halo регистрируются в /MODULES/Модели/Local');
             for (const spec of HALOGEN_MODELS_CATALOG) {
-                assert.ok(fs.existsSync(path.join(tmpCheck, 'MODELS', 'Local', spec.nodeName, '$ai', 'class.js')), `создан $ai/class.js для ${spec.nodeName}`);
+                assert.ok(fs.existsSync(path.join(tmpCheck, 'MODULES', 'Модели', 'Local', spec.nodeName, '$ai', 'class.js')), `создан $ai/class.js для ${spec.nodeName}`);
                 const modelNode = await WORK.get_item(spec.path);
                 await modelNode.init;
                 assert.equal(modelNode.type, '$ai');
@@ -269,10 +269,10 @@ describe('Единый локальный контур /MODELS/Local для ма
             await fsp.rm(tmpCheck, { recursive: true, force: true });
         }
 
-        // Представление form/system доступно на /MODELS/Local для BOSS
+        // Представление form/system доступно на /MODULES/Модели/Local для BOSS
         const handlers = await provider.handlers({ path: '//form', role: 'BOSS' });
         const viewIds = (handlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false).map(i => i.id);
-        assert.deepEqual(viewIds, ['system'], 'на /MODELS/Local доступна единая вкладка system');
+        assert.deepEqual(viewIds, ['system'], 'на /MODULES/Модели/Local доступна единая вкладка system');
         assert.equal(provider.form, 'system');
     });
 
@@ -316,7 +316,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         assert.ok(probe.remoteModels.includes('qwen3-tts-1.7b-customvoice'));
 
         // 3.2. Стриминговый чат с заголовками сессий X-Halogen-Keep / X-Halogen-From и continue_final_message
-        const flashModel = await WORK.get_item('/MODELS/Local/Qwen3.8-Flash-Next');
+        const flashModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3.8-Flash-Next');
         await flashModel.init;
         const origBase = flashModel.baseUrl;
         flashModel.baseUrl = testBaseUrl;
@@ -362,7 +362,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
 
         // 3.3. NPU TTS (`qwen3-tts-1.7b-customvoice`)
-        const ttsModel = await WORK.get_item('/MODELS/Local/Qwen3-TTS-NPU');
+        const ttsModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-TTS-NPU');
         await ttsModel.init;
         ttsModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/audio/speech`;
         try {
@@ -380,7 +380,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
 
         // 3.4. NPU STT (`qwen3-asr-1.7b`)
-        const sttModel = await WORK.get_item('/MODELS/Local/Qwen3-ASR-NPU');
+        const sttModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-ASR-NPU');
         await sttModel.init;
         sttModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/audio/transcriptions`;
         try {
@@ -396,7 +396,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
 
         // 3.5. NPU Image (`flux2-klein-4b`), Embeddings, Rerank, SystemOne Decide
-        const imgModel = await WORK.get_item('/MODELS/Local/Flux2-Klein-NPU');
+        const imgModel = await WORK.get_item('/MODULES/Модели/Local/Flux2-Klein-NPU');
         await imgModel.init;
         imgModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/images/generations`;
         try {
@@ -408,7 +408,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             imgModel.baseUrl = 'http://127.0.0.1:8731/v1/images/generations';
         }
 
-        const embModel = await WORK.get_item('/MODELS/Local/Qwen3-Embedding-NPU');
+        const embModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-Embedding-NPU');
         await embModel.init;
         embModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/embeddings`;
         try {
@@ -420,7 +420,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             embModel.baseUrl = 'http://127.0.0.1:8731/v1/embeddings';
         }
 
-        const rerankModel = await WORK.get_item('/MODELS/Local/Qwen3-Reranker-NPU');
+        const rerankModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-Reranker-NPU');
         await rerankModel.init;
         rerankModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/rerank`;
         try {
@@ -431,7 +431,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             rerankModel.baseUrl = 'http://127.0.0.1:8731/v1/rerank';
         }
 
-        const deciderModel = await WORK.get_item('/MODELS/Local/Decider-NPU');
+        const deciderModel = await WORK.get_item('/MODULES/Модели/Local/Decider-NPU');
         await deciderModel.init;
         deciderModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/systemone`;
         try {
@@ -468,7 +468,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         releaseHalogenSessionHandle('work-hybrid-test');
 
         // 4.2. Автономный фоллбэк TTS WAV 24 кГц
-        const ttsModel = await WORK.get_item('/MODELS/Local/Qwen3-TTS-NPU');
+        const ttsModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-TTS-NPU');
         await ttsModel.init;
         ttsModel.baseUrl = closedUrl;
         try {
@@ -482,7 +482,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
 
         // 4.3. Автономный фоллбэк Embeddings, Rerank и Decide
-        const embModel = await WORK.get_item('/MODELS/Local/Qwen3-Embedding-NPU');
+        const embModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-Embedding-NPU');
         embModel.baseUrl = closedUrl;
         try {
             const emb = await embModel.embed({ input: ['Счёт 51 Расчётные счета', 'Счёт 41 Товары'], dimensions: 128 });
@@ -495,7 +495,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             embModel.baseUrl = 'http://127.0.0.1:8731/v1/embeddings';
         }
 
-        const rerankModel = await WORK.get_item('/MODELS/Local/Qwen3-Reranker-NPU');
+        const rerankModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3-Reranker-NPU');
         rerankModel.baseUrl = closedUrl;
         try {
             const rr = await rerankModel.rerank({
@@ -508,7 +508,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             rerankModel.baseUrl = 'http://127.0.0.1:8731/v1/rerank';
         }
 
-        const deciderModel = await WORK.get_item('/MODELS/Local/Decider-NPU');
+        const deciderModel = await WORK.get_item('/MODULES/Модели/Local/Decider-NPU');
         deciderModel.baseUrl = closedUrl;
         try {
             const dec = await deciderModel.decide({
@@ -528,13 +528,13 @@ describe('Единый локальный контур /MODELS/Local для ма
 
     it('5. Интеграция с агентским циклом WORK (llmFor + runLoop): передача X-Halogen-Keep родителем и X-Halogen-From субагентом', async () => {
         const { llmFor, runLoop } = await import('../sources/modules/agent/index.js');
-        const flashModel = await WORK.get_item('/MODELS/Local/Qwen3.8-Flash-Next');
+        const flashModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3.8-Flash-Next');
         await flashModel.init;
         const origBase = flashModel.baseUrl;
         flashModel.baseUrl = `http://127.0.0.1:${mockPort}/v1/chat/completions`;
 
         try {
-            const llm = await llmFor('/MODELS/Local/Qwen3.8-Flash-Next');
+            const llm = await llmFor('/MODULES/Модели/Local/Qwen3.8-Flash-Next');
             assert.equal(llm.fork, true, 'у адаптера модели Halogen включён флаг fork');
             assert.equal(llm.vision, true, 'у адаптера модели Halogen включён флаг vision');
             assert.equal(llm.contextTokens, 262144);
@@ -582,7 +582,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
     });
 
-    it('6. Пакетная загрузка всего комплекта («Скачать весь пакет (GPU + NPU)», downloadHalogenBundle) сохраняет веса всех 8 моделей в /MODELS/Local/*/#weights', async () => {
+    it('6. Пакетная загрузка всего комплекта («Скачать весь пакет (GPU + NPU)», downloadHalogenBundle) сохраняет веса всех 8 моделей в /MODULES/Модели/Local/*/#weights', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halogen-bundle-'));
         try {
             const mockFetch = async (url) => {
@@ -631,13 +631,13 @@ describe('Единый локальный контур /MODELS/Local для ма
             for (const item of statusCatalog) {
                 assert.equal(item.weightsDownloaded, true, `веса модели ${item.nodeName} скачаны в ${item.weightsDir}`);
                 assert.ok(item.downloadedFiles.length >= 2, `в папке ${item.nodeName}/$ai/#weights лежат файлы весов и конфига`);
-                const weightPath = path.join(tmpRoot, 'MODELS', 'Local', item.nodeName, '$ai', '#weights');
+                const weightPath = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', item.nodeName, '$ai', '#weights');
                 assert.ok(fs.existsSync(path.join(weightPath, 'hf-manifest.json')));
             }
 
             // Проверим, что пустые/недокачанные папки (только с config.json без файла весов) не попадают в установленные модели и очищаются
             const { listLocalModelsAndAdapters } = await import('../sources/modules/trainer/runner.js');
-            const ghostDir = path.join(tmpRoot, 'MODELS', 'Local', 'Ghost-Incomplete');
+            const ghostDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Ghost-Incomplete');
             await fsp.mkdir(path.join(ghostDir, '$ai', '#weights'), { recursive: true });
             await fsp.writeFile(path.join(ghostDir, '$ai', 'class.js'), 'export default {"label":"Ghost"};');
             await fsp.writeFile(path.join(ghostDir, '$ai', '#weights', 'config.json'), '{"ok":true}');
@@ -655,9 +655,9 @@ describe('Единый локальный контур /MODELS/Local для ма
     it('7. Нативный стек Windows 11 (Halowin Bubo / Gufo ROCm 10.0.0 gfx1151): диагностика окружения, подготовка рантайма и запуск bubo.exe serve llm', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halogen-bubo-'));
         try {
-            const buboBinDir = path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin');
-            const rocmDir = path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
-            const weightsDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const buboBinDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            const rocmDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
+            const weightsDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(buboBinDir, { recursive: true });
             await fsp.mkdir(rocmDir, { recursive: true });
             await fsp.mkdir(path.join(weightsDir, 'mtp'), { recursive: true });
@@ -861,12 +861,12 @@ describe('Единый локальный контур /MODELS/Local для ма
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halogen-diag-'));
         const origCwd = process.cwd();
         try {
-            const wDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const wDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(wDir, { recursive: true });
             await fsp.writeFile(path.join(wDir, 'qwen38-flash-next-v2.hgn'), Buffer.from('FAKE_HGN_BYTES'));
             await fsp.writeFile(path.join(wDir, 'tokenizer.json'), '{}');
             await fsp.writeFile(
-                path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', 'class.js'),
+                path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', 'class.js'),
                 'export default {"label":"Qwen3.8-Flash-Next (180B MoE)","protocol":"halogen","model":"halogen-qwen3.8-flash-next","baseUrl":"http://127.0.0.1:59995/v1/chat/completions"};'
             );
 
@@ -875,7 +875,7 @@ describe('Единый локальный контур /MODELS/Local для ма
                 const act = evaluateAiNodeActivitySync({
                     id: 'Qwen3.8-Flash-Next',
                     type: '$ai',
-                    path: '/MODELS/Local/Qwen3.8-Flash-Next',
+                    path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
                     DATA: { protocol: 'halogen' },
                 }, tmpRoot);
                 assert.equal(act.active, false);
@@ -924,7 +924,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         }
     });
 
-    it('10. Windows Qwen3.8-Flash-Next: качает 8 GGUF-файлов прямо в $ai/#weights (без MODELS/Local/models), чинит старый class.js и переносит хвосты 1.0.32', async () => {
+    it('10. Windows Qwen3.8-Flash-Next: качает 8 GGUF-файлов прямо в $ai/#weights (без MODULES/Модели/Local/models), чинит старый class.js и переносит хвосты 1.0.32', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-dl-'));
         try {
             const { startHuggingFaceDownload, QWEN_FLASH_NEXT_GGUF_FILES } = await import('../sources/modules/trainer/index.js');
@@ -965,12 +965,12 @@ describe('Единый локальный контур /MODELS/Local для ма
             const canonicalWeights = modelWeightsDir(tmpRoot, 'Qwen3.8-Flash-Next', 'Local');
             assert.ok(fs.existsSync(path.join(canonicalWeights, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf')));
             assert.ok(fs.existsSync(path.join(canonicalWeights, 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf')));
-            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', 'models')), false, 'папка MODELS/Local/models не создаётся');
+            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'models')), false, 'папка MODULES/Модели/Local/models не создаётся');
 
-            // Проверка авто-миграции из MODELS/Local/models/qwen38-* и авто-починки class.js
+            // Проверка авто-миграции из MODULES/Модели/Local/models/qwen38-* и авто-починки class.js
             const tmpMigr = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-migr-'));
             try {
-                const legacyPkg = path.join(tmpMigr, 'MODELS', 'Local', 'models', 'qwen38-flash-next-base-ud-q4-k-xl-v1');
+                const legacyPkg = path.join(tmpMigr, 'MODULES', 'Модели', 'Local', 'models', 'qwen38-flash-next-base-ud-q4-k-xl-v1');
                 await fsp.mkdir(path.join(legacyPkg, 'mtp'), { recursive: true });
                 await fsp.writeFile(path.join(legacyPkg, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'), 'GGUF_MAIN_123456');
                 await fsp.writeFile(path.join(legacyPkg, 'mtp', 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf'), 'GGUF_MTP_123456');
@@ -979,7 +979,7 @@ describe('Единый локальный контур /MODELS/Local для ма
                 await fsp.writeFile(aiFile, `export default ${JSON.stringify({
                     label: 'Qwen3.8-Flash-Next',
                     protocol: 'halogen',
-                    weightsDir: 'MODELS/Local/models/qwen38-flash-next-base-ud-q4-k-xl-v1',
+                    weightsDir: 'MODULES/Модели/Local/models/qwen38-flash-next-base-ud-q4-k-xl-v1',
                     primaryFile: 'bubo-package.json',
                 }, null, 4)};\n`);
 
@@ -987,10 +987,10 @@ describe('Единый локальный контур /MODELS/Local для ма
                 const newW = modelWeightsDir(tmpMigr, 'Qwen3.8-Flash-Next', 'Local');
                 assert.ok(fs.existsSync(path.join(newW, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf')));
                 assert.ok(fs.existsSync(path.join(newW, 'mtp', 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf')));
-                assert.equal(fs.existsSync(path.join(tmpMigr, 'MODELS', 'Local', 'models')), false);
+                assert.equal(fs.existsSync(path.join(tmpMigr, 'MODULES', 'Модели', 'Local', 'models')), false);
 
                 const rawClass = await fsp.readFile(aiFile, 'utf-8');
-                assert.ok(rawClass.includes('MODELS/Local/Qwen3.8-Flash-Next/$ai/#weights'));
+                assert.ok(rawClass.includes('MODULES/Модели/Local/Qwen3.8-Flash-Next/$ai/#weights'));
                 assert.ok(rawClass.includes('Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'));
                 assert.ok(!rawClass.includes('bubo-package.json'));
 
@@ -1012,8 +1012,8 @@ describe('Единый локальный контур /MODELS/Local для ма
     it('11. Перехват stderr при падении bubo.exe (PROCESS_EXITED) и отказ от повторного круга в localStreamChat для halogen', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-err-'));
         try {
-            const buboBinDir = path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin');
-            const weightsDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const buboBinDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            const weightsDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(buboBinDir, { recursive: true });
             await fsp.mkdir(weightsDir, { recursive: true });
             await fsp.writeFile(path.join(buboBinDir, 'bubo.exe'), 'MZ_FAKE_BUBO');
@@ -1080,7 +1080,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             assert.match(failSilent.reason, /VC\+\+ Redistributable/);
 
             // streamChat для halogen-модели при ошибке ensureHalogenBackendRunning не проваливается в localStreamChat
-            const flashModel = await WORK.get_item('/MODELS/Local/Qwen3.8-Flash-Next');
+            const flashModel = await WORK.get_item('/MODULES/Модели/Local/Qwen3.8-Flash-Next');
             await flashModel.init;
             const origBase = flashModel.baseUrl;
             const origEnsure = WORK.ensureHalogenBackendRunning;

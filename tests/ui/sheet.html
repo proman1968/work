@@ -8,7 +8,7 @@
  * параметры уходят в fetch, ошибка видна, клик по счёту открывает его форму.
  */
 import '/oda/oda.js';
-import sheetMod from '/MODULES/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js';
+import sheetMod from '/MODULES/Учёт и процессы/Register/REGISTER/$register/handlers/pages/form/sheet/$handler/class.js';
 const sheetProto = sheetMod.component;
 
 const results = [];
@@ -102,9 +102,9 @@ await test('sheet: двухслойная шапка, строки без заи
     assert(r[0].textContent.includes('62 Расчёты') && r[0].textContent.includes(rub(800)), 'родитель: ' + r[0].textContent);
     assert(r[1].textContent.includes('01 Покупатели') && r[1].textContent.includes(rub(400)), 'субсчёт: ' + r[1].textContent);
     assert(r[2].textContent.includes('Альфа') && r[2].classList.contains('detail'), 'строка разворота: ' + r[2].textContent);
-    eq(el.rowLabel({ account: '/MODULES/Register/REGISTER/19', label: '19 НДС по приобретённым ценностям' }), '19 НДС по приобретённым ценностям');
-    eq(el.rowLabel({ account: '/MODULES/Register/REGISTER/68/01', label: '68.01 НДФЛ' }), '68.01 НДФЛ');
-    eq(el.rowLabel({ account: '/MODULES/Register/REGISTER/Технический', label: 'Технический (корреспондент)' }), 'Технический (корреспондент)');
+    eq(el.rowLabel({ account: '/MODULES/Учёт и процессы/Register/REGISTER/19', label: '19 НДС по приобретённым ценностям' }), '19 НДС по приобретённым ценностям');
+    eq(el.rowLabel({ account: '/MODULES/Учёт и процессы/Register/REGISTER/68/01', label: '68.01 НДФЛ' }), '68.01 НДФЛ');
+    eq(el.rowLabel({ account: '/MODULES/Учёт и процессы/Register/REGISTER/Технический', label: 'Технический (корреспондент)' }), 'Технический (корреспондент)');
     const pad = el => parseInt(el.querySelector('div.cell.acc').style.paddingLeft || '0');
     eq(pad(r[0]), 0, 'отступ родителя');
     eq(pad(r[1]), 16, 'отступ субсчёта');

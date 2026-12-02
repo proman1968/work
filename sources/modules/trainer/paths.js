@@ -52,8 +52,15 @@ function collectWeightDirRawEntriesSync(dirPath) {
     return out;
 }
 
+export const MODELS_WORK_ROOT = '/MODULES/Модели';
+export const LOCAL_WORK_ROOT = '/MODULES/Модели/Local';
+
+export function modelsRootDir(rootDir = process.cwd()) {
+    return path.join(rootDir, 'MODULES', 'Модели');
+}
+
 export function localRootDir(rootDir = process.cwd()) {
-    return path.join(rootDir, 'MODELS', 'Local');
+    return path.join(rootDir, 'MODULES', 'Модели', 'Local');
 }
 
 export function localProviderMetaDir(rootDir = process.cwd()) {
@@ -81,7 +88,7 @@ export function localTempDir(rootDir = process.cwd()) {
 }
 
 export function modelDir(rootDir = process.cwd(), folderName, providerFolder = 'Local') {
-    return path.join(rootDir, 'MODELS', String(providerFolder || 'Local'), String(folderName || ''));
+    return path.join(rootDir, 'MODULES', 'Модели', String(providerFolder || 'Local'), String(folderName || ''));
 }
 
 export function modelMetaDir(rootDir = process.cwd(), folderName, providerFolder = 'Local') {

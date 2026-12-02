@@ -2,7 +2,7 @@
  * Прогон эталонных задач агента (tests/eval/cases.js, 15 направлений scorecard) на настоящей модели
  * в изолированной песочнице и сравнение версий «до/после» (9.14):
  *
- *   npm run eval -- [--model "/MODELS/odant/Qwen3.8 27b"] [--dimension 13] [--case delegate] [--baseline before.json]
+ *   npm run eval -- [--model "/MODULES/Модели/odant/Qwen3.8 27b"] [--dimension 13] [--case delegate] [--baseline before.json]
  *   npm run eval -- --compare .index/eval/before.json .index/eval/after.json
  *
  * Итог — таблица задач, сводка по 15 направлениям, время (общая/средняя), токены и стоимость в $

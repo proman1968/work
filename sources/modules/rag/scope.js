@@ -179,13 +179,13 @@ export function treeDistance(a, b) {
 
 /**
  * Проверка вертикального конуса контекста от basePointPath:
- * если basePointPath находится внутри /ORGANIZATIONS/<Орг>[/<Подразделение>...],
+ * если basePointPath находится внутри /PROJECTS/<Орг>[/<Подразделение>...],
  * разрешены только дочерние элементы («вниз») и предки/общие модули («вверх»),
  * а соседние организации и соседние подразделения («влево-вправо») исключаются.
  */
 export function inVerticalCone(targetPath, basePointPath) {
     const baseSegs = segsOf(basePointPath);
-    if ((baseSegs[0] !== 'ORGANIZATIONS' && baseSegs[0] !== 'PROJECTS') || baseSegs.length < 2)
+    if ((baseSegs[0] !== 'PROJECTS') || baseSegs.length < 2)
         return true;
     const orgId = baseSegs[1];
     if (!orgId || orgId[0] === '$' || orgId[0] === '.' || orgId === '~')
@@ -200,7 +200,7 @@ export function inVerticalCone(targetPath, basePointPath) {
         }
     }
     const segs = segsOf(targetPath);
-    if ((segs[0] !== 'ORGANIZATIONS' && segs[0] !== 'PROJECTS') || segs.length < 2)
+    if ((segs[0] !== 'PROJECTS') || segs.length < 2)
         return true;
     const orgSeg = segs[1];
     if (orgSeg[0] === '$' || orgSeg[0] === '.' || orgSeg === '~')

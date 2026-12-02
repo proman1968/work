@@ -7,7 +7,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import $module from '../$server/$folder/$class/$module/class.js';
+import $module from '../$server/$folder/$class/$module/$mcp/class.js';
 
 let server, base;
 const state = {};
@@ -95,7 +95,7 @@ beforeEach(() => {
 
 after(() => server.close());
 
-// ── клиент: $module.mcp_call_tool с фиктивным владельцем ────────────────────
+// ── клиент: $mcp.mcp_call_tool с фиктивным владельцем ─────────────────────
 
 let n = 0;
 /** Владелец-сервис + функция вызова инструмента (place — место задачи, как в call агента). */

@@ -30,7 +30,7 @@ describe('buildWorkspace: чистая часть', () => {
             cls('/D/OPS', '$operation', 'Операции', { icon: 'icons:ops' }),
             cls('/D/OPS/SALE', '$operation', 'Продажа'),
             cls('/D/REG/62', '$account', 'Расчёты'),
-            cls('/BASE/ORG', '$organization', 'Организация'),
+            cls('/BASE/ORG', '$project', 'Организация'),
             cls('/BASE/ORG/SALES', '$structure', 'Продажи'),
             cls('/BASE/ORG/BUY', '$structure', 'Закупки'),
         ]);
@@ -39,7 +39,7 @@ describe('buildWorkspace: чистая часть', () => {
 
     const link = (id, access = 'read', scope) => ({ id, access, ...(scope ? { scope } : {}) });
     const unit = (path, label, parent, roles, security, admin = false) =>
-        ({ cid: path, path, label, type: path === '/BASE/ORG' ? '$organization' : '$structure', parent, own: {}, roles, admin, security });
+        ({ cid: path, path, label, type: path === '/BASE/ORG' ? '$project' : '$structure', parent, own: {}, roles, admin, security });
     const salesSecurity = {
         LINKS: [link('/D/CAT/ITEMS', 'write')],
         ROLES: [{
@@ -136,7 +136,7 @@ describe('db_workspace: метод класса', () => {
     const copy = rel => {
         const src = rel === 'DATA/$domain/class.js'
             ? 'MODULES/$domain/class.js'
-            : rel.startsWith('DATA/') ? 'MODULES/Register/' + rel.slice(5) : rel;
+            : rel.startsWith('DATA/') ? 'MODULES/Учёт и процессы/Register/' + rel.slice(5) : rel;
         write(rel, fs.readFileSync(path.join(ROOT, src), 'utf-8'));
     };
     const cls = (rel, type, body) => write(`${rel}/${type}/class.js`, `export default ${body}`);

@@ -318,7 +318,7 @@ export async function visibleOnly(list, params) {
             return list;
         const out = [];
         for (const it of list) {
-            if (it instanceof FS.$handler) {
+            if (it instanceof FS.$handler && !params?._forHandlersMerge) {
                 if (!(await it._roleAllowed(params)))
                     continue;
                 if (!(await it._usable(params?.$context, params)))

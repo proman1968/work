@@ -271,23 +271,22 @@ let openedFile = '';
 const openedByBase = new Map();
 
 /**
- * Путь к файлу БД конкретной организации ($organization) или проекта ($project):
- * `<Организация>/$organization/#system/work.db` или `<Проект>/$project/#system/work.db`.
+ * Путь к файлу БД конкретного проекта ($project):
+ * `<Проект>/$project/#system/work.db`.
  * Для пустого basePath (режим по умолчанию) — `./.data/work.db`.
  */
 export function baseDbFile(rootDir = process.cwd(), basePath = '') {
     const norm = String(basePath ?? '').trim().replace(/\/+$/, '');
     if (norm && norm !== '/') {
         const rel = norm.replace(/^\/+/, '');
-        const metaDir = /^PROJECTS(\/|$)/i.test(rel) ? '$project' : '$organization';
-        return path.resolve(rootDir, rel, metaDir, '#system', DATA_FILE);
+        return path.resolve(rootDir, rel, '$project', '#system', DATA_FILE);
     }
     return path.resolve(rootDir, DATA_DIR, DATA_FILE);
 }
 
 /**
- * БД данных организации ($organization) или сервера по умолчанию.
- * @param {string} [basePath] Путь организации (например, '/ORGANIZATIONS/Маслоторг'); пусто — дефолтная БД
+ * БД данных проекта ($project) или сервера по умолчанию.
+ * @param {string} [basePath] Путь проекта (например, '/PROJECTS/Маслоторг'); пусто — дефолтная БД
  * @param {string} [rootDir] Корневая директория сервера (по умолчанию process.cwd())
  */
 export async function dataDb(basePath = '', rootDir = process.cwd()) {

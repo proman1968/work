@@ -132,7 +132,7 @@ export default {
             label.ai-inactive{
                 opacity: 0.48;
             }
-            .ai-dot{
+            .status-dot{
                 @apply --no-flex;
                 width: 7px;
                 height: 7px;
@@ -140,11 +140,19 @@ export default {
                 margin: 0 4px 0 2px;
                 align-self: center;
             }
-            .ai-dot.active{
+            .status-dot.green{
                 background: #22c55e;
                 box-shadow: 0 0 4px rgba(34, 197, 94, 0.55);
             }
-            .ai-dot.inactive{
+            .status-dot.yellow{
+                background: #eab308;
+                box-shadow: 0 0 4px rgba(234, 179, 8, 0.5);
+            }
+            .status-dot.red{
+                background: #ef4444;
+                box-shadow: 0 0 4px rgba(239, 68, 68, 0.6);
+            }
+            .status-dot.gray{
                 background: light-dark(#94a3b8, #52525b);
                 opacity: 0.65;
             }
@@ -254,8 +262,8 @@ export default {
         <div horizontal flex style="align-items: center; min-width: 0; width: 100%;">
             <div vertical flex style="min-width: 0;">
                 <div horizontal flex style="min-width: 0;">
-                    <label flex style="min-width: 0;" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isAiInactive}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
-                    <span class="ai-dot" ~if="isAiNode" ~class="isAiActive ? 'active' : 'inactive'" :title="aiStatusReason"></span>
+                    <label flex style="min-width: 0;" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
+                    <span class="status-dot" ~if="hasStatusDot" ~class="statusDotColor" :title="statusDotReason"></span>
                     <span class="virt-badge" ~if="isVirtual" title="Виртуальный справочник">вирт.</span>
                     <span class="history-time" ~if="historyTime" ~show="!hideLabel">{{historyTime}}</span>
                 </div>
@@ -276,7 +284,7 @@ export default {
         if (!it || ('isPlace' in Object(it) && it.isPlace))
             return '';
         const t = it.type;
-        if (t === '$organization' || t === '$project' || t === '$structure' || t === '$server' || t === '$domain')
+        if (t === '$project' || t === '$structure' || t === '$server' || t === '$domain')
             return '';
         const c = isLinkNode(it) ? it.objectCount : it.DATA?.objectCount;
         return (typeof c === 'number' && c > 0) ? c.toLocaleString('ru-RU') : '';
@@ -284,34 +292,63 @@ export default {
     get isVirtual() {
         return this.$item?.type === '$virtual';
     },
-    get isAiNode() {
+    get hasStatusDot() {
         const it = this.$item;
-        if (!it || it.id === 'MODELS')
+        if (!it || this.isLink)
             return false;
-        return it.type === '$ai' || it.type === '$provider';
+        const t = it.type;
+        return t === '$module' || t === '$provider' || t === '$mcp' || t === '$ai';
     },
-    get isAiActive() {
-        if (!this.isAiNode)
-            return false;
-        const v = this.$item?.aiActive ?? this.$item?.DATA?.aiActive;
-        return v === true;
-    },
-    get isAiInactive() {
-        if (!this.isAiNode)
-            return false;
-        const v = this.$item?.aiActive ?? this.$item?.DATA?.aiActive;
-        return v === false;
-    },
-    get aiStatusReason() {
-        if (!this.isAiNode)
+    get statusDotColor() {
+        if (!this.hasStatusDot)
             return '';
-        return String(this.$item?.aiStatusReason || this.$item?.DATA?.aiStatusReason || (this.isAiActive ? 'Активна' : 'Неактивна'));
+        this.$item.__version;
+        const st = this.$item?.moduleStatus ?? this.$item?.DATA?.moduleStatus;
+        if (st === 'green' || st === 'yellow' || st === 'red' || st === 'gray')
+            return st;
+        // Fallback для старых данных без moduleStatus
+        const ai = this.$item?.aiActive ?? this.$item?.DATA?.aiActive;
+        if (ai === true)
+            return 'green';
+        if (ai === false)
+            return this.$item?.DATA?.enabled === false ? 'yellow' : 'gray';
+        if (this.$item?.DATA?.enabled === false || this.$item?.DATA?.systemBlocked === true)
+            return 'yellow';
+        return 'green';
+    },
+    get isStatusDimmed() {
+        const it = this.$item;
+        if (!it || this.isLink)
+            return false;
+        it.__version;
+        if (it.type === '$user' && it.DATA?.enabled === false)
+            return true;
+        if (!this.hasStatusDot)
+            return false;
+        const c = this.statusDotColor;
+        return c === 'gray' || c === 'yellow';
+    },
+    get statusDotReason() {
+        if (!this.hasStatusDot)
+            return '';
+        this.$item.__version;
+        const r = this.$item?.moduleStatusReason || this.$item?.DATA?.moduleStatusReason
+            || this.$item?.aiStatusReason || this.$item?.DATA?.aiStatusReason;
+        if (r)
+            return String(r);
+        const c = this.statusDotColor;
+        if (c === 'green') return 'Активен';
+        if (c === 'yellow') return 'Настроено, но отключено';
+        if (c === 'red') return 'Нет связи';
+        return 'Не настроено';
     },
     get nodeTooltip() {
         if (this.isLink)
             return this.$item?.path;
-        if (this.isAiNode && this.aiStatusReason)
-            return `${this.label} — ${this.aiStatusReason}`;
+        if (this.hasStatusDot && this.statusDotReason)
+            return `${this.label} — ${this.statusDotReason}`;
+        if (this.$item?.type === '$user' && this.$item?.DATA?.enabled === false)
+            return `${this.label} — учётная запись отключена`;
         return this.label;
     },
     get isStructureLike() {
@@ -320,7 +357,7 @@ export default {
             return false;
         const t = it.type;
         const isNetServer = t === '$node' && it.id !== 'NODES';
-        return t === '$organization' || t === '$project' || t === '$structure' || t === '$server' || isNetServer || it.id === 'ORGANIZATIONS' || it.id === 'PROJECTS';
+        return t === '$project' || t === '$structure' || t === '$server' || isNetServer || it.id === 'PROJECTS';
     },
     // пользователи в строке дерева не показываются (шум и запросы на каждую строку); свойство оставлено для совместимости биндов
     showUsers: false,
@@ -394,7 +431,7 @@ export default {
             return 24;
         const t = this.$item?.type;
         const isNetServer = t === '$node' && this.$item?.id !== 'NODES';
-        if(this.isUser || t === '$user' || t === '$organization' || t === '$project' || t === '$structure' || t === '$server' || isNetServer)
+        if(this.isUser || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer)
             return 48;
         if(this.isStructureLike)
             return 28;

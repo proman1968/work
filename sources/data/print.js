@@ -285,12 +285,12 @@ function partyOf(body, out, objs) {
     };
 }
 
-/** Реквизиты организации: название и значения из class.js корня `$organization` (ИНН, КПП, адрес, банк …). */
+/** Реквизиты проекта/организации: название и значения из class.js корня `$project` (ИНН, КПП, адрес, банк …). */
 const ORG_FIELDS = ['full_name', 'inn', 'kpp', 'ogrn', 'okpo', 'okato', 'address', 'phone', 'email', 'director', 'chief_accountant', 'bank', 'bik', 'account', 'corr'];
 
 function orgOf(db, op = null) {
     const bp = (op?.cid && classBasePath(db, op.cid)) || (op?.unit && classBasePath(db, op.unit)) || '';
-    const root = (bp && getClass(db, bp)) ?? getClass(db, 'org') ?? classesOfType(db, '$organization')[0] ?? classesOfType(db, '$project')[0];
+    const root = (bp && getClass(db, bp)) ?? getClass(db, 'org') ?? classesOfType(db, '$project')[0];
     const own = root?.own ?? {};
     const org = { name: root?.label ?? '' };
     for (const k of ORG_FIELDS)

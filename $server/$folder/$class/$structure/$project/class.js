@@ -4,13 +4,16 @@ export default {
     db: true,
     METADATA: {
         STATIC: [
-            { id: 'code', label: 'Код проекта', type: 'string' },
-            { id: 'customer', label: 'Заказчик / Инициатор', type: 'string' },
-            { id: 'start_date', label: 'Дата начала', type: 'date' },
-            { id: 'end_date', label: 'Дата окончания', type: 'date' },
-            { id: 'status', label: 'Статус', type: 'string' },
-            { id: 'budget', label: 'Бюджет', type: 'number' },
-            { id: 'description', label: 'Описание', type: 'string' },
+            { id: 'inn', label: 'ИНН', type: 'string' },
+            { id: 'kpp', label: 'КПП', type: 'string' },
+            { id: 'ogrn', label: 'ОГРН', type: 'string' },
+            { id: 'address', label: 'Юр. адрес', type: 'string' },
+            { id: 'phone', label: 'Телефон', type: 'string' },
+            { id: 'email', label: 'E-mail', type: 'string' },
+            { id: 'bank', label: 'Банк', type: 'string' },
+            { id: 'bik', label: 'БИК', type: 'string' },
+            { id: 'account', label: 'Р/с', type: 'string' },
+            { id: 'corr', label: 'К/с', type: 'string' },
         ],
     },
-}
+};

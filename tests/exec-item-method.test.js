@@ -137,7 +137,7 @@ describe('execItemMethod', () => {
     it('passes POST body as second argument to lifted $method.execute(params, post)', async () => {
         class TestFolder extends withStubMethods(CORE.$folder) {}
         const folder = new TestFolder({ id: 'model' });
-        folder.path = '/MODELS/Local/Qwen3.8-Flash-Next';
+        folder.path = '/MODULES/Модели/Local/Qwen3.8-Flash-Next';
         folder.__handlers = {
             chat: {
                 async execute(p, post) {

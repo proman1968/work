@@ -76,7 +76,7 @@ before(async () => {
                     leaf: true,
                     fields: [
                         { id: 'name', label: 'Наименование', type: 'string', required: true },
-                        { id: 'unit', label: 'Единица', type: 'link', target: '/ORGANIZATIONS/Партнёр/MODULES/Register/CATALOGS/Единицы', targetPath: '/ORGANIZATIONS/Партнёр/MODULES/Register/CATALOGS/Единицы' },
+                        { id: 'unit', label: 'Единица', type: 'link', target: '/PROJECTS/Партнёр/MODULES/Учёт и процессы/Register/CATALOGS/Единицы', targetPath: '/PROJECTS/Партнёр/MODULES/Учёт и процессы/Register/CATALOGS/Единицы' },
                     ],
                 },
                 errors: [],
@@ -97,19 +97,19 @@ before(async () => {
             }));
             return;
         }
-        if (p === '/ORGANIZATIONS/Партнёр/sales') {
+        if (p === '/PROJECTS/Партнёр/sales') {
             res.end(JSON.stringify({
                 id: 'sales',
                 label: 'Отдел оптовых продаж',
                 type: '$structure',
-                path: '/ORGANIZATIONS/Партнёр/sales',
+                path: '/PROJECTS/Партнёр/sales',
                 hasItems: true,
                 items: [
                     {
                         id: 'Товары',
                         label: 'Товары партнёра',
                         type: '$catalog',
-                        path: '/ORGANIZATIONS/Партнёр/sales/Товары',
+                        path: '/PROJECTS/Партнёр/sales/Товары',
                         objectCount: 15,
                         hasItems: false,
                     },
@@ -117,12 +117,12 @@ before(async () => {
             }));
             return;
         }
-        if (p === '/ORGANIZATIONS/Партнёр/sales/Товары') {
+        if (p === '/PROJECTS/Партнёр/sales/Товары') {
             res.end(JSON.stringify({
                 id: 'Товары',
                 label: 'Товары партнёра',
                 type: '$catalog',
-                path: '/ORGANIZATIONS/Партнёр/sales/Товары',
+                path: '/PROJECTS/Партнёр/sales/Товары',
                 objectCount: 15,
                 hasItems: false,
                 items: [],
@@ -157,8 +157,8 @@ before(async () => {
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
 
     // Напишем локальное подразделение, где чужой узел PARTNER_HOST_ID назначен на роль CUSTOMER (для проверки node_grants без RAG)
-    write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-    write('ORGANIZATIONS/Маслоторг/$organization/class.js', `export default {
+    write('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
+    write('PROJECTS/Маслоторг/$project/class.js', `export default {
         label: 'ООО Маслоторг',
         ROLES: { CUSTOMER: { label: 'Покупатель', principals: ['user', 'node'] } },
         '#security': { CUSTOMER: ['${PARTNER_HOST_ID}'] }
@@ -179,7 +179,7 @@ before(async () => {
         remote: {
             label: 'Сервер Партнёра',
             grants: [
-                { point: '/ORGANIZATIONS/Партнёр/sales', label: 'Отдел оптовых продаж', role: 'CUSTOMER', roleLabel: 'Покупатель' }
+                { point: '/PROJECTS/Партнёр/sales', label: 'Отдел оптовых продаж', role: 'CUSTOMER', roleLabel: 'Покупатель' }
             ]
         }
     }`);
@@ -204,7 +204,7 @@ describe('монтирование удалённых узлов федерац�
         });
         assert.equal(grants.length, 1);
         assert.deepEqual(grants[0], {
-            point: '/ORGANIZATIONS/Маслоторг',
+            point: '/PROJECTS/Маслоторг',
             label: 'ООО Маслоторг',
             role: 'CUSTOMER',
             roleLabel: 'Покупатель',
@@ -218,53 +218,53 @@ describe('монтирование удалённых узлов федерац�
 
         const topItems = await node.items;
         assert.equal(topItems.length, 1);
-        assert.equal(topItems[0].id, 'ORGANIZATIONS');
-        assert.equal(topItems[0].path, '/NODES/Партнёр/ORGANIZATIONS');
+        assert.equal(topItems[0].id, 'PROJECTS');
+        assert.equal(topItems[0].path, '/NODES/Партнёр/PROJECTS');
         assert.equal(topItems[0].isMountedRemote, true);
 
-        const sales = await WORK.get_item('/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales', 0, undefined, as(REP_USER));
+        const sales = await WORK.get_item('/NODES/Партнёр/PROJECTS/Партнёр/sales', 0, undefined, as(REP_USER));
         assert.ok(sales, 'узел sales смонтирован');
         assert.equal(sales.isMountedRemote, true);
-        assert.equal(sales.path, '/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales');
-        assert.equal(sales.remotePath, '/ORGANIZATIONS/Партнёр/sales');
+        assert.equal(sales.path, '/NODES/Партнёр/PROJECTS/Партнёр/sales');
+        assert.equal(sales.remotePath, '/PROJECTS/Партнёр/sales');
         assert.equal(sales.type, '$structure');
         assert.equal(sales.label, 'Отдел оптовых продаж');
 
         const salesKids = await sales.items;
         assert.equal(salesKids.length, 1);
         assert.equal(salesKids[0].id, 'Товары');
-        assert.equal(salesKids[0].path, '/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары');
+        assert.equal(salesKids[0].path, '/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары');
         assert.equal(salesKids[0].type, '$catalog');
     });
 
     it('смонтированный элемент открывается у нас в проводнике (form/objects) и проксирует db_schema / db_query с подписанным заголовком work-node/1', async () => {
         partnerCalls.length = 0;
-        const catalog = await WORK.get_item('/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары', 0, undefined, as(REP_USER));
+        const catalog = await WORK.get_item('/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары', 0, undefined, as(REP_USER));
         assert.ok(catalog);
         assert.equal(catalog.type, '$catalog');
 
         // 1. Открытие страницы формы у нас в проводнике
-        const pageHtml = await WORK.get_item('/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары/~/handlers/pages/form/index.html', 0, undefined, as(REP_USER));
+        const pageHtml = await WORK.get_item('/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары/~/handlers/pages/form/index.html', 0, undefined, as(REP_USER));
         assert.equal(typeof pageHtml, 'string');
-        assert.ok(pageHtml.includes('/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары'), 'page.html содержит локальный смонтированный путь');
+        assert.ok(pageHtml.includes('/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары'), 'page.html содержит локальный смонтированный путь');
 
         // 2. Проксирование db_schema с переписыванием путей ссылок под /NODES/Партнёр/...
         const schemaRes = await catalog.db_schema(as(REP_USER));
         assert.equal(schemaRes.schema.label, 'Товары партнёра');
-        assert.equal(schemaRes.schema.path, '/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары');
+        assert.equal(schemaRes.schema.path, '/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары');
         const unitField = schemaRes.schema.fields.find(f => f.id === 'unit');
-        assert.equal(unitField.targetPath, '/NODES/Партнёр/ORGANIZATIONS/Партнёр/MODULES/Register/CATALOGS/Единицы');
+        assert.equal(unitField.targetPath, '/NODES/Партнёр/PROJECTS/Партнёр/MODULES/Учёт и процессы/Register/CATALOGS/Единицы');
 
         // 3. Проксирование db_query
         const queryRes = await catalog.db_query(as(REP_USER));
         assert.equal(queryRes.items.length, 1);
         assert.equal(queryRes.items[0].title, 'Масло индустриальное И-20А');
-        assert.equal(queryRes.names.paths['/ORGANIZATIONS/Партнёр/sales/Товары'], '/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары');
+        assert.equal(queryRes.names.paths['/PROJECTS/Партнёр/sales/Товары'], '/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары');
 
         // 4. Проксирование readme_merged
         const rm = await catalog.readme_merged(as(REP_USER));
         assert.equal(rm.text, '# Справочник партнёра');
-        assert.equal(rm.path, '/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары/$catalog/readme.md');
+        assert.equal(rm.path, '/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары/$catalog/readme.md');
 
         // Проверяем, что запросы уходили с криптографической подписью work-node/1 и ролью CUSTOMER
         const schemaCall = partnerCalls.find(c => c.method === 'db_schema');
@@ -276,7 +276,7 @@ describe('монтирование удалённых узлов федерац�
     });
 
     it('пользователь без назначенной роли представителя в /NODES/Партнёр не имеет доступа к смонтированным элементам', async () => {
-        const catalog = await WORK.get_item('/NODES/Партнёр/ORGANIZATIONS/Партнёр/sales/Товары', 0, undefined, as(REP_USER));
+        const catalog = await WORK.get_item('/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары', 0, undefined, as(REP_USER));
         const canOtherSee = await catalog.canSee(catalog, as(OTHER_USER));
         assert.equal(canOtherSee, false, 'сторонний пользователь не видит смонтированный узел');
         await assert.rejects(

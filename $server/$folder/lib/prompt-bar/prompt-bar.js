@@ -928,11 +928,11 @@ ODA({ is: 'work-prompt-bar',
     },
     async selectModel(e) {
         const anchor = e?.currentTarget || (e?.nodeType === 1 ? e : null) || e?.target?.closest?.('button.pill') || this.$('#model-pill') || this;
-        const modelsRoot = await WORK.get_item('/MODELS');
+        const modelsRoot = await WORK.get_item('/MODULES/Модели');
         try {
             if (modelsRoot?.[R]?.cache)
                 delete modelsRoot[R].cache.items;
-            const localNode = WORK.items?.['/MODELS/Local'];
+            const localNode = WORK.items?.['/MODULES/Модели/Local'];
             if (localNode?.[R]?.cache)
                 delete localNode[R].cache.items;
         }

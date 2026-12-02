@@ -9,7 +9,7 @@ import { EventEmitter } from 'node:events';
 import aiDef, {
     anthropicUrl, toAnthropicTools, toAnthropicMessages, buildAnthropicRequest, createAnthropicParser,
     ANTHROPIC_VOLATILE_PREFIX, ANTHROPIC_VERSION,
-} from '../MODELS/$ai/$folder/$class/$ai/class.js';
+} from '../$server/$folder/$class/$ai/class.js';
 import { toMessages, runLoop, VOLATILE_HEAD } from '../sources/modules/agent/loop.js';
 
 const EPH = { type: 'ephemeral' };

@@ -13,19 +13,16 @@ export default {
     roles: ['BOSS'],
     async execute(filter) {
         const $context = await this.$item.$context;
-        const isOrgsRoot = $context?.path === '/ORGANIZATIONS';
         const isProjectsRoot = $context?.path === '/PROJECTS';
-        const isModelsRoot = $context?.path === '/MODELS';
+        const isModelsRoot = $context?.path === '/MODULES/Модели';
         const props = {
             $item: $context,
-            name: isOrgsRoot ? 'Моё предприятие' : (isProjectsRoot ? 'Мой проект' : (isModelsRoot ? 'OpenAI' : 'new')),
-            message: isOrgsRoot
-                ? `Введите название организации и выберите уровень наполнения`
-                : isProjectsRoot
-                    ? `Введите название проекта и выберите уровень наполнения`
-                    : isModelsRoot
-                        ? `Выберите шаблон провайдера ИИ или укажите свой сервер`
-                        : `Введите имя создаваемого item'а и выберите тип`,
+            name: isProjectsRoot ? 'Мой проект' : (isModelsRoot ? 'OpenAI' : 'new'),
+            message: isProjectsRoot
+                ? `Введите название нового проекта`
+                : isModelsRoot
+                    ? `Выберите шаблон провайдера ИИ или укажите свой сервер`
+                    : `Введите имя создаваемого item'а и выберите тип`,
             filter,
             'name-changed': (e) => {
                 e.target.parentElement.enable = !e.target.validity
@@ -71,7 +68,7 @@ export default {
                 if (!owner)
                     throw new Error('create класса: нужен контекст $class');
                 const createParams = { type, id: name, label: el.moduleLabel || el.name };
-                if (type === '$organization' || type === '$project') {
+                if (type === '$project') {
                     if (el.basePreset)
                         createParams.preset = el.basePreset;
                     if (Array.isArray(el.selectedModules))
@@ -415,21 +412,9 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
     message: '',
     filter: '',
     availableModules: [],
-    selectedModules: ['Register', 'Geo'],
-    basePreset: 'standard',
-    basePresets: [
-        { id: 'empty', label: '1. Пустая', desc: 'Только паспорт организации ($organization) без предустановленных отделов и демоданных' },
-        { id: 'standard', label: '2. С типовой конфигурацией', desc: '8 типовых подразделений и рабочих мест + справочники, операции и полный план счетов' },
-        { id: 'demo', label: '3. С демоданными', desc: 'Типовая конфигурация + контрагенты, номенклатура, сотрудники и проведённые операции' },
-    ],
-    projectPresets: [
-        { id: 'empty', label: '1. Пустой проект', desc: 'Только паспорт проекта ($project) без предустановленных рабочих мест и демоданных' },
-        { id: 'standard', label: '2. С типовыми ролями', desc: 'Готовые рабочие места участников прямо в проекте (без подразделений) + подключённые модули' },
-        { id: 'demo', label: '3. С демоданными', desc: 'Типовые роли проекта + предзаполненные справочники и операции в БД проекта' },
-    ],
-    get activePresets() {
-        return this.type === '$project' ? this.projectPresets : this.basePresets;
-    },
+    selectedModules: [],
+    basePreset: 'empty',
+    activePresets: [],
     moduleLabel: '',
     providerPresets: [],
     selectedProviderPreset: 'OpenAI',
@@ -439,22 +424,22 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
     providerProtocol: 'openai',
     providerIcon: 'ai:chatgpt',
     providerIncludeModels: true,
-    get isInOrganizations() {
+    get isInProjects() {
         const p = String(this.$item?.path || '');
-        return p === '/ORGANIZATIONS' || p.startsWith('/ORGANIZATIONS/') || p === '/PROJECTS' || p.startsWith('/PROJECTS/');
+        return p === '/PROJECTS' || p.startsWith('/PROJECTS/');
     },
     get isInModels() {
         const p = String(this.$item?.path || '');
-        return p === '/MODELS' || p.startsWith('/MODELS/');
+        return p === '/MODULES/Модели' || p.startsWith('/MODULES/Модели/');
     },
     get showBasePreset() {
-        return this.isInOrganizations && (this.type === '$organization' || this.type === '$project');
+        return false;
     },
     get showBaseModules() {
-        return this.isInOrganizations && (this.type === '$organization' || this.type === '$project') && this.availableModules?.length > 0;
+        return false;
     },
     get showModulePicker() {
-        return this.isInOrganizations && this.type === '$module' && this.availableModules?.length > 0;
+        return this.isInProjects && (this.type === '$module' || this.type === '$provider' || this.type === '$mcp') && this.availableModules?.length > 0;
     },
     get showProviderPicker() {
         return this.isInModels && this.type === '$provider' && this.providerPresets?.length > 0;
@@ -561,7 +546,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
         if (this.filter) {
             let path = null;
             switch (this.filter) {
-                case '$organization':
+                case '$project':
                     path = '/$server/$folder/$class/$structure';
                     break;
                 case '$role':
@@ -676,13 +661,25 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
             }
             catch { /* оставляем $folder */ }
         }
-        if (this.isInOrganizations) {
+        if (this.isInProjects) {
             try {
-                const modsNode = await WORK.fetch(location.origin + '/MODULES', '', { deep: 1, items: itemsSelector });
-                const list = (modsNode?.[itemsSelector] || []).filter(m => m?.id && m.id[0] !== '$' && m.type === '$module');
+                const modsNode = await WORK.fetch(location.origin + '/MODULES', '', { deep: 2, items: itemsSelector });
+                const list = [];
+                const collect = (arr, grp = '') => {
+                    for (const m of (arr || [])) {
+                        if (!m?.id || m.id[0] === '$') continue;
+                        if (m.type === '$module' || m.type === '$provider' || m.type === '$mcp') {
+                            list.push({ id: m.id, group: grp, label: grp ? `${grp} / ${m.label || m.id}` : (m.label || m.id), icon: 'odant:module' });
+                        }
+                        else if (Array.isArray(m[itemsSelector])) {
+                            collect(m[itemsSelector], grp ? `${grp}/${m.id}` : m.id);
+                        }
+                    }
+                };
+                collect(modsNode?.[itemsSelector]);
                 if (list.length) {
-                    this.availableModules = list.map(m => ({ id: m.id, label: m.label || m.id, icon: 'odant:module' }));
-                    if (this.type === '$module' && this.name === 'new') {
+                    this.availableModules = list;
+                    if ((this.type === '$module' || this.type === '$provider' || this.type === '$mcp') && this.name === 'new') {
                         const first = this.availableModules[0];
                         this.name = first.id;
                         this.moduleLabel = first.label;

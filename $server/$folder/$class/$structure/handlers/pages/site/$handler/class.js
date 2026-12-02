@@ -127,7 +127,7 @@ export default {
                 <div class="card" ~for="units" @tap="openNode($for.item)">
                     <item-icon :$item="$for.item" :icon-size="32"></item-icon>
                     <div class="name">{{$for.item.label}}</div>
-                    <span class="chip">{{$for.item.type === '$organization' ? 'организация' : 'подразделение'}}</span>
+                    <span class="chip">{{$for.item.type === '$project' ? 'организация' : 'подразделение'}}</span>
                 </div>
             </div>
         </section>
@@ -149,7 +149,7 @@ export default {
     loaded: false,
     get kindLabel() {
       return {
-        '$organization': 'Организация',
+        '$project': 'Организация',
         '$structure': 'Подразделение',
         '$server': 'WORK'
       }[this.$item?.type] || '';
@@ -166,7 +166,7 @@ export default {
     /** Дочерние узлы структуры (кроме кабинетов и данных). */
     get structureChildren() {
       if (!this.$item) return [];
-      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && ['$structure', '$organization'].includes(i.type))).catch(() => []);
+      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && ['$structure', '$project'].includes(i.type))).catch(() => []);
     },
     get units() {
       return this.structureChildren;

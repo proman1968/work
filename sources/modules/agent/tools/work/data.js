@@ -90,7 +90,7 @@ export const createClass = {
             properties: {
                 parent: { type: 'string', description: 'WORK-путь родителя' },
                 id: { type: 'string', description: 'Имя (для $structure — snake_case)' },
-                type: { type: 'string', description: 'Типизатор ($structure, $organization, $catalog, $operation, $account, $struct, $virtual, $handler…)' },
+                type: { type: 'string', description: 'Типизатор ($structure, $project, $catalog, $operation, $account, $struct, $virtual, $handler…)' },
                 label: { type: 'string', description: 'Название по-русски' },
                 icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
                 class_js: { type: 'string', description: 'Содержимое class.js' },
@@ -277,7 +277,7 @@ export const describeClass = {
     parameters: {
         type: 'object',
         properties: {
-            path: { type: 'string', description: 'WORK-путь учётного класса текущей организации (например /ORGANIZATIONS/<Организация>/MODULES/Register/OPERATIONS/Реализация/Покупателю или /ORGANIZATIONS/<Организация>/MODULES/Register/REGISTER/62)' },
+            path: { type: 'string', description: 'WORK-путь учётного класса текущей организации (например /PROJECTS/<Организация>/MODULES/Register/OPERATIONS/Реализация/Покупателю или /PROJECTS/<Организация>/MODULES/Register/REGISTER/62)' },
         },
         required: ['path'],
     },

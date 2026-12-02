@@ -49,7 +49,7 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
         write('$server/$folder/$class/ai/agents/explore.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/ai/agents/explore.md'), 'utf-8'));
         write('MODULES/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
         write('MODULES/$domain/$folder/$class/$module/class.js', 'export default {}\n');
-        write('MODULES/Weather/$module/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Weather/$module/class.js'), 'utf-8'));
+        write('MODULES/Данные/Weather/$module/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Данные/Weather/$module/class.js'), 'utf-8'));
 
         process.chdir(tmp);
         globalThis.WORK = new $server();
@@ -144,19 +144,19 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
             },
         });
         assert.equal(installRes.installed.length, 1);
-        assert.equal(installRes.installed[0].id, 'memory-graph');
+        assert.equal(installRes.installed[0].id, 'MCP/memory-graph');
         // Проверяем, что секрет не остался в открытом виде в class.js, а заменён на secret:api_token.txt
         assert.equal(installRes.installed[0].mcp.env.API_TOKEN, 'secret:api_token.txt');
-        const clsText = fs.readFileSync(path.join(tmp, 'MODULES/memory-graph/$module/class.js'), 'utf-8');
+        const clsText = fs.readFileSync(path.join(tmp, 'MODULES/MCP/memory-graph/$mcp/class.js'), 'utf-8');
         assert.ok(!clsText.includes('super-secret-123'), 'открытый токен не записан в class.js');
         assert.ok(clsText.includes('secret:api_token.txt'), 'в class.js записана ссылка secret:api_token.txt');
 
         const cat = await servicesItem.mcp_catalog({ session: { uid: BOSS } });
         assert.equal(cat.mcpServers.length, 1);
-        assert.equal(cat.mcpServers[0].id, 'memory-graph');
-        assert.ok(cat.connectors.some(c => c.id === 'Weather'));
+        assert.equal(cat.mcpServers[0].id, 'MCP/memory-graph');
+        assert.ok(cat.connectors.some(c => c.id === 'Данные/Weather'));
         assert.ok(cat.presets.length >= 6);
-        assert.ok(cat.skills.some(s => s.id === 'grill-me'));
+        assert.equal(cat.skills, undefined, 'навыки — не часть MCP-каталога (они живут в ветке $structure)');
 
         // Выключение и удаление
         const toggled = await servicesItem.mcp_toggle({ session: { uid: BOSS }, id: 'memory-graph', enabled: false });
@@ -193,7 +193,7 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
         try {
             const { listMcpCatalog } = await import('../sources/modules/agent/extensions.js');
             const cat = await listMcpCatalog();
-            const mpIds = ['Marketplaces/Ozon', 'Marketplaces/Wildberries', 'Marketplaces/YandexMarket'];
+            const mpIds = ['Маркетплейсы/Ozon', 'Маркетплейсы/Wildberries', 'Маркетплейсы/YandexMarket'];
             for (const id of mpIds) {
                 const srv = cat.mcpServers.find(s => s.id === id);
                 assert.ok(srv, `в каталоге /MODULES присутствует MCP ${id}`);

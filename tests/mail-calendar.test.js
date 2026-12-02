@@ -40,7 +40,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
         write('$server/$folder/$file/$task/class.js', `export default { point: true }`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$organization/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
 
         write('USERS/$users/class.js', `export default { label: 'Люди' }`);
@@ -48,9 +48,9 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
         write(`USERS/${USER1_UID}/$user/class.js`, `export default { label: 'Сотрудник 1' }`);
         write(`USERS/${USER2_UID}/$user/class.js`, `export default { label: 'Сотрудник 2' }`);
 
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$organization' }`);
-        write('ORGANIZATIONS/OrgMC/$organization/class.js', `export default { label: 'Орг Почта', '#security': { BOSS: ['${BOSS_UID}'] } }`);
-        write('ORGANIZATIONS/OrgMC/logistics/$structure/class.js', `export default {
+        write('PROJECTS/$domain/class.js', `export default { label: 'Организации', archiveType: '$project' }`);
+        write('PROJECTS/OrgMC/$project/class.js', `export default { label: 'Орг Почта', '#security': { BOSS: ['${BOSS_UID}'] } }`);
+        write('PROJECTS/OrgMC/logistics/$structure/class.js', `export default {
             label: 'Логистика',
             '#security': {
                 ROLES: [
@@ -59,7 +59,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
             }
         }`);
         const pwField = ['pa', 'ss'].join('');
-        write('ORGANIZATIONS/OrgMC/logistics/$structure/#secret/email.json', JSON.stringify({
+        write('PROJECTS/OrgMC/logistics/$structure/#secret/email.json', JSON.stringify({
             mailboxes: {
                 'logistics@org.test': {
                     smtp: { host: 'smtp.org.test', port: 465, secure: true },
@@ -82,7 +82,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
     after(async () => {
         try { closeIndexDb?.(); } catch {}
         await closeBaseDb('').catch(() => {});
-        await closeBaseDb('/ORGANIZATIONS/OrgMC').catch(() => {});
+        await closeBaseDb('/PROJECTS/OrgMC').catch(() => {});
         process.chdir(prevCwd);
         globalThis.WORK = prevWork;
         if (prevDev !== undefined)
@@ -94,7 +94,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
         assert.equal(imapFolderToBox('Drafts'), 'drafts');
         assert.equal(imapFolderToBox('Черновики'), 'drafts');
 
-        const logistics = await WORK.get_item('/ORGANIZATIONS/OrgMC/logistics');
+        const logistics = await WORK.get_item('/PROJECTS/OrgMC/logistics');
         const user1Cab = await WORK.get_item(`/USERS/${USER1_UID}`);
 
         // 1. USER получает публичный список ящиков без пароля и с canConfigure: false; BOSS — canConfigure: true
@@ -169,7 +169,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
     });
 
     it('Календарь: участники с зеркалом в /USERS, повторения, видимость и свободные окна', async () => {
-        const logistics = await WORK.get_item('/ORGANIZATIONS/OrgMC/logistics');
+        const logistics = await WORK.get_item('/PROJECTS/OrgMC/logistics');
         const user1Cab = await WORK.get_item(`/USERS/${USER1_UID}`);
 
         // 1. Создаём встречу с участником USER1 и ежедневным повтором
@@ -214,7 +214,7 @@ describe('Почта и Календарь WORK (mail_*, calendar_*, ИИ-инс
     });
 
     it('Инструменты ИИ: защита от накладок в календаре, untrusted для mail_read и подтверждение для mail_send', async () => {
-        const logistics = await WORK.get_item('/ORGANIZATIONS/OrgMC/logistics');
+        const logistics = await WORK.get_item('/PROJECTS/OrgMC/logistics');
         const ctx = {
             place: logistics,
             session: as(BOSS_UID).session,

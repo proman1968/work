@@ -93,7 +93,7 @@ export const PAK_HARDWARE_SPEC = Object.freeze({
             category: 'llm',
             title: 'Большая языковая модель (LLM)',
             role: 'Диалог, ведение учёта, документооборот, управление процессами, аналитика и генерация кода',
-            path: '/MODELS/Local/Qwen3-30B-A3B',
+            path: '/MODULES/Модели/Local/Qwen3-30B-A3B',
             ramEstimateGb: 18.5,
         },
         {
@@ -101,7 +101,7 @@ export const PAK_HARDWARE_SPEC = Object.freeze({
             category: 'voice',
             title: 'Голосовая модель (ASR + TTS)',
             role: 'Полнодуплексный голосовой диалог с перебиванием, распознавание и синтез естественной речи',
-            path: '/MODELS/Local/Qwen3-Voice',
+            path: '/MODULES/Модели/Local/Qwen3-Voice',
             ramEstimateGb: 4.2,
         },
         {
@@ -109,7 +109,7 @@ export const PAK_HARDWARE_SPEC = Object.freeze({
             category: 'image',
             title: 'Модель генерации изображений',
             role: 'Локальный синтез иллюстраций, карточек товаров, схем и визуальных материалов',
-            path: '/MODELS/Local/Flux-Image',
+            path: '/MODULES/Модели/Local/Flux-Image',
             ramEstimateGb: 12.0,
         },
         {
@@ -117,7 +117,7 @@ export const PAK_HARDWARE_SPEC = Object.freeze({
             category: 'embedding',
             title: 'Модель векторного поиска (Embedding / RAG)',
             role: 'Семантический поиск и индексация договоров, первичных документов, проводок и базы знаний',
-            path: '/MODELS/Local/Qwen3-Embedding',
+            path: '/MODULES/Модели/Local/Qwen3-Embedding',
             ramEstimateGb: 2.5,
         },
     ]),
@@ -844,7 +844,7 @@ export function assertWorkplaceAvailableForLogin(uid, { sessions, currentSsid = 
 }
 
 /**
- * Проверить наличие предустановленных моделей ПАК в /MODELS/Local.
+ * Проверить наличие предустановленных моделей ПАК в /MODULES/Модели/Local.
  */
 export function inspectPreinstalledModels(rootDir = '.') {
     return PAK_HARDWARE_SPEC.preinstalledModels.map(m => {

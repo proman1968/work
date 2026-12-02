@@ -62,7 +62,7 @@ describe('logs.js: чистые функции', () => {
         assert.equal(LOGS.matchesEntry('', row, stub), false);
     });
 
-    it('SQL-хранение логов: логи организации живут в её $organization/#system/work.db, логи кабинетов — в .data/work.db, файлы .logs на диске не создаются', async () => {
+    it('SQL-хранение логов: логи организации живут в её $project/#system/work.db, логи кабинетов — в .data/work.db, файлы .logs на диске не создаются', async () => {
         const fs = await import('node:fs');
         const fsp = await import('node:fs/promises');
         const os = await import('node:os');
@@ -71,29 +71,29 @@ describe('logs.js: чистые функции', () => {
         const prevWork = globalThis.WORK;
         const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-sql-logs-'));
         try {
-            fs.mkdirSync(path.join(tmp, 'ORGANIZATIONS', 'OrgA', '$organization', '#system'), { recursive: true });
+            fs.mkdirSync(path.join(tmp, 'PROJECTS', 'OrgA', '$project', '#system'), { recursive: true });
             globalThis.WORK = { id: 'WORK', type: '$server', real_dir: tmp, dir: tmp, path: '' };
 
-            const orgBase = { id: 'OrgA', type: '$organization', path: '/ORGANIZATIONS/OrgA', real_dir: path.join(tmp, 'ORGANIZATIONS', 'OrgA'), parent: globalThis.WORK };
-            const salesDept = { id: 'sales', type: '$structure', path: '/ORGANIZATIONS/OrgA/sales', real_dir: path.join(tmp, 'ORGANIZATIONS', 'OrgA', 'sales'), parent: orgBase, $parent: orgBase };
+            const orgBase = { id: 'OrgA', type: '$project', path: '/PROJECTS/OrgA', real_dir: path.join(tmp, 'PROJECTS', 'OrgA'), parent: globalThis.WORK };
+            const salesDept = { id: 'sales', type: '$structure', path: '/PROJECTS/OrgA/sales', real_dir: path.join(tmp, 'PROJECTS', 'OrgA', 'sales'), parent: orgBase, $parent: orgBase };
             const userCab = { id: 'ivan', type: '$user', path: '/USERS/ivan', real_dir: path.join(tmp, 'USERS', 'ivan'), parent: globalThis.WORK };
 
             const row = {
                 time: 1761800000000,
                 sender: 'ivan',
                 content: 'Счёт оплачен',
-                path: '/ORGANIZATIONS/OrgA/sales/work/act.docx',
+                path: '/PROJECTS/OrgA/sales/work/act.docx',
                 ext: 'docx',
             };
             await LOGS.appendRow(salesDept, row, { logAuthor: { $user: userCab } });
 
             // 1. На диске нет папок logs и файлов .logs
-            assert.equal(fs.existsSync(path.join(tmp, 'ORGANIZATIONS', 'OrgA', 'sales', '$structure', 'logs')), false, 'папка logs подразделения на диске не создаётся');
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'OrgA', 'sales', '$structure', 'logs')), false, 'папка logs подразделения на диске не создаётся');
             assert.equal(fs.existsSync(path.join(tmp, 'USERS', 'ivan', '$user', 'logs')), false, 'папка logs кабинета на диске не создаётся');
 
-            // 2. Запись подразделения лежит в БД организации OrgA ($organization/#system/work.db)
-            const orgDb = await dataDb('/ORGANIZATIONS/OrgA', tmp);
-            const orgLogCount = orgDb.prepare('SELECT COUNT(*) AS c FROM logs WHERE feed_path = ?').get('/ORGANIZATIONS/OrgA/sales').c;
+            // 2. Запись подразделения лежит в БД организации OrgA ($project/#system/work.db)
+            const orgDb = await dataDb('/PROJECTS/OrgA', tmp);
+            const orgLogCount = orgDb.prepare('SELECT COUNT(*) AS c FROM logs WHERE feed_path = ?').get('/PROJECTS/OrgA/sales').c;
             assert.equal(orgLogCount, 1, 'запись подразделения сохранена в work.db организации');
 
             // 3. По умолчанию запись подразделения НЕ сваливается в кабинет автора (/USERS/ivan)
@@ -113,8 +113,8 @@ describe('logs.js: чистые функции', () => {
             const found = await LOGS.findEntry(salesDept, row.path);
             assert.ok(found, 'findEntry находит запись в SQLite по path');
 
-            const updated = await LOGS.appendIncludes(salesDept, found.logsFilePath, ['/ORGANIZATIONS/OrgA/sales/work/att.xlsx']);
-            assert.deepEqual(updated.includes, ['/ORGANIZATIONS/OrgA/sales/work/att.xlsx'], 'appendIncludes обновляет запись в SQLite');
+            const updated = await LOGS.appendIncludes(salesDept, found.logsFilePath, ['/PROJECTS/OrgA/sales/work/att.xlsx']);
+            assert.deepEqual(updated.includes, ['/PROJECTS/OrgA/sales/work/att.xlsx'], 'appendIncludes обновляет запись в SQLite');
 
             // При явном mirrorToAuthor: true запись попадает и в корневую .data/work.db
             await LOGS.appendRow(salesDept, { ...row, time: row.time + 1 }, { logAuthor: { $user: userCab }, mirrorToAuthor: true });
@@ -122,14 +122,14 @@ describe('logs.js: чистые функции', () => {
             assert.equal(cabLogCountAfter, 1, 'при явном mirrorToAuthor запись сохранена в корневой .data/work.db');
 
             // 5. nonEmpty: true отсекает пустой сегодня и дни только со скрытыми mainContext-записями
-            const emptyDept = { id: 'empty', path: '/ORGANIZATIONS/OrgA/empty', type: '$structure', $parent: orgBase };
+            const emptyDept = { id: 'empty', path: '/PROJECTS/OrgA/empty', type: '$structure', $parent: orgBase };
             const hiddenDayTime = new Date('2026-10-05T10:00:00Z').getTime();
             await LOGS.saveDataLogRow(emptyDept, {}, {
                 time: hiddenDayTime,
                 sender: 'ivan',
                 ext: 'png',
-                path: '/ORGANIZATIONS/OrgA/empty/att.png',
-                mainContext: '/ORGANIZATIONS/OrgA/empty/t1.task',
+                path: '/PROJECTS/OrgA/empty/att.png',
+                mainContext: '/PROJECTS/OrgA/empty/t1.task',
             });
             const nonEmptyDates = await LOGS.datesList(emptyDept, { nonEmpty: true });
             assert.deepEqual(nonEmptyDates, [], 'при nonEmpty: true нет ни пустого today, ни дня с одним mainContext');

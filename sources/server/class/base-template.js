@@ -1,12 +1,13 @@
 /**
- * Эталонный шаблон организации (`BASE_TEMPLATE`) и 3 уровня наполнения при создании `$organization` в `/ORGANIZATIONS`:
- *  1. `empty`    — «1. Пустая организация» (только паспорт `$organization` и пустой домен `MODULES`);
- *  2. `standard` — «2. С типовой конфигурацией» (8 типовых подразделений `$structure` с рабочими местами `ROLES`/`LINKS` + полный план счетов, справочники и операции `/MODULES/Register` и `/MODULES/Geo`);
+ * Эталонный шаблон организации (`BASE_TEMPLATE`) и 3 уровня наполнения при создании `$project` в `/PROJECTS`:
+ *  1. `empty`    — «1. Пустая организация» (только паспорт `$project` и пустой домен `MODULES`);
+ *  2. `standard` — «2. С типовой конфигурацией» (8 типовых подразделений `$structure` с рабочими местами `ROLES`/`LINKS` + полный план счетов, справочники и операции `/MODULES/Учёт и процессы/Register` и `/MODULES/Данные/Geo`);
  *  3. `demo`     — «3. С типовой конфигурацией и демоданными» (`standard` + предзаполненные справочники, нормативы и проведённые хозяйственные операции в `work.db`).
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } from './scaffold.js';
+import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
     {
@@ -56,7 +57,7 @@ export const TEMPLATE_NORMS = Object.freeze({
 });
 
 /**
- * Сгенерировать текст `$organization/class.js` для создаваемой организации.
+ * Сгенерировать текст `$project/class.js` для создаваемой организации.
  */
 export function buildBasePassportClassJs({
     id = 'Моё предприятие',
@@ -65,8 +66,8 @@ export function buildBasePassportClassJs({
     bossUid = '',
 } = {}) {
     const cleanLabel = String(label || id || 'Моё предприятие').trim();
-    const orgPath = `/ORGANIZATIONS/${id}`;
-    const regPrefix = `${orgPath}/MODULES/Register`;
+    const orgPath = `/PROJECTS/${id}`;
+    const regPrefix = `${orgPath}/MODULES/Учёт и процессы/Register`;
     const bossArr = bossUid ? [String(bossUid)] : [];
 
     const obj = {
@@ -129,7 +130,7 @@ export function buildBasePassportClassJs({
  * Описание 8 типовых подразделений предприятия (`$structure`) с рабочими местами (`ROLES`) и ссылками (`LINKS`).
  */
 export function buildTemplateDepartments(orgId) {
-    const P = `/ORGANIZATIONS/${orgId}/MODULES/Register`;
+    const P = `/PROJECTS/${orgId}/MODULES/Учёт и процессы/Register`;
     return [
         {
             id: 'administration',
@@ -509,8 +510,8 @@ export function buildProjectPassportClassJs({
 } = {}) {
     const cleanLabel = String(label || id || 'Мой проект').trim();
     const projPath = `/PROJECTS/${id}`;
-    const regPrefix = `${projPath}/MODULES/Register`;
-    const geoPrefix = `${projPath}/MODULES/Geo`;
+    const regPrefix = `${projPath}/MODULES/Учёт и процессы/Register`;
+    const geoPrefix = `${projPath}/MODULES/Данные/Geo`;
     const bossArr = bossUid ? [String(bossUid)] : [];
     const today = new Date().toISOString().slice(0, 10);
 
@@ -602,24 +603,26 @@ export function scaffoldProjectSync({
         : [...new Set(['Register', 'Geo', 'KLADR', 'Process', ...modules])];
 
     const modContainer = path.basename(path.resolve(modulesRoot)) || 'MODULES';
-    for (const modId of modList) {
-        const modSrc = path.join(modulesRoot, modId);
-        const modSrcClass = path.join(modSrc, '$module', 'class.js');
+    const allMods = scanModulesDirSync(path.resolve(modulesRoot), `/${modContainer}`);
+    for (const modSpec of modList) {
+        const entry = allMods.find(m => m.relPath === modSpec || m.id === modSpec);
+        if (!entry)
+            continue;
+        const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
-        const modDst = path.join(targetDir, 'MODULES', modId);
-        const modDstClass = path.join(modDst, '$module', 'class.js');
-        const modAnc = `/${modContainer}/${modId}`;
+        const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
+        const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, modId, true, modAnc), 'utf-8');
+            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, entry.id, true, entry.workPath), 'utf-8');
         }
-        scaffoldModuleTreeSync(modSrc, modDst, modAnc);
+        scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
     }
 }
 
 /**
- * Развернуть файловую структуру организации (`$organization`) по выбранному уровню (`empty`, `standard`, `demo`).
+ * Развернуть файловую структуру организации (`$project`) по выбранному уровню (`empty`, `standard`, `demo`).
  */
 export function scaffoldBaseOrganizationSync({
     targetDir,
@@ -635,19 +638,21 @@ export function scaffoldBaseOrganizationSync({
         : [...new Set(['Register', 'Geo', 'KLADR', 'Process', ...modules])];
 
     const modContainer = path.basename(path.resolve(modulesRoot)) || 'MODULES';
-    for (const modId of modList) {
-        const modSrc = path.join(modulesRoot, modId);
-        const modSrcClass = path.join(modSrc, '$module', 'class.js');
+    const allMods = scanModulesDirSync(path.resolve(modulesRoot), `/${modContainer}`);
+    for (const modSpec of modList) {
+        const entry = allMods.find(m => m.relPath === modSpec || m.id === modSpec);
+        if (!entry)
+            continue;
+        const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
-        const modDst = path.join(targetDir, 'MODULES', modId);
-        const modDstClass = path.join(modDst, '$module', 'class.js');
-        const modAnc = `/${modContainer}/${modId}`;
+        const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
+        const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, modId, true, modAnc), 'utf-8');
+            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, entry.id, true, entry.workPath), 'utf-8');
         }
-        scaffoldModuleTreeSync(modSrc, modDst, modAnc);
+        scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
     }
 
     if (preset === 'standard' || preset === 'demo') {
@@ -667,8 +672,8 @@ export function scaffoldBaseOrganizationSync({
 export async function seedBaseTemplateDemoData({
     rootDir = process.cwd(),
     orgId,
-    domainDir = 'ORGANIZATIONS',
-    metaName = '$organization',
+    domainDir = 'PROJECTS',
+    metaName = '$project',
     flatProject = false,
     author = 'demo',
     year = new Date().getFullYear(),
@@ -679,7 +684,7 @@ export async function seedBaseTemplateDemoData({
     const { registerOperation } = await import('../../data/posting.js');
 
     const orgBase = `/${domainDir}/${orgId}`;
-    const prefix = `${orgBase}/MODULES/Register`;
+    const prefix = `${orgBase}/MODULES/Учёт и процессы/Register`;
     const dbFile = path.join(path.resolve(rootDir), domainDir, orgId, metaName, '#system', 'work.db');
 
     const db = await openDataDb(dbFile);

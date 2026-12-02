@@ -142,29 +142,29 @@ describe('подразделения: ссылки #security', () => {
     });
 
     it('каркас подразделений (isStructureAncestor) и скрытие MODULES от обычного сотрудника', async () => {
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-        write('ORGANIZATIONS/ORG1/$organization/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${ADMIN}'] } }`);
-        write('ORGANIZATIONS/ORG1/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/ITEMS/$catalog/class.js', `export default { label: 'Номенклатура', ${FIELDS} }`);
-        write('ORGANIZATIONS/ORG1/warehouse/$structure/class.js', `export default { label: 'Склад',
+        write('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
+        write('PROJECTS/ORG1/$project/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${ADMIN}'] } }`);
+        write('PROJECTS/ORG1/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
+        write('PROJECTS/ORG1/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
+        write('PROJECTS/ORG1/MODULES/Reg/ITEMS/$catalog/class.js', `export default { label: 'Номенклатура', ${FIELDS} }`);
+        write('PROJECTS/ORG1/warehouse/$structure/class.js', `export default { label: 'Склад',
             '#security': { ROLES: [{ id: 'keeper', label: 'Кладовщик', USERS: ['${USER2}'],
-                LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/ITEMS', access: 'read' }] }] } }`);
-        write('ORGANIZATIONS/ORG1/secret_dept/$structure/class.js', `export default { label: 'Секретный отдел',
+                LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/ITEMS', access: 'read' }] }] } }`);
+        write('PROJECTS/ORG1/secret_dept/$structure/class.js', `export default { label: 'Секретный отдел',
             '#security': { BOSS: ['${ADMIN}'] } }`);
         globalThis.WORK.reset();
         const LINKS = await import('../sources/server/access/links.js');
         LINKS.reset();
 
-        const orgs = await WORK.get_item('/ORGANIZATIONS');
-        const org1 = await WORK.get_item('/ORGANIZATIONS/ORG1');
-        const wh = await WORK.get_item('/ORGANIZATIONS/ORG1/warehouse');
-        const secDept = await WORK.get_item('/ORGANIZATIONS/ORG1/secret_dept');
-        const mods = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES');
-        const regMod = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg');
-        const items = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/ITEMS');
+        const orgs = await WORK.get_item('/PROJECTS');
+        const org1 = await WORK.get_item('/PROJECTS/ORG1');
+        const wh = await WORK.get_item('/PROJECTS/ORG1/warehouse');
+        const secDept = await WORK.get_item('/PROJECTS/ORG1/secret_dept');
+        const mods = await WORK.get_item('/PROJECTS/ORG1/MODULES');
+        const regMod = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg');
+        const items = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/ITEMS');
 
-        // Сотрудник склада USER2 (не назначенный в корне ORG1) видит цепочку /ORGANIZATIONS -> /ORGANIZATIONS/ORG1 -> warehouse
+        // Сотрудник склада USER2 (не назначенный в корне ORG1) видит цепочку /PROJECTS -> /PROJECTS/ORG1 -> warehouse
         assert.equal(await orgs.canSee(org1, as(USER2)), true, 'видит свою организацию');
         assert.equal(await org1.canSee(wh, as(USER2)), true, 'видит своё подразделение');
         assert.equal(await org1.canSee(secDept, as(USER2)), false, 'чужое подразделение закрыто');
@@ -178,20 +178,20 @@ describe('подразделения: ссылки #security', () => {
     });
 
     it('псевдо-субъекты USERS и GUESTS на рабочих местах (ROLES)', async () => {
-        write('ORGANIZATIONS/ORG1/public_portal/$structure/class.js', `export default { label: 'Витрина',
+        write('PROJECTS/ORG1/public_portal/$structure/class.js', `export default { label: 'Витрина',
             '#security': { ROLES: [
                 { id: 'visitors', label: 'Посетители', USERS: ['GUESTS'],
-                    LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/ITEMS', access: 'read' }] },
+                    LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/ITEMS', access: 'read' }] },
                 { id: 'all_staff', label: 'Все сотрудники', USERS: ['USERS'],
                     LINKS: [{ id: '/OTHER', access: 'write' }] }
             ] } }`);
         globalThis.WORK.reset();
-        (await WORK.get_item('/ORGANIZATIONS/ORG1'))?.reset();
+        (await WORK.get_item('/PROJECTS/ORG1'))?.reset();
         const LINKS = await import('../sources/server/access/links.js');
         LINKS.reset();
 
-        const portal = await WORK.get_item('/ORGANIZATIONS/ORG1/public_portal');
-        const items = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/ITEMS');
+        const portal = await WORK.get_item('/PROJECTS/ORG1/public_portal');
+        const items = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/ITEMS');
         const other = await WORK.get_item('/OTHER');
         const anon = { session: {} };
 
@@ -207,31 +207,31 @@ describe('подразделения: ссылки #security', () => {
     });
 
     it('внешний клиент (external: true): роль CLIENT, нет доступа к внутренним файлам и общим ссылкам, scope по умолчанию own', async () => {
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/ORDERS/$operation/class.js', `export default { label: 'Заказы', ${FIELDS} }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/CLIENT_DOCS/$catalog/class.js', `export default { label: 'Документы клиентов', ${FIELDS} }`);
-        write('ORGANIZATIONS/ORG1/client_office/$structure/class.js', `export default { label: 'Отдел продаж',
+        write('PROJECTS/ORG1/MODULES/Reg/ORDERS/$operation/class.js', `export default { label: 'Заказы', ${FIELDS} }`);
+        write('PROJECTS/ORG1/MODULES/Reg/CLIENT_DOCS/$catalog/class.js', `export default { label: 'Документы клиентов', ${FIELDS} }`);
+        write('PROJECTS/ORG1/client_office/$structure/class.js', `export default { label: 'Отдел продаж',
             '#security': {
-                LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/ORDERS', access: 'write' }],
+                LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/ORDERS', access: 'write' }],
                 ROLES: [
                     { id: 'managers', label: 'Менеджеры', USERS: ['${USER1}'],
-                        LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CLIENT_DOCS', access: 'write' }] },
+                        LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/CLIENT_DOCS', access: 'write' }] },
                     { id: 'buyers', label: 'Внешние клиенты', external: true, USERS: ['${USER2}'],
-                        LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CLIENT_DOCS', access: 'read' }] }
+                        LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/CLIENT_DOCS', access: 'read' }] }
                 ]
             } }`);
-        write('ORGANIZATIONS/ORG1/client_office/$structure/internal_note.txt', 'Внутренняя заметка отдела');
+        write('PROJECTS/ORG1/client_office/$structure/internal_note.txt', 'Внутренняя заметка отдела');
         globalThis.WORK.reset();
-        (await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg'))?.reset();
-        (await WORK.get_item('/ORGANIZATIONS/ORG1'))?.reset();
+        (await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg'))?.reset();
+        (await WORK.get_item('/PROJECTS/ORG1'))?.reset();
         const LINKS = await import('../sources/server/access/links.js');
         const { scopeLinks } = LINKS;
         const { scopeGrants } = await import('../sources/data/scope.js');
         LINKS.reset();
 
-        const office = await WORK.get_item('/ORGANIZATIONS/ORG1/client_office');
-        const note = await WORK.get_item('/ORGANIZATIONS/ORG1/client_office/$structure/internal_note.txt');
-        const clientDocsCls = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/CLIENT_DOCS');
-        const ordersCls = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/ORDERS');
+        const office = await WORK.get_item('/PROJECTS/ORG1/client_office');
+        const note = await WORK.get_item('/PROJECTS/ORG1/client_office/$structure/internal_note.txt');
+        const clientDocsCls = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/CLIENT_DOCS');
+        const ordersCls = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/ORDERS');
 
         assert.deepEqual(await office.roles(as(USER1)), ['managers'], 'сотрудник на внутреннем месте получает роль места');
         assert.deepEqual(await office.roles(as(USER2)), ['buyers'], 'пользователь на external-месте получает внешнюю роль места');
@@ -257,37 +257,37 @@ describe('подразделения: ссылки #security', () => {
         const U_R = 'URWCD_R000001', U_W = 'URWCD_W000001', U_C = 'URWCD_C000001', U_D = 'URWCD_D000001';
         for (const uid of [U_R, U_W, U_C, U_D])
             write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/CATS/$catalog/class.js', `export default { label: 'Справочники' }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/CATS/OPEN/$catalog/class.js', `export default { label: 'Открытый', ${FIELDS} }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/CATS/SECRET/$catalog/class.js', `export default { label: 'Секретный', ${FIELDS} }`);
-        write('ORGANIZATIONS/ORG1/MODULES/Reg/CATS/READONLY/$catalog/class.js', `export default { label: 'Только чтение', ${FIELDS} }`);
-        write('ORGANIZATIONS/ORG1/rwcd_dept/$structure/class.js', `export default { label: 'RWCD Отдел',
+        write('PROJECTS/ORG1/MODULES/Reg/CATS/$catalog/class.js', `export default { label: 'Справочники' }`);
+        write('PROJECTS/ORG1/MODULES/Reg/CATS/OPEN/$catalog/class.js', `export default { label: 'Открытый', ${FIELDS} }`);
+        write('PROJECTS/ORG1/MODULES/Reg/CATS/SECRET/$catalog/class.js', `export default { label: 'Секретный', ${FIELDS} }`);
+        write('PROJECTS/ORG1/MODULES/Reg/CATS/READONLY/$catalog/class.js', `export default { label: 'Только чтение', ${FIELDS} }`);
+        write('PROJECTS/ORG1/rwcd_dept/$structure/class.js', `export default { label: 'RWCD Отдел',
             '#security': {
                 ROLES: [
                     { id: 'r_role', label: 'Наблюдатель', USERS: ['${U_R}'],
-                        LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CATS', access: 'read' }] },
+                        LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/CATS', access: 'read' }] },
                     { id: 'w_role', label: 'Редактор', USERS: ['${U_W}'],
-                        LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CATS', access: 'write' }] },
+                        LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/CATS', access: 'write' }] },
                     { id: 'c_role', label: 'Создатель', USERS: ['${U_C}'],
                         LINKS: [
-                            { id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CATS', access: 'create' },
-                            { id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CATS/SECRET', access: 'none' },
-                            { id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CATS/READONLY', access: 'read' },
+                            { id: '/PROJECTS/ORG1/MODULES/Reg/CATS', access: 'create' },
+                            { id: '/PROJECTS/ORG1/MODULES/Reg/CATS/SECRET', access: 'none' },
+                            { id: '/PROJECTS/ORG1/MODULES/Reg/CATS/READONLY', access: 'read' },
                         ] },
                     { id: 'd_role', label: 'Полный', USERS: ['${U_D}'],
-                        LINKS: [{ id: '/ORGANIZATIONS/ORG1/MODULES/Reg/CATS', access: 'delete' }] },
+                        LINKS: [{ id: '/PROJECTS/ORG1/MODULES/Reg/CATS', access: 'delete' }] },
                 ]
             } }`);
         globalThis.WORK.reset();
-        (await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg'))?.reset();
-        (await WORK.get_item('/ORGANIZATIONS/ORG1'))?.reset();
+        (await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg'))?.reset();
+        (await WORK.get_item('/PROJECTS/ORG1'))?.reset();
         LINKS.reset();
 
-        const cats = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/CATS');
-        const open = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/CATS/OPEN');
-        const secret = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/CATS/SECRET');
-        const ro = await WORK.get_item('/ORGANIZATIONS/ORG1/MODULES/Reg/CATS/READONLY');
-        const dept = await WORK.get_item('/ORGANIZATIONS/ORG1/rwcd_dept');
+        const cats = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/CATS');
+        const open = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/CATS/OPEN');
+        const secret = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/CATS/SECRET');
+        const ro = await WORK.get_item('/PROJECTS/ORG1/MODULES/Reg/CATS/READONLY');
+        const dept = await WORK.get_item('/PROJECTS/ORG1/rwcd_dept');
 
         // 1. Проверка уровней data_access с проваливанием вниз и переопределениями
         assert.equal(await open.data_access(as(U_R)), 'read');
@@ -350,14 +350,14 @@ describe('подразделения: ссылки #security', () => {
         const subjWhole = buildSubject('NODEHOST1', nodeSession());
         const subjIvan = buildSubject('NODEHOST1', nodeSession('U_IVAN'));
         const subjPetr = buildSubject('NODEHOST1', nodeSession('U_PETR'));
-        const subjDept = buildSubject('NODEHOST1', nodeSession('', '/ORGANIZATIONS/PartnerOrg/Sales'));
+        const subjDept = buildSubject('NODEHOST1', nodeSession('', '/PROJECTS/PartnerOrg/Sales'));
 
         assert.equal(matchesUserList(['/NODES/partner'], subjWhole), true, 'путь узла /NODES/partner даёт доступ всему серверу');
         assert.equal(matchesUserList(['NODEHOST1'], subjIvan), true, 'host_id даёт доступ всему серверу');
         assert.equal(matchesUserList(['/NODES/partner/USERS/U_IVAN'], subjIvan), true, 'конкретный удалённый пользователь совпадает');
         assert.equal(matchesUserList(['/NODES/partner/USERS/U_IVAN'], subjPetr), false, 'другой пользователь того же сервера не совпадает');
-        assert.equal(matchesUserList(['/NODES/partner/ORGANIZATIONS/PartnerOrg/Sales'], subjDept), true, 'удалённое подразделение совпадает');
-        assert.equal(matchesUserList(['/NODES/partner/ORGANIZATIONS/PartnerOrg/HR'], subjDept), false, 'чужое удалённое подразделение не совпадает');
+        assert.equal(matchesUserList(['/NODES/partner/PROJECTS/PartnerOrg/Sales'], subjDept), true, 'удалённое подразделение совпадает');
+        assert.equal(matchesUserList(['/NODES/partner/PROJECTS/PartnerOrg/HR'], subjDept), false, 'чужое удалённое подразделение не совпадает');
         assert.equal(matchesUserList(['USERS'], subjIvan), false, 'локальное USERS не открывает роль удалённому серверу');
     });
 });

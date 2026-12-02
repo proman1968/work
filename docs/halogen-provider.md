@@ -1,12 +1,12 @@
-# Контур Halogen в `/MODELS/Local` (AMD Strix Halo `gfx1151` · 128–192 ГБ Unified Memory)
+# Контур Halogen в `/MODULES/Модели/Local` (AMD Strix Halo `gfx1151` · 128–192 ГБ Unified Memory)
 
-Документация по устройству, настройке и эксплуатации локального контура **Halogen** в провайдере **`/MODELS/Local`** (`MODELS/Local/$provider`) платформы **WORK** для программно-аппаратного комплекса **ODANT-WORK (`WORK-PAK-495-192-4T`)** и рабочих станций/ноутбуков на базе **AMD Ryzen™ AI Max+ PRO 495 / 395 (Strix Halo, Radeon 8060S/8065S `gfx1151` + Ryzen AI NPU 55 TOPS)**.
+Документация по устройству, настройке и эксплуатации локального контура **Halogen** в провайдере **`/MODULES/Модели/Local`** (`MODULES/Модели/Local/$provider`) платформы **WORK** для программно-аппаратного комплекса **ODANT-WORK (`WORK-PAK-495-192-4T`)** и рабочих станций/ноутбуков на базе **AMD Ryzen™ AI Max+ PRO 495 / 395 (Strix Halo, Radeon 8060S/8065S `gfx1151` + Ryzen AI NPU 55 TOPS)**.
 
 ---
 
 ## 1. Назначение и архитектура
 
-Контур Halogen внутри `/MODELS/Local` объединяет за **единым локальным портом (`127.0.0.1:8731`)**:
+Контур Halogen внутри `/MODULES/Модели/Local` объединяет за **единым локальным портом (`127.0.0.1:8731`)**:
 1. **Флагманскую агентскую модель на iGPU (`AMD Radeon 8060S/8065S · gfx1151`)** — `Qwen3.8-Flash-Next` (180B MoE, контекст до 262 144 токенов, спекулятивное декодирование MTP + Prompt Lookup, зрение и вызов инструментов).
 2. **Семейство из 7 быстрых сопроцессорных моделей (`AMD Ryzen AI NPU 55 TOPS`)** — фоновое сжатие контекста (`compactModel`), распознавание речи (`sttModel`), синтез речи (`ttsModel`), генерация/редактирование изображений (`imageModel`), эмбеддинги (`/v1/embeddings`), реранкинг (`/v1/rerank`) и однопроходный классификатор System One (`/v1/systemone`).
 
@@ -69,11 +69,11 @@ else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\pag
 
 ---
 
-## 5. Матрица моделей в `/MODELS/Local`
+## 5. Матрица моделей в `/MODULES/Модели/Local`
 
-При установке стека в `/MODELS/Local` создаются дочерние узлы `$ai` (`MODELS/Local/<Модель>/$ai`), работающие на протоколе `halogen` (`baseUrl: 'http://127.0.0.1:8731/v1/chat/completions'`):
+При установке стека в `/MODULES/Модели/Local` создаются дочерние узлы `$ai` (`MODULES/Модели/Local/<Модель>/$ai`), работающие на протоколе `halogen` (`baseUrl: 'http://127.0.0.1:8731/v1/chat/completions'`):
 
-| Узел в `/MODELS/Local/<Модель>` | Поле `model` | Вычислитель | Возможности (`capabilities`) | Роль в `ai/config.js` и методы `$ai` |
+| Узел в `/MODULES/Модели/Local/<Модель>` | Поле `model` | Вычислитель | Возможности (`capabilities`) | Роль в `ai/config.js` и методы `$ai` |
 | :--- | :--- | :--- | :--- | :--- |
 | **`Qwen3.8-Flash-Next`** | `halogen-qwen3.8-flash-next` | iGPU (`gfx1151`) | `chat, stream, tools, functions, vision, effort, thinking, fork` | `model` — основной агент и субагенты (`streamChat`) |
 | **`Qwen3.5-2B-NPU`** | `qwen3.5-2b` | Ryzen AI NPU | `chat, stream` | `compactModel` — быстрое сжатие контекста (`maybeCompact`) |
@@ -90,7 +90,7 @@ else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\pag
 
 ### На Windows 11 (нативный движок Halowin Bubo / Gufo без WSL2)
 
-1. В интерфейсе WORK откройте **`/MODELS/Local` → Система → «ИИ»** (`MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js`) и установите рантайм Bubo и комплект моделей Halo, либо выполните в PowerShell:
+1. В интерфейсе WORK откройте **`/MODULES/Модели/Local` → Система → «ИИ»** (`MODULES/Модели/Local/$provider/handlers/pages/form/system/ai/$handler/class.js`) и установите рантайм Bubo и комплект моделей Halo, либо выполните в PowerShell:
    ```powershell
    # 1. Установка официальных библиотек AMD ROCm 10.0.0 для gfx1151 (1.0 ГБ, без прав администратора и без Python)
    .\bubo.exe prepare runtime --yes

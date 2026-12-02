@@ -61,8 +61,6 @@ const CORE_DIRS = [
     'scripts',
     'rules',
     'docs',
-    'MODULES',
-    'ORGANIZATIONS/$domain',
     'PROJECTS/$domain',
     'USERS/$users',
 ];
@@ -157,11 +155,11 @@ function calcDirStatsSync(absDir, filterFn = null) {
 }
 
 /**
- * Собрать список установленных локальных моделей ИИ (`/MODELS/Local/*` и `/MODELS/Halogen/*`).
+ * Собрать список установленных локальных моделей ИИ (`/MODULES/Модели/Local/*` и `/MODULES/Модели/Halogen/*`).
  */
 export function scanLocalModelsSync(rootDir = process.cwd()) {
     const models = [];
-    const localDir = path.join(rootDir, 'MODELS', 'Local');
+    const localDir = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     if (fs.existsSync(localDir)) {
         for (const e of fs.readdirSync(localDir, { withFileTypes: true })) {
             if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('.') || e.name.startsWith('#'))
@@ -172,13 +170,13 @@ export function scanLocalModelsSync(rootDir = process.cwd()) {
                 id: `Local/${e.name}`,
                 name: e.name,
                 provider: 'Local',
-                relPath: `MODELS/Local/${e.name}`,
+                relPath: `MODULES/Модели/Local/${e.name}`,
                 bytes: st.bytes,
                 files: st.files,
             });
         }
     }
-    const halogenDir = path.join(rootDir, 'MODELS', 'Halogen');
+    const halogenDir = path.join(rootDir, 'MODULES', 'Модели', 'Halogen');
     if (fs.existsSync(halogenDir)) {
         const st = calcDirStatsSync(halogenDir, (full) => !/\.(part|log)$/i.test(full) && !full.includes('#tmp') && !full.includes('#downloads'));
         if (st.files > 0) {
@@ -186,7 +184,7 @@ export function scanLocalModelsSync(rootDir = process.cwd()) {
                 id: 'Halogen',
                 name: 'Halogen (Ryzen AI Hybrid)',
                 provider: 'Halogen',
-                relPath: 'MODELS/Halogen',
+                relPath: 'MODULES/Модели/Halogen',
                 bytes: st.bytes,
                 files: st.files,
             });
@@ -295,35 +293,45 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
             walkRelDir(nodeMeta);
     }
 
-    // 4. Раздел /MODELS (метапапки, шаблоны облачных провайдеров без #secret и выбранные локальные модели)
-    const modelsRoot = path.join(absRoot, 'MODELS');
-    if (fs.existsSync(modelsRoot)) {
-        for (const e of fs.readdirSync(modelsRoot, { withFileTypes: true })) {
-            if (!e.isDirectory())
+    // 4. Раздел /MODULES (все группы кроме Модели — целиком; в Модели пропускаем odant, а Local/Halogen — по выбору)
+    const modulesRoot = path.join(absRoot, 'MODULES');
+    if (fs.existsSync(modulesRoot)) {
+        for (const e of fs.readdirSync(modulesRoot, { withFileTypes: true })) {
+            if (!e.isDirectory()) {
+                addFile(path.join(modulesRoot, e.name), `MODULES/${e.name}`);
                 continue;
-            if (e.name === 'odant')
-                continue; // внутренний контур разработчика
-            if (e.name === 'Local') {
-                walkRelDir('MODELS/Local/$provider');
-                if (includeModels) {
-                    const localAbs = path.join(modelsRoot, 'Local');
-                    for (const me of fs.readdirSync(localAbs, { withFileTypes: true })) {
-                        if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('.'))
-                            continue;
-                        const modKey = `Local/${me.name}`;
-                        if (selectedModels && !selectedModels.has(modKey) && !selectedModels.has(me.name))
-                            continue;
-                        walkRelDir(`MODELS/Local/${me.name}`);
+            }
+            if (e.name !== 'Модели') {
+                walkRelDir(`MODULES/${e.name}`);
+                continue;
+            }
+            const modelsRoot = path.join(modulesRoot, 'Модели');
+            for (const p of fs.readdirSync(modelsRoot, { withFileTypes: true })) {
+                if (!p.isDirectory())
+                    continue;
+                if (p.name === 'odant')
+                    continue; // внутренний контур разработчика
+                if (p.name === 'Local') {
+                    walkRelDir('MODULES/Модели/Local/$provider');
+                    if (includeModels) {
+                        const localAbs = path.join(modelsRoot, 'Local');
+                        for (const me of fs.readdirSync(localAbs, { withFileTypes: true })) {
+                            if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('.'))
+                                continue;
+                            const modKey = `Local/${me.name}`;
+                            if (selectedModels && !selectedModels.has(modKey) && !selectedModels.has(me.name))
+                                continue;
+                            walkRelDir(`MODULES/Модели/Local/${me.name}`);
+                        }
                     }
                 }
-            }
-            else if (e.name === 'Halogen') {
-                if (includeModels && (!selectedModels || selectedModels.has('Halogen')))
-                    walkRelDir('MODELS/Halogen');
-            }
-            else {
-                // $domain, $ai и облачные провайдеры (OpenAI, Anthropic, ...) — их #secret отфильтруется в isExcludedFromDistro
-                walkRelDir(`MODELS/${e.name}`);
+                else if (p.name === 'Halogen') {
+                    if (includeModels && (!selectedModels || selectedModels.has('Halogen')))
+                        walkRelDir('MODULES/Модели/Halogen');
+                }
+                else {
+                    walkRelDir(`MODULES/Модели/${p.name}`);
+                }
             }
         }
     }

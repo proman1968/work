@@ -90,7 +90,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
         scenario: 1,
         icon: 'odant:structure',
         label: 'Какие организации, подразделения и модули доступны в системе?',
-        prompt: 'Покажи структуру организаций (/ORGANIZATIONS), их подразделений ($structure) и подключённых модулей (/MODULES) в системе.',
+        prompt: 'Покажи структуру организаций (/PROJECTS), их подразделений ($structure) и подключённых модулей (/MODULES) в системе.',
     },
     {
         id: 'org-audit-access',
@@ -190,8 +190,8 @@ export const CONSULTANT_PROMPTS = Object.freeze([
         category: 'system',
         scenario: 7,
         icon: 'carbon:machine-learning-model',
-        label: 'Модели ИИ и дообучение на данных организации (/MODELS)',
-        prompt: 'Какие модели ИИ сейчас подключены в /MODELS (включая /MODELS/Local и /MODELS/Halogen) и как собрать датасет организации для локального дообучения LoRA / SFT / GRPO?',
+        label: 'Модели ИИ и дообучение на данных организации (/MODULES/Модели)',
+        prompt: 'Какие модели ИИ сейчас подключены в /MODULES/Модели (включая /MODULES/Модели/Local и /MODULES/Модели/Halogen) и как собрать датасет организации для локального дообучения LoRA / SFT / GRPO?',
     },
     {
         id: 'sys-mcp-skills',
@@ -672,7 +672,7 @@ ODA({
                 prompt: `Покажи схему операции «${lbl}» (${ctx.path}), её проводки и последние зарегистрированные документы.`,
             };
         }
-        if (t === '$structure' || t === '$organization' || t === '$server') {
+        if (t === '$structure' || t === '$project' || t === '$server') {
             return {
                 icon: 'icons:supervisor-account',
                 label: `Проверить роли BOSS, рабочие места и ленту «${lbl}»`,
@@ -883,7 +883,7 @@ ODA({
         if (this.model && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(this.model))
             return;
         try {
-            const aiRoot = await WORK.get_item('/MODELS', 'info', { deep: 2 });
+            const aiRoot = await WORK.get_item('/MODULES/Модели', 'info', { deep: 2 });
             if (!aiRoot)
                 return;
             const leaf = firstChatLeaf(aiRoot);

@@ -47,7 +47,7 @@ describe('сканер секретов', () => {
     });
 
     it('провайдер GigaChat в репозитории: секретов нет (ключ в #secret вне git)', () => {
-        const f = 'MODELS/GigaChat/$provider/$folder/$class/$ai/class.js';
+        const f = 'MODULES/Модели/GigaChat/$provider/$folder/$class/$ai/class.js';
         const found = scanText(fs.readFileSync(path.resolve(import.meta.dirname, '..', f), 'utf-8'));
         assert.deepEqual(found, []);
     });

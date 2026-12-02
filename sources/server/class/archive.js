@@ -58,8 +58,8 @@ export const classArchiveMethods = {
      */
     async export_archive(params = {}) {
         await this.init;
-        if (this.type !== '$organization' && this.type !== '$project')
-            throw new Error('Архивация доступна только для организации ($organization) или проекта ($project)');
+        if (this.type !== '$project')
+            throw new Error('Архивация доступна только для проекта ($project)');
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.READ);
 
         const baseDir = this.dir;
@@ -71,7 +71,7 @@ export const classArchiveMethods = {
 
         const zip = new AdmZip();
         const manifest = {
-            format: this.type === '$project' ? 'work-project-archive' : 'work-base-archive',
+            format: 'work-project-archive',
             type: this.type,
             version: 1,
             id: this.id,
@@ -90,16 +90,16 @@ export const classArchiveMethods = {
     },
 
     /**
-     * Загрузить организацию (`$organization`) или проект (`$project`) из ZIP-архива в домен `/ORGANIZATIONS` или `/PROJECTS`.
+     * Загрузить проект (`$project`) из ZIP-архива в домен `/PROJECTS`.
      * @param {object} [params]
      * @returns {Promise<{ok: boolean, id: string, path: string, label: string, filesCount: number}>}
      */
     async import_archive(params = {}) {
         await this.init;
         const expectedMeta = this.DATA?.archiveType
-            || (this.id === 'PROJECTS' ? '$project' : this.id === 'ORGANIZATIONS' ? '$organization' : '');
-        if (this.type !== '$domain' || (expectedMeta !== '$organization' && expectedMeta !== '$project'))
-            throw new Error('Загрузка из архива выполняется в домене с archiveType ($organization или $project)');
+            || (this.id === 'PROJECTS' ? '$project' : '');
+        if (this.type !== '$domain' || expectedMeta !== '$project')
+            throw new Error('Загрузка из архива выполняется в домене проектов (/PROJECTS)');
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
 
         let buf = null;

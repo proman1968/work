@@ -45,7 +45,7 @@ before(async () => {
     // класс без class.js — cid = путь
     fs.mkdirSync(path.join(tmp, 'DATA/CATALOGS/EMPTY/$catalog'), { recursive: true });
     // структура
-    write('BASE/$organization/class.js', `export default { label: 'Организация' }`);
+    write('BASE/$project/class.js', `export default { label: 'Организация' }`);
     write('BASE/SALES/$structure/class.js', `export default { label: 'Отдел продаж' }`);
     write('BASE/SALES/#secret/x/$structure/class.js', `export default { label: 'секрет' }`);
 });
@@ -142,7 +142,7 @@ describe('кэш дерева классов', () => {
         assert.equal(isLeaf(db, '/DATA/REGISTER/62/62.01'), true);
         assert.equal(isLeaf(db, '/DATA/REGISTER/62'), false);
         assert.deepEqual(classesOfType(db, '$account').map(c => c.cid), ['/DATA/REGISTER/62', '/DATA/REGISTER/62/62.01', '/DATA/REGISTER/62/62.02']);
-        assert.deepEqual(classesOfType(db, ['$organization', '$structure']).map(c => c.cid), ['/BASE', '/BASE/SALES']);
+        assert.deepEqual(classesOfType(db, ['$project', '$structure']).map(c => c.cid), ['/BASE', '/BASE/SALES']);
     });
 
     it('повторная синхронизация без изменений ничего не пишет', () => {

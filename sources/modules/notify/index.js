@@ -2,10 +2,10 @@
  * Модуль каналов уведомлений в мессенджеры Telegram и MAX (`sources/modules/notify/index.js`).
  *
  * Архитектура:
- *  1. Боты привязываются к точкам оргмодели (`$structure`, `$organization`, `$server`, `$user`)
+ *  1. Боты привязываются к точкам оргмодели (`$structure`, `$project`, `$server`, `$user`)
  *     в `<meta_folder>/#secret/messengers.json` (шифрование `secret-box.js`).
  *  2. Если у точки нет собственного бота, используется бот вышестоящей точки по цепочке
- *     `$parent` вплоть до `$organization` и `$server` (`resolveBotForPoint`).
+ *     `$parent` вплоть до `$project` и `$server` (`resolveBotForPoint`).
  *  3. Пользователи формально связаны с подразделениями через `#security` (`BOSS`, `ADMIN`, `USER`, `ROLES`).
  *     Личный `chat_id` пользователя привязывается по одноразовому коду `/start <CODE>` и хранится
  *     в `USERS/<uid>/$user/#secret/messengers.json`.
@@ -96,7 +96,7 @@ export function normalizePointConfig(raw = {}) {
     };
 }
 
-/** Определить путь на диске к `#secret/messengers.json` для точки ($structure / $organization / $server / $user). */
+/** Определить путь на диске к `#secret/messengers.json` для точки ($structure / $project / $server / $user). */
 export function pointSecretPaths(point) {
     const root = process.cwd();
     if (!point)
@@ -135,7 +135,7 @@ export function pointSecretPaths(point) {
         metaName = '$user';
     }
     else if (/^ORGANIZATIONS\/[^/]+$/.test(rel)) {
-        metaName = '$organization';
+        metaName = '$project';
     }
     else if (/^PROJECTS\/[^/]+$/.test(rel)) {
         metaName = '$project';
@@ -321,7 +321,7 @@ export function sanitizeBotForUi(bot, extra = {}) {
 }
 
 /**
- * Построить цепочку точек от текущей вверх до корня ($structure -> ... -> $organization -> $server).
+ * Построить цепочку точек от текущей вверх до корня ($structure -> ... -> $project -> $server).
  * Работает как с живыми объектами WORK ($class/$folder/$file), так и со строковыми путями.
  */
 export async function buildPointChain(point) {
@@ -368,7 +368,7 @@ export async function buildPointChain(point) {
 
     if (cur && typeof cur === 'object') {
         for (let n = cur; n; n = n.$parent || n.parent) {
-            // Пропускаем промежуточные технические папки и домен /ORGANIZATIONS или /USERS, но оставляем $structure/$organization/$user/$server
+            // Пропускаем промежуточные технические папки и домен /PROJECTS или /USERS, но оставляем $structure/$project/$user/$server
             if (n.isMetaFolder)
                 continue;
             const t = n.type || '';
@@ -383,7 +383,7 @@ export async function buildPointChain(point) {
         ? point
         : (point?.path || chain[0]?.path || '/');
     const cleanPath = String(rawPath || '/').replace(/\/+$/, '') || '/';
-    // Отрезаем хвост внутри метапапки (например /ORGANIZATIONS/Маслоторг/sales/$structure/task/...)
+    // Отрезаем хвост внутри метапапки (например /PROJECTS/Маслоторг/sales/$structure/task/...)
     const metaIdx = cleanPath.split('/').findIndex((seg, idx) => idx > 0 && seg.startsWith('$'));
     const baseSegs = (metaIdx > 0 ? cleanPath.split('/').slice(0, metaIdx) : cleanPath.split('/')).filter(Boolean);
 
@@ -412,7 +412,7 @@ export async function buildPointChain(point) {
 }
 
 /**
- * Найти эффективного бота для точки с наследованием вверх по цепочке $structure -> $organization -> $server.
+ * Найти эффективного бота для точки с наследованием вверх по цепочке $structure -> $project -> $server.
  * Если у самой точки нет бота, берётся ближайший активный бот вышестоящей точки.
  */
 export async function resolveBotForPoint(point) {
@@ -545,7 +545,7 @@ export async function getPointMemberUids(point, { roles = null } = {}) {
 }
 
 /**
- * Найти все точки ($organization / $structure), к которым пользователь формально привязан в #security.
+ * Найти все точки ($project / $structure), к которым пользователь формально привязан в #security.
  */
 export async function findUserPoints(uid) {
     if (!uid || WORKPLACES.isPseudoUser(uid))
@@ -564,7 +564,7 @@ export async function findUserPoints(uid) {
         catch {
             return;
         }
-        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$organization' || e.name === '$structure'));
+        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure'));
         if (metaEntry && relParts.length >= 2) {
             const pointPath = '/' + relParts.join('/');
             const members = await getPointMemberUids(pointPath);
@@ -913,7 +913,7 @@ export async function collectActiveBots() {
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
             catch { return; }
-            if (entries.some(e => e.isDirectory() && (e.name === '$organization' || e.name === '$structure')))
+            if (entries.some(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure')))
                 addFromConfig(await readPointConfig('/' + relParts.join('/')));
             for (const e of entries) {
                 if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#') || e.name.startsWith('.'))
@@ -1046,7 +1046,7 @@ export async function notifyPersonal(uid, message, { point = null, fallbackPush 
 }
 
 /**
- * Общая доставка сообщения по подразделению ($structure / $organization):
+ * Общая доставка сообщения по подразделению ($structure / $project):
  *  - в привязанный групповой чат подразделения (`groupChatId`), если он настроен;
  *  - и/или веером всем формально привязанным участникам подразделения (`#security`: BOSS, ADMIN, USER, ROLES).
  */

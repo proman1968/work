@@ -1,5 +1,5 @@
 /**
- * Этап 12.1: BASE — организация. Тип $organization задаёт реквизиты в METADATA.STATIC
+ * Этап 12.1: BASE — организация. Тип $project задаёт реквизиты в METADATA.STATIC
  * (схема одна на всех), значения — в class.js каждой организации (свои).
  */
 import '../sources/reactor.js';
@@ -35,9 +35,9 @@ before(async () => {
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
     write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Админ' }`);
-    write('BASE/$organization/class.js', `export default { label: 'Рога', inn: '111' }`);
-    write('BASE/filial/$organization/class.js', `export default { label: 'Копыта', inn: '222' }`);
-    copy('$server/$folder/$class/$structure/$organization/class.js');
+    write('BASE/$project/class.js', `export default { label: 'Рога', inn: '111' }`);
+    write('BASE/filial/$project/class.js', `export default { label: 'Копыта', inn: '222' }`);
+    copy('$server/$folder/$class/$structure/$project/class.js');
     process.chdir(tmp);
     globalThis.WORK = new $server();
 });
@@ -53,7 +53,7 @@ describe('организация', () => {
     it('тип задаёт схему реквизитов, корень и филиал её видят', async () => {
         for (const p of ['/BASE', '/BASE/filial']) {
             const cls = await WORK.get_item(p);
-            assert.equal(cls.type, '$organization');
+            assert.equal(cls.type, '$project');
             assert.deepEqual((cls.METADATA?.STATIC || []).map(f => f.id), REQUISITES);
         }
     });

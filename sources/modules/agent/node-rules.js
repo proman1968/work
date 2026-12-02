@@ -317,7 +317,7 @@ export async function collectQuietDigest(storage) {
 const lastDigestDayByNode = new Map();
 
 /**
- * Проверить узлы $organization/$project/$structure и отправить тихую сводку BOSS только при наличии реальных событий.
+ * Проверить узлы $project/$project/$structure и отправить тихую сводку BOSS только при наличии реальных событий.
  */
 export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
     const WORK = globalThis.WORK;
@@ -339,7 +339,7 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
                 }
             }
         };
-        await collectTargets('/ORGANIZATIONS');
+        await collectTargets('/PROJECTS');
         await collectTargets('/PROJECTS');
     }
 
@@ -390,7 +390,7 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
             for (const item of items) {
                 if (!item || item.id?.[0] === '$') continue;
                 list.push(item);
-                if (item.type === '$organization' || item.type === '$project') {
+                if (item.type === '$project' || item.type === '$project') {
                     const sub = (await item.items) || [];
                     for (const child of sub) {
                         if (child && child.type === '$structure' && child.id?.[0] !== '$')
@@ -399,7 +399,7 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
                 }
             }
         };
-        await collectTargets('/ORGANIZATIONS');
+        await collectTargets('/PROJECTS');
         await collectTargets('/PROJECTS');
         await collectTargets('/USERS');
     }
@@ -581,7 +581,7 @@ export async function listNodeAvailableClasses(storage, params = {}) {
         return { roots: [] };
 
     const p = String(storage?.path || '/');
-    const m = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(p);
+    const m = /^(\/(?:PROJECTS)\/[^/]+)/.exec(p);
     const baseModPath = m ? m[1] + '/MODULES' : '';
     const candidateRoots = [];
     if (baseModPath)
@@ -667,8 +667,8 @@ export async function listNodeStructures(storage, params = {}) {
     if (!WORK)
         return { structures: [] };
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
-    const m = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(selfPath);
-    const rootsToScan = m ? [m[1]] : ['/ORGANIZATIONS', '/PROJECTS'];
+    const m = /^(\/(?:PROJECTS)\/[^/]+)/.exec(selfPath);
+    const rootsToScan = m ? [m[1]] : ['/PROJECTS'];
     const out = [];
     const seen = new Set();
     const visit = async (node, depth = 0) => {
@@ -676,7 +676,7 @@ export async function listNodeStructures(storage, params = {}) {
             return;
         await node.init?.catch?.(() => {});
         const p = String(node.path || '').replace(/\/+$/, '') || '/';
-        if (['$organization', '$project', '$structure'].includes(node.type) && p !== selfPath && !seen.has(p)) {
+        if (['$project', '$structure'].includes(node.type) && p !== selfPath && !seen.has(p)) {
             seen.add(p);
             out.push({
                 path: p,
@@ -691,7 +691,7 @@ export async function listNodeStructures(storage, params = {}) {
             if (!ch || ch.id?.[0] === '$')
                 continue;
             await ch.init?.catch?.(() => {});
-            if (['$domain', '$organization', '$project', '$structure'].includes(ch.type))
+            if (['$domain', '$project', '$structure'].includes(ch.type))
                 await visit(ch, depth + 1);
         }
     };
@@ -737,9 +737,9 @@ export async function listNodeNetworkNodes(storage, params = {}) {
 }
 
 /**
- * Единый контекст для вкладки «Пользователи» и «Классы и модули» подразделения / $organization:
+ * Единый контекст для вкладки «Пользователи» и «Классы и модули» подразделения / $project:
  * реальные пользователи, подразделения, серверы сети, унаследованный BOSS,
- * полное дерево классов вышестоящего $organization и доступные модули /MODULES.
+ * полное дерево классов вышестоящего $project и доступные модули /MODULES.
  */
 export async function getNodeStaffContext(storage, params = {}) {
     await assertBoss(storage, params);
@@ -831,7 +831,7 @@ export async function getNodeStaffContext(storage, params = {}) {
     }
     catch { /* ignore */ }
 
-    // 3. Подразделения (деревья /ORGANIZATIONS и /PROJECTS + плоский structures) и серверы сети
+    // 3. Подразделения (деревья /PROJECTS и /PROJECTS + плоский structures) и серверы сети
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
     const flatStructures = [];
     const seenStructPaths = new Set();
@@ -845,7 +845,7 @@ export async function getNodeStaffContext(storage, params = {}) {
             await node.init?.catch?.(() => {});
             if (!node.id || node.id[0] === '$')
                 return null;
-            if (!['$organization', '$project', '$structure'].includes(node.type))
+            if (!['$project', '$structure'].includes(node.type))
                 return null;
             // Проверяем видимость для текущего пользователя (не показываем чужие скрытые организации)
             if (typeof node.canSee === 'function') {
@@ -859,7 +859,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 path: p,
                 label: node.DATA?.label || node.label || node.id,
                 type: node.type,
-                icon: node.DATA?.icon || node.icon || (node.type === '$organization' ? 'odant:base' : node.type === '$project' ? 'odant:project' : 'odant:structure'),
+                icon: node.DATA?.icon || node.icon || (node.type === '$project' ? 'odant:base' : node.type === '$project' ? 'odant:project' : 'odant:structure'),
                 isSelf: p === selfPath,
                 children: [],
             };
@@ -872,7 +872,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 if (!ch || ch.id?.[0] === '$')
                     continue;
                 await ch.init?.catch?.(() => {});
-                if (['$organization', '$project', '$structure'].includes(ch.type)) {
+                if (['$project', '$structure'].includes(ch.type)) {
                     const built = await visit(ch, depth + 1);
                     if (built)
                         entry.children.push(built);
@@ -892,17 +892,17 @@ export async function getNodeStaffContext(storage, params = {}) {
         return res;
     };
     const [organizationsTree, projectsTree, netRes] = await Promise.all([
-        walkStructureDomain('/ORGANIZATIONS').catch(() => []),
+        walkStructureDomain('/PROJECTS').catch(() => []),
         walkStructureDomain('/PROJECTS').catch(() => []),
         listNodeNetworkNodes(storage, params).catch(() => ({ nodes: [] })),
     ]);
 
-    // 4. Полное дерево всех классов, установленных в вышестоящий $organization ($project)
-    const baseMatch = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(selfPath);
+    // 4. Полное дерево всех классов, установленных в вышестоящий $project
+    const baseMatch = /^(\/PROJECTS\/[^/]+)/.exec(selfPath);
     const basePath = baseMatch ? baseMatch[1] : '';
     const modRootPath = basePath ? `${basePath}/MODULES` : '/MODULES';
     const baseClasses = [];
-    const installedModIds = new Set();
+    const installedModPaths = new Set();
 
     const walkClasses = async (node, depth = 0) => {
         if (!node || depth > 7)
@@ -911,11 +911,15 @@ export async function getNodeStaffContext(storage, params = {}) {
         if (!node.id || node.id[0] === '$')
             return null;
         const t = node.type;
-        const isAllowed = DATA_CLASS_TYPES.has(t) || t === '$module' || t === '$domain' || t === '$class' || t === '$folder';
+        const isMod = t === '$module' || t === '$provider' || t === '$mcp';
+        const isAllowed = DATA_CLASS_TYPES.has(t) || isMod || t === '$domain' || t === '$class' || t === '$folder';
         if (!isAllowed)
             return null;
-        if (t === '$module')
-            installedModIds.add(node.id);
+        if (isMod) {
+            const rel = String(node.path || '').replace(/^.*?\/MODULES\//, '');
+            installedModPaths.add(rel);
+            installedModPaths.add(node.id);
+        }
         const items = await Promise.resolve(node.items).catch(() => []) || [];
         const children = [];
         for (const ch of items) {
@@ -931,7 +935,7 @@ export async function getNodeStaffContext(storage, params = {}) {
             path: node.path,
             label: node.DATA?.label || node.label || node.id,
             type: t,
-            icon: node.DATA?.icon || node.icon || (t === '$module' ? 'odant:module' : 'odant:class'),
+            icon: node.DATA?.icon || node.icon || (isMod ? 'odant:module' : 'odant:class'),
             children,
         };
     };
@@ -949,30 +953,45 @@ export async function getNodeStaffContext(storage, params = {}) {
     }
     baseClasses.sort(compareTreeLabels);
 
-    // 5. Доступные эталонные модули в корневом /MODULES
+    // 5. Доступные эталонные модули в корневом /MODULES (рекурсивно по группам-папкам)
     const systemModules = [];
     const sysModRoot = await WORK.get_item('/MODULES').catch(() => null);
-    if (sysModRoot) {
-        const sysKids = await Promise.resolve(sysModRoot.items).catch(() => []) || [];
-        for (const sm of sysKids) {
-            if (!sm || sm.id?.[0] === '$' || sm.type !== '$module')
+    const collectSysModules = async (folder, groupName = '', depth = 0) => {
+        if (!folder || depth > 3)
+            return;
+        const kids = await Promise.resolve(folder.items).catch(() => []) || [];
+        for (const sm of kids) {
+            if (!sm || !sm.id || sm.id[0] === '$' || sm.id[0] === '#' || sm.id[0] === '.')
                 continue;
-            await sm.init?.catch?.(() => {});
-            systemModules.push({
-                id: sm.id,
-                path: sm.path,
-                label: sm.DATA?.label || sm.label || sm.id,
-                icon: sm.DATA?.icon || sm.icon || 'odant:module',
-                installed: installedModIds.has(sm.id),
-            });
+            const isMod = sm.type === '$module' || sm.type === '$provider' || sm.type === '$mcp';
+            if (isMod) {
+                await sm.init?.catch?.(() => {});
+                const relPath = groupName ? `${groupName}/${sm.id}` : sm.id;
+                systemModules.push({
+                    id: relPath,
+                    name: sm.id,
+                    group: groupName,
+                    type: sm.type,
+                    path: sm.path,
+                    label: sm.DATA?.label || sm.label || sm.id,
+                    icon: sm.DATA?.icon || sm.icon || 'odant:module',
+                    installed: installedModPaths.has(relPath),
+                });
+            }
+            else if (sm.type === '$folder' || sm.type === '$domain') {
+                const nextGroup = groupName ? `${groupName}/${sm.id}` : sm.id;
+                await collectSysModules(sm, nextGroup, depth + 1);
+            }
         }
-    }
+    };
+    if (sysModRoot)
+        await collectSysModules(sysModRoot, '', 0);
 
     return {
         users,
         usersTree,
         structures: flatStructures,
-        organizationsTree,
+        organizationsTree: [],
         projectsTree,
         networkNodes: netRes.nodes || [],
         inheritedBoss,
@@ -984,21 +1003,28 @@ export async function getNodeStaffContext(storage, params = {}) {
 }
 
 /**
- * Подключить эталонный модуль из `/MODULES/<id>` в `<$organization>/MODULES`.
+ * Подключить эталонный модуль из `/MODULES/<группа>/<id>` в `<$project>/MODULES/<группа>/<id>`.
  */
 export async function installBaseModule(storage, params = {}) {
     await assertBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
-    const modId = String(post.moduleId || post.id || '').trim();
-    if (!modId || /[\\/.$#]/.test(modId))
+    const rawSpec = String(post.moduleId || post.id || '').trim().replace(/^\/MODULES\//, '').replace(/^\/+|\/+$/g, '');
+    if (!rawSpec || /[\\.$#]/.test(rawSpec))
         throw new Error('Укажите корректный идентификатор модуля');
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
-    const baseMatch = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(selfPath);
+    const baseMatch = /^(\/PROJECTS\/[^/]+)/.exec(selfPath);
     if (!baseMatch)
-        throw new Error('Подключение модулей выполняется в контексте организации или проекта');
+        throw new Error('Подключение модулей выполняется в контексте проекта');
     const baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
     if (!baseItem)
-        throw new Error('Не найден корневой объект организации');
+        throw new Error('Не найден корневой объект проекта');
+    const { scanModulesDirSync } = await import('../../server/class/module-status.js');
+    const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'MODULES');
+    const allSys = scanModulesDirSync(modsRootAbs);
+    const entry = allSys.find(m => m.relPath === rawSpec || m.id === rawSpec);
+    if (!entry)
+        throw new Error(`Эталонный модуль «${rawSpec}» не найден в /MODULES`);
+
     let modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
     if (!modDomain && typeof baseItem.create === 'function') {
         await baseItem.create({ ...params, id: 'MODULES', type: '$domain', label: 'Модули' });
@@ -1006,19 +1032,42 @@ export async function installBaseModule(storage, params = {}) {
     }
     if (!modDomain)
         throw new Error('Не найден домен MODULES');
-    const exists = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES/${modId}`).catch(() => null);
+
+    const targetWorkPath = `${baseMatch[1]}/MODULES/${entry.relPath}`;
+    const exists = await globalThis.WORK.get_item(targetWorkPath).catch(() => null);
     if (exists)
         return { ok: true, alreadyInstalled: true, path: exists.path };
-    await modDomain.create({ ...params, id: modId, type: '$module' });
+
+    // Гарантируем обычную папку-группу внутри <проект>/MODULES/<группа>
+    let parentContainer = modDomain;
+    if (entry.group) {
+        const grpAbs = path.join(modDomain.real_dir, ...entry.group.split('/'));
+        fs.mkdirSync(grpAbs, { recursive: true });
+        modDomain.reset?.();
+        parentContainer = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES/${entry.group}`).catch(() => null);
+        if (!parentContainer)
+            throw new Error(`Не удалось открыть группу ${entry.group} в ${baseMatch[1]}/MODULES`);
+    }
+
+    const { extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
+    const srcCls = path.join(entry.metaDir, 'class.js');
+    const dstDir = path.join(parentContainer.real_dir, entry.id);
+    const dstCls = path.join(dstDir, entry.type, 'class.js');
+    fs.mkdirSync(path.dirname(dstCls), { recursive: true });
+    fs.writeFileSync(dstCls, extractStubClassJsSync(srcCls, entry.id, true, entry.workPath), 'utf-8');
+    scaffoldModuleTreeSync(entry.absDir, dstDir, entry.workPath);
+    parentContainer.reset?.();
+    modDomain.reset?.();
+
     await recordBossSettingTask(storage, params, {
-        title: `Подключён модуль «${modId}»`,
-        summary: `В ${baseMatch[1]} подключён модуль /MODULES/${modId}.`,
+        title: `Подключён модуль «${entry.relPath}»`,
+        summary: `В ${baseMatch[1]} подключён модуль ${entry.workPath}.`,
     });
-    return { ok: true, path: `${baseMatch[1]}/MODULES/${modId}` };
+    return { ok: true, path: targetWorkPath };
 }
 
 /**
- * Создать новый класс или подкласс внутри `<$organization>/MODULES`.
+ * Создать новый класс или подкласс внутри `<$project>/MODULES`.
  */
 export async function createBaseClass(storage, params = {}) {
     await assertBoss(storage, params);
@@ -1030,7 +1079,7 @@ export async function createBaseClass(storage, params = {}) {
     if (!id)
         throw new Error('Укажите название класса');
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
-    const baseMatch = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(selfPath);
+    const baseMatch = /^(\/(?:PROJECTS)\/[^/]+)/.exec(selfPath);
     const modMatch = /^(\/MODULES\/[^/]+)/.exec(selfPath);
     const rootScope = baseMatch
         ? `${baseMatch[1]}/MODULES`

@@ -2,6 +2,7 @@ export default {
     label: 'Модули',
     icon: 'odant:folder',
     form: 'system',
+    mainTreeChildren: ['$folder', '$module', '$provider', '$mcp'],
     ACCESS: {
         mcp_catalog: 'read',
         mentions_catalog: 'read',
@@ -9,8 +10,6 @@ export default {
         mcp_install: 'write',
         mcp_toggle: 'write',
         mcp_remove: 'write',
-        skill_install: 'write',
-        skill_remove: 'write',
     },
 
     /** Быстрый каталог @-упоминаний (навыки, субагенты, инструменты и MCP) для work-prompt-bar. */
@@ -19,35 +18,27 @@ export default {
         return ext.getPromptMentionsCatalog(params.place || null);
     },
 
-    /** Полный каталог MCP-серверов, коннекторов /MODULES, пресетов и навыков ИИ (включая OpenCode/Claude на ПК). */
-    async mcp_catalog(params = {}) {
+    /** Полный каталог MCP-серверов, коннекторов /MODULES и пресетов. */
+    async mcp_catalog() {
         const ext = await WORK_EXTENSIONS();
-        const [mcpData, skillsData] = await Promise.all([
-            ext.listMcpCatalog(),
-            ext.listSkillsCatalog(params.place || null),
-        ]);
-        return {
-            ...mcpData,
-            skills: skillsData.installed,
-            hostSkills: skillsData.hostSkills,
-        };
+        return ext.listMcpCatalog();
     },
 
-    /** Установить MCP-сервер (из JSON mcpServers, пресета или полей формы) в /MODULES/<id>. */
+    /** Установить MCP-сервер (из JSON mcpServers, пресета или полей формы) в /MODULES/MCP/<id>. */
     async mcp_install(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
         return ext.installMcpServers(payload, { session: params.session });
     },
 
-    /** Включить/выключить MCP-сервер /MODULES/<id>. */
+    /** Включить/выключить MCP-сервер или коннектор в /MODULES. */
     async mcp_toggle(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
         return ext.setMcpServerEnabled({ id: payload.id || params.id, enabled: payload.enabled ?? params.enabled }, { session: params.session });
     },
 
-    /** Удалить MCP-сервер /MODULES/<id>. */
+    /** Удалить MCP-сервер из /MODULES. */
     async mcp_remove(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
@@ -58,21 +49,7 @@ export default {
     async mcp_inspect(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
-        return ext.inspectMcpServer({ id: payload.id || params.id || this.id, place: payload.place || params.place }, { session: params.session });
-    },
-
-    /** Установить внешний навык (SKILL.md) из локального каталога OpenCode/Claude, по GitHub URL или из текста. */
-    async skill_install(params = {}) {
-        const ext = await WORK_EXTENSIONS();
-        const payload = parsePostPayload(params);
-        return ext.installExternalSkill(payload, { session: params.session });
-    },
-
-    /** Удалить навык из выбранного слоя. */
-    async skill_remove(params = {}) {
-        const ext = await WORK_EXTENSIONS();
-        const payload = parsePostPayload(params);
-        return ext.removeInstalledSkill(payload, { session: params.session });
+        return ext.inspectMcpServer({ id: payload.id || params.id, place: payload.place || params.place }, { session: params.session });
     },
 };
 

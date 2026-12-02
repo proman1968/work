@@ -39,7 +39,7 @@ before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-assist-'));
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
-    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$organization', '$server/$folder/$class/$structure/$organization/$folder/$class/$structure'])
+    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$project', '$server/$folder/$class/$structure/$project/$folder/$class/$structure'])
         write(p + '/class.js', 'export default {}');
     // типы файлов данных проекта: лента (.logs) — запись дня, а не обычный файл
     for (const rel of ['$server/$folder/$file/$data/class.js', '$server/$folder/$file/$logs/class.js'])
@@ -59,8 +59,8 @@ before(async () => {
         copyDir(path.join(ROOT, '$server/$folder/$class/ai', dir), '$server/$folder/$class/ai/' + dir);
     for (const [uid, label] of [[ADMIN, 'Админ Главный'], [BOSS, 'Сидоров Босс'], [IVAN, 'Иванов Иван'], [PETR, 'Иванова Пётр']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
-    write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-    write('ORGANIZATIONS/TestOrg/$organization/class.js', `export default { label: 'ТестОрг', '#security': { BOSS: ['${BOSS}'] } }`);
+    write('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
+    write('PROJECTS/TestOrg/$project/class.js', `export default { label: 'ТестОрг', '#security': { BOSS: ['${BOSS}'] } }`);
     write('ORG/$class/class.js', `export default { label: 'ORG', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { BOSS: ['${BOSS}'], WORKER: ['${IVAN}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true }, { id: 'time', type: 'timestamp', required: true },
         { id: 'code', label: 'Код', required: true }, { id: 'price', label: 'Цена', type: 'Number' },
@@ -68,7 +68,7 @@ before(async () => {
     ] } }`);
     // справочник учётного ядра — цель import_objects
     write('DATA/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
-    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
+    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Учёт и процессы/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
     write('DATA/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] } }`);
     write('DATA/CATALOGS/GOODS/$catalog/class.js', `export default { label: 'Товары', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true }, { id: 'code', label: 'Код', required: true },
@@ -191,23 +191,23 @@ describe('отчёты и права', () => {
         await assert.rejects(tool('assign').run({ path: '/ORG', role: 'BOSS', add: ['25552181BAA7A14'] }, as(ADMIN)), /узлу/);
 
         // Создание подразделения ($structure) с подбором подходящей иконки и создание рабочего места в #security.ROLES через assign
-        await tool('create_class').run({ parent: '/ORGANIZATIONS/TestOrg', id: 'ai_research', type: '$structure', label: 'Исследование ИИ' }, as(BOSS));
-        const dept = await WORK.get_item('/ORGANIZATIONS/TestOrg/ai_research');
+        await tool('create_class').run({ parent: '/PROJECTS/TestOrg', id: 'ai_research', type: '$structure', label: 'Исследование ИИ' }, as(BOSS));
+        const dept = await WORK.get_item('/PROJECTS/TestOrg/ai_research');
         await dept.init;
         assert.equal(dept.DATA?.icon, 'carbon:machine-learning-model', 'для подразделения ИИ автоматически подобрана подходящая иконка');
         const placeRes = await tool('assign').run({
-            path: '/ORGANIZATIONS/TestOrg/ai_research',
+            path: '/PROJECTS/TestOrg/ai_research',
             place: 'researcher',
             label: 'Исследователь',
             add: ['Иванова Пётр'],
         }, as(BOSS));
         assert.match(placeRes, /рабочее место researcher \(«Исследователь»\)/);
-        const deptAfter = await WORK.get_item('/ORGANIZATIONS/TestOrg/ai_research');
+        const deptAfter = await WORK.get_item('/PROJECTS/TestOrg/ai_research');
         await deptAfter.init;
         assert.equal(deptAfter.DATA?.['#security']?.ROLES?.[0]?.id, 'researcher');
         assert.equal(deptAfter.DATA?.['#security']?.ROLES?.[0]?.label, 'Исследователь');
         assert.deepEqual(deptAfter.DATA?.['#security']?.ROLES?.[0]?.USERS, [PETR]);
-        const lsOut = await tool('ls').run({ path: '/ORGANIZATIONS/TestOrg', depth: 2 }, as(BOSS));
+        const lsOut = await tool('ls').run({ path: '/PROJECTS/TestOrg', depth: 2 }, as(BOSS));
         assert.match(lsOut, /#place:researcher «Исследователь»/, 'ls показывает рабочие места подразделения из #security.ROLES');
     });
 });

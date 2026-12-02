@@ -11,7 +11,7 @@ description: Когда поручать и когда нет (по этому �
 tools: readonly            # readonly | * | [ls, read, web_*, svc_*_query]
 call: [members, security_log]   # необязательно: разрешённые методы инструмента call
 requires: system           # необязательно: system | sandbox — виден, только если это доступно
-model: /MODELS/…           # необязательно: своя модель
+model: /MODULES/Модели/…           # необязательно: своя модель
 effort: low                # необязательно: уровень рассуждений по умолчанию (off | low | medium | high)
 maxTurns: 40               # необязательно
 ---
@@ -40,7 +40,7 @@ maxTurns: 40               # необязательно
 | [`secretary`](secretary.md) | входящие, поручения с получателями и сроками, контроль исполнения |
 | [`auditor`](auditor.md) | аудит доступа и журнала безопасности — только чтение и рекомендации |
 | [`builder`](builder.md) | прикладная модель данных, учёта и форм: `$catalog`, `$struct`, `$virtual`, `$account`, `$operation`, `FIELDS`, `POSTINGS`, `LAYOUT`, `readme` |
-| [`org-architect`](org-architect.md) | оргструктура и доступ: `$organization`, `$structure`, рабочие места `ROLES`, `LINKS`, `BOSS`, зоны ролей |
+| [`org-architect`](org-architect.md) | оргструктура и доступ: `$project`, `$structure`, рабочие места `ROLES`, `LINKS`, `BOSS`, зоны ролей |
 | [`schema-validator`](schema-validator.md) | аудит целостности структуры, 3-осевого наследования, связей и влияния на `work.db` (только чтение) |
 | [`developer`](developer.md) | разработка кода: поиск, правки (apply_patch), git, проверки, диагностика — work (ADMIN) и песочница |
 | [`it-admin`](it-admin.md) | сервер WORK и его локальная сеть: здоровье, службы, устройства (только ADMIN) |

@@ -38,7 +38,7 @@ function write(rel, content) {
 const copy = rel => {
     const src = rel === 'DATA/$domain/class.js'
         ? 'MODULES/$domain/class.js'
-        : rel.startsWith('DATA/') ? 'MODULES/Register/' + rel.slice(5) : rel;
+        : rel.startsWith('DATA/') ? 'MODULES/Учёт и процессы/Register/' + rel.slice(5) : rel;
     write(rel, fs.readFileSync(path.join(ROOT, src), 'utf-8'));
 };
 const cls = (rel, type, body) => write(`${rel}/${type}/class.js`, `export default ${body}`);
@@ -236,7 +236,7 @@ describe('видимость данных по scope ссылок рабочих
         }) };
         return h;
     };
-    const REG = 'MODULES/Register/REGISTER/$register';
+    const REG = 'MODULES/Учёт и процессы/Register/REGISTER/$register';
 
     it('форма объектов: место записи из нескольких, фильтр подразделения', async () => {
         const f = await form('$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js', SALE, M1);

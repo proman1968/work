@@ -112,7 +112,7 @@ describe('mcp-pool', () => {
 
     it('проводка: $module передаёт вызывающего в пул (F20) — изоляция доходит до class.js', async () => {
         const { pathToFileURL } = await import('node:url');
-        const svc = await import(pathToFileURL(path.resolve(import.meta.dirname, '../$server/$folder/$class/$module/class.js')).href);
+        const svc = await import(pathToFileURL(path.resolve(import.meta.dirname, '../$server/$folder/$class/$module/$mcp/class.js')).href);
         const captured = [];
         const prev = globalThis.WORK_MCP;
         globalThis.WORK_MCP = async () => ({

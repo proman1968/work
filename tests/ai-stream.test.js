@@ -2,7 +2,7 @@ import '../sources/reactor.js';
 import { Readable } from 'node:stream';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import aiDef, { resolveKey, gigachatToken, toGigaChatMessages } from '../MODELS/$ai/$folder/$class/$ai/class.js';
+import aiDef, { resolveKey, gigachatToken, toGigaChatMessages } from '../$server/$folder/$class/$ai/class.js';
 
 function sseLine(obj) {
     return 'data: ' + JSON.stringify(obj) + '\n';
@@ -186,7 +186,7 @@ describe('ключи моделей', () => {
     });
 
     it('в коде провайдера GigaChat нет зашитого ключа', async () => {
-        const { default: def } = await import('../MODELS/GigaChat/$provider/$folder/$class/$ai/class.js');
+        const { default: def } = await import('../MODULES/Модели/GigaChat/$provider/$folder/$class/$ai/class.js');
         assert.match(def.token, /^(secret|env):/);
     });
 

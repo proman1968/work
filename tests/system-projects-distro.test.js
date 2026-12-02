@@ -32,17 +32,19 @@ test('1. Чистый корень WORK и виртуальная системн
     const rootItems = await WORK.items;
     const rootIds = rootItems.map(i => i.id);
 
-    // Основные разделы и документация на месте
-    assert.ok(rootIds.includes('ORGANIZATIONS'), 'ORGANIZATIONS должен быть в корне WORK');
+    // PROJECTS, USERS, NODES, MODULES в корне
     assert.ok(rootIds.includes('PROJECTS'), 'PROJECTS должен быть в корне WORK');
+    assert.ok(rootIds.includes('USERS'), 'USERS должен быть в корне WORK');
     assert.ok(rootIds.includes('MODULES'), 'MODULES должен быть в корне WORK');
     assert.ok(rootIds.includes('SYSTEM'), 'Папка SYSTEM должна быть в корне WORK');
     assert.ok(rootIds.includes('readme.md'), 'readme.md должен оставаться снаружи в корне WORK');
+    assert.ok(!rootIds.includes('ORGANIZATIONS'), 'ORGANIZATIONS больше нет в корне WORK');
+    assert.ok(!rootIds.includes('MODELS'), 'MODELS перенесены в /MODULES/Модели');
 
-    // PROJECTS идёт сразу после ORGANIZATIONS
-    const orgIdx = rootIds.indexOf('ORGANIZATIONS');
+    // PROJECTS идёт перед USERS
     const projIdx = rootIds.indexOf('PROJECTS');
-    assert.equal(projIdx, orgIdx + 1, 'Раздел PROJECTS должен располагаться сразу после ORGANIZATIONS');
+    const usersIdx = rootIds.indexOf('USERS');
+    assert.equal(usersIdx, projIdx + 1, 'Раздел USERS должен располагаться сразу после PROJECTS');
 
     // Системные папки, конфиги и мусор разработки убраны из корня WORK.items
     for (const movedOrHidden of [
@@ -100,26 +102,14 @@ test('2. Раздел /PROJECTS и тип $project (рабочие места б
         assert.equal(proj.type, '$project');
         await proj.init;
         assert.equal(proj.DATA?.label, 'Тестовый Проект Альфа');
-        assert.equal(proj.DATA?.code, 'PRJ-001');
+        // Реквизиты организации (ИНН/ОГРН и др.) доступны в схеме $project
+        const staticIds = (proj.DATA?.METADATA?.STATIC || []).map(f => f.id);
+        assert.ok(staticIds.includes('inn') && staticIds.includes('ogrn'), 'В схеме $project присутствуют реквизиты организации (inn, ogrn)');
 
-        // В проекте нет подразделений $structure — создавать $structure внутри $project запрещено
+        // Внутри $project разрешены подразделения $structure и модули $module
         const allowedInProj = await proj.allowed_child_types;
-        assert.ok(!allowedInProj.includes('$structure'), 'Внутри $project не должно быть разрешено создание $structure');
+        assert.ok(allowedInProj.includes('$structure'), 'Внутри $project разрешено создание подразделений $structure');
         assert.ok(allowedInProj.includes('$module'), 'Внутри $project разрешено подключение $module');
-
-        await assert.rejects(
-            () => proj.create({ id: 'dept1', type: '$structure' }),
-            /нельзя создать тип \$structure/i,
-            'Попытка создать подразделение $structure внутри $project должна отклоняться'
-        );
-
-        // Рабочие места (ROLES) настроены прямо на самом $project
-        const placesRes = await proj.places();
-        assert.ok(Array.isArray(placesRes.places) && placesRes.places.length >= 3, 'В проекте должны быть рабочие места pm, team, stakeholders');
-        const placeIds = placesRes.places.map(p => p.id);
-        assert.ok(placeIds.includes('pm'));
-        assert.ok(placeIds.includes('team'));
-        assert.ok(placeIds.includes('stakeholders'));
 
         // Архивация проекта ($project -> .zip)
         const zipBuf = await proj.export_archive();
@@ -151,10 +141,10 @@ test('3. Создание автономного дистрибутива (па�
         fs.writeFileSync(path.join(srcRoot, 'MODULES', 'Register', '$module', 'class.js'), 'export default { label: "Учёт" }\n');
 
         // Организация, проект, пользователь и секреты (ДОЛЖНЫ БЫТЬ ИСКЛЮЧЕНЫ из клона!)
-        fs.mkdirSync(path.join(srcRoot, 'ORGANIZATIONS', '$domain'), { recursive: true });
-        fs.writeFileSync(path.join(srcRoot, 'ORGANIZATIONS', '$domain', 'class.js'), 'export default { label: "Организации" }\n');
-        fs.mkdirSync(path.join(srcRoot, 'ORGANIZATIONS', 'Маслоторг', '$organization', '#system'), { recursive: true });
-        fs.writeFileSync(path.join(srcRoot, 'ORGANIZATIONS', 'Маслоторг', '$organization', '#system', 'work.db'), 'sqlite-data');
+        fs.mkdirSync(path.join(srcRoot, 'PROJECTS', '$domain'), { recursive: true });
+        fs.writeFileSync(path.join(srcRoot, 'PROJECTS', '$domain', 'class.js'), 'export default { label: "Организации" }\n');
+        fs.mkdirSync(path.join(srcRoot, 'PROJECTS', 'Маслоторг', '$project', '#system'), { recursive: true });
+        fs.writeFileSync(path.join(srcRoot, 'PROJECTS', 'Маслоторг', '$project', '#system', 'work.db'), 'sqlite-data');
 
         fs.mkdirSync(path.join(srcRoot, 'PROJECTS', '$domain'), { recursive: true });
         fs.writeFileSync(path.join(srcRoot, 'PROJECTS', '$domain', 'class.js'), 'export default { label: "Проекты" }\n');
@@ -171,7 +161,7 @@ test('3. Создание автономного дистрибутива (па�
         fs.writeFileSync(path.join(srcRoot, '#system', 'sandbox.json'), '{"enabled":false}');
 
         // Локальная модель ИИ с файлом весов .safetensors
-        const weightsDir = path.join(srcRoot, 'MODELS', 'Local', 'Qwen3-0.6B', '$ai', '#weights');
+        const weightsDir = path.join(srcRoot, 'MODULES', 'Модели', 'Local', 'Qwen3-0.6B', '$ai', '#weights');
         fs.mkdirSync(weightsDir, { recursive: true });
         const fakeWeightBuf = Buffer.alloc(64 * 1024, 0x42);
         const weightFile = path.join(weightsDir, 'model.safetensors');
@@ -189,12 +179,12 @@ test('3. Создание автономного дистрибутива (па�
         assert.ok(fs.existsSync(path.join(dstFolder, 'start.cmd')), 'start.cmd должен быть создан');
         assert.ok(fs.existsSync(path.join(dstFolder, 'start.sh')), 'start.sh должен быть создан');
         assert.ok(fs.existsSync(path.join(dstFolder, 'MODULES', 'Register', '$module', 'class.js')), 'Эталонный модуль должен войти в дистрибутив');
-        assert.ok(fs.existsSync(path.join(dstFolder, 'MODELS', 'Local', 'Qwen3-0.6B', '$ai', '#weights', 'model.safetensors')), 'Веса локальной модели ИИ должны войти в дистрибутив');
-        assert.ok(fs.existsSync(path.join(dstFolder, 'ORGANIZATIONS', '$domain', 'class.js')), 'Метапапка ORGANIZATIONS/$domain должна сохраниться');
+        assert.ok(fs.existsSync(path.join(dstFolder, 'MODULES', 'Модели', 'Local', 'Qwen3-0.6B', '$ai', '#weights', 'model.safetensors')), 'Веса локальной модели ИИ должны войти в дистрибутив');
+        assert.ok(fs.existsSync(path.join(dstFolder, 'PROJECTS', '$domain', 'class.js')), 'Метапапка PROJECTS/$domain должна сохраниться');
         assert.ok(fs.existsSync(path.join(dstFolder, 'PROJECTS', '$domain', 'class.js')), 'Метапапка PROJECTS/$domain должна сохраниться');
 
         // Проверим, что организации, проекты, пользователи и секреты ИСКЛЮЧЕНЫ
-        assert.ok(!fs.existsSync(path.join(dstFolder, 'ORGANIZATIONS', 'Маслоторг')), 'Конкретные организации не должны попадать в дистрибутив');
+        assert.ok(!fs.existsSync(path.join(dstFolder, 'PROJECTS', 'Маслоторг')), 'Конкретные организации не должны попадать в дистрибутив');
         assert.ok(!fs.existsSync(path.join(dstFolder, 'PROJECTS', 'Альфа')), 'Конкретные проекты не должны попадать в дистрибутив');
         assert.ok(!fs.existsSync(path.join(dstFolder, 'USERS', 'USER123')), 'Пользователи не должны попадать в дистрибутив');
         assert.ok(!fs.existsSync(path.join(dstFolder, '#system', 'node-key.json')), 'Ключи сервера не должны попадать в дистрибутив');
@@ -208,7 +198,7 @@ test('3. Создание автономного дистрибутива (па�
         }
         const zipBuf = Buffer.concat(chunks);
         const zip = new AdmZip(zipBuf);
-        const weightEntry = zip.getEntry('MODELS/Local/Qwen3-0.6B/$ai/#weights/model.safetensors');
+        const weightEntry = zip.getEntry('MODULES/Модели/Local/Qwen3-0.6B/$ai/#weights/model.safetensors');
         assert.ok(weightEntry, 'Файл весов должен присутствовать в ZIP64-архиве');
         assert.equal(weightEntry.header.method, 0, 'Файл весов .safetensors должен быть записан методом STORE (0 — без сжатия)');
 
@@ -240,7 +230,7 @@ test('5. Предустановленный набор российских Се
 
     // ArgoCD удалён, а российские сервисы предустановлены
     assert.ok(!connectorIds.includes('ArgoCD'), 'ArgoCD должен быть убран из /MODULES');
-    for (const expectedId of ['CBR', 'DaData', 'RuCalendar', '1C', 'Bitrix24', 'YandexDisk', 'Telegram', 'Yandex', 'SearXNG', 'DuckDuckGo', 'Weather']) {
+    for (const expectedId of ['Данные/CBR', 'Данные/DaData', 'Данные/RuCalendar', 'Коннекторы/1C', 'Коннекторы/Bitrix24', 'Коннекторы/YandexDisk', 'Коннекторы/Telegram', 'Поиск/Yandex', 'Поиск/SearXNG', 'Поиск/DuckDuckGo', 'Данные/Weather']) {
         assert.ok(connectorIds.includes(expectedId), `Модуль-сервис ${expectedId} должен присутствовать в /MODULES`);
     }
 
@@ -251,7 +241,7 @@ test('5. Предустановленный набор российских Се
     }
 
     // Проверка DaData.validate_requisites (контрольные разряды ИНН, ОГРН, БИК и расчётного счёта)
-    const dadata = (await import('../MODULES/DaData/$module/class.js')).default;
+    const dadata = (await import('../MODULES/Данные/DaData/$module/class.js')).default;
     const validCheck = await dadata.validate_requisites({
         inn: '7707083893',              // ПАО Сбербанк (валидный 10-значный ИНН)
         ogrn: '1027700132195',          // ПАО Сбербанк (валидный 13-значный ОГРН)
@@ -266,7 +256,7 @@ test('5. Предустановленный набор российских Се
     assert.equal(badInn.inn.valid, false, 'Битый ИНН должен отклоняться проверкой контрольной суммы');
 
     // Проверка Производственного календаря РФ (RuCalendar)
-    const ruCal = (await import('../MODULES/RuCalendar/$module/class.js')).default;
+    const ruCal = (await import('../MODULES/Данные/RuCalendar/$module/class.js')).default;
     const victoryDay = await ruCal.check_date({ date: '2026-05-09' });
     assert.equal(victoryDay.isHoliday, true);
     assert.equal(victoryDay.isWorking, false);

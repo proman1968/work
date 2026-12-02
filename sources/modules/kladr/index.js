@@ -175,18 +175,17 @@ export function searchOfflineKladr({ kind = 'region', query = '', limit = 30 } =
 
 function resolveKladrDbPath(pointPath = '') {
     const clean = String(pointPath || '').trim();
-    const m = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(clean);
+    const m = /^(\/PROJECTS\/[^/]+)/.exec(clean);
     if (m) {
-        const isProj = m[1].startsWith('/PROJECTS/');
         return {
             basePath: m[1],
-            prefix: `${m[1]}/MODULES/KLADR`,
-            dbFile: path.resolve('.' + m[1], isProj ? '$project' : '$organization', '#system', 'work.db'),
+            prefix: `${m[1]}/MODULES/Данные/KLADR`,
+            dbFile: path.resolve('.' + m[1], '$project', '#system', 'work.db'),
         };
     }
     return {
         basePath: '',
-        prefix: '/MODULES/KLADR',
+        prefix: '/MODULES/Данные/KLADR',
         dbFile: path.resolve('.data', 'work.db'),
     };
 }

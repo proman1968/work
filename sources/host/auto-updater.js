@@ -144,9 +144,7 @@ export function isCoreEnginePath(relPath) {
     if (rel.startsWith('sources/') || rel.startsWith('oda/') || rel.startsWith('vendor/'))
         return true;
     // Системные UI-хендлеры и базовые прототипы ИИ обновляются вместе с движком
-    if (/^models\/\$ai\//i.test(rel))
-        return true;
-    if (rel.startsWith('$server/$folder/handlers/') || rel.startsWith('$server/$folder/$class/handlers/') || rel.startsWith('$server/$folder/$file/') || rel.startsWith('$server/$folder/lib/'))
+    if (rel.startsWith('$server/$folder/handlers/') || rel.startsWith('$server/$folder/$class/handlers/') || rel.startsWith('$server/$folder/$class/$module/') || rel.startsWith('$server/$folder/$file/') || rel.startsWith('$server/$folder/lib/'))
         return true;
     return false;
 }
@@ -159,10 +157,8 @@ const TRACKED_ROOTS = [
     'oda',
     '$server',
     'MODULES',
-    'MODELS',
-    'NODES/$nodes',
+    'NODES/$node',
     'USERS/$users',
-    'ORGANIZATIONS/$domain',
     'PROJECTS/$domain',
 ];
 
@@ -492,7 +488,7 @@ const LEGACY_REMOVED_SYSTEM_PATHS = [
     '$server/$folder/$class/$structure/handlers/pages/form/search',
     '$server/$folder/$class/$structure/handlers/pages/form/staff',
     '$server/$folder/$class/$structure/$server/handlers/pages/form/license',
-    '$server/$folder/$class/$structure/$organization/handlers/methods/archive',
+    '$server/$folder/$class/$structure/$project/handlers/methods/archive',
     '$server/$folder/$class/$structure/$project/handlers/methods/archive',
     '$server/$folder/$class/$structure/$server/handlers/methods/npm',
     'ORGANIZATIONS/$domain/handlers/methods/restore',
@@ -745,9 +741,9 @@ export function applyUpdateFromDirectory({
 
     // Очистка устаревшей дублирующей ветки MODELS/Halogen (объединена с MODELS/Local) с сохранением скачанных весов
     try {
-        const legacyHalogen = path.join(absRoot, 'MODELS', 'Halogen');
-        const localModelsDir = path.join(absRoot, 'MODELS', 'Local');
-        if (fs.existsSync(legacyHalogen) && !fs.existsSync(path.join(absSource, 'MODELS', 'Halogen'))) {
+        const legacyHalogen = path.join(absRoot, 'Halogen');
+        const localModelsDir = path.join(absRoot, 'Local');
+        if (fs.existsSync(legacyHalogen) && !fs.existsSync(path.join(absSource, 'Halogen'))) {
             for (const entry of fs.readdirSync(legacyHalogen, { withFileTypes: true })) {
                 if (!entry.isDirectory() || entry.name.startsWith('$') || entry.name.startsWith('#'))
                     continue;

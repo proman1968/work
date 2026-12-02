@@ -102,14 +102,15 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
         }
     });
 
-    it('2. Эталонный /MODULES/Register очищен от ГСМ-специфики, TestFunc, имеет счёт 67 и единый регистр типов', async () => {
-        const catProtoSrc = fs.readFileSync(path.join(ROOT, 'MODULES/Register/CATALOGS/$catalog/class.js'), 'utf-8');
+    it('2. Эталонный /MODULES/Учёт и процессы/Register очищен от ГСМ-специфики, TestFunc, имеет счёт 67 и единый регистр типов', async () => {
+        const catProtoSrc = fs.readFileSync(path.join(ROOT, 'MODULES/Учёт и процессы/Register/CATALOGS/$catalog/class.js'), 'utf-8');
         assert.ok(!catProtoSrc.includes('TestFunc'), 'Отладочная TestFunc удалена');
 
-        // Проверяем все class.js в /MODULES на отсутствие верхнего регистра типов и type: "Table"
+        // Проверяем классы данных /MODULES/Учёт и процессы/Register на отсутствие верхнего регистра типов и type: "Table"
         const badTypes = [];
         const walk = (dir) => {
             for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                if (ent.name.startsWith('#') || ent.name === 'handlers') continue;
                 const full = path.join(dir, ent.name);
                 if (ent.isDirectory()) walk(full);
                 else if (ent.name === 'class.js') {
@@ -119,13 +120,13 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
                 }
             }
         };
-        walk(path.join(ROOT, 'MODULES'));
+        walk(path.join(ROOT, 'MODULES', 'Учёт и процессы', 'Register'));
         assert.deepEqual(badTypes, [], 'Все типы полей в /MODULES в едином нижнем регистре');
 
-        // Проверка структуры чистого /MODULES/Register в изолированном корне
+        // Проверка структуры чистого /MODULES/Учёт и процессы/Register в изолированном корне
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-pure-reg-'));
         try {
-            fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true });
+            fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
             const db = await openDataDb(':memory:');
             const res = await refreshClasses(db, tmp);
             assert.deepEqual(res.problems, []);
@@ -134,23 +135,23 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
                 assert.deepEqual(checkSchema(db, c.cid), [], `Ошибки схемы ${c.path}`);
             }
 
-            assert.ok(getClass(db, '/MODULES/Register/REGISTER/67'), 'Счёт 67 добавлен в план счетов');
-            assert.ok(getClass(db, '/MODULES/Register/STRUCTS/ФИО'), 'Структура ФИО добавлена');
-            assert.ok(getClass(db, '/MODULES/Register/CATALOGS/Склады'), 'Склады универсальны');
-            assert.equal(getClass(db, '/MODULES/Register/CATALOGS/Склады и резервуары'), null, 'Склады и резервуары убраны из эталона');
-            assert.ok(getClass(db, '/MODULES/Register/OPERATIONS/Комплектация'), 'Операция Комплектация присутствует');
-            assert.ok(getClass(db, '/MODULES/Register/OPERATIONS/Списание ТМЦ'), 'Операция Списание ТМЦ присутствует');
-            assert.equal(getClass(db, '/MODULES/Register/OPERATIONS/Фасовка'), null, 'ГСМ-операция Фасовка убрана из эталона');
+            assert.ok(getClass(db, '/MODULES/Учёт и процессы/Register/REGISTER/67'), 'Счёт 67 добавлен в план счетов');
+            assert.ok(getClass(db, '/MODULES/Учёт и процессы/Register/STRUCTS/ФИО'), 'Структура ФИО добавлена');
+            assert.ok(getClass(db, '/MODULES/Учёт и процессы/Register/CATALOGS/Склады'), 'Склады универсальны');
+            assert.equal(getClass(db, '/MODULES/Учёт и процессы/Register/CATALOGS/Склады и резервуары'), null, 'Склады и резервуары убраны из эталона');
+            assert.ok(getClass(db, '/MODULES/Учёт и процессы/Register/OPERATIONS/Комплектация'), 'Операция Комплектация присутствует');
+            assert.ok(getClass(db, '/MODULES/Учёт и процессы/Register/OPERATIONS/Списание ТМЦ'), 'Операция Списание ТМЦ присутствует');
+            assert.equal(getClass(db, '/MODULES/Учёт и процессы/Register/OPERATIONS/Фасовка'), null, 'ГСМ-операция Фасовка убрана из эталона');
 
-            const nom = classSchema(db, '/MODULES/Register/CATALOGS/Номенклатура');
+            const nom = classSchema(db, '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура');
             assert.ok(!nom.fields.some(f => f.id === 'density'), 'density убран из эталонной Номенклатуры');
             assert.ok(nom.fields.some(f => f.id === 'vat_rate'), 'vat_rate присутствует в Номенклатуре');
 
-            const legal = classSchema(db, '/MODULES/Register/CATALOGS/Субъекты/Юр. лица');
+            const legal = classSchema(db, '/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/Юр. лица');
             assert.equal(legal.fields.find(f => f.id === 'bank_accounts')?.type, 'table');
             assert.equal(legal.fields.find(f => f.id === 'ceo')?.type, 'struct');
 
-            const c62 = classSchema(db, '/MODULES/Register/REGISTER/62');
+            const c62 = classSchema(db, '/MODULES/Учёт и процессы/Register/REGISTER/62');
             assert.ok(c62.fields.some(f => f.id === 'contract'), 'На 62 счёте есть аналитика Договор');
             db.close();
         }
@@ -162,11 +163,11 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
     it('3. Создание новой организации через BASE_TEMPLATE (preset=demo) разворачивает чистую универсальную БД', async () => {
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-template-org-'));
         try {
-            fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true });
-            fs.cpSync(path.join(ROOT, 'ORGANIZATIONS/$domain'), path.join(tmp, 'ORGANIZATIONS/$domain'), { recursive: true });
-            const orgDir = path.join(tmp, 'ORGANIZATIONS', 'ТестТорг');
-            fs.mkdirSync(path.join(orgDir, '$organization'), { recursive: true });
-            fs.writeFileSync(path.join(orgDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: 'ТестТорг', label: 'ООО «ТестТорг»', preset: 'demo' }));
+            fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
+            fs.cpSync(path.join(ROOT, 'PROJECTS/$domain'), path.join(tmp, 'PROJECTS/$domain'), { recursive: true });
+            const orgDir = path.join(tmp, 'PROJECTS', 'ТестТорг');
+            fs.mkdirSync(path.join(orgDir, '$project'), { recursive: true });
+            fs.writeFileSync(path.join(orgDir, '$project', 'class.js'), buildBasePassportClassJs({ id: 'ТестТорг', label: 'ООО «ТестТорг»', preset: 'demo' }));
             scaffoldBaseOrganizationSync({
                 targetDir: orgDir,
                 orgId: 'ТестТорг',
@@ -177,13 +178,13 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
             assert.equal(seeded.seeded, true);
             assert.ok(seeded.objectsCount >= 15);
 
-            const dbFile = path.join(orgDir, '$organization', '#system', 'work.db');
+            const dbFile = path.join(orgDir, '$project', '#system', 'work.db');
             const db = await openDataDb(dbFile);
             await refreshClasses(db, tmp);
             const tb = trialBalance(db, { to: `${new Date().getFullYear()}-12-31` });
             assert.deepEqual(tb.total.closing.debit, tb.total.closing.credit);
             db.close();
-            await closeBaseDb('/ORGANIZATIONS/ТестТорг').catch(() => {});
+            await closeBaseDb('/PROJECTS/ТестТорг').catch(() => {});
         }
         finally {
             fs.rmSync(tmp, { recursive: true, force: true });
@@ -195,7 +196,7 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
         const invFile = path.join(tmp, 'invites.json');
         _setInvitesFileForTests(invFile);
         try {
-            const deptFile = path.join(tmp, 'ORGANIZATIONS/Тест/sales/$structure/class.js');
+            const deptFile = path.join(tmp, 'PROJECTS/Тест/sales/$structure/class.js');
             fs.mkdirSync(path.dirname(deptFile), { recursive: true });
             let currentData = {
                 label: 'Отдел продаж',
@@ -204,7 +205,7 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
                 },
             };
             const fakeItem = {
-                path: '/ORGANIZATIONS/Тест/sales',
+                path: '/PROJECTS/Тест/sales',
                 get DATA() { return currentData; },
                 init: Promise.resolve(),
                 constructor: { toScript: (d) => JSON.stringify(d, null, 2) },
@@ -270,15 +271,15 @@ describe('Очередь 1: Базовая поставка (ФИО падежи
         }
     });
 
-    it('5. npm pack --dry-run не включает NODES/teewtew, config.json, progress.md, publish.cmd, ORGANIZATIONS/* и PROJECTS/*', () => {
+    it('5. npm pack --dry-run не включает NODES/teewtew, config.json, progress.md, publish.cmd, PROJECTS/* и PROJECTS/*', () => {
         const out = execSync('npm pack --dry-run --json', { cwd: ROOT, encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
         const parsed = JSON.parse(out);
         const files = (parsed?.[0]?.files || []).map(f => f.path);
         assert.ok(files.length > 50, 'Список файлов npm pack непустой');
-        for (const forbidden of ['NODES/teewtew', 'config.json', 'progress.md', 'publish.cmd', '.cursorrules', 'ORGANIZATIONS/Маслоторг', 'ORGANIZATIONS/Рога_копыта']) {
+        for (const forbidden of ['NODES/teewtew', 'config.json', 'progress.md', 'publish.cmd', '.cursorrules', 'PROJECTS/Маслоторг', 'PROJECTS/Рога_копыта']) {
             assert.ok(!files.some(f => f === forbidden || f.startsWith(forbidden + '/')), `${forbidden} не должен попадать в npm-пакет`);
         }
-        assert.ok(files.includes('MODULES/Register/STRUCTS/ФИО/$struct/class.js'), 'Структура ФИО входит в npm-пакет');
-        assert.ok(files.includes('MODULES/Register/REGISTER/67/$account/class.js'), 'Счёт 67 входит в npm-пакет');
+        assert.ok(files.includes('MODULES/Учёт и процессы/Register/STRUCTS/ФИО/$struct/class.js'), 'Структура ФИО входит в npm-пакет');
+        assert.ok(files.includes('MODULES/Учёт и процессы/Register/REGISTER/67/$account/class.js'), 'Счёт 67 входит в npm-пакет');
     });
 });

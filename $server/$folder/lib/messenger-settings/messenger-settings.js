@@ -1,6 +1,6 @@
 /**
  * Единый системный компонент настройки ботов мессенджеров (Telegram / MAX)
- * и привязки личных/групповых чатов к точкам оргмодели (`$structure`, `$organization`, `$server`, `$user`).
+ * и привязки личных/групповых чатов к точкам оргмодели (`$structure`, `$project`, `$server`, `$user`).
  *
  * Используется единообразно:
  *  - в представлении «Роли и места» (`form/staff`) для привязки бота к точке и контроля участников подразделения;
@@ -202,7 +202,7 @@ export const MESSENGER_SETTINGS_DEF = {
                 </div>
             </div>
 
-            <!-- Привязка бота к точке $structure / $organization / $server (для ADMIN) -->
+            <!-- Привязка бота к точке $structure / $project / $server (для ADMIN) -->
             <div class="subcard" ~if="canEdit">
                 <div class="row" style="justify-content: space-between;">
                     <span style="font-weight: 600;">Бот точки «{{pointLabel}}» (наследуется дочерними подразделениями)</span>

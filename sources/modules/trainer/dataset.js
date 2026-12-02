@@ -4,8 +4,8 @@
  *
  * Источники данных:
  * 1) `tasks`      — завершённые задачи ИИ и Консультанта (`*.task` в `/USERS` и подразделениях);
- * 2) `accounting` — реальные проведённые операции, двойные проводки (`account_entries`) и отчёты ОСВ из `work.db` организации (`$organization`);
- * 3) `classes`    — метаданные классов (`class.js`), контракты (`readme.md`) и навыки ИИ (`ai/skills/*.md`) из `/MODULES` и `/ORGANIZATIONS`.
+ * 2) `accounting` — реальные проведённые операции, двойные проводки (`account_entries`) и отчёты ОСВ из `work.db` организации (`$project`);
+ * 3) `classes`    — метаданные классов (`class.js`), контракты (`readme.md`) и навыки ИИ (`ai/skills/*.md`) из `/MODULES` и `/PROJECTS`.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -25,7 +25,7 @@ const SECRET_PATTERNS = [
 ];
 
 const SYSTEM_PROMPT_WORK = `Ты — ИИ-ассистент и учётный аналитик платформы WORK (архитектура ODANT).
-Ты работаешь с объектно-иерархической моделью данных (домены /MODULES и /ORGANIZATIONS, изолированные БД $organization, трёхосевое наследование Types → Ancestor → Parent → Сам класс, справочники $catalog и $virtual, структуры $struct с table: true, операции $operation с правилами POSTINGS и явной двойной записью в классы счетов $account).
+Ты работаешь с объектно-иерархической моделью данных (домены /MODULES и /PROJECTS, изолированные БД $project, трёхосевое наследование Types → Ancestor → Parent → Сам класс, справочники $catalog и $virtual, структуры $struct с table: true, операции $operation с правилами POSTINGS и явной двойной записью в классы счетов $account).
 Используй штатные инструменты describe_class, find_objects, register_operation и report.`;
 
 export function scrubSecrets(text) {
@@ -68,7 +68,7 @@ function findFilesRecursive(dir, predicate, out = [], maxFiles = 400) {
 }
 
 /**
- * 1. Сбор обучающих диалогов из файлов задач `*.task` (в `/USERS` и `/ORGANIZATIONS`).
+ * 1. Сбор обучающих диалогов из файлов задач `*.task` (в `/USERS` и `/PROJECTS`).
  */
 export function collectTaskExamples(rootDir = process.cwd()) {
     const examples = [];
@@ -115,7 +115,7 @@ export function collectTaskExamples(rootDir = process.cwd()) {
 /**
  * 2. Синтез обучающих примеров по реальным данным организации (`work.db`: операции, проводки, ОСВ, справочники).
  */
-export async function collectAccountingExamples(rootDir = process.cwd(), basePath = '/ORGANIZATIONS/Маслоторг') {
+export async function collectAccountingExamples(rootDir = process.cwd(), basePath = '/PROJECTS/Маслоторг') {
     const examples = [];
     try {
         const db = await dataStore(basePath);
@@ -282,7 +282,7 @@ export async function buildWorkDataset({
     rootDir = process.cwd(),
     name = 'work-sft-dataset',
     sources = ['tasks', 'accounting', 'classes'],
-    basePath = '/ORGANIZATIONS/Маслоторг',
+    basePath = '/PROJECTS/Маслоторг',
 } = {}) {
     const activeSources = new Set(Array.isArray(sources) && sources.length ? sources : ['tasks', 'accounting', 'classes']);
     const all = [];
@@ -379,7 +379,7 @@ export async function listWorkDatasets(rootDir = process.cwd()) {
  * и возвращает оценку `reward` в диапазоне `[0.0 .. 1.0]` и список причин `reasons`.
  */
 export async function verifyCompletion({
-    basePath = '/ORGANIZATIONS/Маслоторг',
+    basePath = '/PROJECTS/Маслоторг',
     taskType = 'operation',
     completion = '',
 } = {}) {
@@ -410,7 +410,7 @@ export async function verifyCompletion({
         const db = await dataStore(basePath);
 
         if (taskType === 'schema') {
-            const cid = parsed.cid || '/ORGANIZATIONS/Маслоторг/MODULES/Register/OPERATIONS/Реализация/Покупателю';
+            const cid = parsed.cid || '/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Реализация/Покупателю';
             const errs = checkSchema(db, cid);
             if (errs.length === 0) {
                 reward = 1.0;

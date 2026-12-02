@@ -26,7 +26,7 @@ function sanitizeTtsModelPath(raw) {
     if (!s || s.length > 240 || s.includes('..'))
         return '';
     const norm = s.startsWith('/') ? s : '/' + s;
-    if (!/^\/MODELS\/[^/]+\/[^/]+$/i.test(norm))
+    if (!/^\/(?:PROJECTS\/[^/]+\/)?MODULES\/Модели\/[^/]+\/[^/]+$/i.test(norm))
         return '';
     return norm;
 }
@@ -185,7 +185,7 @@ export function describeTtsModel(item) {
 
 function ttsPriorityScore(itemPath, item) {
     const hay = `${itemPath} ${item?.id || ''} ${item?.model || ''}`.toLowerCase();
-    const isLocal = itemPath.startsWith('/MODELS/Local/');
+    const isLocal = itemPath.startsWith('/MODULES/Модели/Local/');
     if (isLocal && hay.includes('silero'))
         return 100;
     if (isLocal && hay.includes('piper'))
@@ -203,7 +203,7 @@ async function listActiveTtsItems() {
     const out = [];
     const seen = new Set();
     try {
-        const modelsRoot = await WORK.get_item('/MODELS').catch(() => null);
+        const modelsRoot = await WORK.get_item('/MODULES/Модели').catch(() => null);
         for (const prov of (await modelsRoot?.items) || []) {
             if (!prov || Array.isArray(prov))
                 continue;
@@ -254,11 +254,11 @@ async function configFor(file) {
     return loadConfig(place);
 }
 
-/** Найти активную локальную модель в /MODELS/Local с заданной возможностью (stt/tts).
+/** Найти активную локальную модель в /MODULES/Модели/Local с заданной возможностью (stt/tts).
  *  Для интерактивного TTS-голоса при наличии быстрой 0.6B CustomVoice отдаём ей приоритет перед тяжёлой 1.7B VoiceDesign. */
 async function localVoiceModel(cap) {
     try {
-        const local = await WORK.get_item('/MODELS/Local').catch(() => null);
+        const local = await WORK.get_item('/MODULES/Модели/Local').catch(() => null);
         const matches = [];
         for (const m of (await local?.items) || []) {
             if (!m || Array.isArray(m))
@@ -288,7 +288,7 @@ async function localVoiceModel(cap) {
     return null;
 }
 
-/** Найти активную модель по явному пути /MODELS/<Provider>/<Model> с нужной возможностью. */
+/** Найти активную модель по явному пути /MODULES/Модели/<Provider>/<Model> с нужной возможностью. */
 async function resolveExplicitModel(rawPath, cap) {
     const norm = sanitizeTtsModelPath(rawPath);
     if (!norm)
@@ -317,7 +317,7 @@ async function modelFor(file, key, cap, preferredModelPath = '') {
             return { item: picked, cfg, path: picked.path || preferredModelPath };
     }
     const path = cfg?.[key];
-    const isDefaultCloud = !path || /^\/MODELS\/odant\//i.test(String(path));
+    const isDefaultCloud = !path || /^\/MODULES\/Модели\/odant\//i.test(String(path));
     if (isDefaultCloud) {
         const local = await localVoiceModel(cap);
         if (local)
@@ -371,7 +371,7 @@ function resolveVoiceSelection(desc, { requestedVoice = '', requestedInstruction
 async function listedRemote(item) {
     const p = String(item?.path || item?.short || '');
     const proto = String(item?.protocol || item?.DATA?.protocol || '');
-    if (proto === 'local' || proto === 'halogen' || p.startsWith('/MODELS/Local/'))
+    if (proto === 'local' || proto === 'halogen' || p.startsWith('/MODULES/Модели/Local/'))
         return (item?.aiActive ?? item?.DATA?.aiActive) !== false;
     const key = item.path || item.id;
     const hit = probes.get(key);
@@ -550,7 +550,7 @@ const GENERIC_WAREHOUSE_WORDS = new Set(['основной', 'главный', '
 
 /**
  * Быстрая проверка промежуточной речи человека (AI Barge-In / проактивное перебивание со стороны ИИ):
- * 1) Если человек на лету назвал несуществующий счёт или склад в текущей организации ($organization) — ИИ сразу мягко перебивает и уточняет.
+ * 1) Если человек на лету назвал несуществующий счёт или склад в текущей организации ($project) — ИИ сразу мягко перебивает и уточняет.
  * 2) Если человек замялся (пауза >= 350 мс на «эээ…», «как его…», «какой там счёт…») — сигнал раннего подхвата реплики (submitEarly).
  */
 export async function checkInterim(file, { text, pauseMs = 0 } = {}) {

@@ -1,5 +1,5 @@
 /**
- * Встроенный нейросетевой движок локальных моделей `/MODELS/Local/*` (`localStreamChat`).
+ * Встроенный нейросетевой движок локальных моделей `/MODULES/Модели/Local/*` (`localStreamChat`).
  *
  * Запускает реальный инференс по скачанным весам `.safetensors` через постоянный PyTorch-воркер
  * (`worker/local_infer_worker.py`, zero-copy `mmap` + `KV-Cache`) и токенизатор `@huggingface/transformers`.
@@ -135,7 +135,7 @@ async function getTokenizer(weightsDir) {
 }
 
 function runtimeRoot(rootDir = process.cwd()) {
-    return path.resolve(rootDir, 'MODELS', 'Local', '$provider', '#runtime');
+    return path.resolve(rootDir, 'MODULES', 'Модели', 'Local', '$provider', '#runtime');
 }
 
 function runtimeVenvPython(rootDir = process.cwd()) {
@@ -538,7 +538,7 @@ function extractConversationTurns(messages = []) {
     return turns.slice(-6);
 }
 
-async function buildCompactGrounding(question, basePath = '/ORGANIZATIONS/Маслоторг') {
+async function buildCompactGrounding(question, basePath = '/PROJECTS/Маслоторг') {
     const q = String(question || '').toLowerCase();
     const facts = [];
 
@@ -559,7 +559,7 @@ async function buildCompactGrounding(question, basePath = '/ORGANIZATIONS/Мас
         if (/организац|подразделен|модул|структур|доступн|систем|отдел/i.test(q)) {
             const structs = classesOfType(db, '$structure').map(s => `${s.label} (${s.path})`).join(', ');
             facts.push(
-                `Данные системы WORK: в домене /ORGANIZATIONS находится организация ООО «Маслоторг» (/ORGANIZATIONS/Маслоторг, тип $organization). ` +
+                `Данные системы WORK: в домене /PROJECTS находится организация ООО «Маслоторг» (/PROJECTS/Маслоторг, тип $project). ` +
                 `Её подразделения: ${structs}. ` +
                 `Подключённые модули в /MODULES: Учётная система (/MODULES/Register: справочники CATALOGS, структуры STRUCTS, операции OPERATIONS, план счетов REGISTER) и Геоданные (/MODULES/Geo: Координаты и Геоточки).`
             );
@@ -606,7 +606,7 @@ export function closeInferWorker() {
 }
 
 /**
- * Потоковая генерация ответа локальной модели (`streamChat` для `/MODELS/Local/*`).
+ * Потоковая генерация ответа локальной модели (`streamChat` для `/MODULES/Модели/Local/*`).
  */
 export async function* localStreamChat(ai, body = {}, options = {}) {
     touchLocalEngineActivity();
@@ -795,7 +795,7 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
     }
 
     if (wInsp.pendingDownload) {
-        throw new Error('Загрузка весов модели ещё не завершена (проверьте вкладку «Модели» в /MODELS/Local).');
+        throw new Error('Загрузка весов модели ещё не завершена (проверьте вкладку «Модели» в /MODULES/Модели/Local).');
     }
 
     if (wInsp.hasReadyWeights) {
@@ -805,7 +805,7 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
         throw new Error('Веса модели (.safetensors) скачаны, но в $ai/#weights отсутствует config.json или tokenizer.json.');
     }
 
-    throw new Error('Файлы весов модели ещё не скачаны в $ai/#weights (откройте /MODELS/Local для установки).');
+    throw new Error('Файлы весов модели ещё не скачаны в $ai/#weights (откройте /MODULES/Модели/Local для установки).');
 }
 
 async function runWorkerOpOnce(payload, timeoutMs = 120000) {
@@ -1411,7 +1411,7 @@ function summarizeInstallActivityLine(line = '') {
  */
 export function collectPackagesForAllInstalledModelsSync(rootDir = process.cwd()) {
     const out = new Set();
-    const localDir = path.join(rootDir, 'MODELS', 'Local');
+    const localDir = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     if (!fs.existsSync(localDir))
         return [];
     try {
@@ -1703,7 +1703,7 @@ export async function getLoadedLocalModelsStatus(rootDir = process.cwd()) {
 }
 
 function detectInstalledHotModelsForWarmup(rootDir = process.cwd()) {
-    const localDir = path.join(rootDir, 'MODELS', 'Local');
+    const localDir = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     if (!fs.existsSync(localDir))
         return { hasFlash: false, hot: [] };
     let hasFlash = false;

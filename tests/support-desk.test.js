@@ -151,7 +151,7 @@ describe('Служба поддержки WORK → work.odant.org, роль SUPP
                 text: 'Не открывается отчёт по остаткам',
                 userName: 'Иван Петров',
                 includeTech: true,
-                techContext: { url: 'http://localhost:8001/#/', focusedPath: '/ORGANIZATIONS/O1' },
+                techContext: { url: 'http://localhost:8001/#/', focusedPath: '/PROJECTS/O1' },
                 attachments: [{
                     name: 'screen.png',
                     mime: 'image/png',

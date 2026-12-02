@@ -159,7 +159,7 @@ await test('«Файлы»: клик переключает и вкладка Н
         window.open = () => { windowOpened = true; };
         WORK.get_item = async () => null;
         try {
-            await shell.openWorkPath('/ORGANIZATIONS/НетТакого/файл.pptx');
+            await shell.openWorkPath('/PROJECTS/НетТакого/файл.pptx');
             eq(windowOpened, false, 'не открывает пустую вкладку для несуществующего пути');
             assert(String(shell.toastText || '').includes('не найден'), 'показывает toast об ошибке');
         }

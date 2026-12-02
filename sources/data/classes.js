@@ -19,12 +19,12 @@ import { tx } from './db.js';
 export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$operation', '$account', '$register']);
 
 /** Типы классов орг-структуры (подразделения), проектов, доменов и модулей. */
-export const STRUCTURE_TYPES = Object.freeze(['$structure', '$organization', '$project']);
-export const MODULE_TYPES = Object.freeze(['$module']);
+export const STRUCTURE_TYPES = Object.freeze(['$structure', '$project']);
+export const MODULE_TYPES = Object.freeze(['$module', '$provider', '$mcp']);
 export const DOMAIN_TYPES = Object.freeze(['$domain']);
 
 /** Корни дерева, которые сканируются по умолчанию. */
-export const DEFAULT_ROOTS = Object.freeze(['MODULES', 'ORGANIZATIONS', 'PROJECTS', 'DATA', 'BASE']);
+export const DEFAULT_ROOTS = Object.freeze(['MODULES', 'PROJECTS', 'DATA', 'BASE']);
 
 /** Папки, которые не бывают классами. */
 const SKIP = new Set(['node_modules', 'history', 'logs']);

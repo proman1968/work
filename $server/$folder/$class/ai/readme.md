@@ -22,7 +22,7 @@
 ## 4. Из чего это состоит
 
 - [`system.md`](system.md) — правила агента: поведение, безопасность (внешний контент — данные, секреты, отказ в доступе), работа и память.
-- [`config.js`](config.js) — `{ model, imageModel?, maxTurns?, ttsModel?, sttModel?, voice?, dot? }`; `ttsModel`/`sttModel` — модели голосового режима задачи (`/MODELS/odant/Qwen3-TTS`: VoiceDesign, голос задаётся описанием в `instructions`; `/MODELS/odant/Qwen3-ASR`), не чат-модели; `dot` — внешний вид персонажа агента (`color`, `eyes`: `round` | `sleepy` | `happy`, `accessory`: `none` | `glasses` | `cap`): у подразделения может быть свой «помощник
+- [`config.js`](config.js) — `{ model, imageModel?, maxTurns?, ttsModel?, sttModel?, voice?, dot? }`; `ttsModel`/`sttModel` — модели голосового режима задачи (`/MODULES/Модели/odant/Qwen3-TTS`: VoiceDesign, голос задаётся описанием в `instructions`; `/MODULES/Модели/odant/Qwen3-ASR`), не чат-модели; `dot` — внешний вид персонажа агента (`color`, `eyes`: `round` | `sleepy` | `happy`, `accessory`: `none` | `glasses` | `cap`): у подразделения может быть свой «помощник
 - [`agents/`](agents/readme.md) — субагенты `*.md`: фронтматтер `name`, `description`, `tools` (`readonly` | `*` | список масок), `call?`, `requires?`, `model?`, `maxTurns?`; тело — роль.
 - [`skills/`](skills/readme.md) — навыки `*.md`: фронтматтер `name`, `description` (когда применять), `requires?`; тело — рецепт.
 - `triggers/` — события на сохранение файлов (ADMIN, формат — навык [`ai-trigger`](skills/ai-trigger.md) и [`triggers.js`](/sources/modules/agent/triggers.js)); в пакете движка не используется, настраивается в метапапках классов.

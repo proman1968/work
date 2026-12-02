@@ -1,5 +1,5 @@
 /**
- * Архивация организации ($organization) или проекта ($project): упаковывает все классы,
+ * Архивация организации ($project) или проекта ($project): упаковывает все классы,
  * подразделения, файлы и изолированную БД work.db в единый ZIP-архив и скачивает его.
  */
 export default {
@@ -8,11 +8,11 @@ export default {
     roles: ['BOSS'],
     order: 10,
     allowUse($context) {
-        return $context?.type === '$organization' || $context?.type === '$project';
+        return $context?.type === '$project';
     },
     async execute() {
         const ctx = await (this.$context || this.$item?.$context);
-        const target = (ctx?.type === '$organization' || ctx?.type === '$project') ? ctx : (this.$context || this.$item);
+        const target = (ctx?.type === '$project') ? ctx : (this.$context || this.$item);
         const shortPath = target?.short || target?.path;
         if (!shortPath)
             return;

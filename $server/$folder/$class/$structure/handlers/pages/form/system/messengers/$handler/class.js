@@ -173,7 +173,7 @@ export default {
             <div ~if="notice" class="msg-ok">{{notice}}</div>
             <div ~if="error" class="msg-err">{{error}}</div>
 
-            <!-- 1. Привязка бота к точке $structure / $organization / $server (для ADMIN) -->
+            <!-- 1. Привязка бота к точке $structure / $project / $server (для ADMIN) -->
             <div class="subcard" ~if="canEdit">
                 <div class="row" style="justify-content: space-between;">
                     <span style="font-weight: 700; font-size: 14px;">1. Бот точки «{{pointLabel}}» (наследуется дочерними подразделениями)</span>

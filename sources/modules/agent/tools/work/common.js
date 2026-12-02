@@ -56,9 +56,9 @@ function canonicalSegs(raw) {
 }
 
 /**
- * Вертикальный конус контекста задачи для узлов внутри /ORGANIZATIONS/<Орг>[/<Подразделение>...]:
- * возвращает массив сегментов ['ORGANIZATIONS', orgId, ...deptSegs] либо null (если задача
- * запущена на уровне всего WORK `/`, `/ORGANIZATIONS`, `/MODULES` и т.д., откуда доступны все организации).
+ * Вертикальный конус контекста задачи для узлов внутри /PROJECTS/<Орг>[/<Подразделение>...]:
+ * возвращает массив сегментов [orgId, ...deptSegs] либо null (если задача
+ * запущена на уровне всего WORK `/`, `/PROJECTS`, `/MODULES` и т.д., откуда доступны все организации).
  */
 export function contextConeOf(ctxOrPath) {
     const raw = typeof ctxOrPath === 'string'
@@ -67,7 +67,7 @@ export function contextConeOf(ctxOrPath) {
     if (!raw || raw === '/')
         return null;
     const segs = canonicalSegs(raw);
-    if ((segs[0] !== 'ORGANIZATIONS' && segs[0] !== 'PROJECTS') || segs.length < 2)
+    if ((segs[0] !== 'PROJECTS') || segs.length < 2)
         return null;
     const orgId = segs[1];
     if (!orgId || orgId[0] === '$' || orgId[0] === '.' || orgId === '~')
@@ -99,7 +99,7 @@ export function checkContextCone(targetPath, ctx) {
         ? absPath(targetPath, { place: { path: ctx } })
         : absPath(targetPath, ctx);
     const segs = canonicalSegs(p);
-    if ((segs[0] !== 'ORGANIZATIONS' && segs[0] !== 'PROJECTS') || segs.length < 2)
+    if ((segs[0] !== 'PROJECTS') || segs.length < 2)
         return { ok: true };
     const orgSeg = segs[1];
     if (orgSeg[0] === '$' || orgSeg[0] === '.' || orgSeg === '~')
@@ -433,7 +433,7 @@ function isTaskArtifactTarget(parent, filename, folder, ctx) {
     if (!filename || filename === 'class.js' || filename === 'readme.md' || /^[$#.]/.test(filename))
         return false;
     const rootSeg = String(parent?.path || '').split('/').filter(Boolean)[0] || '';
-    if (['sources', 'oda', '$server', 'MODELS', 'MODULES', 'tests', 'scripts'].includes(rootSeg)) {
+    if (['sources', 'oda', '$server', 'MODULES', 'tests', 'scripts'].includes(rootSeg)) {
         if (parent !== ctx?.place)
             return false;
     }

@@ -207,8 +207,8 @@ await test('Мобильная адаптация Почты, Системы и 
     const email = document.createElement('resp-email-view');
     email.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;';
     email.$item = {
-        path: '/ORGANIZATIONS/O1',
-        short: '/ORGANIZATIONS/O1',
+        path: '/PROJECTS/O1',
+        short: '/PROJECTS/O1',
         type: '$structure',
         role: 'BOSS',
         isBoss: true,
@@ -248,8 +248,8 @@ await test('Мобильная адаптация Почты, Системы и 
         },
     });
     sys.$item = {
-        path: '/ORGANIZATIONS/O1',
-        short: '/ORGANIZATIONS/O1',
+        path: '/PROJECTS/O1',
+        short: '/PROJECTS/O1',
         type: '$structure',
         role: 'BOSS',
         isBoss: true,
@@ -285,8 +285,8 @@ await test('Мобильная адаптация Почты, Системы и 
     const cal = document.createElement('resp-cal-view');
     cal.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;';
     cal.$item = {
-        path: '/ORGANIZATIONS/O1',
-        short: '/ORGANIZATIONS/O1',
+        path: '/PROJECTS/O1',
+        short: '/PROJECTS/O1',
         type: '$structure',
         role: 'BOSS',
         async logs() { return []; },
@@ -334,9 +334,9 @@ await test('Мобильный режим (390x844): верхний бар work-
     ];
     wf.$item = {
         id: 'Маслоторг',
-        path: '/ORGANIZATIONS/Маслоторг',
-        short: '/ORGANIZATIONS/Маслоторг',
-        type: '$organization',
+        path: '/PROJECTS/Маслоторг',
+        short: '/PROJECTS/Маслоторг',
+        type: '$project',
         label: 'ООО «Маслоторг»',
         icon: 'odant:base',
         DATA: { label: 'ООО «Маслоторг»' },

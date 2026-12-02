@@ -11,7 +11,7 @@
 import '/oda/oda.js';
 await import('/$server/$folder/lib/class-picker/class-picker.js');
 import objectsMod from '/$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js';
-import postingsMod from '/MODULES/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js';
+import postingsMod from '/MODULES/Учёт и процессы/Register/REGISTER/$register/$folder/$class/$data/$register/$account/handlers/pages/form/postings/$handler/class.js';
 import databaseMod from '/$server/$folder/$class/$structure/handlers/pages/form/system/database/$handler/class.js';
 const objectsProto = objectsMod.component;
 const postingsProto = postingsMod.component;
@@ -762,18 +762,18 @@ await test('objects: в окне объекта справочника видн�
 await test('database: представление База данных рендерит таблицы, записи, ER-схему, DDL и инспектор записи', async () => {
     const calls = [];
     const item = {
-        path: '/ORGANIZATIONS/Маслоторг',
-        type: '$organization',
+        path: '/PROJECTS/Маслоторг',
+        type: '$project',
         fetch: async (method, params = {}, body) => {
             calls.push({ method, params, body });
             if (method === 'sql_databases') {
                 return {
                     scope: 'base',
-                    basePath: '/ORGANIZATIONS/Маслоторг',
+                    basePath: '/PROJECTS/Маслоторг',
                     databases: [{
-                        id: 'base:/ORGANIZATIONS/Маслоторг',
+                        id: 'base:/PROJECTS/Маслоторг',
                         label: 'Маслоторг (work.db)',
-                        file: 'ORGANIZATIONS/Маслоторг/$organization/#system/work.db',
+                        file: 'PROJECTS/Маслоторг/$project/#system/work.db',
                         totalBytes: 913408,
                         userVersion: 5,
                         journalMode: 'wal',
@@ -783,8 +783,8 @@ await test('database: представление База данных ренд�
             }
             if (method === 'sql_schema') {
                 return {
-                    dbId: 'base:/ORGANIZATIONS/Маслоторг',
-                    file: 'ORGANIZATIONS/Маслоторг/$organization/#system/work.db',
+                    dbId: 'base:/PROJECTS/Маслоторг',
+                    file: 'PROJECTS/Маслоторг/$project/#system/work.db',
                     totalBytes: 913408,
                     userVersion: 5,
                     journalMode: 'wal',
@@ -832,7 +832,7 @@ await test('database: представление База данных ренд�
             }
             if (method === 'sql_rows') {
                 return {
-                    dbId: 'base:/ORGANIZATIONS/Маслоторг',
+                    dbId: 'base:/PROJECTS/Маслоторг',
                     table: params.table || 'objects',
                     keyColumns: ['id'],
                     pkColumns: ['id'],

@@ -1,0 +1,380 @@
+/**
+ * Единая логика модулей ($module, $provider, $mcp) и их 4-цветного статуса в дереве WORK:
+ *  - gray   — не настроено (нет обязательных ключей/секретов, или у Local нет готовых моделей);
+ *  - yellow — настроено, но физически отключено чекбоксом (enabled: false или системная блокировка);
+ *  - green  — настроено, включено и готово к работе;
+ *  - red    — настроено, включено, но последний коннект / проверка завершились ошибкой.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { evaluateAiNodeActivitySync } from '../../modules/trainer/index.js';
+
+export const MODULE_TYPES = Object.freeze(new Set(['$module', '$provider', '$mcp']));
+export const MODULE_META_NAMES = Object.freeze(['$module', '$provider', '$mcp']);
+
+export function isModuleType(type) {
+    return MODULE_TYPES.has(type);
+}
+
+/**
+ * Кэш последнего известного результата проверки / коннекта модуля.
+ * Ключ — нормализованный WORK-путь модуля (например '/MODULES/Коннекторы/1C').
+ */
+const _connectCache = new Map();
+
+export function reportModuleConnect(workPath, ok, error = '') {
+    const key = normalizePath(workPath);
+    if (!key)
+        return;
+    if (ok) {
+        _connectCache.set(key, { ok: true, error: '', ts: Date.now() });
+    }
+    else {
+        _connectCache.set(key, { ok: false, error: String(error || 'Нет связи'), ts: Date.now() });
+    }
+}
+
+export function clearModuleConnectState(workPath) {
+    const key = normalizePath(workPath);
+    if (key)
+        _connectCache.delete(key);
+}
+
+export function getModuleConnectState(workPath) {
+    const key = normalizePath(workPath);
+    return key ? (_connectCache.get(key) || null) : null;
+}
+
+function normalizePath(p) {
+    const s = String(p || '').replace(/\\/g, '/').trim();
+    if (!s)
+        return '';
+    return '/' + s.split('/').filter(Boolean).join('/');
+}
+
+/**
+ * Найти метапапку модуля ($module | $provider | $mcp) внутри физической директории.
+ */
+export function findModuleMetaDirSync(modDir) {
+    if (!modDir || !fs.existsSync(modDir))
+        return null;
+    for (const meta of MODULE_META_NAMES) {
+        const candidate = path.join(modDir, meta);
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory())
+            return { meta, dir: candidate };
+    }
+    return null;
+}
+
+/**
+ * Рекурсивно найти все модули ($module | $provider | $mcp) под директорией MODULES.
+ * Возвращает [{ relPath, group, id, type, absDir, workPath }].
+ */
+export function scanModulesDirSync(modulesAbsDir, workPrefix = '/MODULES', maxDepth = 4) {
+    const out = [];
+    if (!modulesAbsDir || !fs.existsSync(modulesAbsDir))
+        return out;
+    const walk = (absDir, relSegs, depth) => {
+        if (depth > maxDepth)
+            return;
+        let entries = [];
+        try {
+            entries = fs.readdirSync(absDir, { withFileTypes: true });
+        }
+        catch {
+            return;
+        }
+        for (const e of entries) {
+            if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#') || e.name.startsWith('.'))
+                continue;
+            const childAbs = path.join(absDir, e.name);
+            const nextSegs = [...relSegs, e.name];
+            const metaInfo = findModuleMetaDirSync(childAbs);
+            if (metaInfo) {
+                const relPath = nextSegs.join('/');
+                out.push({
+                    relPath,
+                    group: nextSegs.length > 1 ? nextSegs.slice(0, -1).join('/') : '',
+                    id: e.name,
+                    type: metaInfo.meta,
+                    absDir: childAbs,
+                    metaDir: metaInfo.dir,
+                    workPath: `${workPrefix}/${relPath}`,
+                });
+            }
+            else {
+                walk(childAbs, nextSegs, depth + 1);
+            }
+        }
+    };
+    walk(modulesAbsDir, [], 0);
+    return out;
+}
+
+/**
+ * По WORK-пути копии модуля внутри проекта (например '/PROJECTS/Маслоторг/MODULES/Коннекторы/1C'
+ * или '/PROJECTS/Маслоторг/MODULES/1C') найти эталонный модуль в '/MODULES/...'.
+ */
+export function resolveSystemModuleEntrySync(rootDir, mod) {
+    if (!mod)
+        return null;
+    const modsRoot = path.join(rootDir, 'MODULES');
+    const p = normalizePath(mod.path || mod.short || '');
+    // 1. По явному ancestor в собственном class.js
+    const ownMeta = mod.meta_folder?.real_dir;
+    if (ownMeta) {
+        const clsFile = path.join(ownMeta, 'class.js');
+        if (fs.existsSync(clsFile)) {
+            try {
+                const txt = fs.readFileSync(clsFile, 'utf-8');
+                const m = txt.match(/\bancestor\s*:\s*['"`]([^'"`]+)['"`]/);
+                if (m && m[1].startsWith('/MODULES/')) {
+                    const rel = m[1].slice('/MODULES/'.length);
+                    const abs = path.join(modsRoot, ...rel.split('/').filter(Boolean));
+                    const metaInfo = findModuleMetaDirSync(abs);
+                    if (metaInfo)
+                        return { relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: m[1] };
+                }
+            }
+            catch { /* ignore */ }
+        }
+    }
+    // 2. По относительному пути после '/MODULES/'
+    const idx = p.indexOf('/MODULES/');
+    if (idx >= 0) {
+        const rel = p.slice(idx + '/MODULES/'.length);
+        const abs = path.join(modsRoot, ...rel.split('/').filter(Boolean));
+        const metaInfo = findModuleMetaDirSync(abs);
+        if (metaInfo)
+            return { relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: '/MODULES/' + rel };
+    }
+    // 3. Fallback — поиск по id среди всех модулей /MODULES/**
+    if (mod.id) {
+        const all = scanModulesDirSync(modsRoot);
+        const found = all.find(x => x.id === mod.id);
+        if (found)
+            return found;
+    }
+    return null;
+}
+
+const _declaredSecretsCache = new Map();
+
+/**
+ * Определить список секретов (#secret/<file>), которые требуются модулю для работы.
+ * Читает:
+ *  - `DATA.requiredSecrets` (если явно объявлено)
+ *  - `DATA.mcp.env` / `DATA.mcp.headers` (значения вида `secret:...` и `secret?:...`)
+ *  - `read_secret({ filename: '...' })` в собственном или унаследованном `class.js`.
+ */
+function detectRequiredSecretsSync(item, rootDir) {
+    const secrets = new Set();
+    const data = item?.DATA || {};
+    if (Array.isArray(data.requiredSecrets)) {
+        for (const s of data.requiredSecrets) {
+            if (typeof s === 'string' && s.trim())
+                secrets.add(s.trim());
+        }
+    }
+    const mcp = data.mcp;
+    if (mcp && typeof mcp === 'object') {
+        for (const bag of [mcp.env, mcp.headers]) {
+            if (!bag || typeof bag !== 'object')
+                continue;
+            for (const v of Object.values(bag)) {
+                const m = String(v || '').match(/^secret\??:(.+)$/i);
+                if (m && m[1].trim())
+                    secrets.add(m[1].trim());
+            }
+        }
+    }
+    // Сканируем class.js модуля (и его системного эталона в /MODULES) на предмет read_secret({ filename: '...' })
+    const filesToScan = [];
+    if (item?.meta_folder?.real_dir)
+        filesToScan.push(path.join(item.meta_folder.real_dir, 'class.js'));
+    const sysEntry = resolveSystemModuleEntrySync(rootDir, item);
+    if (sysEntry?.metaDir) {
+        const sysCls = path.join(sysEntry.metaDir, 'class.js');
+        if (!filesToScan.includes(sysCls))
+            filesToScan.push(sysCls);
+    }
+    for (const f of filesToScan) {
+        if (!fs.existsSync(f))
+            continue;
+        let cached = _declaredSecretsCache.get(f);
+        try {
+            const st = fs.statSync(f);
+            if (!cached || cached.mtimeMs !== st.mtimeMs) {
+                const txt = fs.readFileSync(f, 'utf-8');
+                const found = [];
+                for (const m of txt.matchAll(/read_secret\s*\(\s*\{\s*filename\s*:\s*['"`]([^'"`]+)['"`]/g)) {
+                    if (m[1])
+                        found.push(m[1].trim());
+                }
+                for (const m of txt.matchAll(/['"`]secret\??:([^'"`]+)['"`]/g)) {
+                    if (m[1])
+                        found.push(m[1].trim());
+                }
+                cached = { mtimeMs: st.mtimeMs, found };
+                _declaredSecretsCache.set(f, cached);
+            }
+            for (const s of cached.found)
+                secrets.add(s);
+        }
+        catch { /* ignore */ }
+    }
+    return [...secrets];
+}
+
+function hasSecretFileSync(item, filename, rootDir) {
+    const clean = String(filename || '').trim();
+    if (!clean)
+        return false;
+    const dirs = [];
+    if (item?.meta_folder?.real_dir)
+        dirs.push(path.join(item.meta_folder.real_dir, '#secret'));
+    // Наследование секрета от системного модуля в /MODULES (если модуль в проекте — и в корне уже настроен)
+    const sysEntry = resolveSystemModuleEntrySync(rootDir, item);
+    if (sysEntry?.metaDir) {
+        const sysSec = path.join(sysEntry.metaDir, '#secret');
+        if (!dirs.includes(sysSec))
+            dirs.push(sysSec);
+    }
+    for (const secDir of dirs) {
+        for (const cand of [clean, clean.endsWith('.json') ? clean : clean + '.json']) {
+            const p = path.join(secDir, cand);
+            if (!fs.existsSync(p))
+                continue;
+            try {
+                const raw = fs.readFileSync(p, 'utf-8').trim();
+                if (!raw || raw === '{}')
+                    continue;
+                if (cand.endsWith('.json')) {
+                    const obj = JSON.parse(raw);
+                    if (obj && typeof obj === 'object') {
+                        const vals = Object.values(obj).filter(v => v != null && String(v).trim() !== '');
+                        if (vals.length > 0)
+                            return true;
+                    }
+                    else if (obj != null && String(obj).trim() !== '') {
+                        return true;
+                    }
+                }
+                else {
+                    return true;
+                }
+            }
+            catch {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Вычислить 4-цветный статус модуля ($module | $provider | $mcp | $ai):
+ *   'gray'   — не настроен;
+ *   'yellow' — настроен, но выключен чекбоксом (enabled: false или системная блокировка);
+ *   'green'  — настроен, включён и работает;
+ *   'red'    — настроен, включён, но последний коннект / вызов завершился ошибкой.
+ */
+export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localEnabled = true, systemBlocked = false } = {}) {
+    if (!item)
+        return { status: 'gray', reason: 'Узел не найден', configured: false, enabled: false };
+    const type = item.type;
+    const enabled = Boolean(localEnabled && !systemBlocked);
+    const conn = getModuleConnectState(item.path || item.short);
+
+    // Провайдеры ($provider) и модели ($ai)
+    if (type === '$provider' || type === '$ai') {
+        const act = evaluateAiNodeActivitySync(item, rootDir);
+        const configured = Boolean(act.configured ?? act.configuredKey ?? act.active);
+        if (!configured) {
+            return {
+                status: 'gray',
+                reason: act.reason || 'Не настроено',
+                configured: false,
+                enabled,
+            };
+        }
+        if (!enabled || act.disabledByCheckbox) {
+            return {
+                status: 'yellow',
+                reason: systemBlocked
+                    ? 'Отключён на уровне системы WORK'
+                    : (act.disabledByCheckbox ? act.reason : 'Отключён вручную'),
+                configured: true,
+                enabled: false,
+            };
+        }
+        if (conn && conn.ok === false) {
+            return {
+                status: 'red',
+                reason: 'Нет связи: ' + conn.error,
+                configured: true,
+                enabled: true,
+            };
+        }
+        return {
+            status: 'green',
+            reason: act.reason || 'Активен',
+            configured: true,
+            enabled: true,
+        };
+    }
+
+    // Обычные модули ($module) и MCP-коннекторы ($mcp)
+    if (type === '$module' || type === '$mcp') {
+        const reqSecrets = detectRequiredSecretsSync(item, rootDir);
+        const missing = reqSecrets.filter(f => !hasSecretFileSync(item, f, rootDir));
+        // Также проверяем обязательные поля METADATA.STATIC (если заданы)
+        const statics = Array.isArray(item.DATA?.METADATA?.STATIC) ? item.DATA.METADATA.STATIC : [];
+        const missingFields = [];
+        for (const f of statics) {
+            if (!f?.required || !f.id)
+                continue;
+            const v = item.DATA?.[f.id];
+            if (v == null || String(v).trim() === '')
+                missingFields.push(f.label || f.id);
+        }
+        const configured = missing.length === 0 && missingFields.length === 0;
+        if (!configured) {
+            const parts = [];
+            if (missing.length)
+                parts.push('секреты: ' + missing.join(', '));
+            if (missingFields.length)
+                parts.push('поля: ' + missingFields.join(', '));
+            return {
+                status: 'gray',
+                reason: 'Требуется настройка (' + parts.join('; ') + ')',
+                configured: false,
+                enabled,
+            };
+        }
+        if (!enabled) {
+            return {
+                status: 'yellow',
+                reason: systemBlocked ? 'Отключён на уровне системы WORK' : 'Отключён вручную',
+                configured: true,
+                enabled: false,
+            };
+        }
+        if (conn && conn.ok === false) {
+            return {
+                status: 'red',
+                reason: 'Нет связи: ' + conn.error,
+                configured: true,
+                enabled: true,
+            };
+        }
+        return {
+            status: 'green',
+            reason: 'Активен',
+            configured: true,
+            enabled: true,
+        };
+    }
+
+    return { status: 'green', reason: '', configured: true, enabled: true };
+}

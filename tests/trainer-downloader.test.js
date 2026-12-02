@@ -875,7 +875,7 @@ describe('trainer-downloader: многопоточная загрузка, пр�
     it('resumeInterruptedDownloads подхватывает загрузки со статусом downloading и не трогает paused', async () => {
         const tmp = makeTempDir();
         const makeState = async (folder, status, repoId) => {
-            const dir = path.join(tmp, 'MODELS', 'Local', folder, '$ai', '#weights');
+            const dir = path.join(tmp, 'MODULES', 'Модели', 'Local', folder, '$ai', '#weights');
             await fsp.mkdir(dir, { recursive: true });
             await fsp.writeFile(path.join(dir, 'download-state.json'), JSON.stringify({
                 repoId,
@@ -916,7 +916,7 @@ describe('trainer-downloader: многопоточная загрузка, пр�
             await makeState('InterruptedModel', 'downloading', 'Test/Interrupted');
             await makeState('PausedModel', 'paused', 'Test/Paused');
 
-            const partFile = path.join(tmp, 'MODELS', 'Local', 'InterruptedModel', '$ai', '#weights', 'weights.gguf.part');
+            const partFile = path.join(tmp, 'MODULES', 'Модели', 'Local', 'InterruptedModel', '$ai', '#weights', 'weights.gguf.part');
             await fsp.writeFile(partFile, payload.subarray(0, 256));
 
             const resumed = await resumeInterruptedDownloads({ rootDir: tmp, fetchImpl });

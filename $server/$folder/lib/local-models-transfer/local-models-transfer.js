@@ -1,5 +1,5 @@
 /**
- * Единый системный диалог выгрузки и загрузки локальных моделей (/MODELS/Local):
+ * Единый системный диалог выгрузки и загрузки локальных моделей (/MODULES/Модели/Local):
  *  - прямой перенос на диск / USB-флешку (с обзорщиком дисков, проверкой места и SHA-256 манифестом);
  *  - дополнительный потоковый перенос файлом .tar через браузер (для удалённого доступа).
  */
@@ -330,7 +330,7 @@ ODA({
     <div ~if="mode === 'export'" style="display:flex;flex-direction:column;gap:10px;">
         <div class="card">
             <div class="row between">
-                <span class="sec-title">Что выгрузить из /MODELS/Local</span>
+                <span class="sec-title">Что выгрузить из /MODULES/Модели/Local</span>
                 <div class="row">
                     <button type="button" class="btn" @tap="selectAllExport(true)">Выбрать всё</button>
                     <button type="button" class="btn" @tap="selectAllExport(false)">Снять всё</button>
@@ -338,7 +338,7 @@ ODA({
             </div>
 
             <div ~if="!hasAnyExportItem" style="opacity:0.75;padding:6px 0;">
-                В /MODELS/Local пока нет установленных моделей, адаптеров или датасетов.
+                В /MODULES/Модели/Local пока нет установленных моделей, адаптеров или датасетов.
             </div>
 
             <div class="items-list" ~if="hasAnyExportItem">
@@ -501,7 +501,7 @@ ODA({
                 <button type="button" class="btn primary" :disabled="importCopyCount === 0"
                     @tap="startImportDisk()">
                     <oda-icon icon="carbon:download" icon-size="15"></oda-icon>
-                    <span>Загрузить в /MODELS/Local</span>
+                    <span>Загрузить в /MODULES/Модели/Local</span>
                 </button>
             </div>
         </div>
@@ -511,7 +511,7 @@ ODA({
     <div ~if="mode === 'import' && transport === 'tar'" class="card">
         <div class="sec-title">Загрузить модели из архива .tar</div>
         <div style="font-size:12.5px;opacity:0.85;">
-            Выберите ранее выгруженный файл <code>.tar</code> — сервер распакует его потоком с проверкой манифеста и автоматически зарегистрирует модели в <code>/MODELS/Local</code>.
+            Выберите ранее выгруженный файл <code>.tar</code> — сервер распакует его потоком с проверкой манифеста и автоматически зарегистрирует модели в <code>/MODULES/Модели/Local</code>.
         </div>
         <div class="row">
             <input id="tarFileInput" type="file" accept=".tar,application/x-tar" @change="onTarFilePicked($event)">
@@ -523,7 +523,7 @@ ODA({
         <div class="row" style="justify-content:flex-end;">
             <button type="button" class="btn primary" :disabled="!tarFile || tarUploading" @tap="uploadTar()">
                 <oda-icon icon="carbon:upload" icon-size="15"></oda-icon>
-                <span>Загрузить .tar в /MODELS/Local</span>
+                <span>Загрузить .tar в /MODULES/Модели/Local</span>
             </button>
         </div>
     </div>
@@ -866,7 +866,7 @@ ODA({
         params.set('adapterIds', this.selectedExportAdapters.join(','));
         params.set('datasetIds', this.selectedExportDatasets.join(','));
         params.set('includeRuntime', String(Boolean(this.exportIncludeRuntime)));
-        const base = encodeURI(this.$item.short || '/MODELS/Local');
+        const base = encodeURI(this.$item.short || '/MODULES/Модели/Local');
         const link = document.createElement('a');
         link.href = `${base}?trainer_transfer_export_tar&${params.toString()}`;
         link.download = 'work-local-models.tar';
@@ -889,7 +889,7 @@ ODA({
         this.tarUploadProgress = 0;
 
         try {
-            const url = encodeURI(this.$item.short || '/MODELS/Local')
+            const url = encodeURI(this.$item.short || '/MODULES/Модели/Local')
                 + `?trainer_transfer_import_tar&overwrite=${this.importOverwrite ? 'true' : 'false'}`;
             const result = await new Promise((resolve, reject) => {
                 const xhr = new XMLHttpRequest();
@@ -927,11 +927,11 @@ ODA({
 });
 
 /**
- * Открыть единый системный диалог выгрузки и загрузки локальных моделей (/MODELS/Local).
+ * Открыть единый системный диалог выгрузки и загрузки локальных моделей (/MODULES/Модели/Local).
  */
 export async function openLocalModelsTransferDialog($item, { mode = 'export', onComplete = null } = {}) {
     await customElements.whenDefined('item-local-models-transfer');
-    const targetItem = $item || await WORK.get_item('/MODELS/Local');
+    const targetItem = $item || await WORK.get_item('/MODULES/Модели/Local');
     const el = ODA.createElement('item-local-models-transfer', {
         $item: targetItem,
         mode,
@@ -941,7 +941,7 @@ export async function openLocalModelsTransferDialog($item, { mode = 'export', on
         await WORK.showDialog(el, {
             allowClose: true,
             width: 820,
-            TITLE: { label: 'Выгрузка и загрузка моделей (/MODELS/Local)', icon: 'carbon:usb' },
+            TITLE: { label: 'Выгрузка и загрузка моделей (/MODULES/Модели/Local)', icon: 'carbon:usb' },
             OK: null,
             CANCEL: { label: 'Закрыть', icon: 'icons:close', colorMode: 'info' },
         });

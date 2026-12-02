@@ -1,6 +1,6 @@
 /**
  * Утилиты создания классов, разбор объявлений дочерних типов и цепочек типов в ветках `$folder`,
- * и развёртывание каркаса модулей (scaffoldModuleTreeSync) внутри организаций ($organization) и проектов ($project).
+ * и развёртывание каркаса модулей (scaffoldModuleTreeSync) внутри организаций ($project) и проектов ($project).
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -195,7 +195,7 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir, ancestorBase 
     return created;
 }
 
-/** Гарантировать наличие домена MODULES/$domain внутри организации ($organization). */
+/** Гарантировать наличие домена MODULES/$domain внутри организации ($project). */
 export function ensureBaseModulesDomainSync(baseDir) {
     if (!baseDir)
         return;

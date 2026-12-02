@@ -2,17 +2,17 @@
 // Формат: #ctx=<short>#ctx=<short> (цепочка от оболочки к вложенной точке)
 
 /** Типы узлов оргструктуры, у которых есть сайт и которые видны в навигации. */
-export const STRUCTURE_TYPES = Object.freeze(['$structure', '$organization']);
+export const STRUCTURE_TYPES = Object.freeze(['$structure', '$project']);
 
 /**
  * Вид узла структуры по типу: 'org' — организация, 'unit' — подразделение,
  * '' — не узел структуры (данные, кабинеты).
- * @param {string} type Тип элемента ($organization, $structure, …)
+ * @param {string} type Тип элемента ($project, $structure, …)
  * @returns {string}
  */
 export function structureKind(type) {
     switch (type) {
-        case '$organization': return 'org';
+        case '$project': return 'org';
         case '$structure': return 'unit';
         default: return '';
     }

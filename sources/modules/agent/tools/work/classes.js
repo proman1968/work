@@ -22,7 +22,7 @@ import {
 } from './common.js';
 
 const ROOT_PROTECTED_CLASSES = new Set([
-    '/', '/$server', '/$server/$folder', '/ORGANIZATIONS', '/PROJECTS', '/MODULES', '/USERS', '/MODELS', '/NODES', '/DATA',
+    '/', '/$server', '/$server/$folder', '/PROJECTS', '/MODULES', '/USERS', '/MODULES/Модели', '/NODES', '/DATA',
 ]);
 
 function isSystemTypifierPath(normPath) {
@@ -44,7 +44,7 @@ function assertClassScope(targetPath, ctx, actionLabel) {
     if (cone && (norm === '/MODULES' || norm.startsWith('/MODULES/'))) {
         throw new Error(
             `${actionLabel}: из контекста организации «${cone[1]}» запрещено менять общий шаблон ${norm}. `
-            + `Вноси правки в локальный слой /ORGANIZATIONS/${cone[1]}/MODULES/... или предложи изменение общего модуля в плане для запуска на уровне /MODULES`
+            + `Вноси правки в локальный слой /PROJECTS/${cone[1]}/MODULES/... или предложи изменение общего модуля в плане для запуска на уровне /MODULES`
         );
     }
     return norm;
@@ -262,7 +262,7 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
                 treeIssues.push(`${cls.path}: несколько метапапок (${dirs.join(', ')})`);
         }
 
-        // Проверка #security.ROLES на $structure / $organization
+        // Проверка #security.ROLES на $structure / $project
         const sec = cls.DATA?.['#security'];
         if (sec && Array.isArray(sec.ROLES)) {
             const roleIds = new Set();
@@ -283,16 +283,32 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
                         roleIssues.push(`${cls.path}: битая ссылка LINKS в рабочем месте «${rid || r?.label}» → ${lp}`);
                 }
             }
-            if ((cls.type === '$structure' || cls.type === '$organization') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
-                // Проверяем наличие BOSS выше не обязательно ошибка, но полезно отметить, если у $organization нет BOSS
-                if (cls.type === '$organization')
-                    roleIssues.push(`${cls.path}: у организации ($organization) не назначен руководитель (BOSS)`);
+            if ((cls.type === '$structure' || cls.type === '$project') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
+                // Проверяем наличие BOSS выше не обязательно ошибка, но полезно отметить, если у $project нет BOSS
+                if (cls.type === '$project')
+                    roleIssues.push(`${cls.path}: у организации ($project) не назначен руководитель (BOSS)`);
             }
         }
 
         const children = [];
         if (depth < maxDepth) {
-            const kids = (await cls.items).filter(x => x instanceof FS.$class);
+            const rawKids = (await cls.items) || [];
+            const collectClassKids = async (list, d) => {
+                const res = [];
+                for (const x of list) {
+                    if (!x || x.id?.[0] === '$' || x.id?.[0] === '#' || x.id?.[0] === '.')
+                        continue;
+                    if (x instanceof FS.$class) {
+                        res.push(x);
+                    }
+                    else if (x.type === '$folder' && d < maxDepth) {
+                        const sub = await Promise.resolve(x.items).catch(() => []) || [];
+                        res.push(...await collectClassKids(sub, d + 1));
+                    }
+                }
+                return res;
+            };
+            const kids = await collectClassKids(rawKids, depth);
             for (const kid of kids) {
                 if (allowed.length && !allowed.includes(kid.type))
                     treeIssues.push(`${kid.path}: тип ${kid.type} не входит в allowed_child_types родителя ${cls.path} (${cls.type}: ${allowed.join(', ')})`);

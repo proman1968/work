@@ -72,7 +72,7 @@ export * as voice from './voice.js';
 export { resetServiceRegistry } from './tools/services.js';
 
 /** Запасная модель, если ни один слой ai/config.js её не задал. */
-export const DEFAULT_MODEL = '/MODELS/odant/Qwen3.8 27b';
+export const DEFAULT_MODEL = '/MODULES/Модели/odant/Qwen3.8 27b';
 
 /** Инструменты, которых у субагентов нет: диалог с человеком, план, перенос, настройки подключений, плагинов и расписаний. */
 const SUBAGENT_DENY = new Set(['ask_user', 'move_task', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push', 'plugin']);
@@ -263,9 +263,9 @@ export async function llmWithFallback(primaryPath, fallbackPaths = []) {
     };
     return adapter;
 }
-/** Первая доступная чат-модель в /MODELS (активная приоритетно), когда дефолтная модель отсутствует. */
+/** Первая доступная чат-модель в /MODULES/Модели (активная приоритетно), когда дефолтная модель отсутствует. */
 async function findFirstAvailableChatModel() {
-    const root = await WORK.get_item('/MODELS').catch(() => null);
+    const root = await WORK.get_item('/MODULES/Модели').catch(() => null);
     let firstAny = '';
     for (const provider of (await root?.items) || []) {
         for (const m of (await provider.items) || []) {
@@ -281,9 +281,9 @@ async function findFirstAvailableChatModel() {
     }
     return firstAny;
 }
-/** Найти активную локальную модель в /MODELS/Local по capabilities (или id). */
+/** Найти активную локальную модель в /MODULES/Модели/Local по capabilities (или id). */
 async function findActiveLocalModel({ caps = [], ids = [], method = '' } = {}) {
-    const local = await WORK.get_item('/MODELS/Local').catch(() => null);
+    const local = await WORK.get_item('/MODULES/Модели/Local').catch(() => null);
     const items = (await local?.items) || [];
     const wantCaps = new Set(caps.map(s => String(s).toLowerCase()));
     const wantIds = new Set(ids.map(s => String(s).toLowerCase()));
@@ -318,7 +318,7 @@ async function findImageModel(config) {
     const localImg = await findActiveLocalModel({ caps: ['image'], ids: ['Z-Image-Turbo', 'Flux2-Klein-NPU'], method: 'generateImage' });
     if (localImg)
         return localImg;
-    const root = await WORK.get_item('/MODELS').catch(() => null);
+    const root = await WORK.get_item('/MODULES/Модели').catch(() => null);
     for (const provider of (await root?.items) || []) {
         for (const m of (await provider.items) || []) {
             await m.init;
@@ -649,7 +649,7 @@ async function placeBlock(place, session, location, contextPath) {
             const orgName = cone?.[1] || '';
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник подразделения «${label}»${orgName ? ` (организация «${orgName}»)` : ''}, путь ${place.path}. Отвечай и действуй от первого лица этого подразделения.`);
         }
-        else if (pt === '$organization') {
+        else if (pt === '$project') {
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник организации «${label}» (${place.path}). Отвечай и действуй от первого лица этой организации.`);
         }
         else if (pt === '$project') {
@@ -667,8 +667,8 @@ async function placeBlock(place, session, location, contextPath) {
         if (cone) {
             const scopeDesc = cone.length > 2
                 ? `подразделение «/${cone.join('/')}» организации «${cone[1]}»`
-                : `организация «${cone[1]}» (/ORGANIZATIONS/${cone[1]})`;
-            lines.push(`- Границы контекста: ${scopeDesc}. Движение разрешено только «вниз» (дочерние элементы точки) или «вверх» (учётные модули своей организации /ORGANIZATIONS/${cone[1]}/MODULES и общие данные уровня WORK). Выход «влево-вправо» в другие организации или соседние подразделения запрещён; если данных в этом контексте нет — сообщи, что в данной организации/подразделении их нет.`);
+                : `организация «${cone[1]}» (/PROJECTS/${cone[1]})`;
+            lines.push(`- Границы контекста: ${scopeDesc}. Движение разрешено только «вниз» (дочерние элементы точки) или «вверх» (учётные модули своей организации /PROJECTS/${cone[1]}/MODULES и общие данные уровня WORK). Выход «влево-вправо» в другие организации или соседние подразделения запрещён; если данных в этом контексте нет — сообщи, что в данной организации/подразделении их нет.`);
         }
         if ((place.path || '/') !== '/') {
             lines.push('- Перенос задачи: если запрос требует системных действий (ОС, процессы, сеть, ядро WORK, /$server, /MODULES, /USERS, /NODES) или работы в другом подразделении/организации — не выполняй его здесь, вызови `move_task` (для системных — в `/`, для другого узла — в его путь), чтобы перенести задачу с разрешения пользователя и продолжить там.');

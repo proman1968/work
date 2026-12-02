@@ -50,9 +50,9 @@ describe('Перенос/ответвление задач и границы к�
 
         writeFileSyncMk(path.join(root, 'USERS/BOSS000000000001/$user/class.js'), `export default { label: 'Супер Босс' }`);
         writeFileSyncMk(path.join(root, 'USERS/USER000000000001/$user/class.js'), `export default { label: 'Бухгалтер' }`);
-        writeFileSyncMk(path.join(root, 'MODELS/test/mock/$ai/class.js'), `export default { label: 'Mock AI', capabilities: ['chat'] }`);
+        writeFileSyncMk(path.join(root, 'MODULES/Модели/test/mock/$ai/class.js'), `export default { label: 'Mock AI', capabilities: ['chat'] }`);
 
-        orgDir = path.join(root, 'ORGANIZATIONS/Маслоторг');
+        orgDir = path.join(root, 'PROJECTS/Маслоторг');
         accDir = path.join(orgDir, 'Бухгалтерия');
         whDir = path.join(orgDir, 'Склад');
         writeFileSyncMk(path.join(orgDir, '$base/class.js'), `export default { label: 'ООО Маслоторг', '#security': { BOSS: ['BOSS000000000001'], USER: ['USER000000000001'] } }`);
@@ -68,7 +68,7 @@ describe('Перенос/ответвление задач и границы к�
 
     after(async () => {
         setAdminCheck(null);
-        await closeBaseDb('/ORGANIZATIONS/Маслоторг').catch(() => {});
+        await closeBaseDb('/PROJECTS/Маслоторг').catch(() => {});
         await closeBaseDb('').catch(() => {});
         process.chdir(prevCwd);
         for (let i = 0; i < 30; i++) {
@@ -78,7 +78,7 @@ describe('Перенос/ответвление задач и границы к�
     });
 
     it('classifyOutOfScope и checkOutOfScopeForMove: системные, глобальные и кросс-узловые вызовы', async () => {
-        const acc = await WORK.get_item('/ORGANIZATIONS/Маслоторг/Бухгалтерия');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const bossSession = { uid: 'BOSS000000000001' };
         const userSession = { uid: 'USER000000000001' };
 
@@ -98,7 +98,7 @@ describe('Перенос/ответвление задач и границы к�
         assert.equal(sysDenied.allowed, false);
 
         // Чтение вверх своей организации и общих модулей разрешено на месте
-        const readUpOrg = await classifyOutOfScope({ name: 'read', readonly: true }, { path: '/ORGANIZATIONS/Маслоторг/MODULES/Учёт' }, { place: acc, session: userSession });
+        const readUpOrg = await classifyOutOfScope({ name: 'read', readonly: true }, { path: '/PROJECTS/Маслоторг/MODULES/Учёт' }, { place: acc, session: userSession });
         assert.equal(readUpOrg, null);
         const readUpGlobal = await classifyOutOfScope({ name: 'ls', readonly: true }, { path: '/MODULES' }, { place: acc, session: userSession });
         assert.equal(readUpGlobal, null);
@@ -110,10 +110,10 @@ describe('Перенос/ответвление задач и границы к�
         assert.equal(writeMod.targetPath, '/');
 
         // Обращение к соседнему подразделению Склад -> Склад
-        const crossWh = await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/ORGANIZATIONS/Маслоторг/Склад' }, { place: acc, session: bossSession });
-        assert.equal(crossWh.targetPath, '/ORGANIZATIONS/Маслоторг/Склад');
+        const crossWh = await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/PROJECTS/Маслоторг/Склад' }, { place: acc, session: bossSession });
+        assert.equal(crossWh.targetPath, '/PROJECTS/Маслоторг/Склад');
         assert.equal(crossWh.allowed, true);
-        const crossWhDenied = await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/ORGANIZATIONS/Маслоторг/Склад' }, { place: acc, session: userSession });
+        const crossWhDenied = await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/PROJECTS/Маслоторг/Склад' }, { place: acc, session: userSession });
         assert.equal(crossWhDenied.allowed, false);
 
         // Обращение к узлу сети /NODES/node2 -> /NODES/node2
@@ -123,7 +123,7 @@ describe('Перенос/ответвление задач и границы к�
     });
 
     it('runLoop: перехватывает системный инструмент в Бухгалтерии, при отказе не выполняет и оставляет на месте', async () => {
-        const acc = await WORK.get_item('/ORGANIZATIONS/Маслоторг/Бухгалтерия');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const bossSession = { uid: 'BOSS000000000001' };
         let shellRan = false;
         const tools = [{
@@ -175,7 +175,7 @@ describe('Перенос/ответвление задач и границы к�
     });
 
     it('runLoop: субагент и автономный запуск без host.wait получают строгий отказ без переноса', async () => {
-        const acc = await WORK.get_item('/ORGANIZATIONS/Маслоторг/Бухгалтерия');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const bossSession = { uid: 'BOSS000000000001' };
         let shellRan = false;
         const tools = [{
@@ -230,7 +230,7 @@ describe('Перенос/ответвление задач и границы к�
     });
 
     it('approve(move) переносит задачу 1-го шага (move) в WORK, удаляя из Бухгалтерии логи и chat_messages', async () => {
-        const acc = await WORK.get_item('/ORGANIZATIONS/Маслоторг/Бухгалтерия');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const uid = 'BOSS000000000001';
         const session = { uid, send() {} };
 
@@ -306,7 +306,7 @@ describe('Перенос/ответвление задач и границы к�
     });
 
     it('approve(move) на 2-м+ шаге (fork) сохраняет исходную задачу в Бухгалтерии и создаёт новую в WORK', async () => {
-        const acc = await WORK.get_item('/ORGANIZATIONS/Маслоторг/Бухгалтерия');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const uid = 'BOSS000000000001';
         const session = { uid, send() {} };
 
@@ -383,7 +383,7 @@ describe('Перенос/ответвление задач и границы к�
         const moveTool = metaTools.find(t => t.name === 'move_task');
         assert.ok(moveTool);
 
-        const acc = await WORK.get_item('/ORGANIZATIONS/Маслоторг/Бухгалтерия');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         // Пользователь без прав BOSS на WORK -> отказ без host.wait
         let waitCalled = false;
         const noAccessRes = await moveTool.run(
@@ -433,7 +433,7 @@ describe('Перенос/ответвление задач и границы к�
         assert.ok(!chatItemSrc.includes('default="bootstrap:robot"'), 'статический default="bootstrap:robot" не должен перекрывать аватар пользователя');
         assert.ok(chatItemSrc.includes(':default="isAgentSender ? \'bootstrap:robot\' : \'\'"'));
 
-        const chatSrc = fs.readFileSync(path.join(prevCwd, '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat.js'), 'utf-8');
+        const chatSrc = fs.readFileSync(path.join(prevCwd, '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js'), 'utf-8');
         assert.ok(chatSrc.includes('hasVisibleRowPayload'), 'пустые записи логов должны отфильтровываться');
         assert.ok(chatSrc.includes('work-task-moved') && chatSrc.includes('openMovedTask'));
     });

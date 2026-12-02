@@ -1,5 +1,5 @@
 /**
- * Перенос локальных моделей ИИ (`/MODELS/Local`):
+ * Перенос локальных моделей ИИ (`/MODULES/Модели/Local`):
  *  - обзор дисков, флешек и папок сервера со свободным местом;
  *  - выгрузка установленных моделей, адаптеров (`#adapters`), датасетов (`#datasets`) и рантайма (`#runtime`)
  *    в папку на диске/флешке с манифестом `work-models-manifest.json` и контрольными суммами SHA-256;
@@ -821,7 +821,7 @@ async function ensureImportedModelNode(rootDir, modelId) {
             const classJs = `/**\n * Локальная модель ИИ: ${meta.label || modelId}\n */\nexport default ${JSON.stringify(meta, null, 4)};\n`;
             await fsp.writeFile(aiClassFile, classJs, 'utf-8');
         }
-        return { modelPath: `/MODELS/Local/${modelId}`, meta };
+        return { modelPath: `/MODULES/Модели/Local/${modelId}`, meta };
     }
 
     let primaryFile = '';
@@ -850,8 +850,8 @@ async function ensureImportedModelNode(rootDir, modelId) {
 
 function resetModelsTreeCache() {
     try {
-        globalThis.WORK?.get_item?.('/MODELS/Local')?.then?.(n => n?.reset?.());
-        globalThis.WORK?.get_item?.('/MODELS')?.then?.(n => n?.reset?.());
+        globalThis.WORK?.get_item?.('/MODULES/Модели/Local')?.then?.(n => n?.reset?.());
+        globalThis.WORK?.get_item?.('/MODULES/Модели')?.then?.(n => n?.reset?.());
     }
     catch { /* ignore */ }
 }
@@ -1068,7 +1068,7 @@ async function moveDirReplace(srcDir, destDir) {
 }
 
 /**
- * Запустить фоновую загрузку моделей с диска/флешки в `/MODELS/Local` с проверкой целостности.
+ * Запустить фоновую загрузку моделей с диска/флешки в `/MODULES/Модели/Local` с проверкой целостности.
  */
 export async function startImportFromDisk({
     rootDir = process.cwd(),
@@ -1081,7 +1081,7 @@ export async function startImportFromDisk({
     waitForCompletion = false,
 } = {}) {
     const srcInfo = await inspectTransferSource(sourceDir, rootDir);
-    const localRoot = path.join(rootDir, 'MODELS', 'Local');
+    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     await fsp.mkdir(localRoot, { recursive: true });
 
     const wantedModels = Array.isArray(modelIds) ? new Set(modelIds) : null;
@@ -1111,7 +1111,7 @@ export async function startImportFromDisk({
 
     const sf = await getStatFs(localRoot);
     if (sf.freeBytes > 0 && totalBytes > 0 && sf.freeBytes < totalBytes + FREE_SPACE_RESERVE_BYTES) {
-        throw new Error(`Недостаточно места на диске для /MODELS/Local: требуется ~${formatGb(totalBytes)} ГБ, свободно ${sf.freeGb} ГБ`);
+        throw new Error(`Недостаточно места на диске для /MODULES/Модели/Local: требуется ~${formatGb(totalBytes)} ГБ, свободно ${sf.freeGb} ГБ`);
     }
 
     const jobId = 'imp_' + crypto.randomUUID().slice(0, 8);
@@ -1402,7 +1402,7 @@ export async function importTarFromStream({
     if (!readable)
         throw new Error('Отсутствует входной поток .tar');
 
-    const localRoot = path.join(rootDir, 'MODELS', 'Local');
+    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     await fsp.mkdir(localRoot, { recursive: true });
 
     const jobId = 'tar_imp_' + crypto.randomUUID().slice(0, 8);

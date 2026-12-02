@@ -1,11 +1,11 @@
-# Подразделение ($structure) и Организация ($organization)
+# Подразделение ($structure) и Организация ($project)
 
-Узел организационной структуры WORK: организация (`$organization` в `/ORGANIZATIONS/<Орг>`) или её подразделение / отдел (`$structure`).
+Узел организационной структуры WORK: организация (`$project` в `/PROJECTS/<Орг>`) или её подразделение / отдел (`$structure`).
 
 ## Ключевые правила устройства
 
 1. **Подразделения (`$structure`) vs Рабочие места (`#security.ROLES`):**
-   - **Подразделение (отдел, департамент, лаборатория)** — это класс типа `$structure` внутри организации (`$organization`) или крупного подразделения. Создаётся через `create_class` с `type: "$structure"`, латинским `id` в `snake_case` (например `finances`, `sales`, `ai_research`), русским `label` и **обязательной подходящей по смыслу иконкой `icon`** (например `carbon:machine-learning-model`, `carbon:chemistry`, `icons:account-balance`, `icons:shopping-cart`, `icons:store`, `icons:assignment-ind`, `lineawesome:shuttle-van-solid`, `icons:code`).
+   - **Подразделение (отдел, департамент, лаборатория)** — это класс типа `$structure` внутри организации (`$project`) или крупного подразделения. Создаётся через `create_class` с `type: "$structure"`, латинским `id` в `snake_case` (например `finances`, `sales`, `ai_research`), русским `label` и **обязательной подходящей по смыслу иконкой `icon`** (например `carbon:machine-learning-model`, `carbon:chemistry`, `icons:account-balance`, `icons:shopping-cart`, `icons:store`, `icons:assignment-ind`, `lineawesome:shuttle-van-solid`, `icons:code`).
    - **Рабочее место (должность, например «Главный бухгалтер», «Менеджер по продажам», «Исследователь»)** — это **НЕ дочерний класс `$structure`**, а запись в массиве `"#security".ROLES` внутри `class.js` своего подразделения:
      ```js
      export default {
@@ -18,7 +18,7 @@
                  label: 'Исследователь',
                  USERS: [],
                  LINKS: [
-                     { id: '/ORGANIZATIONS/<Орг>/MODULES/Register/CATALOGS', access: 'read' }
+                     { id: '/PROJECTS/<Орг>/MODULES/Register/CATALOGS', access: 'read' }
                  ],
                  ROLES: [] // подчинённые рабочие места (если есть)
              }]

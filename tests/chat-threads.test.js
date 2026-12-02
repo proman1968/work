@@ -37,7 +37,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write('$server/$folder/$file/$txt/class.js', `export default {}`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$organization/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
 
         write('USERS/$users/class.js', `export default { label: 'Люди' }`);
@@ -47,12 +47,12 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write(`USERS/${CLIENT_UID}/$user/class.js`, `export default { label: 'Клиент ООО' }`);
         write(`USERS/${OUTSIDER_UID}/$user/class.js`, `export default { label: 'Чужой' }`);
 
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$organization' }`);
+        write('PROJECTS/$domain/class.js', `export default { label: 'Организации', archiveType: '$project' }`);
         write('PROJECTS/$domain/class.js', `export default { label: 'Проекты', archiveType: '$project' }`);
         write('NODES/$node/class.js', `export default { label: 'Сеть' }`);
         write('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        write('ORGANIZATIONS/OrgOne/$organization/class.js', `export default { label: 'Орг Один', '#security': { BOSS: ['${BOSS_UID}'] } }`);
-        write('ORGANIZATIONS/OrgOne/sales/$structure/class.js', `export default {
+        write('PROJECTS/OrgOne/$project/class.js', `export default { label: 'Орг Один', '#security': { BOSS: ['${BOSS_UID}'] } }`);
+        write('PROJECTS/OrgOne/sales/$structure/class.js', `export default {
             label: 'Продажи',
             '#security': {
                 ROLES: [
@@ -61,8 +61,8 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
                 ]
             }
         }`);
-        write('ORGANIZATIONS/OrgOne/sales/$structure/offer.txt', 'Коммерческое предложение для пересылки');
-        write('ORGANIZATIONS/OrgTwo/$organization/class.js', `export default { label: 'Орг Два', '#security': { USER: ['${OUTSIDER_UID}'] } }`);
+        write('PROJECTS/OrgOne/sales/$structure/offer.txt', 'Коммерческое предложение для пересылки');
+        write('PROJECTS/OrgTwo/$project/class.js', `export default { label: 'Орг Два', '#security': { USER: ['${OUTSIDER_UID}'] } }`);
 
         prevCwd = process.cwd();
         prevWork = globalThis.WORK;
@@ -77,8 +77,8 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
     after(async () => {
         try { closeIndexDb?.(); } catch {}
         await closeBaseDb('').catch(() => {});
-        await closeBaseDb('/ORGANIZATIONS/OrgOne').catch(() => {});
-        await closeBaseDb('/ORGANIZATIONS/OrgTwo').catch(() => {});
+        await closeBaseDb('/PROJECTS/OrgOne').catch(() => {});
+        await closeBaseDb('/PROJECTS/OrgTwo').catch(() => {});
         process.chdir(prevCwd);
         globalThis.WORK = prevWork;
         if (prevDev !== undefined)
@@ -100,7 +100,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
     });
 
     it('персональные twin-диалоги с Агентом подразделения изолированы друг от друга, но видны BOSS в режиме audit', async () => {
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         const t1 = await sales.chat_thread_open(as(USER1_UID));
         const t2 = await sales.chat_thread_open(as(USER2_UID));
         const tClient = await sales.chat_thread_open(as(CLIENT_UID));
@@ -152,12 +152,12 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
             ...as(USER1_UID),
             threadId: dm.id,
             message: 'Посмотри КП',
-            attachments: [{ path: '/ORGANIZATIONS/OrgOne/sales/$structure/offer.txt', name: 'offer.txt' }],
+            attachments: [{ path: '/PROJECTS/OrgOne/sales/$structure/offer.txt', name: 'offer.txt' }],
         });
         assert.equal(sent.attachments.length, 1);
 
         // Вложение в DM открывает доступ к конкретному файлу через REFS
-        assert.equal(await REFS.visible(USER2_UID, '/ORGANIZATIONS/OrgOne/sales/$structure/offer.txt'), true);
+        assert.equal(await REFS.visible(USER2_UID, '/PROJECTS/OrgOne/sales/$structure/offer.txt'), true);
 
         // Непрочитанное у Петра = 1, после mark_read = 0
         const unreadBefore = await WORK.chat_unread_summary(as(USER2_UID));
@@ -169,15 +169,15 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         assert.equal(unreadAfter.total, 0);
 
         // Twin-сообщение от имени $twin в подразделении OrgOne/sales попадает в глобальный WORK.chat_unread_summary и обнуляется markRead
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         await sales.chat_send({ uid: USER1_UID, asTwin: true, message: 'Уведомление отдела продаж' });
         const twinUnreadBefore = await WORK.chat_unread_summary(as(USER1_UID));
-        assert.equal(twinUnreadBefore.byNode['/ORGANIZATIONS/OrgOne/sales'], 1);
-        const markRes = await sales.chat_mark_read({ ...as(USER1_UID), threadId: `twin:/ORGANIZATIONS/OrgOne/sales:${USER1_UID}` });
+        assert.equal(twinUnreadBefore.byNode['/PROJECTS/OrgOne/sales'], 1);
+        const markRes = await sales.chat_mark_read({ ...as(USER1_UID), threadId: `twin:/PROJECTS/OrgOne/sales:${USER1_UID}` });
         assert.equal(markRes.kind, 'twin');
-        assert.equal(markRes.nodePath, '/ORGANIZATIONS/OrgOne/sales');
+        assert.equal(markRes.nodePath, '/PROJECTS/OrgOne/sales');
         const twinUnreadAfter = await WORK.chat_unread_summary(as(USER1_UID));
-        assert.equal(twinUnreadAfter.byNode['/ORGANIZATIONS/OrgOne/sales'] || 0, 0);
+        assert.equal(twinUnreadAfter.byNode['/PROJECTS/OrgOne/sales'] || 0, 0);
 
         // Личная переписка людей приватна даже от BOSS организации
         await assert.rejects(
@@ -211,7 +211,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
 
         const rootInfo = await WORK.info({ deep: 1 });
         const ids = (rootInfo?.items || []).map(it => it.id);
-        assert.ok(ids.indexOf('ORGANIZATIONS') >= 0 && ids.indexOf('PROJECTS') > ids.indexOf('ORGANIZATIONS'));
+        assert.ok(ids.indexOf('PROJECTS') >= 0);
         assert.equal(ids.indexOf('USERS'), ids.indexOf('PROJECTS') + 1, 'USERS идёт сразу после PROJECTS');
         assert.equal(ids.indexOf('NODES'), ids.indexOf('USERS') + 1, 'NODES (Сеть) идёт сразу под USERS');
         assert.ok(ids.indexOf('MODULES') > ids.indexOf('NODES'));

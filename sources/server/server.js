@@ -377,6 +377,8 @@ export class $server extends $class {
      * субъект сессии + новый ssid (старый, известный до входа, больше не действует).
      */
     static signIn(session, $user) {
+        if ($user && typeof $user._ownUserEnabledSync === 'function' && !$user._ownUserEnabledSync())
+            throw new Error('Учётная запись отключена администратором');
         const old = session.ssid;
         const id = this.newSessionId();
         if (old && this.sessions[old] === session)

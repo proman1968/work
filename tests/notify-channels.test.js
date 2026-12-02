@@ -1,7 +1,7 @@
 /**
  * Тесты каналов уведомлений в мессенджеры Telegram и MAX (`sources/modules/notify/`):
  *  - адаптеры Telegram Bot API и MAX Bot API (getMe, sendMessage, getUpdates);
- *  - привязка ботов к точкам $structure / $organization / $server с шифрованием secret-box и наследованием вверх;
+ *  - привязка ботов к точкам $structure / $project / $server с шифрованием secret-box и наследованием вверх;
  *  - одноразовые коды привязки личных чатов пользователей и групповых чатов подразделений (/start <CODE>);
  *  - формальное членство пользователей в подразделении через #security (BOSS, ADMIN, USER, ROLES);
  *  - персональная (notifyPersonal) и общая по подразделению (notifyDepartment) доставка + расписания (every: 15).
@@ -51,14 +51,14 @@ describe('Каналы уведомлений Telegram / MAX и привязка
 
         // Структура организации и подразделений с #security (BOSS, ADMIN, USER, ROLES)
         writeJsonOrJs('$server/class.js', 'export default { isSystem: true };\n');
-        writeJsonOrJs('ORGANIZATIONS/Маслоторг/$organization/class.js', `export default {
+        writeJsonOrJs('PROJECTS/Маслоторг/$project/class.js', `export default {
     label: "Маслоторг",
     "#security": {
         "ADMIN": ["U_ADMIN"],
         "BOSS": ["U_ORG_BOSS"]
     }
 };\n`);
-        writeJsonOrJs('ORGANIZATIONS/Маслоторг/sales/$structure/class.js', `export default {
+        writeJsonOrJs('PROJECTS/Маслоторг/sales/$structure/class.js', `export default {
     label: "Отдел продаж",
     "#security": {
         "BOSS": ["U_SALES_BOSS"],
@@ -73,7 +73,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         ]
     }
 };\n`);
-        writeJsonOrJs('ORGANIZATIONS/Маслоторг/sales/south/$structure/class.js', `export default {
+        writeJsonOrJs('PROJECTS/Маслоторг/sales/south/$structure/class.js', `export default {
     label: "Южный филиал",
     "#security": {
         "USER": ["U_SOUTH"]
@@ -149,7 +149,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         }
     });
 
-    it('привязка ботов к точкам $structure / $organization / $server и наследование от вышестоящей точки', async () => {
+    it('привязка ботов к точкам $structure / $project / $server и наследование от вышестоящей точки', async () => {
         // 1. На корневом сервере задаём резервный бот
         await savePointConfig('/', {
             bot: {
@@ -167,13 +167,13 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         assert.equal(rawDisk.v, 2, 'конфиг бота должен шифроваться через secret-box');
 
         // 2. Пока у организации и подразделений нет своих ботов — они наследуют серверного бота
-        const salesInheritedFromServer = await resolveBotForPoint('/ORGANIZATIONS/Маслоторг/sales');
+        const salesInheritedFromServer = await resolveBotForPoint('/PROJECTS/Маслоторг/sales');
         assert.equal(salesInheritedFromServer.bot.id, 'bot_server');
         assert.equal(salesInheritedFromServer.inherited, true);
         assert.equal(salesInheritedFromServer.sourcePath, '/');
 
-        // 3. Привязываем бот к организации $organization «Маслоторг»
-        await savePointConfig('/ORGANIZATIONS/Маслоторг', {
+        // 3. Привязываем бот к организации $project «Маслоторг»
+        await savePointConfig('/PROJECTS/Маслоторг', {
             bot: {
                 id: 'bot_maslotorg',
                 kind: 'telegram',
@@ -185,18 +185,18 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         });
 
         // Подразделение sales и его дочерний филиал south автоматически наследуют бот Маслоторга
-        const salesRes = await resolveBotForPoint('/ORGANIZATIONS/Маслоторг/sales');
+        const salesRes = await resolveBotForPoint('/PROJECTS/Маслоторг/sales');
         assert.equal(salesRes.bot.id, 'bot_maslotorg');
         assert.equal(salesRes.inherited, true);
-        assert.equal(salesRes.sourcePath, '/ORGANIZATIONS/Маслоторг');
+        assert.equal(salesRes.sourcePath, '/PROJECTS/Маслоторг');
 
-        const southRes1 = await resolveBotForPoint('/ORGANIZATIONS/Маслоторг/sales/south');
+        const southRes1 = await resolveBotForPoint('/PROJECTS/Маслоторг/sales/south');
         assert.equal(southRes1.bot.id, 'bot_maslotorg');
         assert.equal(southRes1.inherited, true);
-        assert.equal(southRes1.sourcePath, '/ORGANIZATIONS/Маслоторг');
+        assert.equal(southRes1.sourcePath, '/PROJECTS/Маслоторг');
 
         // 4. Привязываем к дочернему подразделению south собственный бот MAX
-        await savePointConfig('/ORGANIZATIONS/Маслоторг/sales/south', {
+        await savePointConfig('/PROJECTS/Маслоторг/sales/south', {
             bot: {
                 id: 'bot_south_max',
                 kind: 'max',
@@ -208,7 +208,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         });
 
         // Обновление метаданных с маскированным токеном не затирает реальный токен
-        await savePointConfig('/ORGANIZATIONS/Маслоторг/sales/south', {
+        await savePointConfig('/PROJECTS/Маслоторг/sales/south', {
             bot: {
                 id: 'bot_south_max',
                 kind: 'max',
@@ -218,24 +218,24 @@ describe('Каналы уведомлений Telegram / MAX и привязка
                 enabled: true,
             },
         });
-        const southCfg = await readPointConfig('/ORGANIZATIONS/Маслоторг/sales/south');
+        const southCfg = await readPointConfig('/PROJECTS/Маслоторг/sales/south');
         assert.equal(southCfg.bot.token, '333333:SOUTH_MAX_TOKEN');
         assert.equal(southCfg.bot.label, 'MAX Юг (обновлён)');
 
-        const southRes2 = await resolveBotForPoint('/ORGANIZATIONS/Маслоторг/sales/south');
+        const southRes2 = await resolveBotForPoint('/PROJECTS/Маслоторг/sales/south');
         assert.equal(southRes2.bot.id, 'bot_south_max');
         assert.equal(southRes2.inherited, false);
-        assert.equal(southRes2.sourcePath, '/ORGANIZATIONS/Маслоторг/sales/south');
+        assert.equal(southRes2.sourcePath, '/PROJECTS/Маслоторг/sales/south');
 
         // 5. Сбрасываем собственный бот у south -> снова наследует от Маслоторга
-        await savePointConfig('/ORGANIZATIONS/Маслоторг/sales/south', { bot: null });
-        const southRes3 = await resolveBotForPoint('/ORGANIZATIONS/Маслоторг/sales/south');
+        await savePointConfig('/PROJECTS/Маслоторг/sales/south', { bot: null });
+        const southRes3 = await resolveBotForPoint('/PROJECTS/Маслоторг/sales/south');
         assert.equal(southRes3.bot.id, 'bot_maslotorg');
         assert.equal(southRes3.inherited, true);
     });
 
     it('формальная привязка пользователей к подразделению через #security (BOSS, USER, ROLES)', async () => {
-        const salesMembers = await getPointMemberUids('/ORGANIZATIONS/Маслоторг/sales');
+        const salesMembers = await getPointMemberUids('/PROJECTS/Маслоторг/sales');
         assert.deepEqual(
             salesMembers.sort(),
             ['U_CASHIER', 'U_MANAGER1', 'U_SALES_BOSS'].sort(),
@@ -243,7 +243,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         );
 
         const cashierPoints = await findUserPoints('U_CASHIER');
-        assert.ok(cashierPoints.some(p => p.path === '/ORGANIZATIONS/Маслоторг/sales'));
+        assert.ok(cashierPoints.some(p => p.path === '/PROJECTS/Маслоторг/sales'));
 
         // Даже если задача кассира создана в личном кабинете /USERS/U_CASHIER, резолвер находит бот его подразделения
         const botForCashier = await resolveBotForUser('U_CASHIER', '/USERS/U_CASHIER');
@@ -273,12 +273,12 @@ describe('Каналы уведомлений Telegram / MAX и привязка
             // 1. Генерируем одноразовые коды для руководителя (U_SALES_BOSS) и кассира (U_CASHIER)
             const bossCode = await createLinkCode({
                 uid: 'U_SALES_BOSS',
-                point: '/ORGANIZATIONS/Маслоторг/sales',
+                point: '/PROJECTS/Маслоторг/sales',
                 target: 'user',
             });
             const cashierCode = await createLinkCode({
                 uid: 'U_CASHIER',
-                point: '/ORGANIZATIONS/Маслоторг/sales',
+                point: '/PROJECTS/Маслоторг/sales',
                 target: 'user',
             });
             assert.match(bossCode.command, /^\/start [A-Z0-9]{8}$/);
@@ -306,7 +306,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
                 },
             ];
 
-            const resolved = await resolveBotForPoint('/ORGANIZATIONS/Маслоторг/sales');
+            const resolved = await resolveBotForPoint('/PROJECTS/Маслоторг/sales');
             const matched = await pollBotUpdates(resolved.bot);
             assert.equal(matched.length, 2);
 
@@ -319,7 +319,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
             const personalRes = await notifyPersonal('U_CASHIER', {
                 title: '⏰ Напоминание',
                 body: 'Проверить кассовую смену',
-            }, { point: '/ORGANIZATIONS/Маслоторг/sales' });
+            }, { point: '/PROJECTS/Маслоторг/sales' });
             assert.equal(personalRes.delivered, true);
             assert.equal(sentMessages.length, 1);
             assert.equal(sentMessages[0].chatId, '5002');
@@ -327,7 +327,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
 
             // 4. Общее уведомление подразделения (пока нет общего чата группы — уходит веером привязанным участникам отдела!)
             sentMessages.length = 0;
-            const deptRes1 = await notifyDepartment('/ORGANIZATIONS/Маслоторг/sales', {
+            const deptRes1 = await notifyDepartment('/PROJECTS/Маслоторг/sales', {
                 title: 'Планёрка отдела',
                 body: 'Сводный отчёт по продажам готов',
             });
@@ -339,7 +339,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
             // 5. Привязываем групповой чат подразделения по коду группы
             const groupCode = await createLinkCode({
                 uid: 'U_ADMIN',
-                point: '/ORGANIZATIONS/Маслоторг/sales',
+                point: '/PROJECTS/Маслоторг/sales',
                 target: 'group',
             });
             fakeUpdates = [
@@ -359,7 +359,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
 
             // Теперь общее сообщение подразделения уходит в привязанный групповой чат!
             sentMessages.length = 0;
-            const deptRes2 = await notifyDepartment('/ORGANIZATIONS/Маслоторг/sales', {
+            const deptRes2 = await notifyDepartment('/PROJECTS/Маслоторг/sales', {
                 title: 'Еженедельный отчёт',
                 body: 'Выручка за неделю: 3.4 млн ₽',
             });
@@ -372,8 +372,8 @@ describe('Каналы уведомлений Telegram / MAX и привязка
             const schedTool = scheduleTools.find(t => t.name === 'schedule');
             const ctx = {
                 session: { uid: 'U_CASHIER' },
-                place: '/ORGANIZATIONS/Маслоторг/sales',
-                task: { path: '/ORGANIZATIONS/Маслоторг/sales/$structure/task/2026-11-06/1.U_CASHIER.task' },
+                place: '/PROJECTS/Маслоторг/sales',
+                task: { path: '/PROJECTS/Маслоторг/sales/$structure/task/2026-11-06/1.U_CASHIER.task' },
                 tz: 'Europe/Moscow',
             };
             const createdMsg = await schedTool.run({
@@ -402,7 +402,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
             assert.match(sentMessages[0].text, /Пора размяться/);
 
             // 7. Статус для UI и отвязка
-            const uiStatus = await getPointMessengerStatus('/ORGANIZATIONS/Маслоторг/sales', { uid: 'U_CASHIER' });
+            const uiStatus = await getPointMessengerStatus('/PROJECTS/Маслоторг/sales', { uid: 'U_CASHIER' });
             assert.equal(uiStatus.effectiveBot.id, 'bot_maslotorg');
             assert.equal(uiStatus.groupChatId, '-100998877');
             assert.equal(uiStatus.members.length, 3);

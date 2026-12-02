@@ -722,7 +722,7 @@ export function scaffoldProviderOnDiskSync({
 } = {}) {
     const preset = findProviderPreset(presetId || providerId);
     const id = String(providerId || preset?.id || 'Provider').trim();
-    const providerDir = path.join(rootDir, 'MODELS', id);
+    const providerDir = path.join(rootDir, 'MODULES', 'Модели', id);
     const secretFile = preset?.secretFile || `${id.toLowerCase().replace(/[^a-z0-9_-]/gi, '_')}.json`;
 
     const { providerScript, aiProtoScript } = buildProviderClassScripts(preset, {
@@ -770,12 +770,12 @@ export function scaffoldProviderOnDiskSync({
             const modelClassFile = path.join(providerDir, safeModelDir, '$ai', 'class.js');
             fs.mkdirSync(path.dirname(modelClassFile), { recursive: true });
             fs.writeFileSync(modelClassFile, buildModelClassScript(m), 'utf-8');
-            createdModels.push(`/MODELS/${id}/${safeModelDir}`);
+            createdModels.push(`/MODULES/Модели/${id}/${safeModelDir}`);
         }
     }
 
     return {
-        providerPath: `/MODELS/${id}`,
+        providerPath: `/MODULES/Модели/${id}`,
         createdModels,
     };
 }
@@ -829,45 +829,77 @@ function readSecretJsonSync(rootDir, relFolder, filename) {
 }
 
 /**
- * Проверить синхронно, активен ли узел `$provider` или `$ai` в дереве `/MODELS`.
- * Возвращает `{ active: boolean, reason: string, configuredKey: boolean }`.
+ * Разобрать WORK-путь провайдера или модели ИИ.
+ * Поддерживает `/MODULES/Модели/<Provider>[/<Model>]` и `/PROJECTS/<p>/MODULES/Модели/<Provider>[/<Model>]`.
+ */
+export function parseAiNodePath(itemPath = '') {
+    const parts = String(itemPath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+    const modIdx = parts.lastIndexOf('MODULES');
+    if (modIdx >= 0 && parts[modIdx + 1] === 'Модели' && parts[modIdx + 2]) {
+        const baseSegs = parts.slice(0, modIdx + 2); // ['MODULES','Модели'] или ['PROJECTS',p,'MODULES','Модели']
+        return {
+            baseSegs,
+            baseRel: path.join(...baseSegs),
+            baseWorkPath: '/' + baseSegs.join('/'),
+            providerId: parts[modIdx + 2],
+            modelName: parts[modIdx + 3] || '',
+            isProvider: parts.length === modIdx + 3,
+        };
+    }
+    return null;
+}
+
+/**
+ * Проверить синхронно, активен ли узел `$provider` или `$ai` в дереве `/MODULES/Модели`.
+ * Возвращает `{ active: boolean, reason: string, configured: boolean, configuredKey: boolean, disabledByCheckbox?: boolean }`.
  */
 export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     if (!item)
-        return { active: false, reason: 'Узел не найден', configuredKey: false };
+        return { active: false, reason: 'Узел не найден', configured: false, configuredKey: false };
     const type = item.type;
     if (type !== '$provider' && type !== '$ai')
-        return { active: true, reason: '', configuredKey: true };
+        return { active: true, reason: '', configured: true, configuredKey: true };
 
     const itemPath = String(item.path || item.short || '');
     const data = item.DATA || {};
+    const parsed = parseAiNodePath(itemPath);
+    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
+    const providerId = parsed?.providerId || (type === '$provider' ? item.id : '');
 
-    if (data.enabled === false) {
-        return { active: false, reason: 'Отключена в настройках', configuredKey: false };
-    }
+    let disabledByCheckbox = data.enabled === false;
+    let disabledReason = data.enabled === false ? 'Отключена в настройках' : '';
 
     // Проверка отключения родительского провайдера у дочерней модели $ai
-    const parts = itemPath.split('/').filter(Boolean); // ['MODELS', '<Provider>', '<Model>']
-    const providerId = parts[0] === 'MODELS' ? (parts[1] || '') : '';
     if (type === '$ai' && providerId) {
         try {
-            const provClassPath = path.join(rootDir, 'MODELS', providerId, '$provider', 'class.js');
+            const provClassPath = path.join(rootDir, baseRel, providerId, '$provider', 'class.js');
             if (fs.existsSync(provClassPath)) {
                 const rawProv = fs.readFileSync(provClassPath, 'utf-8');
                 if (/\benabled\s*:\s*false\b/.test(rawProv)) {
-                    return { active: false, reason: `Провайдер ${providerId} отключён`, configuredKey: false };
+                    disabledByCheckbox = true;
+                    disabledReason = `Провайдер ${providerId} отключён`;
                 }
             }
         }
         catch { /* ignore */ }
     }
 
-    // 1. Локальный провайдер /MODELS/Local и его модели
+    const finalize = (configured, activeReason, unconfiguredReason, extra = {}) => {
+        if (!configured) {
+            return { active: false, configured: false, configuredKey: false, disabledByCheckbox, reason: unconfiguredReason, ...extra };
+        }
+        if (disabledByCheckbox) {
+            return { active: false, configured: true, configuredKey: true, disabledByCheckbox: true, reason: disabledReason || 'Отключено вручную', ...extra };
+        }
+        return { active: true, configured: true, configuredKey: true, disabledByCheckbox: false, reason: activeReason, ...extra };
+    };
+
+    // 1. Локальный провайдер /MODULES/Модели/Local и его модели
     if (providerId === 'Local' || data.protocol === 'local' || data.protocol === 'halogen') {
         const platform = os.platform();
 
         if (type === '$provider') {
-            const localDir = path.join(rootDir, 'MODELS', 'Local');
+            const localDir = path.join(rootDir, baseRel, 'Local');
             let installedCount = 0;
             try {
                 if (fs.existsSync(localDir)) {
@@ -885,17 +917,18 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
                 }
             }
             catch { /* ignore */ }
-            if (installedCount > 0) {
-                return { active: true, reason: `Активен (моделей: ${installedCount})`, configuredKey: true };
-            }
-            return { active: false, reason: 'Нет совместимых скачанных локальных моделей (откройте для установки)', configuredKey: false };
+            return finalize(
+                installedCount > 0,
+                `Активен (моделей: ${installedCount})`,
+                'Нет совместимых скачанных локальных моделей (откройте для установки)'
+            );
         }
 
-        // Дочерняя модель в /MODELS/Local/<Model>
-        const modelName = parts[2] || item.id || '';
-        const canonicalWeightsRel = path.join('MODELS', 'Local', modelName, '$ai', '#weights');
-        const legacyWeightsRel = path.join('MODELS', 'Local', modelName, '#weights');
-        const adapterRel = data.adapterPath || path.join('MODELS', 'Local', '$provider', '#adapters', modelName);
+        // Дочерняя модель в /MODULES/Модели/Local/<Model>
+        const modelName = parsed?.modelName || item.id || '';
+        const canonicalWeightsRel = path.join(baseRel, 'Local', modelName, '$ai', '#weights');
+        const legacyWeightsRel = path.join(baseRel, 'Local', modelName, '#weights');
+        const adapterRel = data.adapterPath || path.join(baseRel, 'Local', '$provider', '#adapters', modelName);
 
         const check = inspectDirCandidatesSync([
             data.weightsDir ? path.resolve(rootDir, data.weightsDir) : '',
@@ -906,12 +939,12 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
 
         const isHalogenLinuxRepo = /^peonist-ai\/halogen-/i.test(String(data.hfRepo || ''));
         if (platform === 'win32' && isHalogenLinuxRepo && !check.info?.hasGguf && !check.info?.hasBuboManifest) {
-            return {
-                active: false,
-                reason: check.info?.incompatibleReason || 'Веса формата Linux (.hgn/.hnpw) несовместимы с Windows',
-                incompatibleOnPlatform: true,
-                configuredKey: false,
-            };
+            return finalize(
+                false,
+                '',
+                check.info?.incompatibleReason || 'Веса формата Linux (.hgn/.hnpw) несовместимы с Windows',
+                { incompatibleOnPlatform: true }
+            );
         }
         if (check.ready) {
             const rawMod = String(data.modality || '').toLowerCase();
@@ -921,24 +954,24 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
                 || capsArr.includes('image') || capsArr.includes('video')
                 || /\b(ltx(?:[-_.]?(?:video|2(?:\.\d+)?|v))?|wan2(?:\.\d+)?|hunyuan[-_.]?video|cogvideo|flux|sdxl|z-image|qwen-image|sd3\.5|hidream|chroma)\b/.test(modelIdent);
             if (isDiffusionModel && !check.info?.hasModelIndex && (check.info?.hasGguf || !check.info?.hasDiffusersDirs)) {
-                return {
-                    active: false,
-                    reason: 'Single-file / ComfyUI чекпоинт без model_index.json (пайплайна Diffusers) — не может запускаться автономно',
-                    incompatibleOnPlatform: true,
-                    configuredKey: false,
-                };
+                return finalize(
+                    false,
+                    '',
+                    'Single-file / ComfyUI чекпоинт без model_index.json (пайплайна Diffusers) — не может запускаться автономно',
+                    { incompatibleOnPlatform: true }
+                );
             }
-            return { active: true, reason: 'Активна (веса модели на диске)', configuredKey: true };
+            return finalize(true, 'Активна (веса модели на диске)', '');
         }
         if (check.incompatible) {
-            return {
-                active: false,
-                reason: check.info?.incompatibleReason || 'Веса формата Linux (.hgn/.hnpw) несовместимы с Windows',
-                incompatibleOnPlatform: true,
-                configuredKey: false,
-            };
+            return finalize(
+                false,
+                '',
+                check.info?.incompatibleReason || 'Веса формата Linux (.hgn/.hnpw) несовместимы с Windows',
+                { incompatibleOnPlatform: true }
+            );
         }
-        return { active: false, reason: 'Веса модели не скачаны в $ai/#weights', configuredKey: false };
+        return finalize(false, '', 'Веса модели не скачаны в $ai/#weights');
     }
 
     // 2. Внешние и облачные провайдеры ($provider и их $ai)
@@ -952,56 +985,58 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
 
     // Локальные серверы без ключа (Ollama, LM Studio, vLLM)
     if (preset?.noKeyRequired || protocol === 'ollama' || (!rawKey && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(baseUrl))) {
-        return { active: true, reason: 'Активна (локальный API)', configuredKey: true };
+        return finalize(true, 'Активна (локальный API)', '');
     }
 
     // Проверим env-переменную пресета
     if (preset?.envVar && String(process.env[preset.envVar] || '').trim()) {
-        return { active: true, reason: `Активна (ключ из env ${preset.envVar})`, configuredKey: true };
+        return finalize(true, `Активна (ключ из env ${preset.envVar})`, '');
     }
 
     if (!rawKey) {
-        return { active: false, reason: 'Не настроен API-ключ провайдера', configuredKey: false };
+        return finalize(false, '', 'Не настроен API-ключ провайдера');
     }
 
     if (/^env:/i.test(rawKey)) {
         const envName = rawKey.slice(4).trim();
         const val = String(process.env[envName] || '').trim();
-        return val
-            ? { active: true, reason: `Активна (env:${envName})`, configuredKey: true }
-            : { active: false, reason: `Не задана переменная окружения ${envName}`, configuredKey: false };
+        return finalize(Boolean(val), `Активна (env:${envName})`, `Не задана переменная окружения ${envName}`);
     }
 
     if (/^secret:/i.test(rawKey)) {
         const secretFile = rawKey.slice(7).trim();
         const modelRel = itemPath.replace(/^\/+/, '');
-        const provRel = providerId ? path.join('MODELS', providerId, '$provider') : modelRel;
+        const provRel = providerId ? path.join(baseRel, providerId, '$provider') : modelRel;
+        const rootProvRel = providerId ? path.join('MODULES', 'Модели', providerId, '$provider') : '';
         const secretObj = readSecretJsonSync(rootDir, path.join(modelRel, item.type || '$ai'), secretFile)
-            || readSecretJsonSync(rootDir, provRel, secretFile);
+            || readSecretJsonSync(rootDir, provRel, secretFile)
+            || (rootProvRel && rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null);
         const keyVal = String(secretObj?.value ?? secretObj?.apiKey ?? secretObj?.token ?? secretObj?.key ?? '').trim();
         if (!keyVal) {
-            return { active: false, reason: 'Не настроен API-ключ (откройте провайдер для ввода ключа)', configuredKey: false };
+            return finalize(false, '', 'Не настроен API-ключ (откройте провайдер для ввода ключа)');
         }
         if (protocol === 'yandex') {
             const folderVal = String(secretObj?.folderId ?? data.folderId ?? process.env.YANDEX_FOLDER_ID ?? '').trim();
             if (!folderVal || /^secret:/i.test(folderVal)) {
-                return { active: false, reason: 'Не указан Folder ID каталога Yandex Cloud', configuredKey: false };
+                return finalize(false, '', 'Не указан Folder ID каталога Yandex Cloud');
             }
         }
-        return { active: true, reason: 'Активна (API-ключ настроен)', configuredKey: true };
+        return finalize(true, 'Активна (API-ключ настроен)', '');
     }
 
     // Прямой литерал ключа
-    return { active: true, reason: 'Активна', configuredKey: true };
+    return finalize(true, 'Активна', '');
 }
 
 /**
- * Прочитать состояние провайдера `/MODELS/<id>` для формы настройки `form/provider`.
+ * Прочитать состояние провайдера `/MODULES/Модели/<id>` (или в проекте) для формы настройки.
  */
 export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
     const itemPath = String(providerItem?.path || providerItem?.short || '');
-    const parts = itemPath.split('/').filter(Boolean);
-    const providerId = parts[1] || providerItem?.id || '';
+    const parsed = parseAiNodePath(itemPath);
+    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
+    const baseWorkPath = parsed?.baseWorkPath || '/MODULES/Модели';
+    const providerId = parsed?.providerId || providerItem?.id || '';
     const preset = findProviderPreset(providerId);
     const data = providerItem?.DATA || {};
     const protocol = String(data.protocol || preset?.protocol || 'openai');
@@ -1018,8 +1053,11 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
         ? rawSecretRef.slice(7).trim()
         : (preset?.secretFile || `${providerId.toLowerCase()}.json`);
 
-    const provRel = path.join('MODELS', providerId, '$provider');
-    const secretObj = readSecretJsonSync(rootDir, provRel, secretFile) || {};
+    const provRel = path.join(baseRel, providerId, '$provider');
+    const rootProvRel = path.join('MODULES', 'Модели', providerId, '$provider');
+    const secretObj = readSecretJsonSync(rootDir, provRel, secretFile)
+        || (rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null)
+        || {};
     const rawKey = String(secretObj.value ?? secretObj.apiKey ?? secretObj.token ?? secretObj.key ?? '').trim();
     const folderId = String(secretObj.folderId ?? (!/^secret:/i.test(String(data.folderId || '')) ? (data.folderId || '') : '')).trim();
     const maskedKey = rawKey
@@ -1029,7 +1067,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
     const activity = evaluateAiNodeActivitySync(providerItem, rootDir);
 
     // Дочерние модели на диске
-    const providerDir = path.join(rootDir, 'MODELS', providerId);
+    const providerDir = path.join(rootDir, baseRel, providerId);
     const installedModels = [];
     if (fs.existsSync(providerDir)) {
         try {
@@ -1049,7 +1087,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
                 const mEnabled = mData.enabled !== false;
                 installedModels.push({
                     id: entry.name,
-                    path: `/MODELS/${providerId}/${entry.name}`,
+                    path: `${baseWorkPath}/${providerId}/${entry.name}`,
                     label: mData.label || entry.name,
                     model: mData.model || entry.name,
                     modality: mData.modality || 'llm',
@@ -1065,6 +1103,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
 
     return {
         providerId,
+        providerPath: `${baseWorkPath}/${providerId}`,
         label: data.label || preset?.label || providerId,
         icon: data.icon || preset?.icon || 'carbon:api',
         description: preset?.description || data.description || '',
@@ -1074,6 +1113,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
         scope,
         enabled,
         active: activity.active,
+        configured: activity.configured,
         statusReason: activity.reason,
         hasKey: Boolean(rawKey),
         maskedKey,
@@ -1094,6 +1134,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
 export function saveProviderConfigSync({
     rootDir = process.cwd(),
     providerId,
+    providerPath = '',
     apiKey,
     folderId,
     baseUrl,
@@ -1102,11 +1143,13 @@ export function saveProviderConfigSync({
     protocol,
     enabled,
 } = {}) {
-    const id = String(providerId || '').trim();
+    const parsed = providerPath ? parseAiNodePath(providerPath) : null;
+    const id = String(providerId || parsed?.providerId || '').trim();
     if (!id)
         throw new Error('Не указан идентификатор провайдера');
+    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
     const preset = findProviderPreset(id);
-    const provDir = path.join(rootDir, 'MODELS', id, '$provider');
+    const provDir = path.join(rootDir, baseRel, id, '$provider');
     const classFile = path.join(provDir, 'class.js');
     const aiProtoFile = path.join(provDir, '$folder', '$class', '$ai', 'class.js');
     const secretFile = preset?.secretFile || `${id.toLowerCase().replace(/[^a-z0-9_-]/gi, '_')}.json`;
@@ -1183,18 +1226,22 @@ export function saveProviderConfigSync({
 }
 
 /**
- * Добавить одну или несколько моделей (`$ai`) в провайдер `/MODELS/<providerId>`.
+ * Добавить одну или несколько моделей (`$ai`) в провайдер `/MODULES/Модели/<providerId>`.
  */
 export function addProviderModelsSync({
     rootDir = process.cwd(),
     providerId,
+    providerPath = '',
     models = [],
 } = {}) {
-    const id = String(providerId || '').trim();
+    const parsed = providerPath ? parseAiNodePath(providerPath) : null;
+    const id = String(providerId || parsed?.providerId || '').trim();
     if (!id)
         throw new Error('Не указан провайдер');
+    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
+    const baseWorkPath = parsed?.baseWorkPath || '/MODULES/Модели';
     const preset = findProviderPreset(id);
-    const providerDir = path.join(rootDir, 'MODELS', id);
+    const providerDir = path.join(rootDir, baseRel, id);
     const list = Array.isArray(models) ? models : [models];
     const created = [];
 
@@ -1213,7 +1260,7 @@ export function addProviderModelsSync({
             ...spec,
             icon: spec.icon || preset?.icon || 'carbon:machine-learning-model',
         }), 'utf-8');
-        created.push(`/MODELS/${id}/${rawDirName}`);
+        created.push(`${baseWorkPath}/${id}/${rawDirName}`);
     }
 
     return { ok: true, created };
@@ -1227,14 +1274,12 @@ export function toggleAiNodeEnabledSync({
     nodePath,
     enabled = true,
 } = {}) {
-    const clean = String(nodePath || '').replace(/^\/+/, '');
-    const parts = clean.split('/').filter(Boolean); // ['MODELS', '<Provider>', '<Model>?']
-    if (parts[0] !== 'MODELS' || !parts[1])
+    const parsed = parseAiNodePath(nodePath);
+    if (!parsed)
         throw new Error('Некорректный путь узла ИИ: ' + nodePath);
-    const isProvider = parts.length === 2;
-    const classFile = isProvider
-        ? path.join(rootDir, 'MODELS', parts[1], '$provider', 'class.js')
-        : path.join(rootDir, 'MODELS', parts[1], parts[2], '$ai', 'class.js');
+    const classFile = parsed.isProvider
+        ? path.join(rootDir, parsed.baseRel, parsed.providerId, '$provider', 'class.js')
+        : path.join(rootDir, parsed.baseRel, parsed.providerId, parsed.modelName, '$ai', 'class.js');
 
     if (!fs.existsSync(classFile))
         throw new Error('Файл class.js не найден: ' + classFile);
@@ -1259,6 +1304,9 @@ export function toggleAiNodeEnabledSync({
         }
     }
     fs.writeFileSync(classFile, updated, 'utf-8');
-    return { ok: true, path: '/' + parts.join('/'), enabled: Boolean(enabled) };
+    const outPath = parsed.isProvider
+        ? `${parsed.baseWorkPath}/${parsed.providerId}`
+        : `${parsed.baseWorkPath}/${parsed.providerId}/${parsed.modelName}`;
+    return { ok: true, path: outPath, enabled: Boolean(enabled) };
 }
 

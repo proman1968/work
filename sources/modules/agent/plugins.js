@@ -146,14 +146,14 @@ async function resolveAiDir(scopePath) {
     return { dir, scope: cls.path, item: await meta.get_item('ai').catch(() => null), meta };
 }
 
-/** Синхронизировать MCP-серверы плагина с каталогом /MODULES. */
+/** Синхронизировать MCP-серверы плагина с каталогом /MODULES/MCP. */
 async function syncPluginMcp(pluginName, mcpMap, enabled) {
     const modulesRoot = path.join(process.cwd(), 'MODULES');
     if (!fs.existsSync(modulesRoot))
         return;
     for (const [srvId, cfg] of Object.entries(mcpMap || {})) {
         const folderName = 'plugin-' + pluginName + '-' + srvId;
-        const srvDir = path.join(modulesRoot, folderName, '$module');
+        const srvDir = path.join(modulesRoot, 'MCP', folderName, '$mcp');
         await fsp.mkdir(srvDir, { recursive: true });
         const spec = {
             label: pluginName + ':' + srvId,
@@ -166,11 +166,12 @@ async function syncPluginMcp(pluginName, mcpMap, enabled) {
     resetServiceRegistry();
 }
 
-/** Удалить MCP-серверы плагина из /MODULES. */
+/** Удалить MCP-серверы плагина из /MODULES/MCP. */
 async function removePluginMcp(pluginName, mcpMap) {
     const modulesRoot = path.join(process.cwd(), 'MODULES');
     for (const srvId of Object.keys(mcpMap || {})) {
         const folderName = 'plugin-' + pluginName + '-' + srvId;
+        await fsp.rm(path.join(modulesRoot, 'MCP', folderName), { recursive: true, force: true }).catch(() => {});
         await fsp.rm(path.join(modulesRoot, folderName), { recursive: true, force: true }).catch(() => {});
     }
     resetServiceRegistry();

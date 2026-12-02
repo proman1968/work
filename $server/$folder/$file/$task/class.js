@@ -162,9 +162,9 @@ export default {
                 globalThis.$server.merges = {};
                 globalThis.$server.__merge_pairs__?.clear?.();
             }
-            const aiProto = await WORK.get_item('/MODELS/$ai/$folder/$class/$ai').catch(() => null);
+            const aiProto = await WORK.get_item('/$server/$folder/$class/$ai').catch(() => null);
             aiProto?.reset?.();
-            for (const p of ['/MODELS/odant/Qwen3.8 27b', '/MODELS/odant/Qwen3-TTS', '/MODELS/odant/Qwen3-ASR']) {
+            for (const p of ['/MODULES/Модели/odant/Qwen3.8 27b', '/MODULES/Модели/odant/Qwen3-TTS', '/MODULES/Модели/odant/Qwen3-ASR']) {
                 const n = await WORK.get_item(p).catch(() => null);
                 if (n) {
                     n.reset?.();

@@ -59,10 +59,10 @@ before(async () => {
     write('$server/$folder/$class/class.js', `export default {}`);
     write('$server/$folder/$file/class.js', `export default {}`);
     for (const rel of ['$server/$folder/$file/$task/class.js', '$server/$folder/$file/$data/class.js',
-        'MODELS/$ai/class.js', 'MODELS/$ai/$folder/$class/$ai/class.js'])
+        '$server/$folder/$class/$ai/class.js'])
         write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
     write('BOX/$class/class.js', `export default { label: 'BOX', '#security': { USER: ['${ALICE}', '${VICTIM}'], BOSS: ['${BOXADMIN}'] } }`);
-    write('MODELS/$class/class.js', `export default {}`);
+    write('MODULES/Модели/$class/class.js', `export default {}`);
     write('BOX/$class/#secret/ok.json', '{"ok": 1}');
     for (const uid of [ALICE, VICTIM, BOXADMIN, ROOTADMIN])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
@@ -161,10 +161,10 @@ describe('R6 методы задачи — владельцу или админ�
     it('configure от коллеги-одно roleца — отказ; от владельца — ок; от админа WORK — ок', async () => {
         const file = await WORK.get_item('/' + TASK.replaceAll('\\', '/'));
         assert.ok(file && !Array.isArray(file), 'задача не найдена');
-        await assert.rejects(session.configure(file, { model: '/MODELS/x', session: await sessionOf(ALICE) }), /принадлежит|Доступ запрещён/);
-        const ok = await session.configure(file, { model: '/MODELS/x', session: await sessionOf(VICTIM) });
+        await assert.rejects(session.configure(file, { model: '/MODULES/Модели/x', session: await sessionOf(ALICE) }), /принадлежит|Доступ запрещён/);
+        const ok = await session.configure(file, { model: '/MODULES/Модели/x', session: await sessionOf(VICTIM) });
         assert.equal(ok.ok, true);
-        const byAdmin = await session.configure(file, { model: '/MODELS/y', session: await sessionOf(ROOTADMIN) });
+        const byAdmin = await session.configure(file, { model: '/MODULES/Модели/y', session: await sessionOf(ROOTADMIN) });
         assert.equal(byAdmin.ok, true);
     });
 });
@@ -186,9 +186,9 @@ describe('R8 list_remote: baseUrl только из конфигурации м�
         await new Promise(r => s1.listen(0, '127.0.0.1', r));
         await new Promise(r => s2.listen(0, '127.0.0.1', r));
         try {
-            write(`MODELS/mock72/$ai/class.js`, `export default { baseUrl: 'http://127.0.0.1:${s1.address().port}', apiKey: 'k', protocol: 'openai' }`);
-            (await WORK.get_item('/MODELS'))?.reset?.();   // сброс кэша: модель создана после старта
-            const item = await WORK.get_item('/MODELS/mock72');
+            write(`MODULES/Модели/mock72/$ai/class.js`, `export default { baseUrl: 'http://127.0.0.1:${s1.address().port}', apiKey: 'k', protocol: 'openai' }`);
+            (await WORK.get_item('/MODULES/Модели'))?.reset?.();   // сброс кэша: модель создана после старта
+            const item = await WORK.get_item('/MODULES/Модели/mock72');
             await item.init;
             assert.equal(typeof item.list_remote, 'function', 'тип $ai не дал метод list_remote');
             assert.ok(item && !Array.isArray(item), 'модель не найдена');

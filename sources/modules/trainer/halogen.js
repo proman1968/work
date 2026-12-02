@@ -24,7 +24,7 @@
  *     - Требования Windows 11: `UMA / Variable Graphics Memory = 96–128 ГБ` + фиксированный файл подкачки
  *       `Page File = 131072 МБ (128 ГБ)` на NVMe SSD.
  *  3. Автономный фоллбэк внутри WORK — если внешний сервер на `:8731` не запущен (например, на обычном ПК разработчика
- *     или в CI-тестах), вызовы `/MODELS/Halogen/*` бесшовно обрабатываются локальным движком WORK.
+ *     или в CI-тестах), вызовы `/MODULES/Модели/Halogen/*` бесшовно обрабатываются локальным движком WORK.
  */
 import os from 'node:os';
 import fs from 'node:fs';
@@ -126,14 +126,14 @@ export const QWEN_FLASH_NEXT_GGUF_FILES = Object.freeze([
 export const BUBO_ORIGINAL_MODEL_FILES = QWEN_FLASH_NEXT_GGUF_FILES;
 
 /**
- * Каталог штатных моделей для машинок Halo в `/MODELS/Local` (1 основная GPU-модель + 7 NPU-моделей на одном порту 8731).
+ * Каталог штатных моделей для машинок Halo в `/MODULES/Модели/Local` (1 основная GPU-модель + 7 NPU-моделей на одном порту 8731).
  */
 export const HALOGEN_MODELS_CATALOG = Object.freeze([
     {
         nodeName: 'Qwen3.8-Flash-Next',
         label: 'Qwen3.8-Flash-Next (180B MoE)',
         icon: 'ai:qwen',
-        path: '/MODELS/Local/Qwen3.8-Flash-Next',
+        path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
         baseUrl: 'http://127.0.0.1:8731/v1/chat/completions',
         model: 'halogen-qwen3.8-flash-next',
         hfRepo: 'peonist-ai/halogen-qwen3.8-flash-next',
@@ -158,7 +158,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Qwen3.5-2B-NPU',
         label: 'Qwen3.5-2B (NPU Compact)',
         icon: 'ai:qwen',
-        path: '/MODELS/Local/Qwen3.5-2B-NPU',
+        path: '/MODULES/Модели/Local/Qwen3.5-2B-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/chat/completions',
         model: 'qwen3.5-2b',
         hfRepo: 'peonist-ai/halogen-npu-qwen3.5-2b',
@@ -175,7 +175,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Qwen3-ASR-NPU',
         label: 'Qwen3-ASR 1.7B (NPU STT)',
         icon: 'carbon:microphone',
-        path: '/MODELS/Local/Qwen3-ASR-NPU',
+        path: '/MODULES/Модели/Local/Qwen3-ASR-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/audio/transcriptions',
         model: 'qwen3-asr-1.7b',
         hfRepo: 'peonist-ai/halogen-npu-qwen3-asr-1.7b',
@@ -193,7 +193,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Qwen3-TTS-NPU',
         label: 'Qwen3-TTS 1.7B (NPU Voice)',
         icon: 'carbon:volume-up',
-        path: '/MODELS/Local/Qwen3-TTS-NPU',
+        path: '/MODULES/Модели/Local/Qwen3-TTS-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/audio/speech',
         model: 'qwen3-tts-1.7b-customvoice',
         hfRepo: 'peonist-ai/halogen-npu-qwen3-tts-1.7b-customvoice',
@@ -211,7 +211,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Flux2-Klein-NPU',
         label: 'FLUX.2-klein 4B (NPU Image)',
         icon: 'ai:stablediffusion',
-        path: '/MODELS/Local/Flux2-Klein-NPU',
+        path: '/MODULES/Модели/Local/Flux2-Klein-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/images/generations',
         model: 'flux2-klein-4b',
         hfRepo: 'peonist-ai/halogen-npu-flux2-klein-4b',
@@ -229,7 +229,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Qwen3-Embedding-NPU',
         label: 'Qwen3-Embedding 0.6B (NPU RAG)',
         icon: 'carbon:search-locate',
-        path: '/MODELS/Local/Qwen3-Embedding-NPU',
+        path: '/MODULES/Модели/Local/Qwen3-Embedding-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/embeddings',
         model: 'qwen3-embedding-0.6b',
         hfRepo: 'peonist-ai/halogen-npu-qwen3-embedding-0.6b',
@@ -247,7 +247,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Qwen3-Reranker-NPU',
         label: 'Qwen3-Reranker 0.6B (NPU Rerank)',
         icon: 'carbon:filter',
-        path: '/MODELS/Local/Qwen3-Reranker-NPU',
+        path: '/MODULES/Модели/Local/Qwen3-Reranker-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/rerank',
         model: 'qwen3-reranker-0.6b',
         hfRepo: 'peonist-ai/halogen-npu-qwen3-reranker-0.6b',
@@ -264,7 +264,7 @@ export const HALOGEN_MODELS_CATALOG = Object.freeze([
         nodeName: 'Decider-NPU',
         label: 'Decider 0.8B (NPU SystemOne)',
         icon: 'carbon:decision-tree',
-        path: '/MODELS/Local/Decider-NPU',
+        path: '/MODULES/Модели/Local/Decider-NPU',
         baseUrl: 'http://127.0.0.1:8731/v1/systemone',
         model: 'decider-0.8b',
         hfRepo: 'peonist-ai/halogen-npu-decider-0.8b',
@@ -289,7 +289,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'Qwen3-4B',
         label: 'Qwen3-4B (Быстрая LLM / Сжатие)',
         icon: 'ai:qwen',
-        path: '/MODELS/Local/Qwen3-4B',
+        path: '/MODULES/Модели/Local/Qwen3-4B',
         baseUrl: '',
         model: 'Qwen/Qwen3-4B',
         hfRepo: 'Qwen/Qwen3-4B',
@@ -307,7 +307,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'Qwen3-ASR-1.7B',
         label: 'Qwen3-ASR 1.7B (Распознавание речи)',
         icon: 'carbon:microphone',
-        path: '/MODELS/Local/Qwen3-ASR-1.7B',
+        path: '/MODULES/Модели/Local/Qwen3-ASR-1.7B',
         baseUrl: '',
         model: 'Qwen/Qwen3-ASR-1.7B',
         hfRepo: 'Qwen/Qwen3-ASR-1.7B',
@@ -325,7 +325,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'Qwen3-TTS-12Hz-1.7B-VoiceDesign',
         label: 'Qwen3-TTS 1.7B VoiceDesign (Голос)',
         icon: 'carbon:volume-up',
-        path: '/MODELS/Local/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
+        path: '/MODULES/Модели/Local/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
         baseUrl: '',
         model: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
         hfRepo: 'Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign',
@@ -343,7 +343,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'Z-Image-Turbo',
         label: 'Z-Image-Turbo 6B (Картинки)',
         icon: 'ai:stablediffusion',
-        path: '/MODELS/Local/Z-Image-Turbo',
+        path: '/MODULES/Модели/Local/Z-Image-Turbo',
         baseUrl: '',
         model: 'Tongyi-MAI/Z-Image-Turbo',
         hfRepo: 'Tongyi-MAI/Z-Image-Turbo',
@@ -361,7 +361,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'bge-m3',
         label: 'BGE-M3 (Эмбеддинги RAG)',
         icon: 'carbon:search-locate',
-        path: '/MODELS/Local/bge-m3',
+        path: '/MODULES/Модели/Local/bge-m3',
         baseUrl: '',
         model: 'BAAI/bge-m3',
         hfRepo: 'BAAI/bge-m3',
@@ -379,7 +379,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'bge-reranker-v2-m3',
         label: 'BGE-Reranker-v2-M3 (Реранкер RAG)',
         icon: 'carbon:filter',
-        path: '/MODELS/Local/bge-reranker-v2-m3',
+        path: '/MODULES/Модели/Local/bge-reranker-v2-m3',
         baseUrl: '',
         model: 'BAAI/bge-reranker-v2-m3',
         hfRepo: 'BAAI/bge-reranker-v2-m3',
@@ -397,7 +397,7 @@ export const HALOGEN_WINDOWS_COMPANIONS = Object.freeze([
         nodeName: 'Qwen3-0.6B',
         label: 'Qwen3-0.6B (Быстрый классификатор)',
         icon: 'carbon:decision-tree',
-        path: '/MODELS/Local/Qwen3-0.6B',
+        path: '/MODULES/Модели/Local/Qwen3-0.6B',
         baseUrl: '',
         model: 'Qwen/Qwen3-0.6B',
         hfRepo: 'Qwen/Qwen3-0.6B',
@@ -862,7 +862,7 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
     const rtBase = localRuntimeDir(rootDir);
 
     const nestedBuboCandidates = [];
-    for (const parentDir of [path.join(rtBase, 'bubo'), path.join(rootDir, 'MODELS', 'Local', '#runtime', 'bubo')]) {
+    for (const parentDir of [path.join(rtBase, 'bubo'), path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo')]) {
         try {
             if (fs.existsSync(parentDir)) {
                 for (const sub of fs.readdirSync(parentDir, { withFileTypes: true })) {
@@ -880,10 +880,10 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
         path.join(rtBase, 'bubo', 'bin', 'bubo.exe'),
         path.join(rtBase, 'bubo', 'bubo.exe'),
         ...nestedBuboCandidates,
-        path.join(rootDir, 'MODELS', 'Local', '#runtime', 'bubo', 'bin', 'bubo.exe'),
-        path.join(rootDir, 'MODELS', 'Local', '#runtime', 'bubo', 'bubo.exe'),
-        path.join(rootDir, 'MODELS', 'Halogen', '#runtime', 'bubo', 'bin', 'bubo.exe'),
-        path.join(rootDir, 'MODELS', 'Halogen', '#runtime', 'bubo', 'bubo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'bin', 'bubo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'bubo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'bin', 'bubo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'bubo.exe'),
         path.join(localAppData, 'Bubo', 'bin', 'bubo.exe'),
         path.join(localAppData, 'Programs', 'Bubo', 'bin', 'bubo.exe'),
     ];
@@ -897,8 +897,8 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
     const rocmCandidates = [
         process.env.BUBO_RUNTIME_DIR || '',
         path.join(rtBase, 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
-        path.join(rootDir, 'MODELS', 'Local', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
-        path.join(rootDir, 'MODELS', 'Halogen', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
         path.join(localAppData, 'Bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
     ].filter(Boolean);
     const rocmRuntimeDir = rocmCandidates.find(p => fs.existsSync(p)) || null;
@@ -910,10 +910,10 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
     const gufoCandidates = [
         path.join(rtBase, 'gufo', 'gufo.exe'),
         path.join(rtBase, 'bubo', 'bin', 'gufo.exe'),
-        path.join(rootDir, 'MODELS', 'Local', '#runtime', 'gufo', 'gufo.exe'),
-        path.join(rootDir, 'MODELS', 'Local', '#runtime', 'bubo', 'bin', 'gufo.exe'),
-        path.join(rootDir, 'MODELS', 'Halogen', '#runtime', 'gufo', 'gufo.exe'),
-        path.join(rootDir, 'MODELS', 'Halogen', '#runtime', 'bubo', 'bin', 'gufo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'gufo', 'gufo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'bin', 'gufo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'gufo', 'gufo.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'bin', 'gufo.exe'),
         path.join(localAppData, 'Gufo', 'gufo.exe'),
     ];
     const gufoExePath = gufoCandidates.find(p => fs.existsSync(p)) || null;
@@ -922,8 +922,8 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
         path.join(localAppData, 'Programs', 'Strata', 'strata.exe'),
         path.join(localAppData, 'Strata', 'strata.exe'),
         path.join(rtBase, 'strata', 'strata.exe'),
-        path.join(rootDir, 'MODELS', 'Local', '#runtime', 'strata', 'strata.exe'),
-        path.join(rootDir, 'MODELS', 'Halogen', '#runtime', 'strata', 'strata.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'strata', 'strata.exe'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'strata', 'strata.exe'),
     ];
     const strataExePath = strataCandidates.find(p => fs.existsSync(p)) || null;
 
@@ -1289,7 +1289,7 @@ function isNonLlmModelDir(modelDir, folderName = '', mainFile = '') {
 }
 
 /**
- * Найти локальный GGUF-файл LLM-модели в метапапках моделей `/MODELS/Local/<Модель>/$ai/#weights`.
+ * Найти локальный GGUF-файл LLM-модели в метапапках моделей `/MODULES/Модели/Local/<Модель>/$ai/#weights`.
  * Пропускает диффузионные и аудио-модели (LTX, Flux, Wan и т.д.), которые не запускаются через LLM-движок `bubo.exe`.
  */
 function findLocalGgufModel(rootDir = process.cwd()) {
@@ -1297,7 +1297,7 @@ function findLocalGgufModel(rootDir = process.cwd()) {
     if (preferred.mainModel)
         return preferred.mainModel;
 
-    const localRoot = path.join(rootDir, 'MODELS', 'Local');
+    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
     if (!fs.existsSync(localRoot))
         return null;
     try {
@@ -2590,7 +2590,7 @@ export function computeFallbackDecision({ state = '', questions = {}, model = 'd
 }
 
 /**
- * Зарегистрировать модели Halo (`HALOGEN_MODELS_CATALOG`) как дочерние узлы `$ai` внутри `/MODELS/Local/<nodeName>`.
+ * Зарегистрировать модели Halo (`HALOGEN_MODELS_CATALOG`) как дочерние узлы `$ai` внутри `/MODULES/Модели/Local/<nodeName>`.
  */
 export async function ensureHalogenModelNodes(rootDir = process.cwd(), { models = null, onlyWithWeights = false } = {}) {
     let filterList = null;
@@ -2640,7 +2640,7 @@ export async function ensureHalogenModelNodes(rootDir = process.cwd(), { models 
         registered.push(res.modelPath);
     }
     try {
-        const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
+        const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
         localNode?.reset?.();
     }
     catch { /* ignore */ }
@@ -2681,8 +2681,8 @@ export function inspectHalogenCatalogWithStatus(rootDir = process.cwd(), { platf
 
     return catalog.map(spec => {
         const localWeightsDir = modelWeightsDir(rootDir, spec.nodeName, 'Local');
-        const legacyLocalDir = path.join(rootDir, 'MODELS', 'Local', spec.nodeName, '#weights');
-        const legacyHalogenDir = path.join(rootDir, 'MODELS', 'Halogen', spec.nodeName, '#weights');
+        const legacyLocalDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', spec.nodeName, '#weights');
+        const legacyHalogenDir = path.join(rootDir, 'MODULES', 'Модели', 'Halogen', spec.nodeName, '#weights');
         const weightsDir = fs.existsSync(localWeightsDir) ? localWeightsDir
             : (fs.existsSync(legacyLocalDir) ? legacyLocalDir
             : (fs.existsSync(legacyHalogenDir) ? legacyHalogenDir : localWeightsDir));
@@ -2729,7 +2729,7 @@ export function inspectHalogenCatalogWithStatus(rootDir = process.cwd(), { platf
 }
 
 /**
- * Поставить в очередь скачивание совместимого с текущей ОС стека моделей Halo в `/MODELS/Local`:
+ * Поставить в очередь скачивание совместимого с текущей ОС стека моделей Halo в `/MODULES/Модели/Local`:
  * - На Windows 11: проверяет диск/память и запускает нативную установку `Halowin Bubo` (ROCm 10.0.0 gfx1151 + GGUF 116.6 ГБ).
  * - На Linux: скачивает актуальные файлы `.hgn` + `.hnpw` для `halogen-flash-server`.
  */

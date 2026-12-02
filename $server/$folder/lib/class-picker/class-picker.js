@@ -16,8 +16,8 @@ function fmtCount(n) {
 
 /**
  * Определить путь корневого класса данных для любого класса/подкласса данных:
- * например `/ORGANIZATIONS/Деловая сфера/MODULES/Register/OPERATIONS/Платёжное поручение`
- * → `/ORGANIZATIONS/Деловая сфера/MODULES/Register/OPERATIONS`.
+ * например `/PROJECTS/Деловая сфера/MODULES/Register/OPERATIONS/Платёжное поручение`
+ * → `/PROJECTS/Деловая сфера/MODULES/Register/OPERATIONS`.
  */
 export function resolveDataRootPath(rawPath, $item = null) {
     if (!rawPath || typeof rawPath !== 'string')
@@ -25,12 +25,15 @@ export function resolveDataRootPath(rawPath, $item = null) {
     if ($item && ($item.type === '$file' || $item.type === '$handler' || (globalThis.CORE?.$file && $item instanceof globalThis.CORE.$file)))
         return '';
     const clean = rawPath.replace(/\/~\/handlers\/.*$/, '').replace(/\/+$/, '');
-    const m = /^(.*?\/MODULES\/[^/]+\/[^/]+)(?:\/(.+))?$/.exec(clean);
-    if (m)
-        return m[1];
     const m2 = /^(.*?\/(?:OPERATIONS|CATALOGS|REGISTER|STRUCTS))(?:\/(.+))?$/.exec(clean);
     if (m2)
         return m2[1];
+    const m = /^(.*?\/MODULES\/[^/]+\/[^/]+\/[^/]+)(?:\/(.+))?$/.exec(clean);
+    if (m)
+        return m[1];
+    const mFlat = /^(.*?\/MODULES\/[^/]+\/[^/]+)(?:\/(.+))?$/.exec(clean);
+    if (mFlat)
+        return mFlat[1];
     return '';
 }
 

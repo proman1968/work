@@ -26,7 +26,7 @@ function write(rel, content) {
 }
 
 function copy(rel) {
-    const srcRel = rel.replace(/^DATA\//, 'MODULES/Register/');
+    const srcRel = rel.replace(/^DATA\//, 'MODULES/Учёт и процессы/Register/');
     write(rel, fs.readFileSync(path.join(ROOT, srcRel), 'utf-8'));
 }
 
@@ -128,29 +128,29 @@ describe('дерево операций', () => {
     it('канонический порядок слоёв ~: корень метапапки — только себе, $folder — вниз, ancestor/types без вычисления пути', async () => {
         for (const rel of [
             '$server/$folder/$class/$structure/class.js',
-            '$server/$folder/$class/$structure/$organization/class.js',
-            '$server/$folder/$class/$structure/$organization/$folder/$class/$data/$operation/class.js',
+            '$server/$folder/$class/$structure/$project/class.js',
+            '$server/$folder/$class/$structure/$project/$folder/$class/$data/$operation/class.js',
         ]) {
             write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
         }
         write('$server/$folder/$class/$data/$operation/class.js', `export default { sysTag: 'from_server', order: '1_server' }`);
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации' }`);
-        write('ORGANIZATIONS/OrgX/$organization/class.js', `export default { label: 'Орг X', ${SEC(USER1)} }`);
-        write('ORGANIZATIONS/OrgX/$organization/$folder/$class/$data/$operation/class.js', `export default { orgTag: 'from_org', order: '2_org', mixOrder: '2_org' }`);
+        write('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
+        write('PROJECTS/OrgX/$project/class.js', `export default { label: 'Орг X', ${SEC(USER1)} }`);
+        write('PROJECTS/OrgX/$project/$folder/$class/$data/$operation/class.js', `export default { orgTag: 'from_org', order: '2_org', mixOrder: '2_org' }`);
         write('MIXINS/Extra/$catalog/class.js', `export default { label: 'Примесь', mixTag: 'from_mixin', mixOrder: '3_mixin', ancOrder: '3_mixin' }`);
         write('CUSTOM/SrcOp/$operation/class.js', `export default { label: 'Оригинал', ancTag: 'from_anc', ancOrder: '4_anc', selfOrder: '4_anc' }`);
         write('CUSTOM/SrcOp/$operation/$folder/$class/$data/$operation/class.js', `export default { ancBranchTag: 'from_anc_branch' }`);
-        write('ORGANIZATIONS/OrgX/MyPlace/OpCopy/$operation/class.js', `export default {
+        write('PROJECTS/OrgX/MyPlace/OpCopy/$operation/class.js', `export default {
             label: 'Копия',
             ancestor: '/CUSTOM/SrcOp',
             types: ['/MIXINS/Extra'],
             selfOrder: '5_self',
             ${SEC(USER1)}
         }`);
-        write('ORGANIZATIONS/OrgX/MyPlace/OpCopy/Child/$operation/class.js', `export default { label: 'Ребёнок копии', ${SEC(USER1)} }`);
+        write('PROJECTS/OrgX/MyPlace/OpCopy/Child/$operation/class.js', `export default { label: 'Ребёнок копии', ${SEC(USER1)} }`);
         WORK.reset();
 
-        const copyItem = await WORK.get_item('/ORGANIZATIONS/OrgX/MyPlace/OpCopy');
+        const copyItem = await WORK.get_item('/PROJECTS/OrgX/MyPlace/OpCopy');
         await copyItem.init;
         assert.equal(copyItem.DATA.sysTag, 'from_server');
         assert.equal(copyItem.DATA.orgTag, 'from_org');
@@ -163,7 +163,7 @@ describe('дерево операций', () => {
         assert.equal(copyItem.DATA.selfOrder, '5_self', 'собственный слой перекрывает ancestor');
 
         // Корень метапапки не передаётся дочернему узлу по дереву (только ветка $folder)
-        const childItem = await WORK.get_item('/ORGANIZATIONS/OrgX/MyPlace/OpCopy/Child');
+        const childItem = await WORK.get_item('/PROJECTS/OrgX/MyPlace/OpCopy/Child');
         await childItem.init;
         assert.equal(childItem.DATA.sysTag, 'from_server');
         assert.equal(childItem.DATA.orgTag, 'from_org');

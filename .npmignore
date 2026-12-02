@@ -28,21 +28,21 @@
 .env.*
 
 # 3. Тяжёлые веса локальных моделей, датасеты и адаптеры LoRA
-# В чистой поставке /MODELS/Local пустой (только системная метапапка $provider), а внутренний контур разработчика /MODELS/odant исключён
-/MODELS/odant/
-/MODELS/odant/**
-/MODELS/Halogen/
-/MODELS/Halogen/**
-/MODELS/Local/*/
-!/MODELS/Local/$provider/
-!/MODELS/Local/$provider/**
+# В чистой поставке /MODULES/Модели/Local пустой (только системная метапапка $provider), а внутренний контур разработчика /MODULES/Модели/odant исключён
+/MODULES/Модели/odant/
+/MODULES/Модели/odant/**
+/MODULES/Модели/Halogen/
+/MODULES/Модели/Halogen/**
+/MODULES/Модели/Local/*/
+!/MODULES/Модели/Local/$provider/
+!/MODULES/Модели/Local/$provider/**
 **/#weights/
 **/#datasets/
 **/#adapters/
 **/#runtime/
 **/#runtime/**
-/MODELS/Local/$provider/#runtime/
-/MODELS/Local/$provider/#runtime/**
+/MODULES/Модели/Local/$provider/#runtime/
+/MODULES/Модели/Local/$provider/#runtime/**
 **/#cache/
 **/#tmp/
 **/*.safetensors
@@ -73,10 +73,7 @@ sources/modules/*/.venv/
 **/$*/work/
 **/$*/task/
 **/$*/call/
-# В чистой поставке в /ORGANIZATIONS и /PROJECTS публикуется только системная метапапка $domain
-/ORGANIZATIONS/*/
-!/ORGANIZATIONS/$domain/
-!/ORGANIZATIONS/$domain/**
+# В чистой поставке в /PROJECTS публикуется только системная метапапка $domain
 /PROJECTS/*/
 !/PROJECTS/$domain/
 !/PROJECTS/$domain/**

@@ -56,10 +56,10 @@ torus/binnet/models/
 **/#datasets/
 **/#adapters/
 
-# Скачанные и загружаемые локальные модели в MODELS/Local (в Git хранится только $provider)
-/MODELS/Local/*/
-!/MODELS/Local/$provider/
-!/MODELS/Local/$provider/**
+# Скачанные и загружаемые локальные модели в MODULES/Модели/Local (в Git хранится только $provider)
+/MODULES/Модели/Local/*/
+!/MODULES/Модели/Local/$provider/
+!/MODULES/Модели/Local/$provider/**
 
 # Незавершённые загрузки моделей и временный рантайм внутри $provider
 **/#downloads/
@@ -67,8 +67,8 @@ torus/binnet/models/
 **/#runtime/
 **/#runtime/**
 **/#tmp/
-/MODELS/Local/$provider/#runtime/
-/MODELS/Local/$provider/#runtime/**
+/MODULES/Модели/Local/$provider/#runtime/
+/MODULES/Модели/Local/$provider/#runtime/**
 
 !*.js
 
@@ -82,12 +82,12 @@ torus/binnet/models/
 /.data/
 **/#system/work.db*
 
-# Локальные организации ($base) — переносятся архивами и не хранятся в Git/SVN
-ORGANIZATIONS/*/
-!ORGANIZATIONS/$domain/
-!ORGANIZATIONS/$domain/**
-!ORGANIZATIONS/Маслоторг/
-!ORGANIZATIONS/Маслоторг/**
+# Локальные проекты ($project) — переносятся архивами и не хранятся в Git/SVN (кроме демо «Маслоторг»)
+PROJECTS/*/
+!PROJECTS/$domain/
+!PROJECTS/$domain/**
+!PROJECTS/Маслоторг/
+!PROJECTS/Маслоторг/**
 **/logs/
 **/.RAG/
 **/*.webm
@@ -97,11 +97,11 @@ ORGANIZATIONS/*/
 **/$*/ADMIN/
 **/$*/USER/
 **/$*/BOSS/
-ORGANIZATIONS/**/$*/task/
-ORGANIZATIONS/**/$*/pdf/
-ORGANIZATIONS/**/$*/docx/
-ORGANIZATIONS/**/$*/xlsx/
-ORGANIZATIONS/**/$*/pptx/
+PROJECTS/**/$*/task/
+PROJECTS/**/$*/pdf/
+PROJECTS/**/$*/docx/
+PROJECTS/**/$*/xlsx/
+PROJECTS/**/$*/pptx/
 **/#system/work.db*
 
 # Рабочие файлы корня сервера WORK (личные задачи ИИ и сгенерированные офисные документы)

@@ -37,7 +37,7 @@ async function waitFor(fn, what, tries = 80) {
 }
 
 const TODAY = new Date().toLocalDay();
-const TASK_PATH = '/BASE/$organization/USER/task/' + TODAY + '/1791000000001.U1.task';
+const TASK_PATH = '/BASE/$project/USER/task/' + TODAY + '/1791000000001.U1.task';
 
 /** Задача-заглушка: то, что вернул бы WORK.get_item(путь .task). */
 function fakeTask(calls) {
@@ -68,7 +68,7 @@ function fakeChatItem(calls, saveImpl) {
 }
 
 ODA({ is: 'x-chat-host', template: '<oda-chat :$item></oda-chat>', $item: null, receivers: [], isPrivate: false,
-    last: 0, model: '/MODELS/m', efforts: {}, effort: '', _savePath: 'x', get formChat() { return this; }, async _hydrateModel() {} });
+    last: 0, model: '/MODULES/Модели/m', efforts: {}, effort: '', _savePath: 'x', get formChat() { return this; }, async _hydrateModel() {} });
 await ODA.waitReg('x-chat-host');
 
 async function mountChat({ saveImpl, calls = [] } = {}) {
@@ -211,7 +211,7 @@ await test('геопозиция: нет ответа — не задержив�
 await test('SQL-логи подразделения (logs mode: bodies с logsFilePath и type: "$file") не превращаются WORK.__bind в $file и отображают задачи в chat-day', async () => {
     const rawLogRow = {
         day: TODAY,
-        logsFilePath: `/ORGANIZATIONS/Маслоторг/sales/$structure/logs/${TODAY}/1791000000001.U1.logs`,
+        logsFilePath: `/PROJECTS/Маслоторг/sales/$structure/logs/${TODAY}/1791000000001.U1.logs`,
         time: 1791000000001,
         sender: 'U1',
         content: JSON.stringify({ name: 'Задача в подразделении', items: [] }),
@@ -239,11 +239,11 @@ await test('SQL-логи подразделения (logs mode: bodies с logsFi
 
 await test('при наличии старой задачи («Гранит») в ленте создание новой задачи не раскрывает старую ни во время save_file, ни после обновления логов', async () => {
     stubGeolocation({ getCurrentPosition() {} });
-    const OLD_PATH = '/BASE/$organization/USER/task/' + TODAY + '/1791000000000.U1.task';
-    const NEW_PATH = '/BASE/$organization/USER/task/' + TODAY + '/1791000000005.U1.task';
+    const OLD_PATH = '/BASE/$project/USER/task/' + TODAY + '/1791000000000.U1.task';
+    const NEW_PATH = '/BASE/$project/USER/task/' + TODAY + '/1791000000005.U1.task';
     const oldLogRow = {
         day: TODAY,
-        logsFilePath: `/BASE/$organization/logs/${TODAY}/1791000000000.U1.logs`,
+        logsFilePath: `/BASE/$project/logs/${TODAY}/1791000000000.U1.logs`,
         time: 1791000000000,
         sender: 'U1',
         content: JSON.stringify({ name: 'Гранит', items: [] }),
@@ -253,7 +253,7 @@ await test('при наличии старой задачи («Гранит») �
     };
     const newLogRow = {
         day: TODAY,
-        logsFilePath: `/BASE/$organization/logs/${TODAY}/1791000000005.U1.logs`,
+        logsFilePath: `/BASE/$project/logs/${TODAY}/1791000000005.U1.logs`,
         time: 1791000000005,
         sender: 'U1',
         content: JSON.stringify({ name: 'Новый запрос', items: [] }),

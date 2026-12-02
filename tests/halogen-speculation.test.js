@@ -137,7 +137,7 @@ describe('Спекулятивное декодирование Halowin Bubo v0.
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-engine-settings-'));
         try {
             // Имитируем старый engine.json от 1.0.42 без profileExplicit
-            const rtDir = path.join(root, 'MODELS', 'Local', '$provider', '#runtime');
+            const rtDir = path.join(root, 'MODULES', 'Модели', 'Local', '$provider', '#runtime');
             await fsp.mkdir(rtDir, { recursive: true });
             await fsp.writeFile(path.join(rtDir, 'engine.json'), JSON.stringify({ profile: 'subagents', speculation: 'auto' }), 'utf8');
             assert.equal(readEngineSettings(root).profile, 'default', 'неявный старый subagents автоматически обновляется до default');
@@ -155,9 +155,9 @@ describe('Спекулятивное декодирование Halowin Bubo v0.
     it('7. startHalogenBackend запускает bubo.exe с --profile default, --mtp-draft-vocab auto, env GUFO_* и НЕ отключает MTP тихо при выходе', async () => {
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-spec-'));
         try {
-            const binDir = path.join(root, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin');
-            const rocmDir = path.join(root, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
-            const weightsDir = path.join(root, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const binDir = path.join(root, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            const rocmDir = path.join(root, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
+            const weightsDir = path.join(root, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(binDir, { recursive: true });
             await fsp.mkdir(rocmDir, { recursive: true });
             for (const sub of ['mtp', 'mmproj', 'twin', 'draft_head'])
@@ -262,7 +262,6 @@ llamacpp:spec_decode_num_accepted_tokens_total 266
             await fsp.rm(tmpWeights, { recursive: true, force: true });
         }
 
-        assert.equal(isCoreEnginePath('MODELS/$ai/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js'), true);
         assert.equal(isCoreEnginePath('$server/$folder/handlers/pages/form/$handler/class.js'), true);
         assert.equal(isCoreEnginePath('$server/$folder/class.js'), false, 'пользовательский class.js корня остаётся защищённым');
     });
@@ -456,8 +455,8 @@ print(json.dumps({
 
         // Шаблоны ODA используют ~for="items" + $for.item (а не JS-синтаксис `p of items`)
         for (const rel of [
-            'MODELS/$ai/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js',
-            'MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js',
+            '$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js',
+            'MODULES/Модели/Local/$provider/handlers/pages/form/system/ai/$handler/class.js',
         ]) {
             const src = await fsp.readFile(path.resolve(process.cwd(), rel), 'utf8');
             assert.ok(!/~for="[^"]+\b(of|in)\b/.test(src), `${rel} не должен содержать ~for="... of/in ..."`);
@@ -479,7 +478,7 @@ print(json.dumps({
         const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-rocm-venv-'));
         try {
             assert.equal(hasRocmGfx1151InVenvSync(tmp), false);
-            const venvDir = path.join(tmp, 'MODELS', 'Local', '$provider', '#runtime', 'venv');
+            const venvDir = path.join(tmp, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'venv');
             await fsp.mkdir(venvDir, { recursive: true });
             await fsp.writeFile(path.join(venvDir, '.rocm-gfx1151-ok'), ROCM_GFX1151_TORCH_VERSION);
             assert.equal(hasRocmGfx1151InVenvSync(tmp), true);
@@ -534,7 +533,7 @@ print(json.dumps({
                 ['Qwen3-ASR-1.7B', 'stt'],
                 ['Z-Image-Turbo', 'image'],
             ]) {
-                const aiDir = path.join(tmp, 'MODELS', 'Local', name, '$ai');
+                const aiDir = path.join(tmp, 'MODULES', 'Модели', 'Local', name, '$ai');
                 const wDir = path.join(aiDir, '#weights');
                 await fsp.mkdir(wDir, { recursive: true });
                 await fsp.writeFile(path.join(aiDir, 'class.js'), `export default { capabilities: ["${cap}"] };\n`);
@@ -727,7 +726,7 @@ print(json.dumps({
         let boundCalled = 0;
         const rawDto = {
             id: 'Qwen3.8-Flash-Next',
-            path: '/MODELS/Local/Qwen3.8-Flash-Next',
+            path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
             weightFormat: 'gguf',
             sizeGb: 108.6,
             halogenOnline: true,
@@ -746,7 +745,7 @@ print(json.dumps({
             },
         };
         try {
-            const folder = new $folder({ id: 'Qwen3.8-Flash-Next', path: '/MODELS/Local/Qwen3.8-Flash-Next', type: '$ai' });
+            const folder = new $folder({ id: 'Qwen3.8-Flash-Next', path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next', type: '$ai' });
             const res = await folder.fetch('trainer_model_info');
             assert.equal(boundCalled, 0, 'trainer_* не должен прогоняться через WORK.__bind');
             assert.equal(res.weightFormat, 'gguf');
@@ -878,7 +877,7 @@ print(json.dumps({
             // 3. trainer_model_info автоматически чинит устаревшие chat/stream у musicgen-medium
             const infoRes = await TRAINER_METHODS.trainer_model_info.fn.call({
                 id: 'musicgen-medium',
-                path: '/MODELS/Local/musicgen-medium',
+                path: '/MODULES/Модели/Local/musicgen-medium',
                 DATA: {
                     protocol: 'local',
                     hfRepo: 'facebook/musicgen-medium',
@@ -966,11 +965,11 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             assert.equal(reg.meta.icon, 'av:videocam');
 
             // 3. Уже зарегистрированный по-старому LTX-2.5-GGUF (openai + chat,stream) чинится в trainer_model_info
-            const ltxWeights = path.join(tmpRoot, 'MODELS', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', '#weights');
+            const ltxWeights = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', '#weights');
             await fsp.mkdir(ltxWeights, { recursive: true });
             await fsp.writeFile(path.join(ltxWeights, 'ltx-2.5-22b-dev-Q8_0.gguf'), Buffer.alloc(64, 7));
 
-            const ltxCls = path.join(tmpRoot, 'MODELS', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', 'class.js');
+            const ltxCls = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', 'class.js');
             await fsp.writeFile(ltxCls, `export default ${JSON.stringify({
                 label: 'LTX-2.5-GGUF (Q8_0)',
                 icon: 'ai:ollama',
@@ -980,7 +979,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
                 hfRepo: 'unsloth/LTX-2.5-GGUF',
                 modality: 'llm',
                 capabilities: ['chat', 'stream'],
-                weightsDir: 'MODELS/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
+                weightsDir: 'MODULES/Модели/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
                 primaryFile: 'ltx-2.5-22b-dev-Q8_0.gguf',
             }, null, 4)};\n`, 'utf8');
 
@@ -988,7 +987,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             const infoLtx = await TRAINER_METHODS.trainer_model_info.fn.call({
                 type: '$ai',
                 id: 'LTX-2.5-GGUF-Q8_0',
-                path: '/MODELS/Local/LTX-2.5-GGUF-Q8_0',
+                path: '/MODULES/Модели/Local/LTX-2.5-GGUF-Q8_0',
                 DATA: {
                     protocol: 'openai',
                     baseUrl: 'http://127.0.0.1:8731/v1/chat/completions',
@@ -996,7 +995,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
                     model: 'unsloth/LTX-2.5-GGUF',
                     modality: 'llm',
                     capabilities: ['chat', 'stream'],
-                    weightsDir: 'MODELS/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
+                    weightsDir: 'MODULES/Модели/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
                     primaryFile: 'ltx-2.5-22b-dev-Q8_0.gguf',
                 },
             });
@@ -1027,14 +1026,14 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             assert.match(chatErr, /не предназначена для текстового чата/i);
 
             // 5. FLUX.2-klein-4b-fp8 без model_index.json: неактивна + честная ошибка при generateImage
-            const fluxWeights = path.join(tmpRoot, 'MODELS', 'Local', 'FLUX.2-klein-4b-fp8', '$ai', '#weights');
+            const fluxWeights = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'FLUX.2-klein-4b-fp8', '$ai', '#weights');
             await fsp.mkdir(fluxWeights, { recursive: true });
             await fsp.writeFile(path.join(fluxWeights, 'flux-2-klein-4b-fp8.safetensors'), Buffer.alloc(64, 5));
 
             const fluxAct = evaluateAiNodeActivitySync({
                 type: '$ai',
                 id: 'FLUX.2-klein-4b-fp8',
-                path: '/MODELS/Local/FLUX.2-klein-4b-fp8',
+                path: '/MODULES/Модели/Local/FLUX.2-klein-4b-fp8',
                 DATA: {
                     protocol: 'local',
                     hfRepo: 'black-forest-labs/FLUX.2-klein-4b-fp8',
@@ -1282,9 +1281,9 @@ print(json.dumps({
         try {
             process.chdir(tmpRoot);
             await fsp.mkdir(path.join(tmpRoot, 'USERS', 'U1', '$user'), { recursive: true });
-            await fsp.mkdir(path.join(tmpRoot, 'MODELS', 'Local', 'Silero-TTS-RU', '$ai'), { recursive: true });
+            await fsp.mkdir(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Silero-TTS-RU', '$ai'), { recursive: true });
             await fsp.writeFile(
-                path.join(tmpRoot, 'MODELS', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'),
+                path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'),
                 `export default ${JSON.stringify({
                     label: 'Silero TTS v5.6 RU',
                     modality: 'audio',
@@ -1301,13 +1300,13 @@ print(json.dumps({
             );
             assert.equal(defRes.ok, true);
             assert.equal(defRes.voice, 'baya');
-            const clsSaved = fs.readFileSync(path.join(tmpRoot, 'MODELS', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'), 'utf8');
+            const clsSaved = fs.readFileSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'), 'utf8');
             assert.match(clsSaved, /"voice":\s*"baya"/);
 
             // Мок WORK с двумя локальными TTS-моделями (Silero и Piper)
             const sileroItem = {
                 id: 'Silero-TTS-RU',
-                path: '/MODELS/Local/Silero-TTS-RU',
+                path: '/MODULES/Модели/Local/Silero-TTS-RU',
                 label: 'Silero TTS v5.6 RU',
                 capabilities: ['tts', 'voice'],
                 voice: 'baya',
@@ -1319,7 +1318,7 @@ print(json.dumps({
             };
             const piperItem = {
                 id: 'Piper-TTS-RU',
-                path: '/MODELS/Local/Piper-TTS-RU',
+                path: '/MODULES/Модели/Local/Piper-TTS-RU',
                 label: 'Piper TTS RU',
                 capabilities: ['tts', 'voice'],
                 DATA: { enabled: true, aiActive: true, protocol: 'local' },
@@ -1334,14 +1333,14 @@ print(json.dumps({
                 items: Promise.resolve([sileroItem, piperItem]),
             };
             const modelsRoot = {
-                id: 'MODELS',
+                id: 'MODULES/Модели',
                 items: Promise.resolve([localProv]),
             };
             const map = new Map([
-                ['/MODELS', modelsRoot],
-                ['/MODELS/Local', localProv],
-                ['/MODELS/Local/Silero-TTS-RU', sileroItem],
-                ['/MODELS/Local/Piper-TTS-RU', piperItem],
+                ['/MODULES/Модели', modelsRoot],
+                ['/MODULES/Модели/Local', localProv],
+                ['/MODULES/Модели/Local/Silero-TTS-RU', sileroItem],
+                ['/MODULES/Модели/Local/Piper-TTS-RU', piperItem],
             ]);
             globalThis.WORK = {
                 async get_item(p) {
@@ -1354,18 +1353,18 @@ print(json.dumps({
             voice.resetVoiceRate();
             voice.resetVoicePrefsCache();
 
-            const place = { path: '/ORGANIZATIONS/Demo', load_config: async () => ({ ttsModel: '/MODELS/odant/Qwen3-TTS' }) };
+            const place = { path: '/PROJECTS/Demo', load_config: async () => ({ ttsModel: '/MODULES/Модели/odant/Qwen3-TTS' }) };
 
             // 2. Без персонального выбора берётся Silero с дефолтом модели ('baya')
             const cfg1 = await voice.voiceConfig(place, { uid: 'U1' });
             assert.equal(cfg1.tts, true);
-            assert.equal(cfg1.ttsModel, '/MODELS/Local/Silero-TTS-RU');
+            assert.equal(cfg1.ttsModel, '/MODULES/Модели/Local/Silero-TTS-RU');
             assert.equal(cfg1.ttsVoice, 'baya');
             assert.equal(cfg1.ttsModels.length, 2);
             assert.equal(cfg1.ttsModels[0].voices.length, 5);
 
             // 3. Пользователь U1 выбирает мужской голос 'aidar' — сохраняется в USERS/U1/$user/#system/voice-prefs.json
-            const saved = voice.setUserVoicePrefs({ uid: 'U1', ttsModel: '/MODELS/Local/Silero-TTS-RU', ttsVoice: 'aidar' });
+            const saved = voice.setUserVoicePrefs({ uid: 'U1', ttsModel: '/MODULES/Модели/Local/Silero-TTS-RU', ttsVoice: 'aidar' });
             assert.equal(saved.ok, true);
             assert.equal(saved.persisted, true);
             assert.ok(fs.existsSync(path.join(tmpRoot, 'USERS', 'U1', '$user', '#system', 'voice-prefs.json')));
@@ -1380,12 +1379,12 @@ print(json.dumps({
             assert.equal(speakCalls.at(-1).voice, 'eugene');
 
             // 5. Переключение на Piper с несовместимым для Piper голосом ('aidar') откатывает на голос Piper ('dmitri')
-            await voice.speak(place, { text: 'Проверка Пайпера.', ttsModel: '/MODELS/Local/Piper-TTS-RU', uid: 'U1' });
+            await voice.speak(place, { text: 'Проверка Пайпера.', ttsModel: '/MODULES/Модели/Local/Piper-TTS-RU', uid: 'U1' });
             assert.equal(speakCalls.at(-1).model, 'piper');
             assert.equal(speakCalls.at(-1).voice, 'dmitri');
 
-            // 6. Невалидный путь ttsModel вне /MODELS безопасно игнорируется (откат к дефолту)
-            await voice.speak(place, { text: 'Проверка защиты.', ttsModel: '/ORGANIZATIONS/Secret', uid: 'U1' });
+            // 6. Невалидный путь ttsModel вне /MODULES/Модели безопасно игнорируется (откат к дефолту)
+            await voice.speak(place, { text: 'Проверка защиты.', ttsModel: '/PROJECTS/Secret', uid: 'U1' });
             assert.equal(speakCalls.at(-1).model, 'silero');
         }
         finally {
@@ -1403,7 +1402,7 @@ print(json.dumps({
         // 1. Проверка паспорта «Способ запуска» для всех 4 классов моделей конечного набора
         const flashPass = buildLaunchPassport({
             id: 'Qwen3.8-Flash-Next',
-            path: '/MODELS/Local/Qwen3.8-Flash-Next',
+            path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
             isLocal: true,
             protocol: 'halogen',
             modality: 'llm',
@@ -1420,7 +1419,7 @@ print(json.dumps({
 
         const zImgPass = buildLaunchPassport({
             id: 'Z-Image-Turbo',
-            path: '/MODELS/Local/Z-Image-Turbo',
+            path: '/MODULES/Модели/Local/Z-Image-Turbo',
             isLocal: true,
             protocol: 'local',
             modality: 'image',
@@ -1438,7 +1437,7 @@ print(json.dumps({
 
         const sileroPass = buildLaunchPassport({
             id: 'Silero-TTS-RU',
-            path: '/MODELS/Local/Silero-TTS-RU',
+            path: '/MODULES/Модели/Local/Silero-TTS-RU',
             isLocal: true,
             protocol: 'local',
             modality: 'audio',
@@ -1455,7 +1454,7 @@ print(json.dumps({
 
         const bgePass = buildLaunchPassport({
             id: 'bge-m3',
-            path: '/MODELS/Local/bge-m3',
+            path: '/MODULES/Модели/Local/bge-m3',
             isLocal: true,
             protocol: 'local',
             modality: 'embed',

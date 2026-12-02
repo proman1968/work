@@ -43,24 +43,24 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
         try {
             const res = await refreshClasses(db, ROOT);
             assert.deepEqual(res.problems, []);
-            for (const p of ['/MODULES/Geo/Координаты', '/MODULES/Geo/Шейп', '/MODULES/Geo/Карта', '/MODULES/Geo/Геоточки']) {
+            for (const p of ['/MODULES/Данные/Geo/Координаты', '/MODULES/Данные/Geo/Шейп', '/MODULES/Данные/Geo/Карта', '/MODULES/Данные/Geo/Геоточки']) {
                 assert.ok(getClass(db, p), `${p} должен существовать`);
                 assert.deepEqual(checkSchema(db, p), [], `${p} без ошибок схемы`);
             }
-            const kartaSchema = classSchema(db, '/MODULES/Geo/Карта');
+            const kartaSchema = classSchema(db, '/MODULES/Данные/Geo/Карта');
             assert.equal(kartaSchema.abstract, true, 'Класс Карта отмечен как abstract: true');
-            const whSchema = classSchema(db, '/MODULES/Register/CATALOGS/Склады');
+            const whSchema = classSchema(db, '/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
             assert.equal(whSchema.abstract, false, 'abstract не наследуется через types на Склады');
-            assert.ok(whSchema.types.includes('/MODULES/Geo/Карта'));
+            assert.ok(whSchema.types.includes('/MODULES/Данные/Geo/Карта'));
             assert.ok(whSchema.fields.some(f => f.id === 'coords' && f.type === 'struct'));
             assert.ok(whSchema.fields.some(f => f.id === 'shape' && f.type === 'struct'));
 
             const prevWork = globalThis.WORK;
             globalThis.WORK = new $server();
             try {
-                const kartaCls = await WORK.get_item('/MODULES/Geo/Карта');
-                const geoPts = await WORK.get_item('/MODULES/Geo/Геоточки');
-                const wh = await WORK.get_item('/MODULES/Register/CATALOGS/Склады');
+                const kartaCls = await WORK.get_item('/MODULES/Данные/Geo/Карта');
+                const geoPts = await WORK.get_item('/MODULES/Данные/Geo/Геоточки');
+                const wh = await WORK.get_item('/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
                 const kartaViews = ((await kartaCls.handlers({ path: '//form', role: 'BOSS' }))?.items || []).filter(i => i.usable !== false).map(i => i.id);
                 const geoViews = ((await geoPts.handlers({ path: '//form', role: 'USER' }))?.items || []).filter(i => i.usable !== false).map(i => i.id);
                 const whViews = ((await wh.handlers({ path: '//form', role: 'USER' }))?.items || []).filter(i => i.usable !== false).map(i => i.id);
@@ -92,42 +92,42 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-kladr-'));
         const prevCwd = process.cwd();
         try {
-            fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true });
-            fs.cpSync(path.join(ROOT, 'ORGANIZATIONS/$domain'), path.join(tmp, 'ORGANIZATIONS/$domain'), { recursive: true });
-            const orgDir = path.join(tmp, 'ORGANIZATIONS', 'КладрТест');
-            fs.mkdirSync(path.join(orgDir, '$organization'), { recursive: true });
-            fs.writeFileSync(path.join(orgDir, '$organization', 'class.js'), buildBasePassportClassJs({ id: 'КладрТест', preset: 'standard' }));
+            fs.cpSync(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
+            fs.cpSync(path.join(ROOT, 'PROJECTS/$domain'), path.join(tmp, 'PROJECTS/$domain'), { recursive: true });
+            const orgDir = path.join(tmp, 'PROJECTS', 'КладрТест');
+            fs.mkdirSync(path.join(orgDir, '$project'), { recursive: true });
+            fs.writeFileSync(path.join(orgDir, '$project', 'class.js'), buildBasePassportClassJs({ id: 'КладрТест', preset: 'standard' }));
             scaffoldBaseOrganizationSync({ targetDir: orgDir, orgId: 'КладрТест', modulesRoot: path.join(tmp, 'MODULES'), preset: 'standard' });
 
             process.chdir(tmp);
-            const seeded = await seedKladrToDb({ pointPath: '/ORGANIZATIONS/КладрТест', rootDir: tmp });
+            const seeded = await seedKladrToDb({ pointPath: '/PROJECTS/КладрТест', rootDir: tmp });
             assert.equal(seeded.ok, true);
             assert.equal(seeded.regionsAdded, 89);
             assert.ok(seeded.citiesAdded >= 89);
             assert.ok(seeded.mvdAdded >= 89);
 
             const imp = await importKladrRows({
-                pointPath: '/ORGANIZATIONS/КладрТест',
+                pointPath: '/PROJECTS/КладрТест',
                 kind: 'mvd',
                 rows: [{ code: '770-999', name: 'ОВМ ОМВД Тестовый отдел', region_code: '77' }],
                 rootDir: tmp,
             });
             assert.equal(imp.inserted, 1);
 
-            // Проверка создания физлица со ссылкой паспорта на /MODULES/KLADR/Подразделения МВД
-            const dbFile = path.join(orgDir, '$organization', '#system', 'work.db');
+            // Проверка создания физлица со ссылкой паспорта на /MODULES/Данные/KLADR/Подразделения МВД
+            const dbFile = path.join(orgDir, '$project', '#system', 'work.db');
             const db = await openDataDb(dbFile);
             await refreshClasses(db, tmp);
             for (const c of classesOfType(db, DATA_TYPES)) {
                 assert.deepEqual(checkSchema(db, c.cid), [], `Ошибки схемы ${c.path}`);
             }
             const mvdRows = queryObjects(db, {
-                cid: '/ORGANIZATIONS/КладрТест/MODULES/KLADR/Подразделения МВД',
+                cid: '/PROJECTS/КладрТест/MODULES/Данные/KLADR/Подразделения МВД',
                 search: '770-999',
             }).items || [];
             assert.equal(mvdRows.length, 1);
             const person = createObject(db, {
-                cid: '/ORGANIZATIONS/КладрТест/MODULES/Register/CATALOGS/Субъекты/Физ. лица',
+                cid: '/PROJECTS/КладрТест/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/Физ. лица',
                 body: {
                     fio: { last_name: 'Орлов', first_name: 'Дмитрий', middle_name: 'Игоревич' },
                     passport: {
@@ -140,7 +140,7 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             });
             assert.equal(person.body.passport.issued_unit, mvdRows[0].id);
             db.close();
-            await closeBaseDb('/ORGANIZATIONS/КладрТест').catch(() => {});
+            await closeBaseDb('/PROJECTS/КладрТест').catch(() => {});
         }
         finally {
             process.chdir(prevCwd);
@@ -152,11 +152,11 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
         const db = await openDataDb(':memory:');
         try {
             await refreshClasses(db, ROOT);
-            for (const p of ['/MODULES/Process/Схемы процессов', '/MODULES/Process/Задачи и этапы']) {
+            for (const p of ['/MODULES/Учёт и процессы/Process/Схемы процессов', '/MODULES/Учёт и процессы/Process/Задачи и этапы']) {
                 assert.ok(getClass(db, p), `${p} должен существовать`);
                 assert.deepEqual(checkSchema(db, p), [], `${p} без ошибок схемы`);
             }
-            const tasksSchema = classSchema(db, '/MODULES/Process/Задачи и этапы');
+            const tasksSchema = classSchema(db, '/MODULES/Учёт и процессы/Process/Задачи и этапы');
             for (const f of ['process_ref', 'parent_task', 'depends_on', 'start_at', 'due_at', 'duration_hours', 'progress', 'assignee', 'status', 'priority']) {
                 assert.ok(tasksSchema.fields.some(x => x.id === f), `Поле ${f} в Задачи и этапы`);
             }
@@ -164,8 +164,8 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
             const prevWork = globalThis.WORK;
             globalThis.WORK = new $server();
             try {
-                const schemasItem = await WORK.get_item('/MODULES/Process/Схемы процессов');
-                const tasksItem = await WORK.get_item('/MODULES/Process/Задачи и этапы');
+                const schemasItem = await WORK.get_item('/MODULES/Учёт и процессы/Process/Схемы процессов');
+                const tasksItem = await WORK.get_item('/MODULES/Учёт и процессы/Process/Задачи и этапы');
                 const rootItem = WORK;
                 const schemaViews = ((await schemasItem.handlers({ path: '//form', role: 'USER' }))?.items || []).map(i => i.id);
                 const taskViews = ((await tasksItem.handlers({ path: '//form', role: 'USER' }))?.items || []).map(i => i.id);
@@ -227,14 +227,14 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
         const chosen = await fakeForm.resolveView('chat', { form: 'chat', role: 'BOSS' });
         assert.equal(chosen?.id, 'objects', 'Представлением по умолчанию выбирается objects, а не Свойства');
 
-        // 4. В /MODULES/KLADR/Населённые пункты и /MODULES/Geo/Геоточки и /MODULES/Process/Задачи и этапы form === 'objects'
+        // 4. В /MODULES/Данные/KLADR/Населённые пункты и /MODULES/Данные/Geo/Геоточки и /MODULES/Учёт и процессы/Process/Задачи и этапы form === 'objects'
         const prevWork = globalThis.WORK;
         globalThis.WORK = new $server();
         try {
-            const np = await WORK.get_item('/MODULES/KLADR/Населённые пункты');
+            const np = await WORK.get_item('/MODULES/Данные/KLADR/Населённые пункты');
             await np.init;
             assert.equal(np.form, 'objects');
-            const gp = await WORK.get_item('/MODULES/Geo/Геоточки');
+            const gp = await WORK.get_item('/MODULES/Данные/Geo/Геоточки');
             await gp.init;
             assert.equal(gp.form, 'objects');
         }

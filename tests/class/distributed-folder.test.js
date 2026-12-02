@@ -27,7 +27,7 @@ async function distributedDataJsDir(storage) {
 describe('$class.$distr_folder', () => {
     it('matches _collect_tilde axis ($folder of class + type_chain)', async () => {
         globalThis.WORK = new $server();
-        const item = await WORK.get_item('/MODULES/Register');
+        const item = await WORK.get_item('/MODULES/Учёт и процессы/Register');
         assert.ok(item instanceof $class);
         assert.equal(item.type, '$module');
 
@@ -41,7 +41,7 @@ describe('$class.$distr_folder', () => {
 
     it('distributed folder is parent of class.js layer in ~/class.js chain', async () => {
         globalThis.WORK = new $server();
-        const item = await WORK.get_item('/MODULES/Register');
+        const item = await WORK.get_item('/MODULES/Учёт и процессы/Register');
 
         const resolved = await item.$distr_folder;
         const distDataDir = await distributedDataJsDir(item);
@@ -54,7 +54,7 @@ describe('$class.$distr_folder', () => {
 
     it('does not resolve to meta/$class/$type shortcut path', async () => {
         globalThis.WORK = new $server();
-        const item = await WORK.get_item('/MODULES/Register');
+        const item = await WORK.get_item('/MODULES/Учёт и процессы/Register');
 
         const resolved = await item.$distr_folder;
         const wrongShortcut = item.meta_folder.path + '/$class/$module';

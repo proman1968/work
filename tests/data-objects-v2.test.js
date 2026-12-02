@@ -32,7 +32,7 @@ function branch(rel, type, targetChain, body) {
 
 before(async () => {
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-data-objects-'));
-    cls('BASE', '$organization', `{ label: 'Организация' }`);
+    cls('BASE', '$project', `{ label: 'Организация' }`);
     cls('BASE/SALES', '$structure', `{ label: 'Отдел продаж' }`);
     cls('BASE/STOCK', '$structure', `{ label: 'Склад' }`);
 
@@ -318,16 +318,16 @@ describe('объекты', () => {
         );
     });
 
-    it('единый механизм наследования ($folder → types → ancestor → self) и разрешение ссылок внутри $organization', async () => {
+    it('единый механизм наследования ($folder → types → ancestor → self) и разрешение ссылок внутри $project', async () => {
         cls('MODULES/GEO', '$module', `{ label: 'Гео', METADATA: { FIELDS: [
             { id: 'lat', label: 'Широта из миксина', type: 'Number' },
             { id: 'note', label: 'Из миксина' } ] } }`);
-        cls('ORGANIZATIONS/MY_ORG', '$organization', `{ label: 'Моё предприятие' }`);
-        cls('ORGANIZATIONS/MY_ORG/DATA/CATALOGS/CLIENTS', '$virtual', `{ label: 'Клиенты базы', ancestor: '/DATA/CATALOGS/CLIENTS' }`);
-        cls('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS', '$operation', `{ label: 'Операции базы' }`);
-        branch('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS', '$operation', ['$class', '$operation'], `{ METADATA: { FIELDS: [
+        cls('PROJECTS/MY_ORG', '$project', `{ label: 'Моё предприятие' }`);
+        cls('PROJECTS/MY_ORG/DATA/CATALOGS/CLIENTS', '$virtual', `{ label: 'Клиенты базы', ancestor: '/DATA/CATALOGS/CLIENTS' }`);
+        cls('PROJECTS/MY_ORG/DATA/OPERATIONS', '$operation', `{ label: 'Операции базы' }`);
+        branch('PROJECTS/MY_ORG/DATA/OPERATIONS', '$operation', ['$class', '$operation'], `{ METADATA: { FIELDS: [
             { id: 'sum', label: 'Сумма из $folder базы', type: 'Money' } ] } }`);
-        cls('ORGANIZATIONS/MY_ORG/DATA/OPERATIONS/SALES/RETAIL', '$operation', `{
+        cls('PROJECTS/MY_ORG/DATA/OPERATIONS/SALES/RETAIL', '$operation', `{
             label: 'Розница базы',
             ancestor: '/DATA/OPERATIONS/SALES/RETAIL',
             types: ['/MODULES/GEO'],
@@ -335,7 +335,7 @@ describe('объекты', () => {
         }`);
         await refreshClasses(db, tmp);
 
-        const s = classSchema(db, '/ORGANIZATIONS/MY_ORG/DATA/OPERATIONS/SALES/RETAIL');
+        const s = classSchema(db, '/PROJECTS/MY_ORG/DATA/OPERATIONS/SALES/RETAIL');
         assert.equal(s.ancestor, '/DATA/OPERATIONS/SALES/RETAIL');
         assert.deepEqual(s.types, ['/MODULES/GEO']);
         // 1. $folder базы перекрыл $folder предков ancestor (sum); 2. Types дал lat и note; 3. Ancestor дал name, client и POSTINGS; 4. Own перекрыл note и добавил local_tag
@@ -344,8 +344,8 @@ describe('объекты', () => {
         assert.equal(s.fields.find(f => f.id === 'sum').label, 'Сумма из $folder базы', 'ветка $folder организации приоритетнее ветки $folder эталона');
         assert.equal(s.fields.find(f => f.id === 'note').label, 'Из собственного класса', 'Own приоритетнее всех');
         assert.equal(s.fields.find(f => f.id === 'local_tag').label, 'Метка');
-        assert.equal(s.fields.find(f => f.id === 'client').target, '/ORGANIZATIONS/MY_ORG/DATA/CATALOGS/CLIENTS',
-            'ссылка на справочник разрешена в локальный класс внутри $organization по ancestor');
+        assert.equal(s.fields.find(f => f.id === 'client').target, '/PROJECTS/MY_ORG/DATA/CATALOGS/CLIENTS',
+            'ссылка на справочник разрешена в локальный класс внутри $project по ancestor');
         assert.equal(s.postings.length, 1, 'правила проводок унаследованы через $folder ancestor');
     });
 

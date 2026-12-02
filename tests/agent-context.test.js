@@ -191,50 +191,50 @@ describe('runLoop: сжатие срабатывает по usage ответа �
 
 describe('вертикальный конус контекста: только вниз (дочерние) или вверх (уровень WORK), без переходов влево-вправо', () => {
     it('contextConeOf / checkContextCone / inVerticalCone: корень WORK, организация и подразделение', () => {
-        // 1. В контексте всего WORK ('/' или '/ORGANIZATIONS') ограничений на организации нет — все они внизу
+        // 1. В контексте всего WORK ('/' или '/PROJECTS') ограничений на организации нет — все они внизу
         assert.equal(contextConeOf('/'), null);
-        assert.equal(contextConeOf('/ORGANIZATIONS'), null);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Деловая сфера', { place: { path: '/' } }).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Маслоторг', { place: { path: '/ORGANIZATIONS' } }).ok, true);
-        assert.equal(inVerticalCone('/ORGANIZATIONS/Деловая сфера', '/'), true);
+        assert.equal(contextConeOf('/PROJECTS'), null);
+        assert.equal(checkContextCone('/PROJECTS/Деловая сфера', { place: { path: '/' } }).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/Маслоторг', { place: { path: '/PROJECTS' } }).ok, true);
+        assert.equal(inVerticalCone('/PROJECTS/Деловая сфера', '/'), true);
 
         // 2. В контексте организации ООО «Бизнес Интер Софт»
-        const orgCtx = { place: { path: '/ORGANIZATIONS/Бизнес Интер Софт' } };
-        assert.deepEqual(contextConeOf(orgCtx), ['ORGANIZATIONS', 'Бизнес Интер Софт']);
+        const orgCtx = { place: { path: '/PROJECTS/Бизнес Интер Софт' } };
+        assert.deepEqual(contextConeOf(orgCtx), ['PROJECTS', 'Бизнес Интер Софт']);
         // Вниз (дочерние подразделения и учётные модули своей организации) — разрешено
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/Бухгалтерия', orgCtx).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/MODULES/Register/OPERATIONS', orgCtx).ok, true);
-        assert.equal(inVerticalCone('/ORGANIZATIONS/Бизнес Интер Софт/Бухгалтерия', orgCtx.place.path), true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/Бухгалтерия', orgCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/OPERATIONS', orgCtx).ok, true);
+        assert.equal(inVerticalCone('/PROJECTS/Бизнес Интер Софт/Бухгалтерия', orgCtx.place.path), true);
         // Вверх (предки и общие модули уровня WORK) — разрешено
-        assert.equal(checkContextCone('/ORGANIZATIONS', orgCtx).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/$domain/readme.md', orgCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS', orgCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/$domain/readme.md', orgCtx).ok, true);
         assert.equal(checkContextCone('/', orgCtx).ok, true);
-        assert.equal(checkContextCone('/MODULES/Register/OPERATIONS', orgCtx).ok, true);
-        assert.equal(inVerticalCone('/MODULES/Register', orgCtx.place.path), true);
+        assert.equal(checkContextCone('/MODULES/Учёт и процессы/Register/OPERATIONS', orgCtx).ok, true);
+        assert.equal(inVerticalCone('/MODULES/Учёт и процессы/Register', orgCtx.place.path), true);
         // Влево-вправо (соседние организации «Деловая сфера» и «Маслоторг», включая обход через ..) — запрещено
-        const cross1 = checkContextCone('/ORGANIZATIONS/Деловая сфера', orgCtx);
+        const cross1 = checkContextCone('/PROJECTS/Деловая сфера', orgCtx);
         assert.equal(cross1.ok, false);
-        assert.match(cross1.reason, /Выход за рамки контекста организации «Бизнес Интер Софт»/);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Маслоторг/MODULES/Register', orgCtx).ok, false);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/../Деловая сфера', orgCtx).ok, false);
-        assert.equal(inVerticalCone('/ORGANIZATIONS/Деловая сфера', orgCtx.place.path), false);
-        assert.equal(inVerticalCone('/ORGANIZATIONS/Маслоторг/MODULES/Register', orgCtx.place.path), false);
+        assert.match(cross1.reason, /Выход за рамки контекста «Бизнес Интер Софт»/);
+        assert.equal(checkContextCone('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', orgCtx).ok, false);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/../Деловая сфера', orgCtx).ok, false);
+        assert.equal(inVerticalCone('/PROJECTS/Деловая сфера', orgCtx.place.path), false);
+        assert.equal(inVerticalCone('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', orgCtx.place.path), false);
 
         // 3. В контексте подразделения «Бухгалтерия» внутри ООО «Бизнес Интер Софт»
-        const deptCtx = { place: { path: '/ORGANIZATIONS/Бизнес Интер Софт/Бухгалтерия' } };
-        assert.deepEqual(contextConeOf(deptCtx), ['ORGANIZATIONS', 'Бизнес Интер Софт', 'Бухгалтерия']);
+        const deptCtx = { place: { path: '/PROJECTS/Бизнес Интер Софт/Бухгалтерия' } };
+        assert.deepEqual(contextConeOf(deptCtx), ['PROJECTS', 'Бизнес Интер Софт', 'Бухгалтерия']);
         // Вниз (внутри своего подразделения) и вверх (к своей организации, её MODULES и WORK) — разрешено
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/Бухгалтерия/Отдел расчётов', deptCtx).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт', deptCtx).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/$organization/readme.md', deptCtx).ok, true);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/MODULES/Register/REGISTER/51', deptCtx).ok, true);
-        assert.equal(inVerticalCone('/ORGANIZATIONS/Бизнес Интер Софт/MODULES/Register', deptCtx.place.path), true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/Бухгалтерия/Отдел расчётов', deptCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт', deptCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/$project/readme.md', deptCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/REGISTER/51', deptCtx).ok, true);
+        assert.equal(inVerticalCone('/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register', deptCtx.place.path), true);
         // Влево-вправо (соседнее подразделение той же организации или другая организация) — запрещено
-        const crossDept = checkContextCone('/ORGANIZATIONS/Бизнес Интер Софт/Кадры и делопроизводство', deptCtx);
+        const crossDept = checkContextCone('/PROJECTS/Бизнес Интер Софт/Кадры и делопроизводство', deptCtx);
         assert.equal(crossDept.ok, false);
         assert.match(crossDept.reason, /Выход за рамки контекста подразделения/);
-        assert.equal(checkContextCone('/ORGANIZATIONS/Деловая сфера/Бухгалтерия', deptCtx).ok, false);
-        assert.equal(inVerticalCone('/ORGANIZATIONS/Бизнес Интер Софт/Кадры и делопроизводство', deptCtx.place.path), false);
+        assert.equal(checkContextCone('/PROJECTS/Деловая сфера/Бухгалтерия', deptCtx).ok, false);
+        assert.equal(inVerticalCone('/PROJECTS/Бизнес Интер Софт/Кадры и делопроизводство', deptCtx.place.path), false);
     });
 
     it('инструменты ls / read / find_objects и system-промпт соблюдают конус контекста', async () => {
@@ -244,42 +244,42 @@ describe('вертикальный конус контекста: только �
         const readTool = workTools.find(t => t.name === 'read');
         const findObjectsTool = accountingTools.find(t => t.name === 'find_objects');
 
-        const bis = await WORK.get_item('/ORGANIZATIONS/Бизнес Интер Софт');
-        const bisBuh = await WORK.get_item('/ORGANIZATIONS/Бизнес Интер Софт/accounting');
+        const bis = await WORK.get_item('/PROJECTS/Бизнес Интер Софт');
+        const bisBuh = await WORK.get_item('/PROJECTS/Бизнес Интер Софт/accounting');
         assert.ok(bis && bisBuh, 'демо-организация Бизнес Интер Софт присутствует в дереве');
 
         const orgCtx = { place: bis, session: { $user: WORK } };
-        // ls('/ORGANIZATIONS') из контекста «Бизнес Интер Софт» видит только «Бизнес Интер Софт»
-        const lsOrgsFromBis = await lsTool.run({ path: '/ORGANIZATIONS' }, orgCtx);
+        // ls('/PROJECTS') из контекста «Бизнес Интер Софт» видит только «Бизнес Интер Софт»
+        const lsOrgsFromBis = await lsTool.run({ path: '/PROJECTS' }, orgCtx);
         assert.match(lsOrgsFromBis, /Бизнес Интер Софт\//);
         assert.doesNotMatch(lsOrgsFromBis, /Деловая сфера\//);
         assert.doesNotMatch(lsOrgsFromBis, /Маслоторг\//);
 
         // Попытка прочитать или запросить объекты из «Деловой сферы» и «Маслоторга» блокируется
         await assert.rejects(
-            () => readTool.run({ path: '/ORGANIZATIONS/Деловая сфера' }, orgCtx),
-            /Выход за рамки контекста организации «Бизнес Интер Софт»/,
+            () => readTool.run({ path: '/PROJECTS/Деловая сфера' }, orgCtx),
+            /Выход за рамки контекста «Бизнес Интер Софт»/,
         );
         await assert.rejects(
-            () => findObjectsTool.run({ path: '/ORGANIZATIONS/Деловая сфера/MODULES/Register/OPERATIONS', search: 'вода' }, orgCtx),
-            /Выход за рамки контекста организации «Бизнес Интер Софт»/,
+            () => findObjectsTool.run({ path: '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/OPERATIONS', search: 'вода' }, orgCtx),
+            /Выход за рамки контекста «Бизнес Интер Софт»/,
         );
 
         // Из контекста подразделения «accounting» («Бухгалтерия») ls организации видит accounting и MODULES, но не соседние отделы
         const deptCtx = { place: bisBuh, session: { $user: WORK } };
-        const lsBisFromBuh = await lsTool.run({ path: '/ORGANIZATIONS/Бизнес Интер Софт' }, deptCtx);
+        const lsBisFromBuh = await lsTool.run({ path: '/PROJECTS/Бизнес Интер Софт' }, deptCtx);
         assert.match(lsBisFromBuh, /accounting\//);
         assert.match(lsBisFromBuh, /MODULES\//);
         assert.doesNotMatch(lsBisFromBuh, /\bhr\//);
         assert.doesNotMatch(lsBisFromBuh, /\bdevelopment\//);
         await assert.rejects(
-            () => readTool.run({ path: '/ORGANIZATIONS/Бизнес Интер Софт/hr' }, deptCtx),
+            () => readTool.run({ path: '/PROJECTS/Бизнес Интер Софт/hr' }, deptCtx),
             /Выход за рамки контекста подразделения/,
         );
 
         // А из контекста корневого WORK ('/') доступны все организации
         const rootCtx = { place: WORK, session: { $user: WORK } };
-        const lsOrgsFromRoot = await lsTool.run({ path: '/ORGANIZATIONS' }, rootCtx);
+        const lsOrgsFromRoot = await lsTool.run({ path: '/PROJECTS' }, rootCtx);
         assert.match(lsOrgsFromRoot, /Бизнес Интер Софт\//);
         assert.match(lsOrgsFromRoot, /Деловая сфера\//);
         assert.match(lsOrgsFromRoot, /Маслоторг\//);

@@ -38,8 +38,14 @@ export async function listServices(force = false) {
         catch { return; }
         for (const kid of kids) {
             const id = kid.id || '';
-            if (!id || /^[$.#]/.test(id) || typeof kid.import !== 'function')
+            if (!id || /^[$.#]/.test(id))
                 continue;
+            // Обычная папка-группа ($folder) внутри /MODULES — спускаемся внутрь без префикса
+            if (typeof kid.import !== 'function') {
+                if (level < 3)
+                    await walk(kid, level + 1, prefix);
+                continue;
+            }
             let data;
             try {
                 data = await kid.import();
@@ -47,7 +53,7 @@ export async function listServices(force = false) {
             catch { continue; }
             if (data && typeof data === 'object' && data.enabled !== false && (data.SCHEMA || data.mcp))
                 out.push({ id: prefix + id, path: kid.path, item: kid, data });
-            if (level < 2)
+            if (level < 3)
                 await walk(kid, level + 1, prefix + id + '.');
         }
     };

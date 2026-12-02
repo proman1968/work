@@ -64,6 +64,13 @@ import { classFeedMethods } from './class/feed.js';
 import { classSecurityMethods } from './class/security.js';
 import { classSearchMethods } from './class/search.js';
 import { classArchiveMethods } from './class/archive.js';
+import {
+    isModuleType,
+    resolveSystemModuleEntrySync,
+    evaluateModuleStatusSync,
+    clearModuleConnectState,
+    scanModulesDirSync,
+} from './class/module-status.js';
 import * as LOGS from './logs.js';
 
 export { looksLikeFileId };
@@ -224,19 +231,43 @@ export class $class extends $folder {
                     return undefined;
                 return this.DATA?.modality ?? this.DATA?.$public?.modality;
             },
+            get moduleStatus() {
+                if (!isModuleType(this.type) && this.type !== '$ai')
+                    return undefined;
+                if (typeof this.DATA?.moduleStatus === 'string')
+                    return this.DATA.moduleStatus;
+                const localEnabled = isModuleType(this.type) ? this._ownModuleEnabledSync() : (this.DATA?.enabled !== false);
+                return evaluateModuleStatusSync(this, {
+                    rootDir: globalThis.WORK?.real_dir || process.cwd(),
+                    localEnabled,
+                    systemBlocked: Boolean(this.DATA?.systemBlocked),
+                }).status;
+            },
+            get moduleStatusReason() {
+                if (!isModuleType(this.type) && this.type !== '$ai')
+                    return undefined;
+                if (typeof this.DATA?.moduleStatusReason === 'string')
+                    return this.DATA.moduleStatusReason;
+                const localEnabled = isModuleType(this.type) ? this._ownModuleEnabledSync() : (this.DATA?.enabled !== false);
+                return evaluateModuleStatusSync(this, {
+                    rootDir: globalThis.WORK?.real_dir || process.cwd(),
+                    localEnabled,
+                    systemBlocked: Boolean(this.DATA?.systemBlocked),
+                }).reason;
+            },
             get aiActive() {
                 if (this.type !== '$ai' && this.type !== '$provider')
                     return undefined;
                 if (typeof this.DATA?.aiActive === 'boolean')
                     return this.DATA.aiActive;
-                return evaluateAiNodeActivitySync(this).active;
+                return evaluateAiNodeActivitySync(this, globalThis.WORK?.real_dir || process.cwd()).active;
             },
             get aiStatusReason() {
                 if (this.type !== '$ai' && this.type !== '$provider')
                     return undefined;
                 if (typeof this.DATA?.aiStatusReason === 'string')
                     return this.DATA.aiStatusReason;
-                return evaluateAiNodeActivitySync(this).reason;
+                return evaluateAiNodeActivitySync(this, globalThis.WORK?.real_dir || process.cwd()).reason;
             },
         };
     }
@@ -271,17 +302,30 @@ export class $class extends $folder {
         const cnt = await classObjectCount(this.path, this.type);
         if (this.DATA)
             this.DATA.objectCount = cnt > 0 ? cnt : undefined;
-        if (this.type === '$module' && this.DATA) {
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        if (isModuleType(this.type) && this.DATA) {
             const localEnabled = this._ownModuleEnabledSync();
             const sysBlocked = await this.isSystemModuleBlocked();
             this.DATA.localEnabled = localEnabled;
             this.DATA.systemBlocked = sysBlocked;
             this.DATA.enabled = localEnabled && !sysBlocked;
+            const st = evaluateModuleStatusSync(this, { rootDir, localEnabled, systemBlocked: sysBlocked });
+            this.DATA.moduleStatus = st.status;
+            this.DATA.moduleStatusReason = st.reason;
         }
         if ((this.type === '$provider' || this.type === '$ai') && this.DATA) {
-            const act = evaluateAiNodeActivitySync(this);
+            const act = evaluateAiNodeActivitySync(this, rootDir);
             this.DATA.aiActive = act.active;
             this.DATA.aiStatusReason = act.reason;
+            if (this.type === '$ai') {
+                const st = evaluateModuleStatusSync(this, {
+                    rootDir,
+                    localEnabled: this.DATA.enabled !== false,
+                    systemBlocked: false,
+                });
+                this.DATA.moduleStatus = st.status;
+                this.DATA.moduleStatusReason = st.reason;
+            }
         }
         const arg = Object.assign({}, p);
         const out = await super.info(arg);
@@ -448,16 +492,16 @@ export class $class extends $folder {
         return folder.get_write_stream(params);
     }
 
-    /** Ближайший модуль ($module), которому принадлежит этот узел (или сам узел, если он $module). */
+    /** Ближайший модуль ($module | $provider | $mcp), которому принадлежит этот узел. */
     _enclosingModule() {
         for (let cur = this; cur; cur = cur.$parent) {
-            if (cur instanceof $class && cur.type === '$module')
+            if (cur instanceof $class && isModuleType(cur.type))
                 return cur;
         }
         return null;
     }
 
-    /** Собственный признак активности модуля из его локального $module/class.js (по умолчанию true). */
+    /** Собственный признак активности модуля из его локального class.js (по умолчанию true). */
     _ownModuleEnabledSync() {
         const mod = this._enclosingModule();
         if (!mod)
@@ -467,7 +511,7 @@ export class $class extends $folder {
             return mod._ownEnabledCache.val;
         let val = mod.DATA?.localEnabled !== false && mod.DATA?.blocked !== true;
         try {
-            const ownFile = path.join(mod.real_dir, '$module', 'class.js');
+            const ownFile = path.join(mod.real_dir, mod.type, 'class.js');
             if (fs.existsSync(ownFile)) {
                 const txt = fs.readFileSync(ownFile, 'utf-8');
                 val = !(/\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt));
@@ -478,7 +522,7 @@ export class $class extends $folder {
         return val;
     }
 
-    /** Заблокирован ли одноимённый эталонный модуль на уровне всей системы WORK (/MODULES/<id>). */
+    /** Заблокирован ли одноимённый эталонный модуль на уровне всей системы WORK (/MODULES/...). */
     async isSystemModuleBlocked() {
         const mod = this._enclosingModule();
         if (!mod || !mod.id)
@@ -489,32 +533,35 @@ export class $class extends $folder {
         if (mod._sysBlockedCache && now - mod._sysBlockedCache.ts < 1500)
             return mod._sysBlockedCache.val;
         const rootDir = globalThis.WORK?.real_dir || '.';
-        const sysFile = path.join(rootDir, 'MODULES', mod.id, '$module', 'class.js');
-        if (fs.existsSync(sysFile)) {
+        const sysEntry = resolveSystemModuleEntrySync(rootDir, mod);
+        if (sysEntry?.metaDir) {
+            const sysFile = path.join(sysEntry.metaDir, 'class.js');
+            if (fs.existsSync(sysFile)) {
+                try {
+                    const txt = fs.readFileSync(sysFile, 'utf-8');
+                    const val = /\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt);
+                    mod._sysBlockedCache = { val, ts: now };
+                    return val;
+                }
+                catch { /* ignore */ }
+            }
             try {
-                const txt = fs.readFileSync(sysFile, 'utf-8');
-                const val = /\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt);
-                mod._sysBlockedCache = { val, ts: now };
-                return val;
+                const sysMod = await globalThis.WORK?.get_item(sysEntry.workPath);
+                if (sysMod) {
+                    await sysMod.init;
+                    if (!sysMod._ownModuleEnabledSync()) {
+                        mod._sysBlockedCache = { val: true, ts: now };
+                        return true;
+                    }
+                }
             }
             catch { /* ignore */ }
         }
-        try {
-            const sysMod = await globalThis.WORK?.get_item('/MODULES/' + mod.id);
-            if (sysMod) {
-                await sysMod.init;
-                if (!sysMod._ownModuleEnabledSync()) {
-                    mod._sysBlockedCache = { val: true, ts: now };
-                    return true;
-                }
-            }
-        }
-        catch { /* ignore */ }
         mod._sysBlockedCache = { val: false, ts: now };
         return false;
     }
 
-    /** Заблокирован ли модуль (локально в базе или глобально на уровне WORK). */
+    /** Заблокирован ли модуль (локально в проекте или глобально на уровне WORK). */
     async isModuleBlocked() {
         const mod = this._enclosingModule();
         if (!mod)
@@ -524,13 +571,13 @@ export class $class extends $folder {
         return mod.isSystemModuleBlocked();
     }
 
-    /** Быстрое включение/блокировка модуля ($module) чек-боксом в дереве. */
+    /** Быстрое включение/блокировка модуля ($module | $provider | $mcp) чек-боксом в дереве. */
     async set_enabled(params = {}) {
         await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
-        if (this.type !== '$module')
-            throw new Error('set_enabled: метод применим только к модулю ($module)');
+        if (!isModuleType(this.type))
+            throw new Error('set_enabled: метод применим только к модулю ($module, $provider, $mcp)');
         const nextEnabled = !(params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
-        const ownFile = path.join(this.real_dir, '$module', 'class.js');
+        const ownFile = path.join(this.real_dir, this.type, 'class.js');
         let ownObj = {};
         if (fs.existsSync(ownFile)) {
             try {
@@ -541,7 +588,6 @@ export class $class extends $folder {
         }
         if (!ownObj.label && this.DATA?.label)
             ownObj.label = this.DATA.label;
-        delete ownObj.icon;
         delete ownObj.blocked;
         if (nextEnabled)
             delete ownObj.enabled;
@@ -555,26 +601,27 @@ export class $class extends $folder {
             post,
             ignore_save_logs: true,
         });
+        clearModuleConnectState(this.path);
         this._ownEnabledCache = null;
         this._sysBlockedCache = null;
         this.reset();
         await this.init;
         LINKS.reset();
-        if (String(this.path || '').startsWith('/MODULES/')) {
+        const modPath = String(this.path || '');
+        if (modPath.startsWith('/MODULES/')) {
+            const relModPath = modPath.slice('/MODULES/'.length);
             try {
-                for (const domPath of ['/ORGANIZATIONS', '/PROJECTS']) {
-                    const dom = await globalThis.WORK?.get_item(domPath);
-                    const nodes = (await dom?.children) || [];
-                    for (const node of nodes) {
-                        if (!node?.id || node.id[0] === '$')
-                            continue;
-                        const peer = await globalThis.WORK?.get_item(`${node.path}/MODULES/${this.id}`).catch(() => null);
-                        if (peer) {
-                            peer._ownEnabledCache = null;
-                            peer._sysBlockedCache = null;
-                            peer.reset();
-                            await peer.init;
-                        }
+                const dom = await globalThis.WORK?.get_item('/PROJECTS');
+                const nodes = (await dom?.children) || [];
+                for (const node of nodes) {
+                    if (!node?.id || node.id[0] === '$')
+                        continue;
+                    const peer = await globalThis.WORK?.get_item(`${node.path}/MODULES/${relModPath}`).catch(() => null);
+                    if (peer) {
+                        peer._ownEnabledCache = null;
+                        peer._sysBlockedCache = null;
+                        peer.reset();
+                        await peer.init;
                     }
                 }
             }
@@ -583,12 +630,19 @@ export class $class extends $folder {
         const sysBlocked = await this.isSystemModuleBlocked();
         const localEnabled = this._ownModuleEnabledSync();
         const enabled = localEnabled && !sysBlocked;
+        const st = evaluateModuleStatusSync(this, {
+            rootDir: globalThis.WORK?.real_dir || process.cwd(),
+            localEnabled,
+            systemBlocked: sysBlocked,
+        });
         if (this.DATA) {
             this.DATA.localEnabled = localEnabled;
             this.DATA.systemBlocked = sysBlocked;
             this.DATA.enabled = enabled;
+            this.DATA.moduleStatus = st.status;
+            this.DATA.moduleStatusReason = st.reason;
         }
-        return { enabled, localEnabled, systemBlocked: sysBlocked };
+        return { enabled, localEnabled, systemBlocked: sysBlocked, moduleStatus: st.status, moduleStatusReason: st.reason };
     }
 
     get type() {
@@ -736,38 +790,27 @@ export class $class extends $folder {
         if (type === '$class')
             assertClassId(id);
 
-        const inOrg = this.path === '/ORGANIZATIONS' || String(this.path || '').startsWith('/ORGANIZATIONS/');
         const inProject = this.path === '/PROJECTS' || String(this.path || '').startsWith('/PROJECTS/');
-        const inOrgOrProject = inOrg || inProject;
-        const rawPreset = (((type === '$organization' && inOrg) || (type === '$project' && inProject)) && typeof p.preset === 'string')
-            ? p.preset.trim().toLowerCase()
-            : '';
-        const basePreset = ['empty', 'standard', 'demo'].includes(rawPreset) ? rawPreset : '';
-        const srcModDir = (type === '$module' && inOrgOrProject) ? path.join('./MODULES', id) : '';
-        const srcModAnc = srcModDir ? '/' + srcModDir.replace(/^\.?[\\/]+/, '').split(path.sep).join('/') : '';
-        const srcModClassFile = srcModDir ? path.join(srcModDir, '$module', 'class.js') : '';
+        const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'MODULES');
+        let srcModEntry = null;
+        if (isModuleType(type) && inProject) {
+            const pNorm = String(this.path || '');
+            const modIdx = pNorm.indexOf('/MODULES');
+            const relGroup = modIdx >= 0 ? pNorm.slice(modIdx + '/MODULES'.length).replace(/^\/+|\/+$/g, '') : '';
+            const allSys = scanModulesDirSync(modsRootAbs);
+            srcModEntry = (relGroup ? allSys.find(m => m.relPath === `${relGroup}/${id}`) : null)
+                || allSys.find(m => m.id === id)
+                || null;
+        }
+        const srcModDir = srcModEntry?.absDir || '';
+        const srcModAnc = srcModEntry?.workPath || '';
+        const srcModClassFile = srcModEntry?.metaDir ? path.join(srcModEntry.metaDir, 'class.js') : '';
 
         let post = p.post;
         const explicitIcon = typeof p.icon === 'string' ? p.icon.trim() : '';
         const defaultIcon = explicitIcon || (type === '$structure' ? inferStructureIcon(p.label, id) : '');
         if (post == null) {
-            if (type === '$organization' && basePreset) {
-                post = buildBasePassportClassJs({
-                    id,
-                    label: p.label || id,
-                    preset: basePreset,
-                    bossUid: $class.resolveUid(p) || '',
-                });
-            }
-            else if (type === '$project' && basePreset) {
-                post = buildProjectPassportClassJs({
-                    id,
-                    label: p.label || id,
-                    preset: basePreset,
-                    bossUid: $class.resolveUid(p) || '',
-                });
-            }
-            else if (srcModClassFile && fs.existsSync(srcModClassFile)) {
+            if (srcModClassFile && fs.existsSync(srcModClassFile)) {
                 const customLabel = (p.label && p.label !== id && p.label !== rawId) ? p.label : '';
                 post = extractStubClassJsSync(srcModClassFile, customLabel, true, srcModAnc);
                 if (explicitIcon)
@@ -808,69 +851,39 @@ export class $class extends $folder {
         const ctor = FS[type] || FS.$class;
         const log = await this._createClass(id, type, ctor, post, p);
         const allowScaffold = p.scaffold !== false && p.scaffold !== 'false';
-        if (allowScaffold && inOrgOrProject) {
+        if (allowScaffold && inProject) {
             const targetDir = path.join(this.real_dir, id);
-            if (type === '$module' && srcModDir && fs.existsSync(srcModDir)) {
+            if (isModuleType(type) && srcModDir && fs.existsSync(srcModDir)) {
                 scaffoldModuleTreeSync(srcModDir, targetDir, srcModAnc);
                 const createdItem = await this._get_next_item(id, ctor);
                 createdItem?.reset?.();
                 this.reset();
             }
-            else if (type === '$organization' || type === '$project') {
-                const isProj = type === '$project';
-                if (basePreset) {
-                    const explicitMods = p.modules !== undefined
-                        ? parseModuleList(p.modules, [])
-                        : (basePreset === 'empty' ? [] : ['Register', 'Geo']);
-                    if (isProj) {
-                        scaffoldProjectSync({
-                            targetDir,
-                            preset: basePreset,
-                            modules: explicitMods,
-                        });
+            else if (type === '$project') {
+                // Пустой проект: создаём только метапапку $project и пустой домен MODULES/$domain
+                ensureBaseModulesDomainSync(targetDir);
+                const allSys = scanModulesDirSync(modsRootAbs);
+                for (const modSpec of parseModuleList(p.modules, [])) {
+                    const entry = allSys.find(m => m.relPath === modSpec || m.id === modSpec);
+                    if (!entry)
+                        continue;
+                    const modSrcClass = path.join(entry.metaDir, 'class.js');
+                    if (!fs.existsSync(modSrcClass))
+                        continue;
+                    const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
+                    const modDstClass = path.join(modDst, entry.type, 'class.js');
+                    if (!fs.existsSync(modDstClass)) {
+                        fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
+                        fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, entry.id, true, entry.workPath), 'utf-8');
                     }
-                    else {
-                        scaffoldBaseOrganizationSync({
-                            targetDir,
-                            orgId: id,
-                            preset: basePreset,
-                            modules: explicitMods,
-                        });
-                    }
-                    if (basePreset === 'demo') {
-                        await seedBaseTemplateDemoData({
-                            rootDir: process.cwd(),
-                            orgId: id,
-                            domainDir: isProj ? 'PROJECTS' : 'ORGANIZATIONS',
-                            metaName: isProj ? '$project' : '$organization',
-                            flatProject: isProj,
-                            author: $class.resolveUid(p) || 'demo',
-                        });
-                    }
-                }
-                else {
-                    ensureBaseModulesDomainSync(targetDir);
-                    for (const modId of parseModuleList(p.modules)) {
-                        const modSrc = path.join('./MODULES', modId);
-                        const modAnc = '/' + modSrc.replace(/^\.?[\\/]+/, '').split(path.sep).join('/');
-                        const modSrcClass = path.join(modSrc, '$module', 'class.js');
-                        if (!fs.existsSync(modSrcClass))
-                            continue;
-                        const modDst = path.join(targetDir, 'MODULES', modId);
-                        const modDstClass = path.join(modDst, '$module', 'class.js');
-                        if (!fs.existsSync(modDstClass)) {
-                            fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-                            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, modId, true, modAnc), 'utf-8');
-                        }
-                        scaffoldModuleTreeSync(modSrc, modDst, modAnc);
-                    }
+                    scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
                 }
                 const createdItem = await this._get_next_item(id, ctor);
                 createdItem?.reset?.();
                 this.reset();
             }
         }
-        const inModels = this.path === '/MODELS' || String(this.path || '').startsWith('/MODELS/');
+        const inModels = this.path === '/MODULES/Модели' || String(this.path || '').endsWith('/MODULES/Модели');
         if (allowScaffold && inModels && type === '$provider' && p.post == null) {
             const preset = findProviderPreset(p.providerPreset || id);
             if (preset || p.baseUrl || p.protocol || p.apiKey) {

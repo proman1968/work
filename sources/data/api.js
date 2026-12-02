@@ -52,12 +52,12 @@ const linksModule = () => import('../server/access/links.js');
 const storeStates = new Map();
 let dirtyGeneration = 1;
 
-/** Путь организации ($organization) или проекта ($project) для вызова: из параметра `base` или из пути элемента `/ORGANIZATIONS/<Имя>` / `/PROJECTS/<Имя>`. */
+/** Путь организации ($project) или проекта ($project) для вызова: из параметра `base` или из пути элемента `/PROJECTS/<Имя>` / `/PROJECTS/<Имя>`. */
 export function resolveBasePath(item, p = {}) {
     if (typeof p?.base === 'string' && p.base.trim())
         return '/' + p.base.trim().replace(/^\/+|\/+$/g, '');
     const raw = typeof item === 'string' ? item : String(item?.path ?? '');
-    const m = raw.match(/^\/(ORGANIZATIONS|PROJECTS|BASES)\/([^/]+)/);
+    const m = raw.match(/^\/(PROJECTS|BASES)\/([^/]+)/);
     return m ? `/${m[1]}/${m[2]}` : '';
 }
 
@@ -73,7 +73,7 @@ export function markClassesDirty() {
     clearScanCache();
 }
 
-/** БД данных организации ($organization) с актуальным кэшем классов. */
+/** БД данных организации ($project) с актуальным кэшем классов. */
 export async function dataStore(basePath = '') {
     const key = String(basePath ?? '').trim().replace(/\/+$/, '');
     const db = await dataDb(key);
@@ -144,7 +144,7 @@ function getDbSummary(db) {
         countFor(clsPath, clsType = '') {
             const cls = getClass(db, clsPath);
             const type = cls?.type || clsType;
-            if (!type || type === '$organization' || type === '$project' || type === '$structure' || type === '$domain')
+            if (!type || type === '$project' || type === '$project' || type === '$structure' || type === '$domain')
                 return 0;
             const key = `${type}:${cls?.cid || clsPath}`;
             if (subtreeCounts.has(key))
@@ -809,7 +809,7 @@ export const DATA_METHODS = Object.freeze({
     /**
      * Рабочее пространство пользователя в подразделении вызова и вложенных: подразделения и места
      * с меню (ссылки мест на классы), контексты работы и описание классов меню — см. workspace.js.
-     * Вызывается на подразделении (`$structure`, `$organization`); права — чтение подразделения.
+     * Вызывается на подразделении (`$structure`, `$project`); права — чтение подразделения.
      */
     db_workspace: { level: 'read', fn: async (item, p = {}) => {
         const basePath = resolveBasePath(item, p);

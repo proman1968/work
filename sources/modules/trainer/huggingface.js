@@ -4,7 +4,7 @@
  * - оценка совместимости каждой модели с реальным бюджетом памяти машины (`evaluateModelFit`);
  * - инспекция файлов репозитория (`inspectHuggingFaceRepo`: `.gguf`, `.safetensors`, `config.json`, квантизации и человекочитаемые размеры);
  * - потоковая загрузка моделей с поддержкой докачки (`Range`), отслеживанием прогресса и отменой (`startHuggingFaceDownload`);
- * - автоматическая регистрация скачанной модели как дочернего узла `$ai` в `/MODELS/Local/<Имя>` с её реальными `capabilities`.
+ * - автоматическая регистрация скачанной модели как дочернего узла `$ai` в `/MODULES/Модели/Local/<Имя>` с её реальными `capabilities`.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -1213,7 +1213,7 @@ export function selectFilesToDownload(repoMeta, { files = null, quant = '', moda
 }
 
 /**
- * Зарегистрировать локальную модель как дочерний узел `$ai` внутри `/MODELS/Local/<folderName>`
+ * Зарегистрировать локальную модель как дочерний узел `$ai` внутри `/MODULES/Модели/Local/<folderName>`
  * с учётом её реального типа (`modality`) и умений (`capabilities`).
  */
 export async function registerLocalModelNode({
@@ -1236,7 +1236,7 @@ export async function registerLocalModelNode({
     baseUrl = 'http://127.0.0.1:8731/v1/chat/completions',
 } = {}) {
     const safeName = String(folderName || safeModelFolderName(repoId || label || 'Local-Model')).replace(/[<>:"/\\|?*]/g, '-');
-    const aiDir = path.join(rootDir, 'MODELS', 'Local', safeName, '$ai');
+    const aiDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', safeName, '$ai');
     await fsp.mkdir(aiDir, { recursive: true });
 
     const inferred = inferModalityAndCapabilities({ id: repoId || safeName });
@@ -1294,7 +1294,7 @@ export default ${JSON.stringify(meta, null, 4)};
     await fsp.writeFile(classFile, classJs, 'utf-8');
     return {
         folderName: safeName,
-        modelPath: `/MODELS/Local/${safeName}`,
+        modelPath: `/MODULES/Модели/Local/${safeName}`,
         classFile,
         meta,
     };
@@ -1518,7 +1518,7 @@ export async function startHuggingFaceDownload({
         await fsp.mkdir(filesRootDir, { recursive: true });
 
     // Если осталась недокачанная старая папка в #downloads/<folderName>, аккуратно перенесём её в $ai/#weights
-    const legacyStaging = path.join(rootDir, 'MODELS', safeProvider, '#downloads', folderName);
+    const legacyStaging = path.join(rootDir, 'MODULES', 'Модели', safeProvider, '#downloads', folderName);
     if (fs.existsSync(legacyStaging))
         migrateLocalModelsLayoutSync(rootDir);
 
@@ -1657,7 +1657,7 @@ export async function startHuggingFaceDownload({
         retryError: '',
         startedAt: Date.now(),
         finishedAt: null,
-        modelPath: `/MODELS/${safeProvider}/${folderName}`,
+        modelPath: `/MODULES/Модели/${safeProvider}/${folderName}`,
         error: null,
     };
     const entryMeta = {
@@ -1899,9 +1899,9 @@ export async function startHuggingFaceDownload({
             job.status = 'completed';
             job.finishedAt = Date.now();
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
                 localNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
+                const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -2055,7 +2055,7 @@ export function listHuggingFaceDownloads(rootDir = process.cwd()) {
                     stalled: false,
                     startedAt: state.updatedAt || Date.now(),
                     finishedAt: state.updatedAt || Date.now(),
-                    modelPath: `/MODELS/Local/${e.name}`,
+                    modelPath: `/MODULES/Модели/Local/${e.name}`,
                     error: state.error || null,
                     nodeMeta: state.nodeMeta || null,
                     canResume: true,
@@ -2124,7 +2124,7 @@ export async function discardHuggingFaceDownload({ jobId = '', folderName = '', 
             if (!hasReadyWeightFilesSync(weightsDir))
                 await fsp.rm(getModelDir(rootDir, targetFolder, 'Local'), { recursive: true, force: true }).catch(() => {});
         }
-        const legacyDir = path.join(rootDir, 'MODELS', 'Local', '#downloads', targetFolder);
+        const legacyDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', '#downloads', targetFolder);
         await fsp.rm(legacyDir, { recursive: true, force: true }).catch(() => {});
     }
     return { ok: true, discarded: targetFolder || key };
@@ -2309,7 +2309,7 @@ export function readLocalModelMetaSync(rootDir = process.cwd(), folderName = '',
     const safeName = String(folderName || '').trim();
     if (!safeName)
         return null;
-    const aiDir = path.join(rootDir, 'MODELS', String(providerFolder || 'Local'), safeName, '$ai');
+    const aiDir = path.join(rootDir, 'MODULES', 'Модели', String(providerFolder || 'Local'), safeName, '$ai');
     const classFile = path.join(aiDir, 'class.js');
     if (!fs.existsSync(classFile))
         return null;
@@ -2654,7 +2654,7 @@ export async function repairLocalModelWeightsIfNeeded({
                 state.error = finalJob?.error ? String(finalJob.error) : '';
                 _weightsRepairCooldown.set(safeName, Date.now());
                 try {
-                    Promise.resolve(globalThis.WORK?.get_item?.(`/MODELS/${providerFolder}/${safeName}`))
+                    Promise.resolve(globalThis.WORK?.get_item?.(`/MODULES/Модели/${providerFolder}/${safeName}`))
                         .then(node => node?.reset?.())
                         .catch(() => {});
                 }
@@ -2663,7 +2663,7 @@ export async function repairLocalModelWeightsIfNeeded({
             if (waitForCompletion) {
                 finalize(job);
                 try {
-                    const localNode = await globalThis.WORK?.get_item?.(`/MODELS/${providerFolder}/${safeName}`);
+                    const localNode = await globalThis.WORK?.get_item?.(`/MODULES/Модели/${providerFolder}/${safeName}`);
                     localNode?.reset?.();
                 }
                 catch { /* ignore */ }

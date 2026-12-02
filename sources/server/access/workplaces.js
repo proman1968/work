@@ -1,5 +1,5 @@
 /**
- * Прикладные роли подразделения ($structure и наследники: $organization, $server).
+ * Прикладные роли подразделения ($structure и наследники: $project, $server).
  * Хранятся в `#security` класса:
  *   '#security': {
  *       BOSS: [...],
@@ -19,15 +19,15 @@
  *  - 'USERS'  — все зарегистрированные (вошедшие) пользователи своего сервера;
  *  - 'GUESTS' — все внешние посетители (включая неавторизованных).
  * Также в `USERS` могут быть:
- *  - локальное подразделение/организация/проект ('/ORGANIZATIONS/...', '/PROJECTS/...');
+ *  - локальное подразделение/организация/проект ('/PROJECTS/...', '/PROJECTS/...');
  *  - удалённый сервер сети (host_id или '/NODES/<Узел>');
  *  - удалённый пользователь ('/NODES/<Узел>/USERS/<uid>' или '<uid>@<host_id>');
- *  - удалённое подразделение/организация ('/NODES/<Узел>/ORGANIZATIONS/...', '/NODES/<Узел>/PROJECTS/...').
+ *  - удалённое подразделение/организация ('/NODES/<Узел>/PROJECTS/...', '/NODES/<Узел>/PROJECTS/...').
  * Чистые функции поверх объекта `#security` (без ввода-вывода).
  */
 
 /** Имена метапапок типов-структур (в них лежит class.js подразделения/организации/проекта). */
-export const STRUCTURE_META_NAMES = Object.freeze(['$structure', '$organization', '$project', '$server']);
+export const STRUCTURE_META_NAMES = Object.freeze(['$structure', '$project', '$server']);
 
 /** Допустимые уровни доступа на ссылке (RWCD + явный запрет none). */
 export const ACCESS_LEVELS = Object.freeze(['none', 'read', 'write', 'create', 'delete']);
@@ -92,7 +92,7 @@ export function isPseudoUser(id) {
     return id === 'USERS' || id === 'GUESTS';
 }
 
-/** Проверка, является ли идентификатор путём структурного подразделения (/ORGANIZATIONS/...). */
+/** Проверка, является ли идентификатор путём структурного подразделения (/PROJECTS/...). */
 export function isNodeSubject(id) {
     return typeof id === 'string' && id.startsWith('/') && !/^\/NODES(?:\/|$)/i.test(id);
 }
@@ -119,7 +119,7 @@ function parseRemoteEntry(entry) {
     const userMatch = /^\/USERS\/([^/]+)$/i.exec(rest);
     if (userMatch)
         return { kind: 'remote-user', nodeSeg, nodePath: `/NODES/${nodeSeg}`, remoteUid: userMatch[1], rest };
-    if (rest && /^\/(?:ORGANIZATIONS|PROJECTS)(?:\/|$)/i.test(rest))
+    if (rest && /^\/(?:PROJECTS)(?:\/|$)/i.test(rest))
         return { kind: 'remote-unit', nodeSeg, nodePath: `/NODES/${nodeSeg}`, remotePath: rest };
     return { kind: 'remote-node', nodeSeg, nodePath: `/NODES/${nodeSeg}`, rest };
 }
@@ -162,7 +162,7 @@ export function matchesUserList(list, subject) {
                 // Совпадение по формату actor@host_id
                 if (normActor && normRemoteNodeId && item.toUpperCase() === `${normActor}@${normRemoteNodeId}`.toUpperCase())
                     return true;
-                // Совпадение по пути /NODES/<Узел>[/USERS/<uid> | /ORGANIZATIONS/...]
+                // Совпадение по пути /NODES/<Узел>[/USERS/<uid> | /PROJECTS/...]
                 const parsed = parseRemoteEntry(item);
                 if (!parsed)
                     continue;

@@ -27,7 +27,7 @@ export const FAMILY = Object.freeze({
     $struct: 'struct',
     $operation: 'operation',
     $account: 'account', $register: 'account',
-    $structure: 'structure', $organization: 'structure', $project: 'structure',
+    $structure: 'structure', $project: 'structure',
     $module: 'module',
 });
 
@@ -107,11 +107,11 @@ function mergeRule(prev, raw) {
     return r;
 }
 
-/** Путь организации ($organization) или проекта ($project), внутри которых находится класс (или '' для корня). */
+/** Путь организации ($project) или проекта ($project), внутри которых находится класс (или '' для корня). */
 export function classBasePath(db, cid) {
     const chain = ancestors(db, cid, { self: true });
     for (let i = chain.length - 1; i >= 0; i--) {
-        if (chain[i].type === '$organization' || chain[i].type === '$project')
+        if (chain[i].type === '$project' || chain[i].type === '$project')
             return chain[i].path;
     }
     return '';
@@ -154,7 +154,7 @@ function ancestorMapForBase(db, basePath) {
 }
 
 /**
- * Разрешить ссылку на класс в контексте организации ($organization) или проекта ($project):
+ * Разрешить ссылку на класс в контексте организации ($project) или проекта ($project):
  * если внутри `basePath` есть класс, продолжающий `refPath` через `ancestor`, используется он;
  * иначе — указанный путь `refPath`.
  */
@@ -534,7 +534,7 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         }
     }
 
-    // Привязываем ссылки на счета и источники виртуального справочника к контексту $organization / $project
+    // Привязываем ссылки на счета и источники виртуального справочника к контексту $project / $project
     if (basePath) {
         postings = postings.map(r => ({
             ...r,

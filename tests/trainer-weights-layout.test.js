@@ -203,7 +203,7 @@ describe('trainer-weights-layout: структура репозитория, ф�
                 retryBaseDelayMs: 20,
             });
             assert.equal(job.status, 'completed', job.error || '');
-            const weights = path.join(root, 'MODELS', 'Local', 'TtsLike', '$ai', '#weights');
+            const weights = path.join(root, 'MODULES', 'Модели', 'Local', 'TtsLike', '$ai', '#weights');
             assert.equal(
                 fs.readFileSync(path.join(weights, 'config.json'), 'utf8'),
                 JSON.stringify({ model_type: 'qwen3_tts' }),
@@ -313,7 +313,7 @@ describe('trainer-weights-layout: структура репозитория, ф�
         const srvUrl = `http://127.0.0.1:${server.address().port}`;
         const root = tmpDir();
         try {
-            const aiDir = path.join(root, 'MODELS', 'Local', 'Z-Image-Turbo', '$ai');
+            const aiDir = path.join(root, 'MODULES', 'Модели', 'Local', 'Z-Image-Turbo', '$ai');
             const weightsDir = path.join(aiDir, '#weights');
             fs.mkdirSync(weightsDir, { recursive: true });
             fs.writeFileSync(path.join(aiDir, 'class.js'), `export default ${JSON.stringify({

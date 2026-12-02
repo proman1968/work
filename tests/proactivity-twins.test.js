@@ -35,7 +35,7 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/$folder/$file/class.js', `export default {}`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$organization/class.js', `export default { label: 'База' }`);
+        write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
         write('$server/$folder/$class/$operation/class.js', `export default { label: 'Операция' }`);
         write('$server/$folder/$class/$module/class.js', `export default { label: 'Модуль' }`);
@@ -44,26 +44,26 @@ describe('Проактивность Агентов $structure, when-преди�
         write(`USERS/${BOSS_UID}/$user/class.js`, `export default { label: 'Босс' }`);
         write(`USERS/${USER_UID}/$user/class.js`, `export default { label: 'Менеджер' }`);
 
-        write('ORGANIZATIONS/$domain/class.js', `export default { label: 'Организации', archiveType: '$organization' }`);
-        write('ORGANIZATIONS/OrgOne/$organization/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${BOSS_UID}'] } }`);
-        write('ORGANIZATIONS/OrgOne/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        write('ORGANIZATIONS/OrgOne/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
-        write('ORGANIZATIONS/OrgOne/MODULES/Alpha/$module/class.js', `export default { label: 'Альфа' }`);
-        write('ORGANIZATIONS/OrgOne/MODULES/Reg/SALE/$operation/class.js', `export default {
+        write('PROJECTS/$domain/class.js', `export default { label: 'Организации', archiveType: '$project' }`);
+        write('PROJECTS/OrgOne/$project/class.js', `export default { label: 'Орг 1', '#security': { BOSS: ['${BOSS_UID}'] } }`);
+        write('PROJECTS/OrgOne/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
+        write('PROJECTS/OrgOne/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
+        write('PROJECTS/OrgOne/MODULES/Alpha/$module/class.js', `export default { label: 'Альфа' }`);
+        write('PROJECTS/OrgOne/MODULES/Reg/SALE/$operation/class.js', `export default {
             label: 'Реализация',
             METADATA: { FIELDS: [{ id: 'sum', label: 'Сумма', type: 'number' }] }
         }`);
-        write('ORGANIZATIONS/OrgOne/sales/$structure/class.js', `export default {
+        write('PROJECTS/OrgOne/sales/$structure/class.js', `export default {
             label: 'Продажи',
             '#security': {
-                ROLES: [{ id: 'mgr', label: 'Менеджер', USERS: ['${USER_UID}'], LINKS: [{ id: '/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE', access: 'create' }] }]
+                ROLES: [{ id: 'mgr', label: 'Менеджер', USERS: ['${USER_UID}'], LINKS: [{ id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'create' }] }]
             }
         }`);
-        write('ORGANIZATIONS/OrgOne/warehouse/$structure/class.js', `export default {
+        write('PROJECTS/OrgOne/warehouse/$structure/class.js', `export default {
             label: 'Склад',
             '#security': { ROLES: [{ id: 'keeper', label: 'Кладовщик', USERS: ['${USER_UID}'] }] }
         }`);
-        write('ORGANIZATIONS/OrgTwo/$organization/class.js', `export default { label: 'Чужая Орг', '#security': { BOSS: ['OTHER_BOSS'] } }`);
+        write('PROJECTS/OrgTwo/$project/class.js', `export default { label: 'Чужая Орг', '#security': { BOSS: ['OTHER_BOSS'] } }`);
 
         prevCwd = process.cwd();
         prevWork = globalThis.WORK;
@@ -82,8 +82,8 @@ describe('Проактивность Агентов $structure, when-преди�
         TRIG.resetTriggerCache();
         try { closeIndexDb?.(); } catch {}
         await closeBaseDb('').catch(() => {});
-        await closeBaseDb('/ORGANIZATIONS/OrgOne').catch(() => {});
-        await closeBaseDb('/ORGANIZATIONS/OrgTwo').catch(() => {});
+        await closeBaseDb('/PROJECTS/OrgOne').catch(() => {});
+        await closeBaseDb('/PROJECTS/OrgTwo').catch(() => {});
         process.chdir(prevCwd);
         globalThis.WORK = prevWork;
         if (prevDev !== undefined)
@@ -92,8 +92,8 @@ describe('Проактивность Агентов $structure, when-преди�
     });
 
     it('правила узла: BOSS сохраняет через agent_rule_save, USER получает отказ, db:register + when + template + approval + chat_action', async () => {
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
-        const saleCls = await WORK.get_item('/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
+        const saleCls = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/SALE');
 
         await assert.rejects(
             () => sales.agent_rule_save({ ...as(USER_UID), name: 'hack', on: 'db:register', as: USER_UID }),
@@ -105,7 +105,7 @@ describe('Проактивность Агентов $structure, when-преди�
             post: {
                 name: 'big-sale',
                 on: 'db:register',
-                class: '/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE',
+                class: '/PROJECTS/OrgOne/MODULES/Reg/SALE',
                 when: 'sum > 100000',
                 template: 'Крупная продажа: {{sum}} руб.',
                 approval: true,
@@ -147,7 +147,7 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.match(card.content, /Крупная продажа: 150000 руб\./);
 
         // Повторное срабатывание на тот же объект подавляется cooldownSec
-        await TRIG.onDbEvent('db:register', { basePath: '/ORGANIZATIONS/OrgOne', cls: { path: saleCls.path }, obj: { ...big, body: { sum: 150000 } } });
+        await TRIG.onDbEvent('db:register', { basePath: '/PROJECTS/OrgOne', cls: { path: saleCls.path }, obj: { ...big, body: { sum: 150000 } } });
         await TRIG.idleTriggers();
         const msgList2 = await sales.chat_messages_list({ ...as(BOSS_UID), threadId: bossThreadsAfter[0].id });
         assert.equal(msgList2.messages.length, 1);
@@ -160,7 +160,7 @@ describe('Проактивность Агентов $structure, when-преди�
     });
 
     it('chat:message триггер срабатывает на входящее сообщение и не зацикливается от ответа $twin', async () => {
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         await sales.agent_rule_save({
             ...as(BOSS_UID),
             post: {
@@ -192,12 +192,12 @@ describe('Проактивность Агентов $structure, when-преди�
 
     it('twin_ask: межагентный канал внутри организации, запрет циклов/глубины/чужой организации и вырезка Control Plane', async () => {
         const res = await askTwin({
-            fromPath: '/ORGANIZATIONS/OrgOne/sales',
-            targetPath: '/ORGANIZATIONS/OrgOne/warehouse',
+            fromPath: '/PROJECTS/OrgOne/sales',
+            targetPath: '/PROJECTS/OrgOne/warehouse',
             question: 'Сколько литров на складе?',
             session: as(USER_UID).session,
             runner: async ({ place, session, mode }) => {
-                assert.equal(place.path, '/ORGANIZATIONS/OrgOne/warehouse');
+                assert.equal(place.path, '/PROJECTS/OrgOne/warehouse');
                 assert.equal(mode, 'ask');
                 assert.equal(session.twinCall.depth, 1);
                 // Проверяем, что в createEnv при twinCall инструменты Control Plane физически не монтируются
@@ -214,11 +214,11 @@ describe('Проактивность Агентов $structure, when-преди�
 
         await assert.rejects(
             () => askTwin({
-                fromPath: '/ORGANIZATIONS/OrgOne/sales',
-                targetPath: '/ORGANIZATIONS/OrgOne/warehouse',
+                fromPath: '/PROJECTS/OrgOne/sales',
+                targetPath: '/PROJECTS/OrgOne/warehouse',
                 question: 'Цикл',
                 session: as(USER_UID).session,
-                visited: ['/ORGANIZATIONS/OrgOne/sales', '/ORGANIZATIONS/OrgOne/warehouse'],
+                visited: ['/PROJECTS/OrgOne/sales', '/PROJECTS/OrgOne/warehouse'],
                 runner: async () => ({}),
             }),
             /обнаружен цикл/
@@ -226,8 +226,8 @@ describe('Проактивность Агентов $structure, when-преди�
 
         await assert.rejects(
             () => askTwin({
-                fromPath: '/ORGANIZATIONS/OrgOne/sales',
-                targetPath: '/ORGANIZATIONS/OrgOne/warehouse',
+                fromPath: '/PROJECTS/OrgOne/sales',
+                targetPath: '/PROJECTS/OrgOne/warehouse',
                 question: 'Глубина',
                 session: as(USER_UID).session,
                 depth: MAX_TWIN_DEPTH,
@@ -238,8 +238,8 @@ describe('Проактивность Агентов $structure, when-преди�
 
         await assert.rejects(
             () => askTwin({
-                fromPath: '/ORGANIZATIONS/OrgOne/sales',
-                targetPath: '/ORGANIZATIONS/OrgTwo',
+                fromPath: '/PROJECTS/OrgOne/sales',
+                targetPath: '/PROJECTS/OrgTwo',
                 question: 'Чужая база',
                 session: as(USER_UID).session,
                 runner: async () => ({}),
@@ -249,12 +249,12 @@ describe('Проактивность Агентов $structure, when-преди�
     });
 
     it('расписание узла: BOSS создаёт расписание nodePath через agent_schedule_save', async () => {
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         const created = await sales.agent_schedule_save({
             ...as(BOSS_UID),
             post: { label: 'Сводка продаж', prompt: 'Собери итог дня', rule: { every: 60 } },
         });
-        assert.equal(created.nodePath, '/ORGANIZATIONS/OrgOne/sales');
+        assert.equal(created.nodePath, '/PROJECTS/OrgOne/sales');
         assert.equal(created.enabled, true);
 
         const rules = await sales.agent_rules_list(as(BOSS_UID));
@@ -265,8 +265,8 @@ describe('Проактивность Агентов $structure, when-преди�
     it('субъектность $structure-двойника, инструменты самонастройки и тихая сводка (молчит при 0 событий, шлёт при наличии)', async () => {
         const { createEnv } = await import('../sources/modules/agent/index.js');
         const { collectQuietDigest, runQuietDigests } = await import('../sources/modules/agent/node-rules.js');
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
-        const warehouse = await WORK.get_item('/ORGANIZATIONS/OrgOne/warehouse');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
+        const warehouse = await WORK.get_item('/PROJECTS/OrgOne/warehouse');
 
         const structSysMd = fs.readFileSync(path.join(prevCwd, '$server/$folder/$class/$structure/ai/system.md'), 'utf8');
         assert.match(structSysMd, /Субъектность цифрового двойника узла/i, 'файл субъектности $structure/ai/system.md существует');
@@ -290,12 +290,12 @@ describe('Проактивность Агентов $structure, when-преди�
         const { dbForThreadStorage } = await import('../sources/server/chat-threads.js');
         const db = await dbForThreadStorage(warehouse, 'twin');
         const oldTs = Date.now() - 2 * 3600_000;
-        const tid = `twin:/ORGANIZATIONS/OrgOne/warehouse:${USER_UID}`;
-        db.prepare(`INSERT OR IGNORE INTO chat_threads (id, kind, node_path, title, created_by, created, updated) VALUES (?, 'twin', '/ORGANIZATIONS/OrgOne/warehouse', 'Склад', ?, ?, ?)`)
+        const tid = `twin:/PROJECTS/OrgOne/warehouse:${USER_UID}`;
+        db.prepare(`INSERT OR IGNORE INTO chat_threads (id, kind, node_path, title, created_by, created, updated) VALUES (?, 'twin', '/PROJECTS/OrgOne/warehouse', 'Склад', ?, ?, ?)`)
             .run(tid, USER_UID, oldTs, oldTs);
         db.prepare(`INSERT OR IGNORE INTO chat_participants (thread_id, uid, role, last_read_id, joined) VALUES (?, ?, 'member', 0, ?)`)
             .run(tid, USER_UID, oldTs);
-        db.prepare(`INSERT INTO chat_messages (thread_id, sender, kind, content, reply_to, mentions, attachments, task_path, meta, created) VALUES (?, ?, 'text', 'Создана задача', NULL, '[]', '[]', '/ORGANIZATIONS/OrgOne/warehouse/~/task/t1.task', '{}', ?)`)
+        db.prepare(`INSERT INTO chat_messages (thread_id, sender, kind, content, reply_to, mentions, attachments, task_path, meta, created) VALUES (?, ?, 'text', 'Создана задача', NULL, '[]', '[]', '/PROJECTS/OrgOne/warehouse/~/task/t1.task', '{}', ?)`)
             .run(tid, USER_UID, oldTs);
 
         const emptyDig = await collectQuietDigest(warehouse);
@@ -318,7 +318,7 @@ describe('Проактивность Агентов $structure, when-преди�
         try {
             const msgRes = await onChatEvent({
                 storage: warehouse,
-                thread: { id: `twin:/ORGANIZATIONS/OrgOne/warehouse:${USER_UID}`, kind: 'twin', nodePath: '/ORGANIZATIONS/OrgOne/warehouse' },
+                thread: { id: `twin:/PROJECTS/OrgOne/warehouse:${USER_UID}`, kind: 'twin', nodePath: '/PROJECTS/OrgOne/warehouse' },
                 message: { id: 999, sender: USER_UID, kind: 'text', content: 'Проверь остатки', taskPath: '' },
                 params: as(USER_UID),
             });
@@ -345,12 +345,12 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.match(S.describeRule(dailyMask), /по будням в 09:00/);
 
         // 2. Системная инструкция узла (ai/system.md): чтение унаследованной и сохранение своей
-        const orgOne = await WORK.get_item('/ORGANIZATIONS/OrgOne');
+        const orgOne = await WORK.get_item('/PROJECTS/OrgOne');
         await orgOne.agent_system_save({
             ...as(BOSS_UID),
             post: { text: 'Общее правило организации: отвечай вежливо и точно.', replace: false },
         });
-        const sales = await WORK.get_item('/ORGANIZATIONS/OrgOne/sales');
+        const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         await sales.agent_system_save({
             ...as(BOSS_UID),
             post: { text: 'Ты главный менеджер по продажам.', replace: false },
@@ -368,12 +368,12 @@ describe('Проактивность Агентов $structure, when-преди�
 
         // 3. Доступные классы, подразделения и security_update (ровно 1 BOSS + подразделение как участник роли)
         const clsTree = await sales.agent_available_classes(as(BOSS_UID));
-        assert.ok(clsTree.roots.some(r => JSON.stringify(r).includes('/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE')), 'виден класс реализации в модуле организации');
+        assert.ok(clsTree.roots.some(r => JSON.stringify(r).includes('/PROJECTS/OrgOne/MODULES/Reg/SALE')), 'виден класс реализации в модуле организации');
 
         const structs = await sales.agent_structures_list(as(BOSS_UID));
-        assert.ok(structs.structures.some(s => s.path === '/ORGANIZATIONS/OrgOne/warehouse'), 'список подразделений включает warehouse');
+        assert.ok(structs.structures.some(s => s.path === '/PROJECTS/OrgOne/warehouse'), 'список подразделений включает warehouse');
 
-        // Выдаём подразделению /ORGANIZATIONS/OrgOne/warehouse роль в sales на чтение SALE
+        // Выдаём подразделению /PROJECTS/OrgOne/warehouse роль в sales на чтение SALE
         await sales.security_update({
             ...as(BOSS_UID),
             post: {
@@ -382,23 +382,23 @@ describe('Проактивность Агентов $structure, when-преди�
                     ROLES: [{
                         id: 'for_warehouse',
                         label: 'Доступ для Склада',
-                        USERS: ['/ORGANIZATIONS/OrgOne/warehouse'],
-                        LINKS: [{ id: '/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE', access: 'read' }],
+                        USERS: ['/PROJECTS/OrgOne/warehouse'],
+                        LINKS: [{ id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'read' }],
                     }],
                 },
                 title: 'Настроен доступ для Склада',
             },
         });
         assert.equal(sales.DATA['#security'].BOSS.length, 1, 'BOSS на точку сохраняется только один');
-        assert.equal(await sales.hasNodeRole('/ORGANIZATIONS/OrgOne/warehouse'), true);
+        assert.equal(await sales.hasNodeRole('/PROJECTS/OrgOne/warehouse'), true);
         LINKS.reset();
 
         // Пользователь USER_UID не имеет прямых ролей в sales, но действует из warehouse через twin_ask:
         // доступ открывается ТОЛЬКО к роли подразделения warehouse (twinRoleOnly = true)
-        const saleCls = await WORK.get_item('/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE');
+        const saleCls = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/SALE');
         const askRes = await askTwin({
-            fromPath: '/ORGANIZATIONS/OrgOne/warehouse',
-            targetPath: '/ORGANIZATIONS/OrgOne/sales',
+            fromPath: '/PROJECTS/OrgOne/warehouse',
+            targetPath: '/PROJECTS/OrgOne/sales',
             question: 'Дай сводку продаж',
             session: as(USER_UID).session,
             runner: async ({ place, session }) => {
@@ -419,18 +419,18 @@ describe('Проактивность Агентов $structure, when-преди�
             assert.ok(resolveMember(sales, m), `метод ${m} разрешается на $structure`);
         }
 
-        // 4.1 Единый контекст agent_staff_context: унаследованный BOSS сверху и дерево классов $organization
+        // 4.1 Единый контекст agent_staff_context: унаследованный BOSS сверху и дерево классов $project
         const staffCtx = await sales.agent_staff_context(as(BOSS_UID));
         assert.ok(staffCtx.inheritedBoss || staffCtx.users.some(u => u.id === BOSS_UID));
-        assert.ok(Array.isArray(staffCtx.baseClasses) && staffCtx.baseClasses.some(m => m.id === 'Reg'), 'в контексте роли есть модули вышестоящего $organization');
-        assert.deepEqual(staffCtx.baseClasses.map(m => m.id), ['Alpha', 'Reg'], 'модули $organization отсортированы по названию, а не по порядку файлов');
+        assert.ok(Array.isArray(staffCtx.baseClasses) && staffCtx.baseClasses.some(m => m.id === 'Reg'), 'в контексте роли есть модули вышестоящего $project');
+        assert.deepEqual(staffCtx.baseClasses.map(m => m.id), ['Alpha', 'Reg'], 'модули $project отсортированы по названию, а не по порядку файлов');
         const assertSorted = (nodes) => {
             const labels = nodes.map(n => String(n.label || n.id || ''));
             assert.deepEqual(labels, [...labels].sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' })), 'дочерние классы отсортированы по названию');
             nodes.forEach(n => assertSorted(n.children || []));
         };
         assertSorted(staffCtx.baseClasses);
-        assert.equal(staffCtx.basePath, '/ORGANIZATIONS/OrgOne');
+        assert.equal(staffCtx.basePath, '/PROJECTS/OrgOne');
 
         // 5. Узлы сети (/NODES) как активные участники ролей: agent_network_nodes и доступ node_principal
         fs.mkdirSync(path.join(tmpDir, 'NODES/$node'), { recursive: true });
@@ -450,7 +450,7 @@ describe('Проактивность Агентов $structure, when-преди�
                         id: 'partner_role',
                         label: 'Доступ партнёрского сервера',
                         USERS: ['AABBCCDDEEFF001'],
-                        LINKS: [{ id: '/ORGANIZATIONS/OrgOne/MODULES/Reg/SALE', access: 'read' }],
+                        LINKS: [{ id: '/PROJECTS/OrgOne/MODULES/Reg/SALE', access: 'read' }],
                     }],
                 },
                 title: 'Добавлен сервер сети в роль',
@@ -464,6 +464,6 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.deepEqual(await sales.roles({ session: nodeSession }), ['partner_role'], 'удалённый сервер сети получает роль места в подразделении');
         assert.equal(await LINKS.dataAccess(saleCls, { session: nodeSession }), 'read', 'удалённый сервер сети получает доступ к привязанному классу роли');
         const grants = await WORK.node_grants({ session: nodeSession });
-        assert.ok(grants.some(g => g.point === '/ORGANIZATIONS/OrgOne/sales' && g.role === 'partner_role'), 'node_grants видит назначение узла на подразделение');
+        assert.ok(grants.some(g => g.point === '/PROJECTS/OrgOne/sales' && g.role === 'partner_role'), 'node_grants видит назначение узла на подразделение');
     });
 });

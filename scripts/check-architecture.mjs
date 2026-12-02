@@ -390,32 +390,41 @@ export function scanAiFolders(files, facts, result = {}) {
 export function docPaths(text) {
     const out = new Set();
     const plain = text.replace(/```[\s\S]*?```/g, '');
-    for (const m of plain.matchAll(/`([^`\n]+)`/g)) {
-        for (let token of m[1].split(/\s+/)) {
-            token = token.replace(/\\/g, '/').replace(/[.,;:)]+$/, '').replace(/:\d+(-\d+)?$/, '').replace(/^\/+/, '').replace(/\/+$/, '');
-            if (!token.includes('/') || /:\/\/|\/\/|[*<>{}…|=,;()"'[\]]|\.\.\./.test(token))
-                continue;
-            const segs = token.split('/');
-            if (segs.includes('~'))
-                continue;
-            if (segs[segs.length - 1] === 'x') // `…/x` в таблицах канона — «какой-то файл»
-                segs.pop();
-            const service = segs.findIndex(s => s.startsWith('#')); // #system, #security — служебные области вне git
-            const checked = service >= 0 ? segs.slice(0, service) : segs;
-            if (checked.length)
-                out.add(checked.join('/'));
+    const pushToken = (raw) => {
+        const token = raw.replace(/\\/g, '/').replace(/[.,;:)]+$/, '').replace(/:\d+(-\d+)?$/, '').replace(/^\/+/, '').replace(/\/+$/, '');
+        if (!token.includes('/') || /:\/\/|\/\/|[*<>{}…|=,;()"'[\]]|\.\.\./.test(token))
+            return false;
+        const segs = token.split('/');
+        if (segs.includes('~'))
+            return false;
+        if (segs[segs.length - 1] === 'x') // `…/x` в таблицах канона — «какой-то файл»
+            segs.pop();
+        const service = segs.findIndex(s => s.startsWith('#')); // #system, #security — служебные области вне git
+        const checked = service >= 0 ? segs.slice(0, service) : segs;
+        if (checked.length) {
+            out.add(checked.join('/'));
+            return true;
         }
+        return false;
+    };
+    for (const m of plain.matchAll(/`([^`\n]+)`/g)) {
+        const whole = m[1].trim();
+        // Цельный путь с пробелом в имени папки (например `/MODULES/Учёт и процессы/Register`)
+        if (/^(?:\/)?(?:[A-ZА-ЯЁ$][^/\s]*\/)/.test(whole) && !/^(?:node|git|npm|npx|powershell|bash)\s/i.test(whole) && pushToken(whole))
+            continue;
+        for (const token of whole.split(/\s+/))
+            pushToken(token);
     }
     return [...out];
 }
 
-/** 11. Пути документов, которых нет в репозитории. Проверяются пути от корня и от /ORGANIZATIONS. */
+/** 11. Пути документов, которых нет в репозитории. Проверяются пути от корня и от /PROJECTS (или /ORGANIZATIONS в тестах). */
 export function scanDocs(files, facts, read, result = {}) {
     const has = p => facts.paths.has(p.toLowerCase());
     for (const doc of files.filter(isDoc)) {
         for (const p of docPaths(read(doc))) {
             const first = p.split('/')[0];
-            const base = has(first) ? '' : has('organizations/' + first) ? 'organizations/' : null;
+            const base = has(first) ? '' : has('projects/' + first) ? 'projects/' : has('organizations/' + first) ? 'organizations/' : null;
             if (base !== null && !has(base + p))
                 add(result, 11, doc, p);
         }

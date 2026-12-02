@@ -78,27 +78,27 @@ describe('type_chain и правило цепочки типа 2.1 на реал
         write('$server/$folder/$class/$data/$catalog/class.js');
         write('$server/$folder/$class/$data/$catalog/$virtual/class.js');
         write('$server/$folder/$class/$structure/class.js');
-        write('$server/$folder/$class/$structure/$organization/class.js', `export default { db: true }`);
+        write('$server/$folder/$class/$structure/$project/class.js', `export default { db: true }`);
         write('$server/$folder/$class/$module/class.js');
         write('USERS/ADM/$user/class.js', `export default { label: 'Админ' }`);
 
         // Первое объявление пользовательского типа $custom1 в предке Org1
-        write('ORGANIZATIONS/$domain/class.js');
-        write('ORGANIZATIONS/Org1/$organization/class.js');
-        write('ORGANIZATIONS/Org1/$organization/$folder/$class/$data/$custom1/class.js');
-        write('ORGANIZATIONS/Org1/Item/$custom1/class.js');
+        write('PROJECTS/$domain/class.js');
+        write('PROJECTS/Org1/$project/class.js');
+        write('PROJECTS/Org1/$project/$folder/$class/$data/$custom1/class.js');
+        write('PROJECTS/Org1/Item/$custom1/class.js');
 
         // Объявление $custom2 в модуле-оригинале, продолженном через ancestor в Org2
         write('MODULES/$domain/class.js');
         write('MODULES/BaseMod/$module/class.js');
         write('MODULES/BaseMod/$module/$folder/$class/$structure/$custom2/class.js');
-        write('ORGANIZATIONS/Org2/$organization/class.js');
-        write('ORGANIZATIONS/Org2/ModCopy/$module/class.js', `export default { ancestor: '/MODULES/BaseMod' }`);
-        write('ORGANIZATIONS/Org2/ModCopy/Node/$custom2/class.js');
+        write('PROJECTS/Org2/$project/class.js');
+        write('PROJECTS/Org2/ModCopy/$module/class.js', `export default { ancestor: '/MODULES/BaseMod' }`);
+        write('PROJECTS/Org2/ModCopy/Node/$custom2/class.js');
 
         // Одноимённый $custom1 в другом месте дерева (Org2) — независимый прямой наследник $class
-        write('ORGANIZATIONS/Org2/$organization/$folder/$class/$custom1/class.js');
-        write('ORGANIZATIONS/Org2/Item/$custom1/class.js');
+        write('PROJECTS/Org2/$project/$folder/$class/$custom1/class.js');
+        write('PROJECTS/Org2/Item/$custom1/class.js');
 
         process.chdir(tmp);
         globalThis.WORK = new $server();
@@ -113,8 +113,8 @@ describe('type_chain и правило цепочки типа 2.1 на реал
     });
 
     it('системные типы берут цепочку из $server/$folder/$class, включая $data', async () => {
-        const org = await WORK.get_item('/ORGANIZATIONS/Org1');
-        assert.deepEqual(await org.type_chain, ['$class', '$structure', '$organization']);
+        const org = await WORK.get_item('/PROJECTS/Org1');
+        assert.deepEqual(await org.type_chain, ['$class', '$structure', '$project']);
         assert.equal(await $class.isAbstractType(org, '$data'), true);
         assert.equal(await $class.isAbstractType(org, '$catalog'), false);
         assert.deepEqual(await $class.resolveTypeChain(org, '$virtual'), ['$class', '$data', '$catalog', '$virtual']);
@@ -122,9 +122,9 @@ describe('type_chain и правило цепочки типа 2.1 на реал
     });
 
     it('учитывает предков и ссылку ancestor, не путая разные поддеревья', async () => {
-        const item1 = await WORK.get_item('/ORGANIZATIONS/Org1/Item');
-        const item2 = await WORK.get_item('/ORGANIZATIONS/Org2/Item');
-        const fromAnc = await WORK.get_item('/ORGANIZATIONS/Org2/ModCopy/Node');
+        const item1 = await WORK.get_item('/PROJECTS/Org1/Item');
+        const item2 = await WORK.get_item('/PROJECTS/Org2/Item');
+        const fromAnc = await WORK.get_item('/PROJECTS/Org2/ModCopy/Node');
         assert.deepEqual(await item1.type_chain, ['$class', '$data', '$custom1']);
         assert.deepEqual(await item2.type_chain, ['$class', '$custom1']);
         assert.deepEqual(await fromAnc.type_chain, ['$class', '$structure', '$custom2']);
@@ -132,7 +132,7 @@ describe('type_chain и правило цепочки типа 2.1 на реал
 
     it('запрещает создавать объявление типа на другом месте цепочки, но разрешает слой на том же месте', async () => {
         const sys = { session: { $user: globalThis.WORK } };
-        const org1 = await WORK.get_item('/ORGANIZATIONS/Org1');
+        const org1 = await WORK.get_item('/PROJECTS/Org1');
         const mf = org1.meta_folder;
         const fClass = await mf.get_item('$folder/$class');
         // Попытка объявить $catalog в $folder/$class/$catalog (вместо $data/$catalog) — ошибка
