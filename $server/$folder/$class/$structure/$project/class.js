@@ -1,6 +1,7 @@
 export default {
     icon: 'carbon:rocket',
     label: 'Проект',
+    allowRoles: false,
     db: true,
     allowTypes: '$structure $project $domain $module $catalog $struct $operation $register',
     METADATA: {

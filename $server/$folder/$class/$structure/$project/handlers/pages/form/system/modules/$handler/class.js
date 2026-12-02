@@ -86,7 +86,6 @@ export default {
             <oda-button ~if="!isModuleItem" icon="icons:add" @tap="openInstallModule($event)">Подключить модуль</oda-button>
             <oda-button icon="icons:create-new-folder" @tap="openCreateClass($event)">Создать класс</oda-button>
             <oda-button icon="icons:open-in-new" @tap="openFocusedClass()">Открыть</oda-button>
-            <oda-button icon="icons:refresh" @tap="reload()">Обновить</oda-button>
         </div>
 
         <div ~if="error" style="padding:8px 16px;color:var(--error-color, #dc2626);font-size:12.5px;">{{error}}</div>
@@ -99,11 +98,25 @@ export default {
     $handler: null,
     $item: {
       $def: null,
-      set(n) {
-        if (n) this.reload();
+      set(n, o) {
+        if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this.debounce?.('mod-reload', () => this.reload(), 200) ?? this.reload();
+          n.listen?.('changed', this._onChanged);
+          this.reload();
+        }
       }
     },
-    modulesRoot: null,
+    modulesRoot: {
+      $def: null,
+      set(n, o) {
+        if (o && o !== this.$item && this._onRootChanged) o.unlisten?.('changed', this._onRootChanged);
+        if (n && n !== this.$item) {
+          this._onRootChanged ??= () => this.debounce?.('mod-root-reload', () => this.reload(), 200) ?? this.reload();
+          n.listen?.('changed', this._onRootChanged);
+        }
+      }
+    },
     systemModules: [],
     modRootPath: '',
     loading: false,
@@ -124,6 +137,10 @@ export default {
     },
     async attached() {
       if (this.$item) await this.reload();
+    },
+    detached() {
+      if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
+      if (this.modulesRoot && this.modulesRoot !== this.$item && this._onRootChanged) this.modulesRoot.unlisten?.('changed', this._onRootChanged);
     },
     openTreeClass(item) {
       if (item && typeof window?.execute === 'function') window.execute(item);

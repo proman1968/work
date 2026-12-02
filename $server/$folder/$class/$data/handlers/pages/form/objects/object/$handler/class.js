@@ -1228,8 +1228,7 @@ if (typeof ODA === 'function') {
                 <div style="display:flex; align-items:center; gap:6px;">
                     <span style="font-weight:600; font-size:12px;">Имя шаблона:</span>
                     <input type="text" :value="templateName" @input="templateName = $event.target.value" style="flex:1; padding:3px 6px; font-size:12.5px; border:1px solid var(--border-color); border-radius:3px;">
-                    <button type="button" class="btn" @tap="previewCustomTemplate()">Обновить</button>
-                    <button type="button" class="btn primary" @tap="saveTemplate()">Сохранить</button>
+                    <button type="button" class="btn primary" :disabled="!templateDirty || !templateHtml.trim()" @tap="saveTemplate()">Сохранить</button>
                 </div>
                 <div class="hint-bar">
                     Переменные: <code>{{doc.number}}</code>, <code>{{doc.date}}</code>, <code>{{org.name}}</code>, <code>{{org.inn}}</code>, <code>{{party.name}}</code>, <code>{{party.inn}}</code>, <code>{{money(sum)}}</code>, <code>{{words(sum)}}</code>
@@ -1254,8 +1253,13 @@ if (typeof ODA === 'function') {
     renderedHtml: '',
     templateHtml: '',
     templateName: '',
+    _savedTemplateSnap: '',
     editingTemplate: false,
     errorMsg: '',
+    get templateDirty() {
+      if (!this._savedTemplateSnap) return false;
+      return JSON.stringify({ n: this.templateName || '', h: this.templateHtml || '' }) !== this._savedTemplateSnap;
+    },
     attached() {
       this.loadForm(this.selectedName);
     },
@@ -1273,6 +1277,7 @@ if (typeof ODA === 'function') {
         this.templateName = res?.name || 'Печатная форма';
         this.renderedHtml = res?.html || '';
         this.templateHtml = res?.templateHtml || res?.html || '';
+        this._savedTemplateSnap = JSON.stringify({ n: this.templateName || '', h: this.templateHtml || '' });
       } catch (e) {
         this.errorMsg = String(e?.message || e);
       }

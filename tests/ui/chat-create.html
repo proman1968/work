@@ -13,7 +13,7 @@
  */
 await import('/sources/client.js');
 const base = '/$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/';
-await import(base + 'chat.js');
+await import(base + 'class.js');
 await import('/$server/$folder/lib/chat-item/chat-item.js');
 await ODA.waitReg('chat-item');
 await ODA.waitReg('oda-chat');
@@ -321,14 +321,14 @@ await test('при наличии старой задачи («Гранит») �
     finally { restore(); host.remove(); }
 });
 
-await test('переключатель «Диалог / Местный лог / Взаимодействия» и карточки утверждения в основной ленте', async () => {
+await test('чат всегда в режиме «Диалог» без лишних кнопок переключения и показывает карточки утверждения', async () => {
     const { host, chat } = await mountChat();
     const seenDatesParams = [];
     const seenActions = [];
     const prevDev = WORK.DEV_MODE;
     WORK.DEV_MODE = false;
     try {
-        // 1. Обычный USER без BOSS — переключатель скрыт, по умолчанию режим dialog
+        // 1. Обычный USER и BOSS — переключатель режимов и «Участники» убраны, всегда только режим dialog
         host.$item = {
             id: 'DEPT', path: '/ORG/DEPT', short: '/ORG/DEPT', type: '$structure', name: 'DEPT',
             async fetch(m, p) {
@@ -341,9 +341,9 @@ await test('переключатель «Диалог / Местный лог / 
         await sleep(80);
         eq(chat.feedMode, 'dialog', 'по умолчанию режим dialog');
         eq(chat.showFeedModeToggle, false, 'переключатель скрыт для USER');
-        assert(!chat.$('button[title*="Местный лог"]'), 'в DOM нет кнопок переключения режима ленты для USER');
+        assert(!chat.$('.feed-top-bar'), 'верхняя панель переключения режимов и участников убрана');
 
-        // 2. Пользователь с ролью BOSS — по умолчанию «Диалог» (без local), приходят и проактивные карточки approval из chat_messages_list
+        // 2. Пользователь с ролью BOSS — тоже только «Диалог» (без local), приходят и проактивные карточки approval из chat_messages_list
         seenDatesParams.length = 0;
         let approvalStatus = 'pending';
         host.$item = {
@@ -376,8 +376,10 @@ await test('переключатель «Диалог / Местный лог / 
                 return [];
             },
         };
-        await waitFor(() => chat.showFeedModeToggle && chat.$('.feed-mode-bar'), 'переключатель показан для BOSS');
-        eq(chat.feedMode, 'dialog', 'для BOSS по умолчанию выбран режим «Диалог»');
+        await sleep(80);
+        eq(chat.showFeedModeToggle, false, 'переключатель скрыт и для BOSS');
+        assert(!chat.$('.feed-top-bar'), 'верхней панели нет и для BOSS');
+        eq(chat.feedMode, 'dialog', 'для BOSS всегда выбран режим «Диалог»');
         await waitFor(() => seenDatesParams.some(p => p?.nonEmpty === 1 && !p?.local && p?.feedMode === 'dialog'), 'dates вызывается с feedMode: dialog и без local');
 
         // Плашка даты есть, а пунктирной линии .date-line::before больше нет
@@ -392,12 +394,8 @@ await test('переключатель «Диалог / Местный лог / 
         const approveBtn = await waitFor(() => approvalItem.$('oda-button[label="Утвердить"]'), 'кнопка Утвердить в карточке ленты');
         approveBtn.click();
         await waitFor(() => seenActions.some(a => a.messageId === 77 && a.action === 'approve'), 'нажатие Утвердить вызвало chat_action');
-
-        // 3. Переключение на «Местный лог» передаёт local: 1
-        seenDatesParams.length = 0;
         chat.setFeedMode('local');
-        await waitFor(() => seenDatesParams.some(p => p?.local === 1), 'dates получил local: 1');
-        eq(chat.feedMode, 'local', 'активен режим Местный лог');
+        eq(chat.feedMode, 'dialog', 'посторонние режимы не активируются');
     }
     finally {
         WORK.DEV_MODE = prevDev;

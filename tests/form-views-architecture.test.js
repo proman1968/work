@@ -35,37 +35,46 @@ describe('архитектура form|view: единый class.js, дерево 
         const prevWork = globalThis.WORK;
         globalThis.WORK = new $server();
         try {
-            // 1. Меню pages у WORK: form называется «Формы» и содержит system с суб-представлениями напрямую
+            // 1. Меню pages у WORK: 2 базовые страницы (explorer, form), без storage; form называется «Формы» и включает folder на верхнем уровне
             const menu = await WORK.handlers({ role: 'BOSS' });
             const pages = (menu?.items || []).find(i => i.id === 'pages');
+            assert.ok(!(pages?.items || []).some(i => i.id === 'storage'), 'страница pages/storage удалена');
             const formNode = (pages?.items || []).find(i => i.id === 'form');
             assert.equal(formNode?.label, 'Формы');
             const sysOnServer = (formNode?.items || []).find(i => i.id === 'system');
             assert.equal(sysOnServer?.layout, 'sidebar');
             const serverSysIds = (sysOnServer?.items || []).map(i => i.id);
-            assert.ok(serverSysIds.includes('files'), 'WORK/system содержит files');
+            assert.ok(!serverSysIds.includes('files'), 'дубль system/files удалён — файлы перенесены в верхнеуровневый form/folder');
             assert.ok(serverSysIds.includes('staff'), 'WORK/system содержит staff');
+            assert.ok(!serverSysIds.includes('modules'), 'у $server (WORK) нет вкладки «Классы и модули» (она объявлена только в $project)');
             assert.ok(serverSysIds.includes('database'), 'WORK/system содержит database');
             assert.ok(serverSysIds.includes('license'), 'WORK/system содержит license');
-            assert.ok(!(formNode?.items || []).some(i => i.id === 'folder'), 'у $class/$server верхнеуровневый form/folder отключён (enabled: false)');
+            const folderOnServer = (formNode?.items || []).find(i => i.id === 'folder');
+            assert.ok(folderOnServer, 'у $class/$server включён верхнеуровневый form/folder («Файлы»)');
+            assert.equal(folderOnServer.default, false, 'у $class/$server у form/folder стоит default: false');
 
-            // 2. system/files наследует component от form/folder через ancestor
-            const rawFilesHandler = await WORK.get_item('/~/handlers/pages/form/system/files');
-            const filesHandler = Array.isArray(rawFilesHandler) ? rawFilesHandler.at(-1) : rawFilesHandler;
-            const mergedFilesCode = await filesHandler.load();
-            assert.ok(mergedFilesCode.includes('<item-tree'), 'system/files наследует компонент дерева от form/folder через ancestor');
+            // 2. form/folder собирает компонент дерева с чекбоксом «Показать системные» (для BOSS)
+            const rawFolderHandler = await WORK.get_item('/~/handlers/pages/form/folder');
+            const folderHandler = Array.isArray(rawFolderHandler) ? rawFolderHandler.at(-1) : rawFolderHandler;
+            const mergedFolderCode = await folderHandler.load();
+            assert.ok(mergedFolderCode.includes('<item-tree'), 'form/folder содержит <item-tree>');
+            assert.ok(mergedFolderCode.includes('Показать системные'), 'form/folder содержит чекбокс «Показать системные» для BOSS');
 
             // 3. $project: system/requisites наследует компонент от $class и меняет label на «Реквизиты»
             const org = await WORK.get_item('/PROJECTS/Маслоторг');
             const orgSys = await org.handlers({ path: '//form/system', role: 'BOSS' });
             const orgSysIds = (orgSys?.items || []).map(i => i.id);
-            assert.ok(orgSysIds.includes('files') && orgSysIds.includes('staff') && orgSysIds.includes('database'), 'у $project в system есть files, staff, database');
+            assert.ok(!orgSysIds.includes('files') && orgSysIds.includes('staff') && orgSysIds.includes('modules') && orgSysIds.includes('database'), 'у $project в system есть staff, modules и database (без дубля files)');
+            const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
+            const salesSys = await sales.handlers({ path: '//form/system', role: 'BOSS' });
+            const salesSysIds = (salesSys?.items || []).map(i => i.id);
+            assert.ok(!salesSysIds.includes('modules'), 'у подразделения $structure нет вкладки «Классы и модули» (только в $project)');
             const rawReqHandler = await org.get_item('/~/handlers/pages/form/system/requisites');
             const reqHandler = Array.isArray(rawReqHandler) ? rawReqHandler.at(-1) : rawReqHandler;
             await reqHandler.init;
             assert.equal(reqHandler.DATA?.label, 'Реквизиты', 'в $project подпись Свойства перекрыта на Реквизиты');
             const mergedReqCode = await reqHandler.load();
-            assert.ok(mergedReqCode.includes('item-editor-form'), 'requisites в $project наследует component от $class через ~');
+            assert.ok(mergedReqCode.includes('oda-editor-form'), 'requisites в $project наследует component от $class через ~');
 
             // 4. $user: profile виден, а agent/messengers/modules отключены через enabled: false
             const usersDir = await WORK.get_item('/USERS');
@@ -77,7 +86,18 @@ describe('архитектура form|view: единый class.js, дерево 
                 assert.ok(uSysIds.includes('profile'), 'у $user в system есть profile');
                 assert.ok(!uSysIds.includes('agent'), 'у $user agent отключён (enabled: false)');
                 assert.ok(!uSysIds.includes('messengers'), 'у $user messengers отключён (enabled: false)');
-                assert.ok(!uSysIds.includes('modules'), 'у $user modules отключён (enabled: false)');
+                assert.ok(!uSysIds.includes('modules'), 'у $user нет вкладки modules (она объявлена в $project)');
+
+                // 4б. system/profile не теряет слой $user при формировании базового пути импорта ($handler._baseImportPath)
+                const { $handler } = await import('../sources/client/handler.js');
+                const profInfo = (uSys?.items || []).find(i => i.id === 'profile');
+                const profProxy = new $handler(profInfo);
+                profProxy.$context = u;
+                const baseImp = profProxy._baseImportPath();
+                assert.ok(baseImp.startsWith('/$server/$folder/') || baseImp.startsWith(u.short + '/~/'), '_baseImportPath сохраняет полный путь слоя $user для system/profile: ' + baseImp);
+                const shortOnly = new $handler({ id: 'profile', path: '/~/handlers/pages/form/system/profile' });
+                shortOnly.$context = { short: u.short };
+                assert.equal(shortOnly._baseImportPath(), u.short + '/~/handlers/pages/form/system/profile', 'короткий путь /~/ дополняется контекстом $user');
             }
 
             // 5. $data: objects с default: true и дочерним hidden object; у $virtual objects отключён, default — virtual
@@ -91,10 +111,10 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.equal(catObjectChild.hidden, true, 'object помечен hidden: true');
             assert.equal(catObjectChild.allowTools, false);
 
-            // 6. getIndexForPage отдаёт полный вложенный путь view_name (system/files)
-            const html = WORK.getIndexForPage(filesHandler, WORK);
+            // 6. getIndexForPage отдаёт полный вложенный путь view_name (system/requisites)
+            const html = WORK.getIndexForPage(reqHandler, WORK);
             assert.ok(html.includes('const page_handler = "form"'), 'page_handler = form');
-            assert.ok(html.includes("let view = 'system/files'"), 'view_name = system/files');
+            assert.ok(html.includes("let view = 'system/requisites'"), 'view_name = system/requisites');
 
             // 7. Группы /MODULES (обычные папки $folder), модели ($provider/$ai), $mcp, Local (models+training) и 4-цветный статус
             const modsRoot = await WORK.get_item('/MODULES');
@@ -153,6 +173,31 @@ describe('архитектура form|view: единый class.js, дерево 
                 const uSys = await userList[0].handlers({ path: '//form/system', role: 'BOSS' });
                 assert.ok(!(uSys?.items || []).some(i => i.id === 'skills'), 'у $user вкладка skills отключена');
             }
+
+            // 8. Домен /PROJECTS скрыт для пользователя без ролей; saveNodeSecurity запрещает ROLES на $server и $project; шаблоны без USERS: ['USERS']
+            const unassignedParams = { session: { uid: 'u_unassigned_999', $user: { id: 'u_unassigned_999', path: '/USERS/u_unassigned_999', type: '$user' } } };
+            const projectsRoot = await WORK.get_item('/PROJECTS');
+            assert.equal(await projectsRoot.allowAccess(unassignedParams), false, '/PROJECTS не виден пользователю без ролей ни в одном проекте');
+            assert.equal(await usersDir.allowAccess(unassignedParams), false, '/USERS скрыт для пользователя без ролей');
+
+            const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
+            const prevDevEnv = process.env.WORK_DEV;
+            await assert.rejects(
+                () => saveNodeSecurity(WORK, { session: { $user: WORK }, post: { security: { BOSS: ['U1'], ROLES: [{ id: 'r1', label: 'Роль' }] } } }),
+                /подразделениях/,
+                'saveNodeSecurity запрещает ROLES на $server (WORK)'
+            );
+            await assert.rejects(
+                () => saveNodeSecurity(org, { session: { $user: WORK }, post: { security: { BOSS: ['U1'], ROLES: [{ id: 'r1', label: 'Роль' }] } } }),
+                /подразделениях/,
+                'saveNodeSecurity запрещает ROLES на $project'
+            );
+
+            const { buildBasePassportClassJs, buildProjectPassportClassJs, buildTemplateDepartments } = await import('../sources/server/class/base-template.js');
+            assert.ok(!buildBasePassportClassJs({ id: 'TestOrg', preset: 'standard', bossUid: 'U1' }).includes('ROLES'), 'buildBasePassportClassJs не пишет ROLES в $project');
+            assert.ok(!buildProjectPassportClassJs({ id: 'TestPrj', preset: 'standard', bossUid: 'U1' }).includes('ROLES'), 'buildProjectPassportClassJs не пишет ROLES в $project');
+            assert.ok(!JSON.stringify(buildTemplateDepartments('TestOrg')).includes('"USERS":["USERS"]'), 'buildTemplateDepartments не добавляет USERS: ["USERS"] по умолчанию');
+            void prevDevEnv;
         }
         finally {
             globalThis.WORK = prevWork;

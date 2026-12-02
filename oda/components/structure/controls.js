@@ -8,6 +8,7 @@ import '/oda/components/inputs/numeric/numeric.js';
 import '/oda/components/inputs/date/date.js';
 import '/oda/components/inputs/checkbox/checkbox.js';
 import '/oda/components/inputs/select/select.js';
+import '/oda/components/inputs/combobox/combobox.js';
 import '/oda/components/inputs/radio/radio.js';
 import '/oda/components/inputs/color/color.js';
 import '/oda/components/inputs/range/range.js';

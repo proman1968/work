@@ -1,5 +1,5 @@
 export default {
-    ancestor: '/$server/$folder/$class/$structure/handlers/pages/form/system/modules',
+    ancestor: '/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules',
     label: 'Классы',
     icon: 'odant:module',
     order: 20,

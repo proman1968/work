@@ -465,17 +465,22 @@ WORK.login = async function(force = false){
                     try { sessionStorage.removeItem('work.pendingInviteToken'); } catch { /* ignore */ }
                 }
                 WORK.uid = uid;
+                WORK._anonExitSynced = false;
                 await WORK.syncAuthUI();
                 WORK.refreshChatUnread?.();
                 WORK.notifyAuth?.({ uid, reason: 'login' });
                 return res;
             }
+            const hadAuth = Boolean(WORK.uid);
             if (WORK.uid)
                 await WORK.removeCurrentPushSubscription?.();
             WORK.uid = '';
             WORK.USER = undefined;
             WORK.chatUnread = { total: 0, byThread: {}, byNode: {}, byPeer: {} };
-            await WORK.fetch("/", 'user_exit', {}, {}).catch(() => {});
+            if (hadAuth || !WORK._anonExitSynced) {
+                WORK._anonExitSynced = true;
+                await WORK.fetch("/", 'user_exit', {}, {}).catch(() => {});
+            }
             await WORK.syncAuthUI();
             WORK.notifyAuth?.({ uid: '', reason: 'logout' });
         })();

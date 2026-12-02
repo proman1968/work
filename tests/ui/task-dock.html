@@ -10,7 +10,7 @@
  */
 await import('/sources/client.js');
 const base = '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/';
-const def = (await import(base + 'file.js')).default;
+const def = (await import(base + 'class.js')).default?.component;
 // не ...def: расширение объекта вычислило бы геттеры один раз, и шелл потерял бы реактивность
 const shellDef = Object.defineProperties({ is: 'x-task-shell' }, Object.getOwnPropertyDescriptors(def));
 ODA(shellDef);

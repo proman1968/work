@@ -347,8 +347,10 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             case 'changed':
             case 'unregistered': {
                 try {
-                    const regPayload = { ...this.params, ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}) };
+                    const registrationId = globalThis.crypto?.randomUUID?.() || WORK.genGUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
+                    const regPayload = { ...this.params, registrationId, ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}) };
                     const res = await WORK.fetch("/", 'user_register_start', {}, regPayload);
+                    this._registrationId = registrationId;
                     if (res && typeof res === 'object' && res.autoCode) {
                         this.text = res.message || 'Идет процесс регистрации ключа безопасности...';
                         await this._onCode({ detail: { value: res.autoCode } });
@@ -370,9 +372,10 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             this.text = "Идет процесс регистрации ключа безопасности...";
             this.showCode = false;
             let code = await e.detail.value;
+            const regQuery = { code, ...(this._registrationId ? { registrationId: this._registrationId } : {}) };
 
             // 1. Проверяем код и получаем challenge
-            let options = await WORK.fetch("/", 'user_register_process', { code }, this.params);
+            let options = await WORK.fetch("/", 'user_register_process', regQuery, this.params);
 
             // 2. Создаем ключи
             const keyPair = await window.crypto.subtle.generateKey({
@@ -391,8 +394,14 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             // 3. Подписываем challenge
             let signature = await crypto.subtle.sign({ name: "RSASSA-PKCS1-v1_5" }, keyPair.privateKey, new TextEncoder().encode(options.challenge));
             signature = WORK.arrayBufferToBase64(signature);
-            const finishPayload = { signature, credentials: this.params, ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}) };
+            const finishPayload = {
+                signature,
+                credentials: this.params,
+                ...(this._registrationId ? { registrationId: this._registrationId } : {}),
+                ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}),
+            };
             const resp = await WORK.fetch("/", 'user_register_finish', {}, finishPayload);
+            this._registrationId = '';
             if (this.pendingInviteToken) {
                 try { sessionStorage.removeItem('work.pendingInviteToken'); } catch { /* ignore */ }
                 this.pendingInviteToken = '';
@@ -414,6 +423,8 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             this.isLogin = undefined;
         }
         catch (e) {
+            if (/неверный проверочный код/i.test(e?.message || ''))
+                this.showCode = true;
             this.text = e.message;
         }
     },

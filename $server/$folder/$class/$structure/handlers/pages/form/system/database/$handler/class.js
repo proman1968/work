@@ -550,10 +550,6 @@ export default {
             </div>
             <div class="top-right">
                 <oda-tabs variant="pills" compact :allow-list="false" :items="dbModeTabItems" :focused-index="dbModeTabIndex" @tab-select="onDbModeTabSelect($event)"></oda-tabs>
-                <button class="btn" @tap="reloadAll()" :disabled="loading">
-                    <oda-icon icon="icons:refresh" :icon-size="16"></oda-icon>
-                    <span>Обновить</span>
-                </button>
             </div>
         </div>
 
@@ -912,8 +908,13 @@ export default {
     $public: {
       $item: {
         $def: null,
-        set(n) {
-          if (n) this.initForItem();
+        set(n, o) {
+          if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+          if (n) {
+            this._onChanged ??= () => this.debounce?.('db-reload', () => this.reloadAll(), 250) ?? this.reloadAll();
+            n.listen?.('changed', this._onChanged);
+            this.initForItem();
+          }
         }
       },
       databases: {
@@ -1525,6 +1526,9 @@ export default {
       } catch {
         return '';
       }
+    },
+    detached() {
+      if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
     }
   }
 };

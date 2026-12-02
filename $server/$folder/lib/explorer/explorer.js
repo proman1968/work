@@ -3,7 +3,7 @@ export default {
     imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//support.js',
     extends: 'oda-app-layout',
     template: /*html*/`
-        <item-tree order="0" slot='left-panel' allow-search :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :$item style="height: 0"></item-tree>
+        <item-tree order="0" slot='left-panel' :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :$item="treeRootItem" style="height: 0"></item-tree>
         <item-consultant order="3" slot='left-panel' id="consultant" label="ИИ" icon="bootstrap:robot" :$item hidden style="height: 0"></item-consultant>
         <div flex vertical slot='main' style="overflow: hidden; position: relative;">
             <call-form ~if="showCall" id="callForm"></call-form>
@@ -255,6 +255,43 @@ export default {
     hideRoots: 2,
     hideTops: 0,
     itemsSelector: 'items',
+    _treeScopeUser: null,
+    get treeRootItem() {
+        return this._treeScopeUser || this.$item;
+    },
+    async _syncExplorerTreeScope() {
+        if (!this.$item)
+            return;
+        if (WORK.DEV_MODE || !WORK.uid) {
+            this._treeScopeUser = null;
+            this.hideRoots = 2;
+            this.hideTops = 0;
+            return;
+        }
+        if (this.$item.type === '$server') {
+            try {
+                const isAdm = await this.$item.isBoss;
+                if (isAdm) {
+                    this._treeScopeUser = null;
+                    this.hideRoots = 2;
+                    this.hideTops = 0;
+                    return;
+                }
+                const info = await WORK.fetch(location.origin + '/', 'info', { deep: 1, tree: 'main' }).catch(() => null);
+                if (Array.isArray(info?.items) && info.items.length === 0 && WORK.USER) {
+                    this._treeScopeUser = WORK.USER;
+                    this.hideRoots = 0;
+                    this.hideTops = 0;
+                }
+                else {
+                    this._treeScopeUser = null;
+                    this.hideRoots = 2;
+                    this.hideTops = 1;
+                }
+            }
+            catch { /* ignore */ }
+        }
+    },
 
     _bookmarksStorageKey() {
         const root = this.$item?.short || this.$item?.path || '/';
@@ -672,6 +709,7 @@ export default {
                 url.searchParams.delete('invite');
                 history.replaceState(null, '', url.pathname + url.search + url.hash);
                 if (res?.consumed) {
+                    await this._syncExplorerTreeScope();
                     this.$('item-tree')?.refreshTree?.();
                     const p = await WORK.get_item(res.pointPath).catch(() => null);
                     if (p)
@@ -692,15 +730,13 @@ export default {
                 if(this.left_drawer)
                     this.left_drawer.closed = true;
             }
-            if (this.$item?.type === '$server' && !WORK.DEV_MODE) {
-                try {
-                    const isAdm = await this.$item.isBoss;
-                    this.hideTops = isAdm ? 0 : 1;
-                }
-                catch { /* ignore */ }
-            }
+            await this._syncExplorerTreeScope();
         })
         window.explorer = this;
+        if (this.$item?.listen && !this._onRootChanged) {
+            this._onRootChanged = () => this.debounce?.('explorer-scope', () => this._syncExplorerTreeScope(), 250);
+            this.$item.listen('changed', this._onRootChanged);
+        }
         if (!this._dirtyMsgBound && typeof window !== 'undefined') {
             this._dirtyMsgBound = true;
             window.addEventListener('message', (ev) => {
@@ -730,6 +766,7 @@ export default {
             this._refreshLeftButtons();
             this._initTopLicenseBanner();
             this._refreshSupportBadge();
+            this._syncExplorerTreeScope();
             this.render?.();
         });
         window.execute = async ($item, nav) => {
@@ -737,13 +774,16 @@ export default {
                 return;
             if ($item.type === '$handler') {
                 const rawHPath = String($item.path || $item.short || '');
-                const mForm = rawHPath.match(/^(.*?)\/(?:~|\$[^/]+(?:\/\$[^/]+)*)\/handlers\/pages\/form(?:\/([^/$]+))?/);
+                const mForm = rawHPath.match(/^(.*?)\/(?:~|\$[^/]+(?:\/\$[^/]+)*)\/handlers\/pages\/form(?:\/(.+?))?(?:\/\$handler)?$/);
                 const rawSelf = $item[R]?.target || $item;
                 const ctx = (Object.prototype.hasOwnProperty.call(rawSelf, '$context') || Object.prototype.hasOwnProperty.call($item, '$context'))
                     ? await $item.$context
                     : null;
                 if (ctx && ctx.type !== '$handler') {
-                    const viewId = mForm?.[2] || ($item.id && $item.id !== 'form' ? $item.id : '');
+                    const formView = mForm?.[2]
+                        ? mForm[2].split('/').filter(s => s && s[0] !== '$').join('/')
+                        : '';
+                    const viewId = formView || ($item.id && $item.id !== 'form' ? $item.id : '');
                     $item = ctx;
                     if (viewId)
                         nav = { ...(nav && typeof nav === 'object' ? nav : {}), view: viewId };
@@ -864,6 +904,14 @@ export default {
             await devPanel?.refreshLicenseStatus?.();
         }
         catch { /* ignore */ }
+    },
+    detached() {
+        if (this.$item?.unlisten && this._onRootChanged)
+            this.$item.unlisten('changed', this._onRootChanged);
+        if (this._supportBadgeTimer) {
+            clearInterval(this._supportBadgeTimer);
+            this._supportBadgeTimer = null;
+        }
     },
 }
 

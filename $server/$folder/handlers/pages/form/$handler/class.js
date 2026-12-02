@@ -59,7 +59,7 @@ export default {
                 }
                 #tools item-node {
                     flex-shrink: 0;
-                    border-radius: 10px;
+                    border-radius: 8px;
                     padding: 3px 8px;
                     min-height: 30px;
                     align-items: center;
@@ -255,7 +255,7 @@ ODA({
                 }
             }
         </style>
-        <nav ~if="groupedItems.length" class="sub-nav" aria-label="Разделы">
+        <nav ~if="showSubNav" class="sub-nav" aria-label="Разделы">
             <div ~for="groupedItems" class="sub-row">
                 <div ~if="$for.item.isSep" class="sub-sep"></div>
                 <button ~if="!$for.item.isSep" type="button" class="sub-btn"
@@ -275,7 +275,16 @@ ODA({
             $attr: true,
         },
         role: '',
-        subViewPath: '',
+        subViewPath: {
+            $def: '',
+            set(n) {
+                if (!n || !this.tabs?.length)
+                    return;
+                const [firstSeg, ...restSegs] = String(n).split('/').filter(Boolean);
+                if (firstSeg && this.activeId !== firstSeg && this.tabs.some(t => t.id === firstSeg))
+                    this.selectTab(firstSeg, restSegs.join('/'));
+            }
+        },
         activeId: '',
         depth: 0,
     },
@@ -353,6 +362,9 @@ ODA({
             this.$form?.syncFromView?.(this);
             return res;
         }
+    },
+    get showSubNav() {
+        return this.groupedItems.filter(i => !i.isSep).length > 1;
     },
     get groupedItems() {
         const cur = this.activeId;
@@ -534,13 +546,13 @@ ODA({
             }
             else if (this.depth < 6 && (tab.layout || tab.DATA?.layout || (Array.isArray(tab.DATA?.items) && tab.DATA.items.length))) {
                 el = ODA.createComponent('work-subview-container', {
+                    subViewPath: nestedSubView,
+                    layout: tab.layout || tab.DATA?.layout || 'sidebar',
+                    role: this.role,
+                    depth: (this.depth || 0) + 1,
                     $handler: tab,
                     $item: this.$item,
                     $context: this.$item,
-                    layout: tab.layout || tab.DATA?.layout || 'sidebar',
-                    role: this.role,
-                    subViewPath: nestedSubView,
-                    depth: (this.depth || 0) + 1,
                 });
             }
             if (!el)
@@ -568,6 +580,8 @@ ODA({
         const sub = nav.subView || nav.tab || '';
         if (!sub)
             return;
+        if (this._loadingPromise)
+            await this._loadingPromise.catch(() => {});
         const [firstSeg, ...restSegs] = String(sub).split('/').filter(Boolean);
         if (firstSeg && (this.tabs || []).some(t => t.id === firstSeg)) {
             await this.selectTab(firstSeg, restSegs.join('/'));
@@ -753,7 +767,7 @@ ODA({is: 'work-form',
                             :rainbow="saving"
                             :error-invert="isViewChanged && !!saveError"
                             :success-invert="isViewChanged && !saveError"
-                            style="position: relative; align-items: center;"
+                            style="position: relative; align-items: center; padding: 4px; border-radius: 8px;"
                             horizontal
                         >
                             <oda-icon
@@ -1342,9 +1356,16 @@ ODA({is: 'work-form',
     async loadFormViews($item, role) {
         try {
             const root = await $item.fetch('handlers', { path: '//form', ...(role ? { role } : {}) });
-            let views = (root?.items || []).filter(item =>
-                item.type === '$handler' && item.enabled !== false && item.usable !== false && item.allowUse !== false
-            );
+            let views = (root?.items || []).filter(item => {
+                if (!item || item.type !== '$handler' || item.enabled === false || item.usable === false || item.allowUse === false)
+                    return false;
+                if ((item.layout || item.DATA?.layout) && Array.isArray(item.items)) {
+                    const hasChild = item.items.some(ch => ch && ch.type === '$handler' && ch.enabled !== false && ch.usable !== false && ch.allowUse !== false);
+                    if (!hasChild)
+                        return false;
+                }
+                return true;
+            });
             views.sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
             const ext = $item?.ext;
             for (const v of views) {
@@ -2190,6 +2211,11 @@ ODA({is: 'work-form',
         if (nav.view === 'objects' && nav.id) {
             nav.view = 'objects/object';
         }
+        if (nav.view && String(nav.view).includes('/') && !nav.subView) {
+            const [, ...navSubParts] = String(nav.view).split('/').filter(Boolean);
+            if (navSubParts.length)
+                nav.subView = navSubParts.join('/');
+        }
         // Сохраним позицию прокрутки ленты чата до изменения полосы вкладок (formTabs)
         const curRib = this.view_control?.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
         if (curRib && curRib.clientHeight > 0 && !curRib._wasHidden) {
@@ -2419,14 +2445,15 @@ ODA({is: 'work-form',
                 }
                 else if (n.layout || n.DATA?.layout || (Array.isArray(n.DATA?.items) && n.DATA.items.length)) {
                     el = ODA.createComponent('work-subview-container', {
+                        subViewPath: nav?.subView || '',
+                        _initialNav: nav || null,
+                        layout: n.layout || n.DATA?.layout || 'sidebar',
+                        role: this.activeRole,
+                        depth: 0,
+                        slot: 'main',
                         $handler: n,
                         $item: tabItem,
                         $context: tabItem,
-                        slot: 'main',
-                        layout: n.layout || n.DATA?.layout || 'sidebar',
-                        role: this.activeRole,
-                        subViewPath: nav?.subView || '',
-                        depth: 0,
                     });
                 }
                 else {

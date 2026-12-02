@@ -1334,15 +1334,15 @@ describe('архитектура представлений формы (VIEW п�
                     .map(i => i.id);
             };
 
-            assert.deepEqual(await viewsOf(reg, 'BOSS'), ['journal', 'sheet', 'system'], 'Журнал проводок: у BOSS отчёты и Система (без отдельного folder)');
-            assert.deepEqual(await viewsOf(reg, 'head/manager'), ['journal', 'sheet'], 'Журнал проводок: у прикладной роли рабочие виды без Системы');
+            assert.deepEqual(await viewsOf(reg, 'BOSS'), ['journal', 'sheet', 'folder', 'system'], 'Журнал проводок: у BOSS отчёты, Файлы и Система');
+            assert.deepEqual(await viewsOf(reg, 'head/manager'), ['journal', 'sheet', 'folder'], 'Журнал проводок: у прикладной роли рабочие виды и Файлы без Системы');
 
-            assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки и Система (без отдельных editor и folder)');
-            assert.deepEqual(await viewsOf(acc, 'head/manager'), ['turnovers', 'analysis', 'postings'], 'Счёт: у прикладной роли Обороты, Анализ, Проводки');
+            assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'folder', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки, Файлы и Система');
+            assert.deepEqual(await viewsOf(acc, 'head/manager'), ['turnovers', 'analysis', 'postings', 'folder'], 'Счёт: у прикладной роли Обороты, Анализ, Проводки и Файлы');
 
             const modNode = await WORK.get_item('/MODULES/Учёт и процессы/Register');
-            assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['system'], 'Модуль: у BOSS единое представление Система');
-            assert.deepEqual(await viewsOf(modNode, 'head/manager'), [], 'Модуль: для не-BOSS Система недоступна');
+            assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['folder', 'system'], 'Модуль: у BOSS Файлы и Система');
+            assert.deepEqual(await viewsOf(modNode, 'head/manager'), ['folder'], 'Модуль: для не-BOSS доступна вкладка Файлы без Системы');
 
             const accBossRoot = await acc.handlers({ path: '//form', role: 'BOSS' });
             const serviceIds = (accBossRoot?.items || [])
@@ -1351,8 +1351,8 @@ describe('архитектура представлений формы (VIEW п�
                 .map(i => i.id);
             assert.deepEqual(serviceIds, ['turnovers', 'analysis', 'postings'], 'сервисные $handler счёта для подвала формы');
 
-            assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'calendar', 'email', 'search', 'system'], 'Подразделение: у BOSS 5 представлений формы $structure (включая Поиск и Систему)');
-            assert.deepEqual(await viewsOf(sales, 'head/manager'), ['chat', 'calendar', 'email', 'search'], 'Подразделение: у внутренней должности 4 рабочих представления формы');
+            assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'calendar', 'email', 'search', 'folder', 'system'], 'Подразделение: у BOSS 6 представлений формы $structure (включая Файлы и Систему)');
+            assert.deepEqual(await viewsOf(sales, 'head/manager'), ['chat', 'calendar', 'email', 'search', 'folder'], 'Подразделение: у внутренней должности 5 рабочих представлений формы');
 
             // Проверяем ограничение для внешней роли (external: true) через _declaredRolesSync
             await sales.init;

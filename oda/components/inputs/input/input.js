@@ -193,21 +193,43 @@ ODA({
     }
 });
 
+export function normalizeOptions(raw) {
+    if (!raw)
+        return [];
+    let arr;
+    if (Array.isArray(raw)) {
+        arr = raw;
+    }
+    else if (typeof raw === 'string') {
+        const sep = raw.includes('|') ? '|' : (raw.includes(';') ? ';' : ',');
+        arr = raw.split(sep).map(s => s.trim()).filter(Boolean);
+    }
+    else if (typeof raw === 'object') {
+        arr = Object.entries(raw).map(([value, label]) => ({ value, label: label == null ? String(value) : String(label) }));
+    }
+    else {
+        return [];
+    }
+    return arr.map(i => i !== null && typeof i === 'object'
+        ? { ...i, value: i.value ?? i.id ?? i.label, label: i.label ?? String(i.value ?? i.id ?? '') }
+        : { value: i, label: String(i) });
+}
+
 ODA({
     is: 'oda-options-input',
     extends: 'oda-input',
     $public: {
-        /** варианты: значения или {value, label, icon, description, disabled}; иначе field.items / field.options */
+        /** варианты: значения или {value, label, icon, description, disabled}; иначе list / field.items / field.list / field.options */
         items: {
             $type: Array
         },
+        /** настроечный список вариантов (массив, строка с разделителем | / ; / , или объект) — включает выпадающий выбор */
+        list: undefined,
         /** разрешить своё значение вне списка */
         allowOther: false
     },
     get options() {
-        return (this.items ?? this.field?.items ?? this.field?.options ?? []).map(i => i !== null && typeof i === 'object'
-            ? { ...i, value: i.value ?? i.id ?? i.label, label: i.label ?? String(i.value ?? i.id ?? '') }
-            : { value: i, label: String(i) });
+        return normalizeOptions(this.items ?? this.list ?? this.field?.items ?? this.field?.list ?? this.field?.options);
     },
     optionOf(value) {
         return this.options.find(o => String(o.value) === String(value));

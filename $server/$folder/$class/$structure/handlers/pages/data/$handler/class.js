@@ -130,7 +130,6 @@ export default {
             <div slot="left-panel" label="Классы" icon="icons:tree-structure" class="left-wrap">
                 <div class="search-box">
                     <input class="search-input" type="search" placeholder="Поиск класса, модуля, счёта…" :value="filter" @input="filter = $event.target.value">
-                    <oda-button icon="icons:refresh" title="Обновить дерево классов" @tap="reload()"></oda-button>
                 </div>
                 <div class="tree-scroll">
                     <div ~if="loading" class="sec-title">Загрузка…</div>
@@ -178,6 +177,17 @@ export default {
             </div>
         </oda-app-layout>
     `,
+    $item: {
+      $def: null,
+      set(n, o) {
+        if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this.debounce?.('data-reload', () => this.reload(), 200) ?? this.reload();
+          n.listen?.('changed', this._onChanged);
+          this.reload();
+        }
+      }
+    },
     filter: '',
     loading: false,
     isBoss: false,
@@ -189,6 +199,9 @@ export default {
     error: '',
     async attached() {
       await this.reload();
+    },
+    detached() {
+      if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
     },
     get selectedPath() {
       return this.selectedNode?.path || '';

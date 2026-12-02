@@ -1,5 +1,6 @@
 export default {
     isSystem: true,
+    allowRoles: false,
     icon: './odant.png',
     mainTreeChildren: null,
     allowTypes: '$domain',

@@ -98,28 +98,7 @@ export function buildBasePassportClassJs({
         icon: 'fontawesome:s-building',
     };
 
-    if (preset === 'standard' || preset === 'demo') {
-        obj['#security'] = {
-            ...(bossArr.length ? { BOSS: bossArr } : {}),
-            ROLES: [
-                {
-                    id: 'heads',
-                    label: 'Руководство',
-                    USERS: ['USERS'],
-                    LINKS: [
-                        { id: `${regPrefix}/CATALOGS`, access: 'read' },
-                        { id: `${regPrefix}/OPERATIONS`, access: 'read', scope: 'all' },
-                        { id: `${regPrefix}/REGISTER`, access: 'read', scope: 'all' },
-                    ],
-                    ROLES: [
-                        { id: 'ceo', label: 'Директор' },
-                        { id: 'deputies', label: 'Заместители' },
-                    ],
-                },
-            ],
-        };
-    }
-    else if (bossArr.length) {
+    if (bossArr.length) {
         obj['#security'] = { BOSS: bossArr };
     }
 
@@ -141,7 +120,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Генеральный директор',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS`, access: 'read' },
                             { id: `${P}/CATALOGS/Договоры`, access: 'delete' },
@@ -153,7 +132,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'deputy',
                             label: 'Исполнительный директор',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS`, access: 'read' },
                                 { id: `${P}/CATALOGS/Договоры`, access: 'create' },
@@ -174,7 +153,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Главный бухгалтер',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS`, access: 'read' },
                             { id: `${P}/CATALOGS/Субъекты`, access: 'delete' },
@@ -195,7 +174,7 @@ export function buildTemplateDepartments(orgId) {
                             {
                                 id: 'accountant',
                                 label: 'Бухгалтер',
-                                USERS: ['USERS'],
+                                USERS: [],
                                 LINKS: [
                                     { id: `${P}/CATALOGS`, access: 'read' },
                                     { id: `${P}/CATALOGS/Субъекты`, access: 'create' },
@@ -210,7 +189,7 @@ export function buildTemplateDepartments(orgId) {
                             {
                                 id: 'cashier',
                                 label: 'Кассир',
-                                USERS: ['USERS'],
+                                USERS: [],
                                 LINKS: [
                                     { id: `${P}/CATALOGS/Субъекты`, access: 'read' },
                                     { id: `${P}/CATALOGS/Сотрудники`, access: 'read' },
@@ -233,7 +212,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Руководитель отдела продаж',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS/Субъекты`, access: 'delete' },
                             { id: `${P}/CATALOGS/Клиенты`, access: 'delete' },
@@ -255,7 +234,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'manager',
                             label: 'Менеджер по продажам',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS/Субъекты`, access: 'create' },
                                 { id: `${P}/CATALOGS/Клиенты`, access: 'create' },
@@ -284,7 +263,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Руководитель закупок',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS/Субъекты`, access: 'delete' },
                             { id: `${P}/CATALOGS/Поставщики`, access: 'delete' },
@@ -305,7 +284,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'buyer',
                             label: 'Менеджер по закупкам',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS/Субъекты`, access: 'create' },
                                 { id: `${P}/CATALOGS/Поставщики`, access: 'create' },
@@ -331,7 +310,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Заведующий складом',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS/Склады`, access: 'delete' },
                             { id: `${P}/CATALOGS/Партии`, access: 'delete' },
@@ -354,7 +333,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'keeper',
                             label: 'Кладовщик',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS/Склады`, access: 'create' },
                                 { id: `${P}/CATALOGS/Партии`, access: 'create' },
@@ -385,7 +364,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Руководитель производства',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS/Номенклатура`, access: 'delete' },
                             { id: `${P}/CATALOGS/Склады`, access: 'read' },
@@ -401,7 +380,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'master',
                             label: 'Мастер производства',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS/Номенклатура`, access: 'read' },
                                 { id: `${P}/CATALOGS/Склады`, access: 'read' },
@@ -425,7 +404,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Руководитель логистики',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS/Транспорт`, access: 'delete' },
                             { id: `${P}/CATALOGS/Клиенты`, access: 'read' },
@@ -442,7 +421,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'dispatcher',
                             label: 'Диспетчер',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS/Транспорт`, access: 'create' },
                                 { id: `${P}/CATALOGS/Клиенты`, access: 'read' },
@@ -467,7 +446,7 @@ export function buildTemplateDepartments(orgId) {
                     ROLES: [{
                         id: 'head',
                         label: 'Руководитель службы персонала',
-                        USERS: ['USERS'],
+                        USERS: [],
                         LINKS: [
                             { id: `${P}/CATALOGS/Субъекты/Физ. лица`, access: 'delete' },
                             { id: `${P}/CATALOGS/Должности`, access: 'delete' },
@@ -481,7 +460,7 @@ export function buildTemplateDepartments(orgId) {
                         ROLES: [{
                             id: 'officer',
                             label: 'Специалист по кадрам',
-                            USERS: ['USERS'],
+                            USERS: [],
                             LINKS: [
                                 { id: `${P}/CATALOGS/Субъекты/Физ. лица`, access: 'create' },
                                 { id: `${P}/CATALOGS/Должности`, access: 'create' },
@@ -538,48 +517,7 @@ export function buildProjectPassportClassJs({
         icon: 'carbon:rocket',
     };
 
-    if (preset === 'standard' || preset === 'demo') {
-        obj['#security'] = {
-            ...(bossArr.length ? { BOSS: bossArr } : {}),
-            ROLES: [
-                {
-                    id: 'pm',
-                    label: 'Руководитель проекта',
-                    icon: 'fontawesome:s-user-tie',
-                    USERS: ['USERS'],
-                    LINKS: [
-                        { id: `${regPrefix}/CATALOGS`, access: 'delete' },
-                        { id: `${regPrefix}/OPERATIONS`, access: 'delete', scope: 'all' },
-                        { id: `${regPrefix}/REGISTER`, access: 'read', scope: 'all' },
-                        { id: `${geoPrefix}/Геоточки`, access: 'delete' },
-                    ],
-                },
-                {
-                    id: 'team',
-                    label: 'Исполнители проекта',
-                    icon: 'fontawesome:s-users',
-                    USERS: ['USERS'],
-                    LINKS: [
-                        { id: `${regPrefix}/CATALOGS`, access: 'read' },
-                        { id: `${regPrefix}/OPERATIONS`, access: 'create', scope: 'place' },
-                        { id: `${regPrefix}/REGISTER`, access: 'read', scope: 'place' },
-                        { id: `${geoPrefix}/Геоточки`, access: 'create' },
-                    ],
-                },
-                {
-                    id: 'stakeholders',
-                    label: 'Участники и заказчик',
-                    icon: 'fontawesome:s-eye',
-                    USERS: ['USERS'],
-                    LINKS: [
-                        { id: `${regPrefix}/CATALOGS`, access: 'read' },
-                        { id: `${regPrefix}/REGISTER`, access: 'read', scope: 'all' },
-                    ],
-                },
-            ],
-        };
-    }
-    else if (bossArr.length) {
+    if (bossArr.length) {
         obj['#security'] = { BOSS: bossArr };
     }
 

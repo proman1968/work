@@ -53,10 +53,17 @@ function cleanField(f, seen) {
         field.catalog = f.catalog.trim();
     if (f.analytic === true)
         field.analytic = true;
+    const rawList = f.list !== undefined ? f.list : ((type !== 'Select' && type !== 'Radio') ? (f.items ?? f.options) : undefined);
+    if (rawList !== undefined && rawList !== null && rawList !== '') {
+        field.list = rawList;
+        if (f.allowOther !== undefined)
+            field.allowOther = Boolean(f.allowOther);
+    }
     if (type === 'Select' || type === 'Radio') {
-        const options = Array.isArray(f.options) ? f.options : [];
-        field.options = options
-            .filter(o => o && typeof o === 'object' && String(o.value ?? '').trim() !== '')
+        const rawOpts = Array.isArray(f.options) ? f.options : (Array.isArray(f.items) ? f.items : (Array.isArray(f.list) ? f.list : []));
+        field.options = rawOpts
+            .map(o => o && typeof o === 'object' ? o : { value: String(o ?? ''), label: String(o ?? '') })
+            .filter(o => o && String(o.value ?? '').trim() !== '')
             .map(o => ({
                 value: String(o.value).trim(),
                 label: String(o.label || o.value).trim(),
@@ -1055,7 +1062,7 @@ ODA({is: 'oda-editor-form-field',
     <div class="field-row" ~if="!isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text' }">
         <label class="field-label" ~class="{ compact: isCompactField }" :title="label">{{label}}<span class="req" ~if="required"> *</span>:</label>
         <div class="editor-box">
-            <div class="field-control" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :at="data?.time || ''" :allow-other="!!field.other" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
+            <div class="field-control" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
             <div class="field-error" ~if="serverError">{{serverError}}</div>
         </div>
     </div>
@@ -1065,7 +1072,7 @@ ODA({is: 'oda-editor-form-field',
             <span>{{label}}<span class="req" ~if="required"> *</span></span>
         </div>
         <div class="editor-box">
-            <div ~if="field?.type !== 'Struct'" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :at="data?.time || ''" :allow-other="!!field.other" :borderless="false" no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
+            <div ~if="field?.type !== 'Struct'" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
             <div ~if="children?.length && expanded" class="children-box" horizontal :denied="formDesigner?.isItemDenied?.(null, groupLayer)">
                 <div class="group-item" ~for="visibleGroupItems"
                     ~class="{designing: formDesigner?.designMode}"

@@ -69,4 +69,12 @@ describe('controlOf', () => {
         for (const [type, tag] of Object.entries(expectedPropertyGrid))
             assert.equal(controlOf(CONTROLS, { type }), tag, `property-grid: ${type}`);
     });
+
+    it('настроечный атрибут list включает выпадающий выбор (combobox / select)', () => {
+        assert.equal(controlOf(CONTROLS, { type: 'String', list: ['off', 'low', 'medium', 'high', 'xhigh'] }), 'oda-combobox-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', list: 'off | low | high' }), 'oda-combobox-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', list: ['a', 'b'], allowOther: false }), 'oda-select-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', list: [] }), 'oda-text-input');
+        assert.equal(controlOf(CONTROLS, { type: 'Select', list: ['a', 'b'] }), 'oda-select-input');
+    });
 });

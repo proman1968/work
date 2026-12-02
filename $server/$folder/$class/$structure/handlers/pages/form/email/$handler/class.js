@@ -881,15 +881,15 @@ export default {
                 </div>
                 <div class="compose-field">
                     <label>Кому:</label>
-                    <input placeholder="recipient@example.com" :value="draft.to" @input="draft.to = $event.target.value">
+                    <input placeholder="recipient@example.com" :value="draft.to" @input="setDraftField('to', $event.target.value)">
                 </div>
                 <div class="compose-field">
                     <label>Копия:</label>
-                    <input placeholder="cc@example.com (необязательно)" :value="draft.cc" @input="draft.cc = $event.target.value">
+                    <input placeholder="cc@example.com (необязательно)" :value="draft.cc" @input="setDraftField('cc', $event.target.value)">
                 </div>
                 <div class="compose-field">
                     <label>Тема:</label>
-                    <input placeholder="Тема письма" :value="draft.subject" @input="draft.subject = $event.target.value">
+                    <input placeholder="Тема письма" :value="draft.subject" @input="setDraftField('subject', $event.target.value)">
                 </div>
 
                 <div class="att-bar" style="padding:6px 0;border:none;background:transparent;" ~if="draft.attachments?.length">
@@ -900,11 +900,11 @@ export default {
                     </div>
                 </div>
 
-                <textarea class="compose-body" placeholder="Текст письма…" :value="draft.body" @input="draft.body = $event.target.value"></textarea>
+                <textarea class="compose-body" placeholder="Текст письма…" :value="draft.body" @input="setDraftField('body', $event.target.value)"></textarea>
 
                 <div class="compose-footer">
                     <oda-button icon="icons:send" info-invert @tap="sendDraft()">Отправить</oda-button>
-                    <oda-button icon="icons:save" @tap="saveDraft()">Сохранить черновик</oda-button>
+                    <oda-button icon="icons:save" :disabled="!canSaveDraft" @tap="saveDraft()">Сохранить черновик</oda-button>
                     <label class="icon-btn" style="cursor:pointer;">
                         <oda-icon icon="editor:attach-file" icon-size="15"></oda-icon>
                         <span>Прикрепить</span>
@@ -969,6 +969,31 @@ export default {
     selected: null,
     mode: 'idle',
     draft: EMPTY_DRAFT(),
+    _draftTick: 0,
+    _savedDraftSnap: '',
+    _draftSnap(d = this.draft) {
+      return JSON.stringify({
+        from: d?.from || '',
+        to: d?.to || '',
+        cc: d?.cc || '',
+        subject: d?.subject || '',
+        body: d?.body || '',
+        attachments: d?.attachments || [],
+      });
+    },
+    get canSaveDraft() {
+      void this._draftTick;
+      const d = this.draft;
+      if (!d || this.mode !== 'compose') return false;
+      const hasContent = Boolean(String(d.to || '').trim() || String(d.cc || '').trim() || String(d.subject || '').trim() || String(d.body || '').trim() || (d.attachments && d.attachments.length));
+      if (!hasContent) return false;
+      return this._draftSnap(d) !== this._savedDraftSnap;
+    },
+    setDraftField(field, val) {
+      if (!this.draft) return;
+      this.draft[field] = val;
+      this._draftTick++;
+    },
     get activeBoxLabel() {
       return this.folders.find(f => f.id === this.activeBox)?.label || 'Входящие';
     },
@@ -1167,6 +1192,8 @@ export default {
         from: this.selectedAccount || this.accounts[0]?.address || '',
         ...init
       };
+      this._savedDraftSnap = this._draftSnap(this.draft);
+      this._draftTick++;
       this.mode = 'compose';
     },
     editDraft(msg) {
@@ -1257,6 +1284,8 @@ export default {
           ...this.draft,
           uid: res?.uid || this.draft.uid
         };
+        this._savedDraftSnap = this._draftSnap(this.draft);
+        this._draftTick++;
         ODA.showMessage?.('Черновик сохранён');
         await this.reload();
       } catch (e) {

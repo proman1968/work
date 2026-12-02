@@ -125,12 +125,28 @@ function isChatModelNode(f) {
     return true;
 }
 
-const SYSTEM_META_IDS = new Set(['class.js', 'readme.md', 'handlers', 'methods', 'triggers', 'timers', 'hooks', 'logs', 'DATA', 'INDEX']);
+const SYSTEM_META_IDS = new Set(['class.js', 'readme.md', 'handlers', 'methods', 'triggers', 'timers', 'hooks', 'logs', 'DATA', 'INDEX', 'ai']);
 
-function applyTreeFilters(items, host) {
+function isMetaNode(it) {
+    return Boolean(it && (it.isType || String(it.id || '')[0] === '$'));
+}
+
+function applyTreeFilters(items, host, parent = null) {
     items = items || [];
-    if (host.hideSystem)
-        items = items.filter(f => !f.isType && !(f.parent?.isType && SYSTEM_META_IDS.has(f.id)));
+    if (host.hideSystem) {
+        items = items.filter(f => {
+            if (!f || isMetaNode(f) || String(f.id || '')[0] === '#')
+                return false;
+            const inMetaRoot = Boolean(isMetaNode(parent) || isMetaNode(f.parent));
+            if (inMetaRoot) {
+                if (f instanceof CORE.$file || f.type === '$file')
+                    return false;
+                if (SYSTEM_META_IDS.has(f.id))
+                    return false;
+            }
+            return true;
+        });
+    }
     if (host.hideFiles)
         items = items.filter(f => !(f instanceof CORE.$file));
     if (host.onlyClasses)
@@ -165,7 +181,16 @@ export default {
             $list: ['tools', 'handlers', 'both']
         },
         /** фильтры системных типов */
-        hideSystem: false,
+        hideSystem: {
+            $def: false,
+            set() {
+                for (const node of this._mountedNodes || [])
+                    node?.invalidate?.('items', 'expanderIcon', 'knownHasItems');
+                if (this.$item)
+                    this.getItems(this.$item, 1);
+            },
+        },
+        autoRun: true,
         hideFiles: false,
         onlyClasses: false, // только CORE.$class (site)
         onlyChatModels: false, // только языковые модели ($ai с поддержкой chat)
@@ -572,7 +597,7 @@ export default {
         // дети уже известны или их нет — заранее не грузим (стрелка — по hasItems, список — при раскрытии)
         if (deep < 1 && typeof $item?.DATA?.hasItems === 'boolean' && !Array.isArray($item[R]?.cache?.[this.itemsSelector]))
             return;
-        let items = applyTreeFilters(await $item?.[this.itemsSelector], this);
+        let items = applyTreeFilters(await $item?.[this.itemsSelector], this, $item);
         // тот же фильтр, что у узла (oda-tree-node.items): вне отладки неадмину корень показывает только классы —
         // иначе предзагрузка тянет @items скрытых узлов (node_modules, USERS, файлов корня)
         if ($item?.type === '$server' && items instanceof Array && !WORK?.DEV_MODE && !(await $item.isBoss))
@@ -593,7 +618,25 @@ export default {
         return this.$item ? [this.$item] : [];
     },
     async nodeChildren(node) {
-        return applyTreeFilters(Array.isArray(node?.[this.itemsSelector]) ? node[this.itemsSelector] : [], this);
+        return applyTreeFilters(Array.isArray(node?.[this.itemsSelector]) ? node[this.itemsSelector] : [], this, node);
+    },
+    $listeners: {
+        keydown(e) {
+            if (e.key !== 'Enter')
+                return;
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+            if (path.some(el => el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(String(el.tagName || '').toUpperCase())))
+                return;
+            const target = this.focusedItem;
+            if (!target)
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            if (typeof this.execute === 'function')
+                this.execute(target);
+            else
+                target.execute?.();
+        },
     },
     runGlobalSearch() {
         const q = String(this.filter || '').trim();
@@ -622,7 +665,7 @@ ODA({is: 'oda-tree-node',
             :host {
                 @apply --vertical;
                 overflow: visible;
-                padding: 0;
+                padding: 4px;
                 min-width: 0;
             }
             .node {
@@ -715,12 +758,12 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'structure-only-node': isDepartmentNode}" :style="nodeStickyStyle" :category="isCategory"  @tap="isCategory?$pdp.focusedItem=$pdp.focusedItem:$pdp.focusedItem = $item" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'structure-only-node': isDepartmentNode}" :style="nodeStickyStyle" :category="isCategory"  @tap="isCategory?$pdp.focusedItem=$pdp.focusedItem:$pdp.focusedItem = $item" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1" ~show="showExpander" :disabled="!expanderIcon" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || (isModule && $item?.DATA?.systemBlocked)" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="checked = !checked"></oda-icon>
-                    <item-node flex style="min-width: 0;" :expanded auto-run :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status @tap="setItemFocus">
                         <item-users ~if="isPlace" :$item="$item.owner" :place="$item.trail" :select-mode="false" :icon-size="20"></item-users>
                         <span class="access" ~if="isLinkWrite">A</span>
                         <span class="access" ~if="isLinkRead">R</span>
@@ -1103,7 +1146,20 @@ ODA({is: 'oda-tree-node',
             console.warn('[tree] set_enabled:', e?.message || e);
         }
     },
+    onNodeDblClick(e) {
+        if (this.isCategory || !this.$item)
+            return;
+        this.$pdp.focusedItem = this.$item;
+        this.$pdp.focusedNode = this;
+        if (this.$pdp.autoRun === false) {
+            if (typeof this.$pdp.execute === 'function')
+                this.$pdp.execute(this.$item);
+            else
+                this.$item.execute?.();
+        }
+    },
     get items() {
+        void this.$pdp?.hideSystem;
         if (this.isModuleBlocked)
             return Promise.resolve([]);
         if (this.$pdp?.cleanStructure && isMainTreeLeaf(this.$item))
@@ -1128,7 +1184,7 @@ ODA({is: 'oda-tree-node',
             return Promise.resolve(this.$item?.[sel]);
         };
         return loadRaw().then(async raw => {
-            let items = applyTreeFilters(raw, this.$pdp);
+            let items = applyTreeFilters(raw, this.$pdp, this.$item);
             if (this.$item?.type === '$server') {
                 const isRootBoss = Boolean(WORK?.DEV_MODE || await this.$item.isBoss);
                 if (this.$pdp?.tree)

@@ -68,7 +68,7 @@ export function isExcluded(p, { allowHidden = false } = {}) {
     if (excludeRoots.has(segs[0]))
         return true;
     for (const s of segs) {
-        if (excludeNames.has(s))
+        if (excludeNames.has(s) || s[0] === '#')
             return true;
         if (!allowHidden && s[0] === '.')
             return true;
@@ -87,6 +87,8 @@ export function kindOf(p) {
     if (name === 'class.js') {
         const meta = segs[segs.length - 2];
         const owner = segs[segs.length - 3];
+        if (meta === '$handler' || meta === '$method' || meta === '$trigger')
+            return null;
         if (meta?.[0] === '$' && (owner === undefined || owner[0] !== '$'))
             return 'class';
         return null;

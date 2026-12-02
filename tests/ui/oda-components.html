@@ -140,6 +140,31 @@ await test('ODA.showConfirm: OK → результат, клик вне → от
     eq(await p.then(() => 'ok', e => e instanceof ODA.CancelError), true);
 });
 
+await test('oda-combobox-input и oda-text-input с list: выпадающий список, выбор и свой ввод', async () => {
+    const cb = await mount('oda-combobox-input', { list: 'off | low | medium | high' });
+    let got;
+    cb.addEventListener('value-changed', e => got = e.detail.value);
+    eq(cb.options.map(o => o.value), ['off', 'low', 'medium', 'high'], 'options из строки list');
+    cb.$('.dd-toggle').click();
+    await tick();
+    eq(cb.menuOpen, true, 'dropdown открыт');
+    const items = cb.$$('.dd-item');
+    eq(items.length, 4, 'все варианты показаны');
+    items[2].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await tick();
+    eq([cb.value, got, cb.menuOpen], ['medium', 'medium', false], 'выбор из dropdown закрывает меню и пишет value');
+    cb.remove();
+
+    const txt = await mount('oda-text-input', { list: ['openai', 'local'] });
+    txt.$('.dd-toggle').click();
+    await tick();
+    eq(txt.menuOpen, true, 'oda-text-input с list тоже открывает dropdown');
+    txt.$$('.dd-item')[1].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await tick();
+    eq(txt.value, 'local', 'выбор в oda-text-input');
+    txt.remove();
+});
+
 window.__done = true;
 </script>
 </body>

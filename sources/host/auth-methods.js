@@ -19,6 +19,21 @@ const UID_RE = /^[0-9A-F]{16}$/;
 /** Незавершённые входы: challengeId → { value, uid, expiresAt }. Одноразовые, со сроком. */
 const pendingLogins = new Map();
 
+/** Незавершённые регистрации (до проверки кода): registrationId → { id, uid, email, code, at, attempts }. */
+const pendingRegistrations = new Map();
+
+/** Подтверждённые кодом регистрации (ожидание подписи ключа): registrationId → credentials. */
+const pendingVerifiedRegistrations = new Map();
+
+function prunePendingRegistrations(now = Date.now()) {
+    for (const [id, r] of pendingRegistrations)
+        if (!r?.at || now - r.at > REGISTER_CODE_TTL_MS)
+            pendingRegistrations.delete(id);
+    for (const [id, c] of pendingVerifiedRegistrations)
+        if (!c?.at || now - c.at > REGISTER_CODE_TTL_MS)
+            pendingVerifiedRegistrations.delete(id);
+}
+
 /** Отправки кода по адресу: защита от почтовой бомбардировки и перебора. */
 const startsByEmail = new Map();
 
@@ -78,7 +93,7 @@ async function isFirstOrBossUser(uid) {
 
 export const authMethods = {
     async user_register_start(params = {}) {
-        let { uid, email, inviteToken } = params.post || {};
+        let { uid, email, inviteToken, registrationId: postRegId } = params.post || {};
         if (!email || typeof email !== 'string')
             throw new Error("Не указан email");
         const expected = uidOfEmail(email);
@@ -87,8 +102,24 @@ export const authMethods = {
         uid = expected;
         let session = params.session;
         throttleStart(session, email);
+        const now = Date.now();
+        prunePendingRegistrations(now);
+        const rawRegId = postRegId ?? params.registrationId;
+        let regId;
+        if (rawRegId != null && rawRegId !== '') {
+            regId = String(rawRegId).trim();
+            if (regId.length > 64 || pendingRegistrations.has(regId) || pendingVerifiedRegistrations.has(regId))
+                throw new Error("Неверный registrationId");
+        }
+        else {
+            regId = crypto.randomUUID();
+        }
+        if (pendingRegistrations.size >= 10_000)
+            throw new Error("Слишком много незавершённых регистраций, повторите позже");
         let code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
-        session.registration = { uid, email, code, at: Date.now(), attempts: 0 };
+        const reg = { id: regId, uid, email, code, at: now, attempts: 0 };
+        session.registration = reg;
+        pendingRegistrations.set(regId, reg);
         delete session.credentials;
         if (DEV_MODE) {
             console.log('[DEV] Registration code for', email, ':', code);
@@ -152,25 +183,38 @@ export const authMethods = {
     },
 
     async user_register_process(params = {}) {
-        let { name, surname, patronymic } = params.post || {};
-        let { code, session } = params;
-        const reg = session.registration;
+        let { name, surname, patronymic, registrationId: postRegId } = params.post || {};
+        let { code, session, registrationId: queryRegId } = params;
+        const regId = String(queryRegId || postRegId || '').trim();
+        prunePendingRegistrations();
+        const reg = regId
+            ? (pendingRegistrations.get(regId) || (session.registration?.id === regId ? session.registration : null))
+            : session.registration;
         if (!reg || Date.now() - reg.at > REGISTER_CODE_TTL_MS) {
-            delete session.registration;
+            if (reg?.id)
+                pendingRegistrations.delete(reg.id);
+            if (!reg || session.registration === reg)
+                delete session.registration;
             throw new Error("Срок действия проверочного кода истёк");
         }
         if (++reg.attempts > REGISTER_MAX_ATTEMPTS) {
-            delete session.registration;
+            if (reg.id)
+                pendingRegistrations.delete(reg.id);
+            if (session.registration === reg)
+                delete session.registration;
             throw new Error("Превышено число попыток ввода кода, запросите новый");
         }
         if (!sameCode(reg.code, code)) {
             audit('register_code_fail', { email: reg.email, attempts: reg.attempts, params });
             throw new Error("Введен неверный проверочный код");
         }
-        delete session.registration;
+        if (reg.id)
+            pendingRegistrations.delete(reg.id);
+        if (session.registration === reg)
+            delete session.registration;
         const { uid, email } = reg;
         let label = ((surname || '') + ' ' + (name || '') + ' ' + (patronymic || '')).trim() || email;
-        session.credentials = {
+        const credentials = {
             uid,
             service: "WORK (Extensible Fractal File System)",
             origin: HOST,
@@ -180,14 +224,21 @@ export const authMethods = {
             challenge: crypto.randomUUID(),
             verified: true,
         };
+        session.credentials = credentials;
+        if (reg.id)
+            pendingVerifiedRegistrations.set(reg.id, { ...credentials, at: Date.now() });
         return session.credentials;
     },
 
     async user_register_finish(params = {}) {
-        let { credentials: { uid: postUid, icon, surname, name, patronymic, publicKey, time } = {}, signature, inviteToken } = params.post || {};
+        let { credentials: { uid: postUid, icon, surname, name, patronymic, publicKey, time } = {}, signature, inviteToken, registrationId: postRegId } = params.post || {};
         let session = params.session;
-        // uid и email — только из проверенной кодом регистрации этой сессии
-        const verified = session.credentials?.verified ? session.credentials : null;
+        const regId = String(postRegId || params.registrationId || '').trim();
+        prunePendingRegistrations();
+        // uid и email — только из проверенной кодом регистрации (в сессии или по registrationId)
+        const pendingVerified = regId ? pendingVerifiedRegistrations.get(regId) : null;
+        const verified = (pendingVerified?.verified ? pendingVerified : null)
+            || (session.credentials?.verified ? session.credentials : null);
         if (!verified || !UID_RE.test(verified.uid))
             throw new Error("registration failed: адрес не подтверждён");
         const { uid, email } = verified;
@@ -204,7 +255,7 @@ export const authMethods = {
                 { name: "RSASSA-PKCS1-v1_5" },
                 PK,
                 Buffer.from(signature, "base64"),
-                new TextEncoder().encode(session.credentials.challenge)
+                new TextEncoder().encode(verified.challenge)
             );
         }
         catch {
@@ -212,9 +263,13 @@ export const authMethods = {
         }
         if (!isValid) {
             // Одноразовый challenge: после неверной подписи требуется заново подтвердить код
+            if (regId)
+                pendingVerifiedRegistrations.delete(regId);
             delete session.credentials;
             throw new Error("registration failed");
         }
+        if (regId)
+            pendingVerifiedRegistrations.delete(regId);
 
         let iconBytes = null;
         let base64Image = typeof icon === 'string' ? icon.split(';base64,').pop() : null;
@@ -411,9 +466,12 @@ export const authMethods = {
         const { session } = params;
         const uid = session?.uid;
         if (!uid) {
-            this.constructor.clearSessionAuth(session);
+            // Анонимная сессия: не затираем незавершённую регистрацию (registration / credentials),
+            // чтобы фоновый user_exit при переподключении WebSocket или в другой вкладке не срывал ввод кода.
+            if (session)
+                delete session.challenge;
             const { time } = params.post || {};
-            if (time)
+            if (time && session)
                 delete session[time];
             return "Выход выполнен";
         }

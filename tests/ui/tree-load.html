@@ -397,7 +397,7 @@ await test('Проводник: порядок вкладок [контекст,
         WORK.usersByIds = prevByIds;
     }
 
-    // Проверка: pages/form открывается в навигаторе (window.execute), остальные pages/* (pages/data, pages/storage) — в новой вкладке (window.open)
+    // Проверка: pages/form открывается в навигаторе (window.execute), остальные pages/* (pages/data) — в новой вкладке (window.open)
     const prevExec = window.execute;
     const prevOpen = window.open;
     const execCalls = [];
@@ -434,8 +434,8 @@ await test('Проводник: порядок вкладок [контекст,
         window.open = prevOpen;
     }
 
-    const storageProto = (await import('/$server/$folder/$class/handlers/pages/storage/$handler/class.js')).default.component;
-    eq(storageProto.extends, 'item-explorer', 'pages/storage открывается в новой вкладке как полноценный item-explorer');
+    const folderProto = (await import('/$server/$folder/handlers/pages/form/folder/$handler/class.js')).default.component;
+    assert(folderProto.template.includes('Показать системные'), 'form/folder содержит чекбокс «Показать системные» для BOSS');
 
     const dataProto = (await import('/$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js')).default.component;
     assert(dataProto.template.includes(':hide-left-tabs="true"'), 'pages/data скрывает левую фиолетовую полосу вкладок oda-app-layout');
@@ -696,6 +696,109 @@ await test('Проводник: порядок вкладок [контекст,
     finally {
         WORK.uid = prevUid;
         WORK.fetch = prevFetch;
+    }
+
+    // 14. form/folder: скрытие файлов корня метапапки (class.js и др.) и системных папок, чекбокс «Показать системные» для BOSS
+    const folderMod = (await import('/$server/$folder/handlers/pages/form/folder/$handler/class.js')).default.component;
+    if (!customElements.get('test-form-folder')) {
+        const proto = Object.defineProperties({ is: 'test-form-folder' }, Object.getOwnPropertyDescriptors(folderMod));
+        ODA(proto);
+    }
+    await ODA.waitReg('test-form-folder');
+    const storageRoot = WORK.__bind({
+        id: '$user',
+        path: '/USERS/U1/$user',
+        type: '$folder',
+        entries: [
+            { id: 'task', path: '/USERS/U1/$user/task', type: '$folder', entries: [{ id: 'plan.md', path: '/USERS/U1/$user/task/plan.md', type: '$file' }] },
+            { id: 'class.js', path: '/USERS/U1/$user/class.js', type: '$file' },
+            { id: 'readme.md', path: '/USERS/U1/$user/readme.md', type: '$file' },
+            { id: 'handlers', path: '/USERS/U1/$user/handlers', type: '$folder' },
+            { id: 'ai', path: '/USERS/U1/$user/ai', type: '$folder' },
+            { id: '#system', path: '/USERS/U1/$user/#system', type: '$folder' },
+            { id: '$folder', path: '/USERS/U1/$user/$folder', type: '$folder' },
+        ],
+    });
+    const nonBossItem = { id: 'U1', path: '/USERS/U1', type: '$user', get isBoss() { return Promise.resolve(false); }, storage_folder: storageRoot };
+    const prevFolderDev = WORK.DEV_MODE;
+    WORK.DEV_MODE = false;
+    try {
+        const ff = document.createElement('test-form-folder');
+        ff.style.cssText = 'display:flex;width:500px;height:360px;';
+        document.body.appendChild(ff);
+        ff.$item = nonBossItem;
+        const collectNodeIds = (rootTree) => {
+            const out = [];
+            const walk = (el) => {
+                if (!el) return;
+                for (const n of el.$$?.('oda-tree-node') || []) {
+                    if (n.$item?.id)
+                        out.push(n.$item.id);
+                    walk(n);
+                }
+            };
+            walk(rootTree);
+            return out;
+        };
+        await waitVerFor(() => ff.$('item-tree') && collectNodeIds(ff.$('item-tree')).includes('task'), 'form/folder отрендерил дерево');
+        await new Promise(r => setTimeout(r, 120));
+        eq(Boolean(ff.$('.sys-toggle input')), false, 'обычный пользователь не видит чекбокс «Показать системные»');
+        let labels = collectNodeIds(ff.$('item-tree'));
+        assert(labels.includes('task'), 'в обычном режиме видна пользовательская папка task: ' + labels.join(', '));
+        assert(!labels.includes('class.js') && !labels.includes('readme.md') && !labels.includes('ai') && !labels.includes('#system') && !labels.includes('handlers'), 'в обычном режиме скрыты файлы корня метапапки и системные папки: ' + labels.join(', '));
+
+        const bossItem = { id: 'U1', path: '/USERS/U1', type: '$user', get isBoss() { return Promise.resolve(true); }, storage_folder: storageRoot };
+        ff.$item = bossItem;
+        const cb = await waitVerFor(() => ff.$('.sys-toggle input'), 'для BOSS показан чекбокс «Показать системные»');
+        cb.click();
+        await waitVerFor(() => {
+            const ids = collectNodeIds(ff.$('item-tree'));
+            return ids.includes('class.js') && ids.includes('#system') && ids.includes('ai');
+        }, 'при включении «Показать системные» видны class.js, #system и ai');
+        ff.remove();
+    }
+    finally {
+        WORK.DEV_MODE = prevFolderDev;
+    }
+
+    // 15. Неназначенный пользователь без ролей в explorer видит только свою учётку [WORK.USER]
+    const prevExpDev = WORK.DEV_MODE;
+    const prevExpUid = WORK.uid;
+    const prevExpUser = WORK.USER;
+    const prevExpFetch = WORK.fetch;
+    try {
+        WORK.DEV_MODE = false;
+        WORK.uid = 'u_new_1';
+        WORK.USER = { id: 'u_new_1', path: '/USERS/u_new_1', type: '$user', label: 'Новый Пользователь' };
+        let rootItemsFromServer = [];
+        WORK.fetch = async (url, method, p) => {
+            if (method === 'info' && String(url || '').endsWith('/'))
+                return { items: rootItemsFromServer };
+            return prevExpFetch.call(WORK, url, method, p);
+        };
+        const expCtx = {
+            $item: { id: 'WORK', path: '/', type: '$server', isBoss: Promise.resolve(false) },
+            _treeScopeUser: null,
+            hideRoots: 2,
+            hideTops: 0,
+            get treeRootItem() { return this._treeScopeUser || this.$item; },
+        };
+        await explorerProto._syncExplorerTreeScope.call(expCtx);
+        eq(expCtx.treeRootItem, WORK.USER, 'без ролей корень дерева переключается на свою учётку WORK.USER');
+        eq(expCtx.hideRoots, 0, 'для единственной учётки hideRoots = 0');
+        eq(expCtx.hideTops, 0, 'для единственной учётки hideTops = 0');
+
+        rootItemsFromServer = [{ id: 'PROJECTS', path: '/PROJECTS', type: '$domain' }];
+        await explorerProto._syncExplorerTreeScope.call(expCtx);
+        eq(expCtx.treeRootItem, expCtx.$item, 'при появлении доступного проекта дерево возвращается к WORK');
+        eq(expCtx.hideRoots, 2, 'при возврате корня WORK hideRoots = 2');
+        eq(expCtx.hideTops, 1, 'при возврате корня WORK hideTops = 1');
+    }
+    finally {
+        WORK.DEV_MODE = prevExpDev;
+        WORK.uid = prevExpUid;
+        WORK.USER = prevExpUser;
+        WORK.fetch = prevExpFetch;
     }
 });
 

@@ -7,6 +7,9 @@ import { pipeline, env } from '@huggingface/transformers';
 
 // модели — вне дерева индексации и вне git; WORK_RAG_CACHE — общее хранилище (прогоны eval)
 env.cacheDir = process.env.WORK_RAG_CACHE || './.index/hf';
+const ragThreads = Math.max(1, Math.min(2, Number(process.env.WORK_RAG_THREADS) || 2));
+if (env.backends?.onnx?.wasm)
+    env.backends.onnx.wasm.numThreads = ragThreads;
 
 let extractor = null;
 let loadedKey = '';
@@ -14,7 +17,13 @@ let loadedKey = '';
 async function getExtractor(model, dtype) {
     const key = model + '|' + dtype;
     if (!extractor || loadedKey !== key) {
-        extractor = await pipeline('feature-extraction', model, { dtype });
+        extractor = await pipeline('feature-extraction', model, {
+            dtype,
+            session_options: {
+                intraOpNumThreads: ragThreads,
+                interOpNumThreads: 1,
+            },
+        });
         loadedKey = key;
     }
     return extractor;

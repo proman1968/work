@@ -443,7 +443,7 @@ ODA({ is: 'microchat-tool',
             </div>
             <div class="why" ~if="connectMsg">{{connectMsg}}</div>
             <div class="btns">
-                <oda-button hide-icon accent-invert :label="data.connect.provider === 'token' ? 'Сохранить' : 'Войти в ' + (data.connect.label || '')" @tap="connect()"></oda-button>
+                <oda-button hide-icon accent-invert :disabled="!canConnect" :label="data.connect.provider === 'token' ? 'Сохранить' : 'Войти в ' + (data.connect.label || '')" @tap="connect()"></oda-button>
                 <oda-button hide-icon class="ghost danger" label="Не подключать" @tap="approve(false)"></oda-button>
             </div>
         </div>
@@ -552,6 +552,12 @@ ODA({ is: 'microchat-tool',
     openExternal() { window.open(this.data?.page?.url, '_blank'); },
     openUrl(u) { window.open(u, '_blank'); },
     get needClient() { return !!this.data?.connect?.need_client && this.data.connect.provider !== 'token'; },
+    get canConnect() {
+        const p = this.data?.connect?.provider;
+        if (p === 'token') return Boolean(String(this.cred?.token || '').trim());
+        if (this.needClient) return Boolean(String(this.cred?.client_id || '').trim() && String(this.cred?.client_secret || '').trim());
+        return true;
+    },
     get redirectUri() { return location.origin + '/oauth/callback'; },
     cred: {},
     connectMsg: '',

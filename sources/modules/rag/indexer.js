@@ -79,8 +79,8 @@ async function drain() {
                 failures++;
                 note(p + ': ' + e.message);
             }
-            // уступить циклу событий между документами, чтобы HTTP-запросы UI обслуживались без задержек
-            await new Promise(r => setTimeout(r, 10));
+            // уступить циклу событий между документами, чтобы фоновая индексация не загружала систему
+            await new Promise(r => setTimeout(r, 50));
         }
     }
     finally {
@@ -234,7 +234,7 @@ export async function reconcile() {
             if (onDisk.has(p))
                 continue;
             // снимки из лент индексируются принудительно и обходом не видны — проверяем наличие файла
-            if (fs.existsSync(diskOf(p)))
+            if (!isExcluded(p) && kindOf(p) && fs.existsSync(diskOf(p)))
                 continue;
             store.removeDocs(p);
             reconcileState.removed++;

@@ -1331,7 +1331,7 @@ export default {
                     <oda-icon ~if="canEdit" class="chev" icon="icons:chevron-right:90" icon-size="14"></oda-icon>
                 </div>
 
-                <div ~if="canEdit" class="row-actions">
+                <div ~if="canEdit && canManageRoles" class="row-actions">
                     <button type="button" class="icon-btn add-role-btn" @tap="promptAddRole('')">
                         <oda-icon icon="icons:add" icon-size="15"></oda-icon>
                         <span>Роль</span>
@@ -1339,9 +1339,9 @@ export default {
                 </div>
             </div>
 
-            <div ~if="!rootRoles.length" class="muted" style="padding:16px;">Ролей пока нет</div>
+            <div ~if="canManageRoles && !rootRoles.length" class="muted" style="padding:16px;">Ролей пока нет</div>
 
-            <staff-role-node ~for="rootRoles"
+            <staff-role-node ~if="canManageRoles" ~for="rootRoles"
                 :role="$for.item"
                 :prefix="''"
                 :depth="0"
@@ -1358,9 +1358,17 @@ export default {
     `,
     $item: {
       $def: null,
-      set(n) {
-        if (n) this.reload();
+      set(n, o) {
+        if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this.debounce?.('staff-reload', () => this.reload(), 200) ?? this.reload();
+          n.listen?.('changed', this._onChanged);
+          this.reload();
+        }
       }
+    },
+    get canManageRoles() {
+      return this.$item?.DATA?.allowRoles !== false;
     },
     security: null,
     allUsers: [],
@@ -1388,6 +1396,9 @@ export default {
     },
     async attached() {
       if (this.$item) await this.reload();
+    },
+    detached() {
+      if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
     },
     async applyNav(nav = {}) {
       if (nav.place) this.focusedTrail = String(nav.place);
@@ -1935,6 +1946,7 @@ export default {
     },
     async setBoss(uid) {
       const sec = JSON.parse(JSON.stringify(this.security || {}));
+      if (!this.canManageRoles) delete sec.ROLES;
       const cleanUid = String(uid || '').trim();
       sec.BOSS = cleanUid ? [cleanUid] : [];
       const label = cleanUid ? this.userLabel(cleanUid) : 'наследуется сверху';
@@ -1962,7 +1974,7 @@ export default {
       if (uid) await this.setBoss(uid);
     },
     async onRoleDrop(e, trail) {
-      if (!this.canEdit) return;
+      if (!this.canEdit || !this.canManageRoles) return;
       e.preventDefault();
       const dropped = parseDroppedItem(e);
       if (!dropped) return;
@@ -2005,6 +2017,7 @@ export default {
       return node;
     },
     async promptAddRole(parentTrail = '') {
+      if (!this.canManageRoles) return;
       const raw = window.prompt(parentTrail ? 'Добавить подроль' : 'Добавить роль', 'Название');
       const label = String(raw || '').trim();
       if (!label || label === 'Название') return;

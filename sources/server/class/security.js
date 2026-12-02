@@ -740,13 +740,31 @@ export const classSecurityMethods = {
     },
 
     async allowAccess(params) {
+        const isSysSession = DEV_MODE || !params?.session || params.session.$user === globalThis.WORK;
         // Раздел /USERS ($users): виден внутренним сотрудникам и скрыт от внешних (external-only) и гостей
         if (this.type === '$users') {
-            if (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK)
+            if (isSysSession)
                 return true;
             if (params?.session?.principal?.kind === 'node')
                 return false;
             return this._hasInternalWorkRole(params);
+        }
+        // Домен-контейнер (например /PROJECTS): виден только BOSS или при наличии хотя бы одного доступного потомка
+        await this.init;
+        if (this.DATA?.container === true && !this.hasAssignments()) {
+            if (isSysSession)
+                return true;
+            if (params?.session?.principal?.kind === 'node')
+                return false;
+            const uid = this.constructor.resolveUid(params);
+            if (uid && (await this.allBosses).some(u => u?.id === uid))
+                return true;
+            const items = await this.items;
+            for (const i of items) {
+                if (i instanceof FS.$class && await i.allowAccess(params))
+                    return true;
+            }
+            return false;
         }
         let result = await this.canSee(this, params);
         if (!result) {

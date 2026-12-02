@@ -65,8 +65,18 @@ export class $handler extends $class{
     get allowUse(){
         return this.DATA?.allowUse;
     }
+    _baseImportPath(item = this) {
+        const p = String(item?.path || '');
+        const s = String(item?.short || '');
+        const ctxShort = String(item?.$context?.short || '').replace(/\/+$/, '');
+        if (ctxShort && ctxShort !== '/' && (s.startsWith('/~/') || p.startsWith('/~/')))
+            return ctxShort + (s.startsWith('/~/') ? s : p);
+        if (p && !p.startsWith('/~/'))
+            return p;
+        return s || p;
+    }
     async import(path, is){
-        path = (this.path || this.short) + '/~/' + (path || 'class.js');
+        path = this._baseImportPath(this) + '/~/' + (path || 'class.js');
         if(!path.endsWith('.js'))
             path += '.js';
         const module = await import(path);
@@ -83,7 +93,7 @@ export class $handler extends $class{
         }
         if (!comp || typeof comp !== 'object')
             return null;
-        const rawPath = this.path || this.short || this.id;
+        const rawPath = this._baseImportPath(this) || this.id;
         const want = is || comp.is || rawExport.tag || makeViewTag(this.id, rawPath);
         // Клонируем описание компонента с сохранением дескрипторов (геттеры/сеттеры),
         // чтобы регистрация в WORK/ODA не мутировала кэшированный ES-модуль.
@@ -163,7 +173,7 @@ export class $handler extends $class{
     async getModule() {
         const $item = Reactor.activate(this);
         $item.$context = await $item.$context;
-        const module = await import(`${$item.path || $item.short}/~/class.js`);
+        const module = await import(`${this._baseImportPath($item)}/~/class.js`);
         return module.default;
     }
 }

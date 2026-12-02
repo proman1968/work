@@ -278,3 +278,52 @@ describe('выход', () => {
         assert.equal($server.sessions[anon2]['1'], undefined, 'слот time закрыт');
     });
 });
+
+describe('регистрация: устойчивость к смене cookie и анонимному user_exit', () => {
+    it('анонимный user_exit между start и process не сбрасывает код регистрации', async () => {
+        const email = 'ws-reconnect@work.test';
+        const uid = uidOfEmail(email);
+        const s1 = await req('/?user_register_start', { json: { email } });
+        assert.equal(s1.status, 200, s1.text);
+        const session = Object.values($server.sessions).find(s => s.registration?.email === email);
+        assert.ok(session, 'сессия с регистрацией найдена');
+        const exitRes = await req('/?user_exit', { cookie: session.ssid, json: {} });
+        assert.equal(exitRes.status, 200);
+        const s2 = await req('/?user_register_process&code=' + session.registration.code, { cookie: session.ssid, json: {} });
+        assert.equal(s2.status, 200, s2.text);
+        const creds = JSON.parse(s2.text);
+        assert.equal(creds.uid, uid);
+    });
+
+    it('registrationId позволяет завершить регистрацию даже без сохранения cookie между шагами', async () => {
+        const email = 'reg-id@work.test';
+        const uid = uidOfEmail(email);
+        const registrationId = crypto.randomUUID();
+        const s1 = await req('/?user_register_start', { json: { email, registrationId } });
+        assert.equal(s1.status, 200, s1.text);
+        const regSession = Object.values($server.sessions).find(s => s.registration?.email === email);
+        assert.ok(regSession, 'код сформирован');
+        // имитируем потерю cookie на шагах process и finish (каждый запрос с новой пустой сессией)
+        const anon1 = await anonSession();
+        const s2 = await req(`/?user_register_process&code=${regSession.registration.code}&registrationId=${registrationId}`, { cookie: anon1, json: {} });
+        assert.equal(s2.status, 200, s2.text);
+        const { challenge } = JSON.parse(s2.text);
+        assert.ok(challenge);
+        const kp = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+        const publicKey = kp.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+        const signature = crypto.sign('sha256', Buffer.from(challenge), kp.privateKey).toString('base64');
+        const anon2 = await anonSession();
+        const s3 = await req('/?user_register_finish', {
+            cookie: anon2,
+            json: { registrationId, credentials: { uid, publicKey, time: '1', name: 'Тест' }, signature },
+        });
+        assert.equal(s3.status, 200, s3.text);
+        // повторный finish тем же registrationId отвергается
+        const replay = await req('/?user_register_finish', {
+            cookie: await anonSession(),
+            json: { registrationId, credentials: { uid, publicKey, time: '1' }, signature },
+        });
+        assert.equal(replay.status, 400);
+        assert.match(replay.text, /не подтверждён/);
+    });
+});

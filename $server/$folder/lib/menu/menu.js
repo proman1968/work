@@ -41,6 +41,14 @@ export default {
                     }
                 }
             }
+            .menu-loading {
+                @apply --horizontal;
+                align-items: center;
+                gap: 8px;
+                padding: 10px 12px;
+                font-size: 13px;
+                color: var(--muted-color);
+            }
         </style>
         <div ~if="showTools" class="tools-list">
             <div ~for="tools" :disabled="Boolean($for.item.disabled)" @pointerdown.stop.prevent="executeTool($for.item, $event)" class="tool">
@@ -48,6 +56,10 @@ export default {
                 <div>{{$for.item.label}}</div>
                 <span class="tool-shortcut" ~if="$for.item.shortcut">{{$for.item.shortcut}}</span>
             </div>
+        </div>
+        <div ~if="showHandlers && !handlersRoot && _loadingHandlers" class="menu-loading">
+            <oda-icon icon="spinners:3-dots-scale" icon-size="16"></oda-icon>
+            <span>Загрузка…</span>
         </div>
         <item-tree ~if="showHandlers" hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" expand-all :$item="handlersRoot" :allow-categories></item-tree>
     `,
@@ -69,24 +81,53 @@ export default {
     get showHandlers() {
         return ['handlers', 'both'].includes(this.mode);
     },
-    get handlersRoot() {
-        const $item = this.$item;
-        if (!$item)
-            return null;
+    _loadingHandlers: false,
+    handlersRoot: null,
+    $item: {
+        $def: null,
+        set(n) {
+            this._loadHandlersRoot(n);
+        }
+    },
+    attached() {
+        if (this.$item && !this.handlersRoot && !this._loadingHandlers)
+            this._loadHandlersRoot(this.$item);
+    },
+    async _loadHandlersRoot($item = this.$item) {
+        if (!$item) {
+            this.handlersRoot = null;
+            return;
+        }
+        const seq = (this._handlersSeq = (this._handlersSeq || 0) + 1);
+        this._loadingHandlers = true;
         const stampContext = (node) => {
             if (!node || typeof node !== 'object')
                 return node;
             node.$context = $item;
             if (Array.isArray(node.items)) {
                 node.items = node.items
-                    .filter(ch => ch && !(ch.hidden || ch.DATA?.hidden))
+                    .filter(ch => ch && !(ch.DATA?.hidden === true || (ch.type === '$handler' && ch.hidden === true)))
                     .map(ch => stampContext(ch));
             }
             return node;
         };
-        // роль должна быть известна до запроса: без неё фильтр по роли не сработает
-        return Promise.resolve($item.ensureRole?.()).then(() =>
-            $item.fetch('handlers', { path: this.path })).then(root => stampContext(root));
+        try {
+            // роль должна быть известна до запроса: без неё фильтр по роли не сработает
+            await Promise.resolve($item.ensureRole?.());
+            const root = await $item.fetch('handlers', { path: this.path });
+            if (seq !== this._handlersSeq)
+                return;
+            const stamped = stampContext(root);
+            this.handlersRoot = stamped;
+            const tree = this.$?.('item-tree');
+            if (tree && tree.$item !== stamped)
+                tree.$item = stamped;
+            this.async?.(() => this.parentElement?.layout?.(true), 30);
+        }
+        finally {
+            if (seq === this._handlersSeq)
+                this._loadingHandlers = false;
+        }
     },
     get tools(){
         return this.customTools || this.$item?.tools || [];

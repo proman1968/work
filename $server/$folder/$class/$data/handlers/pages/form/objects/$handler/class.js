@@ -217,7 +217,7 @@ ODA({
     </div>
     <div class="error" ~if="owner.error">{{owner.error}}</div>
     <div class="bar" no-flex>
-        <oda-button ~if="owner.canSave" icon="editor:save" :disabled="owner.busy" @tap="save">Сохранить</oda-button>
+        <oda-button ~if="owner.canSave" icon="editor:save" :disabled="owner.busy || !owner.isDirty()" @tap="save">Сохранить</oda-button>
         <oda-button ~if="owner.canRemove" icon="icons:delete" :disabled="owner.busy"
             @tap="removeObject">Удалить</oda-button>
         <oda-button ~if="owner.canRestore" icon="icons:restore" :disabled="owner.busy"
@@ -236,8 +236,11 @@ ODA({
     });
   },
   onFormInput() {
-    if (this.owner && this.owner.fieldErrors && Object.keys(this.owner.fieldErrors).length) this.owner.fieldErrors = {};
-    this.owner?.schedulePreview?.();
+    if (this.owner) {
+      if (this.owner.fieldErrors && Object.keys(this.owner.fieldErrors).length) this.owner.fieldErrors = {};
+      this.owner._dirtyTick = (this.owner._dirtyTick || 0) + 1;
+      this.owner.schedulePreview?.();
+    }
   },
   async save() {
     if (await this.owner.save()) this.close();
@@ -385,7 +388,6 @@ export default {
         <div class="list">
             <div class="bar" ~if="!inWorkForm">
                 <oda-button ~if="canCreate && !inWorkForm" icon="icons:plus" @tap="create">Создать</oda-button>
-                <oda-button icon="icons:refresh" @tap="reload">Обновить</oda-button>
                 <input class="search" type="search" :value="searchQuery" placeholder="Поиск…" @change="onSearch($this.value)">
                 <select title="Статус" @change="filterStatus($this.value)">
                     <option ~for="statusOptions" :value="$for.item.id" :selected="$for.item.id === statusFilter">{{$for.item.label}}</option>
@@ -415,6 +417,20 @@ export default {
         </div>
     </div>
     `,
+    $item: {
+      $def: null,
+      set(n, o) {
+        if (o && this._onItemChanged) o.unlisten?.('changed', this._onItemChanged);
+        if (n) {
+          this._onItemChanged ??= () => {
+            if (!this.editorOpen && !this.isObjectView && !this.busy) {
+              this.debounce?.('objects-changed', () => this.reload(), 200);
+            }
+          };
+          n.listen?.('changed', this._onItemChanged);
+        }
+      }
+    },
     rows: [],
     columns: [],
     schema: null,
@@ -453,6 +469,7 @@ export default {
     busy: false,
     /** снимок значений на момент открытия/успешного действия — база для isDirty */
     _snapshot: '',
+    _dirtyTick: 0,
     /** поиск, фильтр статуса, фильтры по полям и постраничность списка */
     searchQuery: '',
     statusFilter: '',
@@ -1058,9 +1075,11 @@ export default {
     /** Запомнить текущее состояние как чистое (открытие, сохранение, проведение). */
     snapshot() {
       this._snapshot = this.fingerprint(this.editing);
+      this._dirtyTick++;
     },
     /** Есть ли несохранённые изменения относительно снимка. */
     isDirty() {
+      void this._dirtyTick;
       return !!this.editing && this.fingerprint(this.editing) !== this._snapshot;
     },
     /** Собрать описание схемы для формы и колонок из ответа db_schema.schema. */
@@ -2153,6 +2172,9 @@ export default {
       }
       if (result === 1) return await this.save();
       return result === 2;
+    },
+    detached() {
+      if (this.$item && this._onItemChanged) this.$item.unlisten?.('changed', this._onItemChanged);
     }
   }
 };

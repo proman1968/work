@@ -41,6 +41,7 @@ export default {
         STATIC: [{
             id: 'protocol',
             type: 'String',
+            list: ['openai', 'anthropic', 'gigachat', 'yandex', 'ollama', 'local', 'custom'],
             placeholder: 'openai | anthropic | gigachat | custom',
             required: true,
         }, {
@@ -85,6 +86,7 @@ export default {
         }, {
             id: 'effort',
             type: 'String',
+            list: ['off', 'low', 'medium', 'high', 'xhigh'],
             placeholder: 'off | low | medium | high | xhigh',
         }, {
             id: 'functionCalling',

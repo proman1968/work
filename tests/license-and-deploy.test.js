@@ -1538,7 +1538,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
                 assert.ok(cls, `Класс подразделения ${deptId} загружен в БД`);
                 const checkLinks = (roles) => {
                     for (const r of roles || []) {
-                        assert.deepEqual(r.USERS, ['USERS']);
+                        assert.deepEqual(r.USERS, []);
                         for (const l of r.LINKS || []) {
                             assert.ok(getClass(db, l.id), `Ссылка ${l.id} в ${deptId}/${r.id} указывает на существующий класс`);
                         }

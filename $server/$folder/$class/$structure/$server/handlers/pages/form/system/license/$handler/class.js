@@ -290,7 +290,7 @@ export default {
                 </div>
                 <div class="token-row" ~if="!isTokenBound">
                     <input type="text" ::value="ownerTokenInput" placeholder="Вставьте токен владельца (owk1...) из личного кабинета work.odant.org">
-                    <button type="button" class="btn-primary" @tap="bindOwnerToken">Привязать токен</button>
+                    <button type="button" class="btn-primary" :disabled="!String(ownerTokenInput || '').trim()" @tap="bindOwnerToken">Привязать токен</button>
                 </div>
 
                 <div class="notice" ~if="message">{{message}}</div>

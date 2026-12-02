@@ -58,6 +58,7 @@ export default {
                     padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 500;
                     cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
                 }
+                .btn:disabled { opacity: 0.45; cursor: default; }
                 .btn-primary { background: var(--accent-color, #2563eb); color: #fff; border-color: transparent; }
                 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
                 .field { display: flex; flex-direction: column; gap: 4px; }
@@ -85,7 +86,6 @@ export default {
                         <p>Навыки <span class="code-chip">ai/skills/</span> наследуются вниз по ветке структур; вызываются через <span class="code-chip">@имя</span></p>
                     </div>
                 </div>
-                <button class="btn" @tap="reload">↻ Обновить</button>
             </div>
 
             <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>
@@ -111,7 +111,7 @@ export default {
                         <div class="cmd-box">{{$for.item.filePath}}</div>
                         <div class="btn-row">
                             <button class="btn btn-primary" @tap="importHostSkill($for.item)">
-                                {{$for.item.installedInWork ? '↻ Обновить в WORK' : '⬇ Импортировать в WORK'}}
+                                {{$for.item.installedInWork ? '⬇ Перезаписать с ПК' : '⬇ Импортировать в WORK'}}
                             </button>
                         </div>
                     </div>
@@ -137,7 +137,7 @@ export default {
                     <textarea :value="skillContentInput" @input="skillContentInput = $event.target.value" placeholder="---\nname: my-skill\ndescription: Когда применять навык\n---\n\nИнструкция..."></textarea>
                 </div>
                 <div class="btn-row">
-                    <button class="btn btn-primary" @tap="installCustomSkill">⚡ Сохранить навык</button>
+                    <button class="btn btn-primary" :disabled="!canSaveCustomSkill" @tap="installCustomSkill">⚡ Сохранить навык</button>
                 </div>
             </div>
 
@@ -166,22 +166,33 @@ export default {
                 </div>
             </div>
         `,
-        props: {
-            $item: null,
-            skills: { type: Array, default: () => [] },
-            hostSkills: { type: Array, default: () => [] },
-            expandedSkillId: '',
-            noticeText: '',
-            noticeError: false,
-            skillUrlInput: '',
-            skillIdInput: '',
-            skillContentInput: '',
+        $item: {
+            $def: null,
+            set(n, o) {
+                if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+                if (n) {
+                    this._onChanged ??= () => this.debounce?.('skills-reload', () => this.reload(), 150) ?? this.reload();
+                    n.listen?.('changed', this._onChanged);
+                    this.reload();
+                }
+            },
         },
-        observers: [function onItem($item) {
-            if ($item) this.reload();
-        }],
+        skills: [],
+        hostSkills: [],
+        expandedSkillId: '',
+        noticeText: '',
+        noticeError: false,
+        skillUrlInput: '',
+        skillIdInput: '',
+        skillContentInput: '',
+        get canSaveCustomSkill() {
+            return Boolean(String(this.skillUrlInput || '').trim() || String(this.skillContentInput || '').trim());
+        },
         attached() {
             this.reload();
+        },
+        detached() {
+            if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
         },
         showNotice(text, isError = false) {
             this.noticeText = String(text || '');

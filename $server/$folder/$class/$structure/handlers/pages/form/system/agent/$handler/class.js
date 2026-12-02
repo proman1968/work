@@ -246,7 +246,7 @@ export default {
                 </div>
             </div>
 
-            <div ~if="editing" class="rule-item" style="border-color:var(--accent-color);">
+            <div ~if="editing" class="rule-item" style="border-color:var(--accent-color);" @input="_ruleTick++" @change="_ruleTick++">
                 <div class="row" style="justify-content:space-between;">
                     <span style="font-weight:700;">{{editingIsNew ? 'Новая реакция' : (form.label || form.name)}}</span>
                     <div ~if="editingIsNew" class="row">
@@ -339,7 +339,7 @@ export default {
                 </div>
 
                 <div class="row" style="justify-content:flex-end;">
-                    <oda-button icon="icons:check" info-invert @tap="saveRule()">Сохранить</oda-button>
+                    <oda-button icon="icons:check" info-invert :disabled="!canSaveRule" @tap="saveRule()">Сохранить</oda-button>
                     <oda-button icon="icons:close" @tap="editing = false">Отмена</oda-button>
                 </div>
             </div>
@@ -442,9 +442,25 @@ export default {
     `,
     $item: {
       $def: null,
-      set(n) {
-        if (n) this.reload();
+      set(n, o) {
+        if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this.debounce?.('agent-reload', () => this.reload(), 200) ?? this.reload();
+          n.listen?.('changed', this._onChanged);
+          this.reload();
+        }
       }
+    },
+    _ruleTick: 0,
+    _savedRuleSnap: '',
+    get canSaveRule() {
+      void this._ruleTick;
+      const f = this.form;
+      if (!f || !this.editing) return false;
+      const snap = JSON.stringify(f);
+      if (this.editingIsNew)
+        return Boolean(String(f.label || '').trim() || String(f.body || '').trim());
+      return Boolean(this._savedRuleSnap) && snap !== this._savedRuleSnap;
     },
     triggers: [],
     schedules: [],
@@ -502,6 +518,9 @@ export default {
     error: '',
     async attached() {
       if (this.$item) await this.reload();
+    },
+    detached() {
+      if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
     },
     get maskPreview() {
       const days = this.schedMode === 'workdays' ? [1, 2, 3, 4, 5] : null;
@@ -611,6 +630,8 @@ export default {
         maxPerHour: 20,
         enabled: true
       };
+      this._savedRuleSnap = JSON.stringify(this.form);
+      this._ruleTick++;
       this.editing = true;
     },
     applyRulePreset(kind) {
@@ -645,6 +666,7 @@ export default {
           body: 'Оцени срочность входящего сообщения и подготовь краткий ответ по делу.'
         };
       }
+      this._ruleTick++;
     },
     editRule(r) {
       this.editingIsNew = false;
@@ -666,6 +688,8 @@ export default {
         enabled: r.enabled !== false,
         as: r.as || 'BOSS'
       };
+      this._savedRuleSnap = JSON.stringify(this.form);
+      this._ruleTick++;
       this.editing = true;
     },
     async saveRule() {

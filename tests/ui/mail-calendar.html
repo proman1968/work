@@ -181,7 +181,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
                 return {
                     items: await Promise.all([
                         mockTab('staff', 'Пользователи', 'icons:supervisor-account', 20, '/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js'),
-                        mockTab('modules', 'Классы и модули', 'odant:module', 30, '/$server/$folder/$class/$structure/handlers/pages/form/system/modules/$handler/class.js'),
+                        mockTab('modules', 'Классы и модули', 'odant:module', 30, '/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js'),
                         mockTab('messengers', 'Мессенджеры', 'communication:phonelink-ring', 60, '/$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js', 'infra'),
                         mockTab('agent', 'Агент и правила', 'bootstrap:robot', 70, '/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js', 'infra'),
                         mockTab('database', 'База данных', 'carbon:data-base', 80, '/$server/$folder/$class/$structure/handlers/pages/form/system/database/$handler/class.js', 'infra'),
@@ -393,17 +393,23 @@ await test('Система: левое боковое меню .sys-sidebar бе
             node.remove();
             return { tabLabels, activeId };
         };
-        const modTabs = await tabsOf('/MODULES/Учёт и процессы/Register');
-        assert(modTabs.activeId === 'modules' && modTabs.tabLabels.includes('Классы') && modTabs.tabLabels.includes('Файлы') && !modTabs.tabLabels.includes('Пользователи'), 'у $module открывается вкладка Классы без Пользователей: ' + modTabs.tabLabels.join(', '));
+        const modItem = await WORK.get_item('/MODULES/Учёт и процессы/Register');
+        const modSys = await modItem.fetch('handlers', { path: '//form/system' });
+        const modIds = (modSys?.items || []).map(i => i.id);
+        assert(modIds.includes('modules') && !modIds.includes('files') && !modIds.includes('staff'), 'у $module в system есть Классы без Файлов и Пользователей: ' + modIds.join(', '));
 
         const provTabs = await tabsOf('/MODULES/Модели/Local');
-        assert(provTabs.activeId === 'ai' && provTabs.tabLabels.includes('Модели ИИ') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODULES/Модели/Local открывается Модели ИИ без Агента: ' + provTabs.tabLabels.join(', '));
+        assert(provTabs.activeId === 'models' && provTabs.tabLabels.includes('Установка моделей') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODULES/Модели/Local открывается Установка моделей без Агента: ' + provTabs.tabLabels.join(', '));
 
-        const srvTabs = await tabsOf('/MODULES/Коннекторы/Telegram');
-        assert(srvTabs.activeId === 'mcp' && srvTabs.tabLabels.includes('Сервисы и MCP') && !srvTabs.tabLabels.includes('Агент и правила'), 'у модуля с SCHEMA открывается Сервисы и MCP без Агента: ' + srvTabs.tabLabels.join(', '));
+        const srvItem = await WORK.get_item('/MODULES/Коннекторы/2GIS');
+        const srvSys = await srvItem.fetch('handlers', { path: '//form/system' });
+        const srvIds = (srvSys?.items || []).map(i => i.id);
+        assert(srvIds.includes('mcp') && !srvIds.includes('agent'), 'у модуля $mcp есть Сервисы и MCP без Агента: ' + srvIds.join(', '));
 
-        const catTabs = await tabsOf('/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
-        assert(catTabs.tabLabels.includes('Файлы') && !catTabs.tabLabels.includes('Агент и правила') && !catTabs.tabLabels.includes('Пользователи'), 'у $catalog нет Агента и Пользователей: ' + catTabs.tabLabels.join(', '));
+        const catItem = await WORK.get_item('/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
+        const catForm = await catItem.fetch('handlers', { path: '//form' });
+        const catFormIds = (catForm?.items || []).map(i => i.id);
+        assert(catFormIds.includes('folder'), 'у $catalog на верхнем уровне есть вкладка Файлы (form/folder): ' + catFormIds.join(', '));
     }
     finally {
         WORK.DEV_MODE = prevDevMode;
@@ -428,7 +434,7 @@ await test('form/system: карточка модели — Модели ИИ, С
             return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
         }, 'меню Системы у модели');
         const labels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-        assert(labels.includes('Модели ИИ') && labels.includes('Свойства') && labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Модели ИИ, Свойства и Файлы: ' + labels.join(', '));
+        assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && !labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование и Свойства (Файлы вынесены наверх): ' + labels.join(', '));
         const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована карточка модели');
         await waitFor(() => card.info, 'карточка модели получила данные узла');
         assert(card.info.id === 'YandexGPT 5 Lite', 'в карточке данные открытой модели');
@@ -437,6 +443,105 @@ await test('form/system: карточка модели — Модели ИИ, С
     finally {
         WORK.DEV_MODE = prevDevMode;
     }
+});
+
+await test('Навыки, Пользователи и Мессенджеры: нет кнопок Обновить, Сохранить disabled, клики на карточках навыков, ROLES только у $structure', async () => {
+    const skillsMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/skills/$handler/class.js')).default.component;
+    if (!customElements.get('test-structure-skills')) {
+        const proto = Object.defineProperties({ is: 'test-structure-skills' }, Object.getOwnPropertyDescriptors(skillsMod));
+        ODA(proto);
+    }
+    await ODA.waitReg('test-structure-skills');
+    const mockSkillsItem = {
+        id: 'WORK',
+        path: '/',
+        type: '$server',
+        listen() {},
+        unlisten() {},
+        async fetch(method) {
+            if (method === 'skills_catalog') {
+                return {
+                    skills: [{ id: 'grill-me', description: 'Интервью', path: '/$server/$folder/$class/ai/skills/grill-me/SKILL.md', isFolder: true, body: 'Текст инструкции grill-me' }],
+                    hostSkills: [{ id: 'local-x', sourceLabel: 'OpenCode', description: 'Локальный', filePath: 'C:/tmp/SKILL.md', installedInWork: true }],
+                };
+            }
+            return {};
+        },
+    };
+    const sk = document.createElement('test-structure-skills');
+    sk.style.cssText = 'width:800px;height:600px;display:flex;';
+    document.body.appendChild(sk);
+    sk.$item = mockSkillsItem;
+    const cardBtn = await waitFor(() => {
+        const btns = [...sk.$$('.srv-card .btn')];
+        return btns.find(b => b.textContent.includes('Инструкция'));
+    }, 'кнопка Инструкция на карточке навыка отрендерилась с текстом');
+    assert(![...sk.$$('button, oda-button')].some(b => /Обновить/.test(b.textContent || '')), 'на вкладке Навыки нет кнопки Обновить');
+    const saveSkillBtn = [...sk.$$('.btn-primary')].find(b => b.textContent.includes('Сохранить навык'));
+    assert(saveSkillBtn && saveSkillBtn.disabled === true, 'кнопка «Сохранить навык» disabled, пока поля пустые');
+    const hostBtn = [...sk.$$('.srv-card .btn-primary')].find(b => b.textContent.includes('Перезаписать с ПК'));
+    assert(hostBtn, 'кнопка хост-навыка называется «Перезаписать с ПК»');
+    cardBtn.click();
+    await waitFor(() => sk.$('.skill-preview')?.textContent?.includes('Текст инструкции grill-me'), 'клик по кнопке карточки раскрывает инструкцию');
+    sk.skillUrlInput = 'https://example.com/SKILL.md';
+    await waitFor(() => !saveSkillBtn.disabled, 'при заполнении URL кнопка «Сохранить навык» становится активной');
+    sk.remove();
+
+    // В «Пользователях» на $server и $project скрыты кнопка + Роль и список ROLES, а на $structure — показаны
+    const staffMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js')).default.component;
+    if (!customElements.get('test-structure-staff')) {
+        const proto = Object.defineProperties({ is: 'test-structure-staff' }, Object.getOwnPropertyDescriptors(staffMod));
+        ODA(proto);
+    }
+    await ODA.waitReg('test-structure-staff');
+    const makeStaffItem = (type) => ({
+        id: 'X',
+        path: type === '$server' ? '/' : '/PROJECTS/X',
+        type,
+        DATA: { allowRoles: type === '$structure' },
+        isBoss: Promise.resolve(true),
+        body: Promise.resolve({ '#security': { BOSS: ['U1'], ROLES: [] } }),
+        listen() {},
+        unlisten() {},
+        async fetch(m) {
+            if (m === 'agent_staff_context') return { users: [{ id: 'U1', label: 'Босс' }], structures: [], networkNodes: [], baseClasses: [] };
+            return {};
+        },
+    });
+    const stProj = document.createElement('test-structure-staff');
+    document.body.appendChild(stProj);
+    stProj.$item = makeStaffItem('$project');
+    await waitFor(() => stProj.$('.boss-pill'), 'вкладка Пользователи для $project отрендерилась');
+    assert(!stProj.$('.add-role-btn'), 'на $project нет кнопки + Роль');
+    stProj.remove();
+
+    const stUnit = document.createElement('test-structure-staff');
+    document.body.appendChild(stUnit);
+    stUnit.$item = makeStaffItem('$structure');
+    await waitFor(() => stUnit.$('.add-role-btn'), 'на $structure кнопка + Роль доступна');
+    stUnit.remove();
+
+    // На вкладке Мессенджеры нет ручной кнопки Обновить и Проверить
+    const msgMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js')).default.component;
+    if (!customElements.get('test-structure-messengers')) {
+        const proto = Object.defineProperties({ is: 'test-structure-messengers' }, Object.getOwnPropertyDescriptors(msgMod));
+        ODA(proto);
+    }
+    await ODA.waitReg('test-structure-messengers');
+    const msgEl = document.createElement('test-structure-messengers');
+    document.body.appendChild(msgEl);
+    msgEl.$item = {
+        id: 'WORK', path: '/', type: '$server', isAdmin: Promise.resolve(true),
+        listen() {}, unlisten() {},
+        async fetch(m) {
+            if (m === 'messenger_status') return { pointLabel: 'WORK', broadcastToMembers: true, members: [] };
+            return {};
+        },
+    };
+    await waitFor(() => msgEl.$('.card-header'), 'вкладка Мессенджеры отрендерилась');
+    const msgBtns = [...msgEl.$$('oda-button')].map(b => b.getAttribute('label') || b.textContent || '');
+    assert(!msgBtns.some(t => /Обновить|проверить/i.test(t)), 'во вкладке Мессенджеры нет ручных кнопок Обновить/Проверить: ' + msgBtns.join(', '));
+    msgEl.remove();
 });
 window.__done = true;
 </script>

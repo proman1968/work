@@ -161,7 +161,6 @@ export const MESSENGER_SETTINGS_DEF = {
                     <span ~if="!effectiveBot" class="badge warn">
                         Бот не задан (работает браузерный Web-Push)
                     </span>
-                    <oda-button icon="icons:refresh" title="Обновить и проверить коды привязки" @tap="pollAndReload()"></oda-button>
                 </div>
             </div>
 
@@ -195,10 +194,9 @@ export const MESSENGER_SETTINGS_DEF = {
                 </div>
 
                 <div ~if="linkCodeInfo && linkCodeInfo.target === 'user'" class="code-box">
-                    <span>Отправьте боту {{linkCodeInfo.bot?.username ? '@' + linkCodeInfo.bot.username : (linkCodeInfo.bot?.label || 'мессенджера')}} команду:</span>
+                    <span>Отправьте боту {{linkCodeInfo.bot?.username ? '@' + linkCodeInfo.bot.username : (linkCodeInfo.bot?.label || 'мессенджера')}} команду (привязка определится автоматически):</span>
                     <span class="code-mono">{{linkCodeInfo.command}}</span>
                     <a ~if="linkCodeInfo.deepLink" class="deep-link" :href="linkCodeInfo.deepLink" target="_blank" rel="noopener">Открыть бота</a>
-                    <oda-button icon="icons:check" label="Я отправил код — проверить" @tap="pollAndReload()"></oda-button>
                 </div>
             </div>
 
@@ -245,9 +243,8 @@ export const MESSENGER_SETTINGS_DEF = {
                 </div>
 
                 <div ~if="linkCodeInfo && linkCodeInfo.target === 'group'" class="code-box">
-                    <span>Добавьте бота в групповой чат подразделения и отправьте туда:</span>
+                    <span>Добавьте бота в групповой чат подразделения и отправьте туда (привязка определится автоматически):</span>
                     <span class="code-mono">{{linkCodeInfo.command}}</span>
-                    <oda-button icon="icons:check" label="Проверить привязку группы" @tap="pollAndReload()"></oda-button>
                 </div>
 
                 <div class="row">
@@ -259,7 +256,7 @@ export const MESSENGER_SETTINGS_DEF = {
 
                 <div class="row" style="justify-content: flex-end; gap: 8px;">
                     <oda-button ~if="effectiveBot" icon="communication:Send" label="Проверить общую рассылку точки" @tap="testDelivery('department')"></oda-button>
-                    <oda-button icon="icons:save" label="Сохранить настройки точки" @tap="saveConfig()"></oda-button>
+                    <oda-button icon="icons:save" :disabled="!isChanged" label="Сохранить настройки точки" @tap="saveConfig()"></oda-button>
                 </div>
             </div>
 
@@ -278,11 +275,20 @@ export const MESSENGER_SETTINGS_DEF = {
             </div>
         </div>
     `,
-    props: {
-        $item: { type: Object },
-        canEdit: { type: Boolean, default: false },
-        userMap: { type: Object, default: () => ({}) },
+    $item: {
+        $def: null,
+        set(n, o) {
+            if (o && this._onChanged) o.unlisten?.('changed', this._onChanged);
+            if (n) {
+                this._onChanged ??= () => this.debounce?.('ms-reload', () => this.reload(), 200) ?? this.reload();
+                n.listen?.('changed', this._onChanged);
+                this.reload();
+            }
+        },
     },
+    canEdit: false,
+    userMap: {},
+    _savedSnap: '',
     pointLabel: '',
     ownBot: null,
     effectiveBot: null,
@@ -299,15 +305,44 @@ export const MESSENGER_SETTINGS_DEF = {
     linkCodeInfo: null,
     notice: '',
     error: '',
-    observers: [
-        function watchItem($item) {
-            if ($item)
-                this.reload();
-        },
-    ],
+    _currentSnap() {
+        return JSON.stringify({
+            k: this.draftBotKind || 'telegram',
+            l: this.draftBotLabel || '',
+            t: this.draftBotToken || '',
+            u: this.draftBotUsername || '',
+            g: this.draftGroupChatId || '',
+            gt: this.draftGroupTitle || '',
+            b: Boolean(this.draftBroadcastToMembers),
+        });
+    },
+    get isChanged() {
+        if (!this._savedSnap) return false;
+        return this._currentSnap() !== this._savedSnap;
+    },
     attached() {
         if (this.$item)
             this.reload();
+    },
+    detached() {
+        this._stopLinkPolling();
+        if (this.$item && this._onChanged) this.$item.unlisten?.('changed', this._onChanged);
+    },
+    _startLinkPolling() {
+        this._stopLinkPolling();
+        this._pollTimer = setInterval(() => {
+            if (!this.isConnected || !this.linkCodeInfo) {
+                this._stopLinkPolling();
+                return;
+            }
+            this.pollAndReload(true);
+        }, 3000);
+    },
+    _stopLinkPolling() {
+        if (this._pollTimer) {
+            clearInterval(this._pollTimer);
+            this._pollTimer = null;
+        }
     },
     get hasPersonalLink() {
         return Boolean(this.currentUser?.telegram || this.currentUser?.max);
@@ -330,6 +365,7 @@ export const MESSENGER_SETTINGS_DEF = {
         this.draftGroupChatId = st.groupChatId || '';
         this.draftGroupTitle = st.groupTitle || '';
         this.draftBroadcastToMembers = st.broadcastToMembers !== false;
+        this._savedSnap = this._currentSnap();
     },
     async reload() {
         this.error = '';
@@ -403,27 +439,33 @@ export const MESSENGER_SETTINGS_DEF = {
                 post: { target, channel: this.effectiveBot?.kind || this.draftBotKind || 'telegram' },
             });
             this.linkCodeInfo = info;
+            if (info)
+                this._startLinkPolling();
         }
         catch (e) {
             this.error = String(e?.message || e);
         }
     },
-    async pollAndReload() {
-        this.error = '';
-        this.notice = '';
+    async pollAndReload(silent = false) {
+        if (!silent) {
+            this.error = '';
+            this.notice = '';
+        }
         try {
             const st = await this.$item.fetch('messenger_poll');
             this.applyStatus(st);
             if (Array.isArray(st?.matched) && st.matched.length) {
                 this.linkCodeInfo = null;
+                this._stopLinkPolling();
                 this.notice = `Привязка выполнена (${st.matched.map(m => m.type === 'group' ? 'группа ' + m.chatTitle : 'пользователь ' + m.uid).join(', ')})`;
             }
-            else {
+            else if (!silent) {
                 this.notice = 'Статус обновлён';
             }
         }
         catch (e) {
-            this.error = String(e?.message || e);
+            if (!silent)
+                this.error = String(e?.message || e);
         }
     },
     async unbind(target = 'user', channel = '') {

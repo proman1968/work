@@ -1150,8 +1150,11 @@ export async function listNodeTasks(storage, params = {}) {
  */
 export async function saveNodeSecurity(storage, params = {}) {
     await assertBoss(storage, params);
+    await storage.init;
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const rawSec = post.security && typeof post.security === 'object' ? post.security : post;
+    if (storage?.DATA?.allowRoles === false && Array.isArray(rawSec.ROLES) && rawSec.ROLES.length > 0)
+        throw new Error('Прикладные роли (ROLES) и назначение пользователей задаются только в подразделениях');
     const bossArr = Array.isArray(rawSec.BOSS)
         ? rawSec.BOSS.filter(v => typeof v === 'string' && v.trim()).slice(0, 1)
         : [];
@@ -1159,6 +1162,8 @@ export async function saveNodeSecurity(storage, params = {}) {
         ...rawSec,
         BOSS: bossArr,
     };
+    if (storage?.DATA?.allowRoles === false)
+        delete nextSec.ROLES;
     await saveOwnClassFields(storage, params, { '#security': nextSec });
     try {
         const LINKS = await import('../../server/access/links.js');

@@ -438,59 +438,6 @@ ODA({
             }
         </style>
         <div class="back"></div>
-        <div class="feed-top-bar" ~if="showFeedModeToggle || ($item && $item.type !== '$user')">
-            <div class="feed-mode-bar" ~if="showFeedModeToggle">
-                <button type="button" class="feed-mode-btn" ~class="{ active: feedMode === 'dialog' }" @tap="setFeedMode('dialog')" title="Мой диалог и задачи с Агентом этого узла">Диалог</button>
-                <button type="button" class="feed-mode-btn" ~class="{ active: feedMode === 'local' }" @tap="setFeedMode('local')" title="Местный лог открытой точки (доступно только BOSS)">Местный лог</button>
-                <button type="button" class="feed-mode-btn" ~class="{ active: feedMode === 'audit' }" @tap="setFeedMode('audit')" title="Взаимодействия пользователей и клиентов с Агентом (доступно только BOSS)">Взаимодействия</button>
-            </div>
-            <div class="feed-mode-bar" ~if="$item && $item.type !== '$user'">
-                <button type="button" class="feed-mode-btn" ~class="{ active: showParticipants }" @tap="toggleParticipants()" title="Участники и рабочие места подразделения">Участники ({{participantsCount}})</button>
-            </div>
-        </div>
-        <div ~if="feedMode === 'audit' && showFeedModeToggle" class="audit-overlay">
-            <div class="audit-sidebar">
-                <div style="font-size:12px;font-weight:700;padding:4px 6px;color:var(--muted-color);">Диалоги с Агентом ({{auditThreads.length}})</div>
-                <div ~if="!auditThreads.length" style="font-size:12.5px;color:var(--muted-color);padding:8px 6px;">Взаимодействий пока нет</div>
-                <div ~for="auditThreads" @tap="openAuditThread($for.item)" ~class="{ active: auditSelectedId === $for.item.id }" style="padding:7px 9px;border-radius:7px;cursor:pointer;border:1px solid var(--subtle-border,transparent);background:var(--content-background,#fff);font-size:12.5px;">
-                    <div style="font-weight:600;display:flex;justify-content:space-between;gap:6px;">
-                        <span>{{$for.item.peerLabel}}</span>
-                        <span style="font-size:11px;opacity:0.7;">{{$for.item.messageCount}}</span>
-                    </div>
-                    <div ~if="$for.item.lastMessage" style="font-size:11.5px;color:var(--muted-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">{{$for.item.lastMessage.content || ($for.item.lastMessage.taskPath ? 'Задача' : 'Вложение')}}</div>
-                </div>
-            </div>
-            <div class="audit-messages">
-                <div ~if="!auditSelectedId" style="color:var(--muted-color);font-size:13px;margin:auto;">Выберите пользователя для просмотра истории взаимодействия с Агентом</div>
-                <div ~for="auditMessages" style="padding:8px 11px;border-radius:8px;border:1px solid var(--subtle-border,#e2e8f0);background:var(--subtle-background,#f8fafc);font-size:13px;">
-                    <div style="font-size:11px;color:var(--muted-color);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:3px;">
-                        <b>{{$for.item.sender === '$twin' ? 'Агент узла' : $for.item.sender}}</b>
-                        <span>{{new Date($for.item.created).toLocaleString()}}</span>
-                    </div>
-                    <div style="white-space:pre-wrap;word-break:break-word;">{{$for.item.content || ($for.item.taskPath ? 'Задача: ' + $for.item.taskPath : '')}}</div>
-                    <div ~if="$for.item.kind === 'approval'" style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:6px;">
-                        <span ~if="$for.item.meta?.status === 'approved'" style="font-size:11.5px;font-weight:700;color:#059669;">✓ Утверждено</span>
-                        <span ~if="$for.item.meta?.status === 'rejected'" style="font-size:11.5px;font-weight:700;color:#dc2626;">✕ Отклонено</span>
-                        <oda-button ~if="$for.item.meta?.status === 'pending'" icon="icons:check" info-invert @tap="resolveApprovalMsg($for.item, 'approve')">Утвердить</oda-button>
-                        <oda-button ~if="$for.item.meta?.status === 'pending'" icon="icons:close" @tap="resolveApprovalMsg($for.item, 'reject')">Отклонить</oda-button>
-                    </div>
-                </div>
-            </div>
-        </div>
-        <div ~if="showParticipants && $item && $item.type !== '$user'" class="participants-popover">
-            <div style="display:flex;align-items:center;justify-content:space-between;font-weight:700;">
-                <span>Участники ({{participantsCount}})</span>
-                <oda-button icon="icons:close" :icon-size="14" @tap="showParticipants = false"></oda-button>
-            </div>
-            <div ~if="!participantsList.length" style="color:var(--muted-color);">Назначенных участников нет</div>
-            <div ~for="participantsList" @tap="openParticipant($for.item)" style="display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:7px;cursor:pointer;border:1px solid var(--subtle-border,transparent);">
-                <item-icon :$item="$for.item" icon-size="22" default="icons:person"></item-icon>
-                <div style="flex:1;min-width:0;">
-                    <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{$for.item.label || $for.item.id}}</div>
-                    <div ~if="$for.item._placeLabel" style="font-size:11px;color:var(--muted-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{$for.item._placeLabel}}</div>
-                </div>
-            </div>
-        </div>
         <chat-ribbon id="ribbon" :$item @chat-item-expanded="onCardExpanded($event)"></chat-ribbon>
         <div class="mover" vertical hidden>
             <oda-button :hidden="$('#ribbon').scrollTop < 0" content shadow icon="icons:chevron-right:270" @tap="$('#ribbon').scrollTop = -($('#ribbon').scrollHeight)"></oda-button>
@@ -801,7 +748,7 @@ ODA({
     window.execute(u);
   },
   get showFeedModeToggle() {
-    return Boolean(this.$item && this.$item.type !== '$user' && this._canLocalFeed);
+    return false;
   },
   async _refreshCanLocalFeed(item = this.$item) {
     if (!item || item.type === '$user') {
@@ -2165,21 +2112,9 @@ ODA({
     }
   },
   get logsSource() {
-    // По умолчанию всегда показывается личный кабинет (/USERS/<uid>);
-    // местный лог точки (this.$pdp.$item) — только при явном включении режима local для BOSS.
-    const role = this.$pdp?.$item?.role || 'USER';
-    const uid = WORK.uid || '';
-    const local = this.$pdp?.isLocalFeed ? {
-      local: 1
-    } : {};
-    return Promise.resolve(this.$pdp.$item?.fetch?.('chatSource', {
-      role,
-      uid,
-      ...local
-    })).then(path => {
-      if (path && typeof path === 'string') return WORK.get_item(path);
-      return this.$pdp.$item;
-    });
+    // Каждый узел хранит свою ленту (chatSource = this.path; серверный logs() сам вызывает _logSource),
+    // поэтому берём прямо this.$pdp.$item без лишнего roundtrip и без сбоя get_item('/') на корне WORK.
+    return this.$pdp?.$item || null;
   },
   get label() {
     let date = new Date(this.day);
