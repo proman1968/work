@@ -11,6 +11,7 @@ import { isUpload } from './upload-mark.js';
 import { DEV_MODE } from '../host/config.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
+import { isModuleType } from './class/module-status.js';
 
 function readOwnAncestorSync(metaRealDir) {
     if (!metaRealDir)
@@ -298,6 +299,10 @@ export class $folder extends $item{
             if (files.length) {
                 let script = await $server.mergeFiles(files);
                 script = await this.constructor.importScript(script, this.path || this.id);
+                // Визуальный компонент (component) — только для клиента; на сервере его реактивация
+                // в DATA вызывает браузерные геттеры (ODA.states и т.п.) и роняет инициализацию узла.
+                if (script && typeof script === 'object' && Object.prototype.hasOwnProperty.call(script, 'component'))
+                    delete script.component;
                 if (script)
                     this.DATA = script;
             }
@@ -306,7 +311,7 @@ export class $folder extends $item{
                 const cnt = await classObjectCount(this.path, this.type);
                 if (cnt > 0 && this.DATA)
                     this.DATA.objectCount = cnt;
-                if (this.type === '$module' && this.DATA) {
+                if (isModuleType(this.type) && this.DATA) {
                     const localEnabled = this._ownModuleEnabledSync();
                     const sysBlocked = await this.isSystemModuleBlocked();
                     this.DATA.localEnabled = localEnabled;
@@ -1200,7 +1205,7 @@ export class $folder extends $item{
                     hNodes.unshift(hAnc);
                 }
                 // Если хендлер лежит внутри метапапки экземпляра (Local/$provider/handlers/pages/form)
-                // или внутри вложенного типа-ветки (MODELS/$ai/$folder/$class/$provider/handlers/pages/form),
+                // или внутри вложенного типа-ветки (MODULES/Модели/$ai/$folder/$class/$provider/handlers/pages/form),
                 // подбираем одноимённые хендлеры из слоёв владельца (включая базовый /$server/$folder/handlers/pages/form).
                 let cur = this;
                 const relSegs = [];
@@ -1333,6 +1338,8 @@ export class $folder extends $item{
         if ((this.type === '$domain' && (this.id === 'MODULES' || /\/MODULES$/.test(p)))
             || (this.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p)))
             return new Set(['$folder', '$module', '$provider', '$mcp']);
+        if (this.type === '$folder')
+            return null;
         if (this.parent?.type === '$server')
             return ENV_TYPES;
         if (this.type === '$project' || this.type === '$structure')

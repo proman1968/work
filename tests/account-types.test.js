@@ -37,7 +37,6 @@ before(async () => {
     for (const rel of [
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$register/class.js',
-        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/$account/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',
     ])
         write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));

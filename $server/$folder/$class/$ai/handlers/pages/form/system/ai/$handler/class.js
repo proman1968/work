@@ -577,7 +577,10 @@ export default {
     },
     get providerName() {
       const parts = String(this.info?.path || this.$item?.path || '').split('/').filter(Boolean);
-      return parts[1] || 'MODELS';
+      const mIdx = parts.indexOf('Модели');
+      if (mIdx >= 0 && parts[mIdx + 1]) return parts[mIdx + 1];
+      if (parts.length >= 2 && parts[0].toUpperCase() === 'MODELS') return parts[1];
+      return parts.length >= 2 ? parts[parts.length - 2] : 'Local';
     },
     get isLocalModel() {
       return String(this.info?.path || this.$item?.path || '').startsWith('/MODULES/Модели/Local/');

@@ -746,6 +746,14 @@ export class $class extends $folder {
                     add(readDeclaredChildTypesSync(dir));
             }
             catch { /* без типизатора */ }
+            await this.init?.catch?.(() => {});
+            const rawAllow = this.DATA?.allowTypes;
+            if (typeof rawAllow === 'string') {
+                add(rawAllow.split(/[\s,]+/).filter(Boolean));
+            }
+            else if (Array.isArray(rawAllow)) {
+                add(rawAllow);
+            }
             if (myType === '$class' && !declared.length)
                 return ['$class'];
             return declared;

@@ -197,7 +197,8 @@ ODA({
             .sub-btn:hover {
                 background: color-mix(in srgb, var(--accent-color, #2563eb) 6%, transparent);
             }
-            .sub-btn.active {
+            .sub-btn.active,
+            .sub-btn[data-active="1"] {
                 background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background, #ffffff));
                 color: var(--accent-color, #2563eb);
                 border-color: color-mix(in srgb, var(--accent-color, #2563eb) 55%, transparent);
@@ -242,7 +243,8 @@ ODA({
             <div ~for="groupedItems" style="display:contents;">
                 <div ~if="$for.item.isSep" class="sub-sep"></div>
                 <button ~if="!$for.item.isSep" type="button" class="sub-btn"
-                        ~class="{ active: activeId === $for.item.id }"
+                        :data-active="$for.item.active ? '1' : ''"
+                        ~class="{ active: $for.item.active }"
                         @tap="selectTab($for.item.id)">
                     <oda-icon :icon="$for.item.icon" icon-size="18"></oda-icon>
                     <span>{{$for.item.label}}</span>
@@ -266,6 +268,7 @@ ODA({
     _mountSeq: 0,
     _loadSeq: 0,
     _attachedDone: false,
+    _pendingSubView: '',
     $handler: null,
     $item: {
         $def: null,
@@ -274,7 +277,56 @@ ODA({
                 this._loadTabs(n);
         }
     },
+    get activeTab() {
+        return (this.tabs || []).find(t => t.id === this.activeId) || null;
+    },
+    get activeControl() {
+        return this.activeId && this._controls ? (this._controls[this.activeId] || null) : null;
+    },
+    get allowSave() {
+        const c = this.activeControl;
+        if (c && typeof c.allowSave === 'boolean')
+            return c.allowSave;
+        const t = this.activeTab;
+        if (t && typeof t.DATA?.allowSave === 'boolean')
+            return t.DATA.allowSave;
+        return false;
+    },
+    get isChanged() {
+        const c = this.activeControl;
+        if (!c)
+            return false;
+        if (typeof c.isChanged === 'boolean')
+            return c.isChanged;
+        if (typeof c.isDirty === 'function')
+            return Boolean(c.canSave !== false && c.isDirty());
+        return false;
+    },
+    isDirty() {
+        return this.isChanged;
+    },
+    get hasSettings() {
+        const c = this.activeControl;
+        const t = this.activeTab;
+        return Boolean(c?.hasSettings || t?.hasSettings || t?.DATA?.hasSettings);
+    },
+    showSettings() {
+        const c = this.activeControl;
+        if (typeof c?.showSettings === 'function')
+            return c.showSettings();
+        const t = this.activeTab;
+        return t?.showSettings?.();
+    },
+    async save() {
+        const c = this.activeControl;
+        if (typeof c?.save === 'function') {
+            const res = await c.save();
+            this.$form?.syncFromView?.(this);
+            return res;
+        }
+    },
     get groupedItems() {
+        const cur = this.activeId;
         const list = Array.isArray(this.tabs) ? this.tabs : [];
         const visible = list.filter(t => !(t.hidden || t.DATA?.hidden));
         // Группируем по group (порядок групп: 'main' первой, затем остальные по порядку появления).
@@ -288,6 +340,7 @@ ODA({
             groups.get(g).push({
                 isSep: false,
                 id: t.id,
+                active: cur === t.id,
                 label: t.DATA?.label || t.label || t.id,
                 icon: t.DATA?.icon || t.icon || '',
             });
@@ -302,7 +355,7 @@ ODA({
         const out = [];
         orderedGroups.forEach((arr, idx) => {
             if (idx > 0 && out.length)
-                out.push({ isSep: true, id: `sep-${idx}`, label: '', icon: '' });
+                out.push({ isSep: true, id: `sep-${idx}`, active: false, label: '', icon: '' });
             for (const entry of arr)
                 out.push(entry);
         });
@@ -310,8 +363,14 @@ ODA({
     },
     attached() {
         this._attachedDone = true;
-        if (this.$item && (!this.tabs || !this.tabs.length))
+        if (this.$item && (!this.tabs || !this.tabs.length)) {
             this._loadTabs(this.$item);
+        }
+        else if (this.activeId && !this.$?.('#subBody')?.children?.length) {
+            const tab = (this.tabs || []).find(t => t.id === this.activeId);
+            if (tab)
+                this._mountTab(tab, this._pendingSubView || '');
+        }
     },
     _handlerRelativePath() {
         const raw = String(this.$handler?.path || this.$handler?.short || '');
@@ -371,12 +430,18 @@ ODA({
             return;
         this.activeId = id;
         await this._mountTab(tab, nestedSubView);
+        this.$form?.syncFromView?.(this);
     },
     async _mountTab(tab, nestedSubView = '') {
+        if (!tab)
+            return;
         const seq = ++this._mountSeq;
         const body = this.$?.('#subBody');
-        if (!body)
+        if (!body) {
+            this._pendingSubView = nestedSubView || '';
             return;
+        }
+        this._pendingSubView = '';
         this._controls ||= {};
         let el = this._controls[tab.id];
         if (!el) {
@@ -415,6 +480,7 @@ ODA({
         }
         if (nestedSubView && typeof el.applyNav === 'function')
             await el.applyNav({ subView: nestedSubView });
+        this.$form?.syncFromView?.(this);
     },
     async applyNav(nav) {
         if (!nav || typeof nav !== 'object')
@@ -638,7 +704,7 @@ ODA({is: 'work-form',
                                 @tap.stop="switchView($for.item, $event)"
                                 @pointerdown.stop="view?.id === $for.item.id && openView($event)"
                             >
-                                <oda-button ~if="view?.id === $for.item.id && (view?.hasSettings || view?.DATA?.hasSettings || view_control?.hasSettings)" icon="icons:settings" @pointerdown.stop.prevent="(view_control?.showSettings ? view_control.showSettings() : view?.showSettings?.())" style="padding: 0;"></oda-button>
+                                <oda-button ~if="view?.id === $for.item.id && activeHasSettings" icon="icons:settings" @pointerdown.stop.prevent="(view_control?.showSettings ? view_control.showSettings() : view?.showSettings?.())" style="padding: 0;"></oda-button>
                             </item-node>
                         </div>
                     </div>
@@ -1723,6 +1789,10 @@ ODA({is: 'work-form',
     hasSlottedToolbar: false,
     focusedStateVersion: 0,
     fallbackFocusedItem: null,
+    get activeHasSettings() {
+        void this.focusedStateVersion;
+        return Boolean(this.view?.hasSettings || this.view?.DATA?.hasSettings || this.view_control?.hasSettings);
+    },
     get isObjectViewActive() {
         return Boolean(this.view?.id === 'object' || this.view_control?.isObjectView);
     },
@@ -1782,7 +1852,9 @@ ODA({is: 'work-form',
         }
     },
     syncFromView(vc = this.view_control) {
-        if (!vc || (this.view_control && vc !== this.view_control))
+        if (!vc)
+            return;
+        if (this.view_control && vc !== this.view_control && vc !== this.view_control?.activeControl)
             return;
         this.fallbackFocusedItem = vc.fallbackFocusedItem || null;
         this.focusedItem = vc.$focusedItem !== undefined ? vc.$focusedItem : (vc.focusedItem || null);
@@ -1915,6 +1987,8 @@ ODA({is: 'work-form',
             }
             finally {
                 this.saving = false;
+                this.syncFromView?.();
+                this._wakeBars?.();
             }
         }, 100)
     },

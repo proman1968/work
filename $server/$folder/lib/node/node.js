@@ -433,17 +433,9 @@ export default {
         const isNetServer = t === '$node' && this.$item?.id !== 'NODES';
         if(this.isUser || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer)
             return 48;
-        if(this.isStructureLike)
-            return 28;
-        if(!this.showStatus)
-            return 24;
-        if(this.$item){
-            if(this.$item instanceof CORE.$handler)
-                return 26;
-            if(this.$item instanceof CORE.$class)
-                return 24;
-            return 24;
-        }
+        if(t === '$module' || t === '$provider' || t === '$mcp')
+            return 32;
+        return 24;
     },
     showStatus: false,
     isExplorer: false,

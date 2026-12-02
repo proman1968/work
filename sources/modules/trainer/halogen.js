@@ -787,25 +787,25 @@ export function computeHalogenMemoryPlan({
 
     // Нативная подготовка движка Halowin Bubo (AMD ROCm 10.0.0 gfx1151) и запуск нейросети из её метапапки `$ai/#weights`
     const windowsPrepareCommand = [
-        `.\\bubo.exe prepare runtime --runtime-dir "MODELS\\Local\\$provider\\#runtime\\bubo\\runtime\\rocm-10.0.0-gfx1151" --yes`,
+        `.\\bubo.exe prepare runtime --runtime-dir "MODULES\\Модели\\Local\\$provider\\#runtime\\bubo\\runtime\\rocm-10.0.0-gfx1151" --yes`,
     ].join('\n');
 
     const windowsCommand = [
         `bubo.exe serve llm ^`,
         `  --host 127.0.0.1 --port ${HALOGEN_DEFAULT_PORT} ^`,
-        `  --model "MODELS\\Local\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" ^`,
+        `  --model "MODULES\\Модели\\Local\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" ^`,
         `  --served-model-name halogen-qwen3.8-flash-next ^`,
         `  --profile ${kvSlots > 1 ? 'subagents' : 'default'} --context ${contextTokens} ^`,
         `  --npu-prefill on`,
     ].join('\n');
 
     const windowsGufoServicesCommand = [
-        `gufo.exe serve --host 127.0.0.1 --port ${HALOGEN_DEFAULT_PORT} llm --model "MODELS\\Local\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" --served-model-name halogen-qwen3.8-flash-next --speculative mtp`,
-        `gufo.exe serve asr --model "MODELS\\Local\\Qwen3-ASR-NPU\\$ai\\#weights"`,
-        `gufo.exe serve tts --model "MODELS\\Local\\Qwen3-TTS-NPU\\$ai\\#weights"`,
-        `gufo.exe serve embedding --model "MODELS\\Local\\Qwen3-Embedding-NPU\\$ai\\#weights"`,
-        `gufo.exe serve image --model "MODELS\\Local\\Flux2-Klein-NPU\\$ai\\#weights"`,
-        `gufo.exe serve decision --model "MODELS\\Local\\Decider-NPU\\$ai\\#weights"`,
+        `gufo.exe serve --host 127.0.0.1 --port ${HALOGEN_DEFAULT_PORT} llm --model "MODULES\\Модели\\Local\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" --served-model-name halogen-qwen3.8-flash-next --speculative mtp`,
+        `gufo.exe serve asr --model "MODULES\\Модели\\Local\\Qwen3-ASR-NPU\\$ai\\#weights"`,
+        `gufo.exe serve tts --model "MODULES\\Модели\\Local\\Qwen3-TTS-NPU\\$ai\\#weights"`,
+        `gufo.exe serve embedding --model "MODULES\\Модели\\Local\\Qwen3-Embedding-NPU\\$ai\\#weights"`,
+        `gufo.exe serve image --model "MODULES\\Модели\\Local\\Flux2-Klein-NPU\\$ai\\#weights"`,
+        `gufo.exe serve decision --model "MODULES\\Модели\\Local\\Decider-NPU\\$ai\\#weights"`,
     ].join('\n');
 
     const windowsStrataCommand = `strata launch --family qwen --model iq3_s --port ${HALOGEN_DEFAULT_PORT}`;
@@ -2230,7 +2230,7 @@ export async function startHalogenBackend({
         port,
         windowsEnv: winEnv,
         note: os.platform() === 'win32'
-            ? 'Нативный движок Halowin Bubo (bubo.exe) или модель ещё не подготовлены. Нажмите «Установить Halowin Bubo (ROCm 10.0 gfx1151)» во вкладке Halogen; пока работает автономный контур WORK.'
+            ? 'Нативный движок Halowin Bubo (bubo.exe) или модель ещё не подготовлены. Нажмите «Подготовить Windows Runtime» во вкладке «Движок и настройка»; пока работает автономный контур WORK.'
             : 'Контейнер halogen-flash-server не запущен; активирован автономный контур WORK.',
     };
 }

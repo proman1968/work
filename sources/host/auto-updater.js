@@ -18,6 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
+import { needsTreeMigration, migrateTreeSync, rewriteWorkPaths } from './tree-migration.js';
 
 export const PACKAGE_NAME = 'odant-work';
 export const DEFAULT_NPM_REGISTRY = process.env.WORK_NPM_REGISTRY || 'https://registry.npmjs.org';
@@ -162,6 +163,19 @@ const TRACKED_ROOTS = [
     'PROJECTS/$domain',
 ];
 
+export function isExcludedFromPackageManifest(relPath) {
+    const segs = normalizeRelPath(relPath).split('/').filter(Boolean);
+    if (!segs.length)
+        return true;
+    if (segs[0] === 'MODULES' && segs[1] === 'Модели') {
+        if (segs[2] === 'odant' || segs[2] === 'Halogen')
+            return true;
+        if (segs[2] === 'Local' && segs[3] && !segs[3].startsWith('$'))
+            return true;
+    }
+    return false;
+}
+
 /**
  * Собрать карту { [relPath]: sha256 } всех отслеживаемых файлов поставки в директории.
  */
@@ -181,6 +195,7 @@ export function scanTrackedFiles(rootDir = '.') {
             || rel.startsWith('.git/')
             || rel.startsWith('.svn/')
             || rel.includes('/.venv/')
+            || isExcludedFromPackageManifest(rel)
             || isProtectedUserPath(rel)
         ) {
             return;
@@ -550,6 +565,25 @@ export function applyUpdateFromDirectory({
         dependenciesChanged: false,
     };
 
+    // Если пакет использует новую групповую раскладку (MODULES/Модели), сначала безопасно
+    // мигрируем старое дерево на диске и ключи oldManifest.files, чтобы пользовательские
+    // изменения в старых путях сохранились и корректно сверились с эталоном.
+    try {
+        const sourceHasGroupedLayout = fs.existsSync(path.join(absSource, 'MODULES', 'Модели'));
+        if (sourceHasGroupedLayout && needsTreeMigration(absRoot)) {
+            report.treeMigration = migrateTreeSync(absRoot);
+            if (oldManifest?.files && typeof oldManifest.files === 'object') {
+                const remapped = {};
+                for (const [k, v] of Object.entries(oldManifest.files)) {
+                    const nextKey = normalizeRelPath(rewriteWorkPaths('/' + normalizeRelPath(k)));
+                    remapped[nextKey] = v;
+                }
+                oldManifest.files = remapped;
+            }
+        }
+    }
+    catch { /* ignore */ }
+
     const newManifestFiles = {};
     const seenInSource = new Set();
     const seenInSourceLower = new Set();
@@ -738,30 +772,6 @@ export function applyUpdateFromDirectory({
         }
         catch { /* ignore */ }
     }
-
-    // Очистка устаревшей дублирующей ветки MODELS/Halogen (объединена с MODELS/Local) с сохранением скачанных весов
-    try {
-        const legacyHalogen = path.join(absRoot, 'Halogen');
-        const localModelsDir = path.join(absRoot, 'Local');
-        if (fs.existsSync(legacyHalogen) && !fs.existsSync(path.join(absSource, 'Halogen'))) {
-            for (const entry of fs.readdirSync(legacyHalogen, { withFileTypes: true })) {
-                if (!entry.isDirectory() || entry.name.startsWith('$') || entry.name.startsWith('#'))
-                    continue;
-                const oldWeights = path.join(legacyHalogen, entry.name, '#weights');
-                if (fs.existsSync(oldWeights)) {
-                    const hasWeights = fs.readdirSync(oldWeights).some(
-                        f => !f.endsWith('.part') && /\.(gguf|safetensors|hgn|hnpw|bin|onnx|pt|pth)$/i.test(f)
-                    );
-                    if (hasWeights && !fs.existsSync(path.join(localModelsDir, entry.name))) {
-                        fs.mkdirSync(localModelsDir, { recursive: true });
-                        fs.cpSync(path.join(legacyHalogen, entry.name), path.join(localModelsDir, entry.name), { recursive: true });
-                    }
-                }
-            }
-            fs.rmSync(legacyHalogen, { recursive: true, force: true });
-        }
-    }
-    catch { /* ignore */ }
 
     // Сохраняем обновлённый манифест поставки
     const nextManifest = {

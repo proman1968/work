@@ -225,8 +225,9 @@ export default {
     },
     $listeners: {
       resize() {
-        if (this._lastMobile !== ODA.states.mobileMode) {
-          this._lastMobile = ODA.states.mobileMode;
+        const mode = globalThis.ODA?.states?.mobileMode;
+        if (this._lastMobile !== mode) {
+          this._lastMobile = mode;
           this.invalidate('mobile');
         }
       },
@@ -280,7 +281,7 @@ export default {
       this._stopPcPoll();
     },
     get mobile() {
-      return ODA.states.mobileMode;
+      return Boolean(globalThis.ODA?.states?.mobileMode);
     },
     get showMain() {
       return !(this.dockOpen && this.mobile);

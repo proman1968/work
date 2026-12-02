@@ -521,9 +521,29 @@ function start(s, session, file, licenseOpts = {}) {
             if (body.childAgent && !def)
                 throw new Error('субагент «' + body.childAgent + '» больше не доступен в этой точке');
             const depth = Math.max(0, Number(body.childDepth) || 0);
-            const model = body.model || def?.meta.model || await env.defaultModel();
+            const rawModel = body.model || def?.meta.model || await env.defaultModel();
+            const tryResolveLlm = async (candidate) => {
+                if (!candidate)
+                    return null;
+                try {
+                    const resolved = await env.llmFor(candidate);
+                    return { path: resolved.name || candidate, llm: resolved };
+                }
+                catch {
+                    return null;
+                }
+            };
+            let picked = await tryResolveLlm(rawModel);
+            if (!picked && body.model && def?.meta.model)
+                picked = await tryResolveLlm(def.meta.model);
+            if (!picked) {
+                const fallbackDef = await env.defaultModel().catch(() => '');
+                if (fallbackDef)
+                    picked = await tryResolveLlm(fallbackDef);
+            }
+            const model = picked?.path || rawModel;
             body.model = model;
-            const llm = await env.llmFor(model); // 9.1: с запасными моделями (fallbackModels)
+            const llm = picked ? picked.llm : await env.llmFor(model); // 9.1: с запасными моделями (fallbackModels)
             const res = await runLoop({
                 llm,
                 system: () => env.makeSystemParts(def, body.items),

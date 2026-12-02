@@ -648,7 +648,7 @@ export const metaTools = [
             const t = body ? walk(body.items, { turns: 0, prompt: 0, completion: 0, cached: 0, cost: 0, priced: false }) : null;
             if (t?.turns)
                 out.push('Задача: ' + t.turns + ' ход(ов), ' + (t.prompt + t.completion + t.cached).toLocaleString('ru-RU') + ' токенов'
-                    + (t.priced ? ', ' + money(t.cost) + ' (по тарифам моделей)' : ' (тарифы моделей не заданы — pricing в карточке MODELS)'));
+                    + (t.priced ? ', ' + money(t.cost) + ' (по тарифам моделей)' : ' (тарифы моделей не заданы — pricing в карточке модели)'));
             else
                 out.push('Задача: расходов ещё нет (списание — после каждого хода с ответом модели)');
             // дневной лимит пользователя

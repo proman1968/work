@@ -108,13 +108,26 @@ function userAiStorageKey(suffix = 'model') {
     return `work.user.ai:${uid}:${suffix}`;
 }
 
+export function normalizeModelPath(modelPath) {
+    const s = String(modelPath || '').trim().replace(/\\/g, '/');
+    if (!s)
+        return '';
+    if (/^\/?MODELS(?:\/|$)/i.test(s)) {
+        const clean = s.startsWith('/') ? s : '/' + s;
+        const modelsBase = ['MODULES', 'Модели'].join('/');
+        return '/' + modelsBase + clean.slice('/MODELS'.length);
+    }
+    return s;
+}
+
 export function getUserPreferredModel() {
     if (typeof localStorage === 'undefined')
         return '';
     try {
-        const val = localStorage.getItem(userAiStorageKey('model'))
+        const raw = localStorage.getItem(userAiStorageKey('model'))
             || localStorage.getItem('work.user.ai:default:model')
             || '';
+        const val = normalizeModelPath(raw);
         if (val && NON_CHAT_MODEL_RE.test(val))
             return '';
         return val;
@@ -125,15 +138,16 @@ export function getUserPreferredModel() {
 }
 
 export function setUserPreferredModel(modelPath) {
-    if (!modelPath || typeof localStorage === 'undefined')
+    const clean = normalizeModelPath(modelPath);
+    if (!clean || typeof localStorage === 'undefined')
         return;
-    if (NON_CHAT_MODEL_RE.test(modelPath))
+    if (NON_CHAT_MODEL_RE.test(clean))
         return;
     try {
-        localStorage.setItem(userAiStorageKey('model'), modelPath);
-        localStorage.setItem('work.user.ai:default:model', modelPath);
+        localStorage.setItem(userAiStorageKey('model'), clean);
+        localStorage.setItem('work.user.ai:default:model', clean);
         if (typeof BroadcastChannel !== 'undefined')
-            new BroadcastChannel('work-user-ai-model').postMessage({ model: modelPath });
+            new BroadcastChannel('work-user-ai-model').postMessage({ model: clean });
     }
     catch { /* ignore */ }
 }

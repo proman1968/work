@@ -99,6 +99,17 @@ if (workRoot !== pkgRoot) {
     }
 }
 
+try {
+    const { needsTreeMigration, migrateTreeSync } = await import('./sources/host/tree-migration.js');
+    if (needsTreeMigration(workRoot)) {
+        const mig = migrateTreeSync(workRoot);
+        console.log('[WORK] Выполнена автомиграция дерева:', JSON.stringify(mig));
+    }
+}
+catch (e) {
+    console.warn('[WORK] Автомиграция дерева пропущена:', e?.message || e);
+}
+
 /**
  * Если предыдущий экземпляр `run.mjs` остался висеть в фоне и держит порт 8001 / STUN 3478,
  * аккуратно завершаем его перед стартом нового экземпляра.

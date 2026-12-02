@@ -535,7 +535,7 @@ ODA({ is: 'work-prompt-bar',
     get modelName() {
         return String(this.model || '').split('/').pop() || 'Модель';
     },
-    /** Иконка выбранной модели — её собственная (наследуется от провайдера), как в дереве /MODELS. */
+    /** Иконка выбранной модели — её собственная (наследуется от провайдера), как в дереве /MODULES/Модели. */
     get modelIcon() {
         const fallback = 'carbon:machine-learning-model';
         if (!this.model)
@@ -547,7 +547,9 @@ ODA({ is: 'work-prompt-bar',
     /** Подсказка: провайдер и модель (одинаковые имена у разных провайдеров различимы). */
     get modelTitle() {
         const parts = String(this.model || '').split('/').filter(Boolean);
-        return parts.length >= 3 ? 'Модель: ' + parts.slice(1).join(' / ') : 'Выбрать модель';
+        const modIdx = parts.indexOf('Модели');
+        const short = modIdx >= 0 ? parts.slice(modIdx + 1) : (parts[0]?.toUpperCase() === 'MODELS' ? parts.slice(1) : parts);
+        return short.length >= 2 ? 'Модель: ' + short.join(' / ') : 'Выбрать модель';
     },
     get modeMeta() {
         return (this.modes || []).find(m => m.id === this.mode) || this.modes?.[0];

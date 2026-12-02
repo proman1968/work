@@ -18,6 +18,8 @@ import { previewEntries } from '../../data/posting.js';
 import { trialBalance, journal } from '../../data/reports.js';
 import { localDatasetsDir, migrateLocalModelsLayoutSync } from './paths.js';
 
+const DEFAULT_BASE_PATH = '/PROJECTS/Маслоторг';
+
 const SECRET_PATTERNS = [
     /\bsk-[A-Za-z0-9_-]{16,}\b/g,
     /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
@@ -74,7 +76,7 @@ export function collectTaskExamples(rootDir = process.cwd()) {
     const examples = [];
     const scanDirs = [
         path.join(rootDir, 'USERS'),
-        path.join(rootDir, 'ORGANIZATIONS'),
+        path.join(rootDir, DEFAULT_BASE_PATH.split('/').filter(Boolean)[0]),
     ];
     const taskFiles = [];
     for (const d of scanDirs)
@@ -115,7 +117,7 @@ export function collectTaskExamples(rootDir = process.cwd()) {
 /**
  * 2. Синтез обучающих примеров по реальным данным организации (`work.db`: операции, проводки, ОСВ, справочники).
  */
-export async function collectAccountingExamples(rootDir = process.cwd(), basePath = '/PROJECTS/Маслоторг') {
+export async function collectAccountingExamples(rootDir = process.cwd(), basePath = DEFAULT_BASE_PATH) {
     const examples = [];
     try {
         const db = await dataStore(basePath);
@@ -282,7 +284,7 @@ export async function buildWorkDataset({
     rootDir = process.cwd(),
     name = 'work-sft-dataset',
     sources = ['tasks', 'accounting', 'classes'],
-    basePath = '/PROJECTS/Маслоторг',
+    basePath = DEFAULT_BASE_PATH,
 } = {}) {
     const activeSources = new Set(Array.isArray(sources) && sources.length ? sources : ['tasks', 'accounting', 'classes']);
     const all = [];
@@ -379,7 +381,7 @@ export async function listWorkDatasets(rootDir = process.cwd()) {
  * и возвращает оценку `reward` в диапазоне `[0.0 .. 1.0]` и список причин `reasons`.
  */
 export async function verifyCompletion({
-    basePath = '/PROJECTS/Маслоторг',
+    basePath = DEFAULT_BASE_PATH,
     taskType = 'operation',
     completion = '',
 } = {}) {

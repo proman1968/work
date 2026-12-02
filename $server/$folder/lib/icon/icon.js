@@ -56,7 +56,7 @@ export default {
         if (!it || this.isUser || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace))
             return null;
         const t = it.type;
-        if (t !== '$project' && t !== '$project' && t !== '$structure' && t !== '$server')
+        if (t !== '$project' && t !== '$structure' && t !== '$server')
             return null;
         it.__version;
         const bossIds = it.DATA?.roleIds?.BOSS;
@@ -163,7 +163,7 @@ export default {
         $type: Boolean,
         get() {
             const it = this.$item;
-            if (!it || it.id === 'MODELS' || (it.type !== '$ai' && it.type !== '$provider'))
+            if (!it || (it.type !== '$ai' && it.type !== '$provider'))
                 return false;
             return (it.aiActive ?? it.DATA?.aiActive) === false;
         }

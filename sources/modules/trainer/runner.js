@@ -323,27 +323,50 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
     const localRoot = localRootDir(rootDir);
     const legacyHalogenRoot = path.join(rootDir, 'MODULES', 'Модели', 'Halogen');
 
-    // Автоматическая миграция и очистка устаревшей дублирующей папки MODELS/Halogen
+    // Безопасная миграция устаревшей папки MODULES/Модели/Halogen (объединена с Local) без потери данных
     if (fs.existsSync(legacyHalogenRoot)) {
         try {
             const halEntries = await fsp.readdir(legacyHalogenRoot, { withFileTypes: true }).catch(() => []);
+            let allSafeToDelete = true;
             for (const he of halEntries) {
-                if (!he.isDirectory() || he.name.startsWith('$') || he.name.startsWith('#'))
+                if (he.name.startsWith('$') || he.name.startsWith('#'))
                     continue;
-                const oldWeights = path.join(legacyHalogenRoot, he.name, '#weights');
-                if (fs.existsSync(oldWeights)) {
-                    const wf = await fsp.readdir(oldWeights).catch(() => []);
+                if (!he.isDirectory()) {
+                    allSafeToDelete = false;
+                    continue;
+                }
+                const oldModelDir = path.join(legacyHalogenRoot, he.name);
+                const oldWeights = path.join(oldModelDir, '#weights');
+                const oldNestedWeights = modelWeightsDir(rootDir, he.name, 'Halogen');
+                const srcWeights = fs.existsSync(oldNestedWeights) ? oldNestedWeights : oldWeights;
+                const targetModelDir = path.join(localRoot, he.name);
+                if (fs.existsSync(srcWeights)) {
+                    const wf = await fsp.readdir(srcWeights).catch(() => []);
                     const hasRealWeight = wf.some(f => !f.endsWith('.part') && WEIGHT_FILE_EXT_RE.test(f));
                     if (hasRealWeight) {
-                        const targetModelDir = path.join(localRoot, he.name);
                         if (!fs.existsSync(targetModelDir)) {
                             await fsp.mkdir(localRoot, { recursive: true });
-                            await fsp.cp(path.join(legacyHalogenRoot, he.name), targetModelDir, { recursive: true });
+                            await fsp.cp(oldModelDir, targetModelDir, { recursive: true });
+                            await fsp.rm(oldModelDir, { recursive: true, force: true });
+                        }
+                        else {
+                            allSafeToDelete = false;
                         }
                     }
+                    else {
+                        allSafeToDelete = false;
+                    }
+                }
+                else {
+                    allSafeToDelete = false;
                 }
             }
-            await fsp.rm(legacyHalogenRoot, { recursive: true, force: true });
+            if (allSafeToDelete) {
+                const rest = await fsp.readdir(legacyHalogenRoot).catch(() => []);
+                const nonMeta = rest.filter(n => !n.startsWith('$') && !n.startsWith('#'));
+                if (nonMeta.length === 0)
+                    await fsp.rm(legacyHalogenRoot, { recursive: true, force: true });
+            }
         }
         catch { /* ignore */ }
     }
@@ -458,7 +481,7 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
  * Полностью удалить локальную модель `/MODULES/Модели/Local/<modelId>` вместе с её весами `#weights` и узлом `$ai`.
  */
 export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}) {
-    const cleanId = String(modelId || '').replace(/^\/?MODELS\/Local\//i, '').replace(/[<>:"/\\|?*]/g, '').trim();
+    const cleanId = String(modelId || '').split(/[\\/]/).filter(Boolean).pop()?.replace(/[<>:"/\\|?*]/g, '').trim() || '';
     if (!cleanId || cleanId.startsWith('$') || cleanId.startsWith('.'))
         throw new Error('Некорректное имя удаляемой модели: ' + modelId);
     const targetDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', cleanId);

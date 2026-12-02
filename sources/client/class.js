@@ -12,7 +12,7 @@ export class $class extends $folder{
             icon:{
                 get(){
                     if (this.type === '$module')
-                        return 'odant:module';
+                        return this.DATA?.icon || 'odant:module';
                     if (this.type === '$domain' && this.id === 'MODULES')
                         return 'odant:folder';
                     if (this.type === '$structure')

@@ -3,6 +3,7 @@ export default {
   icon: 'communication:phonelink-ring',
   order: 60,
   group: 'infra',
+  allowSave: true,
   component: {
     imports: 'oda//icon, oda//button',
     template: /*html*/`
@@ -228,9 +229,8 @@ export default {
                     </label>
                 </div>
 
-                <div class="row" style="justify-content: flex-end; gap: 8px;">
-                    <oda-button ~if="effectiveBot" icon="communication:chat" label="Проверить общую рассылку подразделения" @tap="testDelivery('department')"></oda-button>
-                    <oda-button icon="icons:save" label="Сохранить настройки точки" @tap="saveConfig()"></oda-button>
+                <div class="row" style="justify-content: flex-end; gap: 8px;" ~if="effectiveBot">
+                    <oda-button icon="communication:chat" label="Проверить общую рассылку подразделения" @tap="testDelivery('department')"></oda-button>
                 </div>
             </div>
 
@@ -283,6 +283,9 @@ export default {
             </div>
         </div>
     `,
+    $form: null,
+    allowSave: true,
+    _savedSnap: '',
     pointLabel: '',
     ownBot: null,
     effectiveBot: null,
@@ -301,6 +304,36 @@ export default {
     linkCodeInfo: null,
     notice: '',
     error: '',
+    _currentSnap() {
+      return JSON.stringify({
+        k: this.draftBotKind || 'telegram',
+        l: this.draftBotLabel || '',
+        t: this.draftBotToken || '',
+        u: this.draftBotUsername || '',
+        g: this.draftGroupChatId || '',
+        gt: this.draftGroupTitle || '',
+        b: Boolean(this.draftBroadcastToMembers),
+      });
+    },
+    get isChanged() {
+      if (!this._savedSnap) return false;
+      return this._currentSnap() !== this._savedSnap;
+    },
+    isDirty() {
+      return this.isChanged;
+    },
+    _notifyForm() {
+      this.$form?.syncFromView?.(this);
+    },
+    $observers: {
+      _draftChanged(draftBotKind, draftBotLabel, draftBotToken, draftBotUsername, draftGroupChatId, draftGroupTitle, draftBroadcastToMembers) {
+        void draftBotKind; void draftBotLabel; void draftBotToken; void draftBotUsername; void draftGroupChatId; void draftGroupTitle; void draftBroadcastToMembers;
+        this._notifyForm();
+      }
+    },
+    async save() {
+      return await this.saveConfig();
+    },
     async attached() {
       await this.reload();
     },
@@ -325,6 +358,8 @@ export default {
       this.draftGroupChatId = st.groupChatId || '';
       this.draftGroupTitle = st.groupTitle || '';
       this.draftBroadcastToMembers = st.broadcastToMembers !== false;
+      this._savedSnap = this._currentSnap();
+      this._notifyForm();
     },
     async loadUsers() {
       try {

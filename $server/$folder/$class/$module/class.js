@@ -13,6 +13,7 @@ export default {
     icon: 'odant:module',
     form: 'system',
     mainTreeChildren: [],
+    allowTypes: '$domain $module $catalog $struct $operation $register',
 
     ACCESS: {
         mentions_catalog: 'read',

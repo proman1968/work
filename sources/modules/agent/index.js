@@ -149,12 +149,25 @@ function restrictCall(tool, methods) {
     };
 }
 
+const MODELS_ROOT = '/' + DEFAULT_MODEL.split('/').filter(Boolean).slice(0, 2).join('/');
+
+/** Преобразовать прежний путь модели в актуальный. */
+export function remapModelPath(modelPath) {
+    const raw = String(modelPath || '').trim().replace(/\\/g, '/');
+    if (!raw)
+        return '';
+    const norm = raw.startsWith('/') ? raw : '/' + raw;
+    if (/^\/MODELS(?:\/|$)/i.test(norm))
+        return MODELS_ROOT + norm.slice('/MODELS'.length);
+    return raw;
+}
+
 /** Модель WORK → адаптер llm для цикла.
  * @param {string} modelPath
  * @returns {Promise<LLM>}
  */
 export async function llmFor(modelPath) {
-    const path = String(modelPath || '').trim();
+    const path = remapModelPath(modelPath);
     if (!path)
         throw new Error('модель не задана (ai/config.js model или выбор в задаче)');
     const item = await WORK.get_item(path);
@@ -176,7 +189,7 @@ export async function llmFor(modelPath) {
         contextTokens: Number(item.maxTokens) || 32000,
         vision: caps.includes('vision'),
         fork: caps.includes('fork') || item.protocol === 'halogen',
-        // 9.2: тарифы модели ($ за миллион токенов) — карточка MODELS pricing: { input, output }
+        // 9.2: тарифы модели ($ за миллион токенов) — карточка модели pricing: { input, output }
         pricing: item.pricing && typeof item.pricing === 'object' ? item.pricing : null,
         stream({ messages, tools, signal, effort, halogenKeep, halogenFrom, continueFinalMessage }) {
             /** @type {{ messages: any, temperature?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean }} */
@@ -338,7 +351,7 @@ const ENV_GUIDE = `# Среда WORK
 - Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (рабочие места в #security.ROLES и LINKS), escalate.
 - Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, import_objects, create_office_file, export_presentation, render_doc.
 - Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), task (субагент с effort), agent_start/status/message/stop, schema → call (прочие методы).
-- Ссылки в ответах — только фактическими WORK-путями из результатов (в т.ч. .task/). Код/настройки системы ($server, sources, oda, MODELS, SERVICES, *.js) меняй только с объяснением и подтверждением.
+- Ссылки в ответах — только фактическими WORK-путями из результатов (в т.ч. .task/). Код/настройки системы ($server, sources, oda, MODULES, *.js) меняй только с объяснением и подтверждением.
 # Внешние сервисы (аккаунты пользователя)
 - API сервисов: connections → http_request (GET сразу, изменения с подтверждением в reason); нет подключения — connect_service (пароли и токены в чате не проси).
 - Сайты без API: только в песочнице (browser_*) или Chrome пользователя (chrome_*) по явной просьбе; для паролей/2FA/капч — chrome_handoff; иначе open_page.
@@ -588,10 +601,13 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             return [stable, volatile].filter(Boolean).join('\n\n');
         },
         async defaultModel() {
-            const candidate = config.model || DEFAULT_MODEL;
+            const candidate = remapModelPath(config.model || DEFAULT_MODEL);
             const item = await WORK.get_item(candidate).catch(() => null);
-            if (item)
-                return candidate;
+            if (item) {
+                await item.init?.catch?.(() => {});
+                if (typeof item.streamChat === 'function')
+                    return candidate;
+            }
             return (await findFirstAvailableChatModel()) || candidate;
         },
         /** Память изменена инструментом memory — пересобрать блок на следующем ходе. */
@@ -650,10 +666,7 @@ async function placeBlock(place, session, location, contextPath) {
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник подразделения «${label}»${orgName ? ` (организация «${orgName}»)` : ''}, путь ${place.path}. Отвечай и действуй от первого лица этого подразделения.`);
         }
         else if (pt === '$project') {
-            lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник организации «${label}» (${place.path}). Отвечай и действуй от первого лица этой организации.`);
-        }
-        else if (pt === '$project') {
-            lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник проекта «${label}» (${place.path}). Отвечай и действуй от первого лица этого проекта.`);
+            lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник проекта/организации «${label}» (${place.path}). Отвечай и действуй от первого лица этого проекта.`);
         }
         else if (pt === '$server') {
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник системы WORK (корневой узел /). Отвечай и действуй от первого лица системы WORK.`);

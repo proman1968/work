@@ -67,6 +67,7 @@ export default {
   icon: 'bootstrap:robot',
   order: 70,
   group: 'infra',
+  allowSave: true,
   component: {
     imports: 'oda//icon, oda//button',
     template: /* html */`
@@ -222,9 +223,8 @@ export default {
                         {{showInherited ? 'Скрыть унаследованную' : 'Унаследованная (' + inheritedLayers.length + ')'}}
                     </button>
                     <span ~if="!inheritedLayers.length"></span>
-                    <div class="row">
-                        <span ~if="systemStatus" class="muted">{{systemStatus}}</span>
-                        <oda-button icon="icons:save" info-invert @tap="saveSystemPrompt()">Сохранить</oda-button>
+                    <div class="row" ~if="systemStatus">
+                        <span class="muted">{{systemStatus}}</span>
                     </div>
                 </div>
                 <div ~if="showInherited && inheritedLayers.length" class="inherited-box">
@@ -452,9 +452,37 @@ export default {
       autoReply: true,
       quietDigest: true
     },
+    $form: null,
+    allowSave: true,
+    _savedSystemSnap: '',
     systemText: '',
     systemReplace: false,
     systemStatus: '',
+    _currentSystemSnap() {
+      return JSON.stringify({
+        text: String(this.systemText || ''),
+        replace: Boolean(this.systemReplace),
+      });
+    },
+    get isChanged() {
+      if (!this._savedSystemSnap) return false;
+      return this._currentSystemSnap() !== this._savedSystemSnap;
+    },
+    isDirty() {
+      return this.isChanged;
+    },
+    _notifyForm() {
+      this.$form?.syncFromView?.(this);
+    },
+    $observers: {
+      _sysChanged(systemText, systemReplace) {
+        void systemText; void systemReplace;
+        this._notifyForm();
+      }
+    },
+    async save() {
+      return await this.saveSystemPrompt();
+    },
     inheritedLayers: [],
     showInherited: false,
     flatClassOptions: [],
@@ -514,6 +542,8 @@ export default {
           this.systemReplace = Boolean(sysRes.replace);
           this.inheritedLayers = Array.isArray(sysRes.inherited) ? sysRes.inherited : [];
         }
+        this._savedSystemSnap = this._currentSystemSnap();
+        this._notifyForm();
         const opts = [];
         const walkCls = nodes => {
           for (const n of Array.isArray(nodes) ? nodes : []) {
@@ -555,7 +585,9 @@ export default {
           text: this.systemText,
           replace: Boolean(this.systemReplace)
         }));
+        this._savedSystemSnap = this._currentSystemSnap();
         this.systemStatus = 'Сохранено';
+        this._notifyForm();
       } catch (e) {
         this.systemStatus = '';
         this.error = String(e?.message || e);

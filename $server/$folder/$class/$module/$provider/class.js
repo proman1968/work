@@ -9,6 +9,7 @@ export default {
     label: 'Провайдер ИИ',
     form: 'system',
     mainTreeChildren: ['$ai'],
+    allowTypes: '$ai',
     METADATA: {
         STATIC: [{
             id: 'protocol',

@@ -95,7 +95,7 @@ async function runCase(c, imports) {
     const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-eval-'));
     const prev = process.cwd();
     await copyTree(path.join(ROOT, '$server'), path.join(tmp, '$server'));
-    await copyTree(path.join(ROOT, 'MODELS'), path.join(tmp, 'MODELS'));
+    await copyTree(path.join(ROOT, 'MODULES'), path.join(tmp, 'MODULES'));
     for (const [rel, content] of Object.entries(c.files || {}))
         write(tmp, rel, content);
     process.chdir(tmp);

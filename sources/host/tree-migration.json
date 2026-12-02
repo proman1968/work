@@ -1,0 +1,85 @@
+{
+  "moduleGroupMap": {
+    "DuckDuckGo": "Поиск",
+    "SearXNG": "Поиск",
+    "Yandex": "Поиск",
+    "CBR": "Данные",
+    "DaData": "Данные",
+    "Geo": "Данные",
+    "KLADR": "Данные",
+    "RuCalendar": "Данные",
+    "Weather": "Данные",
+    "1C": "Коннекторы",
+    "2GIS": "Коннекторы",
+    "Bitrix24": "Коннекторы",
+    "Telegram": "Коннекторы",
+    "YandexDisk": "Коннекторы",
+    "Ozon": "Маркетплейсы",
+    "Wildberries": "Маркетплейсы",
+    "YandexMarket": "Маркетплейсы",
+    "Register": "Учёт и процессы",
+    "Process": "Учёт и процессы"
+  },
+  "standardGroups": [
+    "Модели",
+    "Поиск",
+    "Данные",
+    "Коннекторы",
+    "Маркетплейсы",
+    "Учёт и процессы",
+    "MCP"
+  ],
+  "roots": {
+    "models": "MODELS",
+    "modules": "MODULES",
+    "orgs": "ORGANIZATIONS",
+    "projects": "PROJECTS",
+    "users": "USERS",
+    "server": "$server"
+  },
+  "groups": {
+    "models": "Модели",
+    "marketplacesOld": "Marketplaces",
+    "marketplacesNew": "Маркетплейсы",
+    "mcp": "MCP",
+    "local": "Local",
+    "halogen": "Halogen"
+  },
+  "types": {
+    "folder": "$folder",
+    "class": "$class",
+    "domain": "$domain",
+    "structure": "$structure",
+    "organization": "$organization",
+    "project": "$project",
+    "module": "$module",
+    "provider": "$provider",
+    "mcp": "$mcp",
+    "ai": "$ai"
+  },
+  "runtimeSubdirs": [
+    "#runtime",
+    "#adapters",
+    "#datasets",
+    "#cache",
+    "#tmp",
+    "#weights",
+    "#downloads"
+  ],
+  "obsoleteTypizerDirs": [
+    "$server/$folder/$class/$domain/$folder",
+    "$server/$folder/$class/$module/$folder",
+    "$server/$folder/$class/$structure/$folder",
+    "$server/$folder/$class/$structure/$server/$folder",
+    "$server/$folder/$class/$structure/$project/$folder/$class/$structure",
+    "$server/$folder/$class/$structure/$project/$folder/$class/$domain",
+    "$server/$folder/$class/$structure/$project/$folder/$class/$data",
+    "$server/$folder/$class/$users/$folder",
+    "$server/$folder/$class/$data/$catalog/$folder",
+    "$server/$folder/$class/$data/$catalog/$virtual/$folder",
+    "$server/$folder/$class/$data/$register/$folder",
+    "$server/$folder/$class/$data/$register/$account/$folder",
+    "$server/$folder/$class/$data/$operation/$folder",
+    "$server/$folder/$class/$data/$struct/$folder"
+  ]
+}

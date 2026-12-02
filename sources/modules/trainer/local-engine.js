@@ -16,7 +16,7 @@ import { classesOfType } from '../../data/classes.js';
 import { classSchema } from '../../data/schema.js';
 import { trialBalance } from '../../data/reports.js';
 import { ensureHalogenBackendRunning, recordHalogenSessionHandle, stopHalogenBackend } from './halogen.js';
-import { inspectWeightsDirectorySync } from './paths.js';
+import { inspectWeightsDirectorySync, modelWeightsDir } from './paths.js';
 import { loadTrainerNetworkSettings, createNetworkFetch } from './downloader.js';
 
 const money = v => Number(v || 0).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -92,16 +92,22 @@ export function releaseLocalEngineMemory() {
 
 function resolveWeightsDir(ai, rootDir = process.cwd()) {
     const modelId = String(ai?.id || ai?.label || ai?.model || 'Local-Model').split('/').pop();
-    const weightsRel = ai?.weightsDir || ai?.DATA?.weightsDir || `MODELS/Local/${modelId}/$ai/#weights`;
-    const primary = path.resolve(rootDir, weightsRel);
+    const primary = ai?.weightsDir || ai?.DATA?.weightsDir
+        ? path.resolve(rootDir, ai.weightsDir || ai.DATA.weightsDir)
+        : modelWeightsDir(rootDir, modelId, 'Local');
     if (fs.existsSync(primary))
         return primary;
-    const canonical = path.resolve(rootDir, `MODELS/Local/${modelId}/$ai/#weights`);
+    const canonical = modelWeightsDir(rootDir, modelId, 'Local');
     if (fs.existsSync(canonical))
         return canonical;
-    const legacy = path.resolve(rootDir, `MODELS/Local/${modelId}/#weights`);
-    if (fs.existsSync(legacy))
-        return legacy;
+    for (const rel of [
+        path.join(path.dirname(path.dirname(canonical)), '#weights'),
+        `MODELS/Local/${modelId}/#weights`,
+    ]) {
+        const candidate = path.resolve(rootDir, rel);
+        if (fs.existsSync(candidate))
+            return candidate;
+    }
     return primary;
 }
 
@@ -147,8 +153,8 @@ function runtimeVenvPython(rootDir = process.cwd()) {
 
 function venvPythonCandidates(rootDir = process.cwd()) {
     const rel = os.platform() === 'win32'
-        ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe']
-        : ['.venv/bin/python', 'venv/bin/python', 'MODELS/Local/.venv/bin/python'];
+        ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODULES/Модели/Local/.venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe']
+        : ['.venv/bin/python', 'venv/bin/python', 'MODULES/Модели/Local/.venv/bin/python', 'MODELS/Local/.venv/bin/python'];
     return [runtimeVenvPython(rootDir), ...rel.map(r => path.resolve(rootDir, r))];
 }
 
@@ -418,7 +424,7 @@ export function packagesForModality(modality = 'llm', weightsDir = '') {
 function makePythonMissingError(detail = '') {
     const isOffline = /fetch failed|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|network|Не удалось скачать uv/i.test(String(detail || ''));
     const msg = isOffline
-        ? 'Не удалось автоматически подготовить среду Python: нет доступа к сети для первичной загрузки изолированного рантайма (MODELS/Local/$provider/#runtime/). Подключите интернет один раз или перенесите готовую папку #runtime с другой машины.'
+        ? 'Не удалось автоматически подготовить среду Python: нет доступа к сети для первичной загрузки изолированного рантайма (MODULES/Модели/Local/$provider/#runtime/). Подключите интернет один раз или перенесите готовую папку #runtime с другой машины.'
         : ('Не удалось автоматически подготовить среду Python' + (detail ? `: ${detail}` : '.'));
     const err = new Error(msg);
     err.pythonMissing = true;
@@ -1608,7 +1614,7 @@ export async function installLocalPythonDeps(packages = [], { rootDir = process.
     const rawErr = (res.err || res.out || `Установка завершилась с кодом ${res.code}`).trim();
     const isOffline = /Failed to fetch|Temporary failure|ConnectionError|ConnectTimeout|ENOTFOUND|network/i.test(rawErr);
     const finalErr = isOffline
-        ? `Нет доступа к сети для автоматической установки пакетов (${clean.join(', ')}). Подключите интернет один раз или перенесите готовую папку MODELS/Local/$provider/#runtime/.`
+        ? `Нет доступа к сети для автоматической установки пакетов (${clean.join(', ')}). Подключите интернет один раз или перенесите готовую папку MODULES/Модели/Local/$provider/#runtime/.`
         : rawErr;
     _pythonProvisionState = { active: false, stage: '', packages: [], startedAt: 0, lastError: finalErr };
     return { ok: false, packages: clean, error: finalErr };

@@ -440,7 +440,7 @@ export function exportDistroToFolderSync(rootDir, targetDir, opts = {}) {
     }
 
     // Создаём пустые папки-контейнеры для быстрого старта
-    for (const emptyDir of ['ORGANIZATIONS', 'PROJECTS', 'USERS', 'NODES', 'MODELS/Local', '#system']) {
+    for (const emptyDir of ['PROJECTS', 'USERS', 'NODES', 'MODULES/Модели/Local', '#system']) {
         fs.mkdirSync(path.join(absTarget, emptyDir), { recursive: true });
     }
 

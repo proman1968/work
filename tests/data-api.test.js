@@ -42,39 +42,22 @@ before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-data-api-'));
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
-    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$domain', '$server/$folder/$class/$module', '$server/$folder/$class/$structure'])
+    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
     for (const rel of [
-        '$server/$folder/$class/$domain/$folder/$class/$domain/class.js',
-        '$server/$folder/$class/$module/$folder/$class/$domain/class.js',
-        '$server/$folder/$class/$module/$folder/$class/$module/class.js',
-        '$server/$folder/$class/$structure/$folder/$class/$structure/class.js',
+        '$server/$folder/$class/$domain/class.js',
+        '$server/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$structure/class.js',
         '$server/$folder/$class/$structure/$server/class.js',
-        '$server/$folder/$class/$structure/$server/$folder/$class/$domain/class.js',
         '$server/$folder/$class/$structure/$project/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$structure/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$structure/$project/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$domain/class.js',
         '$server/$folder/$class/$structure/$project/$folder/$class/$module/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$data/$catalog/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$data/$struct/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$data/$operation/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$data/$register/class.js',
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$catalog/class.js',
-        '$server/$folder/$class/$data/$catalog/$folder/$class/$data/$catalog/class.js',
-        '$server/$folder/$class/$data/$catalog/$folder/$class/$data/$catalog/$virtual/class.js',
         '$server/$folder/$class/$data/$catalog/$virtual/class.js',
-        '$server/$folder/$class/$data/$catalog/$virtual/$folder/$class/$data/$catalog/$virtual/class.js',
         '$server/$folder/$class/$data/$operation/class.js',
-        '$server/$folder/$class/$data/$operation/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/$data/$register/class.js',
-        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/class.js',
-        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/$account/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',
-        '$server/$folder/$class/$data/$register/$account/$folder/$class/$data/$register/$account/class.js',
         '$server/$folder/$class/$data/$struct/class.js',
-        '$server/$folder/$class/$data/$struct/$folder/$class/$data/$struct/class.js',
     ])
         copy(rel);
     for (const [uid, label] of [[ADMIN, 'Админ'], [USER1, 'Продавец'], [NOBODY, 'Чужой']])
@@ -296,8 +279,6 @@ describe('методы учётного ядра у классов', () => {
     });
 
     it('изоляция БД организаций ($project) в /PROJECTS и наследование по Ancestor', async () => {
-        for (const p of ['$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$project'])
-            write(p + '/class.js', 'export default {}');
         cls('PROJECTS', '$domain', `{ label: 'Организации', ${SEC} }`);
         for (const [org, label] of [['ORG_A', 'А'], ['ORG_B', 'Б']]) {
             cls(`PROJECTS/${org}`, '$project', `{ label: 'Организация ${label}', ${SEC} }`);

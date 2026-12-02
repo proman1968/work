@@ -906,6 +906,25 @@ async function restartHalogenEngine(settings = null, params = {}) {
     });
 }
 
+const DEFAULT_PROJECT_PATH = '/PROJECTS/Маслоторг';
+
+function resolveDefaultProjectBasePath(rootDir = process.cwd()) {
+    const rootFolder = DEFAULT_PROJECT_PATH.split('/').filter(Boolean)[0];
+    const projectsDir = path.join(rootDir, rootFolder);
+    try {
+        if (fs.existsSync(projectsDir)) {
+            const dirs = fs.readdirSync(projectsDir, { withFileTypes: true })
+                .filter(d => d.isDirectory() && !d.name.startsWith('$') && !d.name.startsWith('#'))
+                .map(d => d.name)
+                .sort((a, b) => a.localeCompare(b, 'ru'));
+            if (dirs.length)
+                return `/${rootFolder}/${dirs[0]}`;
+        }
+    }
+    catch { /* ignore */ }
+    return DEFAULT_PROJECT_PATH;
+}
+
 export const TRAINER_METHODS = Object.freeze({
     trainer_status: {
         level: 'read',
@@ -991,7 +1010,7 @@ export const TRAINER_METHODS = Object.freeze({
             const d = this?.DATA || {};
             const itemPath = String(this?.path || this?.short || '');
             const parsedAi = parseAiNodePath(itemPath);
-            const providerId = parsedAi?.providerId || 'Модели';
+            const providerId = parsedAi?.providerId || 'Local';
             const isLocal = providerId === 'Local' || d.protocol === 'local' || d.protocol === 'halogen';
             if (isLocal) {
                 // Миграция раскладки не должна ломать карточку модели (занятые файлы, EBUSY на Windows).
@@ -1224,7 +1243,7 @@ export const TRAINER_METHODS = Object.freeze({
         fn: async function (p = {}) {
             await this?.init;
             const modelId = p.modelId || p.id || this?.id || '';
-            const cleanId = String(modelId).replace(/^\/?MODELS\/Local\//i, '').replace(/[<>:"/\\|?*]/g, '').trim();
+            const cleanId = String(modelId).split(/[\\/]/).filter(Boolean).pop()?.replace(/[<>:"/\\|?*]/g, '').trim() || '';
             if (!cleanId)
                 throw new Error('Не указана модель');
             const wDir = modelWeightsDir(process.cwd(), cleanId, 'Local');
@@ -1655,7 +1674,7 @@ export const TRAINER_METHODS = Object.freeze({
             return buildWorkDataset({
                 name: p.name || 'work-sft-dataset',
                 sources,
-                basePath: p.basePath || '/PROJECTS/Маслоторг',
+                basePath: p.basePath || resolveDefaultProjectBasePath(),
             });
         },
     },
@@ -1668,11 +1687,12 @@ export const TRAINER_METHODS = Object.freeze({
     trainer_start: {
         level: 'admin',
         fn: async function (p = {}) {
+            const basePath = p.basePath || resolveDefaultProjectBasePath();
             const job = await startTrainingJob({
-                adapterName: p.adapterName || 'Маслоторг-Ассистент-LoRA',
+                adapterName: p.adapterName || `${basePath.split('/').pop() || 'work'}-Ассистент-LoRA`,
                 baseModel: p.baseModel || '',
                 datasetName: p.datasetName || 'work-sft-dataset',
-                basePath: p.basePath || '/PROJECTS/Маслоторг',
+                basePath,
                 mode: p.mode || 'sft',
                 loraR: p.loraR ?? 0,
                 loraAlpha: p.loraAlpha ?? 0,

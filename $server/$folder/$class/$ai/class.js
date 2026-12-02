@@ -28,6 +28,7 @@ export default {
     icon: 'carbon:machine-learning-model',
     form: 'system',
     mainTreeChildren: [],
+    allowTypes: '',
     /** карточка модели для клиента: попадает в info, читается баром и usage-панелью */
     $public: {
         maxTokens: 4096,   // лимит контекста (usage / info)

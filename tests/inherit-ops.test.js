@@ -45,9 +45,7 @@ before(async () => {
     for (const rel of [
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$operation/class.js',
-        '$server/$folder/$class/$data/$operation/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/$data/$register/class.js',
-        '$server/$folder/$class/$data/$register/$folder/$class/$data/$register/$account/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',
     ])
         write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
@@ -129,10 +127,10 @@ describe('дерево операций', () => {
         for (const rel of [
             '$server/$folder/$class/$structure/class.js',
             '$server/$folder/$class/$structure/$project/class.js',
-            '$server/$folder/$class/$structure/$project/$folder/$class/$data/$operation/class.js',
         ]) {
             write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
         }
+        write('$server/$folder/$class/$structure/$project/$folder/$class/$data/$operation/class.js', `export default {}`);
         write('$server/$folder/$class/$data/$operation/class.js', `export default { sysTag: 'from_server', order: '1_server' }`);
         write('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
         write('PROJECTS/OrgX/$project/class.js', `export default { label: 'Орг X', ${SEC(USER1)} }`);

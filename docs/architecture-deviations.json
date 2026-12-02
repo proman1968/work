@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 876,
+      "total": 872,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -149,7 +149,7 @@
           "$server": 1
         },
         "sources/modules/agent/index.js": {
-          "$project": 2,
+          "$project": 1,
           "$server": 5,
           "$structure": 1,
           "$user": 1,
@@ -343,7 +343,7 @@
           "$ai": 4
         },
         "sources/modules/trainer/local-engine.js": {
-          "$ai": 7,
+          "$ai": 5,
           "$project": 1,
           "$provider": 3,
           "$structure": 1
@@ -490,7 +490,7 @@
           "$mcp": 5,
           "$method": 3,
           "$method (идентификатор)": 2,
-          "$module": 7,
+          "$module": 6,
           "$node": 2,
           "$operation": 1,
           "$project": 4,
@@ -562,7 +562,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 379,
+      "total": 376,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -791,7 +791,7 @@
         },
         "sources/modules/trainer/dataset.js": {
           "/MODULES": 1,
-          "/PROJECTS": 5
+          "/PROJECTS": 3
         },
         "sources/modules/trainer/halogen.js": {
           "/MODULES": 16
@@ -801,7 +801,7 @@
         },
         "sources/modules/trainer/index.js": {
           "/MODULES": 21,
-          "/PROJECTS": 3
+          "/PROJECTS": 2
         },
         "sources/modules/trainer/local-engine.js": {
           "/MODULES": 5,
@@ -1194,7 +1194,7 @@
     "9": {
       "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
       "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
-      "total": 117,
+      "total": 107,
       "files": {
         "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "устаревш": 1
@@ -1231,8 +1231,8 @@
           "устаревш": 1
         },
         "sources/host/auto-updater.js": {
-          "legacy": 17,
-          "устаревш": 3
+          "legacy": 11,
+          "устаревш": 2
         },
         "sources/host/http-server.js": {
           "legacy": 1
@@ -1261,9 +1261,6 @@
         },
         "sources/modules/trainer/index.js": {
           "устаревш": 1
-        },
-        "sources/modules/trainer/local-engine.js": {
-          "legacy": 3
         },
         "sources/modules/trainer/paths.js": {
           "legacy": 19

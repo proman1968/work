@@ -48,6 +48,8 @@ function filterMainTreeItems(items, parent) {
     }
     if (isModulesContainer(parent))
         return items.filter(f => f && (f.type === '$folder' || f.type === '$module' || f.type === '$provider' || f.type === '$mcp'));
+    if (parent.type === '$folder')
+        return items;
     if (isRootSectionNode(parent))
         return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
     if (isMainTreeLeaf(parent))
@@ -639,6 +641,10 @@ ODA({is: 'oda-tree-node',
                 height: 52px;
                 min-height: 52px;
             }
+            .node.medium-icon-node {
+                height: 38px;
+                min-height: 38px;
+            }
             .node.structure-only-node {
                 height: 36px;
                 min-height: 36px;
@@ -709,7 +715,7 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'structure-only-node': isDepartmentNode}" :style="nodeStickyStyle" :category="isCategory"  @tap="isCategory?$pdp.focusedItem=$pdp.focusedItem:$pdp.focusedItem = $item" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'structure-only-node': isDepartmentNode}" :style="nodeStickyStyle" :category="isCategory"  @tap="isCategory?$pdp.focusedItem=$pdp.focusedItem:$pdp.focusedItem = $item" @dragstart>
             <oda-icon ~if="hideRoots<1" ~show="showExpander" :disabled="!expanderIcon" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
@@ -815,12 +821,17 @@ ODA({is: 'oda-tree-node',
         const isNetServer = t === '$node' && it.id !== 'NODES';
         return it instanceof CORE.$user || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
     },
+    get isMediumIconNode() {
+        return this.isModule;
+    },
     get isDepartmentNode() {
         return false;
     },
     get rowHeight() {
         if (this.isLargeIconNode)
             return 52;
+        if (this.isMediumIconNode)
+            return 38;
         if (this.isDepartmentNode)
             return 36;
         return 30;

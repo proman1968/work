@@ -95,24 +95,30 @@ ODA({
     return this.$item?.short;
   },
   async _hydrateModel() {
-    const userModel = getUserPreferredModel();
-    if (userModel && this.model !== userModel) this.model = userModel;
-    if (!this.model) {
-      try {
-        const children = await WORK.children;
-        const aiRoot = children?.find(el => el.type === '$ai');
-        if (!aiRoot) return;
-        const tree = await aiRoot.info({
-          deep: -1
-        });
-        const leaf = await firstChatLeaf(tree);
-        const path = leaf?.path;
-        if (path) {
-          this.model = path;
-          setUserPreferredModel(path);
-        }
-      } catch {}
+    let userModel = getUserPreferredModel();
+    if (userModel && typeof WORK?.get_item === 'function') {
+      const existing = await WORK.get_item(userModel).catch(() => null);
+      if (!existing || existing.type !== '$ai' || !isChatModel(existing)) {
+        userModel = '';
+      }
     }
+    if (userModel) {
+      if (this.model !== userModel) this.model = userModel;
+      return;
+    }
+    this.model = '';
+    try {
+      const modelsPath = '/' + ['MODULES', 'Модели'].join('/');
+      const modelsRoot = await WORK.get_item(modelsPath).catch(() => null);
+      if (!modelsRoot) return;
+      const tree = await modelsRoot.info({ deep: -1 });
+      const leaf = await firstChatLeaf(tree);
+      const path = leaf?.path;
+      if (path) {
+        this.model = path;
+        setUserPreferredModel(path);
+      }
+    } catch {}
   },
   get formChat() {
     return this;

@@ -201,17 +201,17 @@ export default {
 
             <div class="field">
                 <label>{{state.keyLabel || 'API-ключ'}} <span ~if="state.hasKey" style="color:#16a34a;font-weight:700;">(сохранён: {{state.maskedKey}})</span></label>
-                <input type="password" :value="apiKeyInput" :placeholder="state.hasKey ? 'Оставьте пустым, чтобы не менять (' + state.maskedKey + ')' : state.keyPlaceholder" @input="apiKeyInput = $this.value">
+                <input type="password" :value="apiKeyInput" :placeholder="state.hasKey ? 'Оставьте пустым, чтобы не менять (' + state.maskedKey + ')' : state.keyPlaceholder" @input="apiKeyInput = $this.value; _notifyForm()">
             </div>
 
             <div class="field" ~if="state.needsFolderId">
                 <label>ID каталога Yandex Cloud (Folder ID)</label>
-                <input :value="folderIdInput" :placeholder="state.folderPlaceholder || 'b1g...'" @input="folderIdInput = $this.value">
+                <input :value="folderIdInput" :placeholder="state.folderPlaceholder || 'b1g...'" @input="folderIdInput = $this.value; _notifyForm()">
             </div>
 
             <div class="field" ~if="state.protocol === 'gigachat'">
                 <label>Scope (версия API GigaChat)</label>
-                <select @change="scopeInput = $this.value">
+                <select @change="scopeInput = $this.value; _notifyForm()">
                     <option value="GIGACHAT_API_PERS" :selected="scopeInput === 'GIGACHAT_API_PERS'">GIGACHAT_API_PERS (Физлица)</option>
                     <option value="GIGACHAT_API_B2B" :selected="scopeInput === 'GIGACHAT_API_B2B'">GIGACHAT_API_B2B (ИП / Юрлица по пакетам)</option>
                     <option value="GIGACHAT_API_CORP" :selected="scopeInput === 'GIGACHAT_API_CORP'">GIGACHAT_API_CORP (Корпоративный pay-as-you-go)</option>
@@ -220,12 +220,12 @@ export default {
 
             <div class="field">
                 <label>Адрес API (Base URL)</label>
-                <input :value="baseUrlInput" @input="baseUrlInput = $this.value">
+                <input :value="baseUrlInput" @input="baseUrlInput = $this.value; _notifyForm()">
             </div>
 
             <div class="field">
                 <label>Протокол</label>
-                <select @change="protocolInput = $this.value">
+                <select @change="protocolInput = $this.value; _notifyForm()">
                     <option value="openai" :selected="protocolInput === 'openai'">OpenAI-совместимый (openai)</option>
                     <option value="gigachat" :selected="protocolInput === 'gigachat'">Сбер GigaChat (gigachat)</option>
                     <option value="yandex" :selected="protocolInput === 'yandex'">Яндекс Cloud AI / Алиса (yandex)</option>
@@ -235,7 +235,6 @@ export default {
             </div>
 
             <div class="toolbar" style="margin-top:4px;">
-                <button type="button" class="btn primary" @tap="saveConfig()">Сохранить ключ и настройки</button>
                 <button type="button" class="btn" ~if="state.hasKey" @tap="clearKey()">Очистить ключ</button>
                 <button type="button" class="btn" @tap="fetchRemoteModels()">Проверить API / Загрузить модели</button>
             </div>
@@ -293,17 +292,42 @@ export default {
         if (n) this.reload();
       }
     },
+    $form: null,
+    allowSave: true,
     state: null,
     apiKeyInput: '',
     folderIdInput: '',
     scopeInput: 'GIGACHAT_API_PERS',
     baseUrlInput: '',
     protocolInput: 'openai',
+    _savedSnap: '',
     customModelId: '',
     customModelLabel: '',
     remoteModels: [],
     notice: '',
     error: '',
+    _currentSnap() {
+      return JSON.stringify({
+        apiKey: String(this.apiKeyInput || '').trim(),
+        folderId: String(this.folderIdInput || ''),
+        scope: String(this.scopeInput || 'GIGACHAT_API_PERS'),
+        baseUrl: String(this.baseUrlInput || ''),
+        protocol: String(this.protocolInput || 'openai'),
+      });
+    },
+    get isChanged() {
+      if (!this.state) return false;
+      return this._currentSnap() !== this._savedSnap;
+    },
+    isDirty() {
+      return this.isChanged;
+    },
+    _notifyForm() {
+      this.$form?.syncFromView?.(this);
+    },
+    async save() {
+      return await this.saveConfig();
+    },
     get missingPresetModels() {
       const installed = new Set((this.state?.installedModels || []).map(m => m.model));
       return (this.state?.presetModels || []).filter(m => !installed.has(m.model));
@@ -320,6 +344,8 @@ export default {
         this.scopeInput = st?.scope || 'GIGACHAT_API_PERS';
         this.baseUrlInput = st?.baseUrl || '';
         this.protocolInput = st?.protocol || 'openai';
+        this._savedSnap = this._currentSnap();
+        this._notifyForm();
       } catch (e) {
         this.error = String(e?.message || e);
       }
@@ -354,7 +380,13 @@ export default {
         const res = await this.$item.fetch('provider_save_config', payload);
         this.apiKeyInput = '';
         this.state = res?.status || (await this.$item.fetch('provider_status'));
+        this.folderIdInput = this.state?.folderId || this.folderIdInput;
+        this.scopeInput = this.state?.scope || this.scopeInput;
+        this.baseUrlInput = this.state?.baseUrl || this.baseUrlInput;
+        this.protocolInput = this.state?.protocol || this.protocolInput;
+        this._savedSnap = this._currentSnap();
         this.notice = 'Настройки и ключ провайдера сохранены.';
+        this._notifyForm();
         this._refreshModelsTree();
       } catch (e) {
         this.error = String(e?.message || e);

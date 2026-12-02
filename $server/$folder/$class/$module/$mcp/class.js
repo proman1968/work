@@ -9,6 +9,7 @@ export default {
     icon: 'carbon:plug',
     form: 'system',
     mainTreeChildren: [],
+    allowTypes: '',
 
     ACCESS: {
         mcp_list_tools: 'read',

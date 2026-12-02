@@ -2,6 +2,7 @@ export default {
     icon: 'carbon:rocket',
     label: 'Проект',
     db: true,
+    allowTypes: '$structure $project $domain $module $catalog $struct $operation $register',
     METADATA: {
         STATIC: [
             { id: 'inn', label: 'ИНН', type: 'string' },

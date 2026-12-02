@@ -2,6 +2,7 @@ export default {
     isSystem: true,
     icon: './odant.png',
     mainTreeChildren: null,
+    allowTypes: '$domain',
     ACCESS: {
         distro_info: 'read',
         export_distro: 'read',

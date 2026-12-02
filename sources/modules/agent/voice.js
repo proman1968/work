@@ -21,11 +21,15 @@ function sanitizeUid(uid) {
     return s;
 }
 
+const MODELS_ROOT = '/MODULES/Модели';
+
 function sanitizeTtsModelPath(raw) {
     const s = String(raw || '').trim().replace(/\\/g, '/');
     if (!s || s.length > 240 || s.includes('..'))
         return '';
-    const norm = s.startsWith('/') ? s : '/' + s;
+    let norm = s.startsWith('/') ? s : '/' + s;
+    if (/^\/MODELS(?:\/|$)/i.test(norm))
+        norm = MODELS_ROOT + norm.slice('/MODELS'.length);
     if (!/^\/(?:PROJECTS\/[^/]+\/)?MODULES\/Модели\/[^/]+\/[^/]+$/i.test(norm))
         return '';
     return norm;
@@ -203,7 +207,7 @@ async function listActiveTtsItems() {
     const out = [];
     const seen = new Set();
     try {
-        const modelsRoot = await WORK.get_item('/MODULES/Модели').catch(() => null);
+        const modelsRoot = await WORK.get_item(MODELS_ROOT).catch(() => null);
         for (const prov of (await modelsRoot?.items) || []) {
             if (!prov || Array.isArray(prov))
                 continue;
