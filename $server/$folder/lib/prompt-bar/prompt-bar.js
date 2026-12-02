@@ -43,13 +43,26 @@ function userAiStorageKey(suffix = 'model') {
     return `work.user.ai:${uid}:${suffix}`;
 }
 
+function normalizeModelPath(modelPath) {
+    const s = String(modelPath || '').trim().replace(/\\/g, '/');
+    if (!s)
+        return '';
+    if (/^\/?MODELS(?:\/|$)/i.test(s)) {
+        const clean = s.startsWith('/') ? s : '/' + s;
+        const modelsBase = ['MODULES', 'Модели'].join('/');
+        return '/' + modelsBase + clean.slice('/MODELS'.length);
+    }
+    return s;
+}
+
 export function getUserPreferredModel() {
     if (typeof localStorage === 'undefined')
         return '';
     try {
-        const val = localStorage.getItem(userAiStorageKey('model'))
+        const raw = localStorage.getItem(userAiStorageKey('model'))
             || localStorage.getItem('work.user.ai:default:model')
             || '';
+        const val = normalizeModelPath(raw);
         if (val && /(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(val))
             return '';
         return val;
@@ -60,6 +73,7 @@ export function getUserPreferredModel() {
 }
 
 export function setUserPreferredModel(modelPath) {
+    modelPath = normalizeModelPath(modelPath);
     if (!modelPath || typeof localStorage === 'undefined')
         return;
     if (/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(modelPath))

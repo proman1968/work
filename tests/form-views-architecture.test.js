@@ -100,6 +100,39 @@ describe('архитектура form|view: единый class.js, дерево 
                 assert.equal(shortOnly._baseImportPath(), u.short + '/~/handlers/pages/form/system/profile', 'короткий путь /~/ дополняется контекстом $user');
             }
 
+            // 4в. _baseImportPath для $file (.task, .md) и обычных $folder не оставляет виртуальный сегмент /$folder/...,
+            // из-за которого WORK.get_item(.../~/class.js) возвращал undefined (400 Bad Request)
+            {
+                const { $handler } = await import('../sources/client/handler.js');
+                const taskHandler = new $handler({
+                    id: 'file',
+                    path: '/$server/task/2026-12-02/1796219927718.984EBB9AF0C1E430.task/$folder/$file/$task/handlers/pages/form/file',
+                });
+                assert.equal(
+                    taskHandler._baseImportPath(),
+                    '/~/task/2026-12-02/1796219927718.984EBB9AF0C1E430.task/~/handlers/pages/form/file',
+                    'для .task без $context используется short без /$folder/$file/$task'
+                );
+                taskHandler.$context = { short: '/~/task/2026-12-02/1796219927718.984EBB9AF0C1E430.task' };
+                assert.equal(
+                    taskHandler._baseImportPath(),
+                    '/~/task/2026-12-02/1796219927718.984EBB9AF0C1E430.task/~/handlers/pages/form/file',
+                    'для .task с $context путь не дублируется'
+                );
+
+                const mdItem = await WORK.get_item('/rules/admin.md');
+                const mdFormH = new $handler({ id: 'form', path: '/rules/admin.md/$folder/handlers/pages/form' });
+                assert.equal(mdFormH._baseImportPath(), '/rules/admin.md/~/handlers/pages/form', 'для файла .md используется short');
+                const mdLayers = await WORK.get_item(mdFormH._baseImportPath() + '/~/class.js');
+                assert.ok(Array.isArray(mdLayers) && mdLayers.length > 0, 'form для /rules/admin.md резолвится через _baseImportPath');
+                void mdItem;
+
+                const modGrpFormH = new $handler({ id: 'form', path: '/MODULES/Данные/$folder/handlers/pages/form' });
+                assert.equal(modGrpFormH._baseImportPath(), '/MODULES/Данные/~/handlers/pages/form', 'для обычной папки $folder используется short');
+                const grpLayers = await WORK.get_item(modGrpFormH._baseImportPath() + '/~/class.js');
+                assert.ok(Array.isArray(grpLayers) && grpLayers.length > 0, 'form для /MODULES/Данные резолвится через _baseImportPath');
+            }
+
             // 5. $data: objects с default: true и дочерним hidden object; у $virtual objects отключён, default — virtual
             const cat = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура');
             const catForm = await cat.handlers({ path: '//form', role: 'BOSS' });

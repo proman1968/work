@@ -871,9 +871,14 @@ ODA({
     async _hydrateModel() {
         try {
             const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
-            const userModel = localStorage.getItem(`work.user.ai:${uid}:model`)
+            const rawUserModel = localStorage.getItem(`work.user.ai:${uid}:model`)
                 || localStorage.getItem('work.user.ai:default:model')
                 || '';
+            const trimmed = rawUserModel.trim();
+            const modelsBase = ['MODULES', 'Модели'].join('/');
+            const userModel = /^\/?MODELS(?:\/|$)/i.test(trimmed)
+                ? '/' + modelsBase + (trimmed.startsWith('/') ? trimmed : '/' + trimmed).slice('/MODELS'.length)
+                : rawUserModel;
             if (userModel && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(userModel)) {
                 this.model = userModel;
                 return;

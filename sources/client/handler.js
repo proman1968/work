@@ -69,11 +69,23 @@ export class $handler extends $class{
         const p = String(item?.path || '');
         const s = String(item?.short || '');
         const ctxShort = String(item?.$context?.short || '').replace(/\/+$/, '');
-        if (ctxShort && ctxShort !== '/' && (s.startsWith('/~/') || p.startsWith('/~/')))
-            return ctxShort + (s.startsWith('/~/') ? s : p);
-        if (p && !p.startsWith('/~/'))
-            return p;
-        return s || p;
+        // Если short схлопнул ведущие $-слои в /~/handlers/... (например $user, $project, $mcp, $provider),
+        // восстанавливаем слой через контекст экземпляра или полный путь от /$server/$folder/... .
+        if (s.startsWith('/~/handlers/')) {
+            if (ctxShort && ctxShort !== '/')
+                return ctxShort + s;
+            if (p && !p.startsWith('/~/'))
+                return p;
+            return s;
+        }
+        // Для $file и обычных $folder (в т.ч. /$server/task/.../x.task/$folder/$file/$task/...)
+        // полный path содержит виртуальный сегмент /$folder/..., по которому get_item не проходит,
+        // а short (/~/task/.../~/handlers/... или /rules/admin.md/~/handlers/...) работает всегда.
+        if (s)
+            return s;
+        if (ctxShort && ctxShort !== '/' && p.startsWith('/~/handlers/'))
+            return ctxShort + p;
+        return p;
     }
     async import(path, is){
         path = this._baseImportPath(this) + '/~/' + (path || 'class.js');
