@@ -8,6 +8,9 @@ node_modules/
 /#system/settings.json
 /#system/os.json
 /#system/run.pid
+/#system/watchdog.pid
+/#system/work.stopped
+/#system/restart-request.json
 /#system/auto-update.json
 /#system/updates/
 /#system/license*.json
@@ -20,7 +23,7 @@ node_modules/
 
 # Local user profiles (runtime data)
 USERS/*/
-!USERS/$users/
+!USERS/$user/
 
 # Runtime data (keep structure, ignore volatile content)
 **/logs/
