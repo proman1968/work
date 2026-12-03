@@ -186,6 +186,13 @@ function isAllowedUpwardRead(normPath, tool, ctx) {
     return false;
 }
 
+function parentPathOf(normPath) {
+    const segs = String(normPath || '').split('/').filter(Boolean);
+    return segs.length > 1 ? '/' + segs.slice(0, -1).join('/') : '/';
+}
+
+const DESTRUCTIVE_OR_MOVE_TOOLS = new Set(['delete_class', 'move_class', 'delete']);
+
 /**
  * Классифицировать выход за границы текущего места задачи.
  * @returns {Promise<{ targetPath: string, reason: string, needAdmin?: boolean, needBoss?: boolean } | null>}
@@ -207,9 +214,53 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
         };
     }
 
+    // 1б. Создание класса: дочерние элементы создаются внутри текущего контекста (включая филиалы $project в $project),
+    // а создание в вышестоящем родителе/домене переносится в ближайшую вышестоящую структуру.
+    if (tool.name === 'create_class') {
+        const parentNorm = normalizeWorkPath(absPath(args?.parent || '', ctx));
+        if (parentNorm
+            && !isOwnCabinetPath(parentNorm, ctx?.session)
+            && !isKernelOrTypifierPath(parentNorm)
+            && !isGlobalSystemBranch(parentNorm)
+            && parentNorm !== placePath
+            && !parentNorm.startsWith(placePath + '/')) {
+            if (placePath.startsWith(parentNorm + '/') || parentNorm === '/') {
+                const resolvedParent = await resolveTargetPlace(parentNorm);
+                const targetPath = resolvedParent?.path || '/';
+                return {
+                    targetPath,
+                    reason: `Создание структуры внутри «${parentNorm}» должно выполняться из вышестоящего узла («${targetPath}»).`,
+                    needAdmin: targetPath === '/',
+                    needBoss: true,
+                };
+            }
+        }
+    }
+
     const paths = extractToolWorkPaths(tool, args, ctx);
     if (!paths.length)
         return null;
+
+    const isDryRunClassOp = (tool.name === 'delete_class' || tool.name === 'move_class') && args?.dry_run === true;
+    if (DESTRUCTIVE_OR_MOVE_TOOLS.has(tool.name) && !isDryRunClassOp) {
+        for (const p of paths) {
+            if (isOwnCabinetPath(p, ctx?.session) || isKernelOrTypifierPath(p))
+                continue;
+            if (p === placePath || (p !== '/' && placePath.startsWith(p + '/'))) {
+                const up = parentPathOf(p);
+                const resolvedUp = await resolveTargetPlace(up);
+                const targetPath = resolvedUp?.path || '/';
+                return {
+                    targetPath,
+                    reason: p === placePath
+                        ? `Удаление или перенос самого текущего узла «${p}» невозможны изнутри него — действие должно выполняться из вышестоящей структуры.`
+                        : `Удаление или перенос вышестоящего узла «${p}» невозможны из дочернего контекста «${placePath}».`,
+                    needAdmin: targetPath === '/',
+                    needBoss: true,
+                };
+            }
+        }
+    }
 
     const placeCone = contextConeOf(placePath);
     const crossTargets = [];
@@ -236,11 +287,15 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
                 continue;
             const segs = p.split('/').filter(Boolean);
             if (segs[0].toUpperCase() === 'NODES' && segs[1] && segs[1][0] !== '$') {
-                return {
-                    targetPath: `/NODES/${segs[1]}`,
-                    reason: `Работа с узлом сети «${segs[1]}» (${p}) должна выполняться в контексте этого узла.`,
-                    needBoss: !tool.readonly,
-                };
+                const nodeRoot = '/' + segs.slice(0, 2).join('/');
+                if (placePath !== nodeRoot && !placePath.startsWith(nodeRoot + '/')) {
+                    return {
+                        targetPath: nodeRoot,
+                        reason: `Работа с узлом сети «${segs[1]}» (${p}) должна выполняться в контексте этого узла.`,
+                        needBoss: !tool.readonly,
+                    };
+                }
+                continue;
             }
             return {
                 targetPath: '/',
@@ -276,6 +331,15 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
                     needBoss: true,
                 };
             }
+        }
+
+        // 6. Изменение строго вышестоящего предка (кроме чтения вверх и редактирования самого текущего узла)
+        if (!tool.readonly && !isDryRunClassOp && p !== placePath && p !== '/' && placePath.startsWith(p + '/')) {
+            return {
+                targetPath: p,
+                reason: `Изменение вышестоящего узла «${p}» должно выполняться в его собственном контексте.`,
+                needBoss: ['create_class', 'update_class', 'move_class', 'delete_class', 'assign'].includes(tool.name),
+            };
         }
     }
 
@@ -373,6 +437,9 @@ export async function checkOutOfScopeForMove(tool, args = {}, ctx = {}) {
     if (!scope)
         return null;
     const resolved = await resolveTargetPlace(scope.targetPath);
+    const placeNorm = normalizeWorkPath(ctx?.contextPath || ctx?.place?.path || '/') || '/';
+    if (resolved.path === placeNorm)
+        return null;
     const access = await checkTargetMoveAccess(resolved.node, ctx?.session, {
         needAdmin: scope.needAdmin,
         needBoss: scope.needBoss,

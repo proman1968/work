@@ -437,4 +437,68 @@ describe('Перенос/ответвление задач и границы к�
         assert.ok(chatSrc.includes('hasVisibleRowPayload'), 'пустые записи логов должны отфильтровываться');
         assert.ok(chatSrc.includes('work-task-moved') && chatSrc.includes('openMovedTask'));
     });
+
+    it('самоудаление/перенос текущего узла и создание соседа переносятся вверх, а филиалы и update_class самого узла остаются на месте', async () => {
+        const org = await WORK.get_item('/PROJECTS/Маслоторг');
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
+        const bossSession = { uid: 'BOSS000000000001' };
+
+        // 1. Удаление/перенос самого текущего проекта изнутри него переносится в `/` (WORK), а dry_run остаётся на месте
+        const dryDel = await classifyOutOfScope({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг', dry_run: true }, { place: org, session: bossSession });
+        assert.equal(dryDel, null);
+        const delOrg = await checkOutOfScopeForMove({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг' }, { place: org, session: bossSession });
+        assert.equal(delOrg?.targetPath, '/');
+        assert.equal(delOrg?.allowed, true);
+        const movOrg = await checkOutOfScopeForMove({ name: 'move_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг', new_id: 'Новое' }, { place: org, session: bossSession });
+        assert.equal(movOrg?.targetPath, '/');
+
+        // 2. Редактирование метаданных самого текущего узла (update_class) остаётся на месте (Q6)
+        const updOrg = await classifyOutOfScope({ name: 'update_class', risk: 'write' }, { path: '/PROJECTS/Маслоторг', label: 'ООО Маслоторг' }, { place: org, session: bossSession });
+        assert.equal(updOrg, null);
+
+        // 3. Создание дочернего филиала ($project) или подразделения ($department) внутри текущего проекта остаётся на месте (Q2)
+        const createChildProj = await classifyOutOfScope({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'filial', type: '$project' }, { place: org, session: bossSession });
+        assert.equal(createChildProj, null);
+        const createChildDept = await classifyOutOfScope({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'sales', type: '$department' }, { place: org, session: bossSession });
+        assert.equal(createChildDept, null);
+
+        // 4. Создание нового проекта в /PROJECTS изнутри существующего проекта переносится в `/` (Q2)
+        const createSiblingProj = await checkOutOfScopeForMove({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS', id: 'new_org', type: '$project' }, { place: org, session: bossSession });
+        assert.equal(createSiblingProj?.targetPath, '/');
+
+        // 5. Из дочернего подразделения: удаление себя -> в организацию; удаление организации -> в WORK; создание соседа -> в организацию
+        const delDept = await checkOutOfScopeForMove({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг/Бухгалтерия' }, { place: acc, session: bossSession });
+        assert.equal(delDept?.targetPath, '/PROJECTS/Маслоторг');
+        const delParentOrg = await checkOutOfScopeForMove({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг' }, { place: acc, session: bossSession });
+        assert.equal(delParentOrg?.targetPath, '/');
+        const createSiblingDept = await checkOutOfScopeForMove({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'hr', type: '$department' }, { place: acc, session: bossSession });
+        assert.equal(createSiblingDept?.targetPath, '/PROJECTS/Маслоторг');
+    });
+
+    it('permissions (Q3) и устойчивость удалённого .task (Q5): noAlways для risk:danger и чистая остановка при исчезновении папки задачи', async () => {
+        const { decide, resolveApprovalScope } = await import('../sources/modules/agent/permissions.js');
+        const { approve, explainCall, invalidateTasksUnder } = await import('../sources/modules/agent/session.js');
+
+        const dangerTool = { name: 'delete_class', risk: 'danger', label: 'Удаление класса', parameters: { type: 'object', properties: {} }, run: async () => 'ok' };
+        const d1 = await decide(dangerTool, { path: '/BOX' }, { host: { mode: 'auto', allowed: new Set(['delete_class']) } });
+        assert.equal(d1.verdict, 'ask');
+        assert.equal(d1.noAlways, true);
+        assert.equal(resolveApprovalScope(dangerTool, {}, {}).noAlways, true);
+
+        // Если папка .task уже удалена с диска — approve и explainCall возвращают понятную ошибку без ENOENT-дампа
+        const ghostTask = {
+            path: '/PROJECTS/Ghost/$project/task/2026-12-03/1.BOSS000000000001.task',
+            short: '/PROJECTS/Ghost/$project/task/2026-12-03/1.BOSS000000000001.task',
+            dir: path.join(tmp, 'NON_EXISTENT_PROJECT', '$project', 'task', '2026-12-03', '1.BOSS000000000001.task'),
+            load: async () => { throw new Error('ENOENT'); },
+        };
+        const bossSession = { uid: 'BOSS000000000001' };
+        const appRes = await approve(ghostTask, { call: 'c1', accept: true, session: bossSession });
+        assert.equal(appRes.ok, false);
+        assert.match(appRes.error, /удален/i);
+        const expRes = await explainCall(ghostTask, { call: 'c1', session: bossSession });
+        assert.equal(expRes.ok, false);
+        assert.match(expRes.error, /удален/i);
+        assert.equal(typeof invalidateTasksUnder, 'function');
+    });
 });

@@ -677,6 +677,52 @@ export default {
         this._saveBookmarksState();
         history.replaceState(null, '', window.location.pathname);
     },
+    _handleNodeDeleted(detail) {
+        const delPath = String(detail?.path || '').replace(/\/+$/, '');
+        if (!delPath)
+            return;
+        const matchesDeleted = (bm) => {
+            const s = String(bm?.short || '').replace(/\/+$/, '');
+            if (s && (s === delPath || s.startsWith(delPath + '/')))
+                return true;
+            try {
+                const decoded = decodeURI(String(bm?.url || ''));
+                return decoded.includes(delPath + '/') || decoded.endsWith(delPath);
+            }
+            catch {
+                return false;
+            }
+        };
+        const currentList = this.bookmarks || [];
+        const removed = currentList.filter(matchesDeleted);
+        if (removed.length) {
+            const focusedWasRemoved = removed.some(b => b.url === this.focusedPage);
+            for (const b of removed)
+                this.pages.remove(b.url);
+            const nextList = currentList.filter(b => !matchesDeleted(b));
+            this.bookmarks = nextList;
+            if (focusedWasRemoved) {
+                const next = nextList.at(-1);
+                if (next)
+                    this.activateBookmark(next);
+                else {
+                    this.focusedPage = '';
+                    this._saveBookmarksState();
+                    history.replaceState(null, '', window.location.pathname);
+                    if (typeof window.execute === 'function' && this.$item)
+                        window.execute(this.$item);
+                }
+            }
+            else {
+                this._saveBookmarksState();
+            }
+            ODA.showMessage?.('Узел удалён');
+        }
+        for (const t of this.$$?.('item-tree') || []) {
+            t?.$item?.reset?.();
+            t?.render?.();
+        }
+    },
 
     load_page(explicitUrl = '') {
         let url = explicitUrl;
@@ -808,6 +854,10 @@ export default {
             this._syncExplorerTreeScope();
             this.render?.();
         });
+        if (!this._onNodeDeleted && WORK.chatEvents) {
+            this._onNodeDeleted = (ev) => this._handleNodeDeleted(ev?.detail);
+            WORK.chatEvents.addEventListener('node.deleted', this._onNodeDeleted);
+        }
         window.execute = async ($item, nav) => {
             if (!$item)
                 return;

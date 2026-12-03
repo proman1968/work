@@ -161,12 +161,11 @@ const approvalEntry = (noAlways, extra = {}) => ({
     ...extra,
 });
 
-await test('approval: что именно и причина видны; без служебного JSON; кнопка «Разрешить подобные», «?» и бейдж «авторазрешено»', async () => {
+await test('approval: что именно и причина видны; без служебного JSON; галка «Больше не спрашивать в этой задаче», «?» и бейдж «авторазрешено»', async () => {
     const el = mount(approvalEntry(false, {
         name: 'shell',
         args: { command: 'Get-Content C:\\WORK\\docker.log -Tail 20' },
         reason: 'команда на сервере: Get-Content',
-        alwaysLabel: 'Разрешить подобные',
         approvalLabel: 'команды чтения и проверки состояния в этой задаче',
     }));
     try {
@@ -174,24 +173,29 @@ await test('approval: что именно и причина видны; без �
         const text = ask.textContent;
         assert(/Разрешить «[^»]+»/.test(text), 'название действия: ' + text);
         assert(text.includes('команда на сервере'), 'причина: ' + text);
+        assert(text.includes('Больше не спрашивать в этой задаче'), 'галка общего разрешения: ' + text);
         assert(text.includes('команды чтения и проверки состояния'), 'область общего разрешения: ' + text);
         eq(ask.querySelectorAll('textarea').length, 0, 'в карточке не должно быть поля комментария');
         eq(ask.querySelectorAll('pre').length, 0, 'в карточке не должно быть служебного JSON');
+        const chk = ask.querySelector('.always-chk input[type="checkbox"]');
+        assert(chk && !chk.checked, 'галка по умолчанию снята');
         const labels = el.$$('oda-button').map(b => b.getAttribute('label')).filter(Boolean);
-        for (const want of ['Разрешить', 'Разрешить подобные', 'Отклонить', '?'])
+        for (const want of ['Разрешить', 'Отклонить', '?'])
             assert(labels.includes(want), 'нет кнопки «' + want + '»: ' + labels.join('|'));
+        assert(!labels.includes('Разрешить в задаче') && !labels.includes('Разрешить подобные'), 'вторая кнопка убрана: ' + labels.join('|'));
         const btn = el.$$('oda-button').find(b => b.getAttribute('label') === 'Разрешить');
         const cs = getComputedStyle(btn);
         assert(parseFloat(cs.paddingTop) >= 4 && parseFloat(cs.paddingBottom) >= 4, 'компактный вертикальный падинг: ' + cs.padding);
 
         // Клик по кнопке ? запрашивает пояснение и рисует его под кнопками
         let explained = 0;
+        const replies = [];
         const shellHost = {
             explainCall: async (id) => {
                 explained++;
                 return { ok: true, text: 'Читает последние 20 строк лога docker.log. Ничего не меняет.' };
             },
-            reply: () => {},
+            reply: (id, res) => { replies.push({ id, res }); },
         };
         const wrap = document.createElement('div');
         wrap.__microchatShell = true;
@@ -212,6 +216,14 @@ await test('approval: что именно и причина видны; без �
         helpBtn.click();
         await waitFor(() => !el.$('.explain-box'), 'блок пояснения свернулся');
         eq(explained, 1, 'повторный клик не шлёт повторный запрос');
+        // проверка чекбокса: сначала без галки -> always: false, затем с галкой -> always: true
+        btn.click();
+        chk.click();
+        await tick();
+        btn.click();
+        eq(replies.length, 2, 'оба клика переданы в reply');
+        eq(replies[0].res.always, false, 'без галки always: false');
+        eq(replies[1].res.always, true, 'с галкой always: true');
         wrap.remove();
     }
     finally {
@@ -219,10 +231,10 @@ await test('approval: что именно и причина видны; без �
     }
     const no = mount(approvalEntry(true));
     try {
-        await waitFor(() => el2labels(no).includes('Разрешить'), 'карточка без «Разрешить подобные»');
+        await waitFor(() => el2labels(no).includes('Разрешить'), 'карточка без галки авторазрешения');
         const labels = el2labels(no);
         assert(labels.includes('Разрешить') && labels.includes('Отклонить') && labels.includes('?'), 'кнопки: ' + labels.join('|'));
-        assert(!labels.includes('Разрешить подобные') && !labels.includes('Разрешить всегда'), 'общее разрешение показано при noAlways: ' + labels.join('|'));
+        assert(!no.$('.always-chk'), 'галка скрыта при noAlways');
     }
     finally {
         no.remove();

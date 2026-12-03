@@ -14,6 +14,12 @@ export default {
                 max-height: 360px;
                 overflow: hidden;
             }
+            :host([full-height]) {
+                min-width: 0;
+                min-height: 0;
+                max-height: none;
+                height: 100%;
+            }
             oda-office-editor {
                 flex: 1;
                 min-height: 0;

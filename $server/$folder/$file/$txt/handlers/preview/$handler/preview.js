@@ -5,6 +5,12 @@ export default{
                 @apply --vertical;
                 padding: 4px 16px;
             }
+            :host([full-height]) {
+                height: 100%;
+                overflow: auto;
+                padding: 10px 16px;
+                box-sizing: border-box;
+            }
             div {
                 white-space: break-spaces;
                 padding-top: 4px;
@@ -14,6 +20,9 @@ export default{
                 -moz-user-select: text;    /* Для старых версий Firefox */
                 -ms-user-select: text;     /* Для старых версий Internet Explorer */
                 user-select: text;         /* Стандартное свойство */
+            }
+            :host([full-height]) div {
+                overflow: visible;
             }
         </style>
         <div flex ~html="value"></div>

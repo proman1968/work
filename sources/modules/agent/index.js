@@ -297,7 +297,11 @@ export async function listAvailableChatModels() {
             const active = (m.aiActive ?? m.DATA?.aiActive) !== false;
             const name = String(m.id || m.DATA?.label || m.label || m.path || '');
             const label = String(m.DATA?.label || m.label || m.id || m.path || '');
-            const isPrimary = active && !CLASSIFIER_MODEL_RE.test(name);
+            const proto = String(m.protocol || m.DATA?.protocol || '').toLowerCase();
+            const wfmt = String(m.weightFormat || m.DATA?.weightFormat || '').toLowerCase();
+            const isCompactOrPythonLocal = /(?:^|[-_\s])(4b|2b|1\.7b|0\.6b)(?:$|[-_\s])/i.test(name)
+                || (String(provider.id || '').toLowerCase() === 'local' && proto !== 'halogen' && wfmt !== 'gguf' && !/flash-next/i.test(name));
+            const isPrimary = active && !CLASSIFIER_MODEL_RE.test(name) && !isCompactOrPythonLocal;
             out.push({
                 path: m.path,
                 label: provLabel ? `${label} (${provLabel})` : label,
@@ -310,12 +314,15 @@ export async function listAvailableChatModels() {
     return out;
 }
 
-/** Первая доступная чат-модель в /MODULES/Модели (приоритетно default:true и основная LLM, не классификатор). */
+/** Первая доступная чат-модель в /MODULES/Модели (приоритетно default:true и основная LLM, не классификатор и не Python-малютка). */
 export async function findFirstAvailableChatModel() {
     const list = await listAvailableChatModels();
     const def = list.find(m => m.active && m.default);
     if (def)
         return def.path;
+    const flash = list.find(m => m.active && /flash-next/i.test(m.path));
+    if (flash)
+        return flash.path;
     const primary = list.find(m => m.isPrimary);
     if (primary)
         return primary.path;
@@ -629,14 +636,26 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             return [stable, volatile].filter(Boolean).join('\n\n');
         },
         async defaultModel() {
-            const candidate = remapModelPath(config.model || DEFAULT_MODEL);
-            const item = await WORK.get_item(candidate).catch(() => null);
+            if (config.model) {
+                const candidate = remapModelPath(config.model);
+                const item = await WORK.get_item(candidate).catch(() => null);
+                if (item) {
+                    await item.init?.catch?.(() => {});
+                    if (typeof item.streamChat === 'function')
+                        return candidate;
+                }
+            }
+            const first = await findFirstAvailableChatModel();
+            if (first)
+                return first;
+            const fallback = remapModelPath(DEFAULT_MODEL);
+            const item = await WORK.get_item(fallback).catch(() => null);
             if (item) {
                 await item.init?.catch?.(() => {});
                 if (typeof item.streamChat === 'function')
-                    return candidate;
+                    return fallback;
             }
-            return (await findFirstAvailableChatModel()) || candidate;
+            return fallback;
         },
         /** Память изменена инструментом memory — пересобрать блок на следующем ходе. */
         resetMemory() {

@@ -350,6 +350,11 @@ ODA({ is: 'microchat-tool',
             .btns { @apply --horizontal; flex-wrap: wrap; gap: 8px; }
             .btns oda-button { border-radius: var(--radius-s); padding: 4px 12px; box-sizing: border-box; }
             .btns .help-btn { padding: 4px 9px; font-weight: 700; min-width: 28px; }
+            .always-chk {
+                @apply --horizontal; align-items: center; gap: 6px;
+                font-size: x-small; @apply --muted; cursor: pointer; user-select: none;
+            }
+            .always-chk input { width: auto; margin: 0; padding: 0; accent-color: var(--accent-color); cursor: pointer; }
             .auto-tag { padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-color); font-weight: 600; }
             .explain-box {
                 padding: 8px 10px;
@@ -407,13 +412,15 @@ ODA({ is: 'microchat-tool',
         <div class="ask" ~if="isApproval">
             <div class="q">Разрешить «{{meta.label}}»{{target ? ': ' + target : ''}}?</div>
             <div class="why" ~if="data?.reason">{{data.reason}}</div>
+            <label class="always-chk" ~if="!data?.noAlways">
+                <input type="checkbox" :checked="rememberInTask" @change="rememberInTask = $event.target.checked">
+                <span>Больше не спрашивать в этой задаче{{alwaysScopeText ? ' (' + alwaysScopeText + ')' : ''}}</span>
+            </label>
             <div class="btns">
-                <oda-button hide-icon accent-invert label="Разрешить" @tap="approve(true)"></oda-button>
-                <oda-button hide-icon class="ghost" ~if="!data?.noAlways" :label="alwaysBtnLabel" :title="alwaysBtnTitle" @tap="approve(true, true)"></oda-button>
-                <oda-button hide-icon class="ghost danger" label="Отклонить" @tap="approve(false)"></oda-button>
+                <oda-button hide-icon accent-invert label="Разрешить" @tap="approve(true, rememberInTask)"></oda-button>
+                <oda-button hide-icon class="ghost danger" label="Отклонить" @tap="approve(false, false)"></oda-button>
                 <oda-button hide-icon class="ghost help-btn" label="?" :disabled="explainLoading" title="Кратко объяснить действие и последствия с помощью ИИ" @tap="toggleExplain()"></oda-button>
             </div>
-            <div class="why" ~if="!data?.noAlways && data?.approvalLabel">Общее разрешение: {{data.approvalLabel}}</div>
             <div class="explain-box" ~if="explainLoading">Анализирую действие…</div>
             <div class="explain-err" ~if="explainError && !explainLoading">{{explainError}}</div>
             <div class="explain-box" ~if="explainOpen && !explainLoading && explainText">
@@ -685,16 +692,12 @@ ODA({ is: 'microchat-tool',
     explainLoading: false,
     explainError: '',
     explainLocal: '',
+    rememberInTask: false,
     get explainText() {
         return this.explainLocal || this.data?.explanation || '';
     },
-    get alwaysBtnLabel() {
-        return this.data?.alwaysLabel || 'Разрешить подобные';
-    },
-    get alwaysBtnTitle() {
-        return this.data?.approvalLabel
-            ? 'Не спрашивать в этой задаче: ' + this.data.approvalLabel
-            : 'Не спрашивать про «' + (this.meta?.label || '') + '» в этой задаче';
+    get alwaysScopeText() {
+        return String(this.data?.approvalLabel || '').trim();
     },
     async toggleExplain() {
         if (this.explainLoading)

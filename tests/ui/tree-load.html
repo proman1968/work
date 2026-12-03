@@ -716,15 +716,20 @@ await test('Проводник: порядок вкладок [контекст,
             { id: 'handlers', path: '/USERS/U1/$user/handlers', type: '$folder' },
             { id: 'ai', path: '/USERS/U1/$user/ai', type: '$folder' },
             { id: '#system', path: '/USERS/U1/$user/#system', type: '$folder' },
-            { id: '$folder', path: '/USERS/U1/$user/$folder', type: '$folder' },
+            { id: '$folder', path: '/USERS/U1/$user/$folder', type: '$folder', entries: [{ id: 'sub.txt', path: '/USERS/U1/$user/$folder/sub.txt', type: '$file' }] },
         ],
     });
+    const classJsEntry = storageRoot.entries.find(e => e.id === 'class.js');
+    if (classJsEntry) {
+        classJsEntry.load = () => Promise.resolve('export default { label: "U1" };');
+        classJsEntry.get_item = () => Promise.resolve(null);
+    }
     const nonBossItem = { id: 'U1', path: '/USERS/U1', type: '$user', get isBoss() { return Promise.resolve(false); }, storage_folder: storageRoot };
     const prevFolderDev = WORK.DEV_MODE;
     WORK.DEV_MODE = false;
     try {
         const ff = document.createElement('test-form-folder');
-        ff.style.cssText = 'display:flex;width:500px;height:360px;';
+        ff.style.cssText = 'display:flex;width:900px;height:420px;';
         document.body.appendChild(ff);
         ff.$item = nonBossItem;
         const collectNodeIds = (rootTree) => {
@@ -742,19 +747,36 @@ await test('Проводник: порядок вкладок [контекст,
         };
         await waitVerFor(() => ff.$('item-tree') && collectNodeIds(ff.$('item-tree')).includes('task'), 'form/folder отрендерил дерево');
         await new Promise(r => setTimeout(r, 120));
+        eq(Boolean(ff.$('.folder-bar[accent-invert]')), true, 'верхний бар accent-invert с поиском присутствует');
+        eq(Boolean(ff.$('.folder-bar .search-input')), true, 'строка поиска находится в верхнем баре');
+        eq(Boolean(ff.$('item-tree')?.$?.('.tree-search')), false, 'вторая строка поиска внутри item-tree не рисуется');
+        eq(Boolean(ff.$('oda-splitter')), true, 'сплиттер панели превью присутствует');
+        eq(Boolean(ff.$('.preview-pane')), true, 'правая панель превью присутствует');
         eq(Boolean(ff.$('.sys-toggle input')), false, 'обычный пользователь не видит чекбокс «Показать системные»');
         let labels = collectNodeIds(ff.$('item-tree'));
         assert(labels.includes('task'), 'в обычном режиме видна пользовательская папка task: ' + labels.join(', '));
         assert(!labels.includes('class.js') && !labels.includes('readme.md') && !labels.includes('ai') && !labels.includes('#system') && !labels.includes('handlers'), 'в обычном режиме скрыты файлы корня метапапки и системные папки: ' + labels.join(', '));
 
         const bossItem = { id: 'U1', path: '/USERS/U1', type: '$user', get isBoss() { return Promise.resolve(true); }, storage_folder: storageRoot };
+        localStorage.setItem('work.tree.state:/USERS/U1/$user', JSON.stringify({ expanded: ['/USERS/U1/$user/$folder'], focused: '/USERS/U1/$user/$folder/sub.txt' }));
         ff.$item = bossItem;
         const cb = await waitVerFor(() => ff.$('.sys-toggle input'), 'для BOSS показан чекбокс «Показать системные»');
         cb.click();
         await waitVerFor(() => {
             const ids = collectNodeIds(ff.$('item-tree'));
-            return ids.includes('class.js') && ids.includes('#system') && ids.includes('ai');
-        }, 'при включении «Показать системные» видны class.js, #system и ai');
+            return ids.includes('class.js') && ids.includes('#system') && ids.includes('ai') && ids.includes('$folder');
+        }, 'при включении «Показать системные» видны class.js, #system, ai и $folder');
+        const treeEl = ff.$('item-tree');
+        const folderNode = [...(treeEl?._mountedNodes || [])].find(n => n.$item?.id === '$folder');
+        eq(Boolean(folderNode?.expanded), false, '$folder при включении «Показать системные» изначально свёрнут');
+        folderNode?.$?.('oda-icon')?.click();
+        await waitVerFor(() => folderNode?.expanded === true && collectNodeIds(treeEl).includes('sub.txt'), '$folder раскрывается по клику на стрелку');
+        folderNode?.$?.('oda-icon')?.click();
+        await waitVerFor(() => folderNode?.expanded === false, '$folder сворачивается по повторному клику на стрелку');
+
+        const classJsNode = [...(treeEl?._mountedNodes || [])].find(n => n.$item?.id === 'class.js');
+        classJsNode?.$?.('item-node')?.click();
+        await waitVerFor(() => ff.$('.preview-code')?.textContent?.includes('export default { label: "U1" }'), 'при выборе файла справа отображается превью');
         ff.remove();
     }
     finally {

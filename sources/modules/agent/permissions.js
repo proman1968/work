@@ -193,11 +193,13 @@ export function resolveApprovalScope(tool, args, ctx) {
     }
     if (tool.name === 'shell')
         return classifyShellCommand(args?.command);
+    if (tool.risk === 'danger')
+        return { noAlways: true, key: tool.name, label: '', buttonLabel: '' };
     const title = tool.label || tool.name;
     return {
         key: tool.name,
         label: 'все вызовы «' + title + '» в этой задаче',
-        buttonLabel: 'Разрешить в задаче',
+        buttonLabel: 'Больше не спрашивать в этой задаче',
     };
 }
 
@@ -262,7 +264,7 @@ export async function decide(tool, args, ctx) {
     if (hit)
         return { verdict: 'ask', noAlways: true, reason: 'изменение системы: ' + hit };
     if (tool.risk === 'danger')
-        return { verdict: 'ask', reason: 'необратимое или внешнее действие', ...(scope?.noAlways ? { noAlways: true } : { scope }) };
+        return { verdict: 'ask', noAlways: true, reason: 'необратимое или внешнее действие' };
     if (allowedMatches(host, tool.name, scope))
         return { verdict: 'allow', autoAllowed: true, scopeKey: scope?.key || tool.name, scopeLabel: scope?.label || '' };
     if (mode === 'ask')

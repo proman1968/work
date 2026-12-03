@@ -235,4 +235,25 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             fs.rmSync(tmp, { recursive: true, force: true });
         }
     });
+
+    it('Q4/Q7/Q8: чекбокс вместо «Разрешить в задаче», фикс кнопок/иконок в agent/$handler и проверка venv без --verbose', () => {
+        const root = path.resolve(import.meta.dirname, '..');
+        const feedSrc = fs.readFileSync(path.join(root, '$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/feed.js'), 'utf-8');
+        assert.ok(feedSrc.includes('always-chk'), 'в карточке разрешения должен быть чекбокс «Больше не спрашивать в этой задаче»');
+        assert.ok(feedSrc.includes('Больше не спрашивать в этой задаче'));
+        assert.ok(!feedSrc.includes('alwaysBtnLabel'), 'вторая кнопка «Разрешить в задаче» должна быть удалена');
+
+        const agentTabSrc = fs.readFileSync(path.join(root, '$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js'), 'utf-8');
+        assert.ok(agentTabSrc.includes('icon="av:play-arrow"'), 'иконка запуска аудита должна быть av:play-arrow');
+        assert.ok(agentTabSrc.includes('icon="social:notifications-active"'), 'иконка реакций должна быть social:notifications-active');
+        assert.ok(!agentTabSrc.includes('icons:play-arrow'), 'несуществующей иконки icons:play-arrow быть не должно');
+        assert.ok(agentTabSrc.includes(':label="auditRunning ? \'Проверяю…\' : \'Запустить аудит сейчас\'"'));
+
+        const localEngineSrc = fs.readFileSync(path.join(root, 'sources/modules/trainer/local-engine.js'), 'utf-8');
+        assert.ok(localEngineSrc.includes('isValidRuntimeVenv') && localEngineSrc.includes('pyvenv.cfg'));
+        assert.ok(!localEngineSrc.includes("'--verbose'"), 'uv pip install не должен включать --verbose в ошибки UI');
+
+        const agentIdxSrc = fs.readFileSync(path.join(root, 'sources/modules/agent/index.js'), 'utf-8');
+        assert.ok(agentIdxSrc.includes('isCompactOrPythonLocal') && agentIdxSrc.includes('flash-next'));
+    });
 });

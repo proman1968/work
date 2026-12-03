@@ -418,12 +418,12 @@ describe('аудит вызовов инструментов (server/access/audi
 
     it('решения человека: подтверждение (always) и отказ (с комментарием) — verdict ask, outcome ok/denied', async () => {
         const rows0 = await agentRows();
-        const d = { name: 'd', risk: 'danger', parameters: { type: 'object', properties: {} }, run: () => 'сделано' };
+        const w = { name: 'w_ask', risk: 'write', permission: () => ({ verdict: 'ask', reason: 'подтверди запись' }), parameters: { type: 'object', properties: {} }, run: () => 'сделано' };
         for (const accept of [true, false]) {
             const items = [{ id: 'u', type: 'user', content: 'x' }];
             await runLoop({
-                llm: scripted([{ calls: [{ name: 'd' }] }, { text: 'итог' }]),
-                system: 'S', items, tools: [d],
+                llm: scripted([{ calls: [{ name: 'w_ask' }] }, { text: 'итог' }]),
+                system: 'S', items, tools: [w],
                 host: mkHost({ wait: async () => ({ accept, always: true, content: accept ? '' : 'не надо' }) }),
                 ctx: { session: { uid: 'U1' } },
             });
@@ -432,6 +432,18 @@ describe('аудит вызовов инструментов (server/access/audi
         assert.deepEqual(rows.map(r => [r.verdict, r.outcome, r.always || undefined, r.answer]),
             [['ask', 'denied', undefined, 'не надо'], ['ask', 'ok', true, undefined]]);
         assert.ok(rows.every(r => typeof r.reason === 'string' && r.reason.length > 0));
+
+        // По общему принципу инструменты с risk: 'danger' не разрешают always
+        const rows1 = await agentRows();
+        const d = { name: 'd', risk: 'danger', parameters: { type: 'object', properties: {} }, run: () => 'опасно' };
+        await runLoop({
+            llm: scripted([{ calls: [{ name: 'd' }] }, { text: 'итог' }]),
+            system: 'S', items: [{ id: 'u2', type: 'user', content: 'x' }], tools: [d],
+            host: mkHost({ wait: async () => ({ accept: true, always: true }) }),
+            ctx: { session: { uid: 'U1' } },
+        });
+        const dRows = fresh(await agentRows(), rows1);
+        assert.equal(dRows[0].always, undefined);
     });
 
     it('отказы политики: собственный deny инструмента и ask без человека (заражённый ход) — вердикты deny/ask, итоги policy/denied', async () => {

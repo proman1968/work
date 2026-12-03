@@ -831,7 +831,7 @@ export const moveClass = {
         if (isSystemTypifierPath(p))
             return { verdict: 'ask', noAlways: true, reason: 'перенос/переименование системного типизатора ' + p + ' затронет все классы и формы' };
         if (isGlobalModulePath(p))
-            return { verdict: 'ask', reason: 'перенос/переименование общего модуля ' + p + ' затронет все организации' };
+            return { verdict: 'ask', noAlways: true, reason: 'перенос/переименование общего модуля ' + p + ' затронет все организации' };
         return null;
     },
     async run(args, ctx) {
@@ -1076,11 +1076,26 @@ export const deleteClass = {
             });
         }
 
+        const taskPath = String(ctx?.task?.path || '').replace(/\/+$/, '');
+        if (taskPath && (taskPath === p || taskPath.startsWith(p + '/'))) {
+            throw new Error(`delete_class: нельзя удалить ${p} из задачи, расположенной внутри этого же узла — перенеси задачу в вышестоящую структуру`);
+        }
+
         if (fs.existsSync(itemRealDir))
             await fsp.rm(itemRealDir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(itemRealDir);
         itemParent?.reset?.();
         await invalidateWorkCaches(p);
+        try {
+            const { invalidateTasksUnder } = await import('../../session.js');
+            invalidateTasksUnder(p);
+        }
+        catch { /* ignore */ }
+        try {
+            const { broadcastNodeDeleted } = await import('../../../../host/websocket.js');
+            broadcastNodeDeleted(p, itemParent?.path || '/');
+        }
+        catch { /* ignore */ }
 
         return `удалён класс ${p} (${itemType}); удалено подклассов: ${subCids.length}`;
     },

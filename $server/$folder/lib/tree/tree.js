@@ -185,9 +185,28 @@ export default {
             set() {
                 for (const node of this._mountedNodes || [])
                     node?.invalidate?.('items', 'expanderIcon', 'knownHasItems');
-                if (this.$item)
-                    this.getItems(this.$item, 1);
+                if (!this.$item || !this.items?.length)
+                    return;
+                const root = this.$item;
+                this.getItems(root, 1).then(() => {
+                    if (this.$item !== root)
+                        return;
+                    for (const node of this._mountedNodes || [])
+                        node?.invalidate?.('items', 'expanderIcon', 'knownHasItems');
+                    // Пересобираем корень ~for="items", чтобы гарантированно обновить дочерние узлы после смены фильтра
+                    this.items = [];
+                    queueMicrotask(() => {
+                        if (this.$item === root) {
+                            this.items = [root];
+                            this.render?.();
+                        }
+                    });
+                }).catch(() => {});
             },
+        },
+        restoreState: {
+            $def: true,
+            $type: Boolean,
         },
         autoRun: true,
         hideFiles: false,
@@ -259,7 +278,7 @@ export default {
     _loadSavedTreeState(root = this.$item) {
         this._savedExpandedSet = new Set();
         this._savedFocusedKey = '';
-        if (typeof localStorage === 'undefined')
+        if (!this.restoreState || typeof localStorage === 'undefined')
             return;
         try {
             const raw = localStorage.getItem(this._treeStorageKey(root));
@@ -294,7 +313,7 @@ export default {
         catch { /* ignore */ }
     },
     _persistTreeState() {
-        if (typeof localStorage === 'undefined' || !this.$item)
+        if (!this.restoreState || typeof localStorage === 'undefined' || !this.$item)
             return;
         try {
             localStorage.setItem(this._treeStorageKey(this.$item), JSON.stringify({
@@ -305,6 +324,8 @@ export default {
         catch { /* ignore */ }
     },
     recordNodeExpanded(it, isExpanded) {
+        if (!this.restoreState)
+            return;
         const key = nodeStateKey(it);
         if (!key)
             return;
@@ -316,6 +337,8 @@ export default {
         this._persistTreeState();
     },
     recordNodeFocused(it) {
+        if (!this.restoreState)
+            return;
         const key = nodeStateKey(it);
         if (!key)
             return;
@@ -813,7 +836,8 @@ ODA({is: 'oda-tree-node',
                     SEC_TREE_PROMISES.delete(k);
                     SEC_NODES_MAP.delete(k);
                     this.invalidate?.('hasSecurity', 'knownHasItems', 'items', 'expanderIcon');
-                    this.$item.expanded = true;
+                    if (e?.detail?.value || this.$item.expanded || this.hideTops > 0 || this.hideRoots > 0)
+                        this.$item.expanded = true;
                     if (e?.detail?.value && typeof e.detail.value === 'string') {
                         const found = (await this.items)?.find(f => f.id === e.detail.value);
                         if (found && this.$pdp?.tree)
@@ -1063,20 +1087,26 @@ ODA({is: 'oda-tree-node',
         },
         async set(n) {
             if (this.$item && n !== undefined) {
+                const want = Boolean(n);
                 const tree = this.$pdp?.tree;
-                const scroller = !n ? tree?.$('div[style*="overflow: auto"]') : null;
-                const rowEl = !n ? this.$('.node') : null;
+                const scroller = !want ? tree?.$('div[style*="overflow: auto"]') : null;
+                const rowEl = !want ? this.$('.node') : null;
                 const beforeVisualTop = rowEl ? rowEl.getBoundingClientRect().top : null;
-                const beforeHostTop = !n ? this.getBoundingClientRect().top : null;
+                const beforeHostTop = !want ? this.getBoundingClientRect().top : null;
+                const seq = (this._expSeq = (this._expSeq || 0) + 1);
 
-                if (n) {
-                    await this.$pdp.getItems(this.$item, 1);
-                    this.$item.expanded = true;
-                }
-                this.$item.expanded = n;
+                this.$item.expanded = want;
                 if (this.hideTops < 1 && this.hideRoots < 1)
-                    tree?.recordNodeExpanded?.(this.$item, !!n);
-                if (!n) {
+                    tree?.recordNodeExpanded?.(this.$item, want);
+                this.invalidate?.('expanded', 'expanderIcon');
+                if (want) {
+                    await this.$pdp.getItems(this.$item, 1);
+                    if (seq !== this._expSeq)
+                        return;
+                    this.$item.expanded = true;
+                    this.invalidate?.('items', 'expanded', 'expanderIcon');
+                }
+                if (!want) {
                     this.isStuck = false;
                     if (scroller && beforeVisualTop !== null && beforeHostTop !== null && beforeHostTop < beforeVisualTop - 1) {
                         scroller.scrollTop = Math.max(0, scroller.scrollTop + (beforeHostTop - beforeVisualTop));
@@ -1231,7 +1261,8 @@ ODA({is: 'oda-tree-node',
                     this._secTree = null;
                     if (this.$item)
                         SEC_TREE_PROMISES.delete(rawItem(this.$item));
-                    this.$item.expanded = true;
+                    if (e?.detail?.value || this.$item?.expanded || this.hideTops > 0 || this.hideRoots > 0)
+                        this.$item.expanded = true;
                     if(e.detail.value){
                         let item = (await this.items)?.find(f=>f.id === e.detail.value);
                         if(item)

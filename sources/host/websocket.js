@@ -104,6 +104,23 @@ export function broadcastUserSettings(uid, settings) {
     }
 }
 
+/** Разослать активным сессиям событие удаления узла/класса дерева. */
+export function broadcastNodeDeleted(nodePath, parentPath = '/') {
+    const clean = String(nodePath || '').replace(/\/+$/, '');
+    if (!clean || clean === '/')
+        return;
+    const parentClean = String(parentPath || '/').replace(/\/+$/, '') || '/';
+    const raw = JSON.stringify({ type: 'node.deleted', path: clean, parentPath: parentClean });
+    for (const session of allSessions()) {
+        if (!session?.uid)
+            continue;
+        for (const sock of Object.values(session.sockets || {})) {
+            if (sock?.ws?.readyState === 1)
+                sock.ws.send(raw);
+        }
+    }
+}
+
 export function onWebSocketConnect(ws, request) {
     // Настоящий Chrome пользователя через расширение MV3: авторизуется токеном wmcp. (без cookies)
     if (String(request?.url || '').split('?')[0] === '/~chrome') {

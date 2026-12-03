@@ -5,6 +5,12 @@ export default {
             :host{
                 @apply --vertical;
             }
+            :host([full-height]) {
+                height: 100%;
+                padding: 8px 14px;
+                box-sizing: border-box;
+                overflow: auto;
+            }
             oda-markdown-viewer{
                 max-width: 100%;
                 overflow-x: auto;
@@ -18,18 +24,33 @@ export default {
         }) 
     },
     set $item(n){
-        if(n){
-            n.load().then(content=>{
+        const seq = (this._mdSeq = (this._mdSeq || 0) + 1);
+        if (!n) {
+            this.value = '';
+            return;
+        }
+        n.load().then(content=>{
+            if (seq !== this._mdSeq) return;
+            const apply = text => {
+                if (seq !== this._mdSeq) return;
                 const base = n.short || n.path || '';
                 const File = CORE.$file || n.constructor;
-                let text = content;
+                let s = String(text ?? '');
                 if (typeof File.fixWorkMdLinks === 'function')
-                    text = File.fixWorkMdLinks(text, base);
+                    s = File.fixWorkMdLinks(s, base);
                 if (typeof File.fixMdHistoryLinks === 'function')
-                    text = File.fixMdHistoryLinks(text);
-                this.value = text;
-            })
-        }
+                    s = File.fixMdHistoryLinks(s);
+                this.value = s;
+            };
+            if (content?.DATA instanceof Blob) {
+                content.DATA.text().then(apply);
+            } else {
+                apply(content);
+            }
+        }).catch(() => {
+            if (seq === this._mdSeq)
+                this.value = '';
+        });
     },
     value: '',
 

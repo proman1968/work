@@ -17,7 +17,9 @@
  * События в UI (session.send): chat.start / chat.done (занятость), task.state { status },
  * task.delta { item, field, token } (стрим), { path } — файл изменился (перечитать).
  */
+import fs from 'node:fs';
 import fsp from 'node:fs/promises';
+import path from 'node:path';
 import { log } from './log.js';
 import { runLoop, maybeCompact } from './loop.js';
 import { createEnv, shouldEnforceAgentLicense } from './index.js';
@@ -125,6 +127,8 @@ export async function getBody(file) {
 /** Атомарная запись (tmp + rename), с коалесцированием частых сохранений.
  *  На Windows при занятом целевом файле пишем напрямую без unlink, чтобы файл ни на мс не исчезал с диска. */
 async function save(s, session) {
+    if (s.missingOnDisk)
+        return;
     if (s.writing) {
         s.again = true;
         return s.writing;
@@ -135,14 +139,31 @@ async function save(s, session) {
             s.body.updated = Date.now();
             const text = JSON.stringify(s.body, null, 2);
             const dir = s.file.dir;
+            if (!dir || !fs.existsSync(path.dirname(dir))) {
+                s.missingOnDisk = true;
+                return;
+            }
             const tmp = dir + '.tmp';
             try {
                 await WORK.fsp.writeFile(tmp, text, 'utf-8');
                 await WORK.fsp.rename(tmp, dir);
             }
-            catch {
-                await WORK.fsp.writeFile(dir, text, 'utf-8');
-                await WORK.fsp.unlink(tmp).catch(() => {});
+            catch (e) {
+                if (e?.code === 'ENOENT' || !fs.existsSync(path.dirname(dir))) {
+                    s.missingOnDisk = true;
+                    return;
+                }
+                try {
+                    await WORK.fsp.writeFile(dir, text, 'utf-8');
+                    await WORK.fsp.unlink(tmp).catch(() => {});
+                }
+                catch (e2) {
+                    if (e2?.code === 'ENOENT') {
+                        s.missingOnDisk = true;
+                        return;
+                    }
+                    throw e2;
+                }
             }
             try {
                 s.file.reset?.(undefined, { selfOnly: true });
@@ -156,7 +177,30 @@ async function save(s, session) {
     finally {
         s.writing = null;
     }
-    session?.send?.({ path: s.file.short });
+    if (!s.missingOnDisk)
+        session?.send?.({ path: s.file.short });
+}
+
+/** Остановить и очистить в памяти активные задачи внутри удалённого узла. */
+export function invalidateTasksUnder(nodePath) {
+    const norm = String(nodePath || '').replace(/\/+$/, '');
+    if (!norm || norm === '/')
+        return 0;
+    let count = 0;
+    for (const [k, s] of RUNS.entries()) {
+        const p = String(s?.file?.path || s?.body?.contextPath || '').replace(/\/+$/, '');
+        if (p === norm || p.startsWith(norm + '/')) {
+            count++;
+            s.missingOnDisk = true;
+            try { s.controller?.abort(); } catch { /* ignore */ }
+            for (const resolve of s.waiters?.values?.() || []) {
+                try { resolve({ accept: false, content: 'Узел удалён' }); } catch { /* ignore */ }
+            }
+            s.waiters?.clear?.();
+            RUNS.delete(k);
+        }
+    }
+    return count;
 }
 
 function send(s, session, event) {
@@ -617,13 +661,13 @@ function start(s, session, file, licenseOpts = {}) {
                     body.items.push({ ...u, queued: undefined });
                 }
                 restart = rest.length > 0 && !aborted && body.status !== 'error';
-                await save(s, session);
+                await save(s, session).catch(e => log.debug('task.finalSave', e));
                 s.running = null;
             }
         }
         if (movedAway)
             return;
-        if (restart) {
+        if (restart && !s.missingOnDisk) {
             start(s, session, file);
             return;
         }
@@ -1176,6 +1220,13 @@ export async function approve(file, params = {}) {
     await assertTaskOwner(file, params);
     const s = stateOf(file);
     const p = argsOf(params);
+    if (file?.dir && !fs.existsSync(file.dir)) {
+        for (const resolve of s.waiters.values()) {
+            try { resolve({ accept: false, content: 'Задача или её узел уже удалены' }); } catch { /* ignore */ }
+        }
+        s.waiters.clear();
+        return { ok: false, error: 'Задача или её узел уже удалены' };
+    }
     const body = await getBody(file);
     const call = p.call || body.waiting?.call;
     const reply = {
@@ -1216,6 +1267,8 @@ export async function approve(file, params = {}) {
 export async function explainCall(file, params = {}) {
     await assertTaskOwner(file, params);
     const s = stateOf(file);
+    if (file?.dir && !fs.existsSync(file.dir))
+        return { ok: false, error: 'Задача или её узел уже удалены' };
     const p = argsOf(params);
     const body = await getBody(file);
     const callId = p.call || p.post?.call || body.waiting?.call;

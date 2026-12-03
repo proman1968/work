@@ -21,6 +21,17 @@ export default{
                 min-width: 0;
                 @apply --flex;
             }
+            :host([full-height]) {
+                width: 100%;
+                height: 100%;
+                justify-content: center;
+                align-items: center;
+                overflow: hidden;
+            }
+            :host([full-height]) img {
+                max-width: 100%;
+                max-height: 100%;
+            }
         </style>
         <img @tap="$item.execute()" loading="lazy" :src/>
     `,

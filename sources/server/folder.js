@@ -440,10 +440,14 @@ export class $folder extends $item{
         await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
         if(!fs.existsSync(this.dir))
             return false;
+        const delPath = this.path;
+        const parentPath = this.parent?.path || '/';
         await fsp.rm(this.dir, {recursive: true});
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent?.reset();
-        return `removed: ${this.path}`;
+        import('../modules/agent/session.js').then(m => m.invalidateTasksUnder?.(delPath)).catch(() => {});
+        import('../host/websocket.js').then(m => m.broadcastNodeDeleted?.(delPath, parentPath)).catch(() => {});
+        return `removed: ${delPath}`;
     }
     /**
      * Получить дерево handlers текущего элемента.

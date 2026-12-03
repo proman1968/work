@@ -152,6 +152,13 @@ function runtimeVenvPython(rootDir = process.cwd()) {
         : path.join(rt, 'venv', 'bin', 'python');
 }
 
+function isValidRuntimeVenv(rootDir = process.cwd()) {
+    const rt = runtimeRoot(rootDir);
+    const venvDir = path.join(rt, 'venv');
+    const venvPy = runtimeVenvPython(rootDir);
+    return fs.existsSync(venvPy) && fs.existsSync(path.join(venvDir, 'pyvenv.cfg'));
+}
+
 function venvPythonCandidates(rootDir = process.cwd()) {
     const rel = os.platform() === 'win32'
         ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODULES/Модели/Local/.venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe']
@@ -1311,13 +1318,17 @@ async function ensureUvBinary(rootDir = process.cwd()) {
 export async function ensureLocalPythonRuntime(rootDir = process.cwd()) {
     const existing = await resolvePythonCommandAsync(rootDir);
     const venvPy = runtimeVenvPython(rootDir);
-    if (existing && fs.existsSync(venvPy))
+    if (existing && isValidRuntimeVenv(rootDir) && await probePython(venvPy, []))
         return { ok: true, python: venvPy, uv: fs.existsSync(path.join(runtimeRoot(rootDir), 'uv', 'uv.exe')) ? path.join(runtimeRoot(rootDir), 'uv', 'uv.exe') : '' };
 
     const rt = runtimeRoot(rootDir);
     const pyDir = path.join(rt, 'python');
     const venvDir = path.join(rt, 'venv');
     fs.mkdirSync(rt, { recursive: true });
+    if (fs.existsSync(venvDir) && !isValidRuntimeVenv(rootDir)) {
+        try { fs.rmSync(venvDir, { recursive: true, force: true }); }
+        catch { /* ignore */ }
+    }
     const { env: proxyEnv } = buildProxyEnv(rootDir);
 
     let uv = '';
@@ -1351,24 +1362,26 @@ export async function ensureLocalPythonRuntime(rootDir = process.cwd()) {
         let venvOk = false;
         if (managedOk) {
             const env = { ...proxyEnv, UV_PYTHON_INSTALL_DIR: pyDir };
-            const venvRes = await runSpawnCapture(uv, ['venv', venvDir, '--python', '3.11', '--python-preference', 'only-managed', '--seed', '--allow-existing'], 180000, env);
-            venvOk = venvRes.ok || fs.existsSync(venvPy);
+            const venvRes = await runSpawnCapture(uv, ['venv', venvDir, '--python', '3.11', '--python-preference', 'only-managed', '--seed', '--clear'], 180000, env);
+            venvOk = venvRes.ok && isValidRuntimeVenv(rootDir);
             if (!venvOk && !existing)
                 throw new Error('uv venv: ' + (venvRes.err || venvRes.out || `код ${venvRes.code}`));
         }
         if (!venvOk && existing) {
             const realExe = (await execText(existing.cmd, [...existing.args, '-c', 'import sys; print(sys.executable)'], 5000)).trim() || existing.cmd;
-            const venvRes = await runSpawnCapture(uv, ['venv', venvDir, '--python', realExe, '--seed', '--allow-existing'], 180000, proxyEnv);
-            if (!venvRes.ok && !fs.existsSync(venvPy))
+            const venvRes = await runSpawnCapture(uv, ['venv', venvDir, '--python', realExe, '--seed', '--clear'], 180000, proxyEnv);
+            if ((!venvRes.ok || !isValidRuntimeVenv(rootDir)))
                 throw new Error('uv venv: ' + (venvRes.err || venvRes.out || `код ${venvRes.code}`));
         }
+        if (!isValidRuntimeVenv(rootDir))
+            throw makePythonMissingError('Не удалось создать изолированное окружение Python (#runtime/venv)');
         resetPythonCache();
         return { ok: true, python: venvPy, uv };
     }
 
     if (existing) {
         const mk = await runSpawnCapture(existing.cmd, [...existing.args, '-m', 'venv', venvDir], 120000, proxyEnv);
-        if (mk.ok && fs.existsSync(venvPy)) {
+        if (mk.ok && isValidRuntimeVenv(rootDir)) {
             resetPythonCache();
             return { ok: true, python: venvPy, uv: '' };
         }
@@ -1475,7 +1488,7 @@ export async function installLocalPythonDeps(packages = [], { rootDir = process.
     // Всегда разворачиваем изолированный #runtime/venv, чтобы не зависеть от системного Python и прав администратора
     let uv = '';
     const venvPy = runtimeVenvPython(rootDir);
-    if (!fs.existsSync(venvPy)) {
+    if (!isValidRuntimeVenv(rootDir) || !(await probePython(venvPy, []))) {
         try {
             _pythonProvisionState = {
                 active: true,
@@ -1581,9 +1594,9 @@ export async function installLocalPythonDeps(packages = [], { rootDir = process.
         };
 
         try {
-            if (uv && fs.existsSync(venvPy)) {
+            if (uv && isValidRuntimeVenv(rootDir)) {
                 const ovrArgs = fs.existsSync(ovrFile) ? ['--override', ovrFile] : [];
-                return await runSpawnCapture(uv, ['pip', 'install', '--python', venvPy, '--upgrade', '--verbose', ...ovrArgs, ...indexArgs, ...installList], 900000, proxyEnv, onLine);
+                return await runSpawnCapture(uv, ['pip', 'install', '--python', venvPy, '--upgrade', ...ovrArgs, ...indexArgs, ...installList], 900000, proxyEnv, onLine);
             }
             const pipIndexArgs = useRocm ? ['--extra-index-url', AMD_ROCM_GFX1151_WHL_INDEX] : indexArgs;
             return await runSpawnCapture(py.cmd, [...py.args, '-m', 'pip', 'install', '--upgrade', '--progress-bar', 'off', ...pipIndexArgs, ...installList], 900000, proxyEnv, onLine);

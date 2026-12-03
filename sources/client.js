@@ -843,6 +843,30 @@ class WebSocketEvents {
                 }
                 WORK.chatEvents.dispatchEvent(new CustomEvent('task.moved', { detail: data }));
             } break;
+            case 'node.deleted': {
+                WORK.chatEvents ??= new EventTarget();
+                const delPath = String(data.path || '').replace(/\/+$/, '');
+                const parentPath = String(data.parentPath || '/').replace(/\/+$/, '') || '/';
+                if (delPath) {
+                    for (const [k, item] of Object.entries(CORE.$item.ITEMS || {})) {
+                        const ip = String(item?.short || item?.path || k).replace(/\/+$/, '');
+                        if (ip === delPath || ip.startsWith(delPath + '/')) {
+                            try { item.fire?.('node.deleted', data); } catch { /* ignore */ }
+                            delete CORE.$item.ITEMS[k];
+                        }
+                    }
+                    const parentItem = CORE.$item.ITEMS[parentPath] || (parentPath === '/' ? CORE.$item.ITEMS[''] : null);
+                    if (parentItem) {
+                        const LISTS = parentItem.constructor.LISTS || CORE.$item.LISTS;
+                        for (const key of LISTS) {
+                            delete parentItem[key];
+                            Reactor.invalidate(parentItem, key);
+                        }
+                        parentItem.fire?.('changed');
+                    }
+                }
+                WORK.chatEvents.dispatchEvent(new CustomEvent('node.deleted', { detail: data }));
+            } break;
             case 'chat:message':
             case 'chat:read': {
                 WORK.chatEvents ??= new EventTarget();

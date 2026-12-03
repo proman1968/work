@@ -36,6 +36,7 @@ export default {
     template: /*html*/ `
         <style>
             :host { @apply --vertical; gap: 6px; padding: 8px 10px; min-width: 0; overflow: hidden; }
+            :host([full-height]) { height: 100%; overflow: auto; box-sizing: border-box; }
             .bar {
                 @apply --horizontal; align-items: center; gap: 8px; font-size: small; min-width: 0;
                 padding: 6px 10px; border-radius: var(--radius-m, 8px); position: relative; overflow: hidden;

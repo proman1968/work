@@ -12,6 +12,13 @@ export default {
                 background: white;
                 display: block;
             }
+            :host([full-height]) {
+                height: 100%;
+            }
+            :host([full-height]) iframe {
+                flex: 1;
+                height: 100%;
+            }
         </style>
         <!-- sandbox: скрипты работают в изолированном источнике без доступа
              к родителю; топ-навигация и формы запрещены -->

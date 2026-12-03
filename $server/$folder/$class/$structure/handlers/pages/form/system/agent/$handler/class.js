@@ -170,6 +170,11 @@ export default {
                 color: var(--accent-color, #2563eb);
                 font-weight: 600;
             }
+            oda-button[label] {
+                padding: 5px 12px;
+                gap: 6px;
+                border-radius: 6px;
+            }
             .inherited-box {
                 @apply --vertical;
                 gap: 6px;
@@ -246,9 +251,7 @@ export default {
                         <input type="checkbox" :checked="auditEnabled" @change="saveAuditSettings({ enabled: $event.target.checked })">
                         <span>Включён</span>
                     </label>
-                    <oda-button icon="icons:play-arrow" info-invert :disabled="auditRunning" @tap="runAuditNow()">
-                        {{auditRunning ? 'Проверяю…' : 'Запустить аудит сейчас'}}
-                    </oda-button>
+                    <oda-button icon="av:play-arrow" info-invert :disabled="auditRunning" :label="auditRunning ? 'Проверяю…' : 'Запустить аудит сейчас'" @tap="runAuditNow()"></oda-button>
                 </div>
             </div>
             <div class="row">
@@ -274,17 +277,17 @@ export default {
             </div>
             <div class="row" style="justify-content:space-between;" ~if="auditLastText || auditResultText">
                 <span class="muted">{{auditResultText || auditLastText}}</span>
-                <oda-button ~if="auditLastTask" icon="icons:open-in-new" @tap="openAuditTask()">Открыть задачу</oda-button>
+                <oda-button ~if="auditLastTask" icon="icons:open-in-new" label="Открыть задачу" @tap="openAuditTask()"></oda-button>
             </div>
         </div>
 
         <!-- 2. Автоматические реакции на события -->
         <div class="card">
             <div class="card-head">
-                <oda-icon icon="icons:notifications-active" icon-size="20"></oda-icon>
+                <oda-icon icon="social:notifications-active" icon-size="20"></oda-icon>
                 <span>Автоматические реакции ({{triggerCards.length}})</span>
                 <div class="row" style="margin-left:auto;">
-                    <oda-button icon="icons:add" @tap="openNewRule()">Добавить</oda-button>
+                    <oda-button icon="icons:add" label="Добавить" @tap="openNewRule()"></oda-button>
                 </div>
             </div>
 
@@ -381,8 +384,8 @@ export default {
                 </div>
 
                 <div class="row" style="justify-content:flex-end;">
-                    <oda-button icon="icons:check" info-invert :disabled="!canSaveRule" @tap="saveRule()">Сохранить</oda-button>
-                    <oda-button icon="icons:close" @tap="editing = false">Отмена</oda-button>
+                    <oda-button icon="icons:check" info-invert :disabled="!canSaveRule" label="Сохранить" @tap="saveRule()"></oda-button>
+                    <oda-button icon="icons:close" label="Отмена" @tap="editing = false"></oda-button>
                 </div>
             </div>
 
@@ -396,7 +399,7 @@ export default {
                     <span ~if="$for.item.approval" class="badge">подтверждение</span>
                     <span class="badge" ~class="{ off: !$for.item.enabled }">{{$for.item.enabled ? 'вкл' : 'выкл'}}</span>
                     <div class="row" style="margin-left:auto;">
-                        <oda-button icon="editor:mode-edit" @tap="editRule($for.item.raw)">Изменить</oda-button>
+                        <oda-button icon="editor:mode-edit" label="Изменить" @tap="editRule($for.item.raw)"></oda-button>
                         <oda-button ~if="$for.item.own" icon="icons:delete" @tap="deleteRule($for.item.name)"></oda-button>
                     </div>
                 </div>
@@ -460,7 +463,7 @@ export default {
                     ::value="schedPrompt" style="min-height:52px;"></textarea>
 
                 <div class="row" style="justify-content:flex-end;">
-                    <oda-button icon="icons:add" info-invert @tap="addSchedule()">Добавить</oda-button>
+                    <oda-button icon="icons:add" info-invert label="Добавить" @tap="addSchedule()"></oda-button>
                 </div>
             </div>
 
@@ -472,7 +475,7 @@ export default {
                     <span ~if="$for.item.rule?.mask" class="muted" style="font-family:monospace;">{{$for.item.rule.mask}}</span>
                     <span class="badge" ~class="{ off: !$for.item.enabled }">{{$for.item.enabled ? 'активно' : 'пауза'}}</span>
                     <div class="row" style="margin-left:auto;">
-                        <oda-button @tap="toggleSched($for.item)">{{$for.item.enabled ? 'Пауза' : 'Включить'}}</oda-button>
+                        <oda-button :label="$for.item.enabled ? 'Пауза' : 'Включить'" @tap="toggleSched($for.item)"></oda-button>
                         <oda-button icon="icons:delete" @tap="deleteSched($for.item)"></oda-button>
                     </div>
                 </div>

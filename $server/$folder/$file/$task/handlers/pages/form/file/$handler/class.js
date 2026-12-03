@@ -56,6 +56,10 @@ export default {
                 padding: 6px 14px; border-radius: 999px; font-size: small; @apply --raised; @apply --content;
             }
             .legacy { @apply --muted; font-size: x-small; text-align: center; padding-bottom: 12px; }
+            .missing {
+                padding: 10px 14px; border-radius: var(--radius-m); border: 1px solid var(--subtle-border);
+                background: var(--code-background); @apply --muted; font-size: small; text-align: center; margin-top: 8px;
+            }
         </style>
         <div class="main" flex vertical ~if="showMain">
             <microchat-header no-flex ~if="!inForm"></microchat-header>
@@ -63,12 +67,13 @@ export default {
                 <div class="col">
                     <div class="legacy" ~if="data?.legacy">Задача из прежней версии агента — показана упрощённо; продолжить можно как обычно.</div>
                     <microchat-feed :items="feedItems"></microchat-feed>
-                    <div class="working" ~if="activity">
+                    <div class="missing" ~if="missing">Задача или её узел удалены.</div>
+                    <div class="working" ~if="activity && !missing">
                         <oda-icon icon="spinners:3-dots-scale" :icon-size="16"></oda-icon><span>{{activity.text}}</span>
                     </div>
                 </div>
             </div>
-            <div class="bottom" vertical no-flex>
+            <div class="bottom" vertical no-flex ~if="!missing">
                 <oda-button class="down" ~if="!pinned && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
                 <oda-button class="down attn" ~if="!pinned && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
                 <microchat-todos ~if="showTodos" :todos="data.todos"></microchat-todos>
@@ -83,6 +88,7 @@ export default {
     data: null,
     streams: {},
     status: 'idle',
+    missing: false,
     optimistic: null,
     toastText: '',
     pinned: true,
@@ -293,8 +299,25 @@ export default {
       }, 50);
       this._startPcPoll();
       this._watchPresence();
+      if (!this._onNodeDeleted && WORK.chatEvents) {
+        this._onNodeDeleted = ev => {
+          const delPath = String(ev?.detail?.path || '').replace(/\/+$/, '');
+          const mine = String(this._bound?.path || this.$item?.path || '').replace(/\/+$/, '');
+          if (delPath && mine && (mine === delPath || mine.startsWith(delPath + '/'))) {
+            this.missing = true;
+            this.status = 'idle';
+            this._hasActiveRun = false;
+            this.optimistic = null;
+          }
+        };
+        WORK.chatEvents.addEventListener('node.deleted', this._onNodeDeleted);
+      }
     },
     detached() {
+      if (this._onNodeDeleted && WORK.chatEvents) {
+        WORK.chatEvents.removeEventListener('node.deleted', this._onNodeDeleted);
+        this._onNodeDeleted = null;
+      }
       this._unbindItem();
       this._unwatchPresence();
       this._voice?.disable();
@@ -554,6 +577,7 @@ export default {
             this._again = false;
             try {
               const raw = await this.$item?.load();
+              this.missing = false;
               const data = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
               const done = new Set((data.items || []).filter(i => i.type === 'assistant' && (i.durationMs || i.stopped || i.interrupted)).map(i => i.id));
               if (Object.keys(this.streams).some(id => done.has(id))) {
@@ -577,6 +601,14 @@ export default {
               this._voice?.onData(data);
               tries = 0;
             } catch (e) {
+              const msg = String(e?.message || e || '');
+              if (/not found|ENOENT|404/i.test(msg)) {
+                this.missing = true;
+                this.status = 'idle';
+                this._hasActiveRun = false;
+                this.optimistic = null;
+                break;
+              }
               if (++tries > 5) break;
               this._again = true;
               await new Promise(r => setTimeout(r, 300 * tries));
