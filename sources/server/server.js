@@ -285,13 +285,21 @@ export class $server extends $class {
     }
 
     async _resolveSelfUserItem(params = {}) {
-        const uid = $class.resolveUid(params);
-        if (!uid)
+        const callerUid = $class.resolveUid(params);
+        if (!callerUid)
             throw new Error('Требуется вход');
+        const requestedUid = String(params.uid || params.post?.uid || '').trim();
+        let targetUid = callerUid;
+        if (requestedUid && requestedUid !== callerUid) {
+            const roles = await this.roles(params).catch(() => []);
+            if (!roles.includes('BOSS'))
+                throw new Error('Доступ запрещён');
+            targetUid = requestedUid;
+        }
         const usersRoot = await this.$users;
         const list = await usersRoot?.items;
-        const found = Array.isArray(list) ? list.find(u => u?.id === uid) : null;
-        return found || await usersRoot?.get_item?.(uid).catch(() => null) || null;
+        const found = Array.isArray(list) ? list.find(u => u?.id === targetUid) : null;
+        return found || await usersRoot?.get_item?.(targetUid).catch(() => null) || null;
     }
 
     async user_settings_get(params = {}) {
@@ -312,7 +320,8 @@ export class $server extends $class {
         const uItem = await this._resolveSelfUserItem(params);
         if (!uItem || typeof uItem.writeOwnSettings !== 'function')
             throw new Error('Профиль пользователя не найден');
-        const patch = (params.post && typeof params.post === 'object' && !Array.isArray(params.post)) ? params.post : {};
+        const patch = (params.post && typeof params.post === 'object' && !Array.isArray(params.post)) ? { ...params.post } : {};
+        delete patch.uid;
         const nextSettings = await uItem.writeOwnSettings(patch);
         const { broadcastUserSettings } = await import('../host/websocket.js');
         broadcastUserSettings(uItem.id, nextSettings);

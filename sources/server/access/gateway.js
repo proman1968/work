@@ -69,6 +69,7 @@ export const MEMBERS = Object.freeze({
     user_settings_get: L.AUTH, user_settings_save: L.AUTH,
     // сеть WORK
     network_graph: L.READ, remote: L.WRITE, node_add: L.BOSS, node_refresh: L.BOSS,
+    network_discover: L.BOSS, network_publish: L.BOSS,
     // запись (точное право — внутри метода)
     save_file: L.WRITE, save_files: L.WRITE, save_includes: L.WRITE, save_message: L.WRITE, office_save: L.WRITE,
     append_log_includes: L.WRITE, save: L.WRITE, edit: L.WRITE, edit_file: L.WRITE,

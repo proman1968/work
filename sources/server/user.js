@@ -30,6 +30,9 @@ export class $user extends $class {
             get enabled() {
                 return this._ownUserEnabledSync();
             },
+            get usersContainer() {
+                return this.DATA?.usersContainer === true ? true : undefined;
+            },
             icon: {
                 get() {
                     let icon = this.DATA?.icon;

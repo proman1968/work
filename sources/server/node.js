@@ -487,6 +487,22 @@ export class $node extends $class {
         return networkGraph({ depth: params.depth });
     }
 
+    /** Поиск серверов WORK в каталоге центра поддержки (work.odant.org). */
+    async network_discover(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        await this._assertRegistry();
+        const { discoverHubNodes } = await import('../modules/nodes/registry.js');
+        return discoverHubNodes(params);
+    }
+
+    /** Включить/выключить публикацию нашего сервера в каталоге сети WORK на work.odant.org. */
+    async network_publish(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        await this._assertRegistry();
+        const { publishHubNode } = await import('../modules/nodes/registry.js');
+        return publishHubNode(params);
+    }
+
     /** Обновить карточку узла (/NODES/<узел>): роли и выданные нашему серверу точки (grants). */
     async node_refresh(params = {}) {
         await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);

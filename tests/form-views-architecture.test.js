@@ -80,16 +80,19 @@ describe('архитектура form|view: единый class.js, дерево 
             const mergedReqCode = await reqHandler.load();
             assert.ok(mergedReqCode.includes('oda-editor-form'), 'requisites в $project наследует component от $class через ~');
 
-            // 4. $user: profile виден, а agent/messengers/modules отключены через enabled: false
+            // 4. $user: для владельца и BOSS видны profile, settings, agent, skills, messengers (tokens — только владельцу; modules — нет)
             const usersDir = await WORK.get_item('/USERS');
             const userList = (await usersDir.items).filter(u => u.type === '$user');
             if (userList.length) {
                 const u = userList[0];
-                const uSys = await u.handlers({ path: '//form/system', role: 'BOSS' });
+                const uSys = await u.handlers({ path: '//form/system', role: 'BOSS', session: { uid: u.id, $user: u } });
                 const uSysIds = (uSys?.items || []).map(i => i.id);
                 assert.ok(uSysIds.includes('profile'), 'у $user в system есть profile');
-                assert.ok(!uSysIds.includes('agent'), 'у $user agent отключён (enabled: false)');
-                assert.ok(!uSysIds.includes('messengers'), 'у $user messengers отключён (enabled: false)');
+                assert.ok(uSysIds.includes('settings'), 'у $user в system есть settings');
+                assert.ok(uSysIds.includes('tokens'), 'владельцу $user в system видна вкладка tokens');
+                assert.ok(uSysIds.includes('agent'), 'у $user в system включён agent');
+                assert.ok(uSysIds.includes('skills'), 'у $user в system включён skills');
+                assert.ok(uSysIds.includes('messengers'), 'у $user в system включён messengers');
                 assert.ok(!uSysIds.includes('modules'), 'у $user нет вкладки modules (она объявлена в $project)');
 
                 // 4б. system/profile не теряет слой $user при формировании базового пути импорта ($handler._baseImportPath)

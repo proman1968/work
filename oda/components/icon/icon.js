@@ -150,16 +150,29 @@ ODA({is: 'oda-icon',
         this.bb = undefined;
         if (this.iconTag === 'image')
             return;
-        const bb = this.bb;
-        if ((!bb || !bb.height || !bb.width) && !this[R].states.sleep) {
-            this._icon.error = e;
-            this._index += 1;
-        }
+        const checkBox = () => {
+            const bb = this.bb;
+            if ((!bb || !bb.height || !bb.width) && !this[R]?.states?.sleep) {
+                if (this._index + 1 < this._icons_list.length) {
+                    this._icon.error = e;
+                    this._index += 1;
+                }
+                else {
+                    this.bb = undefined;
+                }
+            }
+        };
+        if (typeof requestAnimationFrame === 'function')
+            requestAnimationFrame(checkBox);
+        else
+            checkBox();
     },
     _onError(e){
         this.bb = undefined;
-        this._icon.error = e;
-        this._index += 1;
+        if (this._icon)
+            this._icon.error = e;
+        if (this._index + 1 < this._icons_list.length)
+            this._index += 1;
     },
     // $listeners:{
     //     wake(e) {

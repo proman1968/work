@@ -1217,8 +1217,16 @@ ODA({is: 'work-form',
         return localCons;
     },
     openView(e) {
-        if (e.button === 0 && this.view)
-            window.open(this.view.short + '/');
+        if (e.button === 0 && this.view) {
+            const target = this.currentItem || this.$item;
+            const short = String(target?.short || target?.path || '').replace(/\/+$/, '');
+            const base = short === '/' ? '' : short;
+            const sub = (this.view_control?.localName === 'work-subview-container' && this.view_control?.activeId)
+                ? '/' + this.view_control.activeId
+                : '';
+            const viewSeg = this.view.id ? ('/' + this.view.id + sub) : '';
+            window.open(encodeURI(base + '/~/handlers/pages/form' + viewSeg + '/index.html'));
+        }
     },
     back(e) {
         alert('надо скрыть')

@@ -920,8 +920,13 @@ export function createLicenseServerApp(options = {}) {
                 }
                 const summary = store.issueOrUpdateLicense({
                     licenseId: body.licenseId,
+                    serverName: body.serverName || '',
                     hwid: body.hwid,
                     nodeFingerprint: body.nodeFingerprint,
+                    nodePublicKey: body.nodePublicKey || '',
+                    serverId: body.serverId || '',
+                    publicOrigin: body.publicOrigin || '',
+                    discoverable: body.discoverable,
                     customer: body.customer,
                 });
                 return sendJson(res, 200, summary);
@@ -935,6 +940,41 @@ export function createLicenseServerApp(options = {}) {
                     ...body,
                     token: tok,
                     canonicalHubUrl: body.canonicalHubUrl || reqOrigin,
+                });
+                return sendJson(res, 200, result);
+            }
+
+            // 5.1.1 Каталог и публикация серверов WORK в сети (для поиска и 1-кликового подключения в /NODES)
+            if (req.method === 'GET' && pathname === '/api/network/servers') {
+                const tok = extractBearerToken(req, null, url) || '';
+                const servers = store.searchNetworkServers({
+                    query: url.searchParams.get('q') || url.searchParams.get('query') || '',
+                    token: tok,
+                    licenseId: url.searchParams.get('licenseId') || req.headers['x-work-license'] || '',
+                    nodeFingerprint: url.searchParams.get('nodeFingerprint') || req.headers['x-work-fingerprint'] || '',
+                });
+                return sendJson(res, 200, { ok: true, servers });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/network/servers') {
+                const body = await readJsonBody(req);
+                const tok = body.token || extractBearerToken(req, body, url) || '';
+                const servers = store.searchNetworkServers({
+                    query: body.query || body.q || '',
+                    token: tok,
+                    licenseId: body.licenseId || '',
+                    nodeFingerprint: body.nodeFingerprint || '',
+                    hwid: body.hwid || '',
+                });
+                return sendJson(res, 200, { ok: true, servers });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/network/publish') {
+                const body = await readJsonBody(req);
+                const tok = body.token || extractBearerToken(req, body, url) || '';
+                const result = store.updateServerNetwork({
+                    ...body,
+                    token: tok,
                 });
                 return sendJson(res, 200, result);
             }

@@ -17,6 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { serverKeys, fingerprint } from '../nodes/identity.js';
 import { serverId } from '../../host/server-id.js';
+import { PUBLIC_ORIGIN } from '../../host/config.js';
 import {
     ensurePackageManifest,
     loadAutoUpdateState,
@@ -975,6 +976,120 @@ export function calculateLicenseQuote({
     };
 }
 
+function resolvePublishOrigin(explicit = '') {
+    const raw = String(explicit || PUBLIC_ORIGIN || '').trim();
+    if (!raw)
+        return '';
+    try {
+        const u = new URL(raw);
+        if (u.protocol !== 'https:' && u.protocol !== 'http:')
+            return '';
+        const h = u.hostname.toLowerCase();
+        if (!h || h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '0.0.0.0' || h.endsWith('.local') || h.startsWith('127.'))
+            return '';
+        return u.origin;
+    }
+    catch {
+        return '';
+    }
+}
+
+function resolveSelfServerName() {
+    const lbl = String(globalThis.WORK?.label || globalThis.WORK?.DATA?.label || '').trim();
+    return lbl && lbl !== 'WORK' ? lbl : 'Сервер WORK';
+}
+
+/**
+ * Поиск серверов WORK в каталоге центра поддержки и лицензирования (work.odant.org).
+ */
+export async function discoverNetworkServers({
+    query = '',
+    hubUrl = '',
+    systemDir = SYSTEM_DIR,
+    licensePath = LICENSE_FILE,
+    trustedPublicKey = '',
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const tokenBinding = loadOwnerTokenBinding(sysDir);
+    const lic = loadLocalLicense(licensePath || path.join(sysDir, 'license.json'), { systemDir: sysDir, trustedPublicKey });
+    const hw = getHardwareIdentity();
+    const baseUrl = String(hubUrl || tokenBinding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const headers = { 'Content-Type': 'application/json' };
+    if (tokenBinding?.token)
+        headers.Authorization = `Bearer ${tokenBinding.token}`;
+
+    const res = await fetchImpl(`${baseUrl}/api/network/servers`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+            query: String(query || '').trim(),
+            token: tokenBinding?.token || '',
+            licenseId: lic.unlicensed ? '' : lic.licenseId,
+            nodeFingerprint: hw.nodeFingerprint,
+            hwid: hw.hwid,
+        }),
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Сервер поддержки (${baseUrl}) ответил HTTP ${res.status}: ${text.slice(0, 200)}`);
+    }
+    const data = await res.json();
+    return {
+        hubUrl: baseUrl,
+        publicOrigin: resolvePublishOrigin(),
+        servers: Array.isArray(data?.servers) ? data.servers : [],
+    };
+}
+
+/**
+ * Обновить статус публикации сервера WORK в каталоге work.odant.org.
+ */
+export async function publishNetworkServer({
+    discoverable = true,
+    publicOrigin = '',
+    serverName = '',
+    hubUrl = '',
+    systemDir = SYSTEM_DIR,
+    licensePath = LICENSE_FILE,
+    trustedPublicKey = '',
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const tokenBinding = loadOwnerTokenBinding(sysDir);
+    const lic = loadLocalLicense(licensePath || path.join(sysDir, 'license.json'), { systemDir: sysDir, trustedPublicKey });
+    const hw = getHardwareIdentity();
+    const baseUrl = String(hubUrl || tokenBinding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const effectiveOrigin = resolvePublishOrigin(publicOrigin);
+    if (discoverable && !effectiveOrigin) {
+        throw new Error('Укажите публичный адрес сервера (PUBLIC_ORIGIN, не localhost) для публикации в каталоге');
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (tokenBinding?.token)
+        headers.Authorization = `Bearer ${tokenBinding.token}`;
+
+    const res = await fetchImpl(`${baseUrl}/api/network/publish`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+            token: tokenBinding?.token || '',
+            licenseId: lic.unlicensed ? '' : lic.licenseId,
+            hwid: hw.hwid,
+            nodeFingerprint: hw.nodeFingerprint,
+            nodePublicKey: hw.nodePublicKey,
+            serverId: hw.serverId,
+            publicOrigin: effectiveOrigin,
+            serverName: String(serverName || resolveSelfServerName()),
+            discoverable: Boolean(discoverable),
+        }),
+    });
+    if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        throw new Error(`Сервер поддержки (${baseUrl}) отклонил публикацию (HTTP ${res.status}): ${text.slice(0, 200)}`);
+    }
+    return res.json();
+}
+
 /**
  * Привязать токен владельца (owk1...) к локальному WORK и сразу скачать файлы лицензий из личного кабинета в #system.
  */
@@ -1001,6 +1116,8 @@ export async function bindOwnerTokenAndSync({
             nodeFingerprint: hw.nodeFingerprint,
             nodePublicKey: hw.nodePublicKey,
             serverId: hw.serverId,
+            publicOrigin: resolvePublishOrigin(),
+            serverName: resolveSelfServerName(),
         }),
     });
 
@@ -1091,6 +1208,9 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
             hwid: hw.hwid,
             nodeFingerprint: hw.nodeFingerprint,
             nodePublicKey: hw.nodePublicKey,
+            serverId: hw.serverId,
+            publicOrigin: resolvePublishOrigin(),
+            serverName: resolveSelfServerName(),
             customer: lic.customer,
         }),
     });

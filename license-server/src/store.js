@@ -38,6 +38,38 @@ import {
 const ONE_YEAR_MS = 365 * 24 * 3600_000;
 export const FRANCHISE_RESERVATION_TTL_MS = 15 * 60 * 1000; // 15 минут на оплату начального взноса за резерв франшизы
 
+export function normalizeNetworkOrigin(origin = '') {
+    const raw = String(origin || '').trim();
+    if (!raw)
+        return '';
+    try {
+        const u = new URL(raw);
+        if (u.protocol !== 'https:' && u.protocol !== 'http:')
+            return '';
+        return u.origin;
+    }
+    catch {
+        return '';
+    }
+}
+
+export function isPublicWorkOrigin(origin = '') {
+    const clean = normalizeNetworkOrigin(origin);
+    if (!clean)
+        return false;
+    try {
+        const host = new URL(clean).hostname.toLowerCase();
+        if (!host || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local'))
+            return false;
+        if (host.startsWith('127.'))
+            return false;
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+
 /**
  * Построить 12-месячный график погашения остатка паушального взноса за региональную франшизу (платёж раз в месяц в течение года).
  */
@@ -1476,6 +1508,10 @@ export class LicenseStore {
         baseActivated = undefined,
         baseSku = '',
         includedSupportTier = PAK_PRODUCT.includedSupportTier,
+        publicOrigin = '',
+        nodePublicKey = '',
+        serverId = '',
+        discoverable = undefined,
     } = {}) {
         const now = Date.now();
         let existing = licenseId ? this.state.licenses[licenseId] : null;
@@ -1576,6 +1612,20 @@ export class LicenseStore {
                 includedUntil: existing?.support?.includedUntil || (issuedAt + ONE_YEAR_MS),
                 ticketsUsed: Number(existing?.support?.ticketsUsed || 0),
                 bindCode,
+            },
+            network: {
+                serverId: String(serverId || existing?.network?.serverId || '').trim().toUpperCase(),
+                publicOrigin: isPublicWorkOrigin(publicOrigin)
+                    ? normalizeNetworkOrigin(publicOrigin)
+                    : (existing?.network?.publicOrigin || ''),
+                nodePublicKey: String(nodePublicKey || existing?.network?.nodePublicKey || '').trim(),
+                nodeFingerprint: String(nodeFingerprint || existing?.hardware?.nodeFingerprint || existing?.network?.nodeFingerprint || '').trim().toUpperCase(),
+                discoverable: discoverable !== undefined
+                    ? Boolean(discoverable)
+                    : Boolean(existing?.network?.discoverable),
+                lastSeenAt: (publicOrigin || nodeFingerprint || serverId)
+                    ? now
+                    : Number(existing?.network?.lastSeenAt || 0),
             },
         };
 
@@ -1869,7 +1919,7 @@ export class LicenseStore {
      *
      * Возвращает данные сервера, от имени которого разрешено отправлять служебные письма.
      */
-    authorizeConnectedClient({ licenseId = '', hwid = '', nodeFingerprint = '', token = '' } = {}) {
+    authorizeConnectedClient({ licenseId = '', hwid = '', nodeFingerprint = '', token = '' } = {}, { allowInactive = false } = {}) {
         const cleanToken = String(token || '').trim();
         let lic = null;
         let owner = null;
@@ -1944,7 +1994,7 @@ export class LicenseStore {
         const hasActiveAddon = (lic.addonSubscriptions || []).some(
             sub => sub && sub.status === 'active' && Number(sub.expiresAt) > now
         );
-        if (lic.baseActivated === false && !hasActiveAddon) {
+        if (!allowInactive && lic.baseActivated === false && !hasActiveAddon) {
             const err = new Error('Лицензия клиента не активирована');
             err.statusCode = 403;
             throw err;
@@ -3421,6 +3471,9 @@ export class LicenseStore {
         nodeFingerprint = '',
         nodePublicKey = '',
         serverId = '',
+        publicOrigin = '',
+        serverName = '',
+        discoverable = undefined,
         canonicalHubUrl = '',
     } = {}) {
         const parsed = parseOwnerAccessToken(token);
@@ -3467,9 +3520,13 @@ export class LicenseStore {
         // Обновляем привязку оборудования именно к этому серверу из реестра
         const summary = this.issueOrUpdateLicense({
             licenseId: targetLicenseId,
-            serverName: targetLic?.serverName || 'Сервер WORK #1',
+            serverName: serverName || targetLic?.serverName || 'Сервер WORK #1',
             hwid: hwid || undefined,
             nodeFingerprint: nodeFingerprint || undefined,
+            nodePublicKey: nodePublicKey || undefined,
+            serverId: serverId || undefined,
+            publicOrigin: publicOrigin || undefined,
+            discoverable,
             ownerAccountId: user.userId,
             ownerEmail: user.email,
             customer: {
@@ -3516,6 +3573,147 @@ export class LicenseStore {
             licenseFiles: summary.licenseFiles,
             license: summary,
         };
+    }
+
+    /**
+     * Обновить сетевую карточку и флаг публикации сервера в каталоге сети WORK.
+     */
+    updateServerNetwork({
+        token = '',
+        licenseId = '',
+        hwid = '',
+        nodeFingerprint = '',
+        nodePublicKey = '',
+        serverId = '',
+        publicOrigin = '',
+        serverName = '',
+        discoverable = undefined,
+    } = {}) {
+        const client = this.authorizeConnectedClient({ licenseId, hwid, nodeFingerprint, token }, { allowInactive: true });
+        const lic = this.state.licenses[client.licenseId];
+        if (!lic)
+            throw new Error('Лицензия сервера не найдена');
+        const cleanOrigin = normalizeNetworkOrigin(publicOrigin);
+        if (discoverable === true && !isPublicWorkOrigin(cleanOrigin || lic.network?.publicOrigin)) {
+            const err = new Error('Для публикации в каталоге WORK укажите публичный адрес сервера (PUBLIC_ORIGIN, не localhost)');
+            err.statusCode = 400;
+            throw err;
+        }
+        const summary = this.issueOrUpdateLicense({
+            licenseId: lic.licenseId,
+            serverName: serverName || lic.serverName,
+            hwid: hwid || undefined,
+            nodeFingerprint: nodeFingerprint || undefined,
+            nodePublicKey: nodePublicKey || undefined,
+            serverId: serverId || undefined,
+            publicOrigin: cleanOrigin || undefined,
+            discoverable,
+        });
+        const updated = this.state.licenses[lic.licenseId];
+        return {
+            ok: true,
+            licenseId: lic.licenseId,
+            serverId: updated?.network?.serverId || '',
+            serverName: updated?.serverName || '',
+            origin: updated?.network?.publicOrigin || '',
+            fingerprint: updated?.network?.nodeFingerprint || summary?.hardware?.nodeFingerprint || '',
+            discoverable: Boolean(updated?.network?.discoverable),
+        };
+    }
+
+    /**
+     * Поиск серверов WORK в каталоге центра поддержки и лицензирования.
+     * Публичные серверы (discoverable: true с публичным origin) видны всем WORK;
+     * собственные закрытые серверы владельца видны при авторизации токеном или парой licenseId + nodeFingerprint.
+     */
+    searchNetworkServers({
+        query = '',
+        token = '',
+        licenseId = '',
+        nodeFingerprint = '',
+        hwid = '',
+    } = {}) {
+        let callerAccountId = '';
+        let callerEmail = '';
+        let callerLicenseId = '';
+        if (token) {
+            try {
+                if (String(token).startsWith('owk1')) {
+                    const parsed = parseOwnerAccessToken(token);
+                    if (verifyOwnerAccessToken(token, this.authorityKeys.publicKey)) {
+                        callerAccountId = String(parsed.payload?.accountId || '');
+                        callerEmail = String(parsed.payload?.email || '').toLowerCase();
+                        callerLicenseId = String(parsed.payload?.licenseId || '');
+                    }
+                }
+                else {
+                    const u = this._findUser(token);
+                    if (u) {
+                        callerAccountId = String(u.userId || '');
+                        callerEmail = String(u.email || '').toLowerCase();
+                    }
+                }
+            }
+            catch { /* ignore invalid auth, fallback to public catalog */ }
+        }
+        if (!callerAccountId && !callerEmail && (licenseId || hwid) && nodeFingerprint) {
+            try {
+                const c = this.authorizeConnectedClient({ licenseId, hwid, nodeFingerprint }, { allowInactive: true });
+                callerAccountId = String(c.ownerAccountId || '');
+                callerEmail = String(c.ownerEmail || '').toLowerCase();
+                callerLicenseId = String(c.licenseId || '');
+            }
+            catch { /* ignore */ }
+        }
+
+        const q = String(query || '').trim().toLowerCase();
+        const out = [];
+        for (const lic of Object.values(this.state.licenses || {})) {
+            if (!lic)
+                continue;
+            const net = lic.network || {};
+            const origin = normalizeNetworkOrigin(net.publicOrigin || '');
+            const fp = String(net.nodeFingerprint || lic.hardware?.nodeFingerprint || '').trim().toUpperCase();
+            const srvId = String(net.serverId || '').trim().toUpperCase();
+            const isOwn = Boolean(
+                (callerAccountId && lic.ownerAccountId === callerAccountId)
+                || (callerEmail && String(lic.ownerEmail || lic.customer?.email || '').toLowerCase() === callerEmail)
+                || (callerLicenseId && lic.licenseId === callerLicenseId)
+            );
+            const isPublic = Boolean(net.discoverable && isPublicWorkOrigin(origin) && fp);
+            if (!isPublic && !(isOwn && (origin || fp)))
+                continue;
+
+            const entry = {
+                licenseId: lic.licenseId,
+                serverId: srvId,
+                serverName: lic.serverName || lic.customer?.name || lic.licenseId,
+                companyName: lic.customer?.name || '',
+                inn: lic.customer?.inn || '',
+                origin,
+                publicKey: net.nodePublicKey || '',
+                fingerprint: fp,
+                discoverable: Boolean(net.discoverable),
+                own: isOwn,
+                lastSeenAt: Number(net.lastSeenAt || lic.updatedAt || 0),
+            };
+            if (q) {
+                const hay = [
+                    entry.serverName,
+                    entry.companyName,
+                    entry.inn,
+                    entry.origin,
+                    entry.serverId,
+                    entry.licenseId,
+                    entry.fingerprint,
+                ].join(' ').toLowerCase();
+                if (!hay.includes(q))
+                    continue;
+            }
+            out.push(entry);
+        }
+        out.sort((a, b) => (Number(b.own) - Number(a.own)) || ((b.lastSeenAt || 0) - (a.lastSeenAt || 0)));
+        return out.slice(0, 100);
     }
 
     /**

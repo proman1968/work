@@ -49,49 +49,6 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             border-radius: 8px;
             padding: 6px 8px;
         }
-        .settings-card {
-            gap: 10px;
-            border: 1px solid var(--border-color, #cbd5e1);
-            border-radius: 10px;
-            padding: 12px 14px;
-            background: var(--content-background, #fff);
-            box-sizing: border-box;
-        }
-        .settings-title {
-            font-weight: 600;
-            font-size: 15px;
-        }
-        .settings-field {
-            gap: 4px;
-            font-size: 14px;
-        }
-        .settings-field select {
-            border: 1px solid gray;
-            padding: 8px;
-            border-radius: 8px;
-            font-size: 14px;
-            width: 100%;
-            box-sizing: border-box;
-            background: inherit;
-            color: inherit;
-        }
-        .settings-toggle {
-            gap: 8px;
-            align-items: center;
-            font-size: 14px;
-            cursor: pointer;
-        }
-        .settings-toggle input {
-            width: 18px;
-            height: 18px;
-            margin: 0;
-            flex-shrink: 0;
-            cursor: pointer;
-        }
-        .settings-hint {
-            font-size: 12px;
-            color: #10b981;
-        }
     </style>
     <div no-flex vertical class="profile-wrap">
         <div ~if="pendingInvite?.valid" style="padding:10px 12px;border-radius:8px;border:1px solid #10b981;background:rgba(16,185,129,0.1);font-size:small;line-height:1.4;text-align:center;">
@@ -113,21 +70,6 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     </div>
         <div flex style="text-align: center;" ~html="state.legend"></div>
         <div flex style="text-align: center;" :error="!!error" @tap="fill_code">{{text}}</div>
-        <div class="settings-card" vertical ~if="!isOtherUser && isLogin">
-            <div class="settings-title">Личные настройки</div>
-            <label class="settings-field" vertical>
-                <span>Главная модель ИИ</span>
-                <select :value="settingModel" @change="_onSettingModelChange($event)">
-                    <option value="">По умолчанию системы</option>
-                    <option ~for="m in chatModels" :value="m.path" :selected="m.path === settingModel">{{m.label}}</option>
-                </select>
-            </label>
-            <label class="settings-toggle" horizontal>
-                <input type="checkbox" :checked="settingChatSound" @change="_onSettingChatSoundChange($event)">
-                <span>Звуковой щелчок по завершении ответа в открытом чате</span>
-            </label>
-            <div class="settings-hint" ~if="settingsStatus">{{settingsStatus}}</div>
-        </div>
     </div>
     `,
     $item: {
@@ -139,10 +81,6 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     error: null,
     text: '',
     isLoggingIn: false,
-    chatModels: [],
-    settingModel: '',
-    settingChatSound: true,
-    settingsStatus: '',
     get isOtherUser() {
         return Boolean(this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
     },
@@ -268,7 +206,6 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     attached() {
         this._syncFromItem(this.$item);
         this._loadPendingInvite();
-        this._loadSettingsAndModels();
         this._onAuthState = () => {
             if (this.isOtherUser)
                 return;
@@ -280,84 +217,18 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             else if (this.isLogin) {
                 this.error = null;
                 this.text = '';
-                this._loadSettingsAndModels();
             }
             this.isLogin = undefined;
             this.render?.();
         };
-        this._onUserSettings = () => {
-            if (this.isOtherUser)
-                return;
-            this._applyLocalUserSettings();
-        };
         WORK.authEvents?.addEventListener?.('auth', this._onAuthState);
         WORK.authEvents?.addEventListener?.('login-state', this._onAuthState);
-        WORK.authEvents?.addEventListener?.('user-settings', this._onUserSettings);
     },
     detached() {
         if (this._onAuthState) {
             WORK.authEvents?.removeEventListener?.('auth', this._onAuthState);
             WORK.authEvents?.removeEventListener?.('login-state', this._onAuthState);
         }
-        if (this._onUserSettings) {
-            WORK.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
-        }
-    },
-    _applyLocalUserSettings() {
-        const s = WORK.userSettings || this.$item?.DATA?.settings || {};
-        this.settingModel = typeof s.aiModel === 'string' ? s.aiModel : '';
-        this.settingChatSound = s.chatSound !== false;
-    },
-    async _loadSettingsAndModels() {
-        if (this.isOtherUser || !this.isLogin)
-            return;
-        this._applyLocalUserSettings();
-        try {
-            if (typeof WORK.loadUserSettings === 'function') {
-                await WORK.loadUserSettings();
-                this._applyLocalUserSettings();
-            }
-            if (typeof WORK.fetch === 'function') {
-                const list = await WORK.fetch('/', 'agent_chat_models').catch(() => []);
-                if (Array.isArray(list))
-                    this.chatModels = list;
-            }
-        }
-        catch { /* ignore */ }
-    },
-    async _saveProfileSetting(patch) {
-        this.settingsStatus = '';
-        try {
-            if (typeof WORK.saveUserSettings === 'function')
-                await WORK.saveUserSettings(patch);
-            if (patch && 'aiModel' in patch && patch.aiModel && typeof BroadcastChannel !== 'undefined') {
-                try { new BroadcastChannel('work-user-ai-model').postMessage({ model: patch.aiModel }); } catch {}
-            }
-            this._applyLocalUserSettings();
-            this.settingsStatus = 'Сохранено';
-            clearTimeout(this._settingsTimer);
-            this._settingsTimer = setTimeout(() => { this.settingsStatus = ''; }, 2000);
-        }
-        catch (err) {
-            this.settingsStatus = err?.message || 'Ошибка сохранения';
-        }
-    },
-    _onSettingModelChange(e) {
-        const val = String(e?.target?.value || '');
-        this.settingModel = val;
-        if (!val && typeof localStorage !== 'undefined') {
-            try {
-                const uid = WORK.uid || this.$item?.id || 'default';
-                localStorage.removeItem(`work.user.ai:${uid}:model`);
-                localStorage.removeItem('work.user.ai:default:model');
-            } catch {}
-        }
-        this._saveProfileSetting({ aiModel: val });
-    },
-    _onSettingChatSoundChange(e) {
-        const checked = Boolean(e?.target?.checked);
-        this.settingChatSound = checked;
-        this._saveProfileSetting({ chatSound: checked });
     },
     async _syncFromItem(item) {
         if (item?.id && WORK?.uid && item.id !== WORK.uid) {

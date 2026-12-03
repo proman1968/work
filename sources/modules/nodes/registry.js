@@ -5,7 +5,7 @@
  *   ROLES — роли удалённого сервера: в локальном классе узла на них назначаются наши
  *   представители (`#security.CUSTOMERS: [uid]` — представитель по закупкам у этого узла).
  */
-import { fingerprint, PROTOCOL, wellKnown } from './identity.js';
+import { fingerprint, PROTOCOL, wellKnown, serverKeys } from './identity.js';
 import { serverId } from '../../host/server-id.js';
 import { guardedRequest } from '../../host/net-guard.js';
 
@@ -136,24 +136,32 @@ function rolesFrom(card) {
  * @param {object} params {origin, fingerprint (подтверждение), label?, announce?}
  */
 export async function addNode(root, params = {}) {
-    const card = await fetchCard(params.origin, { trusted: true }); // адрес от администратора (LAN легальна)
+    const opts = (params.post && typeof params.post === 'object' && !Buffer.isBuffer(params.post))
+        ? { ...params.post, ...params }
+        : params;
+    const card = await fetchCard(opts.origin, { trusted: true }); // адрес от администратора (LAN легальна)
     if (card.id.toUpperCase() === serverId)
         throw new Error('Это наш собственный сервер');
-    if (!params.fingerprint || String(params.fingerprint).toUpperCase() !== card.fingerprint)
-        return { confirm: true, card: { id: card.id, label: card.label, origin: card.origin, fingerprint: card.fingerprint, roles: card.roles } };
+    const wantFp = String(opts.fingerprint || '').trim().toUpperCase();
+    if (!wantFp || wantFp !== card.fingerprint)
+        return {
+            confirm: true,
+            fingerprintMismatch: Boolean(wantFp && wantFp !== card.fingerprint),
+            card: { id: card.id, label: card.label, origin: card.origin, fingerprint: card.fingerprint, roles: card.roles },
+        };
     const existing = await findNode(card.id);
     if (existing)
         throw new Error('Узел уже в реестре: ' + existing.item.path);
     const { safeNodeName } = await import('../../server/safe-node-name.js');
-    const id = safeNodeName(params.label || new URL(card.origin).host) || card.id;
+    const id = safeNodeName(opts.label || new URL(card.origin).host) || card.id;
     const data = {
-        label: params.label || card.label || id,
+        label: opts.label || card.label || id,
         host_id: card.id.toUpperCase(),
         origin: card.origin,
         publicKey: card.publicKey,
         fingerprint: card.fingerprint,
         status: 'active',
-        announce: !!params.announce,
+        announce: !!opts.announce,
         added: Date.now(),
         remote: { label: card.label, roles: card.roles || [], peers: card.peers || [], at: Date.now() },
         ROLES: rolesFrom(card),
@@ -163,6 +171,48 @@ export async function addNode(root, params = {}) {
     await root.create({ ...params, id, type: '$node', post });
     invalidateRegistry();
     return { added: (root.path || '') + '/' + id, fingerprint: card.fingerprint };
+}
+
+export async function discoverHubNodes(params = {}) {
+    const { discoverNetworkServers } = await import('../license/index.js');
+    const query = String(params.query || params.q || params.post?.query || '').trim();
+    const res = await discoverNetworkServers({ query });
+    const known = await listNodes();
+    const byId = new Map(known.map(n => [String(n.host_id || '').toUpperCase(), n]));
+    const byFp = new Map(known.map(n => [String(n.fingerprint || '').toUpperCase(), n]));
+    const selfFp = fingerprint(serverKeys().publicKey);
+    const selfRow = (res.servers || []).find(s =>
+        (s.serverId && s.serverId.toUpperCase() === serverId)
+        || (s.fingerprint && s.fingerprint.toUpperCase() === selfFp)
+    ) || null;
+    const items = (res.servers || [])
+        .filter(s => !(s.serverId && s.serverId.toUpperCase() === serverId) && !(s.fingerprint && s.fingerprint.toUpperCase() === selfFp))
+        .map(s => {
+            const matched = (s.serverId && byId.get(s.serverId.toUpperCase())) || (s.fingerprint && byFp.get(s.fingerprint.toUpperCase())) || null;
+            return {
+                ...s,
+                connected: Boolean(matched),
+                nodePath: matched?.item?.path || '',
+            };
+        });
+    return {
+        hubUrl: res.hubUrl,
+        publicOrigin: res.publicOrigin || '',
+        selfServerId: serverId,
+        selfFingerprint: selfFp,
+        selfPublished: Boolean(selfRow?.discoverable),
+        items,
+    };
+}
+
+export async function publishHubNode(params = {}) {
+    const body = (params.post && typeof params.post === 'object' && !Buffer.isBuffer(params.post)) ? params.post : params;
+    const { publishNetworkServer } = await import('../license/index.js');
+    return publishNetworkServer({
+        discoverable: body.discoverable !== false && body.discoverable !== 'false',
+        publicOrigin: body.publicOrigin || '',
+        serverName: body.serverName || '',
+    });
 }
 
 /**

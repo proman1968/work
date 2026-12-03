@@ -114,8 +114,11 @@ export default {
             buttons.push({
                 round: true,
                 icon: 'eva:o-phone-call-outline',
+                default: '',
                 title: 'Вернуться к звонку',
                 rainbow: true,
+                errorInvert: false,
+                style: '',
                 click: () => {
                     this.showCall = true;
                 },
@@ -126,10 +129,13 @@ export default {
             buttons.push({
                 round: true,
                 icon: 'icons:help',
+                default: '',
                 title: supPending > 0
                     ? `Служба поддержки (${supPending} уведомл.)`
                     : 'Служба поддержки (скриншот, видео, удалённый экран)',
                 rainbow: Boolean(this._supportRemotePending > 0 || this._supportUnread > 0),
+                errorInvert: false,
+                style: '',
                 click: () => {
                     this.openSupportPanel?.();
                 },
@@ -139,6 +145,8 @@ export default {
             round: true,
             icon: userIcon,
             default: 'icons:account-circle',
+            title: user?.label || 'Профиль',
+            rainbow: false,
             style: `color: white; fill: white; background:${userColor}`,
             click: async () => {
                 if (WORK?.uid) {
@@ -157,6 +165,11 @@ export default {
         buttons.push({
             round: true,
             icon: 'icons:apps',
+            default: '',
+            title: 'Главная',
+            rainbow: false,
+            errorInvert: false,
+            style: '',
             click: (e) => {
                 e.stopPropagation();
                 this.visibleMode = 'main';

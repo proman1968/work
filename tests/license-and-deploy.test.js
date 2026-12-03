@@ -1508,7 +1508,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
             preset: 'standard',
         });
         for (const deptId of ['administration', 'accounting', 'sales', 'purchasing', 'warehouse', 'production', 'logistics', 'hr']) {
-            assert.ok(fs.existsSync(path.join(stdDir, deptId, '$structure', 'class.js')), `Создано подразделение ${deptId}`);
+            assert.ok(fs.existsSync(path.join(stdDir, deptId, '$department', 'class.js')), `Создано подразделение ${deptId}`);
         }
         assert.ok(fs.existsSync(path.join(stdDir, 'MODULES', 'Учёт и процессы', 'Register', 'REGISTER', '01', '$account', 'class.js')), 'Развёрнут полный план счетов (01..99)');
         assert.ok(fs.existsSync(path.join(stdDir, 'MODULES', 'Учёт и процессы', 'Register', 'REGISTER', '50', '$account', 'class.js')), 'Развёрнут счёт 50 Касса');
