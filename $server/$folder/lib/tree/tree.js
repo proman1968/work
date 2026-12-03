@@ -6,7 +6,6 @@ function rawItem(it) {
     return it?.[R]?.target || it;
 }
 
-const MAIN_TREE_ENV_TYPES = new Set(['$domain', '$structure', '$project', '$module', '$provider', '$mcp', '$users', '$user', '$node', '$ai']);
 const MAIN_TREE_LEAF_TYPES = new Set(['$module', '$mcp', '$user', '$ai']);
 
 function isRootSectionNode(it) {
@@ -51,14 +50,14 @@ function filterMainTreeItems(items, parent) {
     if (parent.type === '$folder')
         return items;
     if (isRootSectionNode(parent))
-        return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
+        return items.filter(f => f && !f.DATA?.objects);
     if (isMainTreeLeaf(parent))
         return [];
-    if (parent.type === '$project' || parent.type === '$structure')
-        return items.filter(f => f && (f.type === '$structure' || f.type === '$project'));
+    if (parent.type === '$project' || parent.type === '$structure' || parent.DATA?.isProject || parent.DATA?.isDepartment)
+        return items.filter(f => f && (f.type === '$structure' || f.type === '$project' || f.DATA?.isDepartment || f.DATA?.isProject));
     if (parent.type === '$provider')
         return items.filter(f => f?.type === '$ai');
-    return items.filter(f => f && MAIN_TREE_ENV_TYPES.has(f.type));
+    return items.filter(f => f && !f.DATA?.objects);
 }
 
 /**
@@ -77,7 +76,7 @@ export function knownHasItems(it, pdp = {}) {
             return false;
         if (it.DATA?.mainTree === true && typeof it.DATA?.hasItems === 'boolean')
             return it.DATA.hasItems;
-        if (it.type === '$project' || it.type === '$structure')
+        if (it.type === '$project' || it.type === '$structure' || it.DATA?.isProject || it.DATA?.isDepartment)
             return undefined;
     }
     // __version — реактивная зависимость: после события changed флаг удаляется и пересчитывается по items
@@ -862,7 +861,7 @@ ODA({is: 'oda-tree-node',
             return false;
         const t = it.type;
         const isNetServer = t === '$node' && it.id !== 'NODES';
-        return it instanceof CORE.$user || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
+        return it instanceof CORE.$user || it.DATA?.isStructure === true || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
     },
     get isMediumIconNode() {
         return this.isModule;
@@ -885,7 +884,7 @@ ODA({is: 'oda-tree-node',
             return false;
         const t = it.type;
         // $server (корень WORK) и $project — тоже наследники $structure: на них показываем BOSS.
-        return t === '$project' || t === '$structure' || t === '$server';
+        return (it.DATA?.isStructure === true && !it.DATA?.isUser && t !== '$user') || t === '$project' || t === '$structure' || t === '$server';
     },
     get isModule() {
         const it = this.$item;
@@ -893,7 +892,7 @@ ODA({is: 'oda-tree-node',
     },
     get isToggleableUser() {
         const it = this.$item;
-        if (!it || isLinkNode(it) || it.type !== '$user')
+        if (!it || isLinkNode(it) || it.type !== '$user' || it.DATA?.usersContainer === true)
             return false;
         if (globalThis.WORK?.uid && it.id === globalThis.WORK.uid)
             return false;
@@ -901,7 +900,7 @@ ODA({is: 'oda-tree-node',
         return Boolean(globalThis.WORK?.DEV_MODE || tree?._isRootBoss);
     },
     get isModuleBlocked() {
-        if (!this.isModule && this.$item?.type !== '$user')
+        if (!this.isModule && (this.$item?.type !== '$user' || this.$item?.DATA?.usersContainer === true))
             return false;
         this.$item.__version;
         if (this.$item?.type === '$user')
@@ -931,7 +930,7 @@ ODA({is: 'oda-tree-node',
             return false;
         this.$item.__version;
         const t = this.$item?.type;
-        if (t !== '$structure' && t !== '$project' && t !== '$server')
+        if ((!this.$item?.DATA?.isStructure && t !== '$structure' && t !== '$project' && t !== '$server') || this.$item?.DATA?.isUser || t === '$user')
             return false;
         return !!this.$item?.DATA?.hasSecurity;
     },

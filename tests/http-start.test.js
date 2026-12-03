@@ -66,9 +66,10 @@ describe('startServers', () => {
         assert.match(await nope.text(), /not found/);
     });
 
-    it('shouldAutoOpenBrowser: включён при интерактивном старте run.mjs, выключен в тестах и при WORK_NO_BROWSER=1', () => {
-        assert.equal(shouldAutoOpenBrowser({}, [], ['node', 'run.mjs']), true);
-        assert.equal(shouldAutoOpenBrowser({ WORK_NO_BROWSER: '1' }, [], ['node', 'run.mjs']), false);
-        assert.equal(shouldAutoOpenBrowser({}, ['--test'], ['node', 'tests/http-start.test.js']), false);
+    it('shouldAutoOpenBrowser: выключен по умолчанию и в тестах, включается только явно (WORK_OPEN_BROWSER=1 или --open)', () => {
+        assert.equal(shouldAutoOpenBrowser({}, [], ['node', 'run.mjs']), false);
+        assert.equal(shouldAutoOpenBrowser({ WORK_OPEN_BROWSER: '1' }, [], ['node', 'run.mjs']), true);
+        assert.equal(shouldAutoOpenBrowser({}, [], ['node', 'run.mjs', '--open']), true);
+        assert.equal(shouldAutoOpenBrowser({ WORK_OPEN_BROWSER: '1' }, ['--test'], ['node', 'tests/http-start.test.js']), false);
     });
 });

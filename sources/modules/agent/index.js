@@ -276,23 +276,51 @@ export async function llmWithFallback(primaryPath, fallbackPaths = []) {
     };
     return adapter;
 }
-/** Первая доступная чат-модель в /MODULES/Модели (активная приоритетно), когда дефолтная модель отсутствует. */
-async function findFirstAvailableChatModel() {
+const CLASSIFIER_MODEL_RE = /(классификатор|classifier|rerank|0\.6b)/i;
+
+/** Список доступных чат-моделей (используется в настройках профиля и автовыборе по умолчанию). */
+export async function listAvailableChatModels() {
     const root = await WORK.get_item('/MODULES/Модели').catch(() => null);
-    let firstAny = '';
+    const out = [];
     for (const provider of (await root?.items) || []) {
+        await provider?.init?.catch?.(() => {});
+        if (provider?.DATA?.enabled === false)
+            continue;
+        const provLabel = String(provider.DATA?.label || provider.label || provider.id || '');
         for (const m of (await provider.items) || []) {
-            await m.init;
+            await m.init?.catch?.(() => {});
+            if (m?.DATA?.enabled === false)
+                continue;
             const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
             if (!caps.includes('chat') || typeof m.streamChat !== 'function')
                 continue;
-            if (!firstAny)
-                firstAny = m.path;
-            if ((m.aiActive ?? m.DATA?.aiActive) !== false)
-                return m.path;
+            const active = (m.aiActive ?? m.DATA?.aiActive) !== false;
+            const name = String(m.id || m.DATA?.label || m.label || m.path || '');
+            const label = String(m.DATA?.label || m.label || m.id || m.path || '');
+            const isPrimary = active && !CLASSIFIER_MODEL_RE.test(name);
+            out.push({
+                path: m.path,
+                label: provLabel ? `${label} (${provLabel})` : label,
+                active,
+                default: m.DATA?.default === true,
+                isPrimary,
+            });
         }
     }
-    return firstAny;
+    return out;
+}
+
+/** Первая доступная чат-модель в /MODULES/Модели (приоритетно default:true и основная LLM, не классификатор). */
+export async function findFirstAvailableChatModel() {
+    const list = await listAvailableChatModels();
+    const def = list.find(m => m.active && m.default);
+    if (def)
+        return def.path;
+    const primary = list.find(m => m.isPrimary);
+    if (primary)
+        return primary.path;
+    const active = list.find(m => m.active);
+    return (active || list[0])?.path || '';
 }
 /** Найти активную локальную модель в /MODULES/Модели/Local по capabilities (или id). */
 async function findActiveLocalModel({ caps = [], ids = [], method = '' } = {}) {
@@ -661,7 +689,7 @@ async function placeBlock(place, session, location, contextPath) {
         const label = place.DATA?.label || place.label || place.id || place.path || 'WORK';
         const cone = contextConeOf(contextPath || place.path);
         const pt = place.type;
-        if (pt === '$structure') {
+        if (place.DATA?.isDepartment || pt === '$structure') {
             const orgName = cone?.[1] || '';
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник подразделения «${label}»${orgName ? ` (организация «${orgName}»)` : ''}, путь ${place.path}. Отвечай и действуй от первого лица этого подразделения.`);
         }

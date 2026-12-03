@@ -1,0 +1,213 @@
+export default {
+  label: 'Пользователи',
+  icon: 'social:people',
+  order: 15,
+  default: true,
+  allowUse($context) {
+    return Boolean($context?.DATA?.usersContainer);
+  },
+  component: {
+    imports: 'oda//icon, oda//button',
+    template: /* html */`
+      <style>
+        :host {
+          @apply --vertical;
+          @apply --flex;
+          overflow: auto;
+          padding: 16px;
+          gap: 12px;
+          box-sizing: border-box;
+          background: var(--content-background);
+          color: var(--content-color);
+        }
+        .header {
+          @apply --horizontal-center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+        .search {
+          flex: 1 1 220px;
+          min-width: 180px;
+          padding: 7px 10px;
+          border-radius: 8px;
+          border: 1px solid var(--subtle-border, #cbd5e1);
+          background: var(--content-background);
+          color: var(--content-color);
+          font-size: 13.5px;
+          box-sizing: border-box;
+        }
+        .count {
+          font-size: 12.5px;
+          opacity: 0.72;
+        }
+        .list {
+          @apply --vertical;
+          gap: 8px;
+        }
+        .row {
+          @apply --horizontal-center;
+          gap: 10px;
+          padding: 8px 12px;
+          border-radius: 10px;
+          border: 1px solid var(--subtle-border, #e2e8f0);
+          cursor: pointer;
+          transition: border-color .12s ease, background .12s ease;
+        }
+        .row:hover {
+          border-color: var(--accent-color, #4f46e5);
+          background: color-mix(in oklch, var(--accent-back, #4f46e5) 6%, transparent);
+        }
+        .row[disabled-user] {
+          opacity: 0.58;
+        }
+        .meta {
+          @apply --vertical;
+          flex: 1;
+          min-width: 0;
+          gap: 2px;
+        }
+        .title {
+          font-size: 14px;
+          font-weight: 600;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .sub {
+          font-size: 12px;
+          opacity: 0.72;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .badge {
+          font-size: 11.5px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          border: 1px solid var(--subtle-border, #cbd5e1);
+        }
+        .badge.off {
+          color: var(--error-color, #dc2626);
+          border-color: color-mix(in srgb, var(--error-color, #dc2626) 45%, transparent);
+        }
+        .toggle-btn {
+          padding: 4px 10px;
+          border-radius: 6px;
+          border: 1px solid var(--subtle-border, #cbd5e1);
+          background: transparent;
+          color: inherit;
+          cursor: pointer;
+          font-size: 12px;
+        }
+        .toggle-btn:hover {
+          border-color: var(--accent-color, #4f46e5);
+        }
+      </style>
+      <div class="header">
+        <input class="search" placeholder="Поиск по имени, email или uid…" ::value="query">
+        <span class="count">Всего: {{filtered.length}}</span>
+      </div>
+      <div ~if="loading" class="count">Загрузка пользователей…</div>
+      <div ~if="!loading && !filtered.length" class="count">Пользователи не найдены</div>
+      <div ~if="!loading && filtered.length" class="list">
+        <div ~for="filtered" class="row" :disabled-user="!$for.item.enabled" @tap="openUser($for.item)">
+          <oda-icon round :icon="$for.item.icon || 'icons:account-circle'" :icon-color="$for.item.iconColor" icon-size="32"></oda-icon>
+          <div class="meta">
+            <span class="title">{{$for.item.label}}</span>
+            <span class="sub">{{$for.item.email ? ($for.item.email + ' · ') : ''}}{{$for.item.id}}</span>
+          </div>
+          <span ~if="!$for.item.enabled" class="badge off">Отключён</span>
+          <span ~if="$for.item.enabled" class="badge">Активен</span>
+          <button ~if="canToggle && $for.item.id !== selfUid" type="button" class="toggle-btn" @tap.stop="toggleEnabled($for.item)">
+            {{$for.item.enabled ? 'Отключить' : 'Включить'}}
+          </button>
+        </div>
+      </div>
+    `,
+    $item: {
+      $def: null,
+      set(n, o) {
+        if (o && this._onChanged)
+          o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this.debounce?.('users-reload', () => this.reload(), 200) ?? this.reload();
+          n.listen?.('changed', this._onChanged);
+          this.reload();
+        }
+      }
+    },
+    users: [],
+    loading: false,
+    canToggle: false,
+    query: '',
+    get selfUid() {
+      return WORK?.uid || '';
+    },
+    get filtered() {
+      const q = String(this.query || '').trim().toLowerCase();
+      if (!q)
+        return this.users || [];
+      return (this.users || []).filter(u =>
+        String(u.label || '').toLowerCase().includes(q)
+        || String(u.email || '').toLowerCase().includes(q)
+        || String(u.id || '').toLowerCase().includes(q)
+      );
+    },
+    async reload() {
+      if (!this.$item)
+        return;
+      this.loading = true;
+      try {
+        this.canToggle = Boolean(WORK?.DEV_MODE || await globalThis.WORK?.isBoss?.catch?.(() => false));
+        const raw = (await this.$item.items) || [];
+        const list = [];
+        for (const u of raw) {
+          if (!u || !u.id || u.id.startsWith('$'))
+            continue;
+          try { await u.init; } catch {}
+          const d = u.DATA || {};
+          list.push({
+            id: u.id,
+            label: u.label || d.label || d.email || u.id,
+            email: d.email || '',
+            icon: u.icon || d.icon || '',
+            iconColor: u.iconColor || '',
+            enabled: d.enabled !== false && d.blocked !== true,
+            item: u,
+          });
+        }
+        list.sort((a, b) => String(a.label).localeCompare(String(b.label), 'ru'));
+        this.users = list;
+      }
+      catch {
+        this.users = [];
+      }
+      finally {
+        this.loading = false;
+      }
+    },
+    openUser(entry) {
+      if (!entry?.item)
+        return;
+      const exec = top?.execute || window.execute;
+      exec?.(entry.item, { view: 'system/profile' });
+    },
+    async toggleEnabled(entry) {
+      if (!entry?.item || !this.canToggle)
+        return;
+      const next = !entry.enabled;
+      try {
+        const res = await entry.item.fetch('set_enabled', { enabled: next });
+        entry.enabled = res?.enabled !== false;
+        this.users = [...this.users];
+      }
+      catch (e) {
+        console.warn('[users] set_enabled:', e?.message || e);
+      }
+    },
+    detached() {
+      if (this.$item && this._onChanged)
+        this.$item.unlisten?.('changed', this._onChanged);
+    }
+  }
+};

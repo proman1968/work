@@ -24,6 +24,8 @@ export function sameOrigin(req) {
     }
 }
 
+const allSessions = () => Object.values($server?.sessions || {});
+
 /** Уведомить сессии о смене presence пользователя (online).
  *  F24: анонимным сессиям (без вошедшего) местоположение людей не рассылаем.
  *  Экспортировано для теста фильтра. */
@@ -31,7 +33,7 @@ export function broadcastUserPath($user) {
     if (!$user?.short)
         return;
     const message = JSON.stringify({ path: $user.short, initiator: $user.id });
-    for (const session of Object.values($server.sessions)) {
+    for (const session of allSessions()) {
         if (!session?.$user)
             continue; // анонимная сессия — без присутствия
         for (const sock of Object.values(session.sockets || {})) {
@@ -52,7 +54,7 @@ export function broadcastChatEvent(uids, payload) {
     if (!targets.size || !payload || typeof payload !== 'object')
         return;
     const raw = JSON.stringify(payload);
-    for (const session of Object.values($server.sessions || {})) {
+    for (const session of allSessions()) {
         const uid = session?.$user?.id;
         if (!uid || !targets.has(uid))
             continue;
@@ -69,6 +71,37 @@ function notifyUserOnline(session) {
     session.$user.online = undefined;
     session.$user.reset();
     broadcastUserPath(session.$user);
+}
+
+export function isTaskVisibleToUser(uid, taskPath) {
+    if (!uid || !taskPath)
+        return false;
+    const norm = String(taskPath).replace(/\/+$/, '');
+    for (const session of allSessions()) {
+        if (session?.uid !== uid)
+            continue;
+        for (const sock of Object.values(session.sockets || {})) {
+            if (sock?.ws?.readyState !== 1)
+                continue;
+            if (sock.visibleTasks?.has?.(norm))
+                return true;
+        }
+    }
+    return false;
+}
+
+export function broadcastUserSettings(uid, settings) {
+    if (!uid || !settings || typeof settings !== 'object')
+        return;
+    const raw = JSON.stringify({ type: 'user-settings', uid, settings });
+    for (const session of allSessions()) {
+        if (session?.uid !== uid)
+            continue;
+        for (const sock of Object.values(session.sockets || {})) {
+            if (sock?.ws?.readyState === 1)
+                sock.ws.send(raw);
+        }
+    }
 }
 
 export function onWebSocketConnect(ws, request) {
@@ -97,13 +130,29 @@ export function onWebSocketConnect(ws, request) {
     const cookies = parseCookies(request);
     let session = $server.get_session(cookies.ssid);
     let wsid = $server.genGUID();
-    session.sockets[wsid] = { ws, events: [] };
+    session.sockets[wsid] = { ws, events: [], visibleTasks: new Set() };
     ws.send(JSON.stringify({ type: 'connect', wsid }));
     notifyUserOnline(session);
     ws.on('message', async (message) => {
         try {
             let str = new TextDecoder('utf-8').decode(message);
             let events = JSON.parse(str);
+            if (events && typeof events === 'object' && !Array.isArray(events)) {
+                if (events.type === 'task.presence') {
+                    const sock = session.sockets[wsid];
+                    if (sock) {
+                        sock.visibleTasks ??= new Set();
+                        const p = typeof events.path === 'string' ? events.path.replace(/\/+$/, '').slice(0, 2048) : '';
+                        if (p && events.visible)
+                            sock.visibleTasks.add(p);
+                        else if (p)
+                            sock.visibleTasks.delete(p);
+                        else if (!events.visible)
+                            sock.visibleTasks.clear();
+                    }
+                }
+                return;
+            }
             if (!Array.isArray(events))
                 return;
             const { assertPathProps, canRead } = await import('../server/access/gateway.js');

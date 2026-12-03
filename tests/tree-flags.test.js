@@ -132,7 +132,7 @@ describe('флаги строки дерева', () => {
 
         write('PROJECTS/$domain/class.js', `export default { label: 'Проекты' }`);
         write('PROJECTS/P1/$project/class.js', `export default { label: 'Проект 1', mainTreeChildren: [] }`);
-        write('USERS/$users/class.js', `export default { label: 'Пользователи' }`);
+        write('USERS/$user/class.js', `export default { label: 'Пользователи', usersContainer: true, allowTypes: '$user' }`);
         write('NODES/$node/class.js', `export default { label: 'Сеть' }`);
         write('NODES/n1/$node/class.js', `export default { label: 'Узел 1' }`);
 

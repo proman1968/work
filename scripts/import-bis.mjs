@@ -124,8 +124,8 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    // 1.2. Подразделения ($structure) и рабочие места (ROLES + LINKS)
-    writeClassJs('accounting', '$structure', `{
+    // 1.2. Подразделения ($department) и рабочие места (ROLES + LINKS)
+    writeClassJs('accounting', '$department', `{
     icon: "icons:account-balance",
     label: "Бухгалтерия",
     "#security": {
@@ -229,7 +229,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('orders', '$structure', `{
+    writeClassJs('orders', '$department', `{
     icon: "icons:shopping-cart",
     label: "Заказы и договоры",
     "#security": {
@@ -254,7 +254,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('hr', '$structure', `{
+    writeClassJs('hr', '$department', `{
     icon: "icons:supervisor-account",
     label: "Кадры и делопроизводство",
     "#security": {
@@ -277,7 +277,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('development', '$structure', `{
+    writeClassJs('development', '$department', `{
     icon: "carbon:code",
     label: "Разработка и выставки",
     "#security": {

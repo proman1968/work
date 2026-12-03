@@ -86,7 +86,8 @@ export async function askTwin({ fromPath = '/', targetPath, question, session, d
     if (!targetItem || !(targetItem instanceof FS.$class))
         throw new Error(`twin_ask: узел не найден (${target})`);
     await targetItem.init;
-    if (!STRUCT_TYPES.has(targetItem.type))
+    await targetItem.init?.catch?.(() => {});
+    if (!STRUCT_TYPES.has(targetItem.type) && targetItem.DATA?.isStructure !== true)
         throw new Error(`twin_ask: адресат ${target} не является структурным Агентом (${targetItem.type})`);
 
     let hasHumanAccess = true;

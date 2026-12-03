@@ -113,7 +113,7 @@ export const classSearchMethods = {
             if ((clsItem.type === '$catalog' || clsItem.type === '$operation') && typeof clsItem.db_query === 'function') {
                 try {
                     const qParams = { ...params, search: rawQ, limit: 25 };
-                    if (this.type === '$structure' && clsItem.type === '$operation')
+                    if ((this.type === '$structure' || this.DATA?.isDepartment) && clsItem.type === '$operation')
                         qParams.unit = this.path;
                     const res = await clsItem.db_query(qParams);
                     for (const it of res?.items || []) {
@@ -172,7 +172,7 @@ export const classSearchMethods = {
                     await scanFolderFiles(cur.meta_folder, cur, 0);
             }
 
-            if (cur.type === '$project' || cur.type === '$project' || cur.type === '$structure') {
+            if (cur.type === '$project' || cur.type === '$structure' || cur.DATA?.isStructure) {
                 const sec = cur.DATA?.['#security'];
                 if (sec) {
                     const { common, places } = WORKPLACES.normalizeSecurity(sec);

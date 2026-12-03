@@ -5,6 +5,7 @@ import { Reactor } from "./reactor.js";
 import { RTCCaller } from "./modules/call/call.js";
 import "./modules/user-profile/user-profile.js";
 import "./modules/user-profile/user-token.js";
+import "./modules/user-profile/user-tokens.js";
 window.RTCCaller = RTCCaller;
 class WORK_ServerError extends Error{}
 window.CORE = CORE;
@@ -437,53 +438,101 @@ WORK.login = async function(force = false){
                     WORK.credentials = window.top.WORK.credentials;
                     WORK.uid = window.top.WORK.uid || '';
                     WORK.USER = window.top.WORK.USER;
+                    WORK.userSettings = window.top.WORK.userSettings || WORK.userSettings;
+                    WORK._userSettingsLoaded = Boolean(window.top.WORK._userSettingsLoaded);
+                    WORK._loginError = null;
                     return res;
                 }
             }
-            catch { /* cross-origin fallback */ }
+            catch (err) {
+                if (!err || err.name === 'SecurityError') { /* cross-origin fallback */ }
+                else {
+                    WORK._loginError = err;
+                    throw err;
+                }
+            }
         }
         if (!force && WORK._loginPromise && WORK._loginTargetUid === nextUid)
             return WORK._loginPromise;
         WORK._loginTargetUid = nextUid;
-        return WORK._loginPromise = (async () => {
-            WORK.credentials = nextCreds;
-            let KEY = secure.getItem('KEY');
-            let uid = WORK.credentials?.uid;
-            if(uid && KEY){
-                if (WORK.uid && WORK.uid !== uid)
-                    await WORK.removeCurrentPushSubscription?.();
-                let challengeId = crypto.randomUUID();
-                const challenge = await WORK.fetch("/", 'user_login_start', { uid, challengeId});
-                KEY = Uint8Array.from(atob(KEY), c => c.charCodeAt(0));
-                let privateKey = await crypto.subtle.importKey("pkcs8", KEY, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["sign"]);
-                let signature = await crypto.subtle.sign({ name: "RSASSA-PKCS1-v1_5" }, privateKey, new TextEncoder().encode(challenge));
-                signature = WORK.arrayBufferToBase64(signature);
-                let pendingInviteToken = '';
-                try { pendingInviteToken = sessionStorage.getItem('work.pendingInviteToken') || ''; } catch { /* ignore */ }
-                const res = await WORK.fetch("/", 'user_login_finish' ,  { uid, time: WORK.credentials.time, challengeId}, {signature, ...(pendingInviteToken ? { inviteToken: pendingInviteToken } : {})});
-                if (pendingInviteToken) {
-                    try { sessionStorage.removeItem('work.pendingInviteToken'); } catch { /* ignore */ }
+        WORK._loginError = null;
+        WORK._loginInProgress = true;
+        try {
+            WORK.authEvents?.dispatchEvent?.(new CustomEvent('login-state', { detail: { pending: true, error: null } }));
+        } catch {}
+        const run = (async () => {
+            try {
+                WORK.credentials = nextCreds;
+                let KEY = secure.getItem('KEY');
+                let uid = WORK.credentials?.uid;
+                if(uid && KEY){
+                    if (WORK.uid && WORK.uid !== uid)
+                        await WORK.removeCurrentPushSubscription?.();
+                    let challengeId = crypto.randomUUID();
+                    const challenge = await WORK.fetch("/", 'user_login_start', { uid, challengeId});
+                    KEY = Uint8Array.from(atob(KEY), c => c.charCodeAt(0));
+                    let privateKey = await crypto.subtle.importKey("pkcs8", KEY, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["sign"]);
+                    let signature = await crypto.subtle.sign({ name: "RSASSA-PKCS1-v1_5" }, privateKey, new TextEncoder().encode(challenge));
+                    signature = WORK.arrayBufferToBase64(signature);
+                    let pendingInviteToken = '';
+                    try { pendingInviteToken = sessionStorage.getItem('work.pendingInviteToken') || ''; } catch { /* ignore */ }
+                    const res = await WORK.fetch("/", 'user_login_finish' ,  { uid, time: WORK.credentials.time, challengeId}, {signature, ...(pendingInviteToken ? { inviteToken: pendingInviteToken } : {})});
+                    if (pendingInviteToken) {
+                        try { sessionStorage.removeItem('work.pendingInviteToken'); } catch { /* ignore */ }
+                    }
+                    const prevUid = WORK.uid || '';
+                    const authChanged = !WORK._authNotifiedOnce || prevUid !== uid;
+                    WORK.uid = uid;
+                    WORK._loginError = null;
+                    WORK._anonExitSynced = false;
+                    if (authChanged || !WORK.USER)
+                        await WORK.syncAuthUI();
+                    await WORK.loadUserSettings?.();
+                    WORK.refreshChatUnread?.();
+                    if (authChanged) {
+                        WORK._authNotifiedOnce = true;
+                        WORK.notifyAuth?.({ uid, reason: 'login' });
+                    }
+                    return res;
                 }
-                WORK.uid = uid;
-                WORK._anonExitSynced = false;
-                await WORK.syncAuthUI();
-                WORK.refreshChatUnread?.();
-                WORK.notifyAuth?.({ uid, reason: 'login' });
-                return res;
+                const hadAuth = Boolean(WORK.uid);
+                const authChanged = !WORK._authNotifiedOnce || hadAuth;
+                if (WORK.uid)
+                    await WORK.removeCurrentPushSubscription?.();
+                WORK.uid = '';
+                WORK._pushSyncedUid = '';
+                WORK._loginError = null;
+                WORK.USER = undefined;
+                WORK.userSettings = { chatSound: true, aiModel: '' };
+                WORK._userSettingsLoaded = false;
+                WORK.chatUnread = { total: 0, byThread: {}, byNode: {}, byPeer: {} };
+                if (hadAuth || !WORK._anonExitSynced) {
+                    WORK._anonExitSynced = true;
+                    await WORK.fetch("/", 'user_exit', {}, {}).catch(() => {});
+                }
+                if (authChanged) {
+                    await WORK.syncAuthUI();
+                    WORK._authNotifiedOnce = true;
+                    WORK.notifyAuth?.({ uid: '', reason: 'logout' });
+                }
             }
-            const hadAuth = Boolean(WORK.uid);
-            if (WORK.uid)
-                await WORK.removeCurrentPushSubscription?.();
-            WORK.uid = '';
-            WORK.USER = undefined;
-            WORK.chatUnread = { total: 0, byThread: {}, byNode: {}, byPeer: {} };
-            if (hadAuth || !WORK._anonExitSynced) {
-                WORK._anonExitSynced = true;
-                await WORK.fetch("/", 'user_exit', {}, {}).catch(() => {});
+            catch (err) {
+                WORK._loginError = err;
+                if (WORK._loginPromise === run)
+                    WORK._loginPromise = null;
+                throw err;
             }
-            await WORK.syncAuthUI();
-            WORK.notifyAuth?.({ uid: '', reason: 'logout' });
+            finally {
+                WORK._loginInProgress = false;
+                try {
+                    WORK.authEvents?.dispatchEvent?.(new CustomEvent('login-state', {
+                        detail: { pending: false, error: WORK._loginError || null, uid: WORK.uid || '' }
+                    }));
+                } catch {}
+            }
         })();
+        WORK._loginPromise = run;
+        return run;
 }
 WORK.applyChatReadLocal = function ({ threadId = '', kind = '', nodePath = '', peerId = '' } = {}) {
     const u = WORK.chatUnread;
@@ -548,12 +597,117 @@ WORK.getPublicVapid = async function () {
     key = WORK.urlBase64ToUint8Array(key);
     return WORK.arrayBufferToBase64(key);
 }
+function getPushDeviceId() {
+    try {
+        let id = globalThis.localStorage?.getItem('work.push.deviceId') || '';
+        if (!id) {
+            id = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
+            globalThis.localStorage?.setItem('work.push.deviceId', id);
+        }
+        return id;
+    }
+    catch {
+        return '';
+    }
+}
 WORK.storePushSubscription = function (subscription) {
-    return WORK.fetch("/", 'store_push_subscription', {}, subscription);
+    const sub = typeof subscription?.toJSON === 'function' ? subscription.toJSON() : { ...(subscription || {}) };
+    const deviceId = getPushDeviceId();
+    let replaceEndpoint = '';
+    try { replaceEndpoint = globalThis.localStorage?.getItem('work.push.endpoint') || ''; } catch {}
+    const payload = {
+        ...sub,
+        ...(deviceId ? { deviceId } : {}),
+        ...(replaceEndpoint && replaceEndpoint !== sub.endpoint ? { replaceEndpoint } : {}),
+    };
+    try {
+        if (sub.endpoint)
+            globalThis.localStorage?.setItem('work.push.endpoint', sub.endpoint);
+    } catch {}
+    return WORK.fetch("/", 'store_push_subscription', {}, payload);
 }
 WORK.removePushSubscription = function (subscription) {
-    return WORK.fetch("/", 'remove_push_subscription', {}, subscription);
+    const sub = typeof subscription?.toJSON === 'function' ? subscription.toJSON() : { ...(subscription || {}) };
+    const deviceId = getPushDeviceId();
+    try { globalThis.localStorage?.removeItem('work.push.endpoint'); } catch {}
+    return WORK.fetch("/", 'remove_push_subscription', {}, { ...sub, ...(deviceId ? { deviceId } : {}) });
 }
+WORK.userSettings = { chatSound: true, aiModel: '' };
+WORK._userSettingsLoaded = false;
+WORK._applyUserSettings = function (next, { broadcast = false } = {}) {
+    if (!next || typeof next !== 'object')
+        return WORK.userSettings;
+    WORK.userSettings = {
+        ...WORK.userSettings,
+        ...next,
+        chatSound: next.chatSound !== false,
+        aiModel: typeof next.aiModel === 'string' ? next.aiModel : (WORK.userSettings?.aiModel || ''),
+    };
+    if (WORK.USER?.DATA)
+        WORK.USER.DATA.settings = { ...WORK.userSettings };
+    if (broadcast) {
+        try { WORK._settingsChannel?.postMessage?.(WORK.userSettings); } catch {}
+    }
+    try {
+        WORK.authEvents?.dispatchEvent?.(new CustomEvent('user-settings', { detail: WORK.userSettings }));
+    } catch {}
+    return WORK.userSettings;
+};
+if (typeof BroadcastChannel !== 'undefined') {
+    try {
+        WORK._settingsChannel ??= new BroadcastChannel('work-user-settings');
+        WORK._settingsChannel.addEventListener('message', (e) => {
+            if (e.data && typeof e.data === 'object')
+                WORK._applyUserSettings(e.data, { broadcast: false });
+        });
+    } catch {}
+}
+WORK.loadUserSettings = async function () {
+    if (!WORK.uid || typeof WORK.fetch !== 'function')
+        return WORK.userSettings;
+    try {
+        const res = await WORK.fetch('/', 'user_settings_get');
+        if (res && typeof res === 'object') {
+            WORK._userSettingsLoaded = true;
+            WORK._applyUserSettings(res, { broadcast: false });
+        }
+    }
+    catch { /* ignore */ }
+    return WORK.userSettings;
+};
+WORK.saveUserSettings = async function (patch = {}) {
+    if (!patch || typeof patch !== 'object')
+        return WORK.userSettings;
+    WORK._applyUserSettings(patch, { broadcast: true });
+    if (!WORK.uid || typeof WORK.fetch !== 'function')
+        return WORK.userSettings;
+    try {
+        const saved = await WORK.fetch('/', 'user_settings_save', {}, patch);
+        if (saved && typeof saved === 'object') {
+            WORK._userSettingsLoaded = true;
+            WORK._applyUserSettings(saved, { broadcast: true });
+        }
+    }
+    catch (err) {
+        console.warn('[user-settings] save', err?.message || err);
+    }
+    return WORK.userSettings;
+};
+WORK._visibleTasks = new Set();
+WORK.setTaskPresence = function (taskPath, visible) {
+    const p = String(taskPath || '').replace(/\/+$/, '');
+    if (!p)
+        return;
+    if (visible)
+        WORK._visibleTasks.add(p);
+    else
+        WORK._visibleTasks.delete(p);
+    try {
+        if (WORK._ws?.readyState === 1)
+            WORK._ws.send(JSON.stringify({ type: 'task.presence', path: p, visible: Boolean(visible) }));
+    }
+    catch { /* ignore */ }
+};
 /** Перед выходом убрать подписку у прежнего uid, иначе следующий пользователь получит его push. */
 WORK.removeCurrentPushSubscription = async function () {
     if (!WORK.uid || !navigator.serviceWorker || typeof Notification === 'undefined' || Notification.permission !== 'granted')
@@ -606,11 +760,17 @@ class WebSocketEvents {
         }
     }
     onopen(e) {
+        WORK._ws = this;
         this.send(JSON.stringify(Object.keys(CORE.$item.ITEMS)));
+        for (const tp of WORK._visibleTasks || []) {
+            try { this.send(JSON.stringify({ type: 'task.presence', path: tp, visible: true })); } catch {}
+        }
         WORK.connected = true;
-        WORK.login();
+        WORK.login().catch(() => {});
     }
     onclose(e) {
+        if (WORK._ws === this)
+            WORK._ws = null;
         WORK.connected = false;
         WORK.wsid = '';
         WORK._loginPromise = null;
@@ -635,6 +795,10 @@ class WebSocketEvents {
         switch(data?.type){
             case 'connect':{
                 WORK.wsid = this.id = data.wsid
+            } break;
+            case 'user-settings': {
+                if (data.settings && (!WORK.uid || data.uid === WORK.uid))
+                    WORK._applyUserSettings?.(data.settings, { broadcast: false });
             } break;
             case 'auth-changed': {
                 WORK.onAuthChanged(data);
@@ -791,16 +955,18 @@ if (WORK.top === window) {
             }
             // Даже действующую подписку привязываем к текущему uid после входа/рестарта.
             await WORK.storePushSubscription(subscription);
+            WORK._pushSyncedUid = WORK.uid;
             return true;
         }
         catch (err) { console.warn('[push] subscription', err); return false; }
     };
     setTimeout(() => {
-        WORK.enableTaskNotifications(false);
+        if (WORK.uid && WORK._pushSyncedUid !== WORK.uid)
+            WORK.enableTaskNotifications(false);
         RTCCaller.init();
     }, 3000);
     WORK.authEvents?.addEventListener('auth', e => {
-        if (e.detail?.uid)
+        if (e.detail?.uid && WORK._pushSyncedUid !== e.detail.uid)
             WORK.enableTaskNotifications(false);
     });
 }

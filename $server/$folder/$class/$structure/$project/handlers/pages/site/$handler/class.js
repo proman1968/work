@@ -260,7 +260,7 @@ export default {
       } catch {
         items = [];
       }
-      node.kids = items.filter(i => i instanceof CORE.$class && ['$structure', '$project'].includes(i.type)).map(item => new SiteOrgNode(item, node.depth + 1));
+      node.kids = items.filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || ['$structure', '$project'].includes(i.type))).map(item => new SiteOrgNode(item, node.depth + 1));
       return node.kids;
     },
     async toggle(node) {

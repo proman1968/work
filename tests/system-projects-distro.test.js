@@ -106,9 +106,9 @@ test('2. Раздел /PROJECTS и тип $project (рабочие места б
         const staticIds = (proj.DATA?.METADATA?.STATIC || []).map(f => f.id);
         assert.ok(staticIds.includes('inn') && staticIds.includes('ogrn'), 'В схеме $project присутствуют реквизиты организации (inn, ogrn)');
 
-        // Внутри $project разрешены подразделения $structure и модули $module
+        // Внутри $project разрешены подразделения $department и модули $module
         const allowedInProj = await proj.allowed_child_types;
-        assert.ok(allowedInProj.includes('$structure'), 'Внутри $project разрешено создание подразделений $structure');
+        assert.ok(allowedInProj.includes('$department'), 'Внутри $project разрешено создание подразделений $department');
         assert.ok(allowedInProj.includes('$module'), 'Внутри $project разрешено подключение $module');
 
         // Архивация проекта ($project -> .zip)
@@ -151,8 +151,8 @@ test('3. Создание автономного дистрибутива (па�
         fs.mkdirSync(path.join(srcRoot, 'PROJECTS', 'Альфа', '$project'), { recursive: true });
         fs.writeFileSync(path.join(srcRoot, 'PROJECTS', 'Альфа', '$project', 'class.js'), 'export default { label: "Альфа" }\n');
 
-        fs.mkdirSync(path.join(srcRoot, 'USERS', '$users'), { recursive: true });
-        fs.writeFileSync(path.join(srcRoot, 'USERS', '$users', 'class.js'), 'export default { label: "USERS" }\n');
+        fs.mkdirSync(path.join(srcRoot, 'USERS', '$user'), { recursive: true });
+        fs.writeFileSync(path.join(srcRoot, 'USERS', '$user', 'class.js'), 'export default { label: "USERS", usersContainer: true, allowTypes: "$user" }\n');
         fs.mkdirSync(path.join(srcRoot, 'USERS', 'USER123', '$user'), { recursive: true });
         fs.writeFileSync(path.join(srcRoot, 'USERS', 'USER123', '$user', 'class.js'), 'export default { label: "Иван" }\n');
 

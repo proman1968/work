@@ -300,13 +300,15 @@ export const authMethods = {
         let $user_item = await $users._get_next_item(uid, CORE.$user);
         credentials.keys = $user_item.keys || {};
         credentials.keys[time] = publicKey;
+        if ($user_item.DATA?.settings && typeof $user_item.DATA.settings === 'object')
+            credentials.settings = $user_item.DATA.settings;
 
         if (iconBytes)
             credentials.icon = '/USERS//' + uid + '/$user/icon.png';
 
         let post = CORE.$class.toScript(credentials);
 
-        let res = await $user_item.save({ filename: 'class.js', post, session: { $user: WORK } });
+        let res = await $user_item.save({ filename: 'class.js', post, session: { $user: WORK }, ignore_save_logs: true });
         let u = await this.$users;
         (await u.children)?.forEach?.(ch => ch.children = undefined);
         u.children = undefined;
@@ -378,12 +380,20 @@ export const authMethods = {
         const uid = String(rawUid || '').trim().toUpperCase();
         if (!UID_RE.test(uid))
             throw new Error("uid required");
-        if (session.uid !== uid) {
+        const challengeKey = challengeId != null ? String(challengeId) : '';
+        if (session.uid === uid) {
+            if (challengeKey) {
+                const entry = pendingLogins.get(challengeKey);
+                if (entry?.uid === uid)
+                    pendingLogins.delete(challengeKey);
+            }
+        }
+        else {
             let signature = params.post?.signature;
             if (!signature) throw new Error("login session break. Need signature.");
-            const challengeEntry = pendingLogins.get(String(challengeId));
+            const challengeEntry = pendingLogins.get(challengeKey);
             if (!challengeEntry) throw new Error("login session break. Challenge expired or missing.");
-            pendingLogins.delete(String(challengeId));
+            pendingLogins.delete(challengeKey);
             const challengeValue = challengeEntry.value ?? challengeEntry;
             if (!challengeEntry.expiresAt || Date.now() > challengeEntry.expiresAt)
                 throw new Error("login session break. Challenge expired.");
@@ -477,6 +487,9 @@ export const authMethods = {
         }
         const affected = Object.values($server.sessions).filter(s => s.uid === uid);
         this.constructor.clearAllSessionsForUid(uid);
+        for (const [id, c] of pendingLogins)
+            if (c?.uid === uid)
+                pendingLogins.delete(id);
         const { time } = params.post || {};
         if (time)
             delete session[time];

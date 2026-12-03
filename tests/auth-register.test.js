@@ -116,10 +116,9 @@ describe('регистрация: первый пользователь', () => 
         assert.match(u.DATA.label, /Первый/);
         // иконка — файл в кабинете
         assert.ok(fs.existsSync(path.join(tmp, 'USERS', first.uid, '$user', 'icon.png')), 'иконка записана');
-        // первый пользователь назначен во все базовые роли WORK (#security создан с нуля)
+        // первый пользователь назначен руководителем (BOSS) корневого WORK (#security создан с нуля)
         const data = await WORK.DATA;
-        for (const role of ['BOSS', 'USER'])
-            assert.ok(data['#security']?.[role]?.includes(first.uid), role + ' включает первого');
+        assert.ok(data['#security']?.BOSS?.includes(first.uid), 'BOSS включает первого');
     });
 
     it('второй пользователь без имени — метка из адреса; в роли его не назначают', async () => {
@@ -325,5 +324,23 @@ describe('регистрация: устойчивость к смене cookie 
         });
         assert.equal(replay.status, 400);
         assert.match(replay.text, /не подтверждён/);
+    });
+
+    it('многократный user_login_start + finish при живой сессии не накапливает pendingLogins', async () => {
+        const email = 'repeat-login@work.test';
+        const reg = await register(email);
+        const uid = reg.uid;
+        const ssid = reg.res.ssid || Object.entries($server.sessions).find(([, s]) => s.uid === uid)?.[0];
+        assert.ok(ssid, 'сессия после регистрации найдена');
+        for (let i = 0; i < 20; i++) {
+            const challengeId = `live-${i}`;
+            const start = await req(`/?user_login_start&uid=${uid}&challengeId=${challengeId}`, { cookie: ssid });
+            assert.equal(start.status, 200, `шаг ${i}: ${start.text}`);
+            const fin = await req(`/?user_login_finish&uid=${uid}&time=1&challengeId=${challengeId}`, { cookie: ssid, json: {} });
+            assert.equal(fin.status, 200, `finish ${i}: ${fin.text}`);
+        }
+        // После 20 повторов вход с новой анонимной сессии также не упирается в лимит 16
+        const extra = await req(`/?user_login_start&uid=${uid}&challengeId=live-anon`, { cookie: await anonSession() });
+        assert.equal(extra.status, 200, extra.text);
     });
 });

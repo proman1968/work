@@ -148,6 +148,7 @@ export default {
     `,
     loaded: false,
     get kindLabel() {
+      if (this.$item?.DATA?.isDepartment) return 'Подразделение';
       return {
         '$project': 'Организация',
         '$structure': 'Подразделение',
@@ -166,7 +167,7 @@ export default {
     /** Дочерние узлы структуры (кроме кабинетов и данных). */
     get structureChildren() {
       if (!this.$item) return [];
-      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && ['$structure', '$project'].includes(i.type))).catch(() => []);
+      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || ['$structure', '$project'].includes(i.type)))).catch(() => []);
     },
     get units() {
       return this.structureChildren;

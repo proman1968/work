@@ -255,24 +255,48 @@ export function pushMessageOf(s, kind, text, detail = {}) {
 }
 
 /**
+ * Считать ли завершение хода «выполненной задачей» для отправки push/мессенджера:
+ * только если работа шла не быстрее PUSH_DONE_MIN_MS И были реальные действия
+ * (вызовы инструментов агента или фоновый/плановый запуск), чтобы обычный диалог
+ * вроде «привет» (даже при долгом прогреве локальной модели) не слал пуши.
+ */
+export function shouldNotifyTaskDone(s, session, startItemCount = 0, now = Date.now()) {
+    const started = Number(s?.runStartedAt || s?.startedAt || 0);
+    if (!started || now - started < PUSH_DONE_MIN_MS)
+        return false;
+    if (session?.scheduled || session?.background || s?.body?.childAgent)
+        return true;
+    const from = Number.isFinite(s?.runStartItemCount) ? s.runStartItemCount : startItemCount;
+    const items = Array.isArray(s?.body?.items) ? s.body.items.slice(Math.max(0, from)) : [];
+    return items.some(it => Array.isArray(it?.tools) && it.tools.length > 0);
+}
+
+/**
  * Push пользователю: задача ждёт его / закончила долгую работу / упала.
  * Показывать ли — решает service worker: если эта задача уже открыта на экране (в видимой
- * вкладке — в проводнике или отдельной страницей), уведомление не показывается; открытый
- * и сфокусированный проводник тоже подавляет push.
+ * вкладке — в проводнике или отдельной страницей), уведомление не показывается.
  * 9.7: ожидающее разрешение — с кнопками «Разрешить/Отклонить» прямо в уведомлении.
  */
 async function pushNotify(s, session, kind, text, detail = {}) {
     const uid = session?.uid;
     if (!uid || process.env.WORK_TEST)
         return;
+    let visibleOnScreen = false;
     try {
-        const { sendPushNotification, removePushSubscription } = await import('../../host/push.js');
-        await sendPushNotification({ receivers: [uid], message: pushMessageOf(s, kind, text, detail) }, removePushSubscription);
+        const { isTaskVisibleToUser } = await import('../../host/websocket.js');
+        visibleOnScreen = isTaskVisibleToUser(uid, s.file?.path);
     }
-    catch (e) {
-        console.warn('[task push]', e.message);
+    catch { /* ignore */ }
+    if (!visibleOnScreen) {
+        try {
+            const { sendPushNotification, removePushSubscription } = await import('../../host/push.js');
+            await sendPushNotification({ receivers: [uid], message: pushMessageOf(s, kind, text, detail) }, removePushSubscription);
+        }
+        catch (e) {
+            console.warn('[task push]', e.message);
+        }
     }
-    if (!(session?.scheduled && kind === 'done')) {
+    if (!(session?.scheduled && kind === 'done') && !visibleOnScreen) {
         try {
             const { notifyTaskEvent } = await import('../notify/index.js');
             await notifyTaskEvent({ file: s.file, uid, kind, text, detail });
@@ -502,6 +526,10 @@ function start(s, session, file, licenseOpts = {}) {
     s.movedAway = false;
     s.controller = new AbortController();
     s.startedAt = Date.now();
+    if (!s.runStartedAt) {
+        s.runStartedAt = s.startedAt;
+        s.runStartItemCount = Array.isArray(body.items) ? body.items.length : 0;
+    }
     setStatus(s, session, 'running');
     send(s, session, { type: 'chat.start' });
     const host = makeHost(s, session);
@@ -605,8 +633,10 @@ function start(s, session, file, licenseOpts = {}) {
             await publishTaskResults(file, session).catch(e => console.warn('[task publish]', e?.message || e));
         if (!aborted && body.status === 'error')
             pushNotify(s, session, 'error', [...body.items].reverse().find(i => i.type === 'error' || i.error)?.content);
-        else if (!aborted && body.status === 'idle' && Date.now() - s.startedAt >= PUSH_DONE_MIN_MS)
+        else if (!aborted && body.status === 'idle' && shouldNotifyTaskDone(s, session))
             pushNotify(s, session, 'done', lastAnswer(body));
+        s.runStartedAt = 0;
+        s.runStartItemCount = undefined;
     })();
     return s.running;
 }

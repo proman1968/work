@@ -40,7 +40,7 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/$folder/$class/$operation/class.js', `export default { label: 'Операция' }`);
         write('$server/$folder/$class/$module/class.js', `export default { label: 'Модуль' }`);
 
-        write('USERS/$users/class.js', `export default { label: 'Люди' }`);
+        write('USERS/$user/class.js', `export default { label: 'Люди', usersContainer: true, allowTypes: '$user' }`);
         write(`USERS/${BOSS_UID}/$user/class.js`, `export default { label: 'Босс' }`);
         write(`USERS/${USER_UID}/$user/class.js`, `export default { label: 'Менеджер' }`);
 
@@ -465,5 +465,69 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.equal(await LINKS.dataAccess(saleCls, { session: nodeSession }), 'read', 'удалённый сервер сети получает доступ к привязанному классу роли');
         const grants = await WORK.node_grants({ session: nodeSession });
         assert.ok(grants.some(g => g.point === '/PROJECTS/OrgOne/sales' && g.role === 'partner_role'), 'node_grants видит назначение узла на подразделение');
+
+        // 6. Внерабочий автономный аудит, абстрактный $structure -> $department и роли подтипов ai/system.md
+        const {
+            isInsideAuditWindow,
+            runNodeAutonomousAudit,
+        } = await import('../sources/modules/agent/node-rules.js');
+        assert.equal(isInsideAuditWindow(Date.parse('2026-12-03T23:30:00Z'), { windowStart: '20:00', windowEnd: '07:00', tz: 'UTC' }), true);
+        assert.equal(isInsideAuditWindow(Date.parse('2026-12-03T12:00:00Z'), { windowStart: '20:00', windowEnd: '07:00', tz: 'UTC' }), false);
+
+        // В дневное время без force=true аудит не запускается
+        const skippedDay = await runNodeAutonomousAudit(sales, { now: Date.parse('2026-12-03T12:00:00Z') });
+        assert.equal(skippedDay.skipped, true);
+        assert.equal(skippedDay.reason, 'outside_window');
+
+        // Тихий режим: при [OK] в чат BOSS ничего не отправляется
+        const quietRes = await runNodeAutonomousAudit(sales, {
+            now: Date.parse('2026-12-03T23:00:00Z'),
+            runner: async ({ mode }) => {
+                assert.equal(mode, 'plan', 'аудит работает строго в read-only режиме plan');
+                return { status: 'done', content: '[OK]' };
+            },
+        });
+        assert.equal(quietRes.ok, true);
+        assert.equal(quietRes.quiet, true);
+
+        // При наличии находок отправляет сводку в twin-чат BOSS со ссылкой на .task
+        const findRes = await runNodeAutonomousAudit(sales, {
+            force: true,
+            now: Date.parse('2026-12-03T23:05:00Z'),
+            runner: async () => ({ status: 'done', content: 'Найдены 2 просроченные задачи и идея для KPI.' }),
+        });
+        assert.equal(findRes.ok, true);
+        assert.equal(findRes.quiet, false);
+        assert.ok(findRes.taskPath.endsWith('.task'));
+
+        // Миграция подразделений $structure -> $department и абстрактность $structure
+        const { migrateDepartmentMetasSync } = await import('../sources/server/class/scaffold.js');
+        const repoRoot = path.resolve(import.meta.dirname, '..');
+        const tmpMig = fs.mkdtempSync(path.join(os.tmpdir(), 'work-mig-'));
+        try {
+            fs.symlinkSync(path.join(repoRoot, '$server'), path.join(tmpMig, '$server'), 'junction');
+            fs.cpSync(path.join(repoRoot, 'PROJECTS', '$domain'), path.join(tmpMig, 'PROJECTS', '$domain'), { recursive: true });
+            fs.mkdirSync(path.join(tmpMig, 'PROJECTS', 'P1', '$project'), { recursive: true });
+            fs.writeFileSync(path.join(tmpMig, 'PROJECTS', 'P1', '$project', 'class.js'), 'export default { label: "P1" };', 'utf8');
+            fs.mkdirSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$structure'), { recursive: true });
+            fs.writeFileSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$structure', 'class.js'), 'export default { label: "Отдел 1" };', 'utf8');
+            const moved = migrateDepartmentMetasSync(tmpMig);
+            assert.equal(moved.length, 1);
+            assert.equal(fs.existsSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$department', 'class.js')), true);
+            assert.equal(fs.existsSync(path.join(tmpMig, 'PROJECTS', 'P1', 'dept1', '$structure')), false);
+        }
+        finally {
+            fs.rmSync(tmpMig, { recursive: true, force: true });
+        }
+
+        // Роли оркестраторов в реальном дереве репозитория
+        const serverSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$server/ai/system.md'), 'utf8');
+        const projectSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$project/ai/system.md'), 'utf8');
+        const deptSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$department/ai/system.md'), 'utf8');
+        const userSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$user/ai/system.md'), 'utf8');
+        assert.match(serverSysMd, /системный архитектор/);
+        assert.match(projectSysMd, /KPI/);
+        assert.match(deptSysMd, /подразделения/);
+        assert.match(userSysMd, /личный ассистент/);
     });
 });

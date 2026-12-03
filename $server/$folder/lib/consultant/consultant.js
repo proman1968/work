@@ -18,6 +18,7 @@ let _pathOfWorkHref = null;
 let _resolveClientLocation = null;
 let _dotStateOfTask = null;
 let _VoiceController = null;
+let _playTaskCompletionClick = null;
 
 function ensureConsultantUI() {
     return _uiLoaded ??= Promise.all([
@@ -28,6 +29,7 @@ function ensureConsultantUI() {
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js').then(m => {
             _pathOfWorkHref = m.pathOfWorkHref;
             _resolveClientLocation = m.resolveClientLocation;
+            _playTaskCompletionClick = m.playTaskCompletionClick;
             _resolveClientLocation?.(0)?.catch?.(() => {});
         }),
         import('/$server/$folder/lib/dot/dot.js'),
@@ -672,7 +674,7 @@ ODA({
                 prompt: `Покажи схему операции «${lbl}» (${ctx.path}), её проводки и последние зарегистрированные документы.`,
             };
         }
-        if (t === '$structure' || t === '$project' || t === '$server') {
+        if ((ctx.DATA?.isStructure && !ctx.DATA?.isUser && t !== '$user') || t === '$structure' || t === '$project' || t === '$server') {
             return {
                 icon: 'icons:supervisor-account',
                 label: `Проверить роли BOSS, рабочие места и ленту «${lbl}»`,
@@ -773,8 +775,10 @@ ODA({
             if (col)
                 this._ro.observe(col);
         }, 50);
+        this._watchPresence();
     },
     detached() {
+        this._unwatchPresence();
         this._unbindTask();
         this._voice?.disable();
         this.voiceOn = false;
@@ -1152,26 +1156,99 @@ ODA({
         }
     },
 
+    _watchPresence() {
+        this._presenceIO ??= new IntersectionObserver(entries => {
+            this._notifyPresence(entries.some(e => e.isIntersecting));
+        });
+        this._presenceIO.observe(this);
+        this._presenceOnVis = () => this._notifyPresence();
+        document.addEventListener('visibilitychange', this._presenceOnVis);
+        this._presenceOnSw = e => {
+            const msg = e?.data;
+            const port = e?.ports?.[0] || msg?.port;
+            const mine = this.taskItem?.path;
+            if (msg?.type !== 'work:is-task-visible' || !port || !mine || msg.path !== mine)
+                return;
+            if (this._isOnScreen()) {
+                try { port.postMessage({ visible: true }); } catch { /* ignore */ }
+            }
+        };
+        navigator.serviceWorker?.addEventListener?.('message', this._presenceOnSw);
+        this.async(() => this._notifyPresence(), 150);
+    },
+    _unwatchPresence() {
+        const p = this.taskItem?.path;
+        if (p) globalThis.WORK?.setTaskPresence?.(p, false);
+        this._presenceIO?.disconnect();
+        this._presenceIO = null;
+        if (this._presenceOnVis) document.removeEventListener('visibilitychange', this._presenceOnVis);
+        this._presenceOnVis = null;
+        if (this._presenceOnSw) navigator.serviceWorker?.removeEventListener?.('message', this._presenceOnSw);
+        this._presenceOnSw = null;
+    },
+    _isOnScreen() {
+        if (document.visibilityState !== 'visible' || !this.isConnected)
+            return false;
+        const r = this.getBoundingClientRect?.();
+        if (!r || r.width < 2 || r.height < 2)
+            return false;
+        const w = window.innerWidth || 0;
+        const h = window.innerHeight || 0;
+        return r.bottom > 0 && r.right > 0 && r.top < h && r.left < w;
+    },
+    _notifyPresence(intersecting) {
+        const path = this.taskItem?.path;
+        if (!path) return;
+        const visible = intersecting === false ? false : this._isOnScreen();
+        globalThis.WORK?.setTaskPresence?.(path, visible);
+        if (!visible) return;
+        try {
+            navigator.serviceWorker?.ready?.then(reg => reg.active?.postMessage({ type: 'work:task-visible', path })).catch(() => {});
+        } catch { /* ignore */ }
+    },
     _bindTask(task) {
+        const prevPath = this.taskItem?.path;
+        if (prevPath && prevPath !== task?.path)
+            globalThis.WORK?.setTaskPresence?.(prevPath, false);
         this._unbindTask();
         this.taskItem = task || null;
+        this._hasActiveRun = false;
         if (!task)
             return;
         this._taskHandlers = {
             'changed': () => this._reloadTask(),
-            'task.delta': e => this._onDelta(e.detail?.value),
+            'task.delta': e => {
+                this._hasActiveRun = true;
+                this._onDelta(e.detail?.value);
+            },
+            'chat.start': () => {
+                this._hasActiveRun = true;
+            },
             'task.state': e => {
                 const s = e.detail?.value?.status;
                 if (s) {
+                    const prev = this.status;
                     this.status = s;
                     this._lastDelta = Date.now();
+                    if (s === 'running')
+                        this._hasActiveRun = true;
+                    else if (s === 'waiting' && (this._hasActiveRun || prev === 'running') && this._isOnScreen()) {
+                        this._hasActiveRun = false;
+                        _playTaskCompletionClick?.();
+                    }
                 }
             },
-            'chat.done': () => this._reloadTask(),
+            'chat.done': () => {
+                if (this._hasActiveRun && this._isOnScreen())
+                    _playTaskCompletionClick?.();
+                this._hasActiveRun = false;
+                this._reloadTask();
+            },
         };
         for (const [k, fn] of Object.entries(this._taskHandlers))
             task.listen?.(k, fn);
         this._reloadTask();
+        this._notifyPresence();
     },
 
     _unbindTask() {
@@ -1286,7 +1363,7 @@ ODA({
             this.toast(res.error || 'Не удалось отправить ответ');
         else if (this.taskItem?.path && navigator.serviceWorker?.controller) {
             try {
-                navigator.serviceWorker.controller.postMessage({ type: 'work:task-visible', task: this.taskItem.path });
+                navigator.serviceWorker.controller.postMessage({ type: 'work:task-visible', path: this.taskItem.path });
             }
             catch { /* ignore */ }
         }

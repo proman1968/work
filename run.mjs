@@ -80,6 +80,25 @@ if (!isPackageActual()) {
 const workRoot = path.resolve(process.cwd());
 const pkgRoot = path.resolve(currentDirectory);
 
+const cliArgs = process.argv.slice(2);
+const autostartArg = cliArgs.find(a => a === '--autostart' || a.startsWith('--autostart='));
+if (autostartArg) {
+    const action = autostartArg.includes('=') ? (autostartArg.split('=')[1] || 'install') : 'install';
+    const { runAutostartCommand } = await import('./scripts/autostart.mjs');
+    await runAutostartCommand(action, { workRoot });
+    process.exit(0);
+}
+if (cliArgs.includes('--stop')) {
+    const { stopWork } = await import('./scripts/watchdog.mjs');
+    const ok = await stopWork({ workRoot });
+    process.exit(ok ? 0 : 1);
+}
+if (cliArgs.includes('--status')) {
+    const { printStatus } = await import('./scripts/watchdog.mjs');
+    await printStatus({ workRoot });
+    process.exit(0);
+}
+
 /**
  * Если запуск выполнен через `npx odant-work` или из `node_modules/odant-work` в рабочей папке (например, D:\WORK),
  * автоматически разворачиваем или безопасно обновляем рабочую директорию из установленного пакета.

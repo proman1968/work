@@ -93,7 +93,7 @@ function isDroppedRemoteSubject(info) {
 function isDroppedStructure(info) {
   if (!info) return false;
   if (isDroppedRemoteSubject(info)) return false;
-  if (['$structure', '$project', '$server'].includes(info.type)) return true;
+  if (info.DATA?.isStructure || ['$structure', '$project', '$server'].includes(info.type)) return true;
   return /^\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+(?:\/[^/]+)*$/.test(info.path || '') && !String(info.path || '').includes('/MODULES/');
 }
 function isDroppedNetworkNode(info) {
@@ -487,7 +487,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-member-menu')) {
           const idUpper = String(it.id).toUpperCase();
           const isDomainGroup = (t === '$domain' || t === '$folder') && ['USERS', 'ORGANIZATIONS', 'PROJECTS'].includes(idUpper);
           const isUser = t === '$user' || /\/USERS\/[^/]+$/i.test(p);
-          const isUnit = ['$project', '$structure'].includes(t);
+          const isUnit = Boolean(it.DATA?.isProject || it.DATA?.isDepartment || ['$project', '$structure'].includes(t));
           if (!isDomainGroup && !isUser && !isUnit) continue;
           const lbl = it.DATA?.label || it.label || it.id;
           const icon = it.DATA?.icon || it.icon || (isUser ? 'icons:person' : isDomainGroup ? idUpper === 'USERS' ? 'social:people' : idUpper === 'PROJECTS' ? 'odant:project' : 'odant:base' : 'odant:structure');

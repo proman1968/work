@@ -13,12 +13,19 @@ import './server/server.js';
 import { $server } from './server/server.js';
 import { createRequestHandler, startServers } from './host/http-server.js';
 import { attachWebSocket } from './host/websocket.js';
+import { migrateDepartmentMetasSync } from './server/class/scaffold.js';
 
 webPush.setVapidDetails(
     'https://odant.org',
     vapidKeys.publicKey,
     vapidKeys.privateKey
 );
+
+if (process.env.WORK_MIGRATE_DEPT !== '0') {
+    const moved = migrateDepartmentMetasSync(process.cwd());
+    if (moved.length)
+        console.log('[WORK] мигрированы подразделения:', moved.length);
+}
 
 globalThis.WORK = new $server();
 globalThis.ssid = $server.genGUID();

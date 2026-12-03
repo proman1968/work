@@ -121,6 +121,13 @@ export function normalizeModelPath(modelPath) {
 }
 
 export function getUserPreferredModel() {
+    const serverModel = normalizeModelPath(
+        globalThis.WORK?.userSettings?.aiModel
+        || globalThis.WORK?.USER?.DATA?.settings?.aiModel
+        || ''
+    );
+    if (serverModel && !NON_CHAT_MODEL_RE.test(serverModel))
+        return serverModel;
     if (typeof localStorage === 'undefined')
         return '';
     try {
@@ -137,19 +144,23 @@ export function getUserPreferredModel() {
     }
 }
 
-export function setUserPreferredModel(modelPath) {
+export function setUserPreferredModel(modelPath, { syncServer = true } = {}) {
     const clean = normalizeModelPath(modelPath);
-    if (!clean || typeof localStorage === 'undefined')
-        return;
-    if (NON_CHAT_MODEL_RE.test(clean))
+    if (!clean || NON_CHAT_MODEL_RE.test(clean))
         return;
     try {
-        localStorage.setItem(userAiStorageKey('model'), clean);
-        localStorage.setItem('work.user.ai:default:model', clean);
+        if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(userAiStorageKey('model'), clean);
+            localStorage.setItem('work.user.ai:default:model', clean);
+        }
         if (typeof BroadcastChannel !== 'undefined')
             new BroadcastChannel('work-user-ai-model').postMessage({ model: clean });
     }
     catch { /* ignore */ }
+    if (syncServer && globalThis.WORK?.uid && typeof globalThis.WORK?.saveUserSettings === 'function') {
+        if (normalizeModelPath(globalThis.WORK?.userSettings?.aiModel || '') !== clean)
+            globalThis.WORK.saveUserSettings({ aiModel: clean }).catch?.(() => {});
+    }
 }
 
 /**

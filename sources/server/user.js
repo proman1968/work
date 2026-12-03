@@ -53,6 +53,9 @@ export class $user extends $class {
     /** Быстрое включение/отключение пользователя супер-админом (BOSS корня WORK `/`). */
     async set_enabled(params = {}) {
         await globalThis.WORK.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        await this.init;
+        if (this.DATA?.usersContainer === true)
+            throw new Error('Нельзя отключить общий раздел пользователей');
         const nextEnabled = !(params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
         if (!nextEnabled && params?.session?.uid && params.session.uid === this.id)
             throw new Error('Нельзя отключить собственную учётную запись');
@@ -98,7 +101,52 @@ export class $user extends $class {
         return { enabled: nextEnabled };
     }
 
+    async writeOwnSettings(patch = {}) {
+        await this.init;
+        const metaDir = this.meta_folder?.real_dir;
+        if (!metaDir)
+            throw new Error('Не найдена папка профиля');
+        const ownFile = path.join(metaDir, 'class.js');
+        let ownObj = {};
+        if (fs.existsSync(ownFile)) {
+            try {
+                ownObj = (await this.constructor.importScript(fs.readFileSync(ownFile, 'utf-8'), this.path)) || {};
+            }
+            catch { ownObj = {}; }
+        }
+        const cur = (ownObj.settings && typeof ownObj.settings === 'object' && !Array.isArray(ownObj.settings))
+            ? { ...ownObj.settings }
+            : {};
+        if ('chatSound' in patch)
+            cur.chatSound = patch.chatSound !== false;
+        if ('aiModel' in patch)
+            cur.aiModel = typeof patch.aiModel === 'string' ? patch.aiModel.trim().slice(0, 512) : '';
+        for (const [k, v] of Object.entries(patch)) {
+            if (k === 'chatSound' || k === 'aiModel' || k === '__proto__' || k === 'constructor' || k === 'prototype')
+                continue;
+            if (!/^[a-zA-Z0-9_-]{1,64}$/.test(k))
+                continue;
+            if (v === null || v === undefined)
+                delete cur[k];
+            else if (typeof v === 'boolean' || typeof v === 'number' || typeof v === 'string')
+                cur[k] = typeof v === 'string' ? v.slice(0, 1024) : v;
+        }
+        const nextSettings = { chatSound: cur.chatSound !== false, aiModel: cur.aiModel || '', ...cur };
+        ownObj.settings = nextSettings;
+        const post = 'export default ' + this.constructor.toScript(ownObj) + '\n';
+        await fs.promises.mkdir(metaDir, { recursive: true });
+        await fs.promises.writeFile(ownFile, post, 'utf8');
+        this.reset();
+        await this.init;
+        if (this.DATA)
+            this.DATA.settings = nextSettings;
+        return nextSettings;
+    }
+
     async allowAccess(params) {
+        await this.init;
+        if (this.DATA?.usersContainer === true)
+            return super.allowAccess(params);
         // WORK_DEV снимает все проверки видимости — и доступ к кабинету тоже (как canSee/canWrite)
         if (DEV_MODE)
             return true;

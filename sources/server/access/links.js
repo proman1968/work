@@ -12,9 +12,11 @@ import { FS } from '../index.js';
 import { DEV_MODE } from '../../host/config.js';
 import * as POLICY from './policy.js';
 import * as WORKPLACES from './workplaces.js';
+import { departmentMetaNameSync } from '../class/scaffold.js';
 
 /** Типы, на которые ссылки не действуют (структура видна по своим правилам). */
 export const NO_LINK_TYPES = new Set(['$structure', '$group', '$user', '$project', '$server']);
+const isNoLinkNode = (cls) => NO_LINK_TYPES.has(cls?.type) || cls?.DATA?.isStructure === true;
 
 /** Имена метапапок, в которых лежит class.js подразделения. */
 const STRUCTURE_METAS = WORKPLACES.STRUCTURE_META_NAMES;
@@ -59,7 +61,8 @@ async function collectSets() {
                 && (e.name !== 'DATA' && e.name !== 'INDEX' || rel.split('/').some(s => s.startsWith('$'))))
                 continue;
             const sub = rel ? rel + '/' + e.name : e.name;
-            if (STRUCTURE_METAS.includes(e.name)) {
+            const deptMeta = departmentMetaNameSync(root);
+            if (STRUCTURE_METAS.includes(e.name) || (deptMeta && e.name === deptMeta)) {
                 const segs = rel.split('/').filter(Boolean);
                 if (segs.some(s => s.startsWith('$')))
                     continue;
@@ -146,7 +149,7 @@ function linkSubject(cls, params = {}) {
  * между разными ролями права объединяются по максимуму.
  */
 export async function linkLevel(cls, params = {}) {
-    if (NO_LINK_TYPES.has(cls.type))
+    if (isNoLinkNode(cls))
         return null;
     const subject = linkSubject(cls, params);
     const seenStruct = new Map();
@@ -234,7 +237,7 @@ async function structureItem(path) {
  * Учитывает RWCD, переопределение вниз по дереву классов и исключения `deniedPaths` (`none` или понижение ниже `minAccess`).
  */
 export async function scopeLinks(cls, params = {}, minAccess = 'read') {
-    if (NO_LINK_TYPES.has(cls.type))
+    if (isNoLinkNode(cls))
         return [];
     const subject = linkSubject(cls, params);
     const p = String(cls.path || '').replace(/\/+$/, '');
@@ -331,7 +334,7 @@ export async function scopeLinks(cls, params = {}, minAccess = 'read') {
  * но его DATA/INDEX/LOGS ссылки не открывают.
  */
 export async function grants(cls, item, params) {
-    if (NO_LINK_TYPES.has(cls.type))
+    if (isNoLinkNode(cls))
         return false;
     const area = cls.areaOf(item).kind;
     try {
@@ -388,7 +391,7 @@ export async function isLinkAncestor(clsPath, params = {}, itemPath = null) {
 
 /** Запись в прикладной класс по ссылкам (уровень `write` и выше, или заданный `requiredLevel`). */
 export async function grantsWrite(cls, params, requiredLevel = 'write') {
-    if (NO_LINK_TYPES.has(cls.type))
+    if (isNoLinkNode(cls))
         return false;
     try {
         const level = await linkLevel(cls, params);
@@ -403,7 +406,7 @@ export async function grantsWrite(cls, params, requiredLevel = 'write') {
  * пользователю как каркас дерева (SYSTEM/NESTED), не открывая чужие ветки и MODULES.
  */
 export async function isStructureAncestor(cls, item, params = {}) {
-    if (!cls || !['$domain', '$project', '$structure'].includes(cls.type))
+    if (!cls || (!['$domain', '$project', '$structure'].includes(cls.type) && cls.DATA?.isStructure !== true))
         return false;
     if (item?.type === '$module' || (item?.type === '$domain' && item?.id === 'MODULES'))
         return false;

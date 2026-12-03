@@ -5,13 +5,24 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { loadDocs, loadSystemLayers } from './resources.js';
+import { loadDocs, loadSystemLayers, loadConfig } from './resources.js';
 import { parseFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
 import { DEV_MODE } from '../../host/config.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
+import { indexDb, registerSchema } from '../../host/index-db.js';
+
+registerSchema(`
+CREATE TABLE IF NOT EXISTS agent_audit_state(
+    node_path TEXT PRIMARY KEY,
+    last_run INTEGER NOT NULL DEFAULT 0,
+    last_status TEXT NOT NULL DEFAULT '',
+    last_task TEXT NOT NULL DEFAULT '',
+    last_summary TEXT NOT NULL DEFAULT ''
+);
+`);
 
 const ACCESS_DENIED = 'Доступ запрещён';
 const SAFE_RULE_NAME_RE = /^[A-Za-z0-9\u0400-\u04FF_-]{1,64}$/;
@@ -105,11 +116,21 @@ export async function listNodeRules(storage, params = {}) {
     }
     const nodePath = storage?.path || '/';
     const schedules = await listSchedules({ nodePath }).catch(() => []);
+    const auditCfg = await resolveAuditConfig(storage);
+    const auditState = await readAuditState(nodePath);
+    const availableModels = await listAvailableChatModelsForUi().catch(() => []);
     const proactivity = {
         autoReply: storage?.DATA?.proactivity?.autoReply !== false,
         quietDigest: storage?.DATA?.proactivity?.quietDigest !== false,
+        audit: {
+            ...auditCfg,
+            lastRun: auditState?.last_run || 0,
+            lastStatus: auditState?.last_status || '',
+            lastTask: auditState?.last_task || '',
+            lastSummary: auditState?.last_summary || '',
+        },
     };
-    return { triggers, schedules, proactivity };
+    return { triggers, schedules, proactivity, availableModels };
 }
 
 export async function saveNodeRule(storage, params = {}) {
@@ -219,6 +240,7 @@ async function saveOwnClassFields(storage, params, patch) {
     if (storage.meta_folder?.save_file) {
         await storage.meta_folder.save_file({
             ...params,
+            ignore_save_logs: true,
             filename: 'class.js',
             post: 'export default ' + FS.$class.toScript(copy),
         });
@@ -246,6 +268,20 @@ export async function saveNodeProactivity(storage, params = {}) {
         ...(typeof post.autoReply === 'boolean' ? { autoReply: post.autoReply } : {}),
         ...(typeof post.quietDigest === 'boolean' ? { quietDigest: post.quietDigest } : {}),
     };
+    if (post.audit && typeof post.audit === 'object') {
+        const prevAudit = prev.audit && typeof prev.audit === 'object' ? prev.audit : {};
+        const a = post.audit;
+        const cleanTime = (v, fb) => /^\d{2}:\d{2}$/.test(String(v || '').trim()) ? String(v).trim() : fb;
+        next.audit = {
+            ...prevAudit,
+            ...(typeof a.enabled === 'boolean' ? { enabled: a.enabled } : {}),
+            ...(a.windowStart !== undefined ? { windowStart: cleanTime(a.windowStart, prevAudit.windowStart || '20:00') } : {}),
+            ...(a.windowEnd !== undefined ? { windowEnd: cleanTime(a.windowEnd, prevAudit.windowEnd || '07:00') } : {}),
+            ...(a.intervalHours !== undefined ? { intervalHours: Math.max(1, Math.min(168, Number(a.intervalHours) || 24)) } : {}),
+            ...(a.model !== undefined ? { model: String(a.model || '').trim() } : {}),
+            ...(a.tz !== undefined ? { tz: String(a.tz || '').trim() } : {}),
+        };
+    }
     await saveOwnClassFields(storage, params, { proactivity: next });
     await recordBossSettingTask(storage, params, {
         title: 'Изменено поведение агента узла',
@@ -334,7 +370,7 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
                 list.push(base);
                 const sub = (await base.items) || [];
                 for (const child of sub) {
-                    if (child && child.type === STRUCTURE_TYPE && child.id?.[0] !== '$')
+                    if (child && (child.type === STRUCTURE_TYPE || child.DATA?.isDepartment) && child.id?.[0] !== '$')
                         list.push(child);
                 }
             }
@@ -374,6 +410,314 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
     return sent;
 }
 
+const DEFAULT_AUDIT_PROMPT = 'Проведи регулярный аудит узла в режиме чтения: проверь состояние, ошибки, регламент (readme.md) и возможные улучшения. Ничего не меняй — только диагностика и конкретные предложения для BOSS. Если новых проблем и предложений нет — ответь ровно `[OK]`.';
+
+function parseClockMinutes(hhmm, fallback) {
+    const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
+    if (!m)
+        return fallback;
+    const h = Number(m[1]), min = Number(m[2]);
+    if (h < 0 || h > 23 || min < 0 || min > 59)
+        return fallback;
+    return h * 60 + min;
+}
+
+/** Проверить, попадает ли текущее время `now` в разрешённое внерабочее окно `[windowStart, windowEnd)`. */
+export function isInsideAuditWindow(now = Date.now(), { windowStart = '20:00', windowEnd = '07:00', tz = '' } = {}) {
+    const startMin = parseClockMinutes(windowStart, 20 * 60);
+    const endMin = parseClockMinutes(windowEnd, 7 * 60);
+    if (startMin === endMin)
+        return true;
+    const effectiveTz = tz || process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let curMin;
+    try {
+        const parts = new Intl.DateTimeFormat('en-GB', {
+            timeZone: effectiveTz,
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+        }).formatToParts(new Date(now));
+        const hh = Number(parts.find(p => p.type === 'hour')?.value ?? 0) % 24;
+        const mm = Number(parts.find(p => p.type === 'minute')?.value ?? 0);
+        curMin = hh * 60 + mm;
+    }
+    catch {
+        const dt = new Date(now);
+        curMin = dt.getHours() * 60 + dt.getMinutes();
+    }
+    if (startMin < endMin)
+        return curMin >= startMin && curMin < endMin;
+    return curMin >= startMin || curMin < endMin;
+}
+
+export async function resolveAuditConfig(storage) {
+    const cfg = storage ? await loadConfig(storage).catch(() => ({})) : {};
+    const layerAudit = cfg?.audit && typeof cfg.audit === 'object' ? cfg.audit : {};
+    const nodeAudit = storage?.DATA?.proactivity?.audit && typeof storage.DATA.proactivity.audit === 'object'
+        ? storage.DATA.proactivity.audit
+        : {};
+    const isPersonal = Boolean(storage?.DATA?.isUser);
+    return {
+        enabled: nodeAudit.enabled ?? layerAudit.enabled ?? !isPersonal,
+        windowStart: String(nodeAudit.windowStart || layerAudit.windowStart || '20:00'),
+        windowEnd: String(nodeAudit.windowEnd || layerAudit.windowEnd || '07:00'),
+        intervalHours: Math.max(1, Math.min(168, Number(nodeAudit.intervalHours ?? layerAudit.intervalHours) || 24)),
+        model: String(nodeAudit.model ?? layerAudit.model ?? '').trim(),
+        tz: String(nodeAudit.tz ?? layerAudit.tz ?? '').trim(),
+        prompt: String(nodeAudit.prompt || layerAudit.prompt || DEFAULT_AUDIT_PROMPT).trim(),
+    };
+}
+
+async function listAvailableChatModelsForUi() {
+    const WORK = globalThis.WORK;
+    if (!WORK)
+        return [];
+    const modelsPath = '/' + ['MODULES', 'Модели'].join('/');
+    const root = await WORK.get_item(modelsPath).catch(() => null);
+    if (!root)
+        return [];
+    const out = [];
+    for (const prov of (await root.items) || []) {
+        await prov?.init?.catch?.(() => {});
+        if (prov?.DATA?.enabled === false)
+            continue;
+        for (const m of (await prov.items) || []) {
+            await m?.init?.catch?.(() => {});
+            if (m?.DATA?.enabled === false)
+                continue;
+            const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
+            if (!caps.includes('chat'))
+                continue;
+            out.push({
+                path: m.path,
+                label: (m.DATA?.label || m.label || m.id) + ' (' + (prov.DATA?.label || prov.id) + ')',
+                active: (m.aiActive ?? m.DATA?.aiActive) !== false,
+            });
+        }
+    }
+    return out;
+}
+
+async function readAuditState(nodePath) {
+    try {
+        const d = await indexDb();
+        return d?.prepare('SELECT node_path, last_run, last_status, last_task, last_summary FROM agent_audit_state WHERE node_path = ?').get(nodePath) || null;
+    }
+    catch {
+        return null;
+    }
+}
+
+async function writeAuditState(nodePath, { lastRun, lastStatus, lastTask, lastSummary }) {
+    try {
+        const d = await indexDb();
+        d?.prepare(`
+            INSERT INTO agent_audit_state(node_path, last_run, last_status, last_task, last_summary)
+            VALUES(?, ?, ?, ?, ?)
+            ON CONFLICT(node_path) DO UPDATE SET
+                last_run = excluded.last_run,
+                last_status = excluded.last_status,
+                last_task = excluded.last_task,
+                last_summary = excluded.last_summary
+        `).run(nodePath, Number(lastRun) || Date.now(), String(lastStatus || ''), String(lastTask || ''), String(lastSummary || '').slice(0, 600));
+    }
+    catch { /* ignore */ }
+}
+
+function isQuietAuditOk(text) {
+    const clean = String(text || '').trim();
+    if (!clean)
+        return true;
+    return /^\[?OK\]?[.!]?$/i.test(clean);
+}
+
+/**
+ * Выполнить автономный аудит для одного узла структуры в read-only режиме (mode: 'plan').
+ * При `[OK]` молчит в чате (фиксирует только фоновую `.task` и запись в `agent_audit_state`);
+ * при наличии проблем/идей отправляет сводку BOSS со ссылкой на `.task`.
+ */
+export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force = false, session = null, runner = null } = {}) {
+    if (!nodeItem)
+        return { skipped: true, reason: 'no_node' };
+    await nodeItem.init?.catch?.(() => {});
+    const nodePath = String(nodeItem.path || '/').replace(/\/+$/, '') || '/';
+    const cfg = await resolveAuditConfig(nodeItem);
+    if (!force && !cfg.enabled)
+        return { skipped: true, reason: 'disabled', nodePath };
+    if (!force && !isInsideAuditWindow(now, cfg))
+        return { skipped: true, reason: 'outside_window', nodePath };
+
+    const prevState = await readAuditState(nodePath);
+    const intervalMs = cfg.intervalHours * 3600_000;
+    if (!force && prevState?.last_run && (now - Number(prevState.last_run)) < intervalMs)
+        return { skipped: true, reason: 'cooldown', nodePath };
+
+    const WORK = globalThis.WORK;
+    let bossUid = session?.uid || '';
+    if (!bossUid) {
+        if (nodeItem.DATA?.isUser) {
+            bossUid = nodeItem.id || '';
+        }
+        else {
+            const ownBosses = await Promise.resolve(nodeItem.bosses).catch(() => []);
+            const allBosses = ownBosses?.length ? ownBosses : (await Promise.resolve(nodeItem.allBosses).catch(() => []));
+            bossUid = allBosses?.[0]?.id || allBosses?.at?.(-1)?.id || '';
+            if (!bossUid && WORK) {
+                const rootBosses = await Promise.resolve(WORK.bosses).catch(() => []);
+                bossUid = rootBosses?.[0]?.id || '';
+            }
+        }
+    }
+    if (!bossUid)
+        return { skipped: true, reason: 'no_boss', nodePath };
+
+    let effectiveSession = session;
+    if (!effectiveSession) {
+        let userItem = WORK ? await (await WORK.$users)?.get_item('//' + bossUid).catch(() => null) : null;
+        if (Array.isArray(userItem))
+            userItem = userItem[0];
+        if (!userItem)
+            return { skipped: true, reason: 'no_user', nodePath };
+        effectiveSession = {
+            uid: bossUid,
+            principal: Object.freeze({ kind: 'user', id: bossUid }),
+            scheduled: true,
+            auditOnly: true,
+        };
+    }
+
+    const label = nodeItem.DATA?.label || nodeItem.label || nodeItem.id || (nodePath === '/' ? 'WORK' : nodePath);
+    const stamp = new Date(now).toLocaleString('ru-RU', cfg.tz ? { timeZone: cfg.tz } : undefined);
+    const fullPrompt = `[Автономный аудит · «${label}» · ${stamp}]\n${cfg.prompt}`;
+
+    const exec = runner || (async o => (await import('./index.js')).runOnce(o));
+    let res;
+    try {
+        res = await exec({
+            place: nodeItem,
+            session: effectiveSession,
+            prompt: fullPrompt,
+            model: cfg.model || undefined,
+            mode: 'plan',
+            signal: AbortSignal.timeout(10 * 60_000),
+        });
+    }
+    catch (err) {
+        const msg = String(err?.message || err);
+        await writeAuditState(nodePath, { lastRun: now, lastStatus: 'error', lastTask: prevState?.last_task || '', lastSummary: msg });
+        return { ok: false, error: msg, nodePath };
+    }
+
+    const answer = String(res?.content || '').trim();
+    const okQuiet = isQuietAuditOk(answer) && res?.status !== 'error';
+    const title = `Автоаудит: ${label}`;
+    let taskPath = '';
+    if (typeof nodeItem.save_file === 'function') {
+        const taskBody = {
+            name: title,
+            title,
+            status: res?.status === 'error' ? 'error' : 'done',
+            source: 'autonomous-audit',
+            mode: 'plan',
+            model: cfg.model || '',
+            nodePath,
+            created: now,
+            updated: Date.now(),
+            items: Array.isArray(res?.items) && res.items.length
+                ? res.items
+                : [
+                    { id: 'u_' + now, type: 'user', time: now, content: fullPrompt },
+                    { id: 'a_' + now, type: 'assistant', time: Date.now(), content: answer || '[OK]' },
+                ],
+        };
+        const saved = await nodeItem.save_file({
+            session: { ...effectiveSession, trigger: 'autonomous-audit' },
+            filename: `${now}.${bossUid}.task`,
+            ignore_save_logs: true,
+            post: JSON.stringify(taskBody, null, 2),
+        }).catch(() => null);
+        taskPath = saved?.logFullPath || saved?.path || '';
+    }
+
+    const status = okQuiet ? 'ok' : (res?.status === 'error' ? 'error' : 'findings');
+    await writeAuditState(nodePath, {
+        lastRun: now,
+        lastStatus: status,
+        lastTask: taskPath,
+        lastSummary: okQuiet ? 'Проблем и новых предложений не обнаружено' : answer.slice(0, 500),
+    });
+
+    if (!okQuiet && answer) {
+        const CHAT = await import('../../server/chat-threads.js');
+        const linkLine = taskPath ? `\n\nЗадача аудита: ${taskPath}` : '';
+        await CHAT.sendMessage(nodeItem, {
+            uid: bossUid,
+            asTwin: true,
+            kind: 'text',
+            message: `🔍 Автономный аудит узла «${label}»:\n${answer}${linkLine}`,
+            meta: { source: 'autonomous-audit', taskPath, actedAsBoss: true },
+        }).catch(() => {});
+    }
+
+    return { ok: true, status, nodePath, taskPath, quiet: okQuiet, summary: answer };
+}
+
+/**
+ * Пройти по структурам (WORK, $project, $department, и $user с явно включённым аудитом)
+ * и запустить внерабочий автономный аудит (не более 2 узлов за один цикл тика, чтобы не перегружать локальную LLM).
+ */
+export async function runAutonomousAudits({ now = Date.now(), nodes = null, force = false, runner = null } = {}) {
+    const WORK = globalThis.WORK;
+    if (!WORK && !Array.isArray(nodes))
+        return [];
+    const list = Array.isArray(nodes) ? [...nodes] : [WORK];
+    if (!Array.isArray(nodes) && WORK) {
+        const collectProjectTree = async (node, depth = 0) => {
+            if (!node || depth > 5)
+                return;
+            const sub = (await Promise.resolve(node.items).catch(() => [])) || [];
+            for (const ch of sub) {
+                if (!ch || ch.id?.[0] === '$')
+                    continue;
+                await ch.init?.catch?.(() => {});
+                if (ch.DATA?.isProject || ch.DATA?.isDepartment) {
+                    list.push(ch);
+                    await collectProjectTree(ch, depth + 1);
+                }
+            }
+        };
+        for (const topItem of (await Promise.resolve(WORK.items).catch(() => [])) || []) {
+            if (!topItem || topItem.id?.[0] === '$')
+                continue;
+            await topItem.init?.catch?.(() => {});
+            if (topItem.DATA?.usersContainer === true) {
+                for (const u of (await Promise.resolve(topItem.items).catch(() => [])) || []) {
+                    if (!u || u.id?.[0] === '$')
+                        continue;
+                    await u.init?.catch?.(() => {});
+                    if (u.DATA?.proactivity?.audit?.enabled === true)
+                        list.push(u);
+                }
+            }
+            else if (topItem.DATA?.archiveType) {
+                await collectProjectTree(topItem, 0);
+            }
+        }
+    }
+
+    const results = [];
+    let executed = 0;
+    for (const nodeItem of list) {
+        if (!force && executed >= 2)
+            break;
+        const r = await runNodeAutonomousAudit(nodeItem, { now, force, runner }).catch(e => ({ ok: false, error: e?.message || String(e) }));
+        results.push(r);
+        if (!r?.skipped)
+            executed++;
+    }
+    return results;
+}
+
 /**
  * Фоновая проверка входящей почты (IMAP) для узлов, у которых настроен хотя бы один ящик с imap.host
  * и не отключён mailAutoRefresh.
@@ -393,7 +737,7 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
                 if (item.type === '$project' || item.type === '$project') {
                     const sub = (await item.items) || [];
                     for (const child of sub) {
-                        if (child && child.type === '$structure' && child.id?.[0] !== '$')
+                        if (child && (child.type === '$structure' || child.DATA?.isDepartment) && child.id?.[0] !== '$')
                             list.push(child);
                     }
                 }
@@ -676,7 +1020,7 @@ export async function listNodeStructures(storage, params = {}) {
             return;
         await node.init?.catch?.(() => {});
         const p = String(node.path || '').replace(/\/+$/, '') || '/';
-        if (['$project', '$structure'].includes(node.type) && p !== selfPath && !seen.has(p)) {
+        if ((['$project', '$structure'].includes(node.type) || node.DATA?.isDepartment) && p !== selfPath && !seen.has(p)) {
             seen.add(p);
             out.push({
                 path: p,
@@ -691,7 +1035,7 @@ export async function listNodeStructures(storage, params = {}) {
             if (!ch || ch.id?.[0] === '$')
                 continue;
             await ch.init?.catch?.(() => {});
-            if (['$domain', '$project', '$structure'].includes(ch.type))
+            if (['$domain', '$project', '$structure'].includes(ch.type) || ch.DATA?.isDepartment)
                 await visit(ch, depth + 1);
         }
     };
@@ -776,7 +1120,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 userMap.set(entry.id, entry);
                 out.push(entry);
             }
-            else if (['$domain', '$folder', '$group', '$structure'].includes(t)) {
+            else if (['$domain', '$folder', '$group', '$structure'].includes(t) || u?.DATA?.isDepartment) {
                 const children = await walkUsers(u, depth + 1);
                 if (children.length) {
                     out.push({
@@ -845,7 +1189,7 @@ export async function getNodeStaffContext(storage, params = {}) {
             await node.init?.catch?.(() => {});
             if (!node.id || node.id[0] === '$')
                 return null;
-            if (!['$project', '$structure'].includes(node.type))
+            if (!['$project', '$structure'].includes(node.type) && !node.DATA?.isDepartment)
                 return null;
             // Проверяем видимость для текущего пользователя (не показываем чужие скрытые организации)
             if (typeof node.canSee === 'function') {
@@ -872,7 +1216,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 if (!ch || ch.id?.[0] === '$')
                     continue;
                 await ch.init?.catch?.(() => {});
-                if (['$project', '$structure'].includes(ch.type)) {
+                if (['$project', '$structure'].includes(ch.type) || ch.DATA?.isDepartment) {
                     const built = await visit(ch, depth + 1);
                     if (built)
                         entry.children.push(built);

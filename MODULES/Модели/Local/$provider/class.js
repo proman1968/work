@@ -10,6 +10,7 @@ export default {
     label: 'Local',
     protocol: 'local',
     form: 'system',
+    allowAllUsers: true,
     mainTreeChildren: ['$ai'],
     baseUrl: 'http://127.0.0.1:8731/v1/chat/completions',
 }

@@ -110,6 +110,143 @@ export function readDeclaredChildTypesSync(branchDir) {
     return out;
 }
 
+function rootClassBranchSync(rootDir = process.cwd()) {
+    const base = String(rootDir || process.cwd());
+    try {
+        for (const ent of fs.readdirSync(base, { withFileTypes: true })) {
+            if (!(ent.isDirectory() || ent.isSymbolicLink()) || ent.name[0] !== '$' || ent.name === '$folder' || ent.name === '$file')
+                continue;
+            const candidate = path.join(base, ent.name, '$folder', '$class');
+            if (fs.existsSync(candidate))
+                return candidate;
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
+
+/** Прочитать дочерние типы из ветки структуры в корневом типизаторе. */
+export function structureSubtypesSync(rootDir = process.cwd()) {
+    const baseBranch = rootClassBranchSync(rootDir);
+    if (!baseBranch)
+        return [];
+    try {
+        for (const ent of fs.readdirSync(baseBranch, { withFileTypes: true })) {
+            if (!ent.isDirectory() || ent.name[0] !== '$' || ent.name === '$folder' || ent.name === '$file')
+                continue;
+            const subDir = path.join(baseBranch, ent.name);
+            const clsFile = path.join(subDir, 'class.js');
+            if (readOwnBoolSync(clsFile, 'isStructure') === true)
+                return readDeclaredChildTypesSync(subDir);
+        }
+    }
+    catch { /* ignore */ }
+    return [];
+}
+
+/** Имя метапапки подразделения (подтипа с `isDepartment: true` в ветке структур). */
+export function departmentMetaNameSync(rootDir = process.cwd()) {
+    const baseBranch = rootClassBranchSync(rootDir);
+    if (!baseBranch)
+        return '';
+    try {
+        for (const ent of fs.readdirSync(baseBranch, { withFileTypes: true })) {
+            if (!ent.isDirectory() || ent.name[0] !== '$' || ent.name === '$folder' || ent.name === '$file')
+                continue;
+            const subDir = path.join(baseBranch, ent.name);
+            if (readOwnBoolSync(path.join(subDir, 'class.js'), 'isStructure') !== true)
+                continue;
+            for (const sub of fs.readdirSync(subDir, { withFileTypes: true })) {
+                if (!sub.isDirectory() || sub.name[0] !== '$')
+                    continue;
+                if (readOwnBoolSync(path.join(subDir, sub.name, 'class.js'), 'isDepartment') === true)
+                    return sub.name;
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
+
+/** Проверить булево свойство в class.js объявления типа внутри ветки `$folder/$class`. */
+export function readTypePropSync(classBranchDir, type, key) {
+    const chain = findTypePathOnDisk(classBranchDir, type);
+    if (!chain || chain.length < 2)
+        return undefined;
+    return readOwnBoolSync(path.join(classBranchDir, ...chain.slice(1), 'class.js'), key);
+}
+
+/**
+ * Одноразовая миграция при старте: папки подразделений с прежней метапапкой
+ * базовой структуры переводим на выделенный суб-тип подразделений (`isDepartment: true`).
+ * Системный типизатор ($server/$folder/$class/...) и ветки $folder не затрагиваются.
+ */
+export function migrateDepartmentMetasSync(rootDir = process.cwd()) {
+    const deptMeta = departmentMetaNameSync(rootDir);
+    if (!deptMeta)
+        return [];
+    const baseBranch = rootClassBranchSync(rootDir);
+    if (!baseBranch)
+        return [];
+    let structMeta = '';
+    try {
+        for (const ent of fs.readdirSync(baseBranch, { withFileTypes: true })) {
+            if (ent.isDirectory() && ent.name[0] === '$' && readOwnBoolSync(path.join(baseBranch, ent.name, 'class.js'), 'isStructure') === true) {
+                structMeta = ent.name;
+                break;
+            }
+        }
+    }
+    catch { /* ignore */ }
+    if (!structMeta || structMeta === deptMeta)
+        return [];
+    const migrated = [];
+    const walkProject = (dir) => {
+        let entries;
+        try {
+            entries = fs.readdirSync(dir, { withFileTypes: true });
+        }
+        catch {
+            return;
+        }
+        for (const ent of entries) {
+            if (!ent.isDirectory())
+                continue;
+            if (ent.name.startsWith('$') || ent.name.startsWith('.') || ent.name.startsWith('#') || ent.name === 'MODULES' || SCAFFOLD_SKIP.has(ent.name))
+                continue;
+            const childDir = path.join(dir, ent.name);
+            const oldMeta = path.join(childDir, structMeta);
+            const newMeta = path.join(childDir, deptMeta);
+            if (fs.existsSync(oldMeta) && !fs.existsSync(newMeta)) {
+                try {
+                    fs.renameSync(oldMeta, newMeta);
+                    migrated.push(childDir);
+                }
+                catch { /* ignore */ }
+            }
+            walkProject(childDir);
+        }
+    };
+    const rootAbs = String(rootDir || process.cwd());
+    try {
+        for (const top of fs.readdirSync(rootAbs, { withFileTypes: true })) {
+            if (!top.isDirectory() || top.name.startsWith('$') || top.name.startsWith('.'))
+                continue;
+            const containerDir = path.join(rootAbs, top.name);
+            const domainDirs = fs.readdirSync(containerDir, { withFileTypes: true }).filter(e => e.isDirectory() && e.name[0] === '$');
+            if (!domainDirs.some(d => readOwnBoolSync(path.join(containerDir, d.name, 'class.js'), 'archiveType') !== undefined || /\barchiveType\s*:/.test(fs.existsSync(path.join(containerDir, d.name, 'class.js')) ? fs.readFileSync(path.join(containerDir, d.name, 'class.js'), 'utf-8') : '')))
+                continue;
+            for (const proj of fs.readdirSync(containerDir, { withFileTypes: true })) {
+                if (!proj.isDirectory() || proj.name.startsWith('$') || proj.name.startsWith('.'))
+                    continue;
+                walkProject(path.join(containerDir, proj.name));
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return migrated;
+}
+
 /** Прочитать собственные объявления дочерних $-типов из `<dir>/<type>/$folder/$class`. */
 export function readOwnChildTypesSync(realDir, type) {
     if (!realDir || !type)

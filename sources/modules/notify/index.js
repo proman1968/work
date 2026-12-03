@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as SB from '../../host/secret-box.js';
+import { departmentMetaNameSync } from '../../server/class/scaffold.js';
 import * as WORKPLACES from '../../server/access/workplaces.js';
 import * as TG from './telegram.js';
 import * as MAX from './max.js';
@@ -564,7 +565,8 @@ export async function findUserPoints(uid) {
         catch {
             return;
         }
-        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure'));
+        const deptMeta = departmentMetaNameSync(root);
+        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (deptMeta && e.name === deptMeta)));
         if (metaEntry && relParts.length >= 2) {
             const pointPath = '/' + relParts.join('/');
             const members = await getPointMemberUids(pointPath);
@@ -913,7 +915,8 @@ export async function collectActiveBots() {
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
             catch { return; }
-            if (entries.some(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure')))
+            const deptMeta = departmentMetaNameSync(root);
+            if (entries.some(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (deptMeta && e.name === deptMeta))))
                 addFromConfig(await readPointConfig('/' + relParts.join('/')));
             for (const e of entries) {
                 if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#') || e.name.startsWith('.'))

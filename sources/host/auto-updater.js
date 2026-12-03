@@ -138,9 +138,23 @@ export function isProtectedUserPath(relPath) {
  * Проверить, является ли файл частью системного ядра (движок сервера и фреймворк ODA),
  * которое должно обновляться до новой версии релиза всегда.
  */
+const CORE_ROOT_SCRIPTS = new Set([
+    'run.mjs',
+    'package.json',
+    'package-lock.json',
+    'start.bat',
+    'stop.bat',
+    'autostart.bat',
+    'start.sh',
+    'stop.sh',
+    'autostart.sh',
+    'scripts/watchdog.mjs',
+    'scripts/autostart.mjs',
+]);
+
 export function isCoreEnginePath(relPath) {
     const rel = normalizeRelPath(relPath);
-    if (rel === 'run.mjs' || rel === 'package.json' || rel === 'package-lock.json')
+    if (CORE_ROOT_SCRIPTS.has(rel))
         return true;
     if (rel.startsWith('sources/') || rel.startsWith('oda/') || rel.startsWith('vendor/'))
         return true;
@@ -154,6 +168,14 @@ const TRACKED_ROOTS = [
     'run.mjs',
     'package.json',
     'package-lock.json',
+    'start.bat',
+    'stop.bat',
+    'autostart.bat',
+    'start.sh',
+    'stop.sh',
+    'autostart.sh',
+    'scripts/watchdog.mjs',
+    'scripts/autostart.mjs',
     'sources',
     'oda',
     '$server',

@@ -7,7 +7,7 @@
  *    презентационные материалы и пользовательская документация (`docs`, `readme.md`, `whitepaper.*`);
  *  - Настроенные эталонные модули и коннекторы (`/MODULES/**`);
  *  - Чистые системные метапапки доменов (`/ORGANIZATIONS/$domain`, `/PROJECTS/$domain`,
- *    `/USERS/$users`, `/NODES/$node` / `/NODES/$nodes`) БЕЗ пользователей, организаций и проектов;
+ *    `/USERS/$user`, `/NODES/$node` / `/NODES/$nodes`) БЕЗ пользователей, организаций и проектов;
  *  - Опционально: `node_modules` (для 100% офлайн-запуска без `npm install`);
  *  - Опционально: локальные модели ИИ и веса (`/MODELS/Local/*`, `/MODELS/Halogen/*` с `#weights` и `#adapters`);
  *  - Опционально: локальный Python-рантайм (`.venv`);
@@ -62,7 +62,6 @@ const CORE_DIRS = [
     'rules',
     'docs',
     'PROJECTS/$domain',
-    'USERS/$users',
 ];
 
 function normRel(p) {
@@ -288,9 +287,14 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
     for (const dir of CORE_DIRS) {
         walkRelDir(dir);
     }
-    for (const nodeMeta of ['NODES/$node', 'NODES/$nodes']) {
-        if (fs.existsSync(path.join(absRoot, nodeMeta)))
-            walkRelDir(nodeMeta);
+    for (const container of ['USERS', 'NODES']) {
+        const containerAbs = path.join(absRoot, container);
+        if (!fs.existsSync(containerAbs))
+            continue;
+        for (const e of fs.readdirSync(containerAbs, { withFileTypes: true })) {
+            if (e.isDirectory() && e.name.startsWith('$'))
+                walkRelDir(`${container}/${e.name}`);
+        }
     }
 
     // 4. Раздел /MODULES (все группы кроме Модели — целиком; в Модели пропускаем odant, а Local/Halogen — по выбору)

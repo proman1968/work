@@ -283,7 +283,7 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
                         roleIssues.push(`${cls.path}: битая ссылка LINKS в рабочем месте «${rid || r?.label}» → ${lp}`);
                 }
             }
-            if ((cls.type === '$structure' || cls.type === '$project') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
+            if ((cls.DATA?.isDepartment || cls.DATA?.isProject || cls.type === '$structure' || cls.type === '$project') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
                 // Проверяем наличие BOSS выше не обязательно ошибка, но полезно отметить, если у $project нет BOSS
                 if (cls.type === '$project')
                     roleIssues.push(`${cls.path}: у организации ($project) не назначен руководитель (BOSS)`);

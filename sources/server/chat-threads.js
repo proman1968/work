@@ -583,7 +583,7 @@ export async function visibleContacts(storage, params = {}) {
                 const units = [base];
                 const sub = await base.items?.catch?.(() => []) || [];
                 for (const s of sub) {
-                    if (s?.type === '$structure')
+                    if (s?.type === '$structure' || s?.DATA?.isDepartment)
                         units.push(s);
                 }
                 let callerInBase = false;

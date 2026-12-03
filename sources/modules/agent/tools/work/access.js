@@ -101,7 +101,7 @@ export const assign = {
             const declared = await cls.declared_roles;
             const roleKey = String(args.role || '').trim().toUpperCase();
             const declaredRole = (!args.place && !args.label && !Array.isArray(args.links) && roleKey) ? declared[roleKey] : null;
-            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.type === '$structure' || cls.type === '$project');
+            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.DATA?.isStructure || cls.type === '$structure' || cls.type === '$project');
 
             // Проверяем, относится ли вызов к рабочему месту (#security.ROLES) в подразделении ($structure / $project)
             const hasExistingPlace = (rolesList, targetKey) => {

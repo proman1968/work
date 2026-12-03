@@ -12,6 +12,7 @@ import { DEV_MODE } from '../host/config.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
+import { departmentMetaNameSync } from './class/scaffold.js';
 
 function readOwnAncestorSync(metaRealDir) {
     if (!metaRealDir)
@@ -1329,11 +1330,12 @@ export class $folder extends $item{
      * Возвращает null, если ограничений по типам нет (кроме отсечения не-средовых узлов).
      */
     _mainTreeAllowedTypes() {
-        const ENV_TYPES = new Set(['$domain', '$structure', '$project', '$module', '$provider', '$mcp', '$users', '$user', '$node', '$ai']);
         if (this.type === '$server')
             return null;
         if (Array.isArray(this.DATA?.mainTreeChildren))
             return new Set(this.DATA.mainTreeChildren);
+        if (typeof this.DATA?.mainTreeChildren === 'string')
+            return new Set(this.DATA.mainTreeChildren.trim().split(/\s+/).filter(Boolean));
         const p = String(this.path || '');
         if ((this.type === '$domain' && (this.id === 'MODULES' || /\/MODULES$/.test(p)))
             || (this.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p)))
@@ -1341,16 +1343,14 @@ export class $folder extends $item{
         if (this.type === '$folder')
             return null;
         if (this.parent?.type === '$server')
-            return ENV_TYPES;
-        if (this.type === '$project' || this.type === '$structure')
-            return new Set(['$structure', '$project']);
+            return null;
+        if (this.type === '$project' || this.type === '$structure' || this.DATA?.isDepartment)
+            return new Set([this.type, '$structure', '$project', departmentMetaNameSync()].filter(Boolean));
         if (this.type === '$module' || this.type === '$mcp' || this.type === '$user' || this.type === '$node' || this.type === '$ai')
             return new Set();
         if (this.type === '$provider')
             return new Set(['$ai']);
-        if (this.type === '$domain' || this.type === '$users')
-            return ENV_TYPES;
-        return ENV_TYPES;
+        return null;
     }
 
     _isMainTreeLeaf() {
@@ -1362,8 +1362,11 @@ export class $folder extends $item{
         if (!Array.isArray(items) || !items.length)
             return items || [];
         const allowed = this._mainTreeAllowedTypes();
-        if (!allowed)
-            return items;
+        if (!allowed) {
+            if (!this.parent || this.type === '$folder')
+                return items;
+            return items.filter(it => it && it.id?.[0] !== '$' && !it.DATA?.objects);
+        }
         if (allowed.size === 0)
             return [];
         return items.filter(it => {
@@ -2443,10 +2446,11 @@ export class $folder extends $item{
 
     sortItems(files, reverse = false, isType = this.isType) {
         const rootOrder = { PROJECTS: 0, USERS: 1, NODES: 2, nodes: 2, MODULES: 3 };
-        const typeGroup = (t) => {
+        const typeGroup = (item) => {
+            const t = item?.type;
             if (t === '$catalog' || t === '$virtual' || t === '$struct' || t === '$operation' || t === '$register' || t === '$account')
                 return 0;
-            if (t === '$structure' || t === '$project')
+            if (t === '$structure' || t === '$project' || item?.DATA?.isDepartment)
                 return 1;
             if (t === '$module' || t === '$provider' || t === '$mcp' || t === '$domain')
                 return 3;
@@ -2477,8 +2481,8 @@ export class $folder extends $item{
                     return ra - rb;
             }
             if (aCls && bCls && a.type !== b.type) {
-                const ga = typeGroup(a.type);
-                const gb = typeGroup(b.type);
+                const ga = typeGroup(a);
+                const gb = typeGroup(b);
                 if (ga !== gb)
                     return ga - gb;
             }

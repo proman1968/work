@@ -20,6 +20,7 @@
 import { getClass, ancestors, descendants, isLeaf, classesGeneration } from './classes.js';
 import { compile, BUILTIN_FUNCTIONS } from './expr.js';
 import { formatFio } from './fio.js';
+import { structureSubtypesSync } from '../server/class/scaffold.js';
 
 /** Семейство типа класса: схема наследуется внутри семейства. */
 export const FAMILY = Object.freeze({
@@ -27,6 +28,7 @@ export const FAMILY = Object.freeze({
     $struct: 'struct',
     $operation: 'operation',
     $account: 'account', $register: 'account',
+    ...Object.fromEntries(structureSubtypesSync().map(t => [t, 'structure'])),
     $structure: 'structure', $project: 'structure',
     $module: 'module',
 });

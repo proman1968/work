@@ -284,6 +284,41 @@ export class $server extends $class {
             throw new Error('push: требуется вход');
     }
 
+    async _resolveSelfUserItem(params = {}) {
+        const uid = $class.resolveUid(params);
+        if (!uid)
+            throw new Error('Требуется вход');
+        const usersRoot = await this.$users;
+        const list = await usersRoot?.items;
+        const found = Array.isArray(list) ? list.find(u => u?.id === uid) : null;
+        return found || await usersRoot?.get_item?.(uid).catch(() => null) || null;
+    }
+
+    async user_settings_get(params = {}) {
+        const uItem = await this._resolveSelfUserItem(params);
+        if (!uItem)
+            return { chatSound: true, aiModel: '' };
+        await uItem.init;
+        const raw = uItem.DATA?.settings;
+        return {
+            chatSound: raw?.chatSound !== false,
+            aiModel: typeof raw?.aiModel === 'string' ? raw.aiModel : '',
+            ...(raw && typeof raw === 'object' ? raw : {}),
+            ...(raw?.chatSound === undefined ? { chatSound: true } : {}),
+        };
+    }
+
+    async user_settings_save(params = {}) {
+        const uItem = await this._resolveSelfUserItem(params);
+        if (!uItem || typeof uItem.writeOwnSettings !== 'function')
+            throw new Error('Профиль пользователя не найден');
+        const patch = (params.post && typeof params.post === 'object' && !Array.isArray(params.post)) ? params.post : {};
+        const nextSettings = await uItem.writeOwnSettings(patch);
+        const { broadcastUserSettings } = await import('../host/websocket.js');
+        broadcastUserSettings(uItem.id, nextSettings);
+        return nextSettings;
+    }
+
     get pageHTML() {
         return fs.readFileSync('./sources/page.html', {encoding: 'utf-8'});
     }
@@ -692,6 +727,13 @@ export class $server extends $class {
             throw new Error('Доступ запрещён');
         if (!DEV_MODE)
             throw new Error('Сервер уже работает в обычном режиме');
+        if (process.env.WORK_WATCHDOG === '1') {
+            const reqFile = path.join(this.dir || process.cwd(), '#system', 'restart-request.json');
+            fs.mkdirSync(path.dirname(reqFile), { recursive: true });
+            fs.writeFileSync(reqFile, JSON.stringify({ env: { WORK_DEV: 'false' }, reason: 'restart_normal', time: Date.now() }), 'utf8');
+            setTimeout(() => process.exit(75), 1000).unref?.();
+            return true;
+        }
         const { spawn } = await import('node:child_process');
         const env = { ...process.env, WORK_DEV: 'false' };
         // отладочные флаги не должны пережить перезапуск
@@ -794,13 +836,20 @@ export class $server extends $class {
     }
 
     async _scheduleProcessRestart({ cwd = process.cwd(), entryArgs, delayMs: rawDelay } = {}) {
+        const delayMs = Math.max(1500, Math.min(10000, Number(rawDelay) || 2500));
+        if (process.env.WORK_WATCHDOG === '1') {
+            const reqFile = path.join(cwd, '#system', 'restart-request.json');
+            fs.mkdirSync(path.dirname(reqFile), { recursive: true });
+            fs.writeFileSync(reqFile, JSON.stringify({ reason: 'server_restart', time: Date.now() }), 'utf8');
+            setTimeout(() => process.exit(75), delayMs).unref?.();
+            return delayMs;
+        }
         const { spawn } = await import('node:child_process');
         const env = { ...process.env };
         delete env.NODE_OPTIONS;
         const args = Array.isArray(entryArgs) && entryArgs.length
             ? entryArgs
             : (process.argv.slice(1).length ? process.argv.slice(1) : ['run.mjs']);
-        const delayMs = Math.max(1500, Math.min(10000, Number(rawDelay) || 2500));
         const helper = `
             const fs = await import('node:fs');
             const path = await import('node:path');

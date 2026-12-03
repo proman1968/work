@@ -1319,7 +1319,11 @@ describe('архитектура представлений формы (VIEW п�
     it('фильтрация списка VIEW (handlers //form) строго соответствует роли (BOSS / прикладная роль / external)', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
+        const { createDemoWorkRoot } = await import('./helpers/demo-org.js');
         const prevWork = globalThis.WORK;
+        const prevCwd = process.cwd();
+        const tmpRoot = createDemoWorkRoot(['Маслоторг']);
+        process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
             const reg = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/REGISTER');
@@ -1384,6 +1388,10 @@ describe('архитектура представлений формы (VIEW п�
         }
         finally {
             globalThis.WORK = prevWork;
+            process.chdir(prevCwd);
+            const { closeIndexDb } = await import('../sources/host/index-db.js');
+            closeIndexDb();
+            try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* занято на Windows */ }
         }
     });
 
@@ -1414,7 +1422,7 @@ describe('архитектура представлений формы (VIEW п�
         assert.ok(!formSrc.includes('onObjectSave()'), 'дублирующая кнопка Save внизу формы объекта убрана (живёт сверху в шапке)');
         assert.ok(formSrc.includes('~if="allowSave"'), 'кнопка Save в шапке контролирует allowSave активного представления');
         assert.ok(formSrc.includes('vc !== this.view_control'), 'syncFromView игнорирует фоновые вызовы от неактивных вкладок');
-        assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="rootItem"></item-node-explorer>'), 'шапка формы привязана к корневому классу rootItem, а не к внутреннему выбранному классу');
+        assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="isTaskForm ? taskHeaderPoint : rootItem"></item-node-explorer>'), 'шапка формы привязана к корневому классу rootItem (или точке задачи для .task)');
         assert.ok(formSrc.includes('allowSearch: false') && formSrc.includes('showSize: false') && formSrc.includes('hideRoots: 1'), 'дерево классов формы (#formClassTree): без поиска, без размеров файлов и с всегда раскрытым корнем (hideRoots: 1)');
         assert.ok(!formSrc.includes('exp.syncTreeToPath(curItem'), 'выбор класса внутри формы не меняет фокус главного навигационного дерева');
         const nodeSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/lib/node/node.js'), 'utf-8');

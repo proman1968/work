@@ -1,6 +1,8 @@
 export default {
-    mainTreeChildren: ['$structure', '$project'],
-    allowTypes: '$structure',
+    abstract: true,
+    isStructure: true,
+    mainTreeChildren: ['$department'],
+    allowTypes: '$department',
     ACCESS: {
         sql_databases: 'admin',
         sql_schema: 'admin',

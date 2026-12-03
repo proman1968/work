@@ -144,7 +144,7 @@ function getDbSummary(db) {
         countFor(clsPath, clsType = '') {
             const cls = getClass(db, clsPath);
             const type = cls?.type || clsType;
-            if (!type || type === '$project' || type === '$project' || type === '$structure' || type === '$domain')
+            if (!type || cls?.own?.isStructure || type === '$project' || type === '$structure' || type === '$domain')
                 return 0;
             const key = `${type}:${cls?.cid || clsPath}`;
             if (subtreeCounts.has(key))

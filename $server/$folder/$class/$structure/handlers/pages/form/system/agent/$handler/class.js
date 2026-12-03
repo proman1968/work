@@ -236,6 +236,48 @@ export default {
             </div>
         </div>
 
+        <!-- 1б. Автономный ночной аудит -->
+        <div class="card">
+            <div class="card-head">
+                <oda-icon icon="icons:verified-user" icon-size="20"></oda-icon>
+                <span>Автономный аудит во внерабочее время</span>
+                <div class="row" style="margin-left:auto;gap:10px;">
+                    <label class="row" style="gap:5px;cursor:pointer;font-weight:400;font-size:12.5px;">
+                        <input type="checkbox" :checked="auditEnabled" @change="saveAuditSettings({ enabled: $event.target.checked })">
+                        <span>Включён</span>
+                    </label>
+                    <oda-button icon="icons:play-arrow" info-invert :disabled="auditRunning" @tap="runAuditNow()">
+                        {{auditRunning ? 'Проверяю…' : 'Запустить аудит сейчас'}}
+                    </oda-button>
+                </div>
+            </div>
+            <div class="row">
+                <div class="field-col" style="max-width:130px;">
+                    <span class="field-label">Начало окна</span>
+                    <input type="time" :value="auditWindowStart" @change="saveAuditSettings({ windowStart: $event.target.value })">
+                </div>
+                <div class="field-col" style="max-width:130px;">
+                    <span class="field-label">Конец окна</span>
+                    <input type="time" :value="auditWindowEnd" @change="saveAuditSettings({ windowEnd: $event.target.value })">
+                </div>
+                <div class="field-col" style="max-width:140px;">
+                    <span class="field-label">Период (часов)</span>
+                    <input type="number" min="1" max="168" :value="auditIntervalHours" @change="saveAuditSettings({ intervalHours: Number($event.target.value) || 24 })">
+                </div>
+                <div class="field-col">
+                    <span class="field-label">Модель аудита</span>
+                    <select :value="auditModel" @change="saveAuditSettings({ model: $event.target.value })">
+                        <option value="">Основная модель узла</option>
+                        <option ~for="availableModels" :value="$for.item.path">{{$for.item.label}}</option>
+                    </select>
+                </div>
+            </div>
+            <div class="row" style="justify-content:space-between;" ~if="auditLastText || auditResultText">
+                <span class="muted">{{auditResultText || auditLastText}}</span>
+                <oda-button ~if="auditLastTask" icon="icons:open-in-new" @tap="openAuditTask()">Открыть задачу</oda-button>
+            </div>
+        </div>
+
         <!-- 2. Автоматические реакции на события -->
         <div class="card">
             <div class="card-head">
@@ -464,9 +506,36 @@ export default {
     },
     triggers: [],
     schedules: [],
+    availableModels: [],
+    auditRunning: false,
+    auditResultText: '',
     proactivity: {
       autoReply: true,
-      quietDigest: true
+      quietDigest: true,
+      audit: {
+        enabled: true,
+        windowStart: '20:00',
+        windowEnd: '07:00',
+        intervalHours: 24,
+        model: '',
+        lastRun: 0,
+        lastStatus: '',
+        lastTask: '',
+        lastSummary: '',
+      }
+    },
+    get auditEnabled() { return this.proactivity?.audit?.enabled !== false; },
+    get auditWindowStart() { return this.proactivity?.audit?.windowStart || '20:00'; },
+    get auditWindowEnd() { return this.proactivity?.audit?.windowEnd || '07:00'; },
+    get auditIntervalHours() { return Number(this.proactivity?.audit?.intervalHours) || 24; },
+    get auditModel() { return this.proactivity?.audit?.model || ''; },
+    get auditLastTask() { return this.proactivity?.audit?.lastTask || ''; },
+    get auditLastText() {
+      const a = this.proactivity?.audit;
+      if (!a?.lastRun) return 'Проверок ещё не было (запустится в разрешённом ночном окне).';
+      const dt = new Date(a.lastRun).toLocaleString('ru-RU');
+      const st = a.lastStatus === 'ok' ? 'без замечаний' : a.lastStatus === 'findings' ? 'есть находки' : a.lastStatus === 'error' ? 'ошибка' : a.lastStatus;
+      return `Последний аудит: ${dt} (${st})${a.lastSummary ? ' — ' + a.lastSummary.slice(0, 140) : ''}`;
     },
     $form: null,
     allowSave: true,
@@ -552,9 +621,14 @@ export default {
         const [rulesRes, sysRes, clsRes, tasksRes] = await Promise.all([this.$item.fetch('agent_rules_list'), this.$item.fetch('agent_system_get').catch(() => null), this.$item.fetch('agent_available_classes').catch(() => null), this.$item.fetch('agent_tasks_list').catch(() => null)]);
         this.triggers = Array.isArray(rulesRes?.triggers) ? rulesRes.triggers : [];
         this.schedules = Array.isArray(rulesRes?.schedules) ? rulesRes.schedules : [];
+        this.availableModels = Array.isArray(rulesRes?.availableModels) ? rulesRes.availableModels : [];
         if (rulesRes?.proactivity) this.proactivity = {
           ...this.proactivity,
-          ...rulesRes.proactivity
+          ...rulesRes.proactivity,
+          audit: {
+            ...(this.proactivity?.audit || {}),
+            ...(rulesRes.proactivity.audit || {})
+          }
         };
         if (sysRes) {
           this.systemText = String(sysRes.text || '');
@@ -589,11 +663,66 @@ export default {
         }));
         if (res?.proactivity) this.proactivity = {
           ...this.proactivity,
-          ...res.proactivity
+          ...res.proactivity,
+          audit: {
+            ...(this.proactivity?.audit || {}),
+            ...(res.proactivity.audit || {})
+          }
         };
       } catch (e) {
         this.error = String(e?.message || e);
       }
+    },
+    async saveAuditSettings(patch) {
+      if (!this.$item?.fetch) return;
+      this.error = '';
+      try {
+        const nextAudit = {
+          ...(this.proactivity?.audit || {}),
+          ...patch
+        };
+        const res = await this.$item.fetch('agent_proactivity_save', {}, JSON.stringify({
+          audit: nextAudit
+        }));
+        if (res?.proactivity) this.proactivity = {
+          ...this.proactivity,
+          ...res.proactivity,
+          audit: {
+            ...(this.proactivity?.audit || {}),
+            ...(res.proactivity.audit || {})
+          }
+        };
+      } catch (e) {
+        this.error = String(e?.message || e);
+      }
+    },
+    async runAuditNow() {
+      if (!this.$item?.fetch || this.auditRunning) return;
+      this.error = '';
+      this.auditRunning = true;
+      this.auditResultText = 'Выполняется аудит узла…';
+      try {
+        const res = await this.$item.fetch('agent_audit_run', {}, JSON.stringify({}));
+        if (res?.ok) {
+          this.auditResultText = res.quiet
+            ? 'Аудит завершён: проблем и новых предложений не выявлено.'
+            : 'Аудит завершён: найдены замечания/идеи (отправлены в чат BOSS).';
+        } else {
+          this.auditResultText = res?.error ? 'Ошибка аудита: ' + res.error : 'Аудит пропущен.';
+        }
+        await this.reload();
+      } catch (e) {
+        this.auditResultText = '';
+        this.error = String(e?.message || e);
+      } finally {
+        this.auditRunning = false;
+      }
+    },
+    async openAuditTask() {
+      const p = this.auditLastTask;
+      if (!p) return;
+      const item = await WORK.get_item(p).catch(() => null);
+      if (item && typeof window.top?.execute === 'function') window.top.execute(item);
     },
     async saveSystemPrompt() {
       if (!this.$item?.fetch) return;

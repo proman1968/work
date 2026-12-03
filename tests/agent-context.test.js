@@ -238,7 +238,18 @@ describe('вертикальный конус контекста: только �
     });
 
     it('инструменты ls / read / find_objects и system-промпт соблюдают конус контекста', async () => {
-        globalThis.WORK ??= new $server();
+        const fsMod = await import('node:fs');
+        const { createDemoWorkRoot } = await import('./helpers/demo-org.js');
+        const prevCwd = process.cwd();
+        const prevWork = globalThis.WORK;
+        const tmpRoot = createDemoWorkRoot([
+            { id: 'Бизнес Интер Софт', label: 'ООО «Бизнес Интер Софт»', extraDepts: ['accounting', 'hr', 'development'] },
+            { id: 'Деловая сфера', label: 'ООО МА «Деловая сфера»', extraDepts: ['accounting', 'hr', 'orders'] },
+            { id: 'Маслоторг', label: 'ООО «Маслоторг»' },
+        ]);
+        process.chdir(tmpRoot);
+        globalThis.WORK = new $server();
+        try {
         await WORK.init;
         const lsTool = workTools.find(t => t.name === 'ls');
         const readTool = workTools.find(t => t.name === 'read');
@@ -288,5 +299,11 @@ describe('вертикальный конус контекста: только �
         const env = await createEnv({ place: bis, session: { $user: WORK }, host: host() });
         const { stable } = await env.makeSystemParts();
         assert.match(stable, /Границы контекста: организация «Бизнес Интер Софт»/);
+        }
+        finally {
+            globalThis.WORK = prevWork;
+            process.chdir(prevCwd);
+            fsMod.rmSync(tmpRoot, { recursive: true, force: true });
+        }
     });
 });

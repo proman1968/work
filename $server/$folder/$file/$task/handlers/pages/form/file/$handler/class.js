@@ -12,7 +12,7 @@ import './ui/dock.js';
 import './ui/voice-ui.js';
 import { VoiceController } from './ui/voice.js';
 import { collectDocs, computeStats, stableDocs, activityOf, taskFiles, computerUse, realPathOfSnapshot } from './ui/docs.js';
-import { pathOfWorkHref, workHref } from './ui/util.js';
+import { pathOfWorkHref, workHref, playTaskCompletionClick } from './ui/util.js';
 
 /**
  * Клик по WORK-ссылке в markdown (событие md-link от oda-markdown-viewer):
@@ -111,6 +111,8 @@ export default {
     },
     inForm: false,
     closable: false,
+    /** Узел, в метапапке которого лежит файл .task (точка работы задачи). */
+    ownerPoint: null,
     /** Внешний вид персонажа (ai/config.js dot); грузится один раз. */
     look: null,
     __microchatShell: true,
@@ -144,22 +146,41 @@ export default {
         this.computerChecked = false;
       }
       this._bound = n || null;
+      this._hasActiveRun = false;
       if (!n) return;
       this._h = {
         'changed': () => this._reload(),
         'task.delta': e => this._onDelta(e.detail?.value),
+        'chat.start': () => {
+          this._hasActiveRun = true;
+        },
         'task.state': e => {
           const s = e.detail?.value?.status;
           if (s) {
+            const prevStatus = this.status;
             this.status = s;
             this._lastDelta = Date.now();
+            if (s === 'running') this._hasActiveRun = true;
+            else if (s === 'waiting' && (this._hasActiveRun || prevStatus === 'running') && this._isOnScreen()) {
+              this._hasActiveRun = false;
+              playTaskCompletionClick();
+            }
           }
         },
         'task.moved': e => this._handleTaskMoved(e.detail?.value || e.detail),
-        'chat.done': () => this._reload()
+        'chat.done': () => {
+          if (this._hasActiveRun && this._isOnScreen()) playTaskCompletionClick();
+          this._hasActiveRun = false;
+          this._reload();
+        }
       };
       for (const [k, fn] of Object.entries(this._h)) n.listen(k, fn);
       this._reload();
+      this.ownerPoint = null;
+      Promise.resolve(n.$class).catch(() => null).then(async pt => {
+        if (!pt) pt = await Promise.resolve(n.$owner).catch(() => null);
+        if (this._bound === n && pt) this.ownerPoint = pt;
+      });
       n.fetch('dot_look').then(l => {
         if (this._bound === n && l) this.look = l;
       }).catch(() => {});
@@ -176,7 +197,7 @@ export default {
      */
     _watchPresence() {
       this._presenceIO ??= new IntersectionObserver(entries => {
-        if (entries.some(e => e.isIntersecting)) this._notifyPresence();
+        this._notifyPresence(entries.some(e => e.isIntersecting));
       });
       this._presenceIO.observe(this);
       this._presenceOnVis = () => this._notifyPresence();
@@ -185,10 +206,11 @@ export default {
       // (в чате адрес не содержит путь задачи — сравнивать URL недостаточно)
       this._presenceOnSw = e => {
         const msg = e?.data;
+        const port = e?.ports?.[0] || msg?.port;
         const mine = this._bound?.path || this.$item?.path;
-        if (msg?.type !== 'work:is-task-visible' || !msg.port || !mine || msg.path !== mine) return;
+        if (msg?.type !== 'work:is-task-visible' || !port || !mine || msg.path !== mine) return;
         if (this._isOnScreen()) try {
-          msg.port.postMessage({
+          port.postMessage({
             visible: true
           });
         } catch {/* порт закрыт */}
@@ -197,6 +219,8 @@ export default {
       this.async(() => this._notifyPresence(), 150);
     },
     _unwatchPresence() {
+      const p = this._bound?.path || this.$item?.path;
+      if (p) globalThis.WORK?.setTaskPresence?.(p, false);
       this._presenceIO?.disconnect();
       this._presenceIO = null;
       if (this._presenceOnVis) document.removeEventListener('visibilitychange', this._presenceOnVis);
@@ -213,9 +237,12 @@ export default {
         h = window.innerHeight || 0;
       return r.bottom > 0 && r.right > 0 && r.top < h && r.left < w;
     },
-    _notifyPresence() {
+    _notifyPresence(intersecting) {
       const path = this._bound?.path || this.$item?.path;
-      if (!path || document.visibilityState !== 'visible') return;
+      if (!path) return;
+      const visible = intersecting === false ? false : this._isOnScreen();
+      globalThis.WORK?.setTaskPresence?.(path, visible);
+      if (!visible) return;
       try {
         navigator.serviceWorker?.ready?.then(reg => reg.active?.postMessage({
           type: 'work:task-visible',
@@ -489,6 +516,7 @@ export default {
           }
         };
         this._lastDelta = Date.now();
+        this._hasActiveRun = true;
         if (this.status !== 'running') this.status = 'running';
         if (/^(?:computer_|sandbox_)/.test(String(d.name || '')) && d.name !== 'computer_destroy') this._openMonitorOnce();
         this._stick();
@@ -537,6 +565,7 @@ export default {
               const prevComputerUsed = Boolean(this._cu?.used);
               this.data = data;
               this.status = data.status || 'idle';
+              if (this.status === 'running') this._hasActiveRun = true;
               this._lastDelta = Date.now();
               this._noticeDocs(before);
               if (this.computer.used) {
@@ -665,6 +694,7 @@ export default {
       };
       this.pinned = true;
       this.status = 'running';
+      this._hasActiveRun = true;
       this._stick();
     },
     toast(text) {
@@ -682,7 +712,7 @@ export default {
         try {
           navigator.serviceWorker.controller.postMessage({
             type: 'work:task-visible',
-            task: this.$item.path
+            path: this.$item.path
           });
         } catch {/* ignore */}
       }

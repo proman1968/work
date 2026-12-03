@@ -1,8 +1,11 @@
 import '/sources/modules/user-profile/user-profile.js';
 export default {
-  label: 'Профиль и токены',
+  label: 'Профиль',
   icon: 'icons:account-circle',
   order: 15,
+  allowUse($context) {
+    return !$context?.DATA?.usersContainer;
+  },
   component: {
     template: /* html */`
         <style>
@@ -12,7 +15,7 @@ export default {
                 overflow: hidden;
             }
         </style>
-        <user-profile flex></user-profile>
+        <user-profile :$item flex></user-profile>
     `
   }
 };

@@ -138,13 +138,15 @@ export async function resolveTargetPlace(targetPath) {
             let item = await globalThis.WORK?.get_item?.(candidate);
             if (Array.isArray(item))
                 item = item[item.length - 1] || null;
-            if (item && (item instanceof FS.$class || item.type) && STRUCT_TYPES.has(item.type)) {
+            if (item && (item instanceof FS.$class || item.type)) {
                 await item.init?.catch?.(() => {});
-                return {
-                    path: item.path || candidate,
-                    node: item,
-                    label: item.DATA?.label || item.label || item.id || candidate,
-                };
+                if (STRUCT_TYPES.has(item.type) || item.DATA?.isStructure === true) {
+                    return {
+                        path: item.path || candidate,
+                        node: item,
+                        label: item.DATA?.label || item.label || item.id || candidate,
+                    };
+                }
             }
         }
         catch { /* try parent */ }

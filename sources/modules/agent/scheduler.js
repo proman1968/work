@@ -461,6 +461,7 @@ export async function cancelSchedule({ uid, id }) {
 
 let lastQuietDigestAt = 0;
 let lastMailRefreshAt = 0;
+let lastAutonomousAuditAt = 0;
 
 /** Выполнить наступившие запуски (вызывается таймером; тесты — напрямую). */
 export async function runDue(now = Date.now(), runner = defaultRunner) {
@@ -495,6 +496,12 @@ export async function runDue(now = Date.now(), runner = defaultRunner) {
         lastMailRefreshAt = now;
         import('./node-rules.js')
             .then(m => m.runMailAutoRefresh?.({ now }))
+            .catch(() => {});
+    }
+    if (runner === defaultRunner && !process.env.WORK_TEST && now - lastAutonomousAuditAt >= 15 * 60_000) {
+        lastAutonomousAuditAt = now;
+        import('./node-rules.js')
+            .then(m => m.runAutonomousAudits?.({ now }))
             .catch(() => {});
     }
     return done;

@@ -40,7 +40,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
 
-        write('USERS/$users/class.js', `export default { label: 'Люди' }`);
+        write('USERS/$user/class.js', `export default { label: 'Люди', usersContainer: true, allowTypes: '$user' }`);
         write(`USERS/${BOSS_UID}/$user/class.js`, `export default { label: 'Босс Орг' }`);
         write(`USERS/${USER1_UID}/$user/class.js`, `export default { label: 'Иван' }`);
         write(`USERS/${USER2_UID}/$user/class.js`, `export default { label: 'Пётр' }`);

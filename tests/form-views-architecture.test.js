@@ -29,10 +29,14 @@ describe('архитектура form|view: единый class.js, дерево 
         }
     });
 
-    it('серверная сборка handlers по ~: $folder, $file, $class, $structure, $project, $user, $server, $data', async () => {
+    it('серверная сборка handlers по ~: $folder, $file, $class, $structure, $project, $department, $user, $server, $data', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
+        const { createDemoWorkRoot } = await import('./helpers/demo-org.js');
         const prevWork = globalThis.WORK;
+        const prevCwd = process.cwd();
+        const tmpRoot = createDemoWorkRoot(['Маслоторг']);
+        process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
             // 1. Меню pages у WORK: 2 базовые страницы (explorer, form), без storage; form называется «Формы» и включает folder на верхнем уровне
@@ -234,6 +238,10 @@ describe('архитектура form|view: единый class.js, дерево 
         }
         finally {
             globalThis.WORK = prevWork;
+            process.chdir(prevCwd);
+            const { closeIndexDb } = await import('../sources/host/index-db.js');
+            closeIndexDb();
+            try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* занято на Windows */ }
         }
     });
 });

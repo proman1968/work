@@ -51,6 +51,7 @@ import {
     ensureModelField,
     parseCreateDevice,
     findChildWithModel,
+    departmentMetaNameSync,
 } from './class/scaffold.js';
 import {
     buildBasePassportClassJs,
@@ -166,7 +167,7 @@ export class $class extends $folder {
                     return 'odant:module';
                 if (this.type === '$domain' && this.id === 'MODULES')
                     return 'odant:folder';
-                if (this.type === '$structure')
+                if (this.type === '$structure' || this.DATA?.isDepartment)
                     return this.DATA?.icon || 'odant:structure';
                 return this.DATA?.icon;
             },
@@ -445,7 +446,7 @@ export class $class extends $folder {
 
         const self_to_save = this.constructor.getDifference(self_data, baseSelf);
 
-        const fileParams = Object.assign({}, params, { filename: 'class.js' });
+        const fileParams = Object.assign({ ignore_save_logs: true }, params, { filename: 'class.js' });
         const toDataScript = data => 'export default ' + this.constructor.toScript(data);
 
         const writes = [
@@ -816,7 +817,8 @@ export class $class extends $folder {
 
         let post = p.post;
         const explicitIcon = typeof p.icon === 'string' ? p.icon.trim() : '';
-        const defaultIcon = explicitIcon || (type === '$structure' ? inferStructureIcon(p.label, id) : '');
+        const deptType = departmentMetaNameSync(globalThis.WORK?.real_dir || process.cwd());
+        const defaultIcon = explicitIcon || ((type === '$structure' || (deptType && type === deptType)) ? inferStructureIcon(p.label, id) : '');
         if (post == null) {
             if (srcModClassFile && fs.existsSync(srcModClassFile)) {
                 const customLabel = (p.label && p.label !== id && p.label !== rawId) ? p.label : '';

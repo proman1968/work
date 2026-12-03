@@ -107,6 +107,8 @@ export default {
         if (typeof window !== 'undefined' && window !== window.top)
             return [];
         const user = WORK.USER;
+        const userIcon = typeof user?.icon === 'string' && user.icon ? user.icon : (this._resolvedUserIcon || 'icons:account-circle');
+        const userColor = typeof user?.iconColor === 'string' && user.iconColor ? user.iconColor : 'transparent';
         const buttons = [];
         if (top.RTCCaller?.current_call) {
             buttons.push({
@@ -135,10 +137,19 @@ export default {
         }
         buttons.push({
             round: true,
-            icon: user?.icon || 'icons:account-circle',
+            icon: userIcon,
             default: 'icons:account-circle',
-            style: `color: white; fill: white; background:${user?.iconColor || 'transparent'}`,
-            click: () => {
+            style: `color: white; fill: white; background:${userColor}`,
+            click: async () => {
+                if (WORK?.uid) {
+                    const userNode = WORK.USER || await WORK.get_$user?.(WORK.uid).catch(() => null);
+                    if (userNode) {
+                        this._autoOpenedLogin = false;
+                        this.visibleMode = 'main';
+                        window.execute?.(userNode, { view: 'system/profile' });
+                        return;
+                    }
+                }
                 this.showUser = true;
             },
             errorInvert: !WORK.uid,
@@ -156,19 +167,25 @@ export default {
         });
         return buttons;
     },
-    /** Пересобрать кнопки (после входа/выхода и при старте/завершении звонка). */
+    _leftButtonsSig(list) {
+        return (list || []).map(b => `${b.icon || ''}|${b.title || ''}|${Boolean(b.rainbow)}|${Boolean(b.errorInvert)}|${b.style || ''}`).join(';;');
+    },
+    /** Пересобрать кнопки (только при реальном изменении состава/иконки, чтобы левая панель не мигала). */
     _refreshLeftButtons() {
-        this.left_buttons = this._buildLeftButtons();
+        const next = this._buildLeftButtons();
+        const sig = this._leftButtonsSig(next);
+        if (sig !== this._lastLeftButtonsSig) {
+            this._lastLeftButtonsSig = sig;
+            this.left_buttons = next;
+        }
         const icon = WORK.USER?.icon;
-        if (icon) {
+        if (icon && typeof icon.then === 'function') {
             Promise.resolve(icon).then(res => {
-                if (!res)
+                const str = typeof res === 'string' && res ? res : '';
+                if (!str || str === this._resolvedUserIcon)
                     return;
-                const btn = this.left_buttons?.find?.(b => b.icon === 'icons:account-circle' || b.default === 'icons:account-circle');
-                if (btn && btn.icon !== res) {
-                    btn.icon = res;
-                    this.left_buttons = [...this.left_buttons];
-                }
+                this._resolvedUserIcon = str;
+                this._refreshLeftButtons();
             }).catch(() => { /* ignore */ });
         }
         return this.left_buttons;
@@ -717,6 +734,7 @@ export default {
                 }
             }
             else {
+                this._autoOpenedLogin = true;
                 this.showUser = true;
             }
         }
@@ -726,6 +744,7 @@ export default {
         this.async(async ()=>{
             await this._handleInviteQuery();
             if(!WORK.uid && !WORK.DEV_MODE){
+                this._autoOpenedLogin = true;
                 this.visibleMode = 'user';
                 if(this.left_drawer)
                     this.left_drawer.closed = true;
@@ -762,7 +781,14 @@ export default {
             this._supportBadgeTimer = setInterval(() => this._refreshSupportBadge(), 60_000);
         }
         WORK.authEvents?.addEventListener('auth', () => {
+            this._resolvedUserIcon = '';
             this.user_icon = undefined;
+            if (WORK.uid && this._autoOpenedLogin && this.visibleMode === 'user') {
+                this._autoOpenedLogin = false;
+                this.visibleMode = 'main';
+                if (this.left_drawer)
+                    this.left_drawer.closed = false;
+            }
             this._refreshLeftButtons();
             this._initTopLicenseBanner();
             this._refreshSupportBadge();

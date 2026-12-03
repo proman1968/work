@@ -9,9 +9,7 @@
  */
 import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, linkifyWork, workHref, cleanWorkFilePath } from './util.js';
 import { fmtNum, fmtDate } from './docs.js';
-import '/$server/$folder/lib/dot/dot.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
-import { dotStateOfTask } from '/$server/$folder/lib/dot/dot-math.js';
 
 let snapshotName;
 try {
@@ -54,44 +52,41 @@ const STATUS = {
 };
 
 ODA({ is: 'microchat-header',
-    imports: 'oda//button, oda//icon, ~/lib//prompt-bar',
+    imports: 'oda//button, oda//icon, ~/lib//prompt-bar, ~/lib//node-explorer',
     template: /*html*/`
         <style>
             :host { @apply --horizontal; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; }
-            :host(:not([inline])) { padding: 6px 10px 6px 16px; border-bottom: 1px solid var(--subtle-border); min-height: 44px; }
-            :host([inline]) { padding: 0 6px; max-width: 45vw; }
-            :host([inline]) .title { font-weight: 500; font-size: small; opacity: .9; }
+            :host(:not([inline])) { padding: 4px 8px; min-height: 44px; @apply --accent-invert; box-shadow: 0 2px 6px var(--shadow-color); }
+            :host([inline]) { padding: 0 4px; }
+            :host(:not([inline])) .title { text-align: center; font-weight: 600; font-size: 14px; padding: 0 8px; }
             .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-            .chip { @apply --chip; }
-            .chip[running] { background: var(--accent-soft); border-color: transparent; }
-            .chip[waiting] { background: var(--warning-soft); border-color: transparent; }
-            .chip[bad] { background: var(--error-soft); border-color: transparent; }
-            :host([inline]) .chip { background: var(--content-background); color: var(--content-color); }
+            .owner-crumb { min-width: 0; max-width: 34vw; flex-shrink: 1; }
+            .chip { @apply --chip; background: var(--content-background); color: var(--content-color); }
+            .chip[running] { background: color-mix(in oklch, var(--accent-color) 18%, var(--content-background)); border-color: transparent; }
+            .chip[waiting] { background: var(--warning-soft, #fef3c7); color: var(--warning-color, #92400e); border-color: transparent; }
+            .chip[bad] { background: var(--error-soft, #fee2e2); color: var(--error-color, #991b1b); border-color: transparent; }
             .dialog-btn {
                 width: 30px; height: 30px; border-radius: 50%; padding: 0; border: none;
                 background: transparent; color: inherit; cursor: pointer;
-                display: flex; align-items: center; justify-content: center; opacity: .8;
+                display: flex; align-items: center; justify-content: center; opacity: .85;
             }
-            .dialog-btn:hover { background: var(--accent-soft); opacity: 1; }
+            .dialog-btn:hover, .dialog-btn[on] { background: rgba(255,255,255,.2); opacity: 1; }
             .dialog-btn:focus-visible { @apply --focus-ring; }
-            .dialog-btn[on] { background: var(--accent-soft); color: var(--accent-color); opacity: 1; }
-            :host([inline]) .dialog-btn:hover, :host([inline]) .dialog-btn[on] { background: rgba(255,255,255,.2); color: inherit; }
             .dialog-btn work-voice-bars { width: 18px; height: 18px; }
             .ring {
                 position: relative; width: 30px; height: 30px; border: none; padding: 0; border-radius: 50%;
                 background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; color: inherit;
             }
-            .ring:hover, .ring[on] { background: var(--accent-soft); }
-            :host([inline]) .ring:hover, :host([inline]) .ring[on] { background: rgba(255,255,255,.2); }
+            .ring:hover, .ring[on] { background: rgba(255,255,255,.2); }
             .ring svg { position: absolute; inset: 3px; transform: rotate(-90deg); }
             .ring span { font-size: 8px; font-weight: 700; }
             .dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-color); }
             oda-button { border-radius: var(--radius-s); padding: 2px; }
-            oda-button[on] { background: var(--accent-soft); }
-            :host([inline]) oda-button[on] { background: rgba(255,255,255,.2); }
+            oda-button[on] { background: rgba(255,255,255,.2); }
+            .close-btn { border-radius: 50% !important; flex-shrink: 0; }
         </style>
-        <work-dot no-flex :size="inline ? 22 : 26" :state="dotState" :eyes="look.eyes || 'round'" :accessory="look.accessory || 'none'" :color="look.color || ''" :title="statusMeta.label"></work-dot>
-        <span class="title" flex :title="title">{{title}}</span>
+        <item-node-explorer class="owner-crumb" no-flex ~if="!inline && ownerPoint" :$item="ownerPoint"></item-node-explorer>
+        <span class="title" ~if="!inline" flex :title="title">{{title}}</span>
         <span class="chip" no-flex :running="status === 'running'" :waiting="status === 'waiting'" :bad="status === 'error' || status === 'limit' || status === 'needs_review'">
             <oda-icon :icon="statusMeta.icon" :icon-size="12"></oda-icon>{{statusMeta.label}}
         </span>
@@ -101,19 +96,22 @@ ODA({ is: 'microchat-header',
         <oda-button no-flex ~if="canEnablePush" icon="carbon:notification" :icon-size="17" title="Включить уведомления задач" @tap="enablePush"></oda-button>
         <button class="ring" no-flex :on="dockOpen" :title="ringTitle" @tap="toggleDock">
             <svg viewBox="0 0 24 24" width="24" height="24">
-                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-opacity=".18" stroke-width="2.5"></circle>
-                <circle cx="12" cy="12" r="10" fill="none" stroke="var(--accent-color)" stroke-width="2.5" stroke-linecap="round"
+                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="2.5"></circle>
+                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
                     :stroke-dasharray="dash"></circle>
             </svg>
             <span>{{pct}}</span>
             <i class="dot" ~if="fresh"></i>
         </button>
-        <oda-button no-flex ~if="closable" icon="carbon:close" :icon-size="18" title="Закрыть" @tap="close"></oda-button>
+        <oda-button class="close-btn" no-flex ~if="closable" error content-invert icon="icons:close" :icon-size="18" title="Закрыть" @tap="close"></oda-button>
     `,
     shell: null,
     inline: { $attr: true, $def: false },
+    get ownerPoint() { return this.shell?.ownerPoint || null; },
     attached() {
         this.shell ??= findShell(this);
+        if (!this.inline)
+            this.setAttribute('accent-invert', '');
         if (this.shell?.voiceOn && this.shell?._voice)
             this.bindVoice(this.shell._voice);
     },
@@ -147,13 +145,6 @@ ODA({ is: 'microchat-header',
     },
     get title() { return this.shell?.title || 'Задача'; },
     get status() { return this.shell?.status || 'idle'; },
-    get look() { return this.shell?.look || {}; },
-    /** Персонаж в шапке: статус задачи одним взглядом (работает, ждёт вас, ошибка). */
-    get dotState() {
-        if (this.shell?.voiceOn && this.shell?._voice?.state === 'speaking')
-            return 'speaking';
-        return dotStateOfTask(this.status);
-    },
     get statusMeta() {
         if (this.status === 'idle' && this.shell?.data && !this.shell.items?.length)
             return { label: 'Новая', icon: 'carbon:add-alt' };

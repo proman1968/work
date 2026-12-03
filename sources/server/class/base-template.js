@@ -6,7 +6,7 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } from './scaffold.js';
+import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, departmentMetaNameSync } from './scaffold.js';
 import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
@@ -594,8 +594,9 @@ export function scaffoldBaseOrganizationSync({
     }
 
     if (preset === 'standard' || preset === 'demo') {
+        const deptMeta = departmentMetaNameSync(process.cwd()) || '$structure';
         for (const dept of buildTemplateDepartments(orgId)) {
-            const deptClassFile = path.join(targetDir, dept.id, '$structure', 'class.js');
+            const deptClassFile = path.join(targetDir, dept.id, deptMeta, 'class.js');
             if (!fs.existsSync(deptClassFile)) {
                 fs.mkdirSync(path.dirname(deptClassFile), { recursive: true });
                 fs.writeFileSync(deptClassFile, `export default ${JSON.stringify(dept.data, null, 4)}\n`, 'utf-8');

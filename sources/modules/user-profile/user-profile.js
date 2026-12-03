@@ -49,6 +49,49 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             border-radius: 8px;
             padding: 6px 8px;
         }
+        .settings-card {
+            gap: 10px;
+            border: 1px solid var(--border-color, #cbd5e1);
+            border-radius: 10px;
+            padding: 12px 14px;
+            background: var(--content-background, #fff);
+            box-sizing: border-box;
+        }
+        .settings-title {
+            font-weight: 600;
+            font-size: 15px;
+        }
+        .settings-field {
+            gap: 4px;
+            font-size: 14px;
+        }
+        .settings-field select {
+            border: 1px solid gray;
+            padding: 8px;
+            border-radius: 8px;
+            font-size: 14px;
+            width: 100%;
+            box-sizing: border-box;
+            background: inherit;
+            color: inherit;
+        }
+        .settings-toggle {
+            gap: 8px;
+            align-items: center;
+            font-size: 14px;
+            cursor: pointer;
+        }
+        .settings-toggle input {
+            width: 18px;
+            height: 18px;
+            margin: 0;
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .settings-hint {
+            font-size: 12px;
+            color: #10b981;
+        }
     </style>
     <div no-flex vertical class="profile-wrap">
         <div ~if="pendingInvite?.valid" style="padding:10px 12px;border-radius:8px;border:1px solid #10b981;background:rgba(16,185,129,0.1);font-size:small;line-height:1.4;text-align:center;">
@@ -56,62 +99,91 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
         </div>
         <div vertical style="gap: 16px; align-items: center;">
             <div class="photo" vertical style="padding: 16px; border-radius: 50%;">
-                <oda-icon :icon="photoIcon" round @tap="loadPhoto" style="border-radius: 50%; fill: white; color: white;" icon-size="180"></oda-icon>
+                <oda-icon :icon="photoIcon" round @tap="!isOtherUser && loadPhoto()" style="border-radius: 50%; fill: white; color: white;" icon-size="180"></oda-icon>
             </div>
-            <input id="name" placeholder="Имя" ::value="params.name" name="name">
-            <input id="surname" placeholder="Фамилия" ::value="params.surname" name="surname">
-            <input id="patronymic" placeholder="Отчество" ::value="params.patronymic" name="patronymic">
-            <input id="email" :disabled="isLogin || showCode" placeholder="Email" ::value="params.email" type="email" name="email" :error="!correctEmail" :success="correctEmail">
-            <oda-otp-input ~if="showCode" center @complete="_onCode"></oda-otp-input>
-            <button ~if="state.label && !showCode" center horizontal :disabled="!correctEmail" flex raised :class="state.class" @tap.stop.prevent="register_start" style="gap: 8px;align-items: center;">
+            <input id="name" :disabled="isOtherUser" placeholder="Имя" ::value="params.name" name="name">
+            <input id="surname" :disabled="isOtherUser" placeholder="Фамилия" ::value="params.surname" name="surname">
+            <input id="patronymic" :disabled="isOtherUser" placeholder="Отчество" ::value="params.patronymic" name="patronymic">
+            <input id="email" :disabled="isOtherUser || isLogin || showCode" placeholder="Email" ::value="params.email" type="email" name="email" :error="!correctEmail" :success="correctEmail">
+            <oda-otp-input ~if="!isOtherUser && showCode" center @complete="_onCode"></oda-otp-input>
+            <button ~if="!isOtherUser && state.label && !showCode" center horizontal :disabled="!correctEmail" flex raised :class="state.class" @tap.stop.prevent="register_start" style="gap: 8px;align-items: center;">
                 <span>{{state.label}}</span>
                 <oda-icon ~if="state.icon" :icon="state.icon"></oda-icon>
             </button>
-            <div ~if="isLogin && state?.name === 'ok' && !showCode" vertical style="gap: 8px; width: 100%; border-top: 1px solid rgba(128,128,128,.3); padding-top: 12px; margin-top: 4px;">
-                <div style="font-size: medium; font-weight: 600; text-align: center;">Подключения</div>
-                <button center horizontal flex @tap.stop.prevent="mcp_token" title="Один токен для внешних ИИ-клиентов (MCP) и расширения WORK Chrome Bridge">
-                    <span>Токен для подключения</span>
-                </button>
-                <div style="font-size: small; text-align: center; opacity: 0.75; line-height: 1.35;">
-                    Этот же токен вместе с адресом WORK вводится в расширении <b>WORK Chrome Bridge</b> и MCP-клиентах.
-                </div>
-                <button center horizontal flex @tap.stop.prevent="mcp_list" title="Список токенов: срок жизни, последнее использование, отзыв по одному">
-                    <span>Список токенов…</span>
-                </button>
-                <div ~if="mcpList" vertical style="gap: 8px; width: 100%;">
-                    <div ~if="!mcpList.length" style="font-size: small; text-align: center;">токенов нет</div>
-                    <div ~for="mcpList" horizontal style="gap: 8px; align-items: center; justify-content: space-between; border: 1px solid gray; border-radius: 8px; padding: 4px 8px;">
-                        <span flex>{{$for.item.label}}{{$for.item.role ? ' (' + $for.item.role + ')' : ''}}</span>
-                        <span no-flex style="font-size: small;">{{$for.item.expired ? 'истёк' : 'до ' + fmtDate($for.item.expires)}} · был{{fmtDate($for.item.lastUsed)}}</span>
-                        <button no-flex style="height: 32px; font-size: medium;" @tap.stop.prevent="mcp_revoke_one($for.item.id)">Отозвать</button>
-                    </div>
-                </div>
-                <button center horizontal flex @tap.stop.prevent="mcp_revoke">
-                    <span>Отозвать все токены</span>
-                </button>
-            </div>
     </div>
         <div flex style="text-align: center;" ~html="state.legend"></div>
         <div flex style="text-align: center;" :error="!!error" @tap="fill_code">{{text}}</div>
+        <div class="settings-card" vertical ~if="!isOtherUser && isLogin">
+            <div class="settings-title">Личные настройки</div>
+            <label class="settings-field" vertical>
+                <span>Главная модель ИИ</span>
+                <select :value="settingModel" @change="_onSettingModelChange($event)">
+                    <option value="">По умолчанию системы</option>
+                    <option ~for="m in chatModels" :value="m.path" :selected="m.path === settingModel">{{m.label}}</option>
+                </select>
+            </label>
+            <label class="settings-toggle" horizontal>
+                <input type="checkbox" :checked="settingChatSound" @change="_onSettingChatSoundChange($event)">
+                <span>Звуковой щелчок по завершении ответа в открытом чате</span>
+            </label>
+            <div class="settings-hint" ~if="settingsStatus">{{settingsStatus}}</div>
+        </div>
     </div>
     `,
+    $item: {
+        $def: null,
+        set(n) {
+            this._syncFromItem(n);
+        }
+    },
     error: null,
     text: '',
+    isLoggingIn: false,
+    chatModels: [],
+    settingModel: '',
+    settingChatSound: true,
+    settingsStatus: '',
+    get isOtherUser() {
+        return Boolean(this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
+    },
+    get hasKey() {
+        return Boolean(this.credentials?.uid && this.workSecure.getItem('KEY'));
+    },
     get state(){
-        if(!this.isRegistered || this.error)
+        if (this.isOtherUser) {
+            const targetUid = this.$item?.id || this.params?.uid || '';
+            const enabled = this.$item?.DATA?.enabled !== false;
+            return {
+                name: 'other',
+                label: '',
+                legend: (targetUid ? ('uid: ' + targetUid) : '') + (enabled ? '' : ' · <b>Отключён</b>'),
+                class: 'info-invert'
+            };
+        }
+        const errMsg = String(this.error?.message || this.error || '');
+        const keyRejected = /user not registered|need publickey|login failed|challenge issued for another user/i.test(errMsg);
+        if(!this.isRegistered || !this.hasKey || keyRejected)
             return {
                 name: 'unregistered',
                 label: 'Register KEY',
                 legend: 'Для входа в систему необходимо зарегистрировать ключ безопасности. <p>Ключ будет создан на Вашем устройстве, и привязан к адресу электронной почты.',
                 class: 'success-invert'
             }
-        if(!this.isLogin)
+        if(!this.isLogin) {
+            if (this.isLoggingIn)
+                return {
+                    name: 'logging-in',
+                    label: '',
+                    legend: 'Выполняется вход в систему…',
+                    class: 'info-invert'
+                }
             return {
-                name: 'need-check',
-                label: 'Check KEY',
-                legend: 'Вы не вошли в систему, требуется проверка ключа.',
-                class: 'error-invert'
+                name: 'need-login',
+                label: 'Войти',
+                legend: 'Для входа в систему нажмите «Войти».',
+                class: 'success-invert'
             }
+        }
         if(this.isChanged)
             return {
                 name: 'changed',
@@ -194,8 +266,124 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     },
 
     attached() {
-        this.credentials = this.workSecure.getItem('credentials');
+        this._syncFromItem(this.$item);
         this._loadPendingInvite();
+        this._loadSettingsAndModels();
+        this._onAuthState = () => {
+            if (this.isOtherUser)
+                return;
+            this.isLoggingIn = Boolean(WORK._loginInProgress);
+            if (WORK._loginError) {
+                this.error = WORK._loginError;
+                this.text = WORK._loginError?.message || String(WORK._loginError);
+            }
+            else if (this.isLogin) {
+                this.error = null;
+                this.text = '';
+                this._loadSettingsAndModels();
+            }
+            this.isLogin = undefined;
+            this.render?.();
+        };
+        this._onUserSettings = () => {
+            if (this.isOtherUser)
+                return;
+            this._applyLocalUserSettings();
+        };
+        WORK.authEvents?.addEventListener?.('auth', this._onAuthState);
+        WORK.authEvents?.addEventListener?.('login-state', this._onAuthState);
+        WORK.authEvents?.addEventListener?.('user-settings', this._onUserSettings);
+    },
+    detached() {
+        if (this._onAuthState) {
+            WORK.authEvents?.removeEventListener?.('auth', this._onAuthState);
+            WORK.authEvents?.removeEventListener?.('login-state', this._onAuthState);
+        }
+        if (this._onUserSettings) {
+            WORK.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
+        }
+    },
+    _applyLocalUserSettings() {
+        const s = WORK.userSettings || this.$item?.DATA?.settings || {};
+        this.settingModel = typeof s.aiModel === 'string' ? s.aiModel : '';
+        this.settingChatSound = s.chatSound !== false;
+    },
+    async _loadSettingsAndModels() {
+        if (this.isOtherUser || !this.isLogin)
+            return;
+        this._applyLocalUserSettings();
+        try {
+            if (typeof WORK.loadUserSettings === 'function') {
+                await WORK.loadUserSettings();
+                this._applyLocalUserSettings();
+            }
+            if (typeof WORK.fetch === 'function') {
+                const list = await WORK.fetch('/', 'agent_chat_models').catch(() => []);
+                if (Array.isArray(list))
+                    this.chatModels = list;
+            }
+        }
+        catch { /* ignore */ }
+    },
+    async _saveProfileSetting(patch) {
+        this.settingsStatus = '';
+        try {
+            if (typeof WORK.saveUserSettings === 'function')
+                await WORK.saveUserSettings(patch);
+            if (patch && 'aiModel' in patch && patch.aiModel && typeof BroadcastChannel !== 'undefined') {
+                try { new BroadcastChannel('work-user-ai-model').postMessage({ model: patch.aiModel }); } catch {}
+            }
+            this._applyLocalUserSettings();
+            this.settingsStatus = 'Сохранено';
+            clearTimeout(this._settingsTimer);
+            this._settingsTimer = setTimeout(() => { this.settingsStatus = ''; }, 2000);
+        }
+        catch (err) {
+            this.settingsStatus = err?.message || 'Ошибка сохранения';
+        }
+    },
+    _onSettingModelChange(e) {
+        const val = String(e?.target?.value || '');
+        this.settingModel = val;
+        if (!val && typeof localStorage !== 'undefined') {
+            try {
+                const uid = WORK.uid || this.$item?.id || 'default';
+                localStorage.removeItem(`work.user.ai:${uid}:model`);
+                localStorage.removeItem('work.user.ai:default:model');
+            } catch {}
+        }
+        this._saveProfileSetting({ aiModel: val });
+    },
+    _onSettingChatSoundChange(e) {
+        const checked = Boolean(e?.target?.checked);
+        this.settingChatSound = checked;
+        this._saveProfileSetting({ chatSound: checked });
+    },
+    async _syncFromItem(item) {
+        if (item?.id && WORK?.uid && item.id !== WORK.uid) {
+            try { await item.init; } catch {}
+            const d = item.DATA || {};
+            this.credentials = null;
+            this.params = {
+                ...this.params,
+                uid: item.id,
+                name: d.name || '',
+                surname: d.surname || '',
+                patronymic: d.patronymic || '',
+                email: d.email || '',
+                icon: item.icon || d.icon || '',
+            };
+            this.error = null;
+            this.text = '';
+            this.showCode = false;
+            return;
+        }
+        this.credentials = this.workSecure.getItem('credentials');
+        this.isLoggingIn = Boolean(WORK._loginInProgress);
+        if (WORK._loginError) {
+            this.error = WORK._loginError;
+            this.text = WORK._loginError?.message || String(WORK._loginError);
+        }
     },
     pendingInvite: null,
     pendingInviteToken: '',
@@ -255,78 +443,12 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     },
     reg: null,
     showCode: false,
-    mcpList: null,
-    fmtDate(ms) {
-        return ms ? new Date(ms).toLocaleDateString() : '—';
-    },
-    /** Список токенов MCP: подпись, срок жизни, последнее использование; каждый можно отозвать отдельно. */
-    async mcp_list() {
-        this.mcpList = this.mcpList ? null : await WORK.fetch('/', 'mcp_token_list', {}, {});
-    },
-    async mcp_revoke_one(id) {
-        try {
-            await WORK.showConfirm('Отозвать этот токен? Подключённый клиент перестанет работать.');
-        }
-        catch { return; }
-        try {
-            await WORK.fetch('/', 'mcp_token_revoke', {}, { id });
-            this.mcpList = await WORK.fetch('/', 'mcp_token_list', {}, {});
-        }
-        catch (e) {
-            this.text = e.message;
-        }
-    },
     get workSecure() {
         return ODA.LocalStorage.create('work-secure');
     },
-    /** Токен подключения (MCP и WORK Chrome Bridge): выпускается вошедшим пользователем, показывается один раз. */
-    async mcp_token() {
-        try {
-            await WORK.showConfirm('Выпустить персональный токен для подключения (WORK Chrome Bridge, OpenCode, Claude Code…)? Он даёт доступ к WORK с вашими правами и покажется один раз.');
-        }
-        catch { return; }
-        try {
-            const r = await WORK.fetch('/', 'mcp_token_create', {}, { label: 'Подключение (MCP / Chrome)' });
-            if (this.mcpList)
-                this.mcpList = await WORK.fetch('/', 'mcp_token_list', {}, {});
-            if (typeof WORK.showModal === 'function') {
-                const dlg = ODA.createComponent('user-token', {
-                    token: r.token,
-                    origin: location.origin,
-                });
-                try {
-                    await WORK.showModal(dlg, {
-                        TITLE: { label: 'Токен подключения' },
-                        allowClose: true,
-                        BUTTONS: [],
-                    });
-                }
-                catch { /* закрыли окно */ }
-            }
-            else {
-                prompt('Токен подключения — скопируйте, повторно он не показывается.\nАдрес сервера: ' + location.origin + '\nАдрес MCP: ' + location.origin + '/mcp', r.token);
-            }
-        }
-        catch (e) {
-            this.text = e.message;
-        }
-    },
-    async mcp_revoke() {
-        try {
-            await WORK.showConfirm('Отозвать все токены подключения? Подключённые внешние клиенты и Chrome Bridge перестанут работать.');
-        }
-        catch { return; }
-        try {
-            const r = await WORK.fetch('/', 'mcp_token_revoke', {}, { all: true });
-            if (this.mcpList)
-                this.mcpList = await WORK.fetch('/', 'mcp_token_list', {}, {});
-            this.text = 'Токенов отозвано: ' + (r?.revoked ?? 0);
-        }
-        catch (e) {
-            this.text = e.message;
-        }
-    },
     async register_start(e) {
+        if (this.isOtherUser)
+            return false;
         this.params.uid = await this.uid;
         switch (this.state?.name) {
             case 'ok': {
@@ -338,14 +460,16 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                 WORK.USER = undefined;
                 WORK.credentials = this.workSecure.setItem('credentials', this.params);
                 this.workSecure.setItem('KEY', null);
+                this.workSecure.flush?.();
 
                 location.reload();
             } break;
-            case 'need-check': {
-                this.check();
+            case 'need-login': {
+                await this.check(true);
             } break;
             case 'changed':
             case 'unregistered': {
+                this.error = null;
                 try {
                     const registrationId = globalThis.crypto?.randomUUID?.() || WORK.genGUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
                     const regPayload = { ...this.params, registrationId, ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}) };
@@ -364,7 +488,6 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                 }
             } break;
         }
-        this.error = null;
         return true;
     },
     async _onCode(e) {
@@ -418,7 +541,8 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             let privateKey = await window.crypto.subtle.exportKey("pkcs8", keyPair.privateKey);
             privateKey = WORK.arrayBufferToBase64(privateKey);
             this.workSecure.setItem('KEY', privateKey);
-            await this.check();
+            this.workSecure.flush?.();
+            await this.check(true);
             this.credentials = this.params;
             this.isLogin = undefined;
         }
@@ -428,14 +552,24 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             this.text = e.message;
         }
     },
-    check() {
-        return WORK.login().then(res => {
+    async check(force = false) {
+        this.isLoggingIn = true;
+        this.error = null;
+        this.text = 'Выполняется вход в систему…';
+        try {
+            const res = await WORK.login(force);
             this.error = null;
-            this.text = res;
-        }).catch(e => {
+            this.text = res || '';
+            return res;
+        }
+        catch (e) {
             this.error = e;
-            this.text = e.message;
-        });
+            this.text = e?.message || String(e || '');
+            return null;
+        }
+        finally {
+            this.isLoggingIn = Boolean(WORK._loginInProgress);
+        }
     }
 })
 

@@ -4,8 +4,7 @@
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import { openDataDb } from '../sources/data/db.js';
 import { refreshClasses, classesOfType, getClass, DATA_TYPES, STRUCTURE_TYPES } from '../sources/data/classes.js';
 import { checkSchema, classSchema } from '../sources/data/schema.js';
@@ -15,19 +14,23 @@ import { trialBalance, virtualMembers, objectState } from '../sources/data/repor
 import { LINK_SCOPES } from '../sources/server/access/workplaces.js';
 import { printTemplates, renderPrint, parseTemplate, amountInWords } from '../sources/data/print.js';
 import { seedDemo, NORMS } from '../scripts/demo-seed.mjs';
+import { createDemoWorkRoot } from './helpers/demo-org.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const Y = new Date().getFullYear();
 const d = md => `${Y}-${md}`;
 
-let db, problems, ids;
+let ROOT, db, problems, ids;
 
 before(async () => {
+    ROOT = createDemoWorkRoot(['Маслоторг']);
     db = await openDataDb(':memory:');
     problems = (await refreshClasses(db, ROOT)).problems;
 });
 
-after(() => db?.close());
+after(() => {
+    db?.close();
+    if (ROOT) fs.rmSync(ROOT, { recursive: true, force: true });
+});
 
 describe('классы демо-конфигурации', () => {
     it('дерево читается без проблем, у каждого класса идентификатор равен его пути (без искусственных CID и $registry)', () => {
@@ -91,7 +94,7 @@ describe('классы демо-конфигурации', () => {
     });
 
     it('места: ссылки указывают на существующие классы, места уникальны в подразделении', () => {
-        const units = classesOfType(db, '$structure').filter(c => c.own['#security']);
+        const units = classesOfType(db, ['$department', '$structure']).filter(c => c.own['#security']);
         assert.ok(units.length >= 6);
         for (const u of [...units, getClass(db, '/PROJECTS/Маслоторг')]) {
             const sec = u.own['#security'];
@@ -106,7 +109,7 @@ describe('классы демо-конфигурации', () => {
             };
             const check = (l, where) => {
                 assert.ok(getClass(db, l.id), `${where}: класс ${l.id} не найден`);
-                assert.ok(['read', 'write'].includes(l.access), where);
+                assert.ok(['read', 'write', 'create', 'delete'].includes(l.access), where);
                 assert.ok(!l.scope || LINK_SCOPES.includes(l.scope), `${where}: scope ${l.scope}`);
             };
             for (const l of sec.LINKS || [])

@@ -206,6 +206,42 @@ export const classFeedMethods = {
         return listNodeRules(this, params);
     },
 
+    /** Список доступных чат-моделей для профиля и выбора модели по умолчанию. */
+    async agent_chat_models() {
+        const { listAvailableChatModels } = await import('../../modules/agent/index.js');
+        return listAvailableChatModels();
+    },
+
+    /** Безопасный выбор модели по умолчанию для чата нового пользователя. */
+    async agent_default_model(params = {}) {
+        const { loadConfig } = await import('../../modules/agent/resources.js');
+        const { findFirstAvailableChatModel } = await import('../../modules/agent/index.js');
+        let place = this;
+        if (params.nodePath && globalThis.WORK) {
+            const target = await globalThis.WORK.get_item(String(params.nodePath)).catch(() => null);
+            const resolved = Array.isArray(target) ? target.at(-1) : target;
+            if (resolved)
+                place = resolved;
+        }
+        const cfg = await loadConfig(place).catch(() => ({}));
+        if (cfg?.model) {
+            const item = await globalThis.WORK?.get_item(cfg.model).catch(() => null);
+            if (item) {
+                await item.init?.catch?.(() => {});
+                if (item.DATA?.enabled !== false && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function')
+                    return cfg.model;
+            }
+        }
+        return (await findFirstAvailableChatModel()) || '';
+    },
+
+    /** Запустить автономный аудит узла прямо сейчас (только BOSS). */
+    async agent_audit_run(params = {}) {
+        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
+        const { runNodeAutonomousAudit } = await import('../../modules/agent/node-rules.js');
+        return runNodeAutonomousAudit(this, { force: true, session: params.session });
+    },
+
     /** Сохранить/удалить правило проактивности узла (только BOSS). */
     async agent_rule_save(params = {}) {
         const { saveNodeRule } = await import('../../modules/agent/node-rules.js');

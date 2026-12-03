@@ -575,6 +575,17 @@ export const classSecurityMethods = {
         }
         if (this._isSystemItem(item))
             return true;
+        if (this.areaOf(item).kind === POLICY.AREA.SECRET)
+            return false;
+        const isUserSession = Boolean(uid && params.session?.principal?.kind !== 'node');
+        if (isUserSession && (this.DATA?.allowAllUsers === true || item?.DATA?.allowAllUsers === true)) {
+            if (!(item instanceof FS.$class) || item === this || item.DATA?.allowAllUsers === true || !item.hasAssignments?.())
+                return true;
+        }
+        if (this.DATA?.container === true && !this.hasAssignments() && (item === this || !(item instanceof FS.$class))) {
+            if (isUserSession && await this._hasAccessibleChild(item, params))
+                return true;
+        }
         const roles = await this.roles(params);
         const isModNode = this.type === '$module'
             || item?.type === '$module'
@@ -728,7 +739,7 @@ export const classSecurityMethods = {
                     continue;
                 const sub = await Promise.resolve(node.items).catch(() => []) || [];
                 for (const s of sub) {
-                    if (s?.type === '$structure' && s.id?.[0] !== '$')
+                    if (s && (s.type === '$structure' || s.DATA?.isDepartment) && s.id?.[0] !== '$')
                         stack.push({ node: s, depth: depth + 1 });
                 }
             }
@@ -739,18 +750,36 @@ export const classSecurityMethods = {
         return false;
     },
 
+    async _hasAccessibleChild(node, params, depth = 0) {
+        if (!node || depth > 3)
+            return false;
+        const items = await Promise.resolve(node.items).catch(() => []);
+        for (const i of items || []) {
+            if (!i || i.isMetaFolder || i.id?.[0] === '$')
+                continue;
+            if (i instanceof FS.$class) {
+                if (await i.allowAccess(params))
+                    return true;
+            }
+            else if (depth < 3 && await this._hasAccessibleChild(i, params, depth + 1)) {
+                return true;
+            }
+        }
+        return false;
+    },
+
     async allowAccess(params) {
         const isSysSession = DEV_MODE || !params?.session || params.session.$user === globalThis.WORK;
-        // Раздел /USERS ($users): виден внутренним сотрудникам и скрыт от внешних (external-only) и гостей
-        if (this.type === '$users') {
+        await this.init;
+        // Раздел /USERS (usersContainer): виден внутренним сотрудникам и скрыт от внешних (external-only) и гостей
+        if (this.DATA?.usersContainer === true) {
             if (isSysSession)
                 return true;
             if (params?.session?.principal?.kind === 'node')
                 return false;
             return this._hasInternalWorkRole(params);
         }
-        // Домен-контейнер (например /PROJECTS): виден только BOSS или при наличии хотя бы одного доступного потомка
-        await this.init;
+        // Домен-контейнер (например /PROJECTS, /MODULES): виден только BOSS или при наличии хотя бы одного доступного потомка
         if (this.DATA?.container === true && !this.hasAssignments()) {
             if (isSysSession)
                 return true;
@@ -759,12 +788,7 @@ export const classSecurityMethods = {
             const uid = this.constructor.resolveUid(params);
             if (uid && (await this.allBosses).some(u => u?.id === uid))
                 return true;
-            const items = await this.items;
-            for (const i of items) {
-                if (i instanceof FS.$class && await i.allowAccess(params))
-                    return true;
-            }
-            return false;
+            return this._hasAccessibleChild(this, params);
         }
         let result = await this.canSee(this, params);
         if (!result) {

@@ -510,7 +510,7 @@ export async function onChatEvent({ storage, thread, message, params = {} } = {}
         const allowDefaultReply = n === 0
             && !message.taskPath
             && text.length > 0
-            && STRUCT_TYPES.has(storage.type)
+            && (STRUCT_TYPES.has(storage.type) || storage.DATA?.isStructure === true)
             && storage.DATA?.proactivity?.autoReply !== false
             && !globalThis.__workDisableDefaultTwinReply
             && (Boolean(runner || globalThis.__workDefaultTwinRunner) || (!process.env.NODE_TEST_CONTEXT && process.env.NODE_ENV !== 'test'));

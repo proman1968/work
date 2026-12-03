@@ -73,40 +73,40 @@ it('push ожидания виден при сфокусированном WORK;
     await fire('waiting');
     assert.equal(shown.length, 3, 'в открытой сфокусированной задаче пуш waiting тоже не дублируется');
 
-    // Когда открыт и в фокусе главный проводник WORK (/), пуши задач тоже подавляются
+    // Когда открыт другой раздел проводника WORK (/ или другая задача), пуш ПО ЭТОЙ задаче ДОЛЖЕН прийти
     focused = 'https://work.test/';
     await fire('waiting');
-    assert.equal(shown.length, 3, 'в активном окне проводника WORK пуш не спамит');
+    assert.equal(shown.length, 4, 'другой раздел проводника не должен скрывать пуш по этой задаче');
 
     // Та же задача открыта на экране (проводник держит её в hash), а окно не в фокусе —
     // человек видит запрос: пуш лишний
     focusedFlag = false;
     focused = 'https://work.test/~/handlers/pages/explorer/index.html#/BASE/task/1.task/~/handlers/pages/form';
     await fire('waiting');
-    assert.equal(shown.length, 3, 'задача на экране — пуш не дублируется даже без фокуса окна');
+    assert.equal(shown.length, 4, 'задача на экране — пуш не дублируется даже без фокуса окна');
 
-    // Открыта ДРУГАЯ задача в активном окне WORK: пуш по этой не спамит (проводник в фокусе)
+    // Открыта ДРУГАЯ задача в активном окне WORK: пуш по этой задаче всё равно нужен
     focusedFlag = true;
     focused = 'https://work.test/~/handlers/pages/explorer/index.html#/BASE/task/2.task/~/handlers/pages/form';
     await fire('waiting');
-    assert.equal(shown.length, 3, 'активное окно WORK по-прежнему подавляет пуш');
+    assert.equal(shown.length, 5, 'другая задача в активном окне не должна скрывать пуш по этой');
 
     // Окно WORK не в фокусе и открыта другая задача — уведомление нужно
     focusedFlag = false;
     await fire('waiting');
-    assert.equal(shown.length, 4, 'другая задача на экране в неактивном окне не подавляет пуш по этой');
+    assert.equal(shown.length, 6, 'другая задача на экране в неактивном окне не подавляет пуш по этой');
 
     // Задача открыта в ленте чата: адрес не содержит путь задачи, но видимая форма
     // отвечает service worker'у сама — пуш лишний
     focused = 'https://work.test/ORG/chat/~/handlers/pages/form/chat/index.html';
     visibleTaskPath = '/BASE/task/1.task';
     await fire('waiting');
-    assert.equal(shown.length, 4, 'видимая форма задачи не подавила пуш через ответ страницы');
+    assert.equal(shown.length, 6, 'видимая форма задачи не подавила пуш через ответ страницы');
 
     // В чате открыта другая задача — пуш нужен
     visibleTaskPath = '/BASE/task/2.task';
     await fire('waiting');
-    assert.equal(shown.length, 5, 'другая задача в чате не должна подавлять пуш по этой');
+    assert.equal(shown.length, 7, 'другая задача в чате не должна подавлять пуш по этой');
     visibleTaskPath = '';
 
     // Страница сообщила, что задача снова на экране: висящее уведомление закрывается

@@ -131,9 +131,10 @@
     // по ней уже лишнее — закрываем, даже если оно висело с requireInteraction.
     self.addEventListener('message', async (event) => {
         const msg = event.data || {};
-        if (msg.type !== 'work:task-visible' || !msg.path)
+        const p = msg.path || msg.task;
+        if (msg.type !== 'work:task-visible' || !p)
             return;
-        const tag = 'task:' + String(msg.path);
+        const tag = 'task:' + String(p);
         delete pushHandlers[tag];
         try {
             const list = await self.registration.getNotifications({ tag });
@@ -313,15 +314,6 @@ const OFFLINE_PAGE = `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"
                         return;
                     // задача открыта в ленте чата/вкладкой — форма на экране отвечает сама
                     if (await taskOnScreen(taskPath, wins))
-                        return;
-                    const target = data.data?.url && new URL(data.data.url, self.location.origin).pathname;
-                    const isViewingExplorer = c => {
-                        if (c.visibilityState !== 'visible' || !c.focused)
-                            return false;
-                        const p = new URL(c.url).pathname;
-                        return p === target || p === '/' || p === '/index.html' || p.startsWith('/~/handlers/pages/explorer');
-                    };
-                    if (wins.some(isViewingExplorer))
                         return;
                     // 9.7: ожидающее разрешение — кнопки «Разрешить/Отклонить» прямо в уведомлении:
                     // подтверждение уходит на сервер (POST file?approve — те же права, что в интерфейсе),

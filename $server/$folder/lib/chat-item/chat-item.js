@@ -111,7 +111,7 @@ ODA({is: 'chat-item',
                 align-self: center;
             }
         </style>
-        <div vertical ~if="!compact && !hideAvatar && !expanded && !isTask" ~style="{padding: '0px 8px', order: (!isTask && !isSender) ? 2 : 0}">
+        <div vertical ~if="!compact && !hideAvatar && !expanded && !isTask && hasSenderAvatar" ~style="{padding: '0px 8px', order: (!isTask && !isSender) ? 2 : 0}">
             <div flex></div>
             <item-icon class="sender" icon-size="24" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" :default="isAgentSender ? 'bootstrap:robot' : ''"></item-icon>
         </div>
@@ -233,6 +233,8 @@ ODA({is: 'chat-item',
     get isAgentSender() {
         if (this.log?.sender === '$twin' || this.log?.chatMessage?.sender === '$twin')
             return true;
+        if (this.log?.sender === 'WORK')
+            return true;
         const act = String(this.log?.actor || '');
         if (act === 'AI' || act.startsWith('/MODULES/Модели/'))
             return true;
@@ -245,6 +247,8 @@ ODA({is: 'chat-item',
             const nl = this.log?.chatMessage?.nodeLabel;
             return nl ? `Цифровой двойник «${nl}»` : 'Цифровой двойник узла';
         }
+        if (this.log?.sender === 'WORK')
+            return 'Система WORK';
         const act = String(this.log?.actor || '');
         if (this.log?.actorLabel)
             return String(this.log.actorLabel);
@@ -875,21 +879,29 @@ ODA({is: 'chat-item',
             this._revealIfReady();
         }
     },
+    _hasResolvedSender: false,
+    get hasSenderAvatar() {
+        return Boolean(this.isAgentSender || this._hasResolvedSender);
+    },
     get sender() {
         return Promise.resolve(this.itemBody).then(async body => {
             if (this.isAgentSender) {
+                this._hasResolvedSender = false;
                 if (!this.senderIsReady)
                     this._markSenderReady();
                 return null;
             }
             if (!body?.sender) {
+                this._hasResolvedSender = false;
                 if (!this.senderIsReady)
                     this._markSenderReady();
                 return null;
             }
             let users = await WORK.users;
+            const found = users.find(u => u.id === body.sender) || null;
+            this._hasResolvedSender = Boolean(found);
             this.senderId = body.sender;
-            return users.find(u => u.id === body.sender) || null;
+            return found;
         })
     },
     get hideAvatar() {

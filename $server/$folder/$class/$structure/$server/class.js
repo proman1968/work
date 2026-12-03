@@ -1,4 +1,6 @@
 export default {
+    abstract: false,
+    isServer: true,
     isSystem: true,
     allowRoles: false,
     icon: './odant.png',

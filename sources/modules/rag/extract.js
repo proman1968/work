@@ -87,7 +87,7 @@ export function kindOf(p) {
     if (name === 'class.js') {
         const meta = segs[segs.length - 2];
         const owner = segs[segs.length - 3];
-        if (meta === '$handler' || meta === '$method' || meta === '$trigger')
+        if (meta === '$handler' || segs.includes('handlers'))
             return null;
         if (meta?.[0] === '$' && (owner === undefined || owner[0] !== '$'))
             return 'class';

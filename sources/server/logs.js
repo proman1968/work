@@ -125,7 +125,21 @@ export function logExt(row) {
     return dot > 0 ? id.slice(dot + 1).toLowerCase() : '';
 }
 
+export function isSystemMetaLogRow(row) {
+    const p = String(row?.path || '').trim().replace(/\\/g, '/');
+    if (!p)
+        return false;
+    if (/(?:^|\/)class\.js$/i.test(p))
+        return true;
+    // Снимки метафайлов внутри $.../#... (кроме пользовательских документов и задач .task)
+    if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p))
+        return true;
+    return false;
+}
+
 export function matchesFilter(row, params) {
+    if (params.feedMode === 'dialog' && isSystemMetaLogRow(row))
+        return false;
     if (!params.exts?.length)
         return true;
     return params.exts.includes(logExt(row));

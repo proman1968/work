@@ -356,12 +356,26 @@ localStorage: {
             }
             this.save();
         }
-        save() {
+        save(sync = false) {
             if (this._value === undefined)
                 return;
+            if (sync) {
+                this.flush();
+                return;
+            }
             this.debounce('saveToLocalStorage',()=>{
                 globalThis.localStorage.setItem(this.path, JSON.stringify(this.value));
             })
+        }
+        flush() {
+            if (this._value === undefined)
+                return;
+            const dbKey = 'saveToLocalStorage.0';
+            if (this.__debounces__?.[dbKey]) {
+                clearTimeout(this.__debounces__[dbKey]);
+                delete this.__debounces__[dbKey];
+            }
+            globalThis.localStorage.setItem(this.path, JSON.stringify(this.value));
         }
         get version() {
             return this.value.$$stamp;

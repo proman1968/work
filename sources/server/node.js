@@ -107,7 +107,7 @@ export class $node extends $class {
                     if (t === '$virtual') return 'virtual';
                     if (t === '$register') return 'sheet';
                     if (t === '$account') return 'postings';
-                    if (t === '$project' || t === '$structure') return 'chat';
+                    if (t === '$project' || t === '$structure' || this.DATA?.isDepartment) return 'chat';
                     if (t === '$file') return 'file';
                 }
                 return undefined;

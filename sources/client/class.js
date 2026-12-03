@@ -15,7 +15,7 @@ export class $class extends $folder{
                         return this.DATA?.icon || 'odant:module';
                     if (this.type === '$domain' && this.id === 'MODULES')
                         return 'odant:folder';
-                    if (this.type === '$structure')
+                    if (this.type === '$structure' || this.DATA?.isDepartment)
                         return this.DATA?.icon || 'odant:structure';
                     return this.DATA?.icon || 'bootstrap:database';
                 },

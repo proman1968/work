@@ -32,25 +32,49 @@ export async function storePushSubscription(params) {
     if (!params.session?.uid) {
         throw new Error('No user id on store_push_subscription');
     }
-    const subscription = params.post;
+    const raw = params.post || {};
+    const endpoint = String(raw.endpoint || '');
+    const replaceEndpoint = String(raw.replaceEndpoint || '');
+    const deviceId = String(raw.deviceId || '').slice(0, 128);
+    const subscription = {
+        endpoint,
+        ...(raw.expirationTime !== undefined ? { expirationTime: raw.expirationTime } : {}),
+        ...(raw.keys ? { keys: raw.keys } : {}),
+        ...(deviceId ? { deviceId } : {}),
+    };
     const subscriptions = await loadPushSubscriptions(params.session.uid);
-    const idx = subscriptions.findIndex(s => s.endpoint === subscription.endpoint);
-    if (idx > -1) {
-        Object.assign(subscriptions[idx], subscription);
-    } else {
-        subscriptions.push(subscription);
-    }
-    await savePushSubscriptions(params.session.uid, subscriptions);
+    const filtered = subscriptions.filter(s => {
+        if (!s?.endpoint)
+            return false;
+        if (s.endpoint === endpoint)
+            return false;
+        if (replaceEndpoint && s.endpoint === replaceEndpoint)
+            return false;
+        if (deviceId && s.deviceId && s.deviceId === deviceId)
+            return false;
+        return true;
+    });
+    filtered.push(subscription);
+    await savePushSubscriptions(params.session.uid, filtered);
     return true;
 }
 
 export async function removePushSubscription(params) {
-    const subscription = params.post;
+    const raw = params.post || {};
+    const endpoint = String(raw.endpoint || '');
+    const deviceId = String(raw.deviceId || '').slice(0, 128);
     const subscriptions = await loadPushSubscriptions(params.session.uid);
-    const idx = subscriptions.findIndex(s => s.endpoint === subscription.endpoint);
-    if (idx > -1) {
-        subscriptions.splice(idx, 1);
-        await savePushSubscriptions(params.session.uid, subscriptions);
+    const next = subscriptions.filter(s => {
+        if (!s?.endpoint)
+            return false;
+        if (endpoint && s.endpoint === endpoint)
+            return false;
+        if (deviceId && s.deviceId && s.deviceId === deviceId)
+            return false;
+        return true;
+    });
+    if (next.length !== subscriptions.length) {
+        await savePushSubscriptions(params.session.uid, next);
     }
     return true;
 }
@@ -69,7 +93,12 @@ export async function sendPushNotification(params, removeFn) {
         const subscriptions = await loadPushSubscriptions(uid);
         return Promise.all(subscriptions.map(async s => {
             try {
-                await webPush.sendNotification(s, message);
+                const sub = {
+                    endpoint: s.endpoint,
+                    ...(s.expirationTime !== undefined ? { expirationTime: s.expirationTime } : {}),
+                    ...(s.keys ? { keys: s.keys } : {}),
+                };
+                await webPush.sendNotification(sub, message);
             }
             catch (err) {
                 console.warn(err);

@@ -181,15 +181,17 @@ function onListenError(port, err) {
 }
 
 export function shouldAutoOpenBrowser(env = process.env, execArgv = process.execArgv, argv = process.argv) {
-    if (env.WORK_OPEN_BROWSER === '1' || env.WORK_OPEN_BROWSER === 'true')
-        return true;
     if (env.WORK_NO_BROWSER === '1' || env.WORK_OPEN_BROWSER === '0' || env.WORK_TEST || env.CI || env.NODE_TEST_CONTEXT)
         return false;
     if (Array.isArray(execArgv) && execArgv.some(a => a === '--test' || a.startsWith('--test-')))
         return false;
     if (Array.isArray(argv) && argv.some(a => /[\\/]tests[\\/]/i.test(String(a)) || /\.test\.m?js$/i.test(String(a))))
         return false;
-    return true;
+    if (env.WORK_OPEN_BROWSER === '1' || env.WORK_OPEN_BROWSER === 'true')
+        return true;
+    if (Array.isArray(argv) && argv.includes('--open'))
+        return true;
+    return false;
 }
 
 export function openBrowser(url) {

@@ -14,6 +14,9 @@
 /#system/settings.json
 /#system/os.json
 /#system/run.pid
+/#system/watchdog.pid
+/#system/work.stopped
+/#system/restart-request.json
 /#system/auto-update.json
 /#system/updates/
 /#system/lan/
@@ -99,7 +102,7 @@ sources/modules/*/.venv/
 progress.md
 .progress.md/
 /USERS/*/
-!/USERS/$users/
+!/USERS/$user/
 test_tts.wav
 
 # 5. Разработка, тесты и служебные каталоги VCS

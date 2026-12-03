@@ -1,9 +1,12 @@
 export default {
+    abstract: false,
+    isProject: true,
     icon: 'carbon:rocket',
     label: 'Проект',
     allowRoles: false,
     db: true,
-    allowTypes: '$structure $project $domain $module $catalog $struct $operation $register',
+    mainTreeChildren: '$department $project',
+    allowTypes: '$department $project $domain $module $catalog $struct $operation $register',
     METADATA: {
         STATIC: [
             { id: 'inn', label: 'ИНН', type: 'string' },

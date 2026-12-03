@@ -2,6 +2,7 @@ export default {
     label: 'Модули',
     icon: 'odant:folder',
     form: 'system',
+    container: true,
     mainTreeChildren: ['$folder', '$module', '$provider', '$mcp'],
     ACCESS: {
         mcp_catalog: 'read',

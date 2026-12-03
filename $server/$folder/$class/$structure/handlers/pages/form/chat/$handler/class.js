@@ -8,22 +8,49 @@ function chatDebug(...a) {
   } catch {/* нет localStorage */}
 }
 
-/** Первый лист $ai с chat. Неязыковые модели (image/audio/embedding/asr/tts) отсекаются. */
+const CLASSIFIER_MODEL_RE = /(классификатор|classifier|rerank|0\.6b)/i;
+
+/** Первый лист $ai с chat. Неязыковые модели (image/audio/embedding/asr/tts) отсекаются; основная LLM приоритетнее классификаторов. */
 async function firstChatLeaf(node) {
   if (!node) return null;
-  if (!node.items?.length) {
-    if (!isChatModel(node)) return null;
-    try {
-      const item = node.path ? await WORK.get_item(node.path) : null;
-      if (item && !isChatModel(item)) return null;
-    } catch {/* лист без доп. данных — проверен по node */}
-    return node;
-  }
-  for (const child of node.items) {
-    const found = await firstChatLeaf(child);
-    if (found) return found;
-  }
-  return null;
+  const candidates = [];
+  const collect = async (n, depth = 0) => {
+    if (!n || depth > 4) return;
+    let items = Array.isArray(n.items) ? n.items : null;
+    if (!items && !isChatModel(n) && n.path && typeof WORK?.get_item === 'function' && depth < 3) {
+      try {
+        const remote = await WORK.get_item(n.path).catch(() => null);
+        const info = await remote?.info?.({ deep: 1 }).catch(() => null);
+        if (Array.isArray(info?.items)) items = info.items;
+      } catch {/* ignore */}
+    }
+    if (!items?.length) {
+      if (!isChatModel(n)) return;
+      let full = n;
+      try {
+        const item = n.path ? await WORK.get_item(n.path).catch(() => null) : null;
+        if (item) {
+          if (!isChatModel(item)) return;
+          full = item;
+        }
+      } catch {/* лист без доп. данных — проверен по node */}
+      if (!full?.capabilities && !full?.DATA?.capabilities && !full?.model && !full?.DATA?.model) return;
+      const name = String(full?.id || full?.label || full?.DATA?.label || full?.path || n.path || '');
+      const isDefault = full?.DATA?.default === true || n?.default === true;
+      const active = (full?.aiActive ?? full?.DATA?.aiActive ?? n?.aiActive) !== false;
+      const enabled = (full?.DATA?.enabled ?? n?.enabled) !== false;
+      if (!enabled) return;
+      const prio = (active ? 0 : 10) + (isDefault ? 0 : 2) + (CLASSIFIER_MODEL_RE.test(name) ? 1 : 0);
+      candidates.push({ node: n, prio });
+      return;
+    }
+    for (const child of items) {
+      await collect(child, depth + 1);
+    }
+  };
+  await collect(node, 0);
+  candidates.sort((a, b) => a.prio - b.prio);
+  return candidates[0]?.node || null;
 }
 ODA({
   is: 'form-chat',
@@ -44,9 +71,24 @@ ODA({
         this._modelBc = new BroadcastChannel('work-user-ai-model');
         this._modelBc.onmessage = ev => {
           const m = ev?.data?.model;
-          if (m && m !== this.model) this.model = m;
+          if (m && m !== this.model) {
+            this._settingModelFromSync = true;
+            this.model = m;
+            this._settingModelFromSync = false;
+          }
         };
       } catch {/* ignore */}
+    }
+    if (!this._onUserSettings && globalThis.WORK?.authEvents) {
+      this._onUserSettings = ev => {
+        const m = ev?.detail?.aiModel;
+        if (m && m !== this.model) {
+          this._settingModelFromSync = true;
+          this.model = m;
+          this._settingModelFromSync = false;
+        }
+      };
+      globalThis.WORK.authEvents.addEventListener('user-settings', this._onUserSettings);
     }
     await this._hydrateModel();
     if (this._initialNav) {
@@ -80,6 +122,10 @@ ODA({
       this._modelBc?.close?.();
       this._modelBc = null;
     } catch {/* ignore */}
+    if (this._onUserSettings) {
+      globalThis.WORK?.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
+      this._onUserSettings = null;
+    }
   },
   last: {
     $def: 0,
@@ -88,13 +134,16 @@ ODA({
   model: {
     $def: '',
     set(n) {
-      if (n) setUserPreferredModel(n);
+      if (n) setUserPreferredModel(n, { syncServer: !this._settingModelFromSync });
     }
   },
   get $saveKey() {
     return this.$item?.short;
   },
   async _hydrateModel() {
+    if (WORK?.uid && !WORK._userSettingsLoaded && typeof WORK.loadUserSettings === 'function') {
+      await WORK.loadUserSettings().catch(() => {});
+    }
     let userModel = getUserPreferredModel();
     if (userModel && typeof WORK?.get_item === 'function') {
       const existing = await WORK.get_item(userModel).catch(() => null);
@@ -108,12 +157,24 @@ ODA({
     }
     this.model = '';
     try {
-      const modelsPath = '/' + ['MODULES', 'Модели'].join('/');
-      const modelsRoot = await WORK.get_item(modelsPath).catch(() => null);
-      if (!modelsRoot) return;
-      const tree = await modelsRoot.info({ deep: -1 });
-      const leaf = await firstChatLeaf(tree);
-      const path = leaf?.path;
+      let path = '';
+      if (typeof WORK?.fetch === 'function') {
+        const srvDefault = await WORK.fetch('/', 'agent_default_model', { nodePath: this.$item?.path || '/' }).catch(() => '');
+        if (typeof srvDefault === 'string' && srvDefault.startsWith('/')) {
+          const check = await WORK.get_item(srvDefault).catch(() => null);
+          if (check && isChatModel(check))
+            path = srvDefault;
+        }
+      }
+      if (!path) {
+        const modelsPath = '/' + ['MODULES', 'Модели'].join('/');
+        const modelsRoot = await WORK.get_item(modelsPath).catch(() => null);
+        if (modelsRoot) {
+          const tree = await modelsRoot.info({ deep: 2 });
+          const leaf = await firstChatLeaf(tree);
+          path = leaf?.path || '';
+        }
+      }
       if (path) {
         this.model = path;
         setUserPreferredModel(path);
@@ -1960,8 +2021,16 @@ ODA({
       rows = [];
     }
     if (!Array.isArray(rows)) rows = [];
+    const isDialogMetaRow = r => {
+      const p = String(r?.path || '').trim().replace(/\\/g, '/');
+      if (!p) return false;
+      if (/(?:^|\/)class\.js$/i.test(p)) return true;
+      if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p)) return true;
+      return false;
+    };
     const hasVisibleRowPayload = r => {
       if (!r) return false;
+      if (!this.$pdp?.isLocalFeed && isDialogMetaRow(r)) return false;
       if (r.path || r.ext || r.chatMessage?.kind === 'approval') return true;
       if (String(r.content || '').trim()) return true;
       if (Array.isArray(r.includes) ? r.includes.length > 0 : Boolean(String(r.includes || '').trim())) return true;

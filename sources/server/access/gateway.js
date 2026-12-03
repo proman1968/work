@@ -46,7 +46,7 @@ export const MEMBERS = Object.freeze({
     mail_accounts: L.READ, mail_list: L.READ, mail_read: L.READ,
     mail_draft_save: L.WRITE, mail_send: L.WRITE, mail_state: L.WRITE, mail_refresh: L.WRITE,
     calendar_list: L.READ, calendar_save: L.WRITE,
-    agent_rules_list: L.READ, agent_rule_save: L.BOSS, agent_schedule_save: L.BOSS, agent_proactivity_save: L.BOSS,
+    agent_rules_list: L.READ, agent_rule_save: L.BOSS, agent_schedule_save: L.BOSS, agent_proactivity_save: L.BOSS, agent_audit_run: L.BOSS,
     agent_system_get: L.READ, agent_system_save: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
     security_update: L.BOSS,
     roles: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
@@ -65,13 +65,15 @@ export const MEMBERS = Object.freeze({
     types: L.READ, system_types: L.READ, allowed_child_types: L.READ,
     // вошедший
     proxy: L.AUTH, node_grants: L.AUTH, mcp_token_create: L.AUTH, mcp_token_list: L.AUTH, mcp_token_revoke: L.AUTH,
+    store_push_subscription: L.AUTH, remove_push_subscription: L.AUTH, agent_default_model: L.AUTH, agent_chat_models: L.AUTH,
+    user_settings_get: L.AUTH, user_settings_save: L.AUTH,
     // сеть WORK
     network_graph: L.READ, remote: L.WRITE, node_add: L.BOSS, node_refresh: L.BOSS,
     // запись (точное право — внутри метода)
     save_file: L.WRITE, save_files: L.WRITE, save_includes: L.WRITE, save_message: L.WRITE, office_save: L.WRITE,
     append_log_includes: L.WRITE, save: L.WRITE, edit: L.WRITE, edit_file: L.WRITE,
     ensure_folder: L.WRITE, create: L.WRITE, write_to_stream: L.WRITE, close_write_stream: L.WRITE,
-    restore_from_history: L.WRITE, store_push_subscription: L.WRITE,
+    restore_from_history: L.WRITE,
     // учётное ядро (sources/data/api.js): точное право — внутри метода
     ...Object.fromEntries(Object.entries(DATA_METHODS).map(([name, m]) => [name, m.level])),
     // локальные модели Hugging Face и дообучение Unsloth (sources/modules/trainer/index.js)
@@ -86,7 +88,7 @@ export const MEMBERS = Object.freeze({
     ...Object.fromEntries(Object.entries(INVITE_METHODS).map(([name, m]) => [name, m.level])),
     // адресный классификатор РФ и подразделения МВД (sources/modules/kladr/index.js)
     ...Object.fromEntries(Object.entries(KLADR_METHODS).map(([name, m]) => [name, m.level])),
-    remove_push_subscription: L.WRITE, send_push_notification: L.WRITE,
+    send_push_notification: L.WRITE,
     // администрирование
     delete: L.BOSS, npm: L.BOSS, restart_normal: L.BOSS, restart_server: L.BOSS, read_secret: L.BOSS,
     save_secret: L.BOSS, clear_rag: L.BOSS, security_log: L.BOSS, agent_panel: L.BOSS,

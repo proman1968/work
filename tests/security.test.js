@@ -652,3 +652,82 @@ describe('http-сервер: маршруты до дерева и отдача 
         assert.equal(two.text, '');
     });
 });
+
+describe('USERS ($user контейнер) и общие модули (allowAllUsers) для неназначенного пользователя', () => {
+    const UNASSIGNED = 'DF00000000000001';
+    it('неназначенный пользователь видит MODULES/Модели/Local и модели, но не видит #secret, приватные модули и /USERS', async () => {
+        keys[UNASSIGNED] = rsa();
+        write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
+        write('$server/$folder/$class/$structure/class.js', `export default {}`);
+        write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true, allowTypes: '' }`);
+        write('$server/$folder/$class/$module/class.js', `export default { label: 'Модуль' }`);
+        write('$server/$folder/$class/$module/$provider/class.js', `export default { label: 'Провайдер' }`);
+        write('$server/$folder/$class/$module/$provider/$folder/$class/$ai/class.js', `export default { label: 'Модель' }`);
+        write('USERS/$user/class.js', `export default { label: 'Пользователи', usersContainer: true, allowTypes: '$user', allowRoles: false }`);
+        write(`USERS/${UNASSIGNED}/$user/class.js`, `export default { label: 'Без ролей', email: 'unassigned@x', keys: { '1': '${keys[UNASSIGNED].pub}' } }`);
+        write('MODULES/$domain/class.js', `export default { label: 'Модули', container: true }`);
+        write('MODULES/Модели/Local/$provider/class.js', `export default { label: 'Local', allowAllUsers: true }`);
+        write('MODULES/Модели/Local/$provider/#secret/key.md', `{"note":"provider-protected"}`);
+        write('MODULES/Модели/Local/Qwen/$ai/class.js', `export default { label: 'Qwen' }`);
+        write('MODULES/Модели/Local/Qwen/$ai/#secret/token.md', `{"note":"model-protected"}`);
+        write('MODULES/Модели/Cloud/$provider/class.js', `export default { label: 'Cloud' }`);
+        write('MODULES/Коннекторы/1C/$module/class.js', `export default { label: '1C' }`);
+        WORK.reset();
+
+        const unassigned = await sessionOf(UNASSIGNED);
+        const boss = await sessionOf(ADMIN);
+
+        // /USERS ($user с usersContainer: true) скрыт для неназначенного, но виден BOSS
+        const usersDenied = await req('/USERS?info', { cookie: unassigned });
+        assert.match(usersDenied.text, /Доступ запрещён|доступ/i);
+        const usersOk = await req('/USERS?info', { cookie: boss });
+        assert.equal(usersOk.status, 200, usersOk.text);
+        assert.equal(JSON.parse(usersOk.text).type, '$user');
+
+        // /MODULES и /MODULES/Модели/Local + модель Qwen видны неназначенному пользователю
+        const modsInfo = JSON.parse((await req('/MODULES?info&deep=2', { cookie: unassigned })).text);
+        const modTopIds = (modsInfo.items || []).map(i => i.id);
+        assert.ok(modTopIds.includes('Модели'), 'группа Модели должна быть видна');
+        assert.ok(!modTopIds.includes('Коннекторы'), 'группа Коннекторы без общих модулей скрыта');
+
+        const modelsInfo = JSON.parse((await req('/MODULES/Модели?info&deep=2', { cookie: unassigned })).text);
+        const provIds = (modelsInfo.items || []).map(i => i.id);
+        assert.ok(provIds.includes('Local'), 'Local (allowAllUsers) виден неназначенному');
+        assert.ok(!provIds.includes('Cloud'), 'Cloud без allowAllUsers скрыт');
+
+        const localInfo = JSON.parse((await req('/MODULES/Модели/Local?info&deep=1', { cookie: unassigned })).text);
+        assert.ok((localInfo.items || []).some(i => i.id === 'Qwen'), 'модель внутри Local видна');
+
+        // #secret и запись строго запрещены неназначенному пользователю (даже на allowAllUsers-модуле и его модели)
+        const localItem = await WORK.get_item('/MODULES/Модели/Local');
+        const localSecDir = await localItem.meta_folder._get_next_item('#secret', FS.$folder);
+        const localSec = await localSecDir._get_next_item('key.md', FS.$file);
+        assert.ok(localSec, '#secret/key.md найден');
+        assert.equal(await localItem.canSee(localSec, { session: { uid: UNASSIGNED } }), false, 'неназначенный не видит #secret провайдера');
+        assert.equal(await localItem.canSee(localSec, { session: { uid: ADMIN } }), true, 'BOSS корня видит #secret');
+        const modelItem = await WORK.get_item('/MODULES/Модели/Local/Qwen');
+        const modelSecDir = await modelItem.meta_folder._get_next_item('#secret', FS.$folder);
+        const modelSec = await modelSecDir._get_next_item('token.md', FS.$file);
+        assert.ok(modelSec, '#secret/token.md найден');
+        assert.equal(await modelItem.canSee(modelSec, { session: { uid: UNASSIGNED } }), false, 'неназначенный не видит #secret модели');
+        const writeDenied = await req('/MODULES/Модели/Local?save', { cookie: unassigned, json: { label: 'Hacked' } });
+        assert.equal(writeDenied.status, 400);
+        assert.match(writeDenied.text, /Доступ запрещён|доступ/i);
+
+        // store_push_subscription / remove_push_subscription / agent_default_model доступны любому вошедшему (не требуют WRITE на /)
+        const anonPush = await req('/?store_push_subscription', { json: { endpoint: 'https://push.example/1' } });
+        assert.equal(anonPush.status, 400);
+        const userPush = await req('/?store_push_subscription', { cookie: unassigned, json: { endpoint: 'https://push.example/1', keys: { p256dh: 'a', auth: 'b' } } });
+        assert.equal(userPush.status, 200, userPush.text);
+        const userRmPush = await req('/?remove_push_subscription', { cookie: unassigned, json: { endpoint: 'https://push.example/1' } });
+        assert.equal(userRmPush.status, 200, userRmPush.text);
+        const defMod = await req('/?agent_default_model', { cookie: unassigned });
+        assert.equal(defMod.status, 200, defMod.text);
+
+        // Сохранение class.js при системных правках не попадает в диалоговую ленту (feedMode: 'dialog')
+        const uNode = await WORK.get_item('/USERS/' + UNASSIGNED);
+        await uNode.save({ filename: 'class.js', post: '{ label: "Неназначенный" }', session: { $user: WORK } });
+        const dialogRows = await uNode.logs({ mode: 'bodies', feedMode: 'dialog' });
+        assert.equal(dialogRows.some(r => String(r?.path || '').endsWith('/class.js')), false, 'class.js не должен попадать в ленту диалога');
+    });
+});

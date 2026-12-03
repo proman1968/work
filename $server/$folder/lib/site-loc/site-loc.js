@@ -10,8 +10,13 @@ export const STRUCTURE_TYPES = Object.freeze(['$structure', '$project']);
  * @param {string} type Тип элемента ($project, $structure, …)
  * @returns {string}
  */
-export function structureKind(type) {
-    switch (type) {
+export function structureKind(typeOrItem) {
+    if (typeOrItem && typeof typeOrItem === 'object') {
+        if (typeOrItem.DATA?.isProject) return 'org';
+        if (typeOrItem.DATA?.isDepartment) return 'unit';
+        typeOrItem = typeOrItem.type;
+    }
+    switch (typeOrItem) {
         case '$project': return 'org';
         case '$structure': return 'unit';
         default: return '';
@@ -20,7 +25,7 @@ export function structureKind(type) {
 
 /** Узел оргструктуры (есть сайт, участвует в навигации). */
 export function isStructureNode(item) {
-    return !!item && STRUCTURE_TYPES.includes(item.type);
+    return !!item && (STRUCTURE_TYPES.includes(item.type) || item.DATA?.isProject === true || item.DATA?.isDepartment === true);
 }
 
 function _encodeVal(v) {

@@ -546,3 +546,35 @@ export function resultMarkdown(t) {
         return r;
     return '```\n' + r.replace(/```/g, '``\u200b`') + '\n```';
 }
+
+let _clickAudioCtx = null;
+/** Тихий короткий звуковой щелчок по завершении ответа или переходе в ожидание при открытом чате. */
+export function playTaskCompletionClick() {
+    try {
+        if (globalThis.WORK?.userSettings?.chatSound === false)
+            return false;
+        const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+        if (!AC)
+            return false;
+        const ctx = _clickAudioCtx ??= new AC();
+        if (ctx.state === 'suspended')
+            ctx.resume?.().catch(() => {});
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(920, now);
+        osc.frequency.exponentialRampToValueAtTime(420, now + 0.032);
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.linearRampToValueAtTime(0.055, now + 0.004);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.042);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}

@@ -14,12 +14,13 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tx } from './db.js';
+import { structureSubtypesSync } from '../server/class/scaffold.js';
 
 /** Типы прикладных классов данных. */
 export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$operation', '$account', '$register']);
 
 /** Типы классов орг-структуры (подразделения), проектов, доменов и модулей. */
-export const STRUCTURE_TYPES = Object.freeze(['$structure', '$project']);
+export const STRUCTURE_TYPES = Object.freeze([...new Set(['$structure', '$project', ...structureSubtypesSync()])]);
 export const MODULE_TYPES = Object.freeze(['$module', '$provider', '$mcp']);
 export const DOMAIN_TYPES = Object.freeze(['$domain']);
 

@@ -677,6 +677,16 @@ ODA({is: 'work-form',
                 max-width: 100%;
                 flex-shrink: 1;
             }
+            .task-form-title {
+                min-width: 0;
+                text-align: center;
+                font-weight: 600;
+                font-size: 14px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                padding: 0 8px;
+            }
             .mobile-back-spacer {
                 width: 36px;
                 flex-shrink: 0;
@@ -750,14 +760,15 @@ ODA({is: 'work-form',
             :style="'padding: 4px; gap: 8px; min-width: 0; align-items: ' + (ODA.states?.mobileMode ? 'flex-start' : 'center') + ';'">
             <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 8px; margin: 4px; align-items: center;">
                 <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
-                <item-node-explorer no-flex :$item="rootItem"></item-node-explorer>
-                <div flex></div>
+                <item-node-explorer no-flex :$item="isTaskForm ? taskHeaderPoint : rootItem"></item-node-explorer>
+                <div ~if="isTaskForm" class="task-form-title" flex :title="taskHeaderTitle">{{taskHeaderTitle}}</div>
+                <div ~if="!isTaskForm" flex></div>
                 <oda-button ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
-                <oda-button shadow icon="communication:call" @tap="call" title="Call..." :icon-size success class="call-btn"
+                <oda-button ~if="!isTaskForm" shadow icon="communication:call" @tap="call" title="Call..." :icon-size success class="call-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
                 <slot name="top-panel"></slot>
-                <div class="view-selector" no-flex horizontal
+                <div ~if="!isTaskForm || visibleFormViews.length > 1 || allowSave" class="view-selector" no-flex horizontal
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
                     <div class="flow" no-flex horizontal style="flex-wrap: wrap; gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
 
@@ -1334,6 +1345,37 @@ ODA({is: 'work-form',
      * автоматически через Reactor, без ручных вызовов и render().
      */
     activeItem: null,
+    _taskOwnerPoint: null,
+    get isTaskForm() {
+        const it = this.currentItem;
+        if (!it)
+            return false;
+        const ext = String(it.ext || '').toLowerCase();
+        if (ext === 'task')
+            return true;
+        return String(it.id || it.path || '').toLowerCase().endsWith('.task');
+    },
+    get taskHeaderPoint() {
+        const cur = this.currentItem;
+        if (this.view_control?.ownerPoint)
+            return this.view_control.ownerPoint;
+        if (this._taskOwnerPoint)
+            return this._taskOwnerPoint;
+        if (cur && !this._loadingTaskOwnerFor?.has?.(cur)) {
+            this._loadingTaskOwnerFor ??= new WeakSet();
+            this._loadingTaskOwnerFor.add(cur);
+            Promise.resolve(cur.$class).catch(() => null).then(async pt => {
+                if (!pt)
+                    pt = await Promise.resolve(cur.$owner).catch(() => null);
+                if (this.currentItem === cur && pt)
+                    this._taskOwnerPoint = pt;
+            });
+        }
+        return this.rootItem;
+    },
+    get taskHeaderTitle() {
+        return this.view_control?.title || this.rootItemLabel || 'Задача';
+    },
     get rootItem() {
         return this._rootItem || this.$item;
     },
@@ -1519,7 +1561,7 @@ ODA({is: 'work-form',
         return typeof location !== 'undefined' && new URLSearchParams(location.search).get('noTree') === '1';
     },
     get showConsultantBtn() {
-        if (!this.currentItem)
+        if (!this.currentItem || this.isTaskForm)
             return false;
         const views = Array.isArray(this.formViews) ? this.formViews : [];
         return !views.some(v => v?.id === 'chat');
