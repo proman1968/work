@@ -1,6 +1,8 @@
 import '/sources/modules/user-profile/user-tokens.js';
 export default {
   label: 'Токены',
+  title: 'Токены подключений',
+  description: 'Персональные токены для расширения WORK Chrome Bridge и внешних ИИ-клиентов (MCP: OpenCode, Claude Code, Cursor).',
   icon: 'communication:vpn-key',
   order: 18,
   allowUse($context, params) {

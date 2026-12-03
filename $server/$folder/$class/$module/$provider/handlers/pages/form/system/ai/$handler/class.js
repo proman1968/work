@@ -1,5 +1,6 @@
 export default {
   label: 'Провайдер и модели',
+  description: 'Ключ подключения к провайдеру, доступные модели ИИ и проверка связи',
   icon: 'carbon:api',
   order: 5,
   default: true,
@@ -171,19 +172,12 @@ export default {
         }
     </style>
 
-    <div class="header-card" ~if="state">
-        <div class="header-left">
-            <oda-icon :icon="state.icon || 'carbon:api'" icon-size="32"></oda-icon>
-            <div>
-                <div class="title">{{state.label}}</div>
-                <div class="desc" ~if="state.description">{{state.description}}</div>
-            </div>
-        </div>
+    <div class="header-card" ~if="state" style="padding:10px 14px;">
+        <span class="badge" ~class="state.active ? 'active' : 'inactive'">
+            <span class="dot" ~class="state.active ? 'on' : 'off'"></span>
+            <span>{{state.active ? 'Активен' : ('Неактивен: ' + (state.statusReason || 'Не настроен ключ'))}}</span>
+        </span>
         <div class="toolbar">
-            <span class="badge" ~class="state.active ? 'active' : 'inactive'">
-                <span class="dot" ~class="state.active ? 'on' : 'off'"></span>
-                <span>{{state.active ? 'Активен' : ('Неактивен: ' + (state.statusReason || 'Не настроен ключ'))}}</span>
-            </span>
             <label class="toolbar" style="cursor:pointer;font-weight:600;">
                 <input type="checkbox" :checked="state.enabled !== false" @change="toggleProviderEnabled($event.target.checked)">
                 <span>Провайдер включён</span>
@@ -503,6 +497,15 @@ export default {
       } catch (e) {
         this.error = String(e?.message || e);
       }
+    },
+    get headerIcon() {
+      return this.state?.icon || 'carbon:api';
+    },
+    get headerTitle() {
+      return this.state?.label || 'Провайдер и модели';
+    },
+    get headerDescription() {
+      return this.state?.description || 'Ключ подключения к провайдеру, доступные модели ИИ и проверка связи';
     }
   }
 };

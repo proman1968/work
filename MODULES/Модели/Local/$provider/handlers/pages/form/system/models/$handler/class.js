@@ -1,5 +1,6 @@
 export default {
   label: 'Установка моделей',
+  description: 'Локальные модели ИИ, каталог загрузки, память и статус рантайма',
   default: true,
   icon: 'carbon:chip',
   order: 5,
@@ -296,16 +297,10 @@ export default {
         }
     </style>
 
-    <!-- Компактная шапка состояния локального ИИ и памяти -->
-    <div class="header-card">
-        <div class="header-left">
-            <oda-icon icon="carbon:chip" icon-size="30"></oda-icon>
-            <div>
-                <div class="title">Локальный ИИ</div>
-                <div class="hw-line">
-                    {{hardware?.cpuModel || 'Процессор'}} · ОЗУ {{hardware?.totalRamGb || 0}} ГБ (доступно под ИИ ~{{hardware?.usableMemoryGb || 0}} ГБ)
-                </div>
-            </div>
+    <!-- Компактная строка состояния памяти и рантайма -->
+    <div class="header-card" style="padding:10px 14px;">
+        <div class="hw-line" style="margin-top:0;">
+            {{hardware?.cpuModel || 'Процессор'}} · ОЗУ {{hardware?.totalRamGb || 0}} ГБ (доступно под ИИ ~{{hardware?.usableMemoryGb || 0}} ГБ)
         </div>
         <div class="toolbar">
             <span class="badge" ~class="runtime?.running ? 'active' : 'neutral'">

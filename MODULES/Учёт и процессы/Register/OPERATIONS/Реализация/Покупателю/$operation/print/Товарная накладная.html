@@ -24,7 +24,7 @@
 <h1>Товарная накладная № {{doc.number}}</h1>
 <div class="sub">от {{doc.date}}</div>
 <div class="parties">
-    <div><b>Грузоотправитель:</b> {{org.name}}, ИНН {{org.inn}}, КПП {{org.kpp}}, {{org.address}}</div>
+    <div><b>Грузоотправитель:</b> {{coalesce(org.full_name, org.name)}}, ИНН {{org.inn}}, КПП {{org.kpp}}, {{coalesce(org.actual_address, org.address)}}</div>
     <div><b>Грузополучатель:</b> {{client}}</div>
     <div><b>Склад отгрузки:</b> {{storage}}</div>
     {{#if contract}}<div><b>Договор:</b> {{contract}}</div>{{/if}}

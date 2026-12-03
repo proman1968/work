@@ -365,7 +365,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     const agentEl = await waitFor(() => el.$('system-tab-agent'), 'смонтирована вкладка Агент и правила');
     assert(agentEl.maskPreview.ok && agentEl.maskPreview.text.includes('5-го числа'), 'расшифровка ODANT-маски YYYY-MM-05T10:15:00: ' + agentEl.maskPreview.text);
     const agentSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js').then(r => r.text());
-    assert(agentSrc.includes('Системная инструкция для агента этого подразделения'), 'есть редактор системного промпта');
+    assert(!agentSrc.includes('Системная инструкция для агента этого подразделения'), 'дублирующий редактор system.md убран из Агент и правила');
     assert(agentSrc.includes('Автоматические реакции'), 'блок переименован в Автоматические реакции');
     assert(agentSrc.includes('Повторять задачу'), 'можно выбрать готовую задачу в расписание');
     el.remove();
@@ -445,7 +445,7 @@ await test('form/system: карточка модели — Модели ИИ, С
     }
 });
 
-await test('Навыки, Пользователи и Мессенджеры: нет кнопок Обновить, Сохранить disabled, клики на карточках навыков, ROLES только у $structure', async () => {
+await test('Навыки и агенты (дерево ai/), Пользователи и Мессенджеры: work-folder-browser для ai/, кнопка Импорт навыка в шапке, ROLES только у $structure', async () => {
     const skillsMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/skills/$handler/class.js')).default.component;
     if (!customElements.get('test-structure-skills')) {
         const proto = Object.defineProperties({ is: 'test-structure-skills' }, Object.getOwnPropertyDescriptors(skillsMod));
@@ -459,9 +459,12 @@ await test('Навыки, Пользователи и Мессенджеры: н
         listen() {},
         unlisten() {},
         async fetch(method) {
+            if (method === 'ai_layers') {
+                return [{ path: '/$server/$folder/$class/ai', scope: 'engine', isOwn: true }];
+            }
             if (method === 'skills_catalog') {
                 return {
-                    skills: [{ id: 'grill-me', description: 'Интервью', path: '/$server/$folder/$class/ai/skills/grill-me/SKILL.md', isFolder: true, body: 'Текст инструкции grill-me' }],
+                    skills: [{ id: 'grill-me', description: 'Интервью', path: '/$server/$folder/$class/ai/skills/grill-me/SKILL.md' }],
                     hostSkills: [{ id: 'local-x', sourceLabel: 'OpenCode', description: 'Локальный', filePath: 'C:/tmp/SKILL.md', installedInWork: true }],
                 };
             }
@@ -469,22 +472,17 @@ await test('Навыки, Пользователи и Мессенджеры: н
         },
     };
     const sk = document.createElement('test-structure-skills');
-    sk.style.cssText = 'width:800px;height:600px;display:flex;';
+    sk.style.cssText = 'width:900px;height:600px;display:flex;';
     document.body.appendChild(sk);
     sk.$item = mockSkillsItem;
-    const cardBtn = await waitFor(() => {
-        const btns = [...sk.$$('.srv-card .btn')];
-        return btns.find(b => b.textContent.includes('Инструкция'));
-    }, 'кнопка Инструкция на карточке навыка отрендерилась с текстом');
-    assert(![...sk.$$('button, oda-button')].some(b => /Обновить/.test(b.textContent || '')), 'на вкладке Навыки нет кнопки Обновить');
-    const saveSkillBtn = [...sk.$$('.btn-primary')].find(b => b.textContent.includes('Сохранить навык'));
-    assert(saveSkillBtn && saveSkillBtn.disabled === true, 'кнопка «Сохранить навык» disabled, пока поля пустые');
-    const hostBtn = [...sk.$$('.srv-card .btn-primary')].find(b => b.textContent.includes('Перезаписать с ПК'));
-    assert(hostBtn, 'кнопка хост-навыка называется «Перезаписать с ПК»');
-    cardBtn.click();
-    await waitFor(() => sk.$('.skill-preview')?.textContent?.includes('Текст инструкции grill-me'), 'клик по кнопке карточки раскрывает инструкцию');
-    sk.skillUrlInput = 'https://example.com/SKILL.md';
-    await waitFor(() => !saveSkillBtn.disabled, 'при заполнении URL кнопка «Сохранить навык» становится активной');
+    const browser = await waitFor(() => sk.$('work-folder-browser'), 'вкладка Навыки и агенты использует work-folder-browser');
+    assert(browser, 'work-folder-browser отрендерился');
+    await waitFor(() => sk.aiRoot, 'собрано объединённое дерево ai/');
+    const tree = await waitFor(() => browser.$('#folderTree'), 'внутри work-folder-browser есть #folderTree');
+    await waitFor(() => [...(tree._mountedNodes || [])].some(n => n.$item?.id === 'skills')
+        && [...(tree._mountedNodes || [])].some(n => n.$item?.id === 'agents'), 'в дереве ai/ видны папки skills и agents');
+    const hActs = sk.headerActions || [];
+    assert(hActs.some(a => a.id === 'import-skill' && a.label.includes('Импорт навыка')), 'в headerActions есть кнопка Импорт навыка');
     sk.remove();
 
     // В «Пользователях» на $server и $project скрыты кнопка + Роль и список ROLES, а на $structure — показаны

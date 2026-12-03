@@ -285,8 +285,8 @@ function partyOf(body, out, objs) {
     };
 }
 
-/** Реквизиты проекта/организации: название и значения из class.js корня `$project` (ИНН, КПП, адрес, банк …). */
-const ORG_FIELDS = ['full_name', 'inn', 'kpp', 'ogrn', 'okpo', 'okato', 'address', 'phone', 'email', 'director', 'chief_accountant', 'bank', 'bik', 'account', 'corr'];
+/** Реквизиты проекта/организации: название и значения из class.js корня `$project` (ИНН, КПП, адрес, счета, подписанты …). */
+const ORG_FIELDS = ['full_name', 'inn', 'kpp', 'ogrn', 'okpo', 'okato', 'address', 'actual_address', 'phone', 'email', 'director_title', 'director', 'chief_accountant', 'bank', 'bik', 'account', 'corr'];
 
 function orgOf(db, op = null) {
     const bp = (op?.cid && classBasePath(db, op.cid)) || (op?.unit && classBasePath(db, op.unit)) || '';
@@ -295,6 +295,30 @@ function orgOf(db, op = null) {
     const org = { name: root?.label ?? '' };
     for (const k of ORG_FIELDS)
         org[k] = own[k] == null ? '' : String(own[k]);
+    const accounts = Array.isArray(own.bank_accounts)
+        ? own.bank_accounts
+            .filter(r => r && typeof r === 'object' && (r.bank || r.bik || r.account || r.corr || r.name))
+            .map(r => ({
+                name: String(r.name ?? ''),
+                bank: String(r.bank ?? ''),
+                bik: String(r.bik ?? ''),
+                account: String(r.account ?? r.num ?? ''),
+                corr: String(r.corr ?? ''),
+                is_default: Boolean(r.is_default),
+            }))
+        : [];
+    org.bank_accounts = accounts;
+    const opAcct = String(op?.body?.acct ?? op?.body?.org_account ?? '').trim();
+    const chosen = (opAcct && accounts.find(a => a.account === opAcct))
+        || accounts.find(a => a.is_default)
+        || accounts[0]
+        || null;
+    if (chosen) {
+        org.bank = chosen.bank || org.bank;
+        org.bik = chosen.bik || org.bik;
+        org.account = chosen.account || org.account;
+        org.corr = chosen.corr || org.corr;
+    }
     return org;
 }
 
@@ -420,7 +444,7 @@ function buildStarterTemplateForSchema(schema) {
 ${scalarRows}
     </table>${tableBlocks}
     <div class="sign">
-        <div>Руководитель {{org.director}}</div>
+        <div>{{coalesce(org.director_title, 'Руководитель')}} {{org.director}}</div>
         <div>Главный бухгалтер {{org.chief_accountant}}</div>
     </div>
 </body>

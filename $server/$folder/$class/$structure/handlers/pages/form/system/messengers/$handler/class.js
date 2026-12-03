@@ -1,5 +1,6 @@
 export default {
   label: 'Мессенджеры',
+  description: 'Подключение Telegram-бота и других каналов уведомлений и общения с агентом',
   icon: 'communication:phonelink-ring',
   order: 60,
   group: 'infra',

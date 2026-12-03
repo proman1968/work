@@ -220,6 +220,12 @@ describe('шлюз методов', () => {
         const ok = await req(target, { cookie: user, method: 'POST', body: 'x', headers: { 'content-type': 'text/plain' } });
         assert.equal(ok.status, 200, ok.text);
         assert.ok(fs.existsSync(path.join(tmp, 'ORG/DEPT/$class/text/csrf.md')));
+
+        const { isSameOriginRequest } = await import('../sources/server/access/gateway.js');
+        assert.equal(isSameOriginRequest({ headers: { host: 'yuri.odant.org:443', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' } }), true, 'порт по умолчанию :443 в Host разрешён');
+        assert.equal(isSameOriginRequest({ headers: { host: '127.0.0.1:8001', 'x-forwarded-host': 'yuri.odant.org', 'x-forwarded-proto': 'https', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' }, socket: { remoteAddress: '127.0.0.1' } }), true, 'прокси X-Forwarded-Host разрешён');
+        assert.equal(isSameOriginRequest({ headers: { host: '127.0.0.1:8001', 'sec-fetch-site': 'same-origin', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' }, socket: { remoteAddress: '127.0.0.1' } }), true, 'loopback-прокси с Sec-Fetch-Site: same-origin разрешён');
+        assert.equal(isSameOriginRequest({ headers: { host: '127.0.0.1:8001', 'sec-fetch-site': 'cross-site', origin: 'https://evil.example', 'x-work-wsid': '1' }, socket: { remoteAddress: '127.0.0.1' } }), false, 'cross-site отклонён даже с X-WORK-WSID');
     });
 });
 

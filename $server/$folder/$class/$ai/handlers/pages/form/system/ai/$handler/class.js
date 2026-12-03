@@ -1,5 +1,6 @@
 export default {
   label: 'Описание и тестирование',
+  description: 'Параметры модели ИИ, контекстное окно, возможности и быстрая проверка',
   icon: 'carbon:machine-learning-model',
   order: 5,
   default: true,
@@ -194,19 +195,12 @@ export default {
         }
     </style>
 
-    <div class="header-card" ~if="info">
-        <div class="header-left">
-            <oda-icon :icon="info.icon || 'carbon:machine-learning-model'" icon-size="30"></oda-icon>
-            <div>
-                <div class="title">{{info.label || info.id}}</div>
-                <div class="subtitle">Провайдер: {{providerName}} · Путь: {{info.path}}</div>
-            </div>
-        </div>
+    <div class="header-card" ~if="info" style="padding:10px 14px;">
+        <span class="badge" ~class="info.aiActive ? 'active' : 'inactive'">
+            <span class="dot" ~class="info.aiActive ? 'on' : 'off'"></span>
+            <span>{{info.aiActive ? 'Активна' : ('Неактивна: ' + (info.aiStatusReason || 'не настроена'))}}</span>
+        </span>
         <div class="toolbar">
-            <span class="badge" ~class="info.aiActive ? 'active' : 'inactive'">
-                <span class="dot" ~class="info.aiActive ? 'on' : 'off'"></span>
-                <span>{{info.aiActive ? 'Активна' : ('Неактивна: ' + (info.aiStatusReason || 'не настроена'))}}</span>
-            </span>
             <label class="toolbar" style="cursor:pointer;font-weight:600;">
                 <input type="checkbox" :checked="modelEnabled" @change="toggleEnabled($event.target.checked)">
                 <span>Включена</span>
@@ -548,6 +542,15 @@ export default {
       if (!p) return;
       this.testTtsInstructions = p.value || '';
       if (p.speaker) this.testTtsVoice = p.speaker;
+    },
+    get headerIcon() {
+      return this.info?.icon || 'carbon:machine-learning-model';
+    },
+    get headerTitle() {
+      return this.info?.label || this.info?.id || 'Описание и тестирование';
+    },
+    get headerDescription() {
+      return this.info ? `Провайдер: ${this.providerName} · Путь: ${this.info.path}` : '';
     },
     get testModalityLabel() {
       const map = {

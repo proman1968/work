@@ -180,27 +180,53 @@ export function resolveMember(item, name) {
     return null;
 }
 
+function stripDefaultPort(hostVal) {
+    const s = String(hostVal || '').trim().toLowerCase();
+    if (!s)
+        return '';
+    return s.replace(/:(?:80|443)$/, '');
+}
+
+function isLoopbackRemote(request) {
+    const addr = String(request?.socket?.remoteAddress || request?.connection?.remoteAddress || '').trim();
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
 /** Запрос пришёл со своей страницы: клиент WORK всегда шлёт X-WORK-WSID; кросс-сайт так не может без CORS. */
 export function isSameOriginRequest(request) {
     const h = request?.headers;
     if (!h)
         return true; // не HTTP (внутренний вызов)
-    const host = h.host || h[':authority'];
+    const site = String(h['sec-fetch-site'] || '').trim().toLowerCase();
+    if (site && site !== 'same-origin' && site !== 'none')
+        return false;
+    const rawHost = String(h.host || h[':authority'] || '').trim();
+    const fwdHost = String(h['x-forwarded-host'] || '').split(',')[0].trim();
+    const normHost = stripDefaultPort(rawHost);
+    const normFwd = stripDefaultPort(fwdHost);
+    const isProxied = isLoopbackRemote(request) || Boolean(h['x-forwarded-proto'] && h['x-work-wsid'] !== undefined);
     if (h.origin) {
         try {
-            if (new URL(h.origin).host !== host)
+            const originHost = stripDefaultPort(new URL(h.origin).host);
+            const matchesHost = Boolean(normHost && originHost === normHost);
+            const matchesFwd = Boolean(isProxied && normFwd && originHost === normFwd);
+            const matchesLoopbackSameSite = Boolean(
+                isLoopbackRemote(request)
+                && site === 'same-origin'
+                && h['x-work-wsid'] !== undefined
+            );
+            if (!matchesHost && !matchesFwd && !matchesLoopbackSameSite)
                 return false;
         }
         catch { return false; }
     }
-    const site = h['sec-fetch-site'];
-    if (site && site !== 'same-origin' && site !== 'none')
-        return false;
     return !!(h['x-work-wsid'] !== undefined || site === 'same-origin' || h.origin);
 }
 
 function deny(item, name, params, reason) {
     audit('deny', { path: item?.path, method: name, reason, params });
+    if (reason === 'csrf')
+        console.warn(`[security] CSRF deny on ${item?.path || '/'}?${name}`);
     throw new Error(ACCESS_DENIED);
 }
 

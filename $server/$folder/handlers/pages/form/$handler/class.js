@@ -215,6 +215,104 @@ ODA({
                 border-color: color-mix(in srgb, var(--accent-color, #2563eb) 55%, transparent);
                 font-weight: 600;
             }
+            .sub-main {
+                @apply --vertical;
+                @apply --flex;
+                min-width: 0;
+                min-height: 0;
+                overflow: hidden;
+            }
+            .sub-header {
+                @apply --horizontal;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                flex-wrap: wrap;
+                padding: 12px 20px;
+                border-bottom: 1px solid var(--subtle-border, var(--border-color));
+                background: var(--content-background);
+                flex-shrink: 0;
+                box-sizing: border-box;
+            }
+            .sub-header-main {
+                @apply --horizontal;
+                align-items: center;
+                gap: 12px;
+                min-width: 0;
+                flex: 1 1 260px;
+            }
+            .sub-header-ico {
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
+                color: var(--accent-color, #2563eb);
+                flex-shrink: 0;
+            }
+            .sub-header-text {
+                @apply --vertical;
+                min-width: 0;
+                gap: 2px;
+            }
+            .sub-header-title {
+                font-size: 16px;
+                font-weight: 700;
+                line-height: 1.25;
+                color: var(--content-color);
+                word-break: break-word;
+            }
+            .sub-header-desc {
+                font-size: 12.5px;
+                line-height: 1.35;
+                color: var(--muted-color, #64748b);
+            }
+            .sub-header-actions {
+                @apply --horizontal;
+                align-items: center;
+                gap: 8px;
+                flex-wrap: wrap;
+                flex-shrink: 0;
+            }
+            .sub-header-status {
+                font-size: 12.5px;
+                color: var(--muted-color, #64748b);
+            }
+            .sub-header-btn {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 6px 12px;
+                border: 1px solid var(--border-color, #cbd5e1);
+                border-radius: 8px;
+                background: var(--content-background);
+                color: var(--content-color);
+                font: inherit;
+                font-size: 12.5px;
+                font-weight: 600;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+            .sub-header-btn:hover:not(:disabled) {
+                border-color: var(--accent-color, #2563eb);
+                background: color-mix(in srgb, var(--accent-color, #2563eb) 6%, var(--content-background));
+            }
+            .sub-header-btn.active {
+                background: var(--accent-soft);
+                border-color: var(--accent-color);
+                color: var(--accent-color);
+            }
+            .sub-header-btn.primary {
+                background: var(--accent-color, #2563eb);
+                border-color: transparent;
+                color: #ffffff;
+            }
+            .sub-header-btn:disabled {
+                opacity: 0.48;
+                cursor: default;
+            }
             .sub-body {
                 @apply --vertical;
                 @apply --flex;
@@ -225,6 +323,9 @@ ODA({
             @media (max-width: 768px) {
                 :host {
                     flex-direction: column;
+                }
+                .sub-header {
+                    padding: 10px 14px;
                 }
                 .sub-nav {
                     width: 100%;
@@ -267,7 +368,31 @@ ODA({
                 </button>
             </div>
         </nav>
-        <div id="subBody" class="sub-body"></div>
+        <div class="sub-main">
+            <div ~if="showSubHeader" class="sub-header">
+                <div class="sub-header-main">
+                    <div ~if="activeHeaderIcon" class="sub-header-ico">
+                        <oda-icon :icon="activeHeaderIcon" icon-size="20"></oda-icon>
+                    </div>
+                    <div class="sub-header-text">
+                        <div class="sub-header-title">{{activeHeaderTitle}}</div>
+                        <div ~if="activeHeaderDescription" class="sub-header-desc">{{activeHeaderDescription}}</div>
+                    </div>
+                </div>
+                <div ~if="activeHeaderStatus || activeHeaderActions.length" class="sub-header-actions">
+                    <span ~if="activeHeaderStatus" class="sub-header-status">{{activeHeaderStatus}}</span>
+                    <button ~for="activeHeaderActions" type="button"
+                        class="sub-header-btn" ~class="{ primary: $for.item.primary, active: $for.item.active }"
+                        :disabled="Boolean($for.item.disabled)"
+                        :title="$for.item.title || $for.item.label || ''"
+                        @tap="onHeaderAction($for.item)">
+                        <oda-icon ~if="$for.item.icon" :icon="$for.item.icon" icon-size="14"></oda-icon>
+                        <span ~if="$for.item.label">{{$for.item.label}}</span>
+                    </button>
+                </div>
+            </div>
+            <div id="subBody" class="sub-body"></div>
+        </div>
     `,
     $public: {
         layout: {
@@ -301,6 +426,7 @@ ODA({
     _loadedFor: null,
     _loadedHandler: null,
     _attemptedMountIds: null,
+    _headerTick: 0,
     $handler: {
         $def: null,
         set(n) {
@@ -320,6 +446,51 @@ ODA({
     },
     get activeControl() {
         return this.activeId && this._controls ? (this._controls[this.activeId] || null) : null;
+    },
+    get showSubHeader() {
+        void this._headerTick;
+        const t = this.activeTab;
+        if (!t)
+            return false;
+        if (t.DATA?.hideHeader || this.activeControl?.hideContainerHeader)
+            return false;
+        return Boolean(this.activeHeaderTitle);
+    },
+    get activeHeaderIcon() {
+        void this._headerTick;
+        const c = this.activeControl;
+        const t = this.activeTab;
+        return c?.headerIcon || t?.DATA?.icon || t?.icon || '';
+    },
+    get activeHeaderTitle() {
+        void this._headerTick;
+        const c = this.activeControl;
+        const t = this.activeTab;
+        return c?.headerTitle || t?.DATA?.title || t?.DATA?.label || t?.label || t?.id || '';
+    },
+    get activeHeaderDescription() {
+        void this._headerTick;
+        const c = this.activeControl;
+        const t = this.activeTab;
+        const d = c?.headerDescription ?? t?.DATA?.description ?? t?.description ?? '';
+        return typeof d === 'function' ? '' : String(d || '');
+    },
+    get activeHeaderStatus() {
+        void this._headerTick;
+        return String(this.activeControl?.headerStatus || '');
+    },
+    get activeHeaderActions() {
+        void this._headerTick;
+        const acts = this.activeControl?.headerActions;
+        return Array.isArray(acts) ? acts : [];
+    },
+    refreshHeader() {
+        this._headerTick++;
+        this.render?.(true);
+    },
+    onHeaderAction(act) {
+        if (typeof act?.onClick === 'function')
+            act.onClick();
     },
     get allowSave() {
         const c = this.activeControl;
@@ -512,6 +683,7 @@ ODA({
         if (!tab)
             return;
         this.activeId = id;
+        this._headerTick++;
         this.render?.(true);
         await this._mountTab(tab, nestedSubView);
         this.$form?.syncFromView?.(this);
@@ -558,6 +730,7 @@ ODA({
             if (!el)
                 return;
             el.$form = this.$form;
+            el.$subviewHost = this;
             el.style.flex = '1 1 auto';
             el.style.minHeight = '0';
             this._controls[tab.id] = el;
@@ -572,6 +745,7 @@ ODA({
         el.render?.(true);
         if (nestedSubView && typeof el.applyNav === 'function')
             await el.applyNav({ subView: nestedSubView });
+        this._headerTick++;
         this.$form?.syncFromView?.(this);
     },
     async applyNav(nav) {
@@ -2007,6 +2181,8 @@ ODA({is: 'work-form',
             return;
         if (this.view_control && vc !== this.view_control && vc !== this.view_control?.activeControl)
             return;
+        if (this.view_control && typeof this.view_control.refreshHeader === 'function')
+            this.view_control.refreshHeader();
         this.fallbackFocusedItem = vc.fallbackFocusedItem || null;
         this.focusedItem = vc.$focusedItem !== undefined ? vc.$focusedItem : (vc.focusedItem || null);
         this.focusedStateVersion++;

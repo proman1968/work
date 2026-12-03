@@ -64,10 +64,11 @@ function slugRuleName(text) {
 }
 export default {
   label: 'Агент и правила',
+  description: 'Автоответ, тихая сводка, автономный ночной аудит, расписание и триггеры-правила',
   icon: 'bootstrap:robot',
   order: 70,
   group: 'infra',
-  allowSave: true,
+  allowSave: false,
   component: {
     imports: 'oda//icon, oda//button',
     template: /* html */`
@@ -197,11 +198,11 @@ export default {
             }
         </style>
 
-        <!-- 1. Инструкция агента подразделения -->
+        <!-- 1. Поведение агента -->
         <div class="card">
             <div class="card-head">
                 <oda-icon icon="bootstrap:robot" icon-size="20"></oda-icon>
-                <span>Инструкция агента</span>
+                <span>Поведение агента</span>
                 <div class="row" style="margin-left:auto;gap:12px;">
                     <label class="row" style="gap:5px;cursor:pointer;font-weight:400;font-size:12.5px;">
                         <input type="checkbox" :checked="proactivity.autoReply" @change="toggleProactivity('autoReply', $event.target.checked)">
@@ -213,32 +214,7 @@ export default {
                     </label>
                 </div>
             </div>
-
-            <div class="rule-item">
-                <div class="row" style="justify-content:space-between;">
-                    <span class="field-label">Системная инструкция для агента этого подразделения</span>
-                    <div class="row">
-                        <button type="button" class="preset-btn" ~class="{ active: !systemReplace }" @tap="systemReplace = false">Дополнять</button>
-                        <button type="button" class="preset-btn" ~class="{ active: systemReplace }" @tap="systemReplace = true">Заменить</button>
-                    </div>
-                </div>
-                <textarea placeholder="Роль и правила работы агента подразделения…" ::value="systemText" style="min-height:84px;"></textarea>
-                <div class="row" style="justify-content:space-between;">
-                    <button type="button" class="preset-btn" ~if="inheritedLayers.length" @tap="showInherited = !showInherited">
-                        {{showInherited ? 'Скрыть унаследованную' : 'Унаследованная (' + inheritedLayers.length + ')'}}
-                    </button>
-                    <span ~if="!inheritedLayers.length"></span>
-                    <div class="row" ~if="systemStatus">
-                        <span class="muted">{{systemStatus}}</span>
-                    </div>
-                </div>
-                <div ~if="showInherited && inheritedLayers.length" class="inherited-box">
-                    <div ~for="inheritedLayers">
-                        <div style="font-weight:600;">{{$for.item.scope}}</div>
-                        <div class="inherited-layer">{{$for.item.text}}</div>
-                    </div>
-                </div>
-            </div>
+            <div class="muted">Системные инструкции (<code>system.md</code>), навыки и субагенты управляются в разделе <b>«Навыки и агенты»</b> (<code>ai/</code>).</div>
         </div>
 
         <!-- 1б. Автономный ночной аудит -->

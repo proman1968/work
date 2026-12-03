@@ -72,29 +72,29 @@ export function buildBasePassportClassJs({
 
     const obj = {
         label: cleanLabel,
+        full_name: preset === 'empty' ? '' : cleanLabel,
         inn: preset === 'empty' ? '' : '7701000000',
         kpp: preset === 'empty' ? '' : '770101001',
         ogrn: preset === 'empty' ? '' : '1027700000000',
+        okpo: preset === 'empty' ? '' : '00000001',
+        okato: preset === 'empty' ? '' : '45286585000',
         address: preset === 'empty' ? '' : '101000, г. Москва, ул. Промышленная, д. 1',
+        actual_address: preset === 'empty' ? '' : '101000, г. Москва, ул. Промышленная, д. 1',
         phone: preset === 'empty' ? '' : '+7 (495) 000-00-00',
-        bank: preset === 'empty' ? '' : 'ПАО «Расчётный Банк»',
-        bik: preset === 'empty' ? '' : '044525000',
-        account: preset === 'empty' ? '' : '40702810000000000001',
-        corr: preset === 'empty' ? '' : '30101810000000000000',
-        METADATA: {
-            STATIC: [
-                { id: 'inn', label: 'ИНН', type: 'string' },
-                { id: 'kpp', label: 'КПП', type: 'string' },
-                { id: 'ogrn', label: 'ОГРН', type: 'string' },
-                { id: 'address', label: 'Юр. адрес', type: 'string' },
-                { id: 'phone', label: 'Телефон', type: 'string' },
-                { id: 'email', label: 'E-mail', type: 'string' },
-                { id: 'bank', label: 'Банк', type: 'string' },
-                { id: 'bik', label: 'БИК', type: 'string' },
-                { id: 'account', label: 'Р/с', type: 'string' },
-                { id: 'corr', label: 'К/с', type: 'string' },
-            ],
-        },
+        email: '',
+        director_title: preset === 'empty' ? '' : 'Генеральный директор',
+        director: '',
+        chief_accountant: '',
+        bank_accounts: preset === 'empty' ? [] : [
+            {
+                name: 'Основной',
+                bank: 'ПАО «Расчётный Банк»',
+                bik: '044525000',
+                account: '40702810000000000001',
+                corr: '30101810000000000000',
+                is_default: true,
+            },
+        ],
         icon: 'fontawesome:s-building',
     };
 

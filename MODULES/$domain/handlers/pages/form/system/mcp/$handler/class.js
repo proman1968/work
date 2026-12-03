@@ -1,5 +1,7 @@
 export default {
     label: 'Установка MCP',
+    title: 'Установка MCP-коннекторов',
+    description: 'Новые MCP-серверы ставятся в /MODULES/MCP/<Имя>/$mcp, а затем при необходимости подключаются в проекты',
     icon: 'carbon:plug',
     order: 5,
     tag: 'work-mcp-installer',
@@ -20,16 +22,6 @@ export default {
                     color: var(--content-color, #1f2937);
                     background: var(--content-background, transparent);
                 }
-                .top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-                .title-wrap { display: flex; align-items: center; gap: 10px; }
-                .title-icon {
-                    width: 38px; height: 38px; border-radius: 10px;
-                    display: flex; align-items: center; justify-content: center;
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
-                    color: var(--accent-color, #2563eb);
-                }
-                h2 { margin: 0; font-size: 18px; font-weight: 700; }
-                .top-bar p { margin: 2px 0 0; font-size: 13px; opacity: 0.75; }
                 .section-card {
                     border: 1px solid var(--border-color, rgba(128,128,128,0.22));
                     border-radius: 12px; padding: 16px;
@@ -91,17 +83,6 @@ export default {
                 }
                 .tool-item { padding: 4px 6px; border-radius: 6px; background: rgba(128,128,128,0.06); }
             </style>
-
-            <div class="top-bar">
-                <div class="title-wrap">
-                    <div class="title-icon"><oda-icon icon="carbon:plug" icon-size="22"></oda-icon></div>
-                    <div>
-                        <h2>Установка MCP-коннекторов</h2>
-                        <p>Новые MCP-серверы ставятся в <span class="code-chip">/MODULES/MCP/&lt;Имя&gt;/$mcp</span>, а затем при необходимости подключаются в проекты</p>
-                    </div>
-                </div>
-                <button class="btn" @tap="reload">↻ Обновить</button>
-            </div>
 
             <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>
 
@@ -259,6 +240,14 @@ export default {
         showNotice(text, isError = false) {
             this.noticeText = String(text || '');
             this.noticeError = Boolean(isError);
+        },
+        get headerActions() {
+            return [{
+                id: 'refresh',
+                icon: 'icons:refresh',
+                label: 'Обновить',
+                onClick: () => this.reload(),
+            }];
         },
         async _target() {
             if (this.$item && typeof this.$item.fetch === 'function')

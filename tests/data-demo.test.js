@@ -252,6 +252,7 @@ describe('сквозной сценарий', () => {
         const pay = await renderPrint(db, { id: payment.id, root: ROOT });
         assert.ok(pay.html.replaceAll('\u00a0', ' ').includes('1 234,50') && pay.html.includes('Одна тысяча двести тридцать четыре рубля 50 копеек'));
         assert.ok(pay.html.includes('ООО «Нефтехим-Поставка»'));
+        assert.ok(pay.html.includes('40702810000000000001') && pay.html.includes('ПАО «Расчётный Банк»'), 'подставляется основной счёт из таблицы bank_accounts');
         await assert.rejects(renderPrint(db, { id: sale.id, root: ROOT }), /несколько форм/);
         await assert.rejects(renderPrint(db, { id: ids.oil, root: ROOT }), /только у операций/);
     });

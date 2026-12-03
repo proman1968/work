@@ -38,6 +38,7 @@ async function findTypeNode(folder, targetId) {
 }
 export default {
   label: 'Классы и модули',
+  description: 'Подключённые модули, классы данных и настройка дерева структуры',
   icon: 'odant:module',
   order: 30,
   component: {
@@ -50,21 +51,6 @@ export default {
                 overflow: hidden;
                 background: var(--content-background);
                 color: var(--content-color);
-            }
-            .bar {
-                @apply --horizontal;
-                align-items: center;
-                gap: 8px;
-                padding: 10px 16px;
-                border-bottom: 1px solid var(--subtle-border, var(--border-color));
-                background: var(--subtle-background);
-                flex-wrap: wrap;
-                flex-shrink: 0;
-            }
-            .title {
-                font-weight: 700;
-                font-size: 14px;
-                margin-right: auto;
             }
             .tree-wrap {
                 @apply --vertical;
@@ -79,14 +65,6 @@ export default {
                 padding: 20px;
             }
         </style>
-
-        <div class="bar">
-            <span class="title">{{barTitle}}</span>
-            <oda-button ~if="isModuleItem" :icon="isModuleEnabled ? 'icons:check-box' : 'icons:check-box-outline-blank'" @tap="toggleModuleEnabled()">{{isModuleEnabled ? 'Модуль активен' : 'Модуль заблокирован'}}</oda-button>
-            <oda-button ~if="!isModuleItem" icon="icons:add" @tap="openInstallModule($event)">Подключить модуль</oda-button>
-            <oda-button icon="icons:create-new-folder" @tap="openCreateClass($event)">Создать класс</oda-button>
-            <oda-button icon="icons:open-in-new" @tap="openFocusedClass()">Открыть</oda-button>
-        </div>
 
         <div ~if="error" style="padding:8px 16px;color:var(--error-color, #dc2626);font-size:12.5px;">{{error}}</div>
 
@@ -128,9 +106,46 @@ export default {
       this.$item?.__version;
       return this.$item?.DATA?.enabled !== false && this.$item?.DATA?.blocked !== true && this.$item?.DATA?.systemBlocked !== true;
     },
-    get barTitle() {
+    get headerTitle() {
+      return this.isModuleItem ? 'Классы модуля' : 'Классы и модули';
+    },
+    get headerDescription() {
       const name = this.$item?.DATA?.label || this.$item?.label || this.$item?.id || '';
-      return this.isModuleItem ? `Классы модуля (${name})` : `Классы и модули (${name})`;
+      return this.isModuleItem
+        ? `Классы данных и обработчики модуля «${name}»`
+        : `Подключённые модули и классы структуры «${name}»`;
+    },
+    get headerActions() {
+      const acts = [];
+      if (this.isModuleItem) {
+        acts.push({
+          id: 'toggle',
+          icon: this.isModuleEnabled ? 'icons:check-box' : 'icons:check-box-outline-blank',
+          label: this.isModuleEnabled ? 'Модуль активен' : 'Модуль заблокирован',
+          active: this.isModuleEnabled,
+          onClick: () => this.toggleModuleEnabled(),
+        });
+      } else {
+        acts.push({
+          id: 'install',
+          icon: 'icons:add',
+          label: 'Подключить модуль',
+          onClick: () => this.openInstallModule(),
+        });
+      }
+      acts.push({
+        id: 'create',
+        icon: 'icons:create-new-folder',
+        label: 'Создать класс',
+        onClick: () => this.openCreateClass(),
+      });
+      acts.push({
+        id: 'open',
+        icon: 'icons:open-in-new',
+        label: 'Открыть',
+        onClick: () => this.openFocusedClass(),
+      });
+      return acts;
     },
     get emptyText() {
       return this.isModuleItem ? 'В модуле пока нет классов. Нажмите «Создать класс».' : 'Раздел модулей ещё не создан. Нажмите «Подключить модуль».';

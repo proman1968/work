@@ -472,7 +472,12 @@ await test('Проводник: порядок вкладок [контекст,
                 mainTree: true,
                 hasItems: true,
                 items: [
-                    { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', hasItems: true, items: [] },
+                    { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', hasItems: true, items: [
+                        { path: '/PROJECTS/OrgDemo', id: 'OrgDemo', label: 'Пробная организация', type: '$project', isProject: true, hasItems: true, mainTreeChildren: '$department $project', items: [
+                            { path: '/PROJECTS/OrgDemo/buhgalteria', id: 'buhgalteria', label: 'Бухгалтерия', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
+                            { path: '/PROJECTS/OrgDemo/hr', id: 'hr', label: 'Кадры', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
+                        ] },
+                    ] },
                     { path: '/MODULES', id: 'MODULES', label: 'Модули', type: '$domain', hasItems: true, items: [
                         { path: '/MODULES/Учёт и процессы/Register', id: 'Register', label: 'Учёт', type: '$module', hasItems: false, mainTreeChildren: [], items: [] },
                     ] },
@@ -507,6 +512,17 @@ await test('Проводник: порядок вкладок [контекст,
         const afterNodes = collectNodes(rootTree);
         const nodeIds = afterNodes.map(n => n.$item?.id).filter(Boolean);
         assert(nodeIds.includes('PROJECTS') && nodeIds.includes('MODULES') && nodeIds.includes('MODULES/Модели'), 'в главном дереве WORK отображаются все корневые разделы (получено: ' + nodeIds.join(', ') + ')');
+        const prjSection = afterNodes.find(n => n.$item?.id === 'PROJECTS');
+        if (prjSection) {
+            prjSection.expanded = true;
+            await new Promise(r => setTimeout(r, 150));
+        }
+        const orgNode = collectNodes(rootTree).find(n => n.$item?.id === 'OrgDemo');
+        assert(!!orgNode, 'узел Пробная организация отрендерен');
+        orgNode.expanded = true;
+        await new Promise(r => setTimeout(r, 200));
+        const orgChildIds = collectNodes(orgNode).map(n => n.$item?.id).filter(Boolean);
+        assert(orgChildIds.includes('buhgalteria') && orgChildIds.includes('hr'), 'под $project видны дочерние $department (получено: ' + orgChildIds.join(', ') + ')');
         const modTreeNode = afterNodes.find(n => n.$item?.id === 'Register');
         if (modTreeNode)
             eq(Boolean(modTreeNode.expanderIcon), false, 'у модуля в главном дереве нет стрелки раскрытия');

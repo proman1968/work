@@ -26,14 +26,19 @@ function copy(rel) {
     write(rel, fs.readFileSync(path.join(ROOT, rel), 'utf-8'));
 }
 
-const REQUISITES = ['inn', 'kpp', 'ogrn', 'address', 'phone', 'email', 'bank', 'bik', 'account', 'corr'];
+const REQUISITES = [
+    'label', 'full_name', 'inn', 'kpp', 'ogrn', 'okpo', 'okato',
+    'address', 'actual_address', 'phone', 'email',
+    'director_title', 'director', 'chief_accountant', 'bank_accounts',
+];
 
 before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-base-'));
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
-    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
+    for (const p of ['$server/$folder', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
+    copy('$server/$folder/$class/class.js');
     write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Админ' }`);
     write('BASE/$project/class.js', `export default { label: 'Рога', inn: '111' }`);
     write('BASE/filial/$project/class.js', `export default { label: 'Копыта', inn: '222' }`);
@@ -64,5 +69,18 @@ describe('организация', () => {
         assert.equal(root.DATA?.inn, '111');
         assert.equal(filial.DATA?.inn, '222');
         assert.equal(root.DATA?.label, 'Рога');
+        const labelField = (root.METADATA?.STATIC || []).find(f => f.id === 'label');
+        assert.equal(labelField?.required, true, 'поле label обязательное в METADATA.STATIC');
+        const accField = (root.METADATA?.STATIC || []).find(f => f.id === 'bank_accounts');
+        assert.equal(accField?.type, 'table', 'bank_accounts — таблица');
+        assert.deepEqual(accField?.fields?.map(f => f.id), ['name', 'bank', 'bik', 'account', 'corr', 'is_default']);
+    });
+
+    it('buildBasePassportClassJs не дублирует METADATA.STATIC и создаёт таблицу bank_accounts', async () => {
+        const { buildBasePassportClassJs } = await import('../sources/server/class/base-template.js');
+        const code = buildBasePassportClassJs({ id: 'OrgTest', label: 'ООО Тест', preset: 'standard' });
+        assert.ok(!code.includes('METADATA'), 'шаблон организации наследует METADATA.STATIC от $project');
+        assert.ok(code.includes('bank_accounts') && code.includes('is_default'), 'в паспорте есть таблица счетов bank_accounts');
+        assert.ok(code.includes('director_title'), 'в паспорте есть director_title');
     });
 });

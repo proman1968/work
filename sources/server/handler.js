@@ -153,6 +153,12 @@ export class $handler extends $class {
             data.group = this.DATA.group;
         if (this.DATA?.tag)
             data.tag = this.DATA.tag;
+        if (typeof this.DATA?.title === 'string' && this.DATA.title)
+            data.title = this.DATA.title;
+        if (typeof this.DATA?.description === 'string' && this.DATA.description)
+            data.description = this.DATA.description;
+        if (this.DATA?.hideHeader != null)
+            data.hideHeader = Boolean(this.DATA.hideHeader);
         if (this.DATA?.isModuleSelf != null)
             data.isModuleSelf = Boolean(this.DATA.isModuleSelf);
         return data;

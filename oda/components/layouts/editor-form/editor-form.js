@@ -5,8 +5,44 @@ import { CONTROLS, controlOf } from '/oda/components/structure/controls-map.js';
 /** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File). */
 export const EDITOR_FIELD_TYPES = ['String', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File'];
 
-const COMPACT_FIELD_RE = /^(time|date|doc_date|valid_from|until|num|number|doc_num|doc_number|order_number|in_num|doc_n|num_d|invoice_n|sum|amount|total|price|qty|count|nds|nds_rate|nds_sum|vat|vat_sum|inn|kpp|ogrn|okpo|bik|priority|order|turn|status|phone|tel|email|code|personnel_number|salary)$/i;
-const FULL_WIDTH_FIELD_RE = /^(comment|descript|description|base|reason|purpose|content|note|notes|address|legal_address|fact_address|details|requisites|rekvizity)$/i;
+const COMPACT_FIELD_RE = /^(time|date|doc_date|valid_from|until|num|number|doc_num|doc_number|order_number|in_num|doc_n|num_d|invoice_n|sum|amount|total|price|qty|count|nds|nds_rate|nds_sum|vat|vat_sum|inn|kpp|ogrn|okpo|okato|oktmo|bik|priority|order|turn|status|phone|tel|email|code|personnel_number|salary)$/i;
+const FULL_WIDTH_FIELD_RE = /^(comment|descript|description|base|reason|purpose|content|note|notes|address|legal_address|fact_address|actual_address|postal_address|details|requisites|rekvizity)$/i;
+
+const WORK_FIELD_TYPE_MAP = Object.freeze({
+    string: 'String',
+    text: 'Text',
+    number: 'Number',
+    money: 'Number',
+    integer: 'Number',
+    int: 'Number',
+    boolean: 'Boolean',
+    bool: 'Boolean',
+    date: 'Date',
+    datetime: 'DateTime',
+    timestamp: 'DateTime',
+    time: 'DateTime',
+    select: 'Select',
+    enum: 'Select',
+    radio: 'Radio',
+    table: 'Table',
+    array: 'Table',
+    link: 'Link',
+    ref: 'Link',
+    struct: 'Struct',
+    structure: 'Struct',
+    file: 'File',
+});
+
+function normalizeEditorType(f) {
+    if (f?.table === true)
+        return 'Table';
+    if (EDITOR_FIELD_TYPES.includes(f?.type))
+        return f.type;
+    const raw = String(f?.type || '').trim();
+    if (raw.startsWith('/'))
+        return 'Link';
+    return WORK_FIELD_TYPE_MAP[raw.toLowerCase()] || 'String';
+}
 
 /** Умная дефолтная ширина поля в 12-колоночной сетке (как в классическом ODANT). */
 export function defaultFieldSpan(field) {
@@ -37,7 +73,8 @@ function cleanField(f, seen) {
     if (!id || seen.has(id))
         return null;
     seen.add(id);
-    const type = EDITOR_FIELD_TYPES.includes(f.type) ? f.type : 'String';
+    const rawType = String(f.type || '').trim().toLowerCase();
+    const type = normalizeEditorType(f);
     const field = {
         id,
         label: String(f.label || id).trim(),
@@ -45,12 +82,19 @@ function cleanField(f, seen) {
         required: f.required === true,
         placeholder: String(f.placeholder || ''),
     };
+    if (rawType === 'money' || f.formatMoney === true)
+        field.formatMoney = true;
+    if (f.width !== undefined)
+        field.width = f.width;
     if (f.span || f.colSpan)
         field.span = defaultFieldSpan(f);
     if (f.disabled === true)
         field.disabled = true;
-    if (typeof f.catalog === 'string' && f.catalog.trim())
-        field.catalog = f.catalog.trim();
+    const cat = typeof f.catalog === 'string' && f.catalog.trim()
+        ? f.catalog.trim()
+        : (typeof (f.targetPath || f.target) === 'string' && (f.targetPath || f.target).trim() ? (f.targetPath || f.target).trim() : (typeof f.type === 'string' && f.type.startsWith('/') ? f.type : ''));
+    if (cat)
+        field.catalog = cat;
     if (f.analytic === true)
         field.analytic = true;
     const rawList = f.list !== undefined ? f.list : ((type !== 'Select' && type !== 'Radio') ? (f.items ?? f.options) : undefined);
@@ -60,9 +104,9 @@ function cleanField(f, seen) {
             field.allowOther = Boolean(f.allowOther);
     }
     if (type === 'Select' || type === 'Radio') {
-        const rawOpts = Array.isArray(f.options) ? f.options : (Array.isArray(f.items) ? f.items : (Array.isArray(f.list) ? f.list : []));
+        const rawOpts = Array.isArray(f.options) ? f.options : (Array.isArray(f.values) ? f.values : (Array.isArray(f.items) ? f.items : (Array.isArray(f.list) ? f.list : [])));
         field.options = rawOpts
-            .map(o => o && typeof o === 'object' ? o : { value: String(o ?? ''), label: String(o ?? '') })
+            .map(o => o && typeof o === 'object' ? { value: o.value ?? o.id ?? '', label: o.label ?? o.value ?? o.id ?? '', desc: o.desc || '' } : { value: String(o ?? ''), label: String(o ?? '') })
             .filter(o => o && String(o.value ?? '').trim() !== '')
             .map(o => ({
                 value: String(o.value).trim(),
@@ -86,9 +130,10 @@ function cleanField(f, seen) {
         const childSeen = new Set();
         field.children = rawChildren.map(c => cleanField(c, childSeen)).filter(Boolean);
     }
-    if (type === 'Table' && Array.isArray(f.columns)) {
+    const rawCols = type === 'Table' ? (Array.isArray(f.columns) ? f.columns : (Array.isArray(f.fields) ? f.fields : null)) : null;
+    if (rawCols) {
         const colSeen = new Set();
-        field.columns = f.columns.map(c => {
+        field.columns = rawCols.map(c => {
             const clean = cleanField(c, colSeen);
             if (!clean)
                 return null;

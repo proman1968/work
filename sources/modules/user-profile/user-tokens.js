@@ -21,40 +21,6 @@ ODA({ is: 'user-tokens',
             flex-direction: column;
             gap: 16px;
         }
-        .header {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-        .title-row {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-        .title-ico {
-            width: 40px;
-            height: 40px;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
-            color: var(--accent-color, #2563eb);
-            flex-shrink: 0;
-        }
-        h2 {
-            margin: 0;
-            font-size: 18px;
-            font-weight: 700;
-        }
-        .subtitle {
-            margin: 3px 0 0;
-            font-size: 13px;
-            opacity: 0.75;
-            line-height: 1.45;
-        }
         .card {
             border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.25)));
             border-radius: 12px;
@@ -297,18 +263,6 @@ ODA({ is: 'user-tokens',
     </style>
 
     <div class="page">
-        <div class="header">
-            <div class="title-row">
-                <div class="title-ico">
-                    <oda-icon icon="communication:vpn-key" icon-size="22"></oda-icon>
-                </div>
-                <div>
-                    <h2>Токены подключений</h2>
-                    <p class="subtitle">Персональные токены для расширения <b>WORK Chrome Bridge</b> и внешних ИИ-клиентов (MCP: OpenCode, Claude Code, Cursor).</p>
-                </div>
-            </div>
-        </div>
-
         <div ~if="!canManage" class="notice" error>
             Управление персональными токенами доступно только владельцу активной учётной записи.
         </div>

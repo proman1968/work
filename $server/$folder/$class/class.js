@@ -1,5 +1,9 @@
 export default{
-    METADATA: {},
+    METADATA: {
+        STATIC: [
+            { id: 'label', label: 'Название', type: 'string', required: true },
+        ],
+    },
     /**
      * Мета ролей: внешний вид. Поведение единственной встроенной роли
      * (BOSS) — в коде (sources/server/access/policy.js), данными

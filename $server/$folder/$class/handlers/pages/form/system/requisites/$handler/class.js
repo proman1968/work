@@ -1,5 +1,6 @@
 export default {
   label: 'Свойства',
+  description: 'Название, статические свойства и раскладка формы узла',
   icon: 'editor:mode-edit',
   order: 10,
   allowSave: true,
@@ -25,39 +26,6 @@ export default {
                 background: var(--content-background);
                 color: var(--content-color);
             }
-            .req-head {
-                @apply --horizontal;
-                align-items: center;
-                justify-content: space-between;
-                flex-wrap: wrap;
-                gap: 8px;
-                padding: 8px 14px;
-                border-bottom: 1px solid var(--subtle-border, var(--border-color));
-                background: var(--content-background);
-                flex-shrink: 0;
-            }
-            .req-status {
-                font-size: 12.5px;
-                color: var(--muted-color);
-            }
-            .design-btn {
-                display: inline-flex;
-                align-items: center;
-                gap: 5px;
-                padding: 4px 10px;
-                border: 1px solid var(--border-color);
-                border-radius: 6px;
-                background: var(--content-background);
-                color: var(--content-color);
-                font-size: 12px;
-                font-weight: 600;
-                cursor: pointer;
-            }
-            .design-btn.active {
-                background: var(--accent-soft);
-                border-color: var(--accent-color);
-                color: var(--accent-color);
-            }
             .req-scroll {
                 @apply --flex;
                 overflow: auto;
@@ -67,16 +35,6 @@ export default {
                 max-width: 980px;
             }
         </style>
-        <div class="req-head" ~if="schema">
-            <span style="font-weight:700;font-size:14px;">{{tabTitle}}</span>
-            <div class="horizontal" style="gap:8px;align-items:center;">
-                <span ~if="reqStatus" class="req-status">{{reqStatus}}</span>
-                <button type="button" class="design-btn" ~class="{ active: designMode }" title="Дизайн расположения и кастомизация полей формы" @tap="toggleDesignMode()">
-                    <oda-icon icon="icons:settings" icon-size="14"></oda-icon>
-                    <span>{{designMode ? 'Готово' : 'Поля'}}</span>
-                </button>
-            </div>
-        </div>
         <div class="req-scroll" ~if="schema && editing">
             <oda-editor-form hide-title ::design-mode="designMode" :layout-key="layoutKey"
                 :metadata="schema" :data="editing"
@@ -115,16 +73,35 @@ export default {
     showSettings() {
       this.toggleDesignMode();
     },
+    get headerStatus() {
+      return this.reqStatus || '';
+    },
+    get headerActions() {
+      if (!this.schema) return [];
+      return [{
+        id: 'design',
+        icon: 'icons:settings',
+        label: this.designMode ? 'Готово' : 'Поля',
+        title: 'Дизайн расположения и кастомизация полей формы',
+        active: Boolean(this.designMode),
+        onClick: () => this.toggleDesignMode(),
+      }];
+    },
     toggleDesignMode() {
       this.designMode = !this.designMode;
+      this.$subviewHost?.refreshHeader?.();
     },
     _notifyForm() {
       this.$form?.syncFromView?.(this);
+      this.$subviewHost?.refreshHeader?.();
     },
     async attached() {
-      if (this.$item) await this._syncRequisites(this.$item);
+      if (this.$item && this._syncedFor !== this.$item)
+        await this._syncRequisites(this.$item);
     },
     async _syncRequisites(item) {
+      this._syncedFor = item;
+      const seq = (this._syncSeq = (this._syncSeq || 0) + 1);
       this.reqStatus = '';
       this.schema = null;
       this.editing = null;
@@ -132,17 +109,24 @@ export default {
       this._notifyForm();
       try {
         const md = await item.metadata;
+        if (seq !== this._syncSeq) return;
         const raw = md?.STATIC?.length ? md.STATIC : md?.FIELDS;
         const list = Array.isArray(raw) ? raw : Array.isArray(raw?.fields) ? raw.fields : [];
         if (!list.length) return;
         const body = await item.body;
+        if (seq !== this._syncSeq) return;
+        const ed = body && typeof body === 'object' ? body : {};
+        if (list.some(f => f?.id === 'label') && !String(ed.label || '').trim()) {
+          ed.label = item.DATA?.label || item.label || item.id || '';
+        }
         this.schema = {
           path: item.path || '',
           title: item.label || item.id || '',
           FIELDS: list,
           LAYOUT: md?.STATIC_LAYOUT || md?.LAYOUT || null,
         };
-        this.editing = body && typeof body === 'object' ? body : {};
+        this.editing = ed;
+        this._notifyForm();
       } catch {
         this.schema = null;
         this.editing = null;
@@ -155,11 +139,21 @@ export default {
     },
     async save() {
       if (!this.$item?.save || !this.editing) return;
+      const missing = (this.schema?.FIELDS || []).filter(f => f?.required && !String(this.editing[f.id] ?? '').trim());
+      if (missing.length) {
+        this.reqStatus = `Заполните обязательное поле: ${missing.map(f => f.label || f.id).join(', ')}`;
+        this._notifyForm();
+        throw new Error(this.reqStatus);
+      }
       this.reqStatus = 'Сохранение…';
+      this._notifyForm();
       try {
         await this.$item.save(this.editing);
+        if (this.$item.DATA && typeof this.editing.label === 'string' && this.editing.label.trim())
+          this.$item.DATA.label = this.editing.label.trim();
         this._dirty = false;
         this.reqStatus = 'Сохранено';
+        this.$item.fire?.('changed');
         this._notifyForm();
       } catch (e) {
         this.reqStatus = String(e?.message || e);

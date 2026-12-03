@@ -1,5 +1,6 @@
 export default {
   label: 'Движок и настройка',
+  description: 'Параметры локального инференс-рантайма (Python venv, GPU, порты и кэш)',
   icon: 'icons:settings',
   order: 8,
   allowSave: true,

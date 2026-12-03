@@ -1,6 +1,8 @@
 export default {
   label: 'Настройки',
-  icon: 'icons:tune',
+  title: 'Личные настройки',
+  description: 'Индивидуальные параметры интерфейса и работы ИИ-ассистента',
+  icon: 'image:tune',
   order: 16,
   async allowUse($context, params) {
     if (!$context?.id || $context?.DATA?.usersContainer)
@@ -35,32 +37,6 @@ export default {
           display: flex;
           flex-direction: column;
           gap: 16px;
-        }
-        .header {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-        }
-        .title-ico {
-          width: 40px;
-          height: 40px;
-          border-radius: 10px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
-          color: var(--accent-color, #2563eb);
-          flex-shrink: 0;
-        }
-        h2 {
-          margin: 0;
-          font-size: 18px;
-          font-weight: 700;
-        }
-        .subtitle {
-          margin: 3px 0 0;
-          font-size: 13px;
-          opacity: 0.75;
         }
         .card {
           border: 1px solid var(--subtle-border, var(--border-color, rgba(128, 128, 128, 0.25)));
@@ -128,16 +104,6 @@ export default {
       </style>
 
       <div class="page">
-        <div class="header">
-          <div class="title-ico">
-            <oda-icon icon="icons:tune" icon-size="22"></oda-icon>
-          </div>
-          <div>
-            <h2>Личные настройки</h2>
-            <p class="subtitle">{{targetTitle}} · Индивидуальные параметры интерфейса и работы ИИ-ассистента.</p>
-          </div>
-        </div>
-
         <div class="card">
           <div class="card-title">Искусственный интеллект</div>
           <div class="field">
@@ -178,6 +144,9 @@ export default {
     settingChatSound: true,
     statusText: '',
     statusError: false,
+    get headerDescription() {
+      return `${this.targetTitle} · Индивидуальные параметры интерфейса и работы ИИ-ассистента.`;
+    },
     get targetUid() {
       return this.$item?.id || WORK?.uid || '';
     },

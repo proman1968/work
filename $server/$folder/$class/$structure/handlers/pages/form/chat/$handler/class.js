@@ -904,10 +904,23 @@ ODA({
   },
   async _runWithCabinetFallback(fn) {
     const primary = this.$pdp?.$item || this.$item;
-    return {
-      target: primary,
-      result: await fn(primary)
-    };
+    try {
+      return {
+        target: primary,
+        result: await fn(primary)
+      };
+    }
+    catch (err) {
+      if (this.feedMode !== 'dialog' || primary?.DATA?.isUser || !this._isAccessError(err))
+        throw err;
+      const cab = await this._ownCabinet();
+      if (!cab)
+        throw err;
+      return {
+        target: cab,
+        result: await fn(cab)
+      };
+    }
   },
   $item: {
     $def: null,

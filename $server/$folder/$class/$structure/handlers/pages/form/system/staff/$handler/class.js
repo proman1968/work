@@ -1154,6 +1154,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-role-node')) {
 // ---------------------------------------------------------------------------
 export default {
   label: 'Пользователи',
+  description: 'Владельцы (BOSS), рабочие места подразделений и матрица прав доступа',
   icon: 'icons:supervisor-account',
   order: 20,
   component: {

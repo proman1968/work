@@ -1,5 +1,6 @@
 export default {
     label: 'MCP и инструменты',
+    description: 'Параметры подключения MCP-коннектора, используемые секреты и список инструментов',
     icon: 'carbon:plug',
     order: 5,
     tag: 'work-mcp-connector',
@@ -13,10 +14,6 @@ export default {
                     font-family: var(--font-family, system-ui, -apple-system, sans-serif);
                     color: var(--content-color, #1f2937);
                 }
-                .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-                .title { display: flex; align-items: center; gap: 10px; }
-                h2 { margin: 0; font-size: 18px; font-weight: 700; }
-                .sub { font-size: 13px; opacity: 0.75; margin-top: 2px; }
                 .card {
                     border: 1px solid var(--border-color, rgba(128,128,128,0.22));
                     border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
@@ -32,31 +29,11 @@ export default {
                     background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
                     color: var(--accent-color, #2563eb);
                 }
-                .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
-                .btn {
-                    border: 1px solid var(--border-color, rgba(128,128,128,0.3));
-                    background: var(--content-background, transparent); color: inherit;
-                    padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer;
-                }
-                .btn-primary { background: var(--accent-color, #2563eb); color: #fff; border-color: transparent; }
                 .notice { padding: 10px 14px; border-radius: 10px; font-size: 13px; background: rgba(16,185,129,0.12); color: #047857; }
                 .notice[error] { background: rgba(239,68,68,0.12); color: #b91c1c; }
                 .tool { padding: 8px 10px; border-radius: 8px; background: rgba(128,128,128,0.06); display: flex; flex-direction: column; gap: 3px; }
                 .tool-desc { font-size: 12px; opacity: 0.8; }
             </style>
-
-            <div class="head">
-                <div class="title">
-                    <oda-icon icon="carbon:plug" icon-size="24"></oda-icon>
-                    <div>
-                        <h2>{{$item?.label || $item?.id || 'MCP-коннектор'}}</h2>
-                        <div class="sub">{{description || $item?.path}}</div>
-                    </div>
-                </div>
-                <div class="btn-row">
-                    <button class="btn btn-primary" :disabled="busy" @tap="inspect">{{busy ? 'Проверка...' : '🔍 Проверить tools/list'}}</button>
-                </div>
-            </div>
 
             <div ~if="noticeText" class="notice" :error="noticeError">{{noticeText}}</div>
 
@@ -94,6 +71,22 @@ export default {
         }],
         attached() {
             this.loadCfg();
+        },
+        get headerTitle() {
+            return this.$item?.label || this.$item?.id || 'MCP-коннектор';
+        },
+        get headerDescription() {
+            return this.description || this.$item?.path || 'Параметры подключения MCP-коннектора и список инструментов';
+        },
+        get headerActions() {
+            return [{
+                id: 'inspect',
+                icon: 'icons:search',
+                label: this.busy ? 'Проверка…' : 'Проверить tools/list',
+                primary: true,
+                disabled: Boolean(this.busy),
+                onClick: () => this.inspect(),
+            }];
         },
         get transportLine() {
             const c = this.mcpCfg || {};

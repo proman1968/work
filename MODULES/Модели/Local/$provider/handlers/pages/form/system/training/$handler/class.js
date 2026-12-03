@@ -1,5 +1,6 @@
 export default {
     label: 'Дообучение',
+    description: 'Сборка обучающих наборов из проектов и дообучение локальных моделей LoRA',
     icon: 'carbon:education',
     order: 10,
     tag: 'system-tab-ai-local-training',

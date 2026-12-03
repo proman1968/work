@@ -219,6 +219,15 @@ export class $class extends $folder {
             get mainTreeChildren() {
                 return this.DATA?.mainTreeChildren;
             },
+            get isStructure() {
+                return this.DATA?.isStructure;
+            },
+            get isProject() {
+                return this.DATA?.isProject;
+            },
+            get isDepartment() {
+                return this.DATA?.isDepartment;
+            },
             get objectCount() {
                 return this.DATA?.objectCount;
             },

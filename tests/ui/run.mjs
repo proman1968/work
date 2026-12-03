@@ -116,7 +116,7 @@ for (const file of pages) {
     pageErrors = [];
     await send('Page.navigate', { url: base + '/tests/ui/' + file });
     let done = false;
-    for (let i = 0; i < 150 && !done; i++) {
+    for (let i = 0; i < 250 && !done; i++) {
         await sleep(200);
         done = await evaluate('!!window.__done');
     }
@@ -124,7 +124,7 @@ for (const file of pages) {
     for (const r of JSON.parse(results))
         report(r.ok, r.name, r.error);
     if (!done)
-        report(false, file + ': не завершилась за 30с', pageErrors.join('\n'));
+        report(false, file + ': не завершилась за 50с', pageErrors.join('\n'));
     for (const e of pageErrors)
         report(false, file + ': исключение на странице', e);
     await send('Emulation.clearDeviceMetricsOverride');

@@ -1,5 +1,6 @@
 export default {
   label: 'Пользователи',
+  description: 'Учётные записи пользователей системы, статусы активности и быстрый вход в профиль',
   icon: 'social:people',
   order: 15,
   default: true,

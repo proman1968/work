@@ -18,7 +18,7 @@
 <body>
 <h1>Счёт на оплату № {{doc.number}}</h1>
 <div class="sub">от {{doc.date}}</div>
-<p><b>Поставщик:</b> {{org.name}}, ИНН {{org.inn}}, КПП {{org.kpp}}, {{org.address}}<br>
+<p><b>Поставщик:</b> {{coalesce(org.full_name, org.name)}}, ИНН {{org.inn}}, КПП {{org.kpp}}, {{coalesce(org.actual_address, org.address)}}<br>
 <b>Банк:</b> {{org.bank}}, БИК {{org.bik}}, р/с {{org.account}}, к/с {{org.corr}}<br>
 <b>Покупатель:</b> {{client}}</p>
 <table>
@@ -36,5 +36,9 @@
 <div class="total">НДС {{n(norm('Ставка НДС') * 100, 0)}}%: {{money(vat)}} ₽</div>
 <div class="total">Всего к оплате: {{money(net + vat)}} ₽</div>
 <p>{{words(net + vat)}}</p>
+<div style="margin-top:24px;display:flex;gap:48px;">
+    <div style="border-top:1px solid #000;min-width:180px;padding-top:4px;font-size:11px;">{{coalesce(org.director_title, 'Руководитель')}} {{org.director}}</div>
+    <div style="border-top:1px solid #000;min-width:180px;padding-top:4px;font-size:11px;">Главный бухгалтер {{org.chief_accountant}}</div>
+</div>
 </body>
 </html>

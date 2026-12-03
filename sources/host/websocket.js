@@ -17,7 +17,17 @@ export function sameOrigin(req) {
     if (!origin)
         return true;
     try {
-        return new URL(origin).host === String(req?.headers?.host || '').trim();
+        const strip = s => String(s || '').trim().toLowerCase().replace(/:(?:80|443)$/, '');
+        const oHost = strip(new URL(origin).host);
+        const hHost = strip(req?.headers?.host || req?.headers?.[':authority'] || '');
+        if (hHost && oHost === hHost)
+            return true;
+        const fwd = strip(String(req?.headers?.['x-forwarded-host'] || '').split(',')[0]);
+        const addr = String(req?.socket?.remoteAddress || req?.connection?.remoteAddress || '').trim();
+        const isLoop = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+        if (fwd && (isLoop || req?.headers?.['x-forwarded-proto']) && oHost === fwd)
+            return true;
+        return false;
     }
     catch {
         return false;

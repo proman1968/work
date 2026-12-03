@@ -57,12 +57,16 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(folderOnServer, 'у $class/$server включён верхнеуровневый form/folder («Файлы»)');
             assert.equal(folderOnServer.default, false, 'у $class/$server у form/folder стоит default: false');
 
-            // 2. form/folder собирает компонент дерева с чекбоксом «Показать системные» (для BOSS)
+            // 2. form/folder использует общий FOLDER_BROWSER_COMPONENT (дерево с чекбоксом «Показать системные» для BOSS)
             const rawFolderHandler = await WORK.get_item('/~/handlers/pages/form/folder');
             const folderHandler = Array.isArray(rawFolderHandler) ? rawFolderHandler.at(-1) : rawFolderHandler;
             const mergedFolderCode = await folderHandler.load();
-            assert.ok(mergedFolderCode.includes('<item-tree'), 'form/folder содержит <item-tree>');
-            assert.ok(mergedFolderCode.includes('Показать системные'), 'form/folder содержит чекбокс «Показать системные» для BOSS');
+            assert.ok(mergedFolderCode.includes('FOLDER_BROWSER_COMPONENT'), 'form/folder использует FOLDER_BROWSER_COMPONENT');
+            const fbRaw = await WORK.get_item('/~/lib/folder-browser/folder-browser.js');
+            const fbFile = Array.isArray(fbRaw) ? fbRaw.at(-1) : fbRaw;
+            const fbCode = await fbFile.load();
+            assert.ok(fbCode.includes('<item-tree'), 'work-folder-browser содержит <item-tree>');
+            assert.ok(fbCode.includes('Показать системные'), 'work-folder-browser содержит чекбокс «Показать системные» для BOSS');
 
             // 3. $project: system/requisites наследует компонент от $class и меняет label на «Реквизиты»
             const org = await WORK.get_item('/PROJECTS/Маслоторг');

@@ -22,13 +22,22 @@ function isModulesContainer(it) {
     return it.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p);
 }
 
+function parseMainTreeChildren(raw) {
+    if (Array.isArray(raw))
+        return raw.map(s => String(s || '').trim()).filter(Boolean);
+    if (typeof raw === 'string')
+        return raw.trim().split(/\s+/).filter(Boolean);
+    return null;
+}
+
 function isMainTreeLeaf(it) {
     if (!it || it.type === '$server')
         return false;
     if (isRootSectionNode(it))
         return false;
-    if (Array.isArray(it.DATA?.mainTreeChildren))
-        return it.DATA.mainTreeChildren.length === 0;
+    const mtc = parseMainTreeChildren(it.DATA?.mainTreeChildren);
+    if (mtc)
+        return mtc.length === 0;
     if (MAIN_TREE_LEAF_TYPES.has(it.type))
         return true;
     if (it.type === '$node' && it.id !== 'NODES')
@@ -41,8 +50,9 @@ function filterMainTreeItems(items, parent) {
         return items || [];
     if (parent.type === '$server')
         return items;
-    if (Array.isArray(parent.DATA?.mainTreeChildren)) {
-        const allow = new Set(parent.DATA.mainTreeChildren);
+    const mtc = parseMainTreeChildren(parent.DATA?.mainTreeChildren);
+    if (mtc) {
+        const allow = new Set(mtc);
         return items.filter(f => f && allow.has(f.type));
     }
     if (isModulesContainer(parent))
@@ -53,8 +63,8 @@ function filterMainTreeItems(items, parent) {
         return items.filter(f => f && !f.DATA?.objects);
     if (isMainTreeLeaf(parent))
         return [];
-    if (parent.type === '$project' || parent.type === '$structure' || parent.DATA?.isProject || parent.DATA?.isDepartment)
-        return items.filter(f => f && (f.type === '$structure' || f.type === '$project' || f.DATA?.isDepartment || f.DATA?.isProject));
+    if (parent.type === '$project' || parent.type === '$structure' || parent.DATA?.isStructure || parent.DATA?.isProject || parent.DATA?.isDepartment)
+        return items.filter(f => f && (f.type === '$structure' || f.type === '$project' || f.DATA?.isStructure || f.DATA?.isDepartment || f.DATA?.isProject));
     if (parent.type === '$provider')
         return items.filter(f => f?.type === '$ai');
     return items.filter(f => f && !f.DATA?.objects);

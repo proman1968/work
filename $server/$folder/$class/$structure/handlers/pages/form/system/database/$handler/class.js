@@ -1,5 +1,6 @@
 export default {
   label: 'База данных',
+  description: 'Просмотр SQLite-таблиц, схемы и данных базы текущего узла',
   icon: 'carbon:data-base',
   order: 80,
   group: 'infra',

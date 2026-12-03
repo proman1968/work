@@ -293,6 +293,93 @@ await test('work-form + work-subview-container: переключение с др
 
     wf.remove();
 });
+
+await test('work-subview-container: единый заголовок суб-формы из метаданных + таблица bank_accounts и label в requisites', async () => {
+    await ODA.waitReg('work-subview-container');
+    const tA = {
+        id: 'settings',
+        label: 'Настройки',
+        title: 'Личные настройки',
+        description: 'Параметры интерфейса и ИИ-ассистента',
+        icon: 'image:tune',
+        type: '$handler',
+        order: 1,
+        DATA: { label: 'Настройки', title: 'Личные настройки', description: 'Параметры интерфейса и ИИ-ассистента', icon: 'image:tune', order: 1 },
+        async importView() { return { is: 'test-subview-alpha' }; },
+    };
+    const reqDef = (await import('/$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js')).default;
+    const reqMod = reqDef.component;
+    if (!customElements.get('test-req-view')) {
+        ODA(Object.defineProperties({ is: 'test-req-view' }, Object.getOwnPropertyDescriptors(reqMod)));
+    }
+    await ODA.waitReg('test-req-view');
+    const tReq = {
+        id: 'requisites',
+        label: 'Реквизиты',
+        description: 'Реквизиты и расчётные счета организации',
+        icon: 'editor:mode-edit',
+        type: '$handler',
+        order: 2,
+        DATA: { label: 'Реквизиты', description: 'Реквизиты и расчётные счета организации', icon: 'editor:mode-edit', order: 2 },
+        async importView() { return { is: 'test-req-view' }; },
+    };
+    const item = {
+        id: 'TestOrg',
+        label: 'ООО «Тест»',
+        path: '/PROJECTS/TestOrg',
+        type: '$project',
+        get metadata() {
+            return Promise.resolve({
+                STATIC: [
+                    { id: 'label', label: 'Название', type: 'string', required: true },
+                    { id: 'inn', label: 'ИНН', type: 'string' },
+                    {
+                        id: 'bank_accounts',
+                        label: 'Расчётные счета',
+                        type: 'table',
+                        fields: [
+                            { id: 'name', label: 'Назначение', type: 'string' },
+                            { id: 'bank', label: 'Банк', type: 'string', required: true },
+                            { id: 'bik', label: 'БИК', type: 'string', required: true },
+                            { id: 'account', label: 'Р/с', type: 'string', required: true },
+                            { id: 'is_default', label: 'Основной', type: 'boolean' },
+                        ],
+                    },
+                ],
+            });
+        },
+        get body() {
+            return Promise.resolve({ inn: '7701000000', bank_accounts: [{ name: 'Основной', bank: 'Банк А', bik: '044525000', account: '40702810000000000001', is_default: true }] });
+        },
+    };
+    const el = ODA.createComponent('work-subview-container', {
+        $item: item,
+        $context: item,
+        $handler: { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system', DATA: { items: [tA, tReq] }, items: [tA, tReq] },
+        layout: 'sidebar',
+    });
+    el.style.cssText = 'width:960px;height:600px;';
+    document.body.appendChild(el);
+    await tick(250);
+
+    eq(el.$('.sub-header-title')?.textContent?.trim(), 'Личные настройки', 'единый заголовок отображает title активной вкладки');
+    eq(el.$('.sub-header-desc')?.textContent?.trim(), 'Параметры интерфейса и ИИ-ассистента', 'единый заголовок отображает description');
+
+    await el.selectTab('requisites');
+    await tick(300);
+    eq(el.$('.sub-header-title')?.textContent?.trim(), 'Реквизиты', 'заголовок обновился при переключении вкладки');
+    assert([...el.$$('.sub-header-btn')].some(b => b.textContent.includes('Поля')), 'кнопка Поля вынесена в единый sub-header');
+
+    const reqView = el.activeControl;
+    assert(!reqView.$('.req-head'), 'в самой суб-форме requisites больше нет дублирующей шапки');
+    eq(reqView.editing?.label, 'ООО «Тест»', 'обязательное поле label предзаполнено названием узла');
+    const ef = reqView.$('oda-editor-form');
+    const bankField = [...(ef?.$$('oda-editor-form-field') || [])].find(f => f.field?.id === 'bank_accounts');
+    assert(bankField?.$('oda-table-input'), 'поле bank_accounts рендерится как oda-table-input');
+    eq(bankField.$('oda-table-input').tableColumns?.length, 5, 'в таблице bank_accounts 5 колонок');
+
+    el.remove();
+});
 window.__done = true;
 </script>
 </body>

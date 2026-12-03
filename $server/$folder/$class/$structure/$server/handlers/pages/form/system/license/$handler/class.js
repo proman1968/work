@@ -1,5 +1,7 @@
 export default {
   label: 'Лицензия',
+  title: 'Лицензирование ODANT-WORK',
+  description: 'Привязка токена владельца, активные рабочие места и статус агентской ИИ-системы',
   icon: 'carbon:certificate',
   order: 85,
   group: 'infra',
@@ -237,18 +239,9 @@ export default {
         <div class="container">
             <div class="card">
                 <div class="card-head">
-                    <div class="card-title">
-                        <oda-icon icon="carbon:certificate" :icon-size="22"></oda-icon>
-                        <span>Лицензирование ODANT-WORK</span>
-                        <span class="badge" :class="status?.baseLicensed ? '' : 'warn'">
-                            {{status?.baseLicensed ? 'Лицензия активна · ИИ-агенты включены' : 'Базовая лицензия не установлена'}}
-                        </span>
-                    </div>
-                    <div class="head-actions">
-                        <button type="button" class="btn-portal" @tap="openPortal">
-                            <span>Личный кабинет ({{portalHost}}) ↗</span>
-                        </button>
-                    </div>
+                    <span class="badge" :class="status?.baseLicensed ? '' : 'warn'">
+                        {{status?.baseLicensed ? 'Лицензия активна · ИИ-агенты включены' : 'Базовая лицензия не установлена'}}
+                    </span>
                 </div>
 
                 <div class="alert-box" ~if="!status?.baseLicensed">
@@ -371,6 +364,14 @@ export default {
     },
     get portalHost() {
       return String(this.portalUrl || 'https://work.odant.org').replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    },
+    get headerActions() {
+      return [{
+        id: 'portal',
+        icon: 'icons:open-in-new',
+        label: `Личный кабинет (${this.portalHost})`,
+        onClick: () => this.openPortal(),
+      }];
     },
     openPortal() {
       window.open(this.portalCabinetUrl, '_blank', 'noopener');

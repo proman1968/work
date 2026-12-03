@@ -11,6 +11,7 @@ export default {
         sql_insert_row: 'admin',
         sql_delete_row: 'admin',
         delete_log_entry: 'write',
+        ai_layers: 'read',
         skills_catalog: 'read',
         skill_install: 'write',
         skill_remove: 'write',
@@ -72,6 +73,20 @@ export default {
         const path = await import('node:path');
         const { ensureMailboxFolders } = await import(pathToFileURL(path.join(process.cwd(), '$server/$folder/lib/email/settings.js')).href);
         await ensureMailboxFolders(this, mailboxes);
+    },
+
+    /** Слои папки ai/ текущего узла по цепочке ~ (от базового слоя к локальному). */
+    async ai_layers(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const path = await import('node:path');
+        const res = await import(pathToFileURL(path.join(process.cwd(), 'sources/modules/agent/resources.js')).href);
+        const layers = await res.aiLayers(this);
+        const ownMetaPath = (this.meta_folder?.path || '') + '/ai';
+        return layers.map(l => ({
+            path: l.dir?.path || '',
+            scope: l.scope || '/',
+            isOwn: Boolean(ownMetaPath && l.dir?.path === ownMetaPath),
+        })).filter(l => l.path);
     },
 
     /** Каталог навыков ИИ (ai/skills/) текущего слоя и хост-системы. */
