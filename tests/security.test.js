@@ -820,6 +820,22 @@ describe('USERS ($user контейнер) и MODULES (rootBossOnly) для не
         assert.equal(dmSend.status, 200, dmSend.text);
         const dmMsg = JSON.parse(dmSend.text);
         assert.equal(dmMsg.content, 'Прошу назначить меня в отдел');
+        const dmEdit = await req(`/USERS/${ADMIN}?chat_edit`, {
+            cookie: unassigned,
+            json: { threadId: dmMsg.threadId, messageId: dmMsg.id, message: 'Прошу назначить меня в отдел (ред.)' },
+        });
+        assert.equal(dmEdit.status, 200, dmEdit.text);
+        assert.equal(JSON.parse(dmEdit.text)?.message?.content, 'Прошу назначить меня в отдел (ред.)');
+        const dmEditOther = await req(`/USERS/${ADMIN}?chat_edit`, {
+            cookie: boss,
+            json: { threadId: dmMsg.threadId, messageId: dmMsg.id, message: 'Взлом' },
+        });
+        assert.equal(dmEditOther.status, 400);
+        const dmDel = await req(`/USERS/${ADMIN}?chat_delete`, {
+            cookie: unassigned,
+            json: { threadId: dmMsg.threadId, messageId: dmMsg.id },
+        });
+        assert.equal(dmDel.status, 200, dmDel.text);
         const dmForbidden = await req(`/USERS/${OTHER_USER}?chat_send`, {
             cookie: unassigned,
             json: { kind: 'dm', peerId: OTHER_USER, message: 'Спам' },

@@ -563,17 +563,19 @@ await test('Проводник: порядок вкладок [контекст,
     const ci = document.createElement('chat-item');
     WORK.uid = 'u1';
     ci.senderId = 'u1';
-    ci.log = { ext: 'msg', content: 'исходящее' };
-    eq(ci.cardLayoutStyle.marginLeft, '0px', 'исходящее сообщение — слева (marginLeft=0px)');
-    eq(ci.cardLayoutStyle.marginRight, 'auto', 'исходящее сообщение — слева (marginRight=auto)');
+    ci.log = { ext: 'msg', content: 'исходящее', chatMessage: { id: 1, sender: 'u1', content: 'исходящее', created: Date.now() } };
+    eq(ci.isBubble, true, 'обычное сообщение отображается пузырём без файловой шапки');
+    eq(ci.cardLayoutStyle.marginLeft, 'auto', 'исходящее сообщение — справа (marginLeft=auto)');
+    eq(ci.cardLayoutStyle.marginRight, '0px', 'исходящее сообщение — справа (marginRight=0px)');
 
     ci.senderId = 'u2';
-    ci.log = { ext: 'msg', content: 'входящее' };
-    eq(ci.cardLayoutStyle.marginLeft, 'auto', 'входящее сообщение — справа (marginLeft=auto)');
-    eq(ci.cardLayoutStyle.marginRight, '0px', 'входящее сообщение — справа (marginRight=0px)');
+    ci.log = { ext: 'msg', content: 'входящее', chatMessage: { id: 2, sender: 'u2', content: 'входящее', created: Date.now() } };
+    eq(ci.cardLayoutStyle.marginLeft, '0px', 'входящее сообщение — слева (marginLeft=0px)');
+    eq(ci.cardLayoutStyle.marginRight, 'auto', 'входящее сообщение — слева (marginRight=auto)');
 
     ci.senderId = 'u1';
     ci.log = { ext: 'task', path: '/ORG/1.u1.task' };
+    eq(ci.isBubble, false, 'задача .task остаётся карточкой');
     eq(ci.cardLayoutStyle.marginLeft, 'auto', 'карточка таска — по центру (marginLeft=auto)');
     eq(ci.cardLayoutStyle.marginRight, 'auto', 'карточка таска — по центру (marginRight=auto)');
 

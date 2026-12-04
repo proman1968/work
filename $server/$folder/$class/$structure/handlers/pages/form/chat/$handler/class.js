@@ -457,6 +457,37 @@ ODA({
                 overflow: visible;
                 padding-bottom: var(--safe-bottom, 0px);
             }
+            .composer-banner {
+                align-items: center;
+                gap: 8px;
+                padding: 6px 12px;
+                background: color-mix(in oklch, var(--accent-color, #4f46e5) 8%, var(--content-background, #fff));
+                border-bottom: 1px solid color-mix(in oklch, var(--accent-color, #4f46e5) 22%, transparent);
+                font-size: 12.5px;
+            }
+            .composer-banner .banner-icon {
+                color: var(--accent-color, #4f46e5);
+                flex-shrink: 0;
+            }
+            .composer-banner .banner-body {
+                min-width: 0;
+                border-left: 2.5px solid var(--accent-color, #4f46e5);
+                padding-left: 8px;
+            }
+            .composer-banner .banner-title {
+                font-weight: 700;
+                color: var(--accent-color, #4f46e5);
+                font-size: 12px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .composer-banner .banner-text {
+                opacity: .78;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
             @media (max-width: 768px) {
                 .feed-top-bar {
                     padding: 4px 8px;
@@ -499,18 +530,26 @@ ODA({
             }
         </style>
         <div class="back"></div>
-        <chat-ribbon id="ribbon" :$item @chat-item-expanded="onCardExpanded($event)"></chat-ribbon>
+        <chat-ribbon id="ribbon" :$item
+            @chat-item-expanded="onCardExpanded($event)"
+            @chat-reply="onMessageReply($event)"
+            @chat-edit="onMessageEdit($event)"
+            @chat-delete="onMessageDelete($event)"
+            @chat-scroll-to-message="onScrollToMessage($event)"
+            @chat-retry-send="onRetrySend($event)"
+            @chat-dismiss-send="onDismissSend($event)"></chat-ribbon>
         <div class="mover" vertical hidden>
             <oda-button :hidden="$('#ribbon').scrollTop < 0" content shadow icon="icons:chevron-right:270" @tap="$('#ribbon').scrollTop = -($('#ribbon').scrollHeight)"></oda-button>
             <oda-button :hidden="$('#ribbon').scrollTop > 0" content shadow icon="icons:chevron-right:90"  @tap="$('#ribbon').scrollTop = 0"></oda-button>
         </div>
         <div vertical shadow content :hidden="hasExpandedCard" class="chat-composer">
-            <div ~if="replyTarget" horizontal accent-invert style="padding: 4px;">
-                <div horizontal flex style="overflow: auto; align-self: center;"></div>
-                <oda-button icon="icons:close" @tap="clear" style="padding: 0"></oda-button>
-            </div>
-            <div ~if="replyTarget" light vertical style="overflow-y: auto;" disabled>
-                <chat-item reply :$file="replyTarget"></chat-item>
+            <div class="composer-banner" ~if="replyTarget || editingTarget" horizontal>
+                <oda-icon :icon="editingTarget ? 'icons:edit' : 'icons:reply'" :icon-size="16" class="banner-icon"></oda-icon>
+                <div class="banner-body" flex vertical>
+                    <div class="banner-title">{{editingTarget ? 'Редактирование сообщения' : ('Ответ для ' + (replyTarget.senderLabel || 'собеседника'))}}</div>
+                    <div class="banner-text">{{editingTarget ? editingTarget.content : replyTarget.previewText}}</div>
+                </div>
+                <oda-button icon="icons:close" :icon-size="16" @tap="cancelComposerMode" title="Отменить"></oda-button>
             </div>
             <microchat-voice ~if="voiceOn"></microchat-voice>
             <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
@@ -545,6 +584,8 @@ ODA({
     return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id !== WORK.uid);
   },
   get placeholder() {
+    if (this.editingTarget)
+      return 'Редактировать сообщение ...';
     if (this.isForeignPrivate) {
       const lbl = this.$pdp.$item?.DATA?.label || this.$pdp.$item?.label || 'пользователя';
       return 'Сообщение для ' + lbl + ' ...';
@@ -627,9 +668,95 @@ ODA({
     this.value = '';
     this.files = [];
     this.$pdp.replyTarget = null;
+    this.editingTarget = null;
     this.$pdp.files = [];
     this.$('#ribbon').lastIdxHistory = -1;
     this.focusInput();
+  },
+  editingTarget: null,
+  cancelComposerMode() {
+    const wasEdit = Boolean(this.editingTarget);
+    this.editingTarget = null;
+    this.$pdp.replyTarget = null;
+    if (wasEdit)
+      this.value = '';
+    this.focusInput();
+  },
+  onMessageReply(e) {
+    const d = e?.detail;
+    const cm = d?.message;
+    if (!cm?.id) return;
+    this.editingTarget = null;
+    const previewText = String(d.content || '').trim() || (d.attachments?.length ? `Вложение (${d.attachments.length})` : 'Сообщение');
+    this.$pdp.replyTarget = {
+      id: Number(cm.id),
+      sender: cm.sender || d.senderId || '',
+      senderLabel: d.senderLabel || cm.sender || 'Собеседник',
+      kind: cm.kind || 'text',
+      content: previewText,
+      previewText,
+      attachmentsCount: Array.isArray(d.attachments) ? d.attachments.length : (cm.attachments?.length || 0),
+    };
+    this.focusInput();
+  },
+  onMessageEdit(e) {
+    const d = e?.detail;
+    const cm = d?.message;
+    if (!cm?.id) return;
+    this.$pdp.replyTarget = null;
+    this.editingTarget = {
+      id: Number(cm.id),
+      threadId: cm.threadId || this.$('#ribbon')?._threadId || '',
+      content: String(d.content ?? cm.content ?? ''),
+    };
+    this.value = this.editingTarget.content;
+    this.focusInput();
+  },
+  async onMessageDelete(e) {
+    const d = e?.detail;
+    const cm = d?.message;
+    const threadId = cm?.threadId || this.$('#ribbon')?._threadId || '';
+    const ribbon = this.$('#ribbon');
+    if (!cm?.id) return;
+    if (cm.meta?.pending || cm.meta?.sendError) {
+      ribbon?.removeOptimisticByNonce?.(cm.meta?.clientNonce);
+      return;
+    }
+    if (!threadId || !this.$item?.fetch) return;
+    if (typeof WORK?.showConfirm === 'function') {
+      try {
+        await WORK.showConfirm('Удалить это сообщение?');
+      } catch {
+        return;
+      }
+    }
+    try {
+      await this.$item.fetch('chat_delete', {}, JSON.stringify({ threadId, messageId: Number(cm.id) }));
+      ribbon?.applyDeletedMessage?.(Number(cm.id));
+    } catch (err) {
+      ODA.showMessage?.('Не удалось удалить: ' + (err?.message || err));
+    }
+  },
+  onScrollToMessage(e) {
+    const msgId = Number(e?.detail?.messageId);
+    if (!msgId) return;
+    this.$('#ribbon')?.scrollToMessage?.(msgId);
+  },
+  async onRetrySend(e) {
+    const d = e?.detail;
+    const cm = d?.message;
+    const nonce = cm?.meta?.clientNonce;
+    const retryDraft = cm?.meta?.retryDraft;
+    if (!nonce || !retryDraft) return;
+    this.$('#ribbon')?.removeOptimisticByNonce?.(nonce);
+    this.value = retryDraft.value || '';
+    this.files = retryDraft.files || [];
+    this.$pdp.replyTarget = retryDraft.reply || null;
+    await this.send();
+  },
+  onDismissSend(e) {
+    const nonce = e?.detail?.message?.meta?.clientNonce;
+    if (nonce) this.$('#ribbon')?.removeOptimisticByNonce?.(nonce);
   },
   $public: {
     showDatePanel: {
@@ -683,7 +810,10 @@ ODA({
   detached() {
     if (this._onWsChatMsg && globalThis.WORK?.chatEvents) {
       globalThis.WORK.chatEvents.removeEventListener('chat:message', this._onWsChatMsg);
+      globalThis.WORK.chatEvents.removeEventListener('chat:edit', this._onWsChatMsg);
+      globalThis.WORK.chatEvents.removeEventListener('chat:delete', this._onWsChatMsg);
       globalThis.WORK.chatEvents.removeEventListener('chat:action', this._onWsChatMsg);
+      globalThis.WORK.chatEvents.removeEventListener('chat:read', this._onWsChatMsg);
       globalThis.WORK.chatEvents.removeEventListener('task.moved', this._onWsTaskMoved);
       this._onWsChatMsg = null;
       this._onWsTaskMoved = null;
@@ -766,20 +896,60 @@ ODA({
     await ribbon.refreshDates?.(true);
     await this._openCreated(path);
   },
+  _matchesChatEvent(d) {
+    const cur = this.$item;
+    if (!d || !cur) return false;
+    const curPath = String(cur.path || '/').replace(/\/+$/, '') || '/';
+    if (d.kind === 'twin')
+      return d.nodePath === curPath;
+    if (d.kind === 'dm' && cur.type === '$user') {
+      const ribId = this.$('#ribbon')?._threadId;
+      if (ribId && d.threadId)
+        return d.threadId === ribId;
+      if (d.threadId && String(d.threadId).startsWith('dm:')) {
+        const parts = String(d.threadId).slice(3).split('|');
+        if (parts.length === 2) {
+          if (cur.id === WORK.uid)
+            return parts[0] === WORK.uid && parts[1] === WORK.uid;
+          return parts.includes(cur.id) && parts.includes(WORK.uid);
+        }
+      }
+      return d.message?.sender === cur.id || d.message?.sender === WORK.uid;
+    }
+    return Boolean(d.threadId && this.$('#ribbon')?._threadId === d.threadId);
+  },
   _bindChatSocket() {
     if (this._onWsChatMsg) return;
     globalThis.WORK.chatEvents ??= new EventTarget();
     this._onWsChatMsg = ev => {
       const d = ev?.detail;
       const cur = this.$item;
-      if (!d || !cur) return;
+      if (!d || !cur || !this._matchesChatEvent(d)) return;
+      const ribbon = this.$('#ribbon');
       const curPath = String(cur.path || '/').replace(/\/+$/, '') || '/';
-      const hitTwin = d.kind === 'twin' && d.nodePath === curPath;
-      const hitDm = d.kind === 'dm' && cur.type === '$user' && (d.message?.sender === cur.id || d.message?.sender === WORK.uid);
-      const hitThread = d.threadId && this.$('#ribbon')?._threadId === d.threadId;
-      if (hitTwin || hitDm || hitThread) {
-        this.$('#ribbon')?.refreshFeed?.();
-        if (d.threadId && ev.type === 'chat:message') {
+      if (ev.type === 'chat:read') {
+        if (d.uid && d.uid !== WORK.uid && d.lastReadId != null)
+          ribbon?.applyPeerRead?.(d.lastReadId);
+        return;
+      }
+      if (ev.type === 'chat:delete') {
+        if (d.messageId != null)
+          ribbon?.applyDeletedMessage?.(d.messageId);
+        return;
+      }
+      if (ev.type === 'chat:edit' || ev.type === 'chat:action') {
+        if (d.message)
+          ribbon?.applyUpdatedMessage?.(d.message);
+        else
+          ribbon?.refreshFeed?.();
+        return;
+      }
+      if (ev.type === 'chat:message') {
+        if (d.message)
+          ribbon?.applyIncomingMessage?.(d.message, d.threadId);
+        else
+          ribbon?.refreshFeed?.();
+        if (d.threadId && d.message?.sender !== WORK.uid) {
           cur.fetch?.('chat_mark_read', {
             threadId: d.threadId
           })?.then?.(res => WORK.applyChatReadLocal?.(res || {
@@ -792,7 +962,10 @@ ODA({
       }
     };
     globalThis.WORK.chatEvents.addEventListener('chat:message', this._onWsChatMsg);
+    globalThis.WORK.chatEvents.addEventListener('chat:edit', this._onWsChatMsg);
+    globalThis.WORK.chatEvents.addEventListener('chat:delete', this._onWsChatMsg);
     globalThis.WORK.chatEvents.addEventListener('chat:action', this._onWsChatMsg);
+    globalThis.WORK.chatEvents.addEventListener('chat:read', this._onWsChatMsg);
   },
   focusInput() {
     this.$('work-prompt-bar')?.focusInput();
@@ -1046,10 +1219,33 @@ ODA({
   async send() {
     // Один send за раз: повторные Enter/клики игнорируются, иначе каждый клик создаст свою задачу-дубликат.
     if (this._sending) return;
+    const ribbon = this.$('#ribbon');
+    if (this.editingTarget) {
+      const nextText = String(this.value ?? '').trim();
+      if (!nextText) return;
+      const editInfo = { ...this.editingTarget };
+      this._sending = true;
+      try {
+        const res = await this.$item?.fetch?.('chat_edit', {}, JSON.stringify({
+          threadId: editInfo.threadId || ribbon?._threadId || '',
+          messageId: editInfo.id,
+          message: nextText,
+        }));
+        if (res?.message)
+          ribbon?.applyUpdatedMessage?.(res.message);
+        this.editingTarget = null;
+        this.clear();
+      } catch (err) {
+        ODA.showMessage?.('Не удалось изменить сообщение: ' + (err?.message || err));
+      } finally {
+        this._sending = false;
+      }
+      return;
+    }
     const files = this.$('work-prompt-bar')?.files ?? this.files;
     if (!(this.value || files.length)) return;
     chatDebug('send: клик');
-    this.$('#ribbon').scrollDown = true;
+    if (ribbon) ribbon.scrollDown = true;
     const text = String(this.value ?? '').trim();
     const list = [...files];
     // Черновик на случай сбоя: поле очищается до сохранения — при ошибке вернуть текст и вложения.
@@ -1068,107 +1264,153 @@ ODA({
           files: list,
           draft
         });
-      } else if (this.isForeignPrivate) {
-        const uploadedPaths = [];
-        if (list.length) {
-          const uploadTarget = (await this._ownCabinet()) || this.$pdp.$item;
-          const formData = new FormData();
-          for (const file of list) formData.append('file', file, file.name);
-          const fileParams = {
-            encoding: 'utf-8',
-            ...(WORK.uid ? { sender: WORK.uid } : {}),
-            ignore_save_logs: true
-          };
-          const savedLogs = await uploadTarget.save_files(formData, fileParams);
-          const arr = Array.isArray(savedLogs) ? savedLogs : savedLogs ? [savedLogs] : [];
-          for (const l of arr) {
-            const p = await pathOfLog(l);
-            if (p) uploadedPaths.push(p.startsWith('/') ? p : '/' + p);
-          }
-        }
-        const chatTarget = this.$pdp.$item;
-        if (chatTarget?.fetch && (text || uploadedPaths.length)) {
-          const chatPayload = {
-            kind: 'dm',
-            peerId: chatTarget.id,
-            message: text,
-            attachments: uploadedPaths.map(p => ({
-              path: p,
-              name: p.split('/').pop() || 'file'
-            }))
-          };
-          await chatTarget.fetch('chat_send', {}, JSON.stringify(chatPayload));
-        }
-        this.clear();
-        this.$('#ribbon')?.refreshFeed?.();
       } else {
-        const params = {
-          encoding: 'utf-8'
-        };
-        if (WORK.uid) params.sender = WORK.uid;
-        if (this.$pdp.isPrivate && this.$pdp.$item.id !== WORK.uid) params.receivers = [this.$pdp.$item.id];else if (this.$pdp.receivers.length) params.receivers = this.$pdp.receivers.map(u => u.id);
-        const uploadedPaths = [];
-        const isForeignDm = Boolean(this.$pdp.isPrivate && this.$pdp.$item?.id && this.$pdp.$item.id !== WORK.uid);
-        const runWrite = typeof this._runWithCabinetFallback === 'function' ? fn => this._runWithCabinetFallback(fn) : async fn => ({
-          target: this.$pdp.$item,
-          result: await fn(this.$pdp.$item)
-        });
-        await runWrite(async target => {
-          uploadedPaths.length = 0;
-          const uploadTarget = isForeignDm ? (await this._ownCabinet()) || target : target;
-          if (list.length) {
-            const formData = new FormData();
-            for (const file of list) formData.append('file', file, file.name);
-            const fileParams = text || isForeignDm ? {
-              ...params,
-              ignore_save_logs: true
-            } : params;
-            const savedLogs = await uploadTarget.save_files(formData, fileParams);
-            const arr = Array.isArray(savedLogs) ? savedLogs : savedLogs ? [savedLogs] : [];
-            for (const l of arr) {
-              const p = await pathOfLog(l);
-              if (p) uploadedPaths.push(p.startsWith('/') ? p : '/' + p);
-            }
-          }
-          if (text && !isForeignDm) {
-            const msgParams = {
-              ...params,
-              message: text
-            };
-            if (uploadedPaths.length) msgParams.includes = JSON.stringify(uploadedPaths);
-            await target.fetch('save_message', msgParams);
-          }
-          const chatTarget = this.$pdp.$item || target;
-          if (chatTarget?.fetch && (text || uploadedPaths.length)) {
-            const chatPayload = {
-              kind: this.$pdp.isPrivate ? 'dm' : 'twin',
-              ...(this.$pdp.isPrivate ? {
-                peerId: this.$pdp.$item?.id || WORK.uid
-              } : {}),
-              message: text,
-              attachments: uploadedPaths.map(p => ({
-                path: p,
-                name: p.split('/').pop() || 'file'
-              }))
-            };
-            await chatTarget.fetch('chat_send', {}, JSON.stringify(chatPayload))?.catch?.(() => {});
-          }
-        });
+        const reply = draft.reply;
+        const replyTo = reply?.id ? Number(reply.id) : null;
+        const replyPreview = reply?.id ? {
+          id: Number(reply.id),
+          sender: reply.sender || '',
+          senderLabel: reply.senderLabel || reply.sender || '',
+          kind: reply.kind || 'text',
+          content: String(reply.previewText || reply.content || '').slice(0, 180),
+          attachmentsCount: Number(reply.attachmentsCount) || 0,
+        } : null;
+        const clientNonce = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const isPrivate = Boolean(this.$pdp.isPrivate);
+        const isForeignDm = Boolean(isPrivate && this.$pdp.$item?.id && this.$pdp.$item.id !== WORK.uid);
+
         this.clear();
-        this.$('#ribbon')?.refreshFeed?.();
+        ribbon?.addOptimisticMessage?.({
+          clientNonce,
+          sender: WORK.uid,
+          content: text,
+          attachments: list.map(f => ({ path: '', name: f.name })),
+          replyTo,
+          replyPreview,
+          created: Date.now(),
+        });
+
+        try {
+          if (this.isForeignPrivate) {
+            const uploadedPaths = [];
+            if (list.length) {
+              const uploadTarget = (await this._ownCabinet()) || this.$pdp.$item;
+              const formData = new FormData();
+              for (const file of list) formData.append('file', file, file.name);
+              const fileParams = {
+                encoding: 'utf-8',
+                ...(WORK.uid ? { sender: WORK.uid } : {}),
+                ignore_save_logs: true
+              };
+              const savedLogs = await uploadTarget.save_files(formData, fileParams);
+              const arr = Array.isArray(savedLogs) ? savedLogs : savedLogs ? [savedLogs] : [];
+              for (const l of arr) {
+                const p = await pathOfLog(l);
+                if (p) uploadedPaths.push(p.startsWith('/') ? p : '/' + p);
+              }
+            }
+            const chatTarget = this.$pdp.$item;
+            let savedMsg = null;
+            if (chatTarget?.fetch && (text || uploadedPaths.length)) {
+              const chatPayload = {
+                kind: 'dm',
+                peerId: chatTarget.id,
+                message: text,
+                ...(replyTo ? { replyTo } : {}),
+                meta: { clientNonce, ...(replyPreview ? { replyPreview } : {}) },
+                attachments: uploadedPaths.map(p => ({
+                  path: p,
+                  name: p.split('/').pop() || 'file'
+                }))
+              };
+              savedMsg = await chatTarget.fetch('chat_send', {}, JSON.stringify(chatPayload));
+            }
+            if (savedMsg?.id)
+              ribbon?.resolveOptimisticMessage?.(clientNonce, savedMsg);
+            else
+              ribbon?.removeOptimisticByNonce?.(clientNonce);
+          } else {
+            const params = {
+              encoding: 'utf-8'
+            };
+            if (WORK.uid) params.sender = WORK.uid;
+            if (isPrivate && this.$pdp.$item.id !== WORK.uid) params.receivers = [this.$pdp.$item.id];
+            else if (this.$pdp.receivers.length) params.receivers = this.$pdp.receivers.map(u => u.id);
+            const uploadedPaths = [];
+            const runWrite = typeof this._runWithCabinetFallback === 'function' ? fn => this._runWithCabinetFallback(fn) : async fn => ({
+              target: this.$pdp.$item,
+              result: await fn(this.$pdp.$item)
+            });
+            let savedMsg = null;
+            await runWrite(async target => {
+              uploadedPaths.length = 0;
+              const uploadTarget = isForeignDm ? (await this._ownCabinet()) || target : target;
+              if (list.length) {
+                const formData = new FormData();
+                for (const file of list) formData.append('file', file, file.name);
+                const fileParams = (text || isPrivate) ? {
+                  ...params,
+                  ignore_save_logs: true
+                } : params;
+                const savedLogs = await uploadTarget.save_files(formData, fileParams);
+                const arr = Array.isArray(savedLogs) ? savedLogs : savedLogs ? [savedLogs] : [];
+                for (const l of arr) {
+                  const p = await pathOfLog(l);
+                  if (p) uploadedPaths.push(p.startsWith('/') ? p : '/' + p);
+                }
+              }
+              if (text && !isPrivate) {
+                const msgParams = {
+                  ...params,
+                  message: text
+                };
+                if (uploadedPaths.length) msgParams.includes = JSON.stringify(uploadedPaths);
+                await target.fetch('save_message', msgParams);
+              }
+              const chatTarget = this.$pdp.$item || target;
+              if (chatTarget?.fetch && (text || uploadedPaths.length)) {
+                const chatPayload = {
+                  kind: isPrivate ? 'dm' : 'twin',
+                  ...(isPrivate ? {
+                    peerId: this.$pdp.$item?.id || WORK.uid
+                  } : {}),
+                  message: text,
+                  ...(replyTo ? { replyTo } : {}),
+                  meta: { clientNonce, ...(replyPreview ? { replyPreview } : {}) },
+                  attachments: uploadedPaths.map(p => ({
+                    path: p,
+                    name: p.split('/').pop() || 'file'
+                  }))
+                };
+                savedMsg = await chatTarget.fetch('chat_send', {}, JSON.stringify(chatPayload));
+              }
+            });
+            if (savedMsg?.id)
+              ribbon?.resolveOptimisticMessage?.(clientNonce, savedMsg);
+            else
+              ribbon?.removeOptimisticByNonce?.(clientNonce);
+          }
+        } catch (sendErr) {
+          ribbon?.markOptimisticError?.(clientNonce, sendErr?.message || String(sendErr), draft);
+          throw sendErr;
+        }
       }
     } catch (err) {
       console.warn('[chat] send', err);
-      // Сбой — черновик не теряем: текст и вложения обратно в поле.
-      this.value = draft.value;
-      this.files = draft.files;
-      this.$pdp.replyTarget = draft.reply;
-      ODA.showMessage?.('Не удалось отправить: ' + (err?.message || err));
-      this.focusInput();
+      if (!this.isAIMode && ribbon?._hasOptimisticNonce?.()) {
+        ODA.showMessage?.('Не удалось отправить: ' + (err?.message || err));
+      } else {
+        // Сбой до вставки — черновик возвращаем в поле.
+        this.value = draft.value;
+        this.files = draft.files;
+        this.$pdp.replyTarget = draft.reply;
+        ODA.showMessage?.('Не удалось отправить: ' + (err?.message || err));
+        this.focusInput();
+      }
     } finally {
       this._sending = false;
     }
-    this.$('#ribbon').scrollDown = true;
+    if (ribbon) ribbon.scrollDown = true;
   },
   _collectKnownLogKeys() {
     const ribbon = this.$('#ribbon');
@@ -1656,6 +1898,9 @@ ODA({
   get isLocalFeed() {
     return this.$pdp?.feedMode === 'local';
   },
+  get isPrivateFeed() {
+    return Boolean(this.$pdp?.isPrivate || this.$item?.DATA?.isUser);
+  },
   get isForeignUser() {
     return Boolean(this.$pdp?.isPrivate && this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
   },
@@ -1663,6 +1908,7 @@ ODA({
     return !this.isLocalFeed && this.$pdp?.feedMode !== 'audit';
   },
   _threadId: '',
+  _peerLastReadId: 0,
   _threadMessages: [],
   _threadMessagesByDay: null,
   _localDayOf(ms) {
@@ -1677,6 +1923,187 @@ ODA({
     if (!day || !(this._threadMessagesByDay instanceof Map)) return [];
     return this._threadMessagesByDay.get(day) || [];
   },
+  _syncThreadByDay() {
+    const byDay = new Map();
+    for (const msg of this._threadMessages || []) {
+      const d = this._localDayOf(msg.created);
+      if (!d) continue;
+      let arr = byDay.get(d);
+      if (!arr) {
+        arr = [];
+        byDay.set(d, arr);
+      }
+      arr.push(msg);
+    }
+    this._threadMessagesByDay = byDay;
+    return byDay;
+  },
+  _hasOptimisticNonce() {
+    return (this._threadMessages || []).some(m => m?.meta?.clientNonce && m?.meta?.sendError);
+  },
+  addOptimisticMessage({ clientNonce, sender, content, attachments = [], replyTo = null, replyPreview = null, created = Date.now() }) {
+    const tmpId = -Math.floor(Date.now() + Math.random() * 1000);
+    const msg = {
+      id: tmpId,
+      threadId: this._threadId || '',
+      sender: sender || WORK.uid || '',
+      kind: 'text',
+      content: String(content || ''),
+      replyTo,
+      attachments,
+      meta: {
+        pending: true,
+        clientNonce,
+        ...(replyPreview ? { replyPreview } : {}),
+      },
+      created,
+    };
+    this.applyIncomingMessage(msg, this._threadId);
+    return msg;
+  },
+  resolveOptimisticMessage(clientNonce, saved) {
+    if (!saved) return;
+    const list = Array.isArray(this._threadMessages) ? [...this._threadMessages] : [];
+    const optIdx = clientNonce ? list.findIndex(m => m?.meta?.clientNonce === clientNonce) : -1;
+    const dupIdx = list.findIndex(m => Number(m?.id) === Number(saved.id));
+    if (optIdx >= 0 && dupIdx >= 0 && optIdx !== dupIdx) {
+      list.splice(optIdx, 1);
+    } else if (optIdx >= 0) {
+      list[optIdx] = saved;
+    } else if (dupIdx >= 0) {
+      list[dupIdx] = saved;
+    } else {
+      list.push(saved);
+    }
+    this._threadMessages = list;
+    if (saved.threadId) this._threadId = saved.threadId;
+    this._syncThreadByDay();
+    const day = this._localDayOf(saved.created);
+    if (day && !this.dateList.includes(day)) {
+      this.dateList = [...this.dateList, day].sort();
+      this.render();
+    }
+    const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
+    if (dayEl)
+      dayEl.replaceOptimisticMessage?.(clientNonce, saved);
+  },
+  removeOptimisticByNonce(clientNonce) {
+    if (!clientNonce) return;
+    const prev = Array.isArray(this._threadMessages) ? this._threadMessages : [];
+    const next = prev.filter(m => m?.meta?.clientNonce !== clientNonce);
+    if (next.length === prev.length) return;
+    this._threadMessages = next;
+    this._syncThreadByDay();
+    for (const dayEl of this.$$('chat-day') || []) {
+      dayEl.removeOptimisticByNonce?.(clientNonce);
+    }
+  },
+  markOptimisticError(clientNonce, errText, retryDraft) {
+    if (!clientNonce) return;
+    const list = Array.isArray(this._threadMessages) ? this._threadMessages : [];
+    const target = list.find(m => m?.meta?.clientNonce === clientNonce);
+    if (!target) return;
+    const updated = {
+      ...target,
+      meta: {
+        ...(target.meta || {}),
+        pending: false,
+        sendError: String(errText || 'Ошибка отправки'),
+        retryDraft,
+      },
+    };
+    const idx = list.indexOf(target);
+    list[idx] = updated;
+    this._threadMessages = [...list];
+    this._syncThreadByDay();
+    const day = this._localDayOf(updated.created);
+    const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
+    dayEl?.upsertThreadMessage?.(updated);
+  },
+  applyIncomingMessage(msg, threadId = '') {
+    if (!msg) return;
+    if (threadId && !this._threadId) this._threadId = threadId;
+    const nonce = msg.meta?.clientNonce;
+    const list = Array.isArray(this._threadMessages) ? [...this._threadMessages] : [];
+    const byIdIdx = msg.id != null ? list.findIndex(m => Number(m?.id) === Number(msg.id)) : -1;
+    const byNonceIdx = nonce ? list.findIndex(m => m?.meta?.clientNonce === nonce) : -1;
+    if (byIdIdx >= 0) {
+      list[byIdIdx] = msg;
+      if (byNonceIdx >= 0 && byNonceIdx !== byIdIdx) list.splice(byNonceIdx, 1);
+    } else if (byNonceIdx >= 0) {
+      list[byNonceIdx] = msg;
+    } else {
+      list.push(msg);
+    }
+    this._threadMessages = list;
+    this._syncThreadByDay();
+    const day = this._localDayOf(msg.created || Date.now());
+    if (day && !this.dateList.includes(day)) {
+      this.dateList = [...this.dateList, day].sort();
+      this.render();
+    }
+    const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
+    if (dayEl) {
+      if (nonce && byNonceIdx >= 0)
+        dayEl.replaceOptimisticMessage?.(nonce, msg);
+      else
+        dayEl.upsertThreadMessage?.(msg);
+    }
+    this.scrollDown = true;
+    this.async(() => {
+      if (this.scrollDown) {
+        this._savedScrollTop = 0;
+        this.scrollTop = 0;
+      }
+    }, 10);
+  },
+  applyUpdatedMessage(msg) {
+    if (!msg?.id) return;
+    const list = Array.isArray(this._threadMessages) ? [...this._threadMessages] : [];
+    const idx = list.findIndex(m => Number(m?.id) === Number(msg.id));
+    if (idx >= 0) {
+      list[idx] = msg;
+      this._threadMessages = list;
+      this._syncThreadByDay();
+    }
+    const day = this._localDayOf(msg.created || Date.now());
+    const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day) || [...(this.$$('chat-day') || [])].find(d => d._wrappedById?.has(`chatmsg.${msg.id}.msg`));
+    dayEl?.upsertThreadMessage?.(msg);
+  },
+  applyDeletedMessage(messageId) {
+    const idNum = Number(messageId);
+    if (!idNum) return;
+    this._threadMessages = (this._threadMessages || []).filter(m => Number(m?.id) !== idNum);
+    this._syncThreadByDay();
+    for (const dayEl of this.$$('chat-day') || []) {
+      dayEl.removeThreadMessage?.(idNum);
+    }
+  },
+  applyPeerRead(lastReadId) {
+    const next = Math.max(Number(this._peerLastReadId) || 0, Number(lastReadId) || 0);
+    if (next <= (this._peerLastReadId || 0)) return;
+    this._peerLastReadId = next;
+    for (const dayEl of this.$$('chat-day') || []) {
+      dayEl.peerLastReadId = next;
+      for (const ci of dayEl.$$?.('chat-item') || []) {
+        ci.peerLastReadId = next;
+        ci.invalidate?.('isReadByPeer');
+        ci.render?.();
+      }
+    }
+  },
+  scrollToMessage(messageId) {
+    const targetId = `chatmsg.${Number(messageId)}.msg`;
+    for (const dayEl of this.$$('chat-day') || []) {
+      const card = [...(dayEl.$$?.('chat-item') || [])].find(ci => ci.$item?.id === targetId || ci.cmId === Number(messageId));
+      if (card) {
+        if (!dayEl.expanded) dayEl.expanded = true;
+        card.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        card.flashHighlight?.();
+        return;
+      }
+    }
+  },
   async _resolveLogsSource() {
     return this.$item || null;
   },
@@ -1687,11 +2114,12 @@ ODA({
     if (source && source !== this.$item) source.listen?.('changed', this.onChanged);
   },
   async refreshFeed() {
-    this.dateList = [];
     await this.refreshDates(true);
     for (const dayEl of this.$$('chat-day') || []) {
-      dayEl._logsInit = false;
-      dayEl._ensureLogsInit?.();
+      if (dayEl._logsInit)
+        dayEl._onLogsChangedRun?.();
+      else
+        dayEl._ensureLogsInit?.();
     }
   },
   async refreshDates(force = false) {
@@ -1728,9 +2156,18 @@ ODA({
     const dateSet = new Set((Array.isArray(rawDates) ? rawDates : []).slice().reverse());
     const byDay = new Map();
     const msgs = Array.isArray(threadRes?.messages) ? threadRes.messages : [];
+    const pendingOpt = (this._threadMessages || []).filter(m => m?.meta?.clientNonce && (m?.meta?.pending || m?.meta?.sendError));
     this._threadId = threadRes?.thread?.id || '';
-    this._threadMessages = msgs;
-    for (const msg of msgs) {
+    const parts = Array.isArray(threadRes?.thread?.participants) ? threadRes.thread.participants : [];
+    const peerReads = parts.filter(p => p?.uid && (this.$item.id === WORK.uid ? p.uid === WORK.uid : p.uid !== WORK.uid)).map(p => Number(p.lastReadId) || 0);
+    this._peerLastReadId = peerReads.length ? Math.max(...peerReads) : 0;
+    const mergedMsgs = [...msgs];
+    for (const opt of pendingOpt) {
+      if (!mergedMsgs.some(m => m?.meta?.clientNonce === opt.meta.clientNonce))
+        mergedMsgs.push(opt);
+    }
+    this._threadMessages = mergedMsgs;
+    for (const msg of mergedMsgs) {
       const d = this._localDayOf(msg.created);
       if (!d) continue;
       dateSet.add(d);
@@ -1769,6 +2206,11 @@ ODA({
       this.dateList = dates;
       this.render();
       return true;
+    }
+    for (const dayEl of this.$$('chat-day') || []) {
+      dayEl.peerLastReadId = this._peerLastReadId;
+      if (dayEl._logsInit && this._threadMessagesByDay?.get(dayEl.day)?.length)
+        dayEl._onLogsChangedRun?.();
     }
     return false;
   },
@@ -1836,8 +2278,8 @@ ODA({
                 width: -webkit-fill-available;
             }
             .day-ribbon{
-                gap: 8px;
-                padding: 8px;
+                gap: 2px;
+                padding: 8px 12px;
                 opacity: 0;
             }
         </style>
@@ -1849,9 +2291,51 @@ ODA({
         </div>
 
         <div class="day-ribbon" flex vertical ~if="expanded">
-            <chat-item @tap="setFocus" ~for="logs" :$item="$for.item"></chat-item>
+            <chat-item @tap="setFocus"
+                ~for="logs"
+                :$item="$for.item"
+                :is-dm="isDmFeed"
+                :peer-last-read-id="peerLastReadId"
+                :group-first="_isGroupFirst($for.index)"
+                :group-last="_isGroupLast($for.index)"
+                ~style="{ marginTop: _isGroupFirst($for.index) && $for.index > 0 ? '6px' : '0px' }"></chat-item>
         </div>
     `,
+  get isDmFeed() {
+    return Boolean(this.$pdp?.isPrivateFeed);
+  },
+  get peerLastReadId() {
+    return Number(this.$pdp?._peerLastReadId) || 0;
+  },
+  _itemGroupInfo(it) {
+    if (!it) return null;
+    const row = it.logRow || it.DATA?.logRow;
+    const ext = String(row?.ext || it.ext || '').toLowerCase();
+    const p = String(row?.path || it.path || it.id || '');
+    if (ext === 'task' || ext === 'call' || ext === 'operation' || ext === 'object' || p.endsWith('.task') || p.endsWith('.call'))
+      return null;
+    const sender = String(row?.sender || row?.chatMessage?.sender || '').trim();
+    if (!sender) return null;
+    return { sender, time: this._logItemTime(it) };
+  },
+  _isGroupFirst(idx) {
+    const items = Array.isArray(this.logItems) ? this.logItems : [];
+    const cur = this._itemGroupInfo(items[idx]);
+    if (!cur) return true;
+    const prev = idx > 0 ? this._itemGroupInfo(items[idx - 1]) : null;
+    if (!prev || prev.sender !== cur.sender) return true;
+    if (cur.time && prev.time && Math.abs(cur.time - prev.time) > 5 * 60 * 1000) return true;
+    return false;
+  },
+  _isGroupLast(idx) {
+    const items = Array.isArray(this.logItems) ? this.logItems : [];
+    const cur = this._itemGroupInfo(items[idx]);
+    if (!cur) return true;
+    const next = idx + 1 < items.length ? this._itemGroupInfo(items[idx + 1]) : null;
+    if (!next || next.sender !== cur.sender) return true;
+    if (next.time && cur.time && Math.abs(next.time - cur.time) > 5 * 60 * 1000) return true;
+    return false;
+  },
   get expanderIcon() {
     return this.expanded ? 'icons:chevron-right:90' : 'icons:chevron-right';
   },
@@ -2047,6 +2531,89 @@ ODA({
     this._wrappedById.set(id, wrapped);
     return wrapped;
   },
+  _syncCardWithWrapped(wrapped) {
+    if (!wrapped?.id) return;
+    for (const card of this.$$?.('chat-item') || []) {
+      if (card.$item === wrapped || card.$item?.id === wrapped.id) {
+        card.log = { ...wrapped.logRow };
+        card.invalidate?.('log', 'logContent', 'isEdited', 'isPending', 'sendError', 'isReadByPeer', 'cmId', 'attachmentItems', 'replyInfo', 'shortTime');
+        card.render?.();
+      }
+    }
+  },
+  upsertThreadMessage(msg) {
+    if (!msg || !msg.id) return;
+    if (!this._logsInit) {
+      this._ensureLogsInit();
+      return;
+    }
+    const w = this._wrapThreadMessage(msg);
+    if (!w) return;
+    const prev = Array.isArray(this.logItems) ? [...this.logItems] : [];
+    const idx = prev.findIndex(it => it?.id === w.id || (msg.meta?.clientNonce && it?.logRow?.chatMessage?.meta?.clientNonce === msg.meta.clientNonce));
+    if (idx >= 0) {
+      prev[idx] = w;
+      this.logItems = this._sortLogFiles(prev);
+      this.render();
+      this._syncCardWithWrapped(w);
+      return;
+    }
+    this.logItems = this._sortLogFiles([...prev, w]);
+    this.expanded = true;
+    this.render();
+    this._scrollRibbonDown();
+  },
+  replaceOptimisticMessage(clientNonce, saved) {
+    if (!saved) return;
+    if (!this._logsInit) {
+      this._ensureLogsInit();
+      return;
+    }
+    const w = this._wrapThreadMessage(saved);
+    if (!w) return;
+    const prev = Array.isArray(this.logItems) ? [...this.logItems] : [];
+    const optIdx = clientNonce ? prev.findIndex(it => it?.logRow?.chatMessage?.meta?.clientNonce === clientNonce) : -1;
+    const dupIdx = prev.findIndex(it => it?.id === w.id);
+    if (optIdx >= 0 && dupIdx >= 0 && optIdx !== dupIdx) {
+      const oldOpt = prev[optIdx];
+      prev.splice(optIdx, 1);
+      if (oldOpt?.id && this._wrappedById instanceof Map) this._wrappedById.delete(oldOpt.id);
+    } else if (optIdx >= 0) {
+      const oldOpt = prev[optIdx];
+      if (oldOpt?.id && oldOpt.id !== w.id && this._wrappedById instanceof Map) this._wrappedById.delete(oldOpt.id);
+      prev[optIdx] = w;
+    } else if (dupIdx >= 0) {
+      prev[dupIdx] = w;
+    } else {
+      prev.push(w);
+    }
+    this.logItems = this._sortLogFiles(prev);
+    this.expanded = true;
+    this.render();
+    this._syncCardWithWrapped(w);
+  },
+  removeOptimisticByNonce(clientNonce) {
+    if (!clientNonce || !Array.isArray(this.logItems)) return;
+    const next = this.logItems.filter(it => {
+      const match = it?.logRow?.chatMessage?.meta?.clientNonce === clientNonce;
+      if (match && it?.id && this._wrappedById instanceof Map) this._wrappedById.delete(it.id);
+      return !match;
+    });
+    if (next.length !== this.logItems.length) {
+      this.logItems = next;
+      this.render();
+    }
+  },
+  removeThreadMessage(messageId) {
+    const idStr = `chatmsg.${Number(messageId)}.msg`;
+    if (this._wrappedById instanceof Map) this._wrappedById.delete(idStr);
+    if (!Array.isArray(this.logItems)) return;
+    const next = this.logItems.filter(it => it?.id !== idStr);
+    if (next.length !== this.logItems.length) {
+      this.logItems = next;
+      this.render();
+    }
+  },
   async _bindLogsFolder() {
     const source = await Promise.resolve(this.logsSource);
     return !!source;
@@ -2112,6 +2679,7 @@ ODA({
       }
       const msgs = this.$pdp.threadMessagesForDay(this.day);
       for (const m of msgs) {
+        if (m.meta?.deleted) continue;
         if (m.taskPath && taskKeys.has(taskKeyOf(m.taskPath))) continue;
         if (!String(m.content || '').trim() && !m.attachments?.length && m.kind !== 'approval') continue;
         if (m.sender !== '$twin' && m.kind === 'text' && rows.some(r => r?.sender === m.sender && String(r?.content || '').trim() === String(m.content || '').trim() && Math.abs((Number(r?.time) || 0) - (Number(m.created) || 0)) < 5000)) continue;
@@ -2188,10 +2756,14 @@ ODA({
       const items = await this._fetchLogFiles();
       const prev = Array.isArray(this.logItems) ? this.logItems : [];
       const prevLen = prev.length;
-      const sameList = prev.length === items.length && items.every((it, idx) => it === prev[idx] || it?.id && it.id === prev[idx]?.id);
+      const sigOf = it => `${it?.id || ''}|${it?.logRow?.content || ''}|${it?.logRow?.chatMessage?.meta?.editedAt || ''}|${it?.logRow?.chatMessage?.meta?.status || ''}|${it?.logRow?.chatMessage?.meta?.pending ? 1 : 0}|${it?.logRow?.chatMessage?.meta?.sendError || ''}`;
+      const sameList = prev.length === items.length && items.every((it, idx) => (it === prev[idx] || (it?.id && it.id === prev[idx]?.id)) && sigOf(it) === sigOf(prev[idx]));
       if (!sameList) {
         this.logItems = items;
         this.render();
+        for (const it of items) {
+          if (it?.id?.startsWith?.('chatmsg.')) this._syncCardWithWrapped(it);
+        }
         this._syncExpandedTaskCard();
         if (items.length > prevLen) this._scrollRibbonDown();
       }

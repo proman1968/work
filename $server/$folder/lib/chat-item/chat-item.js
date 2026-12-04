@@ -5,6 +5,39 @@ const CHAT_PREVIEW_EXTS = new Set([
     'mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus',
 ]);
 
+const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico']);
+const VIDEO_EXTS = new Set(['mp4', 'webm', 'ogv', 'mov', 'm4v']);
+const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus']);
+
+const AUTHOR_COLORS = [
+    '#2563eb', '#7c3aed', '#059669', '#d97706', '#dc2626', '#0891b2', '#db2777', '#4f46e5',
+];
+
+function authorColorFor(id) {
+    const s = String(id || '');
+    let h = 0;
+    for (let i = 0; i < s.length; i++)
+        h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+    return AUTHOR_COLORS[Math.abs(h) % AUTHOR_COLORS.length];
+}
+
+function extOfPath(p) {
+    const base = String(p || '').split('/').pop() || '';
+    const idx = base.lastIndexOf('.');
+    return idx > -1 ? base.slice(idx + 1).toLowerCase() : '';
+}
+
+function fileUrlOf(p) {
+    if (!p) return '';
+    const norm = String(p).startsWith('/') ? String(p) : '/' + String(p);
+    try {
+        return encodeURI((globalThis.location?.origin || '') + norm);
+    }
+    catch {
+        return norm;
+    }
+}
+
 export default {
     imports: 'oda//button, oda//icon, ~/lib//node-explorer.js',
 }
@@ -18,10 +51,11 @@ ODA({is: 'chat-item',
                 max-height: var(--chat-card-max, none);
                 min-height: 0;
                 flex-shrink: 0;
-                overflow: hidden;
+                overflow: visible;
                 border-radius: 4px;
                 opacity: 0;
-                transition: opacity .2s ease;
+                transition: opacity .16s ease;
+                box-sizing: border-box;
             }
             :host([visible]){
                 opacity: 1;
@@ -36,6 +70,7 @@ ODA({is: 'chat-item',
                 bottom: 0px;
                 max-height: none;
                 overflow: auto;
+                background: var(--content-background, #fff);
             }
             :host([expanded]) .card{
                 border-radius: 0px;
@@ -43,13 +78,13 @@ ODA({is: 'chat-item',
             :host([expanded]) .title{
                 @apply --accent-invert;
             }
-            
+
             .card {
                 min-width: 70px;
                 min-height: 0;
                 max-height: 100%;
                 overflow: hidden;
-                border-radius: 8px;
+                border-radius: 10px;
                 width: min-content;
             }
             .preview {
@@ -85,21 +120,21 @@ ODA({is: 'chat-item',
                 user-select: text;
                 overflow: hidden;
             }
-            oda-button {
-                scale: .8;
-                border-radius: 50%;
-            }
-            oda-button:hover {
-                @apply --hover;
-            }
             .title {
                 font-size: xx-small;
                 min-height: 26px;
                 flex-shrink: 0;
                 transition: background-color .5s;
             }
+            .title oda-button {
+                scale: .8;
+                border-radius: 50%;
+            }
+            .title oda-button:hover {
+                @apply --hover;
+            }
             item-node{
-                padding: 2px 8px; 
+                padding: 2px 8px;
                 font-size: x-small;
             }
             .file-time{
@@ -110,17 +145,358 @@ ODA({is: 'chat-item',
                 white-space: nowrap;
                 align-self: center;
             }
+
+            /* --- Пузыри мессенджера --- */
+            .avatar-slot {
+                display: flex;
+                flex-direction: column;
+                justify-content: flex-end;
+                width: 32px;
+                flex-shrink: 0;
+                margin-right: 6px;
+            }
+            .avatar-slot.hidden-avatar {
+                visibility: hidden;
+            }
+            .bubble-row {
+                display: flex;
+                align-items: flex-end;
+                gap: 6px;
+                min-width: 0;
+                max-width: min(76%, 640px);
+                position: relative;
+            }
+            .bubble-row.own {
+                flex-direction: row-reverse;
+            }
+            .bubble {
+                position: relative;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+                min-width: 68px;
+                max-width: 100%;
+                padding: 7px 11px 6px;
+                box-sizing: border-box;
+                border-radius: 15px;
+                font-size: 14px;
+                line-height: 1.42;
+                color: var(--content-color, #0f172a);
+                background: var(--content-background, #ffffff);
+                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 55%, transparent);
+                box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+                transition: background-color .15s ease, box-shadow .15s ease;
+            }
+            .bubble.own {
+                background: color-mix(in oklch, var(--accent-color, #4f46e5) 14%, var(--content-background, #ffffff));
+                border-color: color-mix(in oklch, var(--accent-color, #4f46e5) 26%, transparent);
+            }
+            .bubble.peer.grp-last {
+                border-bottom-left-radius: 4px;
+            }
+            .bubble.peer:not(.grp-first) {
+                border-top-left-radius: 6px;
+            }
+            .bubble.own.grp-last {
+                border-bottom-right-radius: 4px;
+            }
+            .bubble.own:not(.grp-first) {
+                border-top-right-radius: 6px;
+            }
+            .bubble.pending {
+                opacity: .78;
+            }
+            .bubble.send-error {
+                border-color: var(--error-color, #dc2626);
+                background: color-mix(in oklch, var(--error-color, #dc2626) 8%, var(--content-background, #ffffff));
+            }
+            .bubble-author {
+                font-size: 12px;
+                font-weight: 700;
+                line-height: 1.25;
+                margin-bottom: 1px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .reply-quote {
+                display: flex;
+                flex-direction: column;
+                gap: 1px;
+                padding: 4px 8px;
+                border-radius: 8px;
+                border-left: 3px solid var(--accent-color, #4f46e5);
+                background: color-mix(in oklch, var(--accent-color, #4f46e5) 9%, transparent);
+                cursor: pointer;
+                font-size: 12px;
+                line-height: 1.3;
+                max-width: 100%;
+                box-sizing: border-box;
+            }
+            .reply-quote:hover {
+                background: color-mix(in oklch, var(--accent-color, #4f46e5) 15%, transparent);
+            }
+            .reply-quote-author {
+                font-weight: 700;
+                color: var(--accent-color, #4f46e5);
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .reply-quote-text {
+                opacity: .8;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .bubble-atts {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                margin: 2px 0;
+            }
+            .att-img {
+                display: block;
+                max-width: min(320px, 100%);
+                max-height: 280px;
+                border-radius: 10px;
+                object-fit: cover;
+                cursor: pointer;
+                background: rgba(0, 0, 0, 0.04);
+            }
+            .att-video {
+                display: block;
+                max-width: min(340px, 100%);
+                max-height: 240px;
+                border-radius: 10px;
+                background: #000;
+            }
+            .att-audio {
+                width: min(280px, 100%);
+                height: 36px;
+            }
+            .att-file {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                padding: 6px 8px;
+                border-radius: 10px;
+                background: color-mix(in oklch, var(--content-background, #fff) 75%, var(--subtle-background, #f1f5f9));
+                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
+                cursor: pointer;
+                min-width: 180px;
+                max-width: 340px;
+                box-sizing: border-box;
+            }
+            .att-file:hover {
+                border-color: var(--accent-color, #4f46e5);
+            }
+            .att-file-meta {
+                flex: 1 1 auto;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+            }
+            .att-file-name {
+                font-size: 13px;
+                font-weight: 600;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .att-file-sub {
+                font-size: 11px;
+                opacity: .6;
+            }
+            .att-act {
+                border-radius: 50%;
+                flex-shrink: 0;
+                opacity: .72;
+            }
+            .att-act:hover {
+                opacity: 1;
+                @apply --hover;
+            }
+            .bubble-body-line {
+                display: flex;
+                flex-direction: column;
+                min-width: 0;
+            }
+            .bubble-text {
+                white-space: pre-wrap;
+                word-break: break-word;
+                user-select: text;
+                min-width: 0;
+            }
+            .bubble-meta {
+                display: inline-flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: 4px;
+                align-self: flex-end;
+                margin-top: 1px;
+                font-size: 11px;
+                line-height: 1;
+                opacity: .68;
+                user-select: none;
+                white-space: nowrap;
+            }
+            .bubble.own .bubble-meta {
+                opacity: .78;
+            }
+            .edited-tag {
+                font-style: italic;
+                font-size: 10.5px;
+            }
+            .ticks {
+                display: inline-flex;
+                align-items: center;
+                color: currentColor;
+            }
+            .ticks.read {
+                color: var(--accent-color, #2563eb);
+                opacity: 1;
+            }
+            .send-err-box {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 6px;
+                margin-top: 2px;
+                font-size: 12px;
+                color: var(--error-color, #dc2626);
+            }
+            .send-err-btn {
+                border: 1px solid currentColor;
+                background: transparent;
+                color: inherit;
+                border-radius: 999px;
+                padding: 2px 8px;
+                font: inherit;
+                font-size: 11px;
+                font-weight: 600;
+                cursor: pointer;
+            }
+            .send-err-btn:hover {
+                background: color-mix(in oklch, var(--error-color, #dc2626) 12%, transparent);
+            }
+            .hover-actions {
+                display: flex;
+                align-items: center;
+                gap: 2px;
+                opacity: 0;
+                pointer-events: none;
+                transition: opacity .14s ease;
+                flex-shrink: 0;
+                align-self: center;
+                background: color-mix(in oklch, var(--content-background, #fff) 92%, transparent);
+                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 60%, transparent);
+                border-radius: 999px;
+                padding: 1px 3px;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+            }
+            .bubble-row:hover .hover-actions,
+            .bubble-row:focus-within .hover-actions {
+                opacity: 1;
+                pointer-events: auto;
+            }
+            .hover-btn {
+                border: none;
+                background: transparent;
+                color: var(--content-color, #334155);
+                width: 24px;
+                height: 24px;
+                border-radius: 50%;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                padding: 0;
+            }
+            .hover-btn:hover {
+                background: color-mix(in oklch, var(--accent-color, #4f46e5) 14%, transparent);
+                color: var(--accent-color, #4f46e5);
+            }
+            @media (max-width: 768px) {
+                .bubble-row {
+                    max-width: min(88%, 640px);
+                }
+            }
         </style>
-        <div vertical ~if="!compact && !hideAvatar && !expanded && !isTask && hasSenderAvatar" ~style="{padding: '0px 8px', order: (!isTask && !isSender) ? 2 : 0}">
-            <div flex></div>
-            <item-icon class="sender" icon-size="24" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" :default="isAgentSender ? 'bootstrap:robot' : ''"></item-icon>
+
+        <!-- Режим пузыря мессенджера -->
+        <div class="avatar-slot" ~if="isBubble && !isSender && !isDm && hasSenderAvatar" ~class="{'hidden-avatar': !groupLast}">
+            <item-icon class="sender" icon-size="28" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" :default="isAgentSender ? 'bootstrap:robot' : ''"></item-icon>
         </div>
-        <div class="card" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
+        <div class="bubble-row" ~if="isBubble" ~class="{ own: isSender, peer: !isSender }" ~style="cardLayoutStyle">
+            <div class="bubble" ~class="{ own: isSender, peer: !isSender, 'grp-first': groupFirst, 'grp-last': groupLast, pending: isPending, 'send-error': Boolean(sendError) }" @contextmenu.prevent.stop="openMessageMenu($event)">
+                <div class="bubble-author" ~if="!isDm && !isSender && groupFirst && senderDisplayName" ~style="{ color: authorColor }">{{senderDisplayName}}</div>
+                <div class="reply-quote" ~if="replyInfo" @tap.stop="scrollToReply($event)">
+                    <div class="reply-quote-author">{{replyInfo.senderLabel || replyInfo.sender || 'Сообщение'}}</div>
+                    <div class="reply-quote-text">{{replyInfo.preview}}</div>
+                </div>
+                <div class="bubble-atts" ~if="attachmentItems.length">
+                    <div ~for="attachmentItems" style="display: contents;">
+                        <img ~if="$for.item.isImage" class="att-img" loading="lazy" :src="$for.item.url" :alt="$for.item.name" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
+                        <video ~if="$for.item.isVideo" class="att-video" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></video>
+                        <audio ~if="$for.item.isAudio" class="att-audio" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></audio>
+                        <div ~if="!$for.item.isImage && !$for.item.isVideo && !$for.item.isAudio" class="att-file" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
+                            <item-icon :$item="$for.item.item" icon="icons:insert-drive-file" icon-size="24"></item-icon>
+                            <div class="att-file-meta">
+                                <div class="att-file-name" :title="$for.item.name">{{$for.item.name}}</div>
+                                <div class="att-file-sub" ~if="$for.item.ext">{{$for.item.ext.toUpperCase()}}</div>
+                            </div>
+                            <oda-button class="att-act" icon="icons:file-download" :icon-size="16" title="Скачать" @down.stop @tap.stop="downloadAttachment($for.item, $event)"></oda-button>
+                            <oda-button class="att-act" icon="icons:more-vert" :icon-size="16" title="Меню файла" @down.stop @tap.stop="openAttachmentMenu($for.item, $event)"></oda-button>
+                        </div>
+                    </div>
+                </div>
+                <div class="bubble-body-line" ~if="logContent">
+                    <div class="bubble-text">{{logContent}}</div>
+                </div>
+                <div class="approval-box" ~if="log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px;">
+                    <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
+                    <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: #dc2626;">✕ Отклонено</span>
+                    <oda-button ~if="approvalStatus === 'pending'" icon="icons:check" info-invert label="Утвердить" @down.stop @tap.stop="_resolveChatApproval('approve')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
+                    <oda-button ~if="approvalStatus === 'pending'" icon="icons:close" label="Отклонить" @down.stop @tap.stop="_resolveChatApproval('reject')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
+                </div>
+                <div class="send-err-box" ~if="sendError">
+                    <span>Не отправлено</span>
+                    <button type="button" class="send-err-btn" @tap.stop="_retryFailedSend($event)">Повторить</button>
+                    <button type="button" class="send-err-btn" @tap.stop="_dismissFailedSend($event)">Убрать</button>
+                </div>
+                <div class="bubble-meta" ~if="shortTime || isSender">
+                    <span class="edited-tag" ~if="isEdited">изм.</span>
+                    <span class="msg-time" ~if="shortTime">{{shortTime}}</span>
+                    <span ~if="isSender && sendError" class="ticks" style="color: var(--error-color, #dc2626);" :title="sendError">!</span>
+                    <span ~if="isSender && !sendError && isPending" class="ticks" title="Отправляется…">
+                        <oda-icon icon="icons:schedule" :icon-size="12"></oda-icon>
+                    </span>
+                    <span ~if="isSender && !sendError && !isPending && isReadByPeer" class="ticks read" title="Прочитано">
+                        <svg width="16" height="11" viewBox="0 0 16 11" fill="none" aria-hidden="true"><path d="M1 5.5L4.2 8.7L10.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 8.7L14.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </span>
+                    <span ~if="isSender && !sendError && !isPending && !isReadByPeer && cmId > 0" class="ticks sent" title="Отправлено">
+                        <svg width="12" height="11" viewBox="0 0 12 11" fill="none" aria-hidden="true"><path d="M1 5.5L4.2 8.7L10.5 2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    </span>
+                </div>
+            </div>
+            <div class="hover-actions" ~if="!isPending && !sendError">
+                <button type="button" class="hover-btn" title="Ответить" @down.stop @tap.stop="_replyAction($event)">
+                    <oda-icon icon="icons:reply" :icon-size="15"></oda-icon>
+                </button>
+                <button type="button" class="hover-btn" title="Действия" @down.stop @tap.stop="openMessageMenu($event)">
+                    <oda-icon icon="icons:more-vert" :icon-size="15"></oda-icon>
+                </button>
+            </div>
+        </div>
+
+        <!-- Режим карточки (задачи .task, звонки, операции, missingTargetPath, compact, history, expanded) -->
+        <div class="card" ~if="!isBubble" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
             <div class="title" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;">
-                <item-node auto-run :icon-size :$item="$file" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
+                <item-node auto-run :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
                     <span class="file-time" ~if="fileTime">{{fileTime}}</span>
                 </item-node>
-                <oda-button ~if="!compact && !isOperationLog && !missingTargetPath && hasPreview" :icon-size :icon="expanderIcon" :error="expanded" @tap="expanded = !expanded"></oda-button>
+                <oda-button ~if="!compact && !isOperationLog && !missingTargetPath && (hasPreview || _expandedFile)" :icon-size :icon="expanderIcon" :error="expanded" @tap="expanded = !expanded"></oda-button>
             </div>
             <div class="preview missing-file-box" ~if="!expanded && missingTargetPath" horizontal style="align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px;">
                 <div horizontal style="align-items: center; gap: 8px; min-width: 0; color: var(--error-color, #dc2626);">
@@ -143,12 +519,293 @@ ODA({is: 'chat-item',
                 <chat-item ~for="includeFiles" visible history compact :$file="$for.item"></chat-item>
             </div>
             <div class="body" flex vertical ~if="expanded && !missingTargetPath">
-                <div ~is="formTag" flex :$item="$file" @own-header="bodyHeader = true" @close-view="expanded = false"></div>
+                <div ~is="formTag" flex :$item="activeCardFile" @own-header="bodyHeader = true" @close-view="expanded = false"></div>
             </div>
         </div>
     `,
+    isDm: false,
+    groupFirst: true,
+    groupLast: true,
+    peerLastReadId: 0,
+    _expandedFile: null,
+    get activeCardFile() {
+        return this._expandedFile || this.$file;
+    },
+    get isCall() {
+        const ext = String(this.ext || this.log?.ext || this.$file?.ext || '').toLowerCase();
+        return ext === 'call';
+    },
+    get isBubble() {
+        if (this.compact || this.expanded || this.history || this.isTask || this.isCall || this.isOperationLog || this.missingTargetPath)
+            return false;
+        return true;
+    },
+    get cmId() {
+        return Number(this.log?.chatMessage?.id) || 0;
+    },
+    get isPending() {
+        return Boolean(this.log?.chatMessage?.meta?.pending);
+    },
+    get sendError() {
+        return String(this.log?.chatMessage?.meta?.sendError || '');
+    },
+    get isEdited() {
+        return Boolean(this.log?.chatMessage?.meta?.editedAt);
+    },
+    get isReadByPeer() {
+        return Boolean(this.cmId > 0 && Number(this.peerLastReadId) >= this.cmId);
+    },
+    get authorColor() {
+        return authorColorFor(this.senderId || this.log?.sender || 'user');
+    },
+    get senderDisplayName() {
+        if (this.isAgentSender)
+            return this.agentSenderTitle;
+        const resolved = this._resolvedSenderObj;
+        if (resolved)
+            return resolved.DATA?.label || resolved.label || resolved.id || this.senderId || '';
+        return this.log?.chatMessage?.senderLabel || this.senderId || this.log?.sender || '';
+    },
+    flashHighlight() {
+        const b = this.$?.('.bubble') || this.$?.('.card');
+        if (!b) return;
+        b.style.transition = 'box-shadow .25s ease';
+        b.style.boxShadow = '0 0 0 3px var(--accent-color, #4f46e5)';
+        setTimeout(() => {
+            if (b) b.style.boxShadow = '';
+        }, 1400);
+    },
+    get replyInfo() {
+        const rp = this.log?.chatMessage?.meta?.replyPreview;
+        if (!rp || (!rp.id && !rp.content))
+            return null;
+        const preview = String(rp.content || '').trim() || (rp.attachmentsCount ? `Вложение (${rp.attachmentsCount})` : 'Сообщение');
+        let senderLabel = rp.senderLabel || '';
+        if (!senderLabel && rp.sender) {
+            if (rp.sender === '$twin')
+                senderLabel = 'Цифровой двойник';
+            else if (rp.sender === WORK.uid)
+                senderLabel = WORK.USER?.DATA?.label || WORK.USER?.label || WORK.uid;
+            else
+                senderLabel = rp.sender;
+        }
+        return { ...rp, senderLabel, preview };
+    },
+    get shortTime() {
+        const ms = +(this.log?.time || this.log?.chatMessage?.created || 0);
+        if (!Number.isFinite(ms) || ms <= 0)
+            return '';
+        const d = new Date(ms);
+        if (isNaN(d))
+            return '';
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    },
+    get attachmentItems() {
+        const list = [];
+        const seen = new Set();
+        const add = (path, name = '') => {
+            const raw = String(path || '').trim();
+            if (!raw || raw.endsWith('.logs') || raw.endsWith('.task') || raw.endsWith('.call'))
+                return;
+            const norm = raw.startsWith('/') ? raw : '/' + raw;
+            if (seen.has(norm))
+                return;
+            seen.add(norm);
+            const fname = name || norm.split('/').pop() || 'file';
+            const ext = extOfPath(norm);
+            const cached = this._attCache?.[norm] || null;
+            list.push({
+                path: norm,
+                name: cached?.DATA?.label || cached?.label || fname,
+                ext,
+                isImage: IMAGE_EXTS.has(ext),
+                isVideo: VIDEO_EXTS.has(ext),
+                isAudio: AUDIO_EXTS.has(ext),
+                url: cached?.url || fileUrlOf(norm),
+                item: cached,
+            });
+            if (!cached && !this._attLoading?.[norm] && typeof WORK?.get_item === 'function') {
+                (this._attLoading ??= {})[norm] = true;
+                WORK.get_item(norm, 'info').then(it => {
+                    if (it && (it.path || it.id || it.type)) {
+                        (this._attCache ??= {})[norm] = it;
+                        this.invalidate?.('attachmentItems');
+                        this.render?.();
+                    }
+                }).catch(() => {});
+            }
+        };
+        for (const a of (this.log?.chatMessage?.attachments || [])) {
+            if (a?.path) add(a.path, a.name);
+        }
+        const inc = this.log?.includes;
+        if (Array.isArray(inc)) {
+            for (const p of inc) add(p);
+        }
+        else if (typeof inc === 'string' && inc.trim()) {
+            const s = inc.trim();
+            let parsed = [s];
+            if (s[0] === '[') {
+                try { const arr = JSON.parse(s); if (Array.isArray(arr)) parsed = arr; } catch {}
+            }
+            else if (s.includes(',/')) parsed = s.split(',');
+            for (const p of parsed) add(p);
+        }
+        if (this.hasTargetFilePath && this.log?.path)
+            add(this.log.path);
+        return list;
+    },
+    async _ensureAttItem(att) {
+        if (att?.item) return att.item;
+        if (!att?.path || typeof WORK?.get_item !== 'function') return null;
+        const it = await WORK.get_item(att.path, 'info').catch(() => null);
+        if (it) {
+            (this._attCache ??= {})[att.path] = it;
+            att.item = it;
+        }
+        return it;
+    },
+    async openAttachment(att, e) {
+        e?.stopPropagation?.();
+        const item = await this._ensureAttItem(att);
+        if (!item) {
+            if (att?.url) window.open(att.url, '_blank');
+            return;
+        }
+        this._expandedFile = item;
+        this.expanded = true;
+    },
+    async downloadAttachment(att, e) {
+        e?.stopPropagation?.();
+        const item = await this._ensureAttItem(att);
+        if (item && typeof item.download === 'function') {
+            item.download();
+            return;
+        }
+        if (att?.url) {
+            const a = document.createElement('a');
+            a.href = att.url + (att.url.includes('?') ? '&' : '?') + 'download=1';
+            a.download = att.name || 'file';
+            a.click();
+        }
+    },
+    async openAttachmentMenu(att, e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const item = await this._ensureAttItem(att);
+        const tools = [
+            { label: 'Открыть', icon: 'icons:open-in-new', execute: () => this.openAttachment(att) },
+            { label: 'Скачать', icon: 'icons:file-download', execute: () => this.downloadAttachment(att) },
+        ];
+        if (item && typeof item.execute === 'function') {
+            tools.push({ label: 'Открыть в отдельной вкладке', icon: 'icons:launch', execute: () => item.execute() });
+        }
+        if (typeof WORK?.showMenu === 'function') {
+            WORK.showMenu({
+                ...(item ? { $item: item, mode: 'both' } : { mode: 'tools' }),
+                customTools: tools,
+            }, e);
+        }
+    },
+    _messageActionDetail() {
+        return {
+            message: this.log?.chatMessage || null,
+            log: this.log,
+            senderId: this.senderId || this.log?.sender || '',
+            senderLabel: this.senderDisplayName || (this.isSender ? (WORK.USER?.DATA?.label || WORK.USER?.label || 'Вы') : 'Собеседник'),
+            content: this.logContent || '',
+            attachments: this.attachmentItems || [],
+        };
+    },
+    _replyAction(e) {
+        e?.stopPropagation?.();
+        this.dispatchEvent(new CustomEvent('chat-reply', {
+            bubbles: true,
+            composed: true,
+            detail: this._messageActionDetail(),
+        }));
+    },
+    openMessageMenu(e) {
+        const sel = typeof window?.getSelection === 'function' ? String(window.getSelection() || '').trim() : '';
+        if (e?.type === 'contextmenu' && sel)
+            return; // при выделении текста не мешаем стандартному копированию
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const cm = this.log?.chatMessage;
+        const tools = [];
+        if (cm?.id) {
+            tools.push({
+                label: 'Ответить',
+                icon: 'icons:reply',
+                execute: () => this._replyAction(),
+            });
+        }
+        if (this.logContent) {
+            tools.push({
+                label: 'Копировать текст',
+                icon: 'icons:content-copy',
+                execute: async () => {
+                    try {
+                        await navigator.clipboard?.writeText?.(this.logContent);
+                        ODA.showMessage?.('Скопировано');
+                    } catch { /* ignore */ }
+                },
+            });
+        }
+        if (cm?.id && this.isSender && (!cm.kind || ['text', 'dm', 'twin'].includes(cm.kind)) && !this.isPending && !this.sendError) {
+            tools.push({
+                label: 'Редактировать',
+                icon: 'icons:edit',
+                execute: () => this.dispatchEvent(new CustomEvent('chat-edit', {
+                    bubbles: true,
+                    composed: true,
+                    detail: this._messageActionDetail(),
+                })),
+            });
+        }
+        if (cm?.id && this.isSender) {
+            tools.push({
+                label: 'Удалить',
+                icon: 'icons:delete',
+                execute: () => this.dispatchEvent(new CustomEvent('chat-delete', {
+                    bubbles: true,
+                    composed: true,
+                    detail: this._messageActionDetail(),
+                })),
+            });
+        }
+        if (tools.length && typeof WORK?.showMenu === 'function') {
+            WORK.showMenu({ mode: 'tools', customTools: tools }, e);
+        }
+    },
+    scrollToReply(e) {
+        e?.stopPropagation?.();
+        const id = Number(this.replyInfo?.id || this.log?.chatMessage?.replyTo || 0);
+        if (!id) return;
+        this.dispatchEvent(new CustomEvent('chat-scroll-to-message', {
+            bubbles: true,
+            composed: true,
+            detail: { messageId: id },
+        }));
+    },
+    _retryFailedSend(e) {
+        e?.stopPropagation?.();
+        this.dispatchEvent(new CustomEvent('chat-retry-send', {
+            bubbles: true,
+            composed: true,
+            detail: this._messageActionDetail(),
+        }));
+    },
+    _dismissFailedSend(e) {
+        e?.stopPropagation?.();
+        this.dispatchEvent(new CustomEvent('chat-dismiss-send', {
+            bubbles: true,
+            composed: true,
+            detail: this._messageActionDetail(),
+        }));
+    },
     get formTag() {
-        return Promise.resolve(this.$file).then(async file => {
+        return Promise.resolve(this.activeCardFile).then(async file => {
             if (!file)
                 return 'item-node';
             const name = file.form || 'file';
@@ -218,6 +875,7 @@ ODA({is: 'chat-item',
                 }
                 return;
             }
+            this._expandedFile = null;
             if (!this._rebindClosing) {
                 let p = this.parentElement || this.host || this.getRootNode?.()?.host;
                 while (p && p.localName !== 'chat-day')
@@ -297,9 +955,9 @@ ODA({is: 'chat-item',
         return ext === 'operation' || ext === 'object';
     },
     /**
-     * Раскладка на ленте чата подразделения:
-     * - исходящие от текущего пользователя (isSender && !isTask) — слева;
-     * - входящие от других пользователей (!isSender && !isTask) — справа;
+     * Раскладка на ленте чата:
+     * - исходящие от текущего пользователя (isSender && !isTask) — справа;
+     * - входящие от других пользователей / двойника (!isSender && !isTask) — слева;
      * - задачи ИИ (isTask) — по центру с отступом слева и справа.
      */
     get cardLayoutStyle() {
@@ -319,15 +977,15 @@ ODA({is: 'chat-item',
         if (this.isSender) {
             return {
                 order: 1,
-                marginLeft: '0px',
-                marginRight: 'auto',
+                marginLeft: 'auto',
+                marginRight: '0px',
                 maxWidth: '78%',
             };
         }
         return {
             order: 1,
-            marginLeft: 'auto',
-            marginRight: '0px',
+            marginLeft: '0px',
+            marginRight: 'auto',
             maxWidth: '78%',
         };
     },
@@ -505,7 +1163,7 @@ ODA({is: 'chat-item',
             console.warn('[chat-item] delete_log_entry:', err);
         }
     },
-    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'sender', 'log', 'logContent', 'isText', 'hideAvatar'],
+    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'isText', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble'],
     _resetBodyCache() {
         this.invalidate(...this._bodyCacheKeys);
     },
@@ -613,6 +1271,8 @@ ODA({is: 'chat-item',
         });
     },
     get fileLabel() {
+        if (this._expandedFile?.path)
+            return this._labelForItem(this._expandedFile.path, this._expandedFile);
         if (this._includeFile?.path)
             return this._labelForItem(this._includeFile.path, this._includeFile);
         return Promise.resolve(this.itemBody).then(body => this._labelForLog(body));
@@ -796,12 +1456,17 @@ ODA({is: 'chat-item',
                 const nextRow = n?.logRow || n?.DATA?.logRow;
                 if (nextRow && typeof nextRow === 'object' && typeof nextRow.then !== 'function') {
                     this.log = { ...nextRow };
-                    this.invalidate('sender', 'isAgentSender', 'isTask', 'fileLabel', 'fileTime', 'logContent');
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
+                    this.render?.();
                 }
                 return;
             }
             this._currentItemKey = nextKey;
             this.missingTargetPath = '';
+            this._attCache = null;
+            this._attLoading = null;
+            this._resolvedSenderObj = null;
+            this._hasResolvedSender = false;
             this._resetBodyCache();
             this.previewIsReady = false;
             this.senderIsReady = false;
@@ -813,7 +1478,7 @@ ODA({is: 'chat-item',
             if (logRow && typeof logRow === 'object' && typeof logRow.then !== 'function') {
                 const data = { ...logRow };
                 this.log = data;
-                this.invalidate('sender', 'isAgentSender', 'isTask', 'fileLabel', 'fileTime', 'logContent');
+                this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
                 if (data.sender && !this.senderIsReady)
                     this.senderId = data.sender;
                 else if (!this.senderIsReady)
@@ -828,7 +1493,7 @@ ODA({is: 'chat-item',
                     if (!data?.time)
                         return;
                     this.log = { ...data };
-                    this.invalidate('sender', 'isAgentSender', 'isTask', 'fileLabel', 'fileTime', 'logContent');
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
                     if (data.sender && !this.senderIsReady)
                         this.senderId = data.sender;
                     else if (!this.senderIsReady)
@@ -899,8 +1564,11 @@ ODA({is: 'chat-item',
             }
             let users = await WORK.users;
             const found = users.find(u => u.id === body.sender) || null;
+            this._resolvedSenderObj = found;
             this._hasResolvedSender = Boolean(found);
             this.senderId = body.sender;
+            this.invalidate?.('hasSenderAvatar', 'senderDisplayName');
+            this.render?.();
             return found;
         })
     },

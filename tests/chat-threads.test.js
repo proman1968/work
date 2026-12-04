@@ -244,4 +244,64 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         }
         assert.equal(sanitizeLook({ accessory: 'unknown' }).accessory, 'none');
     });
+
+    it('DM-мессенджер: replyPreview, редактирование (chat_edit), удаление (chat_delete) и WS-рассылка chat:read обоим участникам', async () => {
+        const { $server } = await import('../sources/server/server.js');
+        const u2Node = await WORK.get_item('/USERS/' + USER2_UID);
+        const sentWs = { [USER1_UID]: [], [USER2_UID]: [] };
+        $server.sessions['__test_dm_u1'] = {
+            uid: USER1_UID,
+            $user: { id: USER1_UID },
+            sockets: { s1: { events: [], ws: { readyState: 1, send: raw => sentWs[USER1_UID].push(JSON.parse(raw)) } } },
+        };
+        $server.sessions['__test_dm_u2'] = {
+            uid: USER2_UID,
+            $user: { id: USER2_UID },
+            sockets: { s2: { events: [], ws: { readyState: 1, send: raw => sentWs[USER2_UID].push(JSON.parse(raw)) } } },
+        };
+        try {
+            const first = await u2Node.chat_send({ ...as(USER1_UID), kind: 'dm', peerId: USER2_UID, message: 'Первое сообщение' });
+            assert.ok(first.id > 0);
+            await new Promise(r => setTimeout(r, 30));
+            assert.ok(sentWs[USER2_UID].some(e => e.type === 'chat:message' && e.message?.id === first.id), 'собеседник получил chat:message по WS');
+
+            const reply = await u2Node.chat_send({ ...as(USER2_UID), kind: 'dm', peerId: USER1_UID, message: 'Ответ с цитатой', replyTo: first.id });
+            assert.equal(reply.replyTo, first.id);
+            assert.equal(reply.meta?.replyPreview?.id, first.id);
+            assert.equal(reply.meta?.replyPreview?.content, 'Первое сообщение');
+
+            // Собеседник читает — оба (и отправитель) получают chat:read с lastReadId
+            await u2Node.chat_mark_read({ ...as(USER2_UID), threadId: first.threadId, lastMessageId: first.id });
+            await new Promise(r => setTimeout(r, 30));
+            assert.ok(sentWs[USER1_UID].some(e => e.type === 'chat:read' && e.uid === USER2_UID && e.lastReadId >= first.id), 'отправитель получил chat:read по WS для галочек ✓✓');
+
+            // Чужой не может редактировать или удалить сообщение
+            await assert.rejects(
+                () => u2Node.chat_edit({ ...as(USER2_UID), threadId: first.threadId, messageId: first.id, message: 'Подмена' }),
+                /только свои/i
+            );
+            await assert.rejects(
+                () => u2Node.chat_delete({ ...as(USER2_UID), threadId: first.threadId, messageId: first.id }),
+                /только свои/i
+            );
+
+            // Автор редактирует сообщение
+            const edited = await u2Node.chat_edit({ ...as(USER1_UID), threadId: first.threadId, messageId: first.id, message: 'Исправлено' });
+            assert.equal(edited.message.content, 'Исправлено');
+            assert.ok(edited.message.meta?.editedAt > 0);
+            await new Promise(r => setTimeout(r, 30));
+            assert.ok(sentWs[USER2_UID].some(e => e.type === 'chat:edit' && e.message?.content === 'Исправлено'), 'собеседник получил chat:edit по WS');
+
+            // Автор удаляет сообщение
+            await u2Node.chat_delete({ ...as(USER1_UID), threadId: first.threadId, messageId: first.id });
+            await new Promise(r => setTimeout(r, 30));
+            assert.ok(sentWs[USER2_UID].some(e => e.type === 'chat:delete' && e.messageId === first.id), 'собеседник получил chat:delete по WS');
+            const after = await u2Node.chat_messages_list({ ...as(USER1_UID), threadId: first.threadId });
+            assert.ok(!after.messages.some(m => m.id === first.id), 'удалённое сообщение отсутствует в истории');
+        }
+        finally {
+            delete $server.sessions['__test_dm_u1'];
+            delete $server.sessions['__test_dm_u2'];
+        }
+    });
 });

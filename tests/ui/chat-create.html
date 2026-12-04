@@ -67,7 +67,8 @@ function fakeChatItem(calls, saveImpl) {
     return item;
 }
 
-ODA({ is: 'x-chat-host', template: '<oda-chat :$item></oda-chat>', $item: null, receivers: [], isPrivate: false,
+ODA({ is: 'x-chat-host', template: '<oda-chat :$item></oda-chat>', $item: null, receivers: [],
+    get isPrivate() { return Boolean(this.$item?.type === '$user' || this.$item?.DATA?.isUser); },
     last: 0, model: '/MODULES/Модели/m', efforts: {}, effort: '', _savePath: 'x', get formChat() { return this; }, async _hydrateModel() {} });
 await ODA.waitReg('x-chat-host');
 
@@ -399,6 +400,118 @@ await test('чат всегда в режиме «Диалог» без лишн
     }
     finally {
         WORK.DEV_MODE = prevDev;
+        restore();
+        host.remove();
+    }
+});
+
+await test('DM-мессенджер: пузыри без файловых шапок, мгновенная WS-доставка chat:message/chat:edit/chat:delete/chat:read и меню вложений', async () => {
+    const { host, chat } = await mountChat();
+    const prevDev = WORK.DEV_MODE;
+    const prevUid = WORK.uid;
+    WORK.DEV_MODE = false;
+    WORK.uid = 'U1';
+    const sent = [];
+    try {
+        const dmThreadId = 'dm:U1|U2';
+        let peerLastRead = 0;
+        const msg1 = {
+            id: 101, threadId: dmThreadId, sender: 'U2', kind: 'text',
+            content: 'Привет без шапки', attachments: [], meta: {}, created: Date.now() - 2000,
+        };
+        const msgs = [msg1];
+        host.$item = {
+            id: 'U2', path: '/USERS/U2', short: '/USERS/U2', type: '$user', name: 'U2',
+            DATA: { label: 'Иван Петров', isUser: true },
+            async fetch(m, p, post) {
+                if (m === 'chat_messages_list') {
+                    return {
+                        thread: {
+                            id: dmThreadId, kind: 'dm', unreadCount: 0,
+                            participants: [
+                                { uid: 'U1', lastReadId: 101 },
+                                { uid: 'U2', lastReadId: peerLastRead },
+                            ],
+                        },
+                        messages: [...msgs],
+                    };
+                }
+                if (m === 'chat_send') {
+                    const body = typeof post === 'string' ? JSON.parse(post) : (post || {});
+                    sent.push(body);
+                    const created = {
+                        id: 102, threadId: dmThreadId, sender: 'U1', kind: 'text',
+                        content: body.message, attachments: body.attachments || [],
+                        replyTo: body.replyTo || null, meta: body.meta || {}, created: Date.now(),
+                    };
+                    msgs.push(created);
+                    return created;
+                }
+                if (m === 'chat_edit') {
+                    const body = typeof post === 'string' ? JSON.parse(post) : (post || {});
+                    const target = msgs.find(x => x.id === body.messageId);
+                    if (target) {
+                        target.content = body.message;
+                        target.meta = { ...(target.meta || {}), editedAt: Date.now() };
+                    }
+                    return { ok: true, message: target };
+                }
+                if (m === 'chat_delete') {
+                    const body = typeof post === 'string' ? JSON.parse(post) : (post || {});
+                    const idx = msgs.findIndex(x => x.id === body.messageId);
+                    if (idx >= 0) msgs.splice(idx, 1);
+                    return { ok: true };
+                }
+                if (m === 'chat_mark_read') return { ok: true, threadId: dmThreadId, kind: 'dm', peerId: 'U2' };
+                return [];
+            },
+        };
+        const day = await waitFor(() => chat.$('#ribbon').$$('chat-day').find(d => d.day === TODAY), 'день DM');
+        const firstCard = await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 101), 'первый пузырь U2');
+        eq(firstCard.isBubble, true, 'текстовое сообщение — пузырь');
+        assert(!firstCard.$('.title'), 'у пузыря нет файловой шапки .title');
+        assert(!firstCard.$('.avatar-slot'), 'в 1-на-1 DM лишняя аватарка сбоку скрыта');
+        eq(firstCard.cardLayoutStyle.marginLeft, '0px', 'входящий пузырь слева');
+
+        // Оптимистичная отправка своего сообщения — появляется сразу справа
+        chat.value = 'Ответ без F5';
+        await chat.send();
+        const ownCard = await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 102), 'исходящий пузырь сразу в ленте');
+        eq(ownCard.cardLayoutStyle.marginLeft, 'auto', 'свой пузырь справа');
+        assert(!ownCard.$('.title'), 'у своего пузыря тоже нет файловой шапки');
+        assert(ownCard.$('.ticks.sent'), 'у отправленного сообщения одна галочка ✓');
+
+        // Собеседник прочитал по WS (chat:read) -> сразу двойная галочка ✓✓
+        WORK.chatEvents.dispatchEvent(new CustomEvent('chat:read', {
+            detail: { type: 'chat:read', threadId: dmThreadId, kind: 'dm', peerId: 'U1', uid: 'U2', lastReadId: 102 },
+        }));
+        await waitFor(() => ownCard.$('.ticks.read'), 'после chat:read загорелись двойные галочки ✓✓');
+
+        // Входящее по WS (chat:message) от собеседника — появляется сразу без перезагрузки
+        const incoming = {
+            id: 103, threadId: dmThreadId, sender: 'U2', kind: 'text',
+            content: 'Живое сообщение по WS', attachments: [{ path: '/USERS/U2/doc.pdf', name: 'doc.pdf' }], meta: {}, created: Date.now(),
+        };
+        WORK.chatEvents.dispatchEvent(new CustomEvent('chat:message', {
+            detail: { type: 'chat:message', threadId: dmThreadId, kind: 'dm', message: incoming },
+        }));
+        const wsCard = await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 103), 'сообщение по WS появилось сразу');
+        assert(wsCard.$('.att-file'), 'вложение отображается интерактивным блоком файла внутри пузыря');
+
+        // Редактирование и удаление по WS — обновляют ленту на месте
+        WORK.chatEvents.dispatchEvent(new CustomEvent('chat:edit', {
+            detail: { type: 'chat:edit', threadId: dmThreadId, kind: 'dm', message: { ...incoming, content: 'Отредактировано по WS', meta: { editedAt: Date.now() } } },
+        }));
+        await waitFor(() => wsCard.logContent === 'Отредактировано по WS' && wsCard.$('.edited-tag'), 'редактирование по WS обновило текст и метку изм.');
+
+        WORK.chatEvents.dispatchEvent(new CustomEvent('chat:delete', {
+            detail: { type: 'chat:delete', threadId: dmThreadId, kind: 'dm', messageId: 103 },
+        }));
+        await waitFor(() => ![...day.$$('chat-item')].some(ci => ci.cmId === 103), 'удаление по WS убрало сообщение из ленты');
+    }
+    finally {
+        WORK.DEV_MODE = prevDev;
+        WORK.uid = prevUid;
         restore();
         host.remove();
     }

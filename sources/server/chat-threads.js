@@ -386,7 +386,21 @@ export async function sendMessage(storage, params = {}) {
     const replyTo = params.replyTo != null && Number.isFinite(Number(params.replyTo)) ? Number(params.replyTo) : null;
     const mentions = normalizeMentions(params.mentions);
     const attachments = normalizeAttachments(params.attachments);
-    const meta = (params.meta && typeof params.meta === 'object') ? params.meta : (typeof params.meta === 'string' ? parseJsonSafe(params.meta, {}) : {});
+    const meta = (params.meta && typeof params.meta === 'object') ? { ...params.meta } : (typeof params.meta === 'string' ? parseJsonSafe(params.meta, {}) : {});
+
+    if (replyTo && !meta.replyPreview) {
+        const orig = db.prepare('SELECT id, sender, kind, content, attachments FROM chat_messages WHERE id = ? AND thread_id = ?').get(replyTo, threadId);
+        if (orig) {
+            const origAtts = parseJsonSafe(orig.attachments, []);
+            meta.replyPreview = {
+                id: Number(orig.id),
+                sender: orig.sender,
+                kind: orig.kind || 'text',
+                content: String(orig.content || '').slice(0, 180),
+                attachmentsCount: Array.isArray(origAtts) ? origAtts.length : 0,
+            };
+        }
+    }
 
     // Проверяем видимость вложений отправителем и выдаём участникам беседы доступ к конкретным файлам (Q8)
     const attPaths = attachments.map(a => a.path);
@@ -474,7 +488,8 @@ export async function markRead(storage, params = {}) {
     const targetId = params.lastMessageId != null ? Math.min(Number(params.lastMessageId) || 0, Number(maxRow?.max_id) || 0) : (Number(maxRow?.max_id) || 0);
     const nextRead = Math.max(Number(part.last_read_id) || 0, targetId);
     db.prepare('UPDATE chat_participants SET last_read_id = ? WHERE thread_id = ? AND uid = ?').run(nextRead, threadId, uid);
-    notifyChatEvent([uid], {
+    const allParticipants = db.prepare('SELECT uid FROM chat_participants WHERE thread_id = ?').all(threadId).map(r => r.uid).filter(Boolean);
+    notifyChatEvent(allParticipants.length ? allParticipants : [uid], {
         type: 'chat:read',
         threadId,
         kind,
@@ -745,9 +760,88 @@ export async function resolveApproval(storage, params = {}) {
     notifyChatEvent(thread.participants.map(p => p.uid), {
         type: 'chat:action',
         threadId,
+        kind: thread.kind,
+        nodePath: thread.nodePath,
         message: updated,
     });
     return { ok: true, message: updated };
+}
+
+/** Редактировать своё текстовое сообщение в беседе + рассылка по WebSocket. */
+export async function editMessage(storage, params = {}) {
+    const uid = resolveActorUid(storage, params);
+    if (!uid)
+        throw new Error(ACCESS_DENIED);
+    const threadId = String(params.threadId || '').trim();
+    const messageId = Number(params.messageId);
+    const nextContent = String(params.message ?? params.content ?? '').trim();
+    if (!threadId || !Number.isFinite(messageId) || !nextContent)
+        throw new Error('Требуются threadId, messageId и непустой текст');
+
+    const kindHint = threadId.startsWith('dm:') ? 'dm' : 'twin';
+    const db = await dbForThreadStorage(storage, kindHint);
+    const thread = getThreadWithMeta(db, threadId, uid);
+    if (!thread)
+        throw new Error('Беседа не найдена');
+    if (!thread.participants.some(p => p.uid === uid))
+        throw new Error(ACCESS_DENIED);
+
+    const row = db.prepare('SELECT * FROM chat_messages WHERE id = ? AND thread_id = ?').get(messageId, threadId);
+    if (!row)
+        throw new Error('Сообщение не найдено');
+    if (row.sender !== uid)
+        throw new Error('Можно редактировать только свои сообщения');
+    if (row.kind && !['text', 'dm', 'twin'].includes(row.kind))
+        throw new Error('Редактирование доступно только для текстовых сообщений');
+
+    const meta = parseJsonSafe(row.meta, {});
+    const nextMeta = { ...meta, editedAt: Date.now() };
+    db.prepare('UPDATE chat_messages SET content = ?, meta = ? WHERE id = ? AND thread_id = ?')
+        .run(nextContent, JSON.stringify(nextMeta), messageId, threadId);
+    const updated = formatMessageRow(db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(messageId));
+    notifyChatEvent(thread.participants.map(p => p.uid), {
+        type: 'chat:edit',
+        threadId,
+        kind: thread.kind,
+        nodePath: thread.nodePath,
+        message: updated,
+    });
+    return { ok: true, message: updated };
+}
+
+/** Удалить своё сообщение из беседы + рассылка по WebSocket. */
+export async function deleteMessage(storage, params = {}) {
+    const uid = resolveActorUid(storage, params);
+    if (!uid)
+        throw new Error(ACCESS_DENIED);
+    const threadId = String(params.threadId || '').trim();
+    const messageId = Number(params.messageId);
+    if (!threadId || !Number.isFinite(messageId))
+        throw new Error('Требуются threadId и messageId');
+
+    const kindHint = threadId.startsWith('dm:') ? 'dm' : 'twin';
+    const db = await dbForThreadStorage(storage, kindHint);
+    const thread = getThreadWithMeta(db, threadId, uid);
+    if (!thread)
+        throw new Error('Беседа не найдена');
+    if (!thread.participants.some(p => p.uid === uid))
+        throw new Error(ACCESS_DENIED);
+
+    const row = db.prepare('SELECT * FROM chat_messages WHERE id = ? AND thread_id = ?').get(messageId, threadId);
+    if (!row)
+        throw new Error('Сообщение не найдено');
+    if (row.sender !== uid)
+        throw new Error('Можно удалять только свои сообщения');
+
+    db.prepare('DELETE FROM chat_messages WHERE id = ? AND thread_id = ?').run(messageId, threadId);
+    notifyChatEvent(thread.participants.map(p => p.uid), {
+        type: 'chat:delete',
+        threadId,
+        kind: thread.kind,
+        nodePath: thread.nodePath,
+        messageId,
+    });
+    return { ok: true, threadId, messageId };
 }
 
 /** Удалить сообщения беседы, привязанные к перенесённой задаче (`task_path`). */

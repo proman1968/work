@@ -207,6 +207,16 @@ export const classFeedMethods = {
         return CHAT.resolveApproval(this, mergeChatPost(params, post));
     },
 
+    /** Редактировать своё сообщение в беседе. */
+    async chat_edit(params = {}, post) {
+        return CHAT.editMessage(this, mergeChatPost(params, post));
+    },
+
+    /** Удалить своё сообщение из беседы. */
+    async chat_delete(params = {}, post) {
+        return CHAT.deleteMessage(this, mergeChatPost(params, post));
+    },
+
     /** Вычисляемый список видимых контактов («Люди»). */
     async visible_contacts(params = {}) {
         return CHAT.visibleContacts(this, params);

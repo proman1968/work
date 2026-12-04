@@ -489,6 +489,7 @@ WORK.login = async function(force = false){
                 let KEY = secure.getItem('KEY');
                 let uid = WORK.credentials?.uid;
                 if(uid && KEY){
+                    const wsidBeforeLogin = WORK.wsid || '';
                     if (WORK.uid && WORK.uid !== uid)
                         await WORK.removeCurrentPushSubscription?.();
                     let challengeId = crypto.randomUUID();
@@ -527,6 +528,8 @@ WORK.login = async function(force = false){
                     window.explorer?._refreshLeftButtons?.();
                     await WORK.loadUserSettings?.();
                     WORK.refreshChatUnread?.();
+                    if (WORK.wsid && WORK.wsid !== wsidBeforeLogin && typeof WORK.fetch === 'function')
+                        (WORK.USER?.fetch ? WORK.USER.fetch('info', { reset: 1 }) : WORK.fetch('/', 'chat_unread_summary')).catch(() => {});
                     if (authChanged) {
                         WORK._authNotifiedOnce = true;
                         WORK.notifyAuth?.({ uid, reason: 'login' });
@@ -948,6 +951,9 @@ class WebSocketEvents {
                 WORK.chatEvents.dispatchEvent(new CustomEvent('node.deleted', { detail: data }));
             } break;
             case 'chat:message':
+            case 'chat:edit':
+            case 'chat:delete':
+            case 'chat:action':
             case 'chat:read': {
                 WORK.chatEvents ??= new EventTarget();
                 if (data.type === 'chat:message' && data.message?.sender !== WORK.uid) {
@@ -964,7 +970,7 @@ class WebSocketEvents {
                     }
                     WORK.chatUnread.total = (WORK.chatUnread.total || 0) + 1;
                 }
-                else if (data.type === 'chat:read' && data.threadId) {
+                else if (data.type === 'chat:read' && data.threadId && (!data.uid || data.uid === WORK.uid)) {
                     WORK.applyChatReadLocal?.(data);
                     break;
                 }
