@@ -585,7 +585,7 @@ await test('Проводник: порядок вкладок [контекст,
             if (v) return v;
             await new Promise(r => setTimeout(r, 25));
         }
-        throw new Error('не дождались: ' + label);
+        throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
     };
     await import('/$server/$folder/lib/node/node.js');
     await ODA.waitReg('item-node');
@@ -884,6 +884,61 @@ await test('Проводник: порядок вкладок [контекст,
     eq(cons.accessTier, 'workBoss', 'BOSS WORK получает полный уровень workBoss');
     assert(cons.filteredPrompts.some(p => p.id === 'sys-local-ai' && p.category === 'system'), 'BOSS WORK видит все пресеты включая /MODULES');
     cons.remove();
+
+    // 18. Контекстная кнопка звонка и новый диалог выбора собеседников (call-users-list)
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('call-users-list');
+    await ODA.waitReg('work-form');
+    const prevCallUid = WORK.uid;
+    try {
+        WORK.uid = 'u_me';
+        const wf = document.createElement('work-form');
+        const ownCands = await wf._resolveCallCandidates({ id: 'u_me', DATA: { isUser: true } });
+        eq(ownCands.length, 0, 'в своём ЛК кнопка звонка скрыта');
+        const peerNode = { id: 'u_boss', DATA: { isUser: true, label: 'Босс' } };
+        const foreignCands = await wf._resolveCallCandidates(peerNode);
+        eq(foreignCands.length, 1, 'в чужом ЛК собеседник определяется напрямую');
+        const emptyStruct = await wf._resolveCallCandidates({
+            id: 'dept1',
+            DATA: { isStructure: true },
+            fetch: async () => [{ id: 'u_me', label: 'Я' }],
+        });
+        eq(emptyStruct.length, 0, 'в подразделении без других назначений кнопка звонка скрыта');
+        const teamStruct = await wf._resolveCallCandidates({
+            id: 'dept2',
+            DATA: { isStructure: true },
+            fetch: async () => [{ id: 'u_me', label: 'Я' }, { id: 'u_col1', label: 'Анна Иванова', email: 'anna@x', online: true }],
+        });
+        eq(teamStruct.length, 1, 'в подразделении с коллегами в кандидатах только коллеги без себя');
+        wf.remove();
+
+        const cul = ODA.createComponent('call-users-list', {
+            users: [
+                { id: 'u_col1', label: 'Анна Иванова', email: 'anna@x', online: true },
+                { id: 'u_col2', label: 'Иван Петров', email: 'ivan@x', online: false },
+            ],
+        });
+        document.body.appendChild(cul);
+        await waitVerFor(() => cul.$$('div.user-row').length === 2, 'call-users-list отрендерил список сотрудников');
+        cul.filterVal = 'анна';
+        await waitVerFor(() => cul.$$('div.user-row').length === 1, 'поиск в call-users-list фильтрует регистронезависимо');
+        cul.filterVal = '';
+        await waitVerFor(() => cul.$$('div.user-row').length === 2, 'очистка поиска возвращает список');
+        cul.toggleAll();
+        eq(cul.selectedUsers.length, 2, 'кнопка Выбрать всех выбирает всех сотрудников');
+        cul.remove();
+    }
+    finally {
+        WORK.uid = prevCallUid;
+    }
+
+    // 19. Отключённый пользователь не показывает зелёную галку online даже при online: true и имеет серый фильтр в дереве
+    const itemIconProto = (await import('/$server/$folder/lib/icon/icon.js')).default;
+    const onlineGetter = itemIconProto.online.get;
+    eq(onlineGetter.call({ isUser: true, $item: { online: true, DATA: { enabled: false } } }), false, 'у отключённого пользователя галка online не горит');
+    eq(onlineGetter.call({ isUser: true, $item: { online: true, DATA: { enabled: true } } }), true, 'у активного online-пользователя галка горит');
+    const treeTxt = await fetch('/$server/$folder/lib/tree/tree.js').then(r => r.text());
+    assert(treeTxt.includes('grayscale(1)'), 'отключённый узел в дереве имеет grayscale(1)');
 });
 
 window.__done = true;

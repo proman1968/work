@@ -742,6 +742,7 @@ ODA({is: 'oda-tree-node',
             }
             .node.module-blocked item-node {
                 opacity: .5;
+                filter: grayscale(1);
             }
             .sub-nodes {
                 @apply --vertical;

@@ -99,7 +99,8 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             };
         }
         const errMsg = String(this.error?.message || this.error || '');
-        const keyRejected = /user not registered|need publickey|login failed|challenge issued for another user/i.test(errMsg);
+        const isDisabledAccount = /отключена администратором|account_disabled/i.test(errMsg) || Boolean(WORK?._accountDisabled);
+        const keyRejected = !isDisabledAccount && /user not registered|need publickey|login failed|challenge issued for another user/i.test(errMsg);
         if(!this.isRegistered || !this.hasKey || keyRejected)
             return {
                 name: 'unregistered',
@@ -114,6 +115,13 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                     label: '',
                     legend: 'Выполняется вход в систему…',
                     class: 'info-invert'
+                }
+            if (isDisabledAccount)
+                return {
+                    name: 'need-login',
+                    label: 'Повторить вход',
+                    legend: 'Учётная запись отключена администратором. После повторного включения нажмите «Повторить вход».',
+                    class: 'error-invert'
                 }
             return {
                 name: 'need-login',

@@ -939,7 +939,7 @@ ODA({is: 'work-form',
                 <div ~if="!isTaskForm" flex></div>
                 <oda-button ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
-                <oda-button ~if="!isTaskForm" shadow icon="communication:call" @tap="call" title="Call..." :icon-size success class="call-btn"
+                <oda-button ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" :icon-size success class="call-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
                 <slot name="top-panel"></slot>
                 <div ~if="!isTaskForm || visibleFormViews.length > 1 || allowSave" class="view-selector" no-flex horizontal
@@ -1037,16 +1037,25 @@ ODA({is: 'work-form',
         </div>
     `,
     async call(e) {
-        const el = ODA.createComponent('call-users-list');
-        const users = await el.users;
-        if (users.length === 1) {
-            el.selectedUsers.push(users[0]);
+        const cur = this.currentItem || await this.$item;
+        if (cur?.DATA?.isUser && WORK?.uid && cur.id && cur.id !== WORK.uid) {
+            WORK.top.RTCCaller.startCall(cur, [cur.id]);
+            return;
+        }
+        const candidates = Array.isArray(this._callCandidates) && this._callCandidates.length
+            ? this._callCandidates
+            : await this._resolveCallCandidates(cur);
+        if (!candidates.length)
+            return;
+        const el = ODA.createComponent('call-users-list', { users: candidates });
+        if (candidates.length === 1) {
+            el.selectedUsers = [candidates[0]];
         }
         const updateEnable = () => {
-            const cond = el.selectedUsers.length > 0;
-            if (el.domParent) {
-                if (cond) {
-                    el.domParent.OK.label = 'Позвонить [' + el.selectedUsers.length + ']';
+            const count = el.selectedUsers.length;
+            if (el.domParent?.OK) {
+                if (count > 0) {
+                    el.domParent.OK.label = `Позвонить (${count})`;
                     el.domParent.OK.icon = 'communication:call';
                 }
                 else {
@@ -1057,26 +1066,29 @@ ODA({is: 'work-form',
         };
         el.addEventListener('changed', updateEnable);
         try {
-            this.async(() => { updateEnable() }, 100);
+            this.async(() => { updateEnable(); }, 50);
             const res = await WORK.showDialog(el, {
-                TITLE: { label: 'Выбор собеседников', icon: 'communication:call' },
-                OK: { label: 'позвонить', icon: 'communication:call' },
+                allowClose: true,
+                TITLE: { label: 'Позвонить', icon: 'communication:call' },
+                OK: { label: 'Позвонить', icon: 'communication:call' },
+                CANCEL: { label: 'Отмена', icon: 'icons:close' },
             });
             if (res === 'ok') {
                 const receivers = el.selectedUsers;
                 if (receivers.length > 0) {
-                    WORK.top.RTCCaller.startCall(await this.$item, receivers.map(u => u.id));
+                    WORK.top.RTCCaller.startCall(cur, receivers.map(u => u.id));
                 }
                 else {
-                    WORK.top.RTCCaller.startRecord(await this.$item);
+                    WORK.top.RTCCaller.startRecord(cur);
                 }
             }
         }
         catch (err) {
-            console.log(err);
+            if (!(err instanceof WORK.CancelError))
+                console.log(err);
         }
         finally {
-            el.removeEventListener('selected-users-changed', updateEnable);
+            el.removeEventListener('changed', updateEnable);
         }
     },
     allowZoom: true,
@@ -1704,12 +1716,13 @@ ODA({is: 'work-form',
                     this._appliedRoleItem = n;
                     this._appliedRole = n.role || '';
                     this._rootHasChildClasses = await this._detectHasChildClasses(n);
-                    if (globalThis.WORK?.uid && !globalThis.WORK?.DEV_MODE && n?.DATA?.isUser && !n?.DATA?.usersContainer) {
+                    if (globalThis.WORK?.uid && !globalThis.WORK?.DEV_MODE && (n?.DATA?.isUser || n?.isUser) && !n?.DATA?.usersContainer) {
                         this._myScope = await globalThis.WORK.fetch('/', 'my_scope').catch(() => null);
                     }
                     else {
                         this._myScope = null;
                     }
+                    this._callCandidates = await this._resolveCallCandidates(n);
                 }
                 finally {
                     this._initializingItem = false;
@@ -1757,6 +1770,35 @@ ODA({is: 'work-form',
     _noClassTreeFlag: false,
     get isEmbeddedNoTree() {
         return typeof location !== 'undefined' && new URLSearchParams(location.search).get('noTree') === '1';
+    },
+    _callCandidates: [],
+    get showCallBtn() {
+        return Boolean(!this.isTaskForm && Array.isArray(this._callCandidates) && this._callCandidates.length > 0);
+    },
+    async _resolveCallCandidates(n) {
+        if (!n || n.DATA?.usersContainer || n.DATA?.container || n.DATA?.objects)
+            return [];
+        if (n.DATA?.isUser || n.isUser) {
+            return (WORK?.uid && n.id && n.id !== WORK.uid) ? [n] : [];
+        }
+        if (!n.DATA?.isStructure)
+            return [];
+        try {
+            const raw = typeof n.fetch === 'function' ? await n.fetch('assignedUsers').catch(() => []) : [];
+            const seen = new Set();
+            const out = [];
+            for (const u of (Array.isArray(raw) ? raw : [])) {
+                const id = u?.id;
+                if (!id || id === WORK?.uid || seen.has(id))
+                    continue;
+                seen.add(id);
+                out.push(u);
+            }
+            return out;
+        }
+        catch {
+            return [];
+        }
     },
     get showConsultantBtn() {
         if (!this.currentItem || this.isTaskForm)
@@ -2786,107 +2828,204 @@ ODA({
     is: 'call-users-list',
     template: /*html*/`
     <style>
-        :host{
+        :host {
             @apply --vertical;
+            width: min(420px, 92vw);
+            max-height: min(460px, 70vh);
             overflow: hidden;
-            min-width: 300px;
-
-            .filter-box{
-                @apply --horizontal;
-                @apply --header;
-                @apply --no-flex;
-                padding: 4px;
-
-                input{
-                    @apply --flex;
-                    @apply --content;
-                    margin: auto;
-                    padding: 8px;
-                    width: 0px;
-                    border: none;
-                    outline: none;
-                    border-radius: 2em;
-                }
-            }
-
-            .users-box{
-                @apply --vertical;
-                overflow-x: hidden;
-                text-overflow: ellipsis;
-                overflow-y: auto;
-                gap: 4px;
-                padding: 8px;
-                min-height: calc(52px * 5);
-
-                .user-row{
-                    @apply --horizontal;
-                    align-items: center;
-                    min-height: fit-content;
-                    flex-wrap: nowrap;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    border-radius: 0em;
-                    padding: 0px 3px;
-                    transition: border-radius, background-color 0.3s ease;
-
-                    &[selected]{
-                        border-radius: 2em;
-                    }
-
-                    item-node{
-                        pointer-events: none;
-                    }
-                }
-                .nope-row{
-                    text-align: center;
-                    opacity: 0.25;
-                }
-
-            }
+            background: var(--content-background, #ffffff);
+            color: var(--content-color, #0f172a);
+            box-sizing: border-box;
+        }
+        .search-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 10px 12px 6px;
+            padding: 6px 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color, #cbd5e1);
+            background: var(--subtle-background, #f8fafc);
+            flex-shrink: 0;
+        }
+        .search-wrap input {
+            flex: 1 1 auto;
+            min-width: 0;
+            border: none;
+            outline: none;
+            background: transparent;
+            color: inherit;
+            font: inherit;
+            font-size: 13.5px;
+        }
+        .bar-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 2px 14px 6px;
+            font-size: 12px;
+            color: var(--muted-color, #64748b);
+            flex-shrink: 0;
+        }
+        .toggle-all {
+            border: none;
+            background: transparent;
+            color: var(--accent-color, #2563eb);
+            font: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 2px 4px;
+            border-radius: 6px;
+        }
+        .toggle-all:hover {
+            background: color-mix(in oklch, var(--accent-color, #2563eb) 10%, transparent);
+        }
+        .users-box {
+            @apply --vertical;
+            flex: 1 1 auto;
+            min-height: 120px;
+            overflow-y: auto;
+            gap: 4px;
+            padding: 4px 12px 12px;
+            box-sizing: border-box;
+        }
+        .user-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 10px;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            cursor: pointer;
+            user-select: none;
+            transition: background-color 0.15s ease, border-color 0.15s ease;
+        }
+        .user-row:hover {
+            background: var(--subtle-background, rgba(148, 163, 184, 0.12));
+        }
+        .user-row[selected] {
+            background: color-mix(in oklch, var(--accent-color, #2563eb) 10%, transparent);
+            border-color: color-mix(in oklch, var(--accent-color, #2563eb) 40%, transparent);
+        }
+        .avatar-wrap {
+            position: relative;
+            flex-shrink: 0;
+            width: 36px;
+            height: 36px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .online-dot {
+            position: absolute;
+            right: -1px;
+            bottom: -1px;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #22c55e;
+            border: 2px solid var(--content-background, #ffffff);
+            box-sizing: border-box;
+        }
+        .user-info {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+        }
+        .user-name {
+            font-size: 13.5px;
+            font-weight: 600;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .user-sub {
+            font-size: 11.5px;
+            color: var(--muted-color, #64748b);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .check-ic {
+            flex-shrink: 0;
+            color: var(--muted-color, #94a3b8);
+        }
+        .user-row[selected] .check-ic {
+            color: var(--accent-color, #2563eb);
+        }
+        .empty-msg {
+            padding: 28px 12px;
+            text-align: center;
+            font-size: 13px;
+            color: var(--muted-color, #64748b);
         }
     </style>
-    <div ~if="users?.length" class="filter-box">
-        <input type="search" ::value="filterVal" placeholder="filter">
-    </div>
-    <div ~if="users?.length" class="users-box">
-        <div class="user-row" ~for="filteredUsers" @click="select_user($for.item)" :selected="isSelected($for.item)">
-            <oda-icon :icon="isSelected($for.item) ? 'icons:check' : ''" icon-size="48" :success="isSelected($for.item)" style="border-radius: 50%;"></oda-icon>
-            <item-node :$item="$for.item" icon-size="48"></item-node>
+    <div class="wrap" style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:hidden;">
+        <div ~if="users?.length" class="search-wrap">
+            <oda-icon icon="carbon:search" :icon-size="15" style="opacity: 0.6;"></oda-icon>
+            <input type="search" ::value="filterVal" placeholder="Поиск сотрудника…">
         </div>
-        <h2 ~if="filteredUsers.length === 0" class="nope-row">не найдено</h2>
+        <div ~if="users?.length > 1" class="bar-meta">
+            <span>Выбрано: {{selectedUsers.length}} из {{users.length}}</span>
+            <button type="button" class="toggle-all" @tap="toggleAll()">
+                {{selectedUsers.length === users.length ? 'Снять выбор' : 'Выбрать всех'}}
+            </button>
+        </div>
+        <div ~if="users?.length" class="users-box">
+            <div class="user-row" ~for="filteredUsers" @tap="select_user($for.item)" :selected="isSelected($for.item)">
+                <div class="avatar-wrap">
+                    <oda-icon round :icon="$for.item.icon || 'icons:account-circle'" :icon-size="36" :style="'background:' + ($for.item.iconColor || 'transparent') + ';color:white;fill:white;'"></oda-icon>
+                    <span ~if="$for.item.online" class="online-dot" title="В сети"></span>
+                </div>
+                <div class="user-info">
+                    <span class="user-name">{{$for.item.label || $for.item.DATA?.label || $for.item.id}}</span>
+                    <span ~if="$for.item.email || $for.item.DATA?.email" class="user-sub">{{$for.item.email || $for.item.DATA?.email}}</span>
+                </div>
+                <oda-icon class="check-ic" :icon="isSelected($for.item) ? 'icons:check-box' : 'icons:check-box-outline-blank'" :icon-size="20"></oda-icon>
+            </div>
+            <div ~if="filteredUsers.length === 0" class="empty-msg">Никого не найдено</div>
+        </div>
+        <div ~if="!users" class="empty-msg">Загрузка списка…</div>
+        <div ~if="users?.length === 0" class="empty-msg">Нет доступных собеседников</div>
     </div>
-    <h1 center ~if="!users">Загрузка...</h1>
-    <h1 center ~if="users?.length === 0">пользователи не найдены</h1>
     `,
-    get users() {
-        return (async () => {
-            const $users = await WORK.get_item('/USERS');
-            const users = await $users.items;
-            return (users || []).filter(u => u.id !== WORK.uid);
-        })();
-    },
+    users: [],
     filterVal: '',
     get filteredUsers() {
-        if (!this.users) return;
-        return this.filterVal
-            ? this.users.filter(u => [u.label, u.id].some(s => s.includes(this.filterVal)))
-            : this.users;
+        const list = Array.isArray(this.users) ? this.users : [];
+        const q = String(this.filterVal || '').trim().toLowerCase();
+        if (!q)
+            return list;
+        return list.filter(u => {
+            const lbl = String(u?.label || u?.DATA?.label || '').toLowerCase();
+            const eml = String(u?.email || u?.DATA?.email || '').toLowerCase();
+            const id = String(u?.id || '').toLowerCase();
+            return lbl.includes(q) || eml.includes(q) || id.includes(q);
+        });
     },
     selectedUsers: [],
     getIndex($user) {
-        return this.selectedUsers.findIndex(u => u.id === $user.id)
+        return this.selectedUsers.findIndex(u => u.id === $user.id);
     },
     isSelected($user) {
         return this.getIndex($user) > -1;
     },
     select_user($user) {
         const idx = this.getIndex($user);
-        if (idx > -1) {
-            this.selectedUsers.splice(idx, 1);
-        }
-        else {
-            this.selectedUsers.push($user);
-        }
+        const next = [...this.selectedUsers];
+        if (idx > -1)
+            next.splice(idx, 1);
+        else
+            next.push($user);
+        this.selectedUsers = next;
+        this.fire('changed');
+    },
+    toggleAll() {
+        const list = Array.isArray(this.users) ? this.users : [];
+        this.selectedUsers = this.selectedUsers.length === list.length ? [] : [...list];
         this.fire('changed');
     }
 });

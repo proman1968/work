@@ -4,6 +4,7 @@ import { DEV_MODE, HOST, CHALLENGE_TTL_MS } from './config.js';
 import { getMailer } from './mail.js';
 import * as CORE from '../server/index.js';
 import { $server } from '../server/server.js';
+import { notifyUserOnline } from './websocket.js';
 import { audit } from '../server/access/audit.js';
 import { inspectInvite, consumeInvite } from '../server/access/invites.js';
 import { assertWorkplaceAvailableForLogin, sendLoginCodeViaLicenseHub } from '../modules/license/index.js';
@@ -352,11 +353,13 @@ export const authMethods = {
         if (!challengeId || String(challengeId).length > 64)
             throw new Error("challengeId required");
         let users = await WORK.$users;
-        let $user = await users.get_item('//' + uid);
-        if (!$user)
+        let accountNode = await users.get_item('//' + uid);
+        if (!accountNode)
             throw new Error("User not registered");
-        $user.reset();
-        await $user.init;
+        accountNode.reset();
+        await accountNode.init;
+        if (typeof accountNode._ownUserEnabledSync === 'function' && !accountNode._ownUserEnabledSync())
+            throw new Error('Учётная запись отключена администратором');
         // До проверки подписи — только ожидание входа; личность сессии не меняется.
         // Ожидание хранится по challengeId (случайный UUID клиента), а не в сессии: параллельные запросы
         // страницы после перезапуска могут получить разные cookie — вход от этого не рвётся.
@@ -367,11 +370,11 @@ export const authMethods = {
         const key = String(challengeId);
         if (pendingLogins.size >= 10_000)
             throw new Error("Слишком много незавершённых входов, повторите позже");
-        const perUid = [...pendingLogins.values()].filter(c => c.uid === $user.id).length;
+        const perUid = [...pendingLogins.values()].filter(c => c.uid === accountNode.id).length;
         if (perUid >= 16)
             throw new Error("Слишком много незавершённых входов");
         const challenge = crypto.randomUUID();
-        pendingLogins.set(key, { value: challenge, uid: $user.id, expiresAt: now + CHALLENGE_TTL_MS });
+        pendingLogins.set(key, { value: challenge, uid: accountNode.id, expiresAt: now + CHALLENGE_TTL_MS });
         return challenge;
     },
 
@@ -382,11 +385,17 @@ export const authMethods = {
             throw new Error("uid required");
         const challengeKey = challengeId != null ? String(challengeId) : '';
         if (session.uid === uid) {
+            const accountNode = await (await WORK.$users).get_item('//' + uid).catch(() => null);
+            if (!accountNode || (typeof accountNode._ownUserEnabledSync === 'function' && !accountNode._ownUserEnabledSync())) {
+                WORK.constructor.clearAllSessionsForUid?.(uid);
+                throw new Error('Учётная запись отключена администратором');
+            }
             if (challengeKey) {
                 const entry = pendingLogins.get(challengeKey);
                 if (entry?.uid === uid)
                     pendingLogins.delete(challengeKey);
             }
+            notifyUserOnline(session, accountNode);
         }
         else {
             let signature = params.post?.signature;
@@ -399,11 +408,11 @@ export const authMethods = {
                 throw new Error("login session break. Challenge expired.");
             if (challengeEntry.uid !== uid)
                 throw new Error("login session break. Challenge issued for another user.");
-            const $user = await (await WORK.$users).get_item('//' + uid);
-            if (!$user)
+            const accountNode = await (await WORK.$users).get_item('//' + uid);
+            if (!accountNode)
                 throw new Error("User not registered");
-            await $user.init;
-            let publicKey = $user.DATA?.keys?.[time];
+            await accountNode.init;
+            let publicKey = accountNode.DATA?.keys?.[time];
             if (!publicKey) throw new Error("login session break. Need publicKey.");
             let PK = await crypto.subtle.importKey("spki", Buffer.from(publicKey, "base64"), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["verify"]);
             const isValid = await crypto.subtle.verify(
@@ -423,11 +432,10 @@ export const authMethods = {
                 currentSsid: session.ssid,
                 isAdmin,
             });
-            session.credentials = $user.DATA;
-            $server.signIn(session, $user);
+            session.credentials = accountNode.DATA;
+            $server.signIn(session, accountNode);
             audit('login', { params });
-            $user.online = undefined;
-            $user.reset();
+            notifyUserOnline(session, accountNode);
             $server.broadcastAuthChangedToSession(session, { uid, reason: 'login' });
         }
         const invTok = String(params.post?.inviteToken || params.inviteToken || '').trim();
@@ -487,6 +495,9 @@ export const authMethods = {
         }
         const affected = Object.values($server.sessions).filter(s => s.uid === uid);
         this.constructor.clearAllSessionsForUid(uid);
+        const exitNode = await (await WORK.$users).get_item('//' + uid).catch(() => null);
+        if (exitNode)
+            notifyUserOnline(null, exitNode);
         for (const [id, c] of pendingLogins)
             if (c?.uid === uid)
                 pendingLogins.delete(id);

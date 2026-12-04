@@ -127,13 +127,19 @@ export function logExt(row) {
 
 export function isSystemMetaLogRow(row) {
     const p = String(row?.path || '').trim().replace(/\\/g, '/');
-    if (!p)
-        return false;
-    if (/(?:^|\/)class\.js$/i.test(p))
-        return true;
-    // Снимки метафайлов внутри $.../#... (кроме пользовательских документов и задач .task)
-    if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p))
-        return true;
+    if (p) {
+        if (/(?:^|\/)(?:class\.js|readme\.md)$/i.test(p))
+            return true;
+        if (/\/history\/\d{4}-\d{2}-\d{2}\/\d+\.[^/]+\.js$/i.test(p))
+            return true;
+        // Снимки метафайлов внутри $.../#... (кроме пользовательских документов и задач .task)
+        if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p))
+            return true;
+    }
+    if (!String(row?.content || '').trim() && Array.isArray(row?.includes) && row.includes.length) {
+        if (row.includes.every(inc => /(?:^|\/)(?:class\.js|readme\.md)$/i.test(String(inc || '').trim().replace(/\\/g, '/'))))
+            return true;
+    }
     return false;
 }
 
@@ -197,8 +203,9 @@ function isVisibleChatRootRow(row, ownOnly = null) {
  * Даты, за которые есть логи (по убыванию).
  * По умолчанию сегодня всегда в списке; при `nonEmpty: true` — только дни, где есть хотя бы одна видимая корневая запись (без `mainContext`).
  */
-export async function datesList(storage, { nonEmpty = false, ownOnly = null } = {}) {
+export async function datesList(storage, { nonEmpty = false, ownOnly = null, feedMode = '' } = {}) {
     const dateSet = new Set(nonEmpty ? [] : [today()]);
+    const skipSys = feedMode === 'dialog';
     try {
         const db = await dbForStorage(storage);
         const fp = feedPathOf(storage);
@@ -209,7 +216,7 @@ export async function datesList(storage, { nonEmpty = false, ownOnly = null } = 
                     continue;
                 try {
                     const row = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
-                    if (isVisibleChatRootRow(row, ownOnly))
+                    if (isVisibleChatRootRow(row, ownOnly) && (!skipSys || !isSystemMetaLogRow(row)))
                         dateSet.add(r.day);
                 }
                 catch { /* skip broken json */ }
@@ -240,7 +247,7 @@ export async function datesList(storage, { nonEmpty = false, ownOnly = null } = 
                 for (const fname of fs.readdirSync(dayPath).filter(n => n.endsWith('.logs'))) {
                     try {
                         const row = JSON.parse(fs.readFileSync(path.join(dayPath, fname), 'utf-8'));
-                        if (isVisibleChatRootRow(row, ownOnly)) {
+                        if (isVisibleChatRootRow(row, ownOnly) && (!skipSys || !isSystemMetaLogRow(row))) {
                             dateSet.add(entry.name);
                             break;
                         }

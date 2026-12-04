@@ -384,9 +384,13 @@ export class RTCCaller extends EventTarget {
 
     static async sendMessage(callContext, signalMessage) {
         console.log('sendMessage', signalMessage);
+        let target = callContext;
+        if (target?.DATA?.isUser && WORK?.uid && target.id !== WORK.uid) {
+            target = WORK.USER || await WORK.get_$user?.(WORK.uid).catch(() => null) || target;
+        }
         let file = new File([JSON.stringify(signalMessage)], 'phone.call', { type: "application/json" });
         let params = { receivers: signalMessage.receivers };
-        await callContext.save_file(file, params);
+        await target.save_file(file, params);
     }
 
     static currentAnswerDialog = null;

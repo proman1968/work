@@ -829,7 +829,16 @@ export default {
         WORK.authEvents?.addEventListener('auth', () => {
             this._resolvedUserIcon = '';
             this.user_icon = undefined;
-            if (WORK.uid && this._autoOpenedLogin && this.visibleMode === 'user') {
+            if (!WORK.uid && !WORK.DEV_MODE) {
+                this.focusedPage = '';
+                this.pages = [];
+                this.bookmarks = [];
+                this._autoOpenedLogin = true;
+                this.visibleMode = 'user';
+                if (this.left_drawer)
+                    this.left_drawer.closed = true;
+            }
+            else if (WORK.uid && this._autoOpenedLogin && this.visibleMode === 'user') {
                 this._autoOpenedLogin = false;
                 this.visibleMode = 'main';
                 if (this.left_drawer)

@@ -351,6 +351,7 @@ export function createRequestHandler() {
         else {
             session = $server.get_session(cookies.ssid);
             session.ip = request.socket?.remoteAddress;
+            WORK.constructor.enforceSessionEnabled?.(session);
         }
         const url = new URL(`https://${request.headers.host || HOST}` + request.url);
         let path = decodeURIComponent(url.pathname);

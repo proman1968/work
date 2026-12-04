@@ -157,6 +157,7 @@ describe('аутентификация', () => {
         // challenge одноразовый
         const again = await req(`/?user_login_finish&uid=${USER}&time=1&challengeId=race-1`, { json: { signature } });
         assert.match(again.text, /Challenge expired or missing/);
+        await req('/?user_exit', { cookie: fin.ssid });
     });
 
     it('неизвестный ssid из cookie не принимается (фиксация сессии)', async () => {
@@ -189,6 +190,56 @@ describe('аутентификация', () => {
         const blocked = await req('/?user_register_process&code=' + session.registration?.code, { cookie: session.ssid, json: {} });
         assert.equal(blocked.status, 400);
         assert.match(blocked.text, /попыток|истёк/);
+    });
+
+    it('отключённый пользователь не может войти (start/finish/активная сессия), online только по живым сокетам', async () => {
+        $server.clearAllSessionsForUid(USER);
+        const start = await req(`/?user_login_start&uid=${USER}&challengeId=dis-1`);
+        const sig1 = crypto.sign('sha256', Buffer.from(start.text), keys[USER].pair.privateKey).toString('base64');
+        const fin = await req(`/?user_login_finish&uid=${USER}&time=1&challengeId=dis-1`, { cookie: start.ssid, json: { signature: sig1 } });
+        assert.equal(fin.status, 200, fin.text);
+        const userSsid = fin.ssid;
+        const uNode = await (await WORK.$users).get_item('//' + USER);
+        // Без открытых WebSocket-сокетов пользователь НЕ online
+        assert.equal(uNode.online, false, 'без WS-подключения online = false');
+        $server.sessions[userSsid].sockets['ws-test'] = { ws: { readyState: 1, close() {} }, events: [] };
+        uNode.online = undefined;
+        assert.equal(uNode.online, true, 'с живым WS-подключением online = true');
+        delete $server.sessions[userSsid].sockets['ws-test'];
+        uNode.online = undefined;
+        assert.equal(uNode.online, false, 'после закрытия WS online = false');
+
+        // Администратор отключает пользователя
+        const bossCookie = await sessionOf(ADMIN);
+        try {
+            const disRes = await req(`/USERS/${USER}?set_enabled&enabled=false`, { cookie: bossCookie, method: 'POST', body: '{}' });
+            assert.equal(disRes.status, 200, disRes.text);
+            assert.equal(uNode.online, false, 'отключённый пользователь никогда не online');
+
+            // Живая сессия отключённого пользователя сбрасывается при входящем HTTP-запросе
+            const staleSess = $server.sessions[userSsid];
+            if (staleSess) staleSess.uid = USER;
+            const kicked = await req('/?my_scope', { cookie: userSsid });
+            assert.equal(kicked.status, 400, 'отключённая сессия сброшена и не проходит L.AUTH');
+            assert.equal($server.sessions[userSsid]?.uid, undefined, 'uid удалён из сессии при проверке http-server');
+
+            // login_start отвергается для отключённого пользователя
+            const startDis = await req(`/?user_login_start&uid=${USER}&challengeId=dis-2`);
+            assert.equal(startDis.status, 400);
+            assert.match(startDis.text, /отключена администратором/i);
+        }
+        finally {
+            // Включаем обратно — вход снова работает
+            const enRes = await req(`/USERS/${USER}?set_enabled&enabled=true`, { cookie: bossCookie, method: 'POST', body: '{}' });
+            assert.equal(enRes.status, 200, enRes.text);
+            await req('/?user_exit', { cookie: bossCookie });
+        }
+        const startOk = await req(`/?user_login_start&uid=${USER}&challengeId=dis-3`);
+        assert.equal(startOk.status, 200, startOk.text);
+        const sigOk = crypto.sign('sha256', Buffer.from(startOk.text), keys[USER].pair.privateKey).toString('base64');
+        const finOk = await req(`/?user_login_finish&uid=${USER}&time=1&challengeId=dis-3`, { cookie: startOk.ssid, json: { signature: sigOk } });
+        assert.equal(finOk.status, 200, finOk.text);
+        await req('/?user_exit', { cookie: finOk.ssid });
     });
 });
 
@@ -225,6 +276,7 @@ describe('шлюз методов', () => {
         assert.equal(isSameOriginRequest({ headers: { host: 'yuri.odant.org:443', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' } }), true, 'порт по умолчанию :443 в Host разрешён');
         assert.equal(isSameOriginRequest({ headers: { host: '127.0.0.1:8001', 'x-forwarded-host': 'yuri.odant.org', 'x-forwarded-proto': 'https', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' }, socket: { remoteAddress: '127.0.0.1' } }), true, 'прокси X-Forwarded-Host разрешён');
         assert.equal(isSameOriginRequest({ headers: { host: '127.0.0.1:8001', 'sec-fetch-site': 'same-origin', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' }, socket: { remoteAddress: '127.0.0.1' } }), true, 'loopback-прокси с Sec-Fetch-Site: same-origin разрешён');
+        assert.equal(isSameOriginRequest({ headers: { host: '172.18.0.2:8001', 'sec-fetch-site': 'same-origin', origin: 'https://yuri.odant.org', 'x-work-wsid': '1' }, socket: { remoteAddress: '172.18.0.1' } }), true, 'прокси в сети с Sec-Fetch-Site: same-origin и X-WORK-WSID разрешён');
         assert.equal(isSameOriginRequest({ headers: { host: '127.0.0.1:8001', 'sec-fetch-site': 'cross-site', origin: 'https://evil.example', 'x-work-wsid': '1' }, socket: { remoteAddress: '127.0.0.1' } }), false, 'cross-site отклонён даже с X-WORK-WSID');
     });
 });
@@ -759,10 +811,24 @@ describe('USERS ($user контейнер) и MODULES (rootBossOnly) для не
         const defMod = await req('/?agent_default_model', { cookie: unassigned });
         assert.equal(defMod.status, 200, defMod.text);
 
-        // Сохранение class.js при системных правках не попадает в диалоговую ленту (feedMode: 'dialog')
+        // Карточка $user отдаёт isUser: true (и не usersContainer), а свой save_file (задача .task) работает даже при прокси-заголовках
+        const selfInfo = JSON.parse((await req(`/USERS/${UNASSIGNED}?info`, { cookie: unassigned })).text);
+        assert.equal(selfInfo.isUser, true, '$user отдаёт isUser: true в info');
+        assert.equal(selfInfo.usersContainer, undefined);
+        const taskSave = await req(`/USERS/${UNASSIGNED}?save_file&filename=hello.task&encoding=utf-8`, {
+            cookie: unassigned,
+            method: 'POST',
+            body: JSON.stringify({ name: 'Привет', created: Date.now(), items: [] }),
+            headers: { 'content-type': 'text/plain', 'sec-fetch-site': 'same-origin', origin: 'https://yuri.odant.org' },
+        });
+        assert.equal(taskSave.status, 200, taskSave.text);
+
+        // Сохранение class.js при системных правках не попадает в диалоговую ленту (ни в dates, ни в bodies при feedMode: 'dialog')
         const uNode = await WORK.get_item('/USERS/' + UNASSIGNED);
         await uNode.save({ filename: 'class.js', post: '{ label: "Неназначенный" }', session: { $user: WORK } });
         const dialogRows = await uNode.logs({ mode: 'bodies', feedMode: 'dialog' });
         assert.equal(dialogRows.some(r => String(r?.path || '').endsWith('/class.js')), false, 'class.js не должен попадать в ленту диалога');
+        const dialogDates = await uNode.logs({ mode: 'dates', nonEmpty: 1, feedMode: 'dialog' });
+        assert.ok(Array.isArray(dialogDates), 'dates возвращает массив');
     });
 });

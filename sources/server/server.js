@@ -420,8 +420,8 @@ export class $server extends $class {
      * Вход в сессию после успешной проверки (подпись ключа / регистрация):
      * субъект сессии + новый ssid (старый, известный до входа, больше не действует).
      */
-    static signIn(session, $user) {
-        if ($user && typeof $user._ownUserEnabledSync === 'function' && !$user._ownUserEnabledSync())
+    static signIn(session, account) {
+        if (account && typeof account._ownUserEnabledSync === 'function' && !account._ownUserEnabledSync())
             throw new Error('Учётная запись отключена администратором');
         const old = session.ssid;
         const id = this.newSessionId();
@@ -429,11 +429,22 @@ export class $server extends $class {
             delete this.sessions[old];
         session.ssid = id;
         this.sessions[id] = session;
-        session.uid = $user.id;
-        session.id = $user.id;
-        session.$user = $user;
-        session.principal = Object.freeze({ kind: 'user', id: $user.id });
+        session.uid = account.id;
+        session.id = account.id;
+        session.$user = account;
+        session.principal = Object.freeze({ kind: 'user', id: account.id });
+        session.isAccountEnabled = () => account._ownUserEnabledSync();
         return session;
+    }
+
+    static enforceSessionEnabled(session) {
+        if (!session?.uid || typeof session.isAccountEnabled !== 'function' || session.isAccountEnabled())
+            return true;
+        for (const sock of Object.values(session.sockets || {})) {
+            try { sock?.ws?.close?.(4403, 'account_disabled'); } catch { /* ignore */ }
+        }
+        this.clearAllSessionsForUid(session.uid);
+        return false;
     }
 
     static clearSessionAuth(session) {

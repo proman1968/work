@@ -412,7 +412,7 @@ export const classFeedMethods = {
         switch (params.mode || 'folder') {
             case 'dates': {
                 const nonEmpty = params.nonEmpty === true || params.nonEmpty === '1' || params.nonEmpty === 'true';
-                return LOGS.datesList(this, { nonEmpty, ownOnly });
+                return LOGS.datesList(this, { nonEmpty, ownOnly, feedMode: params.feedMode || '' });
             }
             case 'bodies':
                 return bodies();

@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 820,
+      "total": 796,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -100,7 +100,7 @@
         "sources/host/auth-methods.js": {
           "$server (идентификатор)": 9,
           "$user": 2,
-          "$user (идентификатор)": 17
+          "$user (идентификатор)": 3
         },
         "sources/host/auto-updater.js": {
           "$domain": 7,
@@ -126,7 +126,7 @@
         },
         "sources/host/websocket.js": {
           "$server (идентификатор)": 5,
-          "$user (идентификатор)": 10
+          "$user (идентификатор)": 8
         },
         "sources/modules/a2a/server.js": {
           "$user (идентификатор)": 5
@@ -521,7 +521,7 @@
           "$timer": 1,
           "$trigger": 1,
           "$user": 2,
-          "$user (идентификатор)": 15
+          "$user (идентификатор)": 7
         },
         "sources/server/user.js": {
           "$server (идентификатор)": 5,
@@ -536,7 +536,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 371,
+      "total": 370,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -595,8 +595,7 @@
           "/PROJECTS": 3
         },
         "$server/$folder/handlers/pages/form/$handler/class.js": {
-          "/MODULES": 1,
-          "/USERS": 1
+          "/MODULES": 1
         },
         "$server/$folder/lib/chat-item/chat-item.js": {
           "/MODULES": 2

@@ -75,12 +75,13 @@ export function broadcastChatEvent(uids, payload) {
     }
 }
 
-function notifyUserOnline(session) {
-    if (!session?.$user)
+export function notifyUserOnline(session, userOverride = null) {
+    const user = userOverride || session?.$user;
+    if (!user)
         return;
-    session.$user.online = undefined;
-    session.$user.reset();
-    broadcastUserPath(session.$user);
+    user.online = undefined;
+    user.reset?.();
+    broadcastUserPath(user);
 }
 
 export function isTaskVisibleToUser(uid, taskPath) {
@@ -159,7 +160,8 @@ export function onWebSocketConnect(ws, request) {
     let wsid = $server.genGUID();
     session.sockets[wsid] = { ws, events: [], visibleTasks: new Set() };
     ws.send(JSON.stringify({ type: 'connect', wsid }));
-    notifyUserOnline(session);
+    if (session.uid)
+        notifyUserOnline(session);
     ws.on('message', async (message) => {
         try {
             let str = new TextDecoder('utf-8').decode(message);
@@ -204,10 +206,11 @@ export function onWebSocketConnect(ws, request) {
         }
     });
     ws.on('close', () => {
+        const hadUser = session.$user;
         session.sockets[wsid] = undefined;
         delete session.sockets[wsid];
-        if (!Object.keys(session.sockets).length)
-            notifyUserOnline(session);
+        if (!Object.keys(session.sockets).length && hadUser)
+            notifyUserOnline(session, hadUser);
     });
     // F24: слишком большое сообщение (и прочие ошибки сокета) — не роняют процесс
     ws.on('error', e => log.debug('ws.error', e));

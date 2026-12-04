@@ -205,17 +205,13 @@ export function isSameOriginRequest(request) {
     const normHost = stripDefaultPort(rawHost);
     const normFwd = stripDefaultPort(fwdHost);
     const isProxied = isLoopbackRemote(request) || Boolean(h['x-forwarded-proto'] && h['x-work-wsid'] !== undefined);
+    const isSameSiteWithWsid = Boolean(site === 'same-origin' && h['x-work-wsid'] !== undefined);
     if (h.origin) {
         try {
             const originHost = stripDefaultPort(new URL(h.origin).host);
             const matchesHost = Boolean(normHost && originHost === normHost);
             const matchesFwd = Boolean(isProxied && normFwd && originHost === normFwd);
-            const matchesLoopbackSameSite = Boolean(
-                isLoopbackRemote(request)
-                && site === 'same-origin'
-                && h['x-work-wsid'] !== undefined
-            );
-            if (!matchesHost && !matchesFwd && !matchesLoopbackSameSite)
+            if (!matchesHost && !matchesFwd && !isSameSiteWithWsid)
                 return false;
         }
         catch { return false; }

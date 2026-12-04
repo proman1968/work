@@ -2082,9 +2082,14 @@ ODA({
     if (!Array.isArray(rows)) rows = [];
     const isDialogMetaRow = r => {
       const p = String(r?.path || '').trim().replace(/\\/g, '/');
-      if (!p) return false;
-      if (/(?:^|\/)class\.js$/i.test(p)) return true;
-      if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p)) return true;
+      if (p) {
+        if (/(?:^|\/)(?:class\.js|readme\.md)$/i.test(p)) return true;
+        if (/\/history\/\d{4}-\d{2}-\d{2}\/\d+\.[^/]+\.js$/i.test(p)) return true;
+        if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p)) return true;
+      }
+      if (!String(r?.content || '').trim() && Array.isArray(r?.includes) && r.includes.length) {
+        if (r.includes.every(inc => /(?:^|\/)(?:class\.js|readme\.md)$/i.test(String(inc || '').trim().replace(/\\/g, '/')))) return true;
+      }
       return false;
     };
     const hasVisibleRowPayload = r => {

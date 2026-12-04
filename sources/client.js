@@ -403,6 +403,20 @@ WORK.onAuthChanged = function (payload = {}) {
         } catch {}
         return;
     }
+    if (payload.reason === 'disabled') {
+        WORK.clearSessionCache?.();
+        WORK.uid = '';
+        WORK.USER = undefined;
+        WORK._accountDisabled = true;
+        WORK._loginError = new Error('Учётная запись отключена администратором');
+        WORK._loginPromise = null;
+        WORK.syncAuthUI();
+        try {
+            WORK.authEvents?.dispatchEvent(new CustomEvent('auth', { detail: { uid: '', reason: 'disabled' } }));
+            WORK.authEvents?.dispatchEvent(new CustomEvent('login-state', { detail: { pending: false, error: WORK._loginError, uid: '' } }));
+        } catch {}
+        return;
+    }
     if (payload.reason === 'logout' && !newUid && !credUid) {
         WORK.uid = '';
         WORK.USER = undefined;
@@ -483,6 +497,7 @@ WORK.login = async function(force = false){
                     const prevUid = WORK.uid || '';
                     const authChanged = !WORK._authNotifiedOnce || prevUid !== uid;
                     WORK.uid = uid;
+                    WORK._accountDisabled = false;
                     WORK._loginError = null;
                     WORK._anonExitSynced = false;
                     if (authChanged || !WORK.USER)
@@ -517,7 +532,20 @@ WORK.login = async function(force = false){
                 }
             }
             catch (err) {
-                WORK._loginError = err;
+                const errText = String(err?.message || err || '');
+                if (/отключена администратором|account_disabled/i.test(errText)) {
+                    WORK._accountDisabled = true;
+                    WORK.uid = '';
+                    WORK.USER = undefined;
+                    WORK._loginError = new Error('Учётная запись отключена администратором');
+                    WORK.syncAuthUI();
+                    try {
+                        WORK.authEvents?.dispatchEvent(new CustomEvent('auth', { detail: { uid: '', reason: 'disabled' } }));
+                    } catch {}
+                }
+                else {
+                    WORK._loginError = err;
+                }
                 if (WORK._loginPromise === run)
                     WORK._loginPromise = null;
                 throw err;

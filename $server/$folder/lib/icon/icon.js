@@ -46,8 +46,11 @@ export default {
         $def: false,
         $attr: true,
         get() {
-            if (this.isUser)
+            if (this.isUser) {
+                if (this.$item?.DATA?.enabled === false || this.$item?.DATA?.blocked === true)
+                    return false;
                 return this.$item?.online;
+            }
             return false;
         }
     },

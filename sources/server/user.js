@@ -25,13 +25,20 @@ export class $user extends $class {
     get $public() {
         return {
             get online() {
-                return !!Object.values(globalThis.$server?.sessions || {})?.find(u => u.uid === this.id);
+                if (!this._ownUserEnabledSync())
+                    return false;
+                return Object.values(globalThis.$server?.sessions || {}).some(
+                    s => s?.uid === this.id && Object.keys(s.sockets || {}).length > 0
+                );
             },
             get enabled() {
                 return this._ownUserEnabledSync();
             },
             get usersContainer() {
                 return this.DATA?.usersContainer === true ? true : undefined;
+            },
+            get isUser() {
+                return this.DATA?.usersContainer === true ? undefined : true;
             },
             icon: {
                 get() {
