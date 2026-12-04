@@ -1036,6 +1036,69 @@ await test('Проводник: порядок вкладок [контекст,
     await waitVerFor(() => consLive.status === 'running' && consLive.items.length === 1, 'item-consultant получил live running состояние и items через state()');
     consLive._unbindTask();
     consLive.remove();
+
+    // 4. explorer _verifyBookmarksAlive удаляет вкладки удалённых проектов, сохраняя живые и офлайн-вкладки
+    const savedBmFetch = WORK.fetch;
+    const prevBmUid = WORK.uid;
+    try {
+        WORK.uid = 'U_BM_TEST';
+        const bmCtx = {
+            bookmarks: [
+                { url: location.origin + '/PROJECTS/Alive/~/handlers/pages/form', short: '/PROJECTS/Alive', label: 'Живой' },
+                { url: location.origin + '/PROJECTS/Deleted/~/handlers/pages/form', short: '/PROJECTS/Deleted', label: 'Проект' },
+                { url: location.origin + '/PROJECTS/Offline/~/handlers/pages/form', short: '/PROJECTS/Offline', label: 'Офлайн' },
+            ],
+            pages: { remove() {} },
+            focusedPage: '',
+            _hydrateBookmarkMeta: async () => {},
+            _saveBookmarksState() {},
+            activateBookmark() {},
+            render() {},
+        };
+        WORK.fetch = async (url, m) => {
+            if (m === 'info' && String(url).includes('/PROJECTS/Deleted')) {
+                const err = new Error('Не найден');
+                err.name = 'WORK_ServerError';
+                throw err;
+            }
+            if (m === 'info' && String(url).includes('/PROJECTS/Offline')) {
+                throw new TypeError('Failed to fetch');
+            }
+            return { id: 'Alive' };
+        };
+        await explorerProto._verifyBookmarksAlive.call(bmCtx);
+        eq(bmCtx.bookmarks.length, 2, 'удалённый проект убран из нижних вкладок, а живой и офлайн сохранены');
+        assert(bmCtx.bookmarks.some(b => b.short === '/PROJECTS/Alive'), 'живой проект остался');
+        assert(bmCtx.bookmarks.some(b => b.short === '/PROJECTS/Offline'), 'вкладка при сетевом сбое не удаляется');
+        assert(!bmCtx.bookmarks.some(b => b.short === '/PROJECTS/Deleted'), 'удалённый проект убран');
+    }
+    finally {
+        WORK.fetch = savedBmFetch;
+        WORK.uid = prevBmUid;
+    }
+
+    // 5. form/file для .task читает живой state() и не показывает «Готов» при running
+    const taskFormMod = await import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/class.js');
+    const taskFormDef = taskFormMod.default.component || taskFormMod.default;
+    const taskFormInst = Object.create(taskFormDef);
+    taskFormInst.streams = {};
+    taskFormInst.async = (fn) => setTimeout(fn, 10);
+    taskFormInst._noticeDocs = () => {};
+    taskFormInst._stick = () => {};
+    Object.defineProperty(taskFormInst, 'computer', { value: { used: false }, configurable: true });
+    taskFormInst.$item = {
+        path: '/USERS/U_HY/2026-12-04/1.U_HY.task',
+        short: '/USERS/U_HY/2026-12-04/1.U_HY.task',
+        listen() {},
+        unlisten() {},
+        fetch: async (m) => m === 'state'
+            ? { running: true, body: { created: Date.now(), prompt: 'Привет)', items: [{ id: 'u1', type: 'user', content: 'Привет)' }] } }
+            : null,
+        load: async () => ({ items: [] }),
+    };
+    taskFormInst._reload();
+    await waitVerFor(() => taskFormInst.status === 'running' && taskFormInst.data?.items?.length === 1, 'form/file для .task получил live running через state()');
+    clearInterval(taskFormInst._runPollTimer);
 });
 
 window.__done = true;

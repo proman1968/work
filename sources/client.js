@@ -72,6 +72,7 @@ WORK.get_item = function (path = '/', method = 'info', params = {}){
 }
 let fetches = {};
 const SILENT_LOADER_METHODS = new Set([
+    'state',
     'trainer_provision_status',
     'trainer_hf_downloads',
     'trainer_transfer_jobs',

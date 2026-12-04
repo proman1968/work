@@ -154,19 +154,27 @@ export default {
       this._bound = n || null;
       this._hasActiveRun = false;
       if (!n) return;
+      globalThis.WORK?._subscribeWsPath?.(n.short || n.path);
       this._h = {
-        'changed': () => this._reload(),
-        'task.delta': e => this._onDelta(e.detail?.value),
+        'changed': () => { this._lastWsEvent = Date.now(); this._reload(); },
+        'task.delta': e => { this._lastWsEvent = Date.now(); this._onDelta(e.detail?.value); },
         'chat.start': () => {
+          this._lastWsEvent = Date.now();
           this._hasActiveRun = true;
+          if (this.status !== 'running') this.status = 'running';
+          this._ensureRunPoll();
         },
         'task.state': e => {
+          this._lastWsEvent = Date.now();
           const s = e.detail?.value?.status;
           if (s) {
             const prevStatus = this.status;
             this.status = s;
             this._lastDelta = Date.now();
-            if (s === 'running') this._hasActiveRun = true;
+            if (s === 'running') {
+              this._hasActiveRun = true;
+              this._ensureRunPoll();
+            }
             else if (s === 'waiting' && (this._hasActiveRun || prevStatus === 'running') && this._isOnScreen()) {
               this._hasActiveRun = false;
               playTaskCompletionClick();
@@ -175,6 +183,7 @@ export default {
         },
         'task.moved': e => this._handleTaskMoved(e.detail?.value || e.detail),
         'chat.done': () => {
+          this._lastWsEvent = Date.now();
           if (this._hasActiveRun && this._isOnScreen()) playTaskCompletionClick();
           this._hasActiveRun = false;
           this._reload();
@@ -182,6 +191,7 @@ export default {
       };
       for (const [k, fn] of Object.entries(this._h)) n.listen(k, fn);
       this._reload();
+      this._ensureRunPoll();
       this.ownerPoint = null;
       Promise.resolve(n.$class).catch(() => null).then(async pt => {
         if (!pt) pt = await Promise.resolve(n.$owner).catch(() => null);
@@ -191,7 +201,27 @@ export default {
         if (this._bound === n && l) this.look = l;
       }).catch(() => {});
     },
+    _ensureRunPoll() {
+      if (this._runPollTimer) return;
+      this._runPollTimer = setInterval(() => {
+        if (!this._bound) {
+          clearInterval(this._runPollTimer);
+          this._runPollTimer = null;
+          return;
+        }
+        const active = this.status === 'running' || this.starting || Boolean(this.optimistic);
+        if (!active) {
+          clearInterval(this._runPollTimer);
+          this._runPollTimer = null;
+          return;
+        }
+        if (Date.now() - (this._lastWsEvent || 0) >= 1200)
+          this._reload();
+      }, 1400);
+    },
     _unbindItem() {
+      clearInterval(this._runPollTimer);
+      this._runPollTimer = null;
       const n = this._bound;
       if (n && this._h) for (const [k, fn] of Object.entries(this._h)) n.unlisten(k, fn);
       this._bound = null;
@@ -576,9 +606,12 @@ export default {
           do {
             this._again = false;
             try {
-              const raw = await this.$item?.load();
+              const stateRes = await this.$item?.fetch?.('state').catch(() => null);
+              const isLiveObj = Boolean(stateRes && typeof stateRes === 'object' && 'body' in stateRes);
+              const raw = isLiveObj ? stateRes.body : await this.$item?.load();
               this.missing = false;
               const data = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
+              const isRunning = isLiveObj ? Boolean(stateRes.running) : (data.status === 'running');
               const done = new Set((data.items || []).filter(i => i.type === 'assistant' && (i.durationMs || i.stopped || i.interrupted)).map(i => i.id));
               if (Object.keys(this.streams).some(id => done.has(id))) {
                 const s = {};
@@ -588,8 +621,17 @@ export default {
               const before = this._docKeys;
               const prevComputerUsed = Boolean(this._cu?.used);
               this.data = data;
-              this.status = data.status || 'idle';
-              if (this.status === 'running') this._hasActiveRun = true;
+              const hasAssistant = (data.items || []).some(i => i.type === 'assistant');
+              const recentStart = Boolean(data.created && (Date.now() - (+data.created || 0) < 15000) && !hasAssistant);
+              this.status = isRunning
+                ? (data.status === 'waiting' ? 'waiting' : 'running')
+                : (data.status && data.status !== 'idle'
+                  ? data.status
+                  : ((this.optimistic || (recentStart && data.status !== 'error' && data.status !== 'stopped')) ? 'running' : (data.status || 'idle')));
+              if (this.status === 'running') {
+                this._hasActiveRun = true;
+                this._ensureRunPoll();
+              }
               this._lastDelta = Date.now();
               this._noticeDocs(before);
               if (this.computer.used) {

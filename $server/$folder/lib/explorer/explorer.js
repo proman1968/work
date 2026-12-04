@@ -438,9 +438,8 @@ export default {
             this.bookmarks = validItems;
             const activeUrl = parsed.activeUrl || validItems.at(-1)?.url || '';
             setTimeout(() => {
-                for (const b of this.bookmarks || [])
-                    this._hydrateBookmarkMeta(b, { cachedOnly: true });
-            }, 1200);
+                this._verifyBookmarksAlive();
+            }, 600);
             return {
                 activeUrl,
                 items: validItems,
@@ -448,6 +447,47 @@ export default {
         }
         catch {
             return null;
+        }
+    },
+    async _verifyBookmarksAlive() {
+        if (!WORK?.uid && !WORK?.DEV_MODE)
+            return;
+        const list = Array.isArray(this.bookmarks) ? [...this.bookmarks] : [];
+        if (!list.length)
+            return;
+        const deadUrls = new Set();
+        await Promise.all(list.map(async (entry) => {
+            const short = entry?.short;
+            if (!short || short === '/')
+                return;
+            try {
+                const url = location.origin + (short.startsWith('/') ? short : '/' + short);
+                await WORK.fetch(url, 'info', {});
+                await this._hydrateBookmarkMeta(entry, { cachedOnly: true });
+            }
+            catch (err) {
+                const msg = String(err?.message || err || '');
+                const isServerMissing = err?.name === 'WORK_ServerError'
+                    || /not found|enoent|не найден|отсутств|удален|удалён|доступ запрещ|нет доступа|404/i.test(msg);
+                if (isServerMissing && entry?.url)
+                    deadUrls.add(entry.url);
+            }
+        }));
+        if (!deadUrls.size)
+            return;
+        for (const u of deadUrls)
+            this.pages.remove(u);
+        const nextList = (this.bookmarks || []).filter(b => b && !deadUrls.has(b.url));
+        this.bookmarks = nextList;
+        this._saveBookmarksState();
+        if (deadUrls.has(this.focusedPage)) {
+            const next = nextList.at(-1);
+            if (next)
+                this.activateBookmark(next);
+            else {
+                this.focusedPage = '';
+                this.render?.();
+            }
         }
     },
     async _hydrateBookmarkMeta(entry, { cachedOnly = false } = {}) {
@@ -849,6 +889,12 @@ export default {
             this._refreshSupportBadge();
             this._syncExplorerTreeScope();
             this.$('#consultant')?._refreshUserScope?.();
+            if (WORK.uid || WORK.DEV_MODE) {
+                if (!this.bookmarks?.length)
+                    this._restoreBookmarksState();
+                else
+                    this._verifyBookmarksAlive();
+            }
             this.render?.();
         });
         if (!this._onNodeDeleted && WORK.chatEvents) {

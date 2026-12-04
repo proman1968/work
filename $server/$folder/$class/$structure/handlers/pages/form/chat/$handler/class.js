@@ -1397,12 +1397,15 @@ ODA({
     this.taskItem = task;
     this.streams = {};
     if (!task) return;
+    globalThis.WORK?._subscribeWsPath?.(task.short || task.path);
     const reload = async () => {
       try {
-        const raw = await task.load();
+        const stateRes = await task.fetch?.('state').catch(() => null);
+        const isLiveObj = Boolean(stateRes && typeof stateRes === 'object' && 'body' in stateRes);
+        const raw = isLiveObj ? stateRes.body : await task.load();
         const data = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
         this.data = data;
-        this.status = data.status || 'idle';
+        this.status = (isLiveObj && stateRes.running) ? 'running' : (data.status || 'idle');
         this._voice?.onData(data);
       } catch {/* ignore */}
     };
