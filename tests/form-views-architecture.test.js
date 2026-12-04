@@ -39,7 +39,7 @@ describe('архитектура form|view: единый class.js, дерево 
         process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
-            // 1. Меню pages у WORK: 2 базовые страницы (explorer, form), без storage; form называется «Формы» и включает folder на верхнем уровне
+            // 1. Меню pages у WORK: 2 базовые страницы (explorer, form), без storage; form называется «Формы» и у $class включает Файлы внутри system/folder (верхнеуровневый form/folder отключён)
             const menu = await WORK.handlers({ role: 'BOSS' });
             const pages = (menu?.items || []).find(i => i.id === 'pages');
             assert.ok(!(pages?.items || []).some(i => i.id === 'storage'), 'страница pages/storage удалена');
@@ -48,20 +48,23 @@ describe('архитектура form|view: единый class.js, дерево 
             const sysOnServer = (formNode?.items || []).find(i => i.id === 'system');
             assert.equal(sysOnServer?.layout, 'sidebar');
             const serverSysIds = (sysOnServer?.items || []).map(i => i.id);
-            assert.ok(!serverSysIds.includes('files'), 'дубль system/files удалён — файлы перенесены в верхнеуровневый form/folder');
+            assert.ok(!serverSysIds.includes('files'), 'дубль system/files отсутствует');
+            assert.ok(serverSysIds.includes('folder'), 'WORK/system содержит folder («Файлы»)');
             assert.ok(serverSysIds.includes('staff'), 'WORK/system содержит staff');
             assert.ok(!serverSysIds.includes('modules'), 'у $server (WORK) нет вкладки «Классы и модули» (она объявлена только в $project)');
             assert.ok(serverSysIds.includes('database'), 'WORK/system содержит database');
             assert.ok(serverSysIds.includes('license'), 'WORK/system содержит license');
             const folderOnServer = (formNode?.items || []).find(i => i.id === 'folder');
-            assert.ok(folderOnServer, 'у $class/$server включён верхнеуровневый form/folder («Файлы»)');
-            assert.equal(folderOnServer.default, false, 'у $class/$server у form/folder стоит default: false');
+            assert.ok(!folderOnServer, 'у $class/$server верхнеуровневый form/folder отключён (Файлы перенесены в Система → Файлы)');
 
-            // 2. form/folder использует общий FOLDER_BROWSER_COMPONENT (дерево с чекбоксом «Показать системные» для BOSS)
-            const rawFolderHandler = await WORK.get_item('/~/handlers/pages/form/folder');
+            // 2. form/system/folder (для классов) и form/folder (для обычных папок $folder) используют общий FOLDER_BROWSER_COMPONENT
+            const rawFolderHandler = await WORK.get_item('/~/handlers/pages/form/system/folder');
             const folderHandler = Array.isArray(rawFolderHandler) ? rawFolderHandler.at(-1) : rawFolderHandler;
             const mergedFolderCode = await folderHandler.load();
-            assert.ok(mergedFolderCode.includes('FOLDER_BROWSER_COMPONENT'), 'form/folder использует FOLDER_BROWSER_COMPONENT');
+            assert.ok(mergedFolderCode.includes('FOLDER_BROWSER_COMPONENT'), 'form/system/folder использует FOLDER_BROWSER_COMPONENT');
+            const plainFolder = await WORK.get_item('/MODULES/Данные');
+            const plainForm = await plainFolder.handlers({ path: '//form', role: 'BOSS' });
+            assert.ok((plainForm?.items || []).some(i => i.id === 'folder'), 'у обычной папки $folder верхнеуровневый form/folder сохранён');
             const fbRaw = await WORK.get_item('/~/lib/folder-browser/folder-browser.js');
             const fbFile = Array.isArray(fbRaw) ? fbRaw.at(-1) : fbRaw;
             const fbCode = await fbFile.load();
@@ -84,16 +87,20 @@ describe('архитектура form|view: единый class.js, дерево 
             const mergedReqCode = await reqHandler.load();
             assert.ok(mergedReqCode.includes('oda-editor-form'), 'requisites в $project наследует component от $class через ~');
 
-            // 4. $user: для владельца и BOSS видны profile, settings, agent, skills, messengers (tokens — только владельцу; modules — нет)
+            // 4. $user: для владельца с ролью и BOSS видны profile, settings, agent, skills, messengers, folder (tokens — при наличии роли/BOSS; modules — нет)
             const usersDir = await WORK.get_item('/USERS');
             const userList = (await usersDir.items).filter(u => u.type === '$user');
             if (userList.length) {
-                const u = userList[0];
+                const rootBossIds = new Set(Array.isArray(WORK.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : []);
+                const u = userList.find(cand => rootBossIds.has(cand.id)) || userList[0];
+                const uScope = await WORK.my_scope({ session: { uid: u.id, $user: u } }).catch(() => null);
                 const uSys = await u.handlers({ path: '//form/system', role: 'BOSS', session: { uid: u.id, $user: u } });
                 const uSysIds = (uSys?.items || []).map(i => i.id);
                 assert.ok(uSysIds.includes('profile'), 'у $user в system есть profile');
                 assert.ok(uSysIds.includes('settings'), 'у $user в system есть settings');
-                assert.ok(uSysIds.includes('tokens'), 'владельцу $user в system видна вкладка tokens');
+                assert.ok(uSysIds.includes('folder'), 'у $user в system есть folder («Файлы»)');
+                if (uScope?.hasAnyRole || uScope?.isWorkBoss)
+                    assert.ok(uSysIds.includes('tokens'), 'владельцу $user с ролью в system видна вкладка tokens');
                 assert.ok(uSysIds.includes('agent'), 'у $user в system включён agent');
                 assert.ok(uSysIds.includes('skills'), 'у $user в system включён skills');
                 assert.ok(uSysIds.includes('messengers'), 'у $user в system включён messengers');
@@ -218,11 +225,13 @@ describe('архитектура form|view: единый class.js, дерево 
                 assert.ok(!(uSys?.items || []).some(i => i.id === 'skills'), 'у $user вкладка skills отключена');
             }
 
-            // 8. Домен /PROJECTS скрыт для пользователя без ролей; saveNodeSecurity запрещает ROLES на $server и $project; шаблоны без USERS: ['USERS']
+            // 8. Домен /PROJECTS скрыт для пользователя без ролей (/USERS открыт для самопрофиля и DM с супер-боссом, /MODULES скрыт); saveNodeSecurity запрещает ROLES на $server и $project
             const unassignedParams = { session: { uid: 'u_unassigned_999', $user: { id: 'u_unassigned_999', path: '/USERS/u_unassigned_999', type: '$user' } } };
             const projectsRoot = await WORK.get_item('/PROJECTS');
             assert.equal(await projectsRoot.allowAccess(unassignedParams), false, '/PROJECTS не виден пользователю без ролей ни в одном проекте');
-            assert.equal(await usersDir.allowAccess(unassignedParams), false, '/USERS скрыт для пользователя без ролей');
+            const modulesRoot = await WORK.get_item('/MODULES');
+            assert.equal(await modulesRoot.allowAccess(unassignedParams), false, '/MODULES скрыт для пользователя без ролей');
+            assert.equal(await usersDir.allowAccess(unassignedParams), true, '/USERS доступен вошедшему пользователю для самопрофиля и DM с супер-боссом');
 
             const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
             const prevDevEnv = process.env.WORK_DEV;

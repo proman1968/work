@@ -35,6 +35,7 @@ export class MovedError extends Error {
 import { newNonce, wrapUntrusted, taintSources, untrustedNames } from './taint.js';
 import { runPreTool, runAppend, runNotify } from './hooks.js';
 import { costOf, recordUsage, budgetExceeded } from './cost.js';
+import { collectActiveGroups, filterLazyTools, createToolsEnableTool } from './tools/tool-groups.js';
 
 /** 9.5: самопроверка перед завершением — открытые пункты плана (todo_write). */
 export const SELF_CHECK_NUDGE = '[Самопроверка] Перед завершением: в плане задачи остались незакрытые пункты';
@@ -180,13 +181,33 @@ async function notifyStop(opts, res) {
 async function runLoopCore(opts) {
     const { llm, items, host } = opts;
     const maxTurns = opts.maxTurns ?? MAX_TURNS;
-    const tools = visibleTools(opts.tools || [], host.mode);
-    const byName = new Map(tools.map(t => [t.name, t]));
-    const schemas = tools.map(toSchema);
+    const lazy = Boolean(opts.lazyTools && !opts.depth);
+    const allTools = visibleTools(opts.tools || [], host.mode);
+    if (lazy && !allTools.some(t => t.name === 'tools_enable'))
+        allTools.unshift(createToolsEnableTool(() => allTools));
+    let activeGroups = lazy ? collectActiveGroups(items, opts.initialToolGroups) : null;
+    let tools = lazy ? filterLazyTools(allTools, activeGroups) : allTools;
+    let byName = new Map(tools.map(t => [t.name, t]));
+    let schemas = tools.map(toSchema);
+    let lastToolsSig = tools.map(t => t.name).join(',');
+    const syncLazyTools = () => {
+        if (!lazy)
+            return;
+        activeGroups = collectActiveGroups(items, opts.initialToolGroups);
+        const nextTools = filterLazyTools(allTools, activeGroups);
+        const sig = nextTools.map(t => t.name).join(',');
+        if (sig !== lastToolsSig) {
+            tools = nextTools;
+            byName = new Map(tools.map(t => [t.name, t]));
+            schemas = tools.map(toSchema);
+            lastToolsSig = sig;
+        }
+    };
     try {
         // подтверждённые после рестарта вызовы последнего хода (и оставшиеся за ними pending) — исполнить до продолжения
         const last = [...items].reverse().find(i => i.type === 'assistant');
         if (last?.tools?.some(t => t.status === 'approved')) {
+            syncLazyTools();
             for (const entry of last.tools) {
                 if (entry.status === 'approved')
                     await runOne({ entry, tool: byName.get(entry.name), it: last, host, llm, opts, preapproved: true });
@@ -199,6 +220,7 @@ async function runLoopCore(opts) {
         let selfChecked = false; // 9.5: самопроверка — не чаще одного раза на задачу (без зацикливания)
         for (let turn = 0; ; turn++) {
             throwIfStopped(host.signal);
+            syncLazyTools();
             if (turn >= maxTurns) {
                 items.push({ id: genId(), type: 'error', time: Date.now(), content: 'Лимит шагов (' + maxTurns + ') исчерпан. Напишите «продолжай», чтобы идти дальше.' });
                 await host.save();
@@ -213,7 +235,7 @@ async function runLoopCore(opts) {
                     return { status: 'limit' };
                 }
             }
-            const system = typeof opts.system === 'function' ? await opts.system() : (opts.system ?? '');
+            const system = typeof opts.system === 'function' ? await opts.system(activeGroups) : (opts.system ?? '');
             const toolsTokens = estimateTokens(schemas);
             const compactLlm = typeof opts.ctx?.env?.compactLlm === 'function'
                 ? await opts.ctx.env.compactLlm(llm.name).catch(() => llm)
@@ -505,16 +527,54 @@ export function createThinkSplitter(onContent, onReasoning) {
     };
 }
 
+/**
+ * Сторожок деградации потока (локальные MoE-модели на длинном контексте иногда срываются в бесконечные
+ * эмодзи или зацикленный мусор вместо стоп-токена).
+ * Возвращает обрезанный текст до мусорного хвоста, если сработала деградация, иначе null.
+ */
+export function detectStreamDegeneration(text) {
+    const s = String(text || '');
+    if (s.length < 36)
+        return null;
+    // 1. Хвост из >= 18 подряд идущих пиктограмм/эмодзи (разделённых максимум пробелами/пунктуацией)
+    const emojiTail = s.match(/(?:\s*[\p{Extended_Pictographic}\uFE0F\u200D]){18,}\s*$/u);
+    if (emojiTail && typeof emojiTail.index === 'number')
+        return s.slice(0, emojiTail.index).replace(/\s+$/, '');
+    // 2. Один и тот же блок 8..120 символов, повторённый в хвосте >= 8 раз подряд
+    const repTail = s.match(/(.{8,120}?)\1{7,}\s*$/s);
+    if (repTail && typeof repTail.index === 'number')
+        return s.slice(0, repTail.index + repTail[1].length).replace(/\s+$/, '');
+    return null;
+}
+
 /** Один ход модели: стрим текста/рассуждения, ретраи до первого токена. */
 async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKeep, halogenFrom }) {
     const t0 = Date.now();
     for (let attempt = 0; ; attempt++) {
         let calls = [];
         let finish = null;
+        let degenerated = false;
+        const turnController = new AbortController();
+        const combinedSignal = host.signal
+            ? (typeof AbortSignal?.any === 'function' ? AbortSignal.any([host.signal, turnController.signal]) : turnController.signal)
+            : turnController.signal;
+        const onHostAbort = () => {
+            try { turnController.abort(); } catch { /* ignore */ }
+        };
+        if (host.signal && combinedSignal === turnController.signal)
+            host.signal.addEventListener('abort', onHostAbort, { once: true });
         const splitter = createThinkSplitter(
             token => {
                 it.content += token;
                 host.emit?.({ type: 'delta', item: it.id, field: 'content', token });
+                if (!degenerated) {
+                    const cleaned = detectStreamDegeneration(it.content);
+                    if (cleaned !== null) {
+                        degenerated = true;
+                        it.content = cleaned;
+                        try { turnController.abort(); } catch { /* ignore */ }
+                    }
+                }
             },
             token => {
                 it.reasoning = (it.reasoning || '') + token;
@@ -522,39 +582,56 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
             }
         );
         try {
-            for await (const ch of llm.stream({ messages, tools: schemas, signal: host.signal, effort, halogenKeep, halogenFrom })) {
-                if (host.signal?.aborted)
-                    break;
-                if (typeof ch === 'string') {
-                    splitter.push(ch);
+            try {
+                for await (const ch of llm.stream({ messages, tools: schemas, signal: combinedSignal, effort, halogenKeep, halogenFrom })) {
+                    if (host.signal?.aborted || degenerated)
+                        break;
+                    if (typeof ch === 'string') {
+                        splitter.push(ch);
+                        if (degenerated)
+                            break;
+                    }
+                    else if (ch?.type === 'reasoning') {
+                        it.reasoning = (it.reasoning || '') + ch.content;
+                        host.emit?.({ type: 'delta', item: it.id, field: 'reasoning', token: ch.content });
+                    }
+                    else if (ch?.type === 'tool_progress') {
+                        host.emit?.({ type: 'delta', item: it.id, field: 'tool', name: ch.name, target: ch.target || '', chars: ch.chars || 0 });
+                    }
+                    else if (ch?.type === 'usage')
+                        it.usage = {
+                            prompt: ch.prompt_tokens, completion: ch.completion_tokens, total: ch.total_tokens,
+                            ...(ch.cached_tokens ? { cached: ch.cached_tokens } : {}),
+                            ...(ch.cache_creation_tokens ? { cacheWrite: ch.cache_creation_tokens } : {}),
+                            ...(ch.ttftMs ? { ttftMs: ch.ttftMs } : {}),
+                            ...(ch.tokPerSec ? { tokPerSec: ch.tokPerSec } : {}),
+                            ...(ch.promptTokPerSec ? { promptTokPerSec: ch.promptTokPerSec } : {}),
+                            ...(ch.timings ? { timings: ch.timings } : {}),
+                            ...(ch.halogen_from ? { halogenFrom: ch.halogen_from } : {}),
+                        };
+                    // подписанные блоки размышлений (Anthropic): без них следующий шаг цикла инструментов при включённом thinking — ошибка API
+                    else if (ch?.type === 'thinking_blocks')
+                        it.thinkingBlocks = ch.blocks;
+                    else if (ch?.type === 'tool_calls')
+                        calls = ch.calls || [];
+                    else if (ch?.type === 'finish')
+                        finish = ch;
                 }
-                else if (ch?.type === 'reasoning') {
-                    it.reasoning = (it.reasoning || '') + ch.content;
-                    host.emit?.({ type: 'delta', item: it.id, field: 'reasoning', token: ch.content });
-                }
-                else if (ch?.type === 'tool_progress') {
-                    host.emit?.({ type: 'delta', item: it.id, field: 'tool', name: ch.name, target: ch.target || '', chars: ch.chars || 0 });
-                }
-                else if (ch?.type === 'usage')
-                    it.usage = {
-                        prompt: ch.prompt_tokens, completion: ch.completion_tokens, total: ch.total_tokens,
-                        ...(ch.cached_tokens ? { cached: ch.cached_tokens } : {}),
-                        ...(ch.cache_creation_tokens ? { cacheWrite: ch.cache_creation_tokens } : {}),
-                        ...(ch.ttftMs ? { ttftMs: ch.ttftMs } : {}),
-                        ...(ch.tokPerSec ? { tokPerSec: ch.tokPerSec } : {}),
-                        ...(ch.promptTokPerSec ? { promptTokPerSec: ch.promptTokPerSec } : {}),
-                        ...(ch.timings ? { timings: ch.timings } : {}),
-                        ...(ch.halogen_from ? { halogenFrom: ch.halogen_from } : {}),
-                    };
-                // подписанные блоки размышлений (Anthropic): без них следующий шаг цикла инструментов при включённом thinking — ошибка API
-                else if (ch?.type === 'thinking_blocks')
-                    it.thinkingBlocks = ch.blocks;
-                else if (ch?.type === 'tool_calls')
-                    calls = ch.calls || [];
-                else if (ch?.type === 'finish')
-                    finish = ch;
+            }
+            catch (streamErr) {
+                if (!degenerated)
+                    throw streamErr;
+            }
+            finally {
+                if (host.signal && combinedSignal === turnController.signal)
+                    host.signal.removeEventListener('abort', onHostAbort);
             }
             splitter.flush();
+            if (degenerated) {
+                const cleaned = detectStreamDegeneration(it.content);
+                if (cleaned !== null)
+                    it.content = cleaned;
+            }
             if (host.signal?.aborted) {
                 it.stopped = true;
                 throw new StopError();
@@ -562,7 +639,7 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
             if (finish?.reason)
                 it.finish = String(finish.reason);
             // соединение закрылось без [DONE] и без finish_reason — обрыв, а не ответ
-            if (finish && !finish.done && !finish.reason && !calls.length && !it.content && !it.reasoning)
+            if (!degenerated && finish && !finish.done && !finish.reason && !calls.length && !it.content && !it.reasoning)
                 throw new Error('поток ответа оборвался');
             it.content = stripThink(it.content).replace(/^\s+/, '').replace(/\s+$/, '');
             it.durationMs = Date.now() - t0;

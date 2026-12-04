@@ -96,16 +96,16 @@ it('создание: корень «только чтение» — tmpfs (/tmp
     const { options } = buildCreateOptions('user1', 'main', cfg);
     assert.equal(options.HostConfig.ReadonlyRootfs, true);
     assert.deepEqual(options.HostConfig.Tmpfs, {
-        '/tmp': 'rw,size=256m',
-        '/home/agent': 'rw,size=512m,uid=1000,gid=1000',
-        '/var/tmp': 'rw,size=64m',
+        '/tmp': 'rw,exec,size=256m',
+        '/home/agent': 'rw,exec,size=512m,uid=1000,gid=1000',
+        '/var/tmp': 'rw,exec,size=64m',
         '/run': 'rw,size=64m',
     });
     const off = buildCreateOptions('user1', 'main', { ...cfg, readOnlyRootfs: false }).options;
     assert.equal(off.HostConfig.ReadonlyRootfs, false);
     assert.equal(off.HostConfig.Tmpfs, undefined);
     const other = buildCreateOptions('user1', 'main', { ...cfg, homeDir: '/root', homeUid: 0, homeGid: undefined }).options;
-    assert.equal(other.HostConfig.Tmpfs['/root'], 'rw,size=512m,uid=0,gid=0', 'uid=0 (root) валиден; gid по умолчанию = uid');
+    assert.equal(other.HostConfig.Tmpfs['/root'], 'rw,exec,size=512m,uid=0,gid=0', 'uid=0 (root) валиден; gid по умолчанию = uid');
 });
 
 it('ensure/exec/read/write/ls по фейку; повторное ensure том переиспользует', async () => {
@@ -514,5 +514,48 @@ it('R17: запуск остановленного тоже под общим л
     await ensureComputer(docker, 'u1', 'main', cfg);
     await assert.rejects(ensureComputer(docker, 'u2', 'main', cfg), /общий лимит запущенных/,
         'запуск остановленного обошёл maxRunning');
+    resetRegistryForTests();
+});
+
+it('/~computer/<name>/status находит работающий контейнер по [2], readOnlyTmpfs включает exec, writeArchiveBytes шлёт >200КБ через putArchive', async () => {
+    const { readOnlyTmpfs, writeArchiveBytes } = await import('../sources/modules/sandbox/manager.js');
+    const { handleComputerHttp } = await import('../sources/modules/sandbox/vnc-proxy.js');
+    const { $server } = await import('../sources/server/server.js');
+    const tmpfs = readOnlyTmpfs({ homeDir: '/home/agent', homeUid: 1000, homeGid: 1000 });
+    assert.match(tmpfs['/tmp'], /\bexec\b/, '/tmp должен монтироваться с exec для pip/.so');
+    assert.match(tmpfs['/home/agent'], /\bexec\b/, 'HOME должен монтироваться с exec для pip --user');
+
+    const docker = fakeDocker();
+    setDockerForTests(docker);
+    const cfg = loadSandboxConfig();
+    const pc = await ensureComputer(docker, 'U_STAT_1', 'main', cfg);
+    let archived = null;
+    const origGetContainer = docker.getContainer.bind(docker);
+    docker.getContainer = (id) => {
+        const c = origGetContainer(id);
+        c.putArchive = async (buf, opts) => { archived = { len: buf.length, opts }; };
+        return c;
+    };
+    const bigPdf = Buffer.alloc(1_600_000, 0x25);
+    const wrMsg = await writeArchiveBytes(docker, pc.id, '/workspace/leaflet-work.pdf', bigPdf, cfg);
+    assert.match(wrMsg, /1600000 байт/);
+    assert.ok(archived && archived.len > 1_600_000 && archived.opts?.path === '/workspace', 'файл >200КБ ушёл через putArchive');
+
+    // Проверяем /~computer/main/status для авторизованной сессии
+    const sess = $server.get_session();
+    sess.uid = 'U_STAT_1';
+    let outStatus = 0;
+    let outBody = '';
+    const handled = await handleComputerHttp(
+        { method: 'GET', headers: { cookie: 'ssid=' + sess.ssid } },
+        { writeHead(c) { outStatus = c; }, end(b) { outBody = String(b || ''); } },
+        new URL('http://localhost/~computer/main/status?owner=U_STAT_1'),
+        async () => Buffer.alloc(0)
+    );
+    assert.equal(handled, true);
+    assert.equal(outStatus, 200);
+    assert.equal(JSON.parse(outBody).state, 'running', 'status для /~computer/main/status должен вернуть running, а не missing');
+    delete $server.sessions[sess.ssid];
+    resetDockerForTests();
     resetRegistryForTests();
 });

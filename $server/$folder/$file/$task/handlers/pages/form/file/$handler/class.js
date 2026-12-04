@@ -571,7 +571,11 @@ export default {
         this._lastDelta = Date.now();
         this._hasActiveRun = true;
         if (this.status !== 'running') this.status = 'running';
-        if (/^(?:computer_|sandbox_)/.test(String(d.name || '')) && d.name !== 'computer_destroy') this._openMonitorOnce();
+        if (/^(?:computer_|sandbox_|browser_)/.test(String(d.name || '')) && d.name !== 'computer_destroy') {
+          this._openMonitorOnce();
+          if (this.computerState !== 'running')
+            this.debounce?.('pc-check-delta', () => this._checkComputer(), 1200);
+        }
         this._stick();
         return;
       }

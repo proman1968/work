@@ -499,6 +499,7 @@ export const authMethods = {
         delete session.credentials.verified;
         $server.signIn(session, $user_item);
         audit('register', { params, keys: Object.keys(credentials.keys).length });
+        notifyUserOnline(session, $user_item);
 
         if (isFirstUser) {
             await ensureBootstrapBoss(uid, params);

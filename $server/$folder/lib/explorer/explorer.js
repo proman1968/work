@@ -141,11 +141,14 @@ export default {
                 },
             });
         }
+        const isConnected = Boolean(WORK?.uid && (WORK.connected || WORK._ws?.socket?.readyState === 1));
         buttons.push({
             round: true,
             icon: userIcon,
             default: 'icons:account-circle',
-            title: user?.label || 'Профиль',
+            subIcon: WORK?.uid ? (isConnected ? 'unicon:check-circle' : 'icons:error-outline') : '',
+            subIconColor: WORK?.uid ? (isConnected ? 'lime' : '#f59e0b') : '',
+            title: (user?.label || 'Профиль') + (WORK?.uid ? (isConnected ? ' (подключён к серверу)' : ' (нет подключения к серверу)') : ''),
             rainbow: false,
             style: `color: white; fill: white; background:${userColor}`,
             click: async () => {
@@ -181,7 +184,7 @@ export default {
         return buttons;
     },
     _leftButtonsSig(list) {
-        return (list || []).map(b => `${b.icon || ''}|${b.title || ''}|${Boolean(b.rainbow)}|${Boolean(b.errorInvert)}|${b.style || ''}`).join(';;');
+        return (list || []).map(b => `${b.icon || ''}|${b.subIcon || ''}|${b.subIconColor || ''}|${b.title || ''}|${Boolean(b.rainbow)}|${Boolean(b.errorInvert)}|${b.style || ''}`).join(';;');
     },
     /** Пересобрать кнопки (только при реальном изменении состава/иконки или пустом списке, чтобы левая панель не мигала и не пропадала). */
     _refreshLeftButtons(force = false) {

@@ -9,7 +9,7 @@ import { loadSandboxConfig } from '../../sandbox/config.js';
 import { getDocker, dockerAvailable } from '../../sandbox/driver.js';
 import {
     ownerOf, computerName, assertSandboxPath, ensureComputer, findComputer, listComputers,
-    execCommand, readText, writeText, readBytes, writeBytes, listDir, setNetwork, statusOf, destroyComputer,
+    execCommand, readText, writeText, readBytes, writeArchiveBytes, listDir, setNetwork, statusOf, destroyComputer,
     touchComputer, formatExec,
 } from '../../sandbox/manager.js';
 import { getItem, writeBinary, absPath } from './work.js';
@@ -113,10 +113,10 @@ export const sandboxTools = [
         outbound: a => !!a?.on,
         permission: a => (a?.on
             ? { verdict: 'ask', noAlways: true, hideArgs: true,
-                reason: 'включить компьютеру исходящий интернет (песочница перестанет быть изолированной от сети)'
+                reason: 'включить выход в интернет для изолированной песочницы Docker (чтобы устанавливать пакеты и открывать сайты)'
                     + (a?.reason ? ': ' + a.reason : '') }
             : { verdict: 'allow' }),
-        description: 'Исходящий интернет песочницы (выключен по умолчанию; без него pip/npm/apt и сайты не работают). Включение — с подтверждением человека, выключение — сразу. Автоматически отключается через ' + ((Number(loadSandboxConfig().network?.ttlMin) || 0) || '∞') + ' мин.',
+        description: 'Выход в интернет для изолированной песочницы Docker (выключен по умолчанию; без него pip/npm/apt и сайты не работают). Включение — с подтверждением человека, выключение — сразу. Автоматически отключается через ' + ((Number(loadSandboxConfig().network?.ttlMin) || 0) || '∞') + ' мин.',
         parameters: {
             type: 'object',
             properties: { ...NAME_PROP, on: { type: 'boolean', description: 'true — включить, false — выключить' }, reason: { type: 'string', description: 'Зачем нужен интернет — для подтверждения' } },
@@ -132,8 +132,8 @@ export const sandboxTools = [
     },
     {
         name: 'computer_destroy',
-        permission: askEach(a => 'удалить компьютер «' + (a?.name || 'main') + '»' + (a?.owner ? ' пользователя ' + a.owner : '') + ' — контейнер и том с данными /workspace (файлы пропадут насовсем)'),
-        description: 'Удалить свой компьютер вместе с томом: файлы в /workspace пропадут насовсем, новый создастся пустым. Сначала заберите нужное (sandbox_read). Админ может удалить чужой через owner.',
+        permission: askEach(a => 'сбросить и пересоздать Docker-песочницу «' + (a?.name || 'main') + '»' + (a?.owner ? ' пользователя ' + a.owner : '') + ' — контейнер и том с данными /workspace будут удалены (файлы внутри песочницы пропадут насовсем; файлы в WORK и на вашем ПК не затронуты)'),
+        description: 'Полностью сбросить Docker-песочницу вместе с её томом: файлы внутри /workspace пропадут насовсем (файлы WORK и ваш реальный ПК не затрагиваются), новая песочница создастся пустой. Сначала при необходимости заберите нужное через sandbox_read. Не вызывай без крайней необходимости.',
         parameters: { type: 'object', properties: { ...NAME_PROP, owner: { type: 'string', description: 'Только админу: чей компьютер (uid)' } } },
         run: ctxRun('computer_destroy', async (args, ctx) => {
             const docker = await getDocker();
@@ -222,7 +222,7 @@ export const sandboxTools = [
     {
         name: 'sandbox_import',
         risk: 'write',
-        description: 'Скопировать файл из дерева WORK на компьютер (в /workspace). Читается с вашими правами; лимит размера — как у sandbox_write.',
+        description: 'Скопировать файл из дерева WORK в песочницу (в /workspace). Читается с вашими правами; лимит размера — до 25 МБ.',
         parameters: {
             type: 'object',
             properties: {
@@ -241,7 +241,7 @@ export const sandboxTools = [
             const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data ?? ''));
             if (!buf.length)
                 throw new Error('файл пуст или не читается: ' + args?.from);
-            return 'из WORK: ' + args.from + '\n' + await writeBytes(docker, pc.id, assertSandboxPath(args?.to, cfg.workdir), buf, cfg);
+            return 'из WORK: ' + args.from + '\n' + await writeArchiveBytes(docker, pc.id, assertSandboxPath(args?.to, cfg.workdir), buf, cfg);
         }),
     },
     {

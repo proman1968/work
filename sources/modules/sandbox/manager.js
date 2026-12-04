@@ -9,6 +9,7 @@ import path from 'node:path';
 import { loadSandboxConfig } from './config.js';
 import { demux, demuxBytes } from './stream.js';
 import { clip } from '../agent/util.js';
+import { encodeTarHeader } from '../trainer/tar-stream.js';
 
 export const LABEL = 'work.sandbox';
 const NAME_RE = /^[\w.-]{1,32}$/;
@@ -101,9 +102,9 @@ export function readOnlyTmpfs(cfg) {
     const gid = num(cfg.homeGid, uid);
     const home = '/' + String(cfg.homeDir || 'home/agent').replace(/^\/+|\/+$/g, '');
     return {
-        ['/tmp']: 'rw,size=256m',
-        [home]: 'rw,size=512m,uid=' + uid + ',gid=' + gid,
-        ['/var/tmp']: 'rw,size=64m',
+        ['/tmp']: 'rw,exec,size=256m',
+        [home]: 'rw,exec,size=512m,uid=' + uid + ',gid=' + gid,
+        ['/var/tmp']: 'rw,exec,size=64m',
         ['/run']: 'rw,size=64m',
     };
 }
@@ -607,6 +608,52 @@ export async function writeBytes(docker, id, spath, data, cfg = loadSandboxConfi
     if (r.code !== 0)
         throw new Error('не записался ' + spath + (r.stderr.trim() ? ': ' + r.stderr.trim().slice(0, 300) : ''));
     return 'записано ' + r.stdout.trim() + ' байт в ' + spath;
+}
+
+/** Собрать минимальный POSIX tar для одного файла (с uid/gid пользователя контейнера). */
+export function buildSingleFileTar(fileName, data, { uid = 1000, gid = 1000, mode = 0o644 } = {}) {
+    const buf = Buffer.isBuffer(data) ? data : Buffer.from(data ?? '');
+    const cleanName = String(fileName || 'file').replace(/\\/g, '/').replace(/^\/+/, '');
+    const header = encodeTarHeader({ name: cleanName, size: buf.length, mode });
+    const oct = (v, w) => Math.max(0, Math.floor(Number(v) || 0)).toString(8).padStart(w - 1, '0').slice(-(w - 1)) + '\0';
+    header.write(oct(uid, 8), 108, 8, 'ascii');
+    header.write(oct(gid, 8), 116, 8, 'ascii');
+    header.fill(0x20, 148, 156);
+    let sum = 0;
+    for (let i = 0; i < 512; i++)
+        sum += header[i];
+    header.write(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8, 'ascii');
+    const padLen = (512 - (buf.length % 512)) % 512;
+    return Buffer.concat([header, buf, Buffer.alloc(padLen), Buffer.alloc(1024)]);
+}
+
+/** Потоковая загрузка файла любого разумного размера (до maxImportBytes, дефолт 25 МБ) через Docker putArchive. */
+export async function writeArchiveBytes(docker, id, spath, data, cfg = loadSandboxConfig()) {
+    const raw = Buffer.isBuffer(data) ? data : Buffer.from(data ?? '');
+    const limit = Number(cfg.maxImportBytes) || 25 * 1024 * 1024;
+    if (raw.length > limit)
+        throw new Error('файл слишком большой (' + raw.length + ' байт, лимит ' + limit + ')');
+    const container = docker.getContainer(id);
+    if (typeof container?.putArchive !== 'function')
+        return writeBytes(docker, id, spath, raw, cfg);
+    const dir = path.posix.dirname(spath) || '/workspace';
+    const base = path.posix.basename(spath);
+    const mk = await execRaw(docker, id, {
+        cmd: ['mkdir', '-p', '--', dir],
+        timeoutSec: 20, maxBytes: 1000,
+    });
+    if (mk.code !== 0)
+        throw new Error('не удалось создать папку ' + dir + (mk.stderr.trim() ? ': ' + mk.stderr.trim().slice(0, 200) : ''));
+    const uid = Number.isFinite(Number(cfg.homeUid)) ? Number(cfg.homeUid) : 1000;
+    const gid = Number.isFinite(Number(cfg.homeGid)) ? Number(cfg.homeGid) : uid;
+    const tarBuf = buildSingleFileTar(base, raw, { uid, gid });
+    try {
+        await container.putArchive(tarBuf, { path: dir });
+    }
+    catch (e) {
+        throw friendly(e);
+    }
+    return 'записано ' + raw.length + ' байт в ' + spath;
 }
 
 /** Содержимое папки. */

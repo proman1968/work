@@ -46,6 +46,7 @@ const DEFAULTS = {
     execTimeoutSec: 120,
     maxReadBytes: 1_000_000,
     maxWriteBytes: 200_000,
+    maxImportBytes: 25 * 1024 * 1024,
     maxOutput: 200_000,
     network: { egressName: 'work-egress', sandboxName: 'work-sandbox', ttlMin: 0 },
     // ttlMin: авто-выключение интернета через N минут (0 = выключено)

@@ -209,6 +209,26 @@ describe('аутентификация', () => {
         uNode.online = undefined;
         assert.equal(uNode.online, false, 'после закрытия WS online = false');
 
+        // Если WS открылся в отдельной анонимной сессии (например, без актуального ssid до входа),
+        // login_finish с заголовком X-WORK-WSID переносит сокет в вошедшую сессию и сразу ставит online = true
+        $server.clearAllSessionsForUid(USER);
+        const anonSess = $server.get_session();
+        const orphanWsid = 'ws-orphan-login';
+        anonSess.sockets[orphanWsid] = { ws: { readyState: 1, send() {}, close() {} }, events: [], session: anonSess };
+        const startOrphan = await req(`/?user_login_start&uid=${USER}&challengeId=dis-orphan`, { headers: { 'x-work-wsid': orphanWsid } });
+        const sigOrphan = crypto.sign('sha256', Buffer.from(startOrphan.text), keys[USER].pair.privateKey).toString('base64');
+        const finOrphan = await req(`/?user_login_finish&uid=${USER}&time=1&challengeId=dis-orphan`, {
+            cookie: startOrphan.ssid,
+            headers: { 'x-work-wsid': orphanWsid },
+            json: { signature: sigOrphan },
+        });
+        assert.equal(finOrphan.status, 200, finOrphan.text);
+        uNode.online = undefined;
+        assert.equal(uNode.online, true, 'после входа с X-WORK-WSID сокет перенесён в вошедшую сессию и online = true');
+        assert.equal(anonSess.sockets[orphanWsid], undefined, 'в анонимной сессии перенесённый сокет удалён');
+        assert.equal($server.sessions[finOrphan.ssid]?.sockets?.[orphanWsid]?.session, $server.sessions[finOrphan.ssid], 'у сокета обновлена ссылка session');
+        $server.clearAllSessionsForUid(USER);
+
         // Администратор отключает пользователя
         const bossCookie = await sessionOf(ADMIN);
         try {

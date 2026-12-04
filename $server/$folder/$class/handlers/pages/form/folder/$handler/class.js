@@ -1,6 +1,5 @@
 export default {
-    enabled: true,
+    enabled: false,
     default: false,
     allowExternal: false,
-    order: 99.5,
 };

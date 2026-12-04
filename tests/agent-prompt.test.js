@@ -236,3 +236,80 @@ describe('управление effort моделью и субагентами, 
         assert.equal(noted.length, 3, 'noteContext вызывался только для 3 ходов родителя, субагент его не перезаписывал');
     });
 });
+
+describe('ленивая подгрузка групп инструментов (tools_enable) для экономии стартового контекста', () => {
+    it('на первом ходе отправляются только ядро и tools_enable; после tools_enable открывается группа dev', async () => {
+        const { inferInitialGroups } = await import('../sources/modules/agent/tools/tool-groups.js');
+        const { estimateTokens } = await import('../sources/modules/agent/util.js');
+        const log = [];
+        const dummy = (name, extra = {}) => ({
+            name,
+            description: 'Инструмент ' + name + ' ' + 'x'.repeat(120),
+            parameters: { type: 'object', properties: { p: { type: 'string', description: 'параметр' } } },
+            readonly: true,
+            run: async () => name + ':ok',
+            ...extra,
+        });
+        const allTools = [
+            dummy('ls'), dummy('read'), dummy('write'), dummy('task'), dummy('skill'), dummy('ask_user'),
+            dummy('grep'), dummy('git_status'), dummy('apply_patch'),
+            dummy('browser_open'), dummy('browser_snapshot'),
+            dummy('describe_class'), dummy('find_objects'),
+            dummy('os_info'), dummy('shell'),
+        ];
+        const llm = scripted([
+            { calls: [{ name: 'tools_enable', args: { groups: ['dev'] } }] },
+            { calls: [{ name: 'git_status', args: {} }] },
+            { text: 'Статус проверен' },
+        ], log);
+        const items = [{ id: 'u1', type: 'user', content: 'Привет!' }];
+        const res = await runLoop({
+            llm,
+            system: 'MAIN',
+            items,
+            tools: allTools,
+            lazyTools: true,
+            initialToolGroups: inferInitialGroups({ place: { path: '/' }, items }),
+            host: host(),
+        });
+        assert.equal(res.status, 'done');
+        assert.equal(log.length, 3);
+        const turn0Names = (log[0].tools || []).map(s => s.function.name);
+        assert.ok(turn0Names.includes('ls') && turn0Names.includes('tools_enable'), 'в стартовом наборе есть ядро и tools_enable: ' + turn0Names.join(','));
+        assert.ok(!turn0Names.includes('git_status') && !turn0Names.includes('browser_open') && !turn0Names.includes('os_info'),
+            'тяжёлые группы не уходят в первый запрос: ' + turn0Names.join(','));
+        const turn1Names = (log[1].tools || []).map(s => s.function.name);
+        assert.ok(turn1Names.includes('git_status') && turn1Names.includes('grep'), 'после tools_enable(dev) инструменты группы dev появились на следующем ходе');
+        assert.ok(!turn1Names.includes('browser_open'), 'незапрошенные группы остались скрыты');
+        assert.ok(estimateTokens(log[0].tools) < estimateTokens(allTools.map(t => ({ type: 'function', function: t }))),
+            'размер стартовых схем меньше полного набора');
+    });
+});
+
+describe('сторожок деградации потока (эмодзи-хвост и зацикливание)', () => {
+    it('detectStreamDegeneration и runLoop обрезают хвост случайных эмодзи, сохраняя полезный текст', async () => {
+        const { detectStreamDegeneration } = await import('../sources/modules/agent/loop.js');
+        assert.equal(detectStreamDegeneration('Обычный ответ с парой смайлов 😊 👍'), null);
+        const spam = 'Итог: в организации 3 отдела.\n' + '🌿 📂 💡 🚀 🎯 🔑 ⚙️ 📊 🧭 📌 📅 💼 🏷️ 🧩 🛠️ 📈 📚 📝 🎉 '.repeat(2);
+        const cleaned = detectStreamDegeneration(spam);
+        assert.equal(cleaned, 'Итог: в организации 3 отдела.');
+
+        const loopStream = {
+            name: 'mock', contextTokens: 100000,
+            async *stream() {
+                yield 'Итог по делу: всё готово.';
+                yield '🌿📂💡🚀🎯🔑⚙️📊🧭📌📅💼🏷️🧩🛠️📈📚📝🎉🔥';
+                yield 'это не должно попасть';
+            },
+        };
+        const res = await runLoop({
+            llm: loopStream,
+            system: 'MAIN',
+            items: [{ id: 'u1', type: 'user', content: 'что тут' }],
+            tools: [ls],
+            host: host(),
+        });
+        assert.equal(res.status, 'done');
+        assert.equal(res.content, 'Итог по делу: всё готово.');
+    });
+});

@@ -325,33 +325,46 @@ ODA({ is: 'microchat-context',
 });
 
 ODA({ is: 'microchat-monitor',
-    imports: 'oda//button, oda//icon',
+    imports: 'oda//button, oda//icon, oda//splitter',
     template: /*html*/`
         <style>
-            :host { @apply --vertical; overflow: hidden; min-width: 0; }
-            .bar { @apply --horizontal-center; @apply --light; @apply --border-bottom; gap: 8px; padding: 3px 8px; box-sizing: border-box; }
-            .bar b { font-size: small; font-weight: 600; }
+            :host { @apply --vertical; overflow: hidden; min-width: 0; min-height: 0; }
+            .bar { @apply --horizontal-center; @apply --light; @apply --border-bottom; gap: 8px; padding: 3px 8px; box-sizing: border-box; flex-shrink: 0; min-width: 0; }
+            .bar b { font-size: small; font-weight: 600; white-space: nowrap; }
             .bar oda-button { border-radius: var(--radius-s); padding: 2px; }
-            .state { @apply --chip; font-size: x-small; }
+            .state { @apply --chip; font-size: x-small; white-space: nowrap; }
             .state[live] { background: var(--success-soft); border-color: transparent; }
-            .body { overflow: hidden; min-height: 0; flex: 1; position: relative; }
+            .screen { @apply --vertical; flex: 1; min-height: 110px; min-width: 0; overflow: hidden; position: relative; }
             .live { background: #111; }
-            iframe { border: none; width: 100%; height: 100%; position: absolute; inset: 0; }
-            .off { @apply --vertical; overflow-y: auto; align-items: center; justify-content: center; gap: 12px; padding: 24px 16px; font-size: small; }
-            .off[has-shot] { align-items: stretch; justify-content: flex-start; padding: 14px; }
+            .live iframe { border: none; width: 100%; height: 100%; position: absolute; inset: 0; }
+            .off { @apply --vertical; flex: 1; min-height: 0; overflow-y: auto; align-items: center; justify-content: center; gap: 12px; padding: 18px 14px; font-size: small; box-sizing: border-box; }
+            .off[has-shot] { align-items: stretch; justify-content: flex-start; padding: 12px; }
             .empty { @apply --vertical; align-items: center; gap: 8px; text-align: center; max-width: 320px; }
             .empty oda-icon { opacity: .35; }
             .note { @apply --muted; line-height: 1.45; }
             .shot { width: 100%; border: 1px solid var(--subtle-border); border-radius: var(--radius-s); background: #111; display: block; }
             .cap { @apply --muted; font-size: x-small; margin-top: 4px; }
-            .thumbs { @apply --horizontal; gap: 6px; overflow-x: auto; padding-bottom: 4px; }
+            .thumbs { @apply --horizontal; gap: 6px; overflow-x: auto; padding-bottom: 4px; flex-shrink: 0; }
             .thumb { flex: none; width: 96px; height: 60px; object-fit: cover; border-radius: var(--radius-xs); border: 2px solid transparent; cursor: pointer; background: #111; opacity: .7; }
             .thumb[on] { border-color: var(--accent-color); opacity: 1; }
-            .cmds { @apply --vertical; border: 1px solid var(--border-color); overflow: hidden; }
-            .cmd { @apply --horizontal; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border-color); min-width: 0; }
+            oda-splitter { background: var(--subtle-border, var(--border-color)); flex-shrink: 0; }
+            .console { @apply --vertical; flex-shrink: 0; min-width: 0; min-height: 30px; overflow: hidden; background: var(--content-background); border-top: 1px solid var(--border-color); box-sizing: border-box; }
+            .console-head { @apply --horizontal-center; gap: 6px; height: 30px; padding: 0 8px; background: var(--subtle-background); border-bottom: 1px solid var(--subtle-border); flex-shrink: 0; cursor: pointer; user-select: none; font-size: 12px; box-sizing: border-box; }
+            .console-head b { font-weight: 600; white-space: nowrap; }
+            .console-cnt { @apply --muted; font-size: 11px; white-space: nowrap; }
+            .console-err { font-size: 11px; color: var(--error-color, #dc2626); font-weight: 600; white-space: nowrap; }
+            .cmds { @apply --vertical; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; }
+            .cmd { @apply --vertical; border-bottom: 1px solid var(--subtle-border); min-width: 0; flex-shrink: 0; }
             .cmd:last-child { border-bottom: none; }
-            .cmd b { font-weight: 600; white-space: nowrap; }
-            .cmd span { @apply --muted; font-family: var(--font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+            .cmd-row { @apply --horizontal-center; gap: 6px; padding: 5px 10px; min-width: 0; cursor: pointer; }
+            .cmd-row:hover { background: var(--code-background); }
+            .cmd-st { width: 14px; text-align: center; font-size: 11px; flex-shrink: 0; opacity: .8; }
+            .cmd-st[err] { color: var(--error-color, #dc2626); opacity: 1; font-weight: 700; }
+            .cmd-st[ok] { color: var(--success-color, #16a34a); opacity: 1; }
+            .cmd-lbl { font-weight: 600; font-size: 12px; white-space: nowrap; flex-shrink: 0; }
+            .cmd-target { @apply --muted; font-family: var(--font-mono); font-size: 11.5px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .cmd-time { @apply --muted; font-size: 10.5px; white-space: nowrap; flex-shrink: 0; }
+            .cmd-full { margin: 0; padding: 6px 10px 8px 30px; background: var(--code-background); font-family: var(--font-mono); font-size: 11px; white-space: pre-wrap; word-break: break-word; border-top: 1px dashed var(--subtle-border); user-select: text; }
         </style>
         <div class="bar" no-flex>
             <b>Компьютер «{{name}}»</b>
@@ -360,26 +373,50 @@ ODA({ is: 'microchat-monitor',
             <oda-button no-flex icon="carbon:renew" :icon-size="15" title="Проверить экран" @tap="refresh"></oda-button>
             <oda-button no-flex ~if="live" icon="carbon:launch" :icon-size="16" title="Открыть в новой вкладке" @tap="launch"></oda-button>
         </div>
-        <div class="body live" ~if="live"><iframe :src="src"></iframe></div>
-        <div class="body off" :has-shot="!!shot" ~if="!live">
-            <div ~if="shot">
-                <img class="shot" :src="shot.url" :alt="shot.label">
-                <div class="cap">{{shot.label}} · {{fmtTime(shot.time)}} · {{offNote}}</div>
+        <div class="screen">
+            <div class="screen live" ~if="live"><iframe :src="src"></iframe></div>
+            <div class="off" :has-shot="!!shot" ~if="!live">
+                <div ~if="shot">
+                    <img class="shot" :src="shot.url" :alt="shot.label">
+                    <div class="cap">{{shot.label}} · {{fmtTime(shot.time)}} · {{offNote}}</div>
+                </div>
+                <div class="thumbs" ~if="screens.length > 1">
+                    <img class="thumb" ~for="screens" :src="$for.item.url" :on="$for.index === shotIndex" :title="$for.item.label" @tap="pick($for.index)">
+                </div>
+                <div class="empty" ~if="!shot">
+                    <oda-icon icon="carbon:screen-off" :icon-size="36"></oda-icon>
+                    <div class="note">{{offNote}}</div>
+                </div>
             </div>
-            <div class="thumbs" ~if="screens.length > 1">
-                <img class="thumb" ~for="screens" :src="$for.item.url" :on="$for.index === shotIndex" :title="$for.item.label" @tap="pick($for.index)">
+        </div>
+        <oda-splitter top ::height="consoleHeight" :min="96" :max="420" ~if="commands.length && !consoleCollapsed"></oda-splitter>
+        <div class="console" ~if="commands.length" ~style="consoleStyle">
+            <div class="console-head" @tap="toggleConsole" :title="consoleCollapsed ? 'Развернуть логи песочницы' : 'Свернуть логи песочницы'">
+                <oda-icon icon="carbon:terminal" :icon-size="13"></oda-icon>
+                <b>Консоль</b>
+                <span class="console-cnt">({{commands.length}})</span>
+                <span class="console-err" ~if="errorCount">· ошибок: {{errorCount}}</span>
+                <div flex></div>
+                <oda-icon :icon="consoleCollapsed ? 'icons:chevron-right:-90' : 'icons:chevron-right:90'" :icon-size="14"></oda-icon>
             </div>
-            <div class="empty" ~if="!shot">
-                <oda-icon icon="carbon:screen-off" :icon-size="36"></oda-icon>
-                <div class="note">{{offNote}}</div>
-            </div>
-            <div class="cmds" ~if="commands.length">
-                <div class="cmd" ~for="commands"><b>{{$for.item.label}}</b><span>{{$for.item.target}}</span></div>
+            <div class="cmds" ~if="!consoleCollapsed">
+                <div class="cmd" ~for="commands">
+                    <div class="cmd-row" :title="$for.item.target" @tap="toggleCmd($for.index)">
+                        <span class="cmd-st" :err="$for.item.status === 'error'" :ok="$for.item.status === 'ok'">{{$for.item.status === 'error' ? '!' : ($for.item.status === 'ok' ? '✓' : '⋯')}}</span>
+                        <span class="cmd-lbl">{{$for.item.label}}</span>
+                        <span class="cmd-target">{{$for.item.target || '—'}}</span>
+                        <span class="cmd-time" ~if="$for.item.time">{{fmtClock($for.item.time)}}</span>
+                    </div>
+                    <pre class="cmd-full" ~if="expandedCmd === $for.index && $for.item.target">{{$for.item.target}}</pre>
+                </div>
             </div>
         </div>
     `,
     fmtTime,
     picked: -1,
+    consoleHeight: { $def: 190, $save: true },
+    consoleCollapsed: { $def: false, $save: true },
+    expandedCmd: -1,
     get shell() { return findShell(this); },
     get computer() { return this.shell?.computer || { name: 'main', commands: [], screens: [] }; },
     get name() { return this.computer.name; },
@@ -398,11 +435,21 @@ ODA({ is: 'microchat-monitor',
             ? 'Компьютер выключен — экран запустится при следующем действии агента.'
             : 'Компьютер больше не запущен.';
     },
+    get consoleStyle() {
+        return this.consoleCollapsed ? { height: '30px' } : { height: (Number(this.consoleHeight) || 190) + 'px' };
+    },
     get screens() { return this.computer.screens; },
-    get commands() { return this.computer.commands.slice(-12).reverse(); },
+    get commands() { return (this.computer.commands || []).slice(-30).reverse(); },
+    get errorCount() { return (this.computer.commands || []).filter(c => c.status === 'error').length; },
     get shotIndex() { return this.picked >= 0 && this.picked < this.screens.length ? this.picked : this.screens.length - 1; },
     get shot() { return this.screens[this.shotIndex] || null; },
     pick(i) { this.picked = i; },
+    toggleConsole() { this.consoleCollapsed = !this.consoleCollapsed; },
+    toggleCmd(idx) { this.expandedCmd = this.expandedCmd === idx ? -1 : idx; },
+    fmtClock(ms) {
+        try { return new Date(ms).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+        catch { return ''; }
+    },
     refresh() { this.shell?._checkComputer?.(); },
     get src() { return location.origin + '/~computer/' + encodeURIComponent(this.name) + (this.shell?.computerQuery || ''); },
     launch() { window.open(this.src, 'work-computer'); },

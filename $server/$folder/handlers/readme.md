@@ -16,7 +16,7 @@
 Примеры:
 - `pages/form/$handler/` — форма по умолчанию (выбор формы из class.js)
 - `pages/form/chat/$handler/` — чат-интерфейс
-- `pages/form/folder/$handler/` — форма папки и файлов класса (`$class`): в обычном режиме показывает пользовательские папки/файлы (скрывая файлы корня метапапки и системные папки), для `BOSS` доступен режим «Показать системные»
+- `pages/form/folder/$handler/` — форма папки для обычных папок `$folder` (у `$file` и `$class` отключена, в классах перенесена в `pages/form/system/folder/$handler/`): в обычном режиме показывает пользовательские папки/файлы (скрывая файлы корня метапапки и системные папки), для `BOSS` доступен режим «Показать системные»
 - `pages/site/` — сайт точки оргструктуры (WORK — лендинг, `$project` — организация, `$structure` — рабочая зона подразделения); канон — [`$structure/.../site/$handler/readme.md`](/$server/$folder/$class/$structure/handlers/pages/site/$handler/readme.md/~/handlers/pages/form/)
 
 ## Вызов

@@ -64,7 +64,7 @@ export async function computerAccess(req, rawName, ownerOverride) {
         throw Object.assign(new Error('чужой компьютер — нужен ADMIN'), { http: 403 });
     const docker = await getDocker();
     let found = await findComputer(docker, owner, name);
-    if (!found && DEV_MODE && !ownerOverride)
+    if (!found && DEV_MODE)
         found = await findComputer(docker, undefined, name);
     if (!found)
         throw Object.assign(new Error('компьютера «' + name + '» нет — он создастся при первой команде агента'), { http: 404 });
@@ -176,8 +176,9 @@ export async function handleComputerHttp(req, res, url, readBody) {
         return true;
     }
     // пассивный статус компьютера (не запускает!)
-    if (/^\/~computer\/([^/]+)\/status$/.test(pathname) && req.method === 'GET') {
-        const name = pathname.split('/')[3];
+    const statusMatch = pathname.match(/^\/~computer\/([^/]+)\/status$/);
+    if (statusMatch && req.method === 'GET') {
+        const name = statusMatch[1];
         try {
             const acc = await computerAccess(req, name, url.searchParams.get('owner') || '');
             const st = await statusOf(acc.docker, acc.id).catch(() => null);

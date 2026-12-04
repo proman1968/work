@@ -409,7 +409,10 @@ await test('Система: левое боковое меню .sys-sidebar бе
         const catItem = await WORK.get_item('/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
         const catForm = await catItem.fetch('handlers', { path: '//form' });
         const catFormIds = (catForm?.items || []).map(i => i.id);
-        assert(catFormIds.includes('folder'), 'у $catalog на верхнем уровне есть вкладка Файлы (form/folder): ' + catFormIds.join(', '));
+        assert(!catFormIds.includes('folder'), 'у $catalog на верхнем уровне нет вкладки Файлы (она перенесена в Система → Файлы): ' + catFormIds.join(', '));
+        const catSys = await catItem.fetch('handlers', { path: '//form/system' });
+        const catSysIds = (catSys?.items || []).map(i => i.id);
+        assert(catSysIds.includes('folder'), 'у $catalog в Система есть вкладка Файлы (form/system/folder): ' + catSysIds.join(', '));
     }
     finally {
         WORK.DEV_MODE = prevDevMode;
@@ -434,7 +437,7 @@ await test('form/system: карточка модели — Модели ИИ, С
             return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
         }, 'меню Системы у модели');
         const labels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-        assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && !labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование и Свойства (Файлы вынесены наверх): ' + labels.join(', '));
+        assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование, Свойства и Файлы (под Система): ' + labels.join(', '));
         const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована карточка модели');
         await waitFor(() => card.info, 'карточка модели получила данные узла');
         assert(card.info.id === 'YandexGPT 5 Lite', 'в карточке данные открытой модели');
@@ -510,13 +513,13 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
     document.body.appendChild(stProj);
     stProj.$item = makeStaffItem('$project');
     await waitFor(() => stProj.$('.boss-pill'), 'вкладка Пользователи для $project отрендерилась');
-    assert(!stProj.$('.add-role-btn'), 'на $project нет кнопки + Роль');
+    assert(![...(stProj.$$('.add-role-btn') || [])].some(b => b.textContent.includes('Роль')), 'на $project нет кнопки + Роль');
     stProj.remove();
 
     const stUnit = document.createElement('test-structure-staff');
     document.body.appendChild(stUnit);
     stUnit.$item = makeStaffItem('$structure');
-    await waitFor(() => stUnit.$('.add-role-btn'), 'на $structure кнопка + Роль доступна');
+    await waitFor(() => [...(stUnit.$$('.add-role-btn') || [])].some(b => b.textContent.includes('Роль')), 'на $structure кнопка + Роль доступна');
     stUnit.remove();
 
     // На вкладке Мессенджеры нет ручной кнопки Обновить и Проверить

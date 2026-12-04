@@ -23,6 +23,7 @@ import path from 'node:path';
 import { log } from './log.js';
 import { runLoop, maybeCompact } from './loop.js';
 import { createEnv, shouldEnforceAgentLicense } from './index.js';
+import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
 import { genId } from './util.js';
 import { collectUndo, applyUndo } from './undo.js';
@@ -616,13 +617,17 @@ function start(s, session, file, licenseOpts = {}) {
             const model = picked?.path || rawModel;
             body.model = model;
             const llm = picked ? picked.llm : await env.llmFor(model); // 9.1: с запасными моделями (fallbackModels)
+            const lazyTools = !def;
+            const initialToolGroups = lazyTools ? inferInitialGroups({ place, contextPath: body.contextPath, items: body.items }) : undefined;
             const res = await runLoop({
                 llm,
-                system: () => env.makeSystemParts(def, body.items),
+                system: (activeGroups) => env.makeSystemParts(def, body.items, { lazyTools, activeGroups }),
                 hooks: env.hooks,
                 items: body.items,
                 // R3 (8.31): ограничение call родителя из тела задачи (agent_start записал callRestrict)
                 tools: await env.makeTools(def, depth, undefined, body.callRestrict),
+                lazyTools,
+                initialToolGroups,
                 host,
                 depth,
                 ctx: { session, place, contextPath: body.contextPath, env, task: file, tz: body.tz, role: body.role },

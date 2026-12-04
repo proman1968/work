@@ -1099,6 +1099,55 @@ await test('Проводник: порядок вкладок [контекст,
     taskFormInst._reload();
     await waitVerFor(() => taskFormInst.status === 'running' && taskFormInst.data?.items?.length === 1, 'form/file для .task получил live running через state()');
     clearInterval(taskFormInst._runPollTimer);
+
+    // 6. Кнопка профиля в левом рельсе отражает подключение к серверу (subIcon) и обновляет все копии узла в ITEMS
+    const prevCon = WORK.connected;
+    const prevBtnUid = WORK.uid;
+    try {
+        WORK.uid = 'U_BTN_TEST';
+        WORK.connected = true;
+        const btnsOnline = explorerProto._buildLeftButtons.call({ _resolvedUserIcon: '@:УТ', _supportUnread: 0, _supportRemotePending: 0 });
+        const profOnline = btnsOnline.find(b => b.round && b.subIcon);
+        assert(profOnline && profOnline.subIcon === 'unicon:check-circle' && profOnline.subIconColor === 'lime',
+            'при подключении кнопка профиля показывает зелёную галку');
+        WORK.connected = false;
+        const prevWs = WORK._ws;
+        WORK._ws = null;
+        const btnsOffline = explorerProto._buildLeftButtons.call({ _resolvedUserIcon: '@:УТ', _supportUnread: 0, _supportRemotePending: 0 });
+        const profOffline = btnsOffline.find(b => b.round && b.subIcon);
+        assert(profOffline && profOffline.subIcon === 'icons:error-outline',
+            'при потере WS кнопка профиля показывает статус отключения');
+        WORK._ws = prevWs;
+    }
+    finally {
+        WORK.connected = prevCon;
+        WORK.uid = prevBtnUid;
+    }
+
+    // 7. microchat-monitor: экран сверху, oda-splitter, прибитая консоль снизу (и при live, и при !live)
+    await import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/dock.js');
+    await ODA.waitReg('microchat-monitor');
+    const mon = document.createElement('microchat-monitor');
+    mon.style.cssText = 'width:480px;height:520px;display:flex;';
+    document.body.appendChild(mon);
+    mon.shell = {
+        computerState: 'running',
+        computerChecked: true,
+        computerQuery: '',
+        computer: {
+            name: 'main',
+            screens: [],
+            commands: [
+                { label: 'Команда', target: 'pip install --no-cache-dir pymupdf && python3 -c "import fitz; print(fitz.__doc__)"', status: 'ok', time: Date.now() },
+                { label: 'В песочницу', target: '/USERS/9B4EBB/leaflet-work.pdf', status: 'error', time: Date.now() },
+            ],
+        },
+    };
+    await waitVerFor(() => mon.$('.live iframe') && mon.$('.console') && mon.$('oda-splitter'), 'microchat-monitor рендерит экран, сплиттер и консоль снизу в live-режиме');
+    const cmdRows = [...(mon.$$('.cmd-row') || [])];
+    eq(cmdRows.length, 2, 'видны обе команды в консоли снизу');
+    assert(mon.$('.console-err')?.textContent?.includes('1'), 'счётчик ошибок в шапке консоли');
+    mon.remove();
 });
 
 window.__done = true;

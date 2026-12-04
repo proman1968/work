@@ -512,15 +512,19 @@ WORK.login = async function(force = false){
                     WORK._anonExitSynced = false;
                     if (authChanged || !WORK.USER)
                         await WORK.syncAuthUI();
-                    const ownTreeUser = (WORK.USER?.short && CORE.$item.ITEMS[WORK.USER.short])
-                        || Object.values(CORE.$item.ITEMS).find(i => i?.id === uid && i?.DATA?.isUser);
-                    if (ownTreeUser && WORK.USER?.DATA) {
-                        Object.assign(ownTreeUser.DATA ??= {}, { online: Boolean(WORK.USER.DATA.online ?? true) });
+                    const isWsAlive = Boolean(WORK.connected || WORK._ws?.socket?.readyState === 1);
+                    const isSelfOnline = Boolean(isWsAlive || WORK.USER?.DATA?.online);
+                    const ownMatches = Object.values(CORE.$item.ITEMS || {}).filter(
+                        i => i && (i === WORK.USER || (WORK.USER?.short && i.short === WORK.USER.short) || (i.id === uid && i.DATA?.isUser))
+                    );
+                    for (const ownTreeUser of ownMatches) {
+                        Object.assign(ownTreeUser.DATA ??= {}, { online: isSelfOnline });
                         Reactor.invalidate(ownTreeUser, 'DATA');
                         Reactor.invalidate(ownTreeUser, 'online');
                         ownTreeUser.increaseVersion?.();
-                        ownTreeUser.fire?.('changed', { path: ownTreeUser.short, initiator: uid, online: true });
+                        ownTreeUser.fire?.('changed', { path: ownTreeUser.short || WORK.USER?.short, initiator: uid, online: isSelfOnline });
                     }
+                    window.explorer?._refreshLeftButtons?.();
                     await WORK.loadUserSettings?.();
                     WORK.refreshChatUnread?.();
                     if (authChanged) {
@@ -836,6 +840,7 @@ class WebSocketEvents {
             try { this.send(JSON.stringify({ type: 'task.presence', path: tp, visible: true })); } catch {}
         }
         WORK.connected = true;
+        window.explorer?._refreshLeftButtons?.();
         if (!WORK._accountDisabled)
             WORK.login().catch(() => {});
     }
@@ -845,6 +850,7 @@ class WebSocketEvents {
         WORK.connected = false;
         WORK.wsid = '';
         WORK._loginPromise = null;
+        window.explorer?._refreshLeftButtons?.();
         setTimeout(() => {
             new WebSocketEvents();
         }, 3000);
@@ -864,7 +870,11 @@ class WebSocketEvents {
         }
         switch(data?.type){
             case 'connect':{
-                WORK.wsid = this.id = data.wsid
+                WORK.wsid = this.id = data.wsid;
+                WORK.connected = true;
+                window.explorer?._refreshLeftButtons?.();
+                if (WORK.uid && typeof WORK.fetch === 'function')
+                    (WORK.USER?.fetch ? WORK.USER.fetch('info', { reset: 1 }) : WORK.fetch('/', 'chat_unread_summary')).catch(() => {});
             } break;
             case 'user-settings': {
                 if (data.settings && (!WORK.uid || data.uid === WORK.uid))
@@ -966,10 +976,19 @@ class WebSocketEvents {
                     return;
                 }
 
-                let item = CORE.$item.ITEMS[data.path];
-                if(!item)
-                    item = Object.values(CORE.$item.ITEMS).find(i=>i.short === data.path);
-                if(item){
+                const matched = [];
+                const seen = new Set();
+                if (CORE.$item.ITEMS[data.path]) {
+                    matched.push(CORE.$item.ITEMS[data.path]);
+                    seen.add(CORE.$item.ITEMS[data.path]);
+                }
+                for (const i of Object.values(CORE.$item.ITEMS || {})) {
+                    if (i && !seen.has(i) && (i.short === data.path || i.path === data.path)) {
+                        matched.push(i);
+                        seen.add(i);
+                    }
+                }
+                for (const item of matched) {
                     const LISTS = item.constructor.LISTS || CORE.$item.LISTS;
                     for(let key of LISTS){
                         delete item[key];

@@ -353,6 +353,12 @@ export function createRequestHandler() {
             session.ip = request.socket?.remoteAddress;
             WORK.constructor.enforceSessionEnabled?.(session);
         }
+        const reqWsid = String(request.headers['x-work-wsid'] || '').trim();
+        if (reqWsid && session?.uid && session.sockets && !session.sockets[reqWsid]) {
+            const { attachSocketToSession, notifyUserOnline } = await import('./websocket.js');
+            if (attachSocketToSession(reqWsid, session))
+                notifyUserOnline(session);
+        }
         const url = new URL(`https://${request.headers.host || HOST}` + request.url);
         let path = decodeURIComponent(url.pathname);
         if (path.includes('\0'))
@@ -620,6 +626,12 @@ export function createRequestHandler() {
 
         if (result?.then)
             result = await result;
+
+        if (reqWsid && session?.uid && session.sockets && !session.sockets[reqWsid]) {
+            const { attachSocketToSession, notifyUserOnline } = await import('./websocket.js');
+            if (attachSocketToSession(reqWsid, session))
+                notifyUserOnline(session);
+        }
 
 
         if (Array.isArray(result))

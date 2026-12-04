@@ -195,6 +195,8 @@ export default {
             const cap = Number(options.maxOutput ?? options.max_tokens);
             if (Number.isFinite(cap) && cap > 0)
                 body.max_tokens = cap;
+            if (!isGigachat && options.presence_penalty != null)
+                body.presence_penalty = Number(options.presence_penalty);
             if (options.stop)
                 body.stop = options.stop;
             if (options.continueFinalMessage || options.continue_final_message) {

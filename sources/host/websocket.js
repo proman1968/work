@@ -75,6 +75,29 @@ export function broadcastChatEvent(uids, payload) {
     }
 }
 
+export function attachSocketToSession(wsid, targetSession) {
+    const clean = typeof wsid === 'string' ? wsid.trim() : '';
+    if (!clean || !targetSession || !targetSession.sockets)
+        return false;
+    const existing = targetSession.sockets[clean];
+    if (existing) {
+        existing.session = targetSession;
+        return false;
+    }
+    for (const s of allSessions()) {
+        const sock = s?.sockets?.[clean];
+        if (!sock)
+            continue;
+        if (s.uid && targetSession.uid && s.uid !== targetSession.uid)
+            return false;
+        delete s.sockets[clean];
+        sock.session = targetSession;
+        targetSession.sockets[clean] = sock;
+        return true;
+    }
+    return false;
+}
+
 export function notifyUserOnline(session, userOverride = null) {
     const user = userOverride || session?.$user;
     if (!user)
@@ -158,26 +181,28 @@ export function onWebSocketConnect(ws, request) {
     const cookies = parseCookies(request);
     let session = $server.get_session(cookies.ssid);
     let wsid = $server.genGUID();
-    session.sockets[wsid] = { ws, events: [], visibleTasks: new Set() };
+    const sock = { ws, events: [], visibleTasks: new Set(), session };
+    session.sockets[wsid] = sock;
     ws.send(JSON.stringify({ type: 'connect', wsid }));
     if (session.uid)
         notifyUserOnline(session);
     ws.on('message', async (message) => {
         try {
+            const activeSession = sock.session || session;
             let str = new TextDecoder('utf-8').decode(message);
             let events = JSON.parse(str);
             if (events && typeof events === 'object' && !Array.isArray(events)) {
                 if (events.type === 'task.presence') {
-                    const sock = session.sockets[wsid];
-                    if (sock) {
-                        sock.visibleTasks ??= new Set();
+                    const curSock = activeSession.sockets?.[wsid];
+                    if (curSock) {
+                        curSock.visibleTasks ??= new Set();
                         const p = typeof events.path === 'string' ? events.path.replace(/\/+$/, '').slice(0, 2048) : '';
                         if (p && events.visible)
-                            sock.visibleTasks.add(p);
+                            curSock.visibleTasks.add(p);
                         else if (p)
-                            sock.visibleTasks.delete(p);
+                            curSock.visibleTasks.delete(p);
                         else if (!events.visible)
-                            sock.visibleTasks.clear();
+                            curSock.visibleTasks.clear();
                     }
                 }
                 return;
@@ -194,9 +219,9 @@ export function onWebSocketConnect(ws, request) {
                     let item = await globalThis.WORK.get_item(path);
                     if (Array.isArray(item))
                         item = item.at(-1);
-                    if (!item || !(await canRead(item, { session })))
+                    if (!item || !(await canRead(item, { session: activeSession })))
                         continue;
-                    session.sockets[wsid]?.events.add(path);
+                    activeSession.sockets?.[wsid]?.events.add(path);
                 }
                 catch (e) { log.debug('ws.subscribe', e); /* нет пути или доступа — не подписываем */ }
             }
@@ -206,11 +231,14 @@ export function onWebSocketConnect(ws, request) {
         }
     });
     ws.on('close', () => {
-        const hadUser = session.$user;
-        session.sockets[wsid] = undefined;
-        delete session.sockets[wsid];
-        if (!Object.keys(session.sockets).length && hadUser)
-            notifyUserOnline(session, hadUser);
+        const activeSession = sock.session || session;
+        const hadUser = activeSession.$user;
+        if (activeSession.sockets?.[wsid]) {
+            activeSession.sockets[wsid] = undefined;
+            delete activeSession.sockets[wsid];
+        }
+        if (!Object.keys(activeSession.sockets || {}).length && hadUser)
+            notifyUserOnline(activeSession, hadUser);
     });
     // F24: слишком большое сообщение (и прочие ошибки сокета) — не роняют процесс
     ws.on('error', e => log.debug('ws.error', e));
