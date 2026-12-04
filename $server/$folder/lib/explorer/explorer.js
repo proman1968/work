@@ -183,11 +183,12 @@ export default {
     _leftButtonsSig(list) {
         return (list || []).map(b => `${b.icon || ''}|${b.title || ''}|${Boolean(b.rainbow)}|${Boolean(b.errorInvert)}|${b.style || ''}`).join(';;');
     },
-    /** Пересобрать кнопки (только при реальном изменении состава/иконки, чтобы левая панель не мигала). */
-    _refreshLeftButtons() {
+    /** Пересобрать кнопки (только при реальном изменении состава/иконки или пустом списке, чтобы левая панель не мигала и не пропадала). */
+    _refreshLeftButtons(force = false) {
         const next = this._buildLeftButtons();
         const sig = this._leftButtonsSig(next);
-        if (sig !== this._lastLeftButtonsSig) {
+        const emptyNow = !Array.isArray(this.left_buttons) || this.left_buttons.length === 0;
+        if (force || emptyNow || sig !== this._lastLeftButtonsSig) {
             this._lastLeftButtonsSig = sig;
             this.left_buttons = next;
         }
@@ -301,23 +302,9 @@ export default {
         if (this.$item.type === '$server') {
             try {
                 const isAdm = await this.$item.isBoss;
-                if (isAdm) {
-                    this._treeScopeUser = null;
-                    this.hideRoots = 2;
-                    this.hideTops = 0;
-                    return;
-                }
-                const info = await WORK.fetch(location.origin + '/', 'info', { deep: 1, tree: 'main' }).catch(() => null);
-                if (Array.isArray(info?.items) && info.items.length === 0 && WORK.USER) {
-                    this._treeScopeUser = WORK.USER;
-                    this.hideRoots = 0;
-                    this.hideTops = 0;
-                }
-                else {
-                    this._treeScopeUser = null;
-                    this.hideRoots = 2;
-                    this.hideTops = 1;
-                }
+                this._treeScopeUser = null;
+                this.hideRoots = 2;
+                this.hideTops = isAdm ? 0 : 1;
             }
             catch { /* ignore */ }
         }
@@ -848,10 +835,11 @@ export default {
                 if (this.left_drawer)
                     this.left_drawer.closed = false;
             }
-            this._refreshLeftButtons();
+            this._refreshLeftButtons(true);
             this._initTopLicenseBanner();
             this._refreshSupportBadge();
             this._syncExplorerTreeScope();
+            this.$('#consultant')?._refreshUserScope?.();
             this.render?.();
         });
         if (!this._onNodeDeleted && WORK.chatEvents) {

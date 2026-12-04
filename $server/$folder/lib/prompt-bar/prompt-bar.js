@@ -282,6 +282,9 @@ async function fetchServerMentionsCatalog() {
     if (_cachedServerMentions && Date.now() - _cachedServerMentionsAt < 60_000)
         return _cachedServerMentions;
     try {
+        const isBoss = Boolean(globalThis.WORK?.DEV_MODE || await globalThis.WORK?.isBoss?.catch?.(() => false));
+        if (!isBoss)
+            return null;
         const srv = await globalThis.WORK?.get_item?.('/MODULES');
         if (!srv || typeof srv.fetch !== 'function')
             return null;
@@ -436,7 +439,7 @@ ODA({ is: 'work-prompt-bar',
                 </button>
                 <item-user ~for="receivers" border no-flex :$item="$for.item" :icon-size="22" title="Снять получателя" @tap.stop="toggleReceiver($for.item)"></item-user>
                 <div flex></div>
-                <button class="pill" id="model-pill" ~if="ai" :title="modelTitle" @tap.stop="selectModel($event)">
+                <button class="pill" id="model-pill" ~if="ai && !hideModelPicker" :title="modelTitle" @tap.stop="selectModel($event)">
                     <oda-icon :icon="modelIcon" :icon-size="16"></oda-icon><span>{{modelName}}</span><oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
                 </button>
                 <span class="timer" ~if="recording">⏺ {{timer}}</span>
@@ -519,6 +522,7 @@ ODA({ is: 'work-prompt-bar',
         return [...starts, ...contains].slice(0, 25);
     },
     ai: false,
+    hideModelPicker: false,
     /** Вместо микрофона-диктовки — кнопка голосового диалога со спектром (форма задачи); событие dialog с новым состоянием. */
     dialog: { $attr: true, $def: false },
     dialogOn: false,
@@ -944,6 +948,25 @@ ODA({ is: 'work-prompt-bar',
     },
     async selectModel(e) {
         const anchor = e?.currentTarget || (e?.nodeType === 1 ? e : null) || e?.target?.closest?.('button.pill') || this.$('#model-pill') || this;
+        const isWorkBoss = Boolean(WORK?.DEV_MODE || await WORK?.isBoss?.catch?.(() => false));
+        if (!isWorkBoss) {
+            const models = await WORK.fetch('/', 'agent_chat_models').catch(() => []);
+            const options = (Array.isArray(models) ? models : []).map(m => ({
+                id: m.path,
+                label: m.label || String(m.path || '').split('/').pop() || m.path,
+                icon: 'carbon:machine-learning-model',
+                hint: m.active ? '' : 'неактивна',
+            }));
+            if (!options.length)
+                return;
+            const picked = await this._menu({ currentTarget: anchor }, options, this.model);
+            if (picked) {
+                setUserPreferredModel(picked);
+                this.model = picked;
+                this.focusInput();
+            }
+            return;
+        }
         const modelsRoot = await WORK.get_item('/MODULES/Модели');
         try {
             if (modelsRoot?.[R]?.cache)

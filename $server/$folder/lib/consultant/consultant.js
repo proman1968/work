@@ -38,34 +38,6 @@ function ensureConsultantUI() {
     ]).catch(e => console.warn('[consultant] load UI:', e));
 }
 
-/** Первый лист $ai с поддержкой chat (приоритет провайдеру odant). */
-function firstChatLeaf(node) {
-    if (!node)
-        return null;
-    if (!node.items?.length) {
-        if (node.type && node.type !== '$ai')
-            return null;
-        const mod = String(node.modality || node.DATA?.modality || '').toLowerCase();
-        if (['image', 'audio', 'embedding', 'video', 'voice', 'asr', 'tts', 'stt'].includes(mod))
-            return null;
-        const name = String(node.id || node.label || node.DATA?.label || node.path || '').toLowerCase();
-        if (/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(name))
-            return null;
-        const c = node.capabilities || node.DATA?.capabilities;
-        const list = Array.isArray(c) ? c.map(String) : String(c || '').split(/[\s,]+/).filter(Boolean);
-        if (list.length && !list.includes('chat'))
-            return null;
-        return node;
-    }
-    const sorted = [...node.items].sort((a, b) => (a.id === 'odant' ? -1 : b.id === 'odant' ? 1 : 0));
-    for (const child of sorted) {
-        const found = firstChatLeaf(child);
-        if (found)
-            return found;
-    }
-    return null;
-}
-
 const STATUS_LABELS = {
     idle: { label: 'Готов', icon: 'carbon:checkmark' },
     running: { label: 'Думает…', icon: 'spinners:3-dots-scale' },
@@ -76,35 +48,76 @@ const STATUS_LABELS = {
     limit: { label: 'Лимит шагов', icon: 'carbon:warning' },
 };
 
+const TIER_RANK = Object.freeze({
+    onboarding: 0,
+    member: 1,
+    unitBoss: 2,
+    workBoss: 3,
+});
+
 export const CONSULTANT_PROMPT_CATEGORIES = Object.freeze([
-    { id: 'all', label: 'Все', icon: 'carbon:apps' },
-    { id: 'accounting', label: 'Учёт и отчёты', icon: 'carbon:data-table' },
-    { id: 'org', label: 'Оргструктура и права', icon: 'odant:structure' },
-    { id: 'docs', label: 'Документы и задачи', icon: 'enterprise:calendar' },
-    { id: 'system', label: 'Конструктор и ИИ', icon: 'carbon:tools' },
+    { id: 'all', label: 'Все', icon: 'carbon:apps', minTier: 'member' },
+    { id: 'accounting', label: 'Учёт и отчёты', icon: 'carbon:data-table', minTier: 'member' },
+    { id: 'org', label: 'Оргструктура и права', icon: 'odant:structure', minTier: 'unitBoss' },
+    { id: 'docs', label: 'Документы и задачи', icon: 'enterprise:calendar', minTier: 'member' },
+    { id: 'system', label: 'Конструктор и ИИ', icon: 'carbon:tools', minTier: 'unitBoss' },
 ]);
 
 export const CONSULTANT_PROMPTS = Object.freeze([
+    // Стартовый онбординг для нового неназначенного пользователя
+    {
+        id: 'onb-what-is-work',
+        category: 'docs',
+        minTier: 'onboarding',
+        maxTier: 'onboarding',
+        scenario: 0,
+        icon: 'icons:help-outline',
+        label: 'Как устроена система WORK и с чего начать?',
+        prompt: 'Объясни простыми словами, как устроена система WORK (проекты, подразделения, роли и личный кабинет) и с чего начать новому пользователю.',
+    },
+    {
+        id: 'onb-my-access',
+        category: 'docs',
+        minTier: 'onboarding',
+        maxTier: 'onboarding',
+        scenario: 0,
+        icon: 'icons:supervisor-account',
+        label: 'Какие у меня сейчас права и почему нет проектов?',
+        prompt: 'Объясни, почему у меня пока не видны проекты и отделы, и как руководитель назначает сотрудника в подразделение.',
+    },
+    {
+        id: 'onb-profile',
+        category: 'docs',
+        minTier: 'onboarding',
+        maxTier: 'onboarding',
+        scenario: 0,
+        icon: 'icons:account-circle',
+        label: 'Как заполнить профиль и настроить уведомления?',
+        prompt: 'Подскажи, как заполнить личный профиль, аватар, часовой пояс и настроить уведомления в моей учётной записи.',
+    },
     // Сценарий 1: Оргструктура и рабочие места (BOSS, ROLES, USERS, GUESTS)
     {
         id: 'org-overview',
         category: 'org',
+        minTier: 'unitBoss',
         scenario: 1,
         icon: 'odant:structure',
         label: 'Какие организации, подразделения и модули доступны в системе?',
-        prompt: 'Покажи структуру организаций (/PROJECTS), их подразделений ($structure) и подключённых модулей (/MODULES) в системе.',
+        prompt: 'Покажи доступную структуру организаций (/PROJECTS) и их подразделений в системе.',
     },
     {
         id: 'org-audit-access',
         category: 'org',
+        minTier: 'unitBoss',
         scenario: 1,
         icon: 'icons:supervisor-account',
         label: 'Аудит ролей BOSS и рабочих мест (ROLES / USERS / GUESTS)',
-        prompt: 'Проведи аудит настроек безопасности по организациям и подразделениям: кто назначен руководителем (BOSS), какие рабочие места (ROLES) созданы, где назначены групповые субъекты USERS и GUESTS и какие ссылки LINKS им выданы.',
+        prompt: 'Проведи аудит настроек безопасности по доступным организациям и подразделениям: кто назначен руководителем (BOSS), какие рабочие места (ROLES) созданы, где назначены групповые субъекты USERS и GUESTS и какие ссылки LINKS им выданы.',
     },
     {
         id: 'org-setup-unit',
         category: 'org',
+        minTier: 'unitBoss',
         scenario: 1,
         icon: 'icons:add',
         label: 'Развернуть подразделение и настроить рабочие места',
@@ -114,6 +127,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'cat-summary',
         category: 'accounting',
+        minTier: 'member',
         scenario: 2,
         icon: 'carbon:data-table',
         label: 'Сводка по справочникам и операциям учёта',
@@ -122,6 +136,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'cat-quality',
         category: 'accounting',
+        minTier: 'member',
         scenario: 2,
         icon: 'carbon:checkmark-outline',
         label: 'Проверить справочники на дубликаты и пустые реквизиты',
@@ -131,6 +146,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'op-register',
         category: 'accounting',
+        minTier: 'member',
         scenario: 3,
         icon: 'carbon:task-complete',
         label: 'Зарегистрировать и провести хозяйственную операцию',
@@ -140,6 +156,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'acc-sheet-balance',
         category: 'accounting',
+        minTier: 'member',
         scenario: 4,
         icon: 'carbon:report',
         label: 'Оборотно-сальдовая ведомость и проверка баланса',
@@ -148,6 +165,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'acc-turnovers',
         category: 'accounting',
+        minTier: 'member',
         scenario: 4,
         icon: 'carbon:analytics',
         label: 'Анализ оборотов и задолженности по субконто (60, 62, 51, 41)',
@@ -157,6 +175,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'docs-feed-summary',
         category: 'docs',
+        minTier: 'member',
         scenario: 5,
         icon: 'icons:question-answer',
         label: 'Сводка событий, сообщений и задач в ленте',
@@ -165,6 +184,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'docs-office-export',
         category: 'docs',
+        minTier: 'member',
         scenario: 5,
         icon: 'files-color:s-xlsx',
         label: 'Сформировать отчёт в Excel (.xlsx) или Word (.docx)',
@@ -173,6 +193,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'docs-delegate-task',
         category: 'docs',
+        minTier: 'member',
         scenario: 5,
         icon: 'carbon:send-alt',
         label: 'Поставить поручение сотруднику со сроком исполнения',
@@ -182,6 +203,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'sys-builder-guide',
         category: 'system',
+        minTier: 'unitBoss',
         scenario: 6,
         icon: 'carbon:tools',
         label: 'Как добавить поле/аналитику в класс и настроить форму объекта?',
@@ -190,6 +212,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'sys-local-ai',
         category: 'system',
+        minTier: 'workBoss',
         scenario: 7,
         icon: 'carbon:machine-learning-model',
         label: 'Модели ИИ и дообучение на данных организации (/MODULES/Модели)',
@@ -198,6 +221,7 @@ export const CONSULTANT_PROMPTS = Object.freeze([
     {
         id: 'sys-mcp-skills',
         category: 'system',
+        minTier: 'workBoss',
         scenario: 7,
         icon: 'carbon:plug',
         label: 'Прожарка архитектуры (@grill-me), внешние навыки и MCP (/MODULES)',
@@ -513,7 +537,7 @@ ODA({
             <button class="dialog-btn" no-flex ~if="uiReady && canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить живой голосовой диалог' : 'Живой голосовой диалог (с взаимным перебиванием)'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice()">
                 <work-voice-bars :on="voiceOn"></work-voice-bars>
             </button>
-            <oda-button no-flex icon="carbon:plug" :icon-size="16" title="Центр расширений ИИ: MCP-серверы (/MODULES) и Навыки (Skills)" @tap="openMcpAndSkills"></oda-button>
+            <oda-button no-flex ~if="isWorkBoss" icon="carbon:plug" :icon-size="16" title="Центр расширений ИИ: MCP-серверы (/MODULES) и Навыки (Skills)" @tap="openMcpAndSkills"></oda-button>
             <oda-button no-flex icon="carbon:idea" :icon-size="16" title="Типовые сценарии и промпты" @tap="togglePrompts"></oda-button>
             <oda-button no-flex icon="carbon:recently-viewed" :icon-size="16" title="Мои консультации (из личных логов)" @tap="toggleHistory"></oda-button>
             <oda-button no-flex icon="carbon:chat" :icon-size="16" title="Открыть ленту пользователя" @tap="openUserFeed"></oda-button>
@@ -526,7 +550,7 @@ ODA({
                 <span>Типовые сценарии и промпты</span>
                 <oda-button icon="carbon:close" :icon-size="14" @tap="showPrompts = false"></oda-button>
             </div>
-            <div class="prompt-cats">
+            <div class="prompt-cats" ~if="showCategoryPills">
                 <button class="prompt-cat-pill" ~for="promptCategories" :active="promptCategory === $for.item.id" @tap="promptCategory = $for.item.id">
                     <oda-icon no-flex :icon="$for.item.icon" :icon-size="12"></oda-icon>
                     <span>{{$for.item.label}}</span>
@@ -563,7 +587,7 @@ ODA({
                     <div class="welcome-text">
                         Задайте вопрос по работе в системе, структуре данных или учёту, выберите один из типовых сценариев ниже либо нажмите кнопку <b>«?»</b> в шапке открытой формы. Все диалоги сохраняются как задачи в ваших личных логах.
                     </div>
-                    <div class="quick-chips" ~if="activeFormSummary">
+                    <div class="quick-chips" ~if="activeFormSummary && !isUnassignedUser">
                         <button class="quick-chip" @tap="askCurrentForm">
                             <oda-icon no-flex icon="icons:dashboard" :icon-size="15"></oda-icon>
                             <span>Что сейчас открыто в форме «{{activeFormSummary.label}}»?</span>
@@ -573,7 +597,7 @@ ODA({
                             <span>{{contextSecondaryPrompt.label}}</span>
                         </button>
                     </div>
-                    <div class="prompt-cats">
+                    <div class="prompt-cats" ~if="showCategoryPills">
                         <button class="prompt-cat-pill" ~for="promptCategories" :active="promptCategory === $for.item.id" @tap="promptCategory = $for.item.id">
                             <oda-icon no-flex :icon="$for.item.icon" :icon-size="12"></oda-icon>
                             <span>{{$for.item.label}}</span>
@@ -600,7 +624,7 @@ ODA({
             <oda-button class="down" ~if="hasMessages && !pinned && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
             <oda-button class="down attn" ~if="hasMessages && !pinned && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
             <microchat-voice ~if="voiceOn"></microchat-voice>
-            <work-prompt-bar ai ::value ::files :pending="busy" :placeholder="placeholderText"
+            <work-prompt-bar ai :hide-model-picker="isUnassignedUser" ::value ::files :pending="busy" :placeholder="placeholderText"
                 ::model
                 @model-changed.stop="onModelChanged"
                 @send="send" @stop="stop"></work-prompt-bar>
@@ -630,6 +654,7 @@ ODA({
     recentTasks: [],
     activeFormContext: null,
     activeFormSummary: null,
+    userScope: null,
     _sending: false,
     voiceOn: {
         $def: false,
@@ -638,16 +663,46 @@ ODA({
         },
     },
 
+    get accessTier() {
+        const s = this.userScope;
+        if (!s)
+            return globalThis.WORK?.DEV_MODE ? 'workBoss' : 'onboarding';
+        if (s.isWorkBoss)
+            return 'workBoss';
+        if (s.isUnitBoss)
+            return 'unitBoss';
+        if (s.hasAnyRole)
+            return 'member';
+        return 'onboarding';
+    },
+    get isUnassignedUser() {
+        return this.accessTier === 'onboarding';
+    },
+    get isWorkBoss() {
+        return this.accessTier === 'workBoss';
+    },
+    get showCategoryPills() {
+        return this.promptCategories.length > 1;
+    },
     get promptCategories() {
-        return CONSULTANT_PROMPT_CATEGORIES;
+        const rank = TIER_RANK[this.accessTier] ?? 0;
+        return CONSULTANT_PROMPT_CATEGORIES.filter(c => rank >= (TIER_RANK[c.minTier] ?? 0));
     },
     get filteredPrompts() {
+        const rank = TIER_RANK[this.accessTier] ?? 0;
+        const allowed = CONSULTANT_PROMPTS.filter(p => {
+            const minR = TIER_RANK[p.minTier] ?? 0;
+            const maxR = p.maxTier != null ? (TIER_RANK[p.maxTier] ?? 99) : 99;
+            return rank >= minR && rank <= maxR;
+        });
         const cat = this.promptCategory || 'all';
-        if (cat === 'all')
-            return CONSULTANT_PROMPTS;
-        return CONSULTANT_PROMPTS.filter(p => p.category === cat);
+        if (cat === 'all' || this.isUnassignedUser)
+            return allowed;
+        return allowed.filter(p => p.category === cat);
     },
     get contextSecondaryPrompt() {
+        if (this.isUnassignedUser)
+            return null;
         const ctx = this.activeFormSummary;
         if (!ctx?.path)
             return null;
@@ -753,6 +808,7 @@ ODA({
     attached() {
         ensureConsultantUI().then(() => {
             this.uiReady = true;
+            this._refreshUserScope();
             this._hydrateModel();
             this.refreshFormContext();
         });
@@ -829,9 +885,28 @@ ODA({
             v.addEventListener(k, fn);
     },
 
+    async _refreshUserScope() {
+        if (!globalThis.WORK?.uid) {
+            this.userScope = { isUnassigned: true, hasAnyRole: false, isUnitBoss: false, isWorkBoss: false };
+            return;
+        }
+        if (globalThis.WORK?.DEV_MODE) {
+            this.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: true, isWorkBoss: true };
+            return;
+        }
+        const res = await globalThis.WORK.fetch('/', 'my_scope').catch(() => null);
+        if (res) {
+            this.userScope = res;
+            const cats = this.promptCategories;
+            if (this.promptCategory !== 'all' && !cats.some(c => c.id === this.promptCategory))
+                this.promptCategory = 'all';
+        }
+    },
+
     async onShow() {
         await ensureConsultantUI();
         this.uiReady = true;
+        this._refreshUserScope();
         this._hydrateModel();
         this.refreshFormContext();
         this.async(() => {
@@ -892,12 +967,9 @@ ODA({
         if (this.model && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(this.model))
             return;
         try {
-            const aiRoot = await WORK.get_item('/MODULES/Модели', 'info', { deep: 2 });
-            if (!aiRoot)
-                return;
-            const leaf = firstChatLeaf(aiRoot);
-            if (leaf?.path)
-                this.model = leaf.path;
+            const defModel = await WORK.fetch('/', 'agent_default_model', { nodePath: '/' }).catch(() => '');
+            if (typeof defModel === 'string' && defModel.trim())
+                this.model = defModel.trim();
         }
         catch { /* ignore */ }
     },
@@ -922,22 +994,7 @@ ODA({
             }
         }
         catch { /* ignore */ }
-        try {
-            const usersRoot = await WORK.get_item('/USERS');
-            const items = await usersRoot?.items;
-            if (Array.isArray(items) && items.length) {
-                const found = items.find(u => u.id === 'CA4E097FF6C1D387') || items[0];
-                if (found?.save_file)
-                    return found;
-                if (found?.id) {
-                    const u = await WORK.get_$user(found.id);
-                    if (u)
-                        return u;
-                }
-            }
-        }
-        catch { /* ignore */ }
-        return this.$item || await WORK.get_item('/');
+        return null;
     },
 
     onModelChanged(e) {

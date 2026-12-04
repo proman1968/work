@@ -659,10 +659,12 @@ describe('http-сервер: маршруты до дерева и отдача 
     });
 });
 
-describe('USERS ($user контейнер) и общие модули (allowAllUsers) для неназначенного пользователя', () => {
+describe('USERS ($user контейнер) и MODULES (rootBossOnly) для неназначенного пользователя и DM с супер-боссом', () => {
     const UNASSIGNED = 'DF00000000000001';
-    it('неназначенный пользователь видит MODULES/Модели/Local и модели, но не видит #secret, приватные модули и /USERS', async () => {
+    const OTHER_USER = 'DF00000000000002';
+    it('неназначенный видит /USERS (себя + супер-босса), не видит чужих и /MODULES, но пользуется моделями и DM с супер-боссом', async () => {
         keys[UNASSIGNED] = rsa();
+        keys[OTHER_USER] = rsa();
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default {}`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true, allowTypes: '' }`);
@@ -671,10 +673,11 @@ describe('USERS ($user контейнер) и общие модули (allowAllU
         write('$server/$folder/$class/$module/$provider/$folder/$class/$ai/class.js', `export default { label: 'Модель' }`);
         write('USERS/$user/class.js', `export default { label: 'Пользователи', usersContainer: true, allowTypes: '$user', allowRoles: false }`);
         write(`USERS/${UNASSIGNED}/$user/class.js`, `export default { label: 'Без ролей', email: 'unassigned@x', keys: { '1': '${keys[UNASSIGNED].pub}' } }`);
-        write('MODULES/$domain/class.js', `export default { label: 'Модули', container: true }`);
+        write(`USERS/${OTHER_USER}/$user/class.js`, `export default { label: 'Чужой', email: 'other@x', keys: { '1': '${keys[OTHER_USER].pub}' } }`);
+        write('MODULES/$domain/class.js', `export default { label: 'Модули', container: true, rootBossOnly: true }`);
         write('MODULES/Модели/Local/$provider/class.js', `export default { label: 'Local', allowAllUsers: true }`);
         write('MODULES/Модели/Local/$provider/#secret/key.md', `{"note":"provider-protected"}`);
-        write('MODULES/Модели/Local/Qwen/$ai/class.js', `export default { label: 'Qwen' }`);
+        write('MODULES/Модели/Local/Qwen/$ai/class.js', `export default { label: 'Qwen', capabilities: ['chat'] }`);
         write('MODULES/Модели/Local/Qwen/$ai/#secret/token.md', `{"note":"model-protected"}`);
         write('MODULES/Модели/Cloud/$provider/class.js', `export default { label: 'Cloud' }`);
         write('MODULES/Коннекторы/1C/$module/class.js', `export default { label: '1C' }`);
@@ -683,42 +686,68 @@ describe('USERS ($user контейнер) и общие модули (allowAllU
         const unassigned = await sessionOf(UNASSIGNED);
         const boss = await sessionOf(ADMIN);
 
-        // /USERS ($user с usersContainer: true) скрыт для неназначенного, но виден BOSS
-        const usersDenied = await req('/USERS?info', { cookie: unassigned });
-        assert.match(usersDenied.text, /Доступ запрещён|доступ/i);
+        // /USERS ($user с usersContainer: true) виден и неназначенному, и BOSS; в корне WORK /MODULES скрыт от неназначенного
+        const rootUnassigned = JSON.parse((await req('/?info&deep=1', { cookie: unassigned })).text);
+        const rootIds = (rootUnassigned.items || []).map(i => i.id);
+        assert.ok(rootIds.includes('USERS'), 'неназначенный видит раздел USERS');
+        assert.ok(!rootIds.includes('MODULES'), 'неназначенный НЕ видит MODULES в корне WORK');
+
+        const usersUnassigned = JSON.parse((await req('/USERS?info&deep=1', { cookie: unassigned })).text);
+        const visibleUserIds = (usersUnassigned.items || []).map(i => i.id);
+        assert.ok(visibleUserIds.includes(UNASSIGNED), 'неназначенный видит свою учётку в /USERS');
+        assert.ok(visibleUserIds.includes(ADMIN), 'неназначенный видит супер-босса WORK в /USERS');
+        assert.ok(!visibleUserIds.includes(OTHER_USER), 'неназначенный НЕ видит посторонних пользователей в /USERS');
+
+        const otherDenied = await req(`/USERS/${OTHER_USER}?info`, { cookie: unassigned });
+        assert.match(otherDenied.text, /Доступ запрещён|доступ/i, 'прямой доступ к чужой учётке закрыт на сервере');
+        const bossProfileOk = await req(`/USERS/${ADMIN}?info`, { cookie: unassigned });
+        assert.equal(bossProfileOk.status, 200, 'профиль супер-босса открывается для переписки DM');
+
         const usersOk = await req('/USERS?info', { cookie: boss });
         assert.equal(usersOk.status, 200, usersOk.text);
         assert.equal(JSON.parse(usersOk.text).type, '$user');
 
-        // /MODULES и /MODULES/Модели/Local + модель Qwen видны неназначенному пользователю
-        const modsInfo = JSON.parse((await req('/MODULES?info&deep=2', { cookie: unassigned })).text);
-        const modTopIds = (modsInfo.items || []).map(i => i.id);
-        assert.ok(modTopIds.includes('Модели'), 'группа Модели должна быть видна');
-        assert.ok(!modTopIds.includes('Коннекторы'), 'группа Коннекторы без общих модулей скрыта');
+        // /MODULES полностью закрыт на сервере для всех, кроме BOSS корня WORK (даже при allowAllUsers: true)
+        const modsDenied = await req('/MODULES?info&deep=2', { cookie: unassigned });
+        assert.match(modsDenied.text, /Доступ запрещён|доступ/i);
+        const localDenied = await req('/MODULES/Модели/Local?info&deep=1', { cookie: unassigned });
+        assert.match(localDenied.text, /Доступ запрещён|доступ/i);
 
-        const modelsInfo = JSON.parse((await req('/MODULES/Модели?info&deep=2', { cookie: unassigned })).text);
-        const provIds = (modelsInfo.items || []).map(i => i.id);
-        assert.ok(provIds.includes('Local'), 'Local (allowAllUsers) виден неназначенному');
-        assert.ok(!provIds.includes('Cloud'), 'Cloud без allowAllUsers скрыт');
+        const modsBoss = JSON.parse((await req('/MODULES?info&deep=2', { cookie: boss })).text);
+        assert.ok((modsBoss.items || []).some(i => i.id === 'Модели'), 'BOSS корня WORK видит MODULES');
 
-        const localInfo = JSON.parse((await req('/MODULES/Модели/Local?info&deep=1', { cookie: unassigned })).text);
-        assert.ok((localInfo.items || []).some(i => i.id === 'Qwen'), 'модель внутри Local видна');
-
-        // #secret и запись строго запрещены неназначенному пользователю (даже на allowAllUsers-модуле и его модели)
+        // #secret и запись строго запрещены неназначенному пользователю
         const localItem = await WORK.get_item('/MODULES/Модели/Local');
         const localSecDir = await localItem.meta_folder._get_next_item('#secret', FS.$folder);
         const localSec = await localSecDir._get_next_item('key.md', FS.$file);
         assert.ok(localSec, '#secret/key.md найден');
         assert.equal(await localItem.canSee(localSec, { session: { uid: UNASSIGNED } }), false, 'неназначенный не видит #secret провайдера');
         assert.equal(await localItem.canSee(localSec, { session: { uid: ADMIN } }), true, 'BOSS корня видит #secret');
-        const modelItem = await WORK.get_item('/MODULES/Модели/Local/Qwen');
-        const modelSecDir = await modelItem.meta_folder._get_next_item('#secret', FS.$folder);
-        const modelSec = await modelSecDir._get_next_item('token.md', FS.$file);
-        assert.ok(modelSec, '#secret/token.md найден');
-        assert.equal(await modelItem.canSee(modelSec, { session: { uid: UNASSIGNED } }), false, 'неназначенный не видит #secret модели');
         const writeDenied = await req('/MODULES/Модели/Local?save', { cookie: unassigned, json: { label: 'Hacked' } });
         assert.equal(writeDenied.status, 400);
         assert.match(writeDenied.text, /Доступ запрещён|доступ/i);
+
+        // DM супер-боссу через HTTP (chat_send / chat_mark_read) работает без L.WRITE на чужой узел $user
+        const dmSend = await req(`/USERS/${ADMIN}?chat_send`, {
+            cookie: unassigned,
+            json: { kind: 'dm', peerId: ADMIN, message: 'Прошу назначить меня в отдел' },
+        });
+        assert.equal(dmSend.status, 200, dmSend.text);
+        const dmMsg = JSON.parse(dmSend.text);
+        assert.equal(dmMsg.content, 'Прошу назначить меня в отдел');
+        const dmForbidden = await req(`/USERS/${OTHER_USER}?chat_send`, {
+            cookie: unassigned,
+            json: { kind: 'dm', peerId: OTHER_USER, message: 'Спам' },
+        });
+        assert.match(dmForbidden.text, /Доступ запрещён|доступ/i, 'нельзя отправить DM пользователю вне visibleContacts');
+
+        // my_scope корректно различает неназначенного пользователя и BOSS WORK
+        const scopeUnassigned = JSON.parse((await req('/?my_scope', { cookie: unassigned })).text);
+        assert.equal(scopeUnassigned.isUnassigned, true);
+        assert.equal(scopeUnassigned.isWorkBoss, false);
+        const scopeBoss = JSON.parse((await req('/?my_scope', { cookie: boss })).text);
+        assert.equal(scopeBoss.isWorkBoss, true);
+        assert.equal(scopeBoss.isUnassigned, false);
 
         // store_push_subscription / remove_push_subscription / agent_default_model доступны любому вошедшему (не требуют WRITE на /)
         const anonPush = await req('/?store_push_subscription', { json: { endpoint: 'https://push.example/1' } });

@@ -3,6 +3,7 @@ export default {
     icon: 'odant:folder',
     form: 'system',
     container: true,
+    rootBossOnly: true,
     mainTreeChildren: ['$folder', '$module', '$provider', '$mcp'],
     ACCESS: {
         mcp_catalog: 'read',

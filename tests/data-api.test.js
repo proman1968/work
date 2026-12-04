@@ -63,7 +63,7 @@ before(async () => {
         copy(rel);
     for (const [uid, label] of [[ADMIN, 'Админ'], [USER1, 'Продавец'], [NOBODY, 'Чужой']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
-    copy('DATA/$domain/class.js');
+    write('DATA/$domain/class.js', `export default { label: 'Данные', container: true }`);
     for (const t of ['$catalog', '$catalog/$virtual'])
         copy(`DATA/CATALOGS/$catalog/$folder/$class/$data/${t}/class.js`);
     for (const t of ['$register', '$register/$account'])

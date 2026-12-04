@@ -515,7 +515,7 @@ ODA({
             <microchat-voice ~if="voiceOn"></microchat-voice>
             <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
                 ::value ::files :ai="isAIMode" :placeholder :pending="awaitTask"
-                ::model ::tts-mode ::receivers :dept-users="deptUsers" :operation-classes="operationClasses" :show-tts="true"
+                ::model ::tts-mode ::receivers :dept-users="isForeignPrivate ? [] : deptUsers" :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
                 @receivers-changed="onReceiversChanged($event)" @create-operation="onCreateOperation($event)"
                 @send="onBarSend" @stop="onBarStop" @clear="clear" @prompt-key="_onPromptKey"></work-prompt-bar>
         </div>
@@ -541,12 +541,19 @@ ODA({
       this.hasExpandedCard = Boolean(detail.expanded);
     }
   },
+  get isForeignPrivate() {
+    return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id !== WORK.uid);
+  },
   get placeholder() {
+    if (this.isForeignPrivate) {
+      const lbl = this.$pdp.$item?.DATA?.label || this.$pdp.$item?.label || 'пользователя';
+      return 'Сообщение для ' + lbl + ' ...';
+    }
     if (this.$pdp.receivers.length) return 'Сообщение для ' + this.$pdp.receivers.map(user => user.label).join(', ') + ' ...';
     return 'Новая задача для ИИ ...';
   },
   get isAIMode() {
-    const isForeign = this.$pdp?.isPrivate && this.$pdp?.$item?.id !== WORK.uid;
+    const isForeign = this.isForeignPrivate;
     const hasReceivers = !!this.$pdp?.receivers?.length;
     return !isForeign && !hasReceivers;
   },
@@ -1061,6 +1068,39 @@ ODA({
           files: list,
           draft
         });
+      } else if (this.isForeignPrivate) {
+        const uploadedPaths = [];
+        if (list.length) {
+          const uploadTarget = (await this._ownCabinet()) || this.$pdp.$item;
+          const formData = new FormData();
+          for (const file of list) formData.append('file', file, file.name);
+          const fileParams = {
+            encoding: 'utf-8',
+            ...(WORK.uid ? { sender: WORK.uid } : {}),
+            ignore_save_logs: true
+          };
+          const savedLogs = await uploadTarget.save_files(formData, fileParams);
+          const arr = Array.isArray(savedLogs) ? savedLogs : savedLogs ? [savedLogs] : [];
+          for (const l of arr) {
+            const p = await pathOfLog(l);
+            if (p) uploadedPaths.push(p.startsWith('/') ? p : '/' + p);
+          }
+        }
+        const chatTarget = this.$pdp.$item;
+        if (chatTarget?.fetch && (text || uploadedPaths.length)) {
+          const chatPayload = {
+            kind: 'dm',
+            peerId: chatTarget.id,
+            message: text,
+            attachments: uploadedPaths.map(p => ({
+              path: p,
+              name: p.split('/').pop() || 'file'
+            }))
+          };
+          await chatTarget.fetch('chat_send', {}, JSON.stringify(chatPayload));
+        }
+        this.clear();
+        this.$('#ribbon')?.refreshFeed?.();
       } else {
         const params = {
           encoding: 'utf-8'
@@ -1536,6 +1576,7 @@ ODA({
     return history[idx];
   },
   get history() {
+    if (this.isForeignUser) return Promise.resolve([]);
     return Promise.resolve(this.lastDay?.logs).then(async items => {
       if (!Array.isArray(items)) return [];
       const result = [];
@@ -1612,6 +1653,9 @@ ODA({
   get isLocalFeed() {
     return this.$pdp?.feedMode === 'local';
   },
+  get isForeignUser() {
+    return Boolean(this.$pdp?.isPrivate && this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
+  },
   get isDialogFeed() {
     return !this.isLocalFeed && this.$pdp?.feedMode !== 'audit';
   },
@@ -1657,7 +1701,7 @@ ODA({
     const source = (await this._resolveLogsSource()) || this.$item;
     this._syncSourceListeners(source);
     source.invalidate?.('logs_dates');
-    const logsPromise = source.fetch('logs', {
+    const logsPromise = this.isForeignUser ? Promise.resolve([]) : source.fetch('logs', {
       mode: 'dates',
       nonEmpty: 1,
       ...(this.isLocalFeed ? {
@@ -2016,22 +2060,24 @@ ODA({
       feedMode: 'dialog'
     };
     let rows = [];
-    try {
-      if (typeof source.fetch === 'function') rows = await source.fetch('logs', {
-        mode: 'bodies',
-        day: this.day,
-        role,
-        uid,
-        ...local
-      });else if (typeof source.logs === 'function') rows = await source.logs({
-        mode: 'bodies',
-        day: this.day,
-        role,
-        uid,
-        ...local
-      });
-    } catch {
-      rows = [];
+    if (!this.$pdp?.isForeignUser) {
+      try {
+        if (typeof source.fetch === 'function') rows = await source.fetch('logs', {
+          mode: 'bodies',
+          day: this.day,
+          role,
+          uid,
+          ...local
+        });else if (typeof source.logs === 'function') rows = await source.logs({
+          mode: 'bodies',
+          day: this.day,
+          role,
+          uid,
+          ...local
+        });
+      } catch {
+        rows = [];
+      }
     }
     if (!Array.isArray(rows)) rows = [];
     const isDialogMetaRow = r => {

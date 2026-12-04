@@ -245,6 +245,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
         type: '$file',
         load: async () => JSON.stringify({ name: ctx.title, prompt: ctx.prompt, status: 'running', items: [{ id: '1', type: 'user', content: ctx.prompt, time: Date.now() }] }),
     });
+    consEl.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: true, isWorkBoss: true };
     assert(Array.isArray(consEl.promptCategories) && consEl.promptCategories.length === 5, 'рубрики типовых сценариев Консультанта');
     assert(Array.isArray(consEl.filteredPrompts) && consEl.filteredPrompts.length >= 12, 'все типовые промпты Консультанта');
     consEl.promptCategory = 'accounting';
@@ -799,21 +800,14 @@ await test('Проводник: порядок вкладок [контекст,
         WORK.DEV_MODE = prevFolderDev;
     }
 
-    // 15. Неназначенный пользователь без ролей в explorer видит только свою учётку [WORK.USER]
+    // 15. Неназначенный пользователь видит дерево от корня WORK (USERS с собой и супер-боссом) без _treeScopeUser
     const prevExpDev = WORK.DEV_MODE;
     const prevExpUid = WORK.uid;
     const prevExpUser = WORK.USER;
-    const prevExpFetch = WORK.fetch;
     try {
         WORK.DEV_MODE = false;
         WORK.uid = 'u_new_1';
         WORK.USER = { id: 'u_new_1', path: '/USERS/u_new_1', type: '$user', label: 'Новый Пользователь' };
-        let rootItemsFromServer = [];
-        WORK.fetch = async (url, method, p) => {
-            if (method === 'info' && String(url || '').endsWith('/'))
-                return { items: rootItemsFromServer };
-            return prevExpFetch.call(WORK, url, method, p);
-        };
         const expCtx = {
             $item: { id: 'WORK', path: '/', type: '$server', isBoss: Promise.resolve(false) },
             _treeScopeUser: null,
@@ -822,22 +816,74 @@ await test('Проводник: порядок вкладок [контекст,
             get treeRootItem() { return this._treeScopeUser || this.$item; },
         };
         await explorerProto._syncExplorerTreeScope.call(expCtx);
-        eq(expCtx.treeRootItem, WORK.USER, 'без ролей корень дерева переключается на свою учётку WORK.USER');
-        eq(expCtx.hideRoots, 0, 'для единственной учётки hideRoots = 0');
-        eq(expCtx.hideTops, 0, 'для единственной учётки hideTops = 0');
+        eq(expCtx.treeRootItem, expCtx.$item, 'дерево всегда начинается от корня WORK (включая /USERS)');
+        eq(expCtx.hideRoots, 2, 'для обычного/неназначенного пользователя hideRoots = 2');
+        eq(expCtx.hideTops, 1, 'для не-BOSS WORK скрывается только строка WORK (hideTops = 1)');
 
-        rootItemsFromServer = [{ id: 'PROJECTS', path: '/PROJECTS', type: '$domain' }];
+        expCtx.$item = { id: 'WORK', path: '/', type: '$server', isBoss: Promise.resolve(true) };
         await explorerProto._syncExplorerTreeScope.call(expCtx);
-        eq(expCtx.treeRootItem, expCtx.$item, 'при появлении доступного проекта дерево возвращается к WORK');
-        eq(expCtx.hideRoots, 2, 'при возврате корня WORK hideRoots = 2');
-        eq(expCtx.hideTops, 1, 'при возврате корня WORK hideTops = 1');
+        eq(expCtx.hideTops, 0, 'для BOSS WORK корень WORK виден (hideTops = 0)');
     }
     finally {
         WORK.DEV_MODE = prevExpDev;
         WORK.uid = prevExpUid;
         WORK.USER = prevExpUser;
-        WORK.fetch = prevExpFetch;
     }
+
+    // 16. Нижние кнопки левой панели не пропадают после WORK.syncAuthUI() и открытия профиля
+    const prevAuthUid = WORK.uid;
+    const prevAuthUser = WORK.USER;
+    const prevGetUser = WORK.get_$user;
+    const prevTopExplorer = window.explorer;
+    try {
+        WORK.uid = 'u_btn_1';
+        WORK.USER = { id: 'u_btn_1', path: '/USERS/u_btn_1', type: '$user', label: 'Тест Кнопок', icon: '@:ТК', iconColor: '#16a34a' };
+        WORK.get_$user = async () => WORK.USER;
+        const expEl = document.createElement('oda-app-layout');
+        expEl.style.cssText = 'display:flex;width:800px;height:480px;';
+        expEl._buildLeftButtons = explorerProto._buildLeftButtons.bind(expEl);
+        expEl._leftButtonsSig = explorerProto._leftButtonsSig.bind(expEl);
+        expEl._refreshLeftButtons = explorerProto._refreshLeftButtons.bind(expEl);
+        document.body.appendChild(expEl);
+        window.explorer = expEl;
+
+        expEl._refreshLeftButtons();
+        await waitVerFor(() => expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.length >= 3, 'все 3 нижние кнопки (?, аватар, Главная) отрендерены');
+        await WORK.syncAuthUI();
+        await new Promise(r => setTimeout(r, 80));
+        assert(Array.isArray(expEl.left_buttons) && expEl.left_buttons.length >= 3, 'после WORK.syncAuthUI() массив left_buttons не обнулился');
+        const renderedBtns = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn') || [];
+        assert(renderedBtns.length >= 3, 'после syncAuthUI() все нижние кнопки остаются в DOM: ' + renderedBtns.length);
+        assert(renderedBtns.some(b => b.icon === 'icons:help') && renderedBtns.some(b => b.icon === 'icons:apps'), 'в DOM присутствуют кнопка ? и кнопка Главная');
+
+        // Эмуляция сброса извне и повторного _refreshLeftButtons без смены сигнатуры
+        expEl.left_buttons = [];
+        expEl._refreshLeftButtons();
+        assert(expEl.left_buttons.length >= 3, '_refreshLeftButtons восстанавливает пустой массив даже при совпадении сигнатуры');
+        expEl.remove();
+    }
+    finally {
+        WORK.uid = prevAuthUid;
+        WORK.USER = prevAuthUser;
+        WORK.get_$user = prevGetUser;
+        window.explorer = prevTopExplorer;
+    }
+
+    // 17. Фильтрация пресетов и элементов ИИ «Консультант» для неназначенного пользователя и BOSS
+    await import('/$server/$folder/lib/consultant/consultant.js');
+    await ODA.waitReg('item-consultant');
+    const cons = document.createElement('item-consultant');
+    cons.userScope = { isUnassigned: true, hasAnyRole: false, isUnitBoss: false, isWorkBoss: false };
+    eq(cons.accessTier, 'onboarding', 'неназначенный пользователь получает уровень onboarding');
+    eq(cons.showCategoryPills, false, 'категории пресетов скрыты от неназначенного');
+    assert(cons.filteredPrompts.length >= 3 && cons.filteredPrompts.every(p => p.minTier === 'onboarding'), 'неназначенный видит только онбординг-пресеты');
+    cons.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: false, isWorkBoss: false };
+    eq(cons.accessTier, 'member', 'сотрудник получает уровень member');
+    assert(!cons.filteredPrompts.some(p => p.id === 'org-audit-access' || p.id === 'sys-local-ai' || p.id === 'onb-my-access'), 'сотрудник не видит админских и онбординг-пресетов');
+    cons.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: true, isWorkBoss: true };
+    eq(cons.accessTier, 'workBoss', 'BOSS WORK получает полный уровень workBoss');
+    assert(cons.filteredPrompts.some(p => p.id === 'sys-local-ai' && p.category === 'system'), 'BOSS WORK видит все пресеты включая /MODULES');
+    cons.remove();
 });
 
 window.__done = true;

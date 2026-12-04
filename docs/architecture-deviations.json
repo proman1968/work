@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 821,
+      "total": 820,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -450,7 +450,7 @@
           "$server": 1,
           "$struct (идентификатор)": 1,
           "$structure": 2,
-          "$user (идентификатор)": 4,
+          "$user (идентификатор)": 3,
           "$virtual (идентификатор)": 1
         },
         "sources/server/file.js": {
@@ -536,7 +536,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 374,
+      "total": 371,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -602,9 +602,8 @@
           "/MODULES": 2
         },
         "$server/$folder/lib/consultant/consultant.js": {
-          "/MODULES": 10,
-          "/PROJECTS": 1,
-          "/USERS": 1
+          "/MODULES": 8,
+          "/PROJECTS": 1
         },
         "$server/$folder/lib/local-models-transfer/local-models-transfer.js": {
           "/MODULES": 9

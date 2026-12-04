@@ -3,11 +3,12 @@ export default {
     if (!$context?.id || $context?.DATA?.usersContainer)
       return false;
     const uid = $context?.constructor?.resolveUid?.(params) || params?.session?.uid || '';
-    if (uid && $context.id === uid)
-      return true;
     if (globalThis.WORK?.DEV_MODE)
       return true;
-    const roles = await globalThis.WORK?.roles?.(params).catch(() => []);
-    return Array.isArray(roles) && roles.includes('BOSS');
+    if (uid && $context.id === uid) {
+      const scope = await globalThis.WORK?.my_scope?.(params).catch(() => null);
+      return Boolean(scope?.hasAnyRole || scope?.isWorkBoss);
+    }
+    return Boolean(await globalThis.WORK?._isWorkBoss?.(params).catch(() => false));
   },
 };

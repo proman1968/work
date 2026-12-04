@@ -150,13 +150,21 @@ export class $user extends $class {
         await this.init;
         if (this.DATA?.usersContainer === true)
             return super.allowAccess(params);
-        // WORK_DEV снимает все проверки видимости — и доступ к кабинету тоже (как canSee/canWrite)
-        if (DEV_MODE)
+        if (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK)
             return true;
-        // профили пользователей видны пользователям сервера, но не узлам сети
+        // профили пользователей закрыты для узлов сети и анонимных запросов
         if (params?.session?.principal?.kind === 'node')
             return false;
-        return params?.session?.$user?.id;
+        const uid = this.constructor.resolveUid(params);
+        if (!uid)
+            return false;
+        if (this.id === uid)
+            return true;
+        if (globalThis.WORK && await this._isWorkBoss(params))
+            return true;
+        const { visibleContacts } = await import('./chat-threads.js');
+        const contacts = await visibleContacts(this, params);
+        return contacts.some(c => c.id === this.id);
     }
 }
 $user.type_chain = Object.create(null);

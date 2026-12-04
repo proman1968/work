@@ -575,6 +575,8 @@ export const classSecurityMethods = {
         }
         if (this._isSystemItem(item))
             return true;
+        if (this._hasRootBossOnlyAncestor(item) || this._hasRootBossOnlyAncestor(this))
+            return false;
         if (this.areaOf(item).kind === POLICY.AREA.SECRET)
             return false;
         const isUserSession = Boolean(uid && params.session?.principal?.kind !== 'node');
@@ -712,41 +714,101 @@ export const classSecurityMethods = {
     },
 
     /** Есть ли у субъекта хотя бы одна внутренняя роль сотрудника (BOSS или не-external должность), а не только внешняя. */
+    async _roleSummary(params = {}) {
+        if (this._isSysSession(params)) {
+            return { hasInternal: true, hasExternal: false, isWorkBoss: true, isUnitBoss: true, hasAnyRole: true };
+        }
+        const uid = this.constructor.resolveUid(params);
+        if (!uid) {
+            return { hasInternal: false, hasExternal: false, isWorkBoss: false, isUnitBoss: false, hasAnyRole: false };
+        }
+        let hasInternal = false;
+        let hasExternal = false;
+        let isWorkBoss = false;
+        let isUnitBoss = false;
+        let hasAnyRole = false;
+
+        const inspectNode = async (node, isRoot = false) => {
+            const r = await Promise.resolve(node?.roles?.(params)).catch(() => []) || [];
+            if (!r.length)
+                return;
+            hasAnyRole = true;
+            const decl = node._declaredRolesSync?.() || {};
+            if (r.includes(this.constructor.ROLES.BOSS)) {
+                hasInternal = true;
+                if (isRoot)
+                    isWorkBoss = true;
+                else
+                    isUnitBoss = true;
+            }
+            for (const id of r) {
+                if (id === this.constructor.ROLES.BOSS || !decl[id]?.external)
+                    hasInternal = true;
+                else
+                    hasExternal = true;
+            }
+        };
+
+        if (globalThis.WORK)
+            await inspectNode(globalThis.WORK, true);
+
+        const dom = await globalThis.WORK?.get_item?.('/PROJECTS').catch(() => null);
+        const roots = dom ? ((await Promise.resolve(dom.items).catch(() => [])) || []).filter(b => b && b.id?.[0] !== '$') : [];
+        const stack = roots.map(node => ({ node, depth: 0 }));
+        while (stack.length) {
+            const { node, depth } = stack.pop();
+            await inspectNode(node, false);
+            if (isUnitBoss && hasInternal && hasExternal)
+                break;
+            if (depth >= 5)
+                continue;
+            const sub = await Promise.resolve(node.items).catch(() => []) || [];
+            for (const s of sub) {
+                if (s && (s.type === '$structure' || s.DATA?.isDepartment) && s.id?.[0] !== '$')
+                    stack.push({ node: s, depth: depth + 1 });
+            }
+        }
+        return { hasInternal, hasExternal, isWorkBoss, isUnitBoss, hasAnyRole };
+    },
+
     async _hasInternalWorkRole(params = {}) {
-        if (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK)
+        const sum = await this._roleSummary(params);
+        return sum.hasInternal;
+    },
+
+    _isSysSession(params) {
+        return DEV_MODE || !params?.session || params.session.$user === globalThis.WORK;
+    },
+
+    async _canAccessUsersContainer(params = {}) {
+        if (this._isSysSession(params))
             return true;
+        if (params?.session?.principal?.kind === 'node')
+            return false;
         const uid = this.constructor.resolveUid(params);
         if (!uid)
             return false;
-        const isInternalAt = async (node) => {
-            const r = await Promise.resolve(node.roles?.(params)).catch(() => []) || [];
-            if (!r.length)
-                return false;
-            const decl = node._declaredRolesSync?.() || {};
-            return r.some(id => id === 'BOSS' || !decl[id]?.external);
+        const sum = await this._roleSummary(params);
+        // Внутренние сотрудники и неназначенные пользователи видят /USERS; внешние (external-only) — нет
+        return sum.hasInternal || !sum.hasExternal;
+    },
+
+    /** Сводка ролевого контекста текущего пользователя (для UI профиля и Консультанта). */
+    async my_scope(params = {}) {
+        const uid = this.constructor.resolveUid(params);
+        const sum = await this._roleSummary(params);
+        return {
+            uid: uid || '',
+            ...sum,
+            isUnassigned: Boolean(uid && !sum.hasAnyRole && !sum.isWorkBoss),
         };
-        if (globalThis.WORK && await isInternalAt(globalThis.WORK))
-            return true;
-        const checkContainer = async (domainPath) => {
-            const dom = await globalThis.WORK?.get_item?.(domainPath).catch(() => null);
-            const roots = dom ? ((await Promise.resolve(dom.items).catch(() => [])) || []).filter(b => b && b.id?.[0] !== '$') : [];
-            const stack = roots.map(node => ({ node, depth: 0 }));
-            while (stack.length) {
-                const { node, depth } = stack.pop();
-                if (await isInternalAt(node))
-                    return true;
-                if (depth >= 5)
-                    continue;
-                const sub = await Promise.resolve(node.items).catch(() => []) || [];
-                for (const s of sub) {
-                    if (s && (s.type === '$structure' || s.DATA?.isDepartment) && s.id?.[0] !== '$')
-                        stack.push({ node: s, depth: depth + 1 });
-                }
-            }
-            return false;
-        };
-        if (await checkContainer('/PROJECTS'))
-            return true;
+    },
+
+    _hasRootBossOnlyAncestor(node) {
+        for (let cur = node; cur && cur instanceof FS.$folder; cur = cur.$parent) {
+            if (cur.DATA?.rootBossOnly === true && (!cur.$parent || !cur.$parent.$parent))
+                return true;
+        }
         return false;
     },
 
@@ -769,15 +831,19 @@ export const classSecurityMethods = {
     },
 
     async allowAccess(params) {
-        const isSysSession = DEV_MODE || !params?.session || params.session.$user === globalThis.WORK;
+        const isSysSession = this._isSysSession(params);
         await this.init;
-        // Раздел /USERS (usersContainer): виден внутренним сотрудникам и скрыт от внешних (external-only) и гостей
+        // Раздел /USERS (usersContainer): виден внутренним и неназначенным пользователям; скрыт от external-only и гостей
         if (this.DATA?.usersContainer === true) {
+            return this._canAccessUsersContainer(params);
+        }
+        // Корневой контейнер с rootBossOnly (например /MODULES): виден в дереве и API только BOSS корня WORK
+        if (this._hasRootBossOnlyAncestor(this)) {
             if (isSysSession)
                 return true;
             if (params?.session?.principal?.kind === 'node')
                 return false;
-            return this._hasInternalWorkRole(params);
+            return Boolean(await this._isWorkBoss(params));
         }
         // Домен-контейнер (например /PROJECTS, /MODULES): виден только BOSS или при наличии хотя бы одного доступного потомка
         if (this.DATA?.container === true && !this.hasAssignments()) {

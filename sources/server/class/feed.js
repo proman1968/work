@@ -11,6 +11,18 @@ import { DEV_MODE } from '../../host/config.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
+function mergeChatPost(params = {}, post) {
+    let body = post ?? params?.post ?? params?.body ?? params?.data;
+    if (typeof body === 'string' && body.trim()) {
+        try { body = JSON.parse(body); } catch { /* ignore */ }
+    }
+    if (body && typeof body === 'object' && !Array.isArray(body)) {
+        const { session: _drop, ...safeBody } = body;
+        return { ...safeBody, ...params, session: params?.session };
+    }
+    return params;
+}
+
 export const classFeedMethods = {
     /** Может ли вызывающий принудительно открыть местный лог точки (роль BOSS здесь или выше по дереву). */
     async _canViewLocalFeed(params = {}) {
@@ -161,28 +173,28 @@ export const classFeedMethods = {
     },
 
     /** Открыть/создать беседу мессенджера (twin на $structure, dm на $user, group). */
-    async chat_thread_open(params = {}) {
-        return CHAT.openThread(this, params);
+    async chat_thread_open(params = {}, post) {
+        return CHAT.openThread(this, mergeChatPost(params, post));
     },
 
     /** Список бесед (mine — свои, audit — взаимодействия пользователей с Агентом для BOSS). */
-    async chat_threads_list(params = {}) {
-        return CHAT.listThreads(this, params);
+    async chat_threads_list(params = {}, post) {
+        return CHAT.listThreads(this, mergeChatPost(params, post));
     },
 
     /** Сообщения беседы с проверкой прав (участник или BOSS для twin-аудита). */
-    async chat_messages_list(params = {}) {
-        return CHAT.listMessages(this, params);
+    async chat_messages_list(params = {}, post) {
+        return CHAT.listMessages(this, mergeChatPost(params, post));
     },
 
     /** Отправить сообщение в беседу + рассылка по WebSocket. */
-    async chat_send(params = {}) {
-        return CHAT.sendMessage(this, params);
+    async chat_send(params = {}, post) {
+        return CHAT.sendMessage(this, mergeChatPost(params, post));
     },
 
     /** Отметить беседу прочитанной. */
-    async chat_mark_read(params = {}) {
-        return CHAT.markRead(this, params);
+    async chat_mark_read(params = {}, post) {
+        return CHAT.markRead(this, mergeChatPost(params, post));
     },
 
     /** Сводка непрочитанного. */
@@ -191,8 +203,8 @@ export const classFeedMethods = {
     },
 
     /** Подтвердить/отклонить карточку действия (kind = 'approval') в беседе. */
-    async chat_action(params = {}) {
-        return CHAT.resolveApproval(this, params);
+    async chat_action(params = {}, post) {
+        return CHAT.resolveApproval(this, mergeChatPost(params, post));
     },
 
     /** Вычисляемый список видимых контактов («Люди»). */

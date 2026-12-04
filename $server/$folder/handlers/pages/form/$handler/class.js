@@ -1571,11 +1571,21 @@ ODA({is: 'work-form',
             return [];
         return this.loadFormViews($item, role);
     },
+    _myScope: null,
     get visibleFormViews() {
         const views = this.formViews;
         if (!Array.isArray(views))
             return [];
-        return views.filter(v => !(v?.DATA?.hidden || v?.hidden) || v?.id === this.view?.id);
+        const hideSystemForUnassigned = Boolean(
+            this._myScope?.isUnassigned
+            && this.currentItem?.DATA?.isUser
+            && !this.currentItem?.DATA?.usersContainer
+        );
+        return views.filter(v => {
+            if (hideSystemForUnassigned && v?.id === 'system')
+                return false;
+            return !(v?.DATA?.hidden || v?.hidden) || v?.id === this.view?.id;
+        });
     },
     async loadFormViews($item, role) {
         try {
@@ -1694,6 +1704,12 @@ ODA({is: 'work-form',
                     this._appliedRoleItem = n;
                     this._appliedRole = n.role || '';
                     this._rootHasChildClasses = await this._detectHasChildClasses(n);
+                    if (globalThis.WORK?.uid && !globalThis.WORK?.DEV_MODE && n?.DATA?.isUser && !n?.DATA?.usersContainer) {
+                        this._myScope = await globalThis.WORK.fetch('/', 'my_scope').catch(() => null);
+                    }
+                    else {
+                        this._myScope = null;
+                    }
                 }
                 finally {
                     this._initializingItem = false;

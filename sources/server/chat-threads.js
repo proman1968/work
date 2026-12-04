@@ -44,6 +44,10 @@ export async function dbForThreadStorage(storage, kind = '') {
     return LOGS.dbForStorage(storage);
 }
 
+function isSysSession(params = {}) {
+    return DEV_MODE || !params?.session || params.session.$user === globalThis.WORK;
+}
+
 function resolveActorUid(storage, params = {}) {
     const uid = storage?.constructor?.resolveUid?.(params);
     if (uid)
@@ -127,6 +131,12 @@ export async function openThread(storage, params = {}) {
         if (!peerId)
             throw new Error('Не указан собеседник (peerId)');
         const threadId = dmThreadId(uid, peerId);
+        const existing = getThreadWithMeta(db, threadId, uid);
+        if (!existing && peerId !== uid && !isSysSession(params)) {
+            const contacts = await visibleContacts(storage, params).catch(() => []);
+            if (!contacts.some(c => c.id === peerId))
+                throw new Error(ACCESS_DENIED);
+        }
         const title = String(params.title || '').trim();
         tx(db, () => {
             db.prepare(`
@@ -354,6 +364,12 @@ export async function sendMessage(storage, params = {}) {
     const isParticipant = thread.participants.some(p => p.uid === uid);
     if (!isParticipant && !isTwinBot)
         throw new Error(ACCESS_DENIED);
+    if (thread.kind !== 'dm' && !isTwinBot && !isSysSession(params)) {
+        const canSee = await storage.canSee?.(storage, params).catch(() => false);
+        const roles = await storage.roles?.(params).catch(() => []) || [];
+        if (!canSee && !roles.length)
+            throw new Error(ACCESS_DENIED);
+    }
 
     const content = String(params.message ?? params.content ?? '');
     const msgKind = String(params.kind || 'text').trim() || 'text';
@@ -561,14 +577,26 @@ export async function visibleContacts(storage, params = {}) {
         });
     }
 
+    await Promise.resolve(globalThis.WORK?.init).catch(() => {});
+    const rootBossIds = new Set(
+        (Array.isArray(globalThis.WORK?.DATA?.['#security']?.BOSS) ? globalThis.WORK.DATA['#security'].BOSS : [])
+            .filter(id => id && !WORKPLACES.isPseudoUser(id))
+    );
+
     const isWorkBoss = uid && globalThis.WORK
-        ? (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK || await globalThis.WORK._isWorkBoss?.(params).catch(() => false))
+        ? (isSysSession(params) || await globalThis.WORK._isWorkBoss?.(params).catch(() => false))
         : Boolean(DEV_MODE);
 
     const visibleIds = new Set();
     const externalOnlyIds = new Set();
     if (uid && userMap.has(uid))
         visibleIds.add(uid);
+    if (uid) {
+        for (const bossId of rootBossIds) {
+            if (userMap.has(bossId))
+                visibleIds.add(bossId);
+        }
+    }
 
     if (isWorkBoss) {
         for (const id of userMap.keys())
@@ -581,7 +609,7 @@ export async function visibleContacts(storage, params = {}) {
             const containers = dom ? ((await dom.items) || []).filter(c => c && c.id && c.id[0] !== '$') : [];
             for (const base of containers) {
                 const units = [base];
-                const sub = await base.items?.catch?.(() => []) || [];
+                const sub = await Promise.resolve(base.items).catch(() => []) || [];
                 for (const s of sub) {
                     if (s?.type === '$structure' || s?.DATA?.isDepartment)
                         units.push(s);
@@ -590,7 +618,7 @@ export async function visibleContacts(storage, params = {}) {
                 const internalSet = new Set();
                 const externalSet = new Set();
                 for (const u of units) {
-                    await u.init?.catch?.(() => {});
+                    await Promise.resolve(u.init).catch(() => {});
                     const sec = u.DATA?.['#security'] || {};
                     const roles = await u.roles?.(params).catch(() => []) || [];
                     if (roles.length)
@@ -650,6 +678,7 @@ export async function visibleContacts(storage, params = {}) {
         out.push({
             ...entry,
             external: externalOnlyIds.has(id),
+            superBoss: rootBossIds.has(id),
         });
     }
     return out;

@@ -342,7 +342,7 @@ WORK.syncAuthUI = async function () {
     const explorer = window.explorer;
     if (!explorer)
         return;
-    explorer.left_buttons = undefined;
+    explorer._refreshLeftButtons?.();
     explorer.render?.();
 };
 
