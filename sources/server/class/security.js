@@ -1011,6 +1011,11 @@ export const classSecurityMethods = {
             return all.filter(u => {
                 if (!u?.id || seen.has(u.id))
                     return false;
+                const enabled = typeof u._ownUserEnabledSync === 'function'
+                    ? u._ownUserEnabledSync()
+                    : (u.DATA?.enabled !== false && u.DATA?.blocked !== true);
+                if (!enabled)
+                    return false;
                 seen.add(u.id);
                 return true;
             });

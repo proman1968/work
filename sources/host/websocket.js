@@ -39,10 +39,10 @@ const allSessions = () => Object.values($server?.sessions || {});
 /** Уведомить сессии о смене presence пользователя (online).
  *  F24: анонимным сессиям (без вошедшего) местоположение людей не рассылаем.
  *  Экспортировано для теста фильтра. */
-export function broadcastUserPath($user) {
-    if (!$user?.short)
+export function broadcastUserPath(user) {
+    if (!user?.short)
         return;
-    const message = JSON.stringify({ path: $user.short, initiator: $user.id });
+    const message = JSON.stringify({ path: user.short, initiator: user.id, online: Boolean(user.online) });
     for (const session of allSessions()) {
         if (!session?.$user)
             continue; // анонимная сессия — без присутствия

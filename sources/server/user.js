@@ -169,6 +169,8 @@ export class $user extends $class {
             return true;
         if (globalThis.WORK && await this._isWorkBoss(params))
             return true;
+        if (!this._ownUserEnabledSync())
+            return false;
         const { visibleContacts } = await import('./chat-threads.js');
         const contacts = await visibleContacts(this, params);
         return contacts.some(c => c.id === this.id);

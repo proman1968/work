@@ -697,7 +697,6 @@ ODA({is: 'oda-tree-node',
             :host {
                 @apply --vertical;
                 overflow: visible;
-                padding: 4px;
                 min-width: 0;
             }
             .node {
@@ -705,20 +704,20 @@ ODA({is: 'oda-tree-node',
                 @apply --no-flex;
                 align-items: center;
                 overflow: hidden;
-                height: 30px;
-                min-height: 30px;
-                padding: 0 2px;
+                height: 32px;
+                min-height: 32px;
+                padding: 0 4px;
                 box-sizing: border-box;
                 background: var(--content-background);
                 color: var(--content-color);
             }
             .node.large-icon-node {
-                height: 52px;
-                min-height: 52px;
+                height: 64px;
+                min-height: 64px;
             }
             .node.medium-icon-node {
-                height: 38px;
-                min-height: 38px;
+                height: 42px;
+                min-height: 42px;
             }
             .node.structure-only-node {
                 height: 36px;
@@ -1169,13 +1168,18 @@ ODA({is: 'oda-tree-node',
         if (this.isModule && nextEnabled && it.DATA?.systemBlocked)
             return;
         try {
-            const res = await it.fetch('set_enabled', { enabled: nextEnabled });
-            if (it.DATA && res && typeof res === 'object') {
+            const res = await it.fetch('set_enabled', { enabled: nextEnabled }, {});
+            if (res && typeof res === 'object') {
+                it.DATA ??= {};
                 it.DATA.enabled = res.enabled;
                 if ('localEnabled' in res) it.DATA.localEnabled = res.localEnabled;
                 if ('systemBlocked' in res) it.DATA.systemBlocked = res.systemBlocked;
                 if ('moduleStatus' in res) it.DATA.moduleStatus = res.moduleStatus;
                 if ('moduleStatusReason' in res) it.DATA.moduleStatusReason = res.moduleStatusReason;
+                if (this.$item?.type === '$user' && !res.enabled)
+                    it.DATA.online = false;
+                Reactor?.invalidate?.(it, 'DATA');
+                Reactor?.invalidate?.(it, 'online');
             }
             if (!res?.enabled)
                 this.expanded = false;

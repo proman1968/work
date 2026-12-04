@@ -104,7 +104,7 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
     url = encodeURI(url + (method ? '?' + method : ''));
     url += Object.keys(params).reduce((res, p) => {
         let val = params[p];
-        if(val)
+        if (val !== undefined && val !== null && val !== '')
             res += ((res || method) ? '&' : '?') + encodeURIComponent(p) + '=' + encodeURIComponent(val);
         return res;
     }, '');
@@ -502,6 +502,15 @@ WORK.login = async function(force = false){
                     WORK._anonExitSynced = false;
                     if (authChanged || !WORK.USER)
                         await WORK.syncAuthUI();
+                    const ownTreeUser = (WORK.USER?.short && CORE.$item.ITEMS[WORK.USER.short])
+                        || Object.values(CORE.$item.ITEMS).find(i => i?.id === uid && i?.DATA?.isUser);
+                    if (ownTreeUser && WORK.USER?.DATA) {
+                        Object.assign(ownTreeUser.DATA ??= {}, { online: Boolean(WORK.USER.DATA.online ?? true) });
+                        Reactor.invalidate(ownTreeUser, 'DATA');
+                        Reactor.invalidate(ownTreeUser, 'online');
+                        ownTreeUser.increaseVersion?.();
+                        ownTreeUser.fire?.('changed', { path: ownTreeUser.short, initiator: uid, online: true });
+                    }
                     await WORK.loadUserSettings?.();
                     WORK.refreshChatUnread?.();
                     if (authChanged) {
@@ -939,6 +948,23 @@ class WebSocketEvents {
                     // версия — до fire: слушатели changed делают load(), а его URL (и дедуп WORK.fetch) включает версию;
                     // старый порядок склеивал reload с висящим прежним запросом и отдавал устаревший JSON
                     item.increaseVersion();
+                    if (item.DATA?.isUser && !item.DATA?.usersContainer) {
+                        if (typeof data.online === 'boolean') {
+                            (item.DATA ??= {}).online = data.online;
+                            Reactor.invalidate(item, 'DATA');
+                            Reactor.invalidate(item, 'online');
+                            item.increaseVersion();
+                        }
+                        else if (!WORK._roleRefresh.has(item)) {
+                            WORK._roleRefresh.add(item);
+                            item.fetch('info').then(() => {
+                                Reactor.invalidate(item, 'DATA');
+                                Reactor.invalidate(item, 'online');
+                                item.increaseVersion();
+                                item.fire('changed', data);
+                            }).catch(() => { }).finally(() => WORK._roleRefresh.delete(item));
+                        }
+                    }
                     // роли пользователей и флаги безопасности (roleIds, hasSecurity, icon, label) приходят в info:
                     // подтянуть свежие данные и уведомить дерево
                     if (item.DATA?.roleIds && !(item instanceof CORE.$user) && !WORK._roleRefresh.has(item)) {

@@ -313,7 +313,7 @@ ODA({
   $item: {
     $def: null,
     set($item) {
-      if ($item && this.isPrivate && this.$item.id !== WORK.uid) this.receivers = [$item];else this.receivers = [];
+      this.receivers = [];
       if ($item) {
         this._hydrateModel();
         this._loadDepartmentContext($item);
@@ -515,7 +515,7 @@ ODA({
             <microchat-voice ~if="voiceOn"></microchat-voice>
             <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
                 ::value ::files :ai="isAIMode" :placeholder :pending="awaitTask"
-                ::model ::tts-mode ::receivers :dept-users="isForeignPrivate ? [] : deptUsers" :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
+                ::model ::tts-mode :receivers="isForeignPrivate ? [] : receivers" :dept-users="isForeignPrivate ? [] : deptUsers" :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
                 @receivers-changed="onReceiversChanged($event)" @create-operation="onCreateOperation($event)"
                 @send="onBarSend" @stop="onBarStop" @clear="clear" @prompt-key="_onPromptKey"></work-prompt-bar>
         </div>

@@ -217,6 +217,26 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         assert.ok(ids.indexOf('MODULES') > ids.indexOf('NODES'));
     });
 
+    it('отключённый пользователь скрывается от обычных пользователей в visible_contacts и не принимает DM, но виден BOSS', async () => {
+        const u2Node = await WORK.get_item('/USERS/' + USER2_UID);
+        try {
+            await u2Node.set_enabled({ ...as('WORK_ADMIN'), enabled: false });
+            const contactsUser = await WORK.visible_contacts(as(USER1_UID));
+            assert.ok(!contactsUser.some(c => c.id === USER2_UID), 'обычный пользователь не видит отключённого в visible_contacts');
+            const contactsBoss = await WORK.visible_contacts(as('WORK_ADMIN'));
+            const u2Entry = contactsBoss.find(c => c.id === USER2_UID);
+            assert.ok(u2Entry, 'BOSS WORK видит отключённого пользователя в контактах');
+            assert.equal(u2Entry.enabled, false);
+            await assert.rejects(
+                () => u2Node.chat_send({ ...as(USER1_UID), kind: 'dm', peerId: USER2_UID, message: 'Привет' }),
+                /отключён администратором/i
+            );
+        }
+        finally {
+            await u2Node.set_enabled({ ...as('WORK_ADMIN'), enabled: true });
+        }
+    });
+
     it('work-dot поддерживает профессиональные аксессуары (wrench, tie, calc, headphones)', () => {
         for (const acc of ['glasses', 'cap', 'wrench', 'tie', 'calc', 'headphones']) {
             assert.ok(ACCESSORIES.includes(acc));

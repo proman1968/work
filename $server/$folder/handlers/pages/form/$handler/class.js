@@ -1584,13 +1584,22 @@ ODA({is: 'work-form',
         return this.loadFormViews($item, role);
     },
     _myScope: null,
+    _isForeignUserItem(item = this.currentItem) {
+        if (!item || item.DATA?.usersContainer)
+            return false;
+        const isUsr = Boolean(item.DATA?.isUser || item.isUser);
+        return Boolean(isUsr && item.id && globalThis.WORK?.uid && item.id !== globalThis.WORK.uid);
+    },
     get visibleFormViews() {
         const views = this.formViews;
         if (!Array.isArray(views))
             return [];
+        if (this._isForeignUserItem(this.currentItem)) {
+            return views.filter(v => v?.id === 'chat');
+        }
         const hideSystemForUnassigned = Boolean(
             this._myScope?.isUnassigned
-            && this.currentItem?.DATA?.isUser
+            && (this.currentItem?.DATA?.isUser || this.currentItem?.isUser)
             && !this.currentItem?.DATA?.usersContainer
         );
         return views.filter(v => {
@@ -1632,6 +1641,11 @@ ODA({is: 'work-form',
         let views = $item === this.currentItem ? await this.formViews : await this.loadFormViews($item, role);
         if ((!Array.isArray(views) || !views.length) && $item)
             views = await this.loadFormViews($item, role);
+        if (this._isForeignUserItem($item) && !globalThis.WORK?.DEV_MODE) {
+            const chatView = (views || []).find(v => v?.id === 'chat');
+            if (chatView)
+                return chatView;
+        }
         if (name) {
             const parts = String(name).split('/').filter(Boolean);
             const first = parts[0];
@@ -1779,6 +1793,8 @@ ODA({is: 'work-form',
         if (!n || n.DATA?.usersContainer || n.DATA?.container || n.DATA?.objects)
             return [];
         if (n.DATA?.isUser || n.isUser) {
+            if (n.DATA?.enabled === false || n.DATA?.blocked === true)
+                return [];
             return (WORK?.uid && n.id && n.id !== WORK.uid) ? [n] : [];
         }
         if (!n.DATA?.isStructure)

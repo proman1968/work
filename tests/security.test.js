@@ -216,6 +216,19 @@ describe('аутентификация', () => {
             assert.equal(disRes.status, 200, disRes.text);
             assert.equal(uNode.online, false, 'отключённый пользователь никогда не online');
 
+            // После сброса и повторной инициализации узла (перезагрузка) enabled: false сохраняется
+            uNode.reset();
+            await uNode.init;
+            const disInfo = JSON.parse((await req(`/USERS/${USER}?info`, { cookie: bossCookie })).text);
+            assert.equal(disInfo.enabled, false, 'BOSS видит enabled: false после reset/перезагрузки');
+
+            // Не-BOSS корня не видит отключённого пользователя в /USERS и не может ему писать
+            const otherCookie = await sessionOf(BOSS);
+            const disHidden = await req(`/USERS/${USER}?info`, { cookie: otherCookie });
+            assert.equal(disHidden.status, 400);
+            assert.match(disHidden.text, /Доступ запрещён|Нет доступа/);
+            await req('/?user_exit', { cookie: otherCookie });
+
             // Живая сессия отключённого пользователя сбрасывается при входящем HTTP-запросе
             const staleSess = $server.sessions[userSsid];
             if (staleSess) staleSess.uid = USER;

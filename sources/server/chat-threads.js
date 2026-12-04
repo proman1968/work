@@ -364,6 +364,15 @@ export async function sendMessage(storage, params = {}) {
     const isParticipant = thread.participants.some(p => p.uid === uid);
     if (!isParticipant && !isTwinBot)
         throw new Error(ACCESS_DENIED);
+    if (thread.kind === 'dm' && !isTwinBot && !isSysSession(params)) {
+        const peerIds = thread.participants.map(p => p.uid).filter(id => id && id !== uid);
+        const usersRoot = peerIds.length ? await Promise.resolve(globalThis.WORK?.$users).catch(() => null) : null;
+        for (const peerId of peerIds) {
+            const peerNode = usersRoot ? await Promise.resolve(usersRoot.get_item?.('//' + peerId)).catch(() => null) : null;
+            if (peerNode && typeof peerNode._ownUserEnabledSync === 'function' && !peerNode._ownUserEnabledSync())
+                throw new Error('Пользователь отключён администратором');
+        }
+    }
     if (thread.kind !== 'dm' && !isTwinBot && !isSysSession(params)) {
         const canSee = await storage.canSee?.(storage, params).catch(() => false);
         const roles = await storage.roles?.(params).catch(() => []) || [];
@@ -566,12 +575,16 @@ export async function visibleContacts(storage, params = {}) {
     const userMap = new Map();
     for (const u of allUserItems) {
         await u.init?.catch?.(() => {});
+        const enabled = typeof u._ownUserEnabledSync === 'function'
+            ? u._ownUserEnabledSync()
+            : (u.DATA?.enabled !== false && u.DATA?.blocked !== true);
         userMap.set(u.id, {
             id: u.id,
             path: u.path || `/USERS/${u.id}`,
             label: u.DATA?.label || u.label || u.id,
             icon: u.DATA?.icon || u.icon || '',
             online: Boolean(u.online),
+            enabled,
             self: u.id === uid,
             external: false,
         });
@@ -675,6 +688,8 @@ export async function visibleContacts(storage, params = {}) {
         if (id === uid) continue;
         const entry = userMap.get(id);
         if (!entry) continue;
+        if (!isWorkBoss && entry.enabled === false)
+            continue;
         out.push({
             ...entry,
             external: externalOnlyIds.has(id),

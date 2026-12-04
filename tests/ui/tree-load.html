@@ -939,6 +939,47 @@ await test('Проводник: порядок вкладок [контекст,
     eq(onlineGetter.call({ isUser: true, $item: { online: true, DATA: { enabled: true } } }), true, 'у активного online-пользователя галка горит');
     const treeTxt = await fetch('/$server/$folder/lib/tree/tree.js').then(r => r.text());
     assert(treeTxt.includes('grayscale(1)'), 'отключённый узел в дереве имеет grayscale(1)');
+
+    // 20. WORK.fetch сохраняет false и 0 в query-параметрах; чужой ЛК показывает только вкладку Чат без получателя в промпт-баре
+    const savedWindowFetch = window.fetch;
+    let capturedUrl = '';
+    window.fetch = async (u) => {
+        capturedUrl = String(u);
+        return new Response(JSON.stringify({ enabled: false }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+        await WORK.fetch(location.origin + '/USERS/U_TEST', 'set_enabled', { enabled: false, empty: '', nil: null, zero: 0 }, {});
+        assert(capturedUrl.includes('enabled=false'), 'WORK.fetch не отбрасывает enabled=false');
+        assert(capturedUrl.includes('zero=0'), 'WORK.fetch не отбрасывает zero=0');
+        assert(!capturedUrl.includes('empty='), 'WORK.fetch пропускает пустую строку');
+        assert(!capturedUrl.includes('nil='), 'WORK.fetch пропускает null');
+    }
+    finally {
+        window.fetch = savedWindowFetch;
+    }
+
+    const prevFormUid = WORK.uid;
+    try {
+        WORK.uid = 'u_me';
+        const wf2 = document.createElement('work-form');
+        wf2.activeItem = { id: 'u_peer', DATA: { isUser: true } };
+        wf2.loadFormViews = async () => [
+            { id: 'chat', label: 'Чат' },
+            { id: 'calendar', label: 'Календарь' },
+            { id: 'email', label: 'Почта' },
+            { id: 'search', label: 'Поиск' },
+            { id: 'folder', label: 'Папка' },
+            { id: 'system', label: 'Система' },
+        ];
+        await waitVerFor(() => Array.isArray(wf2.visibleFormViews) && wf2.visibleFormViews.length > 0, 'visibleFormViews вычислены для чужого ЛК');
+        const foreignViews = wf2.visibleFormViews;
+        eq(foreignViews.length, 1, 'в чужом ЛК видна только одна кнопка формы');
+        eq(foreignViews[0].id, 'chat', 'в чужом ЛК единственная кнопка формы — Чат');
+        wf2.remove();
+    }
+    finally {
+        WORK.uid = prevFormUid;
+    }
 });
 
 window.__done = true;

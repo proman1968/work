@@ -47,9 +47,10 @@ export default {
         $attr: true,
         get() {
             if (this.isUser) {
+                this.$item?.__version;
                 if (this.$item?.DATA?.enabled === false || this.$item?.DATA?.blocked === true)
                     return false;
-                return this.$item?.online;
+                return Boolean(this.$item?.DATA?.online ?? this.$item?.online);
             }
             return false;
         }
