@@ -197,11 +197,10 @@ export async function llmFor(modelPath) {
         // 9.2: тарифы модели ($ за миллион токенов) — карточка модели pricing: { input, output }
         pricing: item.pricing && typeof item.pricing === 'object' ? item.pricing : null,
         stream({ messages, tools, signal, effort, halogenKeep, halogenFrom, continueFinalMessage }) {
-            /** @type {{ messages: any, temperature?: number, presence_penalty?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean }} */
+            /** @type {{ messages: any, temperature?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean }} */
             const req = {
                 messages,
                 temperature: isLocalOrHalogen ? 0.6 : 0.3,
-                ...(isLocalOrHalogen ? { presence_penalty: 0.5 } : {}),
                 signal,
             };
             if (tools?.length)

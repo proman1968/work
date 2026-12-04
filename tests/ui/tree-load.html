@@ -1148,6 +1148,46 @@ await test('Проводник: порядок вкладок [контекст,
     eq(cmdRows.length, 2, 'видны обе команды в консоли снизу');
     assert(mon.$('.console-err')?.textContent?.includes('1'), 'счётчик ошибок в шапке консоли');
     mon.remove();
+
+    // 8. form/file .task: второй промпт через optimisticUser запускает _ensureRunPoll и сбрасывает optimistic в _reload
+    const tf2 = Object.create(taskFormDef);
+    tf2.streams = {};
+    tf2.async = (fn) => setTimeout(fn, 10);
+    tf2._noticeDocs = () => {};
+    tf2._stick = () => {};
+    Object.defineProperty(tf2, 'computer', { value: { used: false }, configurable: true });
+    let stateStage = 1;
+    tf2.$item = {
+        path: '/USERS/U_HY/2026-12-04/2.U_HY.task',
+        short: '/USERS/U_HY/2026-12-04/2.U_HY.task',
+        listen() {},
+        unlisten() {},
+        fetch: async (m) => {
+            if (m !== 'state') return null;
+            return {
+                running: false,
+                body: {
+                    created: Date.now() - 30000,
+                    status: 'idle',
+                    items: stateStage === 1
+                        ? [{ id: 'u1', type: 'user', content: 'привет', time: Date.now() - 25000 }]
+                        : [
+                            { id: 'u1', type: 'user', content: 'привет', time: Date.now() - 25000 },
+                            { id: 'u2', type: 'user', content: 'как дела', time: Date.now() },
+                            { id: 'a2', type: 'assistant', content: 'Всё отлично!', time: Date.now(), durationMs: 120 },
+                        ],
+                },
+            };
+        },
+        load: async () => ({ items: [] }),
+    };
+    tf2.optimisticUser('как дела');
+    assert(tf2._runPollTimer, 'optimisticUser запускает _ensureRunPoll для 2-го промпта');
+    assert(tf2.status === 'running', 'после optimisticUser статус running');
+    stateStage = 2;
+    tf2._reload();
+    await waitVerFor(() => tf2.optimistic === null && tf2.status === 'idle', 'после завершения 2-го промпта optimistic сброшен и статус вернулся в idle');
+    clearInterval(tf2._runPollTimer);
 });
 
 window.__done = true;

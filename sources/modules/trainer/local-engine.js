@@ -31,9 +31,22 @@ export const LOCAL_IDLE_TIMEOUT_MS = Number(process.env.WORK_LOCAL_AI_IDLE_MS) |
 let _lastActivityAt = 0;
 let _idleTimer = null;
 
-function isHaloHighMemHost(totalRamGb) {
+function isHaloHighMemHost(totalRamGb, rootDir = process.cwd()) {
     const ram = Number(totalRamGb) || (os.totalmem() / (1024 ** 3));
-    return ram >= 120;
+    if (ram >= 120)
+        return true;
+    // На Windows Strix Halo UMA (например, 160 ГБ GPU + 32 ГБ ОС) os.totalmem() видит только CPU-часть (31.7 ГБ).
+    // Если процессор Ryzen AI Max / Strix Halo или на диске развёрнута Flash-модель (>40 ГБ) — не выгружаем основную модель.
+    try {
+        const cpuModel = String(os.cpus()?.[0]?.model || '');
+        if (/Ryzen\s+AI\s+Max|Strix\s+Halo/i.test(cpuModel))
+            return true;
+        const { hasFlash } = detectInstalledHotModelsForWarmup(rootDir);
+        if (hasFlash)
+            return true;
+    }
+    catch { /* ignore */ }
+    return false;
 }
 
 export function touchLocalEngineActivity(totalRamGb) {
@@ -1795,7 +1808,7 @@ export async function warmupLocalAiSuite({ rootDir = process.cwd() } = {}) {
             const { hasFlash, hot } = detectInstalledHotModelsForWarmup(rootDir);
             if (hasFlash) {
                 try {
-                    const be = await ensureHalogenBackendRunning({ rootDir, waitTimeoutMs: 120000 });
+                    const be = await ensureHalogenBackendRunning({ rootDir, waitTimeoutMs: 240000 });
                     if (be?.ready)
                         _warmupState.warmed.push('Qwen3.8-Flash-Next');
                 }

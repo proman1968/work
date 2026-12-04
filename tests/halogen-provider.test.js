@@ -1115,4 +1115,30 @@ describe('Единый локальный контур /MODULES/Модели/Loc
             await fsp.rm(tmpRoot, { recursive: true, force: true });
         }
     });
+
+    it('10. probeHalogenServer не считает движок готовым (online: false, loading: true), пока /ready отдаёт 503 или /health status=loading', async () => {
+        const loadingProbe = await probeHalogenServer('http://127.0.0.1:8731/v1/chat/completions', {
+            fetchJson: async (url) => {
+                if (url.endsWith('/health'))
+                    return { status: 'loading' };
+                if (url.endsWith('/ready'))
+                    throw new Error('HTTP 503');
+                return {};
+            },
+        });
+        assert.equal(loadingProbe.online, false);
+        assert.equal(loadingProbe.loading, true);
+
+        const readyProbe = await probeHalogenServer('http://127.0.0.1:8731/v1/chat/completions', {
+            fetchJson: async (url) => {
+                if (url.endsWith('/health'))
+                    return { status: 'ok' };
+                if (url.endsWith('/ready'))
+                    return { ready: true };
+                return {};
+            },
+        });
+        assert.equal(readyProbe.online, true);
+        assert.equal(readyProbe.loading, false);
+    });
 });

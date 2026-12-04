@@ -241,15 +241,17 @@ export default {
         const transport = transportFor(url);
         // Перед первым обращением к локальному движку сверяем сигнатуру запуска:
         // старый bubo.exe (профиль subagents / latin-словарь) иначе тихо тормозит кириллицу.
+        const ensureKey = url.origin + '::' + String(ai?.model || '');
         if (isHalogenNode && typeof WORK?.ensureHalogenBackendRunning === 'function'
             && /^(https?:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(String(ai.baseUrl || ''))) {
-            const key = url.origin + '::' + String(ai?.model || '');
-            if (!_engineEnsurePromises.has(key)) {
-                _engineEnsurePromises.set(key, Promise.resolve()
-                    .then(() => WORK.ensureHalogenBackendRunning({ baseUrl: ai.baseUrl, ai }))
+            if (!_engineEnsurePromises.has(ensureKey)) {
+                _engineEnsurePromises.set(ensureKey, Promise.resolve()
+                    .then(() => WORK.ensureHalogenBackendRunning({ baseUrl: ai.baseUrl, ai, waitTimeoutMs: 240000 }))
                     .catch(() => null));
             }
-            await _engineEnsurePromises.get(key);
+            const ensured = await _engineEnsurePromises.get(ensureKey);
+            if (ensured && ensured.ready === false)
+                _engineEnsurePromises.delete(ensureKey);
         }
         // Явный Content-Length (без Transfer-Encoding: chunked) — нативные локальные серверы вроде bubo.exe отклоняют chunked POST с 400 malformed request
         const payload = JSON.stringify(body);
@@ -323,7 +325,8 @@ export default {
 
         let res = await doRequest();
         if (res?.__localFallback && typeof WORK?.ensureHalogenBackendRunning === 'function') {
-            const backend = await WORK.ensureHalogenBackendRunning({ baseUrl: ai.baseUrl, ai });
+            _engineEnsurePromises.delete(ensureKey);
+            const backend = await WORK.ensureHalogenBackendRunning({ baseUrl: ai.baseUrl, ai, waitTimeoutMs: 240000 });
             if (backend?.ready) {
                 res = await doRequest();
             }

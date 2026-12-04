@@ -1135,12 +1135,19 @@ export async function probeHalogenServer(baseUrl = HALOGEN_DEFAULT_BASE_URL, { f
         fetchJson(`${origin}/halogen/handles`),
     ]);
 
-    const online = healthRes.status === 'fulfilled' || readyRes.status === 'fulfilled' || modelsRes.status === 'fulfilled';
     const health = healthRes.status === 'fulfilled' ? healthRes.value : null;
     const ready = readyRes.status === 'fulfilled' ? readyRes.value : null;
     const cache = cacheRes.status === 'fulfilled' ? cacheRes.value : null;
     const modelsRaw = modelsRes.status === 'fulfilled' ? modelsRes.value : null;
     const handlesRaw = handlesRes.status === 'fulfilled' ? handlesRes.value : null;
+
+    const readyErrMsg = readyRes.status === 'rejected' ? String(readyRes.reason?.message || '') : '';
+    const healthStatus = String(health?.status || '').toLowerCase();
+    const loading = /\bHTTP 503\b/.test(readyErrMsg)
+        || healthStatus === 'loading'
+        || healthStatus === 'starting'
+        || health?.loading === true;
+    const online = !loading && (healthRes.status === 'fulfilled' || readyRes.status === 'fulfilled' || modelsRes.status === 'fulfilled');
 
     const remoteModels = Array.isArray(modelsRaw?.data)
         ? modelsRaw.data.map(m => m?.id || m?.name).filter(Boolean)
@@ -1186,6 +1193,7 @@ export async function probeHalogenServer(baseUrl = HALOGEN_DEFAULT_BASE_URL, { f
 
     return {
         online,
+        loading,
         origin,
         mode,
         modeLabel: modeLabels[mode] || modeLabels['work-embedded-fallback'],

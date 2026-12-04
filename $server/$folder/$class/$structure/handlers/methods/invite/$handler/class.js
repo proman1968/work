@@ -2,10 +2,9 @@
  * Приглашение нового или существующего пользователя на рабочее место активной структуры ($structure) для BOSS.
  */
 export default {
-    icon: 'icons:person-add',
+    icon: 'social:person-add',
     label: 'Пригласить',
     roles: ['BOSS'],
-    isButton: true,
     order: 5,
     allowUse($context) {
         return Boolean($context && !$context.DATA?.isUser && !$context.DATA?.usersContainer);
@@ -19,7 +18,7 @@ export default {
         try {
             await WORK.showDialog(el, {
                 allowClose: true,
-                TITLE: { label: 'Пригласить пользователя', icon: 'icons:person-add' },
+                TITLE: { label: 'Пригласить пользователя', icon: 'social:person-add' },
                 CANCEL: { label: 'Закрыть', icon: 'icons:close' },
             });
         }

@@ -625,6 +625,12 @@ export default {
               const before = this._docKeys;
               const prevComputerUsed = Boolean(this._cu?.used);
               this.data = data;
+              if (this.optimistic) {
+                const o = this.optimistic;
+                const confirmed = (data.items || []).some(i => i?.type === 'user' && i.content === o.content && i.time >= o.time - 5000);
+                if (confirmed)
+                  this.optimistic = null;
+              }
               const hasAssistant = (data.items || []).some(i => i.type === 'assistant');
               const recentStart = Boolean(data.created && (Date.now() - (+data.created || 0) < 15000) && !hasAssistant);
               this.status = isRunning
@@ -773,6 +779,8 @@ export default {
       this.pinned = true;
       this.status = 'running';
       this._hasActiveRun = true;
+      globalThis.WORK?._subscribeWsPath?.(this.$item?.short || this.$item?.path);
+      this._ensureRunPoll();
       this._stick();
     },
     toast(text) {
