@@ -2356,7 +2356,7 @@ export class $folder extends $item{
         for(let session of Object.values($server.sessions)){
             for(let id in session.sockets){
                 let socket = session.sockets[id];
-                let list = socket.events.filter(e=>isSubscribedTo(e, key));
+                let list = [...(socket.events || [])].filter(e=>isSubscribedTo(e, key));
                 if(list.length) // todo возможно надо посылать события всем в списке
                     socket.ws.send(JSON.stringify({path: key, initiator: initiator?.id}));
             }

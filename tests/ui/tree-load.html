@@ -1190,6 +1190,29 @@ await test('Проводник: порядок вкладок [контекст,
     tf2._reload();
     await waitVerFor(() => tf2.optimistic === null && tf2.status === 'idle', 'после завершения 2-го промпта optimistic сброшен и статус вернулся в idle');
     clearInterval(tf2._runPollTimer);
+
+    // 9. WS presence { path, online } обновляет только online без сброса items, без changed и без HTTP fetch('info')
+    const presItem = WORK.__bind({ id: 'U_WS_PRES', path: '/USERS/U_WS_PRES', type: '$user', isUser: true, online: false, items: [] });
+    presItem.items = [];
+    let presChanged = 0;
+    let presInfoFetches = 0;
+    presItem.listen('changed', () => { presChanged++; });
+    presItem.fetch = async (m) => { if (m === 'info') presInfoFetches++; return {}; };
+    CORE.$item.ITEMS['/USERS/U_WS_PRES'] = presItem;
+    try {
+        if (WORK._ws?.onmessage) {
+            await WORK._ws.onmessage({ data: JSON.stringify({ path: '/USERS/U_WS_PRES', initiator: 'U_WS_PRES', online: true }) });
+            await new Promise(r => setTimeout(r, 30));
+            eq(presItem.DATA.online, true, 'online обновился в DATA');
+            eq(presItem.online, true, 'геттер online обновился без fetch');
+            eq(presChanged, 0, 'presence-событие не стреляет changed (дерево не перезапрашивает info)');
+            eq(presInfoFetches, 0, 'presence-событие не дёргает fetch(info)');
+            assert(Array.isArray(presItem.items), 'кэш items у узла не сброшен');
+        }
+    }
+    finally {
+        delete CORE.$item.ITEMS['/USERS/U_WS_PRES'];
+    }
 });
 
 window.__done = true;

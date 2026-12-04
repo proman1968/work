@@ -725,6 +725,8 @@ export class $file extends $folder{
         return log;
     }
     async allowAccess(params) {
+        if (this.path === '/sw.js' || this.path === '/favicon.ico' || this.path === '/logo.png')
+            return true;
         const $item = (await this.$class) || (await this.$owner);
         if (!$item)
             return true;

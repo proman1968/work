@@ -456,6 +456,15 @@ WORK.login = async function(force = false){
         }
         if (!force && window.top && window.top !== window) {
             try {
+                if (window.top.WORK?.uid && (!nextUid || window.top.WORK.uid === nextUid)) {
+                    WORK.credentials = window.top.WORK.credentials || nextCreds;
+                    WORK.uid = window.top.WORK.uid;
+                    WORK.USER = window.top.WORK.USER;
+                    WORK.userSettings = window.top.WORK.userSettings || WORK.userSettings;
+                    WORK._userSettingsLoaded = Boolean(window.top.WORK._userSettingsLoaded);
+                    WORK._loginError = null;
+                    return "Вход выполнен";
+                }
                 if (window.top.WORK?._loginPromise && window.top.WORK?._loginTargetUid === nextUid) {
                     const res = await window.top.WORK._loginPromise;
                     WORK.credentials = window.top.WORK.credentials;
@@ -844,7 +853,9 @@ class WebSocketEvents {
         }
         WORK.connected = true;
         window.explorer?._refreshLeftButtons?.();
-        if (!WORK._accountDisabled)
+        let credUid = '';
+        try { credUid = ODA.LocalStorage.create('work-secure').getItem('credentials')?.uid || ''; } catch {}
+        if (!WORK._accountDisabled && (!WORK.uid || (credUid && WORK.uid !== credUid)))
             WORK.login().catch(() => {});
     }
     onclose(e) {
@@ -852,11 +863,23 @@ class WebSocketEvents {
             WORK._ws = null;
         WORK.connected = false;
         WORK.wsid = '';
-        WORK._loginPromise = null;
+        if (!WORK.uid)
+            WORK._loginPromise = null;
         window.explorer?._refreshLeftButtons?.();
-        setTimeout(() => {
-            new WebSocketEvents();
-        }, 3000);
+        if (e?.code === 4403 || e?.code === 4401) {
+            console.warn('[ws] соединение отклонено сервером:', e.code, e.reason || '');
+            return;
+        }
+        const attempt = Number(WORK._wsReconnectAttempts) || 0;
+        const delays = [3000, 6000, 12000, 30000];
+        const delay = delays[Math.min(attempt, delays.length - 1)];
+        WORK._wsReconnectAttempts = attempt + 1;
+        clearTimeout(WORK._wsReconnectTimer);
+        WORK._wsReconnectTimer = setTimeout(() => {
+            WORK._wsReconnectTimer = 0;
+            if (!WORK._ws || WORK._ws.readyState > 1)
+                new WebSocketEvents();
+        }, delay);
         // console.log('Close webSocket connection');
     }
     onerror(e) {
@@ -875,9 +898,17 @@ class WebSocketEvents {
             case 'connect':{
                 WORK.wsid = this.id = data.wsid;
                 WORK.connected = true;
+                WORK._wsReconnectAttempts = 0;
                 window.explorer?._refreshLeftButtons?.();
-                if (WORK.uid && typeof WORK.fetch === 'function')
-                    (WORK.USER?.fetch ? WORK.USER.fetch('info', { reset: 1 }) : WORK.fetch('/', 'chat_unread_summary')).catch(() => {});
+                if (WORK.uid && typeof WORK.fetch === 'function') {
+                    WORK.fetch('/', 'chat_unread_summary').catch(() => {
+                        if (!WORK._accountDisabled)
+                            WORK.login(true).catch(() => {});
+                    });
+                }
+                else if (!WORK._accountDisabled) {
+                    WORK.login().catch(() => {});
+                }
             } break;
             case 'user-settings': {
                 if (data.settings && (!WORK.uid || data.uid === WORK.uid))
@@ -995,6 +1026,16 @@ class WebSocketEvents {
                     }
                 }
                 for (const item of matched) {
+                    if (typeof data.online === 'boolean') {
+                        const d = (item.DATA ??= {});
+                        d.online = data.online;
+                        if (item[R]?.__data__)
+                            item[R].__data__.online = data.online;
+                        Reactor.invalidate(item, 'DATA');
+                        Reactor.invalidate(item, 'online');
+                        item.increaseVersion();
+                        continue;
+                    }
                     const LISTS = item.constructor.LISTS || CORE.$item.LISTS;
                     for(let key of LISTS){
                         delete item[key];
@@ -1006,22 +1047,14 @@ class WebSocketEvents {
                     // версия — до fire: слушатели changed делают load(), а его URL (и дедуп WORK.fetch) включает версию;
                     // старый порядок склеивал reload с висящим прежним запросом и отдавал устаревший JSON
                     item.increaseVersion();
-                    if (item.DATA?.isUser && !item.DATA?.usersContainer) {
-                        if (typeof data.online === 'boolean') {
-                            (item.DATA ??= {}).online = data.online;
+                    if (item.DATA?.isUser && !item.DATA?.usersContainer && !WORK._roleRefresh.has(item)) {
+                        WORK._roleRefresh.add(item);
+                        item.fetch('info').then(() => {
                             Reactor.invalidate(item, 'DATA');
                             Reactor.invalidate(item, 'online');
                             item.increaseVersion();
-                        }
-                        else if (!WORK._roleRefresh.has(item)) {
-                            WORK._roleRefresh.add(item);
-                            item.fetch('info').then(() => {
-                                Reactor.invalidate(item, 'DATA');
-                                Reactor.invalidate(item, 'online');
-                                item.increaseVersion();
-                                item.fire('changed', data);
-                            }).catch(() => { }).finally(() => WORK._roleRefresh.delete(item));
-                        }
+                            item.fire('changed', data);
+                        }).catch(() => { }).finally(() => WORK._roleRefresh.delete(item));
                     }
                     // роли пользователей и флаги безопасности (roleIds, hasSecurity, icon, label) приходят в info:
                     // подтянуть свежие данные и уведомить дерево

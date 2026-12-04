@@ -18,15 +18,34 @@ export function sameOrigin(req) {
         return true;
     try {
         const strip = s => String(s || '').trim().toLowerCase().replace(/:(?:80|443)$/, '');
+        const normLoop = h => h.replace(/^127\.0\.0\.1(?=:|$)/, 'localhost').replace(/^\[::1\](?=:|$)/, 'localhost');
         const oHost = strip(new URL(origin).host);
         const hHost = strip(req?.headers?.host || req?.headers?.[':authority'] || '');
-        if (hHost && oHost === hHost)
+        if (hHost && (oHost === hHost || normLoop(oHost) === normLoop(hHost)))
             return true;
-        const fwd = strip(String(req?.headers?.['x-forwarded-host'] || '').split(',')[0]);
+        const parseForwardedHost = (raw) => {
+            const m = String(raw || '').match(/\bhost\s*=\s*"?([^";,\s]+)"?/i);
+            return m ? strip(m[1]) : '';
+        };
+        const fwd = strip(String(req?.headers?.['x-forwarded-host'] || req?.headers?.['x-original-host'] || req?.headers?.['x-host'] || '').split(',')[0])
+            || parseForwardedHost(req?.headers?.forwarded);
         const addr = String(req?.socket?.remoteAddress || req?.connection?.remoteAddress || '').trim();
         const isLoop = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
-        if (fwd && (isLoop || req?.headers?.['x-forwarded-proto']) && oHost === fwd)
+        const hasProxyHint = Boolean(req?.headers?.['x-forwarded-proto'] || req?.headers?.['cf-ray'] || req?.headers?.['x-real-ip'] || req?.headers?.['x-forwarded-for']);
+        if (fwd && (isLoop || hasProxyHint) && oHost === fwd)
             return true;
+        // Reverse proxy (Nginx/Cloudflare/tuunel) может переписывать Host без X-Forwarded-Host:
+        // если соединение локальное/через прокси и браузер подтвердил Sec-Fetch-Site: same-origin, пускаем.
+        const fetchSite = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
+        if ((isLoop || hasProxyHint) && fetchSite === 'same-origin')
+            return true;
+        const pubRaw = process.env.WORK_PUBLIC_ORIGIN || process.env.WORK_ORIGIN || globalThis.WORK?.DATA?.publicUrl || '';
+        if (pubRaw) {
+            try {
+                if (oHost === strip(new URL(String(pubRaw)).host))
+                    return true;
+            } catch { /* ignore */ }
+        }
         return false;
     }
     catch {
@@ -102,8 +121,10 @@ export function notifyUserOnline(session, userOverride = null) {
     const user = userOverride || session?.$user;
     if (!user)
         return;
+    const r = globalThis.R || Symbol.for('R');
+    if (user[r]?.cache)
+        delete user[r].cache.online;
     user.online = undefined;
-    user.reset?.();
     broadcastUserPath(user);
 }
 
@@ -181,7 +202,7 @@ export function onWebSocketConnect(ws, request) {
     const cookies = parseCookies(request);
     let session = $server.get_session(cookies.ssid);
     let wsid = $server.genGUID();
-    const sock = { ws, events: [], visibleTasks: new Set(), session };
+    const sock = { ws, events: new Set(), visibleTasks: new Set(), session };
     session.sockets[wsid] = sock;
     ws.send(JSON.stringify({ type: 'connect', wsid }));
     if (session.uid)

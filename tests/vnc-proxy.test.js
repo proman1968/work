@@ -143,11 +143,36 @@ it('F24: присутствие не рассылается анонимным �
     try {
         broadcastUserPath({ id: 'U9', short: '/ORG/Продажи' });
         assert.equal(sent.length, 1, 'получила только вошедшая с открытым сокетом: ' + JSON.stringify(sent));
-        assert.deepEqual(JSON.parse(sent[0]), { path: '/ORG/Продажи', initiator: 'U9' });
+        assert.deepEqual(JSON.parse(sent[0]), { path: '/ORG/Продажи', initiator: 'U9', online: false });
     }
     finally {
         $server.sessions = prevSessions;
     }
+});
+
+it('F24 + proxy: sameOrigin пускает за reverse-proxy (Forwarded / Sec-Fetch-Site: same-origin) и notifyUserOnline не делает user.reset()', async () => {
+    const { sameOrigin, notifyUserOnline } = await import('../sources/host/websocket.js');
+    assert.equal(sameOrigin({
+        headers: { origin: 'https://yuri.odant.org', host: 'localhost:8001', 'sec-fetch-site': 'same-origin' },
+        socket: { remoteAddress: '127.0.0.1' },
+    }), true, 'локальный reverse-proxy с sec-fetch-site: same-origin разрешён');
+    assert.equal(sameOrigin({
+        headers: { origin: 'https://yuri.odant.org', host: 'localhost:8001', forwarded: 'for=1.2.3.4;host=yuri.odant.org;proto=https' },
+        socket: { remoteAddress: '127.0.0.1' },
+    }), true, 'заголовок Forwarded: host=... разрешён');
+    assert.equal(sameOrigin({
+        headers: { origin: 'https://evil.example', host: 'localhost:8001', 'sec-fetch-site': 'cross-site' },
+        socket: { remoteAddress: '127.0.0.1' },
+    }), false, 'чужой сайт с cross-site всё равно отрезан');
+    assert.equal(sameOrigin({
+        headers: { origin: 'http://localhost:8001', host: '127.0.0.1:8001' },
+        socket: { remoteAddress: '127.0.0.1' },
+    }), true, 'localhost и 127.0.0.1 на одном порту совместимы');
+
+    let resetCalled = 0;
+    const fakeUser = { id: 'U_PRES', short: '/USERS/U_PRES', online: false, reset() { resetCalled++; } };
+    notifyUserOnline({ $user: fakeUser });
+    assert.equal(resetCalled, 0, 'notifyUserOnline не должен вызывать user.reset() и сбрасывать кэш дерева');
 });
 
 it('F24: сообщение WS сверх потолка обрывается сервером (1009), обычное — живёт', async () => {

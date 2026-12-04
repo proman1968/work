@@ -144,11 +144,18 @@ ODA({
     if (WORK?.uid && !WORK._userSettingsLoaded && typeof WORK.loadUserSettings === 'function') {
       await WORK.loadUserSettings().catch(() => {});
     }
+    const chatModels = typeof WORK?.fetch === 'function'
+      ? await WORK.fetch('/', 'agent_chat_models').catch(() => null)
+      : null;
+    const validPaths = Array.isArray(chatModels) ? new Set(chatModels.map(m => m?.path).filter(Boolean)) : null;
     let userModel = getUserPreferredModel();
-    if (userModel && typeof WORK?.get_item === 'function') {
-      const existing = await WORK.get_item(userModel).catch(() => null);
-      if (!existing || existing.type !== '$ai' || !isChatModel(existing)) {
-        userModel = '';
+    if (userModel) {
+      if (validPaths) {
+        if (!validPaths.has(userModel)) userModel = '';
+      } else if (typeof WORK?.get_item === 'function') {
+        const existing = await WORK.get_item(userModel).catch(() => null);
+        if (!existing || existing.type !== '$ai' || !isChatModel(existing))
+          userModel = '';
       }
     }
     if (userModel) {
@@ -160,20 +167,11 @@ ODA({
       let path = '';
       if (typeof WORK?.fetch === 'function') {
         const srvDefault = await WORK.fetch('/', 'agent_default_model', { nodePath: this.$item?.path || '/' }).catch(() => '');
-        if (typeof srvDefault === 'string' && srvDefault.startsWith('/')) {
-          const check = await WORK.get_item(srvDefault).catch(() => null);
-          if (check && isChatModel(check))
-            path = srvDefault;
-        }
+        if (typeof srvDefault === 'string' && srvDefault.startsWith('/'))
+          path = srvDefault;
       }
-      if (!path) {
-        const modelsPath = '/' + ['MODULES', 'Модели'].join('/');
-        const modelsRoot = await WORK.get_item(modelsPath).catch(() => null);
-        if (modelsRoot) {
-          const tree = await modelsRoot.info({ deep: 2 });
-          const leaf = await firstChatLeaf(tree);
-          path = leaf?.path || '';
-        }
+      if (!path && Array.isArray(chatModels) && chatModels.length) {
+        path = chatModels[0]?.path || '';
       }
       if (path) {
         this.model = path;
