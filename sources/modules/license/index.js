@@ -1250,7 +1250,9 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
  * парой licenseId + HWID/отпечатком узла или привязанным токеном владельца (owk1...).
  */
 export async function sendLoginCodeViaLicenseHub({
-    email,
+    email = '',
+    phone = '',
+    channel = '',
     code,
     hubUrl,
     systemDir,
@@ -1262,8 +1264,9 @@ export async function sendLoginCodeViaLicenseHub({
     const lic = loadLocalLicense(licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
     if (lic.unlicensed) {
         throw new Error(
-            'Локальная система не подключена к серверу поддержки: привяжите лицензию владельца '
-            + 'или настройте почтовый сервер в #system/mail.json'
+            phone
+                ? 'Локальная система не подключена к серверу поддержки: привяжите лицензию владельца или настройте SMS-шлюз в «Система → SMS / Контакты»'
+                : 'Локальная система не подключена к серверу поддержки: привяжите лицензию владельца или настройте почтовый сервер в #system/mail.json'
         );
     }
 
@@ -1280,7 +1283,9 @@ export async function sendLoginCodeViaLicenseHub({
             ? AbortSignal.timeout(15000)
             : undefined,
         body: JSON.stringify({
-            email,
+            ...(email ? { email } : {}),
+            ...(phone ? { phone } : {}),
+            ...(channel ? { channel } : {}),
             ...(code ? { code } : {}),
             licenseId: lic.licenseId,
             hwid: lic.hardware?.hwid || hw.hwid,

@@ -41,6 +41,7 @@ import {
     PUBLIC_OFERTA,
 } from './catalog.js';
 import { LicenseStore, resolvePersistentDataDir, isMaskedSecret } from './store.js';
+import { normalizePhone, sendHubOtpSms } from './sms.js';
 import { YooKassaService } from './yookassa.js';
 import { SupportBotsHub } from './bots.js';
 import { LicenseServerAiAgent } from './agent.js';
@@ -979,17 +980,24 @@ export function createLicenseServerApp(options = {}) {
                 return sendJson(res, 200, result);
             }
 
-            // 5.2 Отправка кода входа/регистрации на Email подключённого клиента,
-            // у которого на локальном WORK не настроен собственный почтовый сервер (SMTP).
+            // 5.2 Отправка кода входа/регистрации (Email или SMS/Flash-Call) подключённого клиента
             if (req.method === 'POST' && pathname === '/api/license/send-login-code') {
                 const body = await readJsonBody(req);
                 const cleanEmail = String(body.email || '').trim().toLowerCase();
-                if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
+                const normPhone = body.phone ? normalizePhone(body.phone) : '';
+                const wantPhone = Boolean(body.phone) || body.channel === 'sms' || body.channel === 'flashcall';
+
+                if (wantPhone) {
+                    if (!normPhone)
+                        return sendJson(res, 400, { error: 'Укажите корректный номер телефона' });
+                }
+                else if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
                     return sendJson(res, 400, { error: 'Укажите корректный email адрес' });
+                }
 
                 let code = String(body.code || '').trim();
-                if (code && !/^\d{6}$/.test(code))
-                    return sendJson(res, 400, { error: 'Код подтверждения должен состоять из 6 цифр' });
+                if (code && !/^\d{4,6}$/.test(code))
+                    return sendJson(res, 400, { error: 'Код подтверждения должен состоять из 4–6 цифр' });
 
                 const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim() || body.token || '';
                 const client = store.authorizeConnectedClient({
@@ -999,7 +1007,8 @@ export function createLicenseServerApp(options = {}) {
                     token: authToken,
                 });
 
-                if (!consumeClientLoginCodeLimit(`email:${cleanEmail}`, 5)
+                const rateKey = wantPhone ? `phone:${normPhone}` : `email:${cleanEmail}`;
+                if (!consumeClientLoginCodeLimit(rateKey, 5)
                     || !consumeClientLoginCodeLimit(`license:${client.licenseId}`, 60)) {
                     return sendJson(res, 429, { error: 'Слишком много запросов кода для этого адреса или клиента. Повторите позже.' });
                 }
@@ -1007,6 +1016,37 @@ export function createLicenseServerApp(options = {}) {
                 const generated = !code;
                 if (generated)
                     code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+
+                if (wantPhone) {
+                    const smsCfg = store.getSmsConfig();
+                    let deliveredCode = code;
+                    let usedMode = body.channel === 'flashcall' ? 'flashcall' : smsCfg.mode;
+                    if (!options.skipSmsSend) {
+                        const smsRes = await sendHubOtpSms({
+                            phone: normPhone,
+                            code,
+                            mode: usedMode,
+                            ip: req.socket?.remoteAddress || '',
+                            config: smsCfg,
+                        });
+                        if (smsRes?.code)
+                            deliveredCode = String(smsRes.code);
+                        if (smsRes?.mode)
+                            usedMode = smsRes.mode;
+                    }
+                    console.log('[work.odant.org] Login SMS/call code sent to', normPhone, 'for license', client.licenseId);
+                    return sendJson(res, 200, {
+                        ok: true,
+                        phone: normPhone,
+                        mode: usedMode,
+                        licenseId: client.licenseId,
+                        serverName: client.serverName,
+                        message: usedMode === 'flashcall'
+                            ? `На номер ${normPhone} поступает звонок-сброс — введите последние цифры входящего номера.`
+                            : `На номер ${normPhone} отправлено SMS с кодом подтверждения.`,
+                        ...((generated || deliveredCode !== code) ? { code: deliveredCode } : {}),
+                    });
+                }
 
                 if (!options.skipEmailSend)
                     await sendEmail({ to: cleanEmail, code, store, client });
@@ -1361,6 +1401,39 @@ export function createLicenseServerApp(options = {}) {
                     ok: true,
                     to: targetEmail,
                     message: `Тестовое письмо отправлено на ${targetEmail}`,
+                });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/admin/settings/sms') {
+                const body = await readJsonBody(req);
+                const tok = extractBearerToken(req, body, url);
+                if (!store.verifyAdminToken(tok))
+                    return sendJson(res, 401, { error: 'Требуется авторизация администратора (/admin)' });
+                const settings = store.updateSmsSettings(body);
+                return sendJson(res, 200, { ok: true, settings });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/admin/settings/sms/test') {
+                const body = await readJsonBody(req);
+                const tok = extractBearerToken(req, body, url);
+                if (!store.verifyAdminToken(tok))
+                    return sendJson(res, 401, { error: 'Требуется авторизация администратора (/admin)' });
+                const targetPhone = normalizePhone(body.phone || '');
+                if (!targetPhone)
+                    return sendJson(res, 400, { error: 'Укажите корректный номер телефона для проверки' });
+                const smsCfg = store.getSmsConfig();
+                if (!options.skipSmsSend) {
+                    await sendHubOtpSms({
+                        phone: targetPhone,
+                        code: '000000',
+                        ip: req.socket?.remoteAddress || '',
+                        config: smsCfg,
+                    });
+                }
+                return sendJson(res, 200, {
+                    ok: true,
+                    phone: targetPhone,
+                    message: `Тестовое SMS отправлено на ${targetPhone}`,
                 });
             }
 

@@ -834,6 +834,8 @@ ODA({
         this._watchPresence();
     },
     detached() {
+        clearInterval(this._runPollTimer);
+        this._runPollTimer = null;
         this._unwatchPresence();
         this._unbindTask();
         this._voice?.disable();
@@ -1270,25 +1272,37 @@ ODA({
         this._unbindTask();
         this.taskItem = task || null;
         this._hasActiveRun = false;
-        if (!task)
+        if (!task) {
+            clearInterval(this._runPollTimer);
+            this._runPollTimer = null;
             return;
+        }
+        globalThis.WORK?._subscribeWsPath?.(task.short || task.path);
         this._taskHandlers = {
-            'changed': () => this._reloadTask(),
+            'changed': () => { this._lastWsEvent = Date.now(); this._reloadTask(); },
             'task.delta': e => {
+                this._lastWsEvent = Date.now();
                 this._hasActiveRun = true;
                 this._onDelta(e.detail?.value);
             },
             'chat.start': () => {
+                this._lastWsEvent = Date.now();
                 this._hasActiveRun = true;
+                if (this.status !== 'running')
+                    this.status = 'running';
+                this._ensureRunPoll();
             },
             'task.state': e => {
+                this._lastWsEvent = Date.now();
                 const s = e.detail?.value?.status;
                 if (s) {
                     const prev = this.status;
                     this.status = s;
                     this._lastDelta = Date.now();
-                    if (s === 'running')
+                    if (s === 'running') {
                         this._hasActiveRun = true;
+                        this._ensureRunPoll();
+                    }
                     else if (s === 'waiting' && (this._hasActiveRun || prev === 'running') && this._isOnScreen()) {
                         this._hasActiveRun = false;
                         _playTaskCompletionClick?.();
@@ -1296,6 +1310,7 @@ ODA({
                 }
             },
             'chat.done': () => {
+                this._lastWsEvent = Date.now();
                 if (this._hasActiveRun && this._isOnScreen())
                     _playTaskCompletionClick?.();
                 this._hasActiveRun = false;
@@ -1305,10 +1320,34 @@ ODA({
         for (const [k, fn] of Object.entries(this._taskHandlers))
             task.listen?.(k, fn);
         this._reloadTask();
+        this._ensureRunPoll();
         this._notifyPresence();
     },
 
+    _ensureRunPoll() {
+        if (this._runPollTimer)
+            return;
+        this._runPollTimer = setInterval(() => {
+            if (!this.taskItem) {
+                clearInterval(this._runPollTimer);
+                this._runPollTimer = null;
+                return;
+            }
+            const active = this.status === 'running' || Boolean(this.optimistic) || this.starting;
+            if (!active) {
+                clearInterval(this._runPollTimer);
+                this._runPollTimer = null;
+                return;
+            }
+            const sinceWs = Date.now() - (this._lastWsEvent || 0);
+            if (sinceWs >= 1500)
+                this._reloadTask();
+        }, 1800);
+    },
+
     _unbindTask() {
+        clearInterval(this._runPollTimer);
+        this._runPollTimer = null;
         const t = this.taskItem;
         if (t && this._taskHandlers) {
             for (const [k, fn] of Object.entries(this._taskHandlers))
@@ -1359,8 +1398,11 @@ ODA({
                 do {
                     this._again = false;
                     try {
-                        const raw = await this.taskItem?.load();
+                        const stateRes = await this.taskItem?.fetch?.('state').catch(() => null);
+                        const isLiveObj = Boolean(stateRes && typeof stateRes === 'object' && 'body' in stateRes);
+                        const raw = isLiveObj ? stateRes.body : await this.taskItem?.load();
                         const data = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+                        const isRunning = isLiveObj ? Boolean(stateRes.running) : (data.status === 'running');
                         const done = new Set((data.items || []).filter(i => i.type === 'assistant' && (i.durationMs || i.stopped || i.interrupted)).map(i => i.id));
                         if (Object.keys(this.streams).some(id => done.has(id))) {
                             const s = {};
@@ -1371,10 +1413,20 @@ ODA({
                             this.streams = s;
                         }
                         this.data = data;
+                        const hasAssistant = (data.items || []).some(i => i.type === 'assistant');
                         if (this.items.length)
                             this.optimistic = null;
-                        // Пока новая задача только что создана (items ещё пуст и висит optimistic), сохраняем статус 'running' до старта цикла на сервере
-                        this.status = data.status || (this.optimistic ? 'running' : 'idle');
+                        // Пока задача активна на сервере или только что создана (нет ответа и < 15с), не сбрасываем в idle
+                        const recentStart = Boolean(data.created && (Date.now() - (+data.created || 0) < 15000) && !hasAssistant);
+                        this.status = isRunning
+                            ? (data.status === 'waiting' ? 'waiting' : 'running')
+                            : (data.status && data.status !== 'idle'
+                                ? data.status
+                                : ((this.optimistic || (recentStart && data.status !== 'error' && data.status !== 'stopped')) ? 'running' : (data.status || 'idle')));
+                        if (this.status === 'running') {
+                            this._hasActiveRun = true;
+                            this._ensureRunPoll();
+                        }
                         this._lastDelta = Date.now();
                         this._stick();
                         this._voice?.onData({ ...data, status: this.status });

@@ -72,6 +72,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         hubApp = createLicenseServerApp({
             dataDir: path.join(tmpDir, 'hub-data'),
             publicOrigin: 'http://127.0.0.1:0',
+            skipSmsSend: true,
             sendEmail: async (msg) => {
                 sentEmails.push(msg);
                 return { ok: true, messageId: `test-${sentEmails.length}` };
@@ -223,6 +224,18 @@ describe('ПАК WORK: спецификация, лицензирование, �
         });
         assert.equal(tokenRes.status, 200);
         assert.equal(sentEmails.at(-1).code, '444444');
+
+        // Релей 6-значного кода на номер телефона (SMS / Flash-Call)
+        hubApp.store.updateSmsSettings({ provider: 'smsru', mode: 'sms', apiKey: 'test-api-id' });
+        const smsRelayed = await sendLoginCodeViaLicenseHub({
+            phone: '+79991112233',
+            code: '777888',
+            channel: 'sms',
+            systemDir: clientDir,
+            licensePath: clientLicFile,
+        });
+        assert.equal(smsRelayed.ok, true);
+        assert.equal(smsRelayed.phone, '+79991112233');
 
         // Чужой HWID не может отправлять код от имени лицензии
         const badHwidRes = await fetch(`${hubUrl}/api/license/send-login-code`, {

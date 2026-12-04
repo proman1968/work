@@ -309,6 +309,16 @@ export function createDefaultPortalSettings() {
             fromEmail: process.env.SMTP_FROM || process.env.SMTP_USER || 'proman1968.perepelkin@yandex.ru',
             senderName: process.env.SMTP_SENDER_NAME || 'ODANT-WORK',
         },
+        sms: {
+            provider: process.env.SMS_PROVIDER || 'none',
+            mode: process.env.SMS_MODE || 'sms',
+            apiKey: process.env.SMS_API_KEY || '',
+            login: process.env.SMS_LOGIN || '',
+            password: process.env.SMS_PASSWORD || '',
+            sender: process.env.SMS_SENDER || '',
+            webhookUrl: process.env.SMS_WEBHOOK_URL || '',
+            webhookToken: process.env.SMS_WEBHOOK_TOKEN || '',
+        },
         yookassa: {
             shopId: process.env.YOOKASSA_SHOP_ID || '',
             secretKey: process.env.YOOKASSA_SECRET_KEY || '',
@@ -354,6 +364,7 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
         users: { ...(baseState.users || {}) },
         settings: {
             smtp: { ...defSettings.smtp, ...(baseSet.smtp || {}), ...(incSet.smtp || {}) },
+            sms: { ...defSettings.sms, ...(baseSet.sms || {}), ...(incSet.sms || {}) },
             yookassa: { ...defSettings.yookassa, ...(baseSet.yookassa || {}), ...(incSet.yookassa || {}) },
             bots: {
                 ...defSettings.bots,
@@ -913,6 +924,22 @@ export class LicenseStore {
         };
     }
 
+    getSmsConfig() {
+        const def = createDefaultPortalSettings().sms;
+        const s = this._ensureSettingsObject();
+        s.sms = { ...def, ...(s.sms || {}) };
+        return {
+            provider: String(s.sms.provider || 'none').toLowerCase(),
+            mode: String(s.sms.mode || 'sms').toLowerCase() === 'flashcall' ? 'flashcall' : 'sms',
+            apiKey: String(s.sms.apiKey || '').trim(),
+            login: String(s.sms.login || '').trim(),
+            password: String(s.sms.password || '').trim(),
+            sender: String(s.sms.sender || '').trim(),
+            webhookUrl: String(s.sms.webhookUrl || '').trim(),
+            webhookToken: String(s.sms.webhookToken || '').trim(),
+        };
+    }
+
     getLegalSettings() {
         return { ...this._ensureSettingsObject().legal };
     }
@@ -920,6 +947,10 @@ export class LicenseStore {
     getAdminSettingsSummary() {
         const s = this._ensureSettingsObject();
         const smtpConnected = Boolean(s.smtp.host && s.smtp.user && s.smtp.pass);
+        const smsCfg = this.getSmsConfig();
+        const smsConnected = (smsCfg.provider === 'smsru' && Boolean(smsCfg.apiKey))
+            || (smsCfg.provider === 'smsc' && Boolean(smsCfg.login && smsCfg.password))
+            || (smsCfg.provider === 'webhook' && Boolean(smsCfg.webhookUrl));
         const yookassaLive = Boolean(s.yookassa.shopId && s.yookassa.secretKey);
         return {
             smtp: {
@@ -932,6 +963,17 @@ export class LicenseStore {
                 senderName: s.smtp.senderName || 'ODANT-WORK',
                 connected: smtpConnected,
                 mailFile: this.mailFile,
+            },
+            sms: {
+                provider: smsCfg.provider,
+                mode: smsCfg.mode,
+                apiKey: maskSecret(smsCfg.apiKey),
+                login: smsCfg.login,
+                password: maskSecret(smsCfg.password),
+                sender: smsCfg.sender,
+                webhookUrl: smsCfg.webhookUrl,
+                webhookToken: maskSecret(smsCfg.webhookToken),
+                connected: smsConnected,
             },
             yookassa: {
                 shopId: s.yookassa.shopId || '',
@@ -971,6 +1013,30 @@ export class LicenseStore {
         if (patch.fromEmail !== undefined) s.fromEmail = String(patch.fromEmail || '').trim();
         if (patch.senderName !== undefined) s.senderName = String(patch.senderName || '').trim();
         this._writeMailFile();
+        this._save();
+        return this.getAdminSettingsSummary();
+    }
+
+    updateSmsSettings(patch = {}) {
+        const s = this._ensureSettingsObject();
+        s.sms ??= createDefaultPortalSettings().sms;
+        const sms = s.sms;
+        if (patch.provider !== undefined && ['none', 'smsru', 'smsc', 'webhook'].includes(String(patch.provider).toLowerCase()))
+            sms.provider = String(patch.provider).toLowerCase();
+        if (patch.mode !== undefined)
+            sms.mode = String(patch.mode).toLowerCase() === 'flashcall' ? 'flashcall' : 'sms';
+        if (patch.apiKey !== undefined && !isMaskedSecret(patch.apiKey))
+            sms.apiKey = String(patch.apiKey || '').trim();
+        if (patch.login !== undefined)
+            sms.login = String(patch.login || '').trim();
+        if (patch.password !== undefined && !isMaskedSecret(patch.password))
+            sms.password = String(patch.password || '').trim();
+        if (patch.sender !== undefined)
+            sms.sender = String(patch.sender || '').trim();
+        if (patch.webhookUrl !== undefined)
+            sms.webhookUrl = String(patch.webhookUrl || '').trim();
+        if (patch.webhookToken !== undefined && !isMaskedSecret(patch.webhookToken))
+            sms.webhookToken = String(patch.webhookToken || '').trim();
         this._save();
         return this.getAdminSettingsSummary();
     }

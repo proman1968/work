@@ -33,7 +33,9 @@ export const MEMBERS = Object.freeze({
     // вход и публичное
     user_register_start: L.PUBLIC, user_register_process: L.PUBLIC, user_register_finish: L.PUBLIC,
     user_login_start: L.PUBLIC, user_login_finish: L.PUBLIC, user_exit: L.PUBLIC,
-    get_public_vapid: L.PUBLIC,
+    user_login_appeal_challenge: L.PUBLIC, user_appeal_disabled: L.PUBLIC,
+    user_bind_phone_start: L.AUTH, user_bind_phone_finish: L.AUTH,
+    get_public_vapid: L.PUBLIC, support_contact_info: L.PUBLIC,
     // чтение
     info: L.READ, load: L.READ, download: L.READ, read_text: L.READ, get_imports: L.READ, office_load: L.READ,
     get_schema: L.READ, services_schema: L.READ, handlers: L.READ, manifest: L.READ,
@@ -95,6 +97,7 @@ export const MEMBERS = Object.freeze({
     save_secret: L.BOSS, clear_rag: L.BOSS, security_log: L.BOSS, agent_panel: L.BOSS,
     set_enabled: L.BOSS, export_archive: L.READ, import_archive: L.BOSS, delete_log_entry: L.WRITE,
     distro_info: L.READ, export_distro: L.READ, version_status: L.READ, version_update_restart: L.BOSS,
+    sms_settings_get: L.BOSS, sms_settings_save: L.BOSS, sms_settings_test: L.BOSS,
 });
 
 /** Никогда не вызываются снаружи, даже если объявлены в class.js. */

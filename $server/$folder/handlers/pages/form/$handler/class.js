@@ -1576,11 +1576,18 @@ ODA({is: 'work-form',
     get currentItem() {
         return this.activeItem || this.$item;
     },
+    _formViewsKey($item = this.currentItem, role = this.activeRole) {
+        return ($item?.short || $item?.path || '') + '::' + (role || '');
+    },
     get formViews() {
         const $item = this.currentItem;
         const role = this.activeRole;
         if (!$item)
             return [];
+        const key = this._formViewsKey($item, role);
+        const cached = this._formViewsCache?.get?.(key);
+        if (Array.isArray(cached))
+            return cached;
         return this.loadFormViews($item, role);
     },
     _myScope: null,
@@ -1591,49 +1598,84 @@ ODA({is: 'work-form',
         return Boolean(isUsr && item.id && globalThis.WORK?.uid && item.id !== globalThis.WORK.uid);
     },
     get visibleFormViews() {
-        const views = this.formViews;
-        if (!Array.isArray(views))
+        const cur = this.currentItem;
+        const raw = this.formViews;
+        const itemKey = cur?.short || cur?.path || '';
+        const views = Array.isArray(raw)
+            ? raw
+            : (this._lastFormViewsByItem?.get?.(itemKey) || []);
+        if (!Array.isArray(views) || !views.length)
             return [];
-        if (this._isForeignUserItem(this.currentItem)) {
-            return views.filter(v => v?.id === 'chat');
+        let filtered;
+        if (this._isForeignUserItem(cur)) {
+            filtered = views.filter(v => v?.id === 'chat');
         }
-        const hideSystemForUnassigned = Boolean(
-            this._myScope?.isUnassigned
-            && (this.currentItem?.DATA?.isUser || this.currentItem?.isUser)
-            && !this.currentItem?.DATA?.usersContainer
-        );
-        return views.filter(v => {
-            if (hideSystemForUnassigned && v?.id === 'system')
-                return false;
-            return !(v?.DATA?.hidden || v?.hidden) || v?.id === this.view?.id;
-        });
+        else {
+            const hideSystemForUnassigned = Boolean(
+                this._myScope?.isUnassigned
+                && (cur?.DATA?.isUser || cur?.isUser)
+                && !cur?.DATA?.usersContainer
+            );
+            const activeViewId = this.view?.id;
+            filtered = views.filter(v => {
+                if (hideSystemForUnassigned && v?.id === 'system')
+                    return false;
+                return !(v?.DATA?.hidden || v?.hidden) || v?.id === activeViewId;
+            });
+        }
+        // Сохраняем ссылку на тот же массив, если состав представлений не изменился — исключает мигание ~for
+        const prev = this._stableVisibleFormViews;
+        if (Array.isArray(prev) && prev.length === filtered.length && prev.every((v, i) => v === filtered[i] || (v?.id && v.id === filtered[i]?.id)))
+            return prev;
+        this._stableVisibleFormViews = filtered;
+        return filtered;
     },
     async loadFormViews($item, role) {
-        try {
-            const root = await $item.fetch('handlers', { path: '//form', ...(role ? { role } : {}) });
-            let views = (root?.items || []).filter(item => {
-                if (!item || item.type !== '$handler' || item.enabled === false || item.usable === false || item.allowUse === false)
-                    return false;
-                if ((item.layout || item.DATA?.layout) && Array.isArray(item.items)) {
-                    const hasChild = item.items.some(ch => ch && ch.type === '$handler' && ch.enabled !== false && ch.usable !== false && ch.allowUse !== false);
-                    if (!hasChild)
-                        return false;
-                }
-                return true;
-            });
-            views.sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
-            const ext = $item?.ext;
-            for (const v of views) {
-                v.$context = $item;
-                if (v.id === 'file' && ext && v.DATA) {
-                    v.DATA.icon = 'files-color:s-' + ext;
-                }
-            }
-            return views;
-        } catch (err) {
-            console.error(err);
+        if (!$item || typeof $item.fetch !== 'function')
             return [];
-        }
+        const cacheKey = this._formViewsKey($item, role);
+        const itemKey = $item?.short || $item?.path || '';
+        this._formViewsCache ??= new Map();
+        this._lastFormViewsByItem ??= new Map();
+        this._formViewsInflight ??= new Map();
+        if (this._formViewsCache.has(cacheKey))
+            return this._formViewsCache.get(cacheKey);
+        if (this._formViewsInflight.has(cacheKey))
+            return this._formViewsInflight.get(cacheKey);
+        const req = (async () => {
+            try {
+                const root = await $item.fetch('handlers', { path: '//form', ...(role ? { role } : {}) });
+                let views = (root?.items || []).filter(item => {
+                    if (!item || item.type !== '$handler' || item.enabled === false || item.usable === false || item.allowUse === false)
+                        return false;
+                    if ((item.layout || item.DATA?.layout) && Array.isArray(item.items)) {
+                        const hasChild = item.items.some(ch => ch && ch.type === '$handler' && ch.enabled !== false && ch.usable !== false && ch.allowUse !== false);
+                        if (!hasChild)
+                            return false;
+                    }
+                    return true;
+                });
+                views.sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
+                const ext = $item?.ext;
+                for (const v of views) {
+                    v.$context = $item;
+                    if (v.id === 'file' && ext && v.DATA) {
+                        v.DATA.icon = 'files-color:s-' + ext;
+                    }
+                }
+                this._formViewsCache.set(cacheKey, views);
+                if (itemKey)
+                    this._lastFormViewsByItem.set(itemKey, views);
+                return views;
+            } catch (err) {
+                console.error(err);
+                return [];
+            } finally {
+                this._formViewsInflight.delete(cacheKey);
+            }
+        })();
+        this._formViewsInflight.set(cacheKey, req);
+        return req;
     },
     async resolveView(name, targetItem = this.currentItem) {
         const $item = targetItem || this.currentItem;

@@ -257,6 +257,37 @@ export class $server extends $class {
     async get_public_vapid() {
         return getPublicVapid(vapidKeys);
     }
+    async support_contact_info() {
+        const { getPublicSupportContact } = await import('../host/sms.js');
+        return { contact: getPublicSupportContact() };
+    }
+    async sms_settings_get(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { getMaskedSmsSettings } = await import('../host/sms.js');
+        return getMaskedSmsSettings();
+    }
+    async sms_settings_save(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { writeSmsConfig } = await import('../host/sms.js');
+        const body = (params.post && typeof params.post === 'object') ? params.post : params;
+        return writeSmsConfig(body);
+    }
+    async sms_settings_test(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { sendViaSmsProvider, normalizePhone } = await import('../host/sms.js');
+        const body = (params.post && typeof params.post === 'object') ? params.post : params;
+        const phone = normalizePhone(body.phone || '');
+        if (!phone)
+            throw new Error('Укажите корректный номер телефона для проверки (например, +79991234567)');
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const res = await sendViaSmsProvider({
+            phone,
+            code,
+            message: `Тестовое сообщение ODANT-WORK (${code})`,
+            ip: params.request?.socket?.remoteAddress || '',
+        });
+        return { ok: true, phone, ...res };
+    }
     async store_push_subscription(params) {
         this._assertPushSubject(params);
         const endpoint = params.post?.endpoint;

@@ -523,6 +523,7 @@
 
     function renderPortalSettings(settings = {}) {
         const smtp = settings.smtp || {};
+        const sms = settings.sms || {};
         const yk = settings.yookassa || {};
         const bots = settings.bots || {};
         const legal = settings.legal || {};
@@ -544,6 +545,23 @@
         if ($('#admSmtpPass')) $('#admSmtpPass').value = smtp.pass || '';
         if ($('#admSmtpFrom')) $('#admSmtpFrom').value = smtp.fromEmail || smtp.user || '';
         if ($('#admSmtpSenderName')) $('#admSmtpSenderName').value = smtp.senderName || 'ODANT-WORK';
+
+        if ($('#navBadgeSms')) {
+            $('#navBadgeSms').textContent = sms.connected ? 'активен' : 'не задан';
+            $('#navBadgeSms').className = sms.connected ? 'tag ok' : 'tag';
+        }
+        if ($('#admSmsStatusTag')) {
+            $('#admSmsStatusTag').textContent = sms.connected ? `✓ Подключён (${sms.provider || ''})` : 'Не настроен';
+            $('#admSmsStatusTag').className = sms.connected ? 'tag ok' : 'tag';
+        }
+        if ($('#admSmsProvider')) $('#admSmsProvider').value = sms.provider || 'none';
+        if ($('#admSmsMode')) $('#admSmsMode').value = sms.mode || 'sms';
+        if ($('#admSmsApiKey')) $('#admSmsApiKey').value = sms.apiKey || '';
+        if ($('#admSmsLogin')) $('#admSmsLogin').value = sms.login || '';
+        if ($('#admSmsPassword')) $('#admSmsPassword').value = sms.password || '';
+        if ($('#admSmsSender')) $('#admSmsSender').value = sms.sender || '';
+        if ($('#admSmsWebhookUrl')) $('#admSmsWebhookUrl').value = sms.webhookUrl || '';
+        if ($('#admSmsWebhookToken')) $('#admSmsWebhookToken').value = sms.webhookToken || '';
 
         if ($('#admYookassaStatusTag')) {
             $('#admYookassaStatusTag').textContent = yk.live ? '✓ Боевой режим (API v3)' : 'Режим песочницы';
@@ -1633,6 +1651,39 @@
         }
     }
 
+    async function saveSmsSettings() {
+        try {
+            const res = await api('/api/admin/settings/sms', {
+                provider: $('#admSmsProvider')?.value || 'none',
+                mode: $('#admSmsMode')?.value || 'sms',
+                apiKey: $('#admSmsApiKey')?.value.trim() || '',
+                login: $('#admSmsLogin')?.value.trim() || '',
+                password: $('#admSmsPassword')?.value || '',
+                sender: $('#admSmsSender')?.value.trim() || '',
+                webhookUrl: $('#admSmsWebhookUrl')?.value.trim() || '',
+                webhookToken: $('#admSmsWebhookToken')?.value.trim() || '',
+            });
+            if (lastAdminData && res.settings) lastAdminData.settings = res.settings;
+            renderPortalSettings(res.settings || {});
+            showFeedback('admSmsFeedback', '✓ Настройки SMS сохранены');
+        }
+        catch (err) {
+            showFeedback('admSmsFeedback', err.message, true);
+        }
+    }
+
+    async function testSmsSettings() {
+        try {
+            await saveSmsSettings();
+            const phone = $('#admSmsTestPhone')?.value.trim() || '';
+            const res = await api('/api/admin/settings/sms/test', { phone });
+            showFeedback('admSmsFeedback', `✓ ${res.message || 'Тестовое SMS отправлено'}`);
+        }
+        catch (err) {
+            showFeedback('admSmsFeedback', err.message, true);
+        }
+    }
+
     async function saveYooKassaSettings() {
         try {
             const res = await api('/api/admin/settings/yookassa', {
@@ -1891,6 +1942,8 @@
                 case 'admin-recover-npx': recoverAdminFromNpx(); break;
                 case 'save-smtp-settings': saveSmtpSettings(); break;
                 case 'test-smtp-settings': testSmtpSettings(); break;
+                case 'save-sms-settings': saveSmsSettings(); break;
+                case 'test-sms-settings': testSmsSettings(); break;
                 case 'save-yookassa-settings': saveYooKassaSettings(); break;
                 case 'save-bots-settings': saveBotsSettings(); break;
                 case 'gen-admin-bot-code': genAdminBotCode(); break;

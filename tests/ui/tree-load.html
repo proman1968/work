@@ -980,6 +980,62 @@ await test('Проводник: порядок вкладок [контекст,
     finally {
         WORK.uid = prevFormUid;
     }
+
+    // 1. Отключённый аккаунт не запускает 5-секундный цикл автопопытки WORK.login() без force=true
+    const prevDisabled = WORK._accountDisabled;
+    const prevDisabledUid = WORK._disabledUid;
+    const prevLoginErr = WORK._loginError;
+    const prevCreds = WORK.credentials;
+    try {
+        const secure = ODA.LocalStorage.create('work-secure');
+        const curCreds = secure.getItem('credentials');
+        const curUid = curCreds?.uid || '';
+        if (curUid) {
+            WORK._accountDisabled = true;
+            WORK._disabledUid = curUid;
+            WORK._loginError = new Error('Учётная запись отключена администратором');
+            let rejected = false;
+            try { await WORK.login(false); } catch { rejected = true; }
+            assert(rejected, 'WORK.login(false) сразу отклоняется при _accountDisabled без повторного цикла');
+        }
+    }
+    finally {
+        WORK._accountDisabled = prevDisabled;
+        WORK._disabledUid = prevDisabledUid;
+        WORK._loginError = prevLoginErr;
+        WORK.credentials = prevCreds;
+    }
+
+    // 2. work-form visibleFormViews сохраняет стабильную ссылку на массив (нет мигания кнопок представлений)
+    const wfStable = document.createElement('work-form');
+    wfStable.activeItem = { id: 'stab_node', short: '/stab_node', DATA: {} };
+    let loadCalls = 0;
+    const origFetchViews = wfStable.activeItem;
+    origFetchViews.fetch = async (m) => {
+        if (m === 'handlers') {
+            loadCalls++;
+            return { items: [{ id: 'chat', type: '$handler', DATA: { order: 1 } }, { id: 'folder', type: '$handler', DATA: { order: 2 } }] };
+        }
+        return null;
+    };
+    await waitVerFor(() => Array.isArray(wfStable.visibleFormViews) && wfStable.visibleFormViews.length === 2, 'visibleFormViews загрузились');
+    const firstArr = wfStable.visibleFormViews;
+    const secondArr = wfStable.visibleFormViews;
+    assert(firstArr === secondArr, 'повторное чтение visibleFormViews возвращает тот же массив без пересборки DOM');
+    wfStable.remove();
+
+    // 3. item-consultant использует live state() вместо устаревшего load() и не сбрасывает running в idle
+    await import('/$server/$folder/lib/consultant/consultant.js');
+    const consLive = document.createElement('item-consultant');
+    const fakeTask = new EventTarget();
+    fakeTask.path = '/USERS/U_CONS/2026-12-04/1.U_CONS.task';
+    fakeTask.short = fakeTask.path;
+    fakeTask.fetch = async (m) => m === 'state' ? { running: true, body: { created: Date.now(), items: [{ id: 'u1', type: 'user', content: 'Вопрос' }] } } : null;
+    fakeTask.load = async () => ({ items: [] });
+    consLive._bindTask(fakeTask);
+    await waitVerFor(() => consLive.status === 'running' && consLive.items.length === 1, 'item-consultant получил live running состояние и items через state()');
+    consLive._unbindTask();
+    consLive.remove();
 });
 
 window.__done = true;

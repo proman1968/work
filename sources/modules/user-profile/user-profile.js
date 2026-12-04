@@ -1,4 +1,15 @@
 const emailRegex = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
+function normalizePhoneClient(raw = '') {
+    let s = String(raw || '').trim().replace(/[\s().-]+/g, '');
+    if (!s) return '';
+    if (s.startsWith('00')) s = '+' + s.slice(2);
+    if (!s.startsWith('+')) {
+        if (/^8\d{10}$/.test(s)) s = '+7' + s.slice(1);
+        else if (/^7\d{10}$/.test(s)) s = '+' + s;
+        else return '';
+    }
+    return /^\+[1-9]\d{6,14}$/.test(s) ? s : '';
+}
 ODA({ is: 'user-profile', imports: 'oda//otp.js',
     template:/* html */`
     <style>
@@ -10,13 +21,14 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             padding: max(8px, var(--safe-top, 0px)) max(12px, var(--safe-right, 0px)) max(16px, var(--safe-bottom, 0px)) max(12px, var(--safe-left, 0px));
             box-sizing: border-box;
         }
-        input {
+        input, textarea {
             border: 1px solid gray;
             padding: 8px;
             border-radius: 8px;
             font-size: large;
             width: 100%;
             box-sizing: border-box;
+            font-family: inherit;
         }
         button {
             min-height: 44px;
@@ -49,27 +61,131 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             border-radius: 8px;
             padding: 6px 8px;
         }
+        .mode-switch {
+            display: flex;
+            width: 100%;
+            gap: 6px;
+            background: rgba(100,116,139,0.12);
+            padding: 4px;
+            border-radius: 10px;
+            box-sizing: border-box;
+        }
+        .mode-switch button {
+            flex: 1 1 0;
+            min-height: 34px;
+            padding: 6px 10px;
+            font-size: 13px;
+            font-weight: 600;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: inherit;
+        }
+        .mode-switch button.active {
+            background: var(--content-background, #ffffff);
+            box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+        }
+        .disabled-box {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            width: 100%;
+            padding: 14px;
+            border-radius: 12px;
+            border: 1px solid rgba(239,68,68,0.35);
+            background: rgba(239,68,68,0.06);
+            box-sizing: border-box;
+            text-align: center;
+        }
+        .support-card {
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(255,255,255,0.7);
+            border: 1px solid rgba(148,163,184,0.35);
+            font-size: 13px;
+            line-height: 1.45;
+            text-align: left;
+        }
+        .phone-bind-row {
+            display: flex;
+            gap: 8px;
+            width: 100%;
+            align-items: center;
+        }
+        .phone-bind-row input {
+            flex: 1 1 auto;
+            font-size: medium;
+        }
+        .phone-bind-row button {
+            min-height: 38px;
+            padding: 6px 12px;
+            font-size: 13px;
+            white-space: nowrap;
+        }
     </style>
     <div no-flex vertical class="profile-wrap">
         <div ~if="pendingInvite?.valid" style="padding:10px 12px;border-radius:8px;border:1px solid #10b981;background:rgba(16,185,129,0.1);font-size:small;line-height:1.4;text-align:center;">
             <b>Приглашение:</b> {{pendingInvite.pointLabel}} → <b>{{pendingInvite.placeLabel}}</b>
         </div>
-        <div vertical style="gap: 16px; align-items: center;">
+        <div vertical style="gap: 14px; align-items: center;">
             <div class="photo" vertical style="padding: 16px; border-radius: 50%;">
                 <oda-icon :icon="photoIcon" round @tap="!isOtherUser && loadPhoto()" style="border-radius: 50%; fill: white; color: white;" icon-size="180"></oda-icon>
             </div>
-            <input id="name" :disabled="isOtherUser" placeholder="Имя" ::value="params.name" name="name">
-            <input id="surname" :disabled="isOtherUser" placeholder="Фамилия" ::value="params.surname" name="surname">
-            <input id="patronymic" :disabled="isOtherUser" placeholder="Отчество" ::value="params.patronymic" name="patronymic">
-            <input id="email" :disabled="isOtherUser || isLogin || showCode" placeholder="Email" ::value="params.email" type="email" name="email" :error="!correctEmail" :success="correctEmail">
+            <input id="name" :disabled="isOtherUser || state.name === 'disabled'" placeholder="Имя" ::value="params.name" name="name">
+            <input id="surname" :disabled="isOtherUser || state.name === 'disabled'" placeholder="Фамилия" ::value="params.surname" name="surname">
+            <input id="patronymic" :disabled="isOtherUser || state.name === 'disabled'" placeholder="Отчество" ::value="params.patronymic" name="patronymic">
+
+            <div ~if="!isOtherUser && !isLogin && !showCode && state.name !== 'disabled'" class="mode-switch">
+                <button type="button" :class="contactMode === 'email' ? 'active' : ''" @tap="contactMode = 'email'">Email</button>
+                <button type="button" :class="contactMode === 'phone' ? 'active' : ''" @tap="contactMode = 'phone'">Телефон</button>
+            </div>
+
+            <input ~if="contactMode === 'email' || isOtherUser || isLogin" id="email" :disabled="isOtherUser || isLogin || showCode || state.name === 'disabled'" placeholder="Email" ::value="params.email" type="email" name="email" :error="contactMode === 'email' && !correctEmail && !!params.email" :success="correctEmail">
+            <input ~if="!isOtherUser && !isLogin && contactMode === 'phone'" id="phone" :disabled="showCode || state.name === 'disabled'" placeholder="Телефон (+79991234567)" ::value="params.phone" type="tel" name="tel" :error="!!params.phone && !correctPhone" :success="correctPhone">
+
+            <div ~if="!isOtherUser && isLogin" vertical style="width:100%;gap:8px;">
+                <div class="phone-bind-row">
+                    <input id="profilePhone" :disabled="showBindPhoneCode" placeholder="Телефон (+79991234567)" ::value="bindPhoneInput" type="tel">
+                    <button type="button" class="info-invert" :disabled="!correctBindPhone || showBindPhoneCode" @tap.stop.prevent="bindPhoneStart">{{params.phone ? 'Сменить' : 'Привязать'}}</button>
+                </div>
+                <div ~if="params.phone" style="font-size:12px;color:#059669;">Подтверждённый телефон для входа: <b>{{params.phone}}</b></div>
+                <oda-otp-input ~if="showBindPhoneCode" center @complete="_onBindPhoneCode"></oda-otp-input>
+                <div ~if="bindPhoneText" style="font-size:12.5px;text-align:center;" :error="!!bindPhoneError">{{bindPhoneText}}</div>
+            </div>
+
             <oda-otp-input ~if="!isOtherUser && showCode" center @complete="_onCode"></oda-otp-input>
-            <button ~if="!isOtherUser && state.label && !showCode" center horizontal :disabled="!correctEmail" flex raised :class="state.class" @tap.stop.prevent="register_start" style="gap: 8px;align-items: center;">
+            <button ~if="!isOtherUser && state.label && !showCode && state.name !== 'disabled'" center horizontal :disabled="!correctContact" flex raised :class="state.class" @tap.stop.prevent="register_start" style="gap: 8px;align-items: center;">
                 <span>{{state.label}}</span>
                 <oda-icon ~if="state.icon" :icon="state.icon"></oda-icon>
             </button>
+
+            <div ~if="!isOtherUser && state.name === 'disabled'" class="disabled-box">
+                <div style="font-weight:700;color:#b91c1c;">Учётная запись отключена администратором</div>
+                <div style="font-size:13.5px;line-height:1.45;">Обратитесь к администратору или войдите с другой учётной записью.</div>
+                <div ~if="supportContact" class="support-card">
+                    <div ~if="supportContact.label"><b>Контакт:</b> {{supportContact.label}}</div>
+                    <div ~if="supportContact.email"><b>Email:</b> {{supportContact.email}}</div>
+                    <div ~if="supportContact.phone"><b>Телефон:</b> {{supportContact.phone}}</div>
+                    <div ~if="supportContact.note">{{supportContact.note}}</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+                    <button type="button" class="info-invert" @tap.stop.prevent="switchAccount">Войти с другим аккаунтом</button>
+                    <button type="button" @tap.stop.prevent="openAppealForm" ~if="!showAppeal && !appealSent">Написать администратору</button>
+                    <div ~if="showAppeal && !appealSent" style="display:flex;flex-direction:column;gap:8px;text-align:left;">
+                        <textarea rows="3" placeholder="Краткое сообщение администратору…" ::value="appealMessage" style="font-size:14px;"></textarea>
+                        <div style="display:flex;gap:8px;">
+                            <button type="button" class="success-invert" style="flex:1;" :disabled="appealBusy || !appealMessage?.trim()" @tap.stop.prevent="sendAppeal">{{appealBusy ? 'Отправка…' : 'Отправить'}}</button>
+                            <button type="button" @tap.stop.prevent="showAppeal = false">Отмена</button>
+                        </div>
+                    </div>
+                    <div ~if="appealSent" style="font-size:13px;color:#059669;font-weight:600;">{{appealStatusText}}</div>
+                    <div ~if="appealError" style="font-size:12.5px;color:#b91c1c;">{{appealError}}</div>
+                    <button type="button" style="min-height:34px;font-size:13px;background:transparent;border:1px solid rgba(100,116,139,0.4);" @tap.stop.prevent="check(true)">Проверить снова</button>
+                </div>
+            </div>
     </div>
-        <div flex style="text-align: center;" ~html="state.legend"></div>
-        <div flex style="text-align: center;" :error="!!error" @tap="fill_code">{{text}}</div>
+        <div ~if="state.name !== 'disabled'" flex style="text-align: center;" ~html="state.legend"></div>
+        <div ~if="state.name !== 'disabled'" flex style="text-align: center;" :error="!!error" @tap="fill_code">{{text}}</div>
     </div>
     `,
     $item: {
@@ -81,6 +197,18 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     error: null,
     text: '',
     isLoggingIn: false,
+    contactMode: 'email',
+    supportContact: null,
+    showAppeal: false,
+    appealMessage: '',
+    appealBusy: false,
+    appealSent: false,
+    appealStatusText: '',
+    appealError: '',
+    bindPhoneInput: '',
+    showBindPhoneCode: false,
+    bindPhoneText: '',
+    bindPhoneError: false,
     get isOtherUser() {
         return Boolean(this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
     },
@@ -101,11 +229,20 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
         const errMsg = String(this.error?.message || this.error || '');
         const isDisabledAccount = /отключена администратором|account_disabled/i.test(errMsg) || Boolean(WORK?._accountDisabled);
         const keyRejected = !isDisabledAccount && /user not registered|need publickey|login failed|challenge issued for another user/i.test(errMsg);
+        if (isDisabledAccount && !this.isLogin)
+            return {
+                name: 'disabled',
+                label: '',
+                legend: 'Учётная запись отключена администратором. Обратитесь к администратору или войдите с другой учётной записью.',
+                class: 'error-invert'
+            };
         if(!this.isRegistered || !this.hasKey || keyRejected)
             return {
                 name: 'unregistered',
                 label: 'Register KEY',
-                legend: 'Для входа в систему необходимо зарегистрировать ключ безопасности. <p>Ключ будет создан на Вашем устройстве, и привязан к адресу электронной почты.',
+                legend: this.contactMode === 'phone'
+                    ? 'Для входа в систему необходимо зарегистрировать ключ безопасности. <p>Ключ будет создан на Вашем устройстве и привязан к номеру телефона.'
+                    : 'Для входа в систему необходимо зарегистрировать ключ безопасности. <p>Ключ будет создан на Вашем устройстве, и привязан к адресу электронной почты.',
                 class: 'success-invert'
             }
         if(!this.isLogin) {
@@ -115,13 +252,6 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                     label: '',
                     legend: 'Выполняется вход в систему…',
                     class: 'info-invert'
-                }
-            if (isDisabledAccount)
-                return {
-                    name: 'need-login',
-                    label: 'Повторить вход',
-                    legend: 'Учётная запись отключена администратором. После повторного включения нажмите «Повторить вход».',
-                    class: 'error-invert'
                 }
             return {
                 name: 'need-login',
@@ -204,8 +334,8 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
         return !!WORK.uid && this.credentials?.uid === WORK.uid;
     },
     get isChanged() {
-        for(let key in this.params){
-            if(this.credentials?.[key] !== this.params[key])
+        for (const key of ['name', 'surname', 'patronymic', 'email', 'icon']) {
+            if ((this.credentials?.[key] || '') !== (this.params[key] || ''))
                 return true;
         }
         return false;
@@ -214,6 +344,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
     attached() {
         this._syncFromItem(this.$item);
         this._loadPendingInvite();
+        this._loadSupportContact();
         this._onAuthState = () => {
             if (this.isOtherUser)
                 return;
@@ -221,6 +352,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             if (WORK._loginError) {
                 this.error = WORK._loginError;
                 this.text = WORK._loginError?.message || String(WORK._loginError);
+                this._loadSupportContact();
             }
             else if (this.isLogin) {
                 this.error = null;
@@ -231,6 +363,16 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
         };
         WORK.authEvents?.addEventListener?.('auth', this._onAuthState);
         WORK.authEvents?.addEventListener?.('login-state', this._onAuthState);
+    },
+    async _loadSupportContact() {
+        if (this._supportContactLoaded)
+            return;
+        this._supportContactLoaded = true;
+        try {
+            const res = await WORK.fetch('/', 'support_contact_info', {});
+            this.supportContact = res?.contact || null;
+        }
+        catch { /* ignore */ }
     },
     detached() {
         if (this._onAuthState) {
@@ -250,6 +392,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
                 surname: d.surname || '',
                 patronymic: d.patronymic || '',
                 email: d.email || '',
+                phone: d.phone || '',
                 icon: item.icon || d.icon || '',
             };
             this.error = null;
@@ -258,6 +401,15 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             return;
         }
         this.credentials = this.workSecure.getItem('credentials');
+        if (this.credentials?.phone && !this.bindPhoneInput)
+            this.bindPhoneInput = this.credentials.phone;
+        if (WORK.USER?.DATA?.phone && !this.params.phone) {
+            this.params.phone = WORK.USER.DATA.phone;
+            if (!this.bindPhoneInput)
+                this.bindPhoneInput = WORK.USER.DATA.phone;
+        }
+        if (this.credentials && !this.credentials.email && this.credentials.phone)
+            this.contactMode = 'phone';
         this.isLoggingIn = Boolean(WORK._loginInProgress);
         if (WORK._loginError) {
             this.error = WORK._loginError;
@@ -278,8 +430,14 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             const info = await WORK.fetch('/', 'invite_info', {}, { token: tok });
             if (info?.valid) {
                 this.pendingInvite = info;
-                if (info.channel === 'email' && info.recipient && !this.params.email)
+                if (info.channel === 'email' && info.recipient && !this.params.email) {
+                    this.contactMode = 'email';
                     this.params.email = info.recipient;
+                }
+                else if (info.channel === 'phone' && info.recipient && !this.params.phone) {
+                    this.contactMode = 'phone';
+                    this.params.phone = info.recipient;
+                }
             }
         }
         catch { /* ignore */ }
@@ -302,18 +460,41 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
         if (trimmed.length > 254 || !trimmed.includes('@')) return false;
         return emailRegex.test(trimmed);
     },
+    get correctPhone() {
+        this.uid = undefined;
+        this.photoColor = undefined;
+        return Boolean(normalizePhoneClient(this.params.phone || ''));
+    },
+    get correctContact() {
+        return this.contactMode === 'phone' ? this.correctPhone : this.correctEmail;
+    },
+    get correctBindPhone() {
+        return Boolean(normalizePhoneClient(this.bindPhoneInput || ''));
+    },
     params: {
         name: '',
         surname: '',
         patronymic: '',
         email: '',
+        phone: '',
         icon: '',
         get label(){
-            return ((this.surname || '') + ' ' + (this.name || '') + ' ' + (this.patronymic || '')).trim() || this.email;
+            return ((this.surname || '') + ' ' + (this.name || '') + ' ' + (this.patronymic || '')).trim() || this.email || this.phone;
         }
     },
     get uid() {
-        return crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.params.email)).then(hashBuffer => {
+        if (this._resolvedRegUid)
+            return Promise.resolve(this._resolvedRegUid);
+        if (this.contactMode === 'phone') {
+            const norm = normalizePhoneClient(this.params.phone || '');
+            if (!norm)
+                return Promise.resolve('');
+            return crypto.subtle.digest('SHA-256', new TextEncoder().encode('tel:' + norm)).then(hashBuffer => {
+                const hashArray = Array.from(new Uint8Array(hashBuffer));
+                return hashArray.map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16).toUpperCase();
+            });
+        }
+        return crypto.subtle.digest('SHA-256', new TextEncoder().encode(this.params.email || '')).then(hashBuffer => {
             const hashArray = Array.from(new Uint8Array(hashBuffer));
             const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
             const userId = hashHex.slice(0, 16);
@@ -349,11 +530,22 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             case 'changed':
             case 'unregistered': {
                 this.error = null;
+                this._resolvedRegUid = '';
                 try {
                     const registrationId = globalThis.crypto?.randomUUID?.() || WORK.genGUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
-                    const regPayload = { ...this.params, registrationId, ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}) };
+                    const regPayload = {
+                        ...this.params,
+                        contactType: this.contactMode,
+                        ...(this.contactMode === 'phone' ? { phone: normalizePhoneClient(this.params.phone || ''), email: '' } : { phone: '' }),
+                        registrationId,
+                        ...(this.pendingInviteToken ? { inviteToken: this.pendingInviteToken } : {}),
+                    };
                     const res = await WORK.fetch("/", 'user_register_start', {}, regPayload);
                     this._registrationId = registrationId;
+                    if (res && typeof res === 'object' && res.uid) {
+                        this._resolvedRegUid = res.uid;
+                        this.params.uid = res.uid;
+                    }
                     if (res && typeof res === 'object' && res.autoCode) {
                         this.text = res.message || 'Идет процесс регистрации ключа безопасности...';
                         await this._onCode({ detail: { value: res.autoCode } });
@@ -378,6 +570,12 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
 
             // 1. Проверяем код и получаем challenge
             let options = await WORK.fetch("/", 'user_register_process', regQuery, this.params);
+            if (options?.uid)
+                this.params.uid = this._resolvedRegUid = options.uid;
+            if (options?.email && !this.params.email)
+                this.params.email = options.email;
+            if (options?.phone && !this.params.phone)
+                this.params.phone = options.phone;
 
             // 2. Создаем ключи
             const keyPair = await window.crypto.subtle.generateKey({
@@ -404,6 +602,7 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             };
             const resp = await WORK.fetch("/", 'user_register_finish', {}, finishPayload);
             this._registrationId = '';
+            this._resolvedRegUid = '';
             if (this.pendingInviteToken) {
                 try { sessionStorage.removeItem('work.pendingInviteToken'); } catch { /* ignore */ }
                 this.pendingInviteToken = '';
@@ -423,12 +622,127 @@ ODA({ is: 'user-profile', imports: 'oda//otp.js',
             this.workSecure.flush?.();
             await this.check(true);
             this.credentials = this.params;
+            if (this.params.phone)
+                this.bindPhoneInput = this.params.phone;
             this.isLogin = undefined;
         }
         catch (e) {
             if (/неверный проверочный код/i.test(e?.message || ''))
                 this.showCode = true;
             this.text = e.message;
+        }
+    },
+    async switchAccount() {
+        const msg = 'Текущие локальные данные и ключ входа на этом устройстве будут очищены для входа в другой аккаунт. Продолжить?';
+        try {
+            if (typeof WORK?.showConfirm === 'function')
+                await WORK.showConfirm(msg);
+            else if (!window.confirm(msg))
+                return;
+        }
+        catch {
+            return;
+        }
+        this.workSecure.setItem('credentials', null);
+        this.workSecure.setItem('KEY', null);
+        this.workSecure.flush?.();
+        WORK._accountDisabled = false;
+        WORK._disabledUid = '';
+        WORK._loginError = null;
+        WORK.uid = '';
+        WORK.USER = undefined;
+        this.credentials = null;
+        this.error = null;
+        this.text = '';
+        this.showCode = false;
+        this.showAppeal = false;
+        this.appealSent = false;
+        this.appealError = '';
+        this._resolvedRegUid = '';
+        this.params = { ...this.params, uid: undefined, email: '', phone: '', name: '', surname: '', patronymic: '', icon: '' };
+        this.isLogin = undefined;
+    },
+    openAppealForm() {
+        this.showAppeal = true;
+        this.appealError = '';
+    },
+    async sendAppeal() {
+        const msg = String(this.appealMessage || '').trim();
+        if (!msg || this.appealBusy)
+            return;
+        this.appealBusy = true;
+        this.appealError = '';
+        try {
+            const creds = this.workSecure.getItem('credentials');
+            const rawKey = this.workSecure.getItem('KEY');
+            const uid = creds?.uid;
+            if (!uid || !rawKey)
+                throw new Error('Локальный ключ подписи не найден');
+            const challengeId = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + Math.random().toString(36).slice(2));
+            const challenge = await WORK.fetch('/', 'user_login_appeal_challenge', { uid, challengeId });
+            const keyBytes = Uint8Array.from(atob(rawKey), c => c.charCodeAt(0));
+            const privateKey = await crypto.subtle.importKey('pkcs8', keyBytes, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, true, ['sign']);
+            const sigBuf = await crypto.subtle.sign({ name: 'RSASSA-PKCS1-v1_5' }, privateKey, new TextEncoder().encode(challenge));
+            const signature = WORK.arrayBufferToBase64(sigBuf);
+            const res = await WORK.fetch('/', 'user_appeal_disabled', {}, {
+                uid,
+                time: creds.time,
+                challengeId,
+                signature,
+                message: msg,
+            });
+            this.appealSent = true;
+            this.showAppeal = false;
+            this.appealStatusText = res?.message || 'Обращение отправлено администратору.';
+        }
+        catch (err) {
+            this.appealError = err?.message || String(err || 'Не удалось отправить обращение');
+        }
+        finally {
+            this.appealBusy = false;
+        }
+    },
+    async bindPhoneStart() {
+        const norm = normalizePhoneClient(this.bindPhoneInput || '');
+        if (!norm)
+            return;
+        this.bindPhoneError = false;
+        this.bindPhoneText = 'Отправка кода…';
+        try {
+            const res = await WORK.fetch('/', 'user_bind_phone_start', {}, { phone: norm });
+            this.showBindPhoneCode = true;
+            this.bindPhoneText = res?.message || 'Введите код подтверждения';
+        }
+        catch (err) {
+            this.bindPhoneError = true;
+            this.bindPhoneText = err?.message || String(err || 'Ошибка отправки кода');
+        }
+    },
+    async _onBindPhoneCode(e) {
+        try {
+            const code = await e.detail.value;
+            const res = await WORK.fetch('/', 'user_bind_phone_finish', {}, { code });
+            this.showBindPhoneCode = false;
+            this.bindPhoneError = false;
+            this.bindPhoneText = 'Телефон успешно подтверждён: ' + (res?.phone || this.bindPhoneInput);
+            if (res?.phone) {
+                this.params.phone = res.phone;
+                this.bindPhoneInput = res.phone;
+                const curCreds = this.workSecure.getItem('credentials');
+                if (curCreds) {
+                    curCreds.phone = res.phone;
+                    this.workSecure.setItem('credentials', curCreds);
+                    this.workSecure.flush?.();
+                }
+            }
+        }
+        catch (err) {
+            this.bindPhoneError = true;
+            this.bindPhoneText = err?.message || String(err || 'Неверный код');
+            if (/неверный проверочный код/i.test(this.bindPhoneText))
+                this.showBindPhoneCode = true;
+            else
+                this.showBindPhoneCode = false;
         }
     },
     async check(force = false) {

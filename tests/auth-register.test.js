@@ -343,4 +343,163 @@ describe('регистрация: устойчивость к смене cookie 
         const extra = await req(`/?user_login_start&uid=${uid}&challengeId=live-anon`, { cookie: await anonSession() });
         assert.equal(extra.status, 200, extra.text);
     });
+
+    it('регистрация по телефону (E.164), привязка телефона к email-профилю и вход по привязанному телефону', async () => {
+        const { normalizePhone, uidOfPhone, writeSmsConfig, getPublicSupportContact, sendViaSmsProvider } = await import('../sources/host/sms.js');
+        assert.equal(normalizePhone('8 (999) 123-45-67'), '+79991234567');
+        assert.equal(normalizePhone('+7 999 123-45-67'), '+79991234567');
+        assert.equal(normalizePhone('bad'), '');
+        const phoneUid = uidOfPhone('+79991234567');
+        assert.match(phoneUid, /^[0-9A-F]{16}$/);
+
+        // Локальный HTTP stub для SMS-webhook, чтобы проверить реальную доставку
+        const httpMod = await import('node:http');
+        const receivedWebhooks = [];
+        const smsStub = httpMod.createServer((req, res) => {
+            const chunks = [];
+            req.on('data', c => chunks.push(c));
+            req.on('end', () => {
+                receivedWebhooks.push(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end('{"ok":true}');
+            });
+        });
+        await new Promise(r => smsStub.listen(0, '127.0.0.1', r));
+        const smsPort = smsStub.address().port;
+
+        // Настройка SMS-шлюза и публичного контакта поддержки
+        const masked = writeSmsConfig({
+            provider: 'webhook',
+            mode: 'sms',
+            webhookUrl: `http://127.0.0.1:${smsPort}/send`,
+            webhookToken: 'secret_tok_123',
+            supportContact: { label: 'Поддержка', email: 'help@work.local', phone: '+79990001122' },
+        });
+        assert.equal(masked.connected, true);
+        assert.equal(getPublicSupportContact().email, 'help@work.local');
+
+        try {
+            // Проверка отправки через webhook-провайдер с mock fetch
+            let sentBody = null;
+            await sendViaSmsProvider({
+                phone: '89991234567',
+                code: '654321',
+                fetchImpl: async (_url, init) => {
+                    sentBody = JSON.parse(init.body);
+                    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+                },
+            });
+            assert.equal(sentBody.phone, '+79991234567');
+            assert.equal(sentBody.code, '654321');
+
+            // 1. Новая регистрация строго по телефону (код уходит на локальный SMS webhook)
+            const s1 = await req('/?user_register_start', { json: { contactType: 'phone', phone: '8 (999) 111-22-33' } });
+            assert.equal(s1.status, 200, s1.text);
+            const startJson = JSON.parse(s1.text);
+            assert.equal(startJson.uid, uidOfPhone('+79991112233'));
+            assert.equal(receivedWebhooks.at(-1)?.phone, '+79991112233');
+            const regSession = Object.values($server.sessions).find(s => s.registration?.phone === '+79991112233');
+            assert.ok(regSession, 'телефонная регистрация создана');
+            const s2 = await req(`/?user_register_process&code=${regSession.registration.code}`, { cookie: regSession.ssid, json: {} });
+            assert.equal(s2.status, 200, s2.text);
+            const proc = JSON.parse(s2.text);
+            const kp = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+            const publicKey = kp.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+            const signature = crypto.sign('sha256', Buffer.from(proc.challenge), kp.privateKey).toString('base64');
+            const s3 = await req('/?user_register_finish', {
+                cookie: regSession.ssid,
+                json: { credentials: { uid: proc.uid, publicKey, time: '1', name: 'Телефон Пользователь' }, signature },
+            });
+            assert.equal(s3.status, 200, s3.text);
+
+            // 2. Email-пользователь привязывает телефон в своём профиле, а затем входит по нему с другого устройства
+            const emailReg = await register('bindphone@work.test');
+            const emailSsid = emailReg.res.ssid || Object.entries($server.sessions).find(([, s]) => s.uid === emailReg.uid)?.[0];
+            const b1 = await req('/?user_bind_phone_start', { cookie: emailSsid, json: { phone: '+79995556677' } });
+            assert.equal(b1.status, 200, b1.text);
+            const bindCode = receivedWebhooks.at(-1)?.code;
+            assert.match(bindCode, /^\d{6}$/);
+            const badBind = await req('/?user_bind_phone_finish', { cookie: emailSsid, json: { code: '000000' } });
+            assert.equal(badBind.status, 400);
+            const goodBind = await req('/?user_bind_phone_finish', { cookie: emailSsid, json: { code: bindCode } });
+            assert.equal(goodBind.status, 200, goodBind.text);
+
+            // Вход с нового устройства по привязанному телефону резолвит uid от email-профиля
+            const phoneAliasStart = await req('/?user_register_start', { json: { contactType: 'phone', phone: '+79995556677' } });
+            assert.equal(phoneAliasStart.status, 200, phoneAliasStart.text);
+            assert.equal(JSON.parse(phoneAliasStart.text).uid, emailReg.uid);
+
+            // 3. Отключённый пользователь не получает код регистрации/входа и может отправить подписанное обращение BOSS
+            const targetNode = await WORK.get_item('/USERS/' + startJson.uid);
+            await targetNode.set_enabled({ enabled: false });
+            const blockedStart = await req('/?user_register_start', { json: { contactType: 'phone', phone: '+79991112233' } });
+            assert.equal(blockedStart.status, 400);
+            assert.match(blockedStart.text, /отключена администратором/);
+
+            const appealCh = await req(`/?user_login_appeal_challenge&uid=${startJson.uid}&challengeId=app1`);
+            assert.equal(appealCh.status, 200, appealCh.text);
+            const appealChallenge = appealCh.text.trim();
+            const appealSig = crypto.sign('sha256', Buffer.from(appealChallenge), kp.privateKey).toString('base64');
+            const appealRes = await req('/?user_appeal_disabled', {
+                json: { uid: startJson.uid, time: '1', challengeId: 'app1', signature: appealSig, message: 'Прошу разблокировать доступ' },
+            });
+            assert.equal(appealRes.status, 200, appealRes.text);
+            // Повторное обращение в пределах часа блокируется
+            const appealCh2 = await req(`/?user_login_appeal_challenge&uid=${startJson.uid}&challengeId=app2`);
+            const appealSig2 = crypto.sign('sha256', Buffer.from(appealCh2.text.trim()), kp.privateKey).toString('base64');
+            const appealRes2 = await req('/?user_appeal_disabled', {
+                json: { uid: startJson.uid, time: '1', challengeId: 'app2', signature: appealSig2, message: 'Ещё раз' },
+            });
+            assert.equal(appealRes2.status, 400);
+            assert.match(appealRes2.text, /через час/);
+
+            await targetNode.set_enabled({ enabled: true });
+        }
+        finally {
+            await new Promise(r => smsStub.close(r));
+        }
+    });
+
+    it('приглашение в $structure по телефону/email: поиск существующего пользователя и назначение сразу', async () => {
+        const regBoss = await register('invite-boss@work.test');
+        const bossUid = regBoss.uid;
+        // Назначаем bossUid в BOSS корня
+        await WORK.init;
+        const secData = JSON.parse(JSON.stringify(WORK.DATA || {}));
+        secData['#security'] ??= {};
+        secData['#security'].BOSS = [bossUid];
+        await WORK.save({ post: WORK.constructor.toScript(secData), session: { $user: WORK } });
+        WORK.reset();
+
+        const regExisting = await register('existing-member@work.test', { name: 'Иван Петров' });
+        const bossCookie = regBoss.res.ssid || Object.entries($server.sessions).find(([, s]) => s.uid === bossUid)?.[0];
+
+        // 1. Поиск существующего пользователя по email
+        const look = await req('/?invite_lookup_user', { cookie: bossCookie, json: { email: 'existing-member@work.test' } });
+        assert.equal(look.status, 200, look.text);
+        const lookData = JSON.parse(look.text);
+        assert.equal(lookData.exists, true);
+        assert.equal(lookData.uid, regExisting.uid);
+
+        // 2. Создание приглашения по каналу phone
+        const invPhone = await req('/?invite_create', {
+            cookie: bossCookie,
+            json: { trail: 'BOSS', channel: 'phone', recipient: '8 (999) 777-88-99', origin: 'https://work.test' },
+        });
+        assert.equal(invPhone.status, 200, invPhone.text);
+        const invData = JSON.parse(invPhone.text);
+        assert.equal(invData.invite.channel, 'phone');
+        assert.equal(invData.invite.recipient, '+79997778899');
+        assert.ok(invData.url.includes('?invite='));
+
+        // 3. Прямое назначение существующего пользователя на рабочее место BOSS
+        const assign = await req('/?invite_assign_existing', {
+            cookie: bossCookie,
+            json: { uid: regExisting.uid, trail: 'BOSS' },
+        });
+        assert.equal(assign.status, 200, assign.text);
+        const assignData = JSON.parse(assign.text);
+        assert.equal(assignData.ok, true);
+        assert.equal(assignData.uid, regExisting.uid);
+    });
 });

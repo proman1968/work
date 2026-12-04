@@ -143,6 +143,10 @@ export function renderAdminPage({ publicKey = '', assetVersion = '' } = {}) {
                         <span>Почта SMTP</span>
                         <span class="tag ok" id="navBadgeSmtp" style="padding:2px 8px;font-size:11px">активна</span>
                     </button>
+                    <button type="button" class="sec-nav-item" data-adm-tab="sms" id="navAdmSms">
+                        <span>SMS / Flash-Call</span>
+                        <span class="tag" id="navBadgeSms" style="padding:2px 8px;font-size:11px">не задан</span>
+                    </button>
                     <button type="button" class="sec-nav-item" data-adm-tab="yookassa" id="navAdmYookassa">Платёжный шлюз ЮKassa</button>
                     <button type="button" class="sec-nav-item" data-adm-tab="bots" id="navAdmBots">Боты</button>
                     <button type="button" class="sec-nav-item" data-adm-tab="legal" id="navAdmLegal">Реквизиты оферты</button>
@@ -309,6 +313,64 @@ export function renderAdminPage({ publicKey = '', assetVersion = '' } = {}) {
                                 <button type="button" class="btn btn-primary" data-action="save-smtp-settings">Сохранить настройки SMTP</button>
                                 <button type="button" class="btn btn-ghost" data-action="test-smtp-settings">Отправить тестовое письмо</button>
                                 <span class="small" id="admSmtpFeedback"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 5.1. SMS / FLASH-CALL ШЛЮЗ -->
+                    <div data-adm-sec="sms" style="display:none">
+                        <div class="sec-bar" style="margin-bottom:12px">
+                            <h2 class="sec-title">SMS / Flash-Call шлюз (релей кодов входа по телефону)</h2>
+                            <span class="tag" id="admSmsStatusTag">Не настроен</span>
+                        </div>
+                        <div class="sec-box">
+                            <div class="adm-form-grid">
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsProvider">Провайдер</label>
+                                    <select id="admSmsProvider">
+                                        <option value="none">Отключён</option>
+                                        <option value="smsru">SMS.ru</option>
+                                        <option value="smsc">SMSC.ru</option>
+                                        <option value="webhook">HTTP Webhook</option>
+                                    </select>
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsMode">Режим</label>
+                                    <select id="admSmsMode">
+                                        <option value="sms">SMS</option>
+                                        <option value="flashcall">Flash-Call (звонок-сброс)</option>
+                                    </select>
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsApiKey">API Key (SMS.ru)</label>
+                                    <input type="text" id="admSmsApiKey" placeholder="api_id">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsLogin">Логин (SMSC.ru)</label>
+                                    <input type="text" id="admSmsLogin" placeholder="login">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsPassword">Пароль (SMSC.ru)</label>
+                                    <input type="text" id="admSmsPassword" placeholder="пароль">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsSender">Sender ID (необязательно)</label>
+                                    <input type="text" id="admSmsSender" placeholder="ODANT-WORK">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsWebhookUrl">Webhook URL</label>
+                                    <input type="url" id="admSmsWebhookUrl" placeholder="https://...">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSmsWebhookToken">Webhook Bearer Token</label>
+                                    <input type="text" id="admSmsWebhookToken" placeholder="token">
+                                </div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:10px;margin-top:18px;flex-wrap:wrap">
+                                <button type="button" class="btn btn-primary" data-action="save-sms-settings">Сохранить настройки SMS</button>
+                                <input type="tel" id="admSmsTestPhone" placeholder="+79991234567" style="width:180px">
+                                <button type="button" class="btn btn-ghost" data-action="test-sms-settings">Отправить тест SMS</button>
+                                <span class="small" id="admSmsFeedback"></span>
                             </div>
                         </div>
                     </div>

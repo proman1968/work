@@ -7,8 +7,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { getMailer } from '../../host/mail.js';
 import { LOCAL_ORIGIN } from '../../host/config.js';
+import { normalizePhone, hasLocalSmsGateway, sendViaSmsProvider } from '../../host/sms.js';
 import { buildPointChain, readPointConfig, getAdapter } from '../../modules/notify/index.js';
 import { audit } from './audit.js';
+
+const sysSession = () => ({ $user: globalThis.WORK });
 
 let customInvitesFile = '';
 
@@ -60,7 +63,7 @@ export function findRoleByTrail(roles, trail = '') {
 
 function normalizeChannel(ch = 'link') {
     const v = String(ch || 'link').trim().toLowerCase();
-    return ['link', 'email', 'telegram', 'max'].includes(v) ? v : 'link';
+    return ['link', 'email', 'phone', 'telegram', 'max'].includes(v) ? v : 'link';
 }
 
 function computeStatus(inv, now = Date.now()) {
@@ -189,7 +192,7 @@ export async function consumeInvite({ token = '', uid = '', resolver = null, soc
         throw new Error(`Точка приглашения ${inv.pointPath} не найдена`);
 
     await item.init;
-    const data = structuredClone(item.DATA || {});
+    const data = JSON.parse(JSON.stringify(item.DATA || {}));
     data['#security'] ??= {};
 
     if (inv.trail === 'BOSS') {
@@ -209,7 +212,7 @@ export async function consumeInvite({ token = '', uid = '', resolver = null, soc
 
     await item.save({
         post: item.constructor.toScript(data),
-        session: { $user: globalThis.WORK },
+        session: sysSession(),
         sockets,
     });
     item.reset?.();
@@ -282,7 +285,7 @@ export const INVITE_METHODS = Object.freeze({
         level: 'read',
         fn: async function (params = {}) {
             await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
-            return listPointInvites(this.path);
+            return listPointInvites(this.path || '/');
         },
     },
 
@@ -292,7 +295,7 @@ export const INVITE_METHODS = Object.freeze({
             await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
             const token = params.post?.token ?? params.token ?? '';
             const id = params.post?.id ?? params.id ?? '';
-            const rev = revokeInvite({ pointPath: this.path, token, id });
+            const rev = revokeInvite({ pointPath: this.path || '/', token, id });
             audit('invite_revoke', { pointPath: this.path, id: rev.id, params });
             return { ok: true, invite: rev };
         },
@@ -305,7 +308,13 @@ export const INVITE_METHODS = Object.freeze({
             const post = (params.post && typeof params.post === 'object') ? params.post : params;
             const trail = String(post.trail || '').trim();
             const channel = normalizeChannel(post.channel || 'link');
-            const recipient = String(post.recipient || '').trim();
+            let recipient = String(post.recipient || '').trim();
+            if (channel === 'phone') {
+                const norm = normalizePhone(recipient);
+                if (!norm)
+                    throw new Error('Укажите корректный номер телефона (например, +79991234567)');
+                recipient = norm;
+            }
             const note = String(post.note || '').trim();
             const ttlHours = Number(post.ttlHours) || 168;
 
@@ -323,8 +332,8 @@ export const INVITE_METHODS = Object.freeze({
             }
 
             const inv = createInvite({
-                pointPath: this.path,
-                pointLabel: this.label || this.DATA?.label || this.id || this.path,
+                pointPath: this.path || '/',
+                pointLabel: this.label || this.DATA?.label || this.id || this.path || 'WORK',
                 trail,
                 placeLabel,
                 channel,
@@ -373,6 +382,26 @@ export const INVITE_METHODS = Object.freeze({
                     warning = 'SMTP-сервер не настроен — скопируйте ссылку вручную и отправьте получателю.';
                 }
             }
+            else if (channel === 'phone' && recipient) {
+                if (hasLocalSmsGateway()) {
+                    try {
+                        await sendViaSmsProvider({
+                            phone: recipient,
+                            message: text,
+                            mode: 'sms',
+                            ip: params.request?.socket?.remoteAddress || '',
+                        });
+                        sent = true;
+                        sentVia = 'phone';
+                    }
+                    catch (err) {
+                        warning = `Не удалось отправить SMS (${err?.message || err}) — скопируйте ссылку и отправьте получателю вручную.`;
+                    }
+                }
+                else {
+                    warning = 'Локальный SMS-шлюз не настроен — скопируйте ссылку и отправьте получателю вручную.';
+                }
+            }
             else if ((channel === 'telegram' || channel === 'max') && recipient) {
                 const bot = await resolveChannelBotForPoint(this, channel);
                 const looksLikeId = /^-?\d{4,}$/.test(recipient) || (channel === 'max' && /^[a-z0-9_-]{4,}$/i.test(recipient) && !recipient.startsWith('@'));
@@ -409,6 +438,118 @@ export const INVITE_METHODS = Object.freeze({
                 sent,
                 sentVia,
                 warning,
+            };
+        },
+    },
+
+    invite_lookup_user: {
+        level: 'read',
+        fn: async function (params = {}) {
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+            const post = (params.post && typeof params.post === 'object') ? params.post : params;
+            const rawEmail = String(post.email || params.email || '').trim().toLowerCase();
+            const rawPhone = String(post.phone || params.phone || '').trim();
+            const normPhone = rawPhone ? normalizePhone(rawPhone) : '';
+            const usersRoot = await globalThis.WORK?.$users;
+            if (!usersRoot)
+                return { exists: false };
+            const list = await usersRoot.items;
+            let matched = null;
+            if (rawEmail && rawEmail.includes('@')) {
+                const targetUid = crypto.createHash('sha256').update(rawEmail, 'utf8').digest('hex').slice(0, 16).toUpperCase();
+                for (const u of (Array.isArray(list) ? list : [])) {
+                    if (!u)
+                        continue;
+                    await u.init?.catch?.(() => {});
+                    const uEmail = String(u.DATA?.email || '').trim().toLowerCase();
+                    if (u.id === targetUid || (uEmail && uEmail === rawEmail)) {
+                        matched = u;
+                        break;
+                    }
+                }
+            }
+            if (!matched && normPhone) {
+                for (const u of (Array.isArray(list) ? list : [])) {
+                    if (!u)
+                        continue;
+                    await u.init?.catch?.(() => {});
+                    const uPhone = normalizePhone(u.DATA?.phone || '');
+                    if (uPhone && uPhone === normPhone) {
+                        matched = u;
+                        break;
+                    }
+                }
+            }
+            if (!matched)
+                return { exists: false };
+            const enabled = typeof matched._ownUserEnabledSync === 'function' ? matched._ownUserEnabledSync() : (matched.DATA?.enabled !== false);
+            return {
+                exists: true,
+                uid: matched.id,
+                label: matched.DATA?.label || matched.label || matched.DATA?.email || matched.DATA?.phone || matched.id,
+                email: matched.DATA?.email || '',
+                phone: matched.DATA?.phone || '',
+                enabled,
+            };
+        },
+    },
+
+    invite_assign_existing: {
+        level: 'write',
+        fn: async function (params = {}) {
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+            const post = (params.post && typeof params.post === 'object') ? params.post : params;
+            const cleanUid = String(post.uid || params.uid || '').trim().toUpperCase();
+            const trail = String(post.trail || params.trail || '').trim();
+            if (!cleanUid)
+                throw new Error('Не указан пользователь (uid)');
+            if (!trail)
+                throw new Error('Не выбрано рабочее место');
+
+            const usersRoot = await globalThis.WORK?.$users;
+            const userNode = usersRoot ? await usersRoot.get_item('//' + cleanUid).catch(() => null) : null;
+            if (!userNode)
+                throw new Error('Пользователь не найден на сервере');
+            await userNode.init?.catch?.(() => {});
+            if (typeof userNode._ownUserEnabledSync === 'function' && !userNode._ownUserEnabledSync())
+                throw new Error('Учётная запись пользователя отключена администратором');
+
+            await this.init;
+            const data = JSON.parse(JSON.stringify(this.DATA || {}));
+            data['#security'] ??= {};
+            let placeLabel = '';
+            if (trail === 'BOSS') {
+                placeLabel = 'Руководитель (BOSS)';
+                data['#security'].BOSS ??= [];
+                if (!data['#security'].BOSS.includes(cleanUid))
+                    data['#security'].BOSS.push(cleanUid);
+            }
+            else {
+                data['#security'].ROLES ??= [];
+                const roleNode = findRoleByTrail(data['#security'].ROLES, trail);
+                if (!roleNode)
+                    throw new Error(`Рабочее место «${trail}» не найдено`);
+                placeLabel = roleNode.label || roleNode.id;
+                roleNode.USERS ??= [];
+                if (!roleNode.USERS.includes(cleanUid))
+                    roleNode.USERS.push(cleanUid);
+            }
+
+            await this.save({
+                post: this.constructor.toScript(data),
+                session: sysSession(),
+                sockets: params.sockets,
+            });
+            this.reset?.();
+            this.fire?.('changed', { value: null });
+            audit('invite_assign_existing', { pointPath: this.path || '/', uid: cleanUid, trail, params });
+            return {
+                ok: true,
+                uid: cleanUid,
+                pointPath: this.path || '/',
+                pointLabel: this.label || this.DATA?.label || this.id || this.path || 'WORK',
+                trail,
+                placeLabel,
             };
         },
     },

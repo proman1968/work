@@ -8,6 +8,7 @@
 # 2. Секреты, системные ключи, лицензии и локальные настройки узла
 # (эталонные файлы #system/certs/*, #system/sandbox.json, #system/package-manifest.json и *.example сохраняются в пакете)
 /#system/mail.json
+/#system/sms.json
 /#system/server.json
 /#system/vapid_keys.json
 /#system/node-key.json

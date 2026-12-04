@@ -279,6 +279,7 @@ WORK.__bind = function (data, path = '') {
             let item = CORE.$item.ITEMS[key];
             if (!item) {
                 item = CORE.$item.ITEMS[key] = Reactor.activate(new (CORE[data.type] || CORE.$class)(data));
+                WORK._subscribeWsPath?.(item.short || key);
             } else {
                 Object.assign(item.DATA ??= {}, data);
                 delete item.body;
@@ -445,6 +446,13 @@ WORK.login = async function(force = false){
         let secure = ODA.LocalStorage.create('work-secure');
         let nextCreds = secure.getItem('credentials');
         let nextUid = nextCreds?.uid || '';
+        if (!force && WORK._accountDisabled && WORK._disabledUid && WORK._disabledUid === nextUid) {
+            return Promise.reject(WORK._loginError || new Error('Учётная запись отключена администратором'));
+        }
+        if (force || (WORK._disabledUid && WORK._disabledUid !== nextUid)) {
+            WORK._accountDisabled = false;
+            WORK._disabledUid = '';
+        }
         if (!force && window.top && window.top !== window) {
             try {
                 if (window.top.WORK?._loginPromise && window.top.WORK?._loginTargetUid === nextUid) {
@@ -498,6 +506,7 @@ WORK.login = async function(force = false){
                     const authChanged = !WORK._authNotifiedOnce || prevUid !== uid;
                     WORK.uid = uid;
                     WORK._accountDisabled = false;
+                    WORK._disabledUid = '';
                     WORK._loginError = null;
                     WORK._anonExitSynced = false;
                     if (authChanged || !WORK.USER)
@@ -544,6 +553,7 @@ WORK.login = async function(force = false){
                 const errText = String(err?.message || err || '');
                 if (/отключена администратором|account_disabled/i.test(errText)) {
                     WORK._accountDisabled = true;
+                    WORK._disabledUid = nextUid;
                     WORK.uid = '';
                     WORK.USER = undefined;
                     WORK._loginError = new Error('Учётная запись отключена администратором');
@@ -780,6 +790,23 @@ WORK.arrayBufferToBase64 = function(buffer) {
 
 
 
+WORK._pendingWsPaths = new Set();
+WORK._subscribeWsPath = function (p) {
+    if (!p || typeof p !== 'string' || WORK._ws?.readyState !== 1)
+        return;
+    WORK._pendingWsPaths.add(p);
+    if (WORK._subWsTimer)
+        return;
+    WORK._subWsTimer = setTimeout(() => {
+        WORK._subWsTimer = null;
+        const list = [...WORK._pendingWsPaths];
+        WORK._pendingWsPaths.clear();
+        if (list.length && WORK._ws?.readyState === 1) {
+            try { WORK._ws.send(JSON.stringify(list)); } catch { /* ignore */ }
+        }
+    }, 30);
+};
+
 class WebSocketEvents {
     id = '';
     constructor() {
@@ -787,7 +814,7 @@ class WebSocketEvents {
             let ws = window.location.protocol === 'http:'?'ws://':'wss://'
             this.socket = new WebSocket(ws + window.location.host + '/ws');
             this.socket.onopen = this.onopen.bind(this.socket);
-            this.socket.onclose = this.onclose;
+            this.socket.onclose = this.onclose.bind(this.socket);
             this.socket.onerror = this.onerror.bind(this.socket);
             this.socket.onmessage = this.onmessage;
 
@@ -798,12 +825,18 @@ class WebSocketEvents {
     }
     onopen(e) {
         WORK._ws = this;
-        this.send(JSON.stringify(Object.keys(CORE.$item.ITEMS)));
+        const keys = new Set();
+        for (const [k, it] of Object.entries(CORE.$item.ITEMS || {})) {
+            if (k) keys.add(k);
+            if (it?.short) keys.add(it.short);
+        }
+        this.send(JSON.stringify([...keys]));
         for (const tp of WORK._visibleTasks || []) {
             try { this.send(JSON.stringify({ type: 'task.presence', path: tp, visible: true })); } catch {}
         }
         WORK.connected = true;
-        WORK.login().catch(() => {});
+        if (!WORK._accountDisabled)
+            WORK.login().catch(() => {});
     }
     onclose(e) {
         if (WORK._ws === this)
@@ -811,7 +844,6 @@ class WebSocketEvents {
         WORK.connected = false;
         WORK.wsid = '';
         WORK._loginPromise = null;
-        delete this;
         setTimeout(() => {
             new WebSocketEvents();
         }, 3000);

@@ -8,6 +8,13 @@ import { notifyUserOnline } from './websocket.js';
 import { audit } from '../server/access/audit.js';
 import { inspectInvite, consumeInvite } from '../server/access/invites.js';
 import { assertWorkplaceAvailableForLogin, sendLoginCodeViaLicenseHub } from '../modules/license/index.js';
+import {
+    normalizePhone,
+    uidOfPhone,
+    hasLocalSmsGateway,
+    sendViaSmsProvider,
+    sendPhoneCodeViaMessenger,
+} from './sms.js';
 
 const REGISTER_CODE_TTL_MS = 10 * 60 * 1000;
 const REGISTER_MAX_ATTEMPTS = 5;
@@ -16,11 +23,21 @@ const REGISTER_STARTS_PER_HOUR = 5;
 const MAX_ICON_BYTES = 512 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const UID_RE = /^[0-9A-F]{16}$/;
+const sysSession = () => ({ $user: globalThis.WORK });
 
 /** Незавершённые входы: challengeId → { value, uid, expiresAt }. Одноразовые, со сроком. */
 const pendingLogins = new Map();
 
-/** Незавершённые регистрации (до проверки кода): registrationId → { id, uid, email, code, at, attempts }. */
+/** Одноразовые challenge для обращения отключённых пользователей. */
+const pendingAppeals = new Map();
+
+/** Последние обращения отключённых пользователей (rate-limit 1 раз в час). */
+const appealsByUid = new Map();
+
+/** Незавершённые привязки телефона в профиле: key → { uid, phone, code, at, attempts }. */
+const pendingPhoneBinds = new Map();
+
+/** Незавершённые регистрации (до проверки кода): registrationId → { id, uid, email, phone, contactType, code, at, attempts }. */
 const pendingRegistrations = new Map();
 
 /** Подтверждённые кодом регистрации (ожидание подписи ключа): registrationId → credentials. */
@@ -45,6 +62,55 @@ const startsByEmail = new Map();
  */
 export function uidOfEmail(email) {
     return crypto.createHash('sha256').update(String(email), 'utf8').digest('hex').slice(0, 16).toUpperCase();
+}
+
+export { uidOfPhone, normalizePhone };
+
+async function findUserByPhone(serverObj, normPhone) {
+    if (!normPhone)
+        return null;
+    try {
+        const usersRoot = await (serverObj?.$users || globalThis.WORK?.$users);
+        const list = await usersRoot?.items;
+        for (const u of (Array.isArray(list) ? list : [])) {
+            if (!u)
+                continue;
+            await u.init?.catch?.(() => {});
+            const p = normalizePhone(u.DATA?.phone || '');
+            if (p && p === normPhone && u.DATA?.phoneVerified !== false)
+                return u;
+        }
+    }
+    catch { /* ignore */ }
+    return null;
+}
+
+async function resolveUidForPhone(serverObj, normPhone) {
+    const existing = await findUserByPhone(serverObj, normPhone);
+    if (existing?.id)
+        return { uid: String(existing.id).toUpperCase(), existing };
+    return { uid: uidOfPhone(normPhone), existing: null };
+}
+
+async function assertNotDisabledUser(serverObj, uid) {
+    if (!uid)
+        return null;
+    try {
+        const usersRoot = await (serverObj?.$users || globalThis.WORK?.$users);
+        const node = await usersRoot?.get_item?.('//' + uid).catch(() => null);
+        if (node) {
+            node.reset?.();
+            await node.init?.catch?.(() => {});
+            if (typeof node._ownUserEnabledSync === 'function' && !node._ownUserEnabledSync())
+                throw new Error('Учётная запись отключена администратором');
+        }
+        return node;
+    }
+    catch (err) {
+        if (/отключена администратором/i.test(String(err?.message || '')))
+            throw err;
+        return null;
+    }
 }
 
 function throttleStart(session, email) {
@@ -94,15 +160,34 @@ async function isFirstOrBossUser(uid) {
 
 export const authMethods = {
     async user_register_start(params = {}) {
-        let { uid, email, inviteToken, registrationId: postRegId } = params.post || {};
-        if (!email || typeof email !== 'string')
-            throw new Error("Не указан email");
-        const expected = uidOfEmail(email);
-        if (uid != null && String(uid).toUpperCase() !== expected)
-            throw new Error("Неверный uid");
+        let { uid, email, phone, contactType, inviteToken, registrationId: postRegId } = params.post || {};
+        const wantPhone = contactType === 'phone' || (Boolean(phone) && !email);
+        let expected = '';
+        let cleanEmail = '';
+        let normPhone = '';
+
+        if (wantPhone) {
+            normPhone = normalizePhone(phone || '');
+            if (!normPhone)
+                throw new Error("Некорректный номер телефона (укажите номер в формате +79991234567)");
+            const resolved = await resolveUidForPhone(this, normPhone);
+            expected = resolved.uid;
+            if (uid != null && String(uid).toUpperCase() !== expected && String(uid).toUpperCase() !== uidOfPhone(normPhone))
+                throw new Error("Неверный uid");
+        }
+        else {
+            if (!email || typeof email !== 'string')
+                throw new Error("Не указан email или телефон");
+            cleanEmail = String(email).trim();
+            expected = uidOfEmail(cleanEmail);
+            if (uid != null && String(uid).toUpperCase() !== expected)
+                throw new Error("Неверный uid");
+        }
         uid = expected;
+        await assertNotDisabledUser(this, uid);
+
         let session = params.session;
-        throttleStart(session, email);
+        throttleStart(session, wantPhone ? ('tel:' + normPhone) : cleanEmail);
         const now = Date.now();
         prunePendingRegistrations(now);
         const rawRegId = postRegId ?? params.registrationId;
@@ -118,13 +203,87 @@ export const authMethods = {
         if (pendingRegistrations.size >= 10_000)
             throw new Error("Слишком много незавершённых регистраций, повторите позже");
         let code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
-        const reg = { id: regId, uid, email, code, at: now, attempts: 0 };
+        const reg = {
+            id: regId,
+            uid,
+            email: cleanEmail,
+            phone: normPhone,
+            contactType: wantPhone ? 'phone' : 'email',
+            code,
+            at: now,
+            attempts: 0,
+        };
         session.registration = reg;
         pendingRegistrations.set(regId, reg);
         delete session.credentials;
         if (DEV_MODE) {
-            console.log('[DEV] Registration code for', email, ':', code);
+            console.log('[DEV] Registration code for', wantPhone ? normPhone : cleanEmail, ':', code);
         }
+
+        if (wantPhone) {
+            const firstOrBoss = await isFirstOrBossUser.call(this, uid);
+            if (firstOrBoss && !DEV_MODE) {
+                return {
+                    uid,
+                    autoCode: code,
+                    message: 'Регистрация первого администратора (BOSS) выполняется напрямую без SMS-шлюза.',
+                };
+            }
+            if (inviteToken) {
+                const inv = inspectInvite(inviteToken);
+                if (inv?.valid && inv.channel === 'phone' && normalizePhone(inv.recipient || '') === normPhone) {
+                    return {
+                        uid,
+                        autoCode: code,
+                        message: `Приглашение на ${inv.placeLabel} подтверждено по номеру ${normPhone}.`,
+                    };
+                }
+            }
+            if (DEV_MODE) {
+                return { uid, message: 'На ваш телефон отправлен одноразовый код подтверждения.' };
+            }
+            const msgSent = await sendPhoneCodeViaMessenger({ uid, code });
+            if (msgSent?.ok) {
+                return { uid, message: 'Одноразовый код отправлен в ваш привязанный мессенджер.' };
+            }
+            if (hasLocalSmsGateway()) {
+                const res = await sendViaSmsProvider({
+                    phone: normPhone,
+                    code,
+                    ip: params.request?.socket?.remoteAddress || '',
+                });
+                if (res?.overrideCode)
+                    reg.code = String(res.overrideCode);
+                return {
+                    uid,
+                    mode: res?.mode || 'sms',
+                    message: res?.mode === 'flashcall'
+                        ? 'Вам поступает звонок-сброс — введите последние цифры входящего номера.'
+                        : 'На ваш телефон отправлено SMS с одноразовым кодом.',
+                };
+            }
+            let relayError = '';
+            try {
+                const relayed = await sendLoginCodeViaLicenseHub({ phone: normPhone, code, channel: 'sms' });
+                if (relayed?.ok) {
+                    if (relayed.code)
+                        reg.code = String(relayed.code);
+                    return {
+                        uid,
+                        message: relayed.message || 'На ваш телефон отправлено SMS с одноразовым кодом.',
+                    };
+                }
+            }
+            catch (relayErr) {
+                relayError = relayErr?.message || String(relayErr);
+                console.warn('[auth] SMS-код не отправлен через сервер поддержки:', relayError);
+            }
+            throw new Error(
+                'SMS-шлюз не настроен. Администратор (BOSS) может настроить провайдера в корне WORK → «Система → SMS / Контакты»'
+                + (relayError ? `, либо подключить лицензию к серверу поддержки (${relayError})` : '')
+            );
+        }
+
         const activeMailer = getMailer();
         if (!activeMailer) {
             const firstOrBoss = await isFirstOrBossUser.call(this, uid);
@@ -136,10 +295,10 @@ export const authMethods = {
             }
             if (inviteToken) {
                 const inv = inspectInvite(inviteToken);
-                if (inv?.valid && inv.channel === 'email' && inv.recipient && inv.recipient.toLowerCase() === email.trim().toLowerCase()) {
+                if (inv?.valid && inv.channel === 'email' && inv.recipient && inv.recipient.toLowerCase() === cleanEmail.toLowerCase()) {
                     return {
                         autoCode: code,
-                        message: `Приглашение на ${inv.placeLabel} подтверждено по адресу ${email}.`,
+                        message: `Приглашение на ${inv.placeLabel} подтверждено по адресу ${cleanEmail}.`,
                     };
                 }
             }
@@ -149,7 +308,7 @@ export const authMethods = {
             // Подключённый (лицензированный) клиент без собственного SMTP отправляет код через сервер поддержки
             let relayError = '';
             try {
-                const relayed = await sendLoginCodeViaLicenseHub({ email, code });
+                const relayed = await sendLoginCodeViaLicenseHub({ email: cleanEmail, code });
                 if (relayed?.ok)
                     return "На Вашу почту отправлено письмо с одноразовым кодом, введите его для продолжения регистрации.";
             }
@@ -165,7 +324,7 @@ export const authMethods = {
         const fromUser = activeMailer.fromUser || activeMailer.transport?.options?.auth?.user || 'noreply@localhost';
         const mailOptions = {
             from: `"ODANT-WORK" <${fromUser}>`,
-            to: email,
+            to: cleanEmail,
             subject: 'Код подтверждения ODANT-WORK',
             text: `Ваш одноразовый код: ${code}\n\nДействует 10 минут.`,
             html: `
@@ -213,15 +372,16 @@ export const authMethods = {
             pendingRegistrations.delete(reg.id);
         if (session.registration === reg)
             delete session.registration;
-        const { uid, email } = reg;
-        let label = ((surname || '') + ' ' + (name || '') + ' ' + (patronymic || '')).trim() || email;
+        const { uid, email = '', phone = '' } = reg;
+        let label = ((surname || '') + ' ' + (name || '') + ' ' + (patronymic || '')).trim() || email || phone;
         const credentials = {
             uid,
             service: "WORK (Extensible Fractal File System)",
             origin: HOST,
             KEY: Buffer.from(uid),
             email,
-            name: label || email,
+            ...(phone ? { phone, phoneVerified: true } : {}),
+            name: label || email || phone,
             challenge: crypto.randomUUID(),
             verified: true,
         };
@@ -242,7 +402,7 @@ export const authMethods = {
             || (session.credentials?.verified ? session.credentials : null);
         if (!verified || !UID_RE.test(verified.uid))
             throw new Error("registration failed: адрес не подтверждён");
-        const { uid, email } = verified;
+        const { uid, email = '', phone = '' } = verified;
         if (postUid != null && String(postUid).toUpperCase() !== uid)
             throw new Error("registration failed: uid не совпадает с подтверждённым адресом");
         if (!publicKey || !signature || time == null)
@@ -287,11 +447,6 @@ export const authMethods = {
         name = cleanStr(name);
         patronymic = cleanStr(patronymic);
 
-        const credentials = {
-            uid, icon: '', surname, name, patronymic, email,
-            label: ((surname || '') + ' ' + (name || '') + ' ' + (patronymic || '')).trim() || email,
-        };
-
         const $users = await this.$users;
         const users = await $users.items;
         await WORK.init;
@@ -299,17 +454,38 @@ export const authMethods = {
         const currentBosses = Array.isArray(WORK?.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : [];
         const isFirstUser = users.length === 0 || !currentBosses.some(id => existingUserIds.has(id));
         let $user_item = await $users._get_next_item(uid, CORE.$user);
+        await $user_item.init?.catch?.(() => {});
+        if (typeof $user_item._ownUserEnabledSync === 'function' && !$user_item._ownUserEnabledSync())
+            throw new Error('Учётная запись отключена администратором');
+        const prevData = $user_item.DATA || {};
+        const finalEmail = email || prevData.email || '';
+        const finalPhone = phone || prevData.phone || '';
+        const finalSurname = surname || prevData.surname || '';
+        const finalName = name || prevData.name || '';
+        const finalPatronymic = patronymic || prevData.patronymic || '';
+        const credentials = {
+            uid,
+            icon: prevData.icon || '',
+            surname: finalSurname,
+            name: finalName,
+            patronymic: finalPatronymic,
+            email: finalEmail,
+            ...(finalPhone ? { phone: finalPhone, phoneVerified: Boolean(phone || prevData.phoneVerified !== false) } : {}),
+            label: ((finalSurname || '') + ' ' + (finalName || '') + ' ' + (finalPatronymic || '')).trim() || finalEmail || finalPhone,
+        };
         credentials.keys = $user_item.keys || {};
         credentials.keys[time] = publicKey;
-        if ($user_item.DATA?.settings && typeof $user_item.DATA.settings === 'object')
-            credentials.settings = $user_item.DATA.settings;
+        if (prevData.settings && typeof prevData.settings === 'object')
+            credentials.settings = prevData.settings;
+        if (prevData.enabled !== undefined)
+            credentials.enabled = prevData.enabled;
 
         if (iconBytes)
             credentials.icon = '/USERS//' + uid + '/$user/icon.png';
 
         let post = CORE.$class.toScript(credentials);
 
-        let res = await $user_item.save({ filename: 'class.js', post, session: { $user: WORK }, ignore_save_logs: true });
+        let res = await $user_item.save({ filename: 'class.js', post, session: sysSession(), ignore_save_logs: true });
         let u = await this.$users;
         (await u.children)?.forEach?.(ch => ch.children = undefined);
         u.children = undefined;
@@ -452,6 +628,201 @@ export const authMethods = {
         return "Вход выполнен";
     },
 
+    async user_bind_phone_start(params = {}) {
+        const uid = mcpUser(params);
+        const post = (params.post && typeof params.post === 'object') ? params.post : params;
+        const normPhone = normalizePhone(post.phone || params.phone || '');
+        if (!normPhone)
+            throw new Error('Некорректный номер телефона (укажите номер в формате +79991234567)');
+        const other = await findUserByPhone(this, normPhone);
+        if (other && String(other.id).toUpperCase() !== String(uid).toUpperCase())
+            throw new Error('Этот номер телефона уже привязан к другому профилю');
+        await assertNotDisabledUser(this, uid);
+        const now = Date.now();
+        for (const [k, v] of pendingPhoneBinds) {
+            if (!v?.at || now - v.at > REGISTER_CODE_TTL_MS)
+                pendingPhoneBinds.delete(k);
+        }
+        const prev = pendingPhoneBinds.get(uid);
+        if (prev?.at && now - prev.at < REGISTER_START_INTERVAL_MS)
+            throw new Error('Код уже отправлен, повторите через 30 секунд');
+        const code = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+        const entry = { uid, phone: normPhone, code, at: now, attempts: 0 };
+        pendingPhoneBinds.set(uid, entry);
+        if (DEV_MODE) {
+            console.log('[DEV] Phone bind code for', normPhone, ':', code);
+            return { ok: true, phone: normPhone, message: 'Код подтверждения отправлен на указанный номер.' };
+        }
+        const msgSent = await sendPhoneCodeViaMessenger({ uid, code });
+        if (msgSent?.ok)
+            return { ok: true, phone: normPhone, message: 'Код подтверждения отправлен в ваш привязанный мессенджер.' };
+        if (hasLocalSmsGateway()) {
+            const res = await sendViaSmsProvider({
+                phone: normPhone,
+                code,
+                ip: params.request?.socket?.remoteAddress || '',
+            });
+            if (res?.overrideCode)
+                entry.code = String(res.overrideCode);
+            return {
+                ok: true,
+                phone: normPhone,
+                mode: res?.mode || 'sms',
+                message: res?.mode === 'flashcall'
+                    ? 'Вам поступает звонок-сброс — введите последние цифры входящего номера.'
+                    : 'На ваш телефон отправлено SMS с одноразовым кодом.',
+            };
+        }
+        const relayed = await sendLoginCodeViaLicenseHub({ phone: normPhone, code, channel: 'sms' });
+        if (relayed?.ok) {
+            if (relayed.code)
+                entry.code = String(relayed.code);
+            return { ok: true, phone: normPhone, message: relayed.message || 'На ваш телефон отправлено SMS с одноразовым кодом.' };
+        }
+        throw new Error('SMS-шлюз не настроен');
+    },
+
+    async user_bind_phone_finish(params = {}) {
+        const uid = mcpUser(params);
+        const post = (params.post && typeof params.post === 'object') ? params.post : params;
+        const code = String(post.code ?? params.code ?? '').trim();
+        const entry = pendingPhoneBinds.get(uid);
+        if (!entry || Date.now() - entry.at > REGISTER_CODE_TTL_MS) {
+            pendingPhoneBinds.delete(uid);
+            throw new Error('Срок действия проверочного кода истёк');
+        }
+        if (++entry.attempts > REGISTER_MAX_ATTEMPTS) {
+            pendingPhoneBinds.delete(uid);
+            throw new Error('Превышено число попыток ввода кода, запросите новый');
+        }
+        if (!sameCode(entry.code, code))
+            throw new Error('Введен неверный проверочный код');
+        pendingPhoneBinds.delete(uid);
+        const other = await findUserByPhone(this, entry.phone);
+        if (other && String(other.id).toUpperCase() !== String(uid).toUpperCase())
+            throw new Error('Этот номер телефона уже привязан к другому профилю');
+        const usersRoot = await this.$users;
+        const userNode = await usersRoot.get_item('//' + uid);
+        if (!userNode)
+            throw new Error('Профиль пользователя не найден');
+        await userNode.init?.catch?.(() => {});
+        const d = userNode.DATA || {};
+        const nextCreds = {
+            uid: userNode.id,
+            icon: d.icon || '',
+            surname: d.surname || '',
+            name: d.name || '',
+            patronymic: d.patronymic || '',
+            email: d.email || '',
+            phone: entry.phone,
+            phoneVerified: true,
+            label: d.label || ((d.surname || '') + ' ' + (d.name || '') + ' ' + (d.patronymic || '')).trim() || d.email || entry.phone,
+            keys: userNode.keys || d.keys || {},
+            ...(d.settings ? { settings: d.settings } : {}),
+            ...(d.enabled !== undefined ? { enabled: d.enabled } : {}),
+        };
+        const postScript = CORE.$class.toScript(nextCreds);
+        await userNode.save({ filename: 'class.js', post: postScript, session: sysSession(), ignore_save_logs: true });
+        userNode.reset?.();
+        await usersRoot.reset?.();
+        return { ok: true, phone: entry.phone };
+    },
+
+    async user_login_appeal_challenge(params = {}) {
+        const uid = String(params.uid || params.post?.uid || '').trim().toUpperCase();
+        const challengeId = String(params.challengeId || params.post?.challengeId || '').trim();
+        if (!UID_RE.test(uid))
+            throw new Error('uid required');
+        if (!challengeId || challengeId.length > 64)
+            throw new Error('challengeId required');
+        const usersRoot = await WORK.$users;
+        const accountNode = await usersRoot.get_item('//' + uid).catch(() => null);
+        if (!accountNode)
+            throw new Error('User not registered');
+        accountNode.reset?.();
+        await accountNode.init?.catch?.(() => {});
+        if (typeof accountNode._ownUserEnabledSync !== 'function' || accountNode._ownUserEnabledSync())
+            throw new Error('Учётная запись не отключена');
+        const now = Date.now();
+        for (const [id, c] of pendingAppeals)
+            if (now > c.expiresAt)
+                pendingAppeals.delete(id);
+        const challenge = crypto.randomUUID();
+        pendingAppeals.set(challengeId, { value: challenge, uid, expiresAt: now + CHALLENGE_TTL_MS });
+        return challenge;
+    },
+
+    async user_appeal_disabled(params = {}) {
+        const post = (params.post && typeof params.post === 'object') ? params.post : params;
+        const uid = String(post.uid || params.uid || '').trim().toUpperCase();
+        const challengeId = String(post.challengeId || params.challengeId || '').trim();
+        const time = post.time ?? params.time;
+        const signature = post.signature;
+        const rawMsg = String(post.message || '').replace(/[\r\0]+/g, ' ').trim().slice(0, 1000);
+        if (!UID_RE.test(uid))
+            throw new Error('uid required');
+        if (!rawMsg)
+            throw new Error('Введите текст обращения');
+        if (!signature || !challengeId)
+            throw new Error('Требуется криптографическая подпись ключа');
+        const entry = pendingAppeals.get(challengeId);
+        pendingAppeals.delete(challengeId);
+        if (!entry || Date.now() > entry.expiresAt || entry.uid !== uid)
+            throw new Error('Срок проверки подписи истёк, повторите отправку');
+        const usersRoot = await WORK.$users;
+        const accountNode = await usersRoot.get_item('//' + uid).catch(() => null);
+        if (!accountNode)
+            throw new Error('User not registered');
+        await accountNode.init?.catch?.(() => {});
+        if (typeof accountNode._ownUserEnabledSync !== 'function' || accountNode._ownUserEnabledSync())
+            throw new Error('Учётная запись не отключена');
+        const publicKey = accountNode.DATA?.keys?.[time];
+        if (!publicKey)
+            throw new Error('Ключ устройства не найден в профиле');
+        const PK = await crypto.subtle.importKey('spki', Buffer.from(publicKey, 'base64'), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, true, ['verify']);
+        const isValid = await crypto.subtle.verify(
+            { name: 'RSASSA-PKCS1-v1_5' },
+            PK,
+            Buffer.from(signature, 'base64'),
+            new TextEncoder().encode(entry.value)
+        );
+        if (!isValid)
+            throw new Error('Подпись ключа недействительна');
+
+        const now = Date.now();
+        const prevAppeal = appealsByUid.get(uid) || 0;
+        if (now - prevAppeal < 3600_000)
+            throw new Error('Обращение уже отправлено. Повторная отправка возможна через час.');
+
+        await WORK.init;
+        const bosses = (Array.isArray(WORK?.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : []).filter(b => b && b !== uid);
+        if (!bosses.length)
+            throw new Error('Администратор системы не назначен');
+
+        const { sendMessage } = await import('../server/chat-threads.js');
+        const who = accountNode.DATA?.label || accountNode.DATA?.email || accountNode.DATA?.phone || uid;
+        const text = `[Обращение отключённого пользователя — ${who}]:\n${rawMsg}`;
+        let sentCount = 0;
+        for (const bossUid of bosses) {
+            const bossNode = await usersRoot.get_item('//' + bossUid).catch(() => null);
+            if (!bossNode)
+                continue;
+            await sendMessage(bossNode, {
+                session: sysSession(),
+                uid,
+                kind: 'dm',
+                peerId: bossUid,
+                message: text,
+                meta: { appealDisabled: true },
+            });
+            sentCount++;
+        }
+        if (!sentCount)
+            throw new Error('Не удалось доставить сообщение администратору');
+        appealsByUid.set(uid, now);
+        return { ok: true, message: 'Обращение отправлено администратору.' };
+    },
+
     /**
      * Токены доступа внешних ИИ-клиентов по MCP (modules/mcp). Только вошедший пользователь — не сессия самого MCP.
      * mcp_token_create({ role?, label? }) → { token, id, role, label }: токен показывается один раз.
@@ -521,7 +892,7 @@ async function ensureBootstrapBoss(uid, params = {}) {
     data['#security'] ??= {};
     data['#security'].BOSS ??= [];
     data['#security'].BOSS.add(uid);
-    await WORK.save({ post: WORK.constructor.toScript(data), session: { $user: WORK }, sockets: params.sockets });
+    await WORK.save({ post: WORK.constructor.toScript(data), session: sysSession(), sockets: params.sockets });
     WORK.reset();
     return true;
 }

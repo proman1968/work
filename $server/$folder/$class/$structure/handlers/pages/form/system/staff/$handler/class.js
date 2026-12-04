@@ -1332,8 +1332,12 @@ export default {
                     <oda-icon ~if="canEdit" class="chev" icon="icons:chevron-right:90" icon-size="14"></oda-icon>
                 </div>
 
-                <div ~if="canEdit && canManageRoles" class="row-actions">
-                    <button type="button" class="icon-btn add-role-btn" @tap="promptAddRole('')">
+                <div ~if="canEdit" class="row-actions">
+                    <button type="button" class="icon-btn add-role-btn" @tap="openInviteDialog()">
+                        <oda-icon icon="icons:person-add" icon-size="15"></oda-icon>
+                        <span>Пригласить</span>
+                    </button>
+                    <button ~if="canManageRoles" type="button" class="icon-btn add-role-btn" @tap="promptAddRole('')">
                         <oda-icon icon="icons:add" icon-size="15"></oda-icon>
                         <span>Роль</span>
                     </button>
@@ -2016,6 +2020,25 @@ export default {
         list = Array.isArray(node.ROLES) ? node.ROLES : [];
       }
       return node;
+    },
+    async openInviteDialog() {
+      if (!this.$item || !this.canEdit) return;
+      await import('/$server/$folder/lib/invite/invite.js');
+      const el = ODA.createComponent('work-invite-dialog', { $item: this.$item });
+      const onAssigned = () => this.reload();
+      el.addEventListener('assigned', onAssigned);
+      try {
+        await WORK.showDialog(el, {
+          allowClose: true,
+          TITLE: { label: 'Пригласить пользователя', icon: 'icons:person-add' },
+          CANCEL: { label: 'Закрыть', icon: 'icons:close' },
+        });
+      } catch (err) {
+        if (!(err instanceof WORK.CancelError))
+          console.warn('[staff.invite]', err);
+      } finally {
+        el.removeEventListener('assigned', onAssigned);
+      }
     },
     async promptAddRole(parentTrail = '') {
       if (!this.canManageRoles) return;
