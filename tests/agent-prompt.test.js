@@ -313,3 +313,35 @@ describe('сторожок деградации потока (эмодзи-хв�
         assert.equal(res.content, 'Итог по делу: всё готово.');
     });
 });
+
+describe('aiLayers / loadDocs: чтение слоёв не шлёт WS reset по дереву', () => {
+    it('aiLayers и loadDocs чистят кэш только локально (localOnly), без WS-уведомлений и reset предков', async () => {
+        await import('../sources/server/index.js');
+        const { $server } = await import('../sources/server/server.js');
+        const { aiLayers, loadDocs } = await import('../sources/modules/agent/resources.js');
+        const W = globalThis.WORK || new $server();
+        globalThis.WORK = W;
+        await W.init;
+        const sent = [];
+        const fakeSess = {
+            uid: 'TEST_AI_LAYERS',
+            sockets: {
+                s1: {
+                    events: ['', '/$server', '/$server/$folder/$class/ai', '/$server/$folder/$class/ai/skills'],
+                    ws: { readyState: 1, send(msg) { sent.push(msg); } },
+                },
+            },
+        };
+        $server.sessions['__test_ai_layers'] = fakeSess;
+        try {
+            const layers = await aiLayers(W);
+            assert.ok(layers.length > 0, 'найдены слои ai/');
+            await loadDocs(W, 'skills');
+            await new Promise(r => setTimeout(r, 150));
+            assert.equal(sent.length, 0, 'чтение aiLayers/loadDocs не должно рассылать WS-сбросы: ' + sent.join(','));
+        }
+        finally {
+            delete $server.sessions['__test_ai_layers'];
+        }
+    });
+});

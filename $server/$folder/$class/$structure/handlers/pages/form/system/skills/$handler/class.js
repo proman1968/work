@@ -313,9 +313,10 @@ export default {
             if (this.$item && this._onChanged)
                 this.$item.unlisten?.('changed', this._onChanged);
         },
-        async reload() {
+        async reload({ force = false } = {}) {
             const item = this.$item;
             if (!item || typeof item.fetch !== 'function') {
+                this._layersSig = '';
                 this.aiRoot = null;
                 return;
             }
@@ -333,9 +334,14 @@ export default {
                     return;
                 const valid = resolved.filter(Boolean);
                 if (!valid.length) {
+                    this._layersSig = '';
                     this.aiRoot = null;
                     return;
                 }
+                const sig = valid.map(v => `${v.item.path}|${v.scope}|${v.isOwn}`).join(';');
+                if (!force && this.aiRoot && this._layersSig === sig)
+                    return;
+                this._layersSig = sig;
                 const ownAiPath = (item.meta_folder?.path || item.path || '') + '/ai';
                 this.aiRoot = buildMergedLayerFolder(valid, {
                     id: 'ai',
@@ -343,8 +349,10 @@ export default {
                     path: ownAiPath,
                 });
             } catch {
-                if (seq === this._reloadSeq)
+                if (seq === this._reloadSeq) {
+                    this._layersSig = '';
                     this.aiRoot = null;
+                }
             }
         },
         async openImportDialog() {
@@ -352,7 +360,7 @@ export default {
                 return;
             const dlg = ODA.createComponent(SKILL_IMPORT_MODAL_TAG, {
                 $item: this.$item,
-                onInstalled: () => this.reload(),
+                onInstalled: () => this.reload({ force: true }),
             });
             try {
                 await WORK.showModal(dlg, {

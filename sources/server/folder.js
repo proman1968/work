@@ -2350,6 +2350,8 @@ export class $folder extends $item{
     }
     reset(initiator, opts){
         this[R].cache = {};
+        if (opts?.localOnly)
+            return true;
         let key = this.short;
         for(let session of Object.values($server.sessions)){
             for(let id in session.sockets){

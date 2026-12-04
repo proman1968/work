@@ -484,6 +484,15 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
     const tree = await waitFor(() => browser.$('#folderTree'), 'внутри work-folder-browser есть #folderTree');
     await waitFor(() => [...(tree._mountedNodes || [])].some(n => n.$item?.id === 'skills')
         && [...(tree._mountedNodes || [])].some(n => n.$item?.id === 'agents'), 'в дереве ai/ видны папки skills и agents');
+    const prevAiRoot = sk.aiRoot;
+    const sysNode = [...(tree._mountedNodes || [])].find(n => n.$item?.id === 'system.md');
+    if (sysNode) {
+        sysNode.$('.node')?.click();
+        await waitFor(() => browser.previewTarget?.id === 'system.md', 'выбранный файл system.md показан в предпросмотре');
+        await sk.reload();
+        assert(sk.aiRoot === prevAiRoot, 'reload с тем же составом слоёв не пересоздаёт aiRoot и не сбрасывает предпросмотр');
+        assert(browser.previewTarget?.id === 'system.md', 'предпросмотр system.md сохранился после reload');
+    }
     const hActs = sk.headerActions || [];
     assert(hActs.some(a => a.id === 'import-skill' && a.label.includes('Импорт навыка')), 'в headerActions есть кнопка Импорт навыка');
     sk.remove();

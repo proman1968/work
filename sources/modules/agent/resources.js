@@ -60,7 +60,7 @@ export async function aiLayers(place) {
         if (!dir || !key || seen.has(key))
             continue;
         seen.add(key);
-        dir.reset?.();
+        dir.reset?.(undefined, { localOnly: true });
         out.push({ dir, scope: scopeOfAiDir(dir), owner: dir.$owner || null });
     }
     return out;
@@ -161,7 +161,7 @@ export async function loadDocs(place, sub) {
         const folder = await safe(() => dir.get_item(sub));
         if (!folder || Array.isArray(folder) || folder.inherit_source)
             continue;
-        folder.reset?.();
+        folder.reset?.(undefined, { localOnly: true });
         const kids = folder._collect_own()
             .filter(f => f instanceof FS.$file)
             .sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')));
