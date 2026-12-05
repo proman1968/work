@@ -380,6 +380,73 @@ await test('work-subview-container: единый заголовок суб-фо�
 
     el.remove();
 });
+
+await test('work-form: applyNav({ view: "system", tab: "license" }) открывает Система/Лицензия (и при уже открытой Системе)', async () => {
+    const tAbout = makeTab('about', 'Описание', 'test-subview-alpha', 1);
+    const tLic = makeTab('license', 'Лицензия', 'test-subview-beta', 85);
+    const vChat = {
+        id: 'chat',
+        type: '$handler',
+        label: 'Чат',
+        order: 1,
+        default: true,
+        DATA: {},
+        async importView() { return { is: 'test-subview-alpha' }; },
+    };
+    const vSys = {
+        id: 'system',
+        type: '$handler',
+        label: 'Система',
+        order: 100,
+        layout: 'sidebar',
+        DATA: { layout: 'sidebar', items: [tAbout, tLic] },
+        items: [tAbout, tLic],
+        async importView() { return {}; },
+    };
+    const item = {
+        id: 'WORK',
+        short: '/',
+        path: '/',
+        type: '$server',
+        label: 'WORK',
+        role: 'BOSS',
+        isBoss: Promise.resolve(true),
+        DATA: { items: [vChat, vSys] },
+        async get_item(sub) {
+            if (String(sub || '').includes('system')) return vSys;
+            return null;
+        },
+        async fetch() { return [vChat, vSys]; },
+    };
+    const wf = ODA.createComponent('work-form');
+    wf.style.cssText = 'width:960px;height:600px;';
+    wf.$item = item;
+    wf._rootItem = item;
+    wf.currentItem = item;
+    wf._initializingItem = false;
+    wf.loadFormViews = async () => [vChat, vSys];
+    document.body.appendChild(wf);
+    await tick(150);
+
+    // 1) С другой вьюхи (chat) -> system/license
+    await wf.applyNav({ view: 'system', tab: 'license' });
+    await tick(350);
+    eq(wf.view?.id, 'system', 'активное представление стало system');
+    const svc = wf.view_control;
+    assert(svc && svc.localName === 'work-subview-container', 'смонтирован work-subview-container');
+    eq(svc.activeId, 'license', 'открыта вкладка license');
+
+    // 2) Переключаемся на about, затем повторно applyNav({ view: 'system', tab: 'license' })
+    await svc.selectTab('about');
+    await tick(150);
+    eq(svc.activeId, 'about', 'переключились на about');
+
+    await wf.applyNav({ view: 'system', tab: 'license' });
+    await tick(200);
+    eq(svc.activeId, 'license', 'повторный applyNav переключил обратно на license');
+
+    wf.remove();
+});
 window.__done = true;
 </script>
 </body>

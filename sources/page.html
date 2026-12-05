@@ -149,7 +149,7 @@
             <oda-button ~if="showDevMode && showRebootButton" :disabled="disableButton" raised icon="carbon:reset" :label="buttonText" @click="reboot"></oda-button>
             <span class="sep" ~if="showDevMode && showUnlicensed">·</span>
             <div ~if="showUnlicensed">ЛИЦЕНЗИЯ НЕ УСТАНОВЛЕНА (ИИ-агенты отключены)</div>
-            <oda-button ~if="showUnlicensed" raised icon="carbon:certificate" label="Получить лицензию" @click="openLicenseView"></oda-button>
+            <oda-button ~if="showLicenseButton" raised icon="carbon:certificate" label="Получить лицензию" @click="openLicenseView"></oda-button>
             `,
             $item: null,
             disableButton: false,
@@ -200,12 +200,22 @@
             },
             async openLicenseView() {
                 const root = this.$item || await WORK.get_item('/');
+                const nav = { view: 'system', tab: 'license' };
                 if (typeof window.top?.execute === 'function') {
-                    await window.top.execute(root, { view: 'license' });
+                    await window.top.execute(root, nav);
                 }
                 else {
+                    try {
+                        sessionStorage.setItem('work.form.nav:/', JSON.stringify(nav));
+                    }
+                    catch { /* ignore */ }
                     window.top.location.hash = '#/~/handlers/pages/form';
                 }
+            },
+            get showLicenseButton() {
+                if (!this.showUnlicensed || !this.$item)
+                    return false;
+                return Promise.resolve(this.$item.isBoss).catch(() => false);
             },
             get showRebootButton(){
                 // только реальный BOSS корня; в DEV права не обходятся — роли читаются напрямую

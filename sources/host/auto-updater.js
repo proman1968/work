@@ -524,7 +524,6 @@ const LEGACY_REMOVED_SYSTEM_PATHS = [
     '$server/$folder/$class/$structure/handlers/pages/form/scheduler',
     '$server/$folder/$class/$structure/handlers/pages/form/search',
     '$server/$folder/$class/$structure/handlers/pages/form/staff',
-    '$server/$folder/$class/$structure/$server/handlers/pages/form/license',
     '$server/$folder/$class/$structure/$project/handlers/methods/archive',
     '$server/$folder/$class/$structure/$project/handlers/methods/archive',
     '$server/$folder/$class/$structure/$server/handlers/methods/npm',
