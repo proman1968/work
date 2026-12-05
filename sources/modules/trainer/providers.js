@@ -1013,6 +1013,8 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
             || (rootProvRel && rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null);
         const keyVal = String(secretObj?.value ?? secretObj?.apiKey ?? secretObj?.token ?? secretObj?.key ?? '').trim();
         if (!keyVal) {
+            if (String(data.token ?? '').trim())
+                return finalize(true, 'Активна (API-ключ настроен)', '');
             return finalize(false, '', 'Не настроен API-ключ (откройте провайдер для ввода ключа)');
         }
         if (protocol === 'yandex') {

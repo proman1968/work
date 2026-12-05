@@ -314,12 +314,28 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
         if (e.defaultPrevented)
             return;
         const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
-        const isEditable = path.some(el => {
+        const isEditableEl = (el) => {
             if (!el || typeof el !== 'object')
                 return false;
             const tag = String(el.tagName || el.localName || '').toLowerCase();
-            return tag === 'input' || tag === 'textarea' || Boolean(el.isContentEditable);
-        });
+            if (tag === 'input' || tag === 'textarea' || tag === 'select')
+                return true;
+            if (el.isContentEditable)
+                return true;
+            const ce = el.getAttribute?.('contenteditable');
+            return ce != null && ce !== 'false';
+        };
+        let isEditable = path.some(isEditableEl);
+        if (!isEditable) {
+            let act = document.activeElement;
+            for (let i = 0; i < 8 && act; i++) {
+                if (isEditableEl(act)) {
+                    isEditable = true;
+                    break;
+                }
+                act = act.shadowRoot?.activeElement || null;
+            }
+        }
         if (!isEditable) {
             const sel = typeof window.getSelection === 'function' ? String(window.getSelection() || '').trim() : '';
             if (!sel)

@@ -1181,8 +1181,6 @@ ODA({is: 'oda-tree-node',
                 Reactor?.invalidate?.(it, 'DATA');
                 Reactor?.invalidate?.(it, 'online');
             }
-            if (!res?.enabled)
-                this.expanded = false;
             it.increaseVersion?.();
             it.fire?.('changed', { value: null });
         }

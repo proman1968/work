@@ -578,6 +578,28 @@ export default {
             store.setBusy('');
             if (next?.updateAvailable)
                 await this._confirmAndUpdateWork(store, { ...next, busyLabel: '' });
+            else if (next && !next.error) {
+                const msg = `Установлена актуальная версия WORK (${next.runningVersion}). Перезапустить сервер?`;
+                let ok = false;
+                try {
+                    ok = typeof globalThis.WORK?.showConfirm === 'function'
+                        ? await globalThis.WORK.showConfirm(msg)
+                        : window.confirm(msg);
+                }
+                catch { ok = false; }
+                if (ok) {
+                    store.setBusy('Перезапуск…');
+                    try {
+                        await this.$item.fetch('reboot');
+                        await waitServerRestart();
+                        window.location.reload();
+                    }
+                    catch (err) {
+                        store.setBusy('');
+                        globalThis.WORK?.showToast?.(`Не удалось перезапустить сервер: ${err?.message || err}`, 'error');
+                    }
+                }
+            }
         }
         catch {
             store.setBusy('');

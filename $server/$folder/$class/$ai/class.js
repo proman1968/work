@@ -1729,7 +1729,16 @@ async function getAuthHeaders(ai) {
         }
         case 'openai':
         default: {
-            const key = await resolveKey(ai, ai.apiKey);
+            let key;
+            try {
+                key = await resolveKey(ai, ai.apiKey);
+            }
+            catch (e) {
+                if (ai.token)
+                    key = await resolveKey(ai, ai.token);
+                else
+                    throw e;
+            }
             if (key)
                 headers['Authorization'] = 'Bearer ' + key;
         }
