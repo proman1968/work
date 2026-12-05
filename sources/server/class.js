@@ -616,6 +616,8 @@ export class $class extends $folder {
         this._sysBlockedCache = null;
         this.reset();
         await this.init;
+        this._ownEnabledCache = null;
+        this._sysBlockedCache = null;
         LINKS.reset();
         const modPath = String(this.path || '');
         if (modPath.startsWith('/MODULES/')) {

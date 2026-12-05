@@ -319,7 +319,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
                 return false;
             const tag = String(el.tagName || el.localName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || tag === 'select'
-                || tag === 'oda-text' || tag === 'oda-input' || tag === 'oda-textarea' || tag === 'work-prompt-bar')
+                || tag.endsWith('-input') || tag === 'oda-text' || tag === 'oda-input' || tag === 'oda-textarea' || tag === 'work-prompt-bar')
                 return true;
             if (el.isContentEditable)
                 return true;

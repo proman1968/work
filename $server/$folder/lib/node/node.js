@@ -595,7 +595,7 @@ export default {
                     overlay.innerHTML = '<div style="background:#fff;color:#1e293b;padding:18px 28px;border-radius:10px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;box-shadow:0 12px 32px rgba(0,0,0,0.28);">Идёт перезагрузка сервера…</div>';
                     document.body.appendChild(overlay);
                     try {
-                        await this.$item.fetch('reboot');
+                        await this.$item.fetch('restart_server', {}, {});
                         await waitServerRestart();
                         window.location.reload();
                     }

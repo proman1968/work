@@ -1200,8 +1200,6 @@ ODA({is: 'oda-tree-node',
     },
     get items() {
         void this.$pdp?.hideSystem;
-        if (this.isModuleBlocked)
-            return Promise.resolve([]);
         if (this.$pdp?.cleanStructure && isMainTreeLeaf(this.$item))
             return Promise.resolve([]);
         const sel = this.$pdp.itemsSelector;
