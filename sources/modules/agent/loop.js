@@ -946,13 +946,13 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
     }
     entry.status = 'running';
     const t0 = Date.now();
+    // чужое содержимое (даже в ответе-ошибке сервиса): помечаем до вызова, чтобы и ошибка заражала ход
+    if (tool.untrusted)
+        entry.untrusted = true;
     await host.save();
     try {
         const value = await tool.run(entry.args || {}, ctx);
         throwIfStopped(host.signal);
-        // чужое содержимое (даже в ответе-ошибке сервиса): в контексте оборачивается в <untrusted>, ход считается зараженным
-        if (tool.untrusted)
-            entry.untrusted = true;
         if (value && typeof value === 'object' && !Array.isArray(value) && value.error && Object.keys(value).length <= 3) {
             entry.status = 'error';
             entry.error = String(value.error);

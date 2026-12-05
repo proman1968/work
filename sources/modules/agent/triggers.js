@@ -110,10 +110,12 @@ export function renderTriggerTemplate(tpl, scope = {}) {
 const docsCache = new Map();
 const DOCS_TTL = 60_000;
 
-export function resetTriggerCache() {
+export function resetTriggerCache(all = false) {
     docsCache.clear();
-    history.clear();
-    cooldowns.clear();
+    if (all === true) {
+        history.clear();
+        cooldowns.clear();
+    }
 }
 
 async function cachedDocs(point) {

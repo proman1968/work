@@ -87,6 +87,7 @@ export function egressToolName(name) {
     return n === 'web_search' || n === 'web_fetch' || n === 'http_request' || n === 'connections'
         || n === 'connect_service' || n === 'disconnect_service' || n === 'a2a_call'
         || n === 'computer_network'
+        || n === 'mail_send' || n === 'install_skill' || n === 'git_push' || n === 'generate_image'
         || n.startsWith('browser_')
         || n.startsWith('chrome_')
         || n.startsWith('svc_')
@@ -536,8 +537,9 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                     'assign', 'escalate', 'delete',
                     'twin_rule_list', 'twin_rule_save', 'twin_schedule_save', 'twin_system_save', 'twin_security_save',
                     'mail_send', 'mail_draft', 'mail_refresh',
-                    'dev_write', 'dev_edit', 'dev_patch', 'dev_git', 'dev_shell',
-                    'shell', 'restart_server', 'os_write', 'os_rm',
+                    'write', 'append', 'edit', 'apply_patch',
+                    'git_commit', 'git_push', 'git_branch', 'git_checkout', 'lsp_rename', 'run_checks',
+                    'shell', 'restart_server', 'os_write', 'os_delete',
                 ]);
                 all = all.filter(t => !t.system && !TWIN_SERVICE_DENY.has(t.name));
             }

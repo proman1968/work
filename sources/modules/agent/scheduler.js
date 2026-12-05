@@ -471,9 +471,20 @@ export async function runDue(now = Date.now(), runner = defaultRunner) {
     const due = d.prepare('SELECT * FROM agent_schedules WHERE enabled = 1 AND next <= ? ORDER BY next LIMIT 20').all(now);
     const done = [];
     for (const r of due) {
-        const rule = JSON.parse(r.rule);
-        const next = nextRun(rule, r.tz, now);
+        let rule;
+        let next = null;
         let error = null;
+        try {
+            rule = JSON.parse(r.rule);
+            next = nextRun(rule, r.tz, now);
+        }
+        catch (e) {
+            error = 'Некорректное расписание: ' + String(e?.message || e).slice(0, 450);
+            d.prepare('UPDATE agent_schedules SET last = ?, last_error = ?, enabled = 0 WHERE id = ?')
+                .run(now, error, r.id);
+            done.push({ id: r.id, error });
+            continue;
+        }
         try {
             await runner(r);
         }

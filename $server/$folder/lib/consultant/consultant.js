@@ -1197,7 +1197,7 @@ ODA({
                     const includePaths = attachments.map(a => a.path);
                     await cabinet.fetch('append_log_includes', { entryPath: path, includePaths }).catch(() => {});
                 }
-                await createdTask.fetch('prompt', {}, JSON.stringify({ prompt: text, attachments, ...(voice ? { voice: true } : {}) })).catch(() => {});
+                await createdTask.fetch('prompt', {}, JSON.stringify({ prompt: text, attachments, ...(voice ? { voice: true } : {}) }));
             }
             if (createdTask)
                 this._bindTask(createdTask);

@@ -126,8 +126,17 @@ ODA({ is: 'microchat-panel',
             spokenText = shell._voice.speaker.spokenText;
             shell._voice.speaker.cancel('barge');
         }
-        const attachments = files.length ? await this._upload(files) : [];
-        await this.dispatch(text, attachments, { voice: voiceOn, interrupt: voiceOn, spokenText });
+        try {
+            const attachments = files.length ? await this._upload(files) : [];
+            await this.dispatch(text, attachments, { voice: voiceOn, interrupt: voiceOn, spokenText });
+        }
+        catch (err) {
+            if (!this.value && text)
+                this.value = text;
+            if (!this.files?.length && files.length)
+                this.files = files;
+            shell?.toast?.('Не удалось отправить: ' + (err?.message || err));
+        }
         this.focus();
     },
     /** Реплика голосом (голосовой режим): та же отправка, но с пометкой — агент ответит абзацем для озвучки. */

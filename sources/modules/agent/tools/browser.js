@@ -196,7 +196,8 @@ export const browserTools = [
         permission: (args, ctx) => {
             // первое использование секрета на этом компьютере — всегда с подтверждением
             const key = ownerOf(ctx) + '/' + computerName(args?.name) + '/' + String(args?.secret || '');
-            if (secretApprovals.get(key) === currentDomain(ctx))
+            const dom = currentDomain(ctx);
+            if (dom && secretApprovals.get(key) === dom)
                 return { verdict: 'allow' };
             return {
                 verdict: 'ask', noAlways: true, hideArgs: true,

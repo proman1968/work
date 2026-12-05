@@ -22,10 +22,10 @@ import { FS } from '../../server/index.js';
 /** Инструменты, всегда привязанные к корневому WORK (`/`). */
 const ROOT_ONLY_TOOLS = new Set([
     'shell', 'restart_server', 'agent_panel', 'plugin',
-    'dev_shell',
+    'run_checks',
 ]);
 
-const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'dev_git', 'dev_check', 'dev_lsp'];
+const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'git_', 'lsp_'];
 
 /** Инструменты, которые сами отвечают за диалог/эскалацию/перенос — их не перехватываем. */
 export const MOVE_EXEMPT_TOOLS = new Set([

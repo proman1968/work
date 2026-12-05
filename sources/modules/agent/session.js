@@ -553,7 +553,8 @@ export function taskOwnerUid(file) {
  * — владельцу задачи или админу WORK. Чтение ленты — как обычно, по правам роли.
  */
 async function assertTaskOwner(file, params) {
-    const owner = taskOwnerUid(file);
+    const bodyOwner = String(file?.DATA?.owner || file?.body?.owner || '').toUpperCase();
+    const owner = bodyOwner || taskOwnerUid(file);
     if (!owner)
         return;
     const uid = String(params?.session?.uid || '').toUpperCase();
@@ -568,6 +569,8 @@ async function assertTaskOwner(file, params) {
 /** Запуск петли (фоном). Возвращает сразу; ход работы — событиями и сохранениями. */
 function start(s, session, file, licenseOpts = {}) {
     const body = s.body;
+    if (!body.owner && session?.uid)
+        body.owner = String(session.uid).toUpperCase();
     s.movedAway = false;
     s.controller = new AbortController();
     s.startedAt = Date.now();
@@ -666,8 +669,8 @@ function start(s, session, file, licenseOpts = {}) {
                     body.items.push({ ...u, queued: undefined });
                 }
                 restart = rest.length > 0 && !aborted && body.status !== 'error';
-                await save(s, session).catch(e => log.debug('task.finalSave', e));
                 s.running = null;
+                await save(s, session).catch(e => log.debug('task.finalSave', e));
             }
         }
         if (movedAway)

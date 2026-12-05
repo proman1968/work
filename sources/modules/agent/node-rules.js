@@ -734,7 +734,7 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
             for (const item of items) {
                 if (!item || item.id?.[0] === '$') continue;
                 list.push(item);
-                if (item.type === '$project' || item.type === '$project') {
+                if (item.type === '$project') {
                     const sub = (await item.items) || [];
                     for (const child of sub) {
                         if (child && (child.type === '$structure' || child.DATA?.isDepartment) && child.id?.[0] !== '$')
@@ -743,7 +743,6 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
                 }
             }
         };
-        await collectTargets('/PROJECTS');
         await collectTargets('/PROJECTS');
         await collectTargets('/USERS');
     }

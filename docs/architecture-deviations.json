@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 791,
+      "total": 787,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -107,8 +107,8 @@
           "$module": 1,
           "$node": 1,
           "$project": 2,
-          "$server": 20,
-          "$structure": 11
+          "$server": 18,
+          "$structure": 10
         },
         "sources/host/http-server.js": {
           "$server": 1,
@@ -156,7 +156,7 @@
           "$module": 5,
           "$node": 1,
           "$operation": 1,
-          "$project": 8,
+          "$project": 7,
           "$provider": 2,
           "$register": 1,
           "$server": 1,
@@ -536,7 +536,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 370,
+      "total": 369,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -673,7 +673,7 @@
         "sources/modules/agent/node-rules.js": {
           "/MODULES": 6,
           "/NODES": 2,
-          "/PROJECTS": 12,
+          "/PROJECTS": 11,
           "/USERS": 5
         },
         "sources/modules/agent/permissions.js": {

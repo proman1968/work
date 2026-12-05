@@ -417,6 +417,8 @@ export async function installExternalSkill(params = {}, ctx = {}) {
         const hit = hostSkills.find(s => s.id.toLowerCase() === hostId.toLowerCase());
         if (!hit)
             throw new Error(`Навык «${hostId}» не найден в локальных каталогах OpenCode / Claude`);
+        if (!SKILL_ID_RE.test(hit.id))
+            throw new Error('Некорректный идентификатор навыка: ' + hit.id);
 
         if (hit.isFolder) {
             const destFolder = path.join(target.dir, hit.id);

@@ -244,6 +244,11 @@ export async function decide(tool, args, ctx) {
     }
     if (tool.planSafe)
         return { verdict: 'allow' };
+    const target = typeof tool.target === 'function' ? tool.target(args, ctx) : null;
+    const targets = (Array.isArray(target) ? target : [target]).filter(Boolean);
+    const hit = targets.find(isProtectedPath);
+    if (hit)
+        return { verdict: 'ask', noAlways: true, reason: 'изменение системы: ' + hit };
     const scope = resolveApprovalScope(tool, args, ctx);
     if (typeof tool.permission === 'function') {
         const custom = await tool.permission(args, ctx);
@@ -258,11 +263,6 @@ export async function decide(tool, args, ctx) {
             return custom;
         }
     }
-    const target = typeof tool.target === 'function' ? tool.target(args, ctx) : null;
-    const targets = (Array.isArray(target) ? target : [target]).filter(Boolean);
-    const hit = targets.find(isProtectedPath);
-    if (hit)
-        return { verdict: 'ask', noAlways: true, reason: 'изменение системы: ' + hit };
     if (tool.risk === 'danger')
         return { verdict: 'ask', noAlways: true, reason: 'необратимое или внешнее действие' };
     if (allowedMatches(host, tool.name, scope))

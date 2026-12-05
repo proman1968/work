@@ -104,6 +104,7 @@ function channel(child) {
         pending.clear();
     };
     child.on('error', failAll);
+    child.stdin?.on?.('error', () => {});
     child.on('exit', code => failAll(new Error('процесс MCP завершён (код ' + code + '); stderr: ' + (stderr.trim().slice(-300) || '—'))));
     function write(obj) {
         child.stdin.write(JSON.stringify(obj) + '\n');
@@ -125,6 +126,7 @@ function channel(child) {
                 const id = seq++;
                 const timer = setTimeout(() => {
                     pending.delete(id);
+                    try { child.kill(); } catch {}
                     reject(new Error('таймаут ' + timeout + 'мс; stderr: ' + (stderr.trim().slice(-300) || '—')));
                 }, timeout);
                 pending.set(id, {

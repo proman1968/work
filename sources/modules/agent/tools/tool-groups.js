@@ -148,29 +148,29 @@ export function inferInitialGroups({ place, items } = {}) {
         .join('\n')
         .toLowerCase();
     if (userText) {
-        if (/\b(?:git|grep|glob|патч|исходник|репозитор|коммит|тест[ыа]?|линтер|sources\/)\b/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:git|grep|glob|патч|исходник|репозитор|коммит|тест[ыа]?|линтер|sources\/)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('dev');
-        if (/\b(?:почт|письм|писем|email|e-mail|календар|встреч|событи[еяй])\b/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:почт|письм|писем|email|e-mail|календар|встреч|событи[еяй])(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('calendar_mail');
-        if (/\b(?:экран|скриншот|песочниц|docker|докер|компьютер)\b/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:экран|скриншот|песочниц|docker|докер|компьютер)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('computer');
-        if (/\b(?:браузер|chromium|chrome|хром|открой\s+сайт|на\s+сайте|веб-?страниц)\b/i.test(userText)) {
+        if (/(?<![а-яёa-z0-9_])(?:браузер|chromium|chrome|хром|открой\s+сайт|на\s+сайте|веб-?страниц)(?![а-яёa-z0-9_])/i.test(userText)) {
             groups.add('browser');
             groups.add('chrome');
         }
-        if (/\b(?:excel|xlsx|docx|word|pdf|презентац|pptx|таблиц[уы]\s+импорт|отч[её]т\s+pdf)\b/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:excel|xlsx|docx|word|pdf|презентац|pptx|таблиц[уы]\s+импорт|отч[её]т\s+pdf)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('docs');
-        if (/\b(?:класс[аы]?|реквизит|проводк|справочник|каталог|регистр|операци[юия])\b/i.test(userText)) {
+        if (/(?<![а-яёa-z0-9_])(?:класс[аы]?|реквизит|проводк|справочник|каталог|регистр|операци[юия])(?![а-яёa-z0-9_])/i.test(userText)) {
             groups.add('classes');
             groups.add('accounting');
         }
-        if (/\b(?:mcp|1с|сервис|подключен|интеграц|http_request|api)\b/i.test(userText)) {
+        if (/(?<![а-яёa-z0-9_])(?:mcp|1с|сервис|подключен|интеграц|http_request|api)(?![а-яёa-z0-9_])/i.test(userText)) {
             groups.add('services');
             groups.add('connect');
         }
-        if (/\b(?:процесс|порт|сервер|nginx|caddy|systemd|ip|подсет|принтер|сканер|shell|терминал)\b/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:процесс|порт|сервер|nginx|caddy|systemd|ip|подсет|принтер|сканер|shell|терминал)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('os');
-        if (/\b(?:расписани|будильник|напомни|каждый\s+день|cron|фонов(?:ый|ую)\s+агент|плагин|навык|картинк|сгенерируй\s+изображ)\b/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:расписани|будильник|напомни|каждый\s+день|cron|фонов(?:ый|ую)\s+агент|плагин|навык|картинк|сгенерируй\s+изображ)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('agents');
     }
     return groups;

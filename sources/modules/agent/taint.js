@@ -31,6 +31,10 @@ export function wrapUntrusted(text, source, nonce = 'x') {
 /** Имена инструментов с внешним содержимым во всей ленте, включая вложенные ленты субагентов. */
 export function untrustedNames(items, out = new Set()) {
     for (const it of items || []) {
+        if (it?.type === 'summary' && it.untrusted) {
+            out.add('summary');
+            continue;
+        }
         if (it?.type !== 'assistant')
             continue;
         for (const t of it.tools || []) {
