@@ -319,7 +319,8 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
                 return false;
             const tag = String(el.tagName || el.localName || '').toLowerCase();
             if (tag === 'input' || tag === 'textarea' || tag === 'select'
-                || tag.endsWith('-input') || tag === 'oda-text' || tag === 'oda-input' || tag === 'oda-textarea' || tag === 'work-prompt-bar')
+                || tag.endsWith('-input') || tag.startsWith('editor-')
+                || tag === 'oda-text' || tag === 'oda-input' || tag === 'oda-textarea' || tag === 'work-prompt-bar')
                 return true;
             if (el.isContentEditable)
                 return true;
@@ -327,9 +328,23 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
             return ce != null && ce !== 'false';
         };
         let isEditable = path.some(isEditableEl);
+        if (!isEditable && typeof document.elementFromPoint === 'function') {
+            let root = document;
+            let hit = root.elementFromPoint(e.clientX, e.clientY);
+            for (let i = 0; i < 12 && hit; i++) {
+                if (isEditableEl(hit)) {
+                    isEditable = true;
+                    break;
+                }
+                const next = hit.shadowRoot?.elementFromPoint?.(e.clientX, e.clientY);
+                if (!next || next === hit)
+                    break;
+                hit = next;
+            }
+        }
         if (!isEditable) {
             let act = document.activeElement;
-            for (let i = 0; i < 8 && act; i++) {
+            for (let i = 0; i < 12 && act; i++) {
                 if (isEditableEl(act)) {
                     isEditable = true;
                     break;

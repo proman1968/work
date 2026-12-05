@@ -1441,15 +1441,11 @@ export class $folder extends $item{
             if (p?.tree === 'main') {
                 if (this._isMainTreeLeaf())
                     return false;
-                if (this instanceof FS.$class && (this.type === '$module' || this.type === '$provider' || this.type === '$mcp') && await this.isModuleBlocked())
-                    return false;
                 let items = await this[list];
                 if (p?.session)
                     items = await (await import('./access/gateway.js')).visibleOnly(items, p);
                 return this._filterMainTreeItems(items).length > 0;
             }
-            if (this instanceof FS.$class && this.type === '$module' && await this.isModuleBlocked())
-                return false;
             const cached = this[R]?.cache?.[list];
             if (Array.isArray(cached))
                 return cached.length > 0;
