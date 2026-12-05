@@ -589,12 +589,18 @@ export default {
                 catch { ok = false; }
                 if (ok) {
                     store.setBusy('Перезапуск…');
+                    const overlay = document.createElement('div');
+                    overlay.id = 'workRebootOverlay';
+                    overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,0.65);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;';
+                    overlay.innerHTML = '<div style="background:#fff;color:#1e293b;padding:18px 28px;border-radius:10px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;box-shadow:0 12px 32px rgba(0,0,0,0.28);">Идёт перезагрузка сервера…</div>';
+                    document.body.appendChild(overlay);
                     try {
                         await this.$item.fetch('reboot');
                         await waitServerRestart();
                         window.location.reload();
                     }
                     catch (err) {
+                        overlay.remove();
                         store.setBusy('');
                         globalThis.WORK?.showToast?.(`Не удалось перезапустить сервер: ${err?.message || err}`, 'error');
                     }
