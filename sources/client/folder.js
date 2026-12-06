@@ -265,6 +265,8 @@ export class $folder extends $item {
                 || method.startsWith('distro_')
                 || method.startsWith('agent_')
                 || method === 'security_update'
+                || method === 'set_enabled'
+                || method === 'set_disabled'
                 || method === 'export_distro'
                 || method === 'version_status'
                 || method === 'version_update_restart'

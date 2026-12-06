@@ -479,11 +479,11 @@ async function listAvailableChatModelsForUi() {
     const out = [];
     for (const prov of (await root.items) || []) {
         await prov?.init?.catch?.(() => {});
-        if (prov?.DATA?.enabled === false)
+        if (prov?.DATA?.disabled === true || prov?.DATA?.enabled === false)
             continue;
         for (const m of (await prov.items) || []) {
             await m?.init?.catch?.(() => {});
-            if (m?.DATA?.enabled === false)
+            if (m?.DATA?.disabled === true || m?.DATA?.enabled === false)
                 continue;
             const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
             if (!caps.includes('chat'))
@@ -1381,18 +1381,17 @@ export async function installBaseModule(storage, params = {}) {
     if (exists)
         return { ok: true, alreadyInstalled: true, path: exists.path };
 
-    // Гарантируем обычную папку-группу внутри <проект>/MODULES/<группа>
+    // Гарантируем домен-группу ($domain с ancestor) внутри <проект>/MODULES/<группа>
+    const { ensureBaseModuleGroupDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
     let parentContainer = modDomain;
     if (entry.group) {
-        const grpAbs = path.join(modDomain.real_dir, ...entry.group.split('/'));
-        fs.mkdirSync(grpAbs, { recursive: true });
+        ensureBaseModuleGroupDomainSync(baseItem.real_dir, entry.group, modsRootAbs);
         modDomain.reset?.();
         parentContainer = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES/${entry.group}`).catch(() => null);
         if (!parentContainer)
             throw new Error(`Не удалось открыть группу ${entry.group} в ${baseMatch[1]}/MODULES`);
     }
 
-    const { extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
     const srcCls = path.join(entry.metaDir, 'class.js');
     const dstDir = path.join(parentContainer.real_dir, entry.id);
     const dstCls = path.join(dstDir, entry.type, 'class.js');

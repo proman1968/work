@@ -4,7 +4,8 @@ export default {
     form: 'system',
     container: true,
     rootBossOnly: true,
-    mainTreeChildren: ['$folder', '$module', '$provider', '$mcp'],
+    allowTypes: '$domain',
+    mainTreeChildren: ['$domain', '$folder', '$module', '$provider', '$mcp'],
     ACCESS: {
         mcp_catalog: 'read',
         mentions_catalog: 'read',

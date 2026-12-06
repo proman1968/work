@@ -932,11 +932,11 @@ ODA({is: 'work-form',
         </style>
         <div id="formHeader" ~show="!fullScreen" accent-invert slot="header" shadow horizontal flex
             :style="'padding: 4px; gap: 8px; min-width: 0; align-items: ' + (ODA.states?.mobileMode ? 'flex-start' : 'center') + ';'">
+            <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
             <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 8px; margin: 4px; align-items: center;">
-                <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
                 <item-node-explorer no-flex :$item="isTaskForm ? taskHeaderPoint : rootItem"></item-node-explorer>
                 <div ~if="isTaskForm" class="task-form-title" flex :title="taskHeaderTitle">{{taskHeaderTitle}}</div>
-                <div ~if="!isTaskForm" flex></div>
+                <div ~if="!ODA.states?.mobileMode && !isTaskForm" flex></div>
                 <oda-button ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
                 <oda-button ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" :icon-size success class="call-btn"
@@ -988,8 +988,7 @@ ODA({is: 'work-form',
                     </div>
                 </div>
             </div>
-            <oda-button @tap="toggleFullscreen" ~if="currentItem?.type === '$file'" :icon-size content icon="icons:fullscreen" style="border-radius: 50%; flex-shrink: 0;"></oda-button>
-            <oda-button ~if="!isEmbeddedNoTree" @tap="close" error :icon-size content-invert icon="icons:close" style="border-radius: 50%; margin: 4px; flex-shrink: 0;"></oda-button>
+            <oda-button ~if="!isEmbeddedNoTree" @tap="close" error icon-size="32" content-invert icon="icons:close" style="border-radius: 50%; margin: 4px; flex-shrink: 0;"></oda-button>
         </div>
         <div id="formTabsBar" slot="top" class="form-tabs-bar" accent-invert horizontal-center no-flex :hidden="!showTabsBar" ~show="showTabsBar" style="width: 100%; padding: 0 4px 0 8px; gap: 6px; box-sizing: border-box; min-height: 38px;">
             <oda-button id="classTreeToggleBtn" ~if="hasClassTree" no-flex allow-toggle
@@ -1834,7 +1833,7 @@ ODA({is: 'work-form',
         if (!n || n.DATA?.usersContainer || n.DATA?.container || n.DATA?.objects)
             return [];
         if (n.DATA?.isUser || n.isUser) {
-            if (n.DATA?.enabled === false || n.DATA?.blocked === true)
+            if (n.DATA?.disabled === true || n.DATA?.enabled === false || n.DATA?.blocked === true)
                 return [];
             return (WORK?.uid && n.id && n.id !== WORK.uid) ? [n] : [];
         }
@@ -2383,14 +2382,6 @@ ODA({is: 'work-form',
     dialog: false,
     get isTop() {
         return window === top;
-    },
-    toggleFullscreen(e) {
-        if (document.fullscreenElement) {
-            document.exitFullscreen?.();
-        }
-        else {
-            this.view_control?.requestFullscreen?.({ keyboardLock: 'browser' }).catch(e => console.error(e));
-        }
     },
     async close(e) {
         if (this.$item?.isChanged) {

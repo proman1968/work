@@ -104,7 +104,7 @@ export default {
     },
     get isModuleEnabled() {
       this.$item?.__version;
-      return this.$item?.DATA?.enabled !== false && this.$item?.DATA?.blocked !== true && this.$item?.DATA?.systemBlocked !== true;
+      return this.$item?.DATA?.disabled !== true && this.$item?.DATA?.enabled !== false && this.$item?.DATA?.blocked !== true && this.$item?.DATA?.systemBlocked !== true && this.$item?.DATA?.parentDisabled !== true;
     },
     get headerTitle() {
       return this.isModuleItem ? 'Классы модуля' : 'Классы и модули';
@@ -169,7 +169,8 @@ export default {
       this.error = '';
       try {
         await this.$item.fetch('set_enabled', {
-          enabled: !this.isModuleEnabled
+          enabled: !this.isModuleEnabled,
+          disabled: this.isModuleEnabled,
         });
         this.$item.reset?.();
         await this.reload();

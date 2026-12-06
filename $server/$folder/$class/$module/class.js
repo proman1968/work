@@ -12,6 +12,7 @@ export default {
     label: 'Модуль',
     icon: 'odant:module',
     form: 'system',
+    allowCheck: true,
     mainTreeChildren: [],
     allowTypes: '$domain $module $catalog $struct $operation $register',
 

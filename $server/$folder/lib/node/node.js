@@ -311,8 +311,8 @@ export default {
         if (ai === true)
             return 'green';
         if (ai === false)
-            return this.$item?.DATA?.enabled === false ? 'yellow' : 'gray';
-        if (this.$item?.DATA?.enabled === false || this.$item?.DATA?.systemBlocked === true)
+            return (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false) ? 'yellow' : 'gray';
+        if (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false || this.$item?.DATA?.systemBlocked === true || this.$item?.DATA?.parentDisabled === true)
             return 'yellow';
         return 'green';
     },
@@ -321,7 +321,7 @@ export default {
         if (!it || this.isLink)
             return false;
         it.__version;
-        if (it.type === '$user' && it.DATA?.enabled === false)
+        if (it.DATA?.disabled === true || it.DATA?.enabled === false || it.DATA?.blocked === true || it.DATA?.parentDisabled === true || it.DATA?.systemBlocked === true)
             return true;
         if (!this.hasStatusDot)
             return false;
@@ -347,7 +347,7 @@ export default {
             return this.$item?.path;
         if (this.hasStatusDot && this.statusDotReason)
             return `${this.label} — ${this.statusDotReason}`;
-        if (this.$item?.type === '$user' && this.$item?.DATA?.enabled === false)
+        if (this.$item?.type === '$user' && (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false))
             return `${this.label} — учётная запись отключена`;
         return this.label;
     },

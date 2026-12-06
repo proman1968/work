@@ -381,12 +381,32 @@ describe('методы учётного ядра у классов', () => {
 
         const disBase = await invoke(baseMod, 'set_enabled', { enabled: false, ...as(ADMIN) });
         assert.equal(disBase.enabled, false);
+        assert.equal(disBase.disabled, true);
+        assert.equal(disBase.localDisabled, true);
         assert.equal(disBase.localEnabled, false);
         assert.equal(disBase.systemBlocked, false);
+        const baseModClassJs = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/MODULES/MiniReg/$module/class.js'), 'utf-8');
+        assert.match(baseModClassJs, /\bdisabled\s*:\s*true\b/, 'деактивация пишет disabled: true в class.js');
+        assert.equal((await orgNewItems.info()).parentDisabled, true, 'потомок внутри отключённого модуля получает parentDisabled: true');
+        assert.equal((await orgNewItems.info()).disabled, true, 'потомок внутри отключённого модуля получает disabled: true');
         await assert.rejects(invoke(orgNewItems, 'db_query', as(ADMIN)), /Модуль заблокирован/);
 
         const enBase = await invoke(baseMod, 'set_enabled', { enabled: true, ...as(ADMIN) });
         assert.equal(enBase.enabled, true);
+        assert.equal(enBase.disabled, false);
+        const baseModClassJsAfter = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/MODULES/MiniReg/$module/class.js'), 'utf-8');
+        assert.doesNotMatch(baseModClassJsAfter, /\bdisabled\b/, 'активация убирает disabled из собственного class.js');
+        assert.equal((await baseMod.info()).disabled, false, 'после повторного включения info() возвращает disabled: false');
+        assert.equal((await baseMod.info()).enabled, true, 'после повторного включения info() возвращает enabled: true');
+        assert.equal((await invoke(orgNewItems, 'db_query', as(ADMIN))).total, 1);
+
+        // Деактивация штатно работает на любом классе ($catalog, $provider и т.д.)
+        const disCat = await invoke(orgNewItems, 'set_disabled', { disabled: true, ...as(ADMIN) });
+        assert.equal(disCat.disabled, true);
+        await assert.rejects(invoke(orgNewItems, 'db_query', as(ADMIN)), /Модуль заблокирован/);
+        const enCat = await invoke(orgNewItems, 'set_disabled', { disabled: false, ...as(ADMIN) });
+        assert.equal(enCat.disabled, false);
+        assert.equal((await orgNewItems.info()).disabled, false);
         assert.equal((await invoke(orgNewItems, 'db_query', as(ADMIN))).total, 1);
 
         // Полная блокировка на уровне WORK (/MODULES/MiniReg) блокирует модуль и внутри базы

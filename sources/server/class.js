@@ -45,6 +45,7 @@ import {
     extractStubClassJsSync,
     scaffoldModuleTreeSync,
     ensureBaseModulesDomainSync,
+    ensureBaseModuleGroupDomainSync,
     parseModuleList,
     inferStructureIcon,
     ensureIconField,
@@ -174,18 +175,34 @@ export class $class extends $folder {
             get isCustom() {
                 return !WORK.types.includes(this.type);
             },
+            get disabled() {
+                if (typeof this.DATA?.disabled === 'boolean')
+                    return this.DATA.disabled;
+                return this._ownClassDisabledSync() || this._parentClassDisabledSync();
+            },
+            get allowCheck() {
+                if (typeof this.DATA?.allowCheck === 'boolean')
+                    return this.DATA.allowCheck;
+                return isModuleType(this.type);
+            },
             get enabled() {
-                if (this.type !== '$module')
-                    return undefined;
-                return this.DATA?.enabled !== false;
+                return !this.disabled;
+            },
+            get localDisabled() {
+                if (typeof this.DATA?.localDisabled === 'boolean')
+                    return this.DATA.localDisabled;
+                return this._ownClassDisabledSync();
             },
             get localEnabled() {
-                if (this.type !== '$module')
-                    return undefined;
-                return this.DATA?.localEnabled !== false;
+                return !this.localDisabled;
+            },
+            get parentDisabled() {
+                if (typeof this.DATA?.parentDisabled === 'boolean')
+                    return this.DATA.parentDisabled;
+                return this._parentClassDisabledSync();
             },
             get systemBlocked() {
-                if (this.type !== '$module')
+                if (!isModuleType(this.type))
                     return undefined;
                 return this.DATA?.systemBlocked === true;
             },
@@ -246,7 +263,7 @@ export class $class extends $folder {
                     return undefined;
                 if (typeof this.DATA?.moduleStatus === 'string')
                     return this.DATA.moduleStatus;
-                const localEnabled = isModuleType(this.type) ? this._ownModuleEnabledSync() : (this.DATA?.enabled !== false);
+                const localEnabled = !this._ownClassDisabledSync() && !this._parentClassDisabledSync();
                 return evaluateModuleStatusSync(this, {
                     rootDir: globalThis.WORK?.real_dir || process.cwd(),
                     localEnabled,
@@ -258,7 +275,7 @@ export class $class extends $folder {
                     return undefined;
                 if (typeof this.DATA?.moduleStatusReason === 'string')
                     return this.DATA.moduleStatusReason;
-                const localEnabled = isModuleType(this.type) ? this._ownModuleEnabledSync() : (this.DATA?.enabled !== false);
+                const localEnabled = !this._ownClassDisabledSync() && !this._parentClassDisabledSync();
                 return evaluateModuleStatusSync(this, {
                     rootDir: globalThis.WORK?.real_dir || process.cwd(),
                     localEnabled,
@@ -313,13 +330,13 @@ export class $class extends $folder {
         if (this.DATA)
             this.DATA.objectCount = cnt > 0 ? cnt : undefined;
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const disState = await this._syncDisabledState();
         if (isModuleType(this.type) && this.DATA) {
-            const localEnabled = this._ownModuleEnabledSync();
-            const sysBlocked = await this.isSystemModuleBlocked();
-            this.DATA.localEnabled = localEnabled;
-            this.DATA.systemBlocked = sysBlocked;
-            this.DATA.enabled = localEnabled && !sysBlocked;
-            const st = evaluateModuleStatusSync(this, { rootDir, localEnabled, systemBlocked: sysBlocked });
+            const st = evaluateModuleStatusSync(this, {
+                rootDir,
+                localEnabled: !disState.localDisabled && !disState.parentDisabled,
+                systemBlocked: disState.systemBlocked,
+            });
             this.DATA.moduleStatus = st.status;
             this.DATA.moduleStatusReason = st.reason;
         }
@@ -330,13 +347,14 @@ export class $class extends $folder {
             if (this.type === '$ai') {
                 const st = evaluateModuleStatusSync(this, {
                     rootDir,
-                    localEnabled: this.DATA.enabled !== false,
-                    systemBlocked: false,
+                    localEnabled: !disState.disabled,
+                    systemBlocked: disState.systemBlocked || disState.parentDisabled,
                 });
                 this.DATA.moduleStatus = st.status;
                 this.DATA.moduleStatusReason = st.reason;
             }
         }
+        this.invalidate?.('disabled', 'enabled', 'localDisabled', 'localEnabled', 'parentDisabled', 'systemBlocked', 'moduleStatus', 'moduleStatusReason', 'aiActive', 'aiStatusReason');
         const arg = Object.assign({}, p);
         const out = await super.info(arg);
         if (this.DATA?.objects && out && typeof out === 'object')
@@ -511,25 +529,83 @@ export class $class extends $folder {
         return null;
     }
 
-    /** Собственный признак активности модуля из его локального class.js (по умолчанию true). */
-    _ownModuleEnabledSync() {
-        const mod = this._enclosingModule();
-        if (!mod)
+    /** Распознать признак деактивации в тексте локального class.js (`disabled: true`, `enabled: false`, `blocked: true`). */
+    static parseOwnClassDisabledText(txt) {
+        if (typeof txt !== 'string' || !txt)
+            return null;
+        if (/\bdisabled\s*:\s*true\b/.test(txt))
             return true;
+        if (/\bdisabled\s*:\s*false\b/.test(txt))
+            return false;
+        if (/\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt))
+            return true;
+        if (/\benabled\s*:\s*true\b/.test(txt))
+            return false;
+        return null;
+    }
+
+    /** Собственный признак деактивации класса из его локального class.js (по умолчанию false). */
+    _ownClassDisabledSync() {
         const now = Date.now();
-        if (mod._ownEnabledCache && now - mod._ownEnabledCache.ts < 1500)
-            return mod._ownEnabledCache.val;
-        let val = mod.DATA?.localEnabled !== false && mod.DATA?.blocked !== true;
+        if (this._ownDisabledCache && now - this._ownDisabledCache.ts < 1500)
+            return this._ownDisabledCache.val;
+        let val = Boolean(
+            this.DATA?.localDisabled === true
+            || this.DATA?.localEnabled === false
+            || this.DATA?.blocked === true
+            || (this.DATA?.localDisabled === undefined && this.DATA?.parentDisabled !== true && this.DATA?.systemBlocked !== true && (this.DATA?.disabled === true || this.DATA?.enabled === false))
+        );
         try {
-            const ownFile = path.join(mod.real_dir, mod.type, 'class.js');
-            if (fs.existsSync(ownFile)) {
-                const txt = fs.readFileSync(ownFile, 'utf-8');
-                val = !(/\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt));
+            if (this.real_dir && this.type) {
+                const ownFile = path.join(this.real_dir, this.type, 'class.js');
+                if (fs.existsSync(ownFile)) {
+                    const txt = fs.readFileSync(ownFile, 'utf-8');
+                    const parsed = $class.parseOwnClassDisabledText(txt);
+                    val = parsed === true;
+                }
+                else {
+                    val = false;
+                }
             }
         }
         catch { /* ignore */ }
-        mod._ownEnabledCache = { val, ts: now };
+        this._ownDisabledCache = { val, ts: now };
+        this._ownEnabledCache = { val: !val, ts: now };
         return val;
+    }
+
+    /** Деактивирован ли какой-либо из родительских классов вверх по дереву (каскадная деактивация). */
+    _parentClassDisabledSync() {
+        for (let p = this.$parent; p && p !== globalThis.WORK; p = p.$parent) {
+            if (typeof p._ownClassDisabledSync === 'function' && p._ownClassDisabledSync())
+                return true;
+        }
+        return false;
+    }
+
+    /** Сбросить кэши деактивации у данного узла и всех созданных дочерних экземпляров в памяти. */
+    _clearDisabledCachesDeep() {
+        const walk = (node) => {
+            if (!node || typeof node !== 'object')
+                return;
+            node._ownDisabledCache = null;
+            node._ownEnabledCache = null;
+            node._sysBlockedCache = null;
+            node._ownUserEnabledCache = null;
+            for (const ch of Object.values(node.__items__ || {}))
+                walk(ch);
+        };
+        walk(this);
+    }
+
+    /** Собственный признак активности модуля/класса из его локального class.js (по умолчанию true). */
+    _ownModuleEnabledSync() {
+        const mod = this._enclosingModule() || this;
+        if (mod._ownClassDisabledSync())
+            return false;
+        if (mod !== this && this._ownClassDisabledSync())
+            return false;
+        return !this._parentClassDisabledSync();
     }
 
     /** Заблокирован ли одноимённый эталонный модуль на уровне всей системы WORK (/MODULES/...). */
@@ -549,7 +625,7 @@ export class $class extends $folder {
             if (fs.existsSync(sysFile)) {
                 try {
                     const txt = fs.readFileSync(sysFile, 'utf-8');
-                    const val = /\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt);
+                    const val = $class.parseOwnClassDisabledText(txt) === true;
                     mod._sysBlockedCache = { val, ts: now };
                     return val;
                 }
@@ -559,7 +635,7 @@ export class $class extends $folder {
                 const sysMod = await globalThis.WORK?.get_item(sysEntry.workPath);
                 if (sysMod) {
                     await sysMod.init;
-                    if (!sysMod._ownModuleEnabledSync()) {
+                    if (sysMod._ownClassDisabledSync() || sysMod._parentClassDisabledSync()) {
                         mod._sysBlockedCache = { val: true, ts: now };
                         return true;
                     }
@@ -571,22 +647,60 @@ export class $class extends $folder {
         return false;
     }
 
-    /** Заблокирован ли модуль (локально в проекте или глобально на уровне WORK). */
+    /** Заблокирован ли класс или модуль (локально, каскадно через родителя или глобально на уровне WORK). */
     async isModuleBlocked() {
+        if (this._ownClassDisabledSync() || this._parentClassDisabledSync())
+            return true;
         const mod = this._enclosingModule();
         if (!mod)
             return false;
-        if (!mod._ownModuleEnabledSync())
+        if (mod._ownClassDisabledSync() || mod._parentClassDisabledSync())
             return true;
         return mod.isSystemModuleBlocked();
     }
 
-    /** Быстрое включение/блокировка модуля ($module | $provider | $mcp) чек-боксом в дереве. */
+    async isClassDisabled() {
+        return this.isModuleBlocked();
+    }
+
+    /** Синхронизировать поля disabled / enabled / localDisabled / parentDisabled / systemBlocked в this.DATA. */
+    async _syncDisabledState() {
+        const localDisabled = this._ownClassDisabledSync();
+        const parentDisabled = this._parentClassDisabledSync();
+        const sysBlocked = isModuleType(this.type) ? await this.isSystemModuleBlocked() : false;
+        const disabled = Boolean(localDisabled || parentDisabled || sysBlocked);
+        const localEnabled = !localDisabled;
+        const enabled = !disabled;
+        if (this.DATA) {
+            this.DATA.localDisabled = localDisabled;
+            this.DATA.parentDisabled = parentDisabled;
+            this.DATA.systemBlocked = sysBlocked;
+            this.DATA.disabled = disabled;
+            this.DATA.localEnabled = localEnabled;
+            this.DATA.enabled = enabled;
+            delete this.DATA.blocked;
+        }
+        return { disabled, enabled, localDisabled, localEnabled, parentDisabled, systemBlocked: sysBlocked };
+    }
+
+    /** Включение/деактивация любого класса ($class и его подтипов) через свойство `disabled: true` в class.js. */
+    async set_disabled(params = {}) {
+        const nextDisabled = params.disabled !== undefined
+            ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
+            : (params.enabled !== undefined
+                ? (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0')
+                : !this._ownClassDisabledSync());
+        return this.set_enabled({ ...params, enabled: !nextDisabled, disabled: nextDisabled });
+    }
+
+    /** Быстрое включение/деактивация класса ($class, в т.ч. $module, $provider, $mcp, $data, $structure). */
     async set_enabled(params = {}) {
         await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
-        if (!isModuleType(this.type))
-            throw new Error('set_enabled: метод применим только к модулю ($module, $provider, $mcp)');
-        const nextEnabled = !(params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
+
+        const nextDisabled = params.disabled !== undefined
+            ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
+            : (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
+
         const ownFile = path.join(this.real_dir, this.type, 'class.js');
         let ownObj = {};
         if (fs.existsSync(ownFile)) {
@@ -596,13 +710,14 @@ export class $class extends $folder {
             }
             catch { ownObj = {}; }
         }
-        if (!ownObj.label && this.DATA?.label)
+        if (!ownObj.label && this.DATA?.label && !this.DATA?.isUser)
             ownObj.label = this.DATA.label;
         delete ownObj.blocked;
-        if (nextEnabled)
-            delete ownObj.enabled;
+        delete ownObj.enabled;
+        if (nextDisabled)
+            ownObj.disabled = true;
         else
-            ownObj.enabled = false;
+            delete ownObj.disabled;
         const post = 'export default ' + this.constructor.toScript(ownObj) + '\n';
         await this.meta_folder.save_file({
             ...params,
@@ -612,12 +727,10 @@ export class $class extends $folder {
             ignore_save_logs: true,
         });
         clearModuleConnectState(this.path);
-        this._ownEnabledCache = null;
-        this._sysBlockedCache = null;
+        this._clearDisabledCachesDeep();
         this.reset();
         await this.init;
-        this._ownEnabledCache = null;
-        this._sysBlockedCache = null;
+        this._clearDisabledCachesDeep();
         LINKS.reset();
         const modPath = String(this.path || '');
         if (modPath.startsWith('/MODULES/')) {
@@ -630,8 +743,7 @@ export class $class extends $folder {
                         continue;
                     const peer = await globalThis.WORK?.get_item(`${node.path}/MODULES/${relModPath}`).catch(() => null);
                     if (peer) {
-                        peer._ownEnabledCache = null;
-                        peer._sysBlockedCache = null;
+                        peer._clearDisabledCachesDeep?.();
                         peer.reset();
                         await peer.init;
                     }
@@ -639,22 +751,35 @@ export class $class extends $folder {
             }
             catch { /* ignore */ }
         }
-        const sysBlocked = await this.isSystemModuleBlocked();
-        const localEnabled = this._ownModuleEnabledSync();
-        const enabled = localEnabled && !sysBlocked;
-        const st = evaluateModuleStatusSync(this, {
-            rootDir: globalThis.WORK?.real_dir || process.cwd(),
-            localEnabled,
-            systemBlocked: sysBlocked,
-        });
-        if (this.DATA) {
-            this.DATA.localEnabled = localEnabled;
-            this.DATA.systemBlocked = sysBlocked;
-            this.DATA.enabled = enabled;
-            this.DATA.moduleStatus = st.status;
-            this.DATA.moduleStatusReason = st.reason;
+        const disState = await this._syncDisabledState();
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        let st = null;
+        if (isModuleType(this.type)) {
+            st = evaluateModuleStatusSync(this, {
+                rootDir,
+                localEnabled: !disState.localDisabled && !disState.parentDisabled,
+                systemBlocked: disState.systemBlocked,
+            });
+            if (this.DATA) {
+                this.DATA.moduleStatus = st.status;
+                this.DATA.moduleStatusReason = st.reason;
+            }
         }
-        return { enabled, localEnabled, systemBlocked: sysBlocked, moduleStatus: st.status, moduleStatusReason: st.reason };
+        if (this.type === '$provider' && this.DATA) {
+            const act = evaluateAiNodeActivitySync(this, rootDir);
+            this.DATA.aiActive = act.active;
+            this.DATA.aiStatusReason = act.reason;
+        }
+        this.invalidate?.('disabled', 'enabled', 'localDisabled', 'localEnabled', 'parentDisabled', 'systemBlocked', 'moduleStatus', 'moduleStatusReason', 'aiActive', 'aiStatusReason', 'online');
+        return {
+            disabled: disState.disabled,
+            enabled: disState.enabled,
+            localDisabled: disState.localDisabled,
+            localEnabled: disState.localEnabled,
+            parentDisabled: disState.parentDisabled,
+            systemBlocked: disState.systemBlocked,
+            ...(st ? { moduleStatus: st.status, moduleStatusReason: st.reason } : {}),
+        };
     }
 
     get type() {
@@ -891,6 +1016,8 @@ export class $class extends $folder {
                     const modSrcClass = path.join(entry.metaDir, 'class.js');
                     if (!fs.existsSync(modSrcClass))
                         continue;
+                    if (entry.group)
+                        ensureBaseModuleGroupDomainSync(targetDir, entry.group, modsRootAbs);
                     const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
                     const modDstClass = path.join(modDst, entry.type, 'class.js');
                     if (!fs.existsSync(modDstClass)) {

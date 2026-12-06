@@ -294,12 +294,12 @@ export async function listAvailableChatModels() {
     const out = [];
     for (const provider of (await root?.items) || []) {
         await provider?.init?.catch?.(() => {});
-        if (provider?.DATA?.enabled === false)
+        if (provider?.DATA?.disabled === true || provider?.DATA?.enabled === false)
             continue;
         const provLabel = String(provider.DATA?.label || provider.label || provider.id || '');
         for (const m of (await provider.items) || []) {
             await m.init?.catch?.(() => {});
-            if (m?.DATA?.enabled === false)
+            if (m?.DATA?.disabled === true || m?.DATA?.enabled === false)
                 continue;
             const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
             if (!caps.includes('chat') || typeof m.streamChat !== 'function')
@@ -350,7 +350,7 @@ async function findActiveLocalModel({ caps = [], ids = [], method = '' } = {}) {
         if (!m || Array.isArray(m))
             continue;
         await m.init?.catch?.(() => {});
-        if ((m.aiActive ?? m.DATA?.aiActive) === false || m.DATA?.enabled === false)
+        if ((m.aiActive ?? m.DATA?.aiActive) === false || m.DATA?.disabled === true || m.DATA?.enabled === false)
             continue;
         if (method && typeof m[method] !== 'function')
             continue;

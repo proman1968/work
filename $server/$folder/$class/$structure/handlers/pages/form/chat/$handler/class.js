@@ -38,7 +38,7 @@ async function firstChatLeaf(node) {
       const name = String(full?.id || full?.label || full?.DATA?.label || full?.path || n.path || '');
       const isDefault = full?.DATA?.default === true || n?.default === true;
       const active = (full?.aiActive ?? full?.DATA?.aiActive ?? n?.aiActive) !== false;
-      const enabled = (full?.DATA?.enabled ?? n?.enabled) !== false;
+      const enabled = (full?.DATA?.disabled ?? n?.disabled) !== true && (full?.DATA?.enabled ?? n?.enabled) !== false;
       if (!enabled) return;
       const prio = (active ? 0 : 10) + (isDefault ? 0 : 2) + (CLASSIFIER_MODEL_RE.test(name) ? 1 : 0);
       candidates.push({ node: n, prio });

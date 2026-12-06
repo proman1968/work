@@ -40,21 +40,17 @@ export async function listServices(force = false) {
             const id = kid.id || '';
             if (!id || /^[$.#]/.test(id))
                 continue;
-            // Обычная папка-группа ($folder) внутри /MODULES — спускаемся внутрь без префикса
-            if (typeof kid.import !== 'function') {
-                if (level < 3)
-                    await walk(kid, level + 1, prefix);
-                continue;
-            }
             let data;
             try {
                 data = await kid.import();
             }
             catch { continue; }
-            if (data && typeof data === 'object' && data.enabled !== false && (data.SCHEMA || data.mcp))
+            if (data && typeof data === 'object' && data.disabled !== true && data.enabled !== false && (data.SCHEMA || data.mcp))
                 out.push({ id: prefix + id, path: kid.path, item: kid, data });
-            if (level < 3)
-                await walk(kid, level + 1, prefix + id + '.');
+            if (level < 3) {
+                const nextPrefix = (data && (data.SCHEMA || data.mcp)) ? (prefix + id + '.') : prefix;
+                await walk(kid, level + 1, nextPrefix);
+            }
         }
     };
     if (root)

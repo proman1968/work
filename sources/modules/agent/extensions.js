@@ -22,7 +22,6 @@ import { ENGINE_AI, loadDocs } from './resources.js';
 export const SKILL_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SECRET_KEY_NAME = /(key|token|secret|auth|password|bearer|credential)/i;
 const MODULE_META = '$module';
-const DOMAIN_META = '$domain';
 
 /** Пресеты популярных MCP-серверов для быстрой установки в /MODULES (с фокусом на РФ и локальную инфраструктуру). */
 export const MCP_PRESETS = [
@@ -956,7 +955,7 @@ export async function listMcpCatalog() {
                         label: data.label || e.name,
                         description: data.description || 'MCP-сервер',
                         icon: data.icon || 'carbon:plug',
-                        enabled: data.enabled !== false,
+                        enabled: data.disabled !== true && data.enabled !== false,
                         transport: isHttp ? 'http' : 'stdio',
                         command: data.mcp.command || '',
                         args: Array.isArray(data.mcp.args) ? data.mcp.args : [],
@@ -974,7 +973,7 @@ export async function listMcpCatalog() {
                         label: data.label || e.name,
                         description: data.description || '',
                         icon: data.icon || 'carbon:api',
-                        enabled: data.enabled !== false,
+                        enabled: data.disabled !== true && data.enabled !== false,
                         capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
                         tools: schemaTools,
                     });
@@ -1008,7 +1007,7 @@ export async function installMcpServers(input = {}, ctx = {}) {
 
     for (const spec of specs) {
         const rawSegs = spec.id.split('/');
-        // Если группа не указана явно — устанавливаем в обычную папку /MODULES/MCP/
+        // Если группа не указана явно — устанавливаем в домен /MODULES/MCP/
         const segs = rawSegs.length === 1 ? ['MCP', rawSegs[0]] : rawSegs;
         const fullRelId = segs.join('/');
         const srvDir = path.join(modulesDir, ...segs, '$mcp');
@@ -1090,26 +1089,32 @@ export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
 
     if (!current.mcp) {
         const rawText = await fsp.readFile(clsFile, 'utf-8');
-        const nextText = /\benabled\s*:\s*(true|false)\b/.test(rawText)
-            ? rawText.replace(/\benabled\s*:\s*(true|false)\b/, `enabled: ${flag}`)
-            : rawText.replace(/export\s+default\s*\{/, `export default {\n    enabled: ${flag},`);
+        let nextText = rawText.replace(/^\s*enabled\s*:\s*(true|false)\s*,?\r?\n?/m, '');
+        if (/\bdisabled\s*:\s*(true|false)\b/.test(nextText)) {
+            nextText = !flag
+                ? nextText.replace(/\bdisabled\s*:\s*(true|false)\b/, 'disabled: true')
+                : nextText.replace(/^\s*disabled\s*:\s*(true|false)\s*,?\r?\n?/m, '');
+        }
+        else if (!flag) {
+            nextText = nextText.replace(/export\s+default\s*\{/, 'export default {\n    disabled: true,');
+        }
         await fsp.writeFile(clsFile, nextText, 'utf-8');
         resetServiceRegistry();
         item?.reset?.();
-        return { id: cleanId, enabled: flag };
+        return { id: cleanId, enabled: flag, disabled: !flag };
     }
 
     const updated = {
         icon: current.icon || 'carbon:plug',
         label: current.label || cleanId,
         description: current.description || `MCP-сервер ${cleanId}`,
-        enabled: flag,
+        ...(!flag ? { disabled: true } : {}),
         mcp: current.mcp || {},
     };
     await fsp.writeFile(clsFile, `/** MCP-сервер ${updated.label} (/MODULES/${cleanId}). */\nexport default ${JSON.stringify(updated, null, 4)};\n`, 'utf-8');
     resetServiceRegistry();
     item?.reset?.();
-    return { id: cleanId, enabled: updated.enabled };
+    return { id: cleanId, enabled: flag, disabled: !flag };
 }
 
 /** Удалить MCP-сервер `/MODULES/<группа>/<id>`. */

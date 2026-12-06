@@ -3,6 +3,7 @@ export default{
     isUser: true,
     label: 'Пользователь',
     isSystem: true,
+    allowCheck: true,
     allowRoles: false,
     allowTypes: '',
     mainTreeChildren: [],

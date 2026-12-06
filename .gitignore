@@ -119,3 +119,6 @@ PROJECTS/**/$*/pptx/
 /data/
 opencode_session.json
 current_session.json
+
+# Локальный граф знаний Graphify
+/graphify-out/

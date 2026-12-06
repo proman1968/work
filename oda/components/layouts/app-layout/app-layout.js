@@ -193,7 +193,7 @@ ODA({is: 'app-layout-drawer',
                 top: 0px;
                 {{align === 'right' ? 'right: 0px;' : 'left: 0px;'}}
                 z-index: 100;
-                margin: 6px;
+                margin: 8px;
             }
         </style>
 
@@ -207,7 +207,7 @@ ODA({is: 'app-layout-drawer',
             </div>
         </div>
         <oda-splitter ~if="!mobile && !closed" ::width right :reverse @touchstart.stop></oda-splitter>
-        <oda-button info round shadow class='back' ~if="mobile && closed && showTabs" @tap="closed = false" :rotate="align === 'right'? 180: 0" icon="icons:arrow-back" title="Навигация"></oda-button>
+        <oda-button info round icon-size="32" shadow class='back' ~if="mobile && closed && showTabs" @tap="closed = false" :rotate="align === 'right'? 180: 0" icon="icons:arrow-back" title="Навигация"></oda-button>
     `,
     get mobile() {
         return this.host.mobile;

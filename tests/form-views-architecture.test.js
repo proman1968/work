@@ -62,7 +62,7 @@ describe('архитектура form|view: единый class.js, дерево 
             const folderHandler = Array.isArray(rawFolderHandler) ? rawFolderHandler.at(-1) : rawFolderHandler;
             const mergedFolderCode = await folderHandler.load();
             assert.ok(mergedFolderCode.includes('FOLDER_BROWSER_COMPONENT'), 'form/system/folder использует FOLDER_BROWSER_COMPONENT');
-            const plainFolder = await WORK.get_item('/MODULES/Данные');
+            const plainFolder = await WORK.get_item('/rules');
             const plainForm = await plainFolder.handlers({ path: '//form', role: 'BOSS' });
             assert.ok((plainForm?.items || []).some(i => i.id === 'folder'), 'у обычной папки $folder верхнеуровневый form/folder сохранён');
             const fbRaw = await WORK.get_item('/~/lib/folder-browser/folder-browser.js');
@@ -145,10 +145,10 @@ describe('архитектура form|view: единый class.js, дерево 
                 assert.ok(Array.isArray(mdLayers) && mdLayers.length > 0, 'form для /rules/admin.md резолвится через _baseImportPath');
                 void mdItem;
 
-                const modGrpFormH = new $handler({ id: 'form', path: '/MODULES/Данные/$folder/handlers/pages/form' });
-                assert.equal(modGrpFormH._baseImportPath(), '/MODULES/Данные/~/handlers/pages/form', 'для обычной папки $folder используется short');
+                const modGrpFormH = new $handler({ id: 'form', path: '/rules/$folder/handlers/pages/form' });
+                assert.equal(modGrpFormH._baseImportPath(), '/rules/~/handlers/pages/form', 'для обычной папки $folder используется short');
                 const grpLayers = await WORK.get_item(modGrpFormH._baseImportPath() + '/~/class.js');
-                assert.ok(Array.isArray(grpLayers) && grpLayers.length > 0, 'form для /MODULES/Данные резолвится через _baseImportPath');
+                assert.ok(Array.isArray(grpLayers) && grpLayers.length > 0, 'form для /rules резолвится через _baseImportPath');
             }
 
             // 5. $data: objects с default: true и дочерним hidden object; у $virtual objects отключён, default — virtual
@@ -167,14 +167,24 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(html.includes('const page_handler = "form"'), 'page_handler = form');
             assert.ok(html.includes("let view = 'system/requisites'"), 'view_name = system/requisites');
 
-            // 7. Группы /MODULES (обычные папки $folder), модели ($provider/$ai), $mcp, Local (models+training) и 4-цветный статус
+            // 7. Группы /MODULES (домены $domain со своими иконками и allowTypes), модели ($provider/$ai), $mcp, Local (models+training) и 4-цветный статус
             const modsRoot = await WORK.get_item('/MODULES');
             const modsInfo = await modsRoot.info({ deep: 1, tree: 'main' });
             const groupNames = (modsInfo.items || []).map(i => i.id);
+            const expectedIcons = {
+                MCP: 'carbon:plug',
+                Данные: 'carbon:data-base',
+                Коннекторы: 'carbon:connect',
+                Маркетплейсы: 'carbon:shopping-cart',
+                Модели: 'carbon:machine-learning-model',
+                Поиск: 'icons:search',
+                'Учёт и процессы': 'icons:account-balance',
+            };
             for (const g of ['Модели', 'Поиск', 'Данные', 'Коннекторы', 'Маркетплейсы', 'Учёт и процессы', 'MCP']) {
-                assert.ok(groupNames.includes(g), `/MODULES в главном дереве содержит обычную папку-группу «${g}»`);
+                assert.ok(groupNames.includes(g), `/MODULES в главном дереве содержит домен-группу «${g}»`);
                 const grpItem = modsInfo.items.find(i => i.id === g);
-                assert.equal(grpItem?.type, '$folder', `группа «${g}» — обычная папка ($folder), не $domain`);
+                assert.equal(grpItem?.type, '$domain', `группа «${g}» — домен ($domain)`);
+                assert.equal(grpItem?.icon, expectedIcons[g], `у домена «${g}» задана тематическая иконка ${expectedIcons[g]}`);
             }
             const modsSysIds = ((await modsRoot.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(modsSysIds.includes('mcp'), 'на /MODULES есть «Установка MCP»');

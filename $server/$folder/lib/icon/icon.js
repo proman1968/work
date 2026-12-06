@@ -48,7 +48,7 @@ export default {
         get() {
             if (this.isUser) {
                 this.$item?.__version;
-                if (this.$item?.DATA?.enabled === false || this.$item?.DATA?.blocked === true)
+                if (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false || this.$item?.DATA?.blocked === true)
                     return false;
                 return Boolean(this.$item?.DATA?.online ?? this.$item?.online);
             }
@@ -117,7 +117,8 @@ export default {
             if (!it || this.isUser)
                 return '';
             const t = it.type;
-            if (t === '$module' || (t === '$domain' && it.id === 'MODULES'))
+            const p = String(it.path || it.short || '');
+            if (t === '$module' || (t === '$domain' && (it.id === 'MODULES' || /(?:^|\/)MODULES(?:\/|$)/.test(p))))
                 return '#e600ff';
             if (t === '$virtual')
                 return '#6d28d9';

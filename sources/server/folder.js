@@ -271,6 +271,8 @@ export class $folder extends $item{
                             this.DATA.objectCount = cnt;
                         else if (this.DATA && 'objectCount' in this.DATA)
                             delete this.DATA.objectCount;
+                        if (typeof this._syncDisabledState === 'function')
+                            await this._syncDisabledState();
                         return this;
                     }
                 }
@@ -312,13 +314,8 @@ export class $folder extends $item{
                 const cnt = await classObjectCount(this.path, this.type);
                 if (cnt > 0 && this.DATA)
                     this.DATA.objectCount = cnt;
-                if (isModuleType(this.type) && this.DATA) {
-                    const localEnabled = this._ownModuleEnabledSync();
-                    const sysBlocked = await this.isSystemModuleBlocked();
-                    this.DATA.localEnabled = localEnabled;
-                    this.DATA.systemBlocked = sysBlocked;
-                    this.DATA.enabled = localEnabled && !sysBlocked;
-                }
+                if (typeof this._syncDisabledState === 'function')
+                    await this._syncDisabledState();
             }
             return this;
         })

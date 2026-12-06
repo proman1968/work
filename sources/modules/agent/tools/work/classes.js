@@ -1040,9 +1040,9 @@ export const deleteClass = {
         if (args.mode === 'disable_module') {
             if (itemType !== '$module')
                 throw new Error(`delete_class: режим disable_module применим только к модулю ($module), а ${p} имеет тип ${itemType}`);
-            await callAs(item, 'set_enabled', { enabled: false }, ctx);
+            await callAs(item, 'set_disabled', { disabled: true, enabled: false }, ctx);
             markClassesDirty();
-            return `модуль ${p} мягко отключён (enabled: false); данные и структура сохранены`;
+            return `модуль ${p} мягко отключён (disabled: true); данные и структура сохранены`;
         }
 
         if (!args.force && incomingRefs.length > 0) {

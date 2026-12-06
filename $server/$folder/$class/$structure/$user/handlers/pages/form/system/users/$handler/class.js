@@ -173,7 +173,7 @@ export default {
             email: d.email || '',
             icon: u.icon || d.icon || '',
             iconColor: u.iconColor || '',
-            enabled: d.enabled !== false && d.blocked !== true,
+            enabled: d.disabled !== true && d.enabled !== false && d.blocked !== true,
             item: u,
           });
         }
@@ -198,8 +198,8 @@ export default {
         return;
       const next = !entry.enabled;
       try {
-        const res = await entry.item.fetch('set_enabled', { enabled: next });
-        entry.enabled = res?.enabled !== false;
+        const res = await entry.item.fetch('set_enabled', { enabled: next, disabled: !next });
+        entry.enabled = res?.disabled !== true && res?.enabled !== false;
         this.users = [...this.users];
       }
       catch (e) {

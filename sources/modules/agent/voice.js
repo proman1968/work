@@ -212,13 +212,13 @@ async function listActiveTtsItems() {
             if (!prov || Array.isArray(prov))
                 continue;
             await prov.init?.catch?.(() => {});
-            if (prov.DATA?.enabled === false)
+            if (prov.DATA?.disabled === true || prov.DATA?.enabled === false)
                 continue;
             for (const m of (await prov.items) || []) {
                 if (!m || Array.isArray(m))
                     continue;
                 await m.init?.catch?.(() => {});
-                if (m.DATA?.enabled === false || (m.aiActive ?? m.DATA?.aiActive) === false)
+                if (m.DATA?.disabled === true || m.DATA?.enabled === false || (m.aiActive ?? m.DATA?.aiActive) === false)
                     continue;
                 if (!capsOf(m).includes('tts'))
                     continue;
@@ -268,7 +268,7 @@ async function localVoiceModel(cap) {
             if (!m || Array.isArray(m))
                 continue;
             await m.init?.catch?.(() => {});
-            if ((m.aiActive ?? m.DATA?.aiActive) === false || m.DATA?.enabled === false)
+            if ((m.aiActive ?? m.DATA?.aiActive) === false || m.DATA?.disabled === true || m.DATA?.enabled === false)
                 continue;
             if (capsOf(m).includes(cap))
                 matches.push(m);
@@ -307,7 +307,7 @@ async function resolveExplicitModel(rawPath, cap) {
     }
     if (!item || Array.isArray(item) || !capsOf(item).includes(cap))
         return null;
-    if (item.DATA?.enabled === false || (item.aiActive ?? item.DATA?.aiActive) === false)
+    if (item.DATA?.disabled === true || item.DATA?.enabled === false || (item.aiActive ?? item.DATA?.aiActive) === false)
         return null;
     return item;
 }

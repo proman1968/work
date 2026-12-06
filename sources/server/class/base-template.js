@@ -6,7 +6,7 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, departmentMetaNameSync } from './scaffold.js';
+import { ensureBaseModulesDomainSync, ensureBaseModuleGroupDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, departmentMetaNameSync } from './scaffold.js';
 import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
@@ -549,6 +549,8 @@ export function scaffoldProjectSync({
         const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
+        if (entry.group)
+            ensureBaseModuleGroupDomainSync(targetDir, entry.group, modulesRoot);
         const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
         const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
@@ -584,6 +586,8 @@ export function scaffoldBaseOrganizationSync({
         const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
+        if (entry.group)
+            ensureBaseModuleGroupDomainSync(targetDir, entry.group, modulesRoot);
         const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
         const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {

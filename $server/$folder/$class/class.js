@@ -1,7 +1,10 @@
 export default{
+    disabled: false,
+    allowCheck: false,
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'string', required: true },
+            { id: 'disabled', label: 'Отключён', type: 'boolean' },
         ],
     },
     /**

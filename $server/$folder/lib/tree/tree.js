@@ -17,7 +17,7 @@ function isModulesContainer(it) {
     if (!it)
         return false;
     const p = String(it.path || it.short || '').replace(/\/+$/, '');
-    if (it.type === '$domain' && (it.id === 'MODULES' || /\/MODULES$/.test(p)))
+    if (it.type === '$domain' && (it.id === 'MODULES' || /(?:^|\/)MODULES(?:\/|$)/.test(p)))
         return true;
     return it.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p);
 }
@@ -56,7 +56,7 @@ function filterMainTreeItems(items, parent) {
         return items.filter(f => f && allow.has(f.type));
     }
     if (isModulesContainer(parent))
-        return items.filter(f => f && (f.type === '$folder' || f.type === '$module' || f.type === '$provider' || f.type === '$mcp'));
+        return items.filter(f => f && (f.type === '$domain' || f.type === '$folder' || f.type === '$module' || f.type === '$provider' || f.type === '$mcp'));
     if (parent.type === '$folder')
         return items;
     if (isRootSectionNode(parent))
@@ -791,7 +791,7 @@ ODA({is: 'oda-tree-node',
             <oda-icon ~if="hideRoots<1" ~show="showExpander" :disabled="!expanderIcon" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
-                    <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
+                    <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
                     <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status @tap="setItemFocus">
                         <item-users ~if="isPlace" :$item="$item.owner" :place="$item.trail" :select-mode="false" :icon-size="20"></item-users>
                         <span class="access" ~if="isLinkWrite">A</span>
@@ -843,10 +843,11 @@ ODA({is: 'oda-tree-node',
                     SEC_TREE_PROMISES.delete(k);
                     SEC_NODES_MAP.delete(k);
                     this.invalidate?.('hasSecurity', 'knownHasItems', 'items', 'expanderIcon');
-                    if (e?.detail?.value || this.$item.expanded || this.hideTops > 0 || this.hideRoots > 0)
+                    const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
+                    if (createdChildId || this.$item.expanded || this.hideTops > 0 || this.hideRoots > 0)
                         this.$item.expanded = true;
-                    if (e?.detail?.value && typeof e.detail.value === 'string') {
-                        const found = (await this.items)?.find(f => f.id === e.detail.value);
+                    if (createdChildId) {
+                        const found = (await this.items)?.find(f => f.id === createdChildId);
                         if (found && this.$pdp?.tree)
                             this.$pdp.tree.focusedItem = found;
                     }
@@ -930,13 +931,50 @@ ODA({is: 'oda-tree-node',
         const tree = this.$pdp?.tree;
         return Boolean(globalThis.WORK?.DEV_MODE || tree?._isRootBoss);
     },
-    get isModuleBlocked() {
-        if (!this.isModule && (this.$item?.type !== '$user' || this.$item?.DATA?.usersContainer === true))
+    get isCheckableClass() {
+        const it = this.$item;
+        if (!it || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace) || it.type === '$server' || it.DATA?.usersContainer === true)
             return false;
-        this.$item.__version;
-        if (this.$item?.type === '$user')
-            return this.$item.DATA?.enabled === false || this.$item.DATA?.blocked === true;
-        return this.$item.DATA?.enabled === false || this.$item.DATA?.blocked === true || this.$item.DATA?.systemBlocked === true;
+        if (it.type === '$user')
+            return this.isToggleableUser;
+        if (this.isModule)
+            return true;
+        return Boolean(it.DATA?.allowCheck === true || it.allowCheck === true);
+    },
+    get _isOwnOrDataBlocked() {
+        const it = this.$item;
+        if (!it || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace) || it.type === '$server' || it.DATA?.usersContainer === true)
+            return false;
+        it.__version;
+        const d = it.DATA;
+        return Boolean(
+            d?.disabled === true
+            || d?.localDisabled === true
+            || d?.parentDisabled === true
+            || d?.systemBlocked === true
+            || d?.enabled === false
+            || d?.blocked === true
+        );
+    },
+    get _ancestorTreeNodeBlocked() {
+        for (let p = this.domHost; p; p = p.domHost) {
+            if (p.localName === 'oda-tree-node' && p.$item && p.$item.type !== '$server') {
+                if (p._isOwnOrDataBlocked)
+                    return true;
+            }
+        }
+        return false;
+    },
+    get isModuleBlocked() {
+        return this._isOwnOrDataBlocked || this._ancestorTreeNodeBlocked;
+    },
+    get isCheckboxLocked() {
+        const it = this.$item;
+        if (!it)
+            return false;
+        it.__version;
+        const d = it.DATA;
+        return Boolean(d?.systemBlocked === true || d?.parentDisabled === true || this._ancestorTreeNodeBlocked);
     },
     get moduleCheckboxTitle() {
         if (this.isToggleableUser) {
@@ -944,14 +982,19 @@ ODA({is: 'oda-tree-node',
                 ? 'Пользователь отключён (клик — включить учётную запись)'
                 : 'Пользователь активен (клик — отключить учётную запись)';
         }
-        if (!this.isModule)
+        if (!this.isCheckableClass)
             return '';
         if (this.$item?.DATA?.systemBlocked)
             return 'Модуль отключён на уровне системы WORK (' + this.$item.path + ')';
-        const inWorkRoot = String(this.$item?.path || '').startsWith('/MODULES/');
-        if (this.isModuleBlocked)
-            return inWorkRoot ? 'Модуль отключён во всей системе WORK (клик — включить)' : 'Модуль отключён в этом проекте (клик — включить)';
-        return inWorkRoot ? 'Модуль включён в системе WORK (клик — отключить во всей системе)' : 'Модуль включён в проекте (клик — отключить в проекте)';
+        if (this.$item?.DATA?.parentDisabled || this._ancestorTreeNodeBlocked)
+            return 'Отключено на уровне родительского класса';
+        if (this.isModule) {
+            const inWorkRoot = String(this.$item?.path || '').startsWith('/MODULES/');
+            if (this.isModuleBlocked)
+                return inWorkRoot ? 'Модуль отключён во всей системе WORK (клик — включить)' : 'Модуль отключён в этом проекте (клик — включить)';
+            return inWorkRoot ? 'Модуль включён в системе WORK (клик — отключить во всей системе)' : 'Модуль включён в проекте (клик — отключить в проекте)';
+        }
+        return this.isModuleBlocked ? 'Класс отключён (клик — включить)' : 'Класс активен (клик — отключить)';
     },
     get hasSecurity(){
         // Ветка настройки — только у подразделений ($structure и наследники)
@@ -1030,7 +1073,7 @@ ODA({is: 'oda-tree-node',
         return !this.$pdp.expanderOrder || !!this.expanderIcon;
     },
     get showCheckbox() {
-        if (this.isModule || this.isToggleableUser)
+        if (this.isCheckableClass)
             return true;
         return (this.$pdp.checkMode !== 'none') && !this.isCategory;// || !!this.checkboxIcon;
     },
@@ -1151,7 +1194,7 @@ ODA({is: 'oda-tree-node',
             }
         },
         get(){
-            if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
+            if (this.isCheckableClass && this.$pdp.checkMode === 'none') {
                 this.$item.__version;
                 return !this.isModuleBlocked;
             }
@@ -1159,7 +1202,9 @@ ODA({is: 'oda-tree-node',
         }
     },
     _onCheckboxTap() {
-        if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
+        if (this.isCheckableClass && this.$pdp.checkMode === 'none') {
+            if (this.isCheckboxLocked)
+                return;
             this._toggleModuleEnabled(this.isModuleBlocked);
             return;
         }
@@ -1169,24 +1214,49 @@ ODA({is: 'oda-tree-node',
         const it = this.$item;
         if (!it?.fetch)
             return;
+        const nextDisabled = !nextEnabled;
         try {
-            const res = await it.fetch('set_enabled', { enabled: nextEnabled }, {});
+            const res = await it.fetch('set_enabled', { enabled: nextEnabled, disabled: nextDisabled }, {});
             if (res && typeof res === 'object') {
                 it.DATA ??= {};
-                it.DATA.enabled = res.enabled;
-                if ('localEnabled' in res) it.DATA.localEnabled = res.localEnabled;
-                if ('systemBlocked' in res) it.DATA.systemBlocked = res.systemBlocked;
+                const isDis = 'disabled' in res ? Boolean(res.disabled) : (res.enabled === false);
+                it.DATA.disabled = isDis;
+                it.DATA.enabled = !isDis;
+                it.DATA.localDisabled = 'localDisabled' in res ? Boolean(res.localDisabled) : (res.localEnabled === false);
+                it.DATA.localEnabled = !it.DATA.localDisabled;
+                if ('parentDisabled' in res) it.DATA.parentDisabled = Boolean(res.parentDisabled);
+                if ('systemBlocked' in res) it.DATA.systemBlocked = Boolean(res.systemBlocked);
                 if ('moduleStatus' in res) it.DATA.moduleStatus = res.moduleStatus;
                 if ('moduleStatusReason' in res) it.DATA.moduleStatusReason = res.moduleStatusReason;
-                if (this.$item?.type === '$user' && !res.enabled)
+                if (this.$item?.type === '$user' && isDis)
                     it.DATA.online = false;
-                Reactor?.invalidate?.(it, 'DATA');
-                Reactor?.invalidate?.(it, 'online');
+                Reactor?.invalidate?.(it, 'DATA', 'disabled', 'enabled', 'online');
+                const basePath = String(it.path || it.short || '').replace(/\/+$/, '');
+                if (basePath && basePath !== '/') {
+                    const prefix = basePath + '/';
+                    for (const sub of Object.values(globalThis.CORE?.$item?.ITEMS || {})) {
+                        const sp = String(sub?.path || sub?.short || '');
+                        if (sub && sub !== it && sp.startsWith(prefix)) {
+                            sub.DATA ??= {};
+                            sub.DATA.parentDisabled = isDis;
+                            sub.DATA.disabled = Boolean(sub.DATA.localDisabled || sub.DATA.parentDisabled || sub.DATA.systemBlocked);
+                            sub.DATA.enabled = !sub.DATA.disabled;
+                            Reactor?.invalidate?.(sub, 'DATA', 'disabled', 'enabled');
+                            sub.increaseVersion?.();
+                        }
+                    }
+                }
             }
-            this.invalidate?.('isModuleBlocked', 'checked', 'checkboxIcon', 'expanderIcon', 'moduleCheckboxTitle', 'items');
+            this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle');
+            for (const comp of this.$pdp?.tree?._mountedNodes || []) {
+                if (comp && comp !== this) {
+                    comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle');
+                    comp.render?.();
+                }
+            }
             this.render?.();
             it.increaseVersion?.();
-            it.fire?.('changed', { value: null });
+            it.fire?.('changed');
         }
         catch (e) {
             console.warn('[tree] set_enabled:', e?.message || e);
@@ -1276,11 +1346,12 @@ ODA({is: 'oda-tree-node',
                     this._secTree = null;
                     if (this.$item)
                         SEC_TREE_PROMISES.delete(rawItem(this.$item));
-                    if (e?.detail?.value || this.$item?.expanded || this.hideTops > 0 || this.hideRoots > 0)
+                    const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
+                    if (createdChildId || this.$item?.expanded || this.hideTops > 0 || this.hideRoots > 0)
                         this.$item.expanded = true;
-                    if(e.detail.value){
-                        let item = (await this.items)?.find(f=>f.id === e.detail.value);
-                        if(item)
+                    if (createdChildId) {
+                        let item = (await this.items)?.find(f => f.id === createdChildId);
+                        if (item)
                             this.$pdp.tree.focusedItem = item;
                     }
                 })
@@ -1386,7 +1457,7 @@ ODA({is: 'oda-tree-node',
     iconUnchecked: 'icons:check-box-outline-blank',
     iconIntermediate: 'icons:check-box-indeterminate',
     get checkboxIcon() {
-        if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none')
+        if (this.isCheckableClass && this.$pdp.checkMode === 'none')
             return this.checked ? this.iconChecked : this.iconUnchecked;
         if (this.$pdp.checkMode === 'none') {
             return '';

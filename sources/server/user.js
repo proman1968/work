@@ -4,22 +4,9 @@ import { $class } from './class.js';
 import { DEV_MODE } from '../host/config.js';
 
 export class $user extends $class {
-    /** Активна ли учётная запись пользователя (false = отключён супер-админом). */
+    /** Активна ли учётная запись пользователя (false = отключён супер-админом через disabled: true). */
     _ownUserEnabledSync() {
-        const now = Date.now();
-        if (this._ownUserEnabledCache && now - this._ownUserEnabledCache.ts < 1500)
-            return this._ownUserEnabledCache.val;
-        let val = this.DATA?.enabled !== false && this.DATA?.blocked !== true;
-        try {
-            const ownFile = path.join(this.real_dir, '$user', 'class.js');
-            if (fs.existsSync(ownFile)) {
-                const txt = fs.readFileSync(ownFile, 'utf-8');
-                val = !(/\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt));
-            }
-        }
-        catch { /* ignore */ }
-        this._ownUserEnabledCache = { val, ts: now };
-        return val;
+        return !this._ownClassDisabledSync();
     }
 
     get $public() {
@@ -30,6 +17,12 @@ export class $user extends $class {
                 return Object.values(globalThis.$server?.sessions || {}).some(
                     s => s?.uid === this.id && Object.keys(s.sockets || {}).length > 0
                 );
+            },
+            get disabled() {
+                return !this._ownUserEnabledSync();
+            },
+            get allowCheck() {
+                return this.DATA?.usersContainer !== true;
             },
             get enabled() {
                 return this._ownUserEnabledSync();
@@ -66,38 +59,13 @@ export class $user extends $class {
         await this.init;
         if (this.DATA?.usersContainer === true)
             throw new Error('Нельзя отключить общий раздел пользователей');
-        const nextEnabled = !(params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
-        if (!nextEnabled && params?.session?.uid && params.session.uid === this.id)
+        const nextDisabled = params.disabled !== undefined
+            ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
+            : (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
+        if (nextDisabled && params?.session?.uid && params.session.uid === this.id)
             throw new Error('Нельзя отключить собственную учётную запись');
-        const ownFile = path.join(this.real_dir, '$user', 'class.js');
-        let ownObj = {};
-        if (fs.existsSync(ownFile)) {
-            try {
-                const raw = fs.readFileSync(ownFile, 'utf-8');
-                ownObj = (await this.constructor.importScript(raw, this.path)) || {};
-            }
-            catch { ownObj = {}; }
-        }
-        delete ownObj.blocked;
-        if (nextEnabled)
-            delete ownObj.enabled;
-        else
-            ownObj.enabled = false;
-        const post = 'export default ' + this.constructor.toScript(ownObj) + '\n';
-        await this.meta_folder.save_file({
-            ...params,
-            role: $class.ROLES.BOSS,
-            filename: 'class.js',
-            post,
-            ignore_save_logs: true,
-        });
-        this._ownUserEnabledCache = null;
-        this.reset();
-        await this.init;
-        if (this.DATA)
-            this.DATA.enabled = nextEnabled;
-        if (!nextEnabled && globalThis.$server) {
-            // Уведомляем открытые вкладки пользователя, рвём активные сокеты и чистим HTTP-сессии
+        const res = await super.set_enabled({ ...params, role: $class.ROLES.BOSS, disabled: nextDisabled, enabled: !nextDisabled });
+        if (nextDisabled && globalThis.$server) {
             globalThis.$server.broadcastAuthChangedForUid?.(this.id, { reason: 'disabled' });
             for (const session of Object.values(globalThis.$server.sessions || {})) {
                 if (session.uid !== this.id)
@@ -108,7 +76,7 @@ export class $user extends $class {
             }
             globalThis.$server.clearAllSessionsForUid?.(this.id);
         }
-        return { enabled: nextEnabled };
+        return res;
     }
 
     async writeOwnSettings(patch = {}) {

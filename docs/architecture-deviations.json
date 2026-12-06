@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 787,
+      "total": 773,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -135,7 +135,6 @@
           "$user": 1
         },
         "sources/modules/agent/extensions.js": {
-          "$domain": 1,
           "$mcp": 5,
           "$module": 1,
           "$provider": 2,
@@ -386,8 +385,7 @@
           "$ai": 9,
           "$data": 2,
           "$domain": 2,
-          "$mcp": 1,
-          "$module": 5,
+          "$module": 1,
           "$project": 1,
           "$provider": 5,
           "$server (идентификатор)": 2,
@@ -425,7 +423,6 @@
           "$provider": 3
         },
         "sources/server/class/scaffold.js": {
-          "$domain": 2,
           "$module": 1
         },
         "sources/server/class/search.js": {
@@ -464,14 +461,14 @@
           "$catalog": 1,
           "$data": 2,
           "$domain": 2,
-          "$mcp": 4,
+          "$mcp": 3,
           "$method": 3,
           "$method (идентификатор)": 2,
-          "$module": 5,
+          "$module": 3,
           "$node": 1,
           "$operation": 1,
           "$project": 3,
-          "$provider": 4,
+          "$provider": 3,
           "$register": 1,
           "$server": 3,
           "$server (идентификатор)": 6,
@@ -525,7 +522,7 @@
         },
         "sources/server/user.js": {
           "$server (идентификатор)": 5,
-          "$user": 4,
+          "$user": 2,
           "$user (идентификатор)": 3
         },
         "sources/work.js": {

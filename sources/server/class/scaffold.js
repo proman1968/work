@@ -332,19 +332,66 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir, ancestorBase 
     return created;
 }
 
-/** Гарантировать наличие домена MODULES/$domain внутри организации ($project). */
+/** Гарантировать наличие домена MODULES внутри организации ($project). */
 export function ensureBaseModulesDomainSync(baseDir) {
     if (!baseDir)
         return;
-    const domFile = path.join(baseDir, 'MODULES', '$domain', 'class.js');
+    const modsDir = path.join(baseDir, 'MODULES');
+    const domMeta = findFirstMetaDirNameSync(path.resolve('MODULES')) || ('$' + 'domain');
+    const domFile = path.join(modsDir, domMeta, 'class.js');
     if (!fs.existsSync(domFile)) {
         fs.mkdirSync(path.dirname(domFile), { recursive: true });
         fs.writeFileSync(domFile, `export default {\n    label: 'Модули',\n    icon: 'odant:folder',\n}\n`, 'utf-8');
     }
-    const declFile = path.join(baseDir, 'MODULES', '$domain', '$folder', '$class', '$module', 'class.js');
+    const declFile = path.join(modsDir, domMeta, '$folder', '$class', '$module', 'class.js');
     if (!fs.existsSync(declFile)) {
         fs.mkdirSync(path.dirname(declFile), { recursive: true });
         fs.writeFileSync(declFile, `export default {\n    label: 'Модуль',\n    icon: 'odant:module',\n}\n`, 'utf-8');
+    }
+}
+
+function findFirstMetaDirNameSync(absDir) {
+    try {
+        if (!absDir || !fs.existsSync(absDir))
+            return '';
+        const ent = fs.readdirSync(absDir, { withFileTypes: true }).find(e => e.isDirectory() && e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file');
+        return ent ? ent.name : '';
+    }
+    catch {
+        return '';
+    }
+}
+
+/**
+ * Гарантировать наличие домена-группы `<baseDir>/MODULES/<group>`
+ * с `ancestor`, наследующего название и иконку раздела.
+ */
+export function ensureBaseModuleGroupDomainSync(baseDir, groupRel = '', modulesRoot = './MODULES', workPrefix = '') {
+    if (!baseDir || !groupRel)
+        return;
+    const segs = String(groupRel).split('/').filter(Boolean);
+    if (!segs.length)
+        return;
+    const rootAbs = path.resolve(modulesRoot);
+    const prefix = workPrefix || ('/' + (path.basename(rootAbs) || 'MODULES'));
+    let curRel = '';
+    for (const seg of segs) {
+        curRel = curRel ? `${curRel}/${seg}` : seg;
+        const srcGrpDir = path.join(rootAbs, ...curRel.split('/'));
+        const metaName = findFirstMetaDirNameSync(srcGrpDir);
+        if (!metaName)
+            continue;
+        const grpDstDir = path.join(baseDir, 'MODULES', ...curRel.split('/'));
+        const grpDstClass = path.join(grpDstDir, metaName, 'class.js');
+        if (!fs.existsSync(grpDstClass)) {
+            const srcClass = path.join(srcGrpDir, metaName, 'class.js');
+            const ancPath = `${prefix}/${curRel}`;
+            fs.mkdirSync(path.dirname(grpDstClass), { recursive: true });
+            const stub = fs.existsSync(srcClass)
+                ? extractStubClassJsSync(srcClass, seg, false, ancPath)
+                : `export default {\n    label: '${seg.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',\n    ancestor: '${ancPath.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',\n}\n`;
+            fs.writeFileSync(grpDstClass, stub, 'utf-8');
+        }
     }
 }
 

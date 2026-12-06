@@ -866,8 +866,8 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
     const providerId = parsed?.providerId || (type === '$provider' ? item.id : '');
 
-    let disabledByCheckbox = data.enabled === false;
-    let disabledReason = data.enabled === false ? 'Отключена в настройках' : '';
+    let disabledByCheckbox = data.disabled === true || data.enabled === false || data.parentDisabled === true;
+    let disabledReason = disabledByCheckbox ? 'Отключена в настройках' : '';
 
     // Проверка отключения родительского провайдера у дочерней модели $ai
     if (type === '$ai' && providerId) {
@@ -875,7 +875,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
             const provClassPath = path.join(rootDir, baseRel, providerId, '$provider', 'class.js');
             if (fs.existsSync(provClassPath)) {
                 const rawProv = fs.readFileSync(provClassPath, 'utf-8');
-                if (/\benabled\s*:\s*false\b/.test(rawProv)) {
+                if (/\bdisabled\s*:\s*true\b/.test(rawProv) || /\benabled\s*:\s*false\b/.test(rawProv)) {
                     disabledByCheckbox = true;
                     disabledReason = `Провайдер ${providerId} отключён`;
                 }
@@ -1013,7 +1013,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
             || (rootProvRel && rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null);
         const keyVal = String(secretObj?.value ?? secretObj?.apiKey ?? secretObj?.token ?? secretObj?.key ?? '').trim();
         if (!keyVal) {
-            if (String(data.token ?? '').trim())
+            if (String(data.token ?? '').trim() && !/^secret:/i.test(String(data.token ?? '').trim()))
                 return finalize(true, 'Активна (API-ключ настроен)', '');
             return finalize(false, '', 'Не настроен API-ключ (откройте провайдер для ввода ключа)');
         }
@@ -1045,7 +1045,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
     const baseUrl = String(data.baseUrl || preset?.baseUrl || '');
     const authUrl = String(data.authUrl || preset?.authUrl || '');
     const scope = String(data.scope || preset?.scope || 'GIGACHAT_API_PERS');
-    const enabled = data.enabled !== false;
+    const enabled = data.disabled !== true && data.enabled !== false;
 
     const rawSecretRef = String(
         (protocol === 'gigachat' ? (data.token || data.apiKey) : (data.apiKey || data.token))
@@ -1086,7 +1086,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
                     mData = JSON.parse(jsonPart);
                 }
                 catch { /* non-json class.js */ }
-                const mEnabled = mData.enabled !== false;
+                const mEnabled = mData.disabled !== true && mData.enabled !== false;
                 installedModels.push({
                     id: entry.name,
                     path: `${baseWorkPath}/${providerId}/${entry.name}`,
@@ -1215,7 +1215,8 @@ export function saveProviderConfigSync({
     let finalProviderScript = providerScript;
     if (enabled === false) {
         const obj = JSON.parse(providerScript.replace(/^export\s+default\s+/, '').replace(/;\s*$/, ''));
-        obj.enabled = false;
+        delete obj.enabled;
+        obj.disabled = true;
         finalProviderScript = `export default ${JSON.stringify(obj, null, 4)};\n`;
     }
 
@@ -1269,13 +1270,16 @@ export function addProviderModelsSync({
 }
 
 /**
- * Включить или отключить модель `$ai` или провайдер `$provider` (`enabled: true/false`).
+ * Включить или отключить модель `$ai` или провайдер `$provider` (`disabled: true` в class.js).
  */
 export function toggleAiNodeEnabledSync({
     rootDir = process.cwd(),
     nodePath,
     enabled = true,
+    disabled,
 } = {}) {
+    const nextDisabled = disabled !== undefined ? Boolean(disabled) : !enabled;
+    const nextEnabled = !nextDisabled;
     const parsed = parseAiNodePath(nodePath);
     if (!parsed)
         throw new Error('Некорректный путь узла ИИ: ' + nodePath);
@@ -1291,24 +1295,29 @@ export function toggleAiNodeEnabledSync({
     try {
         const jsonPart = raw.replace(/^[^{]*/, '').replace(/;\s*$/, '');
         const obj = JSON.parse(jsonPart);
-        if (enabled)
-            delete obj.enabled;
+        delete obj.enabled;
+        delete obj.blocked;
+        if (nextDisabled)
+            obj.disabled = true;
         else
-            obj.enabled = false;
+            delete obj.disabled;
         updated = `export default ${JSON.stringify(obj, null, 4)};\n`;
     }
     catch {
-        if (/\benabled\s*:\s*(true|false)\b/.test(raw)) {
-            updated = raw.replace(/\benabled\s*:\s*(true|false)\b/, `enabled: ${Boolean(enabled)}`);
+        updated = raw.replace(/^\s*enabled\s*:\s*(true|false)\s*,?\r?\n?/m, '');
+        if (/\bdisabled\s*:\s*(true|false)\b/.test(updated)) {
+            updated = nextDisabled
+                ? updated.replace(/\bdisabled\s*:\s*(true|false)\b/, 'disabled: true')
+                : updated.replace(/^\s*disabled\s*:\s*(true|false)\s*,?\r?\n?/m, '');
         }
-        else {
-            updated = raw.replace(/export\s+default\s*\{/, `export default {\n    enabled: ${Boolean(enabled)},`);
+        else if (nextDisabled) {
+            updated = updated.replace(/export\s+default\s*\{/, 'export default {\n    disabled: true,');
         }
     }
     fs.writeFileSync(classFile, updated, 'utf-8');
     const outPath = parsed.isProvider
         ? `${parsed.baseWorkPath}/${parsed.providerId}`
         : `${parsed.baseWorkPath}/${parsed.providerId}/${parsed.modelName}`;
-    return { ok: true, path: outPath, enabled: Boolean(enabled) };
+    return { ok: true, path: outPath, enabled: nextEnabled, disabled: nextDisabled };
 }
 
