@@ -364,7 +364,7 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
 
 /**
  * Проверить права пользователя на выполнение задачи в целевом узле.
- * @returns {Promise<{ allowed: boolean, targetRole: 'BOSS'|'USER'|null, reason?: string }>}
+ * @returns {Promise<{ allowed: boolean, targetRole: string|null, reason?: string }>}
  */
 export async function checkTargetMoveAccess(targetNode, session, opts = {}) {
     if (!targetNode)
@@ -390,8 +390,9 @@ export async function checkTargetMoveAccess(targetNode, session, opts = {}) {
                 reason: 'Действие относится к системной зоне WORK и требует прав руководителя (BOSS) корня WORK.',
             };
         }
-        if (roles.includes('USER'))
-            return { allowed: true, targetRole: 'USER' };
+        const appRoles = roles.filter(r => r && r !== 'BOSS');
+        if (appRoles.length)
+            return { allowed: true, targetRole: appRoles[0] };
         return {
             allowed: false,
             targetRole: null,
@@ -414,8 +415,9 @@ export async function checkTargetMoveAccess(targetNode, session, opts = {}) {
             reason: `Действие в узле «${targetPath}» требует прав руководителя (BOSS) этого узла.`,
         };
     }
-    if (roles.includes('USER'))
-        return { allowed: true, targetRole: 'USER' };
+    const appRoles = roles.filter(r => r && r !== 'BOSS');
+    if (appRoles.length)
+        return { allowed: true, targetRole: appRoles[0] };
 
     // В тестах/DEV_MODE админ WORK имеет доступ
     if (await isAdmin(session).catch(() => false))

@@ -1254,20 +1254,13 @@
     "10": {
       "invariant": "Встроенная роль одна — `BOSS`.",
       "measure": "Ядро и системный типизатор: роли ADMIN, GUEST, USER, CLIENT как строки и ключи.",
-      "total": 11,
+      "total": 2,
       "files": {
-        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
-          "GUEST": 2,
-          "USER": 2
-        },
         "sources/modules/agent/mcp-pool.js": {
           "USER": 1
         },
-        "sources/modules/agent/scope.js": {
-          "USER": 4
-        },
         "sources/modules/agent/session.js": {
-          "USER": 2
+          "USER": 1
         }
       }
     },

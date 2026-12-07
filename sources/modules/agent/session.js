@@ -1043,7 +1043,7 @@ export async function performTaskMove({ file, s, body, session, waiting }) {
         throw new Error(access.reason || 'Недостаточно прав для переноса в целевой узел');
 
     const targetPlace = resolved.node;
-    const targetRole = access.targetRole || 'USER';
+    const targetRole = access.targetRole || '';
     const uid = String(session?.uid || taskOwnerUid(file) || 'system');
     const oldPath = file.path;
     const oldOwner = file.$class || file.$owner || file.$parent || null;

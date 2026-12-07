@@ -274,7 +274,7 @@ ODA({
           if (!p) continue;
           const pLabel = p.label || p.id || '';
           for (const u of p.users || []) {
-            if (u && u !== 'GUEST' && u !== 'GUESTS' && u !== 'USERS') {
+            if (u && u !== 'GUESTS' && u !== 'USERS') {
               uidSet.add(u);
               if (pLabel && !placeLabels.has(u)) placeLabels.set(u, pLabel);
             }
@@ -290,7 +290,7 @@ ODA({
       const roleIds = $item.DATA?.roleIds || {};
       for (const [roleKey, list] of Object.entries(roleIds)) {
         for (const u of list || []) {
-          if (u && u !== 'GUEST' && u !== 'GUESTS' && u !== 'USERS') {
+          if (u && u !== 'GUESTS' && u !== 'USERS') {
             uidSet.add(u);
             if (!placeLabels.has(u)) placeLabels.set(u, roleKey === 'BOSS' ? 'Руководитель (BOSS)' : 'Сотрудник');
           }
@@ -2024,7 +2024,7 @@ ODA({
   _lastRole: '',
   _listenedSource: null,
   get activeRole() {
-    return this.$item?.role || 'USER';
+    return this.$item?.role || '';
   },
   get isLocalFeed() {
     return this.$pdp?.feedMode === 'local';
@@ -3114,7 +3114,7 @@ ODA({
   async _fetchLogFiles() {
     const source = await Promise.resolve(this.logsSource);
     if (!source) return [];
-    const role = this.$pdp?.$item?.role || 'USER';
+    const role = this.$pdp?.$item?.role || '';
     const uid = WORK.uid || '';
     const local = this.$pdp?.isLocalFeed ? {
       local: 1,
