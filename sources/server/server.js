@@ -823,7 +823,7 @@ export class $server extends $class {
         const rootDir = this.dir || process.cwd();
         const uid = $class.resolveUid(params);
         const roles = uid ? await this.roles(params).catch(() => []) : [];
-        const canUpdate = Boolean(DEV_MODE || roles.includes('BOSS'));
+        const canUpdate = Boolean(uid && roles.includes('BOSS'));
         const { checkForNpmUpdates, getVersionStatus } = await import('../host/auto-updater.js');
         let checkError = null;
         if (params.check && params.check !== '0' && params.check !== 'false' && canUpdate) {
@@ -854,36 +854,53 @@ export class $server extends $class {
         if (!roles.includes('BOSS'))
             throw new Error('Доступ запрещён');
 
-        const rootDir = path.resolve(this.dir || process.cwd());
-        const { checkAndApplyNpmUpdate, getVersionStatus } = await import('../host/auto-updater.js');
-        const before = getVersionStatus({ rootDir });
-        let applyResult = null;
-        if (before.needsDownload || !before.updateAvailable) {
-            applyResult = await checkAndApplyNpmUpdate({ rootDir, installDeps: true });
-        }
-        const after = getVersionStatus({ rootDir });
-        if (!after.updateAvailable && !applyResult?.updated) {
+        if (this._versionUpdateInFlight)
+            return this._versionUpdateInFlight;
+
+        const run = (async () => {
+            const rootDir = path.resolve(this.dir || process.cwd());
+            const { checkAndApplyNpmUpdate, getVersionStatus } = await import('../host/auto-updater.js');
+            const before = getVersionStatus({ rootDir });
+            let applyResult = null;
+            if (before.needsDownload || !before.updateAvailable) {
+                applyResult = await checkAndApplyNpmUpdate({ rootDir, installDeps: true });
+            }
+            const after = getVersionStatus({ rootDir });
+            if (!after.updateAvailable && !applyResult?.updated) {
+                return {
+                    restarted: false,
+                    updated: false,
+                    status: after,
+                };
+            }
+
+            const localRunMjs = path.join(rootDir, 'run.mjs');
+            const extraArgs = process.argv.slice(2);
+            const entryArgs = fs.existsSync(localRunMjs)
+                ? [localRunMjs, ...extraArgs]
+                : (process.argv.slice(1).length ? process.argv.slice(1) : ['run.mjs']);
+            const delayMs = await this._scheduleProcessRestart({ cwd: rootDir, entryArgs, delayMs: params.delayMs });
             return {
-                restarted: false,
-                updated: false,
+                restarted: true,
+                updated: true,
+                fromVersion: before.runningVersion,
+                toVersion: after.latestVersion,
+                delayMs,
                 status: after,
             };
+        })();
+        this._versionUpdateInFlight = run;
+        try {
+            return await run;
         }
-
-        const localRunMjs = path.join(rootDir, 'run.mjs');
-        const extraArgs = process.argv.slice(2);
-        const entryArgs = fs.existsSync(localRunMjs)
-            ? [localRunMjs, ...extraArgs]
-            : (process.argv.slice(1).length ? process.argv.slice(1) : ['run.mjs']);
-        const delayMs = await this._scheduleProcessRestart({ cwd: rootDir, entryArgs, delayMs: params.delayMs });
-        return {
-            restarted: true,
-            updated: true,
-            fromVersion: before.runningVersion,
-            toVersion: after.latestVersion,
-            delayMs,
-            status: after,
-        };
+        catch (err) {
+            console.error('[version_update_restart]', err);
+            throw err;
+        }
+        finally {
+            if (this._versionUpdateInFlight === run)
+                this._versionUpdateInFlight = null;
+        }
     }
 
     async _scheduleProcessRestart({ cwd = process.cwd(), entryArgs, delayMs: rawDelay } = {}) {

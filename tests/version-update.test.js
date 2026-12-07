@@ -120,6 +120,10 @@ describe('Версия WORK на ноде, 10-минутная проверка 
         assert.ok(folderSrc.includes("method === 'version_status'"));
         assert.ok(folderSrc.includes("method === 'version_update_restart'"));
 
+        const nodeSrc = fs.readFileSync(path.resolve('$server/$folder/lib/node/node.js'), 'utf8');
+        assert.ok(nodeSrc.includes("this.$item.fetch('version_update_restart', {}, {})"), 'обновление вызывается POST-ом как restart_server');
+        assert.ok(nodeSrc.includes('_restartWithOverlay('), 'обновление и перезапуск используют единый оверлей перезагрузки');
+
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-srv-ver-'));
         try {
             fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 'odant-work', version: '1.0.79' }), 'utf8');

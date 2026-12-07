@@ -14,6 +14,7 @@
 //     а новая эталонная версия из пакета складывается рядом в #system/updates/upstream-<version>/
 //     для возможного сравнения.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
@@ -340,10 +341,17 @@ export function saveAutoUpdateState(patch = {}, rootDir = '.') {
     const statePath = path.join(absRoot, STATE_REL_PATH);
     const current = loadAutoUpdateState(absRoot);
     const next = { ...current, ...patch };
+    const json = JSON.stringify(next, null, 2);
     fs.mkdirSync(path.dirname(statePath), { recursive: true });
     const tmp = `${statePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(next, null, 2), 'utf8');
-    fs.renameSync(tmp, statePath);
+    try {
+        fs.writeFileSync(tmp, json, 'utf8');
+        fs.renameSync(tmp, statePath);
+    }
+    catch {
+        fs.writeFileSync(statePath, json, 'utf8');
+        try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    }
     return next;
 }
 
@@ -716,9 +724,12 @@ export function applyUpdateFromDirectory({
                     newManifestFiles[rel] = baselineHash;
                 report.preservedUserModified.push(rel);
                 if (diskHash !== newHash) {
-                    const upstreamCopy = path.join(upstreamBackupRoot, rel);
-                    fs.mkdirSync(path.dirname(upstreamCopy), { recursive: true });
-                    fs.writeFileSync(upstreamCopy, newBuf);
+                    try {
+                        const upstreamCopy = path.join(upstreamBackupRoot, rel);
+                        fs.mkdirSync(path.dirname(upstreamCopy), { recursive: true });
+                        fs.writeFileSync(upstreamCopy, newBuf);
+                    }
+                    catch { /* на Windows длинные пути бэкапа не должны срывать обновление */ }
                 }
                 continue;
             }
@@ -862,7 +873,7 @@ export async function checkAndApplyNpmUpdate({
     }
 
     const absRoot = path.resolve(rootDir);
-    const stagingDir = path.join(absRoot, '#system', 'updates', `staging-${check.latestVersion}-${Date.now()}`);
+    const stagingDir = path.join(os.tmpdir(), `ow-upd-${Date.now().toString(36)}`);
     try {
         extractTgzBufferToDir(tgzBuf, stagingDir);
         const report = applyUpdateFromDirectory({
@@ -872,11 +883,39 @@ export async function checkAndApplyNpmUpdate({
         });
 
         if (installDeps && report.dependenciesChanged) {
-            await new Promise((resolve, reject) => {
-                const p = spawn('npm', ['i', '--production'], { cwd: absRoot, shell: true, stdio: 'ignore' });
-                p.on('close', code => code === 0 ? resolve() : reject(new Error(`npm i exited with ${code}`)));
-                p.on('error', reject);
-            });
+            let missingDep = false;
+            try {
+                const { createRequire } = await import('node:module');
+                const pkg = JSON.parse(fs.readFileSync(path.join(absRoot, 'package.json'), 'utf8'));
+                const req = createRequire(path.join(absRoot, 'package.json'));
+                for (const dep of Object.keys(pkg.dependencies || {})) {
+                    try { req.resolve(dep); }
+                    catch { missingDep = true; break; }
+                }
+            }
+            catch {
+                missingDep = true;
+            }
+            if (missingDep) {
+                try {
+                    await new Promise((resolve, reject) => {
+                        let stderr = '';
+                        const p = spawn('npm', ['i', '--omit=dev', '--no-audit', '--no-fund'], {
+                            cwd: absRoot,
+                            shell: true,
+                            stdio: ['ignore', 'ignore', 'pipe'],
+                        });
+                        p.stderr?.on('data', d => { stderr += String(d); if (stderr.length > 4000) stderr = stderr.slice(-4000); });
+                        p.on('close', code => code === 0 ? resolve() : reject(new Error(`npm i exited with ${code}${stderr ? `: ${stderr.trim()}` : ''}`)));
+                        p.on('error', reject);
+                    });
+                }
+                catch (err) {
+                    // Если в работающем процессе на Windows заблокированы нативные модули,
+                    // новый процесс при старте через run.mjs сам доустановит недостающие зависимости.
+                    console.warn('[auto-updater] отложенная установка зависимостей на старт:', err?.message || err);
+                }
+            }
         }
 
         return {

@@ -556,13 +556,14 @@ export default {
         if (!scrollerRect.height)
             return;
         const lvl = Math.max(0, Number(comp.stickyLevel) || 0);
-        const stickyTopOffset = Number(comp.stickyTop) || (lvl * 30);
+        const rawStickyTop = Number(comp.stickyTop);
+        const stickyTopOffset = Number.isFinite(rawStickyTop) ? rawStickyTop : (lvl * 32);
         const visibleTop = scrollerRect.top + stickyTopOffset;
         const visibleBottom = scrollerRect.bottom;
 
         const hostRect = comp.getBoundingClientRect();
         const rowEl = comp.$?.('.node');
-        const rowHeight = rowEl?.getBoundingClientRect?.().height || 30;
+        const rowHeight = rowEl?.getBoundingClientRect?.().height || comp.rowHeight || 32;
         const rowTop = hostRect.top;
         const rowBottom = rowTop + rowHeight;
 
@@ -803,12 +804,13 @@ ODA({is: 'oda-tree-node',
         <div horizontal flex ~if="expanded || $pdp.filter" style="overflow: visible;">
             <div class='step' ~if="hideRoots<1"></div>
             <div class='sub-nodes'>
-                <oda-tree-node :show-status :show-users ~is="nodeTemplate" :sticky-level="hideTops > 0 || hideRoots > 0 ? stickyLevel : stickyLevel + 1" :sticky-top="hideTops > 0 || hideRoots > 0 ? stickyTop : stickyTop + rowHeight" :hide-roots="hideRoots-1" :hide-tops="hideTops-1" ~for='items' :$item="$for?.item" :menu-mode></oda-tree-node>
+                <oda-tree-node :show-status :show-users ~is="nodeTemplate" :sticky-level="hideTops > 0 ? stickyLevel : stickyLevel + 1" :sticky-top="hideTops > 0 ? stickyTop : stickyTop + rowHeight" :indent-level="hideTops > 0 || hideRoots > 0 ? indentLevel : indentLevel + 1" :hide-roots="hideRoots-1" :hide-tops="hideTops-1" ~for='items' :$item="$for?.item" :menu-mode></oda-tree-node>
             </div>
         </div>
     `,
     stickyLevel: 0,
     stickyTop: 0,
+    indentLevel: 0,
     isStuck: false,
     _watchedRawItem: null,
     _onWatchedChanged: null,
@@ -857,7 +859,7 @@ ODA({is: 'oda-tree-node',
         raw.addEventListener('changed', this._onWatchedChanged);
     },
     _syncStuck(scrollTop = 0) {
-        if (!this.expanded || this.hideRoots > 0 || !this.expanderIcon) {
+        if (this.hideTops > 0 || !this.expanded || !this.expanderIcon) {
             if (this.isStuck)
                 this.isStuck = false;
             return;
@@ -869,8 +871,9 @@ ODA({is: 'oda-tree-node',
             return;
         }
         const lvl = Number(this.stickyLevel) || 0;
-        const topPx = Number(this.stickyTop) || (lvl * 30);
-        const rh = this.rowHeight || 30;
+        const rawTop = Number(this.stickyTop);
+        const topPx = Number.isFinite(rawTop) ? rawTop : (lvl * 32);
+        const rh = this.rowHeight || 32;
         const targetTop = scrollTop + topPx;
         const hRect = this.getBoundingClientRect();
         const stuck = hRect.height > rh + 4 && hRect.top <= targetTop + 1 && hRect.bottom > targetTop + rh + 2;
@@ -879,13 +882,15 @@ ODA({is: 'oda-tree-node',
     },
     get nodeStickyStyle() {
         const lvl = Number(this.stickyLevel) || 0;
-        const topPx = Number(this.stickyTop) || (lvl * 30);
+        const rawTop = Number(this.stickyTop);
+        const topPx = Number.isFinite(rawTop) ? rawTop : (lvl * 32);
+        const indentLvl = Number(this.indentLevel) || 0;
         const step = Number(this.$pdp?.step) || 12;
-        const indent = lvl > 0 ? lvl * step : 0;
+        const indent = indentLvl > 0 ? indentLvl * step : 0;
         const padStyle = indent > 0 ? `margin-left: -${indent}px; padding-left: ${2 + indent}px;` : '';
-        if (!this.expanded || this.hideRoots > 0 || !this.expanderIcon)
+        if (this.hideTops > 0 || !this.expanded || !this.expanderIcon)
             return padStyle;
-        return `${padStyle} position: sticky !important; top: ${topPx}px; z-index: ${30 - lvl};`;
+        return `${padStyle} position: sticky !important; top: ${topPx}px; z-index: ${Math.max(1, 30 - lvl)};`;
     },
     get isLargeIconNode() {
         const it = this.$item;
@@ -903,12 +908,12 @@ ODA({is: 'oda-tree-node',
     },
     get rowHeight() {
         if (this.isLargeIconNode)
-            return 52;
+            return 64;
         if (this.isMediumIconNode)
-            return 38;
+            return 42;
         if (this.isDepartmentNode)
             return 36;
-        return 30;
+        return 32;
     },
     get isStructureNode() {
         const it = this.$item;

@@ -606,13 +606,15 @@ await test('Проводник: порядок вкладок [контекст,
         updateAvailable: false,
         canUpdate: true,
     };
+    let sawRebootOverlayDuringUpdate = false;
+    let updateRestartPostBody = null;
     const rootMockItem = {
         id: 'WORK',
         path: '/',
         short: '/',
         type: '$server',
         label: 'WORK',
-        async fetch(method, params) {
+        async fetch(method, params, post) {
             if (method === 'version_status') {
                 if (params?.check) {
                     checkCalls++;
@@ -628,6 +630,9 @@ await test('Проводник: порядок вкладок [контекст,
             }
             if (method === 'version_update_restart') {
                 updateRestartCalls++;
+                updateRestartPostBody = post;
+                const ov = document.getElementById('workRebootOverlay');
+                sawRebootOverlayDuringUpdate = Boolean(ov && ov.textContent.includes('Идёт перезагрузка сервера'));
                 return { restarted: false, updated: true, status: currentServerState };
             }
             return {};
@@ -662,6 +667,9 @@ await test('Проводник: порядок вкладок [контекст,
         eq(verEl.textContent.trim(), 'v1.0.79 ↑ 1.0.80', 'в тексте плашки видна текущая и новая версия');
         eq(confirmCalls, 1, 'после обнаружения новой версии показано подтверждение');
         eq(updateRestartCalls, 1, 'после подтверждения вызвано обновление и перезапуск сервера');
+        eq(Boolean(updateRestartPostBody && typeof updateRestartPostBody === 'object'), true, 'version_update_restart вызывается POST-ом (как restart_server)');
+        eq(sawRebootOverlayDuringUpdate, true, 'при обновлении показана затенённая панель перезагрузки сервера');
+        eq(Boolean(document.getElementById('workRebootOverlay')), false, 'после ответа restarted: false затенённая панель снята');
     }
     finally {
         WORK.showConfirm = prevConfirm;
@@ -1219,6 +1227,107 @@ await test('Проводник: порядок вкладок [контекст,
     finally {
         delete CORE.$item.ITEMS['/USERS/U_WS_PRES'];
     }
+
+    // 10. Прилипание иерархии WORK -> Проекты -> Пробная организация при hideRoots=2 (и при hideTops=1)
+    const stickyTree = document.createElement('item-tree');
+    stickyTree.style.cssText = 'display:flex;width:300px;height:220px;';
+    stickyTree.hideRoots = 2;
+    stickyTree.hideTops = 0;
+    stickyTree.prefetchDeep = 0;
+    stickyTree.restoreState = false;
+    stickyTree.cleanStructure = true;
+    const makeNode = (obj, kids = []) => {
+        const b = WORK.__bind({ ...obj, items: kids });
+        Object.defineProperty(b, 'items', { value: kids, configurable: true, writable: true });
+        if (obj.expanded) b.expanded = true;
+        return b;
+    };
+    const depts = Array.from({ length: 12 }, (_, i) => makeNode({
+        id: 'dept_' + i,
+        path: '/PROJECTS/Trial/dept_' + i,
+        short: '/PROJECTS/Trial/dept_' + i,
+        label: 'Подразделение ' + i,
+        type: '$structure',
+        isStructure: true,
+        hasItems: false,
+    }, []));
+    const trialOrg = makeNode({
+        id: 'Trial',
+        path: '/PROJECTS/Trial',
+        short: '/PROJECTS/Trial',
+        label: 'Пробная организация',
+        type: '$project',
+        isStructure: true,
+        isProject: true,
+        expanded: true,
+        hasItems: true,
+    }, depts);
+    const projectsNode = makeNode({
+        id: 'PROJECTS',
+        path: '/PROJECTS',
+        short: '/PROJECTS',
+        label: 'Проекты',
+        type: '$domain',
+        expanded: true,
+        mainTree: true,
+        hasItems: true,
+    }, [trialOrg]);
+    const workRoot = makeNode({
+        id: 'WORK',
+        path: '/',
+        short: '/',
+        label: 'WORK',
+        type: '$server',
+        expanded: true,
+    }, [projectsNode]);
+    Object.defineProperty(workRoot, 'isBoss', { value: Promise.resolve(true), configurable: true });
+    document.body.appendChild(stickyTree);
+    stickyTree.$item = workRoot;
+    await waitVerFor(() => {
+        const nodes = [...(stickyTree._mountedNodes || [])];
+        return nodes.some(n => n.$item?.id === 'WORK')
+            && nodes.some(n => n.$item?.id === 'PROJECTS')
+            && nodes.some(n => n.$item?.id === 'Trial')
+            && nodes.some(n => n.$item?.id === 'dept_10');
+    }, () => 'ветка: ' + [...(stickyTree._mountedNodes || [])].map(n => n.$item?.id).join(','));
+
+    const findTreeNode = (id) => [...(stickyTree._mountedNodes || [])].find(n => n.$item?.id === id);
+    const nWork = findTreeNode('WORK');
+    const nProj = findTreeNode('PROJECTS');
+    const nTrial = findTreeNode('Trial');
+    eq(nWork.stickyTop, 0, 'WORK: stickyTop = 0');
+    eq(nProj.stickyTop, 64, 'Проекты: stickyTop = 64 (сразу под WORK)');
+    eq(nTrial.stickyTop, 96, 'Пробная организация: stickyTop = 96 (сразу под Проекты)');
+    eq(nProj.indentLevel, 0, 'Проекты при hideRoots родителя = 2 имеет indentLevel = 0');
+    eq(nTrial.indentLevel, 0, 'Пробная организация при hideRoots родителя = 1 имеет indentLevel = 0');
+    const nDept0 = findTreeNode('dept_0');
+    eq(nDept0.stickyTop, 160, 'Отдел под Пробной организацией: stickyTop = 160');
+    eq(nDept0.indentLevel, 1, 'Отдел под Пробной организацией имеет indentLevel = 1');
+
+    const scrollerEl = stickyTree.$('div[style*="overflow: auto"]');
+    scrollerEl.scrollTop = 320;
+    stickyTree._onTreeScroll();
+    await new Promise(r => setTimeout(r, 60));
+    const sRect = scrollerEl.getBoundingClientRect();
+    const wRow = nWork.$('.node').getBoundingClientRect();
+    const pRow = nProj.$('.node').getBoundingClientRect();
+    const tRow = nTrial.$('.node').getBoundingClientRect();
+    assert(Math.abs(wRow.top - sRect.top) <= 2, 'WORK прилип к верху скроллера: ' + (wRow.top - sRect.top));
+    assert(Math.abs(pRow.top - (sRect.top + 64)) <= 2, 'Проекты прилипли на 64px (под WORK): ' + (pRow.top - sRect.top));
+    assert(Math.abs(tRow.top - (sRect.top + 96)) <= 2, 'Пробная организация прилипла на 96px (под Проекты): ' + (tRow.top - sRect.top));
+    eq(nWork.isStuck, true, 'WORK помечен isStuck');
+    eq(nProj.isStuck, true, 'Проекты помечены isStuck');
+    eq(nTrial.isStuck, true, 'Пробная организация помечена isStuck');
+
+    // Случай не-BOSS: hideTops = 1 (WORK скрыт -> Проекты на top: 0, Пробная организация на top: 32)
+    stickyTree.hideTops = 1;
+    stickyTree.$item = workRoot;
+    await waitVerFor(() => {
+        const nP = findTreeNode('PROJECTS');
+        const nT = findTreeNode('Trial');
+        return nP && nT && nP.stickyTop === 0 && nT.stickyTop === 32;
+    }, 'при hideTops=1 WORK скрыт, Проекты на stickyTop=0 и Пробная организация на stickyTop=32');
+    stickyTree.remove();
 });
 
 window.__done = true;

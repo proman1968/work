@@ -507,6 +507,55 @@ export default {
             ? `Версия WORK ${info.runningVersion} — нажмите для проверки обновлений${errPart}`
             : `Версия WORK ${info.runningVersion}${errPart}`;
     },
+    _showServerErrorDialog(title, message) {
+        try {
+            if (typeof globalThis.WORK?.showDialog === 'function') {
+                const p = document.createElement('p');
+                p.style.cssText = 'margin:24px;max-width:480px;white-space:pre-wrap;line-height:1.45;';
+                p.textContent = message;
+                globalThis.WORK.showDialog(p, {
+                    TITLE: { label: title || 'Ошибка', icon: 'carbon:warning-alt' },
+                    OK: { label: 'Закрыть' },
+                    CANCEL: false,
+                }).catch(() => {});
+                return;
+            }
+            if (typeof globalThis.WORK?.showToast === 'function') {
+                globalThis.WORK.showToast(`${title}: ${message}`, 'error');
+                return;
+            }
+        }
+        catch { /* ignore */ }
+    },
+    async _restartWithOverlay(store, { busyLabel = 'Перезапуск…', errorPrefix = 'Не удалось перезапустить сервер', invoke }) {
+        const doc = (typeof top !== 'undefined' && top?.document?.body) ? top.document : document;
+        doc.getElementById('workRebootOverlay')?.remove();
+        const overlay = doc.createElement('div');
+        overlay.id = 'workRebootOverlay';
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,0.65);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;';
+        overlay.innerHTML = '<div style="background:#fff;color:#1e293b;padding:18px 28px;border-radius:10px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;box-shadow:0 12px 32px rgba(0,0,0,0.28);">Идёт перезагрузка сервера…</div>';
+        doc.body.appendChild(overlay);
+        store.setBusy(busyLabel);
+        try {
+            const res = await invoke();
+            if (res && res.restarted === false) {
+                overlay.remove();
+                store.setBusy('');
+                await store.refresh(this.$item, { check: false });
+                return;
+            }
+            store.setBusy('Перезапуск…');
+            await waitServerRestart();
+            window.location.reload();
+        }
+        catch (err) {
+            overlay.remove();
+            store.setBusy('');
+            store.error = String(err?.message || err);
+            store.emit();
+            this._showServerErrorDialog(errorPrefix, store.error);
+        }
+    },
     async _confirmAndUpdateWork(store, info) {
         if (!info?.updateAvailable || !info?.canUpdate || store.busyLabel)
             return;
@@ -523,28 +572,11 @@ export default {
         }
         if (!ok)
             return;
-        store.setBusy('Обновление…');
-        try {
-            const res = await this.$item.fetch('version_update_restart');
-            if (!res?.restarted) {
-                store.setBusy('');
-                await store.refresh(this.$item, { check: false });
-                return;
-            }
-            store.setBusy('Перезапуск…');
-            await waitServerRestart();
-            window.location.reload();
-        }
-        catch (err) {
-            store.setBusy('');
-            store.error = String(err?.message || err);
-            store.emit();
-            try {
-                if (typeof globalThis.WORK?.showToast === 'function')
-                    globalThis.WORK.showToast(`Не удалось обновить сервер: ${store.error}`, 'error');
-            }
-            catch { /* ignore */ }
-        }
+        await this._restartWithOverlay(store, {
+            busyLabel: 'Обновление…',
+            errorPrefix: 'Не удалось обновить сервер',
+            invoke: () => this.$item.fetch('version_update_restart', {}, {}),
+        });
     },
     async onWorkVersionTap(e) {
         e?.stopPropagation?.();
@@ -572,22 +604,11 @@ export default {
                 }
                 catch { ok = false; }
                 if (ok) {
-                    store.setBusy('Перезапуск…');
-                    const overlay = document.createElement('div');
-                    overlay.id = 'workRebootOverlay';
-                    overlay.style.cssText = 'position:fixed;inset:0;z-index:999999;background:rgba(15,23,42,0.65);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;';
-                    overlay.innerHTML = '<div style="background:#fff;color:#1e293b;padding:18px 28px;border-radius:10px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;box-shadow:0 12px 32px rgba(0,0,0,0.28);">Идёт перезагрузка сервера…</div>';
-                    document.body.appendChild(overlay);
-                    try {
-                        await this.$item.fetch('restart_server', {}, {});
-                        await waitServerRestart();
-                        window.location.reload();
-                    }
-                    catch (err) {
-                        overlay.remove();
-                        store.setBusy('');
-                        globalThis.WORK?.showToast?.(`Не удалось перезапустить сервер: ${err?.message || err}`, 'error');
-                    }
+                    await this._restartWithOverlay(store, {
+                        busyLabel: 'Перезапуск…',
+                        errorPrefix: 'Не удалось перезапустить сервер',
+                        invoke: () => this.$item.fetch('restart_server', {}, {}),
+                    });
                 }
             }
         }
