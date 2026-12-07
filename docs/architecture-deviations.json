@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 773,
+      "total": 771,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -155,7 +155,7 @@
           "$module": 5,
           "$node": 1,
           "$operation": 1,
-          "$project": 7,
+          "$project": 5,
           "$provider": 2,
           "$register": 1,
           "$server": 1,
@@ -533,7 +533,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 367,
+      "total": 366,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -574,7 +574,7 @@
         },
         "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "/MODULES": 3,
-          "/NODES": 7,
+          "/NODES": 6,
           "/PROJECTS": 7,
           "/USERS": 10
         },
@@ -1062,7 +1062,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
       "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 47,
+      "total": 20,
       "files": {
         "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
           "$catalog": 1,
@@ -1078,21 +1078,6 @@
           "$ai": 1,
           "$operation": 4,
           "$user": 5
-        },
-        "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
-          "$account": 1,
-          "$catalog": 1,
-          "$domain": 1,
-          "$module": 1,
-          "$node": 1,
-          "$operation": 1,
-          "$project": 7,
-          "$register": 1,
-          "$server": 1,
-          "$struct": 1,
-          "$structure": 2,
-          "$user": 8,
-          "$virtual": 1
         },
         "$server/$folder/$class/$structure/handlers/pages/site/$handler/class.js": {
           "$project": 3,

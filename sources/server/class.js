@@ -247,6 +247,9 @@ export class $class extends $folder {
             get isDepartment() {
                 return this.DATA?.isDepartment;
             },
+            get objects() {
+                return this.DATA?.objects ? true : undefined;
+            },
             get objectCount() {
                 return this.DATA?.objectCount;
             },

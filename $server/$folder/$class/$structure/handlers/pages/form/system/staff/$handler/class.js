@@ -68,6 +68,11 @@ function parseDroppedItem(e) {
           id: parsed.id || p.split('/').pop() || '',
           path: p,
           type: parsed.type || '',
+          isUser: Boolean(parsed.isUser || parsed.DATA?.isUser),
+          isStructure: Boolean(parsed.isStructure || parsed.DATA?.isStructure || parsed.isProject || parsed.DATA?.isProject || parsed.isDepartment || parsed.DATA?.isDepartment),
+          isProject: Boolean(parsed.isProject || parsed.DATA?.isProject),
+          objects: Boolean(parsed.objects || parsed.DATA?.objects),
+          allowCheck: Boolean(parsed.allowCheck || parsed.DATA?.allowCheck),
           label: parsed.label || parsed.DATA?.label || parsed.id || p
         };
       }
@@ -84,7 +89,7 @@ function parseDroppedItem(e) {
 }
 function isDroppedUser(info) {
   if (!info) return false;
-  return info.type === '$user' || /^\/users\/[^/]+$/i.test(info.path || '');
+  return Boolean(info.isUser || info.DATA?.isUser || /^\/users\/[^/]+$/i.test(info.path || ''));
 }
 function isDroppedRemoteSubject(info) {
   if (!info) return false;
@@ -93,17 +98,17 @@ function isDroppedRemoteSubject(info) {
 function isDroppedStructure(info) {
   if (!info) return false;
   if (isDroppedRemoteSubject(info)) return false;
-  if (info.DATA?.isStructure || ['$structure', '$project', '$server'].includes(info.type)) return true;
+  if (info.isStructure || info.DATA?.isStructure || info.isProject || info.DATA?.isProject || info.isDepartment || info.DATA?.isDepartment || info.path === '/') return true;
   return /^\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+(?:\/[^/]+)*$/.test(info.path || '') && !String(info.path || '').includes('/MODULES/');
 }
 function isDroppedNetworkNode(info) {
   if (!info) return false;
-  if (info.type === '$node' && info.id !== 'NODES') return true;
+  if (info.isNetworkNode || info.DATA?.isNetworkNode) return true;
   return /^\/NODES\/[^/]+$/i.test(info.path || '');
 }
 function isDroppedClass(info) {
   if (!info) return false;
-  if (['$catalog', '$virtual', '$operation', '$register', '$account', '$struct', '$module'].includes(info.type)) return true;
+  if (info.objects || info.DATA?.objects || (info.allowCheck && !isDroppedUser(info))) return true;
   return String(info.path || '').includes('/MODULES/');
 }
 function buildFallbackClassTree(links) {
@@ -222,7 +227,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-boss-menu')) {
       const q = String(this.query || '').trim().toLowerCase();
       const source = Array.isArray(this.usersTree) && this.usersTree.length ? this.usersTree : (this.users || []).map(u => ({
         ...u,
-        type: '$user',
+        isUser: true,
         children: []
       }));
       const filterTree = nodes => {
@@ -240,7 +245,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-boss-menu')) {
       const out = [];
       const walk = (nodes, depth) => {
         for (const n of nodes) {
-          const isUser = !n.children?.length && (n.type === '$user' || !n.type);
+          const isUser = !n.children?.length && Boolean(n.isUser || n.DATA?.isUser || (!n.isGroup && n.type !== '$folder'));
           const hasChildren = Array.isArray(n.children) && n.children.length > 0;
           const key = n.path || n.id;
           const expanded = q ? true : this.expandedMap?.[key] !== false;
@@ -485,9 +490,9 @@ if (typeof ODA === 'function' && !customElements.get('staff-member-menu')) {
           const t = it.type || '';
           const p = normPath(it.path || `${remotePath}/${it.id}`);
           const idUpper = String(it.id).toUpperCase();
-          const isDomainGroup = (t === '$domain' || t === '$folder') && ['USERS', 'ORGANIZATIONS', 'PROJECTS'].includes(idUpper);
-          const isUser = t === '$user' || /\/USERS\/[^/]+$/i.test(p);
-          const isUnit = Boolean(it.DATA?.isProject || it.DATA?.isDepartment || ['$project', '$structure'].includes(t));
+          const isDomainGroup = (it.DATA?.container === true || t === '$folder') && ['USERS', 'ORGANIZATIONS', 'PROJECTS'].includes(idUpper);
+          const isUser = Boolean(it.isUser || it.DATA?.isUser || /\/USERS\/[^/]+$/i.test(p));
+          const isUnit = Boolean(it.DATA?.isProject || it.DATA?.isDepartment || it.DATA?.isStructure);
           if (!isDomainGroup && !isUser && !isUnit) continue;
           const lbl = it.DATA?.label || it.label || it.id;
           const icon = it.DATA?.icon || it.icon || (isUser ? 'icons:person' : isDomainGroup ? idUpper === 'USERS' ? 'social:people' : idUpper === 'PROJECTS' ? 'odant:project' : 'odant:base' : 'odant:structure');
@@ -499,7 +504,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-member-menu')) {
             icon,
             iconColor: it.iconColor || '',
             round: isUser,
-            tag: isUser ? 'пользователь' : (it.DATA?.isProject || t === '$project') ? 'проект' : isUnit ? 'подразделение' : '',
+            tag: isUser ? 'пользователь' : it.DATA?.isProject ? 'проект' : isUnit ? 'подразделение' : '',
             selectable: !isDomainGroup,
             lazyPath: isUser ? '' : p,
             remoteNodeLabel,
@@ -1484,8 +1489,7 @@ export default {
         }
         if (id.startsWith('/')) {
           const st = this.structureMap?.[id] || this.structureMap?.[normPath(id)];
-          const isBase = st?.type === '$project' || /^\/ORGANIZATIONS\/[^/]+$/i.test(normPath(id));
-          const isProj = st?.type === '$project' || /^\/PROJECTS\/[^/]+$/i.test(normPath(id));
+          const isProj = Boolean(st?.isProject || st?.DATA?.isProject || /^\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+$/i.test(normPath(id)));
           memberEntries.push({
             id,
             isNode: true,
@@ -1495,9 +1499,9 @@ export default {
             round: false,
             label: st?.label || id.split('/').pop() || id,
             title: id,
-            icon: st?.icon || (isBase ? 'odant:base' : isProj ? 'odant:project' : 'odant:structure'),
+            icon: st?.icon || (isProj ? 'odant:project' : 'odant:structure'),
             iconColor: '',
-            tag: isBase ? 'организация' : isProj ? 'проект' : 'подразделение'
+            tag: isProj ? 'проект' : 'подразделение'
           });
         } else if (id === 'USERS') {
           memberEntries.push({
@@ -1645,7 +1649,7 @@ export default {
       this.usersTree = Array.isArray(ctx.usersTree) && ctx.usersTree.length ? ctx.usersTree : users.map(u => ({
         ...u,
         path: `/USERS/${u.id}`,
-        type: '$user',
+        isUser: true,
         children: []
       }));
       this.userMap = uMap;
@@ -1707,7 +1711,7 @@ export default {
         this.usersTree = list.map(u => ({
           ...u,
           path: `/USERS/${u.id}`,
-          type: '$user',
+          isUser: true,
           children: []
         }));
         this.userMap = map;
@@ -1777,7 +1781,7 @@ export default {
     },
     _enrichUsersTree(nodes) {
       return (Array.isArray(nodes) ? nodes : []).map(n => {
-        const isUser = n.type === '$user' || !n.children?.length && !n.type;
+        const isUser = Boolean(n.isUser || n.DATA?.isUser || (!n.children?.length && !n.isGroup && n.type !== '$folder'));
         return {
           ...n,
           icon: isUser ? this.userIcon(n.id) : n.icon || 'odant:folder',
@@ -1817,7 +1821,7 @@ export default {
     },
     _buildMemberTreeRoots() {
       const mapUsers = nodes => (Array.isArray(nodes) ? nodes : []).map(n => {
-        const isUser = n.type === '$user' || !n.children?.length && !n.type;
+        const isUser = Boolean(n.isUser || n.DATA?.isUser || (!n.children?.length && !n.isGroup && n.type !== '$folder'));
         return {
           key: isUser ? `user:${n.id}` : `ufolder:${n.path || n.id}`,
           value: isUser ? n.id : '',
@@ -1831,19 +1835,22 @@ export default {
           children: mapUsers(n.children || [])
         };
       });
-      const mapStructures = nodes => (Array.isArray(nodes) ? nodes : []).map(s => ({
-        key: `struct:${s.path}`,
-        value: s.path,
-        label: s.label || s.id,
-        title: s.path,
-        icon: s.icon || (s.type === '$project' ? 'odant:project' : 'odant:structure'),
-        iconColor: '',
-        round: false,
-        tag: s.isSelf ? 'текущий узел' : s.type === '$project' ? 'проект' : 'подразделение',
-        selectable: !s.isSelf,
-        disabled: Boolean(s.isSelf && (!s.children || !s.children.length)),
-        children: mapStructures(s.children || [])
-      }));
+      const mapStructures = nodes => (Array.isArray(nodes) ? nodes : []).map(s => {
+        const isProj = Boolean(s.isProject || s.DATA?.isProject);
+        return {
+          key: `struct:${s.path}`,
+          value: s.path,
+          label: s.label || s.id,
+          title: s.path,
+          icon: s.icon || (isProj ? 'odant:project' : 'odant:structure'),
+          iconColor: '',
+          round: false,
+          tag: s.isSelf ? 'текущий узел' : isProj ? 'проект' : 'подразделение',
+          selectable: !s.isSelf,
+          disabled: Boolean(s.isSelf && (!s.children || !s.children.length)),
+          children: mapStructures(s.children || [])
+        };
+      });
 
       // Если organizationsTree/projectsTree пусты (например, старый бэкенд или мок), собираем из плоского availableStructures
       let orgChildren = mapStructures(this.organizationsTree);

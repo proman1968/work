@@ -1110,6 +1110,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                     id: u.id,
                     path: u.path || `/USERS/${u.id}`,
                     type: '$user',
+                    isUser: true,
                     label: u.DATA?.label || u.label || u.id,
                     icon: u.DATA?.icon || u.icon || '',
                     iconColor: u.iconColor || '',
@@ -1125,6 +1126,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                     out.push({
                         id: u.id,
                         path: u.path || '',
+                        isGroup: true,
                         type: t,
                         label: u.DATA?.label || u.label || u.id,
                         icon: u.DATA?.icon || u.icon || 'odant:folder',
@@ -1202,7 +1204,10 @@ export async function getNodeStaffContext(storage, params = {}) {
                 path: p,
                 label: node.DATA?.label || node.label || node.id,
                 type: node.type,
-                icon: node.DATA?.icon || node.icon || (node.type === '$project' ? 'odant:base' : node.type === '$project' ? 'odant:project' : 'odant:structure'),
+                isProject: Boolean(node.DATA?.isProject),
+                isDepartment: Boolean(node.DATA?.isDepartment),
+                isStructure: Boolean(node.DATA?.isStructure),
+                icon: node.DATA?.icon || node.icon || (node.DATA?.isProject ? 'odant:project' : 'odant:structure'),
                 isSelf: p === selfPath,
                 children: [],
             };
