@@ -1066,7 +1066,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
       "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 65,
+      "total": 59,
       "files": {
         "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
           "$catalog": 1,
@@ -1091,7 +1091,7 @@
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "$ai": 1,
           "$operation": 4,
-          "$user": 11
+          "$user": 5
         },
         "$server/$folder/$class/$structure/handlers/pages/form/search/$handler/class.js": {
           "$operation": 1

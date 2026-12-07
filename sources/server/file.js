@@ -474,7 +474,8 @@ export class $file extends $folder{
      * @returns {Promise<import('node:fs').ReadStream>} ReadStream
      */
     async download(params = {}, force = false){
-        if(!force) await this.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
+        const isPublicRootAsset = this.path === '/sw.js' || this.path === '/favicon.ico' || this.path === '/logo.png';
+        if(!force && !isPublicRootAsset) await this.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
         if(fs.existsSync(this.dir))
             return fs.createReadStream(this.dir);
         const ancestor = await this.inherit_ancestor;

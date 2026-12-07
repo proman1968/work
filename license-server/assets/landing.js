@@ -421,12 +421,14 @@
     }
 
     function switchCabinetTab(tab = 'servers') {
-        activeCabinetTab = (tab === 'franchises' || tab === 'requisites') ? tab : 'servers';
+        activeCabinetTab = (tab === 'franchises' || tab === 'requisites' || tab === 'tickets') ? tab : 'servers';
         $$('[data-cab-tab]').forEach(b => b.classList.toggle('active', b.dataset.cabTab === activeCabinetTab));
         if ($('#cabSecServers')) $('#cabSecServers').style.display = activeCabinetTab === 'servers' ? '' : 'none';
         if ($('#cabSecFranchises')) $('#cabSecFranchises').style.display = activeCabinetTab === 'franchises' ? '' : 'none';
+        if ($('#cabSecTickets')) $('#cabSecTickets').style.display = activeCabinetTab === 'tickets' ? '' : 'none';
         if ($('#cabSecRequisites')) $('#cabSecRequisites').style.display = activeCabinetTab === 'requisites' ? '' : 'none';
         if (activeCabinetTab === 'requisites') renderCabinetRequisites();
+        if (activeCabinetTab === 'tickets') renderCabinetTickets();
     }
 
     function renderCabinetRequisites() {
@@ -521,6 +523,7 @@
         syncClientServerPicker();
         renderCabinetServers();
         renderCabinetFranchises();
+        renderCabinetTickets();
         renderCabinetRequisites();
         moveIndicator();
     }
@@ -972,6 +975,20 @@
                 </tr>`;
             }).join('');
 
+            const supportNodeHtml = f.partnerId
+                ? `<div style="margin-top:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:rgba(15,23,42,.22);display:flex;flex-direction:column;gap:8px">
+                    <div class="small">
+                        <b>Сервер поддержки франчайзера (10 вечных лицензий):</b>
+                        ${f.supportLicenseId ? `<code>${esc(f.supportLicenseId)}</code>` : 'готовится'}
+                        ${f.supportNode?.origin ? `· <span class="tag ok">✓ Подключён: ${esc(f.supportNode.origin)} (${esc(f.supportNode.serverId || '')})</span>` : '· <span class="muted">Укажите URL развёрнутого WORK-узла поддержки для клиентов региона</span>'}
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                        <input type="url" id="inpPartnerNode-${esc(f.partnerId)}" value="${esc(f.supportNode?.origin || '')}" placeholder="https://support.partner.ru" style="flex:1 1 240px;padding:7px 10px;font-size:12.5px">
+                        <button type="button" class="btn btn-primary btn-sm" data-save-partner-node="${esc(f.partnerId)}">Проверить и привязать узел</button>
+                    </div>
+                   </div>`
+                : '';
+
             return `<div class="sec-item">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -985,6 +1002,7 @@
                 <div class="small muted" style="margin-top:4px">
                     Паушальный взнос: <b>${rub(totalFeeRub)}</b> · Невозвратный залог: <b>${rub(depositRub)}</b> · Оплачено: <b>${rub(totalPaidRub)}</b> (${pct}%) · Остаток: <b>${rub(remainingRub)}</b>
                 </div>
+                ${supportNodeHtml}
                 ${depositAlertHtml}
                 <table class="sec-table" style="margin-top:10px">
                     <thead><tr>
@@ -1000,6 +1018,70 @@
         }).join('');
 
         startFranchiseCountdowns();
+    }
+
+    function renderCabinetTickets() {
+        const box = $('#cabinetTicketsRegistry');
+        const nav = $('#navCabTickets');
+        const tickets = Array.isArray(currentUser?.tickets) ? currentUser.tickets : [];
+        if (nav) nav.textContent = `Мои обращения (${tickets.length})`;
+        if (!box) return;
+        if (!tickets.length) {
+            box.innerHTML = `<div style="padding:18px;color:var(--muted);text-align:center;">
+                Обращений в службу поддержки по вашим серверам и вашему Email пока нет. Создавайте обращения прямо из рабочего экрана WORK (кнопка «?» или чат «Служба поддержки ODANT-WORK»).
+            </div>`;
+            return;
+        }
+        const stLabels = { queued: 'Ожидает отправки', open: 'Принято', in_progress: 'В работе', answered: 'Готово', closed: 'Закрыт' };
+        box.innerHTML = tickets.map(t => {
+            const st = stLabels[t.status] || t.status || 'Принято';
+            const stCls = t.status === 'answered' ? 'ok' : (t.status === 'in_progress' ? '' : '');
+            const aiHtml = t.aiSummary?.category
+                ? `<div class="small" style="margin-top:6px;padding:7px 10px;border-radius:8px;background:rgba(99,102,241,.08)"><b>ИИ-разбор:</b> ${esc(t.aiSummary.category)} ${t.aiSummary.rootCause ? '— ' + esc(t.aiSummary.rootCause) : ''}</div>`
+                : '';
+            const msgs = (t.messages || []).map(m => `<div class="small" style="margin-top:4px"><b>${esc(m.author || (m.from === 'support' ? 'Поддержка' : 'Вы'))}:</b> ${esc(m.text)}</div>`).join('');
+            return `<div class="sec-item">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                    <div><b>${esc(t.ticketId)}</b> · <span class="small muted">${esc(t.serverName || t.licenseId || 'WORK')}</span></div>
+                    <div style="display:flex;gap:6px;align-items:center">
+                        <span class="tag ${stCls}">${esc(st)}</span>
+                        <span class="small muted">${t.createdAt ? new Date(t.createdAt).toLocaleString('ru-RU') : ''}</span>
+                    </div>
+                </div>
+                ${aiHtml}
+                <div style="margin-top:6px">${msgs}</div>
+            </div>`;
+        }).join('');
+    }
+
+    async function refreshCabinetTickets() {
+        if (!currentUser?.sessionKey) return;
+        try {
+            const res = await api('/api/cabinet/tickets?sessionKey=' + encodeURIComponent(currentUser.sessionKey));
+            if (Array.isArray(res.tickets)) {
+                currentUser.tickets = res.tickets;
+                renderCabinetTickets();
+            }
+        }
+        catch (err) {
+            alert(err.message);
+        }
+    }
+
+    async function savePartnerSupportNode(partnerId) {
+        if (!currentUser?.sessionKey || !partnerId) return;
+        const origin = $(`#inpPartnerNode-${partnerId}`)?.value?.trim() || '';
+        try {
+            await api('/api/cabinet/partners/support-node', {
+                sessionKey: currentUser.sessionKey,
+                partnerId,
+                origin,
+            });
+            await refreshCabinetUser();
+        }
+        catch (err) {
+            alert(err.message);
+        }
     }
 
     async function refreshCabinetUser() {
@@ -2307,6 +2389,7 @@
                 return;
             }
             if (el.matches('[data-cancel-franchise]')) { e.stopPropagation(); cancelFranchiseByUser(el.dataset.cancelFranchise); return; }
+            if (el.matches('[data-save-partner-node]')) { e.stopPropagation(); savePartnerSupportNode(el.dataset.savePartnerNode); return; }
             if (el.matches('#regionsTableBody tr')) { selectRegion(el.dataset.code, { zoom: true }); $('#mapBox').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return; }
             if (el.matches('th[data-sort]')) {
                 SORT.dir = SORT.key === el.dataset.sort ? -SORT.dir : (el.dataset.sort === 'name' || el.dataset.sort === 'district' ? 1 : -1);
@@ -2326,6 +2409,7 @@
                     closeAuth();
                     switchStage('addons');
                     break;
+                case 'refresh-cab-tickets': refreshCabinetTickets(); break;
                 case 'auth-close': closeAuth(); break;
                 case 'send-code': sendAuthCode(); break;
                 case 'verify-code': verifyAuthCode(); break;

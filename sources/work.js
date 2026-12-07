@@ -21,6 +21,7 @@ webPush.setVapidDetails(
     vapidKeys.privateKey
 );
 
+const bootT0 = Date.now();
 if (process.env.WORK_MIGRATE_DEPT !== '0') {
     const moved = migrateDepartmentMetasSync(process.cwd());
     if (moved.length)
@@ -33,8 +34,12 @@ globalThis.ssid = $server.genGUID();
 const requestHandler = createRequestHandler();
 const { httpServer, httpsServer } = startServers(requestHandler);
 attachWebSocket(httpServer, httpsServer);
+const listenMs = Date.now() - bootT0;
 
 await WORK.children;
+const childrenMs = Date.now() - bootT0;
+if (childrenMs > 1000 || process.env.WORK_PREWARM_LOG)
+    console.log(`[boot] listen: ${listenMs}мс, WORK.children: ${childrenMs}мс`);
 
 // Незавершённые задачи и продолжимых субагентов поднимаем фоном, с ограничением параллелизма.
 if (process.env.WORK_RECOVER !== '0') {
@@ -55,11 +60,30 @@ if (process.env.WORK_RESUME_DOWNLOADS !== '0' && !process.env.WORK_TEST) {
 }
 
 // прогрев дерева классов в фоне: первый вход не платит холодную сборку; WORK_PREWARM=0 — выключить
+const scheduleHeavyWarmup = () => {
+    if (process.env.NODE_TEST_CONTEXT || process.env.WORK_TEST || process.env.WORK_DISABLE_AUTO_WARMUP === '1')
+        return;
+    const delayMs = Math.max(2000, Number(process.env.WORK_WARMUP_DELAY_MS) || 8000);
+    const warmupTimer = setTimeout(() => {
+        import('./modules/trainer/local-engine.js')
+            .then(m => m.warmupLocalAiSuite?.())
+            .catch(() => {});
+    }, delayMs);
+    warmupTimer.unref?.();
+};
+
 if (process.env.WORK_PREWARM !== '0') {
     import('./host/prewarm.js')
         .then(m => m.prewarm(WORK))
-        .then(r => process.env.WORK_PREWARM_LOG && console.log('[prewarm]', r.classes, 'классов,', r.ms, 'мс'))
-        .catch(e => console.warn('[prewarm]', e.message));
+        .then(r => {
+            if (r.ms > 1000 || process.env.WORK_PREWARM_LOG)
+                console.log(`[boot] prewarm: ${r.classes} классов за ${r.ms}мс`);
+        })
+        .catch(e => console.warn('[prewarm]', e.message))
+        .finally(scheduleHeavyWarmup);
+}
+else {
+    scheduleHeavyWarmup();
 }
 
 // правки кода на диске (SVN update, редактор) — сброс кэшей сборки без рестарта
@@ -71,7 +95,7 @@ if (process.env.WORK_WATCH !== '0') {
 // RAG: фоновая индексация (наблюдение за диском + сверка при старте); WORK_RAG=0 — выключить
 if (process.env.WORK_RAG !== '0') {
     const { RAG } = await import('./modules/rag/index.js');
-    RAG.start();
+    RAG.start({ reconcileDelayMs: 25_000 });
 }
 
 // Расписание задач агента (запуски .task по времени от имени владельца); WORK_SCHEDULE=0 — выключить
@@ -168,6 +192,15 @@ if (process.env.WORK_AUTO_UPDATE !== '0' && !process.env.WORK_TEST) {
         _licSyncTimer.unref?.();
     };
     scheduleLicenseSync(5000);
+}
+
+if (!process.env.WORK_TEST) {
+    import('./modules/nodes/outbox.js')
+        .then(m => m.startNodeOutboxWorker())
+        .catch(() => {});
+    import('./modules/support/index.js')
+        .then(m => m.startSupportSyncDaemon())
+        .catch(() => {});
 }
 
 globalThis.ODA = function (prototype) {};

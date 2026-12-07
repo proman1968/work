@@ -424,6 +424,8 @@ export const classFeedMethods = {
                 const nonEmpty = params.nonEmpty === true || params.nonEmpty === '1' || params.nonEmpty === 'true';
                 return LOGS.datesList(this, { nonEmpty, ownOnly, feedMode: params.feedMode || '' });
             }
+            case 'feed':
+                return LOGS.loadFeedWindow(this, { ...params, ownOnly });
             case 'bodies':
                 return bodies();
             case 'index':

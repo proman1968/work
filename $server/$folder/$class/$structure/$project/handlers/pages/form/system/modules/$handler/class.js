@@ -82,6 +82,8 @@ export default {
           this._onChanged ??= () => this.debounce?.('mod-reload', () => this.reload(), 200) ?? this.reload();
           n.listen?.('changed', this._onChanged);
           this.reload();
+        } else {
+          this.modulesRoot = null;
         }
       }
     },
@@ -180,30 +182,36 @@ export default {
     },
     async reload() {
       this.error = '';
-      if (!this.$item?.path) return;
+      const item = this.$item;
+      if (!item?.path) {
+        this.modulesRoot = null;
+        return;
+      }
+      const seq = (this._reloadSeq = (this._reloadSeq || 0) + 1);
       this.loading = true;
       try {
         if (this.isModuleItem) {
           this.systemModules = [];
-          this.modRootPath = this.$item.path.replace(/\/+$/, '');
-          this.$item.reset?.();
-          this.modulesRoot = this.$item;
+          this.modRootPath = item.path.replace(/\/+$/, '');
+          this.modulesRoot = item;
           return;
         }
-        const ctx = this.$item.fetch ? await this.$item.fetch('agent_staff_context').catch(() => null) : null;
+        const ctx = item.fetch ? await item.fetch('agent_staff_context').catch(() => null) : null;
+        if (seq !== this._reloadSeq || this.$item !== item) return;
         this.systemModules = Array.isArray(ctx?.systemModules) ? ctx.systemModules : [];
-        const base = this.$item.path.replace(/\/+$/, '');
+        const base = item.path.replace(/\/+$/, '');
         const ownModsPath = `${base}/MODULES`;
         const ownRoot = await WORK.get_item(ownModsPath).catch(() => null);
+        if (seq !== this._reloadSeq || this.$item !== item) return;
         const fallbackPath = ctx?.modRootPath || ownModsPath;
         const root = ownRoot || (fallbackPath !== ownModsPath ? await WORK.get_item(fallbackPath).catch(() => null) : null);
+        if (seq !== this._reloadSeq || this.$item !== item) return;
         this.modRootPath = root?.path?.replace(/\/+$/, '') || fallbackPath;
-        root?.reset?.();
         this.modulesRoot = root || null;
       } catch (e) {
-        this.error = String(e?.message || e);
+        if (seq === this._reloadSeq) this.error = String(e?.message || e);
       } finally {
-        this.loading = false;
+        if (seq === this._reloadSeq) this.loading = false;
       }
     },
     async openInstallModule(e) {

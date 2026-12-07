@@ -367,6 +367,158 @@ export async function loadBodies(storage, params = {}) {
     return rows;
 }
 
+/**
+ * Курсорная выборка ленты логов для мессенджера (без разбивки по дням):
+ *  - начальная загрузка / пагинация вверх (`beforeTime`, `beforeId`, `limit`);
+ *  - инкрементальная дельта новых записей (`afterTime`, `afterId`, `limit`).
+ * Возвращает `{ rows, hasMore }` в хронологическом порядке (от старых к новым).
+ */
+export async function loadFeedWindow(storage, params = {}) {
+    params = normalizeQuery(params);
+    const limit = Math.max(1, Math.min(200, Number(params.limit) || 60));
+    const afterTime = Number(params.afterTime) || 0;
+    const afterId = Number(params.afterId) || 0;
+    const beforeTime = Number(params.beforeTime) || 0;
+    const beforeId = Number(params.beforeId) || 0;
+    const ownOnly = params.ownOnly || null;
+    const out = [];
+    let hasMore = false;
+
+    try {
+        const db = await dbForStorage(storage);
+        const fp = feedPathOf(storage);
+        const batchSize = Math.max(limit * 2, 100);
+
+        if (afterTime > 0) {
+            let curT = afterTime;
+            let curId = afterId;
+            while (out.length < limit) {
+                const sqlRows = curId > 0
+                    ? db.prepare(`
+                        SELECT id, time, day, stub_path, body FROM logs
+                        WHERE feed_path = ? AND (time > ? OR (time = ? AND id > ?))
+                        ORDER BY time ASC, id ASC LIMIT ?
+                    `).all(fp, curT, curT, curId, batchSize)
+                    : db.prepare(`
+                        SELECT id, time, day, stub_path, body FROM logs
+                        WHERE feed_path = ? AND time > ?
+                        ORDER BY time ASC, id ASC LIMIT ?
+                    `).all(fp, curT, batchSize);
+                if (!sqlRows.length)
+                    break;
+                for (const r of sqlRows) {
+                    let row;
+                    try { row = typeof r.body === 'string' ? JSON.parse(r.body) : r.body; }
+                    catch { continue; }
+                    if (!isVisibleChatRootRow(row, ownOnly) || !matchesFilter(row, params))
+                        continue;
+                    const stub = r.stub_path || buildStubPath(storage, r.day, row.time, row.sender);
+                    out.push(Object.assign({ day: r.day, logsFilePath: stub, logId: r.id }, row));
+                    if (out.length >= limit) {
+                        hasMore = true;
+                        break;
+                    }
+                }
+                const last = sqlRows[sqlRows.length - 1];
+                const lastTime = Number(last?.time) || 0;
+                if (!lastTime)
+                    break;
+                curT = lastTime;
+                curId = Number(last.id) || 0;
+                if (sqlRows.length < batchSize)
+                    break;
+            }
+            return { rows: out, hasMore };
+        }
+
+        let curT = beforeTime;
+        let curId = beforeId;
+        while (out.length <= limit) {
+            const sqlRows = curT > 0
+                ? (curId > 0
+                    ? db.prepare(`
+                        SELECT id, time, day, stub_path, body FROM logs
+                        WHERE feed_path = ? AND (time < ? OR (time = ? AND id < ?))
+                        ORDER BY time DESC, id DESC LIMIT ?
+                    `).all(fp, curT, curT, curId, batchSize)
+                    : db.prepare(`
+                        SELECT id, time, day, stub_path, body FROM logs
+                        WHERE feed_path = ? AND time < ?
+                        ORDER BY time DESC, id DESC LIMIT ?
+                    `).all(fp, curT, batchSize))
+                : db.prepare(`
+                    SELECT id, time, day, stub_path, body FROM logs
+                    WHERE feed_path = ?
+                    ORDER BY time DESC, id DESC LIMIT ?
+                `).all(fp, batchSize);
+            if (!sqlRows.length)
+                break;
+            for (const r of sqlRows) {
+                let row;
+                try { row = typeof r.body === 'string' ? JSON.parse(r.body) : r.body; }
+                catch { continue; }
+                if (!isVisibleChatRootRow(row, ownOnly) || !matchesFilter(row, params))
+                    continue;
+                const stub = r.stub_path || buildStubPath(storage, r.day, row.time, row.sender);
+                out.push(Object.assign({ day: r.day, logsFilePath: stub, logId: r.id }, row));
+                if (out.length > limit) {
+                    hasMore = true;
+                    break;
+                }
+            }
+            if (out.length > limit || sqlRows.length < batchSize)
+                break;
+            const last = sqlRows[sqlRows.length - 1];
+            const lastTime = Number(last?.time) || 0;
+            if (!lastTime)
+                break;
+            curT = lastTime;
+            curId = Number(last.id) || 0;
+        }
+        if (out.length > limit)
+            out.length = limit;
+    }
+    catch (e) {
+        console.warn('[WORK] log feed window (sql):', e.message);
+    }
+
+    // Файловый запасной путь: если на диске вручную положены .logs (тесты безопасности)
+    const diskDir = diskLogsDir(storage);
+    if (diskDir && afterTime <= 0 && beforeTime <= 0 && out.length < limit) {
+        try {
+            const seenStubs = new Set(out.map(r => r.logsFilePath).filter(Boolean));
+            const dayDirs = fs.readdirSync(diskDir, { withFileTypes: true })
+                .filter(e => e.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(e.name))
+                .map(e => e.name)
+                .sort((a, b) => b.localeCompare(a));
+            const fp = feedPathOf(storage);
+            const meta = storage?.type || '$class';
+            for (const day of dayDirs) {
+                const dayPath = path.join(diskDir, day);
+                for (const fname of fs.readdirSync(dayPath).filter(n => n.endsWith('.logs'))) {
+                    try {
+                        const row = JSON.parse(fs.readFileSync(path.join(dayPath, fname), 'utf-8'));
+                        if (!isVisibleChatRootRow(row, ownOnly) || !matchesFilter(row, params))
+                            continue;
+                        const stub = `${fp === '/' ? '' : fp}/${meta}/logs/${day}/${fname}`;
+                        if (seenStubs.has(stub))
+                            continue;
+                        seenStubs.add(stub);
+                        out.push(Object.assign({ day, logsFilePath: stub }, row));
+                    }
+                    catch { /* skip */ }
+                }
+                if (out.length >= limit)
+                    break;
+            }
+        }
+        catch { /* ignore */ }
+    }
+
+    out.sort((a, b) => (a.time || 0) - (b.time || 0) || (Number(a.logId) || 0) - (Number(b.logId) || 0));
+    return { rows: out, hasMore };
+}
+
 /** Виртуальные `.logs` файлы за дни запроса с фильтром по ext (для mode: files). */
 export async function filesForDays(storage, params = {}) {
     const rows = await loadBodies(storage, params);

@@ -646,6 +646,108 @@ ODA({
                 align-self: center;
                 background: #0f172a;
             }
+            .shot-editor-overlay {
+                position: fixed;
+                inset: 0;
+                z-index: 2147483100;
+                background: #090d16;
+                color: #f8fafc;
+                display: flex;
+                flex-direction: column;
+                padding: max(8px, var(--safe-top, 0px)) max(10px, var(--safe-right, 0px)) max(8px, var(--safe-bottom, 0px)) max(10px, var(--safe-left, 0px));
+                box-sizing: border-box;
+                gap: 8px;
+            }
+            .shot-ed-bar {
+                display: flex;
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 6px;
+                padding: 6px 10px;
+                background: #111827;
+                border: 1px solid rgba(148, 163, 184, 0.22);
+                border-radius: 10px;
+                flex-shrink: 0;
+            }
+            .shot-ed-sep {
+                width: 1px;
+                height: 22px;
+                background: rgba(148, 163, 184, 0.25);
+                margin: 0 2px;
+            }
+            .ed-btn {
+                border: 1px solid rgba(148, 163, 184, 0.3);
+                background: rgba(255, 255, 255, 0.08);
+                color: #f1f5f9;
+                border-radius: 7px;
+                padding: 5px 10px;
+                min-height: 30px;
+                font: inherit;
+                font-size: 12.5px;
+                font-weight: 600;
+                cursor: pointer;
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+            }
+            .ed-btn:hover { background: rgba(255, 255, 255, 0.16); }
+            .ed-btn.active {
+                background: #4f46e5;
+                border-color: #818cf8;
+                color: #fff;
+            }
+            .ed-btn.ok {
+                background: #16a34a;
+                border-color: #4ade80;
+                color: #fff;
+            }
+            .ed-btn.warn {
+                background: #d97706;
+                border-color: #fbbf24;
+                color: #fff;
+            }
+            .ed-color {
+                width: 22px;
+                height: 22px;
+                border-radius: 999px;
+                border: 2px solid rgba(255, 255, 255, 0.35);
+                cursor: pointer;
+                padding: 0;
+                box-sizing: border-box;
+                flex-shrink: 0;
+            }
+            .ed-color.active {
+                border-color: #fff;
+                box-shadow: 0 0 0 2px #6366f1;
+                transform: scale(1.12);
+            }
+            .shot-ed-stage {
+                flex: 1 1 auto;
+                min-height: 0;
+                position: relative;
+                overflow: hidden;
+                border-radius: 10px;
+                border: 1px solid rgba(148, 163, 184, 0.2);
+                background: repeating-conic-gradient(#111827 0% 25%, #0b1120 0% 50%) 50% / 20px 20px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                user-select: none;
+                touch-action: none;
+            }
+            .shot-ed-canvas {
+                display: block;
+                max-width: none;
+                max-height: none;
+                box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65);
+                transform-origin: 0 0;
+            }
+            .shot-ed-hint {
+                font-size: 12px;
+                color: #94a3b8;
+                text-align: center;
+                flex-shrink: 0;
+            }
             .tickets-split {
                 display: flex;
                 flex: 1 1 auto;
@@ -842,8 +944,10 @@ ODA({
                 <!-- Редактор разметки скриншота -->
                 <div class="preview-box" ~if="hasScreenshot">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                        <span class="muted">Можно обвести проблемное место прямо мышью по скриншоту:</span>
+                        <span class="muted">Скриншот (нажмите на него или кнопку для масштаба, обрезки и стрелок):</span>
                         <div style="display:flex;gap:6px;flex-wrap:wrap">
+                            <button type="button" class="btn primary" style="padding:4px 10px;font-size:12px" @tap="openShotEditor()">✏️ Редактор (масштаб · обрезка · стрелки)</button>
+                            <button type="button" class="btn" style="padding:4px 9px;font-size:12px" @tap="undoScreenshotStep()" ~if="shotCanUndo">↩ Отменить</button>
                             <button type="button" class="btn" style="padding:4px 9px;font-size:12px" @tap="clearScreenshotMarkup()">Сбросить пометки</button>
                             <button type="button" class="btn" style="padding:4px 9px;font-size:12px;color:#dc2626" @tap="removeScreenshot()">Удалить скриншот</button>
                         </div>
@@ -852,7 +956,8 @@ ODA({
                         @mousedown="onShotDrawStart($event)"
                         @mousemove="onShotDrawMove($event)"
                         @mouseup="onShotDrawEnd()"
-                        @mouseleave="onShotDrawEnd()"></canvas>
+                        @mouseleave="onShotDrawEnd()"
+                        @dblclick="openShotEditor()"></canvas>
                 </div>
 
                 <!-- Предпросмотр видео -->
@@ -914,7 +1019,9 @@ ODA({
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
                                 <button type="button" class="btn t-back" style="padding:4px 8px;font-size:12px" @tap="mobileTicketOpen = false">← Список</button>
                                 <b>{{selectedTicket.ticketId}}</b>
+                                <span class="tag" :class="selectedTicket.status === 'answered' ? 'ok' : (selectedTicket.status === 'in_progress' ? 'info' : 'warn')">{{statusLabel(selectedTicket.status)}}</span>
                                 <span class="tag">{{selectedTicket.tierName || 'Поддержка'}}</span>
+                                <span ~if="selectedTicket.aiSummary?.category" class="tag info">🤖 {{selectedTicket.aiSummary.category}}</span>
                                 <span ~if="selectedTicket.assignedSupportName" class="muted">Инженер: {{selectedTicket.assignedSupportName}}</span>
                             </div>
                             <button ~if="selectedTicket.status !== 'closed'" type="button" class="btn" style="padding:4px 9px;font-size:12px" @tap="startRemoteDesktop(selectedTicket.ticketId, 'view')">
@@ -953,17 +1060,77 @@ ODA({
                 </div>
             </div>
         </div>
+
+        <!-- Полноэкранный редактор скриншота: масштаб, панорамирование, обрезка, разноцветные стрелки -->
+        <div ~if="shotEditorOpen" class="shot-editor-overlay" @keydown="onEditorKeyDown($event)">
+            <div class="shot-ed-bar">
+                <button type="button" class="ed-btn" :class="{ active: shotTool === 'arrow' }" @tap="setShotTool('arrow')" title="Стрелка">↗ Стрелка</button>
+                <button type="button" class="ed-btn" :class="{ active: shotTool === 'rect' }" @tap="setShotTool('rect')" title="Рамка">▭ Рамка</button>
+                <button type="button" class="ed-btn" :class="{ active: shotTool === 'pen' }" @tap="setShotTool('pen')" title="Кисть">✎ Кисть</button>
+                <button type="button" class="ed-btn" :class="{ active: shotTool === 'crop' }" @tap="setShotTool('crop')" title="Выделить область для обрезки">✂ Обрезка</button>
+                <button type="button" class="ed-btn" :class="{ active: shotTool === 'pan' }" @tap="setShotTool('pan')" title="Перемещение области (или зажмите Пробел)">✋ Рука</button>
+                <span class="shot-ed-sep"></span>
+                <button ~for="shotColors" type="button" class="ed-color" :class="{ active: shotColor === $for.item }" :style="'background:' + $for.item" @tap="shotColor = $for.item" :title="'Цвет ' + $for.item"></button>
+                <span class="shot-ed-sep"></span>
+                <button type="button" class="ed-btn" @tap="zoomEditor(-0.25)" title="Уменьшить">−</button>
+                <span style="font-size:12px;min-width:44px;text-align:center;font-weight:700">{{shotZoomPct}}%</span>
+                <button type="button" class="ed-btn" @tap="zoomEditor(0.25)" title="Увеличить">+</button>
+                <button type="button" class="ed-btn" @tap="setEditorZoom(1)">100%</button>
+                <button type="button" class="ed-btn" @tap="fitEditorToStage()">Вписать</button>
+                <span class="shot-ed-sep"></span>
+                <button type="button" class="ed-btn warn" ~if="shotCropRect" @tap="applyShotCrop()">✓ Применить обрезку</button>
+                <button type="button" class="ed-btn" ~if="shotCropRect" @tap="cancelShotCrop()">Отменить рамку</button>
+                <button type="button" class="ed-btn" @tap="undoScreenshotStep()" :disabled="!shotCanUndo">↩ Отменить</button>
+                <button type="button" class="ed-btn" @tap="clearScreenshotMarkup()">Сбросить пометки</button>
+                <button type="button" class="ed-btn" @tap="restoreOriginalScreenshot()" ~if="shotWasCropped">↺ Оригинал</button>
+                <button type="button" class="ed-btn ok" style="margin-left:auto" @tap="closeShotEditor()">Готово</button>
+            </div>
+            <div id="shotStage" class="shot-ed-stage"
+                @wheel.prevent="onEditorWheel($event)"
+                @mousedown="onEditorPointerDown($event)"
+                @mousemove="onEditorPointerMove($event)"
+                @mouseup="onEditorPointerUp()"
+                @mouseleave="onEditorPointerUp()">
+                <canvas id="shotEditorCanvas" class="shot-ed-canvas" :style="shotCanvasTransformStyle"></canvas>
+            </div>
+            <div class="shot-ed-hint">
+                Колесо мыши — масштаб · Правая/средняя кнопка или «Рука» — перемещение · Стрелки/рамки рисуются поверх изображения · Обрезка выделяет нужный фрагмент
+            </div>
+        </div>
+
+        <!-- Лайтбокс просмотра вложений -->
+        <div ~if="previewImageUrl" class="shot-editor-overlay" style="background:rgba(2,6,23,0.9);align-items:center;justify-content:center;padding:24px" @tap="previewImageUrl = ''">
+            <img :src="previewImageUrl" style="max-width:96vw;max-height:90vh;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,0.6)">
+        </div>
     `,
     activeTab: 'new',
+    previewImageUrl: '',
     problemText: '',
     includeTech: true,
     hasScreenshot: false,
+    shotEditorOpen: false,
+    shotTool: 'arrow',
+    shotColor: '#ef4444',
+    shotColors: ['#ef4444', '#f97316', '#eab308', '#22c55e', '#3b82f6', '#ffffff', '#0f172a'],
+    shotZoom: 1,
+    shotPanX: 0,
+    shotPanY: 0,
+    shotCropRect: null,
+    shotCanUndo: false,
+    shotWasCropped: false,
+    _origShotCanvas: null,
     _rawShotCanvas: null,
+    _shotHistory: null,
+    _shotAnnotations: null,
+    _activeDraftShape: null,
     _drawing: false,
+    _panning: false,
+    _panStart: null,
     _lastPt: null,
     videoDataUrl: '',
     videoMime: '',
     videoName: '',
+    _videoKeyframes: null,
     recording: false,
     recordSec: 0,
     _recTimer: null,
@@ -983,6 +1150,16 @@ ODA({
     replyText: '',
     _mediaCache: {},
     _pollTimer: null,
+    get shotZoomPct() {
+        return Math.round((Number(this.shotZoom) || 1) * 100);
+    },
+    get shotCanvasTransformStyle() {
+        const z = Number(this.shotZoom) || 1;
+        const x = Number(this.shotPanX) || 0;
+        const y = Number(this.shotPanY) || 0;
+        const cur = this.shotTool === 'pan' ? 'grab' : 'crosshair';
+        return `position:absolute;left:0;top:0;transform:translate(${x}px,${y}px) scale(${z});cursor:${cur};`;
+    },
     get recordSecLabel() {
         const s = Math.max(0, Number(this.recordSec) || 0);
         return `00:${String(s).padStart(2, '0')}`;
@@ -1003,7 +1180,7 @@ ODA({
         try { this._recStream?.getTracks?.().forEach(t => t.stop()); } catch { /* ignore */ }
     },
     statusLabel(st) {
-        return { open: 'Открыт', in_progress: 'На контроле', answered: 'Отвечен', closed: 'Закрыт' }[st] || st || 'Открыт';
+        return { queued: 'Ожидает отправки', open: 'Принято', in_progress: 'В работе', answered: 'Готово', closed: 'Закрыт' }[st] || st || 'Принято';
     },
     formatTime(ms) {
         if (!ms) return '';
@@ -1055,8 +1232,26 @@ ODA({
             this._preloadTicketMedia(t);
     },
     mediaUrl(att) {
-        if (!att?.id) return '';
+        if (!att) return '';
+        if (att.dataUrl) return att.dataUrl;
+        if (!att.id) return '';
         return this._mediaCache?.[att.id] || '';
+    },
+    async loadMediaInto(_e, ticketId, att) {
+        if (!att) return;
+        let url = this.mediaUrl(att);
+        if (!url && att.id && ticketId) {
+            try {
+                const res = await WORK.fetch('/', 'support_media', { ticketId, file: att.id });
+                if (res?.dataUrl) {
+                    this._mediaCache = { ...this._mediaCache, [att.id]: res.dataUrl };
+                    url = res.dataUrl;
+                }
+            }
+            catch { /* ignore */ }
+        }
+        if (url && att.kind !== 'video')
+            this.previewImageUrl = url;
     },
     async _preloadTicketMedia(ticket) {
         const atts = [];
@@ -1099,11 +1294,11 @@ ODA({
             canvas.width = video.videoWidth || 1280;
             canvas.height = video.videoHeight || 720;
             canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-            this._rawShotCanvas = canvas;
-            this.hasScreenshot = true;
+            this._initScreenshotCanvas(canvas);
             this.minimized = false;
             await new Promise(r => setTimeout(r, 60));
             this._renderRawShotToUi();
+            await this.openShotEditor();
         }
         catch (err) {
             this.minimized = false;
@@ -1114,20 +1309,365 @@ ODA({
             try { stream?.getTracks?.().forEach(t => t.stop()); } catch { /* ignore */ }
         }
     },
+    _cloneCanvas(src) {
+        if (!src) return null;
+        const c = document.createElement('canvas');
+        c.width = src.width;
+        c.height = src.height;
+        c.getContext('2d').drawImage(src, 0, 0);
+        return c;
+    },
+    _initScreenshotCanvas(canvas) {
+        this._origShotCanvas = this._cloneCanvas(canvas);
+        this._rawShotCanvas = canvas;
+        this._shotAnnotations = [];
+        this._shotHistory = [];
+        this._activeDraftShape = null;
+        this.shotCropRect = null;
+        this.shotCanUndo = false;
+        this.shotWasCropped = false;
+        this.hasScreenshot = true;
+    },
+    _pushShotHistory() {
+        this._shotHistory ??= [];
+        this._shotHistory.push({
+            canvas: this._cloneCanvas(this._rawShotCanvas),
+            annotations: JSON.parse(JSON.stringify(this._shotAnnotations || [])),
+            wasCropped: Boolean(this.shotWasCropped),
+        });
+        if (this._shotHistory.length > 30)
+            this._shotHistory.shift();
+        this.shotCanUndo = this._shotHistory.length > 0;
+    },
+    _drawArrowOnCtx(ctx, x1, y1, x2, y2, color, lw) {
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const len = Math.hypot(dx, dy);
+        if (len < 2) return;
+        const head = Math.max(lw * 3.8, Math.min(len * 0.45, lw * 5.2));
+        const ang = Math.atan2(dy, dx);
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2 - Math.cos(ang) * head * 0.72, y2 - Math.sin(ang) * head * 0.72);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - head * Math.cos(ang - Math.PI / 6.5), y2 - head * Math.sin(ang - Math.PI / 6.5));
+        ctx.lineTo(x2 - head * Math.cos(ang + Math.PI / 6.5), y2 - head * Math.sin(ang + Math.PI / 6.5));
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    },
+    _drawShapeOnCtx(ctx, shape, canvasWidth) {
+        if (!shape) return;
+        const lw = Math.max(3, Math.round((canvasWidth || 1280) / 300));
+        const color = shape.color || '#ef4444';
+        if (shape.type === 'arrow') {
+            this._drawArrowOnCtx(ctx, shape.x1, shape.y1, shape.x2, shape.y2, color, lw);
+        }
+        else if (shape.type === 'rect') {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lw;
+            ctx.strokeRect(
+                Math.min(shape.x1, shape.x2),
+                Math.min(shape.y1, shape.y2),
+                Math.abs(shape.x2 - shape.x1),
+                Math.abs(shape.y2 - shape.y1)
+            );
+            ctx.restore();
+        }
+        else if (shape.type === 'pen' && Array.isArray(shape.points) && shape.points.length > 1) {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = lw;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+            ctx.beginPath();
+            ctx.moveTo(shape.points[0].x, shape.points[0].y);
+            for (let i = 1; i < shape.points.length; i++)
+                ctx.lineTo(shape.points[i].x, shape.points[i].y);
+            ctx.stroke();
+            ctx.restore();
+        }
+    },
+    _renderCompositeToCanvas(target, includeCropMask = false) {
+        const src = this._rawShotCanvas;
+        if (!target || !src) return;
+        if (target.width !== src.width) target.width = src.width;
+        if (target.height !== src.height) target.height = src.height;
+        const ctx = target.getContext('2d');
+        ctx.clearRect(0, 0, target.width, target.height);
+        ctx.drawImage(src, 0, 0);
+        for (const s of this._shotAnnotations || [])
+            this._drawShapeOnCtx(ctx, s, target.width);
+        if (this._activeDraftShape)
+            this._drawShapeOnCtx(ctx, this._activeDraftShape, target.width);
+        if (includeCropMask && this.shotCropRect) {
+            const cr = this.shotCropRect;
+            const x = Math.max(0, Math.min(cr.x1, cr.x2));
+            const y = Math.max(0, Math.min(cr.y1, cr.y2));
+            const w = Math.max(1, Math.min(target.width - x, Math.abs(cr.x2 - cr.x1)));
+            const h = Math.max(1, Math.min(target.height - y, Math.abs(cr.y2 - cr.y1)));
+            ctx.save();
+            ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+            ctx.beginPath();
+            ctx.rect(0, 0, target.width, target.height);
+            ctx.rect(x, y, w, h);
+            ctx.fill('evenodd');
+            ctx.strokeStyle = '#38bdf8';
+            ctx.lineWidth = Math.max(2, Math.round(target.width / 420));
+            ctx.setLineDash([10, 6]);
+            ctx.strokeRect(x, y, w, h);
+            ctx.restore();
+        }
+    },
     _renderRawShotToUi() {
         const uiCanvas = this.$('#shotCanvas');
+        if (uiCanvas && this._rawShotCanvas)
+            this._renderCompositeToCanvas(uiCanvas, false);
+        const edCanvas = this.$('#shotEditorCanvas');
+        if (edCanvas && this._rawShotCanvas)
+            this._renderCompositeToCanvas(edCanvas, true);
+    },
+    async openShotEditor() {
+        if (!this._rawShotCanvas) return;
+        this.shotEditorOpen = true;
+        this.shotCropRect = null;
+        if (!this.shotTool) this.shotTool = 'arrow';
+        await new Promise(r => setTimeout(r, 40));
+        this.fitEditorToStage();
+        this._renderRawShotToUi();
+    },
+    closeShotEditor() {
+        this.shotCropRect = null;
+        this._activeDraftShape = null;
+        this.shotEditorOpen = false;
+        this.$nextTick?.(() => this._renderRawShotToUi());
+        setTimeout(() => this._renderRawShotToUi(), 30);
+    },
+    setShotTool(tool) {
+        this.shotTool = tool;
+        if (tool !== 'crop') {
+            this.shotCropRect = null;
+            this._renderRawShotToUi();
+        }
+    },
+    fitEditorToStage() {
+        const stage = this.$('#shotStage');
         const src = this._rawShotCanvas;
-        if (!uiCanvas || !src) return;
-        uiCanvas.width = src.width;
-        uiCanvas.height = src.height;
-        uiCanvas.getContext('2d').drawImage(src, 0, 0);
+        if (!stage || !src) return;
+        const sr = stage.getBoundingClientRect();
+        const pad = 24;
+        const availW = Math.max(120, sr.width - pad);
+        const availH = Math.max(120, sr.height - pad);
+        const z = Math.max(0.15, Math.min(4, Math.min(availW / src.width, availH / src.height)));
+        this.shotZoom = z;
+        this.shotPanX = Math.round((sr.width - src.width * z) / 2);
+        this.shotPanY = Math.round((sr.height - src.height * z) / 2);
+    },
+    setEditorZoom(nextZoom, anchorX = null, anchorY = null) {
+        const stage = this.$('#shotStage');
+        const oldZ = Number(this.shotZoom) || 1;
+        const z = Math.max(0.15, Math.min(6, Number(nextZoom) || 1));
+        if (stage) {
+            const sr = stage.getBoundingClientRect();
+            const ax = anchorX ?? sr.width / 2;
+            const ay = anchorY ?? sr.height / 2;
+            const imgX = (ax - (Number(this.shotPanX) || 0)) / oldZ;
+            const imgY = (ay - (Number(this.shotPanY) || 0)) / oldZ;
+            this.shotZoom = z;
+            this.shotPanX = Math.round(ax - imgX * z);
+            this.shotPanY = Math.round(ay - imgY * z);
+        }
+        else {
+            this.shotZoom = z;
+        }
+    },
+    zoomEditor(delta) {
+        this.setEditorZoom((Number(this.shotZoom) || 1) + delta);
+    },
+    onEditorWheel(e) {
+        const stage = this.$('#shotStage');
+        if (!stage) return;
+        const sr = stage.getBoundingClientRect();
+        const factor = e.deltaY < 0 ? 1.15 : 0.87;
+        this.setEditorZoom((Number(this.shotZoom) || 1) * factor, e.clientX - sr.left, e.clientY - sr.top);
+    },
+    _editorCoords(e) {
+        const stage = this.$('#shotStage');
+        const src = this._rawShotCanvas;
+        if (!stage || !src) return null;
+        const sr = stage.getBoundingClientRect();
+        const z = Number(this.shotZoom) || 1;
+        const x = (e.clientX - sr.left - (Number(this.shotPanX) || 0)) / z;
+        const y = (e.clientY - sr.top - (Number(this.shotPanY) || 0)) / z;
+        return {
+            x: Math.max(0, Math.min(src.width, x)),
+            y: Math.max(0, Math.min(src.height, y)),
+        };
+    },
+    onEditorKeyDown(e) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+            e.preventDefault();
+            this.undoScreenshotStep();
+        }
+        else if (e.key === 'Escape') {
+            this.closeShotEditor();
+        }
+    },
+    onEditorPointerDown(e) {
+        if (!this._rawShotCanvas) return;
+        if (e.button === 1 || e.button === 2 || this.shotTool === 'pan' || e.shiftKey) {
+            this._panning = true;
+            this._panStart = {
+                x: e.clientX - (Number(this.shotPanX) || 0),
+                y: e.clientY - (Number(this.shotPanY) || 0),
+            };
+            return;
+        }
+        const pt = this._editorCoords(e);
+        if (!pt) return;
+        this._drawing = true;
+        if (this.shotTool === 'crop') {
+            this.shotCropRect = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+            this._renderRawShotToUi();
+            return;
+        }
+        const tool = this.shotTool === 'rect' || this.shotTool === 'pen' ? this.shotTool : 'arrow';
+        this._activeDraftShape = tool === 'pen'
+            ? { type: 'pen', color: this.shotColor, points: [pt] }
+            : { type: tool, color: this.shotColor, x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+        this._renderRawShotToUi();
+    },
+    onEditorPointerMove(e) {
+        if (this._panning && this._panStart) {
+            this.shotPanX = Math.round(e.clientX - this._panStart.x);
+            this.shotPanY = Math.round(e.clientY - this._panStart.y);
+            return;
+        }
+        if (!this._drawing) return;
+        const pt = this._editorCoords(e);
+        if (!pt) return;
+        if (this.shotTool === 'crop' && this.shotCropRect) {
+            this.shotCropRect = { ...this.shotCropRect, x2: pt.x, y2: pt.y };
+            this._renderRawShotToUi();
+            return;
+        }
+        if (this._activeDraftShape) {
+            if (this._activeDraftShape.type === 'pen')
+                this._activeDraftShape.points.push(pt);
+            else {
+                this._activeDraftShape.x2 = pt.x;
+                this._activeDraftShape.y2 = pt.y;
+            }
+            this._renderRawShotToUi();
+        }
+    },
+    onEditorPointerUp() {
+        this._panning = false;
+        this._panStart = null;
+        if (!this._drawing) return;
+        this._drawing = false;
+        if (this.shotTool === 'crop') {
+            if (this.shotCropRect) {
+                const w = Math.abs(this.shotCropRect.x2 - this.shotCropRect.x1);
+                const h = Math.abs(this.shotCropRect.y2 - this.shotCropRect.y1);
+                if (w < 12 || h < 12)
+                    this.shotCropRect = null;
+            }
+            this._renderRawShotToUi();
+            return;
+        }
+        if (this._activeDraftShape) {
+            const s = this._activeDraftShape;
+            const valid = s.type === 'pen'
+                ? (s.points?.length || 0) > 1
+                : Math.hypot((s.x2 || 0) - (s.x1 || 0), (s.y2 || 0) - (s.y1 || 0)) >= 6;
+            if (valid) {
+                this._pushShotHistory();
+                this._shotAnnotations ??= [];
+                this._shotAnnotations.push(s);
+            }
+            this._activeDraftShape = null;
+            this._renderRawShotToUi();
+        }
+    },
+    applyShotCrop() {
+        const cr = this.shotCropRect;
+        const src = this._rawShotCanvas;
+        if (!cr || !src) return;
+        const x = Math.max(0, Math.round(Math.min(cr.x1, cr.x2)));
+        const y = Math.max(0, Math.round(Math.min(cr.y1, cr.y2)));
+        const w = Math.max(16, Math.min(src.width - x, Math.round(Math.abs(cr.x2 - cr.x1))));
+        const h = Math.max(16, Math.min(src.height - y, Math.round(Math.abs(cr.y2 - cr.y1))));
+        this._pushShotHistory();
+        const baked = document.createElement('canvas');
+        this._renderCompositeToCanvas(baked, false);
+        const cropped = document.createElement('canvas');
+        cropped.width = w;
+        cropped.height = h;
+        cropped.getContext('2d').drawImage(baked, x, y, w, h, 0, 0, w, h);
+        this._rawShotCanvas = cropped;
+        this._shotAnnotations = [];
+        this.shotCropRect = null;
+        this.shotWasCropped = true;
+        this.shotTool = 'arrow';
+        this.fitEditorToStage();
+        this._renderRawShotToUi();
+    },
+    cancelShotCrop() {
+        this.shotCropRect = null;
+        this._renderRawShotToUi();
+    },
+    undoScreenshotStep() {
+        if (!this._shotHistory?.length) return;
+        const prev = this._shotHistory.pop();
+        if (prev?.canvas)
+            this._rawShotCanvas = prev.canvas;
+        this._shotAnnotations = Array.isArray(prev?.annotations) ? prev.annotations : [];
+        this.shotWasCropped = Boolean(prev?.wasCropped);
+        this.shotCanUndo = this._shotHistory.length > 0;
+        this.shotCropRect = null;
+        if (this.shotEditorOpen)
+            this.fitEditorToStage();
+        this._renderRawShotToUi();
+    },
+    restoreOriginalScreenshot() {
+        if (!this._origShotCanvas) return;
+        this._pushShotHistory();
+        this._rawShotCanvas = this._cloneCanvas(this._origShotCanvas);
+        this._shotAnnotations = [];
+        this.shotCropRect = null;
+        this.shotWasCropped = false;
+        if (this.shotEditorOpen)
+            this.fitEditorToStage();
+        this._renderRawShotToUi();
     },
     clearScreenshotMarkup() {
+        if (this._shotAnnotations?.length)
+            this._pushShotHistory();
+        this._shotAnnotations = [];
+        this._activeDraftShape = null;
+        this.shotCropRect = null;
         this._renderRawShotToUi();
     },
     removeScreenshot() {
         this.hasScreenshot = false;
+        this.shotEditorOpen = false;
+        this.shotCropRect = null;
+        this.shotCanUndo = false;
+        this.shotWasCropped = false;
+        this._origShotCanvas = null;
         this._rawShotCanvas = null;
+        this._shotAnnotations = [];
+        this._shotHistory = [];
     },
     _canvasCoords(e) {
         const c = this.$('#shotCanvas');
@@ -1139,27 +1679,93 @@ ODA({
         };
     },
     onShotDrawStart(e) {
+        const pt = this._canvasCoords(e);
+        if (!pt) return;
         this._drawing = true;
-        this._lastPt = this._canvasCoords(e);
+        this._lastPt = pt;
+        const tool = this.shotTool === 'rect' || this.shotTool === 'pen' ? this.shotTool : 'arrow';
+        this._activeDraftShape = tool === 'pen'
+            ? { type: 'pen', color: this.shotColor || '#ef4444', points: [pt] }
+            : { type: tool, color: this.shotColor || '#ef4444', x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
     },
     onShotDrawMove(e) {
-        if (!this._drawing) return;
-        const c = this.$('#shotCanvas');
+        if (!this._drawing || !this._activeDraftShape) return;
         const pt = this._canvasCoords(e);
-        if (!c || !pt || !this._lastPt) return;
-        const ctx = c.getContext('2d');
-        ctx.strokeStyle = '#ef4444';
-        ctx.lineWidth = Math.max(3, Math.round(c.width / 320));
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(this._lastPt.x, this._lastPt.y);
-        ctx.lineTo(pt.x, pt.y);
-        ctx.stroke();
-        this._lastPt = pt;
+        if (!pt) return;
+        if (this._activeDraftShape.type === 'pen')
+            this._activeDraftShape.points.push(pt);
+        else {
+            this._activeDraftShape.x2 = pt.x;
+            this._activeDraftShape.y2 = pt.y;
+        }
+        this._renderRawShotToUi();
     },
     onShotDrawEnd() {
+        if (!this._drawing) return;
         this._drawing = false;
         this._lastPt = null;
+        if (this._activeDraftShape) {
+            const s = this._activeDraftShape;
+            const valid = s.type === 'pen'
+                ? (s.points?.length || 0) > 1
+                : Math.hypot((s.x2 || 0) - (s.x1 || 0), (s.y2 || 0) - (s.y1 || 0)) >= 6;
+            if (valid) {
+                this._pushShotHistory();
+                this._shotAnnotations ??= [];
+                this._shotAnnotations.push(s);
+            }
+            this._activeDraftShape = null;
+            this._renderRawShotToUi();
+        }
+    },
+    async _extractVideoKeyframes(dataUrl) {
+        if (!dataUrl || typeof document === 'undefined')
+            return [];
+        return new Promise((resolve) => {
+            const out = [];
+            const v = document.createElement('video');
+            v.muted = true;
+            v.playsInline = true;
+            v.preload = 'auto';
+            const timer = setTimeout(() => resolve(out), 3500);
+            const done = () => {
+                clearTimeout(timer);
+                v.src = '';
+                resolve(out);
+            };
+            v.onerror = done;
+            v.onloadeddata = async () => {
+                try {
+                    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 1;
+                    const marks = dur > 3 ? [0.15 * dur, 0.5 * dur, 0.85 * dur] : [Math.min(0.2, dur * 0.2), Math.min(dur * 0.7, dur)];
+                    const w = Math.min(1280, v.videoWidth || 1280);
+                    const h = Math.round((v.videoHeight || 720) * (w / (v.videoWidth || 1280)));
+                    const c = document.createElement('canvas');
+                    c.width = Math.max(1, w);
+                    c.height = Math.max(1, h);
+                    const ctx = c.getContext('2d');
+                    for (let i = 0; i < marks.length; i++) {
+                        await new Promise(r => {
+                            let resolved = false;
+                            const fin = () => { if (!resolved) { resolved = true; r(); } };
+                            v.onseeked = fin;
+                            setTimeout(fin, 600);
+                            try { v.currentTime = marks[i]; } catch { fin(); }
+                        });
+                        ctx.drawImage(v, 0, 0, c.width, c.height);
+                        out.push({
+                            name: `keyframe-${i + 1}.jpg`,
+                            mime: 'image/jpeg',
+                            atSec: Math.round(marks[i] * 10) / 10,
+                            dataBase64: c.toDataURL('image/jpeg', 0.78),
+                        });
+                    }
+                }
+                catch { /* ignore */ }
+                done();
+            };
+            v.src = dataUrl;
+        });
     },
     async startVideoCapture() {
         this.error = '';
@@ -1194,10 +1800,11 @@ ODA({
                 if (chunks.length) {
                     const blob = new Blob(chunks, { type: 'video/webm' });
                     const reader = new FileReader();
-                    reader.onload = () => {
+                    reader.onload = async () => {
                         this.videoDataUrl = String(reader.result || '');
                         this.videoMime = 'video/webm';
                         this.videoName = `screen-${this.recordSec || 1}s.webm`;
+                        this._videoKeyframes = await this._extractVideoKeyframes(this.videoDataUrl);
                     };
                     reader.readAsDataURL(blob);
                 }
@@ -1228,17 +1835,19 @@ ODA({
         this.videoDataUrl = '';
         this.videoMime = '';
         this.videoName = '';
+        this._videoKeyframes = null;
     },
     onFilePicked(e) {
         const file = e?.target?.files?.[0];
         if (!file) return;
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = async () => {
             const url = String(reader.result || '');
             if (file.type.startsWith('video/')) {
                 this.videoDataUrl = url;
                 this.videoMime = file.type;
                 this.videoName = file.name;
+                this._videoKeyframes = await this._extractVideoKeyframes(url);
             }
             else if (file.type.startsWith('image/')) {
                 const img = new Image();
@@ -1247,10 +1856,10 @@ ODA({
                     c.width = img.naturalWidth || 1280;
                     c.height = img.naturalHeight || 720;
                     c.getContext('2d').drawImage(img, 0, 0);
-                    this._rawShotCanvas = c;
-                    this.hasScreenshot = true;
+                    this._initScreenshotCanvas(c);
                     await new Promise(r => setTimeout(r, 50));
                     this._renderRawShotToUi();
+                    await this.openShotEditor();
                 };
                 img.src = url;
             }
@@ -1280,6 +1889,7 @@ ODA({
         const attachments = [];
         const shotCanvas = this.$('#shotCanvas');
         if (this.hasScreenshot && shotCanvas) {
+            this._renderRawShotToUi();
             attachments.push({
                 name: 'screenshot.png',
                 mime: 'image/png',
@@ -1287,12 +1897,15 @@ ODA({
             });
         }
         if (this.videoDataUrl) {
+            if (!this._videoKeyframes)
+                this._videoKeyframes = await this._extractVideoKeyframes(this.videoDataUrl);
             attachments.push({
                 name: this.videoName || 'recording.webm',
                 mime: this.videoMime || 'video/webm',
                 dataBase64: this.videoDataUrl,
             });
         }
+        const keyframes = Array.isArray(this._videoKeyframes) ? this._videoKeyframes : [];
         if (!text && !attachments.length) {
             this.error = 'Опишите проблему или приложите скриншот / видео.';
             return;
@@ -1304,6 +1917,7 @@ ODA({
                 includeTech: Boolean(this.includeTech),
                 techContext: this.includeTech ? this._collectTechContext() : null,
                 attachments,
+                keyframes,
             }));
             this.problemText = '';
             this.removeScreenshot();

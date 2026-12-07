@@ -537,6 +537,42 @@ export function renderAdminPage({ publicKey = '', assetVersion = '' } = {}) {
                                 <span class="small" id="admLegalFeedback"></span>
                             </div>
                         </div>
+
+                        <div class="adm-card">
+                            <div class="adm-card-head">
+                                <div>
+                                    <h3>Федерация поддержки WORK (/NODES) и ИИ-обработка тикетов</h3>
+                                    <div class="small muted">Головной WORK-узел службы поддержки ODANT и параметры Vision LLM для первичного разбора обращений</div>
+                                </div>
+                            </div>
+                            <div class="adm-form-grid">
+                                <div class="adm-form-row" style="grid-column:1 / -1">
+                                    <label class="adm-form-label" for="admSupportNodeOrigin">URL головного WORK-узла поддержки ODANT</label>
+                                    <input type="url" id="admSupportNodeOrigin" placeholder="https://support.odant.org">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSupportAiUrl">URL OpenAI-compatible Vision API</label>
+                                    <input type="url" id="admSupportAiUrl" placeholder="https://api.openai.com/v1">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSupportAiKey">API-ключ ИИ поддержки</label>
+                                    <input type="password" id="admSupportAiKey" placeholder="sk-...">
+                                </div>
+                                <div class="adm-form-row">
+                                    <label class="adm-form-label" for="admSupportAiModel">Модель (Vision)</label>
+                                    <input type="text" id="admSupportAiModel" placeholder="gpt-4o-mini">
+                                </div>
+                                <div class="adm-form-row" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-top:18px">
+                                    <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="admSupportAiEnabled" checked> Включить ИИ-разбор</label>
+                                    <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="admSupportAiAutoReply" checked> Автоответ «Предварительный разбор ИИ»</label>
+                                </div>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:10px;margin-top:14px;flex-wrap:wrap">
+                                <button type="button" class="btn btn-primary" data-action="save-support-node-settings">Проверить и привязать узел поддержки</button>
+                                <button type="button" class="btn btn-ghost" data-action="save-support-ai-settings">Сохранить настройки ИИ</button>
+                                <span class="small" id="admSupportFeedback"></span>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>

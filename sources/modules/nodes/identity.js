@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { serverId } from '../../host/server-id.js';
-import { PUBLIC_ORIGIN, LOCAL_ORIGIN } from '../../host/config.js';
+import { getPublicOrigin, LOCAL_ORIGIN } from '../../host/config.js';
 
 export const PROTOCOL = 'work-node/2';
 const KEY_PATH = './#system/node-key.json';
@@ -61,7 +61,7 @@ export function verify(data, signatureB64, publicKeyB64) {
 }
 
 export function selfOrigin() {
-    return (PUBLIC_ORIGIN || LOCAL_ORIGIN).replace(/\/+$/, '');
+    return (getPublicOrigin() || LOCAL_ORIGIN).replace(/\/+$/, '');
 }
 
 let rolesCache = null;

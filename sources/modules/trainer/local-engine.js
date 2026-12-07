@@ -1818,6 +1818,7 @@ export async function warmupLocalAiSuite({ rootDir = process.cwd() } = {}) {
                 const py = await resolvePythonCommandAsync(rootDir).catch(() => null);
                 if (py) {
                     for (const item of hot) {
+                        await new Promise(r => setTimeout(r, 300).unref?.());
                         try {
                             const res = await runWorkerOp({
                                 op: 'warmup',

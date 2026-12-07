@@ -4,7 +4,7 @@
  */
 import crypto from 'node:crypto';
 import { serverId } from '../../host/server-id.js';
-import { sign } from './identity.js';
+import { sign, serverKeys, selfOrigin } from './identity.js';
 import { HEADERS, canonical, digestOf } from './signing.js';
 
 const RESPONSE_MAX = 32 * 1024 * 1024;
@@ -63,8 +63,17 @@ export async function nodeFetch(node, req = {}) {
         headers[HEADERS.actor] = req.actor;
     if (actorLabel)
         headers[HEADERS.actorLabel] = actorLabel;
-    if (roles)
+    if (req.roles)
         headers[HEADERS.roles] = roles;
+    if (req.enroll) {
+        const card = {
+            id: serverId,
+            label: globalThis.WORK?.DATA?.label || globalThis.WORK?.label || 'WORK',
+            origin: selfOrigin(),
+            publicKey: serverKeys().publicKey,
+        };
+        headers[HEADERS.card] = Buffer.from(JSON.stringify(card), 'utf8').toString('base64url');
+    }
     if (contentType)
         headers['content-type'] = contentType;
     const res = await fetch(url, {

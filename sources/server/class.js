@@ -31,6 +31,8 @@ import {
 } from '../modules/trainer/index.js';
 import { LICENSE_METHODS } from '../modules/license/index.js';
 import { SUPPORT_METHODS } from '../modules/support/index.js';
+import { SUPPORT_DESK_METHODS } from '../modules/support/desk.js';
+import { NODE_FEDERATION_METHODS } from '../modules/nodes/outbox.js';
 import { NOTIFY_METHODS, resolveBotForPoint, sanitizeBotForUi } from '../modules/notify/index.js';
 import { INVITE_METHODS } from './access/invites.js';
 import { KLADR_METHODS } from '../modules/kladr/index.js';
@@ -1184,8 +1186,28 @@ for (const [name, m] of Object.entries(LICENSE_METHODS)) {
 // методы службы поддержки и Remote Desktop (support_*)
 for (const [name, m] of Object.entries(SUPPORT_METHODS)) {
     Object.defineProperty($class.prototype, name, {
-        value: function (params = {}) {
-            return m.fn.call(this, params);
+        value: function (params = {}, post) {
+            return m.fn.call(this, params, post);
+        },
+        writable: true,
+        configurable: true,
+    });
+}
+// методы рабочего места службы поддержки /MODULES/Поддержка (support_desk_*)
+for (const [name, m] of Object.entries(SUPPORT_DESK_METHODS)) {
+    Object.defineProperty($class.prototype, name, {
+        value: function (params = {}, post) {
+            return m.fn.call(this, params, post);
+        },
+        writable: true,
+        configurable: true,
+    });
+}
+// методы федеративной очереди и NAT Relay Mailbox (node_relay_*, node_chat_*, node_outbox_*)
+for (const [name, m] of Object.entries(NODE_FEDERATION_METHODS)) {
+    Object.defineProperty($class.prototype, name, {
+        value: function (params = {}, post) {
+            return m.fn.call(this, params, post);
         },
         writable: true,
         configurable: true,

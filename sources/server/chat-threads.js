@@ -34,6 +34,10 @@ export function dmThreadId(uid1, uid2) {
     return `dm:${pair[0]}|${pair[1]}`;
 }
 
+export function supportThreadId(uid) {
+    return dmThreadId('$support', String(uid || '').trim());
+}
+
 function rootDirOf() {
     return globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
 }
@@ -132,12 +136,12 @@ export async function openThread(storage, params = {}) {
             throw new Error('Не указан собеседник (peerId)');
         const threadId = dmThreadId(uid, peerId);
         const existing = getThreadWithMeta(db, threadId, uid);
-        if (!existing && peerId !== uid && !isSysSession(params)) {
+        if (!existing && peerId !== uid && peerId !== '$support' && !isSysSession(params)) {
             const contacts = await visibleContacts(storage, params).catch(() => []);
             if (!contacts.some(c => c.id === peerId))
                 throw new Error(ACCESS_DENIED);
         }
-        const title = String(params.title || '').trim();
+        const title = String(params.title || (peerId === '$support' ? 'Служба поддержки ODANT-WORK' : '')).trim();
         tx(db, () => {
             db.prepare(`
                 INSERT OR IGNORE INTO chat_threads (id, kind, node_path, title, created_by, created, updated)
@@ -323,23 +327,35 @@ export async function listMessages(storage, params = {}) {
     }
 
     const limit = Math.max(1, Math.min(200, Number(params.limit) || 100));
+    const afterId = Number(params.afterId) || 0;
+    if (afterId > 0) {
+        const rows = db.prepare(`
+            SELECT * FROM chat_messages
+            WHERE thread_id = ? AND id > ?
+            ORDER BY id ASC
+            LIMIT ?
+        `).all(threadId, afterId, limit);
+        return { thread, messages: rows.map(formatMessageRow), hasMore: false };
+    }
     const beforeId = Number(params.beforeId) || 0;
-    const rows = beforeId > 0
+    const rawRows = beforeId > 0
         ? db.prepare(`
             SELECT * FROM chat_messages
             WHERE thread_id = ? AND id < ?
             ORDER BY id DESC
             LIMIT ?
-        `).all(threadId, beforeId, limit)
+        `).all(threadId, beforeId, limit + 1)
         : db.prepare(`
             SELECT * FROM chat_messages
             WHERE thread_id = ?
             ORDER BY id DESC
             LIMIT ?
-        `).all(threadId, limit);
+        `).all(threadId, limit + 1);
 
+    const hasMore = rawRows.length > limit;
+    const rows = hasMore ? rawRows.slice(0, limit) : rawRows;
     rows.reverse();
-    return { thread, messages: rows.map(formatMessageRow) };
+    return { thread, messages: rows.map(formatMessageRow), hasMore };
 }
 
 /** Отправить сообщение в беседу (создав её при необходимости) + выдать доступ к вложениям + WebSocket-рассылка. */
@@ -365,7 +381,7 @@ export async function sendMessage(storage, params = {}) {
     if (!isParticipant && !isTwinBot)
         throw new Error(ACCESS_DENIED);
     if (thread.kind === 'dm' && !isTwinBot && !isSysSession(params)) {
-        const peerIds = thread.participants.map(p => p.uid).filter(id => id && id !== uid);
+        const peerIds = thread.participants.map(p => p.uid).filter(id => id && id !== uid && id !== '$support');
         const usersRoot = peerIds.length ? await Promise.resolve(globalThis.WORK?.$users).catch(() => null) : null;
         for (const peerId of peerIds) {
             const peerNode = usersRoot ? await Promise.resolve(usersRoot.get_item?.('//' + peerId)).catch(() => null) : null;
@@ -456,6 +472,27 @@ export async function sendMessage(storage, params = {}) {
             .finally(() => {
                 globalThis.__workPendingTriggers = Math.max(0, (globalThis.__workPendingTriggers || 1) - 1);
             });
+    }
+    // Если пользователь написал в системный диалог «Служба поддержки ODANT-WORK» — пробрасываем ответ в активный тикет
+    if (threadId.startsWith('dm:$support|') && !params.asSupportBot && content.trim()) {
+        const explicitId = String(meta?.ticketId || (content.match(/\b(TCK-[A-Z0-9-]+)\b/i)?.[1] || '')).trim();
+        let targetTicketId = explicitId;
+        if (!targetTicketId) {
+            const row = db.prepare(`
+                SELECT ticket_id FROM support_tickets
+                WHERE owner_uid = ? AND status != 'closed'
+                ORDER BY updated_at DESC LIMIT 1
+            `).get(uid);
+            targetTicketId = row?.ticket_id || '';
+        }
+        if (targetTicketId) {
+            import('../modules/support/index.js')
+                .then(m => m.replySupportTicketFromWork?.(storage, {
+                    ...params,
+                    post: { ticketId: targetTicketId, text: content.trim(), fromChat: true },
+                }))
+                .catch(() => {});
+        }
     }
     return saved;
 }
@@ -853,4 +890,99 @@ export async function deleteTaskMessages(storage, taskPath) {
     const db = await dbForThreadStorage(storage, storage?.type === '$user' ? 'dm' : 'twin');
     const res = db.prepare('DELETE FROM chat_messages WHERE task_path = ? OR task_path = ?').run(raw, norm);
     return { ok: true, deleted: Number(res?.changes) || 0 };
+}
+
+/**
+ * Опубликовать сообщение от Службы поддержки ODANT-WORK в системный диалог пользователя (`dm:$support|<uid>`).
+ */
+export async function postSupportChatEvent(uid, { author = 'Служба поддержки ODANT-WORK', text = '', kind = 'support', meta = {} } = {}) {
+    const cleanUid = String(uid || '').trim();
+    if (!cleanUid || !text)
+        return null;
+    const db = await dataDb('', rootDirOf());
+    const threadId = supportThreadId(cleanUid);
+    const now = Date.now();
+    let insertedId = 0;
+    tx(db, () => {
+        db.prepare(`
+            INSERT OR IGNORE INTO chat_threads (id, kind, node_path, title, created_by, created, updated)
+            VALUES (?, 'dm', '', 'Служба поддержки ODANT-WORK', '$support', ?, ?)
+        `).run(threadId, now, now);
+        db.prepare(`
+            INSERT OR IGNORE INTO chat_participants (thread_id, uid, role, last_read_id, joined)
+            VALUES (?, ?, 'member', 0, ?)
+        `).run(threadId, cleanUid, now);
+        db.prepare(`
+            INSERT OR IGNORE INTO chat_participants (thread_id, uid, role, last_read_id, joined)
+            VALUES (?, '$support', 'support', 0, ?)
+        `).run(threadId, now);
+        const res = db.prepare(`
+            INSERT INTO chat_messages (thread_id, sender, kind, content, reply_to, mentions, attachments, task_path, meta, created)
+            VALUES (?, '$support', ?, ?, NULL, '[]', '[]', '', ?, ?)
+        `).run(threadId, String(kind || 'support'), String(text), JSON.stringify({ ...meta, author }), now);
+        insertedId = Number(res.lastInsertRowid);
+        db.prepare('UPDATE chat_threads SET updated = ? WHERE id = ?').run(now, threadId);
+    });
+    const saved = formatMessageRow(db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(insertedId));
+    notifyChatEvent([cleanUid], {
+        type: 'chat:message',
+        threadId,
+        kind: 'dm',
+        peerId: '$support',
+        nodePath: '',
+        message: saved,
+    });
+    return saved;
+}
+
+/**
+ * Доставить входящее межсерверное сообщение от пользователя другого узла /NODES в локальный чат получателя.
+ */
+export async function postRemoteNodeChatEvent(targetUid, {
+    fromNodeId = '',
+    fromNodeLabel = '',
+    fromActor = '',
+    fromName = '',
+    text = '',
+    meta = {},
+} = {}) {
+    const uid = String(targetUid || '').trim();
+    if (!uid || !text)
+        return null;
+    const peerKey = `${String(fromActor || 'node')}@${String(fromNodeId || '').toUpperCase()}`;
+    const threadId = dmThreadId(uid, peerKey);
+    const title = String(fromName || peerKey) + (fromNodeLabel ? ` (${fromNodeLabel})` : '');
+    const db = await dataDb('', rootDirOf());
+    const now = Date.now();
+    let insertedId = 0;
+    tx(db, () => {
+        db.prepare(`
+            INSERT OR IGNORE INTO chat_threads (id, kind, node_path, title, created_by, created, updated)
+            VALUES (?, 'dm', '', ?, ?, ?, ?)
+        `).run(threadId, title, peerKey, now, now);
+        db.prepare(`
+            INSERT OR IGNORE INTO chat_participants (thread_id, uid, role, last_read_id, joined)
+            VALUES (?, ?, 'member', 0, ?)
+        `).run(threadId, uid, now);
+        db.prepare(`
+            INSERT OR IGNORE INTO chat_participants (thread_id, uid, role, last_read_id, joined)
+            VALUES (?, ?, 'remote', 0, ?)
+        `).run(threadId, peerKey, now);
+        const res = db.prepare(`
+            INSERT INTO chat_messages (thread_id, sender, kind, content, reply_to, mentions, attachments, task_path, meta, created)
+            VALUES (?, ?, 'text', ?, NULL, '[]', '[]', '', ?, ?)
+        `).run(threadId, peerKey, String(text), JSON.stringify({ ...meta, fromNodeId, fromNodeLabel, fromActor, fromName }), now);
+        insertedId = Number(res.lastInsertRowid);
+        db.prepare('UPDATE chat_threads SET updated = ? WHERE id = ?').run(now, threadId);
+    });
+    const saved = formatMessageRow(db.prepare('SELECT * FROM chat_messages WHERE id = ?').get(insertedId));
+    notifyChatEvent([uid], {
+        type: 'chat:message',
+        threadId,
+        kind: 'dm',
+        peerId: peerKey,
+        nodePath: '',
+        message: saved,
+    });
+    return saved;
 }

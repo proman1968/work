@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Support Editor & Cabinet UI tests</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/$server/$folder/lib/support/support.js');
+await ODA.waitReg('work-support-panel');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assertion failed'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error(`${msg || 'eq'}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
+const waitFor = async (fn, msg, ms = 4000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+        const v = fn();
+        if (v) return v;
+        await new Promise(r => setTimeout(r, 25));
+    }
+    throw new Error('timeout: ' + (msg || ''));
+};
+
+await test('редактор скриншотов: масштаб, разноцветные стрелки, Undo, обрезка и возврат оригинала', async () => {
+    const prevFetch = WORK.fetch;
+    let submittedPayload = null;
+    WORK.fetch = async (_p, method, _params, post) => {
+        if (method === 'support_list') return { ok: true, tickets: [], unreadTotal: 0 };
+        if (method === 'support_create') {
+            submittedPayload = JSON.parse(post || '{}');
+            return { ok: true, ticket: { ticketId: 'TCK-ED-1', status: 'open', createdAt: Date.now(), messages: [] } };
+        }
+        return { ok: true };
+    };
+    const sp = document.createElement('work-support-panel');
+    document.body.appendChild(sp);
+    try {
+        await waitFor(() => sp.$('textarea'), 'форма поддержки смонтирована');
+        const c = document.createElement('canvas');
+        c.width = 800;
+        c.height = 600;
+        const ctx = c.getContext('2d');
+        ctx.fillStyle = '#1e293b';
+        ctx.fillRect(0, 0, 800, 600);
+        sp._initScreenshotCanvas(c);
+        await sp.openShotEditor();
+        await waitFor(() => sp.$('#shotEditorCanvas'), 'полноэкранный редактор открыт');
+
+        // 1. Масштаб
+        const z0 = sp.shotZoom;
+        sp.zoomEditor(0.5);
+        assert(sp.shotZoom > z0, 'zoomEditor увеличил масштаб');
+
+        // 2. Разноцветная стрелка + Undo
+        eq(sp.shotTool, 'arrow', 'по умолчанию выбран инструмент Стрелка');
+        sp.shotColor = '#22c55e';
+        sp._pushShotHistory();
+        sp._shotAnnotations.push({ type: 'arrow', color: '#22c55e', x1: 40, y1: 40, x2: 240, y2: 180 });
+        sp.shotCanUndo = true;
+        assert(sp._shotAnnotations.length === 1, 'добавлена зелёная стрелка');
+        sp.undoScreenshotStep();
+        eq(sp._shotAnnotations.length, 0, 'Undo отменил стрелку');
+
+        // Добавляем снова оранжевую стрелку и обрезаем
+        sp._shotAnnotations.push({ type: 'arrow', color: '#f97316', x1: 120, y1: 120, x2: 320, y2: 260 });
+        sp.setShotTool('crop');
+        sp.shotCropRect = { x1: 100, y1: 100, x2: 500, y2: 400 };
+        sp.applyShotCrop();
+        eq(sp._rawShotCanvas.width, 400, 'ширина обрезанного скриншота = 400');
+        eq(sp._rawShotCanvas.height, 300, 'высота обрезанного скриншота = 300');
+        eq(sp.shotWasCropped, true, 'флаг обрезки выставлен');
+
+        sp.restoreOriginalScreenshot();
+        eq(sp._rawShotCanvas.width, 800, 'возврат к оригиналу восстановил 800px');
+
+        sp.closeShotEditor();
+        await waitFor(() => !sp.$('.shot-editor-overlay') || sp.shotEditorOpen === false, 'редактор закрыт');
+        sp.problemText = 'Скриншот после редактирования';
+        await sp.submitTicket();
+        assert(submittedPayload && submittedPayload.attachments.length === 1, 'скриншот отправлен в support_create');
+    }
+    finally {
+        WORK.fetch = prevFetch;
+        sp.remove();
+    }
+});
+
+await test('единые статусы: Принято, В работе, Готово, Закрыт, Ожидает отправки', async () => {
+    const sp = document.createElement('work-support-panel');
+    eq(sp.statusLabel('open'), 'Принято');
+    eq(sp.statusLabel('in_progress'), 'В работе');
+    eq(sp.statusLabel('answered'), 'Готово');
+    eq(sp.statusLabel('closed'), 'Закрыт');
+    eq(sp.statusLabel('queued'), 'Ожидает отправки');
+});
+
+await test('суб-форма $user/system/support и модуль Поддержка/support-desk регистрируются без ошибок', async () => {
+    const userSupportMod = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/system/support/$handler/class.js')).default;
+    assert(userSupportMod.label === 'Обращения в поддержку', 'метаданные формы пользователя на месте');
+    if (!customElements.get('test-user-support-view')) {
+        ODA(Object.defineProperties({ is: 'test-user-support-view' }, Object.getOwnPropertyDescriptors(userSupportMod.component)));
+    }
+    await ODA.waitReg('test-user-support-view');
+    const el = document.createElement('test-user-support-view');
+    document.body.appendChild(el);
+    await waitFor(() => el.$('.toolbar'), 'панель аналитики личного кабинета смонтирована');
+    el.remove();
+
+    const deskMod = (await import('/MODULES/Поддержка/$module/handlers/pages/form/support-desk/$handler/class.js')).default;
+    assert(deskMod.label === 'Рабочее место поддержки', 'метаданные рабочего места поддержки на месте');
+    if (!customElements.get('test-support-desk-view')) {
+        ODA(Object.defineProperties({ is: 'test-support-desk-view' }, Object.getOwnPropertyDescriptors(deskMod.component)));
+    }
+    await ODA.waitReg('test-support-desk-view');
+    const dEl = document.createElement('test-support-desk-view');
+    document.body.appendChild(dEl);
+    await waitFor(() => dEl.$('.kpi-row'), 'рабочее место поддержки смонтировано');
+    dEl.remove();
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

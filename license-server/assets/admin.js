@@ -611,6 +611,15 @@
         if ($('#admLegalEmail')) $('#admLegalEmail').value = legal.supportEmail || '';
         if ($('#admLegalPhone')) $('#admLegalPhone').value = legal.phone || '';
         if ($('#admLegalAddress')) $('#admLegalAddress').value = legal.address || '';
+
+        const sn = settings.supportNode || {};
+        const sai = settings.supportAi || {};
+        if ($('#admSupportNodeOrigin')) $('#admSupportNodeOrigin').value = sn.origin || '';
+        if ($('#admSupportAiUrl')) $('#admSupportAiUrl').value = sai.apiUrl || '';
+        if ($('#admSupportAiKey')) $('#admSupportAiKey').value = sai.apiKey || '';
+        if ($('#admSupportAiModel')) $('#admSupportAiModel').value = sai.model || '';
+        if ($('#admSupportAiEnabled')) $('#admSupportAiEnabled').checked = sai.enabled !== false;
+        if ($('#admSupportAiAutoReply')) $('#admSupportAiAutoReply').checked = sai.autoReply !== false;
     }
 
     /* 1. Раскрывающиеся панели клиентов и вложенные серверы/лицензии */
@@ -1047,11 +1056,14 @@
                 : '';
 
             const stMap = {
-                open: '<span class="tag">Открыт</span>',
-                in_progress: '<span class="tag ok" style="background:rgba(14,165,233,.16);color:#38bdf8">На контроле</span>',
-                answered: '<span class="tag ok">Отвечен</span>',
+                open: '<span class="tag">Принято</span>',
+                in_progress: '<span class="tag ok" style="background:rgba(14,165,233,.16);color:#38bdf8">В работе</span>',
+                answered: '<span class="tag ok">Готово</span>',
                 closed: '<span class="tag">Закрыт</span>',
             };
+            const aiHtml = t.aiSummary?.category
+                ? `<div class="small" style="margin-top:4px;padding:6px 8px;border-radius:6px;background:rgba(99,102,241,.1)"><b>ИИ:</b> ${esc(t.aiSummary.category)} (${esc(t.aiSummary.severity || '')}) ${t.aiSummary.rootCause ? '— ' + esc(t.aiSummary.rootCause) : ''}</div>`
+                : '';
             const slaStatus = t.status === 'closed'
                 ? ''
                 : t.slaMet === true
@@ -1085,7 +1097,7 @@
                     ${assignHtml}
                 </td>
                 <td><span class="tag ok">${esc(t.tierName || 'Start')}</span><div class="small muted">${esc(t.reactionLabel || '')}</div></td>
-                <td style="white-space:normal;max-width:420px">${msgs}${techHtml}</td>
+                <td style="white-space:normal;max-width:420px">${aiHtml}${msgs}${techHtml}</td>
                 <td>
                     ${t.status !== 'closed' ? `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">
                         ${t.status === 'open' ? `<button class="btn btn-ok btn-sm" data-take-ticket="${esc(t.ticketId)}">Взять на контроль</button>` : ''}
@@ -1805,6 +1817,37 @@
         }
     }
 
+    async function saveSupportNodeSettings() {
+        try {
+            const origin = $('#admSupportNodeOrigin')?.value?.trim() || '';
+            const res = await api('/api/admin/settings/support-node', { origin });
+            if (lastAdminData && res.settings) lastAdminData.settings = res.settings;
+            renderPortalSettings(res.settings || {});
+            showFeedback('admSupportFeedback', res.supportNode?.origin ? `✓ Узел поддержки подключён (${res.supportNode.serverId})` : '✓ URL узла поддержки очищен');
+        }
+        catch (err) {
+            showFeedback('admSupportFeedback', err.message, true);
+        }
+    }
+
+    async function saveSupportAiSettings() {
+        try {
+            const res = await api('/api/admin/settings/support-ai', {
+                enabled: Boolean($('#admSupportAiEnabled')?.checked),
+                autoReply: Boolean($('#admSupportAiAutoReply')?.checked),
+                apiUrl: $('#admSupportAiUrl')?.value?.trim() || '',
+                apiKey: $('#admSupportAiKey')?.value?.trim() || '',
+                model: $('#admSupportAiModel')?.value?.trim() || '',
+            });
+            if (lastAdminData && res.settings) lastAdminData.settings = res.settings;
+            renderPortalSettings(res.settings || {});
+            showFeedback('admSupportFeedback', '✓ Настройки ИИ поддержки сохранены');
+        }
+        catch (err) {
+            showFeedback('admSupportFeedback', err.message, true);
+        }
+    }
+
     /* ================= Привязка событий ================= */
     function bind() {
         document.addEventListener('click', (e) => {
@@ -1954,6 +1997,8 @@
                 case 'add-admin-bot-chat': addAdminBotChat(); break;
                 case 'test-admin-bots': testAdminBots(); break;
                 case 'save-legal-settings': saveLegalSettings(); break;
+                case 'save-support-node-settings': saveSupportNodeSettings(); break;
+                case 'save-support-ai-settings': saveSupportAiSettings(); break;
             }
         });
 

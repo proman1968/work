@@ -341,6 +341,21 @@ export function createDefaultPortalSettings() {
             phone: '+7 (4912) 77-70-21',
             address: VENDOR_CONTACTS.address || '390000, г. Рязань, ул. Ленина, 47',
         },
+        supportNode: {
+            origin: process.env.WORK_SUPPORT_NODE_URL || '',
+            serverId: process.env.WORK_SUPPORT_NODE_ID || '',
+            fingerprint: '',
+            publicKey: '',
+            label: 'Служба поддержки ODANT-WORK',
+            verifiedAt: null,
+        },
+        supportAi: {
+            enabled: true,
+            autoReply: true,
+            apiUrl: process.env.WORK_SUPPORT_AI_URL || '',
+            apiKey: process.env.WORK_SUPPORT_AI_KEY || '',
+            model: process.env.WORK_SUPPORT_AI_MODEL || '',
+        },
     };
 }
 
@@ -376,6 +391,8 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
                 ].filter((c, i, arr) => c && c.chatId && arr.findIndex(x => x && x.channel === c.channel && String(x.chatId) === String(c.chatId)) === i),
             },
             legal: { ...defSettings.legal, ...(baseSet.legal || {}), ...(incSet.legal || {}) },
+            supportNode: { ...defSettings.supportNode, ...(baseSet.supportNode || {}), ...(incSet.supportNode || {}) },
+            supportAi: { ...defSettings.supportAi, ...(baseSet.supportAi || {}), ...(incSet.supportAi || {}) },
         },
     };
 
@@ -998,7 +1015,138 @@ export class LicenseStore {
                 phone: s.legal.phone || '',
                 address: s.legal.address || '',
             },
+            supportNode: {
+                origin: s.supportNode?.origin || '',
+                serverId: s.supportNode?.serverId || '',
+                fingerprint: s.supportNode?.fingerprint || '',
+                publicKey: s.supportNode?.publicKey || '',
+                label: s.supportNode?.label || 'Служба поддержки ODANT-WORK',
+                verifiedAt: s.supportNode?.verifiedAt || null,
+            },
+            supportAi: {
+                enabled: s.supportAi?.enabled !== false,
+                autoReply: s.supportAi?.autoReply !== false,
+                apiUrl: s.supportAi?.apiUrl || '',
+                apiKey: maskSecret(s.supportAi?.apiKey || ''),
+                model: s.supportAi?.model || '',
+                connected: Boolean(s.supportAi?.apiUrl && s.supportAi?.apiKey),
+            },
         };
+    }
+
+    getSupportAiRuntimeConfig() {
+        const s = this._ensureSettingsObject();
+        s.supportAi ??= createDefaultPortalSettings().supportAi;
+        return {
+            enabled: s.supportAi.enabled !== false,
+            autoReply: s.supportAi.autoReply !== false,
+            apiUrl: String(s.supportAi.apiUrl || process.env.WORK_SUPPORT_AI_URL || '').trim(),
+            apiKey: String(s.supportAi.apiKey || process.env.WORK_SUPPORT_AI_KEY || '').trim(),
+            model: String(s.supportAi.model || process.env.WORK_SUPPORT_AI_MODEL || '').trim(),
+        };
+    }
+
+    updateSupportAiSettings(patch = {}) {
+        const s = this._ensureSettingsObject();
+        s.supportAi ??= createDefaultPortalSettings().supportAi;
+        if (patch.enabled !== undefined) s.supportAi.enabled = Boolean(patch.enabled);
+        if (patch.autoReply !== undefined) s.supportAi.autoReply = Boolean(patch.autoReply);
+        if (patch.apiUrl !== undefined) s.supportAi.apiUrl = String(patch.apiUrl || '').trim();
+        if (patch.apiKey !== undefined && !isMaskedSecret(patch.apiKey)) s.supportAi.apiKey = String(patch.apiKey || '').trim();
+        if (patch.model !== undefined) s.supportAi.model = String(patch.model || '').trim();
+        this._save();
+        return this.getAdminSettingsSummary();
+    }
+
+    setCentralSupportNode(card = {}) {
+        const s = this._ensureSettingsObject();
+        const origin = normalizeNetworkOrigin(card.origin || '');
+        s.supportNode = {
+            origin,
+            serverId: String(card.id || card.serverId || '').toUpperCase(),
+            fingerprint: String(card.fingerprint || '').toUpperCase(),
+            publicKey: String(card.publicKey || ''),
+            label: String(card.label || 'Служба поддержки ODANT-WORK').slice(0, 160),
+            verifiedAt: origin ? Date.now() : null,
+        };
+        this._save();
+        return s.supportNode;
+    }
+
+    setPartnerSupportNode(partnerId, card = {}) {
+        const p = this.state.partners[partnerId];
+        if (!p)
+            throw new Error(`Партнёр ${partnerId} не найден`);
+        const origin = normalizeNetworkOrigin(card.origin || '');
+        p.supportNode = origin ? {
+            origin,
+            serverId: String(card.id || card.serverId || '').toUpperCase(),
+            fingerprint: String(card.fingerprint || '').toUpperCase(),
+            publicKey: String(card.publicKey || ''),
+            label: String(card.label || `Поддержка · ${p.companyName}`).slice(0, 160),
+            verifiedAt: Date.now(),
+        } : null;
+        p.updatedAt = Date.now();
+        this._save();
+        return this.getPartnerSummary(partnerId);
+    }
+
+    resolveSupportNodeForClient({ ownerToken = '', licenseId = '', serverId = '' } = {}) {
+        let resolvedOwnerId = '';
+        let resolvedLic = null;
+        if (ownerToken) {
+            try {
+                const parsed = verifyOwnerAccessToken(ownerToken, this.authorityKeys.publicKey)
+                    ? parseOwnerAccessToken(ownerToken)
+                    : null;
+                if (parsed?.payload?.accountId)
+                    resolvedOwnerId = parsed.payload.accountId;
+                if (parsed?.payload?.licenseId && this.state.licenses[parsed.payload.licenseId])
+                    resolvedLic = this.state.licenses[parsed.payload.licenseId];
+            }
+            catch { /* ignore */ }
+        }
+        if (!resolvedLic && licenseId && this.state.licenses[licenseId])
+            resolvedLic = this.state.licenses[licenseId];
+        if (!resolvedLic && serverId) {
+            const sid = String(serverId).toUpperCase();
+            resolvedLic = Object.values(this.state.licenses || {}).find(l => l?.network?.serverId === sid) || null;
+        }
+        if (!resolvedOwnerId && resolvedLic?.ownerAccountId)
+            resolvedOwnerId = resolvedLic.ownerAccountId;
+
+        const partnerId = resolvedLic?.partner?.partnerId || '';
+        const partner = partnerId ? this.state.partners[partnerId] : null;
+        if (partner && partner.status === 'active' && partner.supportNode?.origin) {
+            return {
+                isFranchiser: true,
+                partnerId: partner.partnerId,
+                partnerName: partner.companyName,
+                supportNode: partner.supportNode,
+            };
+        }
+        const s = this._ensureSettingsObject();
+        if (s.supportNode?.origin) {
+            return {
+                isFranchiser: false,
+                supportNode: s.supportNode,
+            };
+        }
+        return { isFranchiser: false, supportNode: null };
+    }
+
+    listTicketsForCabinet(userOrKey) {
+        const u = (userOrKey && typeof userOrKey === 'object') ? userOrKey : this._findUser(userOrKey);
+        if (!u) return [];
+        const uid = String(u.userId || '');
+        const email = String(u.email || '').toLowerCase();
+        return Object.values(this.state.tickets || {})
+            .filter(t => t && (
+                (uid && t.ownerAccountId === uid)
+                || (email && String(t.userEmail || '').toLowerCase() === email)
+            ))
+            .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+            .map(t => this._sanitizeTicketForClient(t, { includeAccessKey: false }));
     }
 
     updateSmtpSettings(patch = {}) {
@@ -3236,6 +3384,7 @@ export class LicenseStore {
             franchises: userFranchises,
             orders: userOrders,
             reservations: userFranchises,
+            tickets: this.listTicketsForCabinet(user),
         };
     }
 
@@ -3676,6 +3825,23 @@ export class LicenseStore {
             discoverable,
         });
         const updated = this.state.licenses[lic.licenseId];
+        // Если это лицензия сервера поддержки франчайзера — автоматически обновляем supportNode партнёра
+        if (updated?.network?.publicOrigin && updated?.network?.serverId && updated?.network?.nodePublicKey) {
+            for (const p of Object.values(this.state.partners || {})) {
+                if (p && p.supportLicenseId === lic.licenseId) {
+                    p.supportNode = {
+                        origin: updated.network.publicOrigin,
+                        serverId: updated.network.serverId,
+                        fingerprint: updated.network.nodeFingerprint || '',
+                        publicKey: updated.network.nodePublicKey,
+                        label: updated.serverName || `Поддержка · ${p.companyName}`,
+                        verifiedAt: Date.now(),
+                    };
+                    p.updatedAt = Date.now();
+                }
+            }
+            this._save();
+        }
         return {
             ok: true,
             licenseId: lic.licenseId,
@@ -3934,6 +4100,8 @@ export class LicenseStore {
             partnerDiscountPercent: partnerObj?.discountPercent ?? null,
             partnerLevel: partnerObj?.statusLevel || '',
             certifiedStatus: Boolean(partnerObj?.certifiedStatus),
+            supportLicenseId: partnerObj?.supportLicenseId || '',
+            supportNode: partnerObj?.supportNode || null,
             depositDeadlineAt,
             depositRemainingSeconds,
             paymentSchedule: schedule,
@@ -4461,6 +4629,7 @@ export class LicenseStore {
         };
 
         this.state.partners[id] = partner;
+        this._ensurePartnerSupportLicense(partner, resv);
         if (resv) {
             resv.convertedToPartnerId = id;
             resv.status = 'converted';
@@ -4523,10 +4692,41 @@ export class LicenseStore {
             updatedAt: now,
         };
         this.state.partners[id] = partner;
+        this._ensurePartnerSupportLicense(partner, resv);
         resv.convertedToPartnerId = id;
         resv.partnerId = id;
         resv.convertedAt = resv.convertedAt || now;
         return this.getPartnerSummary(id);
+    }
+
+    /**
+     * Автоматически выпустить базовую вечную лицензию на 10 рабочих мест для сервера поддержки франчайзера.
+     */
+    _ensurePartnerSupportLicense(partner, resv = null) {
+        if (!partner) return null;
+        if (partner.supportLicenseId && this.state.licenses[partner.supportLicenseId])
+            return this.state.licenses[partner.supportLicenseId];
+        const seats = Number(FRANCHISE_PROGRAM.includedSupportSeats || 10);
+        const ownerEmail = String(partner.email || resv?.email || '').toLowerCase();
+        const ownerAccountId = String(partner.ownerAccountId || resv?.ownerAccountId || '');
+        const lic = this.issueOrUpdateLicense({
+            serverName: `Сервер поддержки · ${partner.companyName} (${partner.regionName || partner.regionCode})`,
+            customer: {
+                name: partner.companyName,
+                inn: partner.inn || '',
+                email: ownerEmail,
+                phone: partner.phone || '',
+            },
+            ownerAccountId,
+            ownerEmail,
+            partnerId: partner.partnerId,
+            baseSeats: seats,
+            baseActivated: true,
+            baseSku: 'WORK-FRANCHISE-SUPPORT-10',
+            includedSupportTier: 'enterprise',
+        });
+        partner.supportLicenseId = lic.licenseId;
+        return lic;
     }
 
     /**

@@ -642,6 +642,41 @@ export function createLicenseServerApp(options = {}) {
                 return sendJson(res, 200, { ok: true, user });
             }
 
+            if (req.method === 'GET' && pathname === '/api/cabinet/tickets') {
+                const tok = extractBearerToken(req, null, url);
+                const u = store._findUser(tok);
+                if (!u)
+                    return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
+                return sendJson(res, 200, { ok: true, tickets: store.listTicketsForCabinet(u) });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/cabinet/partners/support-node') {
+                const body = await readJsonBody(req);
+                const key = extractBearerToken(req, body, url) || body.email || body.accountId || '';
+                const u = store._findUser(key);
+                if (!u)
+                    return sendJson(res, 401, { error: 'Требуется вход в Личный кабинет' });
+                const partnerId = String(body.partnerId || '').trim();
+                const partner = store.state.partners[partnerId];
+                if (!partner)
+                    return sendJson(res, 404, { error: 'Партнёр не найден' });
+                const isOwner = (u.userId && partner.ownerAccountId === u.userId)
+                    || (u.email && String(partner.email || '').toLowerCase() === String(u.email).toLowerCase());
+                if (!isOwner && !u.isAdmin)
+                    return sendJson(res, 403, { error: 'Нет прав на настройку узла партнёра' });
+                const origin = String(body.origin || '').trim();
+                let card = { origin: '' };
+                if (origin) {
+                    const cardRes = await fetch(new URL('/.well-known/work-node', origin).toString(), { signal: AbortSignal.timeout(8000) });
+                    if (!cardRes.ok)
+                        return sendJson(res, 400, { error: `Узел не ответил карточкой /.well-known/work-node (HTTP ${cardRes.status})` });
+                    card = await cardRes.json();
+                    card.origin = new URL(origin).origin;
+                }
+                const updated = store.setPartnerSupportNode(partnerId, card);
+                return sendJson(res, 200, { ok: true, partner: updated });
+            }
+
             if (req.method === 'POST' && pathname === '/api/auth/accept-oferta') {
                 const body = await readJsonBody(req);
                 const key = extractBearerToken(req, body, url) || body.email || '';
@@ -1185,11 +1220,74 @@ export function createLicenseServerApp(options = {}) {
                 return sendJson(res, 200, ticket);
             }
 
-            // 11.1 API поддержки для серверов WORK (создание, синхронизация, вложения, Remote Desktop)
+            // 11.1 API поддержки для серверов WORK (маршрутизация /NODES, создание, синхронизация, вложения, Remote Desktop)
+            if (req.method === 'POST' && pathname === '/api/support/resolve-node') {
+                const body = await readJsonBody(req);
+                const resolved = store.resolveSupportNodeForClient(body);
+                return sendJson(res, 200, { ok: true, ...resolved });
+            }
+
             if (req.method === 'POST' && pathname === '/api/support/tickets') {
                 const body = await readJsonBody(req, 32 * 1024 * 1024);
                 const created = store.createWorkSupportTicket(body);
                 await bots?.notifyAdmins('ticket_created', { ticket: created.ticket }).catch(() => {});
+                const aiCfg = store.getSupportAiRuntimeConfig();
+                if (aiCfg.enabled && aiCfg.apiUrl && aiCfg.apiKey && created?.ticket?.ticketId) {
+                    setTimeout(async () => {
+                        try {
+                            const endpoint = aiCfg.apiUrl.replace(/\/+$/, '').endsWith('/chat/completions')
+                                ? aiCfg.apiUrl.replace(/\/+$/, '')
+                                : `${aiCfg.apiUrl.replace(/\/+$/, '')}/chat/completions`;
+                            const imgParts = (body.attachments || []).concat(body.keyframes || [])
+                                .filter(a => String(a?.mime || '').startsWith('image/') && (a?.dataBase64 || a?.dataUrl))
+                                .slice(0, 4)
+                                .map(a => ({ type: 'image_url', image_url: { url: String(a.dataBase64 || a.dataUrl) } }));
+                            const aiRes = await fetch(endpoint, {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${aiCfg.apiKey}` },
+                                body: JSON.stringify({
+                                    model: aiCfg.model || 'gpt-4o-mini',
+                                    temperature: 0.2,
+                                    max_tokens: 900,
+                                    messages: [
+                                        { role: 'system', content: 'Ты ИИ-инженер поддержки ODANT-WORK. Ответь JSON: {"category":"...","severity":"low|medium|high","rootCause":"...","engineerSummary":"...","preliminaryReply":"..."}' },
+                                        { role: 'user', content: [{ type: 'text', text: `${body.text || ''}\n${JSON.stringify(body.techContext || {})}` }, ...imgParts] },
+                                    ],
+                                }),
+                                signal: AbortSignal.timeout(30_000),
+                            });
+                            const data = await aiRes.json().catch(() => ({}));
+                            const raw = String(data?.choices?.[0]?.message?.content || '').trim();
+                            if (raw) {
+                                const m = raw.match(/\{[\s\S]*\}/);
+                                const parsed = m ? JSON.parse(m[0]) : { preliminaryReply: raw };
+                                const t = store.state.tickets[created.ticket.ticketId];
+                                if (t) {
+                                    t.aiSummary = {
+                                        status: 'done',
+                                        category: parsed.category || 'Общий вопрос',
+                                        severity: parsed.severity || 'medium',
+                                        rootCause: parsed.rootCause || '',
+                                        engineerSummary: parsed.engineerSummary || '',
+                                        updatedAt: Date.now(),
+                                    };
+                                    if (aiCfg.autoReply && parsed.preliminaryReply) {
+                                        t.messages.push({
+                                            from: 'support',
+                                            role: 'ai',
+                                            isAi: true,
+                                            author: 'Предварительный разбор ИИ',
+                                            text: String(parsed.preliminaryReply),
+                                            time: Date.now(),
+                                        });
+                                    }
+                                    store._save();
+                                }
+                            }
+                        }
+                        catch { /* ignore background AI error */ }
+                    }, 10).unref?.();
+                }
                 return sendJson(res, 200, { ok: true, ...created });
             }
 
@@ -1568,6 +1666,51 @@ export function createLicenseServerApp(options = {}) {
                     return sendJson(res, 401, { error: 'Требуется авторизация администратора (/admin)' });
                 const settings = store.updateLegalSettings(body);
                 return sendJson(res, 200, { ok: true, settings });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/admin/settings/support-node') {
+                const body = await readJsonBody(req);
+                const tok = extractBearerToken(req, body, url);
+                if (!store.verifyAdminToken(tok))
+                    return sendJson(res, 401, { error: 'Требуется авторизация администратора (/admin)' });
+                const origin = String(body.origin || '').trim();
+                let card = { origin: '' };
+                if (origin) {
+                    const cardRes = await fetch(new URL('/.well-known/work-node', origin).toString(), { signal: AbortSignal.timeout(8000) });
+                    if (!cardRes.ok)
+                        return sendJson(res, 400, { error: `Узел не ответил карточкой /.well-known/work-node (HTTP ${cardRes.status})` });
+                    card = await cardRes.json();
+                    card.origin = new URL(origin).origin;
+                }
+                const supportNode = store.setCentralSupportNode(card);
+                return sendJson(res, 200, { ok: true, supportNode, settings: store.getAdminSettingsSummary() });
+            }
+
+            if (req.method === 'POST' && pathname === '/api/admin/settings/support-ai') {
+                const body = await readJsonBody(req);
+                const tok = extractBearerToken(req, body, url);
+                if (!store.verifyAdminToken(tok))
+                    return sendJson(res, 401, { error: 'Требуется авторизация администратора (/admin)' });
+                return sendJson(res, 200, { ok: true, settings: store.updateSupportAiSettings(body) });
+            }
+
+            if (req.method === 'POST' && pathname.startsWith('/api/admin/partners/') && pathname.endsWith('/support-node')) {
+                const body = await readJsonBody(req);
+                const tok = extractBearerToken(req, body, url);
+                if (!store.verifyAdminToken(tok))
+                    return sendJson(res, 401, { error: 'Требуется авторизация администратора (/admin)' });
+                const partnerId = decodeURIComponent(pathname.slice('/api/admin/partners/'.length, -'/support-node'.length));
+                const origin = String(body.origin || '').trim();
+                let card = { origin: '' };
+                if (origin) {
+                    const cardRes = await fetch(new URL('/.well-known/work-node', origin).toString(), { signal: AbortSignal.timeout(8000) });
+                    if (!cardRes.ok)
+                        return sendJson(res, 400, { error: `Узел не ответил карточкой /.well-known/work-node (HTTP ${cardRes.status})` });
+                    card = await cardRes.json();
+                    card.origin = new URL(origin).origin;
+                }
+                const partner = store.setPartnerSupportNode(partnerId, card);
+                return sendJson(res, 200, { ok: true, partner });
             }
 
             if (req.method === 'GET' && pathname === '/api/admin/backup/export') {

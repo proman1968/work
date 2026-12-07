@@ -34,6 +34,10 @@ import { parseSpreadsheet, extractOfficeOrPdfTextAsync, buildDocumentBuffer } fr
 import { fillDocx } from '../sources/modules/agent/tools/docs.js';
 import { normalize1COdataUrl } from '../sources/modules/mcp-1c/server.js';
 import { $server } from '../sources/server/server.js';
+import { getPublicOrigin, normalizePublicOrigin } from '../sources/host/config.js';
+import { sameOrigin } from '../sources/host/websocket.js';
+import { listSupportTicketsForWork } from '../sources/modules/support/index.js';
+import * as LOGS from '../sources/server/logs.js';
 import os from 'node:os';
 
 globalThis.WORK ??= new $server();
@@ -320,5 +324,182 @@ describe('4. Коннектор 1С MCP и URL', () => {
                 { id: 'password', required: true },
             ]
         );
+    });
+});
+
+describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и курсорная пагинация логов', () => {
+    it('getPublicOrigin / sameOrigin: учитывают WORK.DATA.publicUrl и приватные прокси-подсети, но режут cross-site', () => {
+        assert.equal(normalizePublicOrigin('https://yuri.odant.org/extra/'), 'https://yuri.odant.org');
+        const prevData = WORK.DATA;
+        WORK.DATA = { ...(prevData || {}), publicUrl: 'https://yuri.odant.org/chat' };
+        try {
+            assert.equal(getPublicOrigin(), 'https://yuri.odant.org');
+            assert.equal(sameOrigin({
+                headers: { origin: 'https://yuri.odant.org', host: '127.0.0.1:8001' },
+                socket: { remoteAddress: '10.0.0.5' },
+            }), true, 'publicUrl в WORK.DATA разрешает Origin прокси даже без X-Forwarded-Host');
+            assert.equal(sameOrigin({
+                headers: { origin: 'https://yuri.odant.org', host: '172.18.0.2:8001', 'sec-fetch-site': 'same-origin' },
+                socket: { remoteAddress: '172.18.0.1' },
+            }), true, 'частная Docker-подсеть с Sec-Fetch-Site: same-origin разрешена');
+            assert.equal(sameOrigin({
+                headers: { origin: 'https://evil.example', host: '127.0.0.1:8001', 'sec-fetch-site': 'cross-site' },
+                socket: { remoteAddress: '127.0.0.1' },
+            }), false, 'cross-site отклонён всегда');
+        }
+        finally {
+            WORK.DATA = prevData;
+        }
+    });
+
+    it('WORK (класс $server) объявляет статическое поле publicUrl в схеме', async () => {
+        await WORK.init;
+        const fields = WORK.METADATA?.STATIC || [];
+        assert.ok(fields.some(f => f?.id === 'publicUrl'), 'в METADATA.STATIC корня WORK должно быть поле publicUrl');
+    });
+
+    it('download(/sw.js): отдаёт /sw.js без прав BOSS (не 400)', async () => {
+        await WORK.init;
+        const sw = await WORK.get_item('/sw.js');
+        assert.ok(sw, '/sw.js должен существовать в корне');
+        const stream = await sw.download({ session: { uid: '', $user: null } });
+        assert.ok(stream && typeof stream.destroy === 'function');
+        stream.destroy();
+    });
+
+    it('support_list с sync=background: возвращает кэш мгновенно без ожидания внешнего хаба', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-sup-bg-'));
+        try {
+            fs.mkdirSync(path.join(dir, '#system'), { recursive: true });
+            fs.writeFileSync(path.join(dir, '#system', 'support-tickets.json'), JSON.stringify({
+                tickets: [{
+                    ticketId: 'T-1',
+                    ticketAccessKey: 'k1',
+                    hubUrl: 'https://slow-hub.invalid',
+                    createdByUid: 'U1',
+                    createdByName: 'U1',
+                    createdAt: 1000,
+                    lastReadByUid: { U1: 500 },
+                    cached: {
+                        ticketId: 'T-1',
+                        status: 'answered',
+                        createdAt: 1000,
+                        messages: [{ from: 'support', text: 'Ответ', time: 900 }],
+                    },
+                }],
+            }), 'utf-8');
+            const fakeStorage = {
+                dir,
+                constructor: { resolveUid: p => String(p?.session?.uid || '') },
+                async roles() { return []; },
+                async get_item() { return null; },
+            };
+            const slowFetch = () => new Promise(resolve => setTimeout(() => resolve({ ok: true, json: async () => ({ tickets: [] }) }), 3000));
+            const t0 = Date.now();
+            const res = await listSupportTicketsForWork(fakeStorage, { session: { uid: 'U1' }, sync: 'background' }, { fetchImpl: slowFetch });
+            const took = Date.now() - t0;
+            assert.equal(res.ok, true);
+            assert.equal(res.tickets.length, 1);
+            assert.equal(res.unreadTotal, 1);
+            assert.ok(took < 500, `sync=background должен отвечать мгновенно (занял ${took}мс)`);
+        }
+        finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('logs.loadFeedWindow: курсорная пагинация limit/before/after по SQLite без чтения всех дней', async () => {
+        await WORK.init;
+        const fp = `/__TEST_FEED_${Date.now()}`;
+        const storage = { path: fp, short: fp, type: '$structure' };
+        const base = Date.UTC(2026, 11, 1, 10, 0, 0);
+        for (let i = 0; i < 10; i++) {
+            const t = base + i * 60_000;
+            await LOGS.saveDataLogRow(storage, {
+                time: t,
+                sender: 'U1',
+                message: `msg-${i}`,
+                post: JSON.stringify({ time: t, sender: 'U1', content: `msg-${i}` }),
+            });
+        }
+        const page1 = await LOGS.loadFeedWindow(storage, { limit: 4 });
+        assert.equal(page1.rows.length, 4);
+        assert.equal(page1.hasMore, true);
+        assert.deepEqual(page1.rows.map(r => r.content), ['msg-6', 'msg-7', 'msg-8', 'msg-9']);
+
+        const oldest1 = page1.rows[0];
+        const page2 = await LOGS.loadFeedWindow(storage, { limit: 4, beforeTime: oldest1.time, beforeId: oldest1.logId });
+        assert.equal(page2.rows.length, 4);
+        assert.equal(page2.hasMore, true);
+        assert.deepEqual(page2.rows.map(r => r.content), ['msg-2', 'msg-3', 'msg-4', 'msg-5']);
+
+        const newest = page1.rows[page1.rows.length - 1];
+        const t10 = base + 10 * 60_000;
+        await LOGS.saveDataLogRow(storage, {
+            time: t10,
+            sender: 'U1',
+            message: 'msg-10',
+            post: JSON.stringify({ time: t10, sender: 'U1', content: 'msg-10' }),
+        });
+        const delta = await LOGS.loadFeedWindow(storage, { afterTime: newest.time, afterId: newest.logId, limit: 10 });
+        assert.equal(delta.rows.length, 1);
+        assert.equal(delta.rows[0].content, 'msg-10');
+    });
+
+    it('form/system/modules: reload() не вызывает reset() (иначе цикл WS changed -> reload -> ?reset)', async () => {
+        const { default: modHandler } = await import('../$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js');
+        const comp = modHandler.component;
+        let resetCalls = 0;
+        const prevWork = globalThis.WORK;
+        const modRoot = {
+            path: '/PROJECTS/Восток/MODULES',
+            reset() { resetCalls++; },
+            listen() {},
+            unlisten() {},
+        };
+        globalThis.WORK = {
+            get_item: async (p) => (p === modRoot.path ? modRoot : null),
+        };
+        try {
+            const ctx = {
+                $item: {
+                    path: '/PROJECTS/Восток',
+                    reset() { resetCalls++; },
+                    fetch: async (m) => (m === 'agent_staff_context' ? { systemModules: [], modRootPath: modRoot.path } : null),
+                },
+                $handler: {},
+                get isModuleItem() { return false; },
+                modulesRoot: null,
+                systemModules: [],
+                modRootPath: '',
+                loading: false,
+                error: '',
+            };
+            await comp.reload.call(ctx);
+            assert.equal(resetCalls, 0, 'reload() для $project не должен вызывать reset() на MODULES или $item');
+            assert.equal(ctx.modulesRoot, modRoot);
+            assert.equal(ctx.loading, false);
+
+            const modCtx = {
+                $item: {
+                    path: '/PROJECTS/Восток/MODULES/Учёт/Register',
+                    reset() { resetCalls++; },
+                },
+                $handler: { isModuleSelf: true },
+                get isModuleItem() { return true; },
+                modulesRoot: null,
+                systemModules: [],
+                modRootPath: '',
+                loading: false,
+                error: '',
+            };
+            await comp.reload.call(modCtx);
+            assert.equal(resetCalls, 0, 'reload() для $module не должен вызывать reset() на $item');
+            assert.equal(modCtx.modulesRoot, modCtx.$item);
+            assert.equal(modCtx.loading, false);
+        }
+        finally {
+            globalThis.WORK = prevWork;
+        }
     });
 });

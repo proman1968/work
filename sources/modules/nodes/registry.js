@@ -130,6 +130,94 @@ function rolesFrom(card) {
     return out;
 }
 
+async function createNodeRecord(root, id, data, params = {}) {
+    const { $class } = (await import('../../server/index.js')).FS;
+    const post = 'export default ' + $class.toScript(data);
+    await root.create({ ...params, id, type: '$node', post });
+    invalidateRegistry();
+}
+
+/**
+ * Добавить или обновить узел в реестре по готовой проверенной карточке (без ручного шага).
+ * При совпадении host_id и смене publicKey узел переводится в status = 'key_changed' (защита от подмены).
+ */
+export async function ensureNodeInRegistry(card = {}, {
+    label = '',
+    announce = false,
+    supportRole = '',
+    autoEnrolled = false,
+    forceUpdateOrigin = true,
+} = {}) {
+    const hostId = String(card.id || card.host_id || card.serverId || '').trim().toUpperCase();
+    const pubKey = String(card.publicKey || card.nodePublicKey || '').trim();
+    if (!/^[0-9A-F]{15}$/.test(hostId) || !pubKey)
+        throw new Error('Некорректная карточка узла для регистрации');
+    if (hostId === serverId)
+        return null;
+    const root = await registryRoot();
+    if (!root)
+        throw new Error('Реестр узлов сети недоступен');
+
+    const fp = fingerprint(pubKey);
+    const cleanOrigin = card.origin ? (() => {
+        try { return new URL(String(card.origin)).origin; } catch { return ''; }
+    })() : '';
+    const existing = await findNode(hostId);
+    if (existing) {
+        await existing.item.init;
+        const d = existing.item.DATA || {};
+        if (d.publicKey && d.publicKey !== pubKey) {
+            const next = { ...d, status: 'key_changed' };
+            delete next.id;
+            const { $class } = (await import('../../server/index.js')).FS;
+            await existing.item.save({ post: $class.toScript(next) });
+            invalidateRegistry();
+            return { ...existing, status: 'key_changed', keyChanged: true };
+        }
+        const needUpdate = (forceUpdateOrigin && cleanOrigin && d.origin !== cleanOrigin)
+            || (supportRole && d.supportRole !== supportRole)
+            || (label && d.label !== label);
+        if (needUpdate) {
+            const next = {
+                ...d,
+                ...(cleanOrigin ? { origin: cleanOrigin } : {}),
+                ...(label ? { label } : {}),
+                ...(supportRole ? { supportRole } : {}),
+                status: d.status || 'active',
+            };
+            delete next.id;
+            const { $class } = (await import('../../server/index.js')).FS;
+            await existing.item.save({ post: $class.toScript(next) });
+            invalidateRegistry();
+        }
+        return await findNode(hostId);
+    }
+
+    const { safeNodeName } = await import('../../server/safe-node-name.js');
+    let hostLabel = '';
+    if (cleanOrigin) {
+        try { hostLabel = new URL(cleanOrigin).host; } catch { /* ignore */ }
+    }
+    const baseName = safeNodeName(label || card.label || hostLabel || hostId) || hostId;
+    const id = baseName;
+    const data = {
+        label: label || card.label || id,
+        host_id: hostId,
+        origin: cleanOrigin,
+        publicKey: pubKey,
+        fingerprint: fp,
+        status: 'active',
+        announce: Boolean(announce),
+        autoEnrolled: Boolean(autoEnrolled),
+        ...(supportRole ? { supportRole } : {}),
+        added: Date.now(),
+        remote: { label: card.label || label || id, roles: card.roles || [], peers: card.peers || [], at: Date.now() },
+        ROLES: rolesFrom(card),
+    };
+    await createNodeRecord(root, id, data);
+    return await findNode(hostId);
+}
+
 /**
  * Добавить узел: карточка по адресу → сверка отпечатка ключа администратором → класс в /NODES.
  * @param {object} root Класс реестра
@@ -166,10 +254,7 @@ export async function addNode(root, params = {}) {
         remote: { label: card.label, roles: card.roles || [], peers: card.peers || [], at: Date.now() },
         ROLES: rolesFrom(card),
     };
-    const { $class } = (await import('../../server/index.js')).FS;
-    const post = 'export default ' + $class.toScript(data);
-    await root.create({ ...params, id, type: '$node', post });
-    invalidateRegistry();
+    await createNodeRecord(root, id, data, params);
     return { added: (root.path || '') + '/' + id, fingerprint: card.fingerprint };
 }
 

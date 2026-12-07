@@ -6,6 +6,17 @@ export default {
     icon: './odant.png',
     mainTreeChildren: null,
     allowTypes: '$domain',
+    METADATA: {
+        STATIC: [
+            {
+                id: 'publicUrl',
+                label: 'Публичный URL хоста',
+                type: 'string',
+                placeholder: 'https://work.example.org',
+                description: 'Внешний адрес сервера (origin) для WebSocket, федерации узлов сети и центра лицензирования',
+            },
+        ],
+    },
     ACCESS: {
         distro_info: 'read',
         export_distro: 'read',

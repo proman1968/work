@@ -358,6 +358,7 @@ export function renderLandingPage({ publicKey = '', regions = null, assetVersion
                 <aside class="sec-nav" aria-label="Разделы Личного кабинета">
                     <button type="button" class="sec-nav-item active" data-cab-tab="servers" id="navCabServers">Серверы и устройства (0)</button>
                     <button type="button" class="sec-nav-item" data-cab-tab="franchises" id="navCabFranchises">Региональные франшизы (0)</button>
+                    <button type="button" class="sec-nav-item" data-cab-tab="tickets" id="navCabTickets">Мои обращения (0)</button>
                     <div class="sec-nav-sep"></div>
                     <button type="button" class="sec-nav-item" data-cab-tab="requisites" id="navCabRequisites">Реквизиты организации</button>
                 </aside>
@@ -386,7 +387,18 @@ export function renderLandingPage({ publicKey = '', regions = null, assetVersion
                         <div class="sec-box" id="cabinetFranchisesRegistry"></div>
                     </div>
 
-                    <!-- 1.3 РЕКВИЗИТЫ ОРГАНИЗАЦИИ (ЮРЛИЦА / ИП) ДЛЯ СЧЕТОВ И ДОГОВОРОВ -->
+                    <!-- 1.3 МОИ ОБРАЩЕНИЯ В ПОДДЕРЖКУ -->
+                    <div id="cabSecTickets" style="display:none">
+                        <div class="sec-bar" style="margin-bottom:12px">
+                            <h2 class="sec-title">Мои обращения в службу поддержки</h2>
+                            <div class="sec-controls">
+                                <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-cab-tickets">↻ Обновить</button>
+                            </div>
+                        </div>
+                        <div class="sec-box" id="cabinetTicketsRegistry"></div>
+                    </div>
+
+                    <!-- 1.4 РЕКВИЗИТЫ ОРГАНИЗАЦИИ (ЮРЛИЦА / ИП) ДЛЯ СЧЕТОВ И ДОГОВОРОВ -->
                     <div id="cabSecRequisites" style="display:none">
                         <div class="sec-bar" style="margin-bottom:12px">
                             <h2 class="sec-title">Реквизиты организации (Лицензиата)</h2>

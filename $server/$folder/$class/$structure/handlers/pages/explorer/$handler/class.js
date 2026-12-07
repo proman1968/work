@@ -9,7 +9,23 @@ export default {
     `,
     list: ['/NODES'],
     get available() {
-      return Promise.all(this.list.map(path => CORE.$item.ITEMS[path] || WORK.get_item(path))).then(res => res.filter(Boolean));
+      return (async () => {
+        let visibleItems = null;
+        const root = this.$item || (typeof WORK !== 'undefined' ? WORK : null);
+        if (root) {
+          try { visibleItems = await root.items; } catch { visibleItems = null; }
+        }
+        const list = Array.isArray(this.list) ? this.list : [];
+        const resolved = await Promise.all(list.map(async (path) => {
+          if (CORE.$item?.ITEMS?.[path]) return CORE.$item.ITEMS[path];
+          if (Array.isArray(visibleItems)) {
+            const hit = visibleItems.find(it => it && (it.short === path || it.path === path));
+            return hit || null;
+          }
+          return WORK.get_item(path).catch(() => null);
+        }));
+        return resolved.filter(Boolean);
+      })();
     }
   }
 };

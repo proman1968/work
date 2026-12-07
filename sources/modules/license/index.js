@@ -17,7 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { serverKeys, fingerprint } from '../nodes/identity.js';
 import { serverId } from '../../host/server-id.js';
-import { PUBLIC_ORIGIN } from '../../host/config.js';
+import { PUBLIC_ORIGIN, getPublicOrigin } from '../../host/config.js';
 import {
     ensurePackageManifest,
     loadAutoUpdateState,
@@ -977,7 +977,7 @@ export function calculateLicenseQuote({
 }
 
 function resolvePublishOrigin(explicit = '') {
-    const raw = String(explicit || PUBLIC_ORIGIN || '').trim();
+    const raw = String(explicit || getPublicOrigin() || PUBLIC_ORIGIN || '').trim();
     if (!raw)
         return '';
     try {

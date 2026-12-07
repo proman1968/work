@@ -1,6 +1,37 @@
 import { taskKeyOf, taskDayOf, isCreatedTask, pathOfLog, isChatModel, getUserPreferredModel, setUserPreferredModel } from './chat-task.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SORT_TIMES = new WeakMap();
+const RIBBON_MEMO = new WeakMap();
+function rMemo(el) {
+  if (!el) return {};
+  let m = RIBBON_MEMO.get(el);
+  if (!m) {
+    m = {
+      threadId: '',
+      peerLastReadId: 0,
+      threadMessages: [],
+      threadMessagesByDay: null,
+      preloadedLogsByDay: null,
+      scrollDown: true,
+      savedScrollTop: 0,
+      wasHidden: false,
+      restoringScroll: false,
+      feedCursorMode: false,
+      initialFeedLoaded: false,
+      logsHasMore: false,
+      logsCursorTime: 0,
+      logsCursorId: 0,
+      logsMaxTime: 0,
+      logsMaxId: 0,
+      msgsHasMore: false,
+      msgsCursorId: 0,
+      msgsMaxId: 0,
+      loadingOlder: false,
+    };
+    RIBBON_MEMO.set(el, m);
+  }
+  return m;
+}
 /** localStorage.workChatDebug = 1 — журнал времён создания задачи в консоли. */
 function chatDebug(...a) {
   try {
@@ -528,6 +559,16 @@ ODA({
             }
         </style>
         <div class="back"></div>
+        <div ~if="isOwnCabinetChat" style="position:relative;z-index:2;display:flex;align-items:center;gap:6px;padding:6px 12px;background:color-mix(in srgb,var(--content-background,#fff) 86%,transparent);border-bottom:1px solid var(--subtle-border,#e2e8f0);backdrop-filter:blur(6px)">
+            <button type="button" style="border:1px solid var(--subtle-border,#cbd5e1);border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
+                :style="!supportChannelMode ? 'background:var(--accent-color,#4f46e5);color:#fff;border-color:var(--accent-color,#4f46e5)' : 'background:var(--content-background,#fff);color:inherit'"
+                @tap="setSupportChannelMode(false)">💬 Личный чат</button>
+            <button type="button" style="border:1px solid var(--subtle-border,#cbd5e1);border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
+                :style="supportChannelMode ? 'background:var(--accent-color,#4f46e5);color:#fff;border-color:var(--accent-color,#4f46e5)' : 'background:var(--content-background,#fff);color:inherit'"
+                @tap="setSupportChannelMode(true)">🛠 Служба поддержки ODANT-WORK</button>
+            <button type="button" style="margin-left:auto;border:1px solid var(--subtle-border,#cbd5e1);background:var(--subtle-background,#f8fafc);color:inherit;border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
+                @tap="openNewSupportModal()">+ Новое обращение</button>
+        </div>
         <chat-ribbon id="ribbon" :$item
             @chat-item-expanded="onCardExpanded($event)"
             @chat-reply="onMessageReply($event)"
@@ -578,12 +619,38 @@ ODA({
       this.hasExpandedCard = Boolean(detail.expanded);
     }
   },
+  get isOwnCabinetChat() {
+    return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id === WORK.uid);
+  },
+  get supportChannelMode() {
+    return Boolean(this.$pdp?.supportChannelMode);
+  },
+  setSupportChannelMode(on) {
+    if (!this.$pdp) return;
+    this.$pdp.supportChannelMode = Boolean(on);
+    this.$('#ribbon')?.refreshFeed?.();
+  },
+  openNewSupportModal() {
+    const exp = document.querySelector('item-explorer') || window.top?.document?.querySelector('item-explorer');
+    if (exp?.openSupportPanel) {
+      exp.openSupportPanel();
+      return;
+    }
+    const existing = document.querySelector('work-support-panel');
+    if (existing) { existing.minimized = false; return; }
+    import('/$server/$folder/lib/support/support.js').then(() => {
+      const p = document.createElement('work-support-panel');
+      document.body.appendChild(p);
+    }).catch(() => {});
+  },
   get isForeignPrivate() {
     return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id !== WORK.uid);
   },
   get placeholder() {
     if (this.editingTarget)
       return 'Редактировать сообщение ...';
+    if (this.supportChannelMode)
+      return 'Ответить в Службу поддержки (или нажмите «+ Новое обращение»)...';
     if (this.isForeignPrivate) {
       const lbl = this.$pdp.$item?.DATA?.label || this.$pdp.$item?.label || 'пользователя';
       return 'Сообщение для ' + lbl + ' ...';
@@ -592,6 +659,7 @@ ODA({
     return 'Новая задача для ИИ ...';
   },
   get isAIMode() {
+    if (this.supportChannelMode) return false;
     const isForeign = this.isForeignPrivate;
     const hasReceivers = !!this.$pdp?.receivers?.length;
     return !isForeign && !hasReceivers;
@@ -804,8 +872,19 @@ ODA({
     this._geo();
     this._bindChatSocket();
     this._bindTaskMoved();
+    if (!this._isWsConnected())
+      this._startFallbackPoll();
   },
   detached() {
+    this._stopFallbackPoll();
+    if (this._onWsConnect && globalThis.WORK?.wsEvents) {
+      globalThis.WORK.wsEvents.removeEventListener('ws:connect', this._onWsConnect);
+      this._onWsConnect = null;
+    }
+    if (this._onWsClose && globalThis.WORK?.wsEvents) {
+      globalThis.WORK.wsEvents.removeEventListener('ws:close', this._onWsClose);
+      this._onWsClose = null;
+    }
     if (this._onWsChatMsg && globalThis.WORK?.chatEvents) {
       globalThis.WORK.chatEvents.removeEventListener('chat:message', this._onWsChatMsg);
       globalThis.WORK.chatEvents.removeEventListener('chat:edit', this._onWsChatMsg);
@@ -819,6 +898,32 @@ ODA({
     if (this._onLocalTaskMoved) {
       this.removeEventListener('work-task-moved', this._onLocalTaskMoved);
       this._onLocalTaskMoved = null;
+    }
+  },
+  _isWsConnected() {
+    return Boolean(globalThis.WORK?.connected || globalThis.WORK?._ws?.readyState === 1 || globalThis.WORK?._ws?.socket?.readyState === 1);
+  },
+  _startFallbackPoll() {
+    if (this._isWsConnected()) {
+      this._stopFallbackPoll();
+      return;
+    }
+    if (this._fallbackPollTimer || (typeof globalThis.WORK?.fetch !== 'function' && typeof this.$item?.fetch !== 'function'))
+      return;
+    this._fallbackPollTimer = setInterval(() => {
+      if (this._isWsConnected()) {
+        this._stopFallbackPoll();
+        return;
+      }
+      if (typeof document !== 'undefined' && document.hidden)
+        return;
+      this.$('#ribbon')?.pollDelta?.();
+    }, 7000);
+  },
+  _stopFallbackPoll() {
+    if (this._fallbackPollTimer) {
+      clearInterval(this._fallbackPollTimer);
+      this._fallbackPollTimer = 0;
     }
   },
   _bindTaskMoved() {
@@ -900,10 +1005,12 @@ ODA({
     const curPath = String(cur.path || '/').replace(/\/+$/, '') || '/';
     if (d.kind === 'twin')
       return d.nodePath === curPath;
-    if (d.kind === 'dm' && cur.type === '$user') {
+    if (d.kind === 'dm' && this.$pdp?.isPrivate) {
       const ribId = this.$('#ribbon')?._threadId;
       if (ribId && d.threadId)
         return d.threadId === ribId;
+      if (this.supportChannelMode && (d.peerId === '$support' || String(d.threadId || '').startsWith('dm:$support|')))
+        return true;
       if (d.threadId && String(d.threadId).startsWith('dm:')) {
         const parts = String(d.threadId).slice(3).split('|');
         if (parts.length === 2) {
@@ -917,6 +1024,18 @@ ODA({
     return Boolean(d.threadId && this.$('#ribbon')?._threadId === d.threadId);
   },
   _bindChatSocket() {
+    if (!this._onWsConnect) {
+      globalThis.WORK.wsEvents ??= new EventTarget();
+      this._onWsConnect = () => {
+        this._stopFallbackPoll();
+        this.$('#ribbon')?.pollDelta?.();
+      };
+      this._onWsClose = () => {
+        this._startFallbackPoll();
+      };
+      globalThis.WORK.wsEvents.addEventListener('ws:connect', this._onWsConnect);
+      globalThis.WORK.wsEvents.addEventListener('ws:close', this._onWsClose);
+    }
     if (this._onWsChatMsg) return;
     globalThis.WORK.chatEvents ??= new EventTarget();
     this._onWsChatMsg = ev => {
@@ -1243,7 +1362,7 @@ ODA({
     const files = this.$('work-prompt-bar')?.files ?? this.files;
     if (!(this.value || files.length)) return;
     chatDebug('send: клик');
-    if (ribbon) ribbon.scrollDown = true;
+    if (ribbon) ribbon._scrollDown = true;
     const text = String(this.value ?? '').trim();
     const list = [...files];
     // Черновик на случай сбоя: поле очищается до сохранения — при ошибке вернуть текст и вложения.
@@ -1367,10 +1486,11 @@ ODA({
               }
               const chatTarget = this.$pdp.$item || target;
               if (chatTarget?.fetch && (text || uploadedPaths.length)) {
+                const isSupportPeer = Boolean(this.supportChannelMode);
                 const chatPayload = {
                   kind: isPrivate ? 'dm' : 'twin',
                   ...(isPrivate ? {
-                    peerId: this.$pdp.$item?.id || WORK.uid
+                    peerId: isSupportPeer ? '$support' : (this.$pdp.$item?.id || WORK.uid)
                   } : {}),
                   message: text,
                   ...(replyTo ? { replyTo } : {}),
@@ -1408,7 +1528,7 @@ ODA({
     } finally {
       this._sending = false;
     }
-    if (ribbon) ribbon.scrollDown = true;
+    if (ribbon) ribbon._scrollDown = true;
   },
   _collectKnownLogKeys() {
     const ribbon = this.$('#ribbon');
@@ -1842,34 +1962,47 @@ ODA({
   },
   $listeners: {
     scroll(e) {
-      if (this.clientHeight <= 0 || this._restoringScroll || this._wasHidden) return;
-      this._savedScrollTop = this.scrollTop;
+      const m = rMemo(this);
+      if (this.clientHeight <= 0 || m.restoringScroll || m.wasHidden) return;
+      m.savedScrollTop = this.scrollTop;
+      if ((m.logsHasMore || m.msgsHasMore) && !m.loadingOlder && this.scrollHeight > this.clientHeight + 20) {
+        // В column-reverse низ = 0, верх = -(scrollHeight - clientHeight)
+        const distFromTop = (this.scrollHeight - this.clientHeight) + this.scrollTop;
+        if (distFromTop < 180)
+          this.loadOlder();
+      }
       const down = this.scrollTop > -10;
-      if (this.scrollDown === down) return;
-      this.scrollDown = down;
-      this.render();
+      if (m.scrollDown === down) return;
+      m.scrollDown = down;
     },
     resize() {
+      const m = rMemo(this);
       if (this.clientHeight <= 0) {
-        this._wasHidden = true;
+        m.wasHidden = true;
         return;
       }
       const nextHeight = this.clientHeight - 8;
       if (nextHeight > 0 && this.ribbonHeight !== nextHeight) this.ribbonHeight = nextHeight;
-      if (this._wasHidden) {
-        this._wasHidden = false;
+      if (m.wasHidden) {
+        m.wasHidden = false;
         this.restoreScrollPosition();
       }
     }
   },
-  scrollDown: true,
-  _savedScrollTop: 0,
-  _wasHidden: false,
-  _restoringScroll: false,
-  restoreScrollPosition(targetTop = this._savedScrollTop) {
+  get scrollDown() {
+    return rMemo(this).scrollDown;
+  },
+  get _scrollDown() {
+    return rMemo(this).scrollDown;
+  },
+  set _scrollDown(v) {
+    rMemo(this).scrollDown = Boolean(v);
+  },
+  restoreScrollPosition(targetTop = rMemo(this).savedScrollTop) {
     if (typeof targetTop !== 'number' || this.clientHeight <= 0) return;
-    this._wasHidden = false;
-    this._restoringScroll = true;
+    const m = rMemo(this);
+    m.wasHidden = false;
+    m.restoringScroll = true;
     const apply = () => {
       if (this.clientHeight <= 0) return;
       const prevBehavior = this.style.scrollBehavior;
@@ -1880,7 +2013,7 @@ ODA({
     apply();
     requestAnimationFrame(() => {
       apply();
-      this._restoringScroll = false;
+      m.restoringScroll = false;
     });
   },
   get ribbon() {
@@ -1899,16 +2032,56 @@ ODA({
   get isPrivateFeed() {
     return Boolean(this.$pdp?.isPrivate || this.$item?.DATA?.isUser);
   },
+  get isSupportChannel() {
+    return Boolean(this.$pdp?.supportChannelMode && this.isPrivateFeed);
+  },
   get isForeignUser() {
     return Boolean(this.$pdp?.isPrivate && this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
   },
   get isDialogFeed() {
     return !this.isLocalFeed && this.$pdp?.feedMode !== 'audit';
   },
-  _threadId: '',
-  _peerLastReadId: 0,
-  _threadMessages: [],
-  _threadMessagesByDay: null,
+  get _threadId() { return rMemo(this).threadId; },
+  get _peerLastReadId() { return rMemo(this).peerLastReadId; },
+  get _threadMessages() { return rMemo(this).threadMessages; },
+  get _feedCursorMode() { return rMemo(this).feedCursorMode; },
+  get _preloadedLogsByDay() { return rMemo(this).preloadedLogsByDay; },
+  _resetFeedCursors() {
+    const m = rMemo(this);
+    m.feedCursorMode = false;
+    m.initialFeedLoaded = false;
+    m.preloadedLogsByDay = null;
+    m.logsHasMore = false;
+    m.logsCursorTime = 0;
+    m.logsCursorId = 0;
+    m.logsMaxTime = 0;
+    m.logsMaxId = 0;
+    m.msgsHasMore = false;
+    m.msgsCursorId = 0;
+    m.msgsMaxId = 0;
+    m.loadingOlder = false;
+  },
+  _appendDayIncrementally(day) {
+    if (!day) return false;
+    const prevDates = Array.isArray(this.dateList) ? this.dateList : [];
+    if (prevDates.includes(day)) return true;
+    const canAppendEnd = !prevDates.length || day > prevDates[prevDates.length - 1];
+    const forWrap = this.$?.('#ribbon for-contents');
+    if (canAppendEnd && forWrap && (forWrap.isForContents || forWrap.nodeType === 42) && forWrap.__vnode__ && forWrap.childNodes.length === prevDates.length) {
+      const raw = this.dateList?.[globalThis.R || Symbol.for('R')]?.target || this.dateList;
+      if (Array.isArray(raw)) {
+        raw[raw.length] = day;
+        const el = forWrap.__vnode__.createElement();
+        el.$for = { item: day, index: raw.length - 1, items: this.dateList };
+        forWrap.appendChild(el);
+        el.render();
+        return true;
+      }
+    }
+    this.dateList = [...prevDates, day].sort();
+    this.render();
+    return true;
+  },
   _localDayOf(ms) {
     const dt = new Date(Number(ms) || Date.now());
     if (typeof dt.toLocalDay === 'function') return dt.toLocalDay();
@@ -1918,12 +2091,14 @@ ODA({
     return `${y}-${m}-${d}`;
   },
   threadMessagesForDay(day) {
-    if (!day || !(this._threadMessagesByDay instanceof Map)) return [];
-    return this._threadMessagesByDay.get(day) || [];
+    const byDay = rMemo(this).threadMessagesByDay;
+    if (!day || !(byDay instanceof Map)) return [];
+    return byDay.get(day) || [];
   },
   _syncThreadByDay() {
+    const rm = rMemo(this);
     const byDay = new Map();
-    for (const msg of this._threadMessages || []) {
+    for (const msg of rm.threadMessages || []) {
       const d = this._localDayOf(msg.created);
       if (!d) continue;
       let arr = byDay.get(d);
@@ -1933,17 +2108,18 @@ ODA({
       }
       arr.push(msg);
     }
-    this._threadMessagesByDay = byDay;
+    rm.threadMessagesByDay = byDay;
     return byDay;
   },
   _hasOptimisticNonce() {
-    return (this._threadMessages || []).some(m => m?.meta?.clientNonce && m?.meta?.sendError);
+    return (rMemo(this).threadMessages || []).some(m => m?.meta?.clientNonce && m?.meta?.sendError);
   },
   addOptimisticMessage({ clientNonce, sender, content, attachments = [], replyTo = null, replyPreview = null, created = Date.now() }) {
+    const rm = rMemo(this);
     const tmpId = -Math.floor(Date.now() + Math.random() * 1000);
     const msg = {
       id: tmpId,
-      threadId: this._threadId || '',
+      threadId: rm.threadId || '',
       sender: sender || WORK.uid || '',
       kind: 'text',
       content: String(content || ''),
@@ -1956,12 +2132,13 @@ ODA({
       },
       created,
     };
-    this.applyIncomingMessage(msg, this._threadId);
+    this.applyIncomingMessage(msg, rm.threadId);
     return msg;
   },
   resolveOptimisticMessage(clientNonce, saved) {
     if (!saved) return;
-    const list = Array.isArray(this._threadMessages) ? [...this._threadMessages] : [];
+    const rm = rMemo(this);
+    const list = Array.isArray(rm.threadMessages) ? [...rm.threadMessages] : [];
     const optIdx = clientNonce ? list.findIndex(m => m?.meta?.clientNonce === clientNonce) : -1;
     const dupIdx = list.findIndex(m => Number(m?.id) === Number(saved.id));
     if (optIdx >= 0 && dupIdx >= 0 && optIdx !== dupIdx) {
@@ -1973,24 +2150,25 @@ ODA({
     } else {
       list.push(saved);
     }
-    this._threadMessages = list;
-    if (saved.threadId) this._threadId = saved.threadId;
+    rm.threadMessages = list;
+    if (Number(saved.id) > 0)
+      rm.msgsMaxId = Math.max(rm.msgsMaxId || 0, Number(saved.id));
+    if (saved.threadId) rm.threadId = saved.threadId;
     this._syncThreadByDay();
     const day = this._localDayOf(saved.created);
-    if (day && !this.dateList.includes(day)) {
-      this.dateList = [...this.dateList, day].sort();
-      this.render();
-    }
+    if (day && !this.dateList.includes(day))
+      this._appendDayIncrementally(day);
     const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
     if (dayEl)
       dayEl.replaceOptimisticMessage?.(clientNonce, saved);
   },
   removeOptimisticByNonce(clientNonce) {
     if (!clientNonce) return;
-    const prev = Array.isArray(this._threadMessages) ? this._threadMessages : [];
+    const rm = rMemo(this);
+    const prev = Array.isArray(rm.threadMessages) ? rm.threadMessages : [];
     const next = prev.filter(m => m?.meta?.clientNonce !== clientNonce);
     if (next.length === prev.length) return;
-    this._threadMessages = next;
+    rm.threadMessages = next;
     this._syncThreadByDay();
     for (const dayEl of this.$$('chat-day') || []) {
       dayEl.removeOptimisticByNonce?.(clientNonce);
@@ -1998,7 +2176,8 @@ ODA({
   },
   markOptimisticError(clientNonce, errText, retryDraft) {
     if (!clientNonce) return;
-    const list = Array.isArray(this._threadMessages) ? this._threadMessages : [];
+    const rm = rMemo(this);
+    const list = Array.isArray(rm.threadMessages) ? rm.threadMessages : [];
     const target = list.find(m => m?.meta?.clientNonce === clientNonce);
     if (!target) return;
     const updated = {
@@ -2012,7 +2191,7 @@ ODA({
     };
     const idx = list.indexOf(target);
     list[idx] = updated;
-    this._threadMessages = [...list];
+    rm.threadMessages = [...list];
     this._syncThreadByDay();
     const day = this._localDayOf(updated.created);
     const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
@@ -2020,9 +2199,10 @@ ODA({
   },
   applyIncomingMessage(msg, threadId = '') {
     if (!msg) return;
-    if (threadId && !this._threadId) this._threadId = threadId;
+    const rm = rMemo(this);
+    if (threadId && !rm.threadId) rm.threadId = threadId;
     const nonce = msg.meta?.clientNonce;
-    const list = Array.isArray(this._threadMessages) ? [...this._threadMessages] : [];
+    const list = Array.isArray(rm.threadMessages) ? [...rm.threadMessages] : [];
     const byIdIdx = msg.id != null ? list.findIndex(m => Number(m?.id) === Number(msg.id)) : -1;
     const byNonceIdx = nonce ? list.findIndex(m => m?.meta?.clientNonce === nonce) : -1;
     if (byIdIdx >= 0) {
@@ -2033,13 +2213,13 @@ ODA({
     } else {
       list.push(msg);
     }
-    this._threadMessages = list;
+    rm.threadMessages = list;
+    if (Number(msg.id) > 0)
+      rm.msgsMaxId = Math.max(rm.msgsMaxId || 0, Number(msg.id));
     this._syncThreadByDay();
     const day = this._localDayOf(msg.created || Date.now());
-    if (day && !this.dateList.includes(day)) {
-      this.dateList = [...this.dateList, day].sort();
-      this.render();
-    }
+    if (day && !this.dateList.includes(day))
+      this._appendDayIncrementally(day);
     const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
     if (dayEl) {
       if (nonce && byNonceIdx >= 0)
@@ -2047,21 +2227,22 @@ ODA({
       else
         dayEl.upsertThreadMessage?.(msg);
     }
-    this.scrollDown = true;
-    this.async(() => {
-      if (this.scrollDown) {
-        this._savedScrollTop = 0;
+    rm.scrollDown = true;
+    setTimeout(() => {
+      if (rm.scrollDown && this.isConnected) {
+        rm.savedScrollTop = 0;
         this.scrollTop = 0;
       }
     }, 10);
   },
   applyUpdatedMessage(msg) {
     if (!msg?.id) return;
-    const list = Array.isArray(this._threadMessages) ? [...this._threadMessages] : [];
+    const rm = rMemo(this);
+    const list = Array.isArray(rm.threadMessages) ? [...rm.threadMessages] : [];
     const idx = list.findIndex(m => Number(m?.id) === Number(msg.id));
     if (idx >= 0) {
       list[idx] = msg;
-      this._threadMessages = list;
+      rm.threadMessages = list;
       this._syncThreadByDay();
     }
     const day = this._localDayOf(msg.created || Date.now());
@@ -2071,16 +2252,18 @@ ODA({
   applyDeletedMessage(messageId) {
     const idNum = Number(messageId);
     if (!idNum) return;
-    this._threadMessages = (this._threadMessages || []).filter(m => Number(m?.id) !== idNum);
+    const rm = rMemo(this);
+    rm.threadMessages = (rm.threadMessages || []).filter(m => Number(m?.id) !== idNum);
     this._syncThreadByDay();
     for (const dayEl of this.$$('chat-day') || []) {
       dayEl.removeThreadMessage?.(idNum);
     }
   },
   applyPeerRead(lastReadId) {
-    const next = Math.max(Number(this._peerLastReadId) || 0, Number(lastReadId) || 0);
-    if (next <= (this._peerLastReadId || 0)) return;
-    this._peerLastReadId = next;
+    const rm = rMemo(this);
+    const next = Math.max(Number(rm.peerLastReadId) || 0, Number(lastReadId) || 0);
+    if (next <= (rm.peerLastReadId || 0)) return;
+    rm.peerLastReadId = next;
     for (const dayEl of this.$$('chat-day') || []) {
       dayEl.peerLastReadId = next;
       for (const ci of dayEl.$$?.('chat-item') || []) {
@@ -2112,12 +2295,39 @@ ODA({
     if (source && source !== this.$item) source.listen?.('changed', this.onChanged);
   },
   async refreshFeed() {
+    this._resetFeedCursors();
     await this.refreshDates(true);
     for (const dayEl of this.$$('chat-day') || []) {
-      if (dayEl._logsInit)
-        dayEl._onLogsChangedRun?.();
+      if (dayEl._logsInit) {
+        if (!this._feedCursorMode)
+          dayEl._onLogsChangedRun?.();
+      }
       else
         dayEl._ensureLogsInit?.();
+    }
+  },
+  _feedLogBaseParams() {
+    return {
+      ...(this.isLocalFeed ? { local: 1, feedMode: 'local' } : { feedMode: 'dialog' }),
+      role: this.activeRole,
+      uid: WORK.uid || '',
+    };
+  },
+  _markThreadReadIfNeeded(threadRes) {
+    const curPath = String(this.$item?.path || '/').replace(/\/+$/, '') || '/';
+    const isDm = Boolean(this.isPrivateFeed);
+    const localUnread = isDm ? Number(WORK.chatUnread?.byPeer?.[this.$item.id]) || 0 : Number(WORK.chatUnread?.byNode?.[curPath]) || 0;
+    if ((threadRes?.thread?.unreadCount > 0 || localUnread > 0) && threadRes?.thread?.id) {
+      const fallbackInfo = {
+        threadId: threadRes.thread.id,
+        kind: isDm ? 'dm' : 'twin',
+        nodePath: curPath,
+        peerId: isDm ? this.$item.id : ''
+      };
+      this.$item.fetch?.('chat_mark_read', {
+        threadId: threadRes.thread.id
+      })?.then?.(res => WORK.applyChatReadLocal?.(res?.threadId ? res : fallbackInfo))?.catch?.(() => {});
+      WORK.applyChatReadLocal?.(fallbackInfo);
     }
   },
   async refreshDates(force = false) {
@@ -2125,46 +2335,79 @@ ODA({
     const curRole = this.activeRole;
     if (this._lastRole && this._lastRole !== curRole) {
       this.dateList = [];
+      this._resetFeedCursors();
     }
     this._lastRole = curRole;
     const source = (await this._resolveLogsSource()) || this.$item;
     this._syncSourceListeners(source);
     source.invalidate?.('logs_dates');
-    const logsPromise = this.isForeignUser ? Promise.resolve([]) : source.fetch('logs', {
-      mode: 'dates',
-      nonEmpty: 1,
-      ...(this.isLocalFeed ? {
-        local: 1,
-        feedMode: 'local'
-      } : {
-        feedMode: 'dialog'
-      }),
-      role: curRole,
-      uid: WORK.uid || ''
-    }).catch(() => []);
+    const baseLogParams = this._feedLogBaseParams();
+    const isDm = Boolean(this.isPrivateFeed);
+    const skipLogs = this.isForeignUser || this.isSupportChannel;
+    const feedPromise = skipLogs ? Promise.resolve({ rows: [], hasMore: false }) : source.fetch('logs', {
+      mode: 'feed',
+      limit: 60,
+      ...baseLogParams,
+    }).catch(() => null);
     const threadPromise = this.isDialogFeed && typeof this.$item.fetch === 'function' ? this.$item.fetch('chat_messages_list', {
-      kind: this.$item.type === '$user' ? 'dm' : 'twin',
-      ...(this.$item.type === '$user' ? {
-        peerId: this.$item.id
-      } : {}),
-      limit: 200
+      kind: isDm ? 'dm' : 'twin',
+      ...(isDm ? { peerId: this.isSupportChannel ? '$support' : this.$item.id } : {}),
+      limit: 60,
     }).catch(() => null) : Promise.resolve(null);
-    const [rawDates, threadRes] = await Promise.all([logsPromise, threadPromise]);
-    // dates на сервере — по убыванию; в ленте дни — от старых к новым.
-    const dateSet = new Set((Array.isArray(rawDates) ? rawDates : []).slice().reverse());
+    const [feedRes, threadRes] = await Promise.all([feedPromise, threadPromise]);
+
+    const rm = rMemo(this);
+    const useCursorFeed = Boolean(feedRes && !Array.isArray(feedRes) && Array.isArray(feedRes.rows));
+    const dateSet = new Set();
+    if (useCursorFeed) {
+      rm.feedCursorMode = true;
+      const rows = feedRes.rows;
+      const logsByDay = new Map();
+      for (const r of rows) {
+        const d = r?.day || this._localDayOf(r?.time);
+        if (!d) continue;
+        dateSet.add(d);
+        let arr = logsByDay.get(d);
+        if (!arr) { arr = []; logsByDay.set(d, arr); }
+        arr.push(r);
+      }
+      rm.preloadedLogsByDay = logsByDay;
+      rm.logsHasMore = Boolean(feedRes.hasMore);
+      rm.logsCursorTime = rows.length ? (Number(rows[0].time) || 0) : 0;
+      rm.logsCursorId = rows.length ? (Number(rows[0].logId) || 0) : 0;
+      rm.logsMaxTime = rows.length ? (Number(rows[rows.length - 1].time) || 0) : 0;
+      rm.logsMaxId = rows.length ? (Number(rows[rows.length - 1].logId) || 0) : 0;
+    }
+    else {
+      rm.feedCursorMode = false;
+      rm.preloadedLogsByDay = null;
+      const rawDates = this.isForeignUser ? [] : await source.fetch('logs', {
+        mode: 'dates',
+        nonEmpty: 1,
+        ...baseLogParams,
+      }).catch(() => []);
+      for (const d of (Array.isArray(rawDates) ? rawDates : []).slice().reverse()) {
+        if (d) dateSet.add(d);
+      }
+    }
+
     const byDay = new Map();
     const msgs = Array.isArray(threadRes?.messages) ? threadRes.messages : [];
-    const pendingOpt = (this._threadMessages || []).filter(m => m?.meta?.clientNonce && (m?.meta?.pending || m?.meta?.sendError));
-    this._threadId = threadRes?.thread?.id || '';
+    const pendingOpt = (rm.threadMessages || []).filter(m => m?.meta?.clientNonce && (m?.meta?.pending || m?.meta?.sendError));
+    rm.threadId = threadRes?.thread?.id || '';
     const parts = Array.isArray(threadRes?.thread?.participants) ? threadRes.thread.participants : [];
     const peerReads = parts.filter(p => p?.uid && (this.$item.id === WORK.uid ? p.uid === WORK.uid : p.uid !== WORK.uid)).map(p => Number(p.lastReadId) || 0);
-    this._peerLastReadId = peerReads.length ? Math.max(...peerReads) : 0;
+    rm.peerLastReadId = peerReads.length ? Math.max(...peerReads) : 0;
+    rm.msgsHasMore = Boolean(threadRes?.hasMore);
+    const positiveMsgs = msgs.filter(m => Number(m?.id) > 0);
+    rm.msgsCursorId = positiveMsgs.length ? Number(positiveMsgs[0].id) : 0;
+    rm.msgsMaxId = positiveMsgs.length ? Number(positiveMsgs[positiveMsgs.length - 1].id) : 0;
     const mergedMsgs = [...msgs];
     for (const opt of pendingOpt) {
       if (!mergedMsgs.some(m => m?.meta?.clientNonce === opt.meta.clientNonce))
         mergedMsgs.push(opt);
     }
-    this._threadMessages = mergedMsgs;
+    rm.threadMessages = mergedMsgs;
     for (const msg of mergedMsgs) {
       const d = this._localDayOf(msg.created);
       if (!d) continue;
@@ -2176,21 +2419,9 @@ ODA({
       }
       arr.push(msg);
     }
-    this._threadMessagesByDay = byDay;
-    const curPath = String(this.$item.path || '/').replace(/\/+$/, '') || '/';
-    const localUnread = this.$item.type === '$user' ? Number(WORK.chatUnread?.byPeer?.[this.$item.id]) || 0 : Number(WORK.chatUnread?.byNode?.[curPath]) || 0;
-    if ((threadRes?.thread?.unreadCount > 0 || localUnread > 0) && threadRes?.thread?.id) {
-      const fallbackInfo = {
-        threadId: threadRes.thread.id,
-        kind: this.$item.type === '$user' ? 'dm' : 'twin',
-        nodePath: curPath,
-        peerId: this.$item.type === '$user' ? this.$item.id : ''
-      };
-      this.$item.fetch?.('chat_mark_read', {
-        threadId: threadRes.thread.id
-      })?.then?.(res => WORK.applyChatReadLocal?.(res?.threadId ? res : fallbackInfo))?.catch?.(() => {});
-      WORK.applyChatReadLocal?.(fallbackInfo);
-    }
+    rm.threadMessagesByDay = byDay;
+    rm.initialFeedLoaded = true;
+    this._markThreadReadIfNeeded(threadRes);
     let dates = [...dateSet].sort();
     // Пока создаётся новая задача (awaitTask), не сбрасываем локально добавленный _openCreated день
     if (!force && this.$pdp?.awaitTask && Array.isArray(this.dateList)) {
@@ -2206,14 +2437,179 @@ ODA({
       return true;
     }
     for (const dayEl of this.$$('chat-day') || []) {
-      dayEl.peerLastReadId = this._peerLastReadId;
-      if (dayEl._logsInit && this._threadMessagesByDay?.get(dayEl.day)?.length)
-        dayEl._onLogsChangedRun?.();
+      dayEl.peerLastReadId = rm.peerLastReadId;
+      if (dayEl._logsInit) {
+        if (rm.feedCursorMode) {
+          if (force) dayEl._syncFromPreloaded?.();
+        }
+        else if (rm.threadMessagesByDay?.get(dayEl.day)?.length) {
+          dayEl._onLogsChangedRun?.();
+        }
+      }
     }
     return false;
   },
+  async _fetchNewLogsDelta() {
+    if (!this.$item || this.isForeignUser) return false;
+    const rm = rMemo(this);
+    if (!rm.feedCursorMode || !rm.logsMaxTime)
+      return this.refreshDates();
+    const source = (await this._resolveLogsSource()) || this.$item;
+    const res = await source.fetch('logs', {
+      mode: 'feed',
+      afterTime: rm.logsMaxTime,
+      afterId: rm.logsMaxId || 0,
+      limit: 50,
+      ...this._feedLogBaseParams(),
+    }).catch(() => null);
+    const rows = Array.isArray(res?.rows) ? res.rows : [];
+    if (!rows.length) return false;
+    const lastRow = rows[rows.length - 1];
+    rm.logsMaxTime = Math.max(rm.logsMaxTime || 0, Number(lastRow?.time) || 0);
+    rm.logsMaxId = Math.max(rm.logsMaxId || 0, Number(lastRow?.logId) || 0);
+    const byDay = new Map();
+    for (const r of rows) {
+      const d = r?.day || this._localDayOf(r?.time);
+      if (!d) continue;
+      let arr = byDay.get(d);
+      if (!arr) { arr = []; byDay.set(d, arr); }
+      arr.push(r);
+      const pre = rm.preloadedLogsByDay?.get(d) || [];
+      if (!pre.some(p => (p.logId && r.logId && p.logId === r.logId) || (p.logsFilePath && r.logsFilePath && p.logsFilePath === r.logsFilePath))) {
+        if (rm.preloadedLogsByDay)
+          rm.preloadedLogsByDay.set(d, [...pre, r]);
+      }
+    }
+    for (const [day, dayRows] of byDay.entries()) {
+      if (!this.dateList.includes(day))
+        this._appendDayIncrementally(day);
+      const dayEl = [...(this.$$('chat-day') || [])].find(d => d.day === day);
+      if (dayEl)
+        await dayEl.appendLogRows?.(dayRows);
+    }
+    return true;
+  },
+  async pollDelta() {
+    if (!this.$item) return;
+    const rm = rMemo(this);
+    try {
+      if (this.isDialogFeed && typeof this.$item.fetch === 'function') {
+        const isDm = Boolean(this.isPrivateFeed);
+        const res = await this.$item.fetch('chat_messages_list', {
+          kind: isDm ? 'dm' : 'twin',
+          ...(isDm ? { peerId: this.isSupportChannel ? '$support' : this.$item.id } : {}),
+          ...(rm.msgsMaxId > 0 ? { afterId: rm.msgsMaxId, limit: 60 } : { limit: 60 }),
+        }).catch(() => null);
+        const msgs = Array.isArray(res?.messages) ? res.messages : [];
+        const tid = res?.thread?.id || rm.threadId || '';
+        for (const m of msgs) {
+          if (Number(m?.id) > 0 && !(rm.threadMessages || []).some(x => Number(x?.id) === Number(m.id)))
+            this.applyIncomingMessage(m, tid);
+        }
+        this._markThreadReadIfNeeded(res);
+      }
+      if (!this.isForeignUser && rm.feedCursorMode)
+        await this._fetchNewLogsDelta();
+    } catch { /* ignore */ }
+  },
+  async loadOlder() {
+    const rm = rMemo(this);
+    if (rm.loadingOlder || (!rm.logsHasMore && !rm.msgsHasMore) || !this.$item) return false;
+    rm.loadingOlder = true;
+    try {
+      const source = (await this._resolveLogsSource()) || this.$item;
+      const logsReq = (!this.isForeignUser && rm.logsHasMore && rm.logsCursorTime > 0)
+        ? source.fetch('logs', {
+            mode: 'feed',
+            limit: 60,
+            beforeTime: rm.logsCursorTime,
+            beforeId: rm.logsCursorId || 0,
+            ...this._feedLogBaseParams(),
+          }).catch(() => null)
+        : Promise.resolve(null);
+      const isDm = Boolean(this.isPrivateFeed);
+      const msgsReq = (this.isDialogFeed && rm.msgsHasMore && rm.msgsCursorId > 0 && typeof this.$item.fetch === 'function')
+        ? this.$item.fetch('chat_messages_list', {
+            kind: isDm ? 'dm' : 'twin',
+            ...(isDm ? { peerId: this.isSupportChannel ? '$support' : this.$item.id } : {}),
+            beforeId: rm.msgsCursorId,
+            limit: 60,
+          }).catch(() => null)
+        : Promise.resolve(null);
+      const [logsRes, msgsRes] = await Promise.all([logsReq, msgsReq]);
+      const olderRows = Array.isArray(logsRes?.rows) ? logsRes.rows : [];
+      const olderMsgs = Array.isArray(msgsRes?.messages) ? msgsRes.messages : [];
+      if (logsRes) {
+        rm.logsHasMore = Boolean(logsRes.hasMore);
+        if (olderRows.length) {
+          rm.logsCursorTime = Number(olderRows[0].time) || rm.logsCursorTime;
+          rm.logsCursorId = Number(olderRows[0].logId) || rm.logsCursorId;
+        }
+      }
+      if (msgsRes) {
+        rm.msgsHasMore = Boolean(msgsRes.hasMore);
+        const pos = olderMsgs.filter(m => Number(m?.id) > 0);
+        if (pos.length)
+          rm.msgsCursorId = Number(pos[0].id);
+      }
+      if (!olderRows.length && !olderMsgs.length) return false;
+      const touchedDays = new Set();
+      const newDays = new Set();
+      rm.preloadedLogsByDay ??= new Map();
+      for (const r of olderRows) {
+        const d = r?.day || this._localDayOf(r?.time);
+        if (!d) continue;
+        touchedDays.add(d);
+        if (!this.dateList.includes(d)) newDays.add(d);
+        const cur = rm.preloadedLogsByDay.get(d) || [];
+        if (!cur.some(p => (p.logId && r.logId && p.logId === r.logId) || (p.logsFilePath && r.logsFilePath && p.logsFilePath === r.logsFilePath)))
+          rm.preloadedLogsByDay.set(d, [r, ...cur]);
+      }
+      if (olderMsgs.length) {
+        const existingIds = new Set((rm.threadMessages || []).map(m => Number(m?.id)).filter(Boolean));
+        const toAdd = olderMsgs.filter(m => !existingIds.has(Number(m?.id)));
+        if (toAdd.length) {
+          rm.threadMessages = [...toAdd, ...(rm.threadMessages || [])];
+          this._syncThreadByDay();
+          for (const m of toAdd) {
+            const d = this._localDayOf(m.created);
+            if (!d) continue;
+            touchedDays.add(d);
+            if (!this.dateList.includes(d)) newDays.add(d);
+          }
+        }
+      }
+      const prevScrollTop = this.scrollTop;
+      if (newDays.size) {
+        this.dateList = [...new Set([...this.dateList, ...newDays])].sort();
+        this.render();
+      }
+      for (const d of touchedDays) {
+        if (newDays.has(d)) continue;
+        const dayEl = [...(this.$$('chat-day') || [])].find(el => el.day === d);
+        dayEl?._syncFromPreloaded?.();
+      }
+      requestAnimationFrame(() => {
+        if (Math.abs(this.scrollTop - prevScrollTop) > 2)
+          this.scrollTop = prevScrollTop;
+      });
+      return true;
+    }
+    finally {
+      rm.loadingOlder = false;
+    }
+  },
   get onChanged() {
-    return () => this.refreshDates();
+    if (!this._onChangedFn) {
+      this._onChangedFn = () => {
+        const rm = rMemo(this);
+        if (rm.feedCursorMode && rm.initialFeedLoaded)
+          this.debounce('chat-ribbon-delta', () => this._fetchNewLogsDelta(), 60);
+        else
+          this.refreshDates();
+      };
+    }
+    return this._onChangedFn;
   },
   _ensureDatesWatch() {
     if (this._datesWatch) return this._datesWatch;
@@ -2254,41 +2650,36 @@ ODA({
                 @apply --no-flex;
      
             }
-            :host([expanded]) .day-ribbon{
-                transition: opacity 1s ease-in-out;
-                opacity: 1; 
+            .day-ribbon{
+                gap: 2px;
+                padding: 8px 12px;
+                opacity: 1;
             }
             .label{
-                cursor: pointer;
                 font-size: x-small;
                 align-self: center;
                 align-items: center;
                 text-align: center;
                 width: 150px;
                 border-radius: 16px;
-                padding: 0px 8px;
-                z-index: 1;
+                padding: 2px 8px;
+                z-index: 2;
             }
             .date-line{
                 top: 4px;
                 position: sticky;
                 align-items: center;
                 width: -webkit-fill-available;
-            }
-            .day-ribbon{
-                gap: 2px;
-                padding: 8px 12px;
-                opacity: 0;
+                z-index: 2;
             }
         </style>
         <div flex vertical class="date-line" center>
-            <div class="label" raised dark horizontal :accent-invert="expanded" @tap="expanded = !expanded">
+            <div class="label" raised dark horizontal>
                 <label flex style="padding: 0px 4px;">{{label}}</label>
-                <oda-button icon-size="16" :icon="expanderIcon"></oda-button>
             </div>
         </div>
 
-        <div class="day-ribbon" flex vertical ~if="expanded">
+        <div class="day-ribbon" flex vertical>
             <chat-item @tap="setFocus"
                 ~for="logs"
                 :$item="$for.item"
@@ -2346,13 +2737,7 @@ ODA({
   setFocus(e) {
     this.$pdp.focusedItem = e.target.$item;
   },
-  expanded: {
-    $def: false,
-    $attr: true,
-    get() {
-      return this.last;
-    }
-  },
+  expanded: true,
   logItems: [],
   _logsFolder: null,
   _logsInit: false,
@@ -2456,11 +2841,12 @@ ODA({
     throw new Error('карточка задачи не появилась в ленте');
   },
   _scrollRibbonDown() {
-    if (this.$pdp.ribbon?.scrollDown) {
-      this.async(() => {
-        if (this.$pdp.ribbon) {
-          this.$pdp.ribbon._savedScrollTop = 0;
-          this.$pdp.ribbon.scrollTop = 0;
+    const rib = this.$pdp?.ribbon;
+    if (rib && rMemo(rib).scrollDown) {
+      setTimeout(() => {
+        if (rib.isConnected && rMemo(rib).scrollDown) {
+          rMemo(rib).savedScrollTop = 0;
+          rib.scrollTop = 0;
         }
       }, 0);
     }
@@ -2529,15 +2915,121 @@ ODA({
     this._wrappedById.set(id, wrapped);
     return wrapped;
   },
-  _syncCardWithWrapped(wrapped) {
+  _syncCardWithWrapped(wrapped, prevId = '') {
     if (!wrapped?.id) return;
     for (const card of this.$$?.('chat-item') || []) {
-      if (card.$item === wrapped || card.$item?.id === wrapped.id) {
+      if (card.$item === wrapped || card.$item?.id === wrapped.id || (prevId && card.$item?.id === prevId)) {
+        card.$item = wrapped;
         card.log = { ...wrapped.logRow };
         card.invalidate?.('log', 'logContent', 'isEdited', 'isPending', 'sendError', 'isReadByPeer', 'cmId', 'attachmentItems', 'replyInfo', 'shortTime');
         card.render?.();
       }
     }
+  },
+  _appendItemsIncrementally(newWrappedItems) {
+    const incoming = (Array.isArray(newWrappedItems) ? newWrappedItems : []).filter(Boolean);
+    if (!incoming.length) return false;
+    const prev = Array.isArray(this.logItems) ? this.logItems : [];
+    const seenIds = new Set(prev.map(it => it?.id).filter(Boolean));
+    const seenTasks = new Set(prev.map(it => taskKeyOf(it?.logRow?.path || it?.path || it?.id)).filter(Boolean));
+    const toAdd = [];
+    for (const w of incoming) {
+      if (w.id && seenIds.has(w.id)) continue;
+      const tk = taskKeyOf(w.logRow?.path || w.path || w.id);
+      if (tk && (seenTasks.has(tk) || this._adopted?.has(tk))) continue;
+      if (w.id) seenIds.add(w.id);
+      if (tk) seenTasks.add(tk);
+      toAdd.push(w);
+    }
+    if (!toAdd.length) return false;
+    const sortedNew = this._sortLogFiles(toAdd);
+    const prevLastTime = prev.length ? this._logItemTime(prev[prev.length - 1]) : 0;
+    const firstNewTime = this._logItemTime(sortedNew[0]);
+    const canAppendEnd = !prev.length || (firstNewTime >= prevLastTime);
+    const forWrap = this.$?.('.day-ribbon for-contents') || this.$?.('for-contents');
+    if (canAppendEnd && forWrap && (forWrap.isForContents || forWrap.nodeType === 42) && forWrap.__vnode__ && forWrap.childNodes.length === prev.length) {
+      const raw = this.logItems?.[globalThis.R || Symbol.for('R')]?.target || this.logItems;
+      if (Array.isArray(raw)) {
+        const prevLen = raw.length;
+        for (const w of sortedNew)
+          raw[raw.length] = w;
+        if (prevLen > 0) {
+          const prevLastEl = forWrap.childNodes[prevLen - 1];
+          if (prevLastEl) {
+            prevLastEl.groupLast = this._isGroupLast(prevLen - 1);
+            prevLastEl.render?.();
+          }
+        }
+        const prevFor = forWrap.$for;
+        for (let pos = prevLen; pos < raw.length; pos++) {
+          const el = forWrap.__vnode__.createElement();
+          if (prevFor) {
+            let target = el.$for = Object.assign({}, prevFor);
+            while (target.$for) target = target.$for = Object.assign({}, target.$for);
+            target.$for = { item: raw[pos], index: pos, items: this.logItems };
+          } else {
+            el.$for = { item: raw[pos], index: pos, items: this.logItems };
+          }
+          forWrap.appendChild(el);
+          el.render?.();
+        }
+        this._scrollRibbonDown();
+        return true;
+      }
+    }
+    this.logItems = this._sortLogFiles([...prev, ...sortedNew]);
+    this.render();
+    this._scrollRibbonDown();
+    return true;
+  },
+  async appendLogRows(rawRows) {
+    if (!this._logsInit) {
+      this._ensureLogsInit();
+      return false;
+    }
+    const rows = Array.isArray(rawRows) ? rawRows : [];
+    if (!rows.length) return false;
+    const isDialogMetaRow = r => {
+      const p = String(r?.path || '').trim().replace(/\\/g, '/');
+      if (p) {
+        if (/(?:^|\/)(?:class\.js|readme\.md)$/i.test(p)) return true;
+        if (/\/history\/\d{4}-\d{2}-\d{2}\/\d+\.[^/]+\.js$/i.test(p)) return true;
+        if (/\/#(?:secret|system)\//i.test(p) && !/\.task$/i.test(p)) return true;
+      }
+      if (!String(r?.content || '').trim() && Array.isArray(r?.includes) && r.includes.length) {
+        if (r.includes.every(inc => /(?:^|\/)(?:class\.js|readme\.md)$/i.test(String(inc || '').trim().replace(/\\/g, '/')))) return true;
+      }
+      return false;
+    };
+    const hasVisibleRowPayload = r => {
+      if (!r || r.mainContext) return false;
+      if (!this.$pdp?.isLocalFeed && isDialogMetaRow(r)) return false;
+      if (r.path || r.ext || r.chatMessage?.kind === 'approval') return true;
+      if (String(r.content || '').trim()) return true;
+      if (Array.isArray(r.includes) ? r.includes.length > 0 : Boolean(String(r.includes || '').trim())) return true;
+      return false;
+    };
+    const wrapped = rows.filter(hasVisibleRowPayload).map(r => this._wrapLogRow(r)).filter(f => f?.id?.endsWith?.('.logs') || f?.id?.endsWith?.('.task'));
+    const changed = this._appendItemsIncrementally(wrapped);
+    await this._expandCreatedTask();
+    return changed;
+  },
+  async _syncFromPreloaded() {
+    if (!this._logsInit) return this._ensureLogsInit();
+    const items = await this._fetchLogFiles();
+    const prev = Array.isArray(this.logItems) ? this.logItems : [];
+    const sigOf = it => `${it?.id || ''}|${it?.logRow?.content || ''}|${it?.logRow?.chatMessage?.meta?.editedAt || ''}|${it?.logRow?.chatMessage?.meta?.status || ''}|${it?.logRow?.chatMessage?.meta?.pending ? 1 : 0}|${it?.logRow?.chatMessage?.meta?.sendError || ''}`;
+    const sameList = prev.length === items.length && items.every((it, idx) => (it === prev[idx] || (it?.id && it.id === prev[idx]?.id)) && sigOf(it) === sigOf(prev[idx]));
+    if (sameList) return;
+    const prevIds = new Set(prev.map(it => it?.id).filter(Boolean));
+    const onlyAppended = prev.length > 0 && items.length > prev.length && prev.every((it, idx) => it?.id === items[idx]?.id && sigOf(it) === sigOf(items[idx]));
+    if (onlyAppended) {
+      this._appendItemsIncrementally(items.slice(prev.length).filter(it => !prevIds.has(it?.id)));
+      return;
+    }
+    this.logItems = items;
+    this.render();
+    this._syncExpandedTaskCard();
   },
   upsertThreadMessage(msg) {
     if (!msg || !msg.id) return;
@@ -2547,19 +3039,15 @@ ODA({
     }
     const w = this._wrapThreadMessage(msg);
     if (!w) return;
-    const prev = Array.isArray(this.logItems) ? [...this.logItems] : [];
+    const prev = Array.isArray(this.logItems) ? this.logItems : [];
     const idx = prev.findIndex(it => it?.id === w.id || (msg.meta?.clientNonce && it?.logRow?.chatMessage?.meta?.clientNonce === msg.meta.clientNonce));
     if (idx >= 0) {
-      prev[idx] = w;
-      this.logItems = this._sortLogFiles(prev);
-      this.render();
+      const raw = this.logItems?.[globalThis.R || Symbol.for('R')]?.target || this.logItems;
+      if (Array.isArray(raw)) raw[idx] = w;
       this._syncCardWithWrapped(w);
       return;
     }
-    this.logItems = this._sortLogFiles([...prev, w]);
-    this.expanded = true;
-    this.render();
-    this._scrollRibbonDown();
+    this._appendItemsIncrementally([w]);
   },
   replaceOptimisticMessage(clientNonce, saved) {
     if (!saved) return;
@@ -2569,24 +3057,31 @@ ODA({
     }
     const w = this._wrapThreadMessage(saved);
     if (!w) return;
-    const prev = Array.isArray(this.logItems) ? [...this.logItems] : [];
+    const prev = Array.isArray(this.logItems) ? this.logItems : [];
     const optIdx = clientNonce ? prev.findIndex(it => it?.logRow?.chatMessage?.meta?.clientNonce === clientNonce) : -1;
     const dupIdx = prev.findIndex(it => it?.id === w.id);
-    if (optIdx >= 0 && dupIdx >= 0 && optIdx !== dupIdx) {
+    if (optIdx >= 0 && dupIdx < 0) {
       const oldOpt = prev[optIdx];
-      prev.splice(optIdx, 1);
-      if (oldOpt?.id && this._wrappedById instanceof Map) this._wrappedById.delete(oldOpt.id);
-    } else if (optIdx >= 0) {
-      const oldOpt = prev[optIdx];
-      if (oldOpt?.id && oldOpt.id !== w.id && this._wrappedById instanceof Map) this._wrappedById.delete(oldOpt.id);
-      prev[optIdx] = w;
-    } else if (dupIdx >= 0) {
-      prev[dupIdx] = w;
-    } else {
-      prev.push(w);
+      const oldId = oldOpt?.id || '';
+      if (oldId && oldId !== w.id && this._wrappedById instanceof Map) this._wrappedById.delete(oldId);
+      const raw = this.logItems?.[globalThis.R || Symbol.for('R')]?.target || this.logItems;
+      if (Array.isArray(raw)) raw[optIdx] = w;
+      this._syncCardWithWrapped(w, oldId);
+      return;
     }
-    this.logItems = this._sortLogFiles(prev);
-    this.expanded = true;
+    if (optIdx < 0 && dupIdx < 0) {
+      this._appendItemsIncrementally([w]);
+      return;
+    }
+    const copy = [...prev];
+    if (optIdx >= 0 && dupIdx >= 0 && optIdx !== dupIdx) {
+      const oldOpt = copy[optIdx];
+      copy.splice(optIdx, 1);
+      if (oldOpt?.id && this._wrappedById instanceof Map) this._wrappedById.delete(oldOpt.id);
+    } else if (dupIdx >= 0) {
+      copy[dupIdx] = w;
+    }
+    this.logItems = this._sortLogFiles(copy);
     this.render();
     this._syncCardWithWrapped(w);
   },
@@ -2629,22 +3124,26 @@ ODA({
     };
     let rows = [];
     if (!this.$pdp?.isForeignUser) {
-      try {
-        if (typeof source.fetch === 'function') rows = await source.fetch('logs', {
-          mode: 'bodies',
-          day: this.day,
-          role,
-          uid,
-          ...local
-        });else if (typeof source.logs === 'function') rows = await source.logs({
-          mode: 'bodies',
-          day: this.day,
-          role,
-          uid,
-          ...local
-        });
-      } catch {
-        rows = [];
+      if (this.$pdp?._feedCursorMode && this.$pdp?._preloadedLogsByDay instanceof Map && !this._forceFullFetch) {
+        rows = this.$pdp._preloadedLogsByDay.get(this.day) || [];
+      } else {
+        try {
+          if (typeof source.fetch === 'function') rows = await source.fetch('logs', {
+            mode: 'bodies',
+            day: this.day,
+            role,
+            uid,
+            ...local
+          });else if (typeof source.logs === 'function') rows = await source.logs({
+            mode: 'bodies',
+            day: this.day,
+            role,
+            uid,
+            ...local
+          });
+        } catch {
+          rows = [];
+        }
       }
     }
     if (!Array.isArray(rows)) rows = [];
@@ -2757,13 +3256,18 @@ ODA({
       const sigOf = it => `${it?.id || ''}|${it?.logRow?.content || ''}|${it?.logRow?.chatMessage?.meta?.editedAt || ''}|${it?.logRow?.chatMessage?.meta?.status || ''}|${it?.logRow?.chatMessage?.meta?.pending ? 1 : 0}|${it?.logRow?.chatMessage?.meta?.sendError || ''}`;
       const sameList = prev.length === items.length && items.every((it, idx) => (it === prev[idx] || (it?.id && it.id === prev[idx]?.id)) && sigOf(it) === sigOf(prev[idx]));
       if (!sameList) {
-        this.logItems = items;
-        this.render();
-        for (const it of items) {
-          if (it?.id?.startsWith?.('chatmsg.')) this._syncCardWithWrapped(it);
+        const onlyAppended = prev.length > 0 && items.length > prev.length && prev.every((it, idx) => (it === items[idx] || (it?.id && it.id === items[idx]?.id)) && sigOf(it) === sigOf(items[idx]));
+        if (onlyAppended) {
+          this._appendItemsIncrementally(items.slice(prev.length));
+        } else {
+          this.logItems = items;
+          this.render();
+          for (const it of items) {
+            if (it?.id?.startsWith?.('chatmsg.')) this._syncCardWithWrapped(it);
+          }
+          this._syncExpandedTaskCard();
+          if (items.length > prevLen) this._scrollRibbonDown();
         }
-        this._syncExpandedTaskCard();
-        if (items.length > prevLen) this._scrollRibbonDown();
       }
       await this._expandCreatedTask();
     } catch (err) {
@@ -2780,7 +3284,7 @@ ODA({
     this._wasInit = true;
     this._logsInitPromise = Promise.resolve(this.logsSource).then(async source => {
       if (!source) return;
-      if (!this._logsListenersHooked) {
+      if (!this._logsListenersHooked && !this.$pdp?._feedCursorMode) {
         this._logsListenersHooked = true;
         const onChanged = this._onChangedFn = e => this._onLogsChanged(e);
         this._listened = [source, this.$pdp.$item].filter(Boolean);

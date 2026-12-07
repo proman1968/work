@@ -18,8 +18,48 @@ import crypto from 'node:crypto';
 import { serverId } from '../../host/server-id.js';
 import { verify } from './identity.js';
 import { HEADERS, canonical, digestOf, MAX_SKEW_MS, rememberNonce } from './signing.js';
-import { findNode } from './registry.js';
+import { findNode, ensureNodeInRegistry } from './registry.js';
 import { audit } from '../../server/access/audit.js';
+
+const AUTO_ENROLL_METHODS = new Set([
+    'support_desk_ingest',
+    'support_desk_reply',
+    'support_desk_delta',
+    'support_desk_remote',
+    'node_relay_enqueue',
+    'node_relay_pull',
+]);
+
+function isAutoEnrollEligible(requestUrl = '') {
+    if (globalThis.WORK?.DATA?.supportAutoEnroll === true)
+        return true;
+    const q = String(requestUrl || '').split('?')[1] || '';
+    const first = q.split('&')[0]?.split('=')[0] || '';
+    try {
+        return AUTO_ENROLL_METHODS.has(decodeURIComponent(first));
+    }
+    catch {
+        return false;
+    }
+}
+
+function parseNodeCardHeader(raw) {
+    if (!raw || typeof raw !== 'string') return null;
+    try {
+        const json = Buffer.from(raw, 'base64url').toString('utf8');
+        const c = JSON.parse(json);
+        if (!c || typeof c !== 'object') return null;
+        return {
+            id: String(c.id || '').toUpperCase(),
+            label: String(c.label || '').slice(0, 200),
+            origin: String(c.origin || '').slice(0, 300),
+            publicKey: String(c.publicKey || ''),
+        };
+    }
+    catch {
+        return null;
+    }
+}
 
 export const BODY_MAX = 64 * 1024 * 1024;
 /** Тела больше этого — на диск, не в память. */
@@ -108,9 +148,17 @@ export async function verifyNodeRequest(request) {
     const nonce = String(h[HEADERS.nonce] || '');
     if (nonce.length < 16 || nonce.length > 64)
         fail('nonce');
-    const node = await findNode(nodeId);
-    if (!node || node.status !== 'active' || !node.publicKey)
+    let node = await findNode(nodeId);
+    let pendingCard = null;
+    if (!node) {
+        const card = parseNodeCardHeader(h[HEADERS.card]);
+        if (!card || card.id !== nodeId || !card.publicKey || !isAutoEnrollEligible(request.url))
+            fail('unknown node');
+        pendingCard = card;
+    }
+    else if (node.status !== 'active' || !node.publicKey) {
         fail('unknown node');
+    }
     // заявленный размер отсекается до чтения: чужие гигабайты не читаем вовсе
     if (request.method === 'POST' && Number(h['content-length'] || 0) > BODY_MAX)
         fail('content-length');
@@ -138,13 +186,21 @@ export async function verifyNodeRequest(request) {
         node: nodeId, actor, actorLabel: actorLabelRaw, roles: rolesRaw,
         digest: body ? body.digest : digestOf(null),
     });
-    if (!verify(signed, h[HEADERS.signature], node.publicKey)) {
+    const verifyKey = node ? node.publicKey : pendingCard.publicKey;
+    if (!verify(signed, h[HEADERS.signature], verifyKey)) {
         body?.discard();
         fail('signature');
     }
     if (!(await rememberNonce(nodeId, nonce))) {
         body?.discard();
         fail('replay');
+    }
+    if (!node && pendingCard) {
+        node = await ensureNodeInRegistry(pendingCard, { autoEnrolled: true }).catch(() => null);
+        if (!node || node.status !== 'active') {
+            body?.discard();
+            fail('enroll');
+        }
     }
     if (body)
         request.rawBody = await body.load();

@@ -352,11 +352,11 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
                 act = act.shadowRoot?.activeElement || null;
             }
         }
-        if (!isEditable) {
-            const sel = typeof window.getSelection === 'function' ? String(window.getSelection() || '').trim() : '';
-            if (!sel)
-                e.preventDefault();
-        }
+        // if (!isEditable) {
+        //     const sel = typeof window.getSelection === 'function' ? String(window.getSelection() || '').trim() : '';
+        //     if (!sel)
+        //         e.preventDefault();
+        // }
     });
 }
 WORK.clearSessionCache = function () {
@@ -885,6 +885,8 @@ class WebSocketEvents {
         }
         WORK.connected = true;
         window.explorer?._refreshLeftButtons?.();
+        WORK.wsEvents ??= new EventTarget();
+        WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
         let credUid = '';
         try { credUid = ODA.LocalStorage.create('work-secure').getItem('credentials')?.uid || ''; } catch {}
         if (!WORK._accountDisabled && (!WORK.uid || (credUid && WORK.uid !== credUid)))
@@ -898,6 +900,8 @@ class WebSocketEvents {
         if (!WORK.uid)
             WORK._loginPromise = null;
         window.explorer?._refreshLeftButtons?.();
+        WORK.wsEvents ??= new EventTarget();
+        WORK.wsEvents.dispatchEvent(new CustomEvent('ws:close', { detail: { code: e?.code } }));
         if (e?.code === 4403 || e?.code === 4401) {
             console.warn('[ws] соединение отклонено сервером:', e.code, e.reason || '');
             return;
@@ -932,11 +936,10 @@ class WebSocketEvents {
                 WORK.connected = true;
                 WORK._wsReconnectAttempts = 0;
                 window.explorer?._refreshLeftButtons?.();
+                WORK.wsEvents ??= new EventTarget();
+                WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
                 if (WORK.uid && typeof WORK.fetch === 'function') {
-                    WORK.fetch('/', 'chat_unread_summary').catch(() => {
-                        if (!WORK._accountDisabled)
-                            WORK.login(true).catch(() => {});
-                    });
+                    WORK.refreshChatUnread?.().catch(() => {});
                 }
                 else if (!WORK._accountDisabled) {
                     WORK.login().catch(() => {});
@@ -1017,7 +1020,8 @@ class WebSocketEvents {
             case 'chat:edit':
             case 'chat:delete':
             case 'chat:action':
-            case 'chat:read': {
+            case 'chat:read':
+            case 'support:update': {
                 WORK.chatEvents ??= new EventTarget();
                 if (data.type === 'chat:message' && data.message?.sender !== WORK.uid) {
                     WORK.chatUnread ??= { total: 0, byThread: {}, byNode: {}, byPeer: {} };

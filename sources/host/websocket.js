@@ -1,10 +1,28 @@
 import { log } from '../modules/agent/log.js';
 import * as WebSocket from 'ws';
 import { parseCookies } from './http-server.js';
+import { getPublicOrigin } from './config.js';
 import { $server } from '../server/server.js';
 
 /** F24 (final 8.17): потолок WS-сообщения (подписки — маленькие JSON; RFB-клиент шлёт события мыши/клавиатуры). */
 export const WS_MAX_PAYLOAD = 1024 * 1024;
+
+function isLoopOrPrivateProxyAddr(rawAddr) {
+    const addr = String(rawAddr || '').trim().replace(/^::ffff:/i, '');
+    if (!addr)
+        return false;
+    if (addr === '127.0.0.1' || addr === '::1' || addr === 'localhost')
+        return true;
+    // RFC1918 / Docker / локальные сети прокси (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7, fe80::/10)
+    if (/^10\./.test(addr) || /^192\.168\./.test(addr))
+        return true;
+    const m172 = /^172\.(\d+)\./.exec(addr);
+    if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31)
+        return true;
+    if (/^(?:fc|fd|fe8|fe9|fea|feb)/i.test(addr))
+        return true;
+    return false;
+}
 
 /**
  * Origin WS/HTTP-запроса должен совпадать с нашим хостом (F24): кросс-сайтовый
@@ -17,6 +35,9 @@ export function sameOrigin(req) {
     if (!origin)
         return true;
     try {
+        const fetchSite = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
+        if (fetchSite === 'cross-site')
+            return false;
         const strip = s => String(s || '').trim().toLowerCase().replace(/:(?:80|443)$/, '');
         const normLoop = h => h.replace(/^127\.0\.0\.1(?=:|$)/, 'localhost').replace(/^\[::1\](?=:|$)/, 'localhost');
         const oHost = strip(new URL(origin).host);
@@ -30,16 +51,15 @@ export function sameOrigin(req) {
         const fwd = strip(String(req?.headers?.['x-forwarded-host'] || req?.headers?.['x-original-host'] || req?.headers?.['x-host'] || '').split(',')[0])
             || parseForwardedHost(req?.headers?.forwarded);
         const addr = String(req?.socket?.remoteAddress || req?.connection?.remoteAddress || '').trim();
-        const isLoop = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+        const isProxyNet = isLoopOrPrivateProxyAddr(addr);
         const hasProxyHint = Boolean(req?.headers?.['x-forwarded-proto'] || req?.headers?.['cf-ray'] || req?.headers?.['x-real-ip'] || req?.headers?.['x-forwarded-for']);
-        if (fwd && (isLoop || hasProxyHint) && oHost === fwd)
+        if (fwd && (isProxyNet || hasProxyHint) && oHost === fwd)
             return true;
-        // Reverse proxy (Nginx/Cloudflare/tuunel) может переписывать Host без X-Forwarded-Host:
-        // если соединение локальное/через прокси и браузер подтвердил Sec-Fetch-Site: same-origin, пускаем.
-        const fetchSite = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
-        if ((isLoop || hasProxyHint) && fetchSite === 'same-origin')
+        // Reverse proxy (Nginx/Cloudflare/tunnel) может переписывать Host без X-Forwarded-Host:
+        // если соединение от прокси (loopback/частная подсеть или прокси-заголовки) и браузер подтвердил Sec-Fetch-Site: same-origin, пускаем.
+        if ((isProxyNet || hasProxyHint) && fetchSite === 'same-origin')
             return true;
-        const pubRaw = process.env.WORK_PUBLIC_ORIGIN || process.env.WORK_ORIGIN || globalThis.WORK?.DATA?.publicUrl || '';
+        const pubRaw = getPublicOrigin();
         if (pubRaw) {
             try {
                 if (oHost === strip(new URL(String(pubRaw)).host))
@@ -186,6 +206,15 @@ export function onWebSocketConnect(ws, request) {
     }
     // F24: чужой origin — не подключаемся вовсе (ни подписки, ни экран компьютера)
     if (!sameOrigin(request)) {
+        console.warn('[ws] отклонён 4403 чужой origin:', {
+            origin: request?.headers?.origin || '',
+            host: request?.headers?.host || request?.headers?.[':authority'] || '',
+            forwardedHost: request?.headers?.['x-forwarded-host'] || request?.headers?.['x-original-host'] || request?.headers?.forwarded || '',
+            forwardedProto: request?.headers?.['x-forwarded-proto'] || '',
+            secFetchSite: request?.headers?.['sec-fetch-site'] || '',
+            remoteAddress: request?.socket?.remoteAddress || request?.connection?.remoteAddress || '',
+            publicOrigin: getPublicOrigin(),
+        });
         try { ws.close(4403, 'чужой origin'); } catch (e) { log.debug('ws.origin', e); /* уже закрыт */ }
         return;
     }

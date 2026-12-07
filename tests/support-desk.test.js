@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createLicenseServerApp } from '../license-server/src/index.js';
+import { closeDataDb } from '../sources/data/db.js';
 import { MEMBERS } from '../sources/server/access/gateway.js';
 import {
     createSupportTicketFromWork,
@@ -47,6 +48,7 @@ describe('Служба поддержки WORK → work.odant.org, роль SUPP
     after(async () => {
         if (prevHubEnv === undefined) delete process.env.WORK_SUPPORT_HUB_URL;
         else process.env.WORK_SUPPORT_HUB_URL = prevHubEnv;
+        await closeDataDb().catch(() => {});
         if (hubServer) {
             await new Promise(resolve => hubServer.close(resolve));
         }

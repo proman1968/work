@@ -18,6 +18,7 @@ export const HEADERS = Object.freeze({
     nonce: 'work-nonce',
     digest: 'work-digest',
     signature: 'work-signature',
+    card: 'work-node-card',
 });
 
 export const MAX_SKEW_MS = 5 * 60_000;

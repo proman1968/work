@@ -237,6 +237,70 @@ export const MIGRATIONS = [
     `
     ALTER TABLE classes ADD COLUMN branch TEXT NOT NULL DEFAULT '{}';
     `,
+    // 8 — индекс ленты логов по времени для курсорной пагинации мессенджера (limit/before/after без скана дней)
+    `
+    CREATE INDEX IF NOT EXISTS logs_feed_time ON logs(feed_path, time DESC, id DESC);
+    `,
+    // 9 — очередь отложенной межсерверной доставки (/NODES Outbox), транзитный Relay Mailbox (для узлов за NAT) и архив обращений поддержки
+    `
+    CREATE TABLE IF NOT EXISTS node_outbox (
+        id          TEXT PRIMARY KEY,
+        target_id   TEXT NOT NULL,
+        target_origin TEXT NOT NULL DEFAULT '',
+        target_path TEXT NOT NULL DEFAULT '/',
+        method      TEXT NOT NULL,
+        params      TEXT NOT NULL DEFAULT '{}',
+        body        TEXT NOT NULL DEFAULT '',
+        actor       TEXT NOT NULL DEFAULT '',
+        actor_label TEXT NOT NULL DEFAULT '',
+        roles       TEXT NOT NULL DEFAULT '[]',
+        status      TEXT NOT NULL DEFAULT 'queued',
+        attempts    INTEGER NOT NULL DEFAULT 0,
+        next_try_at INTEGER NOT NULL DEFAULT 0,
+        last_error  TEXT NOT NULL DEFAULT '',
+        meta        TEXT NOT NULL DEFAULT '{}',
+        created     INTEGER NOT NULL,
+        updated     INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS node_outbox_pending ON node_outbox(status, next_try_at);
+
+    CREATE TABLE IF NOT EXISTS node_relay_mailbox (
+        id           TEXT PRIMARY KEY,
+        to_node      TEXT NOT NULL,
+        from_node    TEXT NOT NULL,
+        kind         TEXT NOT NULL DEFAULT 'envelope',
+        payload      TEXT NOT NULL,
+        signature    TEXT NOT NULL DEFAULT '',
+        created      INTEGER NOT NULL,
+        delivered_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS node_relay_to ON node_relay_mailbox(to_node, delivered_at, created);
+
+    CREATE TABLE IF NOT EXISTS support_tickets (
+        ticket_id      TEXT PRIMARY KEY,
+        owner_uid      TEXT NOT NULL,
+        owner_name     TEXT NOT NULL DEFAULT '',
+        owner_email    TEXT NOT NULL DEFAULT '',
+        target_node_id TEXT NOT NULL DEFAULT '',
+        target_origin  TEXT NOT NULL DEFAULT '',
+        hub_url        TEXT NOT NULL DEFAULT '',
+        access_key     TEXT NOT NULL DEFAULT '',
+        status         TEXT NOT NULL DEFAULT 'open',
+        category       TEXT NOT NULL DEFAULT '',
+        severity       TEXT NOT NULL DEFAULT '',
+        ai_summary     TEXT NOT NULL DEFAULT '{}',
+        tech_context   TEXT NOT NULL DEFAULT '{}',
+        messages       TEXT NOT NULL DEFAULT '[]',
+        remote_state   TEXT NOT NULL DEFAULT '{}',
+        unread_count   INTEGER NOT NULL DEFAULT 0,
+        last_read_at   INTEGER NOT NULL DEFAULT 0,
+        created_at     INTEGER NOT NULL,
+        updated_at     INTEGER NOT NULL,
+        synced_at      INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS support_tickets_owner  ON support_tickets(owner_uid, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS support_tickets_status ON support_tickets(status, updated_at DESC);
+    `,
 ];
 
 /** Применить недостающие миграции. @returns {number} версия схемы после миграции */
@@ -293,11 +357,17 @@ export async function dataDb(basePath = '', rootDir = process.cwd()) {
     const key = String(basePath ?? '').trim().replace(/\/+$/, '');
     const file = baseDbFile(rootDir, key);
     if (!key) {
-        if (!opened || openedFile !== file) {
+        if (opened && openedFile === file)
+            return opened;
+        const existing = openedByBase.get(file);
+        if (existing) {
             openedFile = file;
-            opened = openDataDb(file);
-            openedByBase.set(file, opened);
+            opened = existing;
+            return opened;
         }
+        openedFile = file;
+        opened = openDataDb(file);
+        openedByBase.set(file, opened);
         return opened;
     }
     let p = openedByBase.get(file) || openedByBase.get(key);

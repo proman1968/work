@@ -34,9 +34,17 @@ export async function prewarm(root, depth = 2) {
         }
     };
     await walk(root, depth);
-    try {
-        await root.handlers?.({ path: '', role: 'BOSS' });
+    const warmTargets = [
+        () => root.handlers?.({ path: '', role: 'BOSS' }),
+        () => root.get_item?.('~/handlers/pages/explorer'),
+        () => root.get_item?.('~/handlers/pages/form'),
+    ];
+    for (const step of warmTargets) {
+        await new Promise(r => setImmediate(r));
+        try {
+            await step();
+        }
+        catch { /* ignore */ }
     }
-    catch { /* ignore */ }
     return { classes, ms: Date.now() - t0 };
 }

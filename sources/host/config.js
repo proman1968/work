@@ -30,8 +30,39 @@ export const CHALLENGE_TTL_MS = config.CHALLENGE_TTL_MS ?? (Number(process.env.W
 export const MAX_BODY_BYTES = config.MAX_BODY_BYTES ?? (Number(process.env.WORK_MAX_BODY_BYTES) || 64 * 1024 * 1024);
 /** Лимит загружаемых файлов multipart за запрос, байт. */
 export const MAX_UPLOAD_BYTES = config.MAX_UPLOAD_BYTES ?? (Number(process.env.WORK_MAX_UPLOAD_BYTES) || 2 * 1024 * 1024 * 1024);
-/** Публичный адрес сервера в сети WORK (https://host), для карточки узла. */
+/** Публичный адрес сервера в сети WORK (https://host), для карточки узла (резервный источник, если не задан publicUrl в карточке WORK). */
 export const PUBLIC_ORIGIN = config.PUBLIC_ORIGIN ?? (process.env.WORK_PUBLIC_ORIGIN || '');
+
+/** Привести произвольный URL или домен к origin (https://host[:port]), без пути и хвостового слэша. */
+export function normalizePublicOrigin(raw) {
+    const s = String(raw || '').trim();
+    if (!s)
+        return '';
+    try {
+        const withProto = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+        const u = new URL(withProto);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:')
+            return '';
+        return u.origin;
+    }
+    catch {
+        return '';
+    }
+}
+
+/**
+ * Единый источник PUBLIC_ORIGIN:
+ *   1) явный аргумент (если передан);
+ *   2) свойство `publicUrl` корневого узла WORK (`WORK → Система → Свойства`);
+ *   3) `config.json` (`PUBLIC_ORIGIN`) или env `WORK_PUBLIC_ORIGIN` / `WORK_ORIGIN` (fallback).
+ */
+export function getPublicOrigin(explicit = '') {
+    return normalizePublicOrigin(explicit)
+        || normalizePublicOrigin(globalThis.WORK?.DATA?.publicUrl)
+        || normalizePublicOrigin(PUBLIC_ORIGIN)
+        || normalizePublicOrigin(process.env.WORK_ORIGIN)
+        || '';
+}
 
 /** Optional API token for genApi (AI services). */
 export const GEN_API_TOKEN = config.GEN_API_TOKEN ?? (process.env.WORK_GEN_API_TOKEN || '');

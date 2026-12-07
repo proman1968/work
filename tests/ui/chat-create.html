@@ -517,6 +517,79 @@ await test('DM-мессенджер: пузыри без файловых шап
     }
 });
 
+await test('мессенджер: даты всегда открыты, точечное добавление не перерисовывает старые chat-item, опрос отключается при ws:connect', async () => {
+    const prevDev = WORK.DEV_MODE;
+    const prevUid = WORK.uid;
+    const prevConn = WORK.connected;
+    const prevWs = WORK._ws;
+    WORK.DEV_MODE = false;
+    WORK.uid = 'U1';
+    WORK.connected = false;
+    WORK._ws = null;
+    const dmThreadId = 'dm:U1|U2';
+    const baseTime = Date.now() - 10 * 60 * 1000;
+    const msgs = [
+        { id: 200, threadId: dmThreadId, sender: 'U2', kind: 'text', content: 'Давнее 0', attachments: [], meta: {}, created: baseTime },
+        { id: 201, threadId: dmThreadId, sender: 'U1', kind: 'text', content: 'Старое 1', attachments: [], meta: {}, created: baseTime + 60_000 },
+    ];
+    const { host, chat } = await mountChat();
+    try {
+        host.$item = {
+            id: 'U2', type: '$user', path: '/USERS/U2', short: '/USERS/U2',
+            DATA: { isUser: true, label: 'Юрий' },
+            listen() {}, unlisten() {}, invalidate() {},
+            async fetch(m) {
+                if (m === 'chat_messages_list') return { thread: { id: dmThreadId, kind: 'dm', participants: [{ uid: 'U1', lastReadId: 201 }, { uid: 'U2', lastReadId: 201 }], unreadCount: 0 }, messages: msgs, hasMore: false };
+                if (m === 'chat_mark_read') return { ok: true };
+                if (m === 'logs') return { rows: [], hasMore: false };
+                return [];
+            },
+        };
+        const day = await waitFor(() => chat.$('#ribbon').$$('chat-day').find(d => d.day === TODAY), 'день DM открыт');
+        eq(day.expanded, true, 'дата всегда открыта (без закрытых аккордеонов)');
+        assert(!day.$('.label oda-button'), 'кнопки сворачивания даты нет');
+        const firstCard = await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 200), 'первая карточка');
+        await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 201)?.logContent === 'Старое 1', 'обе карточки дорендерились');
+        await new Promise(r => setTimeout(r, 80));
+
+        // Подсчёт вызовов render на самом chat-day и на уже отрисованном chat-item
+        let dayRenders = 0;
+        let dbgStack = '';
+        const ribbon = chat.$('#ribbon');
+        const origRibRender = ribbon.render.bind(ribbon);
+        ribbon.render = (...a) => { dbgStack += ' RIB:' + (new Error().stack || '').split('\n').slice(1, 5).join('<-'); return origRibRender(...a); };
+        const origDayRender = day.render.bind(day);
+        day.render = (...a) => { dayRenders++; dbgStack += ' DAY:' + (new Error().stack || '').split('\n').slice(1, 5).join('<-'); return origDayRender(...a); };
+        let oldCardRenders = 0;
+        const origRender = firstCard.render.bind(firstCard);
+        firstCard.render = (...a) => { oldCardRenders++; return origRender(...a); };
+
+        // Пришло новое сообщение — точечное добавление не перерисовывает ни chat-day, ни старый chat-item
+        chat.$('#ribbon').applyIncomingMessage({
+            id: 202, threadId: dmThreadId, sender: 'U2', kind: 'text', content: 'Новое без ререндера', attachments: [], meta: {}, created: Date.now(),
+        }, dmThreadId);
+        const newCard = await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 202), 'новая карточка добавилась');
+        assert(newCard, 'новая карточка в DOM');
+        eq(dayRenders, 0, 'chat-day не перерисовывался целиком: ' + dbgStack);
+        eq(oldCardRenders, 0, 'существующий chat-item не перерисовывался при точечном добавлении нового');
+
+        // Проверка отключения fallback-опроса при ws:connect и запуска при ws:close
+        WORK.wsEvents.dispatchEvent(new CustomEvent('ws:close'));
+        assert(Boolean(chat._fallbackPollTimer), 'при !WORK.connected резервный опрос активен');
+        WORK.connected = true;
+        WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
+        eq(Boolean(chat._fallbackPollTimer), false, 'после ws:connect резервный опрос немедленно отключён');
+    }
+    finally {
+        WORK.DEV_MODE = prevDev;
+        WORK.uid = prevUid;
+        WORK.connected = prevConn;
+        WORK._ws = prevWs;
+        restore();
+        host.remove();
+    }
+});
+
 window.__done = true;
 </script>
 </body>

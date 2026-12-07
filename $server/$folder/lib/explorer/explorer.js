@@ -232,7 +232,7 @@ export default {
     async _refreshSupportBadge() {
         if (!WORK?.uid || typeof WORK?.fetch !== 'function') return;
         try {
-            const res = await WORK.fetch('/', 'support_list');
+            const res = await WORK.fetch('/', 'support_list', { sync: 'background' });
             const nextUnread = Number(res?.unreadTotal || 0);
             const nextRemote = Number(res?.remoteRequests || 0);
             if (nextUnread !== this._supportUnread || nextRemote !== this._supportRemotePending) {
@@ -903,6 +903,16 @@ export default {
         if (!this._onNodeDeleted && WORK.chatEvents) {
             this._onNodeDeleted = (ev) => this._handleNodeDeleted(ev?.detail);
             WORK.chatEvents.addEventListener('node.deleted', this._onNodeDeleted);
+        }
+        if (!this._onSupportWsUpdate && WORK.chatEvents) {
+            this._onSupportWsUpdate = (ev) => {
+                const d = ev?.detail;
+                if (ev?.type === 'support:update' || d?.peerId === '$support' || String(d?.threadId || '').startsWith('dm:$support|')) {
+                    this._refreshSupportBadge();
+                }
+            };
+            WORK.chatEvents.addEventListener('support:update', this._onSupportWsUpdate);
+            WORK.chatEvents.addEventListener('chat:message', this._onSupportWsUpdate);
         }
         window.execute = async ($item, nav) => {
             if (!$item)

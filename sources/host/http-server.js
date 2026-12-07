@@ -219,14 +219,6 @@ export function startServers(requestHandler) {
         console.log(`Server running at ${LOCAL_ORIGIN}/`);
         if (shouldAutoOpenBrowser())
             openBrowser(`${LOCAL_ORIGIN}/`);
-        if (!process.env.NODE_TEST_CONTEXT && process.env.WORK_DISABLE_AUTO_WARMUP !== '1') {
-            const warmupTimer = setTimeout(() => {
-                import('../modules/trainer/local-engine.js')
-                    .then(m => m.warmupLocalAiSuite?.())
-                    .catch(() => {});
-            }, 1500);
-            warmupTimer.unref?.();
-        }
     });
 
     let httpsServer;
@@ -516,8 +508,10 @@ export function createRequestHandler() {
                 let range = item.constructor === CORE.$file && request.method === 'GET' && isFileBodyMethod(method)
                     ? request.headers.range : undefined;
                 if(range){
-                    // частичная отдача — те же права, что у download
-                    await item.assertAccess(params, CORE.$class.ACCESS_LEVEL.READ);
+                    // частичная отдача — те же права, что у download (кроме публичных ассетов корня)
+                    const isPublicRootAsset = item.path === '/sw.js' || item.path === '/favicon.ico' || item.path === '/logo.png';
+                    if (!isPublicRootAsset)
+                        await item.assertAccess(params, CORE.$class.ACCESS_LEVEL.READ);
                     const fileSize = Number(item.size) || 0;
                     const parts = String(range).replace(/bytes=/, "").split("-");
                     const start = parseInt(parts[0], 10);

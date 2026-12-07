@@ -12,6 +12,7 @@
  *  - write  — вошедший субъект + защита от CSRF; точное право записи проверяет сам метод;
  *  - boss   — защита от CSRF + BOSS.
  */
+import { getPublicOrigin } from '../../host/config.js';
 import { FS } from '../index.js';
 import { DEV_MODE } from '../../host/config.js';
 import { audit } from './audit.js';
@@ -19,6 +20,8 @@ import { DATA_METHODS } from '../../data/api.js';
 import { TRAINER_METHODS } from '../../modules/trainer/index.js';
 import { LICENSE_METHODS } from '../../modules/license/index.js';
 import { SUPPORT_METHODS } from '../../modules/support/index.js';
+import { SUPPORT_DESK_METHODS } from '../../modules/support/desk.js';
+import { NODE_FEDERATION_METHODS } from '../../modules/nodes/outbox.js';
 import { NOTIFY_METHODS } from '../../modules/notify/index.js';
 import { INVITE_METHODS } from './invites.js';
 import { KLADR_METHODS } from '../../modules/kladr/index.js';
@@ -83,8 +86,10 @@ export const MEMBERS = Object.freeze({
     ...Object.fromEntries(Object.entries(TRAINER_METHODS).map(([name, m]) => [name, m.level])),
     // лицензирование ПАК WORK (sources/modules/license/index.js)
     ...Object.fromEntries(Object.entries(LICENSE_METHODS).map(([name, m]) => [name, m.level])),
-    // служба поддержки и Remote Desktop (sources/modules/support/index.js)
+    // служба поддержки и Remote Desktop (sources/modules/support/index.js, desk.js) и федерация /NODES (outbox.js)
     ...Object.fromEntries(Object.entries(SUPPORT_METHODS).map(([name, m]) => [name, m.level])),
+    ...Object.fromEntries(Object.entries(SUPPORT_DESK_METHODS).map(([name, m]) => [name, m.level])),
+    ...Object.fromEntries(Object.entries(NODE_FEDERATION_METHODS).map(([name, m]) => [name, m.level])),
     // каналы уведомлений Telegram / MAX (sources/modules/notify/index.js)
     ...Object.fromEntries(Object.entries(NOTIFY_METHODS).map(([name, m]) => [name, m.level])),
     // одноразовые приглашения пользователей на рабочие места (sources/server/access/invites.js)
@@ -209,12 +214,22 @@ export function isSameOriginRequest(request) {
     const normFwd = stripDefaultPort(fwdHost);
     const isProxied = isLoopbackRemote(request) || Boolean(h['x-forwarded-proto'] && h['x-work-wsid'] !== undefined);
     const isSameSiteWithWsid = Boolean(site === 'same-origin' && h['x-work-wsid'] !== undefined);
+    let matchesPublic = false;
+    const pub = getPublicOrigin();
+    if (pub && h['x-work-wsid'] !== undefined) {
+        try {
+            const pubHost = stripDefaultPort(new URL(pub).host);
+            if (h.origin) {
+                matchesPublic = stripDefaultPort(new URL(h.origin).host) === pubHost;
+            }
+        } catch { /* ignore */ }
+    }
     if (h.origin) {
         try {
             const originHost = stripDefaultPort(new URL(h.origin).host);
             const matchesHost = Boolean(normHost && originHost === normHost);
             const matchesFwd = Boolean(isProxied && normFwd && originHost === normFwd);
-            if (!matchesHost && !matchesFwd && !isSameSiteWithWsid)
+            if (!matchesHost && !matchesFwd && !isSameSiteWithWsid && !matchesPublic)
                 return false;
         }
         catch { return false; }
