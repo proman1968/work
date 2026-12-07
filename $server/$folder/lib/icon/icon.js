@@ -116,13 +116,7 @@ export default {
             const it = this.$item;
             if (!it || this.isUser)
                 return '';
-            const t = it.type;
-            const p = String(it.path || it.short || '');
-            if (t === '$module' || (t === '$domain' && (it.id === 'MODULES' || /(?:^|\/)MODULES(?:\/|$)/.test(p))))
-                return '#e600ff';
-            if (t === '$virtual')
-                return '#6d28d9';
-            return '';
+            return it.DATA?.iconFill || it.iconFill || '';
         }
     },
     get default(){

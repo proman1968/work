@@ -169,6 +169,8 @@ export class $handler extends $class {
             data.useItemIcon = Boolean(this.DATA.useItemIcon);
         if (typeof this.DATA?.detailView === 'string' && this.DATA.detailView)
             data.detailView = this.DATA.detailView;
+        if (typeof this.DATA?.mode === 'string' && this.DATA.mode)
+            data.mode = this.DATA.mode;
         if (typeof this.DATA?.consultantHint === 'string' && this.DATA.consultantHint)
             data.consultantHint = this.DATA.consultantHint;
         if (this.DATA?.hidden)

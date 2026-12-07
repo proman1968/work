@@ -293,7 +293,7 @@ export default {
                 ? vc.buildDrilldownNav(tool.id, target)
                 : {
                     view: tool.id,
-                    mode: tool.id === 'postings' ? 'card' : tool.id,
+                    mode: tool.DATA?.mode || tool.$handler?.DATA?.mode || tool.id,
                     from: vc?.from || '',
                     to: vc?.to || '',
                     packetsKey: vc?.packetsKey || '',

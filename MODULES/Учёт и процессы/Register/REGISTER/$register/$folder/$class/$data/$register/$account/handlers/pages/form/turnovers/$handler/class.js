@@ -10,6 +10,7 @@ export default {
   label: 'Обороты',
   service: true,
   order: 1,
+  mode: 'turnovers',
   consultantHint: 'Проанализируй корреспонденции счёта и обороты в разрезе аналитик (субконто).',
   component: proto
 };

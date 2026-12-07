@@ -213,6 +213,7 @@ export default {
   service: true,
   order: 3,
   default: true,
+  mode: 'card',
   consultantHint: 'Поясни представленные проводки счёта (Дебет/Кредит, аналитики, первичные операции).',
   component: {
     imports: 'oda//button, oda//packets, ~/lib//editor-form',

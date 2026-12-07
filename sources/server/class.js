@@ -365,6 +365,8 @@ export class $class extends $folder {
             out.allowConsultant = false;
         if (this.DATA?.allowCall === false && out && typeof out === 'object')
             out.allowCall = false;
+        if (typeof this.DATA?.iconFill === 'string' && this.DATA.iconFill && out && typeof out === 'object')
+            out.iconFill = this.DATA.iconFill;
         return out;
     }
 

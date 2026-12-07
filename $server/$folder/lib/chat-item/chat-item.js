@@ -1003,10 +1003,10 @@ ODA({is: 'chat-item',
         if (!clsItem)
             return;
         const wf = document.querySelector?.('pages-form')?.$?.('work-form') || this.domHost?.domHost;
-        if (wf && typeof wf.openFormTab === 'function')
-            await wf.openFormTab(clsItem, { view: 'objects/object', objectId });
+        if (wf && typeof wf.openInForm === 'function')
+            await wf.openInForm(clsItem, { view: 'objects/object', id: objectId });
         else if (typeof window.top?.execute === 'function')
-            window.top.execute(clsItem, { view: 'objects/object', objectId });
+            window.top.execute(clsItem, { view: 'objects/object', id: objectId });
     },
     colorMode: {
         $def: 'light',

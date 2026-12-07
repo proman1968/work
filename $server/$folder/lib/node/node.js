@@ -283,10 +283,7 @@ export default {
         const it = this.$item;
         if (!it || ('isPlace' in Object(it) && it.isPlace))
             return '';
-        const t = it.type;
-        if ((it.DATA?.isStructure && !it.DATA?.isUser && t !== '$user') || t === '$project' || t === '$structure' || t === '$server' || t === '$domain')
-            return '';
-        const c = isLinkNode(it) ? it.objectCount : it.DATA?.objectCount;
+        const c = isLinkNode(it) ? it.objectCount : (it.DATA?.objects ? it.DATA?.objectCount : undefined);
         return (typeof c === 'number' && c > 0) ? c.toLocaleString('ru-RU') : '';
     },
     get isVirtual() {
@@ -357,7 +354,7 @@ export default {
             return false;
         const t = it.type;
         const isNetServer = t === '$node' && it.id !== 'NODES';
-        return (it.DATA?.isStructure && !it.DATA?.isUser && t !== '$user') || t === '$project' || t === '$structure' || t === '$server' || isNetServer || it.id === 'PROJECTS';
+        return (it.DATA?.isStructure && !it.DATA?.isUser && t !== '$user') || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
     },
     // пользователи в строке дерева не показываются (шум и запросы на каждую строку); свойство оставлено для совместимости биндов
     showUsers: false,

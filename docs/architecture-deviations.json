@@ -533,7 +533,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 368,
+      "total": 367,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -602,8 +602,7 @@
           "/MODULES": 9
         },
         "$server/$folder/lib/node/node.js": {
-          "/NODES": 2,
-          "/PROJECTS": 1
+          "/NODES": 2
         },
         "$server/$folder/lib/prompt-bar/prompt-bar.js": {
           "/MODULES": 4
@@ -1063,7 +1062,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
       "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 59,
+      "total": 56,
       "files": {
         "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
           "$catalog": 1,
@@ -1100,7 +1099,7 @@
           "$module": 1,
           "$node": 1,
           "$operation": 1,
-          "$project": 10,
+          "$project": 7,
           "$register": 1,
           "$server": 1,
           "$struct": 1,
