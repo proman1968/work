@@ -185,7 +185,7 @@ ODA({
         if (!validPaths.has(userModel)) userModel = '';
       } else if (typeof WORK?.get_item === 'function') {
         const existing = await WORK.get_item(userModel).catch(() => null);
-        if (!existing || existing.type !== '$ai' || !isChatModel(existing))
+        if (!existing || !(existing.isAi || existing.DATA?.isAi) || !isChatModel(existing))
           userModel = '';
       }
     }
@@ -217,7 +217,7 @@ ODA({
     return this.$('oda-chat');
   },
   get isPrivate() {
-    return this.$item?.type === '$user';
+    return Boolean(this.$item?.isUser || this.$item?.DATA?.isUser);
   },
   focusInput() {
     this.async(() => {
@@ -241,7 +241,7 @@ ODA({
       const collectTreeOps = (nodes, parentOpPath = '') => {
         for (const n of nodes || []) {
           if (!n) continue;
-          const isOp = n.type === '$operation';
+          const isOp = n.family === 'operation';
           const hasKids = Array.isArray(n.children) && n.children.length > 0;
           const isOpsRoot = isOp && /(?:^|\/)OPERATIONS$/i.test(n.path || '');
           if (isOp && n.path && !isOpsRoot) {
@@ -255,7 +255,8 @@ ODA({
                 path: n.path,
                 parent: parentOpPath || prev?.parent || '',
                 label: n.label || n.id || n.path.split('/').pop(),
-                type: '$operation',
+                type: n.type || '',
+                family: 'operation',
                 icon: n.icon || prev?.icon || 'carbon:task-complete',
                 leaf: prev ? prev.leaf && leaf : leaf,
                 count,
@@ -306,12 +307,12 @@ ODA({
         }
       }
 
-      // Если по дереву ссылок не нашлось листовых $operation, добираем из db_workspace
+      // Если по дереву ссылок не нашлось листовых операций, добираем из db_workspace
       if (![...opMap.values()].some(x => x.leaf)) {
         const ws = await $item.fetch('db_workspace').catch(() => null);
         for (const [cid, cls] of Object.entries(ws?.classes || {})) {
           const p = cls?.path || cid;
-          if (cls?.type === '$operation' && p && !/(?:^|\/)OPERATIONS$/i.test(p)) {
+          if (cls?.family === 'operation' && p && !/(?:^|\/)OPERATIONS$/i.test(p)) {
             const parentPath = /(?:^|\/)OPERATIONS$/i.test(cls.parent || '') ? '' : cls.parent || '';
             opMap.set(p, {
               id: p,
@@ -319,7 +320,8 @@ ODA({
               path: p,
               parent: parentPath,
               label: cls.label || p.split('/').pop(),
-              type: '$operation',
+              type: cls.type || '',
+              family: 'operation',
               icon: cls.icon || 'carbon:task-complete',
               leaf: !!cls.leaf,
               count: Number(cls.count ?? cls.objectCount) || 0,
@@ -1073,7 +1075,7 @@ ODA({
             threadId: d.threadId,
             kind: d.kind,
             nodePath: curPath,
-            peerId: cur.type === '$user' ? cur.id : ''
+            peerId: (cur.isUser || cur.DATA?.isUser) ? cur.id : ''
           }))?.catch?.(() => {});
         }
       }
@@ -1109,7 +1111,7 @@ ODA({
     return false;
   },
   async _refreshCanLocalFeed(item = this.$item) {
-    if (!item || item.type === '$user') {
+    if (!item || item.isUser || item.DATA?.isUser) {
       this._canLocalFeed = false;
       return;
     }
@@ -1686,9 +1688,10 @@ ODA({
       }
       if (path) {
         const threadItem = this.$pdp?.$item || item;
+        const isPeer = Boolean(threadItem?.isUser || threadItem?.DATA?.isUser);
         threadItem?.fetch?.('chat_send', {}, JSON.stringify({
-          kind: threadItem.type === '$user' ? 'dm' : 'twin',
-          ...(threadItem.type === '$user' ? {
+          kind: isPeer ? 'dm' : 'twin',
+          ...(isPeer ? {
             peerId: threadItem.id
           } : {}),
           message: text,

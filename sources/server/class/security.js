@@ -10,6 +10,7 @@ import * as LINKS from '../access/links.js';
 import * as WORKPLACES from '../access/workplaces.js';
 import { classObjectCount, dataStore, resolveBasePath } from '../../data/api.js';
 import { getClass } from '../../data/classes.js';
+import { FAMILY } from '../../data/schema.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -26,10 +27,12 @@ const DEFAULT_LINK_ICONS = {
 
 async function fastLinkNodeMeta(pathStr, item) {
     if (item && item[R]?.cache?.init && item[R]?.__data__ && Object.keys(item[R].__data__).length) {
+        const type = item.type || '';
         return {
             label: item.DATA?.label || item.name || item.id || pathStr,
-            icon: item.DATA?.icon || DEFAULT_LINK_ICONS[item.type] || '',
-            type: item.type || '',
+            icon: item.DATA?.icon || DEFAULT_LINK_ICONS[type] || '',
+            type,
+            family: FAMILY[type] || '',
         };
     }
     const basePath = resolveBasePath(pathStr);
@@ -56,7 +59,7 @@ async function fastLinkNodeMeta(pathStr, item) {
                     }
                 }
                 icon ||= DEFAULT_LINK_ICONS[type] || '';
-                return { label, icon, type };
+                return { label, icon, type, family: FAMILY[type] || '' };
             }
         }
         catch { /* fallback to item.init */ }
@@ -69,10 +72,12 @@ async function fastLinkNodeMeta(pathStr, item) {
     if (!item)
         return null;
     await item.init;
+    const type = item.type || '';
     return {
         label: item.DATA?.label || item.name || pathStr,
-        icon: item.DATA?.icon || DEFAULT_LINK_ICONS[item.type] || '',
-        type: item.type || '',
+        icon: item.DATA?.icon || DEFAULT_LINK_ICONS[type] || '',
+        type,
+        family: FAMILY[type] || '',
     };
 }
 
@@ -398,6 +403,8 @@ export const classSecurityMethods = {
                     n.label = meta.label || n.label;
                     n.icon = meta.icon || '';
                     n.type = meta.type || '';
+                    if (meta.family)
+                        n.family = meta.family;
                 }
                 const cnt = await classObjectCount(n.path, n.type);
                 if (cnt > 0)

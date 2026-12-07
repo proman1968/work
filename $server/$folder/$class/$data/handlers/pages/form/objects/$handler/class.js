@@ -910,7 +910,7 @@ export default {
     /** Объекты создаются в листе справочника или операции (либо в группе, где есть листья). */
     get canCreate() {
       const s = this.schema;
-      return !!s && (!!s.leaf || this.leaves?.length > 0) && (s.family === 'catalog' || s.family === 'operation') && s.type !== '$virtual';
+      return !!s && (!!s.leaf || this.leaves?.length > 0) && (s.family === 'catalog' || s.family === 'operation') && !s.virtual && !s.source && !this.$item?.isVirtual && !this.$item?.DATA?.isVirtual;
     },
     /** Выбор листа в окне нового объекта нужен в группе с несколькими листьями. */
     get showLeafSelect() {
@@ -1675,7 +1675,7 @@ export default {
           rootCid: this.schema?.cid || '',
           rootPath: this.schema?.path || this.$item?.path || this.$item?.short || '',
           defaultIcon: this.isOperation ? 'carbon:task-complete' : 'carbon:catalog',
-          defaultType: this.schema?.type || '$catalog'
+          ...(this.schema?.type ? { defaultType: this.schema.type } : {})
         });
       }
       return [];

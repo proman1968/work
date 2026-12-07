@@ -127,7 +127,7 @@ export default {
                 <div class="card" ~for="units" @tap="openNode($for.item)">
                     <item-icon :$item="$for.item" :icon-size="32"></item-icon>
                     <div class="name">{{$for.item.label}}</div>
-                    <span class="chip">{{$for.item.type === '$project' ? 'организация' : 'подразделение'}}</span>
+                    <span class="chip">{{$for.item.DATA?.isProject ? 'организация' : 'подразделение'}}</span>
                 </div>
             </div>
         </section>
@@ -148,12 +148,11 @@ export default {
     `,
     loaded: false,
     get kindLabel() {
-      if (this.$item?.DATA?.isDepartment) return 'Подразделение';
-      return {
-        '$project': 'Организация',
-        '$structure': 'Подразделение',
-        '$server': 'WORK'
-      }[this.$item?.type] || '';
+      const d = this.$item?.DATA;
+      if (d?.isServer) return 'WORK';
+      if (d?.isProject) return 'Организация';
+      if (d?.isDepartment || d?.isStructure) return 'Подразделение';
+      return '';
     },
     get description() {
       return Promise.resolve(this.$item?.body).then(b => b?.description || '').catch(() => '');
@@ -167,7 +166,7 @@ export default {
     /** Дочерние узлы структуры (кроме кабинетов и данных). */
     get structureChildren() {
       if (!this.$item) return [];
-      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || ['$structure', '$project'].includes(i.type)))).catch(() => []);
+      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || i.DATA?.isStructure))).catch(() => []);
     },
     get units() {
       return this.structureChildren;

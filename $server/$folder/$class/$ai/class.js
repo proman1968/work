@@ -27,10 +27,12 @@ const _engineEnsurePromises = new Map();
 export default {
     icon: 'carbon:machine-learning-model',
     form: 'system',
+    isAi: true,
     mainTreeChildren: [],
     allowTypes: '',
     /** карточка модели для клиента: попадает в info, читается баром и usage-панелью */
     $public: {
+        isAi: true,
         maxTokens: 4096,   // лимит контекста (usage / info)
         maxOutput: 4096,   // лимит ответа: не путать с maxTokens — иначе Qwen 262k уезжает в max_tokens и думает минутами
         capabilities: ['chat', 'stream'],

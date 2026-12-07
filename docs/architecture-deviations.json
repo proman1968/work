@@ -1062,29 +1062,8 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
       "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 20,
-      "files": {
-        "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
-          "$catalog": 1,
-          "$virtual": 1
-        },
-        "$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js": {
-          "$operation": 1
-        },
-        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
-          "$ai": 1
-        },
-        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
-          "$ai": 1,
-          "$operation": 4,
-          "$user": 5
-        },
-        "$server/$folder/$class/$structure/handlers/pages/site/$handler/class.js": {
-          "$project": 3,
-          "$server": 1,
-          "$structure": 2
-        }
-      }
+      "total": 0,
+      "files": {}
     },
     "8": {
       "invariant": "У сущности одно описание: списков в коде, дублирующих папки дерева, нет.",

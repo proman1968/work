@@ -714,8 +714,7 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
         rootCid: opRootPath,
         rootLabel: 'Операции',
         title: `Создать на основании «${this.documentTitle}»`,
-        defaultIcon: 'carbon:task-complete',
-        defaultType: '$operation'
+        defaultIcon: 'carbon:task-complete'
       });
       if (!chosen) return;
     } else if (Array.isArray(leavesList) && leavesList.length === 1) {

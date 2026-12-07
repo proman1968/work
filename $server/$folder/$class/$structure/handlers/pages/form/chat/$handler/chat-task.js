@@ -77,11 +77,19 @@ export function stageText(stage, info = {}) {
 
 const NON_CHAT_MODEL_RE = /(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i;
 
-/** Является ли узел $ai языковой моделью, подходящей для чата (не image/audio/embedding/asr/tts). */
+/** Является ли узел моделью ИИ, подходящей для чата (не image/audio/embedding/asr/tts). */
 export function isChatModel(item) {
     if (!item)
         return false;
-    if (item.type && item.type !== '$ai')
+    if (item.isAi === false || item.DATA?.isAi === false)
+        return false;
+    const hasAiSignal = Boolean(
+        item.isAi || item.DATA?.isAi
+        || item.DATA?.capabilities || item.capabilities
+        || item.DATA?.modality || typeof item.modality === 'string'
+        || item.DATA?.model || item.model
+    );
+    if (!hasAiSignal)
         return false;
     const mod = String(item.DATA?.modality ?? (typeof item.modality === 'string' ? item.modality : '') ?? '').toLowerCase();
     if (['image', 'audio', 'embedding', 'video', 'voice', 'asr', 'tts', 'stt'].includes(mod))
