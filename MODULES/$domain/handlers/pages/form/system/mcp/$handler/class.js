@@ -215,26 +215,26 @@ export default {
                 </div>
             </div>
         `,
-        props: {
-            $item: null,
-            mcpMode: 'json',
-            mcpServers: { type: Array, default: () => [] },
-            presets: { type: Array, default: () => [] },
-            inspectedTools: { type: Object, default: () => ({}) },
-            noticeText: '',
-            noticeError: false,
-            mcpJsonInput: '',
-            formId: '',
-            formLabel: '',
-            formTransport: 'stdio',
-            formCommand: 'npx',
-            formArgs: '',
-            formUrl: '',
-            formToken: '',
+        $item: null,
+        mcpMode: 'json',
+        mcpServers: { $def: [], $type: Array },
+        presets: { $def: [], $type: Array },
+        inspectedTools: { $def: {}, $type: Object },
+        noticeText: '',
+        noticeError: false,
+        mcpJsonInput: '',
+        formId: '',
+        formLabel: '',
+        formTransport: 'stdio',
+        formCommand: 'npx',
+        formArgs: '',
+        formUrl: '',
+        formToken: '',
+        $observers: {
+            watchItem($item) {
+                if ($item) this.reload();
+            }
         },
-        observers: [function watchItem($item) {
-            if ($item) this.reload();
-        }],
         attached() {
             this.reload();
         },

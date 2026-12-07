@@ -98,21 +98,21 @@ export default {
                 </div>
             </div>
         `,
-        props: {
-            $item: null,
-            busy: false,
-            saving: false,
-            description: '',
-            mcpCfg: { type: Object, default: () => ({}) },
-            connForm: { type: Object, default: () => ({ hasForm: false, fields: [] }) },
-            formValues: { type: Object, default: () => ({}) },
-            tools: { type: Array, default: () => [] },
-            noticeText: '',
-            noticeError: false,
+        $item: null,
+        busy: false,
+        saving: false,
+        description: '',
+        mcpCfg: { $def: {}, $type: Object },
+        connForm: { $def: { hasForm: false, fields: [] }, $type: Object },
+        formValues: { $def: {}, $type: Object },
+        tools: { $def: [], $type: Array },
+        noticeText: '',
+        noticeError: false,
+        $observers: {
+            onItem($item) {
+                if ($item) this.loadCfg();
+            }
         },
-        observers: [function onItem($item) {
-            if ($item) this.loadCfg();
-        }],
         attached() {
             this.loadCfg();
         },

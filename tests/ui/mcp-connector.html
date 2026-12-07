@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>work-mcp-connector (UI-тесты)</title></head>
+<body>
+<script type="module">
+/**
+ * MCP-представления объявляют реквизиты верхним уровнем компонента (как все ODA-компоненты),
+ * а не блоком `props`/массивом `observers`. Иначе шаблон читает неизвестные имена
+ * (`tools`, `connForm`, `noticeText`) и падает с ReferenceError — кнопки «не работают».
+ * Здесь проверяем отрисовку, отсутствие ReferenceError и реакцию кнопок на клик.
+ */
+await import('/sources/client.js');
+const connectorMod = await import('/$server/$folder/$class/$module/$mcp/handlers/pages/form/system/mcp/$handler/class.js');
+const installerMod = await import('/MODULES/$domain/handlers/pages/form/system/mcp/$handler/class.js');
+ODA({ is: connectorMod.default.tag, ...connectorMod.default.component });
+ODA({ is: installerMod.default.tag, ...installerMod.default.component });
+await ODA.waitReg(connectorMod.default.tag);
+await ODA.waitReg(installerMod.default.tag);
+
+const results = [];
+window.__results = results;
+const warns = [];
+const origWarn = console.warn;
+console.warn = (...a) => {
+    warns.push(a.map(x => String(x?.message || x)).join(' '));
+    origWarn(...a);
+};
+const tick = (ms = 150) => new Promise(r => setTimeout(r, ms));
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const noReferenceErrors = () => {
+    const bad = warns.filter(w => /ReferenceError/.test(w));
+    assert(!bad.length, bad.join(' | ').slice(0, 500));
+};
+
+const tools = [{ name: 'get_products', agentToolName: 'products', description: 'Товары' }];
+const calls = [];
+const connectorItem = {
+    id: '1C',
+    path: '/PROJECTS/Org/MODULES/1C',
+    label: '1С:Предприятие (MCP OData)',
+    DATA: {
+        label: '1С:Предприятие (MCP OData)',
+        description: 'Коннектор 1С',
+        mcp: { command: 'node', args: ['sources/modules/mcp-1c/server.js'] },
+    },
+    async fetch(method) {
+        calls.push(method);
+        if (method === 'mcp_connection_get')
+            return {
+                hasForm: true, title: 'Подключение к базе 1С', secretFile: '1c.json',
+                fields: [{ id: 'url', label: 'URL', type: 'url', required: true, value: 'https://x' }],
+            };
+        if (method === 'mcp_connection_test')
+            return { ok: true, tools, message: 'Подключение успешно.' };
+        if (method === 'mcp_inspect')
+            return { ok: true, tools };
+        return null;
+    },
+};
+
+let connector;
+await test('коннектор 1С: рисует карточки подключения и инструментов без ReferenceError', async () => {
+    connector = ODA.createComponent(connectorMod.default.tag, { $item: connectorItem });
+    document.body.appendChild(connector);
+    await tick(400);
+    const shadow = connector.__shadowRoot__;
+    const text = shadow.textContent;
+    assert(text.includes('Параметры транспорта MCP'), 'нет карточки транспорта');
+    assert(text.includes('Инструменты MCP'), 'нет карточки инструментов');
+    assert(text.includes('Сохранить и проверить'), 'нет кнопки сохранения');
+    assert(text.includes('Проверить подключение'), 'нет кнопки проверки');
+    assert(text.includes('Подключение к базе 1С'), 'не отрисована форма подключения');
+    assert(text.includes('URL'), 'нет поля формы');
+    const proto = Object.getPrototypeOf(connector);
+    assert(Object.getOwnPropertyDescriptor(proto, 'tools'), 'tools не объявлен реквизитом компонента');
+    assert(Object.getOwnPropertyDescriptor(proto, 'connForm'), 'connForm не объявлен реквизитом компонента');
+    noReferenceErrors();
+});
+
+await test('коннектор 1С: «Проверить подключение» вызывает сервер и показывает итог', async () => {
+    const btn = [...connector.__shadowRoot__.querySelectorAll('button')]
+        .find(b => b.textContent.includes('Проверить подключение'));
+    assert(btn, 'кнопка не найдена');
+    btn.click();
+    await tick(400);
+    assert(calls.includes('mcp_connection_test'), 'нет вызова mcp_connection_test');
+    const notice = connector.__shadowRoot__.querySelector('.notice');
+    assert(notice && /Подключение успешно/.test(notice.textContent), 'нет сообщения: ' + (notice?.textContent || ''));
+    assert(Array.isArray(connector.tools) && connector.tools.length === 1, 'tools не обновились');
+    noReferenceErrors();
+});
+
+await test('коннектор 1С: заголовок шапки — строка, а не [object Promise]', async () => {
+    const title = String(connector.headerTitle);
+    assert(title && !title.includes('[object Promise]'), 'headerTitle=' + title);
+    assert(String(connector.headerDescription).indexOf('[object Promise]') === -1, 'headerDescription содержит Promise');
+});
+
+const catalog = {
+    mcpServers: [{ id: 'm1', label: '1С', path: '/MODULES/MCP/1C', description: 'Коннектор', enabled: true, transport: 'stdio', command: 'node', args: ['x.js'] }],
+    presets: [{ id: 'p1', label: 'Погода', description: 'Демо', transport: 'stdio', mcp: { command: 'npx', args: ['weather'] } }],
+};
+const installerItem = {
+    id: '$domain', path: '/MODULES/$domain', label: 'MODULES',
+    async fetch(method) {
+        if (method === 'mcp_catalog') return catalog;
+        return null;
+    },
+};
+
+await test('установщик MCP: каталог и шаблоны рисуются без ReferenceError', async () => {
+    const el = ODA.createComponent(installerMod.default.tag, { $item: installerItem });
+    document.body.appendChild(el);
+    await tick(400);
+    const text = el.__shadowRoot__.textContent;
+    assert(text.includes('Установленные MCP-коннекторы'), 'нет секции установленных');
+    assert(text.includes('Популярные шаблоны MCP'), 'нет секции шаблонов');
+    assert(text.includes('/MODULES/MCP/1C'), 'нет карточки сервера');
+    assert(text.includes('Погода'), 'нет карточки шаблона');
+    const proto = Object.getPrototypeOf(el);
+    assert(Object.getOwnPropertyDescriptor(proto, 'noticeText'), 'noticeText не объявлен реквизитом компонента');
+    assert(Object.getOwnPropertyDescriptor(proto, 'mcpServers'), 'mcpServers не объявлен реквизитом компонента');
+    noReferenceErrors();
+});
+
+console.warn = origWarn;
+window.__done = true;
+</script>
+</body>
+</html>
