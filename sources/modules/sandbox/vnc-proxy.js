@@ -182,10 +182,10 @@ export async function handleComputerHttp(req, res, url, readBody) {
         try {
             const acc = await computerAccess(req, name, url.searchParams.get('owner') || '');
             const st = await statusOf(acc.docker, acc.id).catch(() => null);
-            return respondJson(res, 200, { state: st?.running ? 'running' : 'stopped' });
+            return respondJson(res, 200, { state: st?.running ? 'running' : 'stopped', control: controlBy(acc.id) });
         }
         catch (e) {
-            return respondJson(res, e?.http === 401 ? 401 : e?.http === 403 ? 403 : 200, { state: 'missing' });
+            return respondJson(res, e?.http === 401 ? 401 : e?.http === 403 ? 403 : 200, { state: 'missing', control: 'agent' });
         }
     }
     const m = pathname.match(PAGE_RE);
@@ -236,7 +236,7 @@ export async function handleComputerHttp(req, res, url, readBody) {
     }
     if (!m[2] && req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(viewerPage(acc.name, params.owner || ''));
+        res.end(viewerPage(acc.name, params.owner || '', controlBy(acc.id)));
         return true;
     }
     return false;
@@ -264,34 +264,38 @@ function esc(s) {
 }
 
 /** Страница просмотра: noVNC + кнопки управления. */
-function viewerPage(name, owner) {
+function viewerPage(name, owner, initialControl = 'agent') {
     const q = owner ? '?owner=' + encodeURIComponent(owner) : '';
+    const humanInit = initialControl === 'human';
     return '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
         + '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        + '<title>Компьютер ' + esc(name) + ' — WORK</title>'
+        + '<title>Монитор ' + esc(name) + ' — WORK</title>'
         + '<style>html,body{margin:0;height:100%;background:#111;color:#eee;font-family:system-ui,sans-serif}'
         + '#bar{display:flex;gap:8px;align-items:center;padding:8px 12px;background:#1c1c1c;position:sticky;top:0;z-index:2}'
         + '#bar button{padding:6px 12px;border:1px solid #555;background:#2a2a2a;color:#eee;border-radius:6px;cursor:pointer}'
         + '#bar button:disabled{opacity:.4;cursor:default}#st{opacity:.8;font-size:13px}#screen{height:calc(100% - 49px)}#screen canvas{cursor:crosshair}</style></head><body>'
-        + '<div id="bar"><b>Компьютер ' + esc(name) + '</b><span id="st">подключение…</span>'
-        + '<button id="take">Взять управление</button><button id="give" disabled>Вернуть агенту</button>'
+        + '<div id="bar"><b>Компьютер «' + esc(name) + '»</b><span id="st">подключение…</span>'
+        + '<button id="take"' + (humanInit ? ' disabled' : '') + '>Взять управление</button><button id="give"' + (humanInit ? '' : ' disabled') + '>Вернуть агенту</button>'
         + '<button id="shot">Скриншот</button></div><div id="screen"></div>'
         + '<script type="module">'
         + 'import RFB from ' + JSON.stringify('/~/lib/novnc/core/rfb.js') + ';'
         + 'const NAME=' + JSON.stringify(name) + ', Q=' + JSON.stringify(q) + ';'
         + 'const st=document.getElementById("st"), take=document.getElementById("take"), give=document.getElementById("give");'
+        + 'let human=' + JSON.stringify(humanInit) + ';'
         + 'const proto=location.protocol==="https:"?"wss:":"ws:";'
         + 'const rfb=new RFB(document.getElementById("screen"), proto+"//"+location.host+"/~computer/"+encodeURIComponent(NAME)+"/vnc"+Q, { wsProtocols:["binary"] });'
-        + 'rfb.viewOnly=true; rfb.scaleViewport=true;'
-        + 'rfb.addEventListener("connect",()=>{st.textContent="наблюдение (только просмотр)";});'
+        + 'rfb.viewOnly=!human; rfb.scaleViewport=true;'
+        + 'rfb.addEventListener("connect",()=>{st.textContent=human?"вы управляете — агент ждёт":"наблюдение (только просмотр)";});'
         + 'rfb.addEventListener("disconnect",e=>{st.textContent="отключено"+(e&&e.detail&&e.detail.clean?"":" (проверьте компьютер)");take.disabled=true;give.disabled=true;});'
         + 'async function takeover(to){'
         + ' const r=await fetch("/~computer/"+encodeURIComponent(NAME)+"/takeover"+Q,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({take:to})});'
         + ' if(!r.ok){st.textContent="ошибка: "+await r.text();return false;}'
-        + ' const human=(await r.json()).control==="human";'
+        + ' human=(await r.json()).control==="human";'
         + ' rfb.viewOnly=!human; take.disabled=human; give.disabled=!human;'
-        + ' st.textContent=human?"вы управляете — агент ждёт":"наблюдение (только просмотр)"; return true;}'
+        + ' st.textContent=human?"вы управляете — агент ждёт":"наблюдение (только просмотр)";'
+        + ' try{window.parent?.postMessage({type:"work:computer-control",name:NAME,control:human?"human":"agent"},"*");}catch{} return true;}'
         + 'take.onclick=()=>takeover("human"); give.onclick=()=>takeover("agent");'
+        + 'window.addEventListener("message",e=>{if(e?.data?.type==="work:takeover"&&(e.data.take==="human"||e.data.take==="agent"))takeover(e.data.take);});'
         + 'document.getElementById("shot").onclick=()=>window.open("/~computer/"+encodeURIComponent(NAME)+"/shot.png"+Q,"_blank");'
         + '</script></body></html>';
 }

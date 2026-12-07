@@ -207,15 +207,19 @@ describe('архитектура form|view: единый class.js, дерево 
             const gigaSysIds = ((await giga.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(gigaSysIds.includes('ai'), 'у облачного $provider есть вкладка ai');
 
-            // $mcp (2GIS) vs обычный $module (1C, DuckDuckGo)
+            // $mcp (2GIS, 1C) vs обычный $module (DuckDuckGo)
             const mod2gis = await WORK.get_item('/MODULES/Коннекторы/2GIS');
             assert.equal(mod2gis.type, '$mcp');
             const gisSysIds = ((await mod2gis.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(gisSysIds.includes('mcp'), 'у $mcp есть вкладка mcp (MCP и инструменты)');
             const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
+            assert.equal(mod1c.type, '$mcp');
             const c1SysIds = ((await mod1c.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
-            assert.ok(!c1SysIds.includes('mcp'), 'у обычного $module (1C) нет чужой вкладки mcp');
+            assert.ok(c1SysIds.includes('mcp'), 'у $mcp (1C) есть вкладка mcp (настройка URL/Логин/Пароль и инструменты)');
             assert.equal((await mod1c.info({ deep: 0 })).moduleStatus, 'gray', 'ненастроенный 1C имеет статус gray');
+            const modDdg = await WORK.get_item('/MODULES/Поиск/DuckDuckGo');
+            const ddgSysIds = ((await modDdg.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
+            assert.ok(!ddgSysIds.includes('mcp'), 'у обычного $module (DuckDuckGo) нет чужой вкладки mcp');
 
             // 4-цветный статус: green -> red (ошибка коннекта) -> yellow (выключен вручную)
             const { evaluateModuleStatusSync, reportModuleConnect, clearModuleConnectState } = await import('../sources/server/class/module-status.js');

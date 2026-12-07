@@ -4,7 +4,7 @@ import { $item } from '../core.js';
 import * as mime from "mime-types";
 import { DOMParser } from 'linkedom';
 import { assertZipSafe } from './zip-guard.js';
-import { extractOfficeOrPdfText, spreadsheetToText } from '../modules/office/index.js';
+import { extractOfficeOrPdfTextAsync, spreadsheetToText } from '../modules/office/index.js';
 import { FS } from './index.js';
 import { $folder } from './folder.js';
 import { MERGE } from "../host/babel-merge.js";
@@ -14,6 +14,7 @@ import { markUpload } from './upload-mark.js';
 import { assertNotMemory } from './memory-mark.js';
 
 const SHEET_EXTS = new Set(['xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'csv', 'tsv']);
+const NO_RAW_UTF8_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'ppt', 'pptx', 'zip', '7z', 'rar', 'png', 'jpg', 'jpeg', 'gif', 'webp']);
 
 function sniffKind(buf, ext) {
     const e = String(ext || '').toLowerCase();
@@ -60,6 +61,7 @@ function markupText(buf, kind) {
 }
 
 async function extractText(buf, ext, _path) {
+    const e = String(ext || '').toLowerCase();
     const kind = sniffKind(buf, ext);
     // zip-архивы (docx/xlsx/pptx/odt) — проверить до любого распаковщика (F16)
     if (kind === 'zip')
@@ -68,7 +70,7 @@ async function extractText(buf, ext, _path) {
         return markupText(buf, kind);
     let lastErr;
     try {
-        const text = extractOfficeOrPdfText(buf, ext);
+        const text = await extractOfficeOrPdfTextAsync(buf, ext);
         if (text) return text;
     } catch (e) {
         lastErr = e;
@@ -76,15 +78,15 @@ async function extractText(buf, ext, _path) {
     const head = buf.subarray(0, 400).toString('utf8');
     if (kind === 'html' || /<!DOCTYPE\s+html|<html[\s>]/i.test(head))
         return htmlToText(buf.toString('utf8'));
-    if (kind === 'zip' || kind === 'ole' || SHEET_EXTS.has(String(ext || '').toLowerCase())) {
+    if (kind === 'zip' || SHEET_EXTS.has(e)) {
         try {
             const text = spreadsheetToText(buf, ext);
             if (text) return text;
-        } catch (e) {
-            lastErr = e;
+        } catch (err) {
+            lastErr = err;
         }
     }
-    if (looksUtf8(buf))
+    if (!NO_RAW_UTF8_EXTS.has(e) && kind !== 'ole' && kind !== 'zip' && looksUtf8(buf))
         return buf.toString('utf8');
     throw lastErr || new Error('не удалось извлечь текст');
 }

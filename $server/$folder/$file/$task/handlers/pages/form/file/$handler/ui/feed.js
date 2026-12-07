@@ -404,8 +404,8 @@ ODA({ is: 'microchat-tool',
             <div class="q">Перенести задачу в «{{moveInfo.targetLabel}}» и продолжить?</div>
             <div class="why" ~if="moveInfo.reason">{{moveInfo.targetPath}} — {{moveInfo.reason}}</div>
             <div class="btns">
-                <oda-button hide-icon accent-invert label="Перенести и продолжить" @tap="approve(true)"></oda-button>
-                <oda-button hide-icon class="ghost danger" label="Отмена" @tap="approve(false)"></oda-button>
+                <oda-button hide-icon accent-invert label="Перенести и продолжить" :disabled="replyBusy" @tap="approve(true)"></oda-button>
+                <oda-button hide-icon class="ghost danger" label="Отмена" :disabled="replyBusy" @tap="approve(false)"></oda-button>
             </div>
         </div>
 
@@ -413,12 +413,12 @@ ODA({ is: 'microchat-tool',
             <div class="q">Разрешить «{{meta.label}}»{{target ? ': ' + target : ''}}?</div>
             <div class="why" ~if="data?.reason">{{data.reason}}</div>
             <label class="always-chk" ~if="!data?.noAlways">
-                <input type="checkbox" :checked="rememberInTask" @change="rememberInTask = $event.target.checked">
+                <input type="checkbox" :checked="rememberInTask" :disabled="replyBusy" @change="rememberInTask = $event.target.checked">
                 <span>Больше не спрашивать в этой задаче{{alwaysScopeText ? ' (' + alwaysScopeText + ')' : ''}}</span>
             </label>
             <div class="btns">
-                <oda-button hide-icon accent-invert label="Разрешить" @tap="approve(true, rememberInTask)"></oda-button>
-                <oda-button hide-icon class="ghost danger" label="Отклонить" @tap="approve(false, false)"></oda-button>
+                <oda-button hide-icon accent-invert label="Разрешить" :disabled="replyBusy" @tap="approve(true, rememberInTask)"></oda-button>
+                <oda-button hide-icon class="ghost danger" label="Отклонить" :disabled="replyBusy" @tap="approve(false, false)"></oda-button>
                 <oda-button hide-icon class="ghost help-btn" label="?" :disabled="explainLoading" title="Кратко объяснить действие и последствия с помощью ИИ" @tap="toggleExplain()"></oda-button>
             </div>
             <div class="explain-box" ~if="explainLoading">Анализирую действие…</div>
@@ -466,6 +466,19 @@ ODA({ is: 'microchat-tool',
             <div class="btns">
                 <oda-button hide-icon accent-invert :label="pageOpen ? 'Скрыть предпросмотр' : 'Показать предпросмотр'" @tap="pageOpen = !pageOpen"></oda-button>
                 <oda-button hide-icon class="ghost" label="Открыть в новой вкладке" @tap="openExternal"></oda-button>
+            </div>
+        </div>
+
+        <div class="ask" ~if="isHandoff">
+            <div class="q">{{handoffTitle}}</div>
+            <div class="why" ~if="data?.args?.reason">{{data.args.reason}}</div>
+            <div class="btns" ~if="isComputerHandoff">
+                <oda-button hide-icon accent-invert label="Взять управление в Мониторе" @tap="takeMonitorControl()"></oda-button>
+                <oda-button hide-icon class="ghost" label="Открыть в отдельном окне" @tap="openComputer()"></oda-button>
+            </div>
+            <textarea placeholder="Комментарий агенту (необязательно, например: «вход выполнен» или «капча пройдена»)…" ::value="comment" @keydown="onHandoffKey"></textarea>
+            <div class="btns">
+                <oda-button hide-icon :accent-invert="!isComputerHandoff" label="Готово, продолжить" :disabled="replyBusy" @tap="finishHandoff()"></oda-button>
             </div>
         </div>
 
@@ -543,6 +556,13 @@ ODA({ is: 'microchat-tool',
         return { targetPath, targetLabel, reason };
     },
     get isQuestion() { return this.data?.status === 'waiting' && this.data?.name === 'ask_user'; },
+    get isHandoff() { return this.data?.status === 'waiting' && (this.data?.name === 'computer_handoff' || this.data?.name === 'chrome_handoff'); },
+    get isComputerHandoff() { return this.data?.name === 'computer_handoff'; },
+    get handoffTitle() {
+        return this.isComputerHandoff
+            ? 'Компьютер (песочница) ждёт вашего управления'
+            : 'Браузер Chrome ждёт вашего действия';
+    },
     get isConnect() { return this.data?.status === 'waiting' && this.data?.name === 'connect_service' && !!this.data?.connect; },
     get isPage() { return !!this.data?.page?.url; },
     // предпросмотр раскрыт сразу: entry.page появляется только после подтверждения человека
@@ -586,7 +606,7 @@ ODA({ is: 'microchat-tool',
         win?.close();
         this.connectMsg = res?.ok ? 'Подключено.' : (res?.error || 'Не удалось подключить');
     },
-    get attention() { return this.isApproval || this.isQuestion; },
+    get attention() { return this.isApproval || this.isQuestion || this.isHandoff; },
     get options() { return Array.isArray(this.data?.args?.options) ? this.data.args.options.map(String) : []; },
     get multiple() { return !!this.data?.args?.multiple; },
     get fields() { return Array.isArray(this.data?.args?.fields) ? this.data.args.fields : []; },
@@ -693,6 +713,7 @@ ODA({ is: 'microchat-tool',
     explainError: '',
     explainLocal: '',
     rememberInTask: false,
+    replyBusy: false,
     get explainText() {
         return this.explainLocal || this.data?.explanation || '';
     },
@@ -728,8 +749,42 @@ ODA({ is: 'microchat-tool',
             this.explainLoading = false;
         }
     },
-    approve(accept, always) {
-        findShell(this)?.reply(this.data.id, { accept, always: !!always, content: String(this.comment || '').trim() || undefined });
+    async takeMonitorControl() {
+        await findShell(this)?.openMonitor?.(true);
+    },
+    onHandoffKey(e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            this.finishHandoff();
+        }
+    },
+    async finishHandoff() {
+        if (this.replyBusy)
+            return;
+        this.replyBusy = true;
+        try {
+            const shell = findShell(this);
+            if (!shell)
+                return;
+            if (this.isComputerHandoff)
+                await shell.setComputerControl?.('agent');
+            const text = String(this.comment || '').trim() || 'Готово, управление возвращено — продолжай.';
+            await shell.reply(this.data.id, { content: text });
+        }
+        finally {
+            this.replyBusy = false;
+        }
+    },
+    async approve(accept, always) {
+        if (this.replyBusy)
+            return;
+        this.replyBusy = true;
+        try {
+            await findShell(this)?.reply(this.data.id, { accept, always: !!always, content: String(this.comment || '').trim() || undefined });
+        }
+        finally {
+            this.replyBusy = false;
+        }
     },
 });
 

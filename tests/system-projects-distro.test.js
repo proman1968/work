@@ -227,12 +227,14 @@ test('5. Предустановленный набор российских Се
     const { listMcpCatalog } = await import('../sources/modules/agent/extensions.js');
     const catalog = await listMcpCatalog();
     const connectorIds = catalog.connectors.map(c => c.id);
+    const mcpIds = catalog.mcpServers.map(c => c.id);
 
     // ArgoCD удалён, а российские сервисы предустановлены
     assert.ok(!connectorIds.includes('ArgoCD'), 'ArgoCD должен быть убран из /MODULES');
-    for (const expectedId of ['Данные/CBR', 'Данные/DaData', 'Данные/RuCalendar', 'Коннекторы/1C', 'Коннекторы/Bitrix24', 'Коннекторы/YandexDisk', 'Коннекторы/Telegram', 'Поиск/Yandex', 'Поиск/SearXNG', 'Поиск/DuckDuckGo', 'Данные/Weather']) {
+    for (const expectedId of ['Данные/CBR', 'Данные/DaData', 'Данные/RuCalendar', 'Коннекторы/Bitrix24', 'Коннекторы/YandexDisk', 'Коннекторы/Telegram', 'Поиск/Yandex', 'Поиск/SearXNG', 'Поиск/DuckDuckGo', 'Данные/Weather']) {
         assert.ok(connectorIds.includes(expectedId), `Модуль-сервис ${expectedId} должен присутствовать в /MODULES`);
     }
+    assert.ok(mcpIds.includes('Коннекторы/1C'), 'MCP-коннектор Коннекторы/1C должен присутствовать в /MODULES');
 
     // Пресеты MCP включают российские шаблоны
     const presetIds = catalog.presets.map(p => p.id);

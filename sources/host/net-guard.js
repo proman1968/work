@@ -10,11 +10,30 @@
  * `sensitiveHeaders` — заголовки подключения), а изменяющий запрос (POST/PUT/PATCH/DELETE) после
  * 301/302/303 превращается в GET без тела; 307/308 с телом на другой origin отклоняются.
  */
+import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
 import * as dns from 'node:dns';
 import * as net from 'node:net';
+import * as path from 'node:path';
+import * as tls from 'node:tls';
 import * as zlib from 'node:zlib';
+
+let _extraCaBundle = undefined;
+function getHttpsCaBundle() {
+    if (_extraCaBundle !== undefined)
+        return _extraCaBundle;
+    try {
+        const pemPath = path.resolve(import.meta.dirname, '../../#system/certs/russian_trusted_root_ca.pem');
+        if (fs.existsSync(pemPath)) {
+            _extraCaBundle = [...tls.rootCertificates, fs.readFileSync(pemPath, 'utf-8')];
+            return _extraCaBundle;
+        }
+    }
+    catch { /* ignore */ }
+    _extraCaBundle = null;
+    return null;
+}
 
 const DEFAULTS = { maxBytes: 20 * 1024 * 1024, timeoutMs: 20_000, maxRedirects: 3 };
 
@@ -142,11 +161,13 @@ export async function guardedRequest(raw, opts = {}) {
                 error ? reject(error) : resolve(value);
             };
             const lib = url.protocol === 'https:' ? https : http;
+            const ca = url.protocol === 'https:' ? getHttpsCaBundle() : null;
             const req = lib.request(url, {
                 method,
                 timeout: timeoutMs,
                 headers: reqHeaders,
                 agent: false,
+                ...(ca ? { ca } : {}),
                 // закреплённые адреса: повторное разрешение имени в частный IP невозможно; соединяться можно
                 // только с уже проверенными публичными адресами (все — для автоподбора IPv4/IPv6 при недоступном семействе)
                 lookup: (_h, o, cb) => o?.all ? cb(null, addresses) : cb(null, address, family),

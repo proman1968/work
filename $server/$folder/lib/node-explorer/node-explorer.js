@@ -6,15 +6,12 @@ export default {
                 justify-content: flex-start;
                 @apply --horizontal;
                 flex-wrap: wrap;
-                overflow: hidden;
-
             }            
             item-node:not(:first-child){
                 max-width: 200px;
             }
             div {
                 opacity: .9;
-                overflow: hidden;
             }
             div:hover {
                 opacity: 1;

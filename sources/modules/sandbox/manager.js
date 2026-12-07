@@ -1047,6 +1047,25 @@ export async function ensureChromium(docker, id, { timeoutSec = 60, signal } = {
             if (!/Chromium не отвечает|не отвечает на :9222/i.test(String(e?.message || e)))
                 throw e;
         }
+        // Подгружаем корневой сертификат Минцифры РФ в NSS DB песочницы (для старых образов без пересборки)
+        try {
+            const caFile = path.resolve(import.meta.dirname, '../../../#system/certs/russian_trusted_root_ca.pem');
+            if (fs.existsSync(caFile)) {
+                const pem = fs.readFileSync(caFile);
+                const tar = buildSingleFileTar('russian_trusted_root_ca.crt', pem, { uid: 1000, gid: 1000 });
+                await docker.getContainer(id).putArchive(tar, { path: '/tmp' }).catch(() => {});
+                await execRaw(docker, id, {
+                    cmd: ['sh', '-c',
+                        'command -v certutil >/dev/null 2>&1 || exit 0; '
+                        + 'mkdir -p /home/agent/.pki/nssdb && '
+                        + '(certutil -L -d sql:/home/agent/.pki/nssdb -n RussianTrustedRootCA >/dev/null 2>&1 || '
+                        + '((test -f /home/agent/.pki/nssdb/cert9.db || certutil -N --empty-password -d sql:/home/agent/.pki/nssdb) && '
+                        + 'certutil -d sql:/home/agent/.pki/nssdb -A -t "C,," -n RussianTrustedRootCA -i /tmp/russian_trusted_root_ca.crt))'
+                    ],
+                    workdir: '/tmp', timeoutSec: 10, maxBytes: 500, signal,
+                }).catch(() => {});
+            }
+        } catch { /* не блокируем запуск Chromium */ }
         // Профиль живёт в томе: после гибели контейнера остаётся Singleton-лок —
         // тома персональные (на компьютер), чужого живого Chromium там быть не может, чистим.
         // Если /workspace недоступна для записи (том от другого образа) — пробуем /home/agent.

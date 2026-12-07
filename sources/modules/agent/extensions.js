@@ -27,13 +27,18 @@ const MODULE_META = '$module';
 export const MCP_PRESETS = [
     {
         id: '1c-mcp',
-        label: '1С:Предприятие MCP (OData / HTTP)',
-        description: 'Подключение внешнего или корпоративного MCP-шлюза 1С:Предприятие 8.3 (Бухгалтерия, УНФ, УТ, ERP)',
+        label: '1С:Предприятие MCP (OData)',
+        description: 'Подключение облачной или локальной базы 1С:Предприятие 8.3 (Бухгалтерия 3.0, УТ 11, УНФ, ERP) через OData-MCP по URL, логину и паролю',
         icon: 'carbon:data-share',
-        transport: 'http',
+        transport: 'stdio',
         mcp: {
-            url: 'http://localhost:8090/mcp/1c',
-            headers: { Authorization: 'secret:onec_mcp_token' },
+            command: 'node',
+            args: ['sources/modules/mcp-1c/server.js'],
+            env: {
+                ONEC_URL: 'secret?:1c.json#url',
+                ONEC_LOGIN: 'secret?:1c.json#login',
+                ONEC_PASSWORD: 'secret?:1c.json#password',
+            },
         },
     },
     {

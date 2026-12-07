@@ -429,7 +429,7 @@ ODA({is: 'app-tabs',
             .tab-action-btn {
                 margin: 4px;
                 flex-shrink: 0;
-                overflow: hidden;
+                overflow: visible;
                 text-overflow: ellipsis;
             }
         </style>

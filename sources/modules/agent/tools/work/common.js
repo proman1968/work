@@ -360,12 +360,21 @@ export function numbered(text, offset = 1, limit = READ_LINES) {
     return body + (rest > 0 ? '\n… ещё ' + rest + ' строк (offset=' + (from + slice.length) + ')' : '');
 }
 
+const BINARY_NO_UTF8_FALLBACK = new Set([
+    'pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'ppt', 'pptx', 'odt', 'odp',
+    'zip', '7z', 'rar', 'gz', 'tar', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico',
+    'mp3', 'wav', 'ogg', 'mp4', 'webm', 'avi', 'exe', 'dll', 'so', 'bin', 'gguf', 'onnx',
+]);
+
 export async function loadText(file, ctx) {
     try {
         return await callAs(file, 'read_text', {}, ctx);
     }
     catch (e) {
         if (isAccessDenied(e))
+            throw e;
+        const ext = String(file?.ext || '').toLowerCase();
+        if (BINARY_NO_UTF8_FALLBACK.has(ext))
             throw e;
         return callAs(file, 'load', { encoding: 'utf-8' }, ctx);
     }

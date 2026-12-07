@@ -96,7 +96,7 @@ export const computerTools = [
             const res = await host.wait({
                 kind: 'question', item: turn.id, call: entry.id,
                 question: 'Компьютер «' + pc.name + '» ждёт вас: ' + (args?.reason || 'нужно вмешательство')
-                    + ' (кнопка «Компьютер» — посмотреть экран и взять управление)',
+                    + ' (переключитесь во вкладку «Монитор» или нажмите «Взять управление» в карточке ниже)',
             }) || {};
             entry.status = 'running';
             const answer = String(res.content ?? res.answer ?? '').trim();

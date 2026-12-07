@@ -164,6 +164,59 @@ export function remapModelPath(modelPath) {
     return raw;
 }
 
+const HALOGEN_CTX_CACHE = new Map();
+const HALOGEN_CTX_TTL_MS = 30000;
+
+/** Быстрая синхронизация реального лимита контекста запущенного Halogen/локального сервера из /health и /v1/models. */
+async function probeHalogenContextLimit(baseUrlStr, modelId) {
+    let origin = '';
+    try {
+        origin = new URL(baseUrlStr).origin;
+    }
+    catch {
+        return 0;
+    }
+    const key = origin + '::' + String(modelId || '');
+    const cached = HALOGEN_CTX_CACHE.get(key);
+    if (cached && Date.now() - cached.at < HALOGEN_CTX_TTL_MS)
+        return cached.limit;
+    const fetchJson = async (u) => {
+        const res = await fetch(u, { signal: AbortSignal.timeout(600) });
+        if (!res.ok)
+            return null;
+        return res.json();
+    };
+    let limit = 0;
+    try {
+        const [health, models] = await Promise.all([
+            fetchJson(origin + '/health').catch(() => null),
+            fetchJson(origin + '/v1/models').catch(() => null),
+        ]);
+        const list = Array.isArray(models?.data) ? models.data : (Array.isArray(models?.models) ? models.models : []);
+        const match = list.find(m => String(m?.id || m?.name || '') === String(modelId || '')) || list[0];
+        const candidates = [
+            match?.context_length,
+            match?.max_model_len,
+            match?.n_ctx,
+            match?.meta?.n_ctx_train,
+            health?.context_length,
+            health?.max_context,
+            health?.n_ctx,
+            health?.context,
+        ];
+        for (const c of candidates) {
+            const n = Number(c);
+            if (Number.isFinite(n) && n >= 2048) {
+                limit = Math.trunc(n);
+                break;
+            }
+        }
+    }
+    catch { /* ignore */ }
+    HALOGEN_CTX_CACHE.set(key, { limit, at: Date.now() });
+    return limit;
+}
+
 /** Модель WORK → адаптер llm для цикла.
  * @param {string} modelPath
  * @returns {Promise<LLM>}
@@ -188,17 +241,25 @@ export async function llmFor(modelPath) {
     const proto = String(item.protocol || item.DATA?.protocol || '');
     const isLocalOrHalogen = proto === 'halogen' || proto === 'local'
         || caps.includes('fork') || baseUrlStr.includes(':8731');
+    let contextTokens = Number(item.maxTokens) || 32000;
+    if (isLocalOrHalogen && /^https?:\/\//i.test(baseUrlStr)) {
+        const liveLimit = await probeHalogenContextLimit(baseUrlStr, item.model || item.DATA?.model).catch(() => 0);
+        if (liveLimit > 0 && liveLimit < contextTokens)
+            contextTokens = liveLimit;
+    }
     return {
         name: path,
         item,
         efforts,
-        contextTokens: Number(item.maxTokens) || 32000,
+        maxOutput,
+        contextTokens,
         vision: caps.includes('vision'),
         fork: caps.includes('fork') || item.protocol === 'halogen',
         // 9.2: тарифы модели ($ за миллион токенов) — карточка модели pricing: { input, output }
         pricing: item.pricing && typeof item.pricing === 'object' ? item.pricing : null,
-        stream({ messages, tools, signal, effort, halogenKeep, halogenFrom, continueFinalMessage }) {
-            /** @type {{ messages: any, temperature?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean }} */
+        stream({ messages, tools, signal, effort, maxOutput: reqMaxOutput, maxThinkingTokens, halogenKeep, halogenFrom, continueFinalMessage }) {
+            const effectiveMaxOut = Number(reqMaxOutput) > 0 ? Number(reqMaxOutput) : maxOutput;
+            /** @type {{ messages: any, temperature?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, maxThinkingTokens?: number, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean }} */
             const req = {
                 messages,
                 temperature: isLocalOrHalogen ? 0.6 : 0.3,
@@ -206,10 +267,18 @@ export async function llmFor(modelPath) {
             };
             if (tools?.length)
                 req.tools = tools;
-            if (maxOutput)
-                req.maxOutput = maxOutput;
-            if (effort && caps.includes('effort'))
+            if (effectiveMaxOut)
+                req.maxOutput = effectiveMaxOut;
+            if (effort && caps.includes('effort')) {
                 req.effort = efforts.length ? pickAllowedEffort(effort, efforts) : effort;
+                // Защита от сгорания всего maxOutput на рассуждения: ограничиваем thinking ≤ 60% бюджета вывода
+                if (req.effort !== 'off' && req.effort !== 'none' && isLocalOrHalogen && effectiveMaxOut && effectiveMaxOut >= 1024) {
+                    const thinkCap = Number(maxThinkingTokens) > 0
+                        ? Math.trunc(Number(maxThinkingTokens))
+                        : Math.max(512, Math.floor(effectiveMaxOut * 0.6));
+                    req.maxThinkingTokens = Math.min(thinkCap, Math.max(512, effectiveMaxOut - 512));
+                }
+            }
             if (halogenKeep)
                 req.halogenKeep = halogenKeep;
             if (halogenFrom)

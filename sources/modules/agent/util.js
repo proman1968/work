@@ -70,14 +70,24 @@ export function clip(text, max = 20000) {
     return s.slice(0, head) + '\n\n[… обрезано ' + (s.length - max) + ' символов …]\n\n' + s.slice(-tail);
 }
 
-/** Грубая оценка токенов (кириллица ~3 символа/токен, латиница ~4). */
-/** Оценка токенов текста/структуры (4 символа ≈ токен).
+/** Грубая оценка токенов (ASCII ~3.2 символа/токен, кириллица/Unicode ~2.0 символа/токен). */
+/** Оценка токенов текста/структуры.
  * @param {any} value
  * @returns {number}
  */
 export function estimateTokens(value) {
     const s = typeof value === 'string' ? value : JSON.stringify(value ?? '');
-    return Math.ceil(s.length / 3.2);
+    if (!s)
+        return 0;
+    let nonAscii = 0;
+    for (let i = 0; i < s.length; i++) {
+        if (s.charCodeAt(i) > 127)
+            nonAscii++;
+    }
+    if (!nonAscii)
+        return Math.ceil(s.length / 3.2);
+    const ascii = s.length - nonAscii;
+    return Math.ceil(ascii / 3.2 + nonAscii / 2.0);
 }
 
 /** Результат инструмента → текст для модели. Богатый результат { text, images } → text (картинки кладутся рядом, см. loop.js). */

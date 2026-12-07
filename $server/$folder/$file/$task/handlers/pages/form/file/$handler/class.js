@@ -209,13 +209,14 @@ export default {
           this._runPollTimer = null;
           return;
         }
-        const active = this.status === 'running' || this.starting || Boolean(this.optimistic);
+        const active = this.status === 'running' || this.status === 'waiting' || this.starting || Boolean(this.optimistic);
         if (!active) {
           clearInterval(this._runPollTimer);
           this._runPollTimer = null;
           return;
         }
-        if (Date.now() - (this._lastWsEvent || 0) >= 1200)
+        const staleGap = this.status === 'waiting' ? 3500 : 1200;
+        if (Date.now() - (this._lastWsEvent || 0) >= staleGap)
           this._reload();
       }, 1400);
     },
@@ -501,6 +502,8 @@ export default {
     },
     /** Статус компьютера: running|stopped|missing. */
     computerState: 'missing',
+    /** Кто управляет экраном компьютера: agent|human. */
+    computerControl: 'agent',
     /** Статус компьютера уже получен (до первого ответа монитор пишет «проверяю…», а не «удалён»). */
     computerChecked: false,
     get computerName() {
@@ -525,13 +528,41 @@ export default {
         });
         const data = await r.json().catch(() => ({}));
         const state = data.state || 'missing';
+        const control = data.control === 'human' ? 'human' : 'agent';
         const prevState = this.computerState;
         if (state !== this.computerState) this.computerState = state;
+        if (control !== this.computerControl) this.computerControl = control;
         if (state === 'running' && prevState !== 'running') this._openMonitorOnce();
       } catch {
         if (this.computerState !== 'missing') this.computerState = 'missing';
       }
       this.computerChecked = true;
+    },
+    async setComputerControl(take = 'human') {
+      const want = take === 'agent' ? 'agent' : 'human';
+      try {
+        const r = await fetch('/~computer/' + encodeURIComponent(this.computerName) + '/takeover' + this.computerQuery, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ take: want }),
+        });
+        if (r.ok) {
+          const data = await r.json().catch(() => ({}));
+          this.computerControl = data.control === 'human' ? 'human' : 'agent';
+        }
+      } catch { /* ignore */ }
+      try {
+        const mon = this.shadowRoot?.querySelector('microchat-dock')?.shadowRoot?.querySelector('microchat-monitor');
+        const frame = mon?.shadowRoot?.querySelector('iframe');
+        frame?.contentWindow?.postMessage?.({ type: 'work:takeover', take: want }, '*');
+      } catch { /* ignore */ }
+    },
+    async openMonitor(takeHuman = false) {
+      this.dockOpen = true;
+      this.dockTab = 'monitor';
+      if (takeHuman)
+        await this.setComputerControl('human');
     },
     _openMonitorOnce() {
       const taskKey = this.$item?.path || this.$item?.id || '_';
@@ -790,17 +821,32 @@ export default {
     },
     /** Ответ на вызов: подтверждение ({accept, always, content}) или ответ на вопрос ({content, values}). */
     async reply(callId, payload = {}) {
-      const res = await this.$item?.fetch('approve', {}, JSON.stringify({
-        call: callId,
-        ...payload
-      }));
-      if (res && res.ok === false) this.toast(res.error || 'Не удалось отправить ответ');else if (res?.moved) await this._handleTaskMoved(res.moved);else if (this.$item?.path && navigator.serviceWorker?.controller) {
-        try {
-          navigator.serviceWorker.controller.postMessage({
-            type: 'work:task-visible',
-            path: this.$item.path
-          });
-        } catch {/* ignore */}
+      let res = null;
+      try {
+        res = await this.$item?.fetch('approve', {}, JSON.stringify({
+          call: callId,
+          ...payload
+        }));
+      } catch (e) {
+        this.toast(String(e?.message || e || 'Не удалось отправить ответ'));
+        await this._reload();
+        return;
+      }
+      if (res && res.ok === false) {
+        this.toast(res.error || 'Не удалось отправить ответ');
+        await this._reload();
+      } else if (res?.moved) {
+        await this._handleTaskMoved(res.moved);
+      } else {
+        if (this.$item?.path && navigator.serviceWorker?.controller) {
+          try {
+            navigator.serviceWorker.controller.postMessage({
+              type: 'work:task-visible',
+              path: this.$item.path
+            });
+          } catch {/* ignore */}
+        }
+        await this._reload();
       }
     },
     async _handleTaskMoved(moved) {

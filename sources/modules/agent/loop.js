@@ -54,8 +54,33 @@ export const KEEP_FULL_TURNS = 6;
 export const STREAM_RETRIES = 2;
 export const EMPTY_RETRIES = 2;
 export const COMPACT_AT = 0.72;
+export const IMAGE_TOKENS_EST = 1200;
 /** usage ответа считается достоверным, если не меньше этой доли от system + схем инструментов (они есть в каждом запросе). */
 export const USAGE_TRUST_MIN = 0.7;
+
+const CONTEXT_OVERFLOW_RE = /context_length_exceeded|model_context_window_exceeded|prompt exceeds.*context|context.*exceeded|maximum context length|too many tokens|prompt is too long|exceeds\s+(?:the\s+)?\d{4,7}[-\s]?token/i;
+
+/** Определить ошибку переполнения контекстного окна провайдером и вытащить фактический лимит, если он указан. */
+export function parseContextOverflow(errOrText) {
+    const msg = String(errOrText?.message || errOrText || '');
+    if (!CONTEXT_OVERFLOW_RE.test(msg))
+        return null;
+    const m = msg.match(/exceeds\s+(?:the\s+)?(\d{4,7})[-\s]?token/i) || msg.match(/maximum context length is (\d{4,7})/i);
+    const limit = m ? Number(m[1]) : 0;
+    return { limit: Number.isFinite(limit) && limit >= 2048 ? limit : 0, message: msg };
+}
+
+/** Следующий более лёгкий уровень рассуждения для автоповтора при обрыве по maxOutput. */
+export function lowerEffortOf(effort, allowedEfforts) {
+    const norm = effort === false ? 'off' : String(effort || 'medium').toLowerCase();
+    const ladder = ['xhigh', 'high', 'medium', 'low', 'off'];
+    const idx = ladder.indexOf(norm);
+    const candidate = idx >= 0 && idx + 1 < ladder.length ? ladder[idx + 1] : 'off';
+    const picked = pickAllowedEffort(candidate, allowedEfforts);
+    if (picked === norm && norm !== 'off' && norm !== 'none')
+        return pickAllowedEffort('off', allowedEfforts);
+    return picked;
+}
 /** Заголовок служебного сообщения с изменчивой частью среды (время, режим…), см. splitSystem/toMessages. */
 export const VOLATILE_HEAD = '[Служебный контекст среды на этот ход — не реплика пользователя]\n';
 
@@ -217,6 +242,9 @@ async function runLoopCore(opts) {
         }
         await recoverInterrupted(items, host);
         let empty = 0;
+        let overflowRetries = 0;
+        let lengthRetries = 0;
+        let effortOverride = null;
         let selfChecked = false; // 9.5: самопроверка — не чаще одного раза на задачу (без зацикливания)
         for (let turn = 0; ; turn++) {
             throwIfStopped(host.signal);
@@ -240,13 +268,16 @@ async function runLoopCore(opts) {
             const compactLlm = typeof opts.ctx?.env?.compactLlm === 'function'
                 ? await opts.ctx.env.compactLlm(llm.name).catch(() => llm)
                 : llm;
-            await maybeCompact({ llm: compactLlm, items, host, system, toolsTokens, hooks: opts.hooks, task: opts.ctx?.task, contextTokens: llm.contextTokens });
+            await maybeCompact({
+                llm: compactLlm, fallbackLlm: llm, items, host, system, toolsTokens,
+                hooks: opts.hooks, task: opts.ctx?.task, contextTokens: llm.contextTokens, vision: Boolean(llm.vision),
+            });
             const images = llm.vision ? await loadImages(items, opts.loadImage) : null;
             const messages = toMessages(system, items, images);
             if (empty)
                 messages.push({ role: 'user', content: EMPTY_NUDGE });
             const systemTokens = estimateTokens(systemText(system));
-            const measured = estimateContext({ items, system, toolsTokens });
+            const measured = estimateContext({ items, system, toolsTokens, images });
             if (!opts.depth) {
                 host.noteContext?.({
                     limit: Number(llm.contextTokens) || 0,
@@ -261,20 +292,51 @@ async function runLoopCore(opts) {
             items.push(it);
             await host.save();
             const rawEffort = opts.depth ? opts.effort : (host.effort || opts.effort);
-            const turnEffort = resolveTurnEffort(rawEffort, items, turn, llm.efforts);
+            const turnEffort = effortOverride ?? resolveTurnEffort(rawEffort, items, turn, llm.efforts);
+            effortOverride = null;
             const forkSupported = Boolean(llm.fork || llm.item?.protocol === 'halogen');
             const taskKey = forkSupported && opts.ctx?.task?.path
                 ? 'work-' + String(opts.ctx.task.path).replace(/[^a-zA-Z0-9_-]/g, '-').slice(-40)
                 : '';
             const halogenKeep = taskKey && !opts.depth ? taskKey : undefined;
             const halogenFrom = taskKey && (opts.depth > 0 || turn > 0) ? taskKey : undefined;
-            const calls = await streamTurn({
-                llm, host, it, messages,
-                schemas: schemas.length ? schemas : undefined,
-                effort: turnEffort,
-                halogenKeep,
-                halogenFrom,
-            });
+            let calls;
+            try {
+                calls = await streamTurn({
+                    llm, host, it, messages,
+                    schemas: schemas.length ? schemas : undefined,
+                    effort: turnEffort,
+                    halogenKeep,
+                    halogenFrom,
+                });
+            }
+            catch (streamErr) {
+                const ov = streamErr?.contextOverflow || parseContextOverflow(streamErr);
+                if (ov && overflowRetries < 2) {
+                    overflowRetries++;
+                    if (ov.limit > 0 && (!llm.contextTokens || ov.limit < llm.contextTokens))
+                        llm.contextTokens = ov.limit;
+                    const idxIt = items.indexOf(it);
+                    if (idxIt >= 0)
+                        items.splice(idxIt, 1);
+                    const compacted = await maybeCompact({
+                        llm: compactLlm, fallbackLlm: llm, items, host, system, force: true,
+                        toolsTokens, hooks: opts.hooks, task: opts.ctx?.task, contextTokens: llm.contextTokens, vision: Boolean(llm.vision),
+                    });
+                    if (compacted) {
+                        log.warn('runLoop: переполнение контекста (' + (ov.limit || llm.contextTokens) + ') — выполнено аварийное сжатие, повторяю ход #' + overflowRetries);
+                        await host.save();
+                        continue;
+                    }
+                    // Сжать не вышло — восстанавливаем запись об ошибке и падаем штатно
+                    it.error = true;
+                    it.content = 'Ошибка модели: ' + String(streamErr.message || streamErr);
+                    items.push(it);
+                    await host.save();
+                    throw Object.assign(new Error(String(streamErr.message || streamErr)), { reported: true });
+                }
+                throw streamErr;
+            }
             // 9.2: стоимость хода по тарифам модели (pricing) + учёт (agent_usage в .index/work.db)
             if (it.usage) {
                 const cost = costOf(it.usage, llm.pricing);
@@ -295,9 +357,33 @@ async function runLoopCore(opts) {
                     await host.save();
                     continue;
                 }
+                if (it.finish === 'context_length' && overflowRetries < 2) {
+                    overflowRetries++;
+                    items.splice(items.indexOf(it), 1);
+                    const compacted = await maybeCompact({
+                        llm: compactLlm, fallbackLlm: llm, items, host, system, force: true,
+                        toolsTokens, hooks: opts.hooks, task: opts.ctx?.task, contextTokens: llm.contextTokens, vision: Boolean(llm.vision),
+                    });
+                    if (compacted) {
+                        await host.save();
+                        continue;
+                    }
+                    items.push(it);
+                }
                 if (!it.content.trim()) {
+                    // пустой ход из-за сгорания maxOutput на рассуждения: 1 автоповтор со сниженным effort
+                    if (it.finish === 'length' && lengthRetries < 1) {
+                        const lower = lowerEffortOf(turnEffort, llm.efforts);
+                        if (lower && lower !== turnEffort) {
+                            lengthRetries++;
+                            effortOverride = lower;
+                            items.splice(items.indexOf(it), 1);
+                            await host.save();
+                            continue;
+                        }
+                    }
                     // пустой ход (только рассуждение / обрыв без ошибки) — сами делаем «дальше»
-                    if (it.finish !== 'length' && empty < EMPTY_RETRIES) {
+                    if (it.finish !== 'length' && it.finish !== 'context_length' && empty < EMPTY_RETRIES) {
                         empty++;
                         items.splice(items.indexOf(it), 1);
                         await host.save();
@@ -327,6 +413,8 @@ async function runLoopCore(opts) {
                 return { status: 'done', content: it.content };
             }
             empty = 0;
+            overflowRetries = 0;
+            lengthRetries = 0;
             it.tools = calls.map(c => ({ id: c.id || genId(), name: c.name, args: c.arguments || {}, status: 'pending' }));
             await host.save();
             await runCalls({ it, byName, host, llm, opts });
@@ -652,6 +740,11 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
                 throw new StopError();
             }
             const fresh = !it.content && !it.reasoning;
+            const ov = fresh ? parseContextOverflow(e) : null;
+            if (ov) {
+                it.durationMs = Date.now() - t0;
+                throw Object.assign(new Error(String(e.message || e)), { contextOverflow: ov });
+            }
             if (fresh && attempt < STREAM_RETRIES && !/401|403|virtual key|ключ/i.test(String(e.message))) {
                 await sleep(1500 * (attempt + 1), host.signal);
                 continue;
@@ -667,8 +760,10 @@ async function streamTurn({ llm, host, it, messages, schemas, effort, halogenKee
 
 /** Текст ошибки пустого ответа: что именно пришло от модели. */
 function emptyReason(it) {
+    if (it.finish === 'context_length')
+        return 'Контекст диалога превысил окно модели. Сократите историю или начните новую задачу.';
     if (it.finish === 'length')
-        return 'Ответ модели обрезан лимитом длины (maxOutput) до появления текста. Увеличьте maxOutput модели или напишите «дальше».';
+        return 'Ответ модели обрезан лимитом длины (maxOutput) до появления текста. Снизьте уровень рассуждений (effort) или увеличьте maxOutput модели.';
     const why = [
         it.reasoning ? 'было только рассуждение' : '',
         it.finish && it.finish !== 'stop' ? 'finish_reason: ' + it.finish : '',
@@ -931,7 +1026,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         const scopeKey = entry.approvalScope || entry.name;
         delete entry.approvalLabel;
         delete entry.alwaysLabel;
-        if (res.always && !entry.noAlways)
+        if (res.accept && res.always && !entry.noAlways)
             host.allowed?.add?.(scopeKey);
         if (!res.accept) {
             delete entry.approvalScope;
@@ -1014,7 +1109,7 @@ function hookPayload(tool, entry, ctx) {
 }
 
 /** Незакрытые вызовы (обрыв, рестарт) → interrupted: модель увидит честный результат. */
-function markInterrupted(items, status) {
+export function markInterrupted(items, status) {
     for (const it of items) {
         if (it.type !== 'assistant')
             continue;
@@ -1168,30 +1263,98 @@ function usageBaseline(items) {
     return null;
 }
 
+/** Подсчёт токенов для вложенных/экранных изображений в наборе элементов ленты (если модель с vision). */
+function countVisionImageTokens(items, { includeShots = true, images = undefined } = {}) {
+    if (images === null)
+        return 0;
+    let count = 0;
+    const seenAttachments = new Set();
+    for (const it of items || []) {
+        if (!it || it.compacted)
+            continue;
+        if (it.type === 'user') {
+            for (const a of it.attachments || []) {
+                const p = String(a?.path || '');
+                const ext = p.split('.').pop().toLowerCase();
+                if (!IMAGE_EXT[ext] || seenAttachments.has(p))
+                    continue;
+                if (images instanceof Map && !images.has(p))
+                    continue;
+                seenAttachments.add(p);
+                count++;
+            }
+        }
+    }
+    if (includeShots)
+        count += collectShots(items).length;
+    return count * IMAGE_TOKENS_EST;
+}
+
 /**
  * Размер следующего запроса в токенах. Есть usage последнего ответа — реальный prompt того запроса
  * (system + схемы инструментов + диалог) плюс оценка добавленного после него (ответ, результаты инструментов, реплики);
- * иначе — эвристика len/3.2 по сообщениям плюс схемы инструментов (toolsTokens).
- * Микросжатие старых результатов с тех пор могло уменьшить контекст — оценка с запасом, это безопасная сторона.
+ * иначе — эвристика по сообщениям плюс схемы инструментов (toolsTokens) и оценка картинок.
  * @returns {{tokens:number, source:'usage'|'estimate'}}
  */
-export function estimateContext({ items, system, toolsTokens = 0 }) {
+export function estimateContext({ items, system, toolsTokens = 0, images = undefined, vision = false }) {
     const base = usageBaseline(items);
-    // usage меньше того, что заведомо входит в каждый запрос (схемы инструментов + system), — данные шлюза недостоверны
-    // (нулевой/неполный usage): не верим ему, иначе сжатие не сработает и контекст переполнится
     const floor = toolsTokens + estimateTokens(systemText(system));
+    const visionEnabled = vision || images instanceof Map;
     if (base && base.prompt >= floor * USAGE_TRUST_MIN) {
         const added = items.slice(base.index).filter(i => !i.compacted);
-        return { tokens: base.prompt + estimateTokens(toMessages('', added)), source: 'usage' };
+        const imgAdded = visionEnabled ? countVisionImageTokens(added, { includeShots: false, images }) : 0;
+        return { tokens: base.prompt + estimateTokens(toMessages('', added)) + imgAdded, source: 'usage' };
     }
-    return { tokens: estimateTokens(toMessages(system, items)) + toolsTokens, source: 'estimate' };
+    const imgTotal = visionEnabled ? countVisionImageTokens(items, { includeShots: true, images }) : 0;
+    return { tokens: estimateTokens(toMessages(system, items)) + toolsTokens + imgTotal, source: 'estimate' };
 }
 
-/** Сжатие: контекст близок к пределу — старая часть ленты → сводка. toolsTokens — схемы инструментов для эвристики без usage. */
-export async function maybeCompact({ llm, items, host, system, force = false, toolsTokens = 0, hooks, task, contextTokens }) {
+/** Агрессивное детерминированное ужатие результатов старых вызовов, когда LLM-сводка невозможна или cut <= 0. */
+function emergencyShrink(items, aggressive = false) {
+    let changed = false;
+    const live = (items || []).filter(i => !i.compacted);
+    const keepShots = aggressive ? 0 : 1;
+    const beforeShots = collectShots(live, SHOTS_IN_CONTEXT).length;
+    stripOldShots(items, keepShots);
+    if (collectShots(live, SHOTS_IN_CONTEXT).length !== beforeShots)
+        changed = true;
+    const maxLen = aggressive ? 600 : OLD_RESULT_MAX;
+    const assistants = live.filter(i => i.type === 'assistant');
+    const lastAsst = assistants[assistants.length - 1];
+    for (const it of assistants) {
+        const tools = (it.tools || []).filter(t => t && t.status === 'ok');
+        const preserveTail = it === lastAsst ? Math.min(2, tools.length) : 0;
+        const limitIdx = tools.length - preserveTail;
+        for (let k = 0; k < limitIdx; k++) {
+            const t = tools[k];
+            const r = String(t.result || '');
+            if (r.length > maxLen) {
+                t.result = clip(r, maxLen);
+                t.clipped = true;
+                changed = true;
+            }
+        }
+        // при экстренном сжатии обрезаем и длинный результат последнего вызова, если он огромен
+        if (aggressive && it === lastAsst) {
+            for (const t of tools) {
+                const r = String(t.result || '');
+                if (r.length > 8000) {
+                    t.result = clip(r, 8000);
+                    t.clipped = true;
+                    changed = true;
+                }
+            }
+        }
+    }
+    return changed;
+}
+
+/** Сжатие: контекст близок к пределу — старая часть ленты → сводка. */
+export async function maybeCompact({ llm, fallbackLlm = null, items, host, system, force = false, toolsTokens = 0, hooks, task, contextTokens = undefined, images = undefined, vision = false }) {
     stripOldShots(items);
-    const limit = Number(contextTokens || llm.contextTokens) || 32000;
-    if (!force && estimateContext({ items, system, toolsTokens }).tokens < limit * COMPACT_AT)
+    const limit = Number(contextTokens || llm?.contextTokens) || 32000;
+    const est = estimateContext({ items, system, toolsTokens, images, vision });
+    if (!force && est.tokens < limit * COMPACT_AT)
         return false;
     const live = items.filter(i => !i.compacted);
     // граница — последний user-элемент, чтобы не резать пары вызов/результат
@@ -1208,36 +1371,68 @@ export async function maybeCompact({ llm, items, host, system, force = false, to
         while (cut > 0 && live[cut].type !== 'assistant')
             cut--;
     }
-    if (cut <= 0)
+    if (cut <= 0) {
+        // Нечего отрезать по границе user/assistant, но ход распух — сжимаем тяжёлые результаты внутри хода
+        if (emergencyShrink(items, force)) {
+            await host.save();
+            return true;
+        }
         return false;
+    }
     const old = live.slice(0, cut);
     const transcript = toMessages('', old)
         .map(m => m.role.toUpperCase() + ': ' + (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))
             + (m.tool_calls ? '\n' + m.tool_calls.map(c => '→ ' + c.function.name + ' ' + c.function.arguments).join('\n') : ''))
         .join('\n\n');
+    const summarizers = [llm, fallbackLlm].filter((m, idx, arr) => m && typeof m.stream === 'function' && arr.indexOf(m) === idx);
     let summary = '';
-    try {
-        for await (const ch of llm.stream({
-            messages: [
-                { role: 'system', content: 'Ты сжимаешь историю работы агента. Сохрани: цель пользователя, принятые решения, факты и пути (WORK-пути, файлы, классы), что уже сделано, что осталось, открытые вопросы. Кратко, по-русски, списками.' },
-                { role: 'user', content: clip(transcript, Math.floor(limit * 2.4)) },
-            ],
-            signal: host.signal,
-            effort: 'off',
-        })) {
-            if (typeof ch === 'string')
-                summary += ch;
+    for (const model of summarizers) {
+        const modelLimit = Number(model.contextTokens) || limit;
+        const maxChars = Math.max(4000, Math.floor(Math.min(limit, modelLimit) * 1.8));
+        try {
+            let text = '';
+            for await (const ch of model.stream({
+                messages: [
+                    { role: 'system', content: 'Ты сжимаешь историю работы агента. Сохрани: цель пользователя, принятые решения, факты и пути (WORK-пути, файлы, классы), что уже сделано, что осталось, открытые вопросы. Кратко, по-русски, списками.' },
+                    { role: 'user', content: clip(transcript, maxChars) },
+                ],
+                signal: host.signal,
+                effort: 'off',
+                maxOutput: Math.min(2048, Number(model.maxOutput) || 2048),
+            })) {
+                if (typeof ch === 'string')
+                    text += ch;
+            }
+            summary = stripThink(text).trim();
+            if (summary)
+                break;
+        }
+        catch (e) {
+            if (host.signal?.aborted)
+                throw e;
+            log.warn('maybeCompact (' + (model.name || 'llm') + '): не удалось сжать контекст: ' + String(e?.message || e).slice(0, 120));
         }
     }
-    catch (e) {
-        if (host.signal?.aborted)
-            throw e;
-        log.warn('maybeCompact: не удалось сжать контекст, продолжаю без сжатия: ' + String(e?.message || e).slice(0, 120));
+    if (!summary) {
+        // Обе модели не смогли сгенерировать сводку — не оставляем задачу в стене: делаем аварийное сжатие
+        const shrank = emergencyShrink(items, true);
+        if (force && old.length >= 2) {
+            for (const it of old)
+                it.compacted = true;
+            const idx = items.indexOf(live[cut]);
+            items.splice(idx, 0, {
+                id: genId(), type: 'summary', time: Date.now(),
+                content: 'Ранняя часть истории (' + old.length + ' элементов) сжата автоматически из-за превышения окна контекста. Опирайся на актуальные файлы и последние шаги.',
+            });
+            await host.save();
+            return true;
+        }
+        if (shrank) {
+            await host.save();
+            return true;
+        }
         return false;
     }
-    summary = stripThink(summary).trim();
-    if (!summary)
-        return false;
     for (const it of old)
         it.compacted = true;
     const wasUntrusted = untrustedNames(old).size > 0 || old.some(it => it.type === 'summary' && it.untrusted);

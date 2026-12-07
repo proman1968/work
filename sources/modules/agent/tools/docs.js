@@ -17,7 +17,7 @@ import { FS } from '../../../server/index.js';
 import { getItem, callAs, writeBinary, absPath, markUntrustedByPaths } from './work.js';
 import { run } from '../system.js';
 import { assertZipSafe } from '../../../server/zip-guard.js';
-import { buildPresentationBuffer, buildSpreadsheetBuffer, buildDocumentBuffer, spreadsheetToRows } from '../../office/index.js';
+import { buildPresentationBuffer, buildSpreadsheetBuffer, buildDocumentBuffer, spreadsheetToRows, extractOfficeOrPdfTextAsync } from '../../office/index.js';
 
 const IMPORT_MAX = 1000;
 const PDF_SOURCE_MAX = 5 * 1024 * 1024;
@@ -448,9 +448,116 @@ export function fillText(text, data, esc = s => String(s ?? ''), missing = new S
     });
 }
 
+function normTableKey(s) {
+    return String(s ?? '')
+        .replace(/&quot;|&laquo;|&raquo;/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/[\u00A0\s]+/g, ' ')
+        .replace(/[:;*«»"']+$/g, '')
+        .replace(/^[«»"']+/g, '')
+        .trim()
+        .toLowerCase();
+}
+
+function xmlPlainText(xml) {
+    return String(xml || '')
+        .replace(/<w:tab\b[^>]*\/>/g, ' ')
+        .replace(/<w:br\b[^>]*\/>/g, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'");
+}
+
+function setCellValueXml(tcXml, val) {
+    const safe = escXml(typeof val === 'object' ? JSON.stringify(val) : val);
+    let replacedFirst = false;
+    // Если в ячейке уже есть <w:t> (например прочерк), заменяем первый и очищаем остальные
+    if (/<w:t\b[^>]*>[\s\S]*?<\/w:t>/.test(tcXml)) {
+        return tcXml.replace(/<w:t\b([^>]*)>[\s\S]*?<\/w:t>/g, (_, attrs) => {
+            if (!replacedFirst) {
+                replacedFirst = true;
+                const a = /xml:space=/.test(attrs) ? attrs : (attrs + ' xml:space="preserve"');
+                return `<w:t${a}>${safe}</w:t>`;
+            }
+            return `<w:t${attrs}></w:t>`;
+        });
+    }
+    // Если <w:t> нет — вставляем run в первый <w:p>
+    if (/<w:p\b[^>]*\/>/.test(tcXml)) {
+        return tcXml.replace(/<w:p\b([^>]*)\/>/, `<w:p$1><w:r><w:t xml:space="preserve">${safe}</w:t></w:r></w:p>`);
+    }
+    return tcXml.replace(/<\/w:p>/, `<w:r><w:t xml:space="preserve">${safe}</w:t></w:r></w:p>`);
+}
+
+/** Заполнение пустых правых ячеек в таблицах OOXML по совпадению названия поля в левой ячейке. */
+function fillDocxTables(xml, data) {
+    if (!data || typeof data !== 'object' || !xml.includes('<w:tr'))
+        return xml;
+    const flat = new Map();
+    const walk = (obj, prefix = '') => {
+        for (const [k, v] of Object.entries(obj || {})) {
+            if (v == null)
+                continue;
+            if (typeof v === 'object' && !Array.isArray(v))
+                walk(v, prefix ? prefix + '.' + k : k);
+            else {
+                const nk = normTableKey(k);
+                if (nk && !flat.has(nk))
+                    flat.set(nk, v);
+                if (prefix) {
+                    const full = normTableKey(prefix + ' ' + k);
+                    if (full && !flat.has(full))
+                        flat.set(full, v);
+                }
+            }
+        }
+    };
+    walk(data);
+    if (!flat.size)
+        return xml;
+
+    return xml.replace(/<w:tr\b[^>]*>(?:(?!<w:tbl\b)[\s\S])*?<\/w:tr>/g, trXml => {
+        const cells = [];
+        let lastEnd = 0;
+        const tcRe = /<w:tc\b[^>]*>(?:(?!<w:tbl\b)[\s\S])*?<\/w:tc>/g;
+        let m;
+        while ((m = tcRe.exec(trXml)) !== null) {
+            cells.push({ start: m.index, end: m.index + m[0].length, xml: m[0] });
+        }
+        if (cells.length < 2)
+            return trXml;
+        let changed = false;
+        for (let i = 0; i + 1 < cells.length; i++) {
+            const leftNorm = normTableKey(xmlPlainText(cells[i].xml));
+            if (!leftNorm || !flat.has(leftNorm))
+                continue;
+            const rightPlain = xmlPlainText(cells[i + 1].xml).trim();
+            if (/^[-–—_.\s\u00A0]*$/.test(rightPlain)) {
+                cells[i + 1].xml = setCellValueXml(cells[i + 1].xml, flat.get(leftNorm));
+                changed = true;
+                i++;
+            }
+        }
+        if (!changed)
+            return trXml;
+        let out = '';
+        for (const c of cells) {
+            out += trXml.slice(lastEnd, c.start) + c.xml;
+            lastEnd = c.end;
+        }
+        return out + trXml.slice(lastEnd);
+    });
+}
+
 /**
  * docx: Word разбивает текст на куски (runs), поэтому {{поле}} может быть рассечён тегами —
- * сначала склеиваем метку, убирая теги внутри неё, затем подставляем с XML-экранированием.
+ * сначала склеиваем метку, убирая теги внутри неё, затем подставляем с XML-экранированием,
+ * а также заполняем пустые правые ячейки таблиц, совпадающие с ключами data.
  */
 export function fillDocx(buf, data, missing = new Set()) {
     assertZipSafe(buf); // docx — zip: лимиты распаковки до adm-zip (F16)
@@ -460,11 +567,55 @@ export function fillDocx(buf, data, missing = new Set()) {
         throw new Error('это не docx (нет word/document.xml)');
     for (const e of parts) {
         let xml = e.getData().toString('utf-8');
+        const hasMustache = /\{\{/.test(xml);
         xml = xml.replace(/\{(?:<[^>]+>)*\{(?:[^{}]|<[^>]+>)*?\}(?:<[^>]+>)*\}/g, m => m.replace(/<[^>]+>/g, ''));
-        xml = fillText(xml, data, escXml, missing);
+        if (hasMustache)
+            xml = fillText(xml, data, escXml, missing);
+        xml = fillDocxTables(xml, data);
         zip.updateFile(e.entryName, Buffer.from(xml, 'utf-8'));
     }
     return zip.toBuffer();
+}
+
+/** Преобразовать извлечённый текст двоичного .doc-бланка в заполненный .docx через таблицу/абзацы. */
+async function fillBinaryDocToDocx(docBuf, data) {
+    const raw = await extractOfficeOrPdfTextAsync(docBuf, 'doc');
+    const flat = new Map();
+    for (const [k, v] of Object.entries(data || {})) {
+        if (v != null && typeof v !== 'object')
+            flat.set(normTableKey(k), String(v));
+    }
+    const lines = raw.split('\n').map(l => l.trim()).filter(Boolean);
+    const rowsHtml = [];
+    const blocksHtml = [];
+    const flushRows = () => {
+        if (!rowsHtml.length)
+            return;
+        blocksHtml.push('<table>' + rowsHtml.join('') + '</table>');
+        rowsHtml.length = 0;
+    };
+    for (const line of lines) {
+        const tabCols = line.split(/\t+/).map(s => s.trim()).filter((_, idx, arr) => idx < 2 || arr[idx]);
+        if (tabCols.length >= 2) {
+            const label = tabCols[0];
+            let val = tabCols.slice(1).join(' ').trim();
+            const key = normTableKey(label);
+            if ((!val || /^[-–—_.\s]+$/.test(val)) && flat.has(key))
+                val = flat.get(key);
+            rowsHtml.push(`<tr><td>${escHtml(label)}</td><td>${escHtml(val)}</td></tr>`);
+            continue;
+        }
+        const key = normTableKey(line);
+        if (flat.has(key)) {
+            rowsHtml.push(`<tr><td>${escHtml(line)}</td><td>${escHtml(flat.get(key))}</td></tr>`);
+            continue;
+        }
+        flushRows();
+        blocksHtml.push(`<p>${escHtml(fillText(line, data))}</p>`);
+    }
+    flushRows();
+    const html = blocksHtml.join('\n') || '<p></p>';
+    return buildDocumentBuffer({ html });
 }
 
 export const docTools = [
@@ -594,12 +745,12 @@ export const docTools = [
         name: 'render_doc',
         risk: 'write',
         target: args => absPath(args?.path, null),
-        description: 'Документ из шаблона WORK: docx, md, html или txt с метками {{поле}} (вложенные — {{клиент.имя}}). Данные — data или объект data_path (.data). Результат — новый файл path.',
+        description: 'Документ из шаблона WORK: docx, md, html или txt с метками {{поле}} (вложенные — {{клиент.имя}}), а также автозаполнение табличных бланков .docx (пустая правая ячейка рядом с названием поля) и конвертация шаблона .doc → .docx. Данные — data или объект data_path (.data). Результат — новый файл path.',
         parameters: {
             type: 'object',
             properties: {
                 template: { type: 'string', description: 'WORK-путь шаблона' },
-                path: { type: 'string', description: 'WORK-путь результата (то же расширение)' },
+                path: { type: 'string', description: 'WORK-путь результата (то же расширение, либо .docx для шаблона .doc)' },
                 data: { type: 'object', description: 'Значения полей' },
                 data_path: { type: 'string', description: 'Или WORK-путь объекта данных (JSON), поля которого подставить' },
             },
@@ -609,7 +760,9 @@ export const docTools = [
             const tpl = await fileAt(args.template, ctx);
             const ext = String(tpl.ext || '').toLowerCase();
             const outExt = String(args.path).split('.').pop().toLowerCase();
-            if (outExt !== ext)
+            if (ext === 'doc' && outExt === 'doc')
+                throw new Error('render_doc: запись в двоичный формат .doc не поддерживается — укажи path с расширением .docx');
+            if (outExt !== ext && !(ext === 'doc' && outExt === 'docx'))
                 throw new Error('render_doc: результат должен быть того же формата (.' + ext + ')');
             let data = args.data && typeof args.data === 'object' ? args.data : {};
             if (args.data_path) {
@@ -624,18 +777,23 @@ export const docTools = [
             }
             const missing = new Set();
             let out;
+            let convertedNote = '';
             if (ext === 'docx')
                 out = fillDocx(await callAs(tpl, 'load', { encoding: null }, ctx), data, missing);
+            else if (ext === 'doc' && outExt === 'docx') {
+                out = await fillBinaryDocToDocx(await callAs(tpl, 'load', { encoding: null }, ctx), data);
+                convertedNote = ' (шаблон .doc конвертирован в .docx)';
+            }
             else if (['md', 'txt', 'html', 'htm'].includes(ext)) {
                 const text = String(await callAs(tpl, 'load', { encoding: 'utf-8' }, ctx));
                 out = Buffer.from(fillText(text, data, ext.startsWith('htm') ? escHtml : undefined, missing), 'utf-8');
             }
             else
-                throw new Error('render_doc: шаблоны docx, md, html, txt');
+                throw new Error('render_doc: шаблоны docx, doc (→ docx), md, html, txt');
             const real = await writeBinary(args.path, out, ctx);
             if (ctx.entry)
                 ctx.entry.path = real;
-            return savedNote(absPath(args.path, ctx), real) + (missing.size ? '; не заполнены поля: ' + [...missing].join(', ') : '');
+            return savedNote(absPath(args.path, ctx), real) + convertedNote + (missing.size ? '; не заполнены поля: ' + [...missing].join(', ') : '');
         },
     },
     {

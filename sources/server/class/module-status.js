@@ -227,7 +227,10 @@ function detectRequiredSecretsSync(item, rootDir) {
 }
 
 function hasSecretFileSync(item, filename, rootDir) {
-    const clean = String(filename || '').trim();
+    const rawSpec = String(filename || '').trim();
+    if (!rawSpec)
+        return false;
+    const [clean, fieldName] = rawSpec.split('#');
     if (!clean)
         return false;
     const dirs = [];
@@ -252,20 +255,27 @@ function hasSecretFileSync(item, filename, rootDir) {
                 if (cand.endsWith('.json')) {
                     const obj = JSON.parse(raw);
                     if (obj && typeof obj === 'object') {
+                        if (fieldName) {
+                            const val = obj[fieldName];
+                            if (val != null && String(val).trim() !== '')
+                                return true;
+                            continue;
+                        }
                         const vals = Object.values(obj).filter(v => v != null && String(v).trim() !== '');
                         if (vals.length > 0)
                             return true;
                     }
-                    else if (obj != null && String(obj).trim() !== '') {
+                    else if (!fieldName && obj != null && String(obj).trim() !== '') {
                         return true;
                     }
                 }
-                else {
+                else if (!fieldName) {
                     return true;
                 }
             }
             catch {
-                return true;
+                if (!fieldName)
+                    return true;
             }
         }
     }

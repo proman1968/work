@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { log } from './log.js';
-import { runLoop, maybeCompact } from './loop.js';
+import { runLoop, maybeCompact, markInterrupted } from './loop.js';
 import { createEnv, shouldEnforceAgentLicense } from './index.js';
 import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
@@ -650,6 +650,7 @@ function start(s, session, file, licenseOpts = {}) {
             s.body = body;
             delete body.waiting;
             s.waiters.clear();
+            markInterrupted(body.items, 'interrupted');
             const wasInterrupted = !!s.interrupted;
             s.interrupted = false;
             aborted = !!s.controller?.signal.aborted && !wasInterrupted;
@@ -694,11 +695,13 @@ function start(s, session, file, licenseOpts = {}) {
 }
 
 /** Ожидание, пережившее рестарт: ответ применяется к ленте без живого waiter. */
-function applyOffline(body, reply) {
+function applyOffline(body, reply, requestedCall = '') {
     const w = body.waiting;
-    delete body.waiting;
     if (!w)
         return false;
+    if (requestedCall && w.call && requestedCall !== w.call)
+        return false;
+    delete body.waiting;
     const hit = findCall(body.items, w.call);
     if (!hit)
         return false;
@@ -1236,14 +1239,15 @@ export async function approve(file, params = {}) {
         return { ok: false, error: 'Задача или её узел уже удалены' };
     }
     const body = await getBody(file);
-    const call = p.call || body.waiting?.call;
+    const requestedCall = p.call ? String(p.call) : '';
+    const call = requestedCall || body.waiting?.call;
     const reply = {
         accept: p.accept === true || p.accept === 'true',
         always: p.always === true || p.always === 'true',
         content: p.content,
         values: p.values && typeof p.values === 'object' ? p.values : undefined,
     };
-    if (body.waiting?.kind === 'move' && reply.accept) {
+    if (body.waiting?.kind === 'move' && (!requestedCall || requestedCall === body.waiting.call) && reply.accept) {
         const moved = await performTaskMove({ file, s, body, session: p.session, waiting: body.waiting });
         if (call && s.waiters.has(call)) {
             const resolve = s.waiters.get(call);
@@ -1258,10 +1262,35 @@ export async function approve(file, params = {}) {
         resolve(reply);
         return { ok: true };
     }
-    if (s.running)
-        return { ok: false, error: 'нет ожидания ' + call };
-    if (!applyOffline(body, reply))
-        return { ok: false, error: 'нет ожидания' };
+    const existing = call ? findCall(body.items, call)?.entry : null;
+    if (s.running) {
+        if (existing && existing.status && !['approval', 'waiting', 'pending'].includes(existing.status))
+            return { ok: true, alreadyHandled: true, status: existing.status };
+        if (existing && (existing.status === 'approval' || existing.status === 'waiting')) {
+            // Зависшая отметка без waiter в живом процессе — синхронизируем состояние
+            if (body.waiting?.call === call)
+                delete body.waiting;
+            return { ok: false, stale: true, error: 'Ожидание уже неактивно — обновляю задачу' };
+        }
+        return { ok: false, stale: true, error: 'нет ожидания ' + (call || '') };
+    }
+    if (requestedCall && body.waiting?.call && requestedCall !== body.waiting.call) {
+        if (existing && existing.status && !['approval', 'waiting', 'pending'].includes(existing.status))
+            return { ok: true, alreadyHandled: true, status: existing.status };
+        return { ok: false, stale: true, error: 'Карточка устарела: задача ожидает другой шаг' };
+    }
+    if (!applyOffline(body, reply, requestedCall)) {
+        if (existing && existing.status && !['approval', 'waiting', 'pending'].includes(existing.status))
+            return { ok: true, alreadyHandled: true, status: existing.status };
+        if (existing && (existing.status === 'approval' || existing.status === 'waiting')) {
+            existing.status = 'interrupted';
+            if (body.waiting?.call === call)
+                delete body.waiting;
+            await save(s, p.session);
+            return { ok: false, stale: true, error: 'Ожидание было прервано — обновляю задачу' };
+        }
+        return { ok: false, stale: true, error: 'нет ожидания' };
+    }
     start(s, p.session, file);
     return { ok: true, resumed: true };
 }
@@ -1564,8 +1593,20 @@ export async function compact(file, params = {}) {
     const host = { mode: body.mode, signal: undefined, save: () => save(s, params.session) };
     const env = await createEnv({ place, session: params.session, host });
     // 9.2: compactModel — дешёвая модель для сжатия (ai/config.js или активная локальная Qwen3-4B), иначе — модель задачи
-    const llm = await env.compactLlm(body.model);
-    const done = await maybeCompact({ llm, items: body.items, host, system: await env.makeSystemParts(), hooks: env.hooks, task: file, force: true });
+    const mainPath = body.model || await env.defaultModel();
+    const mainLlm = await env.llmFor(mainPath).catch(() => null);
+    const llm = await env.compactLlm(mainPath);
+    const done = await maybeCompact({
+        llm,
+        fallbackLlm: mainLlm,
+        items: body.items,
+        host,
+        system: await env.makeSystemParts(),
+        hooks: env.hooks,
+        task: file,
+        force: true,
+        contextTokens: mainLlm?.contextTokens || llm?.contextTokens,
+    });
     return { ok: done };
 }
 

@@ -12,7 +12,13 @@ import fs from 'node:fs';
 import zlib from 'node:zlib';
 import AdmZip from 'adm-zip';
 import { DOMParser } from 'linkedom';
+import WordExtractor from 'word-extractor';
+import { extractText as extractPdfViaUnpdf } from 'unpdf';
 import { assertZipSafe, isZip } from '../../server/zip-guard.js';
+
+function isOle2(buf) {
+    return Buffer.isBuffer(buf) && buf.length >= 4 && buf[0] === 0xD0 && buf[1] === 0xCF && buf[2] === 0x11 && buf[3] === 0xE0;
+}
 
 const SPREADSHEET_EXTS = new Set(['xlsx', 'xls', 'xlsm', 'xlsb', 'csv', 'tsv', 'ods']);
 const DOCUMENT_EXTS = new Set(['docx', 'doc', 'rtf', 'odt']);
@@ -297,6 +303,12 @@ export function parseSpreadsheet(buf, ext = 'xlsx') {
     if (e === 'csv' || e === 'tsv' || !isZip(buf)) {
         if (isZip(buf))
             assertZipSafe(buf);
+        if (Buffer.isBuffer(buf)) {
+            if (isOle2(buf))
+                throw new Error(`Файл .${e} имеет двоичный формат OLE и не является текстовой таблицей/CSV`);
+            if (e !== 'csv' && e !== 'tsv' && buf.subarray(0, Math.min(buf.length, 2048)).includes(0))
+                throw new Error(`Файл .${e} содержит двоичные данные и не является текстовой таблицей`);
+        }
         const text = Buffer.isBuffer(buf) ? buf.toString('utf-8') : String(buf);
         const delim = e === 'tsv' ? '\t' : ',';
         const rows2D = parseCsvTo2D(text, delim);
@@ -2274,6 +2286,69 @@ export function extractOfficeOrPdfText(buf, ext = '') {
     }
 
     return '';
+}
+
+/** Асинхронное извлечение текста из PDF (через unpdf/pdfjs с поддержкой кириллицы и CID-шрифтов + запасной extractPdfText). */
+export async function extractPdfTextAsync(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 8)
+        return '';
+    try {
+        const res = await extractPdfViaUnpdf(new Uint8Array(buf), { mergePages: true });
+        const txt = String(res?.text || '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+        if (txt)
+            return txt;
+    }
+    catch { /* пробуем запасной парсер */ }
+    const fallback = extractPdfText(buf);
+    if (fallback)
+        return fallback;
+    throw new Error('PDF не содержит извлекаемого текстового слоя (вероятно, это скан-копия без OCR)');
+}
+
+/** Асинхронное извлечение текста из старого бинарного .doc (OLE2, через word-extractor) или RTF в .doc. */
+export async function extractDocTextAsync(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 8)
+        return '';
+    const head = buf.subarray(0, 64).toString('latin1').trimStart();
+    if (/^\{\\rtf/i.test(head)) {
+        const doc = parseDocument(buf, 'rtf');
+        const dom = new DOMParser().parseFromString(`<!DOCTYPE html><html><body>${doc.html || ''}</body></html>`, 'text/html');
+        const t = (dom.body?.textContent || dom.documentElement?.textContent || '').trim();
+        if (t)
+            return t;
+    }
+    if (!isOle2(buf))
+        throw new Error('Файл .doc не является документом Word (OLE2) или RTF');
+    const extractor = new WordExtractor();
+    const extracted = await extractor.extract(buf);
+    const parts = [
+        extracted.getHeaders?.({ includeFooters: false }),
+        extracted.getBody?.(),
+        extracted.getFootnotes?.(),
+        extracted.getEndnotes?.(),
+        extracted.getAnnotations?.(),
+        extracted.getFooters?.(),
+    ].map(s => String(s || '').trim()).filter(Boolean);
+    const joined = parts.join('\n\n').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (!joined)
+        throw new Error('Не удалось извлечь текст из файла .doc (документ пуст или защищён)');
+    return joined;
+}
+
+/** Асинхронное извлечение текста из офисных документов и PDF (включая .doc OLE2 и сложные кириллические PDF). */
+export async function extractOfficeOrPdfTextAsync(buf, ext = '') {
+    if (!Buffer.isBuffer(buf) || !buf.length)
+        return '';
+    const e = String(ext || '').replace(/^\./, '').toLowerCase();
+    const isPdf = e === 'pdf' || (buf.length >= 5 && buf.subarray(0, 5).toString('ascii') === '%PDF-');
+    if (isPdf)
+        return extractPdfTextAsync(buf);
+    if (e === 'doc' || isOle2(buf)) {
+        if (e === 'xls' || e === 'ppt')
+            throw new Error(`Двоичный формат .${e} не поддерживается для текстового чтения — сохраните как .${e}x`);
+        return extractDocTextAsync(buf);
+    }
+    return extractOfficeOrPdfText(buf, ext);
 }
 
 

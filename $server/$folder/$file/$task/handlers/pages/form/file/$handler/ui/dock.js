@@ -368,8 +368,9 @@ ODA({ is: 'microchat-monitor',
         </style>
         <div class="bar" no-flex>
             <b>Компьютер «{{name}}»</b>
-            <span class="state" :live="live">{{stateLabel}}</span>
+            <span class="state" :live="live">{{stateLabel}}{{isHumanControl ? ' · вы управляете' : ''}}</span>
             <div flex></div>
+            <oda-button no-flex ~if="live" :accent-invert="!isHumanControl" :label="isHumanControl ? 'Вернуть агенту' : 'Взять управление'" @tap="toggleControl"></oda-button>
             <oda-button no-flex icon="carbon:renew" :icon-size="15" title="Проверить экран" @tap="refresh"></oda-button>
             <oda-button no-flex ~if="live" icon="carbon:launch" :icon-size="16" title="Открыть в новой вкладке" @tap="launch"></oda-button>
         </div>
@@ -421,6 +422,8 @@ ODA({ is: 'microchat-monitor',
     get computer() { return this.shell?.computer || { name: 'main', commands: [], screens: [] }; },
     get name() { return this.computer.name; },
     get live() { return this.shell?.computerState === 'running'; },
+    get isHumanControl() { return this.shell?.computerControl === 'human'; },
+    toggleControl() { this.shell?.setComputerControl?.(this.isHumanControl ? 'agent' : 'human'); },
     get stateLabel() {
         const s = this.shell?.computerState;
         if (!this.shell?.computerChecked)

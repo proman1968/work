@@ -16,6 +16,8 @@ node_modules/
 /#system/updates/
 /#system/license*.json
 /#system/owner-token.json
+/#system/*.tmp
+*.tmp
 /#system/lan/
 /#system/trainer-network.json
 .env

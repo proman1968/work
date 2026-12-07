@@ -25,6 +25,8 @@
 /#system/trainer-network.json
 /#system/license*.json
 /#system/owner-token.json
+/#system/*.tmp
+*.tmp
 **/#system/email.json
 **/#system/work.db*
 **/#secret/

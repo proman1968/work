@@ -1541,7 +1541,7 @@ export function buildAnthropicRequest(ai, options = {}, tools = null) {
     return body;
 }
 
-const ANTHROPIC_STOP = { end_turn: 'stop', stop_sequence: 'stop', tool_use: 'tool_calls', max_tokens: 'length', model_context_window_exceeded: 'length', refusal: 'content_filter' };
+const ANTHROPIC_STOP = { end_turn: 'stop', stop_sequence: 'stop', tool_use: 'tool_calls', max_tokens: 'length', model_context_window_exceeded: 'context_length', refusal: 'content_filter' };
 
 /**
  * Разбор SSE-событий Messages API в события адаптера (строки текста, reasoning, thinking_blocks, tool_calls, usage, finish).

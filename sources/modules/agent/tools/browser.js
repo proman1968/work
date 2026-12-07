@@ -72,7 +72,11 @@ async function useBrowser(args, ctx) {
 function fmtSnapshot(snap) {
     if (!snap || typeof snap !== 'object')
         return String(snap ?? '');
-    return 'Страница: ' + (snap.title || '(без названия)') + ' — ' + (snap.url || '') + '\n' + (snap.text || '');
+    const body = 'Страница: ' + (snap.title || '(без названия)') + ' — ' + (snap.url || '') + '\n' + (snap.text || '');
+    const authHint = /(капча|captcha|я не робот|не робот|esia|госуслуг|войти по|вход в систему|авторизац|пароль|password|two-factor|2fa|код из смс)/i.test(body)
+        ? '\n\n[Подсказка: обнаружена форма входа, 2FA или капча — не подбирай капчу/логин сам, передай управление человеку через computer_handoff!]'
+        : '';
+    return body + authHint;
 }
 
 const NAME_PROP = { name: { type: 'string', description: 'Компьютер (по умолчанию main)' } };
