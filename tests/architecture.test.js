@@ -151,10 +151,14 @@ describe('канон: сканер находит то, что должен', ()
         assert.deepEqual(Object.keys(r[6]).sort(), ['$server/$folder/$class/ai', 'MODULES/Register/Товары/$catalog/ai']);
     });
 
-    it('7: тип в кавычках в коде и в шаблоне формы', () => {
+    it('7: тип в кавычках в коде и в шаблоне формы; ветвления по виду/расширению/DOM в work-form', () => {
         const r = form("const t = x.type === '$base'; const h = `<div ~if=\"$item.type === '$module'\"></div>`;");
         assert.equal(total(r[7]), 2);
         assert.equal(r[3], undefined, 'формы считаются инвариантом 7, а не 3');
+        const wf = scanCode('$server/$folder/handlers/pages/form/$handler/class.js',
+            "if (v.id === 'chat' || it.ext === 'task' || s.endsWith('.task')) { this.$('form-chat'); }",
+            facts, { typizer: true, form: true });
+        assert.ok(total(wf[7]) >= 4, 'контейнер work-form не должен ветвиться по id вида, ext, .task и чужим DOM-компонентам');
     });
 
     it('8: список с именами узлов дерева и константа-набор шаблонов', () => {

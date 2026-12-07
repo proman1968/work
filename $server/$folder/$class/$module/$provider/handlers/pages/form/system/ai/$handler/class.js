@@ -5,6 +5,7 @@ export default {
   order: 5,
   default: true,
   tag: 'system-tab-ai-provider',
+  consultantHint: 'Поясни настройку API-ключа провайдера ИИ в #secret, проверку связи и подключение моделей в 1 клик.',
   component: {
     imports: 'oda//button, oda//icon',
     template: /*html*/`

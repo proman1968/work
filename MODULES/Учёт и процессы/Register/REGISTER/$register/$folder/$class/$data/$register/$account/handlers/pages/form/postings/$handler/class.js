@@ -213,6 +213,7 @@ export default {
   service: true,
   order: 3,
   default: true,
+  consultantHint: 'Поясни представленные проводки счёта (Дебет/Кредит, аналитики, первичные операции).',
   component: {
     imports: 'oda//button, oda//packets, ~/lib//editor-form',
     template: /*html*/`
@@ -1787,6 +1788,93 @@ export default {
       } finally {
         this._notifyConsultantContext();
       }
+    },
+    getConsultantContext() {
+      const details = [];
+      const analyticEntries = [];
+      const screenLines = [];
+      let focusSubject = '';
+      if (this.from || this.to)
+        details.push(`период: ${this.from || '…'} — ${this.to || '…'}`);
+      if (this.mode)
+        details.push(`режим: ${this.mode}`);
+      if (this.groupBy && this.groupBy !== 'none')
+        details.push(`группировка: ${this.groupBy}`);
+      if (this.filters && typeof this.filters === 'object') {
+        const slotsArr = Array.isArray(this.slots) ? this.slots : [];
+        for (const [slotId, rawVal] of Object.entries(this.filters)) {
+          const objId = String(rawVal || '').trim();
+          if (!objId) continue;
+          const slot = slotsArr.find(s => s?.id === slotId);
+          const slotLabel = slot?.label || slotId;
+          const catArr = Array.isArray(slot?.catalog) ? slot.catalog : (Array.isArray(slot?.options) ? slot.options : []);
+          const catItem = catArr.find(c => String(c?.id ?? c?.value) === objId);
+          const objName = this.names?.objects?.[objId] || catItem?.name || catItem?.label || objId;
+          analyticEntries.push({ slotId, slotLabel, id: objId, name: String(objName) });
+          details.push(`аналитика ${slotLabel}: «${objName}» [id=${objId}]`);
+        }
+      }
+      if (analyticEntries.length)
+        focusSubject = analyticEntries.map(a => a.name).join(', ');
+      if (this.analysisQuery)
+        details.push(`фильтр анализа: «${this.analysisQuery}»`);
+      if (this.slotQueries && typeof this.slotQueries === 'object') {
+        for (const [sId, qVal] of Object.entries(this.slotQueries)) {
+          const q = String(qVal || '').trim();
+          if (q && q !== this.analysisQuery)
+            details.push(`фильтр ${sId}: «${q}»`);
+        }
+      }
+      if (this.unit)
+        details.push(`подразделение: ${this.unit}`);
+      if (this.mode === 'turnovers' && this.selectedGroupKey) {
+        const grpList = Array.isArray(this.turnoverGroups) ? this.turnoverGroups : (Array.isArray(this.groups) ? this.groups : []);
+        const grp = grpList.find(g => g?.key === this.selectedGroupKey);
+        details.push(`выбран период в таблице: «${grp?.label || this.selectedGroupKey}»`);
+      }
+      if (this.mode === 'analysis' && this.selectedAnalysisRow?.label) {
+        details.push(`выбрана аналитика в таблице: «${this.selectedAnalysisRow.label}»`);
+        if (!focusSubject)
+          focusSubject = this.selectedAnalysisRow.label;
+      }
+      if (this.entryCard?.entry)
+        details.push(`открыта проводка #${this.entryCard.entry} на сумму ${this.entryCard.amount}`);
+      const count = Array.isArray(this.turnoverDocs) && this.mode === 'turnovers'
+        ? this.turnoverDocs.length
+        : (typeof this.count === 'number' ? this.count : undefined);
+      if (typeof count === 'number')
+        details.push(`записей на экране: ${count}`);
+      if (this.mode === 'turnovers') {
+        const openTxt = this.openingText || `Дт ${this.opening?.debit || 0} / Кт ${this.opening?.credit || 0}`;
+        const closeTxt = this.closingText || `Дт ${this.closing?.debit || 0} / Кт ${this.closing?.credit || 0}`;
+        screenLines.push(`Остаток на начало: ${openTxt}; Обороты за период: Дт ${this.turnover?.debit || 0} / Кт ${this.turnover?.credit || 0}; Остаток на конец: ${closeTxt}.`);
+        if (Array.isArray(this.turnoverGroups) && this.turnoverGroups.length && this.turnoverGroups.length <= 20)
+          screenLines.push('Группы периодов слева: ' + this.turnoverGroups.map(g => `${g.label}: Дт ${g.debit || 0}, Кт ${g.credit || 0}, Сальдо ${g.balance || 0}`).join(' | '));
+        if (Array.isArray(this.turnoverDocs) && this.turnoverDocs.length && this.turnoverDocs.length <= 25) {
+          screenLines.push('Документы выбранного периода справа (' + this.turnoverDocs.length + ' шт.):\n' + this.turnoverDocs.map(d =>
+            `- ${d.date || ''}: ${d.op || ''} (${d.corrDir || d.corr || ''}) — ${d.rawDebit ? 'Дт ' + d.debit : ''}${d.rawCredit ? (d.rawDebit ? ', ' : '') + 'Кт ' + d.credit : ''} [entry=${d.entry || ''}, op_cid=${d.op_cid || ''}, op_id=${d.op_id || ''}]`
+          ).join('\n'));
+        }
+      } else if (this.mode === 'card' && Array.isArray(this.displayRows) && this.displayRows.length && this.displayRows.length <= 25) {
+        const openTxt = this.openingText || `Дт ${this.opening?.debit || 0} / Кт ${this.opening?.credit || 0}`;
+        const closeTxt = this.closingText || `Дт ${this.closing?.debit || 0} / Кт ${this.closing?.credit || 0}`;
+        screenLines.push(`Остаток на начало: ${openTxt}; Обороты: Дт ${this.turnover?.debit || 0} / Кт ${this.turnover?.credit || 0}; Остаток на конец: ${closeTxt}.`);
+        screenLines.push('Проводки на экране (' + this.displayRows.length + ' шт.):\n' + this.displayRows.map(d =>
+          `- ${d.date || ''}: ${d.op || ''} (корр. ${d.corr || ''}) — Дт ${d.debit || 0} / Кт ${d.credit || 0}, Сальдо ${d.bal || ''} [entry=${d.entry || ''}, op_cid=${d.op_cid || ''}, op_id=${d.op_id || ''}]`
+        ).join('\n'));
+      }
+      const analyticsFilterJson = analyticEntries.length
+        ? JSON.stringify(Object.fromEntries(analyticEntries.map(a => [a.slotId, a.id])))
+        : '';
+      let tailHint = '';
+      if (this.mode === 'turnovers' && analyticEntries.length) {
+        tailHint = `ВНИМАНИЕ: в форме установлен отбор по аналитике (${analyticEntries.map(a => `${a.slotLabel}: «${a.name}» [id=${a.id}]`).join(', ')}; фильтр для report: analytics=${analyticsFilterJson}). Разбери СТРОГО расчёты, остатки, обороты и конкретные первичные операции по выбранному контрагенту/аналитике «${focusSubject}» (при необходимости прочитай детали операций через find_objects по их op_id). НЕ выдавай общую сводку по всему счёту в целом!`;
+      } else if (this.mode === 'analysis' && focusSubject) {
+        tailHint = `Внимание: выбрана аналитика «${focusSubject}». Проанализируй движения, остатки и первичные операции именно по этой аналитике.`;
+      } else if (this.mode === 'card' && analyticEntries.length) {
+        tailHint = `ВНИМАНИЕ: установлен отбор по аналитике (${analyticEntries.map(a => `${a.slotLabel}: «${a.name}» [id=${a.id}]`).join(', ')}). Поясни проводки и первичные операции строго по выбранной аналитике «${focusSubject}».`;
+      }
+      return { details, analyticEntries, screenLines, focusSubject, tailHint };
     }
   }
 };

@@ -149,6 +149,7 @@ const money = v => Number(v) ? Number(v).toLocaleString('ru-RU', {
 export default {
   icon: 'odant:calendar',
   label: 'Журнал',
+  consultantHint: 'Поясни записи журнала проводок и первичные операции на экране.',
   component: {
     imports: 'oda//button, oda//packets',
     template: /*html*/`
@@ -771,6 +772,21 @@ export default {
     openAccount(row, side) {
       const cid = side === 'debit' ? row.debit_cid : row.credit_cid;
       return this.openPath(this.names?.paths?.[cid] || cid);
+    },
+    getConsultantContext() {
+      const details = [];
+      if (this.from || this.to)
+        details.push(`период: ${this.from || '…'} — ${this.to || '…'}`);
+      if (this.account)
+        details.push(`счёт: ${this.account}`);
+      if (this.opCid)
+        details.push(`операция: ${this.opCid}`);
+      if (this.unit)
+        details.push(`подразделение: ${this.unit}`);
+      const count = typeof this.count === 'number' ? this.count : (Array.isArray(this.rows) ? this.rows.length : undefined);
+      if (typeof count === 'number')
+        details.push(`записей на экране: ${count}`);
+      return { details };
     }
   }
 };

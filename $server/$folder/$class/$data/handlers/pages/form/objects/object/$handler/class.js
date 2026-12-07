@@ -308,8 +308,80 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
         </div>
     </div>
     `,
-  mountToolbarSlots() {
-    // У формы объекта верхнего тулбара нет (allowTools: false)
+  _notifyForm() {
+    this._syncFooterActions();
+    objectsProto._notifyForm.call(this);
+  },
+  _syncFooterActions(wrap = this._findFormHost()?.querySelector?.('[data-object-footer-actions]')) {
+    if (!wrap) return;
+    if (wrap._okBtn) {
+      wrap._okBtn.hidden = !this.canSave;
+      wrap._okBtn.style.display = this.canSave ? '' : 'none';
+      wrap._okBtn.disabled = Boolean(this.busy);
+    }
+    if (wrap._closeBtn) {
+      wrap._closeBtn.disabled = Boolean(this.busy);
+    }
+  },
+  async closeObjectTab() {
+    const host = this._findFormHost();
+    if (!host) return;
+    const list = Array.isArray(host.formTabs) ? host.formTabs : [];
+    const cur = list.find(t => t.key === host.activeTabKey);
+    if (cur && cur.closable && typeof host.closeTab === 'function') {
+      await host.closeTab(cur);
+      return;
+    }
+    await host.close?.();
+  },
+  getConsultantContext() {
+    const details = [];
+    if (this.documentTitle)
+      details.push(`выбрана запись: «${this.documentTitle}»${this.editing?.id ? ' [id=' + this.editing.id + ']' : ''}`);
+    return {
+      details,
+      focusSubject: this.documentTitle || '',
+    };
+  },
+  mountToolbarSlots(formHost = this._findFormHost()) {
+    if (!formHost || typeof document === 'undefined' || typeof ODA?.createComponent !== 'function') return;
+    let wrap = formHost.querySelector?.('[data-object-footer-actions]');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.setAttribute('slot', 'footer-right');
+      wrap.setAttribute('data-toolbar-widget', '1');
+      wrap.setAttribute('data-object-footer-actions', '1');
+      wrap.style.cssText = 'display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;';
+      const okBtn = ODA.createComponent('oda-button', {
+        icon: 'icons:check',
+        iconSize: 18,
+        label: 'OK',
+      });
+      okBtn.setAttribute('content', '');
+      okBtn.setAttribute('border', '');
+      okBtn.setAttribute('hoverable', '');
+      okBtn.className = 'obj-footer-btn primary';
+      okBtn.style.cssText = 'min-height: 28px; min-width: 72px; padding: 4px 12px; gap: 6px; font-size: 12.5px; font-weight: 700; border-radius: 8px; box-sizing: border-box;';
+      okBtn.addEventListener('tap', () => this.saveAndClose());
+      const closeBtn = ODA.createComponent('oda-button', {
+        icon: 'icons:close',
+        iconSize: 18,
+        label: 'Закрыть',
+      });
+      closeBtn.setAttribute('content', '');
+      closeBtn.setAttribute('border', '');
+      closeBtn.setAttribute('hoverable', '');
+      closeBtn.className = 'obj-footer-btn';
+      closeBtn.style.cssText = 'min-height: 28px; padding: 4px 12px; gap: 6px; font-size: 12.5px; font-weight: 500; border-radius: 8px; box-sizing: border-box;';
+      closeBtn.addEventListener('tap', () => this.closeObjectTab());
+      wrap.appendChild(okBtn);
+      wrap.appendChild(closeBtn);
+      wrap._okBtn = okBtn;
+      wrap._closeBtn = closeBtn;
+      formHost.appendChild(wrap);
+    }
+    wrap._ownerView = this;
+    this._syncFooterActions(wrap);
   },
   getItemButtons() {
     return [];
@@ -1362,6 +1434,8 @@ export default {
   allowSave: true,
   hasSettings: true,
   hidden: true,
+  openInTab: true,
+  consultantHint: 'Поясни реквизиты открытого документа/объекта, его проводки, статус и доступные действия.',
   async allowUse($context, params) {
     try {
       const s = (await $context?.db_schema?.({

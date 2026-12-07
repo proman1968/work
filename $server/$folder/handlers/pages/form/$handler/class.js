@@ -851,7 +851,7 @@ ODA({is: 'work-form',
                 max-width: 100%;
                 flex-shrink: 1;
             }
-            .task-form-title {
+            .form-header-title {
                 min-width: 0;
                 text-align: center;
                 font-weight: 600;
@@ -934,15 +934,15 @@ ODA({is: 'work-form',
             :style="'padding: 4px; gap: 8px; min-width: 0; align-items: ' + (ODA.states?.mobileMode ? 'flex-start' : 'center') + ';'">
             <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
             <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 8px; margin: 4px; align-items: center;">
-                <item-node-explorer no-flex :$item="isTaskForm ? taskHeaderPoint : rootItem"></item-node-explorer>
-                <div ~if="isTaskForm" class="task-form-title" flex :title="taskHeaderTitle">{{taskHeaderTitle}}</div>
-                <div ~if="!ODA.states?.mobileMode && !isTaskForm" flex></div>
+                <item-node-explorer no-flex :$item="headerPoint"></item-node-explorer>
+                <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
+                <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
+                <slot name="top-panel"></slot>
                 <oda-button ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
                 <oda-button ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" :icon-size success class="call-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
-                <slot name="top-panel"></slot>
-                <div ~if="!isTaskForm || visibleFormViews.length > 1 || allowSave" class="view-selector" no-flex horizontal
+                <div ~if="showViewSelector" class="view-selector" no-flex horizontal
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
                     <div class="flow" no-flex horizontal style="flex-wrap: wrap; gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
 
@@ -973,7 +973,7 @@ ODA({is: 'work-form',
                             ></oda-button>
 
                         </div>
-                        <div id="tools" no-flex horizontal style="min-height: 32px; align-items: center; flex-wrap: wrap; gap: 8px; padding: 2px 2px 4px; max-width: 100%; min-width: 0; border-bottom: 2px solid color-mix(in oklch, var(--accent-back) 65%, transparent);">
+                        <div ~if="!modal" id="tools" no-flex horizontal style="min-height: 32px; align-items: center; flex-wrap: wrap; gap: 8px; padding: 2px 2px 4px; max-width: 100%; min-width: 0; border-bottom: 2px solid color-mix(in oklch, var(--accent-back) 65%, transparent);">
                             <item-node
                                 ~for="visibleFormViews"
                                 :$item="$for.item"
@@ -1022,12 +1022,9 @@ ODA({is: 'work-form',
         </div>
         <div id="formFooter" slot="footer" :hidden="!hasFooter" ~show="hasFooter" footer border-top horizontal-center no-flex style="justify-items: space-between; padding: 4px 10px; gap: 8px; min-height: 36px; box-sizing: border-box;">
             <item-tools id="focusedTools" focused-only :target-item="focusedItem" :fallback-item="fallbackFocusedItem" :$item="focusedItem" :state-version="focusedStateVersion" filter="service" ::tool-items="focusedToolItems" @tools-changed="onToolsListChanged('focusedToolItems', $event)" show-labels></item-tools>
-            <slot name="footer-left"></slot>
+            <slot name="footer-left" @slotchange="_checkFooterSlots()"></slot>
             <div flex></div>
-            <div class="obj-footer-actions" horizontal-center no-flex ~if="isObjectViewActive">
-                <oda-button class="obj-footer-btn primary" content border hoverable ~if="view_control?.canSave" :disabled="Boolean(view_control?.busy)" icon="icons:check" :icon-size="18" label="OK" @tap="onObjectOk()"></oda-button>
-                <oda-button class="obj-footer-btn" content border hoverable :disabled="Boolean(view_control?.busy)" icon="icons:close" :icon-size="18" label="Закрыть" @tap="onObjectClose()"></oda-button>
-            </div>
+            <slot name="footer-right" @slotchange="_checkFooterSlots()"></slot>
             <div no-flex horizontal-center ~show="dialog" style="gap: 6px;">
                 <oda-button info-invert icon="icons:check" :icon-size @tap="ok" label="OK"></oda-button>
                 <oda-button icon="icons:close" :icon-size @tap="cancel" label="Отмена"></oda-button>
@@ -1204,131 +1201,25 @@ ODA({is: 'work-form',
         const viewId = this.view?.id || '';
         const viewLabel = this.view?.label || viewId || '';
         const vc = this.view_control;
-        const details = [];
-        const analyticEntries = [];
-        const screenLines = [];
+        let details = [];
+        let analyticEntries = [];
+        let screenLines = [];
         let focusSubject = '';
+        let viewTailHint = '';
 
-        if (vc) {
+        if (vc && typeof vc.getConsultantContext === 'function') {
             try {
-                if (vc.from || vc.to)
-                    details.push(`период: ${vc.from || '…'} — ${vc.to || '…'}`);
-                else if (vc.atDate)
-                    details.push(`на дату: ${vc.atDate}`);
-                if (vc.mode && typeof vc.mode === 'string')
-                    details.push(`режим: ${vc.mode}`);
-                if (vc.groupBy && vc.groupBy !== 'none')
-                    details.push(`группировка: ${vc.groupBy}`);
-
-                // Активные отборы по аналитикам в Оборотах / Проводках / Анализе счёта (vc.filters)
-                if (vc.filters && typeof vc.filters === 'object') {
-                    const slotsArr = Array.isArray(vc.slots) ? vc.slots : [];
-                    for (const [slotId, rawVal] of Object.entries(vc.filters)) {
-                        const objId = String(rawVal || '').trim();
-                        if (!objId)
-                            continue;
-                        const slot = slotsArr.find(s => s?.id === slotId);
-                        const slotLabel = slot?.label || slotId;
-                        const catArr = Array.isArray(slot?.catalog) ? slot.catalog : (Array.isArray(slot?.options) ? slot.options : []);
-                        const catItem = catArr.find(c => String(c?.id ?? c?.value) === objId);
-                        const objName = vc.names?.objects?.[objId] || catItem?.name || catItem?.label || objId;
-                        analyticEntries.push({ slotId, slotLabel, id: objId, name: String(objName) });
-                        details.push(`аналитика ${slotLabel}: «${objName}» [id=${objId}]`);
-                    }
-                }
-                if (analyticEntries.length)
-                    focusSubject = analyticEntries.map(a => a.name).join(', ');
-
-                // Поколоночные и строковые фильтры в Анализе счёта / Журнале / Таблице
-                if (vc.analysisQuery)
-                    details.push(`фильтр анализа: «${vc.analysisQuery}»`);
-                if (vc.slotQueries && typeof vc.slotQueries === 'object') {
-                    for (const [sId, qVal] of Object.entries(vc.slotQueries)) {
-                        const q = String(qVal || '').trim();
-                        if (q && q !== vc.analysisQuery)
-                            details.push(`фильтр ${sId}: «${q}»`);
-                    }
-                }
-                if (vc.searchText)
-                    details.push(`фильтр: «${vc.searchText}»`);
-                else if (vc.searchQuery)
-                    details.push(`поиск: «${vc.searchQuery}»`);
-                else if (vc.search)
-                    details.push(`поиск: «${vc.search}»`);
-                else if (vc.query)
-                    details.push(`поиск: «${vc.query}»`);
-
-                if (vc.account)
-                    details.push(`счёт: ${vc.account}`);
-                if (vc.opCid)
-                    details.push(`операция: ${vc.opCid}`);
-                if (vc.unit)
-                    details.push(`подразделение: ${vc.unit}`);
-
-                // Выделенная группа периода в Оборотах счёта
-                if (vc.mode === 'turnovers' && vc.selectedGroupKey) {
-                    const grpList = Array.isArray(vc.turnoverGroups) ? vc.turnoverGroups : (Array.isArray(vc.groups) ? vc.groups : []);
-                    const grp = grpList.find(g => g?.key === vc.selectedGroupKey);
-                    details.push(`выбран период в таблице: «${grp?.label || vc.selectedGroupKey}»`);
-                }
-
-                // Выделенная строка в Анализе счёта, Ведомости или списке объектов
-                if (vc.mode === 'analysis' && vc.selectedAnalysisRow) {
-                    const ar = vc.selectedAnalysisRow;
-                    if (ar.label) {
-                        details.push(`выбрана аналитика в таблице: «${ar.label}»`);
-                        if (!focusSubject)
-                            focusSubject = ar.label;
-                    }
-                }
-                else {
-                    const row = vc.editing || vc.focusedRow || vc.selectedRow || vc.current;
-                    if (row && typeof row === 'object') {
-                        const rowLabel = vc.documentTitle
-                            || (typeof vc.rowLabel === 'function' ? vc.rowLabel(row) : '')
-                            || row.name || row.label || row.title || row.account || row.id || '';
-                        if (rowLabel) {
-                            details.push(`выбрана запись: «${rowLabel}»${row.id ? ' [id=' + row.id + ']' : ''}`);
-                            if (!focusSubject && (viewId === 'object' || viewId === 'sheet'))
-                                focusSubject = String(rowLabel);
-                        }
-                    }
-                }
-
-                if (vc.entryCard?.entry) {
-                    details.push(`открыта проводка #${vc.entryCard.entry} на сумму ${vc.entryCard.amount}`);
-                }
-
-                const count = vc.total && typeof vc.total === 'number'
-                    ? vc.total
-                    : (Array.isArray(vc.turnoverDocs) && vc.mode === 'turnovers'
-                        ? vc.turnoverDocs.length
-                        : (Array.isArray(vc.rows) ? vc.rows.length : (typeof vc.count === 'number' ? vc.count : undefined)));
-                if (typeof count === 'number')
-                    details.push(`записей на экране: ${count}`);
-
-                // Сводка чисел и документов, которые прямо сейчас отображаются пользователю на экране
-                if (vc.mode === 'turnovers') {
-                    const openTxt = vc.openingText || `Дт ${vc.opening?.debit || 0} / Кт ${vc.opening?.credit || 0}`;
-                    const closeTxt = vc.closingText || `Дт ${vc.closing?.debit || 0} / Кт ${vc.closing?.credit || 0}`;
-                    screenLines.push(`Остаток на начало: ${openTxt}; Обороты за период: Дт ${vc.turnover?.debit || 0} / Кт ${vc.turnover?.credit || 0}; Остаток на конец: ${closeTxt}.`);
-                    if (Array.isArray(vc.turnoverGroups) && vc.turnoverGroups.length && vc.turnoverGroups.length <= 20) {
-                        screenLines.push('Группы периодов слева: ' + vc.turnoverGroups.map(g => `${g.label}: Дт ${g.debit || 0}, Кт ${g.credit || 0}, Сальдо ${g.balance || 0}`).join(' | '));
-                    }
-                    if (Array.isArray(vc.turnoverDocs) && vc.turnoverDocs.length && vc.turnoverDocs.length <= 25) {
-                        screenLines.push('Документы выбранного периода справа (' + vc.turnoverDocs.length + ' шт.):\n' + vc.turnoverDocs.map(d =>
-                            `- ${d.date || ''}: ${d.op || ''} (${d.corrDir || d.corr || ''}) — ${d.rawDebit ? 'Дт ' + d.debit : ''}${d.rawCredit ? (d.rawDebit ? ', ' : '') + 'Кт ' + d.credit : ''} [entry=${d.entry || ''}, op_cid=${d.op_cid || ''}, op_id=${d.op_id || ''}]`
-                        ).join('\n'));
-                    }
-                }
-                else if (vc.mode === 'card' && Array.isArray(vc.displayRows) && vc.displayRows.length && vc.displayRows.length <= 25) {
-                    const openTxt = vc.openingText || `Дт ${vc.opening?.debit || 0} / Кт ${vc.opening?.credit || 0}`;
-                    const closeTxt = vc.closingText || `Дт ${vc.closing?.debit || 0} / Кт ${vc.closing?.credit || 0}`;
-                    screenLines.push(`Остаток на начало: ${openTxt}; Обороты: Дт ${vc.turnover?.debit || 0} / Кт ${vc.turnover?.credit || 0}; Остаток на конец: ${closeTxt}.`);
-                    screenLines.push('Проводки на экране (' + vc.displayRows.length + ' шт.):\n' + vc.displayRows.map(d =>
-                        `- ${d.date || ''}: ${d.op || ''} (корр. ${d.corr || ''}) — Дт ${d.debit || 0} / Кт ${d.credit || 0}, Сальдо ${d.bal || ''} [entry=${d.entry || ''}, op_cid=${d.op_cid || ''}, op_id=${d.op_id || ''}]`
-                    ).join('\n'));
-                }
+                const ext = vc.getConsultantContext() || {};
+                if (Array.isArray(ext.details))
+                    details = ext.details.filter(Boolean);
+                if (Array.isArray(ext.analyticEntries))
+                    analyticEntries = ext.analyticEntries;
+                if (Array.isArray(ext.screenLines))
+                    screenLines = ext.screenLines.filter(Boolean);
+                if (ext.focusSubject)
+                    focusSubject = String(ext.focusSubject);
+                if (ext.tailHint)
+                    viewTailHint = String(ext.tailHint);
             }
             catch (err) {
                 console.warn('[form] buildConsultantContext:', err);
@@ -1336,34 +1227,10 @@ ODA({is: 'work-form',
         }
 
         const extra = details.length ? ` (${details.join(', ')})` : '';
-        const analyticsFilterJson = analyticEntries.length
-            ? JSON.stringify(Object.fromEntries(analyticEntries.map(a => [a.slotId, a.id])))
-            : '';
-
-        const viewHints = {
-            sheet: focusSubject
-                ? `Внимание: пользователь выделил строку «${focusSubject}». Сфокусируй анализ именно на ней (остатки на начало/конец, обороты и корреспонденции).`
-                : 'Проанализируй оборотно-сальдовую ведомость, остатки на начало/конец, обороты и сходимость баланса.',
-            turnovers: analyticEntries.length
-                ? `ВНИМАНИЕ: в форме установлен отбор по аналитике (${analyticEntries.map(a => `${a.slotLabel}: «${a.name}» [id=${a.id}]`).join(', ')}; фильтр для report: analytics=${analyticsFilterJson}). Разбери СТРОГО расчёты, остатки, обороты и конкретные первичные операции по выбранному контрагенту/аналитике «${focusSubject}» (при необходимости прочитай детали операций через find_objects по их op_id). НЕ выдавай общую сводку по всему счёту в целом!`
-                : 'Проанализируй корреспонденции счёта и обороты в разрезе аналитик (субконто).',
-            analysis: focusSubject
-                ? `Внимание: выбрана аналитика «${focusSubject}». Проанализируй движения, остатки и первичные операции именно по этой аналитике.`
-                : 'Проанализируй движения и остатки счёта по аналитикам.',
-            postings: analyticEntries.length
-                ? `ВНИМАНИЕ: установлен отбор по аналитике (${analyticEntries.map(a => `${a.slotLabel}: «${a.name}» [id=${a.id}]`).join(', ')}). Поясни проводки и первичные операции строго по выбранной аналитике «${focusSubject}».`
-                : 'Поясни представленные проводки счёта (Дебет/Кредит, аналитики, первичные операции).',
-            journal: 'Поясни записи журнала проводок и первичные операции на экране.',
-            objects: 'Поясни структуру таблицы, доступные фильтры/группировки и выбранные записи.',
-            object: 'Поясни реквизиты открытого документа/объекта, его проводки, статус и доступные действия.',
-            virtual: 'Поясни, от какого счёта и в каком режиме (balance/turnover) формируется этот виртуальный справочник и какие OVERLAY-поля доступны.',
-            staff: 'Поясни текущие назначения руководителя (BOSS), структуру рабочих мест (ROLES), использование USERS/GUESTS и привязанные ссылки LINKS.',
-            database: 'Поясни состав таблиц изолированной SQLite-базы данных и назначение текущей таблицы.',
-            trainer: 'Поясни доступные модели ИИ, режим работы встроенного сервера ИИ, установку моделей в 1 клик и шаги дообучения.',
-            provider: 'Поясни настройку API-ключа провайдера ИИ в #secret, проверку связи и подключение моделей в 1 клик.',
-            mcp: 'Поясни подключённые MCP-серверы в /MODULES, способы добавления новых MCP (через стандартный JSON mcpServers или пресеты) и работу с внешними навыками SKILL.md (включая @grill-me).',
-        };
-        const tailHint = viewHints[viewId] || 'Расскажи, что здесь отображается, какие данные сейчас представлены и какие действия доступны.';
+        const tailHint = viewTailHint
+            || this.view?.consultantHint
+            || this.view?.DATA?.consultantHint
+            || 'Расскажи, что здесь отображается, какие данные сейчас представлены и какие действия доступны.';
         const title = `Консультация: ${label}${focusSubject ? ' — ' + focusSubject : ''}${viewLabel ? ' (' + viewLabel + ')' : ''}`;
         const screenBlock = screenLines.length ? `\n\nДанные на экране пользователя:\n${screenLines.join('\n')}` : '';
         const prompt = `Проконсультируй по открытой форме: «${label}» (путь: ${path}${type ? ', тип: ' + type : ''}${viewLabel ? ', представление: ' + viewLabel + ' [' + viewId + ']' : ''})${extra}. ${tailHint}${screenBlock}`;
@@ -1537,36 +1404,19 @@ ODA({is: 'work-form',
      * автоматически через Reactor, без ручных вызовов и render().
      */
     activeItem: null,
-    _taskOwnerPoint: null,
-    get isTaskForm() {
-        const it = this.currentItem;
-        if (!it)
+    get headerPoint() {
+        return this.view_control?.headerItem || this.rootItem;
+    },
+    get headerTitle() {
+        return this.view_control?.headerTitle || '';
+    },
+    get showViewSelector() {
+        if (this.modal)
+            return Boolean(this.allowSave);
+        const hideSingle = Boolean(this.view?.hideSingleViewSelector || this.view?.DATA?.hideSingleViewSelector);
+        if (hideSingle && (this.visibleFormViews?.length || 0) <= 1 && !this.allowSave)
             return false;
-        const ext = String(it.ext || '').toLowerCase();
-        if (ext === 'task')
-            return true;
-        return String(it.id || it.path || '').toLowerCase().endsWith('.task');
-    },
-    get taskHeaderPoint() {
-        const cur = this.currentItem;
-        if (this.view_control?.ownerPoint)
-            return this.view_control.ownerPoint;
-        if (this._taskOwnerPoint)
-            return this._taskOwnerPoint;
-        if (cur && !this._loadingTaskOwnerFor?.has?.(cur)) {
-            this._loadingTaskOwnerFor ??= new WeakSet();
-            this._loadingTaskOwnerFor.add(cur);
-            Promise.resolve(cur.$class).catch(() => null).then(async pt => {
-                if (!pt)
-                    pt = await Promise.resolve(cur.$owner).catch(() => null);
-                if (this.currentItem === cur && pt)
-                    this._taskOwnerPoint = pt;
-            });
-        }
-        return this.rootItem;
-    },
-    get taskHeaderTitle() {
-        return this.view_control?.title || this.rootItemLabel || 'Задача';
+        return true;
     },
     get rootItem() {
         return this._rootItem || this.$item;
@@ -1588,13 +1438,6 @@ ODA({is: 'work-form',
             return cached;
         return this.loadFormViews($item, role);
     },
-    _myScope: null,
-    _isForeignUserItem(item = this.currentItem) {
-        if (!item || item.DATA?.usersContainer)
-            return false;
-        const isUsr = Boolean(item.DATA?.isUser || item.isUser);
-        return Boolean(isUsr && item.id && globalThis.WORK?.uid && item.id !== globalThis.WORK.uid);
-    },
     get visibleFormViews() {
         const cur = this.currentItem;
         const raw = this.formViews;
@@ -1604,23 +1447,8 @@ ODA({is: 'work-form',
             : (this._lastFormViewsByItem?.get?.(itemKey) || []);
         if (!Array.isArray(views) || !views.length)
             return [];
-        let filtered;
-        if (this._isForeignUserItem(cur)) {
-            filtered = views.filter(v => v?.id === 'chat');
-        }
-        else {
-            const hideSystemForUnassigned = Boolean(
-                this._myScope?.isUnassigned
-                && (cur?.DATA?.isUser || cur?.isUser)
-                && !cur?.DATA?.usersContainer
-            );
-            const activeViewId = this.view?.id;
-            filtered = views.filter(v => {
-                if (hideSystemForUnassigned && v?.id === 'system')
-                    return false;
-                return !(v?.DATA?.hidden || v?.hidden) || v?.id === activeViewId;
-            });
-        }
+        const activeViewId = this.view?.id;
+        const filtered = views.filter(v => !(v?.DATA?.hidden || v?.hidden) || v?.id === activeViewId);
         // Сохраняем ссылку на тот же массив, если состав представлений не изменился — исключает мигание ~for
         const prev = this._stableVisibleFormViews;
         if (Array.isArray(prev) && prev.length === filtered.length && prev.every((v, i) => v === filtered[i] || (v?.id && v.id === filtered[i]?.id)))
@@ -1654,13 +1482,8 @@ ODA({is: 'work-form',
                     return true;
                 });
                 views.sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
-                const ext = $item?.ext;
-                for (const v of views) {
+                for (const v of views)
                     v.$context = $item;
-                    if (v.id === 'file' && ext && v.DATA) {
-                        v.DATA.icon = 'files-color:s-' + ext;
-                    }
-                }
                 this._formViewsCache.set(cacheKey, views);
                 if (itemKey)
                     this._lastFormViewsByItem.set(itemKey, views);
@@ -1675,17 +1498,12 @@ ODA({is: 'work-form',
         this._formViewsInflight.set(cacheKey, req);
         return req;
     },
-    async resolveView(name, targetItem = this.currentItem) {
+    async resolveView(name, targetItem = this.currentItem, nav = null) {
         const $item = targetItem || this.currentItem;
         const role = $item?.role || this.activeRole;
         let views = $item === this.currentItem ? await this.formViews : await this.loadFormViews($item, role);
         if ((!Array.isArray(views) || !views.length) && $item)
             views = await this.loadFormViews($item, role);
-        if (this._isForeignUserItem($item) && !globalThis.WORK?.DEV_MODE) {
-            const chatView = (views || []).find(v => v?.id === 'chat');
-            if (chatView)
-                return chatView;
-        }
         if (name) {
             const parts = String(name).split('/').filter(Boolean);
             const first = parts[0];
@@ -1693,7 +1511,7 @@ ODA({is: 'work-form',
             const inList = (views || []).find(v => v.id === first);
             if (inList) {
                 if (rest.length && !(inList.layout || inList.DATA?.layout)) {
-                    // Вложенное самостоятельное представление (например objects/object)
+                    // Вложенное самостоятельное представление
                     let cur = inList;
                     for (const seg of rest) {
                         const kids = Array.isArray(cur.items) ? cur.items : [];
@@ -1716,6 +1534,11 @@ ODA({is: 'work-form',
                         }
                     }
                 }
+                if (!rest.length && (nav?.id || nav?.create || nav?.copyFrom)) {
+                    const detail = inList.detailView || inList.DATA?.detailView;
+                    if (detail)
+                        return await this.resolveView(detail, $item, null);
+                }
                 return inList;
             }
             if (typeof $item?.get_item === 'function') {
@@ -1732,9 +1555,22 @@ ODA({is: 'work-form',
         const byOrder = (a, b) => (a?.order ?? a?.DATA?.order ?? 99) - (b?.order ?? b?.DATA?.order ?? 99);
         const visible = (views || []).filter(v => !(v?.DATA?.hidden || v?.hidden)).sort(byOrder);
         const defaults = visible.filter(v => v?.default || v?.DATA?.default);
-        if (defaults.length)
-            return defaults[0];
-        return visible[0] || views?.[0];
+        if (defaults.length) {
+            const picked = defaults[0];
+            if (nav?.id || nav?.create || nav?.copyFrom) {
+                const detail = picked.detailView || picked.DATA?.detailView;
+                if (detail)
+                    return await this.resolveView(detail, $item, null);
+            }
+            return picked;
+        }
+        const fallback = visible[0] || views?.[0];
+        if (fallback && (nav?.id || nav?.create || nav?.copyFrom)) {
+            const detail = fallback.detailView || fallback.DATA?.detailView;
+            if (detail)
+                return await this.resolveView(detail, $item, null);
+        }
+        return fallback;
     },
     async _detectHasChildClasses(item) {
         if (!item)
@@ -1770,12 +1606,6 @@ ODA({is: 'work-form',
                     this._appliedRoleItem = n;
                     this._appliedRole = n.role || '';
                     this._rootHasChildClasses = await this._detectHasChildClasses(n);
-                    if (globalThis.WORK?.uid && !globalThis.WORK?.DEV_MODE && (n?.DATA?.isUser || n?.isUser) && !n?.DATA?.usersContainer) {
-                        this._myScope = await globalThis.WORK.fetch('/', 'my_scope').catch(() => null);
-                    }
-                    else {
-                        this._myScope = null;
-                    }
                     this._callCandidates = await this._resolveCallCandidates(n);
                 }
                 finally {
@@ -1788,8 +1618,6 @@ ODA({is: 'work-form',
                     this._noClassTreeFlag = true;
                 this._initClassTreeDrawer();
                 if (nav) {
-                    if (nav.view === 'objects' && nav.id)
-                        nav.view = 'objects/object';
                     const [, ...navSubParts] = String(nav.view || '').split('/').filter(Boolean);
                     if (navSubParts.length && !nav.subView)
                         nav.subView = navSubParts.join('/');
@@ -1807,7 +1635,7 @@ ODA({is: 'work-form',
                     if (subParts.length)
                         this._pendingNav = { ...(this._pendingNav || {}), subView: subParts.join('/') };
                 }
-                const resolvedView = await this.resolveView(view_name, n);
+                const resolvedView = await this.resolveView(view_name, n, nav);
                 if (this.view === resolvedView)
                     await this._mountActiveView(resolvedView);
                 else
@@ -1827,7 +1655,11 @@ ODA({is: 'work-form',
     },
     _callCandidates: [],
     get showCallBtn() {
-        return Boolean(!this.isTaskForm && Array.isArray(this._callCandidates) && this._callCandidates.length > 0);
+        if (this.modal)
+            return false;
+        if (this.view?.allowCall === false || this.view?.DATA?.allowCall === false || this.view_control?.allowCall === false)
+            return false;
+        return Array.isArray(this._callCandidates) && this._callCandidates.length > 0;
     },
     async _resolveCallCandidates(n) {
         if (!n || n.DATA?.usersContainer || n.DATA?.container || n.DATA?.objects)
@@ -1857,10 +1689,11 @@ ODA({is: 'work-form',
         }
     },
     get showConsultantBtn() {
-        if (!this.currentItem || this.isTaskForm)
+        if (!this.currentItem || this.modal)
             return false;
-        const views = Array.isArray(this.formViews) ? this.formViews : [];
-        return !views.some(v => v?.id === 'chat');
+        if (this.view?.allowConsultant === false || this.view?.DATA?.allowConsultant === false || this.view_control?.allowConsultant === false)
+            return false;
+        return this.currentItem?.DATA?.allowConsultant !== false;
     },
     get hasClassTree() {
         if (this._noClassTreeFlag)
@@ -1868,11 +1701,7 @@ ODA({is: 'work-form',
         if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('noTree') === '1')
             return false;
         const root = this._rootItem || this.$item;
-        if (!root)
-            return false;
-        if (root.type === '$file' || root.type === '$handler')
-            return false;
-        if (!this._rootHasChildClasses)
+        if (!root || !this._rootHasChildClasses)
             return false;
         return Boolean(root.DATA?.objects ?? root.objects);
     },
@@ -2017,12 +1846,15 @@ ODA({is: 'work-form',
             return;
         await this.onClassTreeSelect(item);
     },
+    _isTabView(viewHandler) {
+        return Boolean(viewHandler?.openInTab || viewHandler?.DATA?.openInTab);
+    },
     async onClassTreeSelect(item) {
         if (!item || this._syncingClassTreeFocus || this._initializingItem)
             return;
         const targetShort = item.short || item.path || '';
         const curShort = this.currentItem?.short || this.currentItem?.path || '';
-        if (targetShort && targetShort === curShort && !this.isObjectViewActive) {
+        if (targetShort && targetShort === curShort && !this._isTabView(this.view)) {
             const existing = (this.formTabs || []).find(t => t.key === targetShort);
             if (existing && this.activeTabKey === existing.key)
                 return;
@@ -2041,7 +1873,7 @@ ODA({is: 'work-form',
         if (!viewHandler)
             return null;
         const viewId = viewHandler.id;
-        const key = this._computeTabKey(targetItem, viewId, null);
+        const key = this._computeTabKey(targetItem, viewHandler, null);
         const list = Array.isArray(this.formTabs) ? [...this.formTabs] : [];
         let tab = list.find(t => t.key === key);
         if (!tab) {
@@ -2074,7 +1906,6 @@ ODA({is: 'work-form',
             if (loaded)
                 targetItem = loaded;
         }
-        const isObjectAction = Boolean(nav?.view === 'objects/object' || nav?.create || nav?.id || nav?.copyFrom);
         if (this._appliedRole)
             targetItem.role = this._appliedRole;
         else
@@ -2083,12 +1914,14 @@ ODA({is: 'work-form',
         if (this.hasClassTree)
             this.syncClassTreeToPath(targetItem.short || targetItem.path || targetPath);
 
-        if (isObjectAction) {
+        const resolvedTarget = await this.resolveView(nav?.view || targetItem.form || '', targetItem, nav);
+        const isTabAction = Boolean(this._isTabView(resolvedTarget) || nav?.create || nav?.id || nav?.copyFrom);
+        if (isTabAction) {
             await this.ensureClassTab(targetItem);
             const clsLabel = targetItem.DATA?.label || targetItem.label || targetItem.id || targetPath.split('/').pop() || 'Объект';
             const fmtNew = globalThis.__workClassPicker?.formatNewObjectLabel || globalThis.WORK?.formatNewObjectLabel;
             const objLabel = nav.label || (nav.create ? (typeof fmtNew === 'function' ? fmtNew(clsLabel) : `Новый ${clsLabel.toLowerCase()}`) : '');
-            const objNav = { ...nav, view: 'objects/object' };
+            const objNav = { ...nav };
             if (objLabel)
                 objNav.label = objLabel;
             delete objNav.targetClassPath;
@@ -2226,14 +2059,12 @@ ODA({is: 'work-form',
     mainToolItems: [],
     focusedToolItems: [],
     hasSlottedToolbar: false,
+    hasSlottedFooter: false,
     focusedStateVersion: 0,
     fallbackFocusedItem: null,
     get activeHasSettings() {
         void this.focusedStateVersion;
         return Boolean(this.view?.hasSettings || this.view?.DATA?.hasSettings || this.view_control?.hasSettings);
-    },
-    get isObjectViewActive() {
-        return Boolean(this.view?.id === 'object' || this.view_control?.isObjectView);
     },
     get allowSave() {
         void this.focusedStateVersion;
@@ -2265,7 +2096,14 @@ ODA({is: 'work-form',
         return Boolean(this.showTabsBar || this.hasToolbar);
     },
     get hasFooter() {
-        return Boolean(this.dialog || this.isObjectViewActive || this.focusedToolItems?.length);
+        return Boolean(this.dialog || this.hasSlottedFooter || this.focusedToolItems?.length);
+    },
+    _checkFooterSlots() {
+        const names = ['footer-left', 'footer-right'];
+        this.hasSlottedFooter = names.some(name => {
+            const slot = this.$?.(`slot[name="${name}"]`);
+            return (slot?.assignedElements?.()?.length || 0) > 0;
+        });
     },
     _checkToolbarSlots() {
         const names = ['tool-left', 'tool-center', 'tool-right'];
@@ -2396,9 +2234,12 @@ ODA({is: 'work-form',
         if (document.fullscreenElement) {
             await document.exitFullscreen?.();
         }
+        if (this.modal) {
+            this.fire('close-view');
+            return;
+        }
         this.parentElement?.fire('close', true);
-        if (!this.modal)
-            window.parent?.close(window);
+        window.parent?.close(window);
     },
     saving: false,
     saveError: null,
@@ -2434,45 +2275,24 @@ ODA({is: 'work-form',
         this.view = handler;
     },
     _viewIconOf(viewHandler, $item) {
-        const map = {
-            sheet: 'odant:grid',
-            analysis: 'odant:grid',
-            turnovers: 'odant:calendar',
-            journal: 'odant:calendar',
-            postings: 'icons:list',
-            objects: 'odant:grid',
-            object: 'icons:description',
-            virtual: 'odant:grid',
-            folder: 'fontawesome:r-folder-open',
-            editor: 'icons:code',
-            staff: 'icons:supervisor-account',
-            messengers: 'communication:phonelink-ring',
-            search: 'icons:search',
-            chat: 'communication:forum',
-            calendar: 'icons:event',
-            email: 'communication:email',
-        };
-        const id = viewHandler?.id || '';
         const itemIcon = $item?.DATA?.icon || (typeof $item?.icon === 'string' ? $item.icon : '');
-        if ((id === 'objects' || id === 'virtual') && itemIcon)
+        if ((viewHandler?.useItemIcon || viewHandler?.DATA?.useItemIcon) && itemIcon)
             return itemIcon;
         const dataIcon = viewHandler?.DATA?.icon;
         if (typeof dataIcon === 'string' && dataIcon)
             return dataIcon;
-        if (map[id])
-            return map[id];
-        const rawIcon = viewHandler?.icon;
-        if (typeof rawIcon === 'string' && rawIcon && !rawIcon.includes('folder'))
+        const rawIcon = typeof viewHandler?.icon === 'string' ? viewHandler.icon : '';
+        if (rawIcon)
             return rawIcon;
         return itemIcon || 'icons:dashboard';
     },
-    _computeTabKey($item, viewId, nav = null) {
+    _computeTabKey($item, viewHandler, nav = null) {
         const short = $item?.short || $item?.path || '';
-        if (viewId === 'object') {
+        if (this._isTabView(viewHandler)) {
             const objKey = nav?.id ? `id:${nav.id}` : nav?.copyFrom ? `copy:${nav.copyFrom}` : `new:${nav?._seq || (++this._newObjSeq)}`;
             if (nav && !nav.id && !nav.copyFrom && !nav._seq)
                 nav._seq = Number(objKey.slice(4));
-            return `${short}::object::${objKey}`;
+            return `${short}::${viewHandler.id}::${objKey}`;
         }
         return `${short}`;
     },
@@ -2480,17 +2300,7 @@ ODA({is: 'work-form',
         if (nav?.label)
             return String(nav.label);
         const code = ($item?.short || $item?.path || '').split('/').pop() || '';
-        const dated = ($item instanceof CORE.$file || CORE?.$file?.parseDatedFileName?.(code))
-            ? CORE?.$file?.formatDatedFileLabel?.($item?.id || code, $item?.DATA?.label)
-            : '';
-        if (dated)
-            return dated;
-        const rawLabel = $item?.DATA?.label || $item?.label || $item?.id || code || 'Форма';
-        const isAcc = /^\d+(?:\.\d+)?$/.test(code);
-        const itemTitle = (isAcc && code && !String(rawLabel).startsWith(code + ' ') && String(rawLabel) !== code)
-            ? `${code} ${rawLabel}`
-            : String(rawLabel);
-        return itemTitle;
+        return String($item?.displayLabel || $item?.DATA?.displayLabel || $item?.DATA?.label || $item?.label || $item?.id || code || 'Форма');
     },
     _ensureCurrentTab(viewHandler = this.view, nav = null) {
         const curItem = this.currentItem;
@@ -2499,7 +2309,7 @@ ODA({is: 'work-form',
         const viewId = viewHandler.id || '';
         const list = Array.isArray(this.formTabs) ? [...this.formTabs] : [];
         if (list.length === 0) {
-            const key = this._computeTabKey(curItem, viewId, nav);
+            const key = this._computeTabKey(curItem, viewHandler, nav);
             const rootTab = {
                 key,
                 $item: curItem,
@@ -2515,7 +2325,7 @@ ODA({is: 'work-form',
             return rootTab;
         }
         let cur = list.find(t => t.key === this.activeTabKey);
-        if (cur && cur.$item === curItem && cur.viewId !== 'object' && viewId !== 'object') {
+        if (cur && cur.$item === curItem && !this._isTabView(cur.view) && !this._isTabView(viewHandler)) {
             cur.viewId = viewId;
             cur.view = viewHandler;
             cur.icon = this._viewIconOf(viewHandler, curItem);
@@ -2540,30 +2350,22 @@ ODA({is: 'work-form',
             targetItem.role = this._appliedRole;
         await targetItem.ensureRole?.();
         const nav = rawNav && typeof rawNav === 'object' ? { ...rawNav } : {};
-        if (nav.view === 'objects' && nav.id) {
-            nav.view = 'objects/object';
-        }
         if (nav.view && String(nav.view).includes('/') && !nav.subView) {
             const [, ...navSubParts] = String(nav.view).split('/').filter(Boolean);
             if (navSubParts.length)
                 nav.subView = navSubParts.join('/');
         }
-        // Сохраним позицию прокрутки ленты чата до изменения полосы вкладок (formTabs)
-        const curRib = this.view_control?.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
-        if (curRib && curRib.clientHeight > 0 && !curRib._wasHidden) {
-            curRib._savedScrollTop = curRib.scrollTop;
-            curRib._wasHidden = true;
-        }
+        this.view_control?.onHide?.();
         // Зафиксируем текущую (начальную) вкладку перед открытием дочерней
         if (!opts?.skipEnsureCurrent && this.view)
             this._ensureCurrentTab(this.view);
 
         const targetViewName = nav.view || targetItem.form || '';
-        const viewHandler = await this.resolveView(targetViewName, targetItem);
+        const viewHandler = await this.resolveView(targetViewName, targetItem, nav);
         if (!viewHandler)
             return;
         const viewId = viewHandler.id;
-        const key = this._computeTabKey(targetItem, viewId, nav);
+        const key = this._computeTabKey(targetItem, viewHandler, nav);
         const list = Array.isArray(this.formTabs) ? [...this.formTabs] : [];
         let tab = list.find(t => t.key === key);
         if (!tab) {
@@ -2595,11 +2397,7 @@ ODA({is: 'work-form',
         if (!tab || !tab.$item)
             return;
         if (this.activeTabKey && tab.key !== this.activeTabKey && this.view_control && this.view_control !== tab.control) {
-            const curRib = this.view_control?.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
-            if (curRib && curRib.clientHeight > 0 && !curRib._wasHidden) {
-                curRib._savedScrollTop = curRib.scrollTop;
-                curRib._wasHidden = true;
-            }
+            this.view_control?.onHide?.();
         }
         this.activeTabKey = tab.key;
         this.activeItem = tab.$item;
@@ -2694,30 +2492,6 @@ ODA({is: 'work-form',
             }
         }
     },
-    async onObjectOk() {
-        const vc = this.view_control;
-        if (!vc)
-            return;
-        if (typeof vc.saveAndClose === 'function') {
-            await vc.saveAndClose();
-            return;
-        }
-        if (typeof vc.save === 'function') {
-            const ok = await vc.save();
-            if (!ok)
-                return;
-        }
-        await this.closeActiveTab(true);
-    },
-    async onObjectClose() {
-        const list = Array.isArray(this.formTabs) ? this.formTabs : [];
-        const cur = list.find(t => t.key === this.activeTabKey);
-        if (cur && cur.closable) {
-            await this.closeTab(cur);
-            return;
-        }
-        await this.close();
-    },
     ok(e) {
         alert('ok')
     },
@@ -2741,11 +2515,7 @@ ODA({is: 'work-form',
             for (const ch of [...this.children]) {
                 if (ch.getAttribute?.('slot') === 'main' && ch !== keepEl) {
                     if (!ch.hidden && ch.style.display !== 'none') {
-                        const rib = ch.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
-                        if (rib && rib.clientHeight > 0 && !rib._wasHidden) {
-                            rib._savedScrollTop = rib.scrollTop;
-                            rib._wasHidden = true;
-                        }
+                        ch.onHide?.();
                     }
                     ch.hidden = true;
                     ch.style.display = 'none';
@@ -2754,9 +2524,7 @@ ODA({is: 'work-form',
             if (keepEl && keepEl.getAttribute?.('slot') === 'main') {
                 keepEl.hidden = false;
                 keepEl.style.display = '';
-                const rib = keepEl.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
-                if (rib && typeof rib.restoreScrollPosition === 'function')
-                    rib.restoreScrollPosition();
+                keepEl.onShow?.();
             }
         };
 
@@ -2819,7 +2587,7 @@ ODA({is: 'work-form',
             curTab.icon = this._viewIconOf(n, tabItem);
         }
         for (const oldSlotEl of [
-            ...this.querySelectorAll('[slot="tool-left"], [slot="tool-center"], [slot="tool-right"], [slot="footer-left"]'),
+            ...this.querySelectorAll('[slot="top-panel"], [slot="tool-left"], [slot="tool-center"], [slot="tool-right"], [slot="footer-left"], [slot="footer-right"]'),
             ...(this.$?.('#formToolbar')?.querySelectorAll?.('[data-toolbar-widget]') || []),
         ]) {
             if (oldSlotEl._ownerView && oldSlotEl._ownerView !== el)
@@ -2834,9 +2602,9 @@ ODA({is: 'work-form',
             el[R].states.sleep = false;
         if (isNewEl)
             el.render?.(true);
-        if (n.allowTools !== false && n.DATA?.allowTools !== false)
-            el.mountToolbarSlots?.(this);
+        el.mountToolbarSlots?.(this);
         this._checkToolbarSlots();
+        this._checkFooterSlots();
         this.syncFromView(el);
         this._wakeBars();
         if (this.host)

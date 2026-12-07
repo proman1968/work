@@ -35,6 +35,27 @@ export class $handler extends $class{
     get allowTools(){
         return this.DATA?.allowTools !== false;
     }
+    get allowCall(){
+        return this.DATA?.allowCall !== false;
+    }
+    get allowConsultant(){
+        return this.DATA?.allowConsultant !== false;
+    }
+    get hideSingleViewSelector(){
+        return Boolean(this.DATA?.hideSingleViewSelector);
+    }
+    get openInTab(){
+        return Boolean(this.DATA?.openInTab);
+    }
+    get detailView(){
+        return this.DATA?.detailView || '';
+    }
+    get useItemIcon(){
+        return Boolean(this.DATA?.useItemIcon);
+    }
+    get consultantHint(){
+        return this.DATA?.consultantHint || '';
+    }
     get enabled(){
         return this.DATA?.enabled !== false;
     }

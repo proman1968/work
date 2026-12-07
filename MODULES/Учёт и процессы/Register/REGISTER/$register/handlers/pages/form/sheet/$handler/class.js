@@ -150,6 +150,7 @@ export default {
   icon: 'odant:grid',
   label: 'Обороты',
   default: true,
+  consultantHint: 'Проанализируй оборотно-сальдовую ведомость, остатки на начало/конец, обороты и сходимость баланса.',
   component: {
     imports: 'oda//button, oda//packets',
     template: /*html*/`
@@ -802,6 +803,33 @@ export default {
     },
     openPostings(row) {
       return this.open(row || this.selectedRow, 'card');
+    },
+    getConsultantContext() {
+      const details = [];
+      let focusSubject = '';
+      if (this.from || this.to)
+        details.push(`период: ${this.from || '…'} — ${this.to || '…'}`);
+      if (this.account)
+        details.push(`счёт: ${this.account}`);
+      if (this.unit)
+        details.push(`подразделение: ${this.unit}`);
+      const row = this.selectedRow;
+      if (row && typeof row === 'object') {
+        const rowLabel = (typeof this.rowLabel === 'function' ? this.rowLabel(row) : '') || row.name || row.label || row.account || row.id || '';
+        if (rowLabel) {
+          details.push(`выбрана запись: «${rowLabel}»${row.id ? ' [id=' + row.id + ']' : ''}`);
+          focusSubject = String(rowLabel);
+        }
+      }
+      if (Array.isArray(this.rows))
+        details.push(`записей на экране: ${this.rows.length}`);
+      return {
+        details,
+        focusSubject,
+        tailHint: focusSubject
+          ? `Внимание: пользователь выделил строку «${focusSubject}». Сфокусируй анализ именно на ней (остатки на начало/конец, обороты и корреспонденции).`
+          : '',
+      };
     }
   }
 };

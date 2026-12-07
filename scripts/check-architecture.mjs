@@ -59,6 +59,10 @@ const NOT_ROOT_WHEN_BARE = ['MODULES', 'USERS'];
 const EXTRA_ROLES = ['ADMIN', 'GUEST', 'USER', 'CLIENT'];
 /** Дом единственной функции сборки слоёв (канон, п. 3.4). */
 const LAYER_HOME = 'sources/server/folder.js';
+/** Универсальный контейнер форм (канон, п. 7). */
+const FORM_CONTAINER = '$server/$folder/handlers/pages/form/$handler/class.js';
+const FORM_FORBIDDEN_DOM = /\b(form-chat|oda-chat|microchat-[a-z-]+)\b/;
+const FORM_EXT_LITERAL = /^\.[a-z0-9]{2,8}$/i;
 /** Послойные примитивы и собственные сборщики слоёв: вне LAYER_HOME всё наследуемое берётся через `~`. */
 const LAYER_PRIMITIVES = ['_tilde_layers', 'inherit_ancestor', 'type_chain', 'aiDirs'];
 const COMPAT_WORDS = /legacy|deprecated|backward|устаревш|для совместимости|обратн[а-яё]+ совместим/gi;
@@ -326,7 +330,7 @@ export function scanCode(file, code, facts, scope, result = {}) {
                     add(result, 5, file, clip('.' + node.callee.property.name + '(' + text + ')'));
             }
         }
-        // 7. ветвления по типу в формах
+        // 7. ветвления по типу в формах (и по конкретным видам/расширениям/DOM-компонентам в контейнере work-form)
         if (scope.form) {
             if (node.type === 'StringLiteral' && facts.nonBasis.has(node.value))
                 add(result, 7, file, node.value);
@@ -337,6 +341,17 @@ export function scanCode(file, code, facts, scope, result = {}) {
                             add(result, 7, file, m[2]);
                     }
                 }
+            }
+            if (file === FORM_CONTAINER) {
+                if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
+                    const str = node.left?.type === 'StringLiteral' ? node.left : (node.right?.type === 'StringLiteral' ? node.right : null);
+                    const other = str === node.left ? node.right : node.left;
+                    const propName = other?.type === 'MemberExpression' && !other.computed ? other.property?.name : (other?.type === 'Identifier' ? other.name : '');
+                    if (str && str.value && ['id', 'view', 'viewId', 'ext'].includes(propName))
+                        add(result, 7, file, `ветвление по ${propName}=${JSON.stringify(str.value)}`);
+                }
+                if (node.type === 'StringLiteral' && (FORM_EXT_LITERAL.test(node.value) || FORM_FORBIDDEN_DOM.test(node.value)))
+                    add(result, 7, file, node.value);
             }
         }
         // 8. списки, дублирующие дерево (oda/ — библиотека интерфейса, узлов дерева не описывает)

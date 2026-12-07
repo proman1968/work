@@ -1157,6 +1157,7 @@ export default {
   description: 'Владельцы (BOSS), рабочие места подразделений и матрица прав доступа',
   icon: 'icons:supervisor-account',
   order: 20,
+  consultantHint: 'Поясни текущие назначения руководителя (BOSS), структуру рабочих мест (ROLES), использование USERS/GUESTS и привязанные ссылки LINKS.',
   component: {
     imports: 'oda//icon, oda//button',
     template: /*html*/`

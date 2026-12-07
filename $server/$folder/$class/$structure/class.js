@@ -1,6 +1,7 @@
 export default {
     abstract: true,
     isStructure: true,
+    allowConsultant: false,
     mainTreeChildren: ['$department'],
     allowTypes: '$department',
     ACCESS: {

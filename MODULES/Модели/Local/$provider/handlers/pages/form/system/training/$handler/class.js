@@ -4,6 +4,7 @@ export default {
     icon: 'carbon:education',
     order: 10,
     tag: 'system-tab-ai-local-training',
+    consultantHint: 'Поясни доступные модели ИИ, режим работы встроенного сервера ИИ, установку моделей в 1 клик и шаги дообучения.',
     component: {
         imports: 'oda//icon',
         template: /* html */`

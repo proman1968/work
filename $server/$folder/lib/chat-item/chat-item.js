@@ -519,7 +519,7 @@ ODA({is: 'chat-item',
                 <chat-item ~for="includeFiles" visible history compact :$file="$for.item"></chat-item>
             </div>
             <div class="body" flex vertical ~if="expanded && !missingTargetPath">
-                <div ~is="formTag" flex :$item="activeCardFile" @own-header="bodyHeader = true" @close-view="expanded = false"></div>
+                <div ~is="formTag" flex modal :$item="activeCardFile" @own-header="bodyHeader = true" @close-view="expanded = false"></div>
             </div>
         </div>
     `,
@@ -808,16 +808,17 @@ ODA({is: 'chat-item',
         return Promise.resolve(this.activeCardFile).then(async file => {
             if (!file)
                 return 'item-node';
-            const name = file.form || 'file';
-            const view = await file.get_item('/~/handlers//form/' + name);
-            const ext = String(file.ext || '').toLowerCase();
-            const is = ext ? `item-${name}-${ext}` : `item-${name}`;
-            await view?.importView?.(is);
-            if (!customElements.get(is)) {
-                console.error(`[chat-item] вид '${name}' не зарегистрирован как <${is}>`);
-                return 'item-node';
+            if (!customElements.get('work-form')) {
+                const formHandler = await file.get_item('/~/handlers/pages/form').catch(() => null);
+                await formHandler?.importView?.('work-form');
+                if (!customElements.get('work-form'))
+                    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
             }
-            return is;
+            if (customElements.get('work-form')) {
+                this.bodyHeader = true;
+                return 'work-form';
+            }
+            return 'item-node';
         });
     },
     get includeFiles() {

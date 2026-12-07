@@ -10,5 +10,6 @@ export default {
   label: 'Анализ',
   service: true,
   order: 2,
+  consultantHint: 'Проанализируй движения и остатки счёта по аналитикам.',
   component: proto
 };

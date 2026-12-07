@@ -30,6 +30,10 @@ function onMdLink(e) {
   this.openWorkPath(path);
 }
 export default {
+  icon: 'bootstrap:robot',
+  allowCall: false,
+  allowConsultant: false,
+  hideSingleViewSelector: true,
   component: {
     imports: 'oda//button, oda//icon, oda//splitter',
     template: /* html */`
@@ -195,7 +199,10 @@ export default {
       this.ownerPoint = null;
       Promise.resolve(n.$class).catch(() => null).then(async pt => {
         if (!pt) pt = await Promise.resolve(n.$owner).catch(() => null);
-        if (this._bound === n && pt) this.ownerPoint = pt;
+        if (this._bound === n && pt) {
+          this.ownerPoint = pt;
+          this.$form?.render?.();
+        }
       });
       n.fetch('dot_look').then(l => {
         if (this._bound === n && l) this.look = l;
@@ -303,21 +310,13 @@ export default {
     attached() {
       if (this.$item && !this._bound) this._bindItem(this.$item);
       this.addEventListener('md-link', onMdLink);
-      // Где открыта форма: страница form (work-form) — шапка в её top-panel; развёрнутый chat-item — своя шапка вместо его полосы
+      // Где открыта форма: страница form (work-form) — шапка в её слоте top-panel; развёрнутый вне work-form — своя шапка
       if (WORK.DEV_MODE) window.__microchat = this; // отладка UI (scripts/ui-shot.mjs)
       const host = this.getRootNode?.()?.host;
-      const form = this.parentElement?.localName === 'work-form' ? this.parentElement : null;
+      const form = this.$form || (this.parentElement?.localName === 'work-form' ? this.parentElement : null);
       this.inForm = !!form;
       this.closable = host?.localName === 'chat-item';
-      if (form && !this._formHeader) {
-        // work-form (extends oda-app-layout) держит шапку в light DOM: <slot name="top-panel"> там — просто место вставки
-        this._formHeader = ODA.createComponent('microchat-header', {
-          shell: this,
-          inline: true
-        });
-        const anchor = form.querySelector('slot[name="top-panel"]');
-        if (anchor) anchor.parentNode.insertBefore(this._formHeader, anchor);else form.appendChild(this._formHeader);
-      }
+      if (form) this.mountToolbarSlots(form);
       if (this.closable) this.async(() => this.fire('own-header'));
       this._ro ??= new ResizeObserver(() => this._stick());
       // тикер строки активности: пока running — раз в секунду обновляем «Жду ответ… N с»
@@ -415,6 +414,27 @@ export default {
         id: item.id
       });
       if (!res?.ok) this.toast('Сообщение уже передано агенту');
+    },
+    get headerItem() {
+      return this.ownerPoint || null;
+    },
+    get headerTitle() {
+      return this.title;
+    },
+    mountToolbarSlots(form = this.$form || (this.parentElement?.localName === 'work-form' ? this.parentElement : null)) {
+      if (!form) return;
+      this.inForm = true;
+      if (!this._formHeader) {
+        this._formHeader = ODA.createComponent('microchat-header', {
+          shell: this,
+          inline: true
+        });
+      }
+      this._formHeader.setAttribute('slot', 'top-panel');
+      this._formHeader.setAttribute('data-toolbar-widget', '1');
+      this._formHeader._ownerView = this;
+      if (this._formHeader.parentElement !== form)
+        form.appendChild(this._formHeader);
     },
     get title() {
       return this.data?.title || this.data?.name || this.$item?.name || 'Задача';
@@ -656,6 +676,7 @@ export default {
               const before = this._docKeys;
               const prevComputerUsed = Boolean(this._cu?.used);
               this.data = data;
+              this.$form?.render?.();
               if (this.optimistic) {
                 const o = this.optimistic;
                 const confirmed = (data.items || []).some(i => i?.type === 'user' && i.content === o.content && i.time >= o.time - 5000);

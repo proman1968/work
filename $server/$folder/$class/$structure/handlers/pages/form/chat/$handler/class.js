@@ -3351,6 +3351,7 @@ export default {
   label: 'Чат',
   order: 1,
   default: true,
+  allowConsultant: false,
   component: {
     imports: '/oda//toggle.js, ~/lib//tree.js, ~/lib//chat-item',
     template: /* html */`
@@ -3362,6 +3363,18 @@ export default {
             }
         </style>
         <form-chat flex :$item></form-chat>
-    `
+    `,
+    onHide() {
+      const rib = this.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
+      if (rib && rib.clientHeight > 0 && !rib._wasHidden) {
+        rib._savedScrollTop = rib.scrollTop;
+        rib._wasHidden = true;
+      }
+    },
+    onShow() {
+      const rib = this.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
+      if (rib && typeof rib.restoreScrollPosition === 'function')
+        rib.restoreScrollPosition();
+    }
   }
 };

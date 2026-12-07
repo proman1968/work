@@ -91,6 +91,8 @@ export default {
   label: 'Обзор',
   order: 1,
   default: true,
+  useItemIcon: true,
+  consultantHint: 'Поясни, от какого счёта и в каком режиме (balance/turnover) формируется этот виртуальный справочник и какие OVERLAY-поля доступны.',
   component: {
     imports: 'oda//button',
     template: /*html*/`
@@ -417,6 +419,14 @@ export default {
         this.editing = null;
         await this.reload();
       }
+    },
+    getConsultantContext() {
+      const details = [];
+      if (this.atDate)
+        details.push(`на дату: ${this.atDate}`);
+      if (Array.isArray(this.rows))
+        details.push(`записей на экране: ${this.rows.length}`);
+      return { details };
     }
   }
 };

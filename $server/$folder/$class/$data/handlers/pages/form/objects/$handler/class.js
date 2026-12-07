@@ -280,6 +280,9 @@ export default {
   order: 1,
   default: true,
   allowSave: false,
+  detailView: 'objects/object',
+  useItemIcon: true,
+  consultantHint: 'Поясни структуру таблицы, доступные фильтры/группировки и выбранные записи.',
   /**
    * Только классы с полями объектов (у групп и служебных/абстрактных классов формы нет).
    * Поля лист справочника или операции может наследовать (собственных `FIELDS` нет) —
@@ -492,6 +495,25 @@ export default {
       if (!host) return;
       if (host.view_control && host.view_control !== this) return;
       if (typeof host.syncFromView === 'function') host.syncFromView(this);else host.focusedItem = this.focusedItem;
+    },
+    getConsultantContext() {
+      const details = [];
+      if (this.from || this.to)
+        details.push(`период: ${this.from || '…'} — ${this.to || '…'}`);
+      if (this.searchQuery)
+        details.push(`поиск: «${this.searchQuery}»`);
+      if (this.unit)
+        details.push(`подразделение: ${this.unit}`);
+      const row = this.focusedRow;
+      if (row && typeof row === 'object') {
+        const rowLabel = (typeof this.rowLabel === 'function' ? this.rowLabel(row) : '') || row.name || row.label || row.title || row.id || '';
+        if (rowLabel)
+          details.push(`выбрана запись: «${rowLabel}»${row.id ? ' [id=' + row.id + ']' : ''}`);
+      }
+      const count = typeof this.total === 'number' ? this.total : (Array.isArray(this.rows) ? this.rows.length : undefined);
+      if (typeof count === 'number')
+        details.push(`записей на экране: ${count}`);
+      return { details };
     },
     /** Вынести поле поиска в правую зону тулбара work-form (.toolbar-zone.right). */
     mountToolbarSlots(formHost = this._findFormHost()) {

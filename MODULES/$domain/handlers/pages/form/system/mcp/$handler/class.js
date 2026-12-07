@@ -5,6 +5,7 @@ export default {
     icon: 'carbon:plug',
     order: 5,
     tag: 'work-mcp-installer',
+    consultantHint: 'Поясни подключённые MCP-серверы в /MODULES, способы добавления новых MCP (через стандартный JSON mcpServers или пресеты) и работу с внешними навыками SKILL.md (включая @grill-me).',
     component: {
         imports: 'oda//icon',
         template: /* html */`

@@ -120,6 +120,23 @@ export class $handler extends $class {
         const data = await super.info(p);
         if (this.DATA?.enabled === false)
             data.enabled = false;
+        const ctx = p.$context instanceof FS.$folder ? p.$context : null;
+        if (typeof this.DATA?.icon === 'function') {
+            try {
+                const ic = this.DATA.icon.call(this, ctx, p);
+                if (typeof ic === 'string' && ic)
+                    data.icon = ic;
+            }
+            catch { /* ignore */ }
+        }
+        if (typeof this.DATA?.label === 'function') {
+            try {
+                const lbl = this.DATA.label.call(this, ctx, p);
+                if (typeof lbl === 'string' && lbl)
+                    data.label = lbl;
+            }
+            catch { /* ignore */ }
+        }
         try {
             data.usable = await this._usable(p.$context, p);
         }
@@ -140,6 +157,20 @@ export class $handler extends $class {
             data.allowSave = Boolean(this.DATA.allowSave);
         if (this.DATA?.allowTools != null)
             data.allowTools = Boolean(this.DATA.allowTools);
+        if (this.DATA?.allowCall != null)
+            data.allowCall = Boolean(this.DATA.allowCall);
+        if (this.DATA?.allowConsultant != null)
+            data.allowConsultant = Boolean(this.DATA.allowConsultant);
+        if (this.DATA?.hideSingleViewSelector != null)
+            data.hideSingleViewSelector = Boolean(this.DATA.hideSingleViewSelector);
+        if (this.DATA?.openInTab != null)
+            data.openInTab = Boolean(this.DATA.openInTab);
+        if (this.DATA?.useItemIcon != null)
+            data.useItemIcon = Boolean(this.DATA.useItemIcon);
+        if (typeof this.DATA?.detailView === 'string' && this.DATA.detailView)
+            data.detailView = this.DATA.detailView;
+        if (typeof this.DATA?.consultantHint === 'string' && this.DATA.consultantHint)
+            data.consultantHint = this.DATA.consultantHint;
         if (this.DATA?.hidden)
             data.hidden = true;
         if (this.DATA?.default != null)

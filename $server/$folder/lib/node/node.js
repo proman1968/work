@@ -389,25 +389,12 @@ export default {
         return ''
     },
     get icon() {
-        if (this.$item instanceof CORE.$handler && this.$item?.id === 'file') {
-            const ctx = this.topHost?.$item;
-            if (ctx?.ext)
-                return 'files-color:s-' + ctx.ext;
-        }
         return this.$item?.icon || this.default || 'files:file';
     },
     label: {
         get() {
             if (this._customLabel != null && this._customLabel !== '')
                 return this._customLabel;
-            // Для handler'а 'file' показываем расширение конкретного файла из контекста
-            if (this.$item instanceof CORE.$handler && this.$item?.id === 'file') {
-                const ctx = this.topHost?.$item;
-                if (ctx?.ext) {
-                    const prefix = this.$item?.allowSave ? 'edit' : 'view';
-                    return prefix + ' (' + ctx.ext.toLowerCase() + ')';
-                }
-            }
             return this.$item?.label;
         },
         set(n) {

@@ -1422,7 +1422,8 @@ describe('архитектура представлений формы (VIEW п�
         assert.ok(!formSrc.includes('onObjectSave()'), 'дублирующая кнопка Save внизу формы объекта убрана (живёт сверху в шапке)');
         assert.ok(formSrc.includes('~if="allowSave"'), 'кнопка Save в шапке контролирует allowSave активного представления');
         assert.ok(formSrc.includes('vc !== this.view_control'), 'syncFromView игнорирует фоновые вызовы от неактивных вкладок');
-        assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="isTaskForm ? taskHeaderPoint : rootItem"></item-node-explorer>'), 'шапка формы привязана к корневому классу rootItem (или точке задачи для .task)');
+        assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="headerPoint"></item-node-explorer>'), 'шапка формы привязана к headerPoint (view_control.headerItem или rootItem) без ветвления по конкретным типам/расширениям');
+        assert.ok(!formSrc.includes('isTaskForm'), 'в универсальном work-form нет ветвлений по конкретным формам/расширениям');
         assert.ok(formSrc.includes('allowSearch: false') && formSrc.includes('showSize: false') && formSrc.includes('hideRoots: 1'), 'дерево классов формы (#formClassTree): без поиска, без размеров файлов и с всегда раскрытым корнем (hideRoots: 1)');
         assert.ok(!formSrc.includes('exp.syncTreeToPath(curItem'), 'выбор класса внутри формы не меняет фокус главного навигационного дерева');
         const nodeSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/lib/node/node.js'), 'utf-8');

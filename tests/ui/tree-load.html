@@ -219,7 +219,11 @@ await test('Консультант ИИ: переключатель ИИ в пр
     const wfEl = document.createElement('work-form');
     wfEl.$item = WORK.__bind({ path: '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', id: 'Номенклатура', label: 'Номенклатура', type: '$catalog' });
     wfEl.view = { id: 'objects', label: 'Объекты', importView: async () => {} };
-    wfEl.view_control = { total: 4, from: '2026-01-01', to: '2026-10-27', focusedRow: { name: 'Бочка 200 л' } };
+    wfEl.view_control = {
+        getConsultantContext: () => ({
+            details: ['период: 2026-01-01 — 2026-10-27', 'выбрана запись: «Бочка 200 л»', 'записей на экране: 4'],
+        }),
+    };
     const ctx = wfEl.buildConsultantContext();
     assert(ctx.title.includes('Номенклатура'), 'заголовок консультации: ' + ctx.title);
     assert(ctx.prompt.includes('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура'), 'путь в вопросе');
@@ -537,12 +541,12 @@ await test('Проводник: порядок вкладок [контекст,
     assert(formMod, 'модуль work-form загружен');
     await ODA.waitReg('work-form');
     const wf = document.createElement('work-form');
-    wf.currentItem = { type: '$project' };
+    wf.currentItem = { type: '$project', DATA: { allowConsultant: false } };
     wf.formViews = [{ id: 'chat' }, { id: 'system' }];
-    eq(wf.showConsultantBtn, false, 'кнопка ИИ-консультанта скрыта на узлах с собственным чатом');
+    eq(wf.showConsultantBtn, false, 'кнопка ИИ-консультанта скрыта на узлах с allowConsultant: false');
     wf.currentItem = { type: '$catalog' };
     wf.formViews = [{ id: 'objects' }, { id: 'system' }];
-    eq(wf.showConsultantBtn, true, 'кнопка ИИ-консультанта показана на классах данных без чата');
+    eq(wf.showConsultantBtn, true, 'кнопка ИИ-консультанта показана на классах данных без запрета');
     eq('canOpenDataPage' in wf, false, 'кнопка Данные удалена из шапки work-form');
 
     const { isChatModel, setUserPreferredModel, getUserPreferredModel } = await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
@@ -960,28 +964,30 @@ await test('Проводник: порядок вкладок [контекст,
         window.fetch = savedWindowFetch;
     }
 
-    const prevFormUid = WORK.uid;
+    const userSystemMod = (await import('/$server/$folder/$class/$structure/$user/handlers/pages/form/system/$handler/class.js')).default;
+    const prevDevMode = WORK.DEV_MODE;
     try {
-        WORK.uid = 'u_me';
-        const wf2 = document.createElement('work-form');
-        wf2.activeItem = { id: 'u_peer', DATA: { isUser: true } };
-        wf2.loadFormViews = async () => [
-            { id: 'chat', label: 'Чат' },
-            { id: 'calendar', label: 'Календарь' },
-            { id: 'email', label: 'Почта' },
-            { id: 'search', label: 'Поиск' },
-            { id: 'folder', label: 'Папка' },
-            { id: 'system', label: 'Система' },
-        ];
-        await waitVerFor(() => Array.isArray(wf2.visibleFormViews) && wf2.visibleFormViews.length > 0, 'visibleFormViews вычислены для чужого ЛК');
-        const foreignViews = wf2.visibleFormViews;
-        eq(foreignViews.length, 1, 'в чужом ЛК видна только одна кнопка формы');
-        eq(foreignViews[0].id, 'chat', 'в чужом ЛК единственная кнопка формы — Чат');
-        wf2.remove();
+        WORK.DEV_MODE = false;
+        const foreignAllowed = await userSystemMod.allowUse({ id: 'u_peer', DATA: {} }, { session: { uid: 'u_me' } });
+        eq(foreignAllowed, false, 'allowUse вкладки system чужого пользователя возвращает false');
+        const selfAllowed = await userSystemMod.allowUse({ id: 'u_me', DATA: {} }, { session: { uid: 'u_me' } });
+        eq(selfAllowed, true, 'allowUse вкладки system своего пользователя (при наличии ролей) возвращает true');
     }
     finally {
-        WORK.uid = prevFormUid;
+        WORK.DEV_MODE = prevDevMode;
     }
+
+    const wf2 = document.createElement('work-form');
+    wf2.activeItem = { id: 'u_peer', DATA: { isUser: true } };
+    wf2.loadFormViews = async () => [
+        { id: 'chat', label: 'Чат' },
+        { id: 'system', label: 'Система', hidden: true },
+    ];
+    await waitVerFor(() => Array.isArray(wf2.visibleFormViews) && wf2.visibleFormViews.length > 0, 'visibleFormViews вычислены без клиентской фильтрации по id');
+    const foreignViews = wf2.visibleFormViews;
+    eq(foreignViews.length, 1, 'скрытые вкладки отфильтровываются по hidden, а не по имени вида');
+    eq(foreignViews[0].id, 'chat', 'остаётся доступная видимая вкладка');
+    wf2.remove();
 
     // 1. Отключённый аккаунт не запускает 5-секундный цикл автопопытки WORK.login() без force=true
     const prevDisabled = WORK._accountDisabled;
