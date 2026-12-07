@@ -26,9 +26,14 @@ const RE_ORG_TYPE = new RegExp(`(?<![A-Za-z0-9_])${escapeRe(T.organization)}(?![
 const RE_MODELS_PATH = new RegExp(`\\/${escapeRe(R.models)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
 const RE_MP_PATH = new RegExp(`\\/${escapeRe(R.modules)}\\/${escapeRe(G.marketplacesOld)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
 const MODULE_REWRITE_RULES = Object.entries(MODULE_GROUP_MAP).map(([modId, group]) => ({
-    re: new RegExp(`(\\/${escapeRe(R.modules)}\\/)${escapeRe(modId)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g'),
-    replacement: `$1${group}/${modId}`,
+    re: new RegExp(`(^|['"\`\\s(\\[{,:])(\\/${escapeRe(R.modules)}\\/)${escapeRe(modId)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g'),
+    replacement: `$1$2${group}/${modId}`,
 }));
+const STANDARD_GROUPS_RE = STANDARD_GROUPS.map(escapeRe).join('|');
+const RE_PROJECT_MODULE_GROUP = new RegExp(
+    `(\\/${escapeRe(R.projects)}\\/[^/'"\`\\r\\n]+\\/${escapeRe(R.modules)}\\/)(?:${STANDARD_GROUPS_RE})\\/(?=[^/$#])`,
+    'g'
+);
 
 /** Переписать прежние WORK-пути внутри текста. */
 export function rewriteWorkPaths(text) {
@@ -41,6 +46,7 @@ export function rewriteWorkPaths(text) {
     out = out.replace(RE_MP_PATH, `/${R.modules}/${G.marketplacesNew}`);
     for (const { re, replacement } of MODULE_REWRITE_RULES)
         out = out.replace(re, replacement);
+    out = out.replace(RE_PROJECT_MODULE_GROUP, '$1');
     return out;
 }
 
@@ -342,7 +348,7 @@ export function needsTreeMigration(rootDir = '.') {
                 const pMods = path.join(pDir, R.modules);
                 if (fs.existsSync(pMods)) {
                     for (const me of fs.readdirSync(pMods, { withFileTypes: true })) {
-                        if (me.isDirectory() && MODULE_GROUP_MAP[me.name])
+                        if (me.isDirectory() && STANDARD_GROUPS.includes(me.name))
                             return true;
                     }
                 }
@@ -539,14 +545,27 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
 
             const pMods = path.join(pDir, R.modules);
             if (fs.existsSync(pMods)) {
-                for (const me of fs.readdirSync(pMods, { withFileTypes: true })) {
-                    if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('#'))
+                for (const gName of STANDARD_GROUPS) {
+                    const gDir = path.join(pMods, gName);
+                    if (!fs.existsSync(gDir))
                         continue;
-                    if (STANDARD_GROUPS.includes(me.name))
-                        continue;
-                    const group = MODULE_GROUP_MAP[me.name];
-                    if (group) {
-                        mergeDirSafe(path.join(pMods, me.name), path.join(pMods, group, me.name), dryRun);
+                    for (const sub of fs.readdirSync(gDir, { withFileTypes: true })) {
+                        if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
+                            continue;
+                        if (mergeDirSafe(path.join(gDir, sub.name), path.join(pMods, sub.name), dryRun))
+                            report.movedModules.push(`${proj.name}/MODULES/${gName}/${sub.name} -> ${proj.name}/MODULES/${sub.name}`);
+                    }
+                    if (!dryRun) {
+                        const rest = fs.readdirSync(gDir).filter(n => !n.startsWith('$'));
+                        if (rest.length === 0)
+                            fs.rmSync(gDir, { recursive: true, force: true });
+                    }
+                }
+                const domCls = path.join(pMods, T.domain, 'class.js');
+                if (!dryRun && fs.existsSync(domCls)) {
+                    const orig = fs.readFileSync(domCls, 'utf8');
+                    if (!/\ballowTypes\b/.test(orig) || !/\bmainTreeChildren\b/.test(orig)) {
+                        fs.writeFileSync(domCls, `export default {\n    label: 'Модули',\n    icon: 'odant:folder',\n    allowTypes: '${T.module} ${T.mcp}',\n    mainTreeChildren: ['${T.module}', '${T.mcp}', '${T.provider}'],\n}\n`, 'utf8');
                     }
                 }
             }

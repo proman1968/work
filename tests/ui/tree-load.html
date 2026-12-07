@@ -217,7 +217,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     assert(typeof explorerProto.openConsultant === 'function', 'метод openConsultant на проводнике');
 
     const wfEl = document.createElement('work-form');
-    wfEl.$item = WORK.__bind({ path: '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', id: 'Номенклатура', label: 'Номенклатура', type: '$catalog' });
+    wfEl.$item = WORK.__bind({ path: '/PROJECTS/Маслоторг/MODULES/Register/CATALOGS/Номенклатура', id: 'Номенклатура', label: 'Номенклатура', type: '$catalog' });
     wfEl.view = { id: 'objects', label: 'Объекты', importView: async () => {} };
     wfEl.view_control = {
         getConsultantContext: () => ({
@@ -226,7 +226,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     };
     const ctx = wfEl.buildConsultantContext();
     assert(ctx.title.includes('Номенклатура'), 'заголовок консультации: ' + ctx.title);
-    assert(ctx.prompt.includes('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура'), 'путь в вопросе');
+    assert(ctx.prompt.includes('/PROJECTS/Маслоторг/MODULES/Register/CATALOGS/Номенклатура'), 'путь в вопросе');
     assert(ctx.prompt.includes('Бочка 200 л'), 'выбранная строка в вопросе');
     assert(ctx.prompt.includes('записей на экране: 4'), 'количество записей в вопросе');
 
@@ -255,7 +255,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     consEl.promptCategory = 'accounting';
     assert(consEl.filteredPrompts.every(p => p.category === 'accounting'), 'фильтрация типовых промптов по рубрике Учёт и отчёты');
     consEl.promptCategory = 'all';
-    consEl.activeFormSummary = { path: '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/REGISTER/51', label: '51 Расчётные счета', type: '$account' };
+    consEl.activeFormSummary = { path: '/PROJECTS/Маслоторг/MODULES/Register/REGISTER/51', label: '51 Расчётные счета', type: '$account' };
     assert(consEl.contextSecondaryPrompt?.label.includes('51 Расчётные счета'), 'контекстный промпт по счёту');
     consEl.style.cssText = 'position: fixed; top: 0; left: 0; width: 340px; height: 500px;';
     document.body.appendChild(consEl);
@@ -1328,6 +1328,119 @@ await test('Проводник: порядок вкладок [контекст,
         return nP && nT && nP.stickyTop === 0 && nT.stickyTop === 32;
     }, 'при hideTops=1 WORK скрыт, Проекты на stickyTop=0 и Пробная организация на stickyTop=32');
     stickyTree.remove();
+
+    // 11. work-subview-container передаёт $event в headerActions и form/system/modules без кнопки «Открыть» и без /@init
+    const subViewCont = document.createElement('work-subview-container');
+    let receivedEvt = null;
+    let receivedCurrentTarget = null;
+    subViewCont._controls = {
+        m: {
+            headerTitle: 'Классы и модули',
+            headerActions: [{ id: 'act1', label: 'Тест', onClick: (e) => { receivedEvt = e; receivedCurrentTarget = e?.currentTarget || null; } }],
+        },
+    };
+    subViewCont.tabs = [{ id: 'm', DATA: { label: 'Модули' } }];
+    subViewCont.activeId = 'm';
+    document.body.appendChild(subViewCont);
+    await waitVerFor(() => subViewCont.$('button.sub-header-btn') && subViewCont.$('button.sub-header-btn').textContent.includes('Тест'), 'отрендерилась кнопка headerActions в work-subview-container');
+    const hdrBtn = subViewCont.$('button.sub-header-btn');
+    hdrBtn.click();
+    assert(receivedEvt && receivedCurrentTarget === hdrBtn, 'onHeaderAction передаёт $event с currentTarget в onClick');
+    subViewCont.remove();
+
+    const sysModsMod = (await import('/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js')).default.component;
+    if (!customElements.get('test-system-modules')) {
+        const proto = Object.defineProperties({ is: 'test-system-modules' }, Object.getOwnPropertyDescriptors(sysModsMod));
+        ODA(proto);
+    }
+    await ODA.waitReg('test-system-modules');
+    const smEl = document.createElement('test-system-modules');
+    const smActs = smEl.headerActions || [];
+    assert(!smActs.some(a => a.id === 'open' || a.label === 'Открыть'), 'лишняя кнопка Открыть удалена из Классы и модули');
+    assert(smActs.some(a => a.id === 'install') && smActs.some(a => a.id === 'create'), 'оставлены кнопки Подключить модуль и Создать класс');
+
+    const prevShowDropdown = WORK.showDropdown;
+    const prevShowDialog = WORK.showDialog;
+    const prevGetItem = WORK.get_item;
+    const prevPrompt = window.prompt;
+    let initCalls = 0;
+    let dropdownAnchor = null;
+    let dialogUsed = false;
+    let promptUsed = false;
+    let createdPayload = null;
+    try {
+        const fakeBtn = document.createElement('button');
+        const modsRoot = {
+            path: '/PROJECTS/Demo/MODULES',
+            items: [],
+            reset() {},
+            listen() {},
+            unlisten() {},
+            async fetch(m) {
+                if (m === 'allowed_child_types') return ['$domain', '$module', '$mcp'];
+                return null;
+            },
+        };
+        const typeModule = {
+            id: '$module',
+            DATA: null,
+            async init() { initCalls++; throw new Error('400 @init запрещён'); },
+            async fetch(m) { return m === 'info' ? { label: 'Модуль', icon: 'odant:module' } : null; },
+        };
+        const typeDomain = {
+            id: '$domain',
+            DATA: { label: 'Домен', icon: 'odant:domain', container: true },
+        };
+        const typesRoot = { children: [typeDomain, typeModule] };
+        smEl.modRootPath = '/PROJECTS/Demo/MODULES';
+        smEl.systemModules = [{ id: 'Коннекторы/1C', label: '1С', icon: 'carbon:data-share', iconFill: '#e600ff', installed: false }];
+        smEl.$item = {
+            path: '/PROJECTS/Demo',
+            listen() {},
+            unlisten() {},
+            async fetch(m, p, body) {
+                if (m === 'agent_staff_context') return { systemModules: smEl.systemModules, modRootPath: '/PROJECTS/Demo/MODULES' };
+                if (m === 'agent_base_class_create') { createdPayload = JSON.parse(body); return { ok: true, path: '/PROJECTS/Demo/MODULES/MyMod' }; }
+                return null;
+            },
+        };
+        WORK.get_item = async (p) => {
+            if (p === '/PROJECTS/Demo/MODULES') return modsRoot;
+            if (p === '/$server/$folder/$class') return typesRoot;
+            return null;
+        };
+        WORK.showDropdown = async (el, opts, anchor) => {
+            dropdownAnchor = anchor;
+            if (opts?.TITLE?.label === 'Подключить модуль') throw new WORK.CancelError();
+            return el.items.find(i => i.id === '$module') || el.items[0];
+        };
+        WORK.showDialog = async (el) => {
+            dialogUsed = true;
+            const inp = el.querySelector('input');
+            if (inp) inp.value = 'MyMod';
+            return 'ok';
+        };
+        window.prompt = () => { promptUsed = true; return 'x'; };
+
+        await smEl.openInstallModule({ currentTarget: fakeBtn });
+        eq(dropdownAnchor, fakeBtn, 'openInstallModule передаёт кнопку-якорь в WORK.showDropdown');
+
+        dropdownAnchor = null;
+        await smEl.openCreateClass({ currentTarget: fakeBtn });
+        eq(dropdownAnchor, fakeBtn, 'openCreateClass передаёт кнопку-якорь в WORK.showDropdown');
+        eq(initCalls, 0, 'openCreateClass НЕ вызывает meta.init (/@init)');
+        eq(dialogUsed, true, 'openCreateClass использует WORK.showDialog');
+        eq(promptUsed, false, 'openCreateClass НЕ использует window.prompt');
+        eq(createdPayload?.type, '$module', 'на корне MODULES выбран $module без $domain');
+        eq(createdPayload?.label, 'MyMod', 'класс создан с введённым названием');
+    }
+    finally {
+        WORK.showDropdown = prevShowDropdown;
+        WORK.showDialog = prevShowDialog;
+        WORK.get_item = prevGetItem;
+        window.prompt = prevPrompt;
+        smEl.remove();
+    }
 });
 
 window.__done = true;

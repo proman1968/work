@@ -12,9 +12,10 @@ if (typeof ODA === 'function' && !customElements.get(PICKER_TAG)) {
                 .hint { margin-left: auto; font-size: 11px; color: var(--muted-color); }
             </style>
             <div class="row" ~for="items" :disabled="$for.item.installed" @tap="pick($for.item)">
-                <oda-icon :icon="$for.item.icon || 'odant:module'" icon-size="18"></oda-icon>
+                <oda-icon :icon="$for.item.icon || 'odant:module'" :fill="$for.item.iconFill || ''" icon-size="18"></oda-icon>
                 <span>{{$for.item.label}}</span>
                 <span class="hint" ~if="$for.item.installed">подключён</span>
+                <span class="hint" ~if="!$for.item.installed && $for.item.group">{{$for.item.group}}</span>
             </div>
         `,
     items: [],
@@ -132,20 +133,14 @@ export default {
           id: 'install',
           icon: 'icons:add',
           label: 'Подключить модуль',
-          onClick: () => this.openInstallModule(),
+          onClick: (e) => this.openInstallModule(e),
         });
       }
       acts.push({
         id: 'create',
         icon: 'icons:create-new-folder',
         label: 'Создать класс',
-        onClick: () => this.openCreateClass(),
-      });
-      acts.push({
-        id: 'open',
-        icon: 'icons:open-in-new',
-        label: 'Открыть',
-        onClick: () => this.openFocusedClass(),
+        onClick: (e) => this.openCreateClass(e),
       });
       return acts;
     },
@@ -161,10 +156,6 @@ export default {
     },
     openTreeClass(item) {
       if (item && typeof window?.execute === 'function') window.execute(item);
-    },
-    openFocusedClass() {
-      const focused = this.$('#modTree')?.focusedItem;
-      if (focused && typeof window?.execute === 'function') window.execute(focused);
     },
     async toggleModuleEnabled() {
       if (!this.isModuleItem || !this.$item?.fetch) return;
@@ -216,7 +207,7 @@ export default {
     },
     async openInstallModule(e) {
       this.error = '';
-      const anchor = e?.currentTarget || e?.target || this;
+      const anchor = e?.currentTarget?.closest?.('button') || e?.currentTarget || e?.target?.closest?.('button') || e?.target || this;
       const mods = this.systemModules || [];
       if (!mods.length) {
         this.error = 'В каталоге модулей нет доступных модулей для подключения.';
@@ -240,34 +231,55 @@ export default {
       }
       if (!picked?.id) return;
       try {
-        await this.$item.fetch('agent_base_module_install', {}, JSON.stringify({
+        const res = await this.$item.fetch('agent_base_module_install', {}, JSON.stringify({
           moduleId: picked.id
         }));
+        this.modulesRoot?.reset?.();
         await this.reload();
+        if (res?.path) {
+          const installed = await WORK.get_item(res.path).catch(() => null);
+          const treeEl = this.$('#modTree');
+          if (treeEl && installed) {
+            treeEl.focusedItem = installed;
+            treeEl.revealPath?.(installed.path);
+          }
+        }
       } catch (err) {
         this.error = String(err?.message || err);
       }
     },
     async openCreateClass(e) {
       this.error = '';
-      const anchor = e?.currentTarget || e?.target || this;
+      const anchor = e?.currentTarget?.closest?.('button') || e?.currentTarget || e?.target?.closest?.('button') || e?.target || this;
       const treeEl = this.$('#modTree');
       const focused = treeEl?.focusedItem;
       const parentPath = focused?.path && focused.path.startsWith(this.modRootPath) ? focused.path : this.modRootPath;
+      const isModsRoot = !this.isModuleItem && parentPath === this.modRootPath;
       let items = [];
+      let parentItem = null;
       try {
-        const parentItem = await WORK.get_item(parentPath).catch(() => null);
-        const allowed = parentItem?.fetch ? await parentItem.fetch('allowed_child_types').catch(() => []) : [];
+        parentItem = await WORK.get_item(parentPath).catch(() => null);
+        const allowedRaw = parentItem?.fetch ? await parentItem.fetch('allowed_child_types').catch(() => []) : [];
+        let allowed = Array.isArray(allowedRaw) ? allowedRaw : [];
+        if (isModsRoot && !allowed.length && Array.isArray(this.systemModules)) {
+          allowed = [...new Set(this.systemModules.map(m => m.type).filter(Boolean))];
+        }
         const typesRoot = await WORK.get_item('/$server/$folder/$class').catch(() => null);
-        for (const typeId of Array.isArray(allowed) ? allowed : []) {
+        for (const typeId of allowed) {
           if (!typeId) continue;
           const meta = await findTypeNode(typesRoot, typeId);
-          await meta?.init?.catch?.(() => {});
+          if (meta && !meta.DATA?.label && typeof meta.fetch === 'function') {
+            const info = await meta.fetch('info').catch(() => null);
+            if (info && typeof info === 'object')
+              meta.DATA = { ...(meta.DATA || {}), ...info };
+          }
+          if (isModsRoot && meta?.DATA?.container === true) continue;
           const title = meta?.DATA?.label || meta?.label || typeId;
           items.push({
             id: typeId,
             label: title === typeId ? typeId : `${title} (${typeId})`,
-            icon: meta?.DATA?.icon || meta?.icon || 'odant:class'
+            icon: meta?.DATA?.icon || meta?.icon || 'odant:class',
+            iconFill: meta?.DATA?.iconFill || meta?.iconFill || '',
           });
         }
       } catch {/* ignore */}
@@ -292,17 +304,52 @@ export default {
         return;
       }
       if (!pickedType?.id) return;
-      const name = window.prompt(`Название (${pickedType.label}):`, '');
-      const clean = String(name || '').trim();
+
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:10px;padding:16px 20px;min-width:min(360px,80vw);box-sizing:border-box;';
+      const placeHint = document.createElement('div');
+      placeHint.style.cssText = 'font-size:12px;opacity:0.75;word-break:break-word;';
+      placeHint.textContent = `Родитель: ${parentPath} • Тип: ${pickedType.label}`;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.placeholder = isModsRoot ? 'Например: Мой коннектор' : 'Например: Контрагенты';
+      input.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;font-size:14px;border:1px solid var(--border-color,rgba(128,128,128,0.35));border-radius:8px;background:var(--content-background,#fff);color:inherit;';
+      wrap.append(placeHint, input);
+      setTimeout(() => input.focus(), 40);
+      try {
+        await WORK.showDialog(wrap, {
+          allowClose: true,
+          TITLE: { label: 'Создать класс', icon: pickedType.icon || 'odant:class' },
+          OK: { label: 'Создать', icon: 'icons:check', colorMode: 'info-invert' },
+          CANCEL: { label: 'Отмена', icon: 'icons:close', colorMode: 'info' },
+        });
+      } catch (err) {
+        if (err instanceof WORK.CancelError) return;
+        this.error = String(err?.message || err);
+        return;
+      }
+      const clean = String(input.value || '').trim();
       if (!clean) return;
       try {
-        await this.$item.fetch('agent_base_class_create', {}, JSON.stringify({
+        const res = await this.$item.fetch('agent_base_class_create', {}, JSON.stringify({
           parentPath,
           id: clean,
           label: clean,
           type: pickedType.id
         }));
+        parentItem?.reset?.();
+        this.modulesRoot?.reset?.();
         await this.reload();
+        if (res?.path) {
+          const created = await WORK.get_item(res.path).catch(() => null);
+          const curTree = this.$('#modTree');
+          if (curTree && created) {
+            curTree.focusedItem = created;
+            curTree.revealPath?.(created.path);
+          }
+          if (created && typeof window?.execute === 'function')
+            window.execute(created);
+        }
       } catch (err) {
         this.error = String(err?.message || err);
       }

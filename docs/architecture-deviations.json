@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 771,
+      "total": 770,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -421,9 +421,6 @@
           "$mcp": 3,
           "$module": 3,
           "$provider": 3
-        },
-        "sources/server/class/scaffold.js": {
-          "$module": 1
         },
         "sources/server/class/search.js": {
           "$catalog": 2,

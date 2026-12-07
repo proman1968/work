@@ -1560,9 +1560,9 @@ describe('ПАК WORK: спецификация, лицензирование, �
                 };
                 checkLinks(cls.own?.['#security']?.ROLES);
             }
-            const items = queryObjects(db, { cid: `/PROJECTS/${demoId}/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура` });
+            const items = queryObjects(db, { cid: `/PROJECTS/${demoId}/MODULES/Register/CATALOGS/Номенклатура` });
             assert.ok(items.total >= 4, 'Справочник Номенклатура заполнен демо-объектами');
-            const tb = trialBalance(db, { prefix: `/PROJECTS/${demoId}/MODULES/Учёт и процессы/Register/REGISTER` });
+            const tb = trialBalance(db, { prefix: `/PROJECTS/${demoId}/MODULES/Register/REGISTER` });
             assert.ok(tb.rows.length >= 10, 'Оборотно-сальдовая ведомость «Моего предприятия» содержит проводки по счетам');
         }
         finally {

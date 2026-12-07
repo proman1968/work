@@ -4,6 +4,6 @@ export default {
     form: 'system',
     container: true,
     rootBossOnly: true,
-    allowTypes: '$module',
-    mainTreeChildren: ['$module'],
+    allowTypes: '$module $mcp',
+    mainTreeChildren: ['$module', '$mcp'],
 };

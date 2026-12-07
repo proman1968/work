@@ -385,7 +385,7 @@ ODA({
                         class="sub-header-btn" ~class="{ primary: $for.item.primary, active: $for.item.active }"
                         :disabled="Boolean($for.item.disabled)"
                         :title="$for.item.title || $for.item.label || ''"
-                        @tap="onHeaderAction($for.item)">
+                        @tap="onHeaderAction($for.item, $event)">
                         <oda-icon ~if="$for.item.icon" :icon="$for.item.icon" icon-size="14"></oda-icon>
                         <span ~if="$for.item.label">{{$for.item.label}}</span>
                     </button>
@@ -488,9 +488,9 @@ ODA({
         this._headerTick++;
         this.render?.(true);
     },
-    onHeaderAction(act) {
+    onHeaderAction(act, e) {
         if (typeof act?.onClick === 'function')
-            act.onClick();
+            act.onClick(e);
     },
     get allowSave() {
         const c = this.activeControl;

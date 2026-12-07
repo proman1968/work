@@ -165,7 +165,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
                         label: 'Главный бухгалтер',
                         readonly: true,
                         USERS: ['U_REAL', 'AABBCCDDEEFF001', 'U_GHOST'],
-                        LINKS: [{ id: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/OPERATIONS/Зарплата', access: 'read' }],
+                        LINKS: [{ id: '/PROJECTS/OrgDemo/MODULES/Register/OPERATIONS/Зарплата', access: 'read' }],
                         ROLES: [{
                             id: 'acc',
                             label: 'Бухгалтер',
@@ -219,29 +219,29 @@ await test('Система: левое боковое меню .sys-sidebar бе
                     inheritedBoss: { fromPath: '/', fromLabel: 'WORK', users: [{ id: 'U_TOP', label: 'Главный Босс', icon: 'icons:person', iconColor: '' }] },
                     baseClasses: [{
                         id: 'Register',
-                        path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register',
+                        path: '/PROJECTS/OrgDemo/MODULES/Register',
                         label: 'Бухучёт',
                         icon: 'odant:module',
                         children: [{
                             id: 'CATALOGS',
-                            path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/CATALOGS',
+                            path: '/PROJECTS/OrgDemo/MODULES/Register/CATALOGS',
                             label: 'Справочники',
                             icon: 'carbon:catalog',
                             children: [{
                                 id: 'Склады',
-                                path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/CATALOGS/Склады',
+                                path: '/PROJECTS/OrgDemo/MODULES/Register/CATALOGS/Склады',
                                 label: 'Склады',
                                 icon: 'odant:class',
                                 children: [],
                             }],
                         }, {
                             id: 'OPERATIONS',
-                            path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/OPERATIONS',
+                            path: '/PROJECTS/OrgDemo/MODULES/Register/OPERATIONS',
                             label: 'Операции',
                             icon: 'carbon:task-complete',
                             children: [{
                                 id: 'Зарплата',
-                                path: '/PROJECTS/OrgDemo/MODULES/Учёт и процессы/Register/OPERATIONS/Зарплата',
+                                path: '/PROJECTS/OrgDemo/MODULES/Register/OPERATIONS/Зарплата',
                                 label: 'Зарплата',
                                 icon: 'odant:class',
                                 children: [],

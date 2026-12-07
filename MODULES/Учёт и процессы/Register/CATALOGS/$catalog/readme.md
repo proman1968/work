@@ -2,7 +2,7 @@
 
 ## 1. Что это
 
-Корневой контейнер справочников учётного модуля (`CATALOGS` внутри `/MODULES/Учёт и процессы/Register/CATALOGS` и в организациях `/PROJECTS/<Организация>/MODULES/Учёт и процессы/Register/CATALOGS`).
+Корневой контейнер справочников учётного модуля (`CATALOGS` внутри `/MODULES/Учёт и процессы/Register/CATALOGS` и в организациях `/PROJECTS/<Организация>/MODULES/Register/CATALOGS`).
 
 ## 2. Типы справочников
 

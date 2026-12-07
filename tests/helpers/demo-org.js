@@ -72,7 +72,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
             fs.writeFileSync(path.join(dDir, 'class.js'), `export default { label: ${JSON.stringify(extra)} };\n`, 'utf-8');
         }
         if (orgId === 'Маслоторг') {
-            const regRoot = path.join(targetDir, 'MODULES', 'Учёт и процессы', 'Register');
+            const regRoot = path.join(targetDir, 'MODULES', 'Register');
             const writeReg = (relPath, content) => {
                 const full = path.join(regRoot, ...relPath.split('/'));
                 fs.mkdirSync(path.dirname(full), { recursive: true });

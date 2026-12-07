@@ -47,7 +47,6 @@ import {
     extractStubClassJsSync,
     scaffoldModuleTreeSync,
     ensureBaseModulesDomainSync,
-    ensureBaseModuleGroupDomainSync,
     parseModuleList,
     inferStructureIcon,
     ensureIconField,
@@ -1027,13 +1026,11 @@ export class $class extends $folder {
                     const modSrcClass = path.join(entry.metaDir, 'class.js');
                     if (!fs.existsSync(modSrcClass))
                         continue;
-                    if (entry.group)
-                        ensureBaseModuleGroupDomainSync(targetDir, entry.group, modsRootAbs);
-                    const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
+                    const modDst = path.join(targetDir, 'MODULES', entry.id);
                     const modDstClass = path.join(modDst, entry.type, 'class.js');
                     if (!fs.existsSync(modDstClass)) {
                         fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-                        fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, entry.id, true, entry.workPath), 'utf-8');
+                        fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, '', true, entry.workPath), 'utf-8');
                     }
                     scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
                 }

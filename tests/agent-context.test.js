@@ -203,7 +203,7 @@ describe('вертикальный конус контекста: только �
         assert.deepEqual(contextConeOf(orgCtx), ['PROJECTS', 'Бизнес Интер Софт']);
         // Вниз (дочерние подразделения и учётные модули своей организации) — разрешено
         assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/Бухгалтерия', orgCtx).ok, true);
-        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/OPERATIONS', orgCtx).ok, true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/MODULES/Register/OPERATIONS', orgCtx).ok, true);
         assert.equal(inVerticalCone('/PROJECTS/Бизнес Интер Софт/Бухгалтерия', orgCtx.place.path), true);
         // Вверх (предки и общие модули уровня WORK) — разрешено
         assert.equal(checkContextCone('/PROJECTS', orgCtx).ok, true);
@@ -215,10 +215,10 @@ describe('вертикальный конус контекста: только �
         const cross1 = checkContextCone('/PROJECTS/Деловая сфера', orgCtx);
         assert.equal(cross1.ok, false);
         assert.match(cross1.reason, /Выход за рамки контекста «Бизнес Интер Софт»/);
-        assert.equal(checkContextCone('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', orgCtx).ok, false);
+        assert.equal(checkContextCone('/PROJECTS/Маслоторг/MODULES/Register', orgCtx).ok, false);
         assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/../Деловая сфера', orgCtx).ok, false);
         assert.equal(inVerticalCone('/PROJECTS/Деловая сфера', orgCtx.place.path), false);
-        assert.equal(inVerticalCone('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', orgCtx.place.path), false);
+        assert.equal(inVerticalCone('/PROJECTS/Маслоторг/MODULES/Register', orgCtx.place.path), false);
 
         // 3. В контексте подразделения «Бухгалтерия» внутри ООО «Бизнес Интер Софт»
         const deptCtx = { place: { path: '/PROJECTS/Бизнес Интер Софт/Бухгалтерия' } };
@@ -227,8 +227,8 @@ describe('вертикальный конус контекста: только �
         assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/Бухгалтерия/Отдел расчётов', deptCtx).ok, true);
         assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт', deptCtx).ok, true);
         assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/$project/readme.md', deptCtx).ok, true);
-        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/REGISTER/51', deptCtx).ok, true);
-        assert.equal(inVerticalCone('/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register', deptCtx.place.path), true);
+        assert.equal(checkContextCone('/PROJECTS/Бизнес Интер Софт/MODULES/Register/REGISTER/51', deptCtx).ok, true);
+        assert.equal(inVerticalCone('/PROJECTS/Бизнес Интер Софт/MODULES/Register', deptCtx.place.path), true);
         // Влево-вправо (соседнее подразделение той же организации или другая организация) — запрещено
         const crossDept = checkContextCone('/PROJECTS/Бизнес Интер Софт/Кадры и делопроизводство', deptCtx);
         assert.equal(crossDept.ok, false);

@@ -2,7 +2,7 @@
 
 ## 1. Что это
 
-Дерево классов хозяйственных и управленческих операций организации (`OPERATIONS` в `/MODULES/Учёт и процессы/Register/OPERATIONS` и в организациях `/PROJECTS/<Организация>/MODULES/Учёт и процессы/Register/OPERATIONS`).
+Дерево классов хозяйственных и управленческих операций организации (`OPERATIONS` в `/MODULES/Учёт и процессы/Register/OPERATIONS` и в организациях `/PROJECTS/<Организация>/MODULES/Register/OPERATIONS`).
 
 ## 2. Зачем это нужно
 

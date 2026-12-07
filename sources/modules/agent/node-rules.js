@@ -1323,7 +1323,8 @@ export async function getNodeStaffContext(storage, params = {}) {
                     path: sm.path,
                     label: sm.DATA?.label || sm.label || sm.id,
                     icon: sm.DATA?.icon || sm.icon || 'odant:module',
-                    installed: installedModPaths.has(relPath),
+                    iconFill: sm.DATA?.iconFill || sm.iconFill || '',
+                    installed: installedModPaths.has(relPath) || installedModPaths.has(sm.id),
                 });
             }
             else if (sm.type === '$folder' || sm.type === '$domain') {
@@ -1375,40 +1376,31 @@ export async function installBaseModule(storage, params = {}) {
 
     let modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
     if (!modDomain && typeof baseItem.create === 'function') {
-        await baseItem.create({ ...params, id: 'MODULES', type: '$domain', label: 'Модули' });
+        await baseItem.create({ ...params, post: undefined, id: 'MODULES', type: '$domain', label: 'Модули' });
         modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
     }
     if (!modDomain)
         throw new Error('Не найден домен MODULES');
 
-    const targetWorkPath = `${baseMatch[1]}/MODULES/${entry.relPath}`;
-    const exists = await globalThis.WORK.get_item(targetWorkPath).catch(() => null);
+    const targetWorkPath = `${baseMatch[1]}/MODULES/${entry.id}`;
+    const groupedWorkPath = entry.group ? `${baseMatch[1]}/MODULES/${entry.relPath}` : '';
+    const exists = (await globalThis.WORK.get_item(targetWorkPath).catch(() => null))
+        || (groupedWorkPath ? await globalThis.WORK.get_item(groupedWorkPath).catch(() => null) : null);
     if (exists)
         return { ok: true, alreadyInstalled: true, path: exists.path };
 
-    // Гарантируем домен-группу ($domain с ancestor) внутри <проект>/MODULES/<группа>
-    const { ensureBaseModuleGroupDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
-    let parentContainer = modDomain;
-    if (entry.group) {
-        ensureBaseModuleGroupDomainSync(baseItem.real_dir, entry.group, modsRootAbs);
-        modDomain.reset?.();
-        parentContainer = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES/${entry.group}`).catch(() => null);
-        if (!parentContainer)
-            throw new Error(`Не удалось открыть группу ${entry.group} в ${baseMatch[1]}/MODULES`);
-    }
-
+    const { extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
     const srcCls = path.join(entry.metaDir, 'class.js');
-    const dstDir = path.join(parentContainer.real_dir, entry.id);
+    const dstDir = path.join(modDomain.real_dir, entry.id);
     const dstCls = path.join(dstDir, entry.type, 'class.js');
     fs.mkdirSync(path.dirname(dstCls), { recursive: true });
-    fs.writeFileSync(dstCls, extractStubClassJsSync(srcCls, entry.id, true, entry.workPath), 'utf-8');
+    fs.writeFileSync(dstCls, extractStubClassJsSync(srcCls, '', true, entry.workPath), 'utf-8');
     scaffoldModuleTreeSync(entry.absDir, dstDir, entry.workPath);
-    parentContainer.reset?.();
     modDomain.reset?.();
 
     await recordBossSettingTask(storage, params, {
-        title: `Подключён модуль «${entry.relPath}»`,
-        summary: `В ${baseMatch[1]} подключён модуль ${entry.workPath}.`,
+        title: `Подключён модуль «${entry.id}»`,
+        summary: `В ${baseMatch[1]} подключён модуль ${entry.workPath} в ${targetWorkPath}.`,
     });
     return { ok: true, path: targetWorkPath };
 }
@@ -1436,10 +1428,20 @@ export async function createBaseClass(storage, params = {}) {
     const targetParentPath = parentPath && (parentPath === rootScope || parentPath.startsWith(rootScope + '/'))
         ? parentPath
         : rootScope;
-    const parentItem = await globalThis.WORK.get_item(targetParentPath).catch(() => null);
+    // Гарантируем корень MODULES в проекте, если создаётся первый модуль
+    let parentItem = await globalThis.WORK.get_item(targetParentPath).catch(() => null);
+    if (!parentItem && baseMatch && targetParentPath === rootScope) {
+        const baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
+        if (baseItem?.real_dir) {
+            const { ensureBaseModulesDomainSync } = await import('../../server/class/scaffold.js');
+            ensureBaseModulesDomainSync(baseItem.real_dir);
+            baseItem.reset?.();
+            parentItem = await globalThis.WORK.get_item(targetParentPath).catch(() => null);
+        }
+    }
     if (!parentItem || typeof parentItem.create !== 'function')
         throw new Error('Не найден родительский контейнер: ' + targetParentPath);
-    await parentItem.create({ ...params, id, label, type });
+    await parentItem.create({ ...params, post: undefined, id, label, type });
     await recordBossSettingTask(storage, params, {
         title: `Создан класс «${label}» (${type})`,
         summary: `В ${targetParentPath} создан класс «${label}» типа ${type}.`,

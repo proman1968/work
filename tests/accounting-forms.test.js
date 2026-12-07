@@ -1326,8 +1326,8 @@ describe('архитектура представлений формы (VIEW п�
         process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
-            const reg = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/REGISTER');
-            const acc = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/REGISTER/19');
+            const reg = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Register/REGISTER');
+            const acc = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Register/REGISTER/19');
             const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
 
             const viewsOf = async (item, role) => {
@@ -1493,18 +1493,18 @@ describe('архитектура представлений формы (VIEW п�
         assert.ok(promptBarSrc.includes('pickClassFromTree'), 'prompt-bar использует единый pickClassFromTree (item-class-picker)');
         assert.ok(promptBarSrc.includes("title: 'Создать операцию'"), 'при создании операции из чата заголовок окна — «Создать операцию»');
 
-        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/OPERATIONS/Платёжное поручение'), '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/OPERATIONS');
-        assert.equal(resolveDataRootPath('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/OPERATIONS/Реализация/Покупателю'), '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/OPERATIONS');
-        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты'), '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/CATALOGS');
+        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/MODULES/Register/OPERATIONS/Платёжное поручение'), '/PROJECTS/Деловая сфера/MODULES/Register/OPERATIONS');
+        assert.equal(resolveDataRootPath('/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Реализация/Покупателю'), '/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS');
+        assert.equal(resolveDataRootPath('/PROJECTS/Деловая сфера/MODULES/Register/CATALOGS/Субъекты'), '/PROJECTS/Деловая сфера/MODULES/Register/CATALOGS');
         assert.equal(formatNewObjectLabel('Платёжное поручение'), 'Новое платёжное поручение');
         assert.equal(formatNewObjectLabel('Доверенность'), 'Новая доверенность');
         assert.equal(formatNewObjectLabel('Авансовый отчёт'), 'Новый авансовый отчёт');
 
         const opTree = buildClassTree({
             classes: [
-                { path: '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/OPERATIONS/Реализация/Покупателю', label: 'Покупателю', count: 7 },
-                { path: '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/OPERATIONS/Реализация/Возврат от покупателя', label: 'Возврат от покупателя', count: 1 },
-                { path: '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/OPERATIONS/Платежи/Покупателю', label: 'Покупателю', count: 3 },
+                { path: '/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Реализация/Покупателю', label: 'Покупателю', count: 7 },
+                { path: '/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Реализация/Возврат от покупателя', label: 'Возврат от покупателя', count: 1 },
+                { path: '/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Платежи/Покупателю', label: 'Покупателю', count: 3 },
             ],
             defaultIcon: 'carbon:task-complete',
             defaultType: '$operation',
@@ -1530,8 +1530,8 @@ describe('архитектура представлений формы (VIEW п�
                 if (m === 'db_schema') {
                     return {
                         schema: {
-                            cid: '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/OPERATIONS/Платёжное поручение',
-                            path: '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/OPERATIONS/Платёжное поручение',
+                            cid: '/PROJECTS/Деловая сфера/MODULES/Register/OPERATIONS/Платёжное поручение',
+                            path: '/PROJECTS/Деловая сфера/MODULES/Register/OPERATIONS/Платёжное поручение',
                             label: 'Платёжное поручение',
                             title: 'Платёжное поручение',
                             type: '$operation',
@@ -1539,7 +1539,7 @@ describe('архитектура представлений формы (VIEW п�
                             leaf: true,
                             fields: [
                                 { id: 'num', label: 'Номер', type: 'string' },
-                                { id: 'recipient', label: 'Получатель', type: 'link', targetPath: '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты' },
+                                { id: 'recipient', label: 'Получатель', type: 'link', targetPath: '/PROJECTS/Деловая сфера/MODULES/Register/CATALOGS/Субъекты' },
                                 { id: 'sum', label: 'Сумма', type: 'money' },
                             ],
                         },
@@ -1728,7 +1728,7 @@ describe('архитектура представлений формы (VIEW п�
         linkInst.resolved = 'subj_1';
         linkInst.value = 'subj_1';
         linkInst.text = 'Скоморохов Д.С.';
-        linkInst.field = { id: 'recipient', type: 'Link', catalog: '/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты' };
+        linkInst.field = { id: 'recipient', type: 'Link', catalog: '/PROJECTS/Бизнес Интер Софт/MODULES/Register/CATALOGS/Субъекты' };
         assert.equal(linkInst.inputDisabled, false, 'при наличии разрешённой ссылки в режиме readonly инпут не заблокирован, чтобы принимать клик');
         assert.equal(linkInst.locked, true, 'в режиме readonly поле заперто от ввода текста');
         let openedLinkNav = null;
@@ -1743,7 +1743,7 @@ describe('архитектура представлений формы (VIEW п�
         try {
             await linkInst.openLinkedObject();
             assert.deepEqual(openedLinkNav, {
-                path: '/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты',
+                path: '/PROJECTS/Бизнес Интер Софт/MODULES/Register/CATALOGS/Субъекты',
                 nav: { view: 'objects/object', id: 'subj_1', label: 'Скоморохов Д.С.' },
             }, 'клик по ссылке в режиме readonly открывает карточку связанного объекта во вкладке формы');
         }

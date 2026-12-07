@@ -24,7 +24,7 @@ import { decodeOmlBuffer } from './import-delovaya.mjs';
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORG_NAME = 'Бизнес Интер Софт';
 const ORG_BASE = `/PROJECTS/${ORG_NAME}`;
-const REG_PREFIX = `${ORG_BASE}/MODULES/Учёт и процессы/Register`;
+const REG_PREFIX = `${ORG_BASE}/MODULES/Register`;
 const ORG_DIR_DISK = path.join(ROOT_DIR, 'PROJECTS', ORG_NAME);
 const DB_FILE = path.join(ORG_DIR_DISK, '$project', '#system', 'work.db');
 
@@ -305,17 +305,17 @@ export function scaffoldBisClasses() {
         fs.writeFileSync(declFile, `export default {\n    label: 'Модуль',\n    icon: 'odant:module',\n}\n`, 'utf8');
     }
 
-    writeClassJs('MODULES/Учёт и процессы/Register', '$module', `{
+    writeClassJs('MODULES/Register', '$module', `{
     label: "Учётная система",
     ancestor: "/MODULES/Учёт и процессы/Register"
 }`);
 
     // 1.4. Раздел STRUCTS ($struct)
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS', '$struct', `{
     label: "Структуры",
     ancestor: "/MODULES/Учёт и процессы/Register/STRUCTS"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Адрес', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Адрес', '$struct', `{
     label: "Адрес",
     METADATA: {
         FIELDS: [
@@ -326,11 +326,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Паспорт', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Паспорт', '$struct', `{
     label: "Паспорт",
     ancestor: "/MODULES/Учёт и процессы/Register/STRUCTS/Паспорт"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Банковский счёт', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Банковский счёт', '$struct', `{
     label: "Банковский счёт",
     icon: "carbon:Gui",
     METADATA: {
@@ -342,7 +342,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Строка заказа', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Строка заказа', '$struct', `{
     label: "Строка заказа",
     METADATA: {
         FIELDS: [
@@ -355,7 +355,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Строка счёта', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Строка счёта', '$struct', `{
     label: "Строка счёта / акта",
     METADATA: {
         FIELDS: [
@@ -369,7 +369,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Строка списания затрат', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Строка списания затрат', '$struct', `{
     label: "Строка списания затрат",
     METADATA: {
         FIELDS: [
@@ -382,7 +382,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Строка авансового отчёта', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Строка авансового отчёта', '$struct', `{
     label: "Строка авансового отчёта",
     METADATA: {
         FIELDS: [
@@ -397,7 +397,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Строка табеля ЗП', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Строка табеля ЗП', '$struct', `{
     label: "Строка начисления ЗП",
     METADATA: {
         FIELDS: [
@@ -413,7 +413,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/STRUCTS/Строка ОС', '$struct', `{
+    writeClassJs('MODULES/Register/STRUCTS/Строка ОС', '$struct', `{
     label: "Строка ОС и ТМЦ",
     METADATA: {
         FIELDS: [
@@ -431,15 +431,15 @@ export function scaffoldBisClasses() {
 }`);
 
     // 1.5. Раздел CATALOGS ($catalog и $virtual)
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS', '$catalog', `{
     label: "Справочники",
     ancestor: "/MODULES/Учёт и процессы/Register/CATALOGS"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Субъекты', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты', '$catalog', `{
     label: "Контрагенты и лица",
     icon: "carbon:enterprise"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/$catalog/$folder/$class/$data', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "phone", label: "Телефон" },
@@ -450,7 +450,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/Юр. лица', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты/Юр. лица', '$catalog', `{
     label: "Организации (Юр. лица)",
     icon: "carbon:building",
     METADATA: {
@@ -471,7 +471,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/ИП', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты/ИП', '$catalog', `{
     label: "Индивидуальные предприниматели",
     icon: "carbon:user-avatar",
     METADATA: {
@@ -484,7 +484,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/Физ. лица', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Субъекты/Физ. лица', '$catalog', `{
     label: "Физ. лица и сотрудники",
     icon: "carbon:user",
     METADATA: {
@@ -508,7 +508,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Сотрудники', '$virtual', `{
+    writeClassJs('MODULES/Register/CATALOGS/Сотрудники', '$virtual', `{
     label: "Сотрудники",
     icon: "carbon:user-role",
     SOURCE: {
@@ -528,7 +528,7 @@ export function scaffoldBisClasses() {
         { id: "fire_date", label: "Дата увольнения", type: "Date" }
     ]
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Клиенты', '$virtual', `{
+    writeClassJs('MODULES/Register/CATALOGS/Клиенты', '$virtual', `{
     label: "Клиенты",
     icon: "carbon:customer",
     SOURCE: {
@@ -538,7 +538,7 @@ export function scaffoldBisClasses() {
         mode: "turnover"
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Поставщики', '$virtual', `{
+    writeClassJs('MODULES/Register/CATALOGS/Поставщики', '$virtual', `{
     label: "Поставщики",
     icon: "carbon:delivery",
     SOURCE: {
@@ -548,11 +548,11 @@ export function scaffoldBisClasses() {
         mode: "turnover"
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура', '$catalog', `{
     label: "Номенклатура",
     icon: "carbon:box"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/$catalog/$folder/$class/$data', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "base_unit", label: "Единица измерения", required: false },
@@ -567,7 +567,7 @@ export function scaffoldBisClasses() {
         if (fs.existsSync(obsoleteDir))
             fs.rmSync(obsoleteDir, { recursive: true, force: true });
     }
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/ОС и НМА', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/ОС и НМА', '$catalog', `{
     label: "ОС и НМА",
     icon: "carbon:laptop",
     METADATA: {
@@ -580,11 +580,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Затраты', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Затраты', '$catalog', `{
     label: "Затраты",
     icon: "carbon:tool-box"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Затраты/$catalog/$folder/$class/$data', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Затраты/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "category", label: "Категория затрат" },
@@ -598,11 +598,11 @@ export function scaffoldBisClasses() {
     label: "${sub}"
 }`);
     }
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Прайс', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс', '$catalog', `{
     label: "Прайс",
     icon: "carbon:catalog"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Прайс/$catalog/$folder/$class/$data', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс/$catalog/$folder/$class/$data', '$catalog', `{
     METADATA: {
         FIELDS: [
             { id: "category", label: "Раздел прайса" },
@@ -612,13 +612,13 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Прайс/Оборудование', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс/Оборудование', '$catalog', `{
     label: "Оборудование"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Прайс/Продукты', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс/Продукты', '$catalog', `{
     label: "Продукты"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Прайс/Продукты/Классы', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс/Продукты/Классы', '$catalog', `{
     label: "Классы"
 }`);
     for (const sub of ['Документы', 'Сервисы', 'Справочники']) {
@@ -626,7 +626,7 @@ export function scaffoldBisClasses() {
     label: "${sub}"
 }`);
     }
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура/Прайс/Услуги', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Номенклатура/Прайс/Услуги', '$catalog', `{
     label: "Услуги"
 }`);
     for (const sub of [
@@ -643,7 +643,7 @@ export function scaffoldBisClasses() {
     label: "${sub}"
 }`);
     }
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Виды налогов', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Виды налогов', '$catalog', `{
     label: "Виды налогов и взносов",
     icon: "carbon:receipt",
     METADATA: {
@@ -653,15 +653,15 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Должности', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Должности', '$catalog', `{
     label: "Должности",
     icon: "carbon:identification"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Склады', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Склады', '$catalog', `{
     label: "Склады",
     icon: "carbon:store"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/CATALOGS/Посетители выставок', '$catalog', `{
+    writeClassJs('MODULES/Register/CATALOGS/Посетители выставок', '$catalog', `{
     label: "Посетители выставок и контакты",
     icon: "carbon:group",
     METADATA: {
@@ -679,11 +679,11 @@ export function scaffoldBisClasses() {
 }`);
 
     // 1.6. Раздел REGISTER ($register и рабочие счета $account)
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER', '$register', `{
+    writeClassJs('MODULES/Register/REGISTER', '$register', `{
     label: "Журнал проводок",
     ancestor: "/MODULES/Учёт и процессы/Register/REGISTER"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/01', '$account', `{
     label: "01 Основные средства",
     icon: "carbon:laptop",
     METADATA: {
@@ -693,7 +693,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/02', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/02', '$account', `{
     label: "02 Амортизация основных средств",
     icon: "carbon:chart-line-data",
     METADATA: {
@@ -702,7 +702,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/04', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/04', '$account', `{
     label: "04 Нематериальные активы и НИОКР",
     icon: "carbon:certificate",
     METADATA: {
@@ -711,7 +711,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/08', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/08', '$account', `{
     label: "08 Вложения во внеоборотные активы",
     icon: "carbon:box",
     METADATA: {
@@ -720,11 +720,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/10', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/10', '$account', `{
     label: "10 Материалы",
     icon: "carbon:box"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/10/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/10/01', '$account', `{
     label: "10.01 Сырьё и материалы",
     icon: "carbon:box",
     METADATA: {
@@ -733,7 +733,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/10/05', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/10/05', '$account', `{
     label: "10.05 Запасные части и комплектующие",
     icon: "carbon:box",
     METADATA: {
@@ -742,7 +742,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/26', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/26', '$account', `{
     label: "26 Общехозяйственные расходы",
     icon: "carbon:wallet",
     METADATA: {
@@ -751,7 +751,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/50', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/50', '$account', `{
     label: "50 Касса",
     icon: "carbon:money",
     METADATA: {
@@ -760,23 +760,23 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/51', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/51', '$account', `{
     label: "51 Расчётные счета",
     icon: "carbon:wallet"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/55', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/55', '$account', `{
     label: "55 Специальные счета в банках",
     icon: "carbon:wallet"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/55/04', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/55/04', '$account', `{
     label: "55.04 Прочие специальные счета",
     icon: "carbon:wallet"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/58', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/58', '$account', `{
     label: "58 Финансовые вложения",
     icon: "carbon:finance"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/58/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/58/01', '$account', `{
     label: "58.01 Паи и акции",
     icon: "carbon:finance",
     METADATA: {
@@ -785,7 +785,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/58/03', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/58/03', '$account', `{
     label: "58.03 Предоставленные займы",
     icon: "carbon:finance",
     METADATA: {
@@ -794,7 +794,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/60', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/60', '$account', `{
     label: "60 Расчёты с поставщиками и подрядчиками",
     icon: "carbon:wallet",
     METADATA: {
@@ -803,7 +803,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/62', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/62', '$account', `{
     label: "62 Расчёты с покупателями и заказчиками",
     icon: "carbon:wallet",
     METADATA: {
@@ -812,11 +812,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/66', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/66', '$account', `{
     label: "66 Расчёты по краткосрочным кредитам и займам",
     icon: "carbon:wallet"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/66/03', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/66/03', '$account', `{
     label: "66.03 Краткосрочные займы",
     icon: "carbon:wallet",
     METADATA: {
@@ -825,11 +825,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/68', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/68', '$account', `{
     label: "68 Расчёты по налогам и сборам",
     icon: "carbon:receipt"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/68/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/68/01', '$account', `{
     label: "68.01 НДФЛ",
     icon: "carbon:receipt",
     METADATA: {
@@ -838,7 +838,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/68/07', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/68/07', '$account', `{
     label: "68.07 Транспортный налог",
     icon: "carbon:receipt",
     METADATA: {
@@ -847,7 +847,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/68/09', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/68/09', '$account', `{
     label: "68.09 Единый налоговый платёж",
     icon: "carbon:receipt",
     METADATA: {
@@ -856,7 +856,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/68/10', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/68/10', '$account', `{
     label: "68.10 Прочие налоги и сборы (УСН)",
     icon: "carbon:receipt",
     METADATA: {
@@ -865,11 +865,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/69', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/69', '$account', `{
     label: "69 Расчёты по социальному страхованию и обеспечению",
     icon: "carbon:receipt"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/69/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/69/01', '$account', `{
     label: "69.01 Социальное страхование (ФСС)",
     icon: "carbon:receipt",
     METADATA: {
@@ -878,7 +878,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/69/02', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/69/02', '$account', `{
     label: "69.02 Пенсионное обеспечение (ПФР)",
     icon: "carbon:receipt",
     METADATA: {
@@ -888,7 +888,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/69/03', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/69/03', '$account', `{
     label: "69.03 Обязательное медицинское страхование (ФФОМС)",
     icon: "carbon:receipt",
     METADATA: {
@@ -898,11 +898,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/69/11', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/69/11', '$account', `{
     label: "69.11 Страхование от НС и ПЗ",
     icon: "carbon:receipt"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/70', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/70', '$account', `{
     label: "70 Расчёты с персоналом по оплате труда",
     icon: "carbon:wallet",
     METADATA: {
@@ -911,7 +911,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/71', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/71', '$account', `{
     label: "71 Расчёты с подотчётными лицами",
     icon: "carbon:wallet",
     METADATA: {
@@ -920,7 +920,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/73', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/73', '$account', `{
     label: "73 Расчёты с персоналом по прочим операциям",
     icon: "carbon:wallet",
     METADATA: {
@@ -929,11 +929,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/75', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/75', '$account', `{
     label: "75 Расчёты с учредителями",
     icon: "carbon:user-multiple"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/75/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/75/01', '$account', `{
     label: "75.01 Расчёты по вкладам в уставный капитал",
     icon: "carbon:user-multiple",
     METADATA: {
@@ -942,7 +942,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/76', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/76', '$account', `{
     label: "76 Расчёты с разными дебиторами и кредиторами",
     icon: "carbon:wallet",
     METADATA: {
@@ -951,7 +951,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/80', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/80', '$account', `{
     label: "80 Уставный капитал",
     icon: "carbon:finance",
     METADATA: {
@@ -960,7 +960,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/86', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/86', '$account', `{
     label: "86 Целевое финансирование",
     icon: "carbon:finance",
     METADATA: {
@@ -970,11 +970,11 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/90', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/90', '$account', `{
     label: "90 Продажи",
     icon: "carbon:chart-bar"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/90/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/90/01', '$account', `{
     label: "90.01 Выручка от продаж",
     icon: "carbon:chart-bar",
     METADATA: {
@@ -983,7 +983,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/90/02', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/90/02', '$account', `{
     label: "90.02 Себестоимость продаж",
     icon: "carbon:chart-bar",
     METADATA: {
@@ -992,7 +992,7 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/90/07', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/90/07', '$account', `{
     label: "90.07 Расходы на продажу",
     icon: "carbon:chart-bar",
     METADATA: {
@@ -1001,22 +1001,22 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/90/09', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/90/09', '$account', `{
     label: "90.09 Прибыль / убыток от продаж",
     icon: "carbon:chart-bar"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/91', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/91', '$account', `{
     label: "91 Прочие доходы и расходы",
     icon: "carbon:chart-bar"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/91/$account/$folder/$class/$data/$register', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/91/$account/$folder/$class/$data/$register', '$account', `{
     METADATA: {
         FIELDS: [
             { id: "item", removed: true }
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/91/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/91/01', '$account', `{
     label: "91.01 Прочие доходы",
     icon: "carbon:chart-bar",
     METADATA: {
@@ -1025,25 +1025,25 @@ export function scaffoldBisClasses() {
         ]
     }
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/91/02', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/91/02', '$account', `{
     label: "91.02 Прочие расходы",
     icon: "carbon:chart-bar"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/99', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/99', '$account', `{
     label: "99 Прибыли и убытки",
     icon: "carbon:chart-line"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/REGISTER/99/01', '$account', `{
+    writeClassJs('MODULES/Register/REGISTER/99/01', '$account', `{
     label: "99.01 Прибыли и убытки",
     icon: "carbon:chart-line"
 }`);
 
     // 1.7. Раздел OPERATIONS ($operation — классы первичных документов и операций)
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS', '$operation', `{
     label: "Операции и документы",
     ancestor: "/MODULES/Учёт и процессы/Register/OPERATIONS"
 }`);
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/$operation/$folder/$class/$data', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/$operation/$folder/$class/$data', '$operation', `{
     METADATA: {
         FIELDS: [
             { id: "num", label: "Номер" },
@@ -1053,7 +1053,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Заказы', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Заказы', '$operation', `{
     label: "Заказы",
     icon: "carbon:shopping-cart",
     METADATA: {
@@ -1079,7 +1079,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Договоры', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Договоры', '$operation', `{
     label: "Договоры",
     icon: "carbon:document-signed",
     METADATA: {
@@ -1092,7 +1092,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Счета', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Счета', '$operation', `{
     label: "Счета на оплату",
     icon: "carbon:document",
     METADATA: {
@@ -1108,7 +1108,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Акты', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Акты', '$operation', `{
     label: "Акты выполненных работ",
     icon: "carbon:document-signed",
     METADATA: {
@@ -1123,7 +1123,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Счета-фактуры', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Счета-фактуры', '$operation', `{
     label: "Счета-фактуры",
     icon: "carbon:document",
     METADATA: {
@@ -1137,7 +1137,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Расходные накладные', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Расходные накладные', '$operation', `{
     label: "Расходные накладные",
     icon: "carbon:delivery-parcel",
     METADATA: {
@@ -1151,7 +1151,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Платёжное поручение', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Платёжное поручение', '$operation', `{
     label: "Платёжное поручение",
     icon: "carbon:send-alt",
     METADATA: {
@@ -1179,7 +1179,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Поступление на счёт', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Поступление на счёт', '$operation', `{
     label: "Поступление на счёт",
     icon: "carbon:money",
     METADATA: {
@@ -1204,7 +1204,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Списание со счёта', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Списание со счёта', '$operation', `{
     label: "Списание со счёта",
     icon: "carbon:subtract-alt",
     METADATA: {
@@ -1226,7 +1226,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Банковский ордер', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Банковский ордер', '$operation', `{
     label: "Банковский ордер",
     icon: "carbon:Document",
     METADATA: {
@@ -1242,7 +1242,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Инкассовые поручения', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Инкассовые поручения', '$operation', `{
     label: "Инкассовые поручения",
     icon: "carbon:receipt",
     METADATA: {
@@ -1257,7 +1257,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Списание затрат', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Списание затрат', '$operation', `{
     label: "Списание затрат",
     icon: "carbon:receipt",
     METADATA: {
@@ -1285,7 +1285,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Начисление заработной платы', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Начисление заработной платы', '$operation', `{
     label: "Начисление заработной платы",
     icon: "carbon:calculator",
     METADATA: {
@@ -1318,7 +1318,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Удержания заработной платы', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Удержания заработной платы', '$operation', `{
     label: "Удержания заработной платы",
     icon: "carbon:subtract",
     METADATA: {
@@ -1335,7 +1335,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/ПКО', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/ПКО', '$operation', `{
     label: "ПКО (Приходный кассовый ордер)",
     icon: "carbon:add-alt",
     METADATA: {
@@ -1353,7 +1353,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/РКО', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/РКО', '$operation', `{
     label: "РКО (Расходный кассовый ордер)",
     icon: "carbon:subtract-alt",
     METADATA: {
@@ -1370,7 +1370,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Авансовый отчёт', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Авансовый отчёт', '$operation', `{
     label: "Авансовый отчёт",
     icon: "carbon:document-tasks",
     METADATA: {
@@ -1386,7 +1386,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Поступление ОС', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Поступление ОС', '$operation', `{
     label: "Поступление ОС и ТМЦ",
     icon: "carbon:box",
     METADATA: {
@@ -1402,7 +1402,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Принятие к учёту', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Принятие к учёту', '$operation', `{
     label: "Принятие к учёту ОС",
     icon: "carbon:checkmark-outline",
     METADATA: {
@@ -1413,7 +1413,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Комплектация', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Комплектация', '$operation', `{
     label: "Комплектация ОС",
     icon: "carbon:assembly-cluster",
     METADATA: {
@@ -1428,7 +1428,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Начисление амортизации', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Начисление амортизации', '$operation', `{
     label: "Начисление амортизации",
     icon: "carbon:chart-line-data",
     METADATA: {
@@ -1440,7 +1440,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Списание ОС', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Списание ОС', '$operation', `{
     label: "Списание ОС и ТМЦ",
     icon: "carbon:trash-can",
     METADATA: {
@@ -1451,7 +1451,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Приказы по кадрам', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Приказы по кадрам', '$operation', `{
     label: "Приказы по кадрам",
     icon: "carbon:user-identification",
     METADATA: {
@@ -1472,7 +1472,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Приказы по предприятию', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Приказы по предприятию', '$operation', `{
     label: "Приказы по предприятию",
     icon: "carbon:document-preliminary",
     METADATA: {
@@ -1485,7 +1485,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Командировочные', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Командировочные', '$operation', `{
     label: "Командировочные удостоверения",
     icon: "carbon:flight-roster",
     METADATA: {
@@ -1502,7 +1502,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Доверенность', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Доверенность', '$operation', `{
     label: "Доверенность",
     icon: "carbon:certificate",
     METADATA: {
@@ -1518,7 +1518,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Письма входящие', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Письма входящие', '$operation', `{
     label: "Письма входящие",
     icon: "carbon:email",
     METADATA: {
@@ -1532,7 +1532,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Письма исходящие', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Письма исходящие', '$operation', `{
     label: "Письма исходящие и справки",
     icon: "carbon:send",
     METADATA: {
@@ -1545,7 +1545,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Задания на разработку', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Задания на разработку', '$operation', `{
     label: "Задания на разработку",
     icon: "carbon:task",
     METADATA: {
@@ -1561,7 +1561,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Начисление налогов', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Начисление налогов', '$operation', `{
     label: "Начисление налогов",
     icon: "carbon:receipt",
     METADATA: {
@@ -1582,7 +1582,7 @@ export function scaffoldBisClasses() {
     }
 }`);
 
-    writeClassJs('MODULES/Учёт и процессы/Register/OPERATIONS/Закрытие периода', '$operation', `{
+    writeClassJs('MODULES/Register/OPERATIONS/Закрытие периода', '$operation', `{
     label: "Закрытие периода",
     icon: "carbon:calendar-settings",
     METADATA: {

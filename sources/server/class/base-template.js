@@ -6,7 +6,7 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-import { ensureBaseModulesDomainSync, ensureBaseModuleGroupDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, departmentMetaNameSync } from './scaffold.js';
+import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, departmentMetaNameSync } from './scaffold.js';
 import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
@@ -67,7 +67,7 @@ export function buildBasePassportClassJs({
 } = {}) {
     const cleanLabel = String(label || id || 'Моё предприятие').trim();
     const orgPath = `/PROJECTS/${id}`;
-    const regPrefix = `${orgPath}/MODULES/Учёт и процессы/Register`;
+    const regPrefix = `${orgPath}/MODULES/Register`;
     const bossArr = bossUid ? [String(bossUid)] : [];
 
     const obj = {
@@ -109,7 +109,7 @@ export function buildBasePassportClassJs({
  * Описание 8 типовых подразделений предприятия (`$structure`) с рабочими местами (`ROLES`) и ссылками (`LINKS`).
  */
 export function buildTemplateDepartments(orgId) {
-    const P = `/PROJECTS/${orgId}/MODULES/Учёт и процессы/Register`;
+    const P = `/PROJECTS/${orgId}/MODULES/Register`;
     return [
         {
             id: 'administration',
@@ -489,8 +489,8 @@ export function buildProjectPassportClassJs({
 } = {}) {
     const cleanLabel = String(label || id || 'Мой проект').trim();
     const projPath = `/PROJECTS/${id}`;
-    const regPrefix = `${projPath}/MODULES/Учёт и процессы/Register`;
-    const geoPrefix = `${projPath}/MODULES/Данные/Geo`;
+    const regPrefix = `${projPath}/MODULES/Register`;
+    const geoPrefix = `${projPath}/MODULES/Geo`;
     const bossArr = bossUid ? [String(bossUid)] : [];
     const today = new Date().toISOString().slice(0, 10);
 
@@ -549,13 +549,11 @@ export function scaffoldProjectSync({
         const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
-        if (entry.group)
-            ensureBaseModuleGroupDomainSync(targetDir, entry.group, modulesRoot);
-        const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
+        const modDst = path.join(targetDir, 'MODULES', entry.id);
         const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, entry.id, true, entry.workPath), 'utf-8');
+            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, '', true, entry.workPath), 'utf-8');
         }
         scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
     }
@@ -586,13 +584,11 @@ export function scaffoldBaseOrganizationSync({
         const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
-        if (entry.group)
-            ensureBaseModuleGroupDomainSync(targetDir, entry.group, modulesRoot);
-        const modDst = path.join(targetDir, 'MODULES', ...entry.relPath.split('/'));
+        const modDst = path.join(targetDir, 'MODULES', entry.id);
         const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
-            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, entry.id, true, entry.workPath), 'utf-8');
+            fs.writeFileSync(modDstClass, extractStubClassJsSync(modSrcClass, '', true, entry.workPath), 'utf-8');
         }
         scaffoldModuleTreeSync(entry.absDir, modDst, entry.workPath);
     }
@@ -627,7 +623,7 @@ export async function seedBaseTemplateDemoData({
     const { registerOperation } = await import('../../data/posting.js');
 
     const orgBase = `/${domainDir}/${orgId}`;
-    const prefix = `${orgBase}/MODULES/Учёт и процессы/Register`;
+    const prefix = `${orgBase}/MODULES/Register`;
     const dbFile = path.join(path.resolve(rootDir), domainDir, orgId, metaName, '#system', 'work.db');
 
     const db = await openDataDb(dbFile);

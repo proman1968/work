@@ -111,9 +111,9 @@ before(async () => {
     cls('PROJECTS', '$domain', `{ label: 'Организации' }`);
     cls('PROJECTS/OrgA', '$project', `{ label: 'ООО Альфа', '#security': { BOSS: ['${ADMIN}'] } }`);
     cls('PROJECTS/OrgA/MODULES', '$domain', `{ label: 'Модули' }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register', '$module', `{ label: 'Учёт Альфа', ancestor: '/MODULES/Учёт и процессы/Register' }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS', '$catalog', `{ label: 'Справочники', ancestor: '/MODULES/Учёт и процессы/Register/CATALOGS' }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS', '$catalog', `{
+    cls('PROJECTS/OrgA/MODULES/Register', '$module', `{ label: 'Учёт Альфа', ancestor: '/MODULES/Учёт и процессы/Register' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/CATALOGS', '$catalog', `{ label: 'Справочники', ancestor: '/MODULES/Учёт и процессы/Register/CATALOGS' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', '$catalog', `{
         label: 'Товары Альфа',
         ancestor: '/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS',
         async customPing() { return 'pong'; },
@@ -122,27 +122,27 @@ before(async () => {
             LAYOUT: [{ id: 'name', span: 6 }, { id: 'sku', span: 4 }],
         },
     }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/REGISTER', '$register', `{ label: 'Счета', ancestor: '/MODULES/Учёт и процессы/Register/REGISTER' }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/REGISTER/41', '$account', `{ label: 'Товары', ancestor: '/MODULES/Учёт и процессы/Register/REGISTER/41', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/REGISTER/60', '$account', `{ label: 'Поставщики', ancestor: '/MODULES/Учёт и процессы/Register/REGISTER/60' }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/OPERATIONS', '$operation', `{ label: 'Операции', ancestor: '/MODULES/Учёт и процессы/Register/OPERATIONS' }`);
-    cls('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', ancestor: '/MODULES/Учёт и процессы/Register/OPERATIONS/BUY', METADATA: {
+    cls('PROJECTS/OrgA/MODULES/Register/REGISTER', '$register', `{ label: 'Счета', ancestor: '/MODULES/Учёт и процессы/Register/REGISTER' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/REGISTER/41', '$account', `{ label: 'Товары', ancestor: '/MODULES/Учёт и процессы/Register/REGISTER/41', METADATA: { FIELDS: [{ id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', analytic: true, required: true }] } }`);
+    cls('PROJECTS/OrgA/MODULES/Register/REGISTER/60', '$account', `{ label: 'Поставщики', ancestor: '/MODULES/Учёт и процессы/Register/REGISTER/60' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/OPERATIONS', '$operation', `{ label: 'Операции', ancestor: '/MODULES/Учёт и процессы/Register/OPERATIONS' }`);
+    cls('PROJECTS/OrgA/MODULES/Register/OPERATIONS/BUY', '$operation', `{ label: 'Поступление', ancestor: '/MODULES/Учёт и процессы/Register/OPERATIONS/BUY', METADATA: {
         FIELDS: [
-            { id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS', required: true },
+            { id: 'item', label: 'Товар', type: 'Link', catalog: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', required: true },
             { id: 'sum', label: 'Сумма', type: 'Money', required: true },
         ],
-        POSTINGS: [{ id: 'main', amount: 'sum', debit: { account: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'item' } }, credit: { account: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/REGISTER/60' } }],
+        POSTINGS: [{ id: 'main', amount: 'sum', debit: { account: '/PROJECTS/OrgA/MODULES/Register/REGISTER/41', analytics: { item: 'item' } }, credit: { account: '/PROJECTS/OrgA/MODULES/Register/REGISTER/60' } }],
     } }`);
     cls('PROJECTS/OrgA/sales', '$structure', `{
         label: 'Отдел продаж',
         icon: 'icons:shopping-cart',
         '#security': {
-            ROLES: [{ id: 'manager', label: 'Менеджер', USERS: ['${USER1}'], LINKS: [{ path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS', read: true, write: true }] }],
+            ROLES: [{ id: 'manager', label: 'Менеджер', USERS: ['${USER1}'], LINKS: [{ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', read: true, write: true }] }],
         },
     }`);
 
     // Класс с внешним import для проверки защиты update_class
-    write('PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/WITH_IMPORT/$catalog/class.js',
+    write('PROJECTS/OrgA/MODULES/Register/CATALOGS/WITH_IMPORT/$catalog/class.js',
         `import path from 'node:path';\nexport default { label: 'С импортом', p: path.sep };\n`);
 
     process.chdir(tmp);
@@ -161,12 +161,12 @@ describe('METADATA.LAYOUT в схеме и checkSchema', () => {
     it('classSchema наследует и объединяет LAYOUT, а checkSchema ловит неизвестные поля', async () => {
         markClassesDirty();
         const db = await dataStore('/PROJECTS/OrgA');
-        const itemsSchema = classSchema(db, '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS');
+        const itemsSchema = classSchema(db, '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS');
         assert.ok(itemsSchema.layout);
         assert.deepEqual(itemsSchema.layout.ROOT.map(x => [x.id, x.span]), [['name', 6], ['sku', 4]]);
         assert.deepEqual(checkSchema(db, itemsSchema.cid), []);
 
-        const buySchema = classSchema(db, '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/OPERATIONS/BUY');
+        const buySchema = classSchema(db, '/PROJECTS/OrgA/MODULES/Register/OPERATIONS/BUY');
         assert.equal(buySchema.layout, null);
     });
 });
@@ -175,7 +175,7 @@ describe('update_class: декларативные правки и защита 
     it('обновляет поля, label, icon и LAYOUT, сохраняя JS-методы и слои наследования', async () => {
         const ctx = adminCtx('/PROJECTS/OrgA');
         const out = await byName.update_class.run({
-            path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS',
+            path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS',
             label: 'Товары и материалы',
             icon: 'icons:store',
             fields: [
@@ -191,7 +191,7 @@ describe('update_class: декларативные правки и защита 
         assert.match(out, /обновлён класс/);
         assert.match(out, /ошибок нет/);
 
-        const item = await WORK.get_item('/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS');
+        const item = await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS');
         item.reset();
         await item.init;
         assert.equal(typeof item.DATA.customPing, 'function');
@@ -199,7 +199,7 @@ describe('update_class: декларативные правки и защита 
         assert.equal(item.DATA.label, 'Товары и материалы');
         assert.equal(item.DATA.icon, 'icons:store');
 
-        const desc = await accountingByName.describe_class.run({ path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS' }, ctx);
+        const desc = await accountingByName.describe_class.run({ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS' }, ctx);
         assert.ok(desc.schema.fields.some(f => f.id === 'name'));
         assert.ok(desc.schema.fields.some(f => f.id === 'sku'));
         assert.ok(desc.schema.fields.some(f => f.id === 'barcode'));
@@ -226,7 +226,7 @@ describe('update_class: декларативные правки и защита 
     it('не затирает class.js с внешними import-ами', async () => {
         const orgCtx = adminCtx('/PROJECTS/OrgA');
         await assert.rejects(
-            () => byName.update_class.run({ path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/WITH_IMPORT', label: 'X' }, orgCtx),
+            () => byName.update_class.run({ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/WITH_IMPORT', label: 'X' }, orgCtx),
             /импорты или код вне export default/
         );
     });
@@ -236,7 +236,7 @@ describe('inspect_class_tree: 5-уровневый аудит и simulate', () =
     it('выявляет битые LINKS в ROLES, ошибки схемы, конфликты наследования и влияние на work.db', async () => {
         const orgCtx = adminCtx('/PROJECTS/OrgA');
         // Создадим 1 объект в ITEMS
-        const itemsCls = await WORK.get_item('/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS');
+        const itemsCls = await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS');
         await itemsCls.db_create({ session: orgCtx.session, unit: '/PROJECTS/OrgA/sales', body: { name: 'Масло оливковое', sku: 'OL-1' } });
 
         // Добавим подразделение с битой ссылкой в LINKS и конфликтный дочерний класс
@@ -256,7 +256,7 @@ describe('inspect_class_tree: 5-уровневый аудит и simulate', () =
         assert.ok(rep.issues.roles.some(r => r.includes('NO_SUCH_CLASS')));
 
         const itemsRaw = await byName.inspect_class_tree.run({
-            path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS',
+            path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS',
             simulate: { remove_field: 'sku' },
         }, orgCtx);
         const itemsRep = JSON.parse(itemsRaw);
@@ -278,7 +278,7 @@ describe('move_class и delete_class: целостный перенос, защ�
         // Попытка перенести $catalog внутрь $structure должна упасть по ALLOWED_CHILD_TYPES
         await assert.rejects(
             () => byName.move_class.run({
-                path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS',
+                path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS',
                 new_parent: '/PROJECTS/OrgA/sales',
             }, orgCtx),
             /нельзя разместить тип \$catalog/
@@ -286,33 +286,33 @@ describe('move_class и delete_class: целостный перенос, защ�
 
         // dry_run возвращает план без изменений
         const dryRaw = await byName.move_class.run({
-            path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS',
+            path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS',
             new_id: 'GOODS',
             dry_run: true,
         }, orgCtx);
         const dry = JSON.parse(dryRaw);
         assert.equal(dry.dryRun, true);
-        assert.equal(dry.to, '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/GOODS');
+        assert.equal(dry.to, '/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS');
         assert.equal(dry.dbImpact.totalObjects, 1);
 
         // Выполняем переименование ITEMS → GOODS
         const moveOut = await byName.move_class.run({
-            path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS',
+            path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS',
             new_id: 'GOODS',
         }, orgCtx);
         assert.match(moveOut, /перенесён класс .*ITEMS → .*GOODS/);
 
         // Старого пути нет, новый есть, объект в work.db перепривязан к GOODS
-        assert.ok(!await WORK.get_item('/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/ITEMS'));
-        const goods = await WORK.get_item('/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/GOODS');
+        assert.ok(!await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS'));
+        const goods = await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS');
         assert.ok(goods);
-        const q = await accountingByName.find_objects.run({ path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/GOODS' }, orgCtx);
+        const q = await accountingByName.find_objects.run({ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS' }, orgCtx);
         assert.equal(q.total, 1);
         assert.equal(q.items[0].body.name, 'Масло оливковое');
 
         // Ссылки в BUY и 41 обновились автоматически
-        const buyDesc = await accountingByName.describe_class.run({ path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/OPERATIONS/BUY' }, orgCtx);
-        assert.equal(buyDesc.schema.fields.find(f => f.id === 'item').target, '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/GOODS');
+        const buyDesc = await accountingByName.describe_class.run({ path: '/PROJECTS/OrgA/MODULES/Register/OPERATIONS/BUY' }, orgCtx);
+        assert.equal(buyDesc.schema.fields.find(f => f.id === 'item').target, '/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS');
         assert.deepEqual(buyDesc.errors, []);
 
         // В роли USER перенос запрещён
@@ -326,23 +326,23 @@ describe('move_class и delete_class: целостный перенос, защ�
         const orgCtx = adminCtx('/PROJECTS/OrgA');
         // GOODS содержит 1 объект и входящие ссылки — удаление заблокировано
         await assert.rejects(
-            () => byName.delete_class.run({ path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/GOODS' }, orgCtx),
+            () => byName.delete_class.run({ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS' }, orgCtx),
             /заблокировано/
         );
 
         // dry_run показывает canDeleteSafely: false
         const dryDel = JSON.parse(await byName.delete_class.run({
-            path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/GOODS',
+            path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/GOODS',
             dry_run: true,
         }, orgCtx));
         assert.equal(dryDel.canDeleteSafely, false);
 
         // Пустой класс WITH_IMPORT без ссылок удаляется
         const delOut = await byName.delete_class.run({
-            path: '/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/WITH_IMPORT',
+            path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/WITH_IMPORT',
         }, orgCtx);
         assert.match(delOut, /удалён класс/);
-        assert.ok(!await WORK.get_item('/PROJECTS/OrgA/MODULES/Учёт и процессы/Register/CATALOGS/WITH_IMPORT'));
+        assert.ok(!await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS/WITH_IMPORT'));
 
         // Удаление bad_unit
         const delBad = await byName.delete_class.run({ path: '/PROJECTS/OrgA/bad_unit' }, orgCtx);

@@ -32,7 +32,7 @@ export const NORMS = Object.freeze({
  * @param {object} [opts] { since — с какого дня действуют нормативы (по умолчанию 1 января текущего года), author }
  * @returns {Record<string, string>} id созданных объектов по коротким именам
  */
-export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register' } = {}) {
+export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Маслоторг/MODULES/Register' } = {}) {
     const ids = {};
     const make = (key, cid, body, extra = {}) => {
         ids[key] = createObject(db, { cid, body, author, ...extra }).id;
@@ -69,7 +69,7 @@ export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, auth
 /**
  * Провести стартовый пакет демо-операций (поступление, фасовка, реализация, платежи, кадры, зарплата, письмо).
  */
-export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', orgBase = '/PROJECTS/Маслоторг' } = {}) {
+export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Маслоторг/MODULES/Register', orgBase = '/PROJECTS/Маслоторг' } = {}) {
     const d = md => `${year}-${md}`;
     const post = (subpath, md, body, unitSub, place = 'head') => {
         const o = createObject(db, {
@@ -147,7 +147,7 @@ export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), a
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
     const targets = [
-        [path.join(root, 'PROJECTS', 'Маслоторг', '$project', '#system', 'work.db'), '/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register', '/PROJECTS/Маслоторг'],
+        [path.join(root, 'PROJECTS', 'Маслоторг', '$project', '#system', 'work.db'), '/PROJECTS/Маслоторг/MODULES/Register', '/PROJECTS/Маслоторг'],
     ];
     for (const [dbFile, prefix, orgBase] of targets) {
         const db = await openDataDb(dbFile);

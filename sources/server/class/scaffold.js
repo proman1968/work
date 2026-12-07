@@ -5,6 +5,7 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { safeNodeName } from '../safe-node-name.js';
+import { MODULE_META_NAMES } from './module-status.js';
 
 /** id похож на имя файла (readme.md), а не на класс (MARKET, Exaone3.5 7.8b). */
 export function looksLikeFileId(id) {
@@ -338,15 +339,30 @@ export function ensureBaseModulesDomainSync(baseDir) {
         return;
     const modsDir = path.join(baseDir, 'MODULES');
     const domMeta = findFirstMetaDirNameSync(path.resolve('MODULES')) || ('$' + 'domain');
+    const [modMeta, provMeta, mcpMeta] = MODULE_META_NAMES;
     const domFile = path.join(modsDir, domMeta, 'class.js');
+    const domSrc = `export default {\n    label: 'Модули',\n    icon: 'odant:folder',\n    allowTypes: '${modMeta} ${mcpMeta}',\n    mainTreeChildren: ['${modMeta}', '${mcpMeta}', '${provMeta}'],\n}\n`;
     if (!fs.existsSync(domFile)) {
         fs.mkdirSync(path.dirname(domFile), { recursive: true });
-        fs.writeFileSync(domFile, `export default {\n    label: 'Модули',\n    icon: 'odant:folder',\n}\n`, 'utf-8');
+        fs.writeFileSync(domFile, domSrc, 'utf-8');
     }
-    const declFile = path.join(modsDir, domMeta, '$folder', '$class', '$module', 'class.js');
+    else {
+        try {
+            const cur = fs.readFileSync(domFile, 'utf-8');
+            if (!/\ballowTypes\b/.test(cur) || !/\bmainTreeChildren\b/.test(cur))
+                fs.writeFileSync(domFile, domSrc, 'utf-8');
+        }
+        catch { /* ignore */ }
+    }
+    const declFile = path.join(modsDir, domMeta, '$folder', '$class', modMeta, 'class.js');
     if (!fs.existsSync(declFile)) {
         fs.mkdirSync(path.dirname(declFile), { recursive: true });
         fs.writeFileSync(declFile, `export default {\n    label: 'Модуль',\n    icon: 'odant:module',\n}\n`, 'utf-8');
+    }
+    const mcpDeclFile = path.join(modsDir, domMeta, '$folder', '$class', mcpMeta, 'class.js');
+    if (!fs.existsSync(mcpDeclFile)) {
+        fs.mkdirSync(path.dirname(mcpDeclFile), { recursive: true });
+        fs.writeFileSync(mcpDeclFile, `export default {\n    label: 'MCP-коннектор',\n    icon: 'carbon:plug',\n}\n`, 'utf-8');
     }
 }
 

@@ -152,7 +152,7 @@ describe('архитектура form|view: единый class.js, дерево 
             }
 
             // 5. $data: objects с default: true и дочерним hidden object; у $virtual objects отключён, default — virtual
-            const cat = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура');
+            const cat = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Register/CATALOGS/Номенклатура');
             const catForm = await cat.handlers({ path: '//form', role: 'BOSS' });
             const catObjects = (catForm?.items || []).find(i => i.id === 'objects');
             assert.ok(catObjects, 'у $catalog есть представление objects из $data');

@@ -502,4 +502,112 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
             globalThis.WORK = prevWork;
         }
     });
+
+    it('MODULES/Коннекторы и Маркетплейсы показывают $mcp (1C, 2GIS, Ozon, Wildberries, YandexMarket) в главном дереве', async () => {
+        await import('../sources/reactor.js');
+        const { $server } = await import('../sources/server/server.js');
+        const prevWork = globalThis.WORK;
+        globalThis.WORK = new $server();
+        try {
+            await WORK.init;
+            const conn = await WORK.get_item('/MODULES/Коннекторы');
+            const connInfo = await conn.info({ deep: 1, tree: 'main' });
+            const connIds = (connInfo.items || []).map(i => i.id);
+            assert.ok(connIds.includes('1C') && connIds.includes('2GIS') && connIds.includes('Bitrix24'),
+                `Коннекторы должны содержать 1C, 2GIS и Bitrix24 (получено: ${connIds.join(', ')})`);
+
+            const mkt = await WORK.get_item('/MODULES/Маркетплейсы');
+            const mktInfo = await mkt.info({ deep: 1, tree: 'main' });
+            const mktIds = (mktInfo.items || []).map(i => i.id);
+            assert.ok(mktIds.includes('Ozon') && mktIds.includes('Wildberries') && mktIds.includes('YandexMarket'),
+                `Маркетплейсы должны содержать Ozon, Wildberries, YandexMarket (получено: ${mktIds.join(', ')})`);
+        }
+        finally {
+            globalThis.WORK = prevWork;
+        }
+    });
+
+    it('installBaseModule, createBaseClass и tree-migration: плоские модули в проекте без категорий и с иконками', async () => {
+        const fs = await import('node:fs');
+        const os = await import('node:os');
+        const path = await import('node:path');
+        await import('../sources/reactor.js');
+        const { $server } = await import('../sources/server/server.js');
+        const { installBaseModule, getNodeStaffContext, createBaseClass } = await import('../sources/modules/agent/node-rules.js');
+        const { rewriteWorkPaths, needsTreeMigration, migrateTreeSync } = await import('../sources/host/tree-migration.js');
+        const { createDemoWorkRoot } = await import('./helpers/demo-org.js');
+
+        // 1. rewriteWorkPaths сохраняет категории в /MODULES/..., но делает плоскими /PROJECTS/*/MODULES/...
+        assert.equal(
+            rewriteWorkPaths("ancestor: '/MODULES/Учёт и процессы/Register'"),
+            "ancestor: '/MODULES/Учёт и процессы/Register'"
+        );
+        assert.equal(
+            rewriteWorkPaths("ancestor: '/MODULES/Коннекторы/1C'"),
+            "ancestor: '/MODULES/Коннекторы/1C'"
+        );
+        assert.equal(
+            rewriteWorkPaths("'/PROJECTS/Demo/MODULES/Учёт и процессы/Register/CATALOGS/Клиенты'"),
+            "'/PROJECTS/Demo/MODULES/Register/CATALOGS/Клиенты'"
+        );
+        assert.equal(
+            rewriteWorkPaths("'/PROJECTS/Demo/MODULES/Коннекторы/1C'"),
+            "'/PROJECTS/Demo/MODULES/1C'"
+        );
+        assert.equal(
+            rewriteWorkPaths("'/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты'"),
+            "'/PROJECTS/Бизнес Интер Софт/MODULES/Register/CATALOGS/Субъекты'"
+        );
+
+        const tmp = createDemoWorkRoot([{ id: 'FlatProj', bossUid: 'U1' }]);
+        const prevCwd = process.cwd();
+        const prevWork = globalThis.WORK;
+        try {
+            process.chdir(tmp);
+            globalThis.WORK = new $server();
+            await WORK.init;
+            const proj = await WORK.get_item('/PROJECTS/FlatProj');
+            const asBoss = { session: { uid: 'U1', $user: { id: 'U1', path: '/USERS/U1' } } };
+
+            // 2. installBaseModule кладёт 1C плоско в /PROJECTS/FlatProj/MODULES/1C с иконкой и русским label
+            const inst = await installBaseModule(proj, { ...asBoss, post: JSON.stringify({ moduleId: 'Коннекторы/1C' }) });
+            assert.equal(inst.ok, true);
+            assert.equal(inst.path, '/PROJECTS/FlatProj/MODULES/1C');
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'FlatProj', 'MODULES', 'Коннекторы')), false);
+            const proj1c = await WORK.get_item('/PROJECTS/FlatProj/MODULES/1C');
+            assert.ok(proj1c, '1C установлен плоско в /PROJECTS/FlatProj/MODULES/1C');
+            const info1c = await proj1c.info({ deep: 0 });
+            assert.equal(info1c.icon, 'carbon:data-share');
+            assert.equal(info1c.label, '1С:Предприятие (MCP OData)');
+
+            // 3. getNodeStaffContext отмечает Коннекторы/1C как installed: true
+            const ctx = await getNodeStaffContext(proj, asBoss);
+            const item1c = ctx.systemModules.find(m => m.id === 'Коннекторы/1C');
+            assert.ok(item1c, 'Коннекторы/1C есть в systemModules');
+            assert.equal(item1c.installed, true, 'установленный плоский модуль отмечен installed: true');
+
+            // 4. createBaseClass создаёт свой модуль прямо в /PROJECTS/FlatProj/MODULES и справочник внутри него
+            const newMod = await createBaseClass(proj, { ...asBoss, post: JSON.stringify({ parentPath: '/PROJECTS/FlatProj/MODULES', id: 'CustomMod', label: 'Мой модуль', type: '$module' }) });
+            assert.equal(newMod.path, '/PROJECTS/FlatProj/MODULES/CustomMod');
+            const newCat = await createBaseClass(proj, { ...asBoss, post: JSON.stringify({ parentPath: '/PROJECTS/FlatProj/MODULES/CustomMod', id: 'Items', label: 'Элементы', type: '$catalog' }) });
+            assert.equal(newCat.path, '/PROJECTS/FlatProj/MODULES/CustomMod/Items');
+
+            // 5. migrateTreeSync переносит старую вложенную структуру проекта на плоскую
+            const legDir = path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Учёт и процессы', 'Register', '$module');
+            fs.mkdirSync(legDir, { recursive: true });
+            fs.writeFileSync(path.join(legDir, 'class.js'), "export default { ancestor: '/MODULES/Учёт и процессы/Register' };\n", 'utf8');
+            fs.mkdirSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project'), { recursive: true });
+            fs.writeFileSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project', 'class.js'), "export default { label: 'Legacy' };\n", 'utf8');
+            assert.equal(needsTreeMigration(tmp), true);
+            migrateTreeSync(tmp);
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Register', '$module', 'class.js')), true);
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Учёт и процессы')), false);
+            assert.equal(needsTreeMigration(tmp), false);
+        }
+        finally {
+            process.chdir(prevCwd);
+            globalThis.WORK = prevWork;
+            try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+        }
+    });
 });

@@ -122,12 +122,12 @@ describe('Очередь 2: Модули Geo (миксин Карта + form/map
                 assert.deepEqual(checkSchema(db, c.cid), [], `Ошибки схемы ${c.path}`);
             }
             const mvdRows = queryObjects(db, {
-                cid: '/PROJECTS/КладрТест/MODULES/Данные/KLADR/Подразделения МВД',
+                cid: '/PROJECTS/КладрТест/MODULES/KLADR/Подразделения МВД',
                 search: '770-999',
             }).items || [];
             assert.equal(mvdRows.length, 1);
             const person = createObject(db, {
-                cid: '/PROJECTS/КладрТест/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты/Физ. лица',
+                cid: '/PROJECTS/КладрТест/MODULES/Register/CATALOGS/Субъекты/Физ. лица',
                 body: {
                     fio: { last_name: 'Орлов', first_name: 'Дмитрий', middle_name: 'Игоревич' },
                     passport: {
