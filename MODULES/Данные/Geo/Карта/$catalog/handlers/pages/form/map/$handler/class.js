@@ -96,8 +96,8 @@ export default {
   order: 15,
   allowSave: false,
   async allowUse($context, params) {
-    const t = $context?.type;
-    if (t && t !== '$catalog' && t !== '$operation' && t !== '$class') return false;
+    await $context?.init?.catch?.(() => {});
+    if (!$context?.DATA?.objects) return false;
     try {
       const s = (await $context?.db_schema?.({
         session: params?.session

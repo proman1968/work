@@ -272,7 +272,7 @@ export default {
         if (this.isBoss) {
           const p = String(this.$item.path || '');
           const m = /^(\/(?:ORGANIZATIONS|PROJECTS)\/[^/]+)/.exec(p);
-          const modsPath = m ? `${m[1]}/MODULES` : this.$item.type === '$server' ? '/MODULES' : '';
+          const modsPath = m ? `${m[1]}/MODULES` : (!this.$item.path || this.$item.path === '/' ? '/MODULES' : '');
           if (modsPath) {
             const info = await WORK.fetch(location.origin + modsPath, 'info', {
               deep: 6,

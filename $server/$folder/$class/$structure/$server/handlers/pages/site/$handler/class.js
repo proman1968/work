@@ -258,7 +258,7 @@ export default {
       return !!WORK.uid;
     },
     get orgs() {
-      return Promise.resolve(this.structureChildren).then(l => (l || []).filter(i => i.type === '$project')).catch(() => []);
+      return Promise.resolve(this.structureChildren).then(l => (l || []).filter(i => i.DATA?.isProject)).catch(() => []);
     },
     start() {
       const user = this.$('item-site-user');

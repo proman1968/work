@@ -125,6 +125,7 @@ export const classSearchMethods = {
                             cid: it.cid || cPath,
                             title: it.title || it.body?.name || it.id,
                             classLabel: res?.classes?.[it.cid]?.label || clsItem.DATA?.label || clsItem.id,
+                            icon: res?.classes?.[it.cid]?.icon || clsItem.DATA?.icon || '',
                             status: it.status || '',
                             time: it.time || 0,
                             type: clsItem.type,

@@ -220,7 +220,7 @@ export default {
                             <div class="card" ~for="units" @tap="openNode($for.item)">
                                 <item-icon :$item="$for.item" :icon-size="32"></item-icon>
                                 <div class="name">{{$for.item.label}}</div>
-                                <span class="chip">{{$for.item.type === '$project' ? 'проект' : 'подразделение'}}</span>
+                                <span class="chip">{{$for.item.DATA?.isProject ? 'проект' : 'подразделение'}}</span>
                             </div>
                         </div>
                     </section>
@@ -260,7 +260,7 @@ export default {
       } catch {
         items = [];
       }
-      node.kids = items.filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || ['$structure', '$project'].includes(i.type))).map(item => new SiteOrgNode(item, node.depth + 1));
+      node.kids = items.filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || i.DATA?.isStructure)).map(item => new SiteOrgNode(item, node.depth + 1));
       return node.kids;
     },
     async toggle(node) {

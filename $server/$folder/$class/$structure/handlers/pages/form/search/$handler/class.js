@@ -148,7 +148,7 @@ export default {
             <div class="section-title">Данные: объекты справочников и операции ({{objects.length}})</div>
             <div class="results">
                 <div class="row" ~for="objects" @tap="openObject($for.item)">
-                    <oda-icon :icon="$for.item.type === '$operation' ? 'carbon:document' : 'carbon:catalog'" icon-size="20"></oda-icon>
+                    <oda-icon :icon="$for.item.icon || 'carbon:catalog'" icon-size="20"></oda-icon>
                     <span class="row-title">{{$for.item.title}}</span>
                     <span class="badge">{{$for.item.classLabel}}</span>
                     <span class="row-sub">{{$for.item.cid}}</span>

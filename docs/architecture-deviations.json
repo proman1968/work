@@ -1062,7 +1062,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
       "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 56,
+      "total": 47,
       "files": {
         "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
           "$catalog": 1,
@@ -1071,16 +1071,6 @@
         "$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js": {
           "$operation": 1
         },
-        "$server/$folder/$class/$structure/$project/handlers/pages/site/$handler/class.js": {
-          "$project": 2,
-          "$structure": 1
-        },
-        "$server/$folder/$class/$structure/$server/handlers/pages/site/$handler/class.js": {
-          "$project": 1
-        },
-        "$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js": {
-          "$server": 1
-        },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "$ai": 1
         },
@@ -1088,9 +1078,6 @@
           "$ai": 1,
           "$operation": 4,
           "$user": 5
-        },
-        "$server/$folder/$class/$structure/handlers/pages/form/search/$handler/class.js": {
-          "$operation": 1
         },
         "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "$account": 1,
@@ -1111,13 +1098,6 @@
           "$project": 3,
           "$server": 1,
           "$structure": 2
-        },
-        "MODULES/Данные/Geo/Карта/$catalog/handlers/pages/form/map/$handler/class.js": {
-          "$catalog": 1,
-          "$operation": 1
-        },
-        "MODULES/Учёт и процессы/Process/Схемы процессов/$catalog/handlers/pages/form/bpmn/$handler/class.js": {
-          "$catalog": 1
         }
       }
     },
