@@ -229,6 +229,9 @@ export default {
     get label() {
         return this.$item?.label || 'tree';
     },
+    get icon() {
+        return this.$item?.icon || this.$item?.DATA?.icon || '';
+    },
     get expanderIconSize(){
         return ODA.states?.mobileMode ? this.iconSize * 1.5 : this.iconSize;
     },

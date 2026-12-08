@@ -1480,6 +1480,79 @@ await test('Проводник: порядок вкладок [контекст,
         window.prompt = prevPrompt;
         smEl.remove();
     }
+
+    // 12. Автоматические вкладки левой панели из доступных разделов дерева ($server) в порядке дерева + ИИ в конце
+    const expHandlerMod = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default;
+    const expComp = expHandlerMod.component;
+    const mkSec = (id, label, type, icon, isClass = true) => {
+        const raw = { id, path: '/' + id, short: '/' + id, label, type, icon, DATA: { label, type, icon } };
+        return isClass ? WORK.__bind(raw) : raw;
+    };
+    const prevUidSec = WORK.uid;
+    try {
+        WORK.uid = 'U_BOSS';
+        const secProjects = mkSec('PROJECTS', 'Проекты', '$domain', 'carbon:portfolio', true);
+        const secUsers = mkSec('USERS', 'Пользователи', '$user', 'social:people', true);
+        const secNodes = mkSec('NODES', 'Сеть', '$node', 'carbon:network-3', true);
+        const secModules = mkSec('MODULES', 'Модули', '$domain', 'odant:folder', true);
+        const secSystem = mkSec('SYSTEM', 'SYSTEM', '$folder', 'fontawesome:s-folder', false);
+        const secDocs = mkSec('docs', 'Документы', '$folder', 'fontawesome:r-folder', false);
+        const secFile = mkSec('readme.md', 'readme.md', '$file', 'icons:description', false);
+
+        const bossServer = {
+            id: 'WORK', type: '$server', path: '/', short: '/', label: 'WORK', icon: '/logo.png',
+            items: Promise.resolve([secProjects, secUsers, secNodes, secModules, secSystem, secDocs, secFile]),
+        };
+        const bossAvail = await Object.getOwnPropertyDescriptor(expComp, 'available').get.call({ $item: bossServer });
+        eq(bossAvail.map(i => i.id).join(','), 'PROJECTS,USERS,NODES,MODULES', 'для BOSS в available попадают только разделы-классы в порядке дерева без SYSTEM/папок/файлов');
+
+        const empServer = {
+            id: 'WORK', type: '$server', path: '/', short: '/', label: 'WORK',
+            items: Promise.resolve([secProjects, secUsers, secNodes]),
+        };
+        const empAvail = await Object.getOwnPropertyDescriptor(expComp, 'available').get.call({ $item: empServer });
+        eq(empAvail.map(i => i.id).join(','), 'PROJECTS,USERS,NODES', 'для сотрудника список вкладок совпадает с доступными разделами');
+
+        const projRoot = {
+            id: 'Org', type: '$project', path: '/PROJECTS/Org', short: '/PROJECTS/Org',
+            items: Promise.resolve([mkSec('Dept1', 'Отдел 1', '$department', 'odant:structure', true)]),
+        };
+        const projAvail = await Object.getOwnPropertyDescriptor(expComp, 'available').get.call({ $item: projRoot });
+        eq(projAvail.length, 0, 'внутри $project дочерние отделы не выносятся на левую рейку');
+
+        // Проверка порядка вкладок в DOM: WORK (order=0) -> разделы (1..N) -> ИИ (order=999) и title
+        const tag = 'test-struct-explorer-tabs';
+        if (!customElements.get(tag)) {
+            ODA({ is: tag, imports: expComp.imports, extends: expComp.extends, template: expComp.template });
+        }
+        await ODA.waitReg(tag);
+        const exInst = document.createElement(tag);
+        exInst.style.cssText = 'position:fixed;inset:0;width:900px;height:600px;';
+        exInst.$item = {
+            id: 'WORK', type: '$server', path: '/', short: '/', label: 'WORK', icon: '/logo.png',
+            DATA: { label: 'WORK', icon: '/logo.png' },
+            isBoss: Promise.resolve(true),
+            items: Promise.resolve([secProjects, secUsers, secNodes, secModules, secSystem]),
+            listen() {}, unlisten() {},
+        };
+        exInst.available = [secProjects, secUsers, secNodes, secModules];
+        document.body.appendChild(exInst);
+        await waitVerFor(() => {
+            const items = exInst.left_drawer?.$('app-tabs')?.items || [];
+            return items.length === 6 && items[0]?.label === 'WORK' && items[5]?.label === 'ИИ';
+        }, 'вкладки рейки отрендерены в порядке WORK,Проекты,Пользователи,Сеть,Модули,ИИ');
+        const railTabs = exInst.left_drawer.$('app-tabs');
+        eq(railTabs.items.map(i => i.label).join(','), 'WORK,Проекты,Пользователи,Сеть,Модули,ИИ', 'точный порядок вкладок на рейке');
+        eq(railTabs.items[2].title, 'Пользователи', 'длинное название передано в title кнопки');
+        eq(railTabs.items[1].icon, 'carbon:portfolio', 'у вкладки Проекты своя иконка из $item');
+        const secTrees = [...exInst.querySelectorAll('item-tree')].filter(t => t.getAttribute('order') !== '0');
+        eq(secTrees.length, 4, 'отрендерены 4 дерева разделов');
+        assert(secTrees.every(t => t.cleanStructure && t.showUsers && Number(t.hideRoots) === 1), 'деревья разделов имеют clean-structure, show-users и hide-roots=1');
+        exInst.remove();
+    }
+    finally {
+        WORK.uid = prevUidSec;
+    }
 });
 
 window.__done = true;

@@ -264,8 +264,7 @@ ODA({is: 'app-layout-drawer',
                     const saved = JSON.parse(raw);
                     if (saved?.key) {
                         const byKey = list.findIndex((c, i) => this._ctrlIdentity(c, i) === saved.key);
-                        if (byKey >= 0)
-                            return byKey;
+                        return byKey >= 0 ? byKey : 0;
                     }
                     if (typeof saved?.index === 'number' && saved.index >= 0 && saved.index < list.length)
                         return saved.index;
@@ -305,6 +304,7 @@ ODA({is: 'app-layout-drawer',
             const item = {};
             item.label = el.getAttribute?.('label') || el.label || '';
             item.icon = el.getAttribute?.('icon') || el.icon || '';
+            item.title = el.getAttribute?.('title') || el.title || item.label || '';
             return item;
         }) || []
     },
@@ -384,6 +384,8 @@ ODA({is: 'app-tabs',
                 gap: 4px;
                 min-width: 52px;
                 width: 52px;
+                height: 100%;
+                min-height: 0;
                 font-size: x-small;
                 order: {{mobile?1:0}};
                 user-select: none;
@@ -391,6 +393,7 @@ ODA({is: 'app-tabs',
             :host([horizontal]) {
                 flex-direction: row;
                 width: 100%;
+                height: auto;
                 min-width: 0;
                 padding: 4px 8px calc(4px + var(--safe-bottom, 0px));
                 overflow-x: auto;
@@ -403,11 +406,20 @@ ODA({is: 'app-tabs',
                 align-items: center;
                 gap: 4px;
                 width: 100%;
-                flex-shrink: 0;
+                flex: 0 1 auto;
+                min-height: 0;
+                overflow-y: auto;
+                overflow-x: hidden;
+                scrollbar-width: none;
+            }
+            .nav-list::-webkit-scrollbar {
+                display: none;
             }
             .nav-list[horizontal] {
                 flex-direction: row;
                 width: auto;
+                overflow-y: hidden;
+                overflow-x: auto;
             }
             .nav-list oda-button {
                 border-radius: 10px !important;
@@ -434,7 +446,7 @@ ODA({is: 'app-tabs',
             }
         </style>
         <div class="nav-list" :horizontal="mobile">
-            <oda-button :label="$for.item.label" :light="focusedIndex === $for?.index" ~for="items" ~props="$for.item" icon-pos="top" style="min-width: 44px; max-width: 44px; font-size: xx-small;" @tap="setIndex($for.index)"></oda-button>
+            <oda-button :label="$for.item.label" :title="$for.item.title || $for.item.label" :light="focusedIndex === $for?.index" ~for="items" ~props="$for.item" icon-pos="top" style="min-width: 44px; max-width: 44px; font-size: xx-small;" @tap="setIndex($for.index)"></oda-button>
         </div>
         <div flex></div>
         <span class="tab-action-btn" ~is="$for.item.is || 'oda-button'" ~for="buttons" ~props="$for.item" @tap="$for.item.click?.($event)"></span>

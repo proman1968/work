@@ -4,7 +4,7 @@ export default {
     extends: 'oda-app-layout',
     template: /*html*/`
         <item-tree order="0" slot='left-panel' :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :$item="treeRootItem" style="height: 0"></item-tree>
-        <item-consultant order="3" slot='left-panel' id="consultant" label="ИИ" icon="bootstrap:robot" :$item hidden style="height: 0"></item-consultant>
+        <item-consultant order="999" slot='left-panel' id="consultant" label="ИИ" icon="bootstrap:robot" :$item hidden style="height: 0"></item-consultant>
         <div flex vertical slot='main' style="overflow: hidden; position: relative;">
             <call-form ~if="showCall" id="callForm"></call-form>
             <item-hexagon-layout ~show="showHexagon" flex id="hexagon"></item-hexagon-layout>
@@ -837,7 +837,10 @@ export default {
         })
         window.explorer = this;
         if (this.$item?.listen && !this._onRootChanged) {
-            this._onRootChanged = () => this.debounce?.('explorer-scope', () => this._syncExplorerTreeScope(), 250);
+            this._onRootChanged = () => this.debounce?.('explorer-scope', () => {
+                this._syncExplorerTreeScope();
+                this.invalidate?.('available');
+            }, 250);
             this.$item.listen('changed', this._onRootChanged);
         }
         if (!this._dirtyMsgBound && typeof window !== 'undefined') {
@@ -886,6 +889,7 @@ export default {
             this._initTopLicenseBanner();
             this._refreshSupportBadge();
             this._syncExplorerTreeScope();
+            this.invalidate?.('available');
             this.$('#consultant')?._refreshUserScope?.();
             if (WORK.uid || WORK.DEV_MODE) {
                 if (!this.bookmarks?.length)

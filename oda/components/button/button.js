@@ -19,6 +19,7 @@ ODA({is: 'oda-button', extends: 'oda-icon',
         label{
             display: block;
             align-self: center;
+            max-width: 100%;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
