@@ -1,3 +1,5 @@
+import { linkifyWork, pathOfWorkHref } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+
 const CHAT_PREVIEW_EXTS = new Set([
     'task', 'call',
     'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico',
@@ -39,11 +41,11 @@ function fileUrlOf(p) {
 }
 
 export default {
-    imports: 'oda//button, oda//icon, ~/lib//node-explorer.js',
+    imports: 'oda//button, oda//icon, oda//markdown//markdown-viewer, ~/lib//node-explorer.js',
 }
 
 ODA({is: 'chat-item',
-    imports: 'oda//button, oda//icon, ~/lib//node-explorer.js',
+    imports: 'oda//button, oda//icon, oda//markdown//markdown-viewer, ~/lib//node-explorer.js',
     template: /* html */`
         <style>
             :host {
@@ -328,6 +330,16 @@ ODA({is: 'chat-item',
                 user-select: text;
                 min-width: 0;
             }
+            .bubble-md {
+                display: block;
+                min-width: 0;
+                max-width: 100%;
+                overflow-x: auto;
+                font-size: 14px;
+                line-height: 1.45;
+                user-select: text;
+                --content-color: inherit;
+            }
             .bubble-meta {
                 display: inline-flex;
                 align-items: center;
@@ -452,7 +464,8 @@ ODA({is: 'chat-item',
                     </div>
                 </div>
                 <div class="bubble-body-line" ~if="logContent">
-                    <div class="bubble-text">{{logContent}}</div>
+                    <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
+                    <div ~if="!isAgentSender" class="bubble-text">{{logContent}}</div>
                 </div>
                 <div class="approval-box" ~if="log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px;">
                     <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
@@ -508,7 +521,10 @@ ODA({is: 'chat-item',
                 <oda-button ~if="isAdminRole" class="delete-log-btn" error-invert icon="icons:delete" :icon-size="16" label="Удалить лог" title="Удалить запись лога об отсутствующем файле" @down.stop @tap.stop="deleteMissingLog($event)" style="border-radius: 6px; padding: 3px 10px; scale: 1; flex-shrink: 0;"></oda-button>
             </div>
             <div class="preview" ~if="!compact && !expanded && !missingTargetPath && hasPreview && $file" ~is="previewTag" flex :$item="$file" :log="log" :log-content="logContent" style="user-select: text;" @expand-card.stop="expanded = true"></div>
-            <div class="preview" ~if="!compact && !expanded && !missingTargetPath && !$file && !hasTargetFilePath && logContent" flex style="padding: 6px 12px; white-space: pre-wrap; user-select: text;">{{logContent}}</div>
+            <div class="preview" ~if="!compact && !expanded && !missingTargetPath && !$file && !hasTargetFilePath && logContent" flex style="padding: 6px 12px; user-select: text;">
+                <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
+                <div ~if="!isAgentSender" style="white-space: pre-wrap;">{{logContent}}</div>
+            </div>
             <div class="approval-box" ~if="!compact && !expanded && log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 12px 8px;">
                 <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
                 <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: #dc2626;">✕ Отклонено</span>
@@ -1164,13 +1180,38 @@ ODA({is: 'chat-item',
             console.warn('[chat-item] delete_log_entry:', err);
         }
     },
-    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'isText', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble'],
+    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'isText', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble'],
     _resetBodyCache() {
         this.invalidate(...this._bodyCacheKeys);
     },
     log: null,
     get logContent() {
         return this.log?.content ?? '';
+    },
+    get agentMarkdown() {
+        return this.isAgentSender ? linkifyWork(this.logContent) : '';
+    },
+    async _onAgentMdLink(e) {
+        const { href, ctrl } = e?.detail || {};
+        const path = !ctrl && pathOfWorkHref(href);
+        if (!path)
+            return;
+        e.preventDefault();
+        const m = path.match(/^(.*)\/\.([^/]+)\/history\/[^/]+\/[^/]+$/);
+        const targetPath = m ? m[1] + '/' + m[2] : path;
+        let item = await WORK.get_item(targetPath).catch(() => null);
+        if (Array.isArray(item))
+            item = item.at(-1) || null;
+        if (!item && targetPath !== path) {
+            item = await WORK.get_item(path).catch(() => null);
+            if (Array.isArray(item))
+                item = item.at(-1) || null;
+        }
+        if (!item)
+            return;
+        const exec = window.top?.execute || window.execute;
+        if (typeof exec === 'function')
+            exec(item);
     },
     get isText() {
         return this.ext === 'txt' || this.ext === 'md';

@@ -579,6 +579,36 @@ await test('мессенджер: даты всегда открыты, точе
         WORK.connected = true;
         WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
         eq(Boolean(chat._fallbackPollTimer), false, 'после ws:connect резервный опрос немедленно отключён');
+
+        // Сообщения ИИ в главном чате рендерятся через oda-markdown-viewer, а сообщения пользователя — обычным текстом
+        const aiBubble = document.createElement('chat-item');
+        aiBubble.visible = true;
+        aiBubble.log = {
+            sender: '$twin',
+            content: '## Аудит\n\n- **Статус**: готово\n\n| Поле | Значение |\n|---|---|\n| Код | `/PROJECTS/Test` |',
+            time: Date.now(),
+            chatMessage: { id: 301, sender: '$twin', kind: 'twin', nodeLabel: 'Нормоконтроль КД' },
+        };
+        document.body.appendChild(aiBubble);
+        await waitFor(() => aiBubble.$('oda-markdown-viewer.bubble-md'), 'для ИИ-сообщения отрендерен oda-markdown-viewer');
+        const mdViewer = aiBubble.$('oda-markdown-viewer.bubble-md');
+        assert(!aiBubble.$('.bubble-text'), 'для ИИ-сообщения не используется plain .bubble-text');
+        assert(String(mdViewer.value || '').includes('## Аудит') && String(mdViewer.value || '').includes('/PROJECTS/Test/~/handlers/pages/form/'), 'Markdown содержит заголовок и WORK-ссылку');
+        aiBubble.remove();
+
+        const userBubble = document.createElement('chat-item');
+        userBubble.visible = true;
+        userBubble.senderId = WORK.uid;
+        userBubble.log = {
+            sender: WORK.uid,
+            content: '## не заголовок **текст**',
+            time: Date.now(),
+            chatMessage: { id: 302, sender: WORK.uid, kind: 'text' },
+        };
+        document.body.appendChild(userBubble);
+        await waitFor(() => userBubble.$('.bubble-text'), 'для сообщения человека используется plain .bubble-text');
+        assert(!userBubble.$('oda-markdown-viewer'), 'сообщение человека не рендерится как Markdown');
+        userBubble.remove();
     }
     finally {
         WORK.DEV_MODE = prevDev;

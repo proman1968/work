@@ -254,6 +254,7 @@ export async function llmFor(modelPath) {
         maxOutput,
         contextTokens,
         vision: caps.includes('vision'),
+        videoInput: caps.includes('video_input') || caps.includes('vision_video'),
         fork: caps.includes('fork') || item.protocol === 'halogen',
         // 9.2: тарифы модели ($ за миллион токенов) — карточка модели pricing: { input, output }
         pricing: item.pricing && typeof item.pricing === 'object' ? item.pricing : null,

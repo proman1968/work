@@ -437,7 +437,7 @@ ODA({is: 'app-tabs',
             <oda-button :label="$for.item.label" :light="focusedIndex === $for?.index" ~for="items" ~props="$for.item" icon-pos="top" style="min-width: 44px; max-width: 44px; font-size: xx-small;" @tap="setIndex($for.index)"></oda-button>
         </div>
         <div flex></div>
-        <span class="tab-action-btn" ~is="$for.item.is || 'oda-button'" ~for="buttons" ~props="$for.item" @tap="($for.item.click?.($event), $pdp.closed = true)"></span>
+        <span class="tab-action-btn" ~is="$for.item.is || 'oda-button'" ~for="buttons" ~props="$for.item" @tap="$for.item.click?.($event)"></span>
     `,
     get mobile() {
         return this.host.mobile

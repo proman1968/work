@@ -874,6 +874,45 @@ await test('Проводник: порядок вкладок [контекст,
         expEl.left_buttons = [];
         expEl._refreshLeftButtons();
         assert(expEl.left_buttons.length >= 3, '_refreshLeftButtons восстанавливает пустой массив даже при совпадении сигнатуры');
+
+        // Нажатие на нижние кнопки (?, аватар, Главная) НЕ должно сворачивать/раскрывать панель с деревом
+        expEl.left_drawer.closed = false;
+        const helpBtnDom = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.find(b => b.icon === 'icons:help');
+        assert(helpBtnDom, 'кнопка ? найдена в DOM');
+        const prevOpenSupport = expEl.openSupportPanel;
+        expEl.openSupportPanel = () => {};
+        helpBtnDom.click();
+        await new Promise(r => setTimeout(r, 30));
+        eq(expEl.left_drawer.closed, false, 'клик по кнопке ? не сворачивает открытую панель дерева');
+        expEl.left_drawer.closed = true;
+        helpBtnDom.click();
+        await new Promise(r => setTimeout(r, 30));
+        eq(expEl.left_drawer.closed, true, 'клик по кнопке ? не раскрывает закрытую панель дерева');
+        expEl.openSupportPanel = prevOpenSupport;
+
+        const homeBtnObj = expEl.left_buttons.find(b => b.icon === 'icons:apps');
+        assert(homeBtnObj, 'кнопка Главная найдена в left_buttons');
+        const prevWinOpen = window.open;
+        window.open = () => null;
+        expEl.left_drawer.closed = false;
+        homeBtnObj.click(new Event('tap'));
+        eq(expEl.left_drawer.closed, false, 'клик по кнопке Главная не сворачивает панель дерева');
+        expEl.left_drawer.closed = true;
+        homeBtnObj.click(new Event('tap'));
+        eq(expEl.left_drawer.closed, true, 'клик по кнопке Главная не раскрывает закрытую панель дерева');
+        window.open = prevWinOpen;
+
+        // Проверка отвязки showUser/showCall/showHexagon от left_drawer.closed
+        const expSim = Object.create(explorerProto);
+        expSim.left_drawer = { closed: false };
+        expSim.focusedPage = '';
+        expSim.visibleMode = 'user';
+        eq(expSim.showUser, true, 'showUser=true при открытом дереве');
+        eq(expSim.showHexagon, false, 'showHexagon=false при visibleMode=user');
+        expSim.visibleMode = 'call';
+        eq(expSim.showCall, true, 'showCall=true при открытом дереве');
+        eq(expSim.showHexagon, false, 'showHexagon=false при visibleMode=call');
+
         expEl.remove();
     }
     finally {

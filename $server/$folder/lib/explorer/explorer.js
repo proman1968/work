@@ -52,11 +52,10 @@ export default {
         return Boolean(bm && this.focusedPage === bm.url && this.visibleMode === 'main');
     },
     get showCall(){
-        return this.visibleMode === 'call' && this.left_drawer.closed;
+        return this.visibleMode === 'call';
     },
     set showCall(n){
-        this.visibleMode = 'call';
-        this.left_drawer.closed = n;
+        this.visibleMode = n ? 'call' : 'main';
         this._refreshLeftButtons();
         if (!n) {
             // RTCCaller.current_call обнуляется уже после закрытия формы звонка —
@@ -66,16 +65,13 @@ export default {
         }
     },
     get showHexagon(){
-        if(this.visibleMode === 'main')
-            return !this.focusedPage;
-        return !this.left_drawer.closed;
+        return this.visibleMode === 'main' && !this.focusedPage;
     },
     get showUser(){
-        return this.visibleMode === 'user' && this.left_drawer.closed;
+        return this.visibleMode === 'user';
     },
     set showUser(n){
-        this.visibleMode = 'user';
-        this.left_drawer.closed = n;
+        this.visibleMode = n ? 'user' : 'main';
     },
     get showForms(){
         return !!this.focusedPage && this.visibleMode === 'main';
@@ -178,7 +174,6 @@ export default {
                 this.visibleMode = 'main';
                 let url = window.location.origin + window.location.pathname + '#';
                 window.open(url, '_self');
-                this.left_drawer.closed = !this.left_drawer.closed;
             }
         });
         return buttons;

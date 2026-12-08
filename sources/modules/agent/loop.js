@@ -36,6 +36,7 @@ import { newNonce, wrapUntrusted, taintSources, untrustedNames } from './taint.j
 import { runPreTool, runAppend, runNotify } from './hooks.js';
 import { costOf, recordUsage, budgetExceeded } from './cost.js';
 import { collectActiveGroups, filterLazyTools, createToolsEnableTool } from './tools/tool-groups.js';
+import { IMAGE_MAX, IMAGE_EXT_HINT, prepareAttachmentMedia } from './media.js';
 
 /** 9.5: самопроверка перед завершением — открытые пункты плана (todo_write). */
 export const SELF_CHECK_NUDGE = '[Самопроверка] Перед завершением: в плане задачи остались незакрытые пункты';
@@ -445,7 +446,7 @@ function takeQueued(items, host, depth) {
 }
 
 export const IMAGE_EXT = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
-export const IMAGE_MAX = 5 * 1024 * 1024;
+export { IMAGE_MAX };
 /** Скриншоты компьютера в контексте: не больше этого, только свежие (старые вычищает stripOldShots). */
 export const SHOTS_IN_CONTEXT = 3;
 export const SHOT_MAX_BYTES = 3 * 1024 * 1024;
@@ -493,7 +494,10 @@ export function collectShots(items, keep = SHOTS_IN_CONTEXT) {
     return out.slice(-keep);
 }
 
-/** Картинки из вложений живой ленты → Map(path → data:URL). loader(path) → Buffer. Кэш — на элементе ленты не храним (base64 в JSON не кладём). */
+/**
+ * Медиа из вложений живой ленты → Map(path → { images: [{ url, label }], note?, warning? }).
+ * loader(path) → Buffer. Кэш в памяти по сигнатуре файла (размер + заголовок), без хранения base64 в JSON ленты.
+ */
 const imageCache = new Map();
 async function loadImages(items, loader) {
     const out = new Map();
@@ -503,26 +507,37 @@ async function loadImages(items, loader) {
         if (it.type !== 'user' || it.compacted)
             continue;
         for (const a of it.attachments || []) {
-            const ext = String(a?.path || '').split('.').pop().toLowerCase();
-            const mime = IMAGE_EXT[ext];
-            if (!mime || out.has(a.path))
+            const p = String(a?.path || '');
+            if (!p || out.has(p))
                 continue;
-            let url = imageCache.get(a.path);
-            if (!url) {
-                try {
-                    const buf = await loader(a.path);
-                    if (!buf || buf.length > IMAGE_MAX)
-                        continue;
-                    url = 'data:' + mime + ';base64,' + Buffer.from(buf).toString('base64');
-                    if (imageCache.size > 50)
-                        imageCache.delete(imageCache.keys().next().value);
-                    imageCache.set(a.path, url);
-                }
-                catch {
+            const ext = p.split('.').pop().toLowerCase();
+            if (ext && !IMAGE_EXT_HINT.has(ext) && ext !== 'pdf')
+                continue;
+            try {
+                const raw = await loader(p);
+                if (!raw) {
+                    if (IMAGE_EXT_HINT.has(ext))
+                        out.set(p, { images: [], warning: 'файл недоступен или пуст' });
                     continue;
                 }
+                const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+                const headHex = buf.subarray(0, 16).toString('hex');
+                const cached = imageCache.get(p);
+                let res = cached && cached.size === buf.length && cached.headHex === headHex ? cached.res : null;
+                if (!res) {
+                    res = await prepareAttachmentMedia(buf, p, { maxBytes: IMAGE_MAX });
+                    if (imageCache.size > 50)
+                        imageCache.delete(imageCache.keys().next().value);
+                    imageCache.set(p, { size: buf.length, headHex, res });
+                }
+                if (res && (res.images?.length || res.note || res.warning))
+                    out.set(p, res);
             }
-            out.set(a.path, url);
+            catch (err) {
+                log.debug('loadImages:', p, err?.message || err);
+                if (IMAGE_EXT_HINT.has(ext))
+                    out.set(p, { images: [], warning: 'не удалось загрузить вложение' });
+            }
         }
     }
     return out;
@@ -1230,12 +1245,31 @@ export function toMessages(system, items, images = null) {
 function userContent(it, imageMap) {
     const text = String(it.content || '');
     const att = (it.attachments || []).filter(a => a?.path);
-    const images = imageMap ? att.filter(a => imageMap.has(a.path)).map(a => ({ image_url: imageMap.get(a.path) })) : [];
+    const images = [];
+    const attLines = [];
+    for (const a of att) {
+        const entry = imageMap ? imageMap.get(a.path) : null;
+        let extra = '';
+        if (typeof entry === 'string' && entry) {
+            images.push({ image_url: entry });
+        }
+        else if (entry && typeof entry === 'object') {
+            for (const im of entry.images || []) {
+                if (im?.url)
+                    images.push({ image_url: im.url });
+            }
+            if (entry.warning)
+                extra = ` [предупреждение: ${entry.warning}]`;
+            else if (entry.note)
+                extra = ` [${entry.note}]`;
+        }
+        attLines.push('- ' + a.path + (a.name ? ' (' + a.name + ')' : '') + extra);
+    }
     const noPromptHint = !text.trim() && att.length
         ? '[Пользователь прикрепил файлы без текстового поручения. Изучи приложенные файлы (read / read_table), кратко опиши их содержимое и спроси у пользователя, что с ними нужно сделать.]'
         : '';
     const head = text || noPromptHint;
-    const note = att.length ? '\n\n[Вложения]\n' + att.map(a => '- ' + a.path + (a.name ? ' (' + a.name + ')' : '')).join('\n') : '';
+    const note = att.length ? '\n\n[Вложения]\n' + attLines.join('\n') : '';
     if (!images.length)
         return head + note;
     return [{ type: 'text', text: head + note }, ...images.map(a => ({ type: 'image_url', image_url: { url: a.image_url } }))];
@@ -1276,9 +1310,18 @@ function countVisionImageTokens(items, { includeShots = true, images = undefined
             for (const a of it.attachments || []) {
                 const p = String(a?.path || '');
                 const ext = p.split('.').pop().toLowerCase();
-                if (!IMAGE_EXT[ext] || seenAttachments.has(p))
+                if (!p || seenAttachments.has(p))
                     continue;
-                if (images instanceof Map && !images.has(p))
+                if (images instanceof Map) {
+                    const entry = images.get(p);
+                    const n = typeof entry === 'string' ? 1 : (Array.isArray(entry?.images) ? entry.images.length : 0);
+                    if (!n)
+                        continue;
+                    seenAttachments.add(p);
+                    count += n;
+                    continue;
+                }
+                if (!IMAGE_EXT_HINT.has(ext))
                     continue;
                 seenAttachments.add(p);
                 count++;

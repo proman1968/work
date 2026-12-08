@@ -8,6 +8,8 @@ import { lineDiff } from '../../diff.js';
 import { beforeWrite, recordDelete } from '../../undo.js';
 import { normalizeWorkPath } from '../../permissions.js';
 import { invalidateWorkCaches } from '../../../../host/watch.js';
+import { IMAGE_EXT_HINT, sniffMediaKind, prepareAttachmentMedia, extractPdfVisionPages, parsePageRange } from '../../media.js';
+import { getDocumentProxy } from 'unpdf';
 
 function shouldInvalidate(p) {
     const n = normalizeWorkPath(p) || '';
@@ -52,13 +54,14 @@ export const ls = {
 export const read = {
         name: 'read',
         readonly: true,
-        description: 'Прочитать файл (текст с номерами строк; docx/xlsx/pdf извлекаются в текст) или описание класса (тип, свой class.js, собранный readme — контракт места). Путь с ~ (например /BASE/~/readme.md) — сборка слоёв наследования.',
+        description: 'Прочитать файл (текст с номерами строк; docx/xlsx/pdf извлекаются в текст; картинки/GIF/скан-PDF — визуально через vision, для PDF можно указать pages="1-3") или описание класса (тип, свой class.js, собранный readme — контракт места). Путь с ~ (например /BASE/~/readme.md) — сборка слоёв наследования.',
         parameters: {
             type: 'object',
             properties: {
                 path: { type: 'string', description: 'WORK-путь файла или класса' },
                 offset: { type: 'integer', description: 'Первая строка (с 1)' },
                 limit: { type: 'integer', description: 'Сколько строк (по умолчанию 2000)' },
+                pages: { type: 'string', description: 'Для PDF: страницы/диапазон для визуального просмотра (например "1-3"), до 3 страниц за вызов' },
             },
             required: ['path'],
         },
@@ -81,9 +84,86 @@ export const read = {
             }
             if (isContainer(item))
                 return describeClass(item, ctx);
-            const text = await loadText(item, ctx);
-            if (typeof text !== 'string')
+
+            const ext = String(item.ext || item.path.split('.').pop() || '').toLowerCase();
+            const canVision = ctx?.llm?.vision !== false;
+            if (args.pages && ext === 'pdf') {
+                if (!canVision)
+                    throw new Error('Визуальный просмотр страниц PDF недоступен: текущая модель не поддерживает vision');
+                const raw = await callAs(item, 'load', {}, ctx);
+                const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+                let totalPages;
+                const doc = await getDocumentProxy(new Uint8Array(buf));
+                try { totalPages = Number(doc?.numPages) || 0; }
+                finally { await doc?.destroy?.().catch(() => {}); }
+                const pageNumbers = parsePageRange(args.pages, totalPages, 3);
+                if (!pageNumbers.length)
+                    return `PDF ${item.path}: неверный диапазон страниц "${args.pages}" (всего страниц: ${totalPages}).`;
+                const pdfRes = await extractPdfVisionPages(buf, {
+                    maxPages: 3,
+                    maxBytesPerPage: 2.5 * 1024 * 1024,
+                    pageNumbers,
+                    force: true,
+                    forcePng: true,
+                });
+                if (!pdfRes.images.length)
+                    return `Не удалось отрендерить страницы ${pageNumbers.join(', ')} из PDF ${item.path}.`;
+                return {
+                    text: `Визуальный просмотр PDF ${item.path} (страницы: ${pageNumbers.join(', ')} из ${pdfRes.totalPages}).`,
+                    images: pdfRes.images.map(im => ({ png: im.buffer, label: `${item.id || 'PDF'} · ${im.label}` })),
+                };
+            }
+
+            let text;
+            try {
+                text = await loadText(item, ctx);
+            }
+            catch (err) {
+                if (ext === 'pdf' && canVision && /текстов|скан|ocr/i.test(String(err?.message || ''))) {
+                    const raw = await callAs(item, 'load', {}, ctx);
+                    const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+                    const pdfRes = await extractPdfVisionPages(buf, {
+                        maxPages: 3,
+                        maxBytesPerPage: 2.5 * 1024 * 1024,
+                        force: true,
+                        forcePng: true,
+                    });
+                    if (pdfRes.images.length) {
+                        const restHint = pdfRes.totalPages > pdfRes.images.length
+                            ? ` Для остальных страниц вызови read с pages="4-${Math.min(pdfRes.totalPages, 6)}".`
+                            : '';
+                        return {
+                            text: `PDF ${item.path} не содержит текстового слоя (скан). Показаны страницы 1–${pdfRes.images.length} из ${pdfRes.totalPages}.${restHint}`,
+                            images: pdfRes.images.map(im => ({ png: im.buffer, label: `${item.id || 'PDF'} · ${im.label}` })),
+                        };
+                    }
+                }
+                throw err;
+            }
+
+            if (typeof text !== 'string') {
+                if (canVision) {
+                    const raw = await callAs(item, 'load', {}, ctx);
+                    const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw || '');
+                    const sniff = sniffMediaKind(buf);
+                    if (sniff?.startsWith('image/') || IMAGE_EXT_HINT.has(ext)) {
+                        const med = await prepareAttachmentMedia(buf, item.path, {
+                            maxBytes: 2.5 * 1024 * 1024,
+                            gifMaxFrames: 3,
+                            forcePng: true,
+                        });
+                        if (med.images?.length) {
+                            return {
+                                text: `Изображение ${item.path} (${formatSize(buf.length)})${med.note ? ': ' + med.note : ''}.`,
+                                images: med.images.map(im => ({ png: im.buffer, label: im.label })),
+                            };
+                        }
+                        if (med.warning)
+                            return `[бинарный файл ${item.path}, ${formatSize(buf.length)}: ${med.warning}]`;
+                    }
+                }
                 return '[бинарный файл ' + item.path + ', ' + formatSize(item.stat?.size || 0) + ']';
+            }
             if (!text.length)
                 return '(пустой файл)';
             return numbered(text, args.offset, args.limit);
