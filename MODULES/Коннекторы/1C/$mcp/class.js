@@ -4,7 +4,8 @@
  * Работает поверх открытого Node.js MCP-сервера `1c-odata-mcp` через адаптер
  * `sources/modules/mcp-1c/server.js`.
  *
- * 3 обязательных поля подключения (хранятся в `#secret/1c.json`):
+ * 3 обязательных поля подключения (описаны в `METADATA.STATIC` как секретное
+ * расширение и хранятся в `#secret/1c.json`):
  *   - `url`      — URL базы 1С (в т.ч. ссылка веб-клиента вида `https://s12.oooblako.ru/east_bp/ru_RU/`)
  *   - `login`    — логин пользователя 1С (OData)
  *   - `password` — пароль пользователя 1С
@@ -16,17 +17,15 @@ export default {
     capabilities: ['1c', 'erp', 'odata', 'accounting'],
     enabled: true,
 
-    connection: {
-        secretFile: '1c.json',
-        title: 'Подключение к базе 1С (облачной или локальной)',
-        note: 'Укажите URL вашей базы 1С (можно прямо из адресной строки браузера, например https://s12.oooblako.ru/east_bp/ru_RU/), логин и пароль пользователя 1С с правом «Удалённый доступ (OData)».',
-        fields: [
+    METADATA: {
+        STATIC: [
             {
                 id: 'url',
                 alias: 'baseUrl',
                 label: 'URL базы 1С',
-                type: 'url',
+                type: 'Url',
                 required: true,
+                secret: 'secret:1c.json#url',
                 placeholder: 'https://s12.oooblako.ru/east_bp/ru_RU/',
                 hint: 'При сохранении адрес веб-клиента автоматически приводится к /odata/standard.odata/.',
                 normalize: (v) => {
@@ -41,27 +40,50 @@ export default {
                 id: 'login',
                 alias: 'user',
                 label: 'Логин',
-                type: 'text',
+                type: 'String',
                 required: true,
+                secret: 'secret:1c.json#login',
                 placeholder: 'odata.user',
             },
             {
                 id: 'password',
                 label: 'Пароль',
-                type: 'password',
+                type: 'Password',
                 required: true,
+                secret: 'secret:1c.json#password',
                 placeholder: 'Пароль пользователя 1С',
             },
         ],
-        async test(sec) {
-            const { pathToFileURL } = await import('node:url');
-            const pathMod = await import('node:path');
-            const mod = await import(pathToFileURL(pathMod.join(process.cwd(), 'sources/modules/mcp-1c/server.js')).href);
-            return mod.test1COdataConnection({
-                url: sec?.url || sec?.baseUrl,
-                login: sec?.login || sec?.user || sec?.username,
-                password: sec?.password,
-            });
-        },
+    },
+
+    ACCESS: {
+        test_connection: 'boss',
+    },
+
+    /** Проверить подключение к базе 1С (OData + MCP tools/list). */
+    async test_connection(params = {}) {
+        const { pathToFileURL } = await import('node:url');
+        const pathMod = await import('node:path');
+        let sec = {};
+        try {
+            sec = await this.read_secret({ ...params, filename: '1c.json' }) || {};
+        }
+        catch { sec = {}; }
+        const mod = await import(pathToFileURL(pathMod.join(process.cwd(), 'sources/modules/mcp-1c/server.js')).href);
+        const testRes = await mod.test1COdataConnection({
+            url: sec?.url || sec?.baseUrl,
+            login: sec?.login || sec?.user || sec?.username,
+            password: sec?.password,
+        }).catch(e => ({ ok: false, error: String(e?.message || e) }));
+        try {
+            const stMod = await import(pathToFileURL(pathMod.join(process.cwd(), 'sources/server/class/module-status.js')).href);
+            stMod.reportModuleConnect(this.path, Boolean(testRes?.ok), testRes?.error || '');
+        }
+        catch { /* ignore */ }
+        if (!testRes?.ok)
+            return testRes;
+        if (typeof this.mcp_inspect === 'function')
+            return this.mcp_inspect(params);
+        return testRes;
     },
 };

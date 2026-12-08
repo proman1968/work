@@ -158,12 +158,11 @@ export default {
                     <label>Текст инструкции (Markdown)</label>
                     <textarea class="editor" placeholder="Опишите роль, правила работы, контракты и ограничения эксперта этого класса или модуля…" ::value="text"></textarea>
                 </div>
-                <div class="row" style="justify-content:space-between;">
+                <div class="row" style="justify-content:flex-start;">
                     <label class="row" style="gap:6px;cursor:pointer;">
                         <input type="checkbox" :checked="replace" @change="replace = $event.target.checked">
                         <span>Заменить унаследованные инструкции сверху (<code>replace: true</code>)</span>
                     </label>
-                    <oda-button icon="icons:check" info-invert :disabled="saving" :label="saving ? 'Сохранение…' : 'Сохранить AGENT.md'" @tap="save()"></oda-button>
                 </div>
             </div>
         `,

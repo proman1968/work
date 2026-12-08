@@ -14,6 +14,21 @@ import { FAMILY } from '../../data/schema.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
+/** Разобрать спецификацию секрета поля METADATA.STATIC (`'1c.json#url'` | `'1c.json'` | `true`). */
+export function parseStaticSecretSpec(secretProp, fieldId) {
+    if (!secretProp)
+        return null;
+    const raw = secretProp === true
+        ? `secrets.json#${fieldId}`
+        : String(secretProp).trim().replace(/^secret\??:/i, '');
+    if (!raw)
+        return null;
+    const [filename, key] = raw.split('#');
+    if (!filename || !/^[\p{L}\p{N}_.-]+$/u.test(filename) || filename.includes('..'))
+        throw new Error('Имя файла секрета: буквы, цифры, точка и дефис, без обхода каталогов');
+    return { filename, key: key || fieldId };
+}
+
 const DEFAULT_LINK_ICONS = {
     $catalog: 'carbon:catalog',
     $virtual: 'carbon:filter',
@@ -945,7 +960,43 @@ export const classSecurityMethods = {
         if (!this.meta_folder)
             throw new Error('Нет метапапки класса');
         const secretFolder = await this.meta_folder._get_next_item('#secret', FS.$folder);
-        return secretFolder.save_file({ ...params });
+        const body = (typeof params.post === 'object' && !Buffer.isBuffer(params.post) && !params.post?.path)
+            ? JSON.stringify(params.post, null, 2)
+            : params.post;
+        return secretFolder.save_file({ ...params, post: body });
+    },
+
+    /** Прочитать значения секретных полей METADATA.STATIC для вкладки «Свойства» (только BOSS). */
+    async static_secrets_get(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
+        const list = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
+        const values = {};
+        const fileCache = new Map();
+        for (const f of list) {
+            if (!f?.id || !f.secret)
+                continue;
+            const spec = parseStaticSecretSpec(f.secret, f.id);
+            if (!spec)
+                continue;
+            if (!fileCache.has(spec.filename)) {
+                let data = {};
+                try {
+                    data = await this.read_secret({ ...params, filename: spec.filename }) || {};
+                }
+                catch { data = {}; }
+                fileCache.set(spec.filename, data);
+            }
+            const sec = fileCache.get(spec.filename);
+            const rawVal = sec && typeof sec === 'object'
+                ? (sec[spec.key] ?? (f.alias ? sec[f.alias] : undefined) ?? '')
+                : (typeof sec === 'string' ? sec : '');
+            values[f.id] = rawVal == null ? '' : String(rawVal);
+        }
+        return {
+            values,
+            hasTest: typeof (this.test_connection || this.DATA?.test_connection) === 'function',
+        };
     },
 
     /** Назначенные пользователи класса по роли. */

@@ -3,13 +3,17 @@ import '/oda/components/icon/icon.js';
 import { CONTROLS, controlOf } from '/oda/components/structure/controls-map.js';
 
 /** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File). */
-export const EDITOR_FIELD_TYPES = ['String', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File'];
+export const EDITOR_FIELD_TYPES = ['String', 'Password', 'Url', 'Email', 'Tel', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File'];
 
 const COMPACT_FIELD_RE = /^(time|date|doc_date|valid_from|until|num|number|doc_num|doc_number|order_number|in_num|doc_n|num_d|invoice_n|sum|amount|total|price|qty|count|nds|nds_rate|nds_sum|vat|vat_sum|inn|kpp|ogrn|okpo|okato|oktmo|bik|priority|order|turn|status|phone|tel|email|code|personnel_number|salary)$/i;
 const FULL_WIDTH_FIELD_RE = /^(comment|descript|description|base|reason|purpose|content|note|notes|address|legal_address|fact_address|actual_address|postal_address|details|requisites|rekvizity)$/i;
 
 const WORK_FIELD_TYPE_MAP = Object.freeze({
     string: 'String',
+    password: 'Password',
+    url: 'Url',
+    email: 'Email',
+    tel: 'Tel',
     text: 'Text',
     number: 'Number',
     money: 'Number',
@@ -82,6 +86,10 @@ function cleanField(f, seen) {
         required: f.required === true,
         placeholder: String(f.placeholder || ''),
     };
+    if (typeof f.hint === 'string' && f.hint.trim())
+        field.hint = f.hint.trim();
+    if (f.secret)
+        field.secret = f.secret;
     if (rawType === 'money' || f.formatMoney === true)
         field.formatMoney = true;
     if (f.width !== undefined)
@@ -1104,11 +1112,18 @@ ODA({is: 'oda-editor-form-field',
             font-size: smaller;
             padding: 2px 4px 0;
         }
+        .field-hint {
+            color: var(--muted-color, #6b7280);
+            font-size: 11.5px;
+            line-height: 1.35;
+            padding: 2px 4px 0;
+        }
     </style>
     <div class="field-row" ~if="!isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text' }">
         <label class="field-label" ~class="{ compact: isCompactField }" :title="label">{{label}}<span class="req" ~if="required"> *</span>:</label>
         <div class="editor-box">
             <div class="field-control" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
+            <div class="field-hint" ~if="field?.hint && !serverError">{{field.hint}}</div>
             <div class="field-error" ~if="serverError">{{serverError}}</div>
         </div>
     </div>

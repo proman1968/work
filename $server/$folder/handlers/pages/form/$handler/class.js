@@ -746,6 +746,7 @@ ODA({
         if (nestedSubView && typeof el.applyNav === 'function')
             await el.applyNav({ subView: nestedSubView });
         this._headerTick++;
+        this.$subviewHost?.refreshHeader?.();
         this.$form?.syncFromView?.(this);
     },
     async applyNav(nav) {
@@ -968,7 +969,7 @@ ODA({is: 'work-form',
                             <div id="error_tooltip" popover="manual">{{saveError}}</div>
                             <oda-button
                                 :icon="saving ? 'spinners:8-dots-rotate' : 'icons:save'"
-                                :icon-size
+                                icon-size="32"
                                 :disabled="!isViewChanged"
                                 @tap="save"
                                 style="border-radius: 4px;"
@@ -2134,8 +2135,21 @@ ODA({is: 'work-form',
     syncFromView(vc = this.view_control) {
         if (!vc)
             return;
-        if (this.view_control && vc !== this.view_control && vc !== this.view_control?.activeControl)
-            return;
+        if (this.view_control) {
+            let cur = this.view_control;
+            let matched = false;
+            const seen = new Set();
+            while (cur && !seen.has(cur)) {
+                if (cur === vc) {
+                    matched = true;
+                    break;
+                }
+                seen.add(cur);
+                cur = cur.activeControl;
+            }
+            if (!matched)
+                return;
+        }
         if (this.view_control && typeof this.view_control.refreshHeader === 'function')
             this.view_control.refreshHeader();
         this.fallbackFocusedItem = vc.fallbackFocusedItem || null;

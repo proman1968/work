@@ -256,4 +256,46 @@ describe('Местные эксперты узлов: инкапсуляция, 
         const savedPath = path.join(mod1c.meta_folder.real_dir, 'ai', 'skills', 'sync-nomenclature', 'SKILL.md');
         assert.ok(fs.existsSync(savedPath), 'файл SKILL.md создан в целевом модуле');
     });
+
+    it('METADATA.STATIC с secret: static_secrets_get и $class.save разделяют секреты в #secret/, не сливая в class.js', async () => {
+        const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
+        const real1cSrc = fs.readFileSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/class.js'), 'utf-8');
+        fs.writeFileSync(path.join(mod1c.meta_folder.real_dir, 'class.js'), real1cSrc, 'utf-8');
+        const clsFile = await mod1c.meta_folder.get_item('class.js').catch(() => null);
+        clsFile?.reset?.();
+        mod1c.meta_folder?.reset?.();
+        mod1c.reset?.();
+        mod1c.DATA = await mod1c.import();
+        await mod1c.init;
+
+        const beforeCls = fs.readFileSync(path.join(mod1c.meta_folder.real_dir, 'class.js'), 'utf-8');
+        await mod1c.save({
+            session: { uid: BOSS },
+            post: JSON.stringify({
+                url: 'https://s12.oooblako.ru/east_bp/ru_RU/',
+                login: 'Бухгалтер',
+                password: 'placeholder-1c-password',
+            }),
+        });
+
+        const afterCls = fs.readFileSync(path.join(mod1c.meta_folder.real_dir, 'class.js'), 'utf-8');
+        assert.equal(afterCls, beforeCls, 'при сохранении только секретных полей class.js не перезаписывается');
+        assert.ok(!afterCls.includes('placeholder-1c-password'), 'пароль не попал в class.js');
+
+        const sec = await mod1c.read_secret({ session: { uid: BOSS }, filename: '1c.json' });
+        assert.equal(sec.url, 'https://s12.oooblako.ru/east_bp/odata/standard.odata/', 'URL нормализован при сохранении');
+        assert.equal(sec.login, 'Бухгалтер');
+        assert.equal(sec.password, 'placeholder-1c-password');
+
+        const got = await mod1c.static_secrets_get({ session: { uid: BOSS } });
+        assert.equal(got.values.url, 'https://s12.oooblako.ru/east_bp/odata/standard.odata/');
+        assert.equal(got.values.login, 'Бухгалтер');
+        assert.equal(got.values.password, 'placeholder-1c-password');
+        assert.equal(got.hasTest, true, 'определён метод test_connection');
+
+        await assert.rejects(
+            () => mod1c.static_secrets_get({ session: { uid: 'OTHER_USER' } }),
+            /Доступ запрещён/
+        );
+    });
 });

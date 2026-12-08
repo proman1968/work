@@ -1,6 +1,6 @@
 export default {
   label: 'Свойства',
-  description: 'Название, статические свойства и раскладка формы узла',
+  description: 'Название, статические свойства, секретные параметры и раскладка формы узла',
   icon: 'editor:mode-edit',
   order: 10,
   allowSave: true,
@@ -31,10 +31,24 @@ export default {
                 overflow: auto;
                 min-height: 0;
             }
+            .req-notice {
+                margin: 10px 14px 0;
+                padding: 9px 12px;
+                border-radius: 8px;
+                font-size: 12.5px;
+                background: rgba(16, 185, 129, 0.12);
+                color: #047857;
+                max-width: 952px;
+            }
+            .req-notice[error] {
+                background: rgba(239, 68, 68, 0.12);
+                color: #b91c1c;
+            }
             oda-editor-form {
                 max-width: 980px;
             }
         </style>
+        <div ~if="noticeText" class="req-notice" :error="noticeError">{{noticeText}}</div>
         <div class="req-scroll" ~if="schema && editing">
             <oda-editor-form hide-title ::design-mode="designMode" :layout-key="layoutKey"
                 :metadata="schema" :data="editing"
@@ -49,7 +63,13 @@ export default {
     designMode: false,
     schema: null,
     editing: null,
+    hasConnectionTest: false,
+    testing: false,
+    noticeText: '',
+    noticeError: false,
     _dirty: false,
+    _initialSnap: '',
+    _initialClassSnap: '',
     reqStatus: '',
     $item: {
       $def: null,
@@ -64,11 +84,31 @@ export default {
       const p = this.$item?.short || this.$item?.path || this.$item?.id || '';
       return p ? `class-static:${p}` : '';
     },
+    _snapOf(obj) {
+      const fields = this.schema?.FIELDS || [];
+      const out = {};
+      for (const f of fields) {
+        if (f?.id)
+          out[f.id] = obj?.[f.id] ?? '';
+      }
+      return JSON.stringify(out);
+    },
+    _nonSecretSnapOf(obj) {
+      const fields = this.schema?.FIELDS || [];
+      const out = {};
+      for (const f of fields) {
+        if (f?.id && !f.secret)
+          out[f.id] = obj?.[f.id] ?? '';
+      }
+      return JSON.stringify(out);
+    },
     get isChanged() {
-      return Boolean(this._dirty);
+      return this.isDirty();
     },
     isDirty() {
-      return Boolean(this._dirty);
+      if (!this._dirty || !this.editing || !this.schema)
+        return false;
+      return this._snapOf(this.editing) !== this._initialSnap;
     },
     showSettings() {
       this.toggleDesignMode();
@@ -78,14 +118,25 @@ export default {
     },
     get headerActions() {
       if (!this.schema) return [];
-      return [{
+      const actions = [];
+      if (this.hasConnectionTest) {
+        actions.push({
+          id: 'test-conn',
+          icon: 'carbon:plug',
+          label: this.testing ? 'Проверка…' : 'Проверить подключение',
+          disabled: Boolean(this.testing),
+          onClick: () => this.testConnection(),
+        });
+      }
+      actions.push({
         id: 'design',
         icon: 'icons:settings',
         label: this.designMode ? 'Готово' : 'Поля',
         title: 'Дизайн расположения и кастомизация полей формы',
         active: Boolean(this.designMode),
         onClick: () => this.toggleDesignMode(),
-      }];
+      });
+      return actions;
     },
     toggleDesignMode() {
       this.designMode = !this.designMode;
@@ -103,9 +154,14 @@ export default {
       this._syncedFor = item;
       const seq = (this._syncSeq = (this._syncSeq || 0) + 1);
       this.reqStatus = '';
+      this.noticeText = '';
+      this.noticeError = false;
       this.schema = null;
       this.editing = null;
+      this.hasConnectionTest = false;
       this._dirty = false;
+      this._initialSnap = '';
+      this._initialClassSnap = '';
       this._notifyForm();
       try {
         const md = await item.metadata;
@@ -115,9 +171,21 @@ export default {
         if (!list.length) return;
         const body = await item.body;
         if (seq !== this._syncSeq) return;
-        const ed = body && typeof body === 'object' ? body : {};
+        const ed = body && typeof body === 'object' ? { ...body } : {};
         if (list.some(f => f?.id === 'label') && !String(ed.label || '').trim()) {
           ed.label = item.DATA?.label || item.label || item.id || '';
+        }
+        if (list.some(f => f?.secret) && typeof item.fetch === 'function') {
+          const secRes = await item.fetch('static_secrets_get').catch(() => null);
+          if (seq !== this._syncSeq) return;
+          if (secRes?.values && typeof secRes.values === 'object') {
+            for (const [k, v] of Object.entries(secRes.values))
+              ed[k] = v;
+          }
+          this.hasConnectionTest = Boolean(secRes?.hasTest || typeof item.test_connection === 'function');
+        }
+        else {
+          this.hasConnectionTest = typeof item.test_connection === 'function';
         }
         this.schema = {
           path: item.path || '',
@@ -126,8 +194,11 @@ export default {
           LAYOUT: md?.STATIC_LAYOUT || md?.LAYOUT || null,
         };
         this.editing = ed;
+        this._initialSnap = this._snapOf(ed);
+        this._initialClassSnap = this._nonSecretSnapOf(ed);
         this._notifyForm();
-      } catch {
+      } catch (e) {
+        this.reqStatus = String(e?.message || e || 'Ошибка загрузки свойств');
         this.schema = null;
         this.editing = null;
       }
@@ -135,28 +206,90 @@ export default {
     onFormInput() {
       this._dirty = true;
       this.reqStatus = '';
+      this.noticeText = '';
+      this.noticeError = false;
       this._notifyForm();
+    },
+    async testConnection({ afterSave = false } = {}) {
+      if (!this.$item?.fetch || this.testing) return;
+      this.testing = true;
+      this._notifyForm();
+      try {
+        const res = await this.$item.fetch('test_connection', { place: this.$item.path });
+        if (res?.ok) {
+          this.noticeError = false;
+          const cnt = Array.isArray(res.tools) ? res.tools.length : null;
+          this.noticeText = res.message || (cnt != null
+            ? `${afterSave ? 'Сохранено. ' : ''}Подключение успешно (инструментов MCP: ${cnt}).`
+            : `${afterSave ? 'Сохранено. ' : ''}Подключение успешно.`);
+          this.reqStatus = 'Подключено';
+        }
+        else {
+          this.noticeError = true;
+          this.noticeText = (afterSave ? 'Параметры сохранены, но проверка подключения не прошла: ' : 'Проверка подключения: ')
+            + (res?.error || 'ошибка соединения');
+          this.reqStatus = 'Ошибка подключения';
+        }
+      }
+      catch (e) {
+        this.noticeError = true;
+        this.noticeText = (afterSave ? 'Параметры сохранены, но проверка подключения не прошла: ' : '') + String(e?.message || e);
+        this.reqStatus = 'Ошибка подключения';
+      }
+      finally {
+        this.testing = false;
+        this._notifyForm();
+      }
     },
     async save() {
       if (!this.$item?.save || !this.editing) return;
-      const missing = (this.schema?.FIELDS || []).filter(f => f?.required && !String(this.editing[f.id] ?? '').trim());
+      const fields = this.schema?.FIELDS || [];
+      const missing = fields.filter(f => f?.required && !String(this.editing[f.id] ?? '').trim());
       if (missing.length) {
         this.reqStatus = `Заполните обязательное поле: ${missing.map(f => f.label || f.id).join(', ')}`;
+        this.noticeError = true;
+        this.noticeText = this.reqStatus;
         this._notifyForm();
         throw new Error(this.reqStatus);
       }
       this.reqStatus = 'Сохранение…';
+      this.noticeText = '';
+      this.noticeError = false;
       this._notifyForm();
       try {
-        await this.$item.save(this.editing);
+        const hasSecrets = fields.some(f => f?.secret);
+        const classChanged = this._nonSecretSnapOf(this.editing) !== this._initialClassSnap;
+        let payload = this.editing;
+        if (hasSecrets && !classChanged) {
+          payload = {};
+          for (const f of fields) {
+            if (f?.secret && f.id)
+              payload[f.id] = this.editing[f.id] ?? '';
+          }
+        }
+        await this.$item.save(payload);
         if (this.$item.DATA && typeof this.editing.label === 'string' && this.editing.label.trim())
           this.$item.DATA.label = this.editing.label.trim();
+        if (hasSecrets && typeof this.$item.fetch === 'function') {
+          const secRes = await this.$item.fetch('static_secrets_get').catch(() => null);
+          if (secRes?.values && typeof secRes.values === 'object') {
+            this.editing = { ...this.editing, ...secRes.values };
+          }
+        }
+        this._initialSnap = this._snapOf(this.editing);
+        this._initialClassSnap = this._nonSecretSnapOf(this.editing);
         this._dirty = false;
         this.reqStatus = 'Сохранено';
+        this.noticeError = false;
+        this.noticeText = 'Свойства сохранены.';
         this.$item.fire?.('changed');
         this._notifyForm();
+        if (this.hasConnectionTest)
+          await this.testConnection({ afterSave: true });
       } catch (e) {
         this.reqStatus = String(e?.message || e);
+        this.noticeError = true;
+        this.noticeText = this.reqStatus;
         this._notifyForm();
         throw e;
       }

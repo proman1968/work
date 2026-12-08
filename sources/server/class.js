@@ -64,7 +64,7 @@ import {
 } from './class/base-template.js';
 import { classScriptStatics } from './class/script.js';
 import { classFeedMethods } from './class/feed.js';
-import { classSecurityMethods } from './class/security.js';
+import { classSecurityMethods, parseStaticSecretSpec } from './class/security.js';
 import { classSearchMethods } from './class/search.js';
 import { classArchiveMethods } from './class/archive.js';
 import {
@@ -464,15 +464,71 @@ export class $class extends $folder {
         return this.constructor.importScript(script);
     }
 
-    /** Сохранить class.js этого класса (слои self/inherit). */
+    /** Сохранить class.js этого класса (слои self/inherit) и секретные поля METADATA.STATIC (в #secret/). */
     async save(params = {}) {
         await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         const { post } = params;
 
+        const incoming = await this.constructor.importScript('export default ' + post);
+        const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
+        const staticFields = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
+        let secretsSaved = false;
+        if (incoming && typeof incoming === 'object' && staticFields.some(f => f?.secret)) {
+            const byFile = new Map();
+            for (const f of staticFields) {
+                if (!f?.id || !f.secret || !(f.id in incoming))
+                    continue;
+                const spec = parseStaticSecretSpec(f.secret, f.id);
+                if (!spec)
+                    continue;
+                let val = incoming[f.id];
+                delete incoming[f.id];
+                if (typeof f.normalize === 'function') {
+                    val = f.normalize(val == null ? '' : String(val));
+                }
+                else if (String(f.type || '').toLowerCase() !== 'password' && typeof val === 'string') {
+                    val = val.trim();
+                }
+                else if (val == null) {
+                    val = '';
+                }
+                if (f.required && !String(val).trim())
+                    throw new Error(`Заполните обязательное поле «${f.label || f.id}»`);
+                if (!byFile.has(spec.filename))
+                    byFile.set(spec.filename, []);
+                byFile.get(spec.filename).push({ spec, val });
+            }
+            for (const [filename, entries] of byFile.entries()) {
+                let prev = {};
+                try {
+                    prev = await this.read_secret({ ...params, filename }) || {};
+                }
+                catch { prev = {}; }
+                const next = (prev && typeof prev === 'object' && !Array.isArray(prev)) ? { ...prev } : {};
+                for (const { spec, val } of entries)
+                    next[spec.key] = val;
+                await this.save_secret({ ...params, filename, post: JSON.stringify(next, null, 2) });
+                secretsSaved = true;
+            }
+            if (secretsSaved) {
+                try {
+                    const { resetServiceRegistry } = await import('../modules/agent/tools/services.js');
+                    resetServiceRegistry?.();
+                }
+                catch { /* ignore */ }
+            }
+        }
+
+        const hasNonSecretProps = incoming && typeof incoming === 'object' && Object.keys(incoming).length > 0;
+        if (!hasNonSecretProps && secretsSaved) {
+            this.reset();
+            this.DATA = await this.import();
+            return true;
+        }
+
         const self_folder = this.meta_folder;
         const distributed_folder = await this.$distr_folder;
 
-        const incoming = await this.constructor.importScript('export default ' + post);
         const [self_raw, inherit_raw] = this.constructor.separateInheritData(incoming);
 
         const dataJsFiles = await this.get_item('~/class.js');

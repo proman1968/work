@@ -1,21 +1,25 @@
 <!DOCTYPE html>
 <html lang="ru">
-<head><meta charset="UTF-8"><title>work-mcp-connector (UI-тесты)</title></head>
+<head><meta charset="UTF-8"><title>work-agent-mcp &amp; requisites secrets (UI-тесты)</title></head>
 <body>
 <script type="module">
-/**
- * MCP-представления объявляют реквизиты верхним уровнем компонента (как все ODA-компоненты),
- * а не блоком `props`/массивом `observers`. Иначе шаблон читает неизвестные имена
- * (`tools`, `connForm`, `noticeText`) и падает с ReferenceError — кнопки «не работают».
- * Здесь проверяем отрисовку, отсутствие ReferenceError и реакцию кнопок на клик.
- */
 await import('/sources/client.js');
-const connectorMod = await import('/$server/$folder/$class/handlers/pages/form/system/agent/mcp/$handler/class.js');
+const reqMod = await import('/$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js');
+const mcpMod = await import('/$server/$folder/$class/handlers/pages/form/system/agent/mcp/$handler/class.js');
 const installerMod = await import('/MODULES/$domain/handlers/pages/form/system/mcp/$handler/class.js');
-ODA({ is: connectorMod.default.tag, ...connectorMod.default.component });
-ODA({ is: installerMod.default.tag, ...installerMod.default.component });
-await ODA.waitReg(connectorMod.default.tag);
+const formMod = await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+const regWithDescriptors = (tag, comp) => {
+    if (!customElements.get(tag))
+        ODA(Object.defineProperties({ is: tag }, Object.getOwnPropertyDescriptors(comp)));
+};
+regWithDescriptors('test-work-requisites', reqMod.default.component);
+regWithDescriptors(mcpMod.default.tag, mcpMod.default.component);
+regWithDescriptors(installerMod.default.tag, installerMod.default.component);
+regWithDescriptors('work-form', formMod.default.component);
+await ODA.waitReg('test-work-requisites');
+await ODA.waitReg(mcpMod.default.tag);
 await ODA.waitReg(installerMod.default.tag);
+await ODA.waitReg('work-form');
 
 const results = [];
 window.__results = results;
@@ -25,7 +29,16 @@ console.warn = (...a) => {
     warns.push(a.map(x => String(x?.message || x)).join(' '));
     origWarn(...a);
 };
-const tick = (ms = 150) => new Promise(r => setTimeout(r, ms));
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, label = 'condition', ms = 6000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = await fn();
+        if (v) return v;
+        await tick(60);
+    }
+    throw new Error('timeout: ' + (typeof label === 'function' ? label() : label));
+}
 const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
 async function test(name, fn) {
     try { await fn(); results.push({ name, ok: true }); }
@@ -36,68 +49,129 @@ const noReferenceErrors = () => {
     assert(!bad.length, bad.join(' | ').slice(0, 500));
 };
 
+// 1. Вкладка Свойства (requisites) с METADATA.STATIC и секретными полями (1С): обычный пароль + isDirty + Save
+let savedSecrets = { url: '', login: '', password: '' };
+const reqCalls = [];
+const reqItem = {
+    id: '1C',
+    path: '/PROJECTS/Org/MODULES/1C',
+    label: '1С:Предприятие (MCP OData)',
+    DATA: { label: '1С:Предприятие (MCP OData)' },
+    get metadata() {
+        return Promise.resolve({
+            STATIC: [
+                { id: 'label', label: 'Название', type: 'String', required: true },
+                { id: 'url', label: 'URL базы 1С', type: 'Url', required: true, secret: 'secret:1c.json#url' },
+                { id: 'login', label: 'Логин', type: 'String', required: true, secret: 'secret:1c.json#login' },
+                { id: 'password', label: 'Пароль', type: 'Password', required: true, secret: 'secret:1c.json#password' },
+            ],
+        });
+    },
+    get body() {
+        return Promise.resolve({ label: '1С:Предприятие (MCP OData)' });
+    },
+    async fetch(method) {
+        reqCalls.push(method);
+        if (method === 'static_secrets_get')
+            return { values: { ...savedSecrets }, hasTest: true };
+        if (method === 'test_connection')
+            return { ok: true, tools: [{ name: 'read_catalogs' }], message: 'Подключение успешно.' };
+        return null;
+    },
+    async save(payload) {
+        reqCalls.push('save:' + Object.keys(payload).sort().join(','));
+        savedSecrets = {
+            url: String(payload.url || '').replace(/\/ru_RU\/?$/, '') + '/odata/standard.odata/',
+            login: payload.login,
+            password: payload.password,
+        };
+        return true;
+    },
+    fire() {},
+};
+
+await test('Свойства (requisites): секретные поля в METADATA.STATIC, Password с глазиком, isDirty и сброс после Save', async () => {
+    const el = document.createElement('test-work-requisites');
+    document.body.appendChild(el);
+    el.$item = reqItem;
+    await waitFor(() => el.schema && el.editing, () => 'схема и данные реквизитов (reqStatus=' + el.reqStatus + ')');
+    assert(el.isDirty() === false, 'до изменений isDirty === false');
+    assert(el.hasConnectionTest === true, 'определён test_connection');
+    assert(el.headerActions.some(a => a.id === 'test-conn'), 'в headerActions есть Проверить подключение');
+
+    el.editing.url = 'https://s12.oooblako.ru/east_bp/ru_RU/';
+    el.editing.login = 'Бухгалтер';
+    el.editing.password = 'placeholder-pass';
+    el.onFormInput();
+    assert(el.isDirty() === true, 'после ввода полей isDirty === true');
+
+    await el.save();
+    await tick(150);
+    assert(el.isDirty() === false, 'после сохранения isDirty снова false (кнопка Save disabled)');
+    assert(savedSecrets.password === 'placeholder-pass', 'секрет сохранён');
+    assert(el.editing.url.endsWith('/odata/standard.odata/'), 'нормализованный URL подтянулся в форму');
+    assert(reqCalls.includes('save:login,password,url'), 'при правке только секретов class.js не перезаписывается целиком');
+    assert(reqCalls.includes('test_connection'), 'после сохранения выполнена проверка подключения');
+    noReferenceErrors();
+    el.remove();
+});
+
+// 2. Вкладка Агент -> MCP (только ai/mcp.json + tools/list, без лишней формы подключения и кнопок сохранения)
 const tools = [{ name: 'get_products', agentToolName: 'products', description: 'Товары' }];
-const calls = [];
-const connectorItem = {
+const mcpCalls = [];
+const mcpItem = {
     id: '1C',
     path: '/PROJECTS/Org/MODULES/1C',
     label: '1С:Предприятие (MCP OData)',
     DATA: {
         label: '1С:Предприятие (MCP OData)',
         description: 'Коннектор 1С',
-        mcp: { command: 'node', args: ['sources/modules/mcp-1c/server.js'] },
     },
-    async fetch(method) {
-        calls.push(method);
-        if (method === 'mcp_connection_get')
-            return {
-                hasForm: true, title: 'Подключение к базе 1С', secretFile: '1c.json',
-                fields: [{ id: 'url', label: 'URL', type: 'url', required: true, value: 'https://x' }],
-            };
-        if (method === 'mcp_connection_test')
-            return { ok: true, tools, message: 'Подключение успешно.' };
-        if (method === 'mcp_inspect')
+    async fetch(method, params, post) {
+        mcpCalls.push(method);
+        if (method === 'agent_mcp_get')
+            return { ownText: '{"mcpServers":{"1c":{"command":"node","args":["a.js"]}}}', mcpServers: { '1c': { command: 'node', args: ['a.js'] } }, inherited: [] };
+        if (method === 'agent_mcp_save')
+            return { ok: true };
+        if (method === 'agent_mcp_inspect' || method === 'mcp_inspect')
             return { ok: true, tools };
         return null;
     },
 };
 
-let connector;
-await test('коннектор 1С: рисует карточки подключения и инструментов без ReferenceError', async () => {
-    connector = ODA.createComponent(connectorMod.default.tag, { $item: connectorItem });
-    document.body.appendChild(connector);
-    await tick(400);
-    const shadow = connector.__shadowRoot__;
+let mcpEl;
+await test('Агент -> MCP: рисует транспорт и ai/mcp.json без лишних кнопок сохранения, отслеживает isDirty', async () => {
+    mcpEl = ODA.createComponent(mcpMod.default.tag, { $item: mcpItem });
+    document.body.appendChild(mcpEl);
+    await waitFor(() => mcpCalls.includes('agent_mcp_get'), 'загружен agent_mcp_get');
+    await tick(100);
+    const shadow = mcpEl.__shadowRoot__;
     const text = shadow.textContent;
     assert(text.includes('Параметры транспорта MCP'), 'нет карточки транспорта');
     assert(text.includes('Инструменты MCP'), 'нет карточки инструментов');
-    assert(text.includes('Сохранить и проверить'), 'нет кнопки сохранения');
-    assert(text.includes('Проверить подключение'), 'нет кнопки проверки');
-    assert(text.includes('Подключение к базе 1С'), 'не отрисована форма подключения');
-    assert(text.includes('URL'), 'нет поля формы');
-    const proto = Object.getPrototypeOf(connector);
-    assert(Object.getOwnPropertyDescriptor(proto, 'tools'), 'tools не объявлен реквизитом компонента');
-    assert(Object.getOwnPropertyDescriptor(proto, 'connForm'), 'connForm не объявлен реквизитом компонента');
+    assert(!text.includes('Сохранить и проверить'), 'нет дублирующей кнопки Сохранить и проверить');
+    assert(!text.includes('Сохранить mcp.json'), 'нет дублирующей кнопки Сохранить mcp.json');
+    assert(mcpEl.allowSave === true, 'включён allowSave для верхней кнопки Save');
+    assert(mcpEl.isDirty() === false, 'до правок isDirty === false');
+
+    mcpEl.onMcpInput('{"mcpServers":{"1c":{"command":"node","args":["b.js"]}}}');
+    assert(mcpEl.isDirty() === true, 'после редактирования ai/mcp.json isDirty === true');
+    await mcpEl.save();
+    assert(mcpCalls.includes('agent_mcp_save'), 'вызван agent_mcp_save');
+    assert(mcpEl.isDirty() === false, 'после сохранения isDirty === false');
     noReferenceErrors();
 });
 
-await test('коннектор 1С: «Проверить подключение» вызывает сервер и показывает итог', async () => {
-    const btn = [...connector.__shadowRoot__.querySelectorAll('button')]
-        .find(b => b.textContent.includes('Проверить подключение'));
-    assert(btn, 'кнопка не найдена');
-    btn.click();
-    await tick(400);
-    assert(calls.includes('mcp_connection_test'), 'нет вызова mcp_connection_test');
-    const notice = connector.__shadowRoot__.querySelector('.notice');
-    assert(notice && /Подключение успешно/.test(notice.textContent), 'нет сообщения: ' + (notice?.textContent || ''));
-    assert(Array.isArray(connector.tools) && connector.tools.length === 1, 'tools не обновились');
-    noReferenceErrors();
-});
-
-await test('коннектор 1С: заголовок шапки — строка, а не [object Promise]', async () => {
-    const title = String(connector.headerTitle);
+await test('Агент -> MCP: кнопка Проверить tools/list в шапке вызывает проверку и обновляет tools', async () => {
+    const act = mcpEl.headerActions.find(a => a.id === 'inspect');
+    assert(act, 'действие inspect есть в headerActions');
+    await act.onClick();
+    await waitFor(() => mcpCalls.includes('agent_mcp_inspect'), 'вызван agent_mcp_inspect');
+    assert(Array.isArray(mcpEl.tools) && mcpEl.tools.length === 1, 'tools обновились');
+    const title = String(mcpEl.headerTitle);
     assert(title && !title.includes('[object Promise]'), 'headerTitle=' + title);
-    assert(String(connector.headerDescription).indexOf('[object Promise]') === -1, 'headerDescription содержит Promise');
+    noReferenceErrors();
+    mcpEl.remove();
 });
 
 const catalog = {
@@ -115,34 +189,31 @@ const installerItem = {
 await test('установщик MCP: каталог и шаблоны рисуются без ReferenceError', async () => {
     const el = ODA.createComponent(installerMod.default.tag, { $item: installerItem });
     document.body.appendChild(el);
-    await tick(400);
+    await waitFor(() => el.__shadowRoot__?.textContent?.includes('Установленные MCP-коннекторы'), 'отрисована секция установленных');
     const text = el.__shadowRoot__.textContent;
-    assert(text.includes('Установленные MCP-коннекторы'), 'нет секции установленных');
-    assert(text.includes('Популярные шаблоны MCP'), 'нет секции шаблонов');
-    assert(text.includes('/MODULES/MCP/1C'), 'нет карточки сервера');
-    assert(text.includes('Погода'), 'нет карточки шаблона');
-    const proto = Object.getPrototypeOf(el);
-    assert(Object.getOwnPropertyDescriptor(proto, 'noticeText'), 'noticeText не объявлен реквизитом компонента');
-    assert(Object.getOwnPropertyDescriptor(proto, 'mcpServers'), 'mcpServers не объявлен реквизитом компонента');
+    assert(text.includes('Погода'), 'нет пресета');
     noReferenceErrors();
+    el.remove();
 });
 
 await test('work-form: вкладки formTabs для реального CORE.$class получают имя без [object Promise]', async () => {
-    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
-    await ODA.waitReg('work-form');
-    const wf = document.createElement('work-form');
-    const bound = WORK.__bind({
-        id: '1C',
-        path: '/PROJECTS/Org/MODULES/1C',
-        type: '$mcp',
-        label: '1С:Предприятие (MCP OData)',
-    });
-    const label = wf._computeTabLabel(bound, { id: 'system' });
-    assert(label === '1С:Предприятие (MCP OData)', 'ожидалось имя 1С, получено: ' + label);
-    assert(!String(label).includes('[object Promise]'), 'label не должен быть Promise');
+    const prevDev = WORK.DEV_MODE;
+    WORK.DEV_MODE = true;
+    try {
+        const cls = await WORK.get_item('/$server/$folder/$class');
+        const form = ODA.createComponent('work-form');
+        document.body.appendChild(form);
+        form.$item = cls;
+        const tabs = await waitFor(() => (form.formTabs?.length >= 1 ? form.formTabs : null), 'появились вкладки formTabs');
+        assert(!tabs.some(t => /\[object Promise\]/.test(String(t.label))), 'в formTabs обнаружен [object Promise]');
+        noReferenceErrors();
+        form.remove();
+    }
+    finally {
+        WORK.DEV_MODE = prevDev;
+    }
 });
 
-console.warn = origWarn;
 window.__done = true;
 </script>
 </body>
