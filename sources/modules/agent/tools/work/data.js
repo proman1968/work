@@ -10,14 +10,14 @@ import * as GATEWAY from '../../../../server/access/gateway.js';
 export const search = {
         name: 'search',
         readonly: true,
-        description: 'Смысловой поиск (RAG) по документам, объектам данных и своей ленте в рамках вертикали контекста задачи (место задачи, его дочерние элементы и общие данные выше по иерархии, без выхода в соседние организации и подразделения). Для точных строк и имён — find.',
+        description: 'Смысловой поиск (RAG) по документам, объектам данных, своей ленте и прошлым задачам (kind: "task") в рамках вертикали контекста задачи (место задачи, его дочерние элементы и общие данные выше по иерархии, без выхода в соседние организации и подразделения). Для точных строк и имён — find.',
         parameters: {
             type: 'object',
             properties: {
                 query: { type: 'string', description: 'Что найти, своими словами' },
                 path: { type: 'string', description: 'Точка, от которой искать (по умолчанию место задачи)' },
                 k: { type: 'integer', description: 'Сколько фрагментов (по умолчанию 8, максимум 30)' },
-                kinds: { type: 'string', description: 'Виды через запятую: file, object, log, class' },
+                kinds: { type: 'string', description: 'Виды через запятую: file, object, log, class, task' },
                 rings: { type: 'integer', description: 'Насколько широко расходиться по вертикали дерева (0 — только точка; по умолчанию 3)' },
             },
             required: ['query'],
@@ -39,7 +39,8 @@ export const search = {
             if (!rows.length)
                 return 'ничего не найдено' + (res?.pending ? ' (индексация ещё идёт: ' + res.pending + ' в очереди)' : '');
             const out = rows.map((r, i) => {
-                const where = [r.kind, r.role && 'роль ' + r.role, r.point && r.point !== point.path && 'точка ' + r.point]
+                const statusTag = r.kind === 'task' && r.status && r.status !== 'idle' ? 'статус ' + r.status : '';
+                const where = [r.kind, statusTag, r.role && 'роль ' + r.role, r.point && r.point !== point.path && 'точка ' + r.point]
                     .filter(Boolean).join(', ');
                 return (i + 1) + '. ' + r.path + (r.heading ? ' › ' + r.heading : '') + '  [' + where + ']\n'
                     + clip(r.text, 1200);

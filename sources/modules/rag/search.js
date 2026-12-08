@@ -9,8 +9,8 @@ import * as fs from 'node:fs';
 import { CONFIG, queryInput } from './config.js';
 import * as store from './store.js';
 import * as REFS from '../../server/access/refs.js';
-import { embed, resolveLocalRagModel } from './embedder.js';
-import { buildContexts, scopeDocs, feedDocs, layerWeight, inVerticalCone } from './scope.js';
+import { embed, resolveLocalRagModel, isEmbedderWarm } from './embedder.js';
+import { buildContexts, scopeDocs, feedDocs, layerWeight, inVerticalCone, isTaskOwnerAllowed } from './scope.js';
 import { invalidate, pending } from './indexer.js';
 
 function dot(a, b) {
@@ -45,9 +45,12 @@ async function collectCandidates(point, params, filter = {}) {
     const ctx = await buildContexts(point, params);
     const cands = new Map();
     const prefix = filter.prefix || '';
+    const exclude = filter.excludePaths;
     const coneBase = params.contextPoint || point?.path || '/';
     const offer = (doc, context, weight) => {
         if (filter.kinds && !filter.kinds.has(doc.kind))
+            return;
+        if (exclude && (exclude.has(doc.path) || exclude.has(doc.virtual)))
             return;
         if (prefix && !(doc.virtual === prefix || doc.virtual.startsWith(prefix + '/')))
             return;
@@ -83,10 +86,15 @@ export async function search(point, params = {}) {
         throw new Error('semantic_search: индекс недоступен (node:sqlite)');
     const S = CONFIG.search;
     const k = Math.max(1, Math.min(50, Number(params.k) || S.k));
+    const fastOnly = Boolean(params.fastOnly);
+    const minSim = Number(params.minSim) || S.minVectorSim;
+    const excludePaths = Array.isArray(params.excludePaths) && params.excludePaths.length
+        ? new Set(params.excludePaths.map(String))
+        : null;
     const { FS } = await import('../../server/index.js');
     const prefix = point instanceof FS.$class ? '' : point.path;
     const { contexts, cands, uid, system } = await collectCandidates(point, params, {
-        kinds: kindsFilter(params.kinds), prefix,
+        kinds: kindsFilter(params.kinds), prefix, excludePaths,
     });
 
     // содержимое → лучший кандидат (для одинаковых hash)
@@ -100,17 +108,19 @@ export async function search(point, params = {}) {
     if (!byHash.size)
         return { query, results: [], contexts: summary, pending: pending() };
 
-    const [qvec] = await embed([queryInput(query)]);
     const vec = [];
-    for (const hash of byHash.keys()) {
-        for (const { id, vec: v } of store.vectorsOf(hash)) {
-            const s = dot(qvec, v);
-            if (s >= S.minVectorSim)
-                vec.push({ id, hash, s });
+    if (!fastOnly || await isEmbedderWarm()) {
+        const [qvec] = await embed([queryInput(query)]);
+        for (const hash of byHash.keys()) {
+            for (const { id, vec: v } of store.vectorsOf(hash)) {
+                const s = dot(qvec, v);
+                if (s >= minSim)
+                    vec.push({ id, hash, s });
+            }
         }
+        vec.sort((a, b) => b.s - a.s);
+        vec.length = Math.min(vec.length, 400);
     }
-    vec.sort((a, b) => b.s - a.s);
-    vec.length = Math.min(vec.length, 400);
     const fts = store.ftsSearch(ftsQuery(query), S.ftsLimit, new Set(byHash.keys()));
 
     const scored = new Map();
@@ -149,9 +159,11 @@ export async function search(point, params = {}) {
     const authorized = [];
     for (const r of picked) {
         const { doc, context } = r.cand;
+        let meta = null;
+        try { meta = doc.meta ? JSON.parse(doc.meta) : null; } catch { /* без meta */ }
         if (!system && context.kind !== 'cabinet') {
-            let meta = null;
-            try { meta = doc.meta ? JSON.parse(doc.meta) : null; } catch { /* без meta */ }
+            if (!isTaskOwnerAllowed(context.role, doc.area, doc, uid))
+                continue;
             const descriptor = { path: doc.virtual, $class: context.cls, descriptor: true, logRow: doc.kind === 'log' ? meta : null };
             const ok = doc.feed
                 ? (await REFS.visible(uid, doc.path).catch(() => false)) && fs.existsSync('.' + doc.path)
@@ -167,11 +179,11 @@ export async function search(point, params = {}) {
         const chunk = texts.get(r.id);
         if (!chunk)
             continue;
-        authorized.push({ r, chunk });
+        authorized.push({ r, chunk, meta });
     }
 
     // Второй этап ранжирования через активный локальный реранкер (/MODULES/Модели/Local/BGE-Reranker-v2-M3 или Qwen3-Reranker-NPU)
-    if (authorized.length > 1) {
+    if (!fastOnly && authorized.length > 1) {
         const reranker = await resolveLocalRagModel('rerank');
         if (reranker && typeof reranker.rerank === 'function') {
             try {
@@ -191,7 +203,7 @@ export async function search(point, params = {}) {
     }
 
     const results = [];
-    for (const { r, chunk, rerankScore } of authorized) {
+    for (const { r, chunk, rerankScore, meta } of authorized) {
         if (results.length >= k)
             break;
         const { doc, context } = r.cand;
@@ -203,6 +215,7 @@ export async function search(point, params = {}) {
             via: context.kind,
             kind: doc.kind,
             title: doc.title,
+            ...(doc.kind === 'task' && meta ? { status: meta.status || undefined, time: meta.time || undefined } : {}),
             heading: chunk.heading || undefined,
             text: chunk.text,
             start: chunk.start,

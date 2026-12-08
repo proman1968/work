@@ -216,6 +216,16 @@ export function replaceClasses(list) {
     });
 }
 
+export function isOpen() {
+    return Boolean(db);
+}
+
+export function hasKind(kind) {
+    if (!db)
+        return false;
+    return Boolean(st('SELECT 1 FROM rag_docs WHERE kind = ? AND hash IS NOT NULL LIMIT 1').get(String(kind || '')));
+}
+
 /** Счётчик изменений индекса (для кэшей областей поиска). */
 let generation = 0;
 export function bump() {

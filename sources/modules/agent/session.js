@@ -624,7 +624,7 @@ function start(s, session, file, licenseOpts = {}) {
             const initialToolGroups = lazyTools ? inferInitialGroups({ place, contextPath: body.contextPath, items: body.items }) : undefined;
             const res = await runLoop({
                 llm,
-                system: (activeGroups) => env.makeSystemParts(def, body.items, { lazyTools, activeGroups }),
+                system: (activeGroups) => env.makeSystemParts(def, body.items, { lazyTools, activeGroups, taskPath: file?.path }),
                 hooks: env.hooks,
                 items: body.items,
                 // R3 (8.31): ограничение call родителя из тела задачи (agent_start записал callRestrict)
@@ -672,6 +672,7 @@ function start(s, session, file, licenseOpts = {}) {
                 restart = rest.length > 0 && !aborted && body.status !== 'error';
                 s.running = null;
                 await save(s, session).catch(e => log.debug('task.finalSave', e));
+                globalThis.WORK_RAG?.invalidate?.(s.file.dir || s.file.path);
             }
         }
         if (movedAway)

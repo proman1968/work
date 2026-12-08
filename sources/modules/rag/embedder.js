@@ -70,6 +70,14 @@ export async function activeEmbedModelKey() {
     return local ? String(local.model || local.id || 'local-embed') : CONFIG.model;
 }
 
+/** Проверить без запуска ONNX-воркера, готова ли сейчас модель эмбеддингов. */
+export async function isEmbedderWarm() {
+    if (worker)
+        return true;
+    const localModel = await resolveLocalRagModel('embeddings');
+    return Boolean(localModel && typeof localModel.embed === 'function');
+}
+
 /**
  * Эмбеддинги текстов (нормализованные, mean pooling).
  * Если в /MODULES/Модели/Local активна модель эмбеддингов (напр. BGE-M3), используем её,

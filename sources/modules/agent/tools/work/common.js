@@ -288,17 +288,31 @@ function appendPlacesLines(roles, indent, out, limit, prefix = '') {
     }
 }
 
-export async function listTree(item, depth, indent, out, limit, ctx) {
+export const SYSTEM_HIDDEN_DOT_DIRS = new Set([
+    '.git', '.svn', '.index', '.RAG', '.cursor', '.vscode', '.cache', '.tmp',
+]);
+
+export function isSystemDotEntry(id) {
+    return SYSTEM_HIDDEN_DOT_DIRS.has(String(id || ''));
+}
+
+export async function listTree(item, depth, indent, out, limit, ctx, opts = {}) {
     let kids = [];
     try {
         await item.init;
-        kids = (await item.items) || [];
+        if (opts.showDotChildren) {
+            const raw = (await item.children) || [];
+            kids = raw.filter(k => k && k.id && k.id[0] !== '$' && k.id[0] !== '#' && !isSystemDotEntry(k.id));
+        }
+        else {
+            kids = (await item.items) || [];
+        }
     }
     catch (e) { log.debug('tree.items', e); /* нет доступа/не папка */ }
     if (item instanceof FS.$class && Array.isArray(item.DATA?.['#security']?.ROLES)) {
         appendPlacesLines(item.DATA['#security'].ROLES, indent, out, limit);
     }
-    kids = kids.filter(k => k && k.id && k.id !== 'node_modules' && checkContextCone(k.path, ctx).ok);
+    kids = kids.filter(k => k && k.id && k.id !== 'node_modules' && !opts.excludeTop?.has(k.id) && checkContextCone(k.path, ctx).ok);
     for (const k of kids) {
         if (out.length >= limit) {
             out.push(indent + '… (ещё есть — сузь путь)');
@@ -310,7 +324,7 @@ export async function listTree(item, depth, indent, out, limit, ctx) {
         catch (e) { log.debug('tree.init', e); /* покажем без DATA */ }
         out.push(indent + await lineFor(k));
         if (depth > 1 && isContainer(k))
-            await listTree(k, depth - 1, indent + '  ', out, limit, ctx);
+            await listTree(k, depth - 1, indent + '  ', out, limit, ctx, opts.showDotChildren ? { showDotChildren: true } : {});
     }
 }
 

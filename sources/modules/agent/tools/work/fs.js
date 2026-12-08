@@ -2,7 +2,9 @@
  * Файлы и дерево WORK: ls, read, find, write, append, edit, history, restore, delete.
  * Тела — из прежнего tools/work.js (байт-в-байт); общие вызовы — ./common.js.
  */
-import { absPath, checkContextCone, mustItem, callAs, kindOf, isContainer, lineFor, formatSize, listTree, describeClass, numbered, loadText, writeFile, realPathOf, fileAt, trackWrite, target, markUntrustedByPaths } from './common.js';
+import fsp from 'node:fs/promises';
+import { absPath, checkContextCone, mustItem, callAs, kindOf, isContainer, lineFor, formatSize, listTree, describeClass, numbered, loadText, writeFile, realPathOf, fileAt, trackWrite, target, markUntrustedByPaths, isSystemDotEntry } from './common.js';
+import { extractTaskDigest, isTaskStorageSegment } from '../../task-digest.js';
 import { isAccessDenied } from '../../util.js';
 import { lineDiff } from '../../diff.js';
 import { beforeWrite, recordDelete } from '../../undo.js';
@@ -25,14 +27,27 @@ export function assertNotMemory(path) {
 }
 import { FS } from '../../../../server/index.js';
 
+async function hasDirOnDisk(folder) {
+    const dir = folder?.dir;
+    if (!dir)
+        return false;
+    try {
+        const st = await fsp.stat(dir);
+        return st.isDirectory();
+    }
+    catch {
+        return false;
+    }
+}
+
 export const ls = {
         name: 'ls',
         readonly: true,
-        description: 'Содержимое класса или папки WORK: дочерние классы, папки, файлы (с типом и label). Начинай осмотр отсюда.',
+        description: 'Содержимое класса, папки или вложений файла (.task) WORK: дочерние классы, папки, файлы (с типом и label). Начинай осмотр отсюда.',
         parameters: {
             type: 'object',
             properties: {
-                path: { type: 'string', description: 'WORK-путь (например /BASE); по умолчанию — место задачи' },
+                path: { type: 'string', description: 'WORK-путь (например /BASE или путь к .task); по умолчанию — место задачи' },
                 depth: { type: 'integer', description: 'Глубина 1–3 (по умолчанию 1)' },
             },
         },
@@ -41,10 +56,25 @@ export const ls = {
             if (Array.isArray(item))
                 return item.map(i => i.path).join('\n');
             await callAs(item, 'assertAccess', {}, ctx).catch(e => { if (isAccessDenied(e)) throw e; });
-            if (!isContainer(item))
-                return await lineFor(item);
+            const depth = Math.min(3, Math.max(1, Number(args.depth) || 1));
+            if (!isContainer(item)) {
+                const lines = [await lineFor(item)];
+                const storage = item.storage_folder;
+                if (storage && await hasDirOnDisk(storage)) {
+                    const sub = [];
+                    await listTree(storage, depth, '    ', sub, 300, ctx, { excludeTop: new Set(['history']) });
+                    if (sub.length) {
+                        lines.push('  [рабочие файлы и вложения в ' + storage.path + ':]');
+                        lines.push(...sub);
+                    }
+                }
+                return lines.join('\n');
+            }
+            if (item.id?.[0] === '.' && isSystemDotEntry(item.id))
+                return item.path + '  [' + kindOf(item) + ']\n  (системная служебная папка)';
+            const showDotChildren = item.id?.[0] === '.';
             const out = [item.path + '  [' + kindOf(item) + ']'];
-            await listTree(item, Math.min(3, Math.max(1, Number(args.depth) || 1)), '  ', out, 300, ctx);
+            await listTree(item, depth, '  ', out, 300, ctx, { showDotChildren });
             if (out.length === 1)
                 out.push('  (пусто)');
             return out.join('\n');
@@ -54,7 +84,7 @@ export const ls = {
 export const read = {
         name: 'read',
         readonly: true,
-        description: 'Прочитать файл (текст с номерами строк; docx/xlsx/pdf извлекаются в текст; картинки/GIF/скан-PDF — визуально через vision, для PDF можно указать pages="1-3") или описание класса (тип, свой class.js, собранный readme — контракт места). Путь с ~ (например /BASE/~/readme.md) — сборка слоёв наследования.',
+        description: 'Прочитать файл (текст с номерами строк; для .task по умолчанию — читаемый дайджест диалога и результатов, с raw:true — сырой JSON; docx/xlsx/pdf извлекаются в текст; картинки/GIF/скан-PDF — визуально через vision, для PDF можно указать pages="1-3") или описание класса (тип, свой class.js, собранный readme — контракт места). Путь с ~ (например /BASE/~/readme.md) — сборка слоёв наследования.',
         parameters: {
             type: 'object',
             properties: {
@@ -62,6 +92,7 @@ export const read = {
                 offset: { type: 'integer', description: 'Первая строка (с 1)' },
                 limit: { type: 'integer', description: 'Сколько строк (по умолчанию 2000)' },
                 pages: { type: 'string', description: 'Для PDF: страницы/диапазон для визуального просмотра (например "1-3"), до 3 страниц за вызов' },
+                raw: { type: 'boolean', description: 'Для .task: вернуть сырой JSON вместо дайджеста' },
             },
             required: ['path'],
         },
@@ -166,6 +197,11 @@ export const read = {
             }
             if (!text.length)
                 return '(пустой файл)';
+            if (ext === 'task' && !args.raw) {
+                const digest = extractTaskDigest(text, { path: item.path, mode: 'read' });
+                if (digest?.text)
+                    return numbered(digest.text, args.offset, args.limit);
+            }
             return numbered(text, args.offset, args.limit);
         },
     };
@@ -173,7 +209,7 @@ export const read = {
 export const find = {
         name: 'find',
         readonly: true,
-        description: 'Поиск внутри поддерева: по содержимому файлов (text или regex) либо по имени элементов (name с * и ?).',
+        description: 'Поиск внутри поддерева: по содержимому файлов (text или regex) либо по имени элементов (name с * и ?). Проникает в рабочие папки задач (.<id>.task) и явно указанные точечные папки.',
         parameters: {
             type: 'object',
             properties: {
@@ -188,38 +224,63 @@ export const find = {
         async run(args, ctx) {
             const root = await mustItem(args.path, ctx);
             const limit = Math.min(500, Number(args.limit) || 100);
+            let searchRoot = root;
+            let fromFileStorage = false;
+            if (!Array.isArray(root) && !isContainer(root)) {
+                const storage = root.storage_folder;
+                if (!storage || !(await hasDirOnDisk(storage)))
+                    return 'ничего не найдено';
+                searchRoot = storage;
+                fromFileStorage = true;
+            }
+            const rootIsDot = Boolean(searchRoot?.id?.[0] === '.');
+            if (rootIsDot && isSystemDotEntry(searchRoot.id))
+                return 'ничего не найдено';
             if (args.name) {
-                const re = new RegExp('^' + String(args.name).replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
+                const mask = String(args.name);
+                const explicitDotMask = mask.startsWith('.');
+                const re = new RegExp('^' + mask.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i');
                 const out = [];
-                const walk = async (it, level) => {
+                const walk = async (it, level, allowHidden) => {
                     if (out.length >= limit || level > 8)
                         return;
                     let kids;
                     try {
-                        kids = (await it.items) || [];
+                        kids = (await it.children) || [];
                     }
                     catch { return; }
                     for (const k of kids) {
                         if (out.length >= limit)
                             return;
+                        if (!k || !k.id || k.id === 'node_modules' || k.id[0] === '$' || k.id[0] === '#' || isSystemDotEntry(k.id))
+                            continue;
+                        if (allowHidden && k.id === 'history' && searchRoot?.id !== 'history')
+                            continue;
+                        const isDot = k.id[0] === '.';
+                        const isTaskDot = isDot && isTaskStorageSegment(k.id);
+                        if (isDot && !allowHidden && !isTaskDot)
+                            continue;
                         if (!checkContextCone(k.path, ctx).ok)
                             continue;
-                        if (re.test(k.id))
+                        if ((!isDot || allowHidden || explicitDotMask) && re.test(k.id))
                             out.push(k.path + (isContainer(k) ? '/' : ''));
-                        if (isContainer(k) && k.id !== 'node_modules')
-                            await walk(k, level + 1);
+                        if (isContainer(k))
+                            await walk(k, level + 1, allowHidden || isTaskDot);
                     }
                 };
-                await walk(root, 0);
+                await walk(searchRoot, 0, rootIsDot || fromFileStorage);
                 return out.length ? out.join('\n') : 'ничего не найдено';
             }
             if (!args.text && !args.regex)
                 throw new Error('нужен text, regex или name');
-            const rawRes = await callAs(root, 'find_text', {
+            const rawRes = await callAs(searchRoot, 'find_text', {
                 text: args.text || args.regex,
                 regex: args.regex || undefined,
                 ext: args.ext ? String(args.ext).split(',').map(s => s.trim()).filter(Boolean) : undefined,
                 limit,
+                includeHidden: rootIsDot || fromFileStorage,
+                allowDotDir: child => isTaskStorageSegment(child?.id),
+                skipDirs: searchRoot?.id === 'history' ? ['node_modules'] : ['history', 'node_modules'],
                 filter: child => checkContextCone(child?.path, ctx).ok,
             }, ctx);
             const res = (rawRes || []).filter(r => checkContextCone(r?.path, ctx).ok);

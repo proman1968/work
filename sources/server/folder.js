@@ -812,6 +812,10 @@ export class $folder extends $item{
             ? (Array.isArray(params.ext) ? params.ext : [params.ext]).map(e => e.replace(/^\./, '').toLowerCase())
             : null;
         const maxResults = +params.limit || 200;
+        const includeHidden = Boolean(params.includeHidden);
+        const allowDotDir = typeof params.allowDotDir === 'function' ? params.allowDotDir : null;
+        const skipDirs = params.skipDirs instanceof Set ? params.skipDirs : new Set(params.skipDirs || ['node_modules']);
+        const systemDot = new Set(['.git', '.svn', '.index', '.RAG', '.cursor', '.vscode', '.cache', '.tmp']);
         const results = [];
         const walk = async (folder) => {
             if (results.length >= maxResults)
@@ -827,12 +831,18 @@ export class $folder extends $item{
                 if (typeof params.filter === 'function' && !params.filter(child))
                     continue;
                 if (child.constructor === FS.$folder) {
-                    if (child.id[0] === '.' || child.id[0] === '$')
+                    if (child.id[0] === '$' || skipDirs.has(child.id))
                         continue;
+                    if (child.id[0] === '.') {
+                        if (systemDot.has(child.id))
+                            continue;
+                        if (!includeHidden && !(allowDotDir && allowDotDir(child)))
+                            continue;
+                    }
                     await walk(child);
                     continue;
                 }
-                if (child.isHidden)
+                if (child.isHidden && (!includeHidden || systemDot.has(child.id)))
                     continue;
                 if (exts && !exts.includes(child.ext?.toLowerCase()))
                     continue;

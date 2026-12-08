@@ -35,6 +35,7 @@ import { browserTools } from './tools/browser.js';
 import { computerTools } from './tools/computer.js';
 import { inferInitialGroups } from './tools/tool-groups.js';
 import { guarded, systemAllowed } from './system.js';
+import { findSimilarPastTasksBlock } from './past-tasks.js';
 
 /** ОС сервера и локальная сеть — инструменты только для администраторов WORK. */
 const SYSTEM_TOOLS = guarded([...osFileTools, ...osProcTools, ...netTools]);
@@ -462,7 +463,7 @@ async function findImageModel(config) {
 
 const ENV_GUIDE = `# Среда WORK
 Инструменты ядра WORK:
-- Осмотр и файлы: ls, read, find, write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
+- Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
 - Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (рабочие места в #security.ROLES и LINKS), escalate.
 - Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, import_objects, create_office_file, export_presentation, render_doc.
 - Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), task (субагент с effort), agent_start/status/message/stop, schema → call (прочие методы).
@@ -520,6 +521,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
     let extTools = null;
     let memo = null;
     let expertsMemo = null;
+    let similarTasksMemo;
     const mcpErrors = [];
     // сбои загрузки хуков не роняют агента: предупреждение и запись в журнал безопасности
     for (const e of hooks.errors) {
@@ -703,6 +705,14 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                 const agentToolDirectives = formatMentionedAgentsAndToolsBlock(userTexts, agents);
                 if (agentToolDirectives)
                     tail.push(agentToolDirectives);
+                if (!def && similarTasksMemo === undefined) {
+                    const firstUser = items.find(i => i?.type === 'user' && String(i.content || '').trim())?.content || '';
+                    similarTasksMemo = firstUser
+                        ? await findSimilarPastTasksBlock({ place, session, role, query: firstUser, currentTaskPath: sysOpts?.taskPath }).catch(() => '')
+                        : '';
+                }
+                if (!def && similarTasksMemo)
+                    tail.push(similarTasksMemo);
             }
             try {
                 if (await sandboxAvailable()) {

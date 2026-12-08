@@ -11,6 +11,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CONFIG } from './config.js';
 import { FS } from '../../server/index.js';
+import { extractTaskDigest, isTaskStorageSegment, taskOwnerUidFromPath } from '../agent/task-digest.js';
 
 const dataExts = new Set(CONFIG.dataExts);
 const textExts = new Set(CONFIG.textExts);
@@ -60,18 +61,22 @@ export function workPathOf(p) {
     return s.replace(/\/+$/, '');
 }
 
-/** Путь попадает под исключения (служебные папки, секреты, скрытые). */
+/** Путь попадает под исключения (служебные папки, секреты, скрытые; рабочие папки задач `.<id>.task/` без `history/` разрешены). */
 export function isExcluded(p, { allowHidden = false } = {}) {
     const segs = p.split('/').filter(Boolean);
     if (!segs.length)
         return false;
     if (excludeRoots.has(segs[0]))
         return true;
-    for (const s of segs) {
+    for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
         if (excludeNames.has(s) || s[0] === '#')
             return true;
-        if (!allowHidden && s[0] === '.')
+        if (!allowHidden && s[0] === '.') {
+            if (isTaskStorageSegment(s) && segs[i + 1] !== 'history')
+                continue;
             return true;
+        }
     }
     return false;
 }
@@ -93,6 +98,8 @@ export function kindOf(p) {
             return 'class';
         return null;
     }
+    if (ext === 'task')
+        return 'task';
     if (ext === 'logs')
         return 'log';
     if (dataExts.has(ext))
@@ -198,10 +205,30 @@ export async function readDocument(p, kind) {
     switch (kind) {
         case 'file': return readFile(p, disk);
         case 'object': return readObject(p, disk);
+        case 'task': return readTask(p, disk);
         case 'log': return readLog(p, disk);
         case 'class': return readClass(p);
         default: return null;
     }
+}
+
+async function readTask(p, disk) {
+    const raw = await fsp.readFile(disk, 'utf-8');
+    const digest = extractTaskDigest(raw, { path: p, mode: 'rag', maxChars: CONFIG.maxTextChars });
+    if (!digest || digest.isEmpty || !digest.text)
+        return null;
+    return {
+        text: digest.text,
+        title: digest.title,
+        meta: {
+            type: 'task',
+            time: digest.created,
+            status: digest.status,
+            owner: digest.owner || taskOwnerUidFromPath(p) || '',
+            role: digest.role || '',
+            title: digest.title,
+        },
+    };
 }
 
 async function readFile(p, disk) {

@@ -13,6 +13,7 @@ import * as store from './store.js';
 import * as REFS from '../../server/access/refs.js';
 import * as POLICY from '../../server/access/policy.js';
 import { workPathOf } from './extract.js';
+import { isTaskStorageSegment, taskOwnerUidFromPath } from '../agent/task-digest.js';
 
 const LAYER_TTL = 5 * 60_000;
 const layerCache = new Map();
@@ -95,10 +96,44 @@ function parseMeta(doc) {
     return doc._meta;
 }
 
+function hasHiddenScopeSegment(segs) {
+    for (let i = 0; i < segs.length; i++) {
+        const s = segs[i];
+        if (s[0] === '$')
+            return true;
+        if (s[0] === '.') {
+            if (isTaskStorageSegment(s) && segs[i + 1] !== 'history')
+                continue;
+            return true;
+        }
+    }
+    return false;
+}
+
+export function isTaskOwnerAllowed(role, area, doc, uid) {
+    if (!role)
+        return false;
+    if (role.id === 'BOSS' || role.id === 'OWNER')
+        return true;
+    const isTask = doc?.kind === 'task' || Boolean(taskOwnerUidFromPath(doc?.path));
+    if (!isTask)
+        return true;
+    if (area?.kind === POLICY.AREA.FILES) {
+        if (!uid)
+            return false;
+        const meta = parseMeta(doc);
+        const owner = String(meta?.owner || taskOwnerUidFromPath(doc?.path) || '').toUpperCase();
+        return Boolean(owner && owner === String(uid).toUpperCase());
+    }
+    return true;
+}
+
 function readable(role, area, doc, uid) {
     if (area.kind === POLICY.AREA.LOGS && !POLICY.seesFullFeed(role))
         return POLICY.isOwnLogRow(parseMeta(doc), uid);
-    return POLICY.canRead(role, area, { logsContainer: false });
+    if (!POLICY.canRead(role, area, { logsContainer: false }))
+        return false;
+    return isTaskOwnerAllowed(role, area, doc, uid);
 }
 
 /**
@@ -128,7 +163,7 @@ export async function scopeDocs(cls, role, uid) {
     for (const doc of store.docsByClassDir(ownDir)) {
         const rel = doc.path.slice(ownDir.length + 1);
         const segs = rel.split('/');
-        if (segs.some(s => s[0] === '$' || s[0] === '.'))
+        if (hasHiddenScopeSegment(segs))
             continue;
         push(doc, (cls.path || '') + '/' + rel, 'own:' + rel, 0, { kind: POLICY.AREA.SYSTEM });
     }
@@ -137,7 +172,7 @@ export async function scopeDocs(cls, role, uid) {
         for (const doc of store.docsUnder(layer.dir)) {
             const rel = doc.path.slice(layer.dir.length + 1);
             const segs = rel.split('/');
-            if (segs.some(s => s[0] === '$' || s[0] === '.'))
+            if (hasHiddenScopeSegment(segs))
                 continue;
             push(doc, layer.base + '/' + rel, rel, rank + 1, POLICY.areaOfSegments(segs, roleIds));
         }
@@ -269,7 +304,7 @@ export async function buildContexts(point, params = {}) {
     pointRoles.forEach((role, i) => add(P, role, i ? W.pointOther : W.point, 0, 'point'));
 
     let cabinet = null;
-    if (uid && !system) {
+    if (uid && !system && params.includeCabinet !== false) {
         try {
             // кабинет субъекта: у узла сети — его класс в /NODES (только лента отношений)
             cabinet = session.principal?.kind === 'node'
