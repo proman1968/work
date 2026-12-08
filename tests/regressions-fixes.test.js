@@ -610,4 +610,54 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
             try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
         }
     });
+
+    it('work-form _computeTabLabel: не возвращает [object Promise] для $item с _onEmpty', async () => {
+        const captured = {};
+        const prevOda = globalThis.ODA;
+        globalThis.ODA = (spec) => { if (spec?.is) captured[spec.is] = spec; };
+        try {
+            await import(`../$server/$folder/handlers/pages/form/$handler/class.js?t=${Date.now()}`);
+        }
+        finally {
+            globalThis.ODA = prevOda;
+        }
+        const comp = captured['work-form'];
+        assert.ok(comp && typeof comp._computeTabLabel === 'function', 'work-form должен зарегистрироваться через ODA');
+        let onEmptyHits = 0;
+        const fakeItem = new Proxy({
+            id: '1C',
+            short: '/PROJECTS/Org/MODULES/1C',
+            DATA: { label: '1С:Предприятие (MCP OData)' },
+            get label() { return this.DATA.label; },
+        }, {
+            get(t, k) {
+                if (k in t) return Reflect.get(t, k);
+                if (typeof k === 'string') {
+                    onEmptyHits++;
+                    return Promise.resolve(null);
+                }
+                return undefined;
+            },
+        });
+        assert.equal(comp._computeTabLabel(fakeItem, { id: 'system' }), '1С:Предприятие (MCP OData)');
+        assert.equal(onEmptyHits, 0, '_computeTabLabel не должен обращаться к отсутствующим полям $item (уходит в _onEmpty)');
+
+        const noDataLabel = new Proxy({
+            id: 'Org',
+            short: '/PROJECTS/Org',
+            DATA: {},
+            label: 'Организация',
+        }, {
+            get(t, k) {
+                if (k in t) return Reflect.get(t, k);
+                if (typeof k === 'string') {
+                    onEmptyHits++;
+                    return Promise.resolve(null);
+                }
+                return undefined;
+            },
+        });
+        assert.equal(comp._computeTabLabel(noDataLabel, { id: 'chat' }), 'Организация');
+        assert.equal(onEmptyHits, 0);
+    });
 });

@@ -2300,7 +2300,13 @@ ODA({is: 'work-form',
         if (nav?.label)
             return String(nav.label);
         const code = ($item?.short || $item?.path || '').split('/').pop() || '';
-        return String($item?.displayLabel || $item?.DATA?.displayLabel || $item?.DATA?.label || $item?.label || $item?.id || code || 'Форма');
+        const raw = $item?.DATA?.displayLabel
+            || $item?.DATA?.label
+            || (typeof $item?.label === 'string' ? $item.label : '')
+            || $item?.id
+            || code
+            || 'Форма';
+        return String(raw);
     },
     _ensureCurrentTab(viewHandler = this.view, nav = null) {
         const curItem = this.currentItem;

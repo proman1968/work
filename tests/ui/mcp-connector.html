@@ -127,6 +127,21 @@ await test('установщик MCP: каталог и шаблоны рису�
     noReferenceErrors();
 });
 
+await test('work-form: вкладки formTabs для реального CORE.$class получают имя без [object Promise]', async () => {
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-form');
+    const wf = document.createElement('work-form');
+    const bound = WORK.__bind({
+        id: '1C',
+        path: '/PROJECTS/Org/MODULES/1C',
+        type: '$mcp',
+        label: '1С:Предприятие (MCP OData)',
+    });
+    const label = wf._computeTabLabel(bound, { id: 'system' });
+    assert(label === '1С:Предприятие (MCP OData)', 'ожидалось имя 1С, получено: ' + label);
+    assert(!String(label).includes('[object Promise]'), 'label не должен быть Promise');
+});
+
 console.warn = origWarn;
 window.__done = true;
 </script>
