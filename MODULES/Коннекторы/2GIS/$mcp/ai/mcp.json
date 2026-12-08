@@ -1,0 +1,14 @@
+{
+    "mcpServers": {
+        "2gis": {
+            "command": "npx",
+            "args": [
+                "-y",
+                "2gis-mcp"
+            ],
+            "env": {
+                "MAPGL_API_KEY": "secret:api_key"
+            }
+        }
+    }
+}

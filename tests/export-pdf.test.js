@@ -213,7 +213,7 @@ describe('export_pdf рендер (требует браузер)', () => {
 
 describe('навык office-documents', () => {
     it('имя, описание про PDF/DOCX/XLSX и маршруты', async () => {
-        const text = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/ai/skills/office-documents.md'), 'utf-8');
+        const text = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/skills/office-documents/SKILL.md'), 'utf-8');
         const { meta, body } = parseFrontmatter(text);
         assert.equal(meta.name, 'office-documents');
         assert.match(meta.description, /PDF/);

@@ -82,12 +82,13 @@ before(async () => {
     ]) {
         write(p + '/class.js', 'export default {}');
     }
-    copyFromRepo('$server/$folder/$class/ai/system.md');
+    copyFromRepo('$server/$folder/$class/ai/AGENT.md');
     copyFromRepo('$server/$folder/$class/ai/config.js');
-    for (const ag of ['builder.md', 'org-architect.md', 'schema-validator.md', 'explore.md'])
-        copyFromRepo(`$server/$folder/$class/ai/agents/${ag}`);
-    for (const sk of ['org-structure.md', 'data-modeling.md', 'accounting-design.md', 'schema-migration.md'])
-        copyFromRepo(`$server/$folder/$class/ai/skills/${sk}`);
+    copyFromRepo('$server/$folder/$class/$structure/ai/agents/explore.md');
+    for (const ag of ['builder.md', 'org-architect.md', 'schema-validator.md'])
+        copyFromRepo(`$server/$folder/$class/$structure/$project/ai/agents/${ag}`);
+    for (const sk of ['org-structure', 'data-modeling', 'accounting-design', 'schema-migration'])
+        copyFromRepo(`$server/$folder/$class/$structure/$project/ai/skills/${sk}/SKILL.md`);
 
     write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Админ' }`);
     write(`USERS/${USER1}/$user/class.js`, `export default { label: 'Исполнитель' }`);

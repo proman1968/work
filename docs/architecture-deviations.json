@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 770,
+      "total": 764,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -239,9 +239,7 @@
           "$user (идентификатор)": 1
         },
         "sources/modules/agent/twin-bus.js": {
-          "$project": 3,
-          "$server": 1,
-          "$structure": 3,
+          "$structure": 1,
           "$user (идентификатор)": 2
         },
         "sources/modules/agent/voice.js": {
@@ -530,7 +528,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 366,
+      "total": 362,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -559,9 +557,6 @@
         "$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js": {
           "/MODULES": 1,
           "/PROJECTS": 1
-        },
-        "$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js": {
-          "/NODES": 1
         },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "/USERS": 2
@@ -685,9 +680,6 @@
         "sources/modules/agent/tools/sandbox.js": {
           "/USERS": 1
         },
-        "sources/modules/agent/tools/services.js": {
-          "/MODULES": 2
-        },
         "sources/modules/agent/tools/work/classes.js": {
           "/MODULES": 7,
           "/NODES": 1,
@@ -703,9 +695,6 @@
         },
         "sources/modules/agent/tools/work/fs.js": {
           "/MODULES": 1
-        },
-        "sources/modules/agent/twin-bus.js": {
-          "/PROJECTS": 1
         },
         "sources/modules/agent/voice.js": {
           "/MODULES": 5,
@@ -829,7 +818,7 @@
     "3": {
       "invariant": "Поведение определяется свойствами и файлами типа; списков типов нет.",
       "measure": "Ядро и системный типизатор (кроме форм): массивы, объекты и switch, перечисляющие типы.",
-      "total": 30,
+      "total": 29,
       "files": {
         "$server/$folder/lib/site-loc/site-loc.js": {
           "$project $structure": 2
@@ -862,9 +851,6 @@
           "$node $project $server $structure": 1
         },
         "sources/modules/agent/triggers.js": {
-          "$project $server $structure": 1
-        },
-        "sources/modules/agent/twin-bus.js": {
           "$project $server $structure": 1
         },
         "sources/server/access/links.js": {
@@ -1044,17 +1030,10 @@
       }
     },
     "6": {
-      "invariant": "Папка `ai/` есть только у структур и у модулей (как поставка).",
-      "measure": "Дерево: папки ai/ у типов, в цепочке которых нет $structure или $module.",
-      "total": 2,
-      "files": {
-        "$server/$folder/$class/ai": {
-          "$class": 1
-        },
-        "MODULES/Учёт и процессы/Register/REGISTER/$register/ai": {
-          "$class/$data/$register": 1
-        }
-      }
+      "invariant": "Чат (`form/chat`), REST `prompt` и `ai/memory.md` есть только у структур; пакеты `ai/` соответствуют стандарту.",
+      "measure": "Дерево: memory.md/prompt/chat вне $structure, устаревший system.md или плоские skills/*.md.",
+      "total": 0,
+      "files": {}
     },
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
@@ -1092,7 +1071,7 @@
     "9": {
       "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
       "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
-      "total": 107,
+      "total": 106,
       "files": {
         "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "устаревш": 1
@@ -1134,9 +1113,6 @@
         },
         "sources/host/http-server.js": {
           "legacy": 1
-        },
-        "sources/modules/agent/resources.js": {
-          "для совместимости": 1
         },
         "sources/modules/agent/session.js": {
           "legacy": 7
@@ -1208,13 +1184,8 @@
     "11": {
       "invariant": "Выжимка канона совпадает с каноном; каждый путь, упомянутый в документах, существует.",
       "measure": "Документы: пути в обратных кавычках, которых нет в репозитории.",
-      "total": 2,
-      "files": {
-        "docs/architecture.md": {
-          "$server/$folder/$class/$structure/ai/skills": 1,
-          "$server/ai/skills": 1
-        }
-      }
+      "total": 0,
+      "files": {}
     }
   }
 }

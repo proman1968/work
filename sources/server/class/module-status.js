@@ -188,15 +188,19 @@ function detectRequiredSecretsSync(item, rootDir) {
             }
         }
     }
-    // Сканируем class.js модуля (и его системного эталона в /MODULES) на предмет read_secret({ filename: '...' })
+    // Сканируем class.js и ai/mcp.json модуля (и его системного эталона в /MODULES) на предмет секретов
     const filesToScan = [];
-    if (item?.meta_folder?.real_dir)
+    if (item?.meta_folder?.real_dir) {
         filesToScan.push(path.join(item.meta_folder.real_dir, 'class.js'));
+        filesToScan.push(path.join(item.meta_folder.real_dir, 'ai', 'mcp.json'));
+    }
     const sysEntry = resolveSystemModuleEntrySync(rootDir, item);
     if (sysEntry?.metaDir) {
-        const sysCls = path.join(sysEntry.metaDir, 'class.js');
-        if (!filesToScan.includes(sysCls))
-            filesToScan.push(sysCls);
+        for (const rel of ['class.js', path.join('ai', 'mcp.json')]) {
+            const f = path.join(sysEntry.metaDir, rel);
+            if (!filesToScan.includes(f))
+                filesToScan.push(f);
+        }
     }
     for (const f of filesToScan) {
         if (!fs.existsSync(f))

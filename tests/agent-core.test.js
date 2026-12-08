@@ -84,7 +84,7 @@ before(async () => {
     write('$server/class.js', `export default { label: 'WORK-AGENT' }`);
     write('$server/$folder/class.js', `export default {}`);
     write('$server/$folder/$class/class.js', `export default {}`);
-    write('$server/$folder/$class/ai/system.md', 'СИСТЕМА-ДВИЖКА');
+    write('$server/$folder/$class/ai/AGENT.md', 'СИСТЕМА-ДВИЖКА');
     write('$server/$folder/$class/ai/config.js', `export default { model: '/MODULES/Модели/mock', ttsModel: '/MODULES/Модели/tts', sttModel: '/MODULES/Модели/stt', voice: { instructions: 'тихий голос' } }`);
     write('MODULES/Модели/tts/$ai/class.js', `export default { model: 'tts-x', capabilities: ['tts'], speak(p) { return Buffer.from('RIFF' + JSON.stringify(p)); } }`);
     write('MODULES/Модели/stt/$ai/class.js', `export default { model: 'stt-x', capabilities: ['stt'], list_remote() { return { models: ['other-model'] }; }, transcribe(p) { return { text: 'привет ' + p.audio.length }; } }`);
@@ -93,7 +93,7 @@ before(async () => {
     write('OKSTT/$class/ai/config.js', `export default { sttModel: '/MODULES/Модели/stt2', dot: { eyes: 'happy', accessory: 'glasses', color: 'red; x' } }`);
     write('$server/$folder/$class/ai/agents/explore.md', '---\nname: explore\ndescription: читать\ntools: readonly\n---\nТы исследователь.');
     write('$server/$folder/$class/ai/agents/general.md', '---\nname: general\ndescription: исполнитель\ntools: *\n---\nВыполни поручение.');
-    write('$server/$folder/$class/ai/skills/hello.md', '---\nname: hello\ndescription: поздороваться\n---\nСкажи привет.');
+    write('$server/$folder/$class/ai/skills/hello/SKILL.md', '---\nname: hello\ndescription: поздороваться\n---\nСкажи привет.');
     write('$server/$folder/$class/ai/skills/readme.md', '# не навык');
     // тип .task — настоящий слой проекта
     for (const rel of ['$server/$folder/$file/$task/class.js'])
@@ -104,18 +104,18 @@ before(async () => {
     write('USERS/A000000000000002/$user/class.js', `export default { label: 'Второй пользователь A2A' }`);
     write('CLOSED_A2A/$class/class.js', `export default { label: 'Закрытый A2A', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['A000000000000001'] } }`);
     write('BOX/$class/readme.md', '# Контракт BOX\nЗдесь лежат отчёты.');
-    write('BOX/$class/ai/skills/local.md', '---\nname: local\ndescription: местный навык\n---\nТело.');
+    write('BOX/$class/ai/skills/local/SKILL.md', '---\nname: local\ndescription: местный навык\n---\nТело.');
     write('BOX/doc/note.md', 'строка 1\nстрока 2\nстрока 3\n');
     // F23: самодельные методы — «читающее» имя (без объявления) и явно объявленный читатель
     write('BOX/W/$class/class.js', `export default { label: 'W',
         async get_wipe(params = {}) { return 'стерто'; },
         async my_reader(params = {}) { return 'прочитано'; },
         ACCESS: { my_reader: 'read' } }`);
-    write('BOX/$class/ai/system.md', 'ПРАВИЛА-МЕСТА');
+    write('BOX/$class/ai/AGENT.md', 'ПРАВИЛА-МЕСТА');
     write('REPL/$class/class.js', `export default { label: 'Замена' }`);
-    write('REPL/$class/ai/system.md', '---\nreplace: true\n---\nТОЛЬКО-ЭТО');
+    write('REPL/$class/ai/AGENT.md', '---\nreplace: true\n---\nТОЛЬКО-ЭТО');
     write('$server/$folder/$class/ai/agents/sysonly.md', '---\nname: sysonly\ndescription: только админ\nrequires: system\ntools: readonly\n---\nАдмин.');
-    write('$server/$folder/$class/ai/skills/sysskill.md', '---\nname: sysskill\ndescription: только админ\nrequires: system\n---\nТело.');
+    write('$server/$folder/$class/ai/skills/sysskill/SKILL.md', '---\nname: sysskill\ndescription: только админ\nrequires: system\n---\nТело.');
     // фейковые модули-сервисы для проверки порядка svc_* (методы объявлены не по алфавиту; дерево строится до старта WORK)
     write('$server/$folder/$class/$domain/class.js', `export default {}`);
     write('$server/$folder/$class/$module/class.js', `export default {}`);
@@ -663,7 +663,7 @@ describe('окружение: слои ai/, system, навыки, субаген
         assert.match(metaTools.find(t => t.name === 'task').description, /той же роли задачи/);
     });
 
-    it('system.md слоёв дописывается к базовому; replace: true заменяет всё накопленное', async () => {
+    it('AGENT.md слоёв дописывается к базовому; replace: true заменяет всё накопленное', async () => {
         const sys = await (await createEnv({ place: await WORK.get_item('/BOX'), host: { mode: 'auto' } })).makeSystem();
         assert.ok(sys.indexOf('СИСТЕМА-ДВИЖКА') >= 0 && sys.indexOf('СИСТЕМА-ДВИЖКА') < sys.indexOf('ПРАВИЛА-МЕСТА'));
         const replaced = await (await createEnv({ place: await WORK.get_item('/REPL'), host: { mode: 'auto' } })).makeSystem();

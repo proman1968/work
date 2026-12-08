@@ -39,7 +39,7 @@ before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-assist-'));
     write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
-    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$project', '$server/$folder/$class/$structure/$project/$folder/$class/$structure'])
+    for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$server', '$server/$folder/$class/$structure/$project', '$server/$folder/$class/$structure/$project/$folder/$class/$structure'])
         write(p + '/class.js', 'export default {}');
     // типы файлов данных проекта: лента (.logs) — запись дня, а не обычный файл
     for (const rel of ['$server/$folder/$file/$data/class.js', '$server/$folder/$file/$logs/class.js'])
@@ -55,8 +55,23 @@ before(async () => {
                 write(nextRel, fs.readFileSync(nextSrc, 'utf-8'));
         }
     };
-    for (const dir of ['agents', 'skills'])
-        copyDir(path.join(ROOT, '$server/$folder/$class/ai', dir), '$server/$folder/$class/ai/' + dir);
+    const copyTree = (srcAbs, relBase) => {
+        if (!fs.existsSync(srcAbs))
+            return;
+        for (const ent of fs.readdirSync(srcAbs, { withFileTypes: true })) {
+            const nextSrc = path.join(srcAbs, ent.name);
+            const nextRel = relBase + '/' + ent.name;
+            if (ent.isDirectory())
+                copyTree(nextSrc, nextRel);
+            else
+                write(nextRel, fs.readFileSync(nextSrc, 'utf-8'));
+        }
+    };
+    copyTree(path.join(ROOT, '$server/$folder/$class/ai'), '$server/$folder/$class/ai');
+    copyTree(path.join(ROOT, '$server/ai'), '$server/ai');
+    copyTree(path.join(ROOT, '$server/$folder/$class/$structure/ai'), '$server/$folder/$class/$structure/ai');
+    copyTree(path.join(ROOT, '$server/$folder/$class/$structure/$project/ai'), '$server/$folder/$class/$structure/$project/ai');
+    copyTree(path.join(ROOT, '$server/$folder/$class/$data/ai'), '$server/$folder/$class/$data/ai');
     for (const [uid, label] of [[ADMIN, 'Админ Главный'], [BOSS, 'Сидоров Босс'], [IVAN, 'Иванов Иван'], [PETR, 'Иванова Пётр']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
     write('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
@@ -517,12 +532,14 @@ describe('расписание', () => {
 });
 
 describe('пакет ассистентов', () => {
-    it('субагенты и навыки загружаются; схема запуска доступна только основному агенту', async () => {
+    it('субагенты и навыки раскладываются по слоям; схема запуска доступна только основному агенту', async () => {
         const env = await createEnv({ place: WORK, session: { uid: BOSS } });
-        for (const a of ['analyst', 'secretary', 'auditor', 'builder', 'integrator-1c', 'negotiator', 'reviewer'])
+        for (const a of ['analyst', 'secretary', 'auditor', 'negotiator', 'reviewer', 'explore', 'general'])
             assert.ok(env.agents.has(a), 'субагент ' + a);
-        for (const s of ['summarize-feed', 'delegate-task', 'meeting-minutes', 'org-structure', 'onboarding',
-            'doc-from-template', 'import-table', 'data-quality', 'approval-flow', 'node-connect', 'request-access', 'scheduled-report', 'restore-file'])
+        assert.ok(!env.agents.has('integrator-1c'), 'integrator-1c стал экспертом /MODULES/Коннекторы/1C');
+        assert.ok(!env.agents.has('builder'), 'builder на $project, не на $server');
+        for (const s of ['summarize-feed', 'delegate-task', 'meeting-minutes',
+            'doc-from-template', 'approval-flow', 'request-access', 'scheduled-report', 'restore-file'])
             assert.ok(env.skills.has(s), 'навык ' + s);
         // it-admin и навыки ОС/сети (requires: system) у не-администратора не видны вовсе
         assert.ok(!env.agents.has('it-admin'));
@@ -532,6 +549,12 @@ describe('пакет ассистентов', () => {
         assert.ok(admin.agents.has('it-admin') && admin.skills.has('lan-inventory') && admin.skills.has('backup-check'));
         const itTools = (await admin.makeTools(admin.agents.get('it-admin'))).map(t => t.name);
         assert.ok(itTools.includes('net_scan') && itTools.includes('os_info'));
+        // В $project доступны проектные субагенты и навыки
+        const proj = await WORK.get_item('/PROJECTS/TestOrg');
+        const projEnv = await createEnv({ place: proj, session: { uid: BOSS } });
+        assert.ok(projEnv.agents.has('builder') && projEnv.agents.has('org-architect') && projEnv.agents.has('schema-validator'));
+        assert.ok(!projEnv.agents.has('it-admin'), 'it-admin только на $server, не в проекте');
+        assert.ok(projEnv.skills.has('org-structure') && projEnv.skills.has('data-modeling'));
         // reviewer — только чтение
         assert.ok((await env.makeTools(env.agents.get('reviewer'))).every(t => t.readonly || t.name === 'task'));
         const analyst = env.agents.get('analyst');

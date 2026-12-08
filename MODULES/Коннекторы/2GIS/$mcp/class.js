@@ -21,12 +21,4 @@ export default {
 
     capabilities: ['maps', 'geocoding', 'routing', 'poi-search'],
     enabled: true,
-
-    mcp: {
-        command: 'npx',
-        args: ['-y', '2gis-mcp'],
-        env: {
-            MAPGL_API_KEY: 'secret:api_key',
-        },
-    },
 };

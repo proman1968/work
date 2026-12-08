@@ -282,16 +282,34 @@ export const classFeedMethods = {
         return saveNodeProactivity(this, params);
     },
 
-    /** Получить собственную инструкцию агента узла (ai/system.md) и унаследованные слои (только BOSS). */
+    /** Получить собственную инструкцию агента узла (ai/AGENT.md) и унаследованные слои сверху (только BOSS). */
     async agent_system_get(params = {}) {
         const { getNodeAgentSystem } = await import('../../modules/agent/node-rules.js');
         return getNodeAgentSystem(this, params);
     },
 
-    /** Сохранить системную инструкцию агента узла (ai/system.md, только BOSS). */
+    /** Сохранить системную инструкцию агента узла (ai/AGENT.md, только BOSS). */
     async agent_system_save(params = {}) {
         const { saveNodeAgentSystem } = await import('../../modules/agent/node-rules.js');
         return saveNodeAgentSystem(this, params);
+    },
+
+    /** Получить конфигурацию ai/mcp.json узла и унаследованные слои (только BOSS). */
+    async agent_mcp_get(params = {}) {
+        const { getNodeMcpConfig } = await import('../../modules/agent/node-rules.js');
+        return getNodeMcpConfig(this, params);
+    },
+
+    /** Сохранить собственный ai/mcp.json узла (только BOSS). */
+    async agent_mcp_save(params = {}) {
+        const { saveNodeMcpConfig } = await import('../../modules/agent/node-rules.js');
+        return saveNodeMcpConfig(this, params);
+    },
+
+    /** Проверить ai/mcp.json узла и получить список инструментов MCP (только BOSS). */
+    async agent_mcp_inspect(params = {}) {
+        const { inspectNodeMcp } = await import('../../modules/agent/node-rules.js');
+        return inspectNodeMcp(this, params);
     },
 
     /** Дерево доступных прикладных классов (модули организации + общие /MODULES, только BOSS). */

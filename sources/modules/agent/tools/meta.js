@@ -3,7 +3,7 @@
  * ctx.env — окружение сессии: { agents, skills, makeTools(def, depth), makeSystem(def), place, config, llmFor(model) }.
  */
 import { genId, stringifyFrontmatter, clip, callSnapshots, snapshotName } from '../util.js';
-import { absPath, callAs, getItem, writeBinary } from './work.js';
+import { absPath, assertContextCone, callAs, getItem, writeBinary } from './work.js';
 import { ENGINE_AI } from '../resources.js';
 import { untrustedNames } from '../taint.js';
 
@@ -474,15 +474,23 @@ export const metaTools = [
         name: 'save_skill',
         risk: 'write',
         outbound: true, // новый навык = закрепление инструкций в системе (taint.js)
-        target: args => args?.scope === 'global' ? ENGINE_AI + '/skills/' + args?.name + '.md' : null,
-        description: 'Сохранить удачно выполненную работу как навык — рецепт для повторения: когда применять, шаги (какие инструменты, пути, контракты), проверки результата, подводные камни. Сохраняй, когда человек просит «запомни/зафиксируй как навык» или подтверждает предложение.',
+        target: args => {
+            const name = String(args?.name || 'skill').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'skill';
+            if (args?.scope === 'global')
+                return ENGINE_AI + '/skills/' + name + '/SKILL.md';
+            if (args?.targetPath)
+                return String(args.targetPath).replace(/\/+$/, '') + '/ai/skills/' + name + '/SKILL.md';
+            return null;
+        },
+        description: 'Сохранить удачно выполненную работу как навык (формат <id>/SKILL.md) — рецепт для повторения: когда применять, шаги (какие инструменты, пути, контракты), проверки результата, подводные камни. По умолчанию сохраняет в текущий узел; можно указать targetPath целевого модуля или класса.',
         parameters: {
             type: 'object',
             properties: {
                 name: { type: 'string', description: 'Имя навыка: латиница, цифры, дефис (например register-accounts)' },
                 description: { type: 'string', description: 'Когда применять — одной фразой (по ней навык выбирают)' },
                 content: { type: 'string', description: 'Тело навыка в markdown: шаги, пути, проверки' },
-                scope: { type: 'string', enum: ['place', 'global'], description: 'place — для этого класса и ниже (по умолчанию), global — для всей системы' },
+                targetPath: { type: 'string', description: 'WORK-путь целевого класса или модуля (по умолчанию — текущий узел)' },
+                scope: { type: 'string', enum: ['place', 'global'], description: 'place — в целевой класс/узел (по умолчанию), global — в базовый пакет движка' },
             },
             required: ['name', 'description', 'content'],
         },
@@ -491,24 +499,31 @@ export const metaTools = [
             if (!name)
                 throw new Error('имя навыка: латиница/цифры/дефис');
             const post = stringifyFrontmatter({ name, description: args.description, created: new Date().toLocalDay() }, args.content);
-            let folder, where;
+            let folder, where, folderArg;
             if (args.scope === 'global') {
                 folder = await getItem(ENGINE_AI, ctx);
-                where = ENGINE_AI + '/skills/' + name + '.md';
+                where = ENGINE_AI + '/skills/' + name + '/SKILL.md';
+                folderArg = 'skills/' + name;
             }
             else {
-                const place = ctx.env.place;
-                folder = place?.meta_folder;
+                let targetNode = ctx.env.place;
+                if (args.targetPath) {
+                    const tp = absPath(args.targetPath, ctx);
+                    assertContextCone(tp, ctx);
+                    targetNode = await getItem(tp, ctx);
+                }
+                folder = targetNode?.meta_folder;
                 if (!folder)
-                    throw new Error('у места задачи нет метапапки');
-                where = folder.path + '/ai/skills/' + name + '.md';
+                    throw new Error('у целевого узла нет метапапки для навыков');
+                where = folder.path + '/ai/skills/' + name + '/SKILL.md';
+                folderArg = 'ai/skills/' + name;
             }
-            const params = { folder: args.scope === 'global' ? 'skills' : 'ai/skills', filename: name + '.md', post };
+            const params = { folder: folderArg, filename: 'SKILL.md', post };
             if (ctx?.task?.path)
                 params.mainContext = ctx.task.path;
             await callAs(folder, 'save_file', params, ctx);
             ctx.entry.path = where;
-            ctx.env.skills.set(name, { name, meta: { name, description: args.description }, body: String(args.content), path: where, scope: args.scope || 'place' });
+            ctx.env.skills.set(name, { name, meta: { name, description: args.description }, body: String(args.content), path: where, scope: args.targetPath || args.scope || 'place' });
             return 'навык сохранён: ' + where;
         },
     },

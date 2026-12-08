@@ -9,7 +9,7 @@ import { closeBaseDb } from '../sources/data/db.js';
 import { closeIndexDb } from '../sources/host/index-db.js';
 import * as LINKS from '../sources/server/access/links.js';
 import * as TRIG from '../sources/modules/agent/triggers.js';
-import { askTwin, MAX_TWIN_DEPTH } from '../sources/modules/agent/twin-bus.js';
+import { askAgent, MAX_AGENT_DEPTH } from '../sources/modules/agent/twin-bus.js';
 import { createEnv } from '../sources/modules/agent/index.js';
 import * as S from '../sources/modules/agent/scheduler.js';
 
@@ -20,7 +20,7 @@ function as(uid) {
     return { session: { uid, principal: { kind: 'user', id: uid } } };
 }
 
-describe('Проактивность Агентов $structure, when-предикаты, twin_ask и карточки подтверждения', () => {
+describe('Проактивность Агентов $structure, when-предикаты, ask_agent и карточки подтверждения', () => {
     let tmpDir, prevCwd, prevWork, prevDev;
 
     before(async () => {
@@ -34,7 +34,7 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/$folder/class.js', `export default {}`);
         write('$server/$folder/$file/class.js', `export default {}`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
-        write('$server/$folder/$class/$structure/class.js', `export default {}`);
+        write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
         write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
         write('$server/$folder/$class/$operation/class.js', `export default { label: 'Операция' }`);
@@ -190,8 +190,8 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.match(msgs.messages[1].content, /Ответ проактивного Агента/);
     });
 
-    it('twin_ask: межагентный канал внутри организации, запрет циклов/глубины/чужой организации и вырезка Control Plane', async () => {
-        const res = await askTwin({
+    it('ask_agent: межагентный канал внутри организации, запрет циклов/глубины/чужой организации и вырезка Control Plane', async () => {
+        const res = await askAgent({
             fromPath: '/PROJECTS/OrgOne/sales',
             targetPath: '/PROJECTS/OrgOne/warehouse',
             question: 'Сколько литров на складе?',
@@ -213,7 +213,7 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.equal(res.answer, 'На складе 500 л');
 
         await assert.rejects(
-            () => askTwin({
+            () => askAgent({
                 fromPath: '/PROJECTS/OrgOne/sales',
                 targetPath: '/PROJECTS/OrgOne/warehouse',
                 question: 'Цикл',
@@ -225,19 +225,19 @@ describe('Проактивность Агентов $structure, when-преди�
         );
 
         await assert.rejects(
-            () => askTwin({
+            () => askAgent({
                 fromPath: '/PROJECTS/OrgOne/sales',
                 targetPath: '/PROJECTS/OrgOne/warehouse',
                 question: 'Глубина',
                 session: as(USER_UID).session,
-                depth: MAX_TWIN_DEPTH,
+                depth: MAX_AGENT_DEPTH,
                 runner: async () => ({}),
             }),
             /превышена максимальная глубина/
         );
 
         await assert.rejects(
-            () => askTwin({
+            () => askAgent({
                 fromPath: '/PROJECTS/OrgOne/sales',
                 targetPath: '/PROJECTS/OrgTwo',
                 question: 'Чужая база',
@@ -268,8 +268,8 @@ describe('Проактивность Агентов $structure, when-преди�
         const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
         const warehouse = await WORK.get_item('/PROJECTS/OrgOne/warehouse');
 
-        const structSysMd = fs.readFileSync(path.join(prevCwd, '$server/$folder/$class/$structure/ai/system.md'), 'utf8');
-        assert.match(structSysMd, /Субъектность цифрового двойника узла/i, 'файл субъектности $structure/ai/system.md существует');
+        const structSysMd = fs.readFileSync(path.join(prevCwd, '$server/$folder/$class/$structure/ai/AGENT.md'), 'utf8');
+        assert.match(structSysMd, /Субъектность цифрового двойника узла/i, 'файл субъектности $structure/ai/AGENT.md существует');
 
         const bossUser = await WORK.get_item('/USERS/' + BOSS_UID);
         const env = await createEnv({ place: sales, session: { ...as(BOSS_UID).session, $user: bossUser } });
@@ -393,10 +393,10 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.equal(await sales.hasNodeRole('/PROJECTS/OrgOne/warehouse'), true);
         LINKS.reset();
 
-        // Пользователь USER_UID не имеет прямых ролей в sales, но действует из warehouse через twin_ask:
+        // Пользователь USER_UID не имеет прямых ролей в sales, но действует из warehouse через ask_agent:
         // доступ открывается ТОЛЬКО к роли подразделения warehouse (twinRoleOnly = true)
         const saleCls = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/SALE');
-        const askRes = await askTwin({
+        const askRes = await askAgent({
             fromPath: '/PROJECTS/OrgOne/warehouse',
             targetPath: '/PROJECTS/OrgOne/sales',
             question: 'Дай сводку продаж',
@@ -466,7 +466,7 @@ describe('Проактивность Агентов $structure, when-преди�
         const grants = await WORK.node_grants({ session: nodeSession });
         assert.ok(grants.some(g => g.point === '/PROJECTS/OrgOne/sales' && g.role === 'partner_role'), 'node_grants видит назначение узла на подразделение');
 
-        // 6. Внерабочий автономный аудит, абстрактный $structure -> $department и роли подтипов ai/system.md
+        // 6. Внерабочий автономный аудит, абстрактный $structure -> $department и роли подтипов ai/AGENT.md
         const {
             isInsideAuditWindow,
             runNodeAutonomousAudit,
@@ -521,10 +521,10 @@ describe('Проактивность Агентов $structure, when-преди�
         }
 
         // Роли оркестраторов в реальном дереве репозитория
-        const serverSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$server/ai/system.md'), 'utf8');
-        const projectSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$project/ai/system.md'), 'utf8');
-        const deptSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$department/ai/system.md'), 'utf8');
-        const userSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$user/ai/system.md'), 'utf8');
+        const serverSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$server/ai/AGENT.md'), 'utf8');
+        const projectSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$project/ai/AGENT.md'), 'utf8');
+        const deptSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$department/ai/AGENT.md'), 'utf8');
+        const userSysMd = fs.readFileSync(path.join(repoRoot, '$server/$folder/$class/$structure/$user/ai/AGENT.md'), 'utf8');
         assert.match(serverSysMd, /системный архитектор/);
         assert.match(projectSysMd, /KPI/);
         assert.match(deptSysMd, /подразделения/);

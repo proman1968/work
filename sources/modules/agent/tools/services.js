@@ -1,67 +1,238 @@
 /**
  * Внешний мир как инструменты:
- *  - web_search / web_fetch — через модули-коннекторы /MODULES с capability search / методом fetch_url;
+ *  - web_search / web_fetch — через модули-коннекторы с capability search / методом fetch_url;
  *  - svc_* — методы SCHEMA модулей (Weather, CBR, …);
- *  - mcp_* — инструменты MCP-серверов (модули с полем mcp), список кэшируется.
- * Реестр строится из дерева: новый модуль/MCP в /MODULES — новые инструменты без кода.
+ *  - mcp_* — инструменты MCP-серверов (из ai/mcp.json или DATA.mcp), список кэшируется.
+ * Область видимости: модули собираются из папок MODULES от корня вверх по цепочке до place
+ * (ближняя копия в проекте перекрывает оригинал). Модули со своим экспертом (ai/AGENT.md)
+ * инкапсулируют свои MCP/прикладные инструменты от оркестратора.
  */
 import { log } from '../log.js';
 import { clip } from '../util.js';
 import { urlCarriesData } from '../taint.js';
 import { callAs } from './work.js';
 import { askScoped } from '../system.js';
+import { loadAgent, loadMcpConfig } from '../resources.js';
+import { evaluateModuleStatusSync } from '../../../server/class/module-status.js';
 
 const REGISTRY_TTL = 60_000;
 const MCP_TOOLS_TTL = 10 * 60_000;
 const MCP_LIST_TIMEOUT = 25_000;
 const READ_NAME = /^(search|fetch|get|list|read|find|check|weather|forecast|lookup|query|describe|info)/i;
 
-let registry = null;
-let registryAt = 0;
+const scopeCache = new Map();
 const mcpCache = new Map();
 
-/** Модули-коннекторы и MCP из /MODULES (два уровня вложенности): { id, path, item, data }. */
-export async function listServices(force = false) {
-    if (!force && registry && Date.now() - registryAt < REGISTRY_TTL)
-        return registry;
-    const out = [];
-    let root = null;
-    try {
-        root = await WORK.get_item('/MODULES');
+function normPath(p) {
+    const s = String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    return s || '/';
+}
+
+/** Цепочка узлов от корня WORK вниз к place. */
+function ancestorChain(place) {
+    const root = globalThis.WORK;
+    if (!place || place === root)
+        return root ? [root] : [];
+    const chain = [];
+    let cur = place;
+    const seen = new Set();
+    while (cur && !seen.has(cur)) {
+        seen.add(cur);
+        chain.push(cur);
+        cur = cur.$parent || cur.parent || null;
     }
-    catch (e) { log.debug('services.list', e); /* нет каталога */ }
-    const walk = async (folder, level, prefix) => {
-        let kids;
+    if (root && !seen.has(root))
+        chain.push(root);
+    return chain.reverse();
+}
+
+/** Ключ сопоставления оригинала и копии модуля внутри области видимости. */
+function moduleScopeKey(relPath, data) {
+    const anc = String(data?.ancestor || '').trim().replace(/\\/g, '/');
+    const segs = anc.split('/').filter(Boolean);
+    const idx = segs.indexOf('MODULES');
+    if (idx >= 0 && idx + 1 < segs.length)
+        return segs.slice(idx + 1).join('/');
+    return relPath;
+}
+
+function isInsideModulePath(place, modPath) {
+    const pp = normPath(place?.path);
+    const mp = normPath(modPath);
+    return pp === mp || (mp !== '/' && pp.startsWith(mp + '/'));
+}
+
+/**
+ * Все модули области видимости place (от корня к place; ближняя копия перекрывает оригинал).
+ * Возвращает [{ id, relPath, key, path, item, data, mcpServers, hasMcp, hasExpert, agentMeta, status, reason }].
+ */
+export async function listScopeModules(place = null, force = false) {
+    const target = place || globalThis.WORK || null;
+    const cacheKey = normPath(target?.path || '/');
+    const cached = scopeCache.get(cacheKey);
+    if (!force && cached && Date.now() - cached.at < REGISTRY_TTL)
+        return cached.list;
+
+    const byKey = new Map();
+    const chain = ancestorChain(target);
+
+    for (const scopeNode of chain) {
+        let modRoot = null;
         try {
-            kids = (await folder.items) || [];
+            modRoot = await scopeNode.get_item?.('MODULES');
         }
-        catch { return; }
-        for (const kid of kids) {
-            const id = kid.id || '';
-            if (!id || /^[$.#]/.test(id))
-                continue;
-            let data;
+        catch (e) { log.debug('services.list', e); }
+        if (!modRoot || Array.isArray(modRoot))
+            continue;
+
+        const walk = async (folder, level, prefix, relSegs) => {
+            let kids;
             try {
-                data = await kid.import();
+                kids = (await folder.items) || [];
             }
-            catch { continue; }
-            if (data && typeof data === 'object' && data.disabled !== true && data.enabled !== false && (data.SCHEMA || data.mcp))
-                out.push({ id: prefix + id, path: kid.path, item: kid, data });
-            if (level < 3) {
-                const nextPrefix = (data && (data.SCHEMA || data.mcp)) ? (prefix + id + '.') : prefix;
-                await walk(kid, level + 1, nextPrefix);
+            catch { return; }
+            for (const kid of kids) {
+                const id = kid.id || '';
+                if (!id || /^[$.#]/.test(id))
+                    continue;
+                let data = null;
+                try {
+                    data = await kid.import();
+                }
+                catch { continue; }
+                const isDataClass = Boolean(data?.objects || data?.METADATA?.FIELDS || data?.POSTINGS || data?.OVERLAY);
+                if (isDataClass)
+                    continue;
+                const nextSegs = [...relSegs, id];
+                const relPath = nextSegs.join('/');
+                const mcpConf = await loadMcpConfig(kid).catch(() => ({ mcpServers: {} }));
+                const hasMcp = Boolean(data?.mcp || Object.keys(mcpConf.mcpServers || {}).length);
+                const hasSchema = Boolean(data?.SCHEMA && typeof data.SCHEMA === 'object');
+                const agentDoc = await loadAgent(kid).catch(() => ({ hasOwn: false, meta: {} }));
+                const hasExpert = Boolean(agentDoc.hasOwn);
+                const isModule = Boolean(hasSchema || hasMcp || hasExpert || data?.capabilities);
+
+                if (data && typeof data === 'object' && isModule) {
+                    const key = moduleScopeKey(relPath, data);
+                    const localEnabled = data.disabled !== true && data.enabled !== false;
+                    let st;
+                    if (!localEnabled) {
+                        st = { status: 'yellow', reason: 'Отключён', configured: true, enabled: false };
+                    }
+                    else if (kid.meta_folder?.real_dir) {
+                        st = evaluateModuleStatusSync(kid, { localEnabled: true });
+                    }
+                    else {
+                        st = { status: 'green', reason: 'Активен', configured: true, enabled: true };
+                    }
+                    byKey.set(key, {
+                        id: prefix + id,
+                        relPath,
+                        key,
+                        path: kid.path,
+                        item: kid,
+                        data,
+                        mcpServers: mcpConf.mcpServers || {},
+                        hasMcp,
+                        hasSchema,
+                        hasExpert,
+                        agentMeta: agentDoc.meta || {},
+                        status: st.status,
+                        reason: st.reason || '',
+                    });
+                }
+                if (level < 3) {
+                    const nextPrefix = (data && (hasSchema || hasMcp)) ? (prefix + id + '.') : prefix;
+                    await walk(kid, level + 1, nextPrefix, nextSegs);
+                }
             }
+        };
+        await walk(modRoot, 1, '', []);
+    }
+
+    const list = [...byKey.values()];
+    scopeCache.set(cacheKey, { at: Date.now(), list });
+    return list;
+}
+
+/**
+ * Активные модули с инструментами (SCHEMA / MCP) в области видимости place.
+ * Сигнатура совместима с прежними вызовами `listServices(force)` и `listServices(place, { force })`.
+ */
+export async function listServices(placeOrForce = false, opts = {}) {
+    const force = typeof placeOrForce === 'boolean' ? placeOrForce : Boolean(opts.force);
+    const place = (placeOrForce && typeof placeOrForce === 'object') ? placeOrForce : (opts.place || null);
+    const all = await listScopeModules(place, force);
+    return all.filter(m =>
+        (m.hasSchema || m.hasMcp)
+        && m.data?.disabled !== true
+        && m.data?.enabled !== false
+        && m.status !== 'yellow'
+        && (!m.hasMcp || m.status !== 'gray')
+    );
+}
+
+/**
+ * Компактный каталог доступных оркестратору местных экспертов:
+ *  - активные модули области видимости (green и red с пометкой «нет связи»; gray и yellow скрыты);
+ *  - прямые дочерние структуры узла place, видимые пользователю.
+ */
+export async function listScopeExperts(place, session) {
+    const experts = [];
+    const mods = await listScopeModules(place).catch(() => []);
+    for (const m of mods) {
+        if (m.status !== 'green' && m.status !== 'red')
+            continue;
+        if (!m.hasExpert && !m.hasMcp && !m.hasSchema)
+            continue;
+        if (place && normPath(place.path) === normPath(m.path))
+            continue;
+        const label = m.data?.label || m.id;
+        const desc = String(m.agentMeta?.description || m.data?.description || '').trim();
+        experts.push({
+            kind: 'module',
+            path: m.path,
+            label,
+            status: m.status,
+            reason: m.reason,
+            hasExpert: m.hasExpert,
+            description: desc,
+        });
+    }
+    if (place?.DATA?.isStructure) {
+        let kids = [];
+        try {
+            kids = (await place.items) || [];
         }
-    };
-    if (root)
-        await walk(root, 1, '');
-    registry = out;
-    registryAt = Date.now();
-    return out;
+        catch { kids = []; }
+        for (const kid of kids) {
+            if (!kid || !kid.id || /^[$.#]/.test(kid.id))
+                continue;
+            await kid.init?.catch?.(() => {});
+            if (kid.DATA?.isStructure !== true)
+                continue;
+            if (session?.uid) {
+                const canSee = await kid.canSee?.(kid, { session }).catch(() => false);
+                if (!canSee)
+                    continue;
+            }
+            const ag = await loadAgent(kid).catch(() => ({ meta: {} }));
+            experts.push({
+                kind: 'structure',
+                path: kid.path,
+                label: kid.DATA?.label || kid.label || kid.id,
+                status: 'green',
+                reason: '',
+                hasExpert: true,
+                description: String(ag.meta?.description || kid.DATA?.description || 'Подразделение / дочерняя структура').trim(),
+            });
+        }
+    }
+    return experts;
 }
 
 export function resetServiceRegistry() {
-    registry = null;
+    scopeCache.clear();
     mcpCache.clear();
 }
 
@@ -131,11 +302,10 @@ export const webTools = [
             required: ['query'],
         },
         async run(args, ctx) {
-            // сначала объявившие capability search, затем прочие с методом search
-            const services = (await listServices()).filter(s => s.data.SCHEMA?.search)
+            const services = (await listServices(ctx?.place || null)).filter(s => s.data.SCHEMA?.search)
                 .sort((a, b) => Number(caps(b.data).includes('search')) - Number(caps(a.data).includes('search')));
             if (!services.length)
-                throw new Error('нет поисковых сервисов в /MODULES');
+                throw new Error('нет поисковых сервисов в MODULES');
             const errors = [];
             for (const s of services) {
                 try {
@@ -159,8 +329,8 @@ export const webTools = [
     },
     {
         name: 'web_fetch',
-        planSafe: true,             // чтение: в «Плане» и «auto» — сразу; readonly нельзя: данные в адресе — см. outbound
-        outbound: urlCarriesData,   // адрес уносит данные контекста (длинные/текстовые параметры) — с подтверждения (8.2)
+        planSafe: true,
+        outbound: urlCarriesData,
         untrusted: true,
         description: 'Прочитать веб-страницу по URL: текст со ссылками [текст](url). Если в адресе есть данные (длинные или текстовые параметры) — попрошу подтверждение.',
         parameters: {
@@ -174,16 +344,18 @@ export const webTools = [
                 throw new Error('нужен полный http(s) URL');
             if (ctx.entry)
                 ctx.entry.url = url;
-            // URL проверяет закрепляющий IP транспорт, включая каждое перенаправление.
             return clip(await plainFetch(url, ctx.signal), 30000);
         },
     },
 ];
 
-/** svc_* — методы SCHEMA сервисов, кроме search/fetch_url (они в web_*). */
-export async function serviceTools(session) {
+/** svc_* — методы SCHEMA сервисов, кроме search/fetch_url. Инкапсулируются, если у модуля есть свой эксперт. */
+export async function serviceTools(session, opts = {}) {
+    const place = opts.place || null;
     const out = [];
-    for (const s of await listServices()) {
+    for (const s of await listServices(place)) {
+        if (s.hasExpert && !opts.forSelf && !isInsideModulePath(place, s.path))
+            continue;
         if (s.data.lanKind && (!session?.uid || session.principal?.kind === 'node' || !await s.item.canSee(s.item, { session })))
             continue;
         for (const [method, spec] of Object.entries(s.data.SCHEMA || {})) {
@@ -192,7 +364,7 @@ export async function serviceTools(session) {
             out.push({
                 name: toolId('svc', s.id, method),
                 readonly: spec?.readonly ?? READ_NAME.test(method),
-                untrusted: !s.data.lanKind, // ответ внешнего сервиса — чужой текст (taint.js); LAN-сервисы (1С, принтеры) — свои данные
+                untrusted: !s.data.lanKind,
                 outbound: !(spec?.readonly ?? READ_NAME.test(method)),
                 risk: (spec?.readonly ?? READ_NAME.test(method)) ? undefined : 'danger',
                 permission: s.data.lanKind && !(spec?.readonly ?? READ_NAME.test(method))
@@ -222,15 +394,31 @@ function withTimeout(promise, ms, label) {
     ]);
 }
 
-/** mcp_* — инструменты всех MCP-серверов реестра (список кэшируется). Ошибки сервера → пропуск. */
-export async function mcpTools({ onError } = {}) {
+/**
+ * mcp_* — инструменты MCP-серверов области видимости (или самого place, если у него есть ai/mcp.json).
+ * Если у модуля есть свой эксперт (ai/AGENT.md) и place — не сам этот модуль, инструменты инкапсулируются.
+ */
+export async function mcpTools({ place = null, forSelf = false, onError } = {}) {
     const out = [];
-    const services = (await listServices()).filter(s => s.data.mcp);
-    await Promise.all(services.map(async s => {
+    const services = (await listServices(place)).filter(s => s.hasMcp);
+    const seenPaths = new Set();
+
+    const collectFor = async (s) => {
+        if (!s?.item || seenPaths.has(s.path))
+            return;
+        seenPaths.add(s.path);
         let cached = mcpCache.get(s.path);
         if (!cached || Date.now() - cached.at > MCP_TOOLS_TTL) {
             try {
-                const res = await withTimeout(s.item.mcp_list_tools(), MCP_LIST_TIMEOUT, 'mcp ' + s.id);
+                await s.item.init?.catch?.(() => {});
+                let res;
+                if (typeof s.item.mcp_list_tools === 'function') {
+                    res = await withTimeout(s.item.mcp_list_tools(), MCP_LIST_TIMEOUT, 'mcp ' + s.id);
+                }
+                else {
+                    const { listNodeMcpTools } = await import('../mcp-client.js');
+                    res = await withTimeout(listNodeMcpTools(s.item, { place: s.path }), MCP_LIST_TIMEOUT, 'mcp ' + s.id);
+                }
                 if (res?.error)
                     throw new Error(res.error);
                 cached = { at: Date.now(), tools: res?.tools || [] };
@@ -246,32 +434,52 @@ export async function mcpTools({ onError } = {}) {
                 continue;
             out.push(mcpToolDef(s, t));
         }
-    }));
+    };
+
+    const targets = services.filter(s => !(s.hasExpert && !forSelf && !isInsideModulePath(place, s.path)));
+    await Promise.all(targets.map(collectFor));
+
+    // Если сам текущий узел place не попал в список MODULES, но имеет свой ai/mcp.json — подключаем его MCP напрямую
+    if (place && !seenPaths.has(place.path)) {
+        const selfMcp = await loadMcpConfig(place).catch(() => ({ mcpServers: {} }));
+        if (Object.keys(selfMcp.mcpServers || {}).length) {
+            await collectFor({
+                id: place.id || 'self',
+                path: place.path,
+                item: place,
+                data: place.DATA || {},
+            });
+        }
+    }
+
     return out;
 }
 
 /**
- * Инструмент из декларации MCP-сервера (F17, final 8.10): чужой сервер не решает,
- * что «только чтение» — readOnlyHint это заявка автора кода, который мы не контролируем,
- * а readonly обходит даже подтверждения заражённого хода. Вызов чужого кода — всегда
- * «наружу» (outbound): в заражённом ходе человек подтверждает, destructiveHint — danger.
- * @param {{id:string, path:string, data:object, item:object}} s сервис
- * @param {{name:string, description?:string, inputSchema?:object, annotations?:object}} t декларация
+ * Инструмент из декларации MCP-сервера (F17, final 8.10).
  */
 export function mcpToolDef(s, t) {
-    const ro = t.annotations?.readOnlyHint === true; // подсказка — только в описании, не в правах
+    const ro = t.annotations?.readOnlyHint === true;
+    const rawName = t.fullName || t.name;
     return {
         name: toolId('mcp', s.id, t.name),
-        untrusted: true, // ответ MCP-сервера — чужой текст (taint.js)
-        outbound: true,  // вызов чужого кода — действие наружу
+        untrusted: true,
+        outbound: true,
         risk: t.annotations?.destructiveHint ? 'danger' : 'write',
-        description: '[MCP ' + (s.data.label || s.id) + ']'
+        description: '[MCP ' + (s.data?.label || s.id) + ']'
             + (ro ? ' (читающий, по заявлению сервера)' : '') + ' '
             + String(t.description || t.name).slice(0, 1000),
         parameters: t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object', properties: {} },
-        source: { service: s.path, mcp: t.name },
+        source: { service: s.path, mcp: rawName },
         async run(args, ctx) {
-            const res = await callAs(s.item, 'mcp_call_tool', { name: t.name, arguments: args || {} }, ctx);
+            let res;
+            if (typeof s.item.mcp_call_tool === 'function') {
+                res = await callAs(s.item, 'mcp_call_tool', { name: rawName, arguments: args || {} }, ctx);
+            }
+            else {
+                const { callNodeMcpTool } = await import('../mcp-client.js');
+                res = await callNodeMcpTool(s.item, { name: rawName, arguments: args || {}, session: ctx?.session, place: s.path });
+            }
             if (res?.error)
                 return { error: String(res.error) };
             const parts = (res?.content || []).map(c => c.type === 'text' ? c.text : (c.type === 'image' ? '[изображение ' + (c.mimeType || '') + ']' : JSON.stringify(c)));

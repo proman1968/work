@@ -1,17 +1,19 @@
 /**
- * Внутренний межагентный канал WORK (`twin_ask`):
- * позволяет Агенту одного структурного узла ($structure/$project/$project/$server)
- * задать структурированный вопрос или запросить действие у Агента другого узла
- * с жёстким лимитом глубины (maxDepth = 3), защитой от циклов (visited),
- * сквозной авторизацией инициатора и изоляцией от Control Plane.
+ * Внутренний межагентный канал WORK (`ask_agent`):
+ * позволяет агенту одного узла ($structure, $module, $data) обратиться
+ * к местному эксперту другого узла (структуры, активного модуля, класса данных)
+ * в режиме чтения (`ask`) или действия (`act`), с лимитом глубины (maxDepth = 3),
+ * защитой от циклов (visited), сквозной авторизацией инициатора,
+ * липкой передачей private-режима и пробросом подтверждений пользователю.
  */
 import { DEV_MODE } from '../../host/config.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
+import { genId } from './util.js';
+import { contextConeOf } from './tools/work/common.js';
+import { listScopeModules } from './tools/services.js';
 
-export const MAX_TWIN_DEPTH = 3;
-
-const STRUCT_TYPES = new Set(['$server', '$project', '$structure']);
+export const MAX_AGENT_DEPTH = 3;
 
 function normPath(p) {
     const s = String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
@@ -20,75 +22,100 @@ function normPath(p) {
     return s.startsWith('/') ? s : '/' + s;
 }
 
-function baseContainerOf(p) {
-    const m = /^(\/(?:PROJECTS)\/[^/]+)/.exec(normPath(p));
-    return m ? m[1] : '';
-}
-
-function sameBoundary(fromPath, targetPath) {
+function sameProjectCone(fromPath, targetPath) {
     const a = normPath(fromPath);
     const b = normPath(targetPath);
     if (b === '/')
         return true;
-    const baseA = baseContainerOf(a);
-    const baseB = baseContainerOf(b);
-    if (baseA && baseB)
-        return baseA === baseB;
-    if (!baseA && !baseB)
+    const coneA = contextConeOf(a);
+    const coneB = contextConeOf(b);
+    if (coneA && coneB)
+        return coneA[1] === coneB[1];
+    if (!coneA && !coneB)
         return true;
-    // Из корня WORK ($) вниз в организацию/проект — разрешено, из организации в чужую — нет
     return a === '/';
 }
 
 let customRunner = null;
-export function setTwinRunner(fn) {
+export function setAgentRunner(fn) {
     customRunner = typeof fn === 'function' ? fn : null;
 }
 
 /**
- * Вызвать Агента целевого узла в Service Plane.
+ * Вызвать агента / местного эксперта целевого узла.
  * @param {object} opts
  * @param {string} opts.fromPath Путь вызывающего узла
- * @param {string} opts.targetPath Путь целевого узла ($structure/$project/$project/$server)
- * @param {string} opts.question Суть запроса
+ * @param {string} opts.targetPath Путь целевого узла ($structure, $module, $data)
+ * @param {string} opts.question Суть запроса или поручения
+ * @param {'ask'|'act'} [opts.mode='ask'] Режим: ask (чтение/анализ) или act (действия с подтверждением)
  * @param {object} opts.session Сессия инициатора
  * @param {number} [opts.depth=0]
  * @param {string[]} [opts.visited=[]]
- * @param {Function} [opts.runner]
+ * @param {object} [opts.callerEnv] Окружение вызывающего агента (для модели и private)
+ * @param {object} [opts.host] Хост диалога (для подтверждений в mode: 'act')
+ * @param {object} [opts.entry] Карточка вызова инструмента (для записи вложенной ленты items)
+ * @param {string} [opts.role] Роль вызывающего агента
+ * @param {Function} [opts.runner] Кастомный исполнитель (для тестов)
  */
-export async function askTwin({ fromPath = '/', targetPath, question, session, depth = 0, visited = [], runner } = {}) {
+export async function askAgent({
+    fromPath = '/',
+    targetPath,
+    question,
+    mode = 'ask',
+    session,
+    depth = 0,
+    visited = [],
+    callerEnv = null,
+    host = null,
+    entry = null,
+    role = null,
+    runner = null,
+} = {}) {
     const WORK = globalThis.WORK;
     if (!WORK)
         throw new Error('WORK не инициализирован');
     const from = normPath(fromPath);
     const target = normPath(targetPath);
+    const effMode = mode === 'act' ? 'act' : 'ask';
     const q = String(question || '').trim();
     if (!q)
-        throw new Error('twin_ask: пустой вопрос');
+        throw new Error('ask_agent: пустой вопрос');
 
     const prevVisited = Array.isArray(visited) ? visited.map(normPath) : [];
     if (!prevVisited.includes(from))
         prevVisited.push(from);
 
-    if (depth >= MAX_TWIN_DEPTH)
-        throw new Error(`twin_ask: превышена максимальная глубина вызовов (${MAX_TWIN_DEPTH})`);
+    if (depth >= MAX_AGENT_DEPTH)
+        throw new Error(`ask_agent: превышена максимальная глубина вызовов (${MAX_AGENT_DEPTH})`);
     if (prevVisited.includes(target))
-        throw new Error(`twin_ask: обнаружен цикл вызова на узле ${target}`);
+        throw new Error(`ask_agent: обнаружен цикл вызова на узле ${target}`);
 
-    const isWorkBoss = DEV_MODE || !session || session.$user === WORK
-        || await WORK._isWorkBoss?.({ session }).catch(() => false);
-    if (!isWorkBoss && !sameBoundary(from, target))
-        throw new Error(`twin_ask: переход за границы организации/проекта запрещён (${from} → ${target})`);
+    let fromItem = await WORK.get_item(from).catch(() => null);
+    if (Array.isArray(fromItem))
+        fromItem = fromItem.at(-1);
 
     let targetItem = await WORK.get_item(target).catch(() => null);
     if (Array.isArray(targetItem))
         targetItem = targetItem.at(-1);
     if (!targetItem || !(targetItem instanceof FS.$class))
-        throw new Error(`twin_ask: узел не найден (${target})`);
+        throw new Error(`ask_agent: узел не найден (${target})`);
     await targetItem.init;
     await targetItem.init?.catch?.(() => {});
-    if (!STRUCT_TYPES.has(targetItem.type) && targetItem.DATA?.isStructure !== true)
-        throw new Error(`twin_ask: адресат ${target} не является структурным Агентом (${targetItem.type})`);
+
+    // Проверяем конус видимости: свой проект, корень, либо активный модуль области видимости (и классы внутри него)
+    const isWorkBoss = DEV_MODE || !session || session.$user === WORK
+        || await WORK._isWorkBoss?.({ session }).catch(() => false);
+    if (!isWorkBoss && !sameProjectCone(from, target)) {
+        const scopeMods = fromItem ? await listScopeModules(fromItem).catch(() => []) : [];
+        const inScopeModule = scopeMods.some(m => {
+            if (m.status === 'yellow')
+                return false;
+            const mp = normPath(m.path);
+            return target === mp || target.startsWith(mp + '/');
+        });
+        if (!inScopeModule)
+            throw new Error(`ask_agent: переход за границы организации/проекта запрещён (${from} → ${target})`);
+    }
 
     let hasHumanAccess = true;
     let hasHumanRoles = true;
@@ -100,7 +127,7 @@ export async function askTwin({ fromPath = '/', targetPath, question, session, d
         hasHumanAccess = Boolean(canSee || hasHumanRoles);
         hasNodeRole = Boolean(await targetItem.hasNodeRole?.(from).catch(() => false));
         if (!hasHumanAccess && !hasNodeRole)
-            throw new Error(`twin_ask: нет прав доступа к узлу ${target}`);
+            throw new Error(`ask_agent: нет прав доступа к узлу ${target}`);
     }
     else {
         const roles = await targetItem.roles?.({ session }).catch(() => []);
@@ -114,30 +141,79 @@ export async function askTwin({ fromPath = '/', targetPath, question, session, d
     const useRoleOnly = Boolean(hasNodeRole && !hasHumanRoles);
     const childSession = {
         ...session,
-        twinCall: Object.freeze({ fromPath: from, targetPath: target, depth: nextDepth, visited: nextVisited }),
+        twinCall: Object.freeze({ fromPath: from, targetPath: target, mode: effMode, depth: nextDepth, visited: nextVisited }),
         ...(useRoleOnly ? { twinRoleOnly: true } : {}),
+        ...((callerEnv?.private || session?.privateOverride) ? { privateOverride: true } : {}),
+        ...((callerEnv?.config || session?.callerConfig) ? { callerConfig: callerEnv?.config || session?.callerConfig } : {}),
     };
 
-    const prompt = `[Межагентный запрос от узла ${from} (глубина ${nextDepth}/${MAX_TWIN_DEPTH})]\n`
-        + `Ответь кратко и по делу исключительно в рамках полномочий и данных узла ${target}. `
-        + `Не выполняй модификаций кода, схем или прав доступа (Service Plane).\n\n`
+    const modeInstruction = effMode === 'act'
+        ? `Выполни поручение в рамках полномочий, данных и инструментов узла ${target}. Модификации схем и прав доступа запрещены; побочные действия запрашиваются через подтверждение.`
+        : `Ответь кратко и по делу исключительно в рамках полномочий и данных узла ${target}. Не выполняй модификаций данных, кода, схем или прав доступа (режим чтения ask).`;
+
+    const prompt = `[Межагентный запрос от узла ${from} (режим: ${effMode}, глубина ${nextDepth}/${MAX_AGENT_DEPTH})]\n`
+        + modeInstruction + '\n\n'
         + `Запрос: ${q}`;
 
-    audit('twin_ask', { from, target, depth: nextDepth, params: { session } });
+    audit('ask_agent', { from, target, mode: effMode, depth: nextDepth, params: { session } });
 
-    const exec = runner || customRunner || (async o => (await import('./index.js')).runOnce(o));
-    const res = await exec({
-        place: targetItem,
-        session: childSession,
-        prompt,
-        mode: 'ask',
-        signal: AbortSignal.timeout(5 * 60_000),
-    });
+    const exec = runner || customRunner;
+    let res;
+    if (exec) {
+        res = await exec({
+            place: targetItem,
+            session: childSession,
+            prompt,
+            mode: effMode,
+            role,
+            signal: AbortSignal.timeout(5 * 60_000),
+        });
+    }
+    else {
+        const core = await import('./index.js');
+        const activeHost = (effMode === 'act' && host) ? host : {
+            mode: 'auto',
+            signal: AbortSignal.timeout(5 * 60_000),
+            allowed: new Set(),
+            save: async () => {},
+            emit: () => {},
+        };
+        const env = await core.createEnv({ place: targetItem, session: childSession, host: activeHost, role });
+        const callerCfg = childSession.callerConfig || {};
+        const modelPath = env.agentMeta?.model || callerCfg.subagentModel || callerCfg.model || await env.defaultModel();
+        const llm = await env.llmFor(modelPath);
+        const items = [{ id: genId(), type: 'user', time: Date.now(), content: prompt }];
+        if (entry) {
+            entry.agent = targetItem.DATA?.label || targetItem.id || target;
+            entry.items = items;
+            await host?.save?.();
+        }
+        const tools = await env.makeTools(null, nextDepth);
+        const loopRes = await core.runLoop({
+            llm,
+            system: () => env.makeSystemParts(null, items),
+            items,
+            tools,
+            hooks: env.hooks,
+            host: activeHost,
+            depth: nextDepth,
+            ctx: { session: childSession, place: targetItem, env, role },
+            loadImage: env.loadImage,
+            maxTurns: Number(env.agentMeta?.maxTurns) || Number(env.config?.maxTurns) || 25,
+        });
+        const last = [...items].reverse().find(i => i.type === 'assistant' && i.content);
+        res = {
+            status: loopRes.status,
+            content: loopRes.content || last?.content || '',
+            items,
+        };
+    }
 
     return {
-        ok: res?.status !== 'error',
+        ok: res?.status !== 'error' && res?.status !== 'stopped',
         fromPath: from,
         targetPath: target,
+        mode: effMode,
         depth: nextDepth,
         visited: nextVisited,
         status: res?.status || 'done',
@@ -145,32 +221,39 @@ export async function askTwin({ fromPath = '/', targetPath, question, session, d
     };
 }
 
-export const twinAskTool = {
-    name: 'twin_ask',
-    description: 'Обратиться к цифровому двойнику (Агенту) другого подразделения, организации, проекта или WORK (Service Plane, глубина <= 3, без циклов).',
+export const askAgentTool = {
+    name: 'ask_agent',
+    description: 'Обратиться к местному эксперту другого узла (активного модуля из каталога, класса данных или дочерней/родительской структуры). Режим ask — чтение/анализ/консультация; режим act — выполнение действий в зоне ответственности эксперта (с подтверждением пользователю при необходимости).',
     parameters: {
         type: 'object',
         properties: {
-            target: { type: 'string', description: 'WORK-путь целевого узла ($structure, $project, $project, /)' },
-            question: { type: 'string', description: 'Чёткий запрос или поручение для Агента целевого узла' },
+            target: { type: 'string', description: 'WORK-путь целевого узла (модуля, класса данных или структуры)' },
+            question: { type: 'string', description: 'Чёткий запрос или поручение для эксперта целевого узла' },
+            mode: { type: 'string', enum: ['ask', 'act'], description: 'ask (по умолчанию) — только чтение и анализ; act — выполнение действий и операций' },
         },
         required: ['target', 'question'],
     },
-    async run({ target, question }, ctx) {
+    async run({ target, question, mode }, ctx) {
         if (!ctx?.session)
-            throw new Error('twin_ask: нет сессии');
+            throw new Error('ask_agent: нет сессии');
         const fromPath = ctx?.place?.path || '/';
         const prev = ctx.session.twinCall || {};
         const depth = Number(prev.depth) || 0;
         const visited = Array.isArray(prev.visited) ? prev.visited : [fromPath];
-        // В Control Plane или из обычного диалога межагентный запрос всегда идёт с Service Plane (mode: ask)
-        return askTwin({
+        // В режиме ask (или если вызвано внутри ask-цепочки) не разрешаем повышать режим до act
+        const effMode = prev.mode === 'ask' ? 'ask' : (mode === 'act' ? 'act' : 'ask');
+        return askAgent({
             fromPath,
             targetPath: target,
             question,
+            mode: effMode,
             session: ctx.session,
             depth,
             visited,
+            callerEnv: ctx.env,
+            host: ctx.host,
+            entry: ctx.entry,
+            role: ctx.role,
         });
     },
 };
@@ -254,7 +337,7 @@ export const twinScheduleSaveTool = {
 
 export const twinSystemSaveTool = {
     name: 'twin_system_save',
-    description: 'Обновить системную инструкцию (правила поведения) цифрового двойника текущего узла (ai/system.md, только BOSS).',
+    description: 'Обновить системную инструкцию (правила поведения) цифрового двойника текущего узла (ai/AGENT.md, только BOSS).',
     risk: 'write',
     parameters: {
         type: 'object',
@@ -298,4 +381,4 @@ export const twinSecuritySaveTool = {
     },
 };
 
-export const twinTools = [twinAskTool, twinRuleListTool, twinRuleSaveTool, twinScheduleSaveTool, twinSystemSaveTool, twinSecuritySaveTool];
+export const twinTools = [askAgentTool, twinRuleListTool, twinRuleSaveTool, twinScheduleSaveTool, twinSystemSaveTool, twinSecuritySaveTool];

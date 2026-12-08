@@ -40,19 +40,20 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
             fs.writeFileSync(full, data);
         };
         write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${BOSS}'] } }`);
-        for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$domain', '$server/$folder/$class/$module'])
+        for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$domain', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$server', '$server/$folder/$class/$module'])
             write(p + '/class.js', 'export default {}');
         write('$server/$folder/$class/$module/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$module/class.js'), 'utf-8'));
         write('$server/$folder/$class/handlers/pages/form/system/$handler/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/$handler/class.js'), 'utf-8'));
-        write('$server/$folder/$class/ai/skills/grill-me/SKILL.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/ai/skills/grill-me/SKILL.md'), 'utf-8'));
-        write('$server/$folder/$class/ai/agents/analyst.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/ai/agents/analyst.md'), 'utf-8'));
-        write('$server/$folder/$class/ai/agents/explore.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/ai/agents/explore.md'), 'utf-8'));
+        write('$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md'), 'utf-8'));
+        write('$server/$folder/$class/$structure/ai/agents/analyst.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/agents/analyst.md'), 'utf-8'));
+        write('$server/$folder/$class/$structure/ai/agents/explore.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/agents/explore.md'), 'utf-8'));
         write('MODULES/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
         write('MODULES/$domain/$folder/$class/$module/class.js', 'export default {}\n');
         write('MODULES/Данные/Weather/$module/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Данные/Weather/$module/class.js'), 'utf-8'));
 
         process.chdir(tmp);
         globalThis.WORK = new $server();
+        await globalThis.WORK.init;
     });
 
     after(async () => {
@@ -145,11 +146,13 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
         });
         assert.equal(installRes.installed.length, 1);
         assert.equal(installRes.installed[0].id, 'MCP/memory-graph');
-        // Проверяем, что секрет не остался в открытом виде в class.js, а заменён на secret:api_token.txt
+        // Проверяем, что секрет не остался в открытом виде ни в class.js, ни в ai/mcp.json, а заменён на secret:api_token.txt
         assert.equal(installRes.installed[0].mcp.env.API_TOKEN, 'secret:api_token.txt');
         const clsText = fs.readFileSync(path.join(tmp, 'MODULES/MCP/memory-graph/$mcp/class.js'), 'utf-8');
+        const mcpJsonText = fs.readFileSync(path.join(tmp, 'MODULES/MCP/memory-graph/$mcp/ai/mcp.json'), 'utf-8');
         assert.ok(!clsText.includes('super-secret-123'), 'открытый токен не записан в class.js');
-        assert.ok(clsText.includes('secret:api_token.txt'), 'в class.js записана ссылка secret:api_token.txt');
+        assert.ok(!mcpJsonText.includes('super-secret-123'), 'открытый токен не записан в ai/mcp.json');
+        assert.ok(mcpJsonText.includes('secret:api_token.txt'), 'в ai/mcp.json записана ссылка secret:api_token.txt');
 
         const cat = await servicesItem.mcp_catalog({ session: { uid: BOSS } });
         assert.equal(cat.mcpServers.length, 1);

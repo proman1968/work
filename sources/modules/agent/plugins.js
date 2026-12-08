@@ -159,9 +159,11 @@ async function syncPluginMcp(pluginName, mcpMap, enabled) {
             label: pluginName + ':' + srvId,
             description: 'MCP-сервер плагина ' + pluginName,
             enabled: Boolean(enabled),
-            mcp: cfg,
         };
         await fsp.writeFile(path.join(srvDir, 'class.js'), 'export default ' + JSON.stringify(spec, null, 4) + ';\n', 'utf-8');
+        const aiDir = path.join(srvDir, 'ai');
+        await fsp.mkdir(aiDir, { recursive: true });
+        await fsp.writeFile(path.join(aiDir, 'mcp.json'), JSON.stringify({ mcpServers: { [srvId]: cfg } }, null, 4) + '\n', 'utf-8');
     }
     resetServiceRegistry();
 }
@@ -202,9 +204,9 @@ export async function installPlugin({ scope, manifest }, ctx) {
     await fsp.mkdir(pluginDir, { recursive: true });
 
     for (const [id, md] of Object.entries(clean.skills)) {
-        const d = path.join(pluginDir, 'skills');
+        const d = path.join(pluginDir, 'skills', id);
         await fsp.mkdir(d, { recursive: true });
-        await fsp.writeFile(path.join(d, id + '.md'), md, 'utf-8');
+        await fsp.writeFile(path.join(d, 'SKILL.md'), md, 'utf-8');
     }
     for (const [id, md] of Object.entries(clean.agents)) {
         const d = path.join(pluginDir, 'agents');

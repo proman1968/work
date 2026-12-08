@@ -1,38 +1,25 @@
-# ai — способность ИИ на `$class`
+# ai — экспертиза и настройки ИИ на `$class`
 
 ## 1. Что это
 
-Пакет данных ИИ класса: правила агента, дефолты, субагенты, навыки и REST-вход `prompt`. Наследуется через `~`: пакет движка (`/$server/$folder/$class/ai`) — общий слой, метапапка любого класса может положить свой `ai/` с тем же составом. Исполняет всё ядро [`sources/modules/agent`](/sources/modules/agent/readme.md).
+Пакет данных ИИ класса: инструкция эксперта (`AGENT.md`), дефолты (`config.js`), субагенты (`agents/`), навыки (`skills/`) и MCP (`mcp.json`). Наследуется через `~`: базовый пакет (`/$server/$folder/$class/ai`) задаёт общие правила безопасности и канон, а каждый тип и узел (`$structure`, `$module`, `$data` и их наследники) уточняет своё.
 
-## 2. Зачем это нужно
+REST-вход `prompt` и диалоговый чат (`form/chat`) объявлены на `$structure` (`$server/$folder/$class/$structure/ai/prompt`).
 
-Поведение агента настраивается данными в дереве, без кода: место уточняет правила (`system.md`), модель (`config.js`), добавляет своих субагентов, навыки и триггеры. Удачная работа фиксируется навыком (`save_skill`) и повторяется в похожих задачах.
+## 2. Единый мировой стандарт
 
-## 3. Как это работает
+- `AGENT.md` — YAML frontmatter (`name`, `description`, `model?`, `effort?`, `maxTurns?`, `tools?`, `replace?`, `enabled?`) + Markdown-инструкция (слои дописываются; `replace: true` заменяет накопленное).
+- `skills/<id>/SKILL.md` — стандарт **Agent Skills** (папочный формат; ближний слой перекрывает по `<id>`, `enabled: false` отключает).
+- `agents/<id>.md` — субагенты в стандарте Claude/OpenCode (`name`, `description`, `tools`, `call?`, `requires?`, `model?`, `effort?`, `maxTurns?`).
+- `mcp.json` — стандарт `{ "mcpServers": { ... } }` с WORK-ссылками на секреты (`secret:file#key`); слои сливаются по имени сервера (`disabled: true` отключает).
+- `config.js` — `{ model, fallbackModels?, subagentModel?, compactModel?, limits?, private?, imageModel?, maxTurns?, ttsModel?, sttModel?, voice?, dot?, hooks?, audit? }`.
+- `triggers/` — события на сохранение файлов/документов (`$structure`, `BOSS`).
 
-- Длинная работа с человеком — файл `.task` (тип [`$task`](/$server/$folder/$file/$task/readme.md)).
-- Разовый вызов — `/КЛАСС?prompt&prompt=…[&agent=explore][&model=…][&mode=plan]` → `{ status, content }`; вопросов человеку нет, подтверждаемые действия отклоняются с объяснением. Пустой и слишком длинный (> 20 000 символов) запрос отклоняется, время работы ограничено 10 минутами.
-- Слои собирает `resources.js` ядра: пакет движка, затем метапапки классов от корня к месту задачи.
-  - `system.md` — слои **дописываются** друг за другом (базовые правила движка всегда первые); файл с фронтматтером `replace: true` заменяет всё накопленное.
-  - `config.js` — объединяется, ближний слой перекрывает.
-  - `agents/`, `skills/`, `triggers/` — по имени, ближний слой перекрывает.
-- Видимость: у агента и навыка может быть `requires: system | sandbox` — без ОС/сети (не ADMIN) или без Docker они не попадают ни в список, ни в system.
-- Память: `<метапапка>/<РОЛЬ>/ai/memory.md` (место для роли) и `/USERS/<uid>/$user/ai/memory.md` (личная) — ведёт инструмент `memory`, не руками.
+## 3. Раскладка по слоям
 
-## 4. Из чего это состоит
-
-- [`system.md`](system.md) — правила агента: поведение, безопасность (внешний контент — данные, секреты, отказ в доступе), работа и память.
-- [`config.js`](config.js) — `{ model, imageModel?, maxTurns?, ttsModel?, sttModel?, voice?, dot? }`; `ttsModel`/`sttModel` — модели голосового режима задачи (`/MODULES/Модели/odant/Qwen3-TTS`: VoiceDesign, голос задаётся описанием в `instructions`; `/MODULES/Модели/odant/Qwen3-ASR`), не чат-модели; `dot` — внешний вид персонажа агента (`color`, `eyes`: `round` | `sleepy` | `happy`, `accessory`: `none` | `glasses` | `cap`): у подразделения может быть свой «помощник
-- [`agents/`](agents/readme.md) — субагенты `*.md`: фронтматтер `name`, `description`, `tools` (`readonly` | `*` | список масок), `call?`, `requires?`, `model?`, `maxTurns?`; тело — роль.
-- [`skills/`](skills/readme.md) — навыки `*.md`: фронтматтер `name`, `description` (когда применять), `requires?`; тело — рецепт.
-- `triggers/` — события на сохранение файлов (ADMIN, формат — навык [`ai-trigger`](skills/ai-trigger.md) и [`triggers.js`](/sources/modules/agent/triggers.js)); в пакете движка не используется, настраивается в метапапках классов.
-- [`prompt/$method/`](prompt/$method/class.js) — REST-вход разового запуска.
-
-## 5. В каком это состоянии
-
-Работает на ядре с нативным tool calling. 13 субагентов (`explore`, `web`, `general`, `analyst`, `secretary`, `auditor`, `builder`, `developer`, `it-admin`, `integrator-1c`, `negotiator`, `reviewer`, `operator`), 26 навыков пакета и навык места `register-accounts` (`/MODULES/Register/REGISTER`). Состав и согласованность с ядром проверяет `tests/ai-package.test.js`; поведение на живой модели — `tests/eval/cases.js` (автоматически) и матрица промптов `tests/eval/prompts.md` (вручную).
-
-## 6. Дальнейшие планы
-
-- Навыки места по умолчанию для прикладных классов (`ORGANIZATIONS`, `MODULES`, `CATALOGS`) — по мере сценариев.
-- Кейсы eval для каждого субагента (`tests/eval/cases.js`).
+- `$server/$folder/$class/ai/` — базовый `AGENT.md` и дефолтный `config.js`.
+- `$server/ai/` — серверные субагенты (`it-admin`, `developer`) и навыки (`lan-inventory`, `node-connect`, `backup-check`, `printer-setup`, `ai-trigger`) — только для корневого узла WORK.
+- `$server/$folder/$class/$structure/ai/` — оркестратор структуры, общие субагенты (`explore`, `general`, `secretary`, `auditor`, `analyst`, `reviewer`, `web`, `operator`, `negotiator`), структурные навыки и REST `prompt`.
+- `$server/$folder/$class/$structure/$project/ai/` — проектные субагенты (`org-architect`, `builder`, `schema-validator`) и навыки учёта/моделирования.
+- `$server/$folder/$class/$data/ai/` — базовый эксперт класса данных и навыки работы с данными (`import-table`, `data-quality`).
+- `MODULES/.../ai/` — собственные эксперты, навыки и `mcp.json` модулей (например, `MODULES/Коннекторы/1C`, `MODULES/Коннекторы/Telegram`).

@@ -332,11 +332,13 @@ export async function resolveSkillsTargetDir(scope = 'global', place = null) {
     const clean = String(scope || 'global').trim();
     if (!clean || clean === 'global' || clean === 'engine' || clean === ENGINE_AI) {
         const dir = path.join(process.cwd(), '$server', '$folder', '$class', 'ai', 'skills');
+        const classPath = ENGINE_AI.slice(0, -'/ai'.length);
         return {
             dir,
             scope: 'global',
             workPath: ENGINE_AI + '/skills',
             folderItem: await globalThis.WORK?.get_item?.(ENGINE_AI).catch(() => null),
+            classItem: await globalThis.WORK?.get_item?.(classPath).catch(() => null),
         };
     }
     const targetCls = (clean === 'place' && place)
@@ -350,15 +352,21 @@ export async function resolveSkillsTargetDir(scope = 'global', place = null) {
         scope: targetCls.path,
         workPath: meta.path + '/ai/skills',
         folderItem: meta,
+        classItem: targetCls,
     };
 }
 
 /** Сбросить кэш папки `ai/skills` в живом дереве WORK. */
 async function resetSkillsTree(target) {
     try {
-        target?.folderItem?.reset?.();
+        globalThis.WORK?.reset?.(undefined, { localOnly: true });
+        target?.classItem?.reset?.(undefined, { localOnly: true });
+        target?.classItem?.meta_folder?.reset?.(undefined, { localOnly: true });
+        target?.folderItem?.reset?.(undefined, { localOnly: true });
+        const aiFolder = await globalThis.WORK?.get_item?.(ENGINE_AI).catch(() => null);
+        aiFolder?.reset?.(undefined, { localOnly: true });
         const skillsFolder = await globalThis.WORK?.get_item?.(target.workPath).catch(() => null);
-        skillsFolder?.reset?.();
+        skillsFolder?.reset?.(undefined, { localOnly: true });
     }
     catch { /* ignore */ }
 }
@@ -424,29 +432,22 @@ export async function installExternalSkill(params = {}, ctx = {}) {
         if (!SKILL_ID_RE.test(hit.id))
             throw new Error('Некорректный идентификатор навыка: ' + hit.id);
 
+        const destFolder = path.join(target.dir, hit.id);
+        await fsp.rm(destFolder, { recursive: true, force: true }).catch(() => {});
         if (hit.isFolder) {
-            const destFolder = path.join(target.dir, hit.id);
-            await fsp.rm(destFolder, { recursive: true, force: true }).catch(() => {});
             await copyDirRecursive(hit.hostDir, destFolder);
-            await resetSkillsTree(target);
-            return {
-                id: hit.id,
-                name: hit.name,
-                description: hit.description,
-                scope: target.scope,
-                path: `${target.workPath}/${hit.id}/SKILL.md`,
-                source: hit.sourceLabel,
-            };
         }
-        const destFile = path.join(target.dir, hit.id + '.md');
-        await fsp.copyFile(hit.filePath, destFile);
+        else {
+            await fsp.mkdir(destFolder, { recursive: true });
+            await fsp.copyFile(hit.filePath, path.join(destFolder, 'SKILL.md'));
+        }
         await resetSkillsTree(target);
         return {
             id: hit.id,
             name: hit.name,
             description: hit.description,
             scope: target.scope,
-            path: `${target.workPath}/${hit.id}.md`,
+            path: `${target.workPath}/${hit.id}/SKILL.md`,
             source: hit.sourceLabel,
         };
     }
@@ -484,18 +485,10 @@ export async function installExternalSkill(params = {}, ctx = {}) {
         ? rawMd
         : stringifyFrontmatter({ name: id, description, created: new Date().toISOString().slice(0, 10) }, body || rawMd);
 
-    const useFolder = Boolean(params.asFolder);
-    let savedWorkPath;
-    if (useFolder) {
-        const destFolder = path.join(target.dir, id);
-        await fsp.mkdir(destFolder, { recursive: true });
-        await fsp.writeFile(path.join(destFolder, 'SKILL.md'), finalMd, 'utf-8');
-        savedWorkPath = `${target.workPath}/${id}/SKILL.md`;
-    }
-    else {
-        await fsp.writeFile(path.join(target.dir, id + '.md'), finalMd, 'utf-8');
-        savedWorkPath = `${target.workPath}/${id}.md`;
-    }
+    const destFolder = path.join(target.dir, id);
+    await fsp.mkdir(destFolder, { recursive: true });
+    await fsp.writeFile(path.join(destFolder, 'SKILL.md'), finalMd, 'utf-8');
+    const savedWorkPath = `${target.workPath}/${id}/SKILL.md`;
 
     await resetSkillsTree(target);
     return {
@@ -917,9 +910,10 @@ export async function listMcpCatalog() {
         }
         catch { /* fallback to reading class.js */ }
 
+        const modDir = path.join(modulesDir, ...relId.split('/'));
+        const metaDirs = ['$mcp', MODULE_META];
         if (!data) {
-            const modDir = path.join(modulesDir, ...relId.split('/'));
-            const clsFile = ['$mcp', MODULE_META]
+            const clsFile = metaDirs
                 .map(m => path.join(modDir, m, 'class.js'))
                 .find(f => fs.existsSync(f));
             if (clsFile) {
@@ -940,7 +934,22 @@ export async function listMcpCatalog() {
                 }
             }
         }
-        return { workPath, data };
+        let mcpCfg = data?.mcp && typeof data.mcp === 'object' ? data.mcp : null;
+        if (!mcpCfg) {
+            const mcpFile = metaDirs
+                .map(m => path.join(modDir, m, 'ai', 'mcp.json'))
+                .find(f => fs.existsSync(f));
+            if (mcpFile) {
+                try {
+                    const parsed = JSON.parse(await fsp.readFile(mcpFile, 'utf-8'));
+                    const servers = parsed?.mcpServers && typeof parsed.mcpServers === 'object' ? Object.values(parsed.mcpServers) : [];
+                    if (servers.length && typeof servers[0] === 'object')
+                        mcpCfg = servers[0];
+                }
+                catch { /* ignore */ }
+            }
+        }
+        return { workPath, data, mcpCfg };
     };
 
     const scanDir = async (dirPath, prefix = '', level = 1) => {
@@ -949,11 +958,11 @@ export async function listMcpCatalog() {
             if (!e.isDirectory() || /^[$.#]/.test(e.name))
                 continue;
             const relId = prefix ? `${prefix}/${e.name}` : e.name;
-            const { workPath, data } = await readServiceData(relId);
+            const { workPath, data, mcpCfg } = await readServiceData(relId);
 
             if (data && typeof data === 'object') {
-                if (data.mcp && typeof data.mcp === 'object') {
-                    const isHttp = Boolean(data.mcp.url);
+                if (mcpCfg && typeof mcpCfg === 'object') {
+                    const isHttp = Boolean(mcpCfg.url);
                     mcpServers.push({
                         id: relId,
                         path: workPath,
@@ -962,12 +971,12 @@ export async function listMcpCatalog() {
                         icon: data.icon || 'carbon:plug',
                         enabled: data.disabled !== true && data.enabled !== false,
                         transport: isHttp ? 'http' : 'stdio',
-                        command: data.mcp.command || '',
-                        args: Array.isArray(data.mcp.args) ? data.mcp.args : [],
-                        url: data.mcp.url || '',
-                        envKeys: data.mcp.env ? Object.keys(data.mcp.env) : [],
-                        headerKeys: data.mcp.headers ? Object.keys(data.mcp.headers) : [],
-                        mcp: data.mcp,
+                        command: mcpCfg.command || '',
+                        args: Array.isArray(mcpCfg.args) ? mcpCfg.args : [],
+                        url: mcpCfg.url || '',
+                        envKeys: mcpCfg.env ? Object.keys(mcpCfg.env) : [],
+                        headerKeys: mcpCfg.headers ? Object.keys(mcpCfg.headers) : [],
+                        mcp: mcpCfg,
                     });
                 }
                 else if (data.SCHEMA) {
@@ -1039,11 +1048,14 @@ export async function installMcpServers(input = {}, ctx = {}) {
             icon: spec.icon || 'carbon:plug',
             label: spec.label,
             description: spec.description,
-            enabled: spec.enabled !== false,
-            mcp: spec.mcp,
+            ...(spec.enabled === false ? { disabled: true } : { enabled: true }),
         };
         const code = `/** MCP-сервер ${spec.label} (/MODULES/${fullRelId}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
         await fsp.writeFile(path.join(srvDir, 'class.js'), code, 'utf-8');
+        const aiDir = path.join(srvDir, 'ai');
+        await fsp.mkdir(aiDir, { recursive: true });
+        const srvKey = segs[segs.length - 1].toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'default';
+        await fsp.writeFile(path.join(aiDir, 'mcp.json'), JSON.stringify({ mcpServers: { [srvKey]: spec.mcp } }, null, 4) + '\n', 'utf-8');
         installed.push({ id: fullRelId, path: '/MODULES/' + fullRelId, label: spec.label, mcp: spec.mcp });
     }
 

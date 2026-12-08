@@ -1,0 +1,13 @@
+{
+    "mcpServers": {
+        "wildberries": {
+            "command": "node",
+            "args": [
+                "sources/modules/mcp-marketplaces/wildberries.js"
+            ],
+            "env": {
+                "WB_API_TOKEN": "secret?:wb_api_token"
+            }
+        }
+    }
+}

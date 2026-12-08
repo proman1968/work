@@ -19,7 +19,7 @@ import parser from '@babel/parser';
 export const ROOT = path.resolve(import.meta.dirname, '..');
 export const CANON = 'docs/architecture.md';
 export const REGISTRY = 'docs/architecture-deviations.json';
-export const DIGEST = '$server/$folder/$class/ai/system.md';
+export const DIGEST = '$server/$folder/$class/ai/AGENT.md';
 
 /** Формулировки п. 10 канона; тест сверяет их с документом. */
 export const INVARIANTS = {
@@ -28,7 +28,7 @@ export const INVARIANTS = {
     3: 'Поведение определяется свойствами и файлами типа; списков типов нет.',
     4: 'Всё наследуемое собирается одной функцией через `~`.',
     5: 'Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.',
-    6: 'Папка `ai/` есть только у структур и у модулей (как поставка).',
+    6: 'Чат (`form/chat`), REST `prompt` и `ai/memory.md` есть только у структур; пакеты `ai/` соответствуют стандарту.',
     7: 'Представления и вкладки — файлы типа; ветвлений по типу в формах нет.',
     8: 'У сущности одно описание: списков в коде, дублирующих папки дерева, нет.',
     9: 'Прослоек совместимости и устаревших псевдонимов нет.',
@@ -43,7 +43,7 @@ export const MEASURES = {
     3: 'Ядро и системный типизатор (кроме форм): массивы, объекты и switch, перечисляющие типы.',
     4: 'Ядро вне sources/server/folder.js: обращения к послойным примитивам и собственным сборщикам слоёв.',
     5: 'Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.',
-    6: 'Дерево: папки ai/ у типов, в цепочке которых нет $structure или $module.',
+    6: 'Дерево: memory.md/prompt/chat вне $structure, устаревший system.md или плоские skills/*.md.',
     7: 'Формы (handlers/pages): имена типов в кавычках — сравнения и списки.',
     8: 'Ядро без oda/: списки с именами узлов /MODELS, /SERVICES, /MODULES и константы *_PRESETS, *_TEMPLATES, *_CATALOG.',
     9: 'Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».',
@@ -379,23 +379,47 @@ export function scanCode(file, code, facts, scope, result = {}) {
     return result;
 }
 
-/** 6. Папки ai/ у типов вне $structure и $module. */
+/** 6. Чат/prompt/memory.md вне $structure и неформатные файлы ai/ (system.md, плоские skills/*.md). */
 export function scanAiFolders(files, facts, result = {}) {
     const seen = new Set();
     for (const f of files) {
         const segs = f.split('/');
-        for (let i = 1; i < segs.length - 1; i++) {
+        for (let i = 1; i < segs.length; i++) {
+            // 1. form/chat должен быть только у $structure
+            if (segs[i] === 'chat' && segs[i - 1] === 'form' && i >= 4 && segs[i - 2] === 'pages' && segs[i - 3] === 'handlers') {
+                const ownerType = segs.slice(0, i - 3).reverse().find(s => s.startsWith('$'));
+                if (ownerType) {
+                    const chain = facts.chains.get(ownerType) || ['$class', ownerType];
+                    if (!chain.includes('$structure'))
+                        add(result, 6, segs.slice(0, i + 1).join('/'), 'form/chat вне $structure: ' + chain.join('/'));
+                }
+            }
             if (segs[i] !== 'ai' || !segs[i - 1].startsWith('$'))
                 continue;
-            const dir = segs.slice(0, i + 1).join('/');
-            if (seen.has(dir))
-                continue;
-            seen.add(dir);
             const branch = segs.lastIndexOf('$folder', i - 1);
             const declared = branch >= 0 && segs.slice(branch + 1, i).every(s => s.startsWith('$')) ? segs.slice(branch + 1, i) : null;
             const chain = declared?.length ? declared : facts.chains.get(segs[i - 1]) || ['$class', segs[i - 1]];
-            if (!chain.includes('$structure') && !chain.includes('$module'))
-                add(result, 6, dir, chain.join('/'));
+            const sub = segs[i + 1] || '';
+            // 2. memory.md и prompt/ допустимы только у $structure
+            if ((sub === 'memory.md' || sub === 'prompt') && !chain.includes('$structure')) {
+                const dir = segs.slice(0, i + 2).join('/');
+                if (!seen.has(dir)) {
+                    seen.add(dir);
+                    add(result, 6, dir, sub + ' вне $structure: ' + chain.join('/'));
+                }
+            }
+            // 3. устаревший system.md не допускается
+            if (sub === 'system.md') {
+                const key = segs.slice(0, i + 2).join('/');
+                if (!seen.has(key)) {
+                    seen.add(key);
+                    add(result, 6, key, 'устаревший system.md (нужен AGENT.md)');
+                }
+            }
+            // 4. плоские skills/*.md (кроме readme.md) не допускаются — стандарт <id>/SKILL.md
+            if (sub === 'skills' && segs.length === i + 3 && /\.md$/i.test(segs[i + 2]) && !/^readme\.md$/i.test(segs[i + 2])) {
+                add(result, 6, f, 'плоский навык (нужен <id>/SKILL.md)');
+            }
         }
     }
     return result;

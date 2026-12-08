@@ -11,7 +11,7 @@ import { runLoop, pickAllowedEffort } from './loop.js';
 import { workTools, accountingTools, classTools, contextConeOf } from './tools/work.js';
 import { twinTools } from './twin-bus.js';
 import { calendarMailTools } from './tools/calendar-mail.js';
-import { webTools, serviceTools, mcpTools } from './tools/services.js';
+import { webTools, serviceTools, mcpTools, listScopeExperts } from './tools/services.js';
 import { metaTools, listing, MAX_DEPTH } from './tools/meta.js';
 import { connectTools } from './tools/connect.js';
 import { browseTools } from './tools/browse.js';
@@ -45,7 +45,7 @@ export function mcpErrorNote(ids) {
     const uniq = [...new Set((ids || []).map(x => String(x).split(':')[0].trim()).filter(Boolean))];
     return uniq.length ? '# Недоступные MCP-серверы\n' + uniq.map(id => '- ' + id + ': не отвечает (подробности — в журнале сервера)').join('\n') : '';
 }
-import { loadDocs, loadSystem, loadConfig, loadHooks, isPrivatePlace } from './resources.js';
+import { loadDocs, loadAgent, loadConfig, loadHooks, isPrivatePlace } from './resources.js';
 import { extractMentionedSkills, formatMentionedSkillsBlock, formatMentionedAgentsAndToolsBlock } from './extensions.js';
 import { auditHook } from './hooks.js';
 import { clip } from './util.js';
@@ -496,15 +496,18 @@ export const VOICE_NOTE = `# Голосовой режим
 export async function createEnv({ place, contextPath, session, host, tz, location, role, voice } = {}) {
     // ОС и сеть — руководителю WORK, работающему в роли BOSS (или без выбранной роли: REST, расписание)
     const system = async () => (!role || role === 'BOSS') && await systemAllowed(session);
-    const [config, hooks, allAgents, allSkills, baseSystem, caps, privatePlace] = await Promise.all([
+    const [config, hooks, allAgents, allSkills, agentDoc, caps, ownPrivate] = await Promise.all([
         loadConfig(place),
         loadHooks(place),
         loadDocs(place, 'agents'),
         loadDocs(place, 'skills'),
-        loadSystem(place),
+        loadAgent(place),
         Promise.all([system(), sandboxAvailable()]).then(([sys, box]) => ({ system: !!sys, sandbox: !!box })),
         isPrivatePlace(place),
     ]);
+    const privatePlace = ownPrivate || Boolean(session?.privateOverride);
+    const baseSystem = agentDoc.text;
+    const agentMeta = agentDoc.meta || {};
     // фронтматтер requires: system | sandbox (или список) — агент/навык виден, когда доступна
     // ХОТЯ БЫ ОДНА перечисленная арена (6.7: агент-разработчик — код сервера ИЛИ песочница);
     // ни одной — скрыт: нечего предлагать без арен
@@ -516,6 +519,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
     const skills = usable(allSkills);
     let extTools = null;
     let memo = null;
+    let expertsMemo = null;
     const mcpErrors = [];
     // сбои загрузки хуков не роняют агента: предупреждение и запись в журнал безопасности
     for (const e of hooks.errors) {
@@ -523,7 +527,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
         auditHook({ on: e.event || 'load', scope: e.scope, outcome: 'load_error', error: e.error }, { session, role });
     }
     const env = {
-        place, session, config, hooks, agents, skills, role,
+        place, session, config, hooks, agents, skills, role, agentMeta, agentHasOwn: agentDoc.hasOwn,
         /** Байты вложения (картинки для vision) с правами пользователя. */
         async loadImage(path) {
             const item = await WORK.get_item(path);
@@ -560,7 +564,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
         classifierModel: () => findActiveLocalModel({ ids: ['Qwen3-0.6B', 'Decider-NPU'], caps: ['classify', 'decide'] }),
         imageModel: () => findImageModel(config),
         async extTools() {
-            extTools ??= Promise.all([serviceTools(session), mcpTools({ onError: (s, e) => {
+            extTools ??= Promise.all([serviceTools(session, { place }), mcpTools({ place, onError: (s, e) => {
                 // F17: текст ошибки несёт stderr чужого процесса — в промпт только id,
                 // подробности — в журнал сервера
                 console.warn('[mcp] ' + s.id + ': ' + (e?.message || e));
@@ -602,16 +606,30 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             if (depth >= MAX_DEPTH)
                 all = all.filter(t => t.name !== 'task');
             if (session?.twinCall) {
-                const TWIN_SERVICE_DENY = new Set([
+                const TWIN_ACT_DENY = new Set([
                     'create_class', 'update_class', 'move_class', 'delete_class',
-                    'assign', 'escalate', 'delete',
+                    'assign', 'escalate',
                     'twin_rule_list', 'twin_rule_save', 'twin_schedule_save', 'twin_system_save', 'twin_security_save',
+                    'shell', 'restart_server', 'os_write', 'os_delete', 'git_push',
+                ]);
+                const TWIN_ASK_DENY = new Set([
+                    ...TWIN_ACT_DENY,
+                    'delete', 'register_operation', 'import_objects', 'write_table',
                     'mail_send', 'mail_draft', 'mail_refresh',
                     'write', 'append', 'edit', 'apply_patch',
-                    'git_commit', 'git_push', 'git_branch', 'git_checkout', 'lsp_rename', 'run_checks',
-                    'shell', 'restart_server', 'os_write', 'os_delete',
+                    'git_commit', 'git_branch', 'git_checkout', 'lsp_rename', 'run_checks',
                 ]);
-                all = all.filter(t => !t.system && !TWIN_SERVICE_DENY.has(t.name));
+                const deny = session.twinCall.mode === 'act' ? TWIN_ACT_DENY : TWIN_ASK_DENY;
+                all = all.filter(t => !t.system && !deny.has(t.name));
+            }
+            if (!def && agentMeta?.tools) {
+                const spec = agentMeta.tools;
+                if (spec === 'readonly')
+                    all = all.filter(t => (t.readonly && !t.system) || t.name === 'task' || t.name === 'ask_agent');
+                else if (spec !== '*' && spec !== 'all') {
+                    const names = Array.isArray(spec) ? spec : String(spec).split(/[\s,]+/).filter(Boolean);
+                    all = all.filter(t => names.some(n => toolMatches(n, t.name)) || t.name === 'skill');
+                }
             }
             if (!def)
                 return all;
@@ -706,6 +724,9 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                     const clipped = clip(rm, 3000);
                     parts.push('# Контракт места (readme)\n' + clipped + (rm.length > 3000 ? '\n(Сокращено для экономии контекста; полный readme.md при необходимости прочитай через read.)' : ''));
                 }
+                const passport = await classPassportBlock(place);
+                if (passport)
+                    parts.push(passport);
                 // память меняется редко, а system собирается на каждом ходе — кэш на минуту
                 if (!memo || Date.now() - memo.at > 60_000)
                     memo = { at: Date.now(), text: await memoryBlock(place, session).catch(() => '') };
@@ -716,6 +737,22 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                 parts.push('# Навыки (загружай через skill, если задача подходит)\n' + listing(skills));
             if (!def && agents.size)
                 parts.push('# Субагенты (поручай через task)\n' + listing(agents));
+            if (!def) {
+                if (!expertsMemo || Date.now() - expertsMemo.at > 60_000) {
+                    const list = await listScopeExperts(place, session).catch(() => []);
+                    const lines = list.map(e => {
+                        const st = e.status === 'red' ? ` [статус: ${e.reason || 'нет связи'}]` : '';
+                        const d = e.description ? ': ' + clip(e.description, 160) : '';
+                        return `- ${e.path} (${e.label})${d}${st}`;
+                    });
+                    expertsMemo = {
+                        at: Date.now(),
+                        text: lines.length ? '# Местные эксперты (обращайся через ask_agent)\n' + lines.join('\n') : '',
+                    };
+                }
+                if (expertsMemo.text)
+                    parts.push(expertsMemo.text);
+            }
             if (mcpErrors.length)
                 parts.push(mcpErrorNote(mcpErrors));
             return { stable: parts.filter(Boolean).join('\n\n'), volatile: tail.filter(Boolean).join('\n\n') };
@@ -759,6 +796,51 @@ async function safeReadme(place) {
     try {
         const rm = await place?.readme_merged?.();
         return String(rm?.text || '').trim();
+    }
+    catch {
+        return '';
+    }
+}
+
+/** Автоинъекция живой схемы класса данных ($data: поля, аналитики, проводки, подклассы). */
+async function classPassportBlock(place) {
+    if (!place)
+        return '';
+    try {
+        await place.init?.catch?.(() => {});
+        const d = (await place.import?.().catch(() => null)) || place.DATA || {};
+        if (!d.objects && !d.METADATA?.FIELDS && !d.POSTINGS && !d.OVERLAY)
+            return '';
+        const lines = ['# Паспорт класса данных'];
+        lines.push(`- Класс: ${place.path} «${d.label || place.id || ''}» [${place.type || '$class'}]`);
+        if (d.ancestor)
+            lines.push(`- Наследует (ancestor): ${d.ancestor}`);
+        if (Array.isArray(d.types) && d.types.length)
+            lines.push(`- Примеси (types): ${d.types.join(', ')}`);
+        const fields = Array.isArray(d.METADATA?.FIELDS) ? d.METADATA.FIELDS : [];
+        if (fields.length) {
+            lines.push('- Реквизиты (FIELDS):');
+            for (const f of fields.slice(0, 40)) {
+                if (!f?.id)
+                    continue;
+                const ref = f.target || f.catalog || (typeof f.type === 'string' && f.type.startsWith('/') ? f.type : '');
+                const kind = ref ? `${f.type || 'link'} → ${ref}` : (f.type || 'string');
+                lines.push(`  - ${f.id}${f.label ? ' («' + f.label + '»)' : ''}: ${kind}${f.required ? ' *' : ''}`);
+            }
+            if (fields.length > 40)
+                lines.push(`  - … ещё ${fields.length - 40} полей (полная схема — describe_class)`);
+        }
+        const postings = Array.isArray(d.POSTINGS) ? d.POSTINGS : [];
+        if (postings.length) {
+            lines.push('- Проводки (POSTINGS):');
+            for (const p of postings.slice(0, 10))
+                lines.push(`  - Дт ${p.debit?.account || p.debit || '?'} / Кт ${p.credit?.account || p.credit || '?'} (сумма: ${p.amount || p.sum || '?'})`);
+        }
+        const kids = (await Promise.resolve(place.items).catch(() => [])) || [];
+        const subClasses = kids.filter(k => k?.id && !/^[$.#]/.test(k.id)).map(k => `${k.id} (${k.DATA?.label || k.id})`);
+        if (subClasses.length)
+            lines.push(`- Дочерние классы: ${subClasses.slice(0, 20).join(', ')}`);
+        return lines.join('\n');
     }
     catch {
         return '';
@@ -887,7 +969,7 @@ export async function runOnce({ place, session, prompt, model, agent, mode = 'au
     const def = agent ? env.agents.get(agent) : undefined;
     if (agent && !def)
         throw new Error('нет субагента ' + agent);
-    const llm = await env.llmFor(model || def?.meta.model || await env.defaultModel()); // 9.1: с запасными моделями
+    const llm = await env.llmFor(model || def?.meta.model || env.agentMeta?.model || await env.defaultModel()); // 9.1: с запасными моделями
     const items = [{ id: 'u0', type: 'user', time: Date.now(), content: String(prompt || '') }];
     const lazyTools = !def;
     const initialToolGroups = lazyTools ? inferInitialGroups({ place, items }) : undefined;

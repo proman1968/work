@@ -5,8 +5,8 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { loadDocs, loadSystemLayers, loadConfig } from './resources.js';
-import { parseFrontmatter } from './util.js';
+import { loadDocs, loadAgentLayers, loadMcpConfig, loadConfig } from './resources.js';
+import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
 import { DEV_MODE } from '../../host/config.js';
@@ -813,13 +813,17 @@ function nodeMetaDir(storage) {
         || (storage?.real_dir ? path.join(storage.real_dir, storage.type || '$class') : '');
 }
 
-function ownSystemFiles(metaDir) {
+function ownAgentFiles(storage, metaDir) {
     if (!metaDir)
         return [];
-    return [
-        path.join(metaDir, '$folder', '$class', STRUCTURE_TYPE, 'ai', 'system.md'),
-        path.join(metaDir, 'ai', 'system.md'),
-    ];
+    const rootFile = path.join(metaDir, 'ai', 'AGENT.md');
+    if (storage?.DATA?.isStructure) {
+        return [
+            path.join(metaDir, '$folder', '$class', STRUCTURE_TYPE, 'ai', 'AGENT.md'),
+            rootFile,
+        ];
+    }
+    return [rootFile];
 }
 
 function resetNodeSystemCaches(storage) {
@@ -841,26 +845,28 @@ function resetNodeSystemCaches(storage) {
 }
 
 /**
- * Прочитать собственную инструкцию узла (`$folder/$class/$structure/ai/system.md`) и унаследованные слои сверху.
+ * Прочитать собственную инструкцию эксперта узла (`ai/AGENT.md`) и унаследованные слои сверху.
  */
 export async function getNodeAgentSystem(storage, params = {}) {
     await assertBoss(storage, params);
     const metaDir = nodeMetaDir(storage);
-    const ownFile = ownSystemFiles(metaDir).find(f => fs.existsSync(f)) || '';
+    const ownFile = ownAgentFiles(storage, metaDir).find(f => fs.existsSync(f)) || '';
     let ownText = '';
+    let ownMeta = {};
     let replace = false;
     if (ownFile) {
         try {
             const raw = await fsp.readFile(ownFile, 'utf8');
             const parsed = parseFrontmatter(raw);
             ownText = String(parsed.body || '').trim();
-            replace = parsed.meta?.replace === true || parsed.meta?.replace === 'true';
+            ownMeta = parsed.meta && typeof parsed.meta === 'object' ? parsed.meta : {};
+            replace = ownMeta.replace === true || ownMeta.replace === 'true';
         }
         catch { /* ignore */ }
     }
     const inherited = [];
     try {
-        const layers = await loadSystemLayers(storage);
+        const layers = await loadAgentLayers(storage);
         const ownPath = storage?.path || '/';
         for (const layer of layers) {
             if (layer.scope === ownPath)
@@ -868,16 +874,29 @@ export async function getNodeAgentSystem(storage, params = {}) {
             inherited.push({
                 scope: layer.scope === 'engine' ? 'Базовые правила системы WORK' : layer.scope,
                 text: layer.text,
+                meta: layer.meta || {},
                 replace: layer.replace,
             });
         }
     }
     catch { /* ignore */ }
-    return { text: ownText, replace, inherited };
+    return {
+        text: ownText,
+        replace,
+        meta: ownMeta,
+        name: ownMeta.name || '',
+        description: ownMeta.description || '',
+        model: ownMeta.model || '',
+        effort: ownMeta.effort || '',
+        maxTurns: ownMeta.maxTurns || '',
+        tools: Array.isArray(ownMeta.tools) ? ownMeta.tools.join(', ') : (ownMeta.tools || ''),
+        enabled: ownMeta.enabled !== false && ownMeta.enabled !== 'false',
+        inherited,
+    };
 }
 
 /**
- * Сохранить собственную инструкцию агента узла (в ветке `$folder/$class/$structure/ai/system.md`, чтобы действовала на узел и его подчинённые структуры).
+ * Сохранить собственную инструкцию эксперта узла (`ai/AGENT.md`).
  */
 export async function saveNodeAgentSystem(storage, params = {}) {
     await assertBoss(storage, params);
@@ -887,29 +906,150 @@ export async function saveNodeAgentSystem(storage, params = {}) {
     const metaDir = nodeMetaDir(storage);
     if (!metaDir)
         throw new Error('Не найдена метапапка узла');
-    const [branchFile, ownFile] = ownSystemFiles(metaDir);
-    if (!text && !replace) {
-        for (const fp of [branchFile, ownFile]) {
-            if (fs.existsSync(fp))
+    const files = ownAgentFiles(storage, metaDir);
+    const targetFile = files[0];
+    const extraFile = files[1];
+
+    const fm = {};
+    if (post.name && String(post.name).trim())
+        fm.name = String(post.name).trim();
+    if (post.description && String(post.description).trim())
+        fm.description = String(post.description).trim();
+    if (post.model && String(post.model).trim())
+        fm.model = String(post.model).trim();
+    if (post.effort && String(post.effort).trim())
+        fm.effort = String(post.effort).trim();
+    if (Number(post.maxTurns) > 0)
+        fm.maxTurns = Number(post.maxTurns);
+    if (post.tools != null && String(post.tools).trim()) {
+        const rawT = Array.isArray(post.tools) ? post.tools : String(post.tools).trim();
+        if (Array.isArray(rawT))
+            fm.tools = rawT;
+        else if (rawT === '*' || rawT === 'readonly' || rawT === 'all')
+            fm.tools = rawT;
+        else
+            fm.tools = rawT.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+    }
+    if (post.enabled === false)
+        fm.enabled = false;
+    if (replace)
+        fm.replace = true;
+
+    const hasMeta = Object.keys(fm).length > 0;
+    if (!text && !hasMeta) {
+        for (const fp of files) {
+            if (fp && fs.existsSync(fp))
                 await fsp.rm(fp, { force: true });
         }
     }
     else {
-        await fsp.mkdir(path.dirname(branchFile), { recursive: true });
-        const content = replace ? `---\nreplace: true\n---\n${text}\n` : `${text}\n`;
-        await fsp.writeFile(branchFile, content, 'utf8');
+        await fsp.mkdir(path.dirname(targetFile), { recursive: true });
+        const content = hasMeta ? stringifyFrontmatter(fm, text) : `${text}\n`;
+        await fsp.writeFile(targetFile, content, 'utf8');
+        if (extraFile && fs.existsSync(extraFile))
+            await fsp.rm(extraFile, { force: true });
+    }
+    resetNodeSystemCaches(storage);
+    try {
+        const { resetServiceRegistry } = await import('./tools/services.js');
+        resetServiceRegistry();
+    }
+    catch { /* ignore */ }
+    audit('agent_system_save', { point: storage.path, replace, length: text.length, params });
+    await recordBossSettingTask(storage, params, {
+        title: 'Обновлена инструкция эксперта узла',
+        summary: text
+            ? `Для узла ${storage.path || '/'} сохранена инструкция ai/AGENT.md (${replace ? 'с заменой общих правил' : 'в дополнение к общим правилам'}):\n${text.slice(0, 300)}`
+            : `Для узла ${storage.path || '/'} собственная инструкция ai/AGENT.md очищена (действуют унаследованные правила).`,
+    });
+    return { ok: true, text, replace, meta: fm };
+}
+
+/**
+ * Прочитать конфигурацию `ai/mcp.json` текущего узла и унаследованные слои.
+ */
+export async function getNodeMcpConfig(storage, params = {}) {
+    await assertBoss(storage, params);
+    const metaDir = nodeMetaDir(storage);
+    const ownFile = metaDir ? path.join(metaDir, 'ai', 'mcp.json') : '';
+    let ownText = '';
+    if (ownFile && fs.existsSync(ownFile)) {
+        try {
+            ownText = (await fsp.readFile(ownFile, 'utf8')).trim();
+        }
+        catch { /* ignore */ }
+    }
+    const merged = await loadMcpConfig(storage).catch(() => ({ mcpServers: {}, layers: [] }));
+    const ownPath = storage?.path || '/';
+    const inherited = (merged.layers || []).filter(l => l.scope !== ownPath).map(l => ({
+        scope: l.scope === 'engine' ? 'Базовые правила системы WORK' : l.scope,
+        data: l.data,
+    }));
+    return {
+        ownText,
+        mcpServers: merged.mcpServers || {},
+        inherited,
+    };
+}
+
+/**
+ * Сохранить собственный `ai/mcp.json` узла (или удалить при пустом вводе).
+ */
+export async function saveNodeMcpConfig(storage, params = {}) {
+    await assertBoss(storage, params);
+    const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
+    const rawText = String(post.text ?? post.json ?? '').trim();
+    const metaDir = nodeMetaDir(storage);
+    if (!metaDir)
+        throw new Error('Не найдена метапапка узла');
+    const ownFile = path.join(metaDir, 'ai', 'mcp.json');
+    if (!rawText) {
         if (fs.existsSync(ownFile))
             await fsp.rm(ownFile, { force: true });
     }
+    else {
+        let parsed;
+        try {
+            parsed = JSON.parse(rawText);
+        }
+        catch (e) {
+            throw new Error('Некорректный JSON в ai/mcp.json: ' + (e?.message || e));
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+            throw new Error('ai/mcp.json должен быть JSON-объектом { "mcpServers": { ... } }');
+        const normalized = parsed.mcpServers ? parsed : { mcpServers: parsed };
+        await fsp.mkdir(path.dirname(ownFile), { recursive: true });
+        await fsp.writeFile(ownFile, JSON.stringify(normalized, null, 4) + '\n', 'utf8');
+    }
     resetNodeSystemCaches(storage);
-    audit('agent_system_save', { point: storage.path, replace, length: text.length, params });
-    await recordBossSettingTask(storage, params, {
-        title: 'Обновлена инструкция агента узла',
-        summary: text
-            ? `Для подразделения ${storage.path || '/'} сохранена инструкция поведения агента (${replace ? 'с заменой общих правил' : 'в дополнение к общим правилам'}):\n${text.slice(0, 300)}`
-            : `Для подразделения ${storage.path || '/'} собственная инструкция агента очищена (действуют общие правила).`,
-    });
-    return { ok: true, text, replace };
+    try {
+        const { resetServiceRegistry } = await import('./tools/services.js');
+        resetServiceRegistry();
+    }
+    catch { /* ignore */ }
+    audit('agent_mcp_save', { point: storage.path, length: rawText.length, params });
+    return { ok: true };
+}
+
+/**
+ * Проверить `ai/mcp.json` узла и вернуть список инструментов MCP (`tools/list`).
+ */
+export async function inspectNodeMcp(storage, params = {}) {
+    await assertBoss(storage, params);
+    if (typeof storage?.mcp_inspect === 'function')
+        return storage.mcp_inspect(params);
+    const { listNodeMcpTools } = await import('./mcp-client.js');
+    const res = await listNodeMcpTools(storage, params);
+    if (res?.error)
+        return { id: storage?.id || 'mcp', ok: false, error: String(res.error), tools: [] };
+    const tools = Array.isArray(res?.tools) ? res.tools.map(t => ({
+        name: t.fullName || t.name,
+        serverId: t.serverId || storage?.id || 'mcp',
+        agentToolName: `mcp_${storage?.id || 'node'}_${t.name}`.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 64),
+        description: t.description || '',
+        required: Array.isArray(t.inputSchema?.required) ? t.inputSchema.required : [],
+    })) : [];
+    return { id: storage?.id || 'mcp', ok: true, tools };
 }
 
 const DATA_CLASS_TYPES = new Set(['$catalog', '$virtual', '$operation', '$register', '$account', '$struct']);

@@ -91,8 +91,8 @@ before(async () => {
     // ловушка границы слова: helloWorld — НЕ вхождение hello
     write(path.join(root, 'SRC/other.ts'), 'const helloWorld = 1;\nconst other = 2;\n');
     // 6.7: агент-разработчик — настоящий файл движка (копия, как $task в agent-core)
-    write(path.join(root, '$server/$folder/$class/ai/agents/developer.md'),
-        fs.readFileSync(path.join(ROOT, '$server', '$folder', '$class', 'ai', 'agents', 'developer.md'), 'utf-8'));
+    write(path.join(root, '$server/ai/agents/developer.md'),
+        fs.readFileSync(path.join(ROOT, '$server', 'ai', 'agents', 'developer.md'), 'utf-8'));
     process.chdir(root);
     globalThis.WORK = new $server();
     // 6.4: git-репозиторий в корне тестового дерева (арена work) — скрытая .git в обходы не попадает
@@ -741,7 +741,7 @@ describe('lsp: арена sandbox', () => {
 // ── 6.7 (final): агент-разработчик ─────────────────────────────────────────
 
 describe('developer: субагент-разработчик', () => {
-    const devFile = () => fs.readFileSync(path.join(ROOT, '$server', '$folder', '$class', 'ai', 'agents', 'developer.md'), 'utf-8');
+    const devFile = () => fs.readFileSync(path.join(ROOT, '$server', 'ai', 'agents', 'developer.md'), 'utf-8');
     const devDef = async () => (await import('../sources/modules/agent/util.js')).parseFrontmatter(devFile());
 
     it('фронтматтер: маски инструментов, requires — обе арены', async () => {

@@ -24,7 +24,7 @@ export default {
     get available() {
       return (async () => {
         const root = this.$item || (typeof WORK !== 'undefined' ? WORK : null);
-        if (!root || root.type !== '$server')
+        if (!root || (root.path || '/') !== '/')
           return [];
         if (typeof WORK !== 'undefined' && !WORK.uid && !WORK.DEV_MODE)
           return [];

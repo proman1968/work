@@ -64,14 +64,4 @@ export default {
             });
         },
     },
-
-    mcp: {
-        command: 'node',
-        args: ['sources/modules/mcp-1c/server.js'],
-        env: {
-            ONEC_URL: 'secret?:1c.json#url',
-            ONEC_LOGIN: 'secret?:1c.json#login',
-            ONEC_PASSWORD: 'secret?:1c.json#password',
-        },
-    },
 };

@@ -1,13 +1,14 @@
 /**
  * Данные агента из дерева (не код ядра):
- *   ai/system.md        — правила агента (слои дописываются; `replace: true` во фронтматтере — заменить)
+ *   ai/AGENT.md         — инструкция и метаданные эксперта (слои дописываются; `replace: true` во фронтматтере — заменить)
  *   ai/config.js        — { model, fallbackModels, subagentModel, compactModel, limits, imageModel, maxTurns, hooks };
  *                          hooks слоёв складываются (см. hooks.js), остальное — ближний перекрывает
  *                          (fallbackModels — 9.1: запасные модели при сбое основной до первого токена;
  *                          subagentModel/compactModel/limits — 9.2: дешёвая модель субагентов/сжатия и дневные лимиты;
  *                          private — 9.6: режим «данные не покидают сервер», ЛИПКИЙ — включение нельзя снять ниже)
  *   ai/agents/*.md      — субагенты (фронтматтер: name, description, tools, model, maxTurns, requires)
- *   ai/skills/*.md      — навыки (фронтматтер: name, description, requires; тело — инструкция)
+ *   ai/skills/<id>/SKILL.md — навыки (стандарт Agent Skills: фронтматтер name, description, requires; тело — инструкция)
+ *   ai/mcp.json         — конфигурация MCP-серверов ({ "mcpServers": { ... } })
  *
  * Слои: собираются штатным механизмом `~` (`~/ai/...`) от корня/типа к месту задачи.
  * Ближний слой перекрывает дальний по имени — место уточняет общее.
@@ -97,7 +98,7 @@ async function enabledPluginsOf(aiDir, scope) {
     return out;
 }
 
-/** Документы *.md и папочные <id>/SKILL.md каталога sub по слоям ~ (включая включённые плагины ai/plugins/<id>) → Map(name → { name, meta, body, path, scope }). */
+/** Документы каталога sub по слоям ~ (навыки — <id>/SKILL.md, субагенты/триггеры — *.md, включая ai/plugins/<id>) → Map(name → { name, meta, body, path, scope }). */
 export async function loadDocs(place, sub) {
     const out = new Map();
     const put = (name, entry) => {
@@ -118,10 +119,7 @@ export async function loadDocs(place, sub) {
             catch { continue; }
             for (const ent of entries.sort((a, b) => a.name.localeCompare(b.name))) {
                 if (ent.isDirectory()) {
-                    const skillFile = ['SKILL.md', 'skill.md', ent.name + '.md'].find(fn => {
-                        try { return !ent.name.startsWith('.') && path.join(subDir, ent.name, fn); } catch { return false; }
-                    });
-                    if (!skillFile)
+                    if (ent.name.startsWith('.'))
                         continue;
                     const text = await safe(() => fsp.readFile(path.join(subDir, ent.name, 'SKILL.md'), 'utf-8'), '')
                         || await safe(() => fsp.readFile(path.join(subDir, ent.name, 'skill.md'), 'utf-8'), '');
@@ -132,6 +130,8 @@ export async function loadDocs(place, sub) {
                     put(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + ent.name + '/SKILL.md', scope: p.scope, baseDir: path.join(subDir, ent.name) });
                     continue;
                 }
+                if (sub === 'skills')
+                    continue;
                 const f = ent.name;
                 if (!/\.md$/i.test(f) || /^readme\.md$/i.test(f))
                     continue;
@@ -141,8 +141,8 @@ export async function loadDocs(place, sub) {
                 put(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + f, scope: p.scope });
             }
         }
-        // Читаем также папочные навыки <id>/SKILL.md напрямую с диска слоя (для совместимости со стандартом OpenCode/Claude)
-        if (dir?.dir) {
+        // Читаем папочные навыки <id>/SKILL.md напрямую с диска слоя (стандарт Agent Skills)
+        if (sub === 'skills' && dir?.dir) {
             const diskSub = path.join(dir.dir, sub);
             const diskEntries = await safe(() => fsp.readdir(diskSub, { withFileTypes: true }), []);
             for (const ent of (diskEntries || []).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -158,6 +158,8 @@ export async function loadDocs(place, sub) {
                 put(name, { name, meta, body, path: workPath, scope, baseDir: path.join(diskSub, ent.name) });
             }
         }
+        if (sub === 'skills')
+            continue;
         const folder = await safe(() => dir.get_item(sub));
         if (!folder || Array.isArray(folder) || folder.inherit_source)
             continue;
@@ -177,12 +179,85 @@ export async function loadDocs(place, sub) {
     return out;
 }
 
-/** Слои system.md по ~ (от базового к месту задачи). */
-export async function loadSystemLayers(place) {
+/** Слои AGENT.md по ~ (от базового к месту задачи). */
+export async function loadAgentLayers(place) {
     const target = targetPlace(place);
     if (!target || typeof target.get_item !== 'function')
         return [];
-    const raw = await safe(() => target.get_item('~/ai/system.md'), null);
+    const raw = await safe(() => target.get_item('~/ai/AGENT.md'), null);
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
+    const seen = new Set();
+    const out = [];
+    const sysDir = globalThis.WORK?.meta_folder?.real_dir;
+    const sysTypifierDir = sysDir ? path.resolve(sysDir, '$folder') : '';
+    for (const item of list) {
+        const f = item?.real_source || item;
+        const key = f?.real_dir || f?.dir || f?.path;
+        if (!f || !key || seen.has(key))
+            continue;
+        seen.add(key);
+        const { meta, body } = parseFrontmatter(await safe(() => textOf(f), ''));
+        const text = String(body || '').trim();
+        if (!text && (!meta || !Object.keys(meta).length))
+            continue;
+        const filePath = String(f.path || '');
+        const diskPath = f.real_dir || f.dir || f.parent?.real_dir || f.parent?.dir || '';
+        const resolvedDisk = diskPath ? path.resolve(diskPath) : '';
+        const isTypifier = Boolean(sysTypifierDir && resolvedDisk && (resolvedDisk === sysTypifierDir || resolvedDisk.startsWith(sysTypifierDir + path.sep)));
+        out.push({
+            scope: scopeOfAiDir(f.parent),
+            path: filePath,
+            isTypifier,
+            meta: meta || {},
+            text,
+            body,
+            replace: meta?.replace === true || meta?.replace === 'true',
+        });
+    }
+    return out;
+}
+
+/**
+ * Собрать описание эксперта/агента узла из слоёв AGENT.md:
+ * - body/text дописываются друг за другом (`replace: true` сбрасывает накопленное);
+ * - meta (frontmatter) сливается (ближний слой сильнее);
+ * - hasOwn — true, если у узла или его ancestor вне системного типизатора есть свой AGENT.md.
+ */
+export async function loadAgent(place) {
+    const layers = await loadAgentLayers(place);
+    let text = '';
+    const meta = {};
+    let hasOwn = false;
+    for (const layer of layers) {
+        if (layer.body)
+            text = !text || layer.replace ? layer.body : text + '\n\n' + layer.body;
+        if (layer.meta && typeof layer.meta === 'object') {
+            for (const [k, v] of Object.entries(layer.meta)) {
+                if (k === 'replace')
+                    continue;
+                meta[k] = v;
+            }
+        }
+        if (!layer.isTypifier)
+            hasOwn = true;
+    }
+    if (meta.enabled === false || meta.enabled === 'false')
+        hasOwn = false;
+    return { text, meta, layers, hasOwn };
+}
+
+/** Быстрая проверка наличия собственного AGENT.md у модуля/класса (вне системного типизатора). */
+export async function hasOwnAgentDoc(place) {
+    const { hasOwn } = await loadAgent(place);
+    return hasOwn;
+}
+
+/** Слои ai/mcp.json по ~ (от базового к месту задачи). */
+export async function loadMcpLayers(place) {
+    const target = targetPlace(place);
+    if (!target || typeof target.get_item !== 'function')
+        return [];
+    const raw = await safe(() => target.get_item('~/ai/mcp.json'), null);
     const list = Array.isArray(raw) ? raw : (raw ? [raw] : []);
     const seen = new Set();
     const out = [];
@@ -192,28 +267,49 @@ export async function loadSystemLayers(place) {
         if (!f || !key || seen.has(key))
             continue;
         seen.add(key);
-        const { meta, body } = parseFrontmatter(await safe(() => textOf(f), ''));
-        if (!body)
+        const rawText = await safe(() => textOf(f), '');
+        if (!rawText.trim())
             continue;
-        out.push({
-            scope: scopeOfAiDir(f.parent),
-            text: String(body).trim(),
-            body,
-            replace: meta?.replace === true || meta?.replace === 'true',
-        });
+        let data = null;
+        try {
+            data = JSON.parse(rawText);
+        }
+        catch {
+            continue;
+        }
+        if (data && typeof data === 'object') {
+            out.push({
+                scope: scopeOfAiDir(f.parent),
+                path: String(f.path || ''),
+                data,
+            });
+        }
     }
     return out;
 }
 
 /**
- * system.md по слоям: базовые правила движка всегда первыми, правила места дописываются после.
- * Слой, которому нужно заменить всё накопленное, начинает файл фронтматтером `replace: true`.
+ * Конфигурация MCP-серверов узла из слоёв ai/mcp.json ({ mcpServers: { id: cfg } }).
+ * Ближний слой дополняет/перекрывает дальний; `disabled: true` или `enabled: false` отключает сервер.
  */
-export async function loadSystem(place) {
-    let text = '';
-    for (const { body, replace } of await loadSystemLayers(place))
-        text = !text || replace ? body : text + '\n\n' + body;
-    return text;
+export async function loadMcpConfig(place) {
+    const layers = await loadMcpLayers(place);
+    const mcpServers = {};
+    for (const { data } of layers) {
+        const bag = (data.mcpServers && typeof data.mcpServers === 'object' && !Array.isArray(data.mcpServers))
+            ? data.mcpServers
+            : ((!data.mcpServers && (data.command || data.url)) ? { default: data } : {});
+        for (const [id, srv] of Object.entries(bag)) {
+            if (!srv || typeof srv !== 'object')
+                continue;
+            if (srv.disabled === true || srv.enabled === false) {
+                delete mcpServers[id];
+                continue;
+            }
+            mcpServers[id] = { ...(mcpServers[id] || {}), ...srv };
+        }
+    }
+    return { mcpServers, layers };
 }
 
 /** Данные config.js каждого слоя по ~ (движок → место): [{ scope, dir, data }]. */

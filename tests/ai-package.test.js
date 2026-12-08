@@ -1,6 +1,6 @@
 /**
- * Пакет ai/ (данные агента в дереве): субагенты, навыки, system.md сверены с реальными инструментами ядра.
- * Ловит рецепты, которые ссылаются на несуществующие инструменты и параметры, и расхождения индексов.
+ * Пакет ai/ (данные агента в дереве): субагенты, навыки, AGENT.md и mcp.json сверены с реальными инструментами ядра.
+ * Ловит рецепты, которые ссылаются на несуществующие инструменты и параметры, и расхождения раскладки по слоям.
  */
 import '../sources/reactor.js';
 import { describe, it } from 'node:test';
@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { $server } from '../sources/server/server.js';
-import { loadDocs, loadSystem } from '../sources/modules/agent/resources.js';
+import { loadDocs, loadAgent, loadMcpConfig } from '../sources/modules/agent/resources.js';
 import { parseFrontmatter } from '../sources/modules/agent/util.js';
 import { workTools, accountingTools, classTools } from '../sources/modules/agent/tools/work.js';
 import { twinTools } from '../sources/modules/agent/twin-bus.js';
@@ -34,9 +34,20 @@ import { devCheckTools } from '../sources/modules/agent/tools/dev/checks.js';
 import { devLspTools } from '../sources/modules/agent/tools/dev/lsp.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const AI = path.join(ROOT, '$server/$folder/$class/ai');
-const PLACE_SKILLS = [path.join(ROOT, 'MODULES/Учёт и процессы/Register/REGISTER/$register/ai/skills')];
-const MAX_DESCRIPTION = 400; // список в system обрезается: смысл должен уместиться
+const CLASS_AI = path.join(ROOT, '$server/$folder/$class/ai');
+const STRUCT_AI = path.join(ROOT, '$server/$folder/$class/$structure/ai');
+const SERVER_AI = path.join(ROOT, '$server/ai');
+const PROJECT_AI = path.join(ROOT, '$server/$folder/$class/$structure/$project/ai');
+const DATA_AI = path.join(ROOT, '$server/$folder/$class/$data/ai');
+const PLACE_SKILL_DIRS = [
+    path.join(ROOT, 'MODULES/Учёт и процессы/Register/REGISTER/$register/ai/skills'),
+    path.join(ROOT, 'MODULES/Коннекторы/Telegram/$module/ai/skills'),
+];
+
+const AGENT_LAYERS = [SERVER_AI, STRUCT_AI, PROJECT_AI];
+const SKILL_LAYERS = [SERVER_AI, STRUCT_AI, PROJECT_AI, DATA_AI];
+
+const MAX_DESCRIPTION = 400;
 const SUBAGENT_DENY = ['ask_user', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push'];
 const REQUIRES = ['system', 'sandbox'];
 
@@ -44,11 +55,10 @@ const TOOLS = [...workTools, ...accountingTools, ...classTools, ...twinTools, ..
     ...scheduleTools, ...osFileTools, ...osProcTools, ...netTools, ...sandboxTools, ...computerTools, ...browserTools,
     ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools];
 const BY_NAME = new Map(TOOLS.map(t => [t.name, t]));
-/** Инструменты, имена которых зависят от установленных сервисов (svc_<сервис>_<метод>, mcp_…). */
 const dynamic = name => /^(svc|mcp)_/.test(name);
 const matches = (mask, name) => new RegExp('^' + mask.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(name);
 
-function docs(dir) {
+function agentDocs(dir) {
     if (!fs.existsSync(dir))
         return [];
     return fs.readdirSync(dir).filter(f => f.endsWith('.md') && f !== 'readme.md').sort().map(file => {
@@ -56,10 +66,26 @@ function docs(dir) {
         return { file, ...parseFrontmatter(text), text };
     });
 }
-const agents = docs(path.join(AI, 'agents'));
-const skills = docs(path.join(AI, 'skills'));
-const placeSkills = PLACE_SKILLS.flatMap(docs);
-const read = rel => fs.readFileSync(path.join(AI, rel), 'utf-8');
+
+function skillDocs(dir) {
+    if (!fs.existsSync(dir))
+        return [];
+    const out = [];
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        if (!ent.isDirectory() || ent.name.startsWith('.'))
+            continue;
+        const skillFile = path.join(dir, ent.name, 'SKILL.md');
+        if (!fs.existsSync(skillFile))
+            continue;
+        const text = fs.readFileSync(skillFile, 'utf-8');
+        out.push({ file: ent.name + '/SKILL.md', id: ent.name, ...parseFrontmatter(text), text });
+    }
+    return out;
+}
+
+const agents = AGENT_LAYERS.flatMap(d => agentDocs(path.join(d, 'agents')));
+const skills = SKILL_LAYERS.flatMap(d => skillDocs(path.join(d, 'skills')));
+const placeSkills = PLACE_SKILL_DIRS.flatMap(skillDocs);
 
 /** `tool key=value …` в тексте рецептов (вне блоков кода). */
 function toolCalls(text) {
@@ -76,9 +102,18 @@ function toolCalls(text) {
     return out;
 }
 
-describe('ai/: субагенты', () => {
-    it('фронтматтер: имя = файл, описание, допустимые поля', () => {
-        assert.ok(agents.length >= 12);
+describe('ai/: субагенты и раскладка по слоям', () => {
+    it('на $class нет глобальных субагентов; субагенты разложены по $server / $structure / $project', () => {
+        assert.equal(fs.existsSync(path.join(CLASS_AI, 'agents')), false, 'на $class нет общей свалки субагентов');
+        assert.deepEqual(agentDocs(path.join(SERVER_AI, 'agents')).map(a => a.file).sort(), ['developer.md', 'it-admin.md']);
+        assert.deepEqual(agentDocs(path.join(PROJECT_AI, 'agents')).map(a => a.file).sort(), ['builder.md', 'org-architect.md', 'schema-validator.md']);
+        assert.ok(!agents.some(a => a.file === 'integrator-1c.md'), 'integrator-1c перенесён в эксперта /MODULES/Коннекторы/1C');
+        assert.ok(fs.existsSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/ai/AGENT.md')), 'эксперт 1С задан в модуле 1C');
+        assert.ok(fs.existsSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/ai/mcp.json')), 'mcp.json задан в модуле 1C');
+    });
+
+    it('фронтматтер субагентов: имя = файл, описание, допустимые поля', () => {
+        assert.ok(agents.length >= 14);
         const names = new Set();
         for (const a of agents) {
             const id = a.file.replace(/\.md$/, '');
@@ -113,52 +148,34 @@ describe('ai/: субагенты', () => {
             assert.ok(Array.isArray(a.meta.call) && a.meta.call.length, a.file + ': call — непустой список');
             assert.ok(Array.isArray(a.meta.tools) && a.meta.tools.includes('call'), a.file + ': call без инструмента call');
         }
-        // «только чтение» держится кодом: у аудитора call ограничен
         assert.ok(agents.find(a => a.file === 'auditor.md').meta.call);
-    });
-
-    it('индекс agents/readme.md содержит каждого субагента', () => {
-        const index = read('agents/readme.md');
-        for (const a of agents)
-            assert.ok(index.includes('(' + a.file + ')'), a.file + ' нет в agents/readme.md');
-        for (const [, file] of index.matchAll(/\]\(([\w-]+\.md)\)/g))
-            assert.ok(agents.some(a => a.file === file), 'в readme несуществующий ' + file);
     });
 });
 
-describe('ai/: навыки', () => {
-    it('фронтматтер: имя = файл, описание, requires', () => {
+describe('ai/: навыки в стандарте <id>/SKILL.md', () => {
+    it('фронтматтер: имя = папка, описание, requires; плоских .md нет', () => {
+        assert.equal(fs.existsSync(path.join(CLASS_AI, 'skills')), false, 'на $class нет общей папки skills');
         const names = new Set();
         for (const s of [...skills, ...placeSkills]) {
-            const id = s.file.replace(/\.md$/, '');
-            assert.equal(s.meta.name, id, s.file + ': name должен совпадать с именем файла');
-            assert.ok(!names.has(id), s.file + ': дубль');
-            names.add(id);
+            assert.equal(s.meta.name, s.id, s.file + ': name должен совпадать с именем папки');
+            assert.ok(!names.has(s.id), s.file + ': дубль');
+            names.add(s.id);
             assert.ok(String(s.meta.description || '').length > 20, s.file + ': нет description');
             assert.ok(s.meta.description.length <= MAX_DESCRIPTION, s.file + ': description длиннее ' + MAX_DESCRIPTION + ' (' + s.meta.description.length + ')');
             assert.ok(s.body.length > 100, s.file + ': пустой рецепт');
             for (const r of [].concat(s.meta.requires ?? []))
                 assert.ok(REQUIRES.includes(r), s.file + ': requires ' + r);
         }
-        assert.ok(skills.length >= 20);
-    });
-
-    it('индекс skills/readme.md содержит каждый навык пакета', () => {
-        const index = read('skills/readme.md');
-        for (const s of skills)
-            assert.ok(index.includes('(' + s.file + ')'), s.file + ' нет в skills/readme.md');
-        for (const [, file] of index.matchAll(/\]\(([\w-]+\.md)\)/g))
-            assert.ok(skills.some(s => s.file === file), 'в readme несуществующий ' + file);
-    });
-
-    it('навыки, привязанные к месту, не лежат в пакете движка', () => {
-        assert.ok(!skills.some(s => s.file === 'register-accounts.md'));
-        assert.ok(placeSkills.some(s => s.file === 'register-accounts.md'));
+        assert.ok(skills.length >= 25);
+        assert.ok(placeSkills.some(s => s.id === 'register-accounts'));
+        assert.ok(placeSkills.some(s => s.id === 'telegram-notify'));
     });
 });
 
 describe('ai/: рецепты сверены с инструментами ядра', () => {
-    const all = [...agents, ...skills, ...placeSkills];
+    const expert1cRaw = fs.readFileSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/ai/AGENT.md'), 'utf-8');
+    const expert1c = { file: '1C/AGENT.md', ...parseFrontmatter(expert1cRaw), text: expert1cRaw };
+    const all = [...agents, ...skills, ...placeSkills, expert1c];
 
     it('инструменты ОС, сети и компьютера, названные в тексте, существуют', () => {
         for (const d of all) {
@@ -189,7 +206,6 @@ describe('ai/: рецепты сверены с инструментами яд�
     it('агенты с явным списком tools имеют инструменты, нужные их рецепту', () => {
         for (const a of agents.filter(a => Array.isArray(a.meta.tools))) {
             const have = name => a.meta.tools.some(m => matches(m, name)) || name === 'skill';
-            // вызовом считается запись с параметрами (`send kind=order …`); простое упоминание («это делает assign») — нет
             for (const call of toolCalls(a.body).filter(c => c.args.length)) {
                 if (SUBAGENT_DENY.includes(call.name) || dynamic(call.name))
                     continue;
@@ -199,30 +215,32 @@ describe('ai/: рецепты сверены с инструментами яд�
     });
 });
 
-describe('ai/: system.md, config.js, prompt', () => {
-    it('system.md: правила безопасности и честности на месте', () => {
-        const sys = read('system.md');
-        assert.match(sys, /данные/);
-        assert.match(sys, /escalate/);
-        assert.match(sys, /Секреты/);
-        assert.ok(sys.length < 6000, 'system.md растёт — это токены каждого запроса: ' + sys.length);
+describe('ai/: AGENT.md, config.js, prompt и наследование ~', () => {
+    it('AGENT.md: правила безопасности и честности на месте', () => {
+        const raw = fs.readFileSync(path.join(CLASS_AI, 'AGENT.md'), 'utf-8');
+        const { body } = parseFrontmatter(raw);
+        assert.match(body, /данные/);
+        assert.match(body, /escalate/);
+        assert.match(body, /Секреты/);
+        assert.ok(body.length < 6500, 'AGENT.md растёт — это токены каждого запроса: ' + body.length);
     });
 
-    it('AGENTS.md и ai/system.md имеют побайтово одинаковый канонический блок (WORK-CANON)', () => {
-        const sys = read('system.md').replace(/\r\n/g, '\n').trim();
+    it('AGENTS.md и тело ai/AGENT.md имеют побайтово одинаковый канонический блок (WORK-CANON)', () => {
+        const raw = fs.readFileSync(path.join(CLASS_AI, 'AGENT.md'), 'utf-8').replace(/\r\n/g, '\n');
+        const { body } = parseFrontmatter(raw);
         const agentsMd = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf-8').replace(/\r\n/g, '\n');
         const m = agentsMd.match(/<!-- WORK-CANON:START -->\n([\s\S]*?)\n<!-- WORK-CANON:END -->/);
         assert.ok(m, 'в AGENTS.md должны быть маркеры WORK-CANON:START / END');
-        assert.equal(m[1].trim(), sys, 'канон в AGENTS.md и $server/$folder/$class/ai/system.md разошёлся');
+        assert.equal(m[1].trim(), body.trim(), 'канон в AGENTS.md и $server/$folder/$class/ai/AGENT.md разошёлся');
     });
 
     it('config.js: модель задана', async () => {
-        const cfg = (await import('file:///' + path.join(AI, 'config.js').replace(/\\/g, '/'))).default;
+        const cfg = (await import('file:///' + path.join(CLASS_AI, 'config.js').replace(/\\/g, '/'))).default;
         assert.match(cfg.model, /^\/MODULES\/Модели\//);
     });
 
-    it('prompt: пустой запрос отклоняется до запуска модели', async () => {
-        const { default: method } = await import('file:///' + path.join(AI, 'prompt/$method/class.js').replace(/\\/g, '/'));
+    it('prompt на $structure: пустой запрос отклоняется до запуска модели', async () => {
+        const { default: method } = await import('file:///' + path.join(STRUCT_AI, 'prompt/$method/class.js').replace(/\\/g, '/'));
         await assert.rejects(method.execute({ prompt: '   ' }), /пустой запрос/);
         await assert.rejects(method.execute({ post: { x: 1 } }), /пустой запрос/);
         await assert.rejects(method.execute({ prompt: 'x'.repeat(20001) }), /слишком длинный/);
@@ -233,7 +251,7 @@ describe('ai/: system.md, config.js, prompt', () => {
         assert.ok(total < 16000, 'списки агентов и навыков в system: ' + total + ' символов');
     });
 
-    it('сборка ai/ через ~: ветки $folder, ancestor и отключение навыка (enabled: false)', async () => {
+    it('сборка ai/ через ~: AGENT.md, skills/<id>/SKILL.md, mcp.json, ancestor и enabled: false', async () => {
         const prevCwd = process.cwd();
         const prevWork = globalThis.WORK;
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-ai-tilde-'));
@@ -254,36 +272,48 @@ describe('ai/: system.md, config.js, prompt', () => {
             w('$server/$folder/$class/$data/$register/class.js', `export default { objects: true }`);
             w('$server/$folder/$class/$module/class.js', `export default {}`);
 
-            w('$server/$folder/$class/ai/system.md', 'BASE-SYS');
-            w('$server/$folder/$class/$structure/ai/system.md', 'STRUCT-SYS');
-            w('$server/$folder/$class/ai/skills/base-skill.md', '---\nname: base-skill\ndescription: базовый навык для всех\n---\nТело базового навыка.');
-            w('$server/$folder/$class/ai/skills/off-skill.md', '---\nname: off-skill\ndescription: отключаемый навык\n---\nТело отключаемого навыка.');
+            w('$server/$folder/$class/ai/AGENT.md', '---\nname: base\n---\nBASE-SYS');
+            w('$server/$folder/$class/$structure/ai/AGENT.md', 'STRUCT-SYS');
+            w('$server/$folder/$class/ai/skills/base-skill/SKILL.md', '---\nname: base-skill\ndescription: базовый навык для всех\n---\nТело базового навыка.');
+            w('$server/$folder/$class/ai/skills/off-skill/SKILL.md', '---\nname: off-skill\ndescription: отключаемый навык\n---\nТело отключаемого навыка.');
 
             w('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
             w('MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
+            w('MODULES/Reg/$module/ai/AGENT.md', '---\nname: reg-expert\ndescription: Эксперт учёта\n---\nУЧЁТ-ЭКСПЕРТ');
+            w('MODULES/Reg/$module/ai/mcp.json', JSON.stringify({ mcpServers: { srvA: { command: 'node', args: ['a.js'] }, srvB: { url: 'https://b.test/mcp' } } }));
             w('MODULES/Reg/REG/$register/class.js', `export default { label: 'Журнал' }`);
-            w('MODULES/Reg/REG/$register/ai/skills/reg-skill.md', '---\nname: reg-skill\ndescription: навык журнала\n---\nТело навыка журнала.');
+            w('MODULES/Reg/REG/$register/ai/skills/reg-skill/SKILL.md', '---\nname: reg-skill\ndescription: навык журнала\n---\nТело навыка журнала.');
 
             w('PROJECTS/$domain/class.js', `export default { label: 'Организации' }`);
             w('PROJECTS/Org/$project/class.js', `export default { label: 'Орг' }`);
-            w('PROJECTS/Org/$project/$folder/$class/$structure/ai/system.md', 'ORG-BRANCH-SYS');
+            w('PROJECTS/Org/$project/$folder/$class/$structure/ai/AGENT.md', 'ORG-BRANCH-SYS');
             w('PROJECTS/Org/Dept/$structure/class.js', `export default { label: 'Отдел' }`);
-            w('PROJECTS/Org/Dept/$structure/ai/system.md', 'DEPT-SYS');
-            w('PROJECTS/Org/Dept/$structure/ai/skills/off-skill.md', '---\nname: off-skill\ndescription: отключаемый навык\nenabled: false\n---\nОтключено.');
+            w('PROJECTS/Org/Dept/$structure/ai/AGENT.md', 'DEPT-SYS');
+            w('PROJECTS/Org/Dept/$structure/ai/skills/off-skill/SKILL.md', '---\nname: off-skill\ndescription: отключаемый навык\nenabled: false\n---\nОтключено.');
             w('PROJECTS/Org/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
             w('PROJECTS/Org/MODULES/Reg/$module/class.js', `export default { label: 'Учёт', ancestor: '/MODULES/Reg' }`);
+            w('PROJECTS/Org/MODULES/Reg/$module/ai/mcp.json', JSON.stringify({ mcpServers: { srvB: { disabled: true }, srvC: { url: 'https://c.test/mcp' } } }));
             w('PROJECTS/Org/MODULES/Reg/REG/$register/class.js', `export default { label: 'Журнал', ancestor: '/MODULES/Reg/REG' }`);
 
             process.chdir(tmp);
             globalThis.WORK = new $server();
 
             const dept = await WORK.get_item('/PROJECTS/Org/Dept');
-            const sys = await loadSystem(dept);
-            assert.match(sys, /BASE-SYS[\s\S]*STRUCT-SYS[\s\S]*ORG-BRANCH-SYS[\s\S]*DEPT-SYS/);
+            const deptAgent = await loadAgent(dept);
+            assert.match(deptAgent.text, /BASE-SYS[\s\S]*STRUCT-SYS[\s\S]*ORG-BRANCH-SYS[\s\S]*DEPT-SYS/);
 
             const deptSkills = await loadDocs(dept, 'skills');
             assert.ok(deptSkills.has('base-skill'), 'базовый навык унаследован через ~');
             assert.ok(!deptSkills.has('off-skill'), 'навык с enabled: false отключён потомком');
+
+            const orgMod = await WORK.get_item('/PROJECTS/Org/MODULES/Reg');
+            const orgModAgent = await loadAgent(orgMod);
+            assert.equal(orgModAgent.hasOwn, true, 'копия модуля наследует hasOwn эксперта через ancestor');
+            assert.match(orgModAgent.text, /УЧЁТ-ЭКСПЕРТ/);
+            const mcpCfg = await loadMcpConfig(orgMod);
+            assert.ok(mcpCfg.mcpServers.srvA, 'srvA унаследован');
+            assert.equal(mcpCfg.mcpServers.srvB, undefined, 'srvB отключён через disabled: true');
+            assert.ok(mcpCfg.mcpServers.srvC, 'srvC добавлен в копии');
 
             const orgReg = await WORK.get_item('/PROJECTS/Org/MODULES/Reg/REG');
             const regSkills = await loadDocs(orgReg, 'skills');

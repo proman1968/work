@@ -8,12 +8,4 @@ export default {
     description: 'Магазины, товары/офферы, остатки, цены, заказы и отчёты через Yandex Market Partner API',
     capabilities: ['marketplace', 'yandex-market', 'ecommerce'],
     enabled: true,
-    mcp: {
-        command: 'node',
-        args: ['sources/modules/mcp-marketplaces/yandex-market.js'],
-        env: {
-            YANDEX_MARKET_API_KEY: 'secret?:yandex_market_api_key',
-            YANDEX_MARKET_CAMPAIGN_ID: 'secret?:yandex_market_campaign_id',
-        },
-    },
 };

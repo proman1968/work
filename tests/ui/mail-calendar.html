@@ -183,7 +183,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
                         mockTab('staff', 'Пользователи', 'icons:supervisor-account', 20, '/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js'),
                         mockTab('modules', 'Классы и модули', 'odant:module', 30, '/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js'),
                         mockTab('messengers', 'Мессенджеры', 'communication:phonelink-ring', 60, '/$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js', 'infra'),
-                        mockTab('agent', 'Агент и правила', 'bootstrap:robot', 70, '/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js', 'infra'),
+                        mockTab('agent', 'Агент', 'bootstrap:robot', 70, '/$server/$folder/$class/$structure/handlers/pages/form/system/agent/rules/$handler/class.js', 'infra'),
                         mockTab('database', 'База данных', 'carbon:data-base', 80, '/$server/$folder/$class/$structure/handlers/pages/form/system/database/$handler/class.js', 'infra'),
                         mockTab('files', 'Файлы', 'fontawesome:r-folder-open', 90, '/$server/$folder/handlers/pages/form/folder/$handler/class.js'),
                     ]),
@@ -256,7 +256,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     };
     const nav = await waitFor(() => el.$('.sub-nav'), 'левое боковое меню Системы');
     const labels = [...nav.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент и правила'), 'разделы Системы у $project включают Классы и модули');
+    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент'), 'разделы Системы у $project включают Классы и модули');
     assert(!labels.includes('Поиск'), 'Поиск вынесен из Системы');
 
     // 3. Проверка вкладки Пользователи: кликабельная плашка BOSS без кнопки Назначить, 2 подгруппы (Пользователи / Классы), RWCD-движок и иерархический пикер
@@ -358,14 +358,14 @@ await test('Система: левое боковое меню .sys-sidebar бе
     assert(staffSrc.includes('WORK.showDropdown') && staffSrc.includes('window.prompt'), 'используются штатный showDropdown и нативный prompt');
     assert(staffSrc.includes('onBossDrop') && staffSrc.includes('onRoleDrop'), 'поддержан drag&drop людей, подразделений, серверов и классов');
 
-    // 4. Проверка вкладки Агент и правила: инструкция, скрытая форма реакций и ODANT-маска времени
-    const agentTabBtn = [...nav.querySelectorAll('.sub-btn')].find(b => b.textContent.includes('Агент и правила'));
+    // 4. Проверка вкладки Агент → Правила и расписание (ODANT-маска времени и автоматические реакции)
+    const agentTabBtn = [...nav.querySelectorAll('.sub-btn')].find(b => b.textContent.trim() === 'Агент');
     agentTabBtn.dispatchEvent(new MouseEvent('tap', { bubbles: true, composed: true }));
     if (el.activeId !== 'agent') el.selectTab('agent');
-    const agentEl = await waitFor(() => el.$('system-tab-agent'), 'смонтирована вкладка Агент и правила');
-    assert(agentEl.maskPreview.ok && agentEl.maskPreview.text.includes('5-го числа'), 'расшифровка ODANT-маски YYYY-MM-05T10:15:00: ' + agentEl.maskPreview.text);
-    const agentSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/agent/$handler/class.js').then(r => r.text());
-    assert(!agentSrc.includes('Системная инструкция для агента этого подразделения'), 'дублирующий редактор system.md убран из Агент и правила');
+    const rulesEl = await waitFor(() => el.$('system-tab-agent'), 'смонтирована вкладка Правила и расписание');
+    assert(rulesEl.maskPreview.ok && rulesEl.maskPreview.text.includes('5-го числа'), 'расшифровка ODANT-маски YYYY-MM-05T10:15:00: ' + rulesEl.maskPreview.text);
+    const agentSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/agent/rules/$handler/class.js').then(r => r.text());
+    assert(!agentSrc.includes('Системная инструкция для агента этого подразделения'), 'дублирующий редактор system.md убран из Правила и расписание');
     assert(agentSrc.includes('Автоматические реакции'), 'блок переименован в Автоматические реакции');
     assert(agentSrc.includes('Повторять задачу'), 'можно выбрать готовую задачу в расписание');
     el.remove();
@@ -396,15 +396,15 @@ await test('Система: левое боковое меню .sys-sidebar бе
         const modItem = await WORK.get_item('/MODULES/Учёт и процессы/Register');
         const modSys = await modItem.fetch('handlers', { path: '//form/system' });
         const modIds = (modSys?.items || []).map(i => i.id);
-        assert(modIds.includes('modules') && !modIds.includes('files') && !modIds.includes('staff'), 'у $module в system есть Классы без Файлов и Пользователей: ' + modIds.join(', '));
+        assert(modIds.includes('modules') && modIds.includes('agent') && !modIds.includes('files') && !modIds.includes('staff'), 'у $module в system есть Классы и Агент без Файлов и Пользователей: ' + modIds.join(', '));
 
         const provTabs = await tabsOf('/MODULES/Модели/Local');
-        assert(provTabs.activeId === 'models' && provTabs.tabLabels.includes('Установка моделей') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODULES/Модели/Local открывается Установка моделей без Агента: ' + provTabs.tabLabels.join(', '));
+        assert(provTabs.activeId === 'models' && provTabs.tabLabels.includes('Установка моделей') && provTabs.tabLabels.includes('Агент') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODULES/Модели/Local открывается Установка моделей и Агент (без Агент и правила): ' + provTabs.tabLabels.join(', '));
 
         const srvItem = await WORK.get_item('/MODULES/Коннекторы/2GIS');
         const srvSys = await srvItem.fetch('handlers', { path: '//form/system' });
         const srvIds = (srvSys?.items || []).map(i => i.id);
-        assert(srvIds.includes('mcp') && !srvIds.includes('agent'), 'у модуля $mcp есть Сервисы и MCP без Агента: ' + srvIds.join(', '));
+        assert(srvIds.includes('agent'), 'у модуля $mcp есть единая вкладка Агент (с подвкладкой MCP): ' + srvIds.join(', '));
 
         const catItem = await WORK.get_item('/MODULES/Учёт и процессы/Register/CATALOGS/Склады');
         const catForm = await catItem.fetch('handlers', { path: '//form' });
@@ -412,14 +412,14 @@ await test('Система: левое боковое меню .sys-sidebar бе
         assert(!catFormIds.includes('folder'), 'у $catalog на верхнем уровне нет вкладки Файлы (она перенесена в Система → Файлы): ' + catFormIds.join(', '));
         const catSys = await catItem.fetch('handlers', { path: '//form/system' });
         const catSysIds = (catSys?.items || []).map(i => i.id);
-        assert(catSysIds.includes('folder'), 'у $catalog в Система есть вкладка Файлы (form/system/folder): ' + catSysIds.join(', '));
+        assert(catSysIds.includes('folder') && catSysIds.includes('agent'), 'у $catalog в Система есть вкладки Файлы и Агент: ' + catSysIds.join(', '));
     }
     finally {
         WORK.DEV_MODE = prevDevMode;
     }
 });
 
-await test('form/system: карточка модели — Модели ИИ, Свойства и Файлы, содержимое загружается', async () => {
+await test('form/system: карточка модели — Модели ИИ, Свойства, Файлы и Агент, содержимое загружается', async () => {
     const prevDevMode = WORK.DEV_MODE;
     WORK.DEV_MODE = true;
     try {
@@ -437,7 +437,7 @@ await test('form/system: карточка модели — Модели ИИ, С
             return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
         }, 'меню Системы у модели');
         const labels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-        assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && labels.includes('Файлы') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование, Свойства и Файлы (под Система): ' + labels.join(', '));
+        assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && labels.includes('Файлы') && labels.includes('Агент') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование, Свойства, Файлы и Агент: ' + labels.join(', '));
         const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована карточка модели');
         await waitFor(() => card.info, 'карточка модели получила данные узла');
         assert(card.info.id === 'YandexGPT 5 Lite', 'в карточке данные открытой модели');
@@ -449,7 +449,7 @@ await test('form/system: карточка модели — Модели ИИ, С
 });
 
 await test('Навыки и агенты (дерево ai/), Пользователи и Мессенджеры: work-folder-browser для ai/, кнопка Импорт навыка в шапке, ROLES только у $structure', async () => {
-    const skillsMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/skills/$handler/class.js')).default.component;
+    const skillsMod = (await import('/$server/$folder/$class/handlers/pages/form/system/agent/skills/$handler/class.js')).default.component;
     if (!customElements.get('test-structure-skills')) {
         const proto = Object.defineProperties({ is: 'test-structure-skills' }, Object.getOwnPropertyDescriptors(skillsMod));
         ODA(proto);
@@ -463,11 +463,11 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
         unlisten() {},
         async fetch(method) {
             if (method === 'ai_layers') {
-                return [{ path: '/$server/$folder/$class/ai', scope: 'engine', isOwn: true }];
+                return [{ path: '/$server/$folder/$class/$structure/ai', scope: '$structure', isOwn: true }];
             }
             if (method === 'skills_catalog') {
                 return {
-                    skills: [{ id: 'grill-me', description: 'Интервью', path: '/$server/$folder/$class/ai/skills/grill-me/SKILL.md' }],
+                    skills: [{ id: 'grill-me', description: 'Интервью', path: '/$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md' }],
                     hostSkills: [{ id: 'local-x', sourceLabel: 'OpenCode', description: 'Локальный', filePath: 'C:/tmp/SKILL.md', installedInWork: true }],
                 };
             }
@@ -485,13 +485,13 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
     await waitFor(() => [...(tree._mountedNodes || [])].some(n => n.$item?.id === 'skills')
         && [...(tree._mountedNodes || [])].some(n => n.$item?.id === 'agents'), 'в дереве ai/ видны папки skills и agents');
     const prevAiRoot = sk.aiRoot;
-    const sysNode = [...(tree._mountedNodes || [])].find(n => n.$item?.id === 'system.md');
+    const sysNode = [...(tree._mountedNodes || [])].find(n => n.$item?.id === 'AGENT.md');
     if (sysNode) {
         sysNode.$('.node')?.click();
-        await waitFor(() => browser.previewTarget?.id === 'system.md', 'выбранный файл system.md показан в предпросмотре');
+        await waitFor(() => browser.previewTarget?.id === 'AGENT.md', 'выбранный файл AGENT.md показан в предпросмотре');
         await sk.reload();
         assert(sk.aiRoot === prevAiRoot, 'reload с тем же составом слоёв не пересоздаёт aiRoot и не сбрасывает предпросмотр');
-        assert(browser.previewTarget?.id === 'system.md', 'предпросмотр system.md сохранился после reload');
+        assert(browser.previewTarget?.id === 'AGENT.md', 'предпросмотр AGENT.md сохранился после reload');
     }
     const hActs = sk.headerActions || [];
     assert(hActs.some(a => a.id === 'import-skill' && a.label.includes('Импорт навыка')), 'в headerActions есть кнопка Импорт навыка');

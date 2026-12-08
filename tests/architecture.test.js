@@ -11,6 +11,7 @@ import {
     ROOT, CANON, DIGEST, REGISTRY, INVARIANTS, BASIS,
     scanAll, scanCode, scanAiFolders, scanDocs, docPaths, treeFacts, listFiles, diff, total, loadRegistry,
 } from '../scripts/check-architecture.mjs';
+import { parseFrontmatter } from '../sources/modules/agent/util.js';
 
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf-8').replace(/\r\n/g, '\n');
 const canon = read(CANON);
@@ -61,7 +62,7 @@ describe('канон: реестр отклонений только сокра�
 });
 
 describe('канон: выжимка WORK-CANON', () => {
-    const digest = read(DIGEST).trim();
+    const digest = parseFrontmatter(read(DIGEST)).body.trim();
     const map = section('\n' + digest, 'Технологическая карта');
 
     it('AGENTS.md и ai/system.md содержат один и тот же блок', () => {
@@ -140,15 +141,22 @@ describe('канон: сканер находит то, что должен', ()
         assert.equal(total(r[5]), 3);
     });
 
-    it('6: ai/ у типа данных — отклонение, у структуры и модуля — нет', () => {
+    it('6: memory.md/prompt/chat вне $structure, system.md и плоские skills/*.md — отклонения', () => {
         const r = scanAiFolders([
-            'MODULES/Register/Товары/$catalog/ai/skills/a.md',
+            'MODULES/Register/Товары/$catalog/ai/memory.md',
+            'MODULES/Register/Товары/$catalog/ai/AGENT.md',
             '$server/$folder/$class/ai/system.md',
-            '$server/$folder/$class/$structure/ai/system.md',
+            '$server/$folder/$class/$structure/ai/AGENT.md',
+            '$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md',
+            '$server/$folder/$class/$structure/ai/skills/flat.md',
             'ORGANIZATIONS/Маслоторг/$base/ai/memory.md',
-            'MODULES/Register/$module/ai/skills/b.md',
+            'MODULES/Register/$module/ai/skills/b/SKILL.md',
         ], facts);
-        assert.deepEqual(Object.keys(r[6]).sort(), ['$server/$folder/$class/ai', 'MODULES/Register/Товары/$catalog/ai']);
+        assert.deepEqual(Object.keys(r[6]).sort(), [
+            '$server/$folder/$class/$structure/ai/skills/flat.md',
+            '$server/$folder/$class/ai/system.md',
+            'MODULES/Register/Товары/$catalog/ai/memory.md',
+        ]);
     });
 
     it('7: тип в кавычках в коде и в шаблоне формы; ветвления по виду/расширению/DOM в work-form', () => {

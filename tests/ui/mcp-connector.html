@@ -10,7 +10,7 @@
  * Здесь проверяем отрисовку, отсутствие ReferenceError и реакцию кнопок на клик.
  */
 await import('/sources/client.js');
-const connectorMod = await import('/$server/$folder/$class/$module/$mcp/handlers/pages/form/system/mcp/$handler/class.js');
+const connectorMod = await import('/$server/$folder/$class/handlers/pages/form/system/agent/mcp/$handler/class.js');
 const installerMod = await import('/MODULES/$domain/handlers/pages/form/system/mcp/$handler/class.js');
 ODA({ is: connectorMod.default.tag, ...connectorMod.default.component });
 ODA({ is: installerMod.default.tag, ...installerMod.default.component });
