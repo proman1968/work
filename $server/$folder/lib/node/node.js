@@ -214,7 +214,7 @@ export default {
             }
             .unread-badge{
                 @apply --no-flex;
-                min-width: 18px;
+                aspect-ratio: 1/2;
                 height: 18px;
                 padding: 0 5px;
                 border-radius: 999px;

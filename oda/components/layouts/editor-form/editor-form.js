@@ -360,6 +360,7 @@ ODA({is: 'oda-editor-form',
             overflow-x: hidden;
             overflow-y: auto;
             box-sizing: border-box;
+            @apply --light;
         }
         .form-title {
             font-size: 14px;
