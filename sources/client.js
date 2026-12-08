@@ -965,6 +965,7 @@ class WebSocketEvents {
             case 'chat.error':
             case 'chat.clear_stream':
             case 'task.delta':
+            case 'task.title':
             case 'task.state': {
                 if(!data.path)
                     return;
@@ -979,6 +980,10 @@ class WebSocketEvents {
                 }
                 if(item)
                     item.fire(data.type, data);
+                if (data.type === 'task.state' || data.type === 'task.title') {
+                    WORK.chatEvents ??= new EventTarget();
+                    WORK.chatEvents.dispatchEvent(new CustomEvent(data.type, { detail: data }));
+                }
             } break;
             case 'task.moved': {
                 WORK.chatEvents ??= new EventTarget();
@@ -1021,6 +1026,7 @@ class WebSocketEvents {
             case 'chat:delete':
             case 'chat:action':
             case 'chat:read':
+            case 'chat:task_pins':
             case 'support:update': {
                 WORK.chatEvents ??= new EventTarget();
                 if (data.type === 'chat:message' && data.message?.sender !== WORK.uid) {

@@ -222,6 +222,18 @@ export const classFeedMethods = {
         return CHAT.visibleContacts(this, params);
     },
 
+    /** Сводка задач чата для правой панели: активные (running/waiting/needs_review), общие закрепления и периодические (расписания). */
+    async chat_tasks_panel(params = {}) {
+        const { getChatTasksPanel } = await import('../../modules/agent/node-rules.js');
+        return getChatTasksPanel(this, params);
+    },
+
+    /** Закрепить или открепить задачу в чате узла (общее закрепление для участников). */
+    async chat_task_pin(params = {}, post) {
+        const { toggleChatTaskPin } = await import('../../modules/agent/node-rules.js');
+        return toggleChatTaskPin(this, mergeChatPost(params, post));
+    },
+
     /** Список проактивных правил и расписаний узла (только BOSS). */
     async agent_rules_list(params = {}) {
         const { listNodeRules } = await import('../../modules/agent/node-rules.js');

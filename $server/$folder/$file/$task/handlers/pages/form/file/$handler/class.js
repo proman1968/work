@@ -13,6 +13,7 @@ import './ui/voice-ui.js';
 import { VoiceController } from './ui/voice.js';
 import { collectDocs, computeStats, stableDocs, activityOf, taskFiles, computerUse, realPathOfSnapshot } from './ui/docs.js';
 import { pathOfWorkHref, workHref, playTaskCompletionClick } from './ui/util.js';
+import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 
 /**
  * Клик по WORK-ссылке в markdown (событие md-link от oda-markdown-viewer):
@@ -395,14 +396,14 @@ export default {
         count = this.items.length,
         optimistic = this.optimistic,
         status = this.status;
-      return !!d && !count && !optimistic && status === 'idle' && !!d.name && Date.now() - (+d.created || 0) < 20000;
+      return !!d && !count && !optimistic && (status === 'idle' || status === 'running') && !!(d.prompt || d.name) && Date.now() - (+d.created || 0) < 20000;
     },
     get feedItems() {
       const o = this.optimistic;
       if (this.starting) return [{
         id: 'starting',
         type: 'user',
-        content: this.data.name,
+        content: this.data.prompt || this.data.name,
         time: +this.data.created || Date.now()
       }];
       const queue = this.data?.queue || [];
@@ -421,15 +422,18 @@ export default {
     get headerTitle() {
       return this.title;
     },
-    mountToolbarSlots(form = this.$form || (this.parentElement?.localName === 'work-form' ? this.parentElement : null)) {
+    async mountToolbarSlots(form = this.$form || (this.parentElement?.localName === 'work-form' ? this.parentElement : null)) {
       if (!form) return;
       this.inForm = true;
+      await ODA.waitReg?.('microchat-header');
       if (!this._formHeader) {
         this._formHeader = ODA.createComponent('microchat-header', {
           shell: this,
           inline: true
         });
       }
+      this._formHeader.shell = this;
+      this._formHeader.inline = true;
       this._formHeader.setAttribute('slot', 'top-panel');
       this._formHeader.setAttribute('data-toolbar-widget', '1');
       this._formHeader._ownerView = this;
@@ -996,6 +1000,10 @@ export default {
       }
       if (!item) {
         this.toast('Файл или элемент не найден: ' + targetPath);
+        return;
+      }
+      if (isWorkFileItem(item)) {
+        await openModalForm(item);
         return;
       }
       const exec = window.top?.execute || window.execute;

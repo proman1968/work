@@ -9,10 +9,16 @@ import { loadDocs, loadAgentLayers, loadMcpConfig, loadConfig } from './resource
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
+import { getLiveRunsSnapshot } from './session.js';
+import { log } from './log.js';
 import { DEV_MODE } from '../../host/config.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
 import { indexDb, registerSchema } from '../../host/index-db.js';
+import { tx } from '../../data/db.js';
+import * as LOGS from '../../server/logs.js';
+import { dbForThreadStorage, twinThreadId } from '../../server/chat-threads.js';
+import { broadcastChatEvent } from '../../host/websocket.js';
 
 registerSchema(`
 CREATE TABLE IF NOT EXISTS agent_audit_state(
@@ -1671,4 +1677,276 @@ export async function saveNodeSecurity(storage, params = {}) {
         storage.DATA = await storage.import({ reset: true });
     await storage.init;
     return { ok: true, security: nextSec };
+}
+
+function normalizeTaskNodePath(storage) {
+    const p = LOGS.feedPathOf(storage);
+    return p || '/';
+}
+
+function taskBelongsToNode(taskPath, nodePath, contextPath = '') {
+    const tp = String(taskPath || '').trim().replace(/\/+$/, '');
+    const np = String(nodePath || '/').trim().replace(/\/+$/, '') || '/';
+    const cp = String(contextPath || '').trim().replace(/\/+$/, '');
+    if (cp)
+        return cp === np;
+    if (!tp)
+        return false;
+    if (np === '/')
+        return tp.startsWith('/task/') || (tp.startsWith('/') && !tp.slice(1).includes('/'));
+    return tp.startsWith(np + '/task/') || (tp.startsWith(np + '/') && !tp.slice(np.length + 1).includes('/'));
+}
+
+/**
+ * Сводка задач для правой боковой панели чата:
+ *   - active:    задачи со статусом running / waiting / needs_review
+ *   - pinned:    общие закреплённые задачи узла (таблица task_pins)
+ *   - schedules: периодические задачи (agent_schedules) для данного nodePath
+ */
+export async function getChatTasksPanel(storage, params = {}) {
+    await storage.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
+    const nodePath = normalizeTaskNodePath(storage);
+    const uid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+    const isUserNode = Boolean(storage?.DATA?.isUser || storage?.isUser);
+    const db = await dbForThreadStorage(storage, isUserNode ? 'dm' : 'twin');
+
+    const pinRows = db.prepare(`
+        SELECT task_path, pinned_by, title, created
+        FROM task_pins
+        WHERE node_path = ?
+        ORDER BY created DESC
+    `).all(nodePath);
+    const pinMap = new Map();
+    for (const r of pinRows) {
+        const tp = String(r.task_path || '').trim();
+        if (tp)
+            pinMap.set(tp, r);
+    }
+
+    const liveRuns = getLiveRunsSnapshot();
+    const candidatePaths = new Set(pinMap.keys());
+    for (const [p, info] of liveRuns.entries()) {
+        if (taskBelongsToNode(p, nodePath, info.contextPath))
+            candidatePaths.add(p);
+    }
+
+    // Недавние задачи из беседы этого узла (чтобы не терять waiting/needs_review после рестарта)
+    try {
+        const tidPrefix = isUserNode ? `dm:` : `twin:${nodePath}:`;
+        const rows = isUserNode
+            ? db.prepare(`SELECT DISTINCT task_path FROM chat_messages WHERE task_path != '' AND thread_id = ? ORDER BY id DESC LIMIT 40`).all(twinThreadId(nodePath, uid))
+            : db.prepare(`SELECT DISTINCT task_path FROM chat_messages WHERE task_path != '' AND thread_id LIKE ? ORDER BY id DESC LIMIT 40`).all(tidPrefix + '%');
+        for (const r of rows) {
+            const tp = String(r.task_path || '').trim();
+            if (tp)
+                candidatePaths.add(tp);
+        }
+    }
+    catch (err) {
+        log.debug('getChatTasksPanel.chat_messages:', err?.message || err);
+    }
+
+    // Задачи напрямую в контейнере (например, /PROJECTS/Demo/task/...)
+    try {
+        const directItems = await Promise.resolve(storage.items).catch(() => []) || [];
+        for (const f of directItems) {
+            if (f instanceof FS.$file && String(f.id || '').endsWith('.task') && f.path)
+                candidatePaths.add(f.short || f.path);
+        }
+    }
+    catch (err) {
+        log.debug('getChatTasksPanel.items:', err?.message || err);
+    }
+
+    const taskDetails = new Map();
+    const stalePins = [];
+    for (const tp of candidatePaths) {
+        const live = liveRuns.get(tp);
+        if (live) {
+            taskDetails.set(tp, {
+                path: tp,
+                title: live.title || live.name || tp.split('/').pop()?.replace(/\.task$/i, '') || 'Задача',
+                status: live.status || 'idle',
+                updated: live.updated || Date.now(),
+            });
+            continue;
+        }
+        try {
+            let item = await globalThis.WORK?.get_item?.(tp).catch(() => null);
+            if (Array.isArray(item))
+                item = item.at(-1) || null;
+            if (!item) {
+                if (pinMap.has(tp))
+                    stalePins.push(tp);
+                continue;
+            }
+            const raw = await item.load?.({ encoding: 'utf-8', session: params.session }).catch(() => null);
+            if (!raw) {
+                if (pinMap.has(tp))
+                    stalePins.push(tp);
+                continue;
+            }
+            const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            const st = String(parsed?.status || 'idle');
+            const title = String(parsed?.title || parsed?.name || item.id?.replace(/\.task$/i, '') || 'Задача').trim();
+            taskDetails.set(tp, {
+                path: item.short || item.path || tp,
+                title,
+                status: st,
+                updated: Number(parsed?.updated || parsed?.created || item.mtime || 0),
+            });
+        }
+        catch (err) {
+            log.debug('getChatTasksPanel.loadTask:', tp, err?.message || err);
+        }
+    }
+
+    if (stalePins.length) {
+        try {
+            tx(db, () => {
+                const del = db.prepare('DELETE FROM task_pins WHERE node_path = ? AND task_path = ?');
+                for (const tp of stalePins) {
+                    del.run(nodePath, tp);
+                    pinMap.delete(tp);
+                }
+            });
+        }
+        catch (err) {
+            log.debug('getChatTasksPanel.prunePins:', err?.message || err);
+        }
+    }
+
+    const ACTIVE_SET = new Set(['running', 'waiting', 'needs_review']);
+    const active = [];
+    for (const info of taskDetails.values()) {
+        if (ACTIVE_SET.has(info.status)) {
+            active.push({ ...info, pinned: pinMap.has(info.path) });
+        }
+    }
+    active.sort((a, b) => (b.updated || 0) - (a.updated || 0));
+
+    const pinned = [];
+    for (const [tp, pin] of pinMap.entries()) {
+        const info = taskDetails.get(tp);
+        pinned.push({
+            path: tp,
+            title: info?.title || pin.title || tp.split('/').pop()?.replace(/\.task$/i, '') || 'Задача',
+            status: info?.status || 'idle',
+            updated: info?.updated || pin.created || 0,
+            pinnedBy: pin.pinned_by || '',
+            pinnedAt: Number(pin.created || 0),
+            pinned: true,
+        });
+    }
+
+    let schedules = [];
+    try {
+        const list = await listSchedules({ nodePath });
+        schedules = (Array.isArray(list) ? list : []).map(s => ({
+            id: s.id,
+            label: s.label || s.prompt?.slice(0, 60) || 'Расписание',
+            prompt: s.prompt || '',
+            rule: s.rule || {},
+            tz: s.tz || '',
+            next: Number(s.next || 0),
+            last: Number(s.last || 0),
+            last_error: s.last_error || '',
+            enabled: Boolean(s.enabled),
+            task: s.task || '',
+        }));
+    }
+    catch (err) {
+        log.debug('getChatTasksPanel.schedules:', err?.message || err);
+    }
+
+    return {
+        nodePath,
+        active,
+        pinned,
+        schedules,
+        pinnedPaths: [...pinMap.keys()],
+        counts: {
+            active: active.length,
+            pinned: pinned.length,
+            schedules: schedules.length,
+            total: active.length + pinned.length + schedules.length,
+        },
+    };
+}
+
+/**
+ * Закрепить или открепить задачу в чате узла (общее закрепление).
+ */
+export async function toggleChatTaskPin(storage, params = {}) {
+    await storage.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
+    const uid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+    const nodePath = normalizeTaskNodePath(storage);
+    let taskPath = String(params.taskPath || '').trim();
+    if (!taskPath)
+        throw new Error('chat_task_pin: требуется taskPath');
+    if (!taskPath.startsWith('/'))
+        taskPath = '/' + taskPath;
+    const pinned = params.pinned !== false && params.pinned !== 'false' && params.pinned !== 0;
+    const isUserNode = Boolean(storage?.DATA?.isUser || storage?.isUser);
+    const db = await dbForThreadStorage(storage, isUserNode ? 'dm' : 'twin');
+    const now = Date.now();
+    let title = String(params.title || '').trim();
+
+    if (pinned) {
+        if (!title) {
+            const live = getLiveRunsSnapshot().get(taskPath);
+            title = live?.title || '';
+        }
+        if (!title && globalThis.WORK?.get_item) {
+            try {
+                let item = await globalThis.WORK.get_item(taskPath).catch(() => null);
+                if (Array.isArray(item))
+                    item = item.at(-1) || null;
+                const raw = await item?.load?.({ encoding: 'utf-8', session: params.session }).catch(() => null);
+                const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                title = String(parsed?.title || parsed?.name || '').trim();
+            }
+            catch (err) {
+                log.debug('toggleChatTaskPin.title:', err?.message || err);
+            }
+        }
+        tx(db, () => {
+            db.prepare(`
+                INSERT INTO task_pins (node_path, task_path, pinned_by, title, created)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(node_path, task_path) DO UPDATE SET
+                    pinned_by = excluded.pinned_by,
+                    title = CASE WHEN excluded.title != '' THEN excluded.title ELSE task_pins.title END
+            `).run(nodePath, taskPath, uid, title, now);
+        });
+    }
+    else {
+        tx(db, () => {
+            db.prepare('DELETE FROM task_pins WHERE node_path = ? AND task_path = ?').run(nodePath, taskPath);
+        });
+    }
+
+    try {
+        const partRows = db.prepare(`
+            SELECT DISTINCT p.uid FROM chat_participants p
+            JOIN chat_threads t ON t.id = p.thread_id
+            WHERE t.node_path = ?
+        `).all(nodePath);
+        const uids = new Set(partRows.map(r => r.uid).filter(Boolean));
+        if (uid)
+            uids.add(uid);
+        broadcastChatEvent(uids, {
+            type: 'chat:task_pins',
+            nodePath,
+            taskPath,
+            pinned,
+            pinnedBy: uid,
+            title,
+        });
+    }
+    catch (err) {
+        log.debug('toggleChatTaskPin.broadcast:', err?.message || err);
+    }
+
+    return { ok: true, nodePath, taskPath, pinned, title };
 }

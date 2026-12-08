@@ -1,6 +1,7 @@
-import { linkifyWork, toolMeta, toolTarget, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { linkifyWork, pathOfWorkHref, toolMeta, toolTarget, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
+import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import '/$server/$folder/lib/dot/dot.js';
 import { dotStateOfTask } from '/$server/$folder/lib/dot/dot-math.js';
 
@@ -64,6 +65,7 @@ export default {
             .files { @apply --vertical; gap: 4px; flex-shrink: 0; }
             .files-head { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; }
             .files-list { @apply --vertical; gap: 6px; }
+            .files-list chat-item { cursor: pointer; }
         </style>
         <div class="bar" ~if="meta" :kind="meta.kind" :title="what">
             <work-dot no-flex :size="24" :state="dotState" :title="meta.label"></work-dot>
@@ -75,7 +77,7 @@ export default {
         <div class="acts" ~if="actions.length">
             <button class="act" ~for="actions" :main="$for.item.main" :title="$for.item.title" @tap.stop="act($for.item)">{{$for.item.label}}</button>
         </div>
-        <div class="body" ~if="answer"><oda-markdown-viewer vertical :value="answerMd"></oda-markdown-viewer></div>
+        <div class="body" ~if="answer"><oda-markdown-viewer vertical :value="answerMd" @md-link="_onMdLink($event)"></oda-markdown-viewer></div>
         <div class="files" ~if="files.length">
             <div class="files-head">Файлы · {{files.length}}</div>
             <div class="files-list">
@@ -181,6 +183,25 @@ export default {
         if (['stopped', 'interrupted', 'error', 'limit'].includes(s) && this.items.length)
             return [{ id: 'resume', label: 'Продолжить', main: true, title: 'Продолжить с того места, где остановились' }];
         return [];
+    },
+    async _onMdLink(e) {
+        const { href, ctrl } = e?.detail || {};
+        const path = !ctrl && pathOfWorkHref(href);
+        if (!path)
+            return;
+        e.preventDefault();
+        let item = await WORK.get_item(path).catch(() => null);
+        if (Array.isArray(item))
+            item = item.at(-1) || null;
+        if (!item)
+            return;
+        if (isWorkFileItem(item)) {
+            await openModalForm(item);
+            return;
+        }
+        const exec = window.top?.execute || window.execute;
+        if (typeof exec === 'function')
+            await exec(item);
     },
     async act(a) {
         const n = this.$item;

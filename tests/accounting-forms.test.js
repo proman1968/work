@@ -1433,7 +1433,27 @@ describe('архитектура представлений формы (VIEW п�
         // Проводник: корень сервера виден администратору (hideTops: 0), вкладки Организации и Модули убраны из левой панели,
         // внизу есть панель закладок открытых форм (bookmarksBar) с сохранением в localStorage и раскрытием дерева (revealPath)
         assert.equal(baseExplorer.hideTops, 0, 'корневой элемент сервера WORK виден администратору в дереве');
-        assert.deepEqual(structExplorer.list, ['/NODES'], 'вкладка /USERS перенесена в основное дерево под Проекты; слева только /NODES');
+        const prevWorkUid = globalThis.WORK.uid;
+        globalThis.WORK.uid = 'U_BOSS';
+        let availSections = [];
+        try {
+            availSections = await Object.getOwnPropertyDescriptor(structExplorer, 'available').get.call({
+                $item: {
+                    type: '$server',
+                    items: Promise.resolve([
+                        { id: 'PROJECTS', type: '$domain' },
+                        { id: 'USERS', type: '$user' },
+                        { id: 'NODES', type: '$node' },
+                        { id: 'MODULES', type: '$domain' },
+                        { id: 'SYSTEM', type: '$folder' },
+                    ]),
+                },
+            });
+        }
+        finally {
+            globalThis.WORK.uid = prevWorkUid;
+        }
+        assert.deepEqual(availSections.map(s => s.id), ['PROJECTS', 'USERS', 'NODES', 'MODULES'], 'слева автоматически добавляются все доступные разделы-классы $server в порядке дерева без SYSTEM');
         assert.ok(baseExplorer.template.includes('id="bookmarksBar"'), 'внизу проводника есть панель закладок открытых форм (#bookmarksBar)');
         assert.equal(typeof baseExplorer._saveBookmarksState, 'function', 'закладки открытых форм сохраняются в localStorage');
         assert.equal(typeof baseExplorer._restoreBookmarksState, 'function', 'закладки открытых форм восстанавливаются при входе');

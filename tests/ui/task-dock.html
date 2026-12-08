@@ -138,17 +138,23 @@ await test('«Файлы»: клик переключает и вкладка Н
         await waitFor(() => files.$$('div.tile').length === 3, 'три плитки');
         assert(files.$$('div.tile chat-item').length === 3, 'плитки — карточки chat-item');
 
-        const opened = [];
         const prevExec = window.execute;
-        window.execute = async (item) => opened.push(item.path);
+        let execCalled = false;
+        window.execute = async () => { execCalled = true; };
         try {
             files.open(shell.files[1]);
-            await waitFor(() => opened.length === 1, 'файл открыт штатно через execute');
-            eq(opened[0], shell.files[1].real, 'открылась конечная версия файла');
+            const overlay = await waitFor(() => document.querySelector('.work-modal-form-overlay'), 'файл открыт в модальной форме work-form');
+            const wf = overlay.querySelector('work-form');
+            assert(wf && wf.modal, 'модальный work-form создан');
+            eq(wf.$item?.path, shell.files[1].real, 'открылась конечная версия файла');
+            eq(execCalled, false, 'файл из таска НЕ открывается через window.execute / суб-представление');
+            wf.fire('close-view');
+            await waitFor(() => !document.querySelector('.work-modal-form-overlay'), 'модалка закрылась по close-view');
             assert(!files.$('.back'), 'углубления с кнопкой «← Файлы» больше нет');
             eq(files.$$('div.tile').length, 3, 'список файлов остался открытым');
         }
         finally {
+            document.querySelectorAll('.work-modal-form-overlay').forEach(el => el.remove());
             window.execute = prevExec;
         }
 

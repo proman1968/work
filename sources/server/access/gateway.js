@@ -48,6 +48,7 @@ export const MEMBERS = Object.freeze({
     read_log_entry: L.READ, log_index: L.READ, chatSource: L.READ,
     chat_thread_open: L.CALL, chat_threads_list: L.READ, chat_messages_list: L.READ,
     chat_send: L.CALL, chat_mark_read: L.CALL, chat_action: L.WRITE, chat_edit: L.CALL, chat_delete: L.CALL, chat_unread_summary: L.AUTH, visible_contacts: L.AUTH, my_scope: L.AUTH,
+    chat_tasks_panel: L.READ, chat_task_pin: L.CALL,
     mail_accounts: L.READ, mail_list: L.READ, mail_read: L.READ,
     mail_draft_save: L.WRITE, mail_send: L.WRITE, mail_state: L.WRITE, mail_refresh: L.WRITE,
     calendar_list: L.READ, calendar_save: L.WRITE,

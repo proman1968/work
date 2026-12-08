@@ -608,7 +608,138 @@ await test('мессенджер: даты всегда открыты, точе
         document.body.appendChild(userBubble);
         await waitFor(() => userBubble.$('.bubble-text'), 'для сообщения человека используется plain .bubble-text');
         assert(!userBubble.$('oda-markdown-viewer'), 'сообщение человека не рендерится как Markdown');
+        // Проверка фикса зума: на :host пузыря не должно быть max-height: var(--chat-card-max)
+        userBubble.style.setProperty('--chat-card-max', '120px');
+        eq(getComputedStyle(userBubble).maxHeight, 'none', 'пузырь chat-item не обрезается по --chat-card-max и не выпадает на соседа');
         userBubble.remove();
+
+        // 1. Новая логика: клик по заголовку .task открывает её в модальном виде; compact-файл открывается в work-modal-form-overlay
+        const fileItem = WORK.__bind({
+            id: 'note.md', path: '/PROJECTS/Test/note.md', short: '/PROJECTS/Test/note.md',
+            ext: 'md', type: '$file', name: 'note.md',
+            DATA: { label: 'note.md', type: '$file' },
+            async load() { return '# Привет'; },
+            async get_item() { return null; },
+        });
+        const compactTile = document.createElement('chat-item');
+        compactTile.visible = true;
+        compactTile.compact = true;
+        compactTile.$file = fileItem;
+        document.body.appendChild(compactTile);
+        await waitFor(() => compactTile.$('.card'), 'compact карточка отрендерена');
+        const prevWinExec = window.execute;
+        let execWasCalled = false;
+        window.execute = () => { execWasCalled = true; };
+        compactTile.$('.card').click();
+        const modalOv = await waitFor(() => document.querySelector('.work-modal-form-overlay'), 'compact файл открылся в модальной форме');
+        assert(modalOv.querySelector('work-form')?.modal, 'у модальной формы выставлен modal=true');
+        eq(execWasCalled, false, 'compact файл не открылся через window.execute');
+        modalOv.querySelector('work-form').fire('close-view');
+        await waitFor(() => !document.querySelector('.work-modal-form-overlay'), 'модалка файла закрылась');
+        window.execute = prevWinExec;
+        compactTile.remove();
+
+        // 2. Живое обновление названия .task по событию task.title + клик по заголовку .task и шапка модальной формы
+        const taskNode = WORK.__bind({
+            id: '1791000000777.U1.task',
+            path: '/BASE/x/' + TODAY + '/1791000000777.U1.task',
+            short: '/BASE/x/' + TODAY + '/1791000000777.U1.task',
+            ext: 'task', type: '$file', name: 'Исходный длинный промпт пользователя',
+        });
+        taskNode.load = async () => JSON.stringify({ name: 'Исходный длинный промпт пользователя', items: [] });
+        taskNode.get_item = async (p) => {
+            if (String(p).includes('/handlers/pages/form')) {
+                return {
+                    id: 'file', path: '/$server/$folder/$file/$task/handlers/pages/form/file',
+                    async importView() {
+                        const m = await import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/class.js');
+                        if (!customElements.get('test-task-modal-view')) {
+                            const c = m.default.component;
+                            const proto = Object.defineProperties({ is: 'test-task-modal-view' }, Object.getOwnPropertyDescriptors(c));
+                            ODA(proto);
+                        }
+                        await ODA.waitReg('test-task-modal-view');
+                        return { is: 'test-task-modal-view' };
+                    },
+                };
+            }
+            return null;
+        };
+        taskNode.fetch = async (m) => {
+            if (m === 'handlers') return { items: [{ id: 'file', type: '$handler', DATA: { order: 1 }, importView: async () => (await taskNode.get_item('/handlers/pages/form')).importView() }] };
+            if (m === 'state') return { running: false, body: { name: 'Исходный длинный промпт пользователя', status: 'idle', created: Date.now() - 30000, items: [] } };
+            return null;
+        };
+        const taskCard = document.createElement('chat-item');
+        taskCard.visible = true;
+        taskCard.$file = taskNode;
+        taskCard.log = { path: taskNode.path, ext: 'task', time: Date.now() };
+        document.body.appendChild(taskCard);
+        await waitFor(() => String(taskCard.$('item-node')?.label || '').includes('Исходный') || String(taskCard.fileLabel || '').includes('Исходный'), 'показано начальное имя .task');
+        WORK.chatEvents.dispatchEvent(new CustomEvent('task.title', { detail: { path: taskNode.short, title: 'Краткая суть задачи' } }));
+        eq(taskCard._liveTaskTitle, 'Краткая суть задачи', 'task.title обновил _liveTaskTitle (key=' + taskCard.taskPathKey + ', hasHook=' + Boolean(taskCard._onChatEvents) + ')');
+        await waitFor(() => taskCard.$('item-node')?.label === 'Краткая суть задачи' || taskCard.fileLabel === 'Краткая суть задачи', 'заголовок .task обновился в реальном времени по task.title');
+        taskCard.$('.title').click();
+        await waitFor(() => taskCard.expanded, 'клик по заголовку .task раскрыл задачу в модальной форме');
+        const wfModal = await waitFor(() => taskCard.$('.body work-form'), 'work-form внутри chat-item');
+        eq(wfModal.modal, true, 'на work-form выставлено свойство modal=true из атрибута');
+        await waitFor(() => wfModal.view_control, 'view_control смонтирован');
+        await waitFor(() => wfModal.querySelector('microchat-header[slot="top-panel"]'), 'элементы управления microchat-header встроены в шапку модальной формы .task');
+        taskCard.remove();
+
+        // 3. Правая панель задач в чате: закрыта по умолчанию, бейдж с суммой, открытие и 3 секции
+        const chatWrap = document.createElement('oda-chat');
+        chatWrap.style.cssText = 'display:flex;width:1000px;height:600px;';
+        chatWrap.$item = {
+            id: 'PanelNode', path: '/PROJECTS/PanelNode', short: '/PROJECTS/PanelNode', type: '$project',
+            listen() {}, unlisten() {},
+            async fetch(m) {
+                if (m === 'chat_tasks_panel') {
+                    return {
+                        nodePath: '/PROJECTS/PanelNode',
+                        active: [{ path: '/PROJECTS/PanelNode/task/2026-12-08/1.U1.task', title: 'Активный аудит', status: 'running', pinned: false }],
+                        pinned: [{ path: '/PROJECTS/PanelNode/task/2026-12-08/2.U1.task', title: 'Важный отчёт', status: 'idle', pinned: true }],
+                        schedules: [{ id: 's1', label: 'Утренняя сводка', rule: { at: '09:00' }, next: Date.now() + 3600000, enabled: true }],
+                        pinnedPaths: ['/PROJECTS/PanelNode/task/2026-12-08/2.U1.task'],
+                        counts: { active: 1, pinned: 1, schedules: 1, total: 3 },
+                    };
+                }
+                return null;
+            },
+        };
+        document.body.appendChild(chatWrap);
+        await waitFor(() => chatWrap.tasksPanelCounts.total === 3, 'правая панель загрузила счётчик 3 задач');
+        eq(chatWrap.tasksPanelOpen, false, 'правая панель закрыта по умолчанию');
+        const toggleBtn = chatWrap.$('.tasks-toggle-btn');
+        assert(toggleBtn && toggleBtn.textContent.includes('3'), 'на кнопке виден бейдж 3');
+        toggleBtn.click();
+        await waitFor(() => chatWrap.$('.tasks-dock'), 'по клику открылась правая боковая панель');
+        assert(chatWrap.$('.tasks-dock').textContent.includes('Активный аудит') && chatWrap.$('.tasks-dock').textContent.includes('Важный отчёт') && chatWrap.$('.tasks-dock').textContent.includes('Утренняя сводка'), 'в панели отображаются активные, закреплённые и периодические задачи');
+        chatWrap.remove();
+
+        // 4. В ленте chat-day исходящий промпт человека (sender != $twin) НЕ подавляется при наличии taskPath — идут 2 топика: промпт -> .task
+        const dayCheck = document.createElement('chat-day');
+        dayCheck.day = TODAY;
+        const tLog = { time: 1791000001001, sender: 'U1', ext: 'task', path: '/BASE/x/' + TODAY + '/1791000001001.U1.task' };
+        const fakePdp = {
+            isLocalFeed: false,
+            threadMessagesForDay: () => [
+                { id: 401, sender: 'U1', kind: 'twin', content: 'Проверь остатки по складу', taskPath: tLog.path, attachments: [], created: 1791000001000 },
+                { id: 402, sender: '$twin', kind: 'twin', content: 'Дубль двойника', taskPath: tLog.path, attachments: [], created: 1791000001002 },
+            ],
+        };
+        const merged = await customElements.get('chat-day').prototype._fetchLogFiles.call({
+            day: TODAY,
+            $pdp: fakePdp,
+            logsSource: Promise.resolve({ async fetch() { return [tLog]; } }),
+            _wrapLogRow: customElements.get('chat-day').prototype._wrapLogRow,
+            _wrapThreadMessage: customElements.get('chat-day').prototype._wrapThreadMessage,
+            _sortLogFiles: customElements.get('chat-day').prototype._sortLogFiles,
+            _dedupeLogFiles: customElements.get('chat-day').prototype._dedupeLogFiles,
+            _logItemTime: customElements.get('chat-day').prototype._logItemTime,
+        });
+        eq(merged.length, 2, 'в ленте ровно 2 топика: исходящий промпт человека и карточка .task (дубль $twin отфильтрован)');
+        assert(merged.some(it => it?.id === 'chatmsg.401.msg'), 'исходящий промпт человека сохранён');
     }
     finally {
         WORK.DEV_MODE = prevDev;

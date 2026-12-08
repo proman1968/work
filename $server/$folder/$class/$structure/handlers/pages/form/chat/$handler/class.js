@@ -1,4 +1,5 @@
 import { taskKeyOf, taskDayOf, isCreatedTask, pathOfLog, isChatModel, getUserPreferredModel, setUserPreferredModel } from './chat-task.js';
+import { openModalForm } from '/$server/$folder/lib/modal-form.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SORT_TIMES = new WeakMap();
 const RIBBON_MEMO = new WeakMap();
@@ -354,7 +355,7 @@ ODA({
 });
 ODA({
   is: 'oda-chat',
-  imports: 'oda//button, oda//icon, ~/lib//pack, ~/lib//tree, ~/lib//user, ~/lib//prompt-bar',
+  imports: 'oda//button, oda//icon, oda//splitter, ~/lib//pack, ~/lib//tree, ~/lib//user, ~/lib//prompt-bar',
   template: /* html */`
         <style>
             :host{
@@ -519,7 +520,174 @@ ODA({
                 text-overflow: ellipsis;
                 white-space: nowrap;
             }
+            .chat-workspace {
+                position: relative;
+                z-index: 1;
+                flex: 1 1 auto;
+                min-width: 0;
+                min-height: 0;
+                overflow: hidden;
+            }
+            .chat-main {
+                position: relative;
+                min-width: 0;
+                min-height: 0;
+                overflow: hidden;
+            }
+            .tasks-toggle-btn {
+                position: absolute;
+                top: 10px;
+                right: 14px;
+                z-index: 9;
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 5px 11px;
+                border-radius: 999px;
+                border: 1px solid var(--border-color, #cbd5e1);
+                background: color-mix(in srgb, var(--content-background, #ffffff) 92%, transparent);
+                color: var(--content-color, #0f172a);
+                font: inherit;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+                box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+                backdrop-filter: blur(6px);
+                transition: background .15s ease, border-color .15s ease;
+            }
+            .tasks-toggle-btn:hover {
+                border-color: var(--accent-color, #4f46e5);
+            }
+            .tasks-toggle-btn[open] {
+                background: var(--accent-color, #4f46e5);
+                color: #ffffff;
+                border-color: var(--accent-color, #4f46e5);
+            }
+            .tasks-badge {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 18px;
+                height: 18px;
+                padding: 0 5px;
+                border-radius: 999px;
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 1;
+                background: color-mix(in srgb, var(--accent-color, #4f46e5) 16%, transparent);
+                color: var(--accent-color, #4f46e5);
+            }
+            .tasks-badge[has-active] {
+                background: #f59e0b;
+                color: #ffffff;
+            }
+            .tasks-toggle-btn[open] .tasks-badge {
+                background: rgba(255, 255, 255, 0.25);
+                color: #ffffff;
+            }
+            .tasks-dock {
+                background: var(--content-background, #ffffff);
+                color: var(--content-color, #0f172a);
+                border-left: 1px solid var(--subtle-border, #e2e8f0);
+                min-width: 240px;
+                max-width: 72vw;
+                min-height: 0;
+                overflow: hidden;
+                z-index: 12;
+            }
+            .tasks-dock-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                padding: 8px 12px;
+                border-bottom: 1px solid var(--subtle-border, #e2e8f0);
+                font-weight: 700;
+                font-size: 13px;
+                flex-shrink: 0;
+            }
+            .tasks-dock-body {
+                flex: 1 1 auto;
+                min-height: 0;
+                overflow-y: auto;
+                padding: 10px;
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+            }
+            .tasks-sec-head {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                font-size: 11px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: .04em;
+                opacity: .65;
+                padding: 0 4px 4px;
+            }
+            .tasks-list {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .task-row {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                padding: 7px 8px;
+                border-radius: 8px;
+                border: 1px solid var(--subtle-border, #e2e8f0);
+                background: var(--subtle-background, #f8fafc);
+                cursor: pointer;
+                min-width: 0;
+                transition: border-color .14s ease, background .14s ease;
+            }
+            .task-row:hover {
+                border-color: var(--accent-color, #4f46e5);
+                background: color-mix(in srgb, var(--accent-color, #4f46e5) 6%, var(--content-background, #ffffff));
+            }
+            .task-row-main {
+                flex: 1 1 auto;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+            }
+            .task-row-title {
+                font-size: 12.5px;
+                font-weight: 600;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .task-row-sub {
+                font-size: 11px;
+                opacity: .68;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .task-row-acts {
+                display: inline-flex;
+                align-items: center;
+                gap: 2px;
+                flex-shrink: 0;
+            }
+            .tasks-empty {
+                text-align: center;
+                padding: 32px 12px;
+                font-size: 12.5px;
+                opacity: .65;
+            }
             @media (max-width: 768px) {
+                .tasks-dock {
+                    position: absolute;
+                    inset: 0;
+                    width: 100% !important;
+                    max-width: 100%;
+                    z-index: 20;
+                }
                 .feed-top-bar {
                     padding: 4px 8px;
                 }
@@ -571,33 +739,100 @@ ODA({
             <button type="button" style="margin-left:auto;border:1px solid var(--subtle-border,#cbd5e1);background:var(--subtle-background,#f8fafc);color:inherit;border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
                 @tap="openNewSupportModal()">+ Новое обращение</button>
         </div>
-        <chat-ribbon id="ribbon" :$item
-            @chat-item-expanded="onCardExpanded($event)"
-            @chat-reply="onMessageReply($event)"
-            @chat-edit="onMessageEdit($event)"
-            @chat-delete="onMessageDelete($event)"
-            @chat-scroll-to-message="onScrollToMessage($event)"
-            @chat-retry-send="onRetrySend($event)"
-            @chat-dismiss-send="onDismissSend($event)"></chat-ribbon>
-        <div class="mover" vertical hidden>
-            <oda-button :hidden="$('#ribbon').scrollTop < 0" content shadow icon="icons:chevron-right:270" @tap="$('#ribbon').scrollTop = -($('#ribbon').scrollHeight)"></oda-button>
-            <oda-button :hidden="$('#ribbon').scrollTop > 0" content shadow icon="icons:chevron-right:90"  @tap="$('#ribbon').scrollTop = 0"></oda-button>
-        </div>
-        <div vertical shadow content :hidden="hasExpandedCard" class="chat-composer">
-            <div class="composer-banner" ~if="replyTarget || editingTarget" horizontal>
-                <oda-icon :icon="editingTarget ? 'icons:edit' : 'icons:reply'" :icon-size="16" class="banner-icon"></oda-icon>
-                <div class="banner-body" flex vertical>
-                    <div class="banner-title">{{editingTarget ? 'Редактирование сообщения' : ('Ответ для ' + (replyTarget.senderLabel || 'собеседника'))}}</div>
-                    <div class="banner-text">{{editingTarget ? editingTarget.content : replyTarget.previewText}}</div>
+        <div class="chat-workspace" horizontal flex>
+            <div class="chat-main" flex vertical>
+                <button type="button" class="tasks-toggle-btn" ~if="!hasExpandedCard" :open="tasksPanelOpen" :title="tasksToggleTitle" @tap="toggleTasksPanel($event)">
+                    <oda-icon icon="carbon:task" :icon-size="16"></oda-icon>
+                    <span>Задачи</span>
+                    <span class="tasks-badge" ~if="tasksPanelCounts.total > 0" :has-active="tasksPanelCounts.active > 0">{{tasksPanelCounts.total}}</span>
+                </button>
+                <chat-ribbon id="ribbon" :$item
+                    @chat-item-expanded="onCardExpanded($event)"
+                    @chat-reply="onMessageReply($event)"
+                    @chat-edit="onMessageEdit($event)"
+                    @chat-delete="onMessageDelete($event)"
+                    @chat-scroll-to-message="onScrollToMessage($event)"
+                    @chat-task-pin="onTaskPinChanged($event)"
+                    @chat-retry-send="onRetrySend($event)"
+                    @chat-dismiss-send="onDismissSend($event)"></chat-ribbon>
+                <div class="mover" vertical hidden>
+                    <oda-button :hidden="$('#ribbon').scrollTop < 0" content shadow icon="icons:chevron-right:270" @tap="$('#ribbon').scrollTop = -($('#ribbon').scrollHeight)"></oda-button>
+                    <oda-button :hidden="$('#ribbon').scrollTop > 0" content shadow icon="icons:chevron-right:90"  @tap="$('#ribbon').scrollTop = 0"></oda-button>
                 </div>
-                <oda-button icon="icons:close" :icon-size="16" @tap="cancelComposerMode" title="Отменить"></oda-button>
+                <div vertical shadow content :hidden="hasExpandedCard" class="chat-composer">
+                    <div class="composer-banner" ~if="replyTarget || editingTarget" horizontal>
+                        <oda-icon :icon="editingTarget ? 'icons:edit' : 'icons:reply'" :icon-size="16" class="banner-icon"></oda-icon>
+                        <div class="banner-body" flex vertical>
+                            <div class="banner-title">{{editingTarget ? 'Редактирование сообщения' : ('Ответ для ' + (replyTarget.senderLabel || 'собеседника'))}}</div>
+                            <div class="banner-text">{{editingTarget ? editingTarget.content : replyTarget.previewText}}</div>
+                        </div>
+                        <oda-button icon="icons:close" :icon-size="16" @tap="cancelComposerMode" title="Отменить"></oda-button>
+                    </div>
+                    <microchat-voice ~if="voiceOn"></microchat-voice>
+                    <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
+                        ::value ::files :ai="isAIMode" :placeholder :pending="awaitTask"
+                        ::model ::tts-mode :receivers="isForeignPrivate ? [] : receivers" :dept-users="isForeignPrivate ? [] : deptUsers" :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
+                        @receivers-changed="onReceiversChanged($event)" @create-operation="onCreateOperation($event)"
+                        @send="onBarSend" @stop="onBarStop" @clear="clear" @prompt-key="_onPromptKey"></work-prompt-bar>
+                </div>
             </div>
-            <microchat-voice ~if="voiceOn"></microchat-voice>
-            <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
-                ::value ::files :ai="isAIMode" :placeholder :pending="awaitTask"
-                ::model ::tts-mode :receivers="isForeignPrivate ? [] : receivers" :dept-users="isForeignPrivate ? [] : deptUsers" :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
-                @receivers-changed="onReceiversChanged($event)" @create-operation="onCreateOperation($event)"
-                @send="onBarSend" @stop="onBarStop" @clear="clear" @prompt-key="_onPromptKey"></work-prompt-bar>
+            <oda-splitter ~if="tasksPanelOpen && !isMobileView" left ::width="tasksPanelWidth"></oda-splitter>
+            <aside class="tasks-dock" ~if="tasksPanelOpen" vertical no-flex ~style="tasksDockStyle">
+                <div class="tasks-dock-head">
+                    <span>Задачи чата</span>
+                    <div horizontal style="align-items:center; gap:4px;">
+                        <oda-button icon="icons:refresh" :icon-size="16" title="Обновить список" @tap="_refreshTasksPanel()"></oda-button>
+                        <oda-button icon="icons:close" :icon-size="16" title="Закрыть панель" @tap="tasksPanelOpen = false"></oda-button>
+                    </div>
+                </div>
+                <div class="tasks-dock-body">
+                    <div class="tasks-empty" ~if="tasksPanelCounts.total === 0">Нет активных, закреплённых или периодических задач</div>
+                    <div ~if="tasksPanel.active.length">
+                        <div class="tasks-sec-head"><span>Активные</span><span>{{tasksPanel.active.length}}</span></div>
+                        <div class="tasks-list">
+                            <div class="task-row" ~for="tasksPanel.active" @tap="_openPanelTask($for.item)">
+                                <oda-icon :icon="_taskStatusIcon($for.item.status)" :icon-size="16" :style="{ color: _taskStatusColor($for.item.status), flexShrink: 0 }"></oda-icon>
+                                <div class="task-row-main">
+                                    <div class="task-row-title" :title="$for.item.title">{{$for.item.title}}</div>
+                                    <div class="task-row-sub">{{_taskStatusLabel($for.item.status)}}</div>
+                                </div>
+                                <div class="task-row-acts">
+                                    <oda-button icon="carbon:locate" :icon-size="14" title="Показать в ленте" @down.stop @tap.stop="_scrollToTaskInFeed($for.item)"></oda-button>
+                                    <oda-button :icon="$for.item.pinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="15" :title="$for.item.pinned ? 'Открепить' : 'Закрепить'" @down.stop @tap.stop="_togglePanelPin($for.item)"></oda-button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div ~if="tasksPanel.pinned.length">
+                        <div class="tasks-sec-head"><span>Закреплённые</span><span>{{tasksPanel.pinned.length}}</span></div>
+                        <div class="tasks-list">
+                            <div class="task-row" ~for="tasksPanel.pinned" @tap="_openPanelTask($for.item)">
+                                <oda-icon :icon="_taskStatusIcon($for.item.status)" :icon-size="16" :style="{ color: _taskStatusColor($for.item.status), flexShrink: 0 }"></oda-icon>
+                                <div class="task-row-main">
+                                    <div class="task-row-title" :title="$for.item.title">{{$for.item.title}}</div>
+                                    <div class="task-row-sub">{{_taskStatusLabel($for.item.status)}}</div>
+                                </div>
+                                <div class="task-row-acts">
+                                    <oda-button icon="carbon:locate" :icon-size="14" title="Показать в ленте" @down.stop @tap.stop="_scrollToTaskInFeed($for.item)"></oda-button>
+                                    <oda-button icon="carbon:pin-filled" :icon-size="15" title="Открепить задачу" style="color: var(--accent-color, #4f46e5);" @down.stop @tap.stop="_togglePanelPin($for.item, false)"></oda-button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div ~if="tasksPanel.schedules.length">
+                        <div class="tasks-sec-head"><span>Периодические</span><span>{{tasksPanel.schedules.length}}</span></div>
+                        <div class="tasks-list">
+                            <div class="task-row" ~for="tasksPanel.schedules" @tap="_openPanelSchedule($for.item)">
+                                <oda-icon icon="carbon:recently-viewed" :icon-size="16" :style="{ color: $for.item.last_error ? '#dc2626' : ($for.item.enabled ? '#059669' : '#94a3b8'), flexShrink: 0 }"></oda-icon>
+                                <div class="task-row-main">
+                                    <div class="task-row-title" :title="$for.item.label">{{$for.item.label}}</div>
+                                    <div class="task-row-sub">{{_fmtScheduleSub($for.item)}}</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </aside>
         </div>
     `,
   get background() {
@@ -608,6 +843,154 @@ ODA({
   },
   files: [],
   hasExpandedCard: false,
+  tasksPanelOpen: false,
+  tasksPanelWidth: {
+    $def: 310,
+    $save: true
+  },
+  _tasksPanelData: null,
+  get isMobileView() {
+    return Boolean(ODA.states?.mobileMode);
+  },
+  get tasksDockStyle() {
+    return this.isMobileView ? {} : { width: Math.max(240, Number(this.tasksPanelWidth) || 310) + 'px' };
+  },
+  get tasksPanel() {
+    const d = this._tasksPanelData || {};
+    return {
+      active: Array.isArray(d.active) ? d.active : [],
+      pinned: Array.isArray(d.pinned) ? d.pinned : [],
+      schedules: Array.isArray(d.schedules) ? d.schedules : [],
+    };
+  },
+  get tasksPanelCounts() {
+    const p = this.tasksPanel;
+    const active = p.active.length;
+    const pinned = p.pinned.length;
+    const schedules = p.schedules.length;
+    return { active, pinned, schedules, total: active + pinned + schedules };
+  },
+  get tasksToggleTitle() {
+    const c = this.tasksPanelCounts;
+    return `Задачи чата · Активных: ${c.active} · Закреплённых: ${c.pinned} · Периодических: ${c.schedules}`;
+  },
+  get pinnedTaskSet() {
+    return new Set(Array.isArray(this._tasksPanelData?.pinnedPaths) ? this._tasksPanelData.pinnedPaths : []);
+  },
+  toggleTasksPanel(e) {
+    e?.stopPropagation?.();
+    this.tasksPanelOpen = !this.tasksPanelOpen;
+    if (this.tasksPanelOpen)
+      this._refreshTasksPanel();
+  },
+  async _refreshTasksPanel() {
+    const item = this.$item;
+    if (!item?.fetch) return;
+    try {
+      const res = await item.fetch('chat_tasks_panel', {});
+      if (res && typeof res === 'object') {
+        this._tasksPanelData = res;
+        this.invalidate?.('tasksPanel', 'tasksPanelCounts', 'tasksToggleTitle', 'pinnedTaskSet');
+      }
+    }
+    catch { /* панель задач опциональна */ }
+  },
+  onTaskPinChanged() {
+    this._refreshTasksPanel();
+  },
+  async _togglePanelPin(t, forcePinned) {
+    const item = this.$item;
+    if (!item?.fetch || !t?.path) return;
+    const nextPinned = forcePinned !== undefined ? Boolean(forcePinned) : !t.pinned;
+    try {
+      await item.fetch('chat_task_pin', {}, JSON.stringify({ taskPath: t.path, pinned: nextPinned, title: t.title || '' }));
+      await this._refreshTasksPanel();
+    }
+    catch (err) {
+      ODA.showMessage?.('Не удалось обновить закрепление: ' + (err?.message || err));
+    }
+  },
+  async _openPanelTask(t) {
+    if (!t?.path || typeof WORK?.get_item !== 'function') return;
+    const file = await WORK.get_item(t.path).catch(() => null);
+    const resolved = Array.isArray(file) ? file.at(-1) : file;
+    if (!resolved) {
+      ODA.showMessage?.('Задача не найдена: ' + t.path);
+      return;
+    }
+    await openModalForm(resolved);
+  },
+  _scrollToTaskInFeed(t) {
+    const tp = String(t?.path || '').trim();
+    const key = taskKeyOf(tp);
+    if (!key) return;
+    const ribbon = this.$('#ribbon');
+    if (!ribbon) return;
+    for (const dayEl of ribbon.$$('chat-day') || []) {
+      const card = [...(dayEl.$$('chat-item') || [])].find(ci => taskKeyOf(ci.taskPathKey || ci.$item?.path || ci.$item?.id) === key);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+    this._openPanelTask(t);
+  },
+  async _openPanelSchedule(s) {
+    if (s?.task && typeof WORK?.get_item === 'function') {
+      const file = await WORK.get_item(s.task).catch(() => null);
+      const resolved = Array.isArray(file) ? file.at(-1) : file;
+      if (resolved) {
+        await openModalForm(resolved);
+        return;
+      }
+    }
+    const exec = window.top?.execute || window.execute;
+    if (typeof exec === 'function' && this.$item)
+      await exec(this.$item, { view: 'system/agent/rules' });
+  },
+  _taskStatusIcon(status) {
+    if (status === 'running') return 'spinners:3-dots-scale';
+    if (status === 'waiting') return 'carbon:help';
+    if (status === 'needs_review' || status === 'error' || status === 'limit') return 'carbon:warning';
+    if (status === 'stopped' || status === 'interrupted') return 'carbon:pause';
+    return 'carbon:checkmark';
+  },
+  _taskStatusColor(status) {
+    if (status === 'running') return '#2563eb';
+    if (status === 'waiting') return '#d97706';
+    if (status === 'needs_review' || status === 'error' || status === 'limit') return '#dc2626';
+    return '#059669';
+  },
+  _taskStatusLabel(status) {
+    if (status === 'running') return 'Выполняется';
+    if (status === 'waiting') return 'Ждёт ответа';
+    if (status === 'needs_review') return 'Нужна проверка';
+    if (status === 'stopped' || status === 'interrupted') return 'Остановлена';
+    if (status === 'error') return 'Ошибка';
+    if (status === 'limit') return 'Лимит шагов';
+    return 'Готово';
+  },
+  _fmtScheduleSub(s) {
+    if (!s?.enabled) return 'На паузе';
+    if (s?.last_error) return 'Ошибка запуска';
+    const r = s?.rule || {};
+    let desc = '';
+    if (r.every) desc = `каждые ${r.every} мин`;
+    else if (r.at) desc = `в ${r.at}`;
+    else if (r.once) desc = 'разовая';
+    else desc = 'по расписанию';
+    if (s.next > 0) {
+      const d = new Date(s.next);
+      if (!isNaN(d)) {
+        const hh = String(d.getHours()).padStart(2, '0');
+        const mm = String(d.getMinutes()).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mo = String(d.getMonth() + 1).padStart(2, '0');
+        desc += ` · след. ${dd}.${mo} ${hh}:${mm}`;
+      }
+    }
+    return desc;
+  },
   onCardExpanded(e) {
     const detail = e?.detail || {};
     this._expandedCards ??= new Set();
@@ -874,6 +1257,7 @@ ODA({
     this._geo();
     this._bindChatSocket();
     this._bindTaskMoved();
+    this._refreshTasksPanel();
     if (!this._isWsConnected())
       this._startFallbackPoll();
   },
@@ -893,8 +1277,13 @@ ODA({
       globalThis.WORK.chatEvents.removeEventListener('chat:delete', this._onWsChatMsg);
       globalThis.WORK.chatEvents.removeEventListener('chat:action', this._onWsChatMsg);
       globalThis.WORK.chatEvents.removeEventListener('chat:read', this._onWsChatMsg);
+      globalThis.WORK.chatEvents.removeEventListener('chat:task_pins', this._onWsPanelSync);
+      globalThis.WORK.chatEvents.removeEventListener('task.state', this._onWsPanelSync);
+      globalThis.WORK.chatEvents.removeEventListener('task.title', this._onWsPanelSync);
+      globalThis.WORK.chatEvents.removeEventListener('node.deleted', this._onWsPanelSync);
       globalThis.WORK.chatEvents.removeEventListener('task.moved', this._onWsTaskMoved);
       this._onWsChatMsg = null;
+      this._onWsPanelSync = null;
       this._onWsTaskMoved = null;
     }
     if (this._onLocalTaskMoved) {
@@ -1038,8 +1427,21 @@ ODA({
       globalThis.WORK.wsEvents.addEventListener('ws:connect', this._onWsConnect);
       globalThis.WORK.wsEvents.addEventListener('ws:close', this._onWsClose);
     }
-    if (this._onWsChatMsg) return;
     globalThis.WORK.chatEvents ??= new EventTarget();
+    if (!this._onWsPanelSync) {
+      this._onWsPanelSync = (ev) => {
+        const d = ev?.detail || {};
+        const curPath = String(this.$item?.short || this.$item?.path || '/').replace(/\/+$/, '') || '/';
+        if (d.nodePath && String(d.nodePath).replace(/\/+$/, '') !== curPath)
+          return;
+        this.debounce?.('tasks-panel-sync', () => this._refreshTasksPanel(), 180);
+      };
+      globalThis.WORK.chatEvents.addEventListener('chat:task_pins', this._onWsPanelSync);
+      globalThis.WORK.chatEvents.addEventListener('task.state', this._onWsPanelSync);
+      globalThis.WORK.chatEvents.addEventListener('task.title', this._onWsPanelSync);
+      globalThis.WORK.chatEvents.addEventListener('node.deleted', this._onWsPanelSync);
+    }
+    if (this._onWsChatMsg) return;
     this._onWsChatMsg = ev => {
       const d = ev?.detail;
       const cur = this.$item;
@@ -1376,12 +1778,24 @@ ODA({
     this._sending = true;
     try {
       if (this.isAIMode) {
-        // экран «создаю задачу» — сразу, до любых запросов: человек видит, что процесс пошёл
+        const clientNonce = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const promptTime = Date.now();
         this.clear();
+        if (text || list.length) {
+          ribbon?.addOptimisticMessage?.({
+            clientNonce,
+            sender: WORK.uid,
+            content: text,
+            attachments: list.map(f => ({ path: '', name: f.name })),
+            created: promptTime,
+          });
+        }
         await this._createTask({
           text,
           files: list,
-          draft
+          draft,
+          clientNonce,
+          promptTime
         });
       } else {
         const reply = draft.reply;
@@ -1552,8 +1966,11 @@ ODA({
     text,
     files,
     draft,
-    voice = false
+    voice = false,
+    clientNonce = '',
+    promptTime = 0
   }) {
+    const ribbon = this.$('#ribbon');
     this.awaitTask = true;
     this._awaitingLogExpand = false;
     this._awaitTaskPath = '';
@@ -1589,9 +2006,7 @@ ODA({
       } : null;
       const body = {
         name,
-        ...(text ? {} : {
-          prompt: ''
-        }),
+        prompt: text || '',
         created: Date.now(),
         items: [],
         ...(location ? {
@@ -1626,6 +2041,7 @@ ODA({
         target: item,
         result: await fn(item)
       });
+      let uploadedAttachments = [];
       const {
         target: writeTarget,
         result: log
@@ -1647,6 +2063,7 @@ ODA({
             });
           }));
           if (preAttachments.length) {
+            uploadedAttachments = preAttachments;
             saveParams.includes = JSON.stringify(preAttachments.map(a => a.path));
             saveParams.attachments = JSON.stringify(preAttachments);
           }
@@ -1674,6 +2091,7 @@ ODA({
             name: file.name
           });
         }));
+        if (attachments.length) uploadedAttachments = attachments;
         if (attachments.length && createdTask) {
           const includePaths = attachments.map(a => a.path);
           await (writeTarget || item).fetch?.('append_log_includes', {
@@ -1689,17 +2107,26 @@ ODA({
       if (path) {
         const threadItem = this.$pdp?.$item || item;
         const isPeer = Boolean(threadItem?.isUser || threadItem?.DATA?.isUser);
-        threadItem?.fetch?.('chat_send', {}, JSON.stringify({
+        const savedPromptMsg = await threadItem?.fetch?.('chat_send', {}, JSON.stringify({
           kind: isPeer ? 'dm' : 'twin',
           ...(isPeer ? {
             peerId: threadItem.id
           } : {}),
           message: text,
-          taskPath: path
-        }))?.catch?.(() => {});
+          ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
+          taskPath: path,
+          ...(clientNonce ? { meta: { clientNonce } } : {})
+        }))?.catch?.(() => null);
+        if (clientNonce) {
+          if (savedPromptMsg?.id)
+            ribbon?.resolveOptimisticMessage?.(clientNonce, savedPromptMsg);
+          else
+            ribbon?.removeOptimisticByNonce?.(clientNonce);
+        }
         this._awaitTaskPath = String(path);
         this._awaitTaskKey = taskKeyOf(path);
-        await this._openCreated(path);
+        await this._openCreated(path, promptTime);
+        this._refreshTasksPanel();
         if (useVoice && canLookupTask) {
           const createdTask = await globalThis.WORK.get_item(path).catch(() => null);
           if (createdTask) this._bindChatVoiceTask(createdTask);
@@ -1710,6 +2137,7 @@ ODA({
       }
     } catch (err) {
       console.warn('[chat] создание задачи', err);
+      if (clientNonce) ribbon?.removeOptimisticByNonce?.(clientNonce);
       this.awaitTask = false;
       this._awaitingLogExpand = false;
       ODA.showMessage?.('Не удалось отправить: ' + (err?.message || err));
@@ -1723,7 +2151,7 @@ ODA({
    * Карточка созданной задачи — раскрыта сразу по пути из ответа сервера: .task-файл кладётся в ленту дня
    * (chat-day.adoptTask), события ленты не ждём. Не вышло — прежний путь: ждать запись ленты (_awaitNewTask).
    */
-  async _openCreated(path) {
+  async _openCreated(path, minTime = 0) {
     const ribbon = this.$('#ribbon');
     const day = taskDayOf(path) || new Date().toLocalDay();
     try {
@@ -1739,6 +2167,8 @@ ODA({
       if (!dayEl) throw new Error('нет дня в ленте: ' + day);
       const file = await WORK.get_item(path);
       if (!file || Array.isArray(file)) throw new Error('нет файла задачи: ' + path);
+      if (minTime > 0 && dayEl._logItemTime?.(file) <= minTime)
+        SORT_TIMES.set(file, minTime + 1);
       await dayEl.adoptTask(file);
       this.awaitTask = false;
       this._awaitingLogExpand = false;
@@ -1917,6 +2347,7 @@ ODA({
       if (this._prevRibbonItem && this._prevRibbonItem !== n) {
         this._prevRibbonItem = n;
         this.refreshFeed();
+        this.$pdp?._refreshTasksPanel?.();
       } else {
         this._prevRibbonItem = n;
       }
@@ -2667,16 +3098,19 @@ ODA({
                 border-radius: 16px;
                 padding: 2px 8px;
                 z-index: 2;
+                pointer-events: auto;
             }
             .date-line{
                 top: 4px;
                 position: sticky;
                 align-items: center;
-                width: -webkit-fill-available;
+                width: 100%;
                 z-index: 2;
+                pointer-events: none;
+                margin-bottom: 4px;
             }
         </style>
-        <div flex vertical class="date-line" center>
+        <div no-flex vertical class="date-line" center>
             <div class="label" raised dark horizontal>
                 <label flex style="padding: 0px 4px;">{{label}}</label>
             </div>
@@ -3180,7 +3614,7 @@ ODA({
       const msgs = this.$pdp.threadMessagesForDay(this.day);
       for (const m of msgs) {
         if (m.meta?.deleted) continue;
-        if (m.taskPath && taskKeys.has(taskKeyOf(m.taskPath))) continue;
+        if (m.taskPath && m.sender === '$twin' && taskKeys.has(taskKeyOf(m.taskPath))) continue;
         if (!String(m.content || '').trim() && !m.attachments?.length && m.kind !== 'approval') continue;
         if (m.sender !== '$twin' && m.kind === 'text' && rows.some(r => r?.sender === m.sender && String(r?.content || '').trim() === String(m.content || '').trim() && Math.abs((Number(r?.time) || 0) - (Number(m.created) || 0)) < 5000)) continue;
         const w = this._wrapThreadMessage(m);

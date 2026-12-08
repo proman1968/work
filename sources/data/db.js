@@ -301,6 +301,18 @@ export const MIGRATIONS = [
     CREATE INDEX IF NOT EXISTS support_tickets_owner  ON support_tickets(owner_uid, updated_at DESC);
     CREATE INDEX IF NOT EXISTS support_tickets_status ON support_tickets(status, updated_at DESC);
     `,
+    // 10 — общие закрепления задач (.task) в чате узла ($structure)
+    `
+    CREATE TABLE IF NOT EXISTS task_pins (
+        node_path TEXT NOT NULL,
+        task_path TEXT NOT NULL,
+        pinned_by TEXT NOT NULL DEFAULT '',
+        title     TEXT NOT NULL DEFAULT '',
+        created   INTEGER NOT NULL,
+        PRIMARY KEY (node_path, task_path)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS task_pins_node ON task_pins(node_path, created DESC);
+    `,
 ];
 
 /** Применить недостающие миграции. @returns {number} версия схемы после миграции */

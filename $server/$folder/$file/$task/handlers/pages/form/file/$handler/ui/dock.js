@@ -57,7 +57,7 @@ ODA({ is: 'microchat-header',
         <style>
             :host { @apply --horizontal; align-items: center; gap: 8px; min-width: 0; box-sizing: border-box; }
             :host(:not([inline])) { padding: 4px 8px; min-height: 44px; @apply --accent-invert; box-shadow: 0 2px 6px var(--shadow-color); }
-            :host([inline]) { padding: 0 4px; }
+            :host([inline]) { padding: 0 4px; flex: 0 0 auto !important; }
             :host(:not([inline])) .title { text-align: center; font-weight: 600; font-size: 14px; padding: 0 8px; }
             .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
             .owner-crumb { min-width: 0; max-width: 34vw; flex-shrink: 1; }

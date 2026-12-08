@@ -851,6 +851,9 @@ ODA({is: 'work-form',
                 max-width: 100%;
                 flex-shrink: 1;
             }
+            #formHeader ::slotted([slot="top-panel"]) {
+                flex: 0 0 auto !important;
+            }
             .form-header-title {
                 min-width: 0;
                 text-align: center;
@@ -938,15 +941,15 @@ ODA({is: 'work-form',
                 <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
-                <oda-button ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
+                <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
-                <oda-button ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" :icon-size success class="call-btn"
+                <oda-button icon-size="32" ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" :icon-size success class="call-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
                 <div ~if="showViewSelector" class="view-selector" no-flex horizontal
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
                     <div class="flow" no-flex horizontal style="flex-wrap: wrap; gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
 
-                        <div
+                        <div icon-size="32"
                             ~if="allowSave"
                             :disabled="saving"
                             :rainbow="saving"
@@ -955,7 +958,7 @@ ODA({is: 'work-form',
                             style="position: relative; align-items: center; padding: 4px; border-radius: 8px;"
                             horizontal
                         >
-                            <oda-icon
+                            <oda-icon 
                                 ~if="saveError"
                                 icon="icons:error"
                                 @mouseenter="this.$('#error_tooltip').showPopover()"
@@ -2216,7 +2219,11 @@ ODA({is: 'work-form',
     get _savePath() {
         return
     },
-    modal: false,
+    modal: {
+        $def: false,
+        $type: Boolean,
+        $attr: true,
+    },
     dialog: false,
     get isTop() {
         return window === top;

@@ -1,4 +1,5 @@
 import { linkifyWork, pathOfWorkHref } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 
 const CHAT_PREVIEW_EXTS = new Set([
     'task', 'call',
@@ -50,7 +51,6 @@ ODA({is: 'chat-item',
         <style>
             :host {
                 @apply --horizontal;
-                max-height: var(--chat-card-max, none);
                 min-height: 0;
                 flex-shrink: 0;
                 overflow: visible;
@@ -58,6 +58,7 @@ ODA({is: 'chat-item',
                 opacity: 0;
                 transition: opacity .16s ease;
                 box-sizing: border-box;
+                max-width: 100%;
             }
             :host([visible]){
                 opacity: 1;
@@ -79,6 +80,32 @@ ODA({is: 'chat-item',
             }
             :host([expanded]) .title{
                 @apply --accent-invert;
+            }
+            :host(:not([expanded]):not([compact])) .card {
+                max-height: var(--chat-card-max, none);
+            }
+            :host([compact]) .card {
+                cursor: pointer;
+            }
+            .title.task-title {
+                cursor: pointer;
+            }
+            .card-actions {
+                display: flex;
+                align-items: center;
+                gap: 2px;
+                flex-shrink: 0;
+            }
+            .pin-btn {
+                opacity: .62;
+                border-radius: 50%;
+            }
+            .pin-btn:hover {
+                opacity: 1;
+            }
+            .pin-btn[pinned] {
+                opacity: 1;
+                color: var(--accent-color, #4f46e5);
             }
 
             .card {
@@ -505,11 +532,14 @@ ODA({is: 'chat-item',
 
         <!-- Режим карточки (задачи .task, звонки, операции, missingTargetPath, compact, history, expanded) -->
         <div class="card" ~if="!isBubble" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
-            <div class="title" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;">
+            <div class="title" ~class="{ 'task-title': (isTask || (!isCall && !isOperationLog && Boolean($file))) && !compact && !expanded }" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;" @tap="_onTitleTap($event)">
                 <item-node auto-run :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
                     <span class="file-time" ~if="fileTime">{{fileTime}}</span>
                 </item-node>
-                <oda-button ~if="!compact && !isOperationLog && !missingTargetPath && (hasPreview || _expandedFile)" :icon-size :icon="expanderIcon" :error="expanded" @tap="expanded = !expanded"></oda-button>
+                <div class="card-actions" no-flex>
+                    <oda-button ~if="isTask && !compact && !expanded && !missingTargetPath" class="pin-btn" :pinned="isTaskPinned" :icon="isTaskPinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="16" :title="isTaskPinned ? 'Открепить задачу' : 'Закрепить задачу'" @down.stop @tap.stop="toggleTaskPin($event)"></oda-button>
+                    <oda-button ~if="!compact && !isOperationLog && !missingTargetPath && (hasPreview || _expandedFile)" :icon-size :icon="expanderIcon" :error="expanded" @down.stop @tap.stop="expanded = !expanded"></oda-button>
+                </div>
             </div>
             <div class="preview missing-file-box" ~if="!expanded && missingTargetPath" horizontal style="align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px;">
                 <div horizontal style="align-items: center; gap: 8px; min-width: 0; color: var(--error-color, #dc2626);">
@@ -688,8 +718,7 @@ ODA({is: 'chat-item',
             if (att?.url) window.open(att.url, '_blank');
             return;
         }
-        this._expandedFile = item;
-        this.expanded = true;
+        await openModalForm(item);
     },
     async downloadAttachment(att, e) {
         e?.stopPropagation?.();
@@ -1006,7 +1035,75 @@ ODA({is: 'chat-item',
             maxWidth: '78%',
         };
     },
+    _liveTaskTitle: '',
+    _taskPinnedOverride: null,
+    get taskPathKey() {
+        const raw = String(this.log?.path || this.$file?.short || this.$file?.path || this.$item?.short || this.$item?.path || '').trim();
+        if (!raw) return '';
+        const clean = raw.replace(/\/~\/handlers\/.*$/, '');
+        return clean.startsWith('/') ? clean : '/' + clean;
+    },
+    get isTaskPinned() {
+        if (this._taskPinnedOverride !== null)
+            return Boolean(this._taskPinnedOverride);
+        const key = this.taskPathKey;
+        if (!key) return false;
+        const set = this.$pdp?.pinnedTaskSet;
+        if (set && typeof set.has === 'function')
+            return set.has(key);
+        return false;
+    },
+    async toggleTaskPin(e) {
+        e?.stopPropagation?.();
+        const taskPath = this.taskPathKey;
+        if (!taskPath) return;
+        const nextPinned = !this.isTaskPinned;
+        const title = typeof this.fileLabel === 'string' ? this.fileLabel : (await Promise.resolve(this.fileLabel).catch(() => '')) || '';
+        this._taskPinnedOverride = nextPinned;
+        this.invalidate?.('isTaskPinned');
+        const owner = this._resolveFeedOwner?.();
+        try {
+            if (owner?.fetch) {
+                await owner.fetch('chat_task_pin', {}, JSON.stringify({ taskPath, pinned: nextPinned, title }));
+            }
+            this.dispatchEvent(new CustomEvent('chat-task-pin', {
+                bubbles: true,
+                composed: true,
+                detail: { taskPath, pinned: nextPinned, title },
+            }));
+        }
+        catch (err) {
+            this._taskPinnedOverride = null;
+            this.invalidate?.('isTaskPinned');
+            console.warn('[chat-item] chat_task_pin:', err);
+        }
+    },
+    async _onTitleTap(e) {
+        if (this.compact || this.expanded || this.missingTargetPath || this.isOperationLog)
+            return;
+        if (e?.target?.closest?.('oda-button, button'))
+            return;
+        if (this.isTask) {
+            e?.stopPropagation?.();
+            this.expanded = true;
+            return;
+        }
+        const file = await Promise.resolve(this.$file).catch(() => null);
+        if (file && isWorkFileItem(file)) {
+            e?.stopPropagation?.();
+            await openModalForm(file);
+        }
+    },
     async onCardTap(e) {
+        if (e?.target?.closest?.('oda-button, button, a, input, textarea'))
+            return;
+        if (this.compact && !this.missingTargetPath) {
+            e?.stopPropagation?.();
+            const file = await Promise.resolve(this.$file || this.$item).catch(() => null);
+            if (file)
+                await openModalForm(file);
+            return;
+        }
         if (!this.isOperationLog || !this.log)
             return;
         e?.stopPropagation?.();
@@ -1045,6 +1142,32 @@ ODA({is: 'chat-item',
         });
         this._watchLog();
         this._revealIfReady();
+        const wGlobal = globalThis.WORK;
+        if (!this._onChatEvents && wGlobal) {
+            wGlobal.chatEvents ??= new EventTarget();
+            this._onChatEvents = (ev) => {
+                const d = ev?.detail || {};
+                const myPath = this.taskPathKey;
+                if (!myPath) return;
+                if (ev.type === 'task.title' && d.title) {
+                    const p = String(d.path || '').trim();
+                    if (p && (p === myPath || myPath.endsWith('/' + p.split('/').pop()) && p.split('/').pop() === myPath.split('/').pop())) {
+                        this._liveTaskTitle = String(d.title);
+                        this.invalidate?.('fileLabel');
+                        this.render?.();
+                    }
+                }
+                else if (ev.type === 'chat:task_pins' && d.taskPath) {
+                    const tp = String(d.taskPath).trim();
+                    if (tp === myPath || tp.split('/').pop() === myPath.split('/').pop()) {
+                        this._taskPinnedOverride = Boolean(d.pinned);
+                        this.invalidate?.('isTaskPinned');
+                    }
+                }
+            };
+            wGlobal.chatEvents.addEventListener('task.title', this._onChatEvents);
+            wGlobal.chatEvents.addEventListener('chat:task_pins', this._onChatEvents);
+        }
     },
     history: {
         $attr: true,
@@ -1315,6 +1438,8 @@ ODA({is: 'chat-item',
     get fileLabel() {
         if (this._expandedFile?.path)
             return this._labelForItem(this._expandedFile.path, this._expandedFile);
+        if (this._liveTaskTitle && this.isTask)
+            return this._liveTaskTitle;
         if (this._includeFile?.path)
             return this._labelForItem(this._includeFile.path, this._includeFile);
         return Promise.resolve(this.itemBody).then(body => this._labelForLog(body));
@@ -1340,8 +1465,8 @@ ODA({is: 'chat-item',
         try {
             const raw = body.content;
             const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (data?.name)
-                return data.name;
+            if (data?.title || data?.name)
+                return data.title || data.name;
         } catch { /* content не JSON точки */ }
         return (await this._nameFromDataFile(await this.$file)) || body.ext || '';
     },
@@ -1354,8 +1479,8 @@ ODA({is: 'chat-item',
         try {
             const raw = await file.load();
             const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
-            if (data?.name)
-                return data.name;
+            if (data?.title || data?.name)
+                return data.title || data.name;
         } catch { /* не JSON */ }
         return file.ext || '';
     },
@@ -1505,6 +1630,8 @@ ODA({is: 'chat-item',
             }
             this._currentItemKey = nextKey;
             this.missingTargetPath = '';
+            this._liveTaskTitle = '';
+            this._taskPinnedOverride = null;
             this._attCache = null;
             this._attLoading = null;
             this._resolvedSenderObj = null;
@@ -1565,6 +1692,11 @@ ODA({is: 'chat-item',
         this._watched = null;
     },
     detached() {
+        if (this._onChatEvents && WORK?.chatEvents) {
+            WORK.chatEvents.removeEventListener('task.title', this._onChatEvents);
+            WORK.chatEvents.removeEventListener('chat:task_pins', this._onChatEvents);
+            this._onChatEvents = null;
+        }
         const w = this._watched;
         if (w?.on) {
             w.item.unlisten('changed', w.fn);
