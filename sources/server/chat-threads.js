@@ -430,6 +430,10 @@ export async function sendMessage(storage, params = {}) {
     }
 
     const now = Date.now();
+    const reqCreated = Number(params.created);
+    const createdAt = (taskPath && Number.isFinite(reqCreated) && reqCreated > 0 && reqCreated <= now + 5000)
+        ? Math.max(now - 60_000, Math.min(now, Math.trunc(reqCreated)))
+        : now;
     let insertedId = 0;
     tx(db, () => {
         const res = db.prepare(`
@@ -445,7 +449,7 @@ export async function sendMessage(storage, params = {}) {
             JSON.stringify(attachments),
             taskPath,
             JSON.stringify(meta),
-            now
+            createdAt
         );
         insertedId = Number(res.lastInsertRowid);
         db.prepare('UPDATE chat_threads SET updated = ? WHERE id = ?').run(now, threadId);

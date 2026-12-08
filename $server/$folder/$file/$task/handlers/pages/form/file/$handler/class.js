@@ -117,7 +117,10 @@ export default {
     voiceOn: {
       $def: false,
       set(v) {
-        this.async(() => (this.$('microchat-header') || this._formHeader)?.bindVoice?.(v ? this._voice : null));
+        this.async(() => {
+          (this.$('microchat-header') || this._formHeader)?.bindVoice?.(v ? this._voice : null);
+          this._syncFormHeader();
+        });
       }
     },
     inForm: false,
@@ -314,7 +317,7 @@ export default {
       // Где открыта форма: страница form (work-form) — шапка в её слоте top-panel; развёрнутый вне work-form — своя шапка
       if (WORK.DEV_MODE) window.__microchat = this; // отладка UI (scripts/ui-shot.mjs)
       const host = this.getRootNode?.()?.host;
-      const form = this.$form || (this.parentElement?.localName === 'work-form' ? this.parentElement : null);
+      const form = this.$form || this.closest?.('work-form') || (this.parentElement?.localName === 'work-form' ? this.parentElement : null);
       this.inForm = !!form;
       this.closable = host?.localName === 'chat-item';
       if (form) this.mountToolbarSlots(form);
@@ -422,10 +425,15 @@ export default {
     get headerTitle() {
       return this.title;
     },
-    async mountToolbarSlots(form = this.$form || (this.parentElement?.localName === 'work-form' ? this.parentElement : null)) {
+    async mountToolbarSlots(form = this.$form || this.closest?.('work-form') || (this.parentElement?.localName === 'work-form' ? this.parentElement : null)) {
       if (!form) return;
       this.inForm = true;
-      await ODA.waitReg?.('microchat-header');
+      if (!customElements.get('microchat-header')) {
+        this._mountingHeader ??= ODA.waitReg?.('microchat-header');
+        await this._mountingHeader;
+        this._mountingHeader = null;
+      }
+      if (!this.isConnected && form !== this.$form) return;
       if (!this._formHeader) {
         this._formHeader = ODA.createComponent('microchat-header', {
           shell: this,
@@ -437,8 +445,20 @@ export default {
       this._formHeader.setAttribute('slot', 'top-panel');
       this._formHeader.setAttribute('data-toolbar-widget', '1');
       this._formHeader._ownerView = this;
-      if (this._formHeader.parentElement !== form)
+      const anchor = form.querySelector?.('slot[name="top-panel"]');
+      if (anchor?.parentNode) {
+        if (this._formHeader.parentNode !== anchor.parentNode || this._formHeader.nextSibling !== anchor)
+          anchor.parentNode.insertBefore(this._formHeader, anchor);
+      } else if (this._formHeader.parentElement !== form) {
         form.appendChild(this._formHeader);
+      }
+      this._syncFormHeader();
+      form.render?.();
+    },
+    _syncFormHeader() {
+      if (!this._formHeader) return;
+      this._formHeader.invalidate?.('status', 'statusMeta', 'stats', 'pct', 'dash', 'dockOpen', 'dockTab', 'fresh', 'ringTitle', 'hasComputer', 'monitorLive', 'monitorTitle', 'fileCount', 'filesTitle', 'resultsCount', 'resultsTitle', 'voiceOn');
+      this._formHeader.render?.();
     },
     get title() {
       return this.data?.title || this.data?.name || this.$item?.name || 'Задача';
@@ -561,6 +581,7 @@ export default {
         if (this.computerState !== 'missing') this.computerState = 'missing';
       }
       this.computerChecked = true;
+      this._syncFormHeader();
     },
     async setComputerControl(take = 'human') {
       const want = take === 'agent' ? 'agent' : 'human';
@@ -681,6 +702,7 @@ export default {
               const prevComputerUsed = Boolean(this._cu?.used);
               this.data = data;
               this.$form?.render?.();
+              this._syncFormHeader();
               if (this.optimistic) {
                 const o = this.optimistic;
                 const confirmed = (data.items || []).some(i => i?.type === 'user' && i.content === o.content && i.time >= o.time - 5000);
@@ -700,6 +722,7 @@ export default {
               }
               this._lastDelta = Date.now();
               this._noticeDocs(before);
+              this._syncFormHeader();
               if (this.computer.used) {
                 if (!prevComputerUsed && this.status === 'running') this._openMonitorOnce();
                 this._checkComputer();
@@ -940,12 +963,24 @@ export default {
     toggleDock(open) {
       this.dockOpen = open ?? !this.dockOpen;
       if (this.dockOpen) this.freshDocs = 0;
+      this._syncFormHeader();
     },
     /** Выбор вкладки в правой панели доков. */
     selectTab(key) {
       const tab = ['context', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
       this.dockTab = tab;
       if (this.dockOpen) this.freshDocs = 0;
+      this._syncFormHeader();
+    },
+    /** Открыть указанную вкладку в правой панели доков (повторный клик по активной закрывает док). */
+    openDockTab(key) {
+      const tab = ['context', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
+      if (this.dockOpen && this.dockTab === tab) {
+        this.toggleDock(false);
+        return;
+      }
+      this.dockTab = tab;
+      this.toggleDock(true);
     },
     /**
      * Открыть док: опубликованный результат (key result:…) → вкладка «Результаты»;

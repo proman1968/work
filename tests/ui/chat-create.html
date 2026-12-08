@@ -684,7 +684,9 @@ await test('мессенджер: даты всегда открыты, точе
         const wfModal = await waitFor(() => taskCard.$('.body work-form'), 'work-form внутри chat-item');
         eq(wfModal.modal, true, 'на work-form выставлено свойство modal=true из атрибута');
         await waitFor(() => wfModal.view_control, 'view_control смонтирован');
-        await waitFor(() => wfModal.querySelector('microchat-header[slot="top-panel"]'), 'элементы управления microchat-header встроены в шапку модальной формы .task');
+        const topHeader = await waitFor(() => wfModal.querySelector('microchat-header[slot="top-panel"]'), 'элементы управления microchat-header встроены в шапку модальной формы .task');
+        await waitFor(() => topHeader.closest('#formHeader') && topHeader.offsetWidth > 0 && topHeader.offsetHeight > 0, 'microchat-header реально отображается в #formHeader (slot="top-panel") с ненулевым размером');
+        assert(topHeader.$('.chip') && topHeader.$('.ring') && topHeader.$$('.tool-btn').length === 3, 'в шапке есть статус, кольцо контекста, монитор, файлы и результаты');
         taskCard.remove();
 
         // 3. Правая панель задач в чате: закрыта по умолчанию, бейдж с суммой, открытие и 3 секции
@@ -740,6 +742,43 @@ await test('мессенджер: даты всегда открыты, точе
         });
         eq(merged.length, 2, 'в ленте ровно 2 топика: исходящий промпт человека и карточка .task (дубль $twin отфильтрован)');
         assert(merged.some(it => it?.id === 'chatmsg.401.msg'), 'исходящий промпт человека сохранён');
+
+        // 5. Порядок «промпт → таск» даже если серверный created промпта больше времени .task; двойная галка и выравнивание .task влево с аватаром
+        const delayedPrompt = { id: 501, sender: WORK.uid, kind: 'twin', content: 'Проверь договор', taskPath: tLog.path, attachments: [], created: tLog.time + 500 };
+        const mergedDelayed = await customElements.get('chat-day').prototype._fetchLogFiles.call({
+            day: TODAY,
+            $pdp: { isLocalFeed: false, threadMessagesForDay: () => [delayedPrompt] },
+            logsSource: Promise.resolve({ async fetch() { return [tLog]; } }),
+            _wrapLogRow: customElements.get('chat-day').prototype._wrapLogRow,
+            _wrapThreadMessage: customElements.get('chat-day').prototype._wrapThreadMessage,
+            _sortLogFiles: customElements.get('chat-day').prototype._sortLogFiles,
+            _dedupeLogFiles: customElements.get('chat-day').prototype._dedupeLogFiles,
+            _logItemTime: customElements.get('chat-day').prototype._logItemTime,
+        });
+        eq(mergedDelayed[0]?.id, 'chatmsg.501.msg', 'промпт всегда идёт ДО таска, который он инициировал');
+        assert(String(mergedDelayed[1]?.id || '').endsWith('.logs') || String(mergedDelayed[1]?.path || '').endsWith('.task'), 'таск идёт вторым после промпта');
+
+        const promptCard = document.createElement('chat-item');
+        promptCard.visible = true;
+        promptCard.senderId = WORK.uid;
+        promptCard.peerLastReadId = 0;
+        promptCard.log = { sender: WORK.uid, content: 'Проверь договор', time: delayedPrompt.created, chatMessage: delayedPrompt };
+        document.body.appendChild(promptCard);
+        await waitFor(() => promptCard.$('.ticks.read'), 'у промпта с созданным таском сразу двойная галка ✓✓');
+        promptCard.remove();
+
+        const leftTaskCard = document.createElement('chat-item');
+        leftTaskCard.visible = true;
+        leftTaskCard.senderId = WORK.uid;
+        leftTaskCard.$file = taskNode;
+        leftTaskCard.log = { path: taskNode.path, ext: 'task', sender: WORK.uid, time: Date.now() };
+        document.body.appendChild(leftTaskCard);
+        await waitFor(() => leftTaskCard.$('.card.task-card') && leftTaskCard.$('.avatar-slot item-icon.sender'), 'у карточки таска есть .avatar-slot с иконкой отправителя слева');
+        eq(leftTaskCard.isAgentSender, true, 'карточка таска считается ответом ИИ даже при sender=WORK.uid');
+        eq(leftTaskCard.cardLayoutStyle.marginLeft, '0px', 'карточка таска прижата влево');
+        eq(leftTaskCard.cardLayoutStyle.marginRight, 'auto', 'справа от карточки таска воздух как у обычного топика');
+        eq(leftTaskCard.cardLayoutStyle.maxWidth, 'min(78%, 820px)', 'ширина карточки таска ограничена как у топика ответа');
+        leftTaskCard.remove();
     }
     finally {
         WORK.DEV_MODE = prevDev;

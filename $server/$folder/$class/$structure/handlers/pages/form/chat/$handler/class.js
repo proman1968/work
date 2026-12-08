@@ -1970,6 +1970,7 @@ ODA({
     clientNonce = '',
     promptTime = 0
   }) {
+    if (!promptTime) promptTime = Date.now();
     const ribbon = this.$('#ribbon');
     this.awaitTask = true;
     this._awaitingLogExpand = false;
@@ -2115,6 +2116,7 @@ ODA({
           message: text,
           ...(uploadedAttachments.length ? { attachments: uploadedAttachments } : {}),
           taskPath: path,
+          created: promptTime,
           ...(clientNonce ? { meta: { clientNonce } } : {})
         }))?.catch?.(() => null);
         if (clientNonce) {
@@ -2123,9 +2125,10 @@ ODA({
           else
             ribbon?.removeOptimisticByNonce?.(clientNonce);
         }
+        const minTaskTime = Math.max(promptTime, Number(savedPromptMsg?.created) || 0);
         this._awaitTaskPath = String(path);
         this._awaitTaskKey = taskKeyOf(path);
-        await this._openCreated(path, promptTime);
+        await this._openCreated(path, minTaskTime);
         this._refreshTasksPanel();
         if (useVoice && canLookupTask) {
           const createdTask = await globalThis.WORK.get_item(path).catch(() => null);
@@ -3196,10 +3199,35 @@ ODA({
     return 0;
   },
   _sortLogFiles(files) {
+    const taskTimeByKey = new Map();
+    for (const f of files) {
+      const row = f?.logRow || f?.DATA?.logRow;
+      if (row?.chatMessage) continue;
+      const tk = taskKeyOf(row?.path || f?.path || f?.id);
+      if (!tk) continue;
+      const t = this._logItemTime(f);
+      if (t > 0) taskTimeByKey.set(tk, t);
+    }
+    const effTime = f => {
+      const t = this._logItemTime(f);
+      const tp = f?.logRow?.chatMessage?.taskPath || f?.logRow?.chatMessage?.meta?.taskPath;
+      if (tp) {
+        const tk = taskKeyOf(tp);
+        const tt = tk ? taskTimeByKey.get(tk) : 0;
+        if (tt > 0 && (!t || t >= tt)) return tt - 1;
+      }
+      return t;
+    };
     return files.slice().sort((a, b) => {
-      const ta = this._logItemTime(a);
-      const tb = this._logItemTime(b);
+      const ta = effTime(a);
+      const tb = effTime(b);
       if (ta && tb && ta !== tb) return ta - tb;
+      const aTp = a?.logRow?.chatMessage?.taskPath || a?.logRow?.chatMessage?.meta?.taskPath;
+      const bTp = b?.logRow?.chatMessage?.taskPath || b?.logRow?.chatMessage?.meta?.taskPath;
+      const aTk = taskKeyOf(a?.logRow?.path || a?.path || a?.id);
+      const bTk = taskKeyOf(b?.logRow?.path || b?.path || b?.id);
+      if (aTp && bTk && taskKeyOf(aTp) === bTk) return -1;
+      if (bTp && aTk && taskKeyOf(bTp) === aTk) return 1;
       return String(a?.id || '') < String(b?.id || '') ? -1 : 1;
     });
   },
@@ -3358,7 +3386,7 @@ ODA({
       if (card.$item === wrapped || card.$item?.id === wrapped.id || (prevId && card.$item?.id === prevId)) {
         card.$item = wrapped;
         card.log = { ...wrapped.logRow };
-        card.invalidate?.('log', 'logContent', 'isEdited', 'isPending', 'sendError', 'isReadByPeer', 'cmId', 'attachmentItems', 'replyInfo', 'shortTime');
+        card.invalidate?.('log', 'logContent', 'isEdited', 'isPending', 'sendError', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'attachmentItems', 'replyInfo', 'shortTime');
         card.render?.();
       }
     }

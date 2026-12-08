@@ -460,6 +460,9 @@ ODA({is: 'chat-item',
                 .bubble-row {
                     max-width: min(88%, 640px);
                 }
+                :host(:not([expanded]):not([compact])) .card.task-card {
+                    max-width: min(88%, 640px) !important;
+                }
             }
         </style>
 
@@ -531,7 +534,10 @@ ODA({is: 'chat-item',
         </div>
 
         <!-- Режим карточки (задачи .task, звонки, операции, missingTargetPath, compact, history, expanded) -->
-        <div class="card" ~if="!isBubble" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
+        <div class="avatar-slot" ~if="!isBubble && !compact && !expanded && isTask">
+            <item-icon class="sender" icon-size="28" icon="bootstrap:robot" :title="agentSenderTitle" default="bootstrap:robot"></item-icon>
+        </div>
+        <div class="card" ~if="!isBubble" ~class="{ 'task-card': isTask && !compact && !expanded }" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
             <div class="title" ~class="{ 'task-title': (isTask || (!isCall && !isOperationLog && Boolean($file))) && !compact && !expanded }" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;" @tap="_onTitleTap($event)">
                 <item-node auto-run :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
                     <span class="file-time" ~if="fileTime">{{fileTime}}</span>
@@ -598,7 +604,13 @@ ODA({is: 'chat-item',
     get isEdited() {
         return Boolean(this.log?.chatMessage?.meta?.editedAt);
     },
+    get hasLinkedTask() {
+        const cm = this.log?.chatMessage;
+        return Boolean(cm?.taskPath || cm?.meta?.taskPath);
+    },
     get isReadByPeer() {
+        if (this.hasLinkedTask)
+            return true;
         return Boolean(this.cmId > 0 && Number(this.peerLastReadId) >= this.cmId);
     },
     get authorColor() {
@@ -935,6 +947,8 @@ ODA({is: 'chat-item',
         },
     },
     get isAgentSender() {
+        if (this.isTask)
+            return true;
         if (this.log?.sender === '$twin' || this.log?.chatMessage?.sender === '$twin')
             return true;
         if (this.log?.sender === 'WORK')
@@ -1004,7 +1018,7 @@ ODA({is: 'chat-item',
      * Раскладка на ленте чата:
      * - исходящие от текущего пользователя (isSender && !isTask) — справа;
      * - входящие от других пользователей / двойника (!isSender && !isTask) — слева;
-     * - задачи ИИ (isTask) — по центру с отступом слева и справа.
+     * - задачи ИИ (isTask) — обычный топик ответа ИИ, прижатый влево с аватаром отправителя.
      */
     get cardLayoutStyle() {
         if (this.expanded || this.compact) {
@@ -1013,10 +1027,10 @@ ODA({is: 'chat-item',
         if (this.isTask) {
             return {
                 order: 1,
-                marginLeft: 'auto',
+                marginLeft: '0px',
                 marginRight: 'auto',
-                width: '100%',
-                maxWidth: 'min(820px, 100%)',
+                width: 'auto',
+                maxWidth: 'min(78%, 820px)',
                 boxSizing: 'border-box',
             };
         }
@@ -1303,7 +1317,7 @@ ODA({is: 'chat-item',
             console.warn('[chat-item] delete_log_entry:', err);
         }
     },
-    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'isText', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble'],
+    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'isText', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble', 'hasLinkedTask', 'isReadByPeer'],
     _resetBodyCache() {
         this.invalidate(...this._bodyCacheKeys);
     },
@@ -1623,7 +1637,7 @@ ODA({is: 'chat-item',
                 const nextRow = n?.logRow || n?.DATA?.logRow;
                 if (nextRow && typeof nextRow === 'object' && typeof nextRow.then !== 'function') {
                     this.log = { ...nextRow };
-                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'isBubble');
                     this.render?.();
                 }
                 return;
@@ -1662,7 +1676,7 @@ ODA({is: 'chat-item',
                     if (!data?.time)
                         return;
                     this.log = { ...data };
-                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'isBubble');
                     if (data.sender && !this.senderIsReady)
                         this.senderId = data.sender;
                     else if (!this.senderIsReady)

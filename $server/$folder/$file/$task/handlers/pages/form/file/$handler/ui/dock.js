@@ -78,9 +78,22 @@ ODA({ is: 'microchat-header',
                 background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; color: inherit;
             }
             .ring:hover, .ring[on] { background: rgba(255,255,255,.2); }
+            .ring[on], .tool-btn[on] { background: rgba(255,255,255,.26); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+            .ring:focus-visible, .tool-btn:focus-visible { @apply --focus-ring; }
             .ring svg { position: absolute; inset: 3px; transform: rotate(-90deg); }
             .ring span { font-size: 8px; font-weight: 700; }
+            .tool-btn {
+                position: relative; min-width: 30px; height: 30px; border-radius: 15px; padding: 0 6px; border: none;
+                background: transparent; color: inherit; cursor: pointer;
+                display: inline-flex; align-items: center; justify-content: center; gap: 4px; opacity: .88;
+                box-sizing: border-box;
+            }
+            .tool-btn:not([has-cnt]) { width: 30px; padding: 0; border-radius: 50%; }
+            .tool-btn:hover { background: rgba(255,255,255,.2); opacity: 1; }
+            .tool-btn[on] { opacity: 1; }
+            .tool-btn .cnt { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
             .dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-color); }
+            .dot.live { background: #22c55e; }
             oda-button { border-radius: var(--radius-s); padding: 2px; }
             oda-button[on] { background: rgba(255,255,255,.2); }
             .close-btn { border-radius: 50% !important; flex-shrink: 0; }
@@ -93,16 +106,28 @@ ODA({ is: 'microchat-header',
         <button class="dialog-btn" no-flex ~if="canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить голосовой диалог' : 'Голосовой диалог: говорите с агентом'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice">
             <work-voice-bars :on="voiceOn"></work-voice-bars>
         </button>
-        <oda-button no-flex ~if="canEnablePush" icon="carbon:notification" :icon-size="17" title="Включить уведомления задач" @tap="enablePush"></oda-button>
-        <button class="ring" no-flex :on="dockOpen" :title="ringTitle" @tap="toggleDock">
+        <button class="ring" no-flex :on="dockOpen && dockTab === 'context'" :title="ringTitle" @tap="openTab('context')">
             <svg viewBox="0 0 24 24" width="24" height="24">
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="2.5"></circle>
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
                     :stroke-dasharray="dash"></circle>
             </svg>
             <span>{{pct}}</span>
+        </button>
+        <button class="tool-btn" no-flex :on="dockOpen && dockTab === 'monitor'" :title="monitorTitle" @tap="openTab('monitor')">
+            <oda-icon icon="carbon:screen" :icon-size="16"></oda-icon>
+            <i class="dot live" ~if="monitorLive"></i>
+        </button>
+        <button class="tool-btn" no-flex :has-cnt="fileCount > 0" :on="dockOpen && dockTab === 'files'" :title="filesTitle" @tap="openTab('files')">
+            <oda-icon icon="carbon:folder" :icon-size="16"></oda-icon>
+            <span class="cnt" ~if="fileCount > 0">{{fileCount}}</span>
             <i class="dot" ~if="fresh"></i>
         </button>
+        <button class="tool-btn" no-flex :has-cnt="resultsCount > 0" :on="dockOpen && dockTab === 'results'" :title="resultsTitle" @tap="openTab('results')">
+            <oda-icon icon="carbon:report" :icon-size="16"></oda-icon>
+            <span class="cnt" ~if="resultsCount > 0">{{resultsCount}}</span>
+        </button>
+        <oda-button no-flex ~if="canEnablePush" icon="carbon:notification" :icon-size="17" title="Включить уведомления задач" @tap="enablePush"></oda-button>
         <oda-button class="close-btn" no-flex ~if="closable" error content-invert icon="icons:close" :icon-size="18" title="Закрыть" @tap="close"></oda-button>
     `,
     shell: null,
@@ -158,7 +183,12 @@ ODA({ is: 'microchat-header',
         return v.toFixed(1) + ' ' + c.toFixed(1);
     },
     get dockOpen() { return !!this.shell?.dockOpen; },
-    get fresh() { return !this.dockOpen && !!this.shell?.freshDocs; },
+    get dockTab() { return this.shell?.dockTab || 'context'; },
+    get hasComputer() { return !!this.shell?.computer?.used; },
+    get monitorLive() { return this.shell?.computerState === 'running'; },
+    get fileCount() { return this.shell?.files?.length || 0; },
+    get resultsCount() { return (this.shell?.results || this.shell?.data?.results || []).length; },
+    get fresh() { return !(this.dockOpen && this.dockTab === 'files') && !!this.shell?.freshDocs; },
     get closable() { return !!this.shell?.closable && !this.inline; },
     pushEnabled: false,
     get canEnablePush() { return !this.pushEnabled && typeof Notification !== 'undefined' && Notification.permission !== 'granted'; },
@@ -170,8 +200,24 @@ ODA({ is: 'microchat-header',
     },
     get ringTitle() {
         const s = this.stats;
-        const docs = this.shell?.files?.length || 0;
-        return 'Контекст: ' + fmtNum(s?.used) + (s?.limit ? ' из ' + fmtNum(s.limit) : '') + ' токенов' + (docs ? ' · файлов: ' + docs : '') + '\nПоказать/скрыть доки';
+        return 'Контекст: ' + fmtNum(s?.used) + (s?.limit ? ' из ' + fmtNum(s.limit) : '') + ' токенов\nПоказать/скрыть контекст';
+    },
+    get monitorTitle() {
+        return this.monitorLive ? 'Монитор: компьютер запущен' : (this.hasComputer ? 'Монитор: компьютер агента' : 'Монитор (компьютер ещё не запускался)');
+    },
+    get filesTitle() {
+        return this.fileCount ? 'Файлы задачи: ' + this.fileCount : 'Файлы задачи';
+    },
+    get resultsTitle() {
+        return this.resultsCount ? 'Результаты работы: ' + this.resultsCount : 'Результаты работы';
+    },
+    openTab(tab) {
+        if (typeof this.shell?.openDockTab === 'function') {
+            this.shell.openDockTab(tab);
+            return;
+        }
+        this.shell?.selectTab?.(tab);
+        this.shell?.toggleDock?.(true);
     },
     toggleDock() { this.shell?.toggleDock(); },
     close() { this.shell?.closeView(); },
@@ -211,12 +257,12 @@ ODA({ is: 'microchat-dock',
     get fileCount() { return this.shell?.files?.length || 0; },
     get tabs() {
         const list = [{ id: 'context', label: 'Контекст', icon: 'carbon:chart-pie', title: 'Статистика сессии' }];
-        if (this.hasComputer)
+        if (this.hasComputer || this.tab === 'monitor')
             list.push({ id: 'monitor', label: 'Монитор', icon: 'carbon:screen', title: 'Компьютер агента' });
-        if (this.fileCount)
-            list.push({ id: 'files', label: 'Файлы', icon: 'carbon:folder', title: 'Файлы задачи: ваши вложения и созданное агентом', count: this.fileCount });
-        if (this.hasResults)
-            list.push({ id: 'results', label: 'Результаты', icon: 'carbon:report', title: 'Результаты работы', count: this.results.length });
+        if (this.fileCount || this.tab === 'files')
+            list.push({ id: 'files', label: 'Файлы', icon: 'carbon:folder', title: 'Файлы задачи: ваши вложения и созданное агентом', count: this.fileCount || undefined });
+        if (this.hasResults || this.tab === 'results')
+            list.push({ id: 'results', label: 'Результаты', icon: 'carbon:report', title: 'Результаты работы', count: this.results.length || undefined });
         return list;
     },
     get dockTabIndex() {

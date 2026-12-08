@@ -274,6 +274,62 @@ await test('включение песочницы автоматически о�
     finally { shell.remove(); WORK.get_item = realGetItem; }
 });
 
+await test('в slot="top-panel" формы work-form всегда показаны инструменты таска (статус, диалог, контекст, монитор, файлы, результаты) и переключают док', async () => {
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-form');
+    const taskItem = WORK.__bind({
+        id: '1791000000888.U1.task',
+        path: '/BASE/USER/task/2026-10-08/1791000000888.U1.task',
+        short: '/BASE/USER/task/2026-10-08/1791000000888.U1.task',
+        ext: 'task', type: '$file', name: 'Пустая задача',
+        async load() { return JSON.stringify({ name: 'Пустая задача', status: 'idle', created: Date.now() - 30000, results: [], items: [] }); },
+        async fetch(m) {
+            if (m === 'state') return { running: false, body: { name: 'Пустая задача', status: 'idle', created: Date.now() - 30000, results: [], items: [] } };
+            if (m === 'handlers') return { items: [{ id: 'file', type: '$handler', DATA: { order: 1 }, importView: async () => ({ is: 'x-task-shell' }) }] };
+            return null;
+        },
+        async get_item(p) {
+            if (String(p).includes('/handlers/pages/form')) {
+                return { id: 'file', path: '/$server/$folder/$file/$task/handlers/pages/form/file', async importView() { return { is: 'x-task-shell' }; } };
+            }
+            return null;
+        },
+    });
+    const wf = document.createElement('work-form');
+    wf.setAttribute('modal', '');
+    wf.modal = true;
+    wf.style.cssText = 'display:flex;width:1100px;height:700px;';
+    document.body.appendChild(wf);
+    try {
+        wf.$item = taskItem;
+        const shell = await waitFor(() => wf.view_control, 'view_control смонтирован');
+        shell.dockOpen = false;
+        const head = await waitFor(() => wf.querySelector('microchat-header[slot="top-panel"]'), 'microchat-header в slot="top-panel"');
+        await waitFor(() => head.closest('#formHeader') && head.offsetWidth > 0 && head.offsetHeight > 0, 'инструменты реально встроены в #formHeader (slot="top-panel") и видимы');
+        assert(head.$('.chip'), 'текущий статус в шапке');
+        assert(head.$('.ring'), 'кнопка контекста в шапке');
+        const btns = [...head.$$('.tool-btn')];
+        eq(btns.length, 3, 'все 3 кнопки инструментов (Монитор, Файлы, Результаты) всегда видны');
+
+        // Клик по Монитору -> открывается док на вкладке Монитор
+        btns[0].click();
+        await waitFor(() => shell.dockOpen && shell.dockTab === 'monitor' && inDock(shell, 'microchat-monitor'), 'док открылся на Мониторе');
+        // Клик по Файлам -> переключается на Файлы
+        btns[1].click();
+        await waitFor(() => shell.dockOpen && shell.dockTab === 'files' && inDock(shell, 'microchat-files'), 'док переключился на Файлы');
+        // Клик по Результатам -> переключается на Результаты
+        btns[2].click();
+        await waitFor(() => shell.dockOpen && shell.dockTab === 'results' && inDock(shell, 'microchat-results'), 'док переключился на Результаты');
+        // Повторный клик по Результатам -> док закрывается
+        btns[2].click();
+        await waitFor(() => !shell.dockOpen, 'повторный клик по активной кнопке закрыл док');
+        // Клик по Контексту -> открывает Контекст
+        head.$('.ring').click();
+        await waitFor(() => shell.dockOpen && shell.dockTab === 'context' && inDock(shell, 'microchat-context'), 'кольцо открыло Контекст');
+    }
+    finally { wf.remove(); }
+});
+
 window.__done = true;
 </script>
 </body>

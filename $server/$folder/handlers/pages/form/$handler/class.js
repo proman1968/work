@@ -852,7 +852,8 @@ ODA({is: 'work-form',
                 max-width: 100%;
                 flex-shrink: 1;
             }
-            #formHeader ::slotted([slot="top-panel"]) {
+            #formHeader ::slotted([slot="top-panel"]),
+            #formHeader .form-header-inner > [slot="top-panel"] {
                 flex: 0 0 auto !important;
             }
             .form-header-title {
@@ -942,9 +943,9 @@ ODA({is: 'work-form',
                 <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
-                <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" :icon-size info class="consultant-btn"
+                <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" info class="consultant-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
-                <oda-button icon-size="32" ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" :icon-size success class="call-btn"
+                <oda-button icon-size="32" ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" success class="call-btn"
                     :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
                 <div ~if="showViewSelector" class="view-selector" no-flex horizontal
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
@@ -1339,10 +1340,27 @@ ODA({is: 'work-form',
                 }
             };
         }
+        if (typeof MutationObserver === 'function' && !this._topPanelObserver) {
+            this._topPanelObserver = new MutationObserver(() => this._adoptTopPanelNodes());
+            this._topPanelObserver.observe(this, { childList: true });
+        }
+        this._adoptTopPanelNodes();
     },
     detached() {
+        this._topPanelObserver?.disconnect?.();
+        this._topPanelObserver = null;
         this._navChannel?.close?.();
         this._navChannel = null;
+    },
+    _adoptTopPanelNodes() {
+        const anchor = this.querySelector?.('slot[name="top-panel"]');
+        if (!anchor?.parentNode)
+            return;
+        for (const ch of [...this.children]) {
+            if (ch.getAttribute?.('slot') === 'top-panel' && ch.parentNode !== anchor.parentNode) {
+                anchor.parentNode.insertBefore(ch, anchor);
+            }
+        }
     },
     _saveNav(short, nav) {
         const key = short || '/';
@@ -1953,11 +1971,12 @@ ODA({is: 'work-form',
             const isDirty = isActive
                 ? Boolean(this.allowSave && this.isViewChanged)
                 : Boolean(ctrl && typeof ctrl.isDirty === 'function' && ctrl.isDirty());
+            const isRootTab = idx === 0 || t.closable === false;
             return {
                 key: t.key,
-                label: t.label,
+                label: isRootTab ? '' : t.label,
                 title: t.label,
-                icon: t.icon || 'icons:dashboard',
+                icon: isRootTab ? 'icons:home' : (t.icon || 'icons:dashboard'),
                 closable: list.length > 1 && t.closable !== false,
                 dirty: isDirty,
                 _index: idx,
@@ -2632,6 +2651,7 @@ ODA({is: 'work-form',
         el.mountToolbarSlots?.(this);
         this._checkToolbarSlots();
         this._checkFooterSlots();
+        this._adoptTopPanelNodes();
         this.syncFromView(el);
         this._wakeBars();
         if (this.host)

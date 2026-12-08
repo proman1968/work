@@ -580,8 +580,8 @@ await test('Проводник: порядок вкладок [контекст,
     ci.senderId = 'u1';
     ci.log = { ext: 'task', path: '/ORG/1.u1.task' };
     eq(ci.isBubble, false, 'задача .task остаётся карточкой');
-    eq(ci.cardLayoutStyle.marginLeft, 'auto', 'карточка таска — по центру (marginLeft=auto)');
-    eq(ci.cardLayoutStyle.marginRight, 'auto', 'карточка таска — по центру (marginRight=auto)');
+    eq(ci.cardLayoutStyle.marginLeft, '0px', 'карточка таска — прижата влево (marginLeft=0px)');
+    eq(ci.cardLayoutStyle.marginRight, 'auto', 'карточка таска — прижата влево (marginRight=auto)');
 
     // 12. Плашка версии на корневой ноде WORK ($server): обычная -> проверка -> зелёная с обновлением -> подтверждение
     const waitVerFor = async (fn, label, ms = 2500) => {
