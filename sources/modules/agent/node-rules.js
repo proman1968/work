@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { loadDocs, loadAgentLayers, loadMcpConfig, loadConfig } from './resources.js';
+import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig } from './resources.js';
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
@@ -850,6 +850,24 @@ function resetNodeSystemCaches(storage) {
     storage?.reset?.();
 }
 
+async function resolveScopeHumanLabel(scope, owner = null) {
+    if (!scope || scope === 'engine')
+        return 'Базовые правила системы';
+    if (String(scope).includes(':plugin:'))
+        return 'Плагин: ' + String(scope).split(':plugin:')[1];
+    if (owner)
+        return String(owner.DATA?.label || owner.label || owner.id || scope);
+    try {
+        const node = await globalThis.WORK?.get_item?.(scope).catch(() => null);
+        if (node) {
+            await node.init?.catch?.(() => {});
+            return String(node.DATA?.label || node.label || node.id || scope);
+        }
+    }
+    catch { /* ignore */ }
+    return String(scope).split('/').filter(Boolean).pop() || String(scope);
+}
+
 /**
  * Прочитать собственную инструкцию эксперта узла (`ai/AGENT.md`) и унаследованные слои сверху.
  */
@@ -877,8 +895,11 @@ export async function getNodeAgentSystem(storage, params = {}) {
         for (const layer of layers) {
             if (layer.scope === ownPath)
                 continue;
+            const isEngine = layer.scope === 'engine' || Boolean(layer.isTypifier);
             inherited.push({
                 scope: layer.scope === 'engine' ? 'Базовые правила системы WORK' : layer.scope,
+                scopeLabel: isEngine ? 'Базовые правила системы' : await resolveScopeHumanLabel(layer.scope),
+                isEngine,
                 text: layer.text,
                 meta: layer.meta || {},
                 replace: layer.replace,
@@ -916,19 +937,38 @@ export async function saveNodeAgentSystem(storage, params = {}) {
     const targetFile = files[0];
     const extraFile = files[1];
 
+    let existingMeta = {};
+    if (post.preserveMeta) {
+        const existingFile = files.find(f => fs.existsSync(f));
+        if (existingFile) {
+            try {
+                const raw = await fsp.readFile(existingFile, 'utf8');
+                existingMeta = parseFrontmatter(raw).meta || {};
+            }
+            catch { /* ignore */ }
+        }
+    }
+    const pick = (key) => (post[key] !== undefined ? post[key] : (post.preserveMeta ? existingMeta[key] : undefined));
+
     const fm = {};
-    if (post.name && String(post.name).trim())
-        fm.name = String(post.name).trim();
-    if (post.description && String(post.description).trim())
-        fm.description = String(post.description).trim();
-    if (post.model && String(post.model).trim())
-        fm.model = String(post.model).trim();
-    if (post.effort && String(post.effort).trim())
-        fm.effort = String(post.effort).trim();
-    if (Number(post.maxTurns) > 0)
-        fm.maxTurns = Number(post.maxTurns);
-    if (post.tools != null && String(post.tools).trim()) {
-        const rawT = Array.isArray(post.tools) ? post.tools : String(post.tools).trim();
+    const vName = pick('name');
+    if (vName && String(vName).trim())
+        fm.name = String(vName).trim();
+    const vDesc = pick('description');
+    if (vDesc && String(vDesc).trim())
+        fm.description = String(vDesc).trim();
+    const vModel = pick('model');
+    if (vModel && String(vModel).trim())
+        fm.model = String(vModel).trim();
+    const vEffort = pick('effort');
+    if (vEffort && String(vEffort).trim())
+        fm.effort = String(vEffort).trim();
+    const vMaxTurns = pick('maxTurns');
+    if (Number(vMaxTurns) > 0)
+        fm.maxTurns = Number(vMaxTurns);
+    const vTools = pick('tools');
+    if (vTools != null && String(vTools).trim()) {
+        const rawT = Array.isArray(vTools) ? vTools : String(vTools).trim();
         if (Array.isArray(rawT))
             fm.tools = rawT;
         else if (rawT === '*' || rawT === 'readonly' || rawT === 'all')
@@ -936,7 +976,8 @@ export async function saveNodeAgentSystem(storage, params = {}) {
         else
             fm.tools = rawT.split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
     }
-    if (post.enabled === false)
+    const vEnabled = pick('enabled');
+    if (vEnabled === false || vEnabled === 'false')
         fm.enabled = false;
     if (replace)
         fm.replace = true;
@@ -971,6 +1012,19 @@ export async function saveNodeAgentSystem(storage, params = {}) {
     return { ok: true, text, replace, meta: fm };
 }
 
+function extractMcpSecrets(cfg) {
+    const out = [];
+    for (const bag of [cfg?.env, cfg?.headers]) {
+        if (!bag || typeof bag !== 'object')
+            continue;
+        for (const [k, v] of Object.entries(bag)) {
+            if (/^secret\??:/i.test(String(v || '')))
+                out.push(k);
+        }
+    }
+    return out;
+}
+
 /**
  * Прочитать конфигурацию `ai/mcp.json` текущего узла и унаследованные слои.
  */
@@ -979,22 +1033,88 @@ export async function getNodeMcpConfig(storage, params = {}) {
     const metaDir = nodeMetaDir(storage);
     const ownFile = metaDir ? path.join(metaDir, 'ai', 'mcp.json') : '';
     let ownText = '';
+    let ownData = null;
     if (ownFile && fs.existsSync(ownFile)) {
         try {
             ownText = (await fsp.readFile(ownFile, 'utf8')).trim();
+            ownData = ownText ? JSON.parse(ownText) : null;
         }
         catch { /* ignore */ }
     }
+    const ownBag = (ownData?.mcpServers && typeof ownData.mcpServers === 'object' && !Array.isArray(ownData.mcpServers))
+        ? ownData.mcpServers
+        : ((!ownData?.mcpServers && (ownData?.command || ownData?.url)) ? { default: ownData } : {});
+
     const merged = await loadMcpConfig(storage).catch(() => ({ mcpServers: {}, layers: [] }));
     const ownPath = storage?.path || '/';
-    const inherited = (merged.layers || []).filter(l => l.scope !== ownPath).map(l => ({
-        scope: l.scope === 'engine' ? 'Базовые правила системы WORK' : l.scope,
-        data: l.data,
-    }));
+    const inherited = [];
+    const inheritedById = new Map();
+    for (const l of (merged.layers || [])) {
+        if (l.scope === ownPath)
+            continue;
+        const scopeLabel = await resolveScopeHumanLabel(l.scope, l.owner);
+        inherited.push({
+            scope: l.scope === 'engine' ? 'Базовые правила системы WORK' : l.scope,
+            scopeLabel,
+            data: l.data,
+        });
+        const bag = (l.data?.mcpServers && typeof l.data.mcpServers === 'object' && !Array.isArray(l.data.mcpServers))
+            ? l.data.mcpServers
+            : ((!l.data?.mcpServers && (l.data?.command || l.data?.url)) ? { default: l.data } : {});
+        for (const [id, srv] of Object.entries(bag)) {
+            if (!srv || typeof srv !== 'object')
+                continue;
+            if (srv.disabled === true || srv.enabled === false) {
+                inheritedById.delete(id);
+                continue;
+            }
+            const prev = inheritedById.get(id);
+            inheritedById.set(id, {
+                config: { ...(prev?.config || {}), ...srv },
+                scope: l.scope,
+                scopeLabel,
+            });
+        }
+    }
+
+    const allIds = new Set([...Object.keys(ownBag), ...inheritedById.keys()]);
+    const servers = [];
+    for (const id of allIds) {
+        const ownSrv = ownBag[id] && typeof ownBag[id] === 'object' ? ownBag[id] : null;
+        const inh = inheritedById.get(id) || null;
+        const isInherited = Boolean(inh);
+        const isOwnEntry = Boolean(ownSrv);
+        const disabled = Boolean(ownSrv ? (ownSrv.disabled === true || ownSrv.enabled === false) : false);
+        const customKeys = ownSrv ? Object.keys(ownSrv).filter(k => k !== 'disabled' && k !== 'enabled') : [];
+        const hasCustomConfig = customKeys.length > 0;
+        const effective = disabled ? (inh?.config || ownSrv || {}) : { ...(inh?.config || {}), ...(ownSrv || {}) };
+        const transport = effective.url ? 'http' : (effective.command ? 'stdio' : 'other');
+        servers.push({
+            id,
+            isOwn: !isInherited || hasCustomConfig,
+            isInherited,
+            isOverride: isInherited && isOwnEntry,
+            hasCustomConfig,
+            disabled,
+            transport,
+            url: effective.url ? String(effective.url) : '',
+            command: effective.command ? String(effective.command) : '',
+            args: Array.isArray(effective.args) ? effective.args.map(String) : [],
+            scopeLabel: (!isInherited || hasCustomConfig) ? 'Этот раздел' : (inh?.scopeLabel || 'Общий'),
+            secretKeys: extractMcpSecrets(effective),
+            config: effective,
+        });
+    }
+    servers.sort((a, b) => {
+        if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+        return TREE_LABEL_COLLATOR.compare(a.id, b.id);
+    });
+
     return {
         ownText,
         mcpServers: merged.mcpServers || {},
         inherited,
+        servers,
     };
 }
 
@@ -1024,8 +1144,15 @@ export async function saveNodeMcpConfig(storage, params = {}) {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
             throw new Error('ai/mcp.json должен быть JSON-объектом { "mcpServers": { ... } }');
         const normalized = parsed.mcpServers ? parsed : { mcpServers: parsed };
-        await fsp.mkdir(path.dirname(ownFile), { recursive: true });
-        await fsp.writeFile(ownFile, JSON.stringify(normalized, null, 4) + '\n', 'utf8');
+        const extraKeys = Object.keys(normalized).filter(k => k !== 'mcpServers');
+        if (Object.keys(normalized.mcpServers || {}).length === 0 && extraKeys.length === 0) {
+            if (fs.existsSync(ownFile))
+                await fsp.rm(ownFile, { force: true });
+        }
+        else {
+            await fsp.mkdir(path.dirname(ownFile), { recursive: true });
+            await fsp.writeFile(ownFile, JSON.stringify(normalized, null, 4) + '\n', 'utf8');
+        }
     }
     resetNodeSystemCaches(storage);
     try {
@@ -1035,6 +1162,243 @@ export async function saveNodeMcpConfig(storage, params = {}) {
     catch { /* ignore */ }
     audit('agent_mcp_save', { point: storage.path, length: rawText.length, params });
     return { ok: true };
+}
+
+const DOC_ID_RE = /^[a-z0-9][a-z0-9_-]{0,62}$/;
+const RU_TRANSLIT = {
+    а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y',
+    к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f',
+    х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+};
+
+function slugifyDocId(raw) {
+    const lower = String(raw || '').trim().toLowerCase();
+    let out = '';
+    for (const ch of lower) {
+        if (RU_TRANSLIT[ch] !== undefined) out += RU_TRANSLIT[ch];
+        else if (/[a-z0-9_-]/.test(ch)) out += ch;
+        else out += '-';
+    }
+    const clean = out.replace(/-+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 62);
+    return DOC_ID_RE.test(clean) ? clean : ('item-' + Date.now().toString(36));
+}
+
+function ownDocFilePath(metaDir, kind, id) {
+    if (kind === 'agent')
+        return path.join(metaDir, 'ai', 'agents', `${id}.md`);
+    return path.join(metaDir, 'ai', 'skills', id, 'SKILL.md');
+}
+
+function ownDocDirOrFile(metaDir, kind, id) {
+    if (kind === 'agent')
+        return path.join(metaDir, 'ai', 'agents', `${id}.md`);
+    return path.join(metaDir, 'ai', 'skills', id);
+}
+
+/**
+ * Список навыков (`ai/skills/<id>/SKILL.md`) и помощников (`ai/agents/<id>.md`) узла
+ * с разделением на собственные и наследуемые, включая отключённые переопределения.
+ */
+export async function listNodeAgentDocs(storage, params = {}) {
+    await assertBoss(storage, params);
+    const metaDir = nodeMetaDir(storage);
+    const ownAiDir = metaDir ? path.resolve(metaDir, 'ai') : '';
+
+    const collectKind = async (sub, kind) => {
+        const layers = await loadDocLayers(storage, sub).catch(() => []);
+        const byId = new Map();
+        for (const entry of layers) {
+            const id = String(entry.id || entry.name || '').trim();
+            if (!id)
+                continue;
+            const isOwnLayer = Boolean(ownAiDir && entry.layerDir && path.resolve(entry.layerDir) === ownAiDir && !entry.fromPlugin);
+            const rec = byId.get(id) || {
+                kind,
+                id,
+                ownEntry: null,
+                inheritedEntry: null,
+            };
+            if (isOwnLayer)
+                rec.ownEntry = entry;
+            else
+                rec.inheritedEntry = entry;
+            byId.set(id, rec);
+        }
+
+        const out = [];
+        for (const rec of byId.values()) {
+            const own = rec.ownEntry;
+            const inh = rec.inheritedEntry;
+            const hasOwnFile = Boolean(own);
+            const isInherited = Boolean(inh);
+            const ownBody = String(own?.body || '').trim();
+            const ownDesc = String(own?.meta?.description || '').trim();
+            const hasOwnContent = Boolean(own && (ownBody || ownDesc || !isInherited));
+            const eff = (own && hasOwnContent) ? own : (inh || own);
+            const enabled = own ? own.enabled : (inh ? inh.enabled : true);
+            const title = String(eff?.meta?.label || eff?.meta?.title || eff?.name || rec.id).trim();
+            const scopeLabel = (own && hasOwnContent)
+                ? 'Этот раздел'
+                : await resolveScopeHumanLabel(inh?.scope || own?.scope || 'engine', inh?.owner || own?.owner || null);
+            out.push({
+                kind,
+                id: rec.id,
+                title,
+                description: String(eff?.meta?.description || '').trim(),
+                body: String(eff?.body || '').trim(),
+                enabled,
+                isOwn: !isInherited || hasOwnContent,
+                isInherited,
+                isOverride: isInherited && hasOwnFile,
+                hasOwnContent,
+                scopeLabel,
+            });
+        }
+        return out;
+    };
+
+    const [skills, agents] = await Promise.all([
+        collectKind('skills', 'skill'),
+        collectKind('agents', 'agent'),
+    ]);
+    const items = [...skills, ...agents].sort((a, b) => {
+        if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+        if (a.kind !== b.kind) return a.kind === 'skill' ? -1 : 1;
+        return TREE_LABEL_COLLATOR.compare(a.title || a.id, b.title || b.id);
+    });
+
+    let hostSkills = [];
+    try {
+        const { discoverHostSkills } = await import('./extensions.js');
+        const installedSet = new Set(skills.map(s => s.id.toLowerCase()));
+        hostSkills = discoverHostSkills().map(h => ({
+            ...h,
+            installedInWork: installedSet.has(String(h.id || '').toLowerCase()),
+        }));
+    }
+    catch { /* ignore */ }
+
+    return { items, hostSkills };
+}
+
+/**
+ * Создать или обновить собственный навык/помощника узла (с сохранением технических полей фронтматтера).
+ */
+export async function saveNodeAgentDoc(storage, params = {}) {
+    await assertBoss(storage, params);
+    const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
+    const kind = post.kind === 'agent' ? 'agent' : 'skill';
+    const metaDir = nodeMetaDir(storage);
+    if (!metaDir)
+        throw new Error('Не найдена метапапка узла');
+
+    const rawId = String(post.id || '').trim();
+    const title = String(post.title || '').trim();
+    const id = rawId && DOC_ID_RE.test(rawId) ? rawId : slugifyDocId(title || rawId || kind);
+    const description = String(post.description || '').trim();
+    const body = String(post.body || '').trim();
+    if (!description && !body)
+        throw new Error('Укажите описание или текст инструкции');
+
+    const filePath = ownDocFilePath(metaDir, kind, id);
+    let baseMeta = {};
+    if (fs.existsSync(filePath)) {
+        try {
+            baseMeta = parseFrontmatter(await fsp.readFile(filePath, 'utf8')).meta || {};
+        }
+        catch { /* ignore */ }
+    }
+    else {
+        const sub = kind === 'agent' ? 'agents' : 'skills';
+        const layers = await loadDocLayers(storage, sub).catch(() => []);
+        const inh = [...layers].reverse().find(l => (l.id === id || l.name === id));
+        if (inh?.meta && typeof inh.meta === 'object')
+            baseMeta = { ...inh.meta };
+    }
+
+    const fm = { ...baseMeta, name: id };
+    if (title && title !== id)
+        fm.label = title;
+    else
+        delete fm.label;
+    fm.description = description || (title || body.split(/\r?\n/)[0].slice(0, 120));
+    if (post.enabled === false)
+        fm.enabled = false;
+    else
+        delete fm.enabled;
+
+    await fsp.mkdir(path.dirname(filePath), { recursive: true });
+    await fsp.writeFile(filePath, stringifyFrontmatter(fm, body), 'utf8');
+    resetNodeSystemCaches(storage);
+    return { ok: true, id, kind };
+}
+
+/**
+ * Включить или отключить навык/помощника в текущем узле (для наследуемых — через локальное переопределение).
+ */
+export async function toggleNodeAgentDoc(storage, params = {}) {
+    await assertBoss(storage, params);
+    const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
+    const kind = post.kind === 'agent' ? 'agent' : 'skill';
+    const id = String(post.id || '').trim();
+    if (!id || !DOC_ID_RE.test(id))
+        throw new Error('Некорректный идентификатор');
+    const enabled = post.enabled !== false && post.enabled !== 'false';
+    const metaDir = nodeMetaDir(storage);
+    if (!metaDir)
+        throw new Error('Не найдена метапапка узла');
+
+    const filePath = ownDocFilePath(metaDir, kind, id);
+    const targetEntry = ownDocDirOrFile(metaDir, kind, id);
+    const sub = kind === 'agent' ? 'agents' : 'skills';
+    const layers = await loadDocLayers(storage, sub).catch(() => []);
+    const ownAiDir = path.resolve(metaDir, 'ai');
+    const hasInherited = layers.some(l => l.id === id && !(l.layerDir && path.resolve(l.layerDir) === ownAiDir && !l.fromPlugin));
+
+    if (fs.existsSync(filePath)) {
+        const raw = await fsp.readFile(filePath, 'utf8');
+        const parsed = parseFrontmatter(raw);
+        const body = String(parsed.body || '').trim();
+        const desc = String(parsed.meta?.description || '').trim();
+        if (enabled && hasInherited && !body && !desc) {
+            await fsp.rm(targetEntry, { recursive: true, force: true });
+        }
+        else {
+            const fm = { ...(parsed.meta || {}), name: parsed.meta?.name || id };
+            if (enabled)
+                delete fm.enabled;
+            else
+                fm.enabled = false;
+            await fsp.writeFile(filePath, stringifyFrontmatter(fm, body), 'utf8');
+        }
+    }
+    else if (!enabled) {
+        await fsp.mkdir(path.dirname(filePath), { recursive: true });
+        await fsp.writeFile(filePath, stringifyFrontmatter({ name: id, enabled: false }, ''), 'utf8');
+    }
+
+    resetNodeSystemCaches(storage);
+    return { ok: true, id, kind, enabled };
+}
+
+/**
+ * Удалить собственный навык/помощника или сбросить локальное переопределение наследуемого.
+ */
+export async function removeNodeAgentDoc(storage, params = {}) {
+    await assertBoss(storage, params);
+    const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
+    const kind = post.kind === 'agent' ? 'agent' : 'skill';
+    const id = String(post.id || '').trim();
+    if (!id || !DOC_ID_RE.test(id))
+        throw new Error('Некорректный идентификатор');
+    const metaDir = nodeMetaDir(storage);
+    if (!metaDir)
+        throw new Error('Не найдена метапапка узла');
+    const targetEntry = ownDocDirOrFile(metaDir, kind, id);
+    if (fs.existsSync(targetEntry))
+        await fsp.rm(targetEntry, { recursive: true, force: true });
+    resetNodeSystemCaches(storage);
+    return { ok: true, id, kind };
 }
 
 /**

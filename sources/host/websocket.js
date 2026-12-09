@@ -93,6 +93,21 @@ export function broadcastUserPath(user) {
 }
 
 /**
+ * Адресная отправка события только открытым сокетам конкретной сессии.
+ * @param {object} session
+ * @param {object} payload
+ */
+export function sendToSession(session, payload) {
+    if (!session?.sockets || !payload || typeof payload !== 'object')
+        return;
+    const raw = JSON.stringify(payload);
+    for (const sock of Object.values(session.sockets)) {
+        if (sock?.ws?.readyState === 1)
+            sock.ws.send(raw);
+    }
+}
+
+/**
  * Адресная рассылка событий мессенджера (chat:message, chat:read)
  * только активным сокетам указанных пользователей.
  * @param {Iterable<string>} uids

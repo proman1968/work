@@ -90,14 +90,16 @@ export class $handler extends $class{
         const p = String(item?.path || '');
         const s = String(item?.short || '');
         const ctxShort = String(item?.$context?.short || '').replace(/\/+$/, '');
-        // Если short схлопнул ведущие $-слои в /~/handlers/... (например $user, $project, $mcp, $provider),
+        // Если short схлопнул ведущие $-слои в /~/handlers/... (или ветку типа внутри родительского узла /X/~/handlers/...),
         // восстанавливаем слой через контекст экземпляра или полный путь от /$server/$folder/... .
-        if (s.startsWith('/~/handlers/')) {
+        const handlersTildeIdx = s.indexOf('/~/handlers/');
+        if (handlersTildeIdx >= 0 && (handlersTildeIdx === 0 || /\/\$[^/]+\/handlers(\/|$)/.test(p))) {
+            const relHandlers = s.slice(handlersTildeIdx);
             if (ctxShort && ctxShort !== '/')
-                return ctxShort + s;
+                return ctxShort + relHandlers;
             if (p && !p.startsWith('/~/'))
                 return p;
-            return s;
+            return relHandlers;
         }
         // Для $file и обычных $folder (в т.ч. /$server/task/.../x.task/$folder/$file/$task/...)
         // полный path содержит виртуальный сегмент /$folder/..., по которому get_item не проходит,

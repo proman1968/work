@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Smart search UI tests</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const searchHandler = (await import('/$server/$folder/$class/$structure/handlers/pages/form/search/$handler/class.js')).default;
+const compDef = Object.defineProperties({ is: 'work-search-test' }, Object.getOwnPropertyDescriptors(searchHandler.component));
+ODA(compDef);
+await ODA.waitReg('work-search-test');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, what, tries = 80) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = fn(); if (v) return v; } catch { /* wait */ }
+        await sleep(30);
+    }
+    throw new Error('не дождались: ' + (typeof what === 'function' ? what() : what));
+}
+
+await test('стартовый экран, 6 вкладок, типизированные карточки, подсветка, фильтр автоаудитов, пагинация и Обзор от ИИ', async () => {
+    localStorage.removeItem('work:search:history');
+    localStorage.removeItem('work:search:hideAudits');
+
+    const executed = [];
+    const prevExecute = window.execute;
+    const prevGetItem = WORK.get_item;
+    window.execute = (it, nav) => executed.push({ path: it?.path || it?.id, nav });
+    WORK.get_item = async (p) => ({ path: p, id: p.split('/').pop() });
+
+    const overviewCalls = [];
+    const searchCalls = [];
+
+    const mkItems = (nExtra = 0) => {
+        const base = [
+            {
+                id: 'task:/PROJECTS/ASTRAL/task/1.task',
+                category: 'task',
+                path: '/PROJECTS/ASTRAL/task/1.task',
+                openPath: '/PROJECTS/ASTRAL/task/1.task',
+                placePath: '/PROJECTS/ASTRAL',
+                breadcrumb: 'Проекты › Астрал › Задачи',
+                title: 'Договор поставки с ООО Астрал',
+                snippet: 'Согласован договор поставки оборудования на январь.',
+                typeLabel: 'Задача',
+                icon: 'carbon:task',
+                status: 'done',
+                statusLabel: 'Выполнена',
+                author: 'Харитонов Юрий',
+                time: Date.now() - 3600_000,
+                isAudit: false,
+                score: 95,
+            },
+            {
+                id: 'task:/PROJECTS/VOSTOK/task/2.task',
+                category: 'task',
+                path: '/PROJECTS/VOSTOK/task/2.task',
+                openPath: '/PROJECTS/VOSTOK/task/2.task',
+                placePath: '/PROJECTS/VOSTOK',
+                breadcrumb: 'Проекты › Восток › Задачи',
+                title: 'Автоаудит: Восток',
+                snippet: 'Проверены сроки поставки.',
+                typeLabel: 'Автоаудит',
+                icon: 'carbon:bot',
+                status: 'done',
+                statusLabel: 'Выполнена',
+                author: 'Харитонов Юрий',
+                time: Date.now() - 7200_000,
+                isAudit: true,
+                score: 60,
+            },
+            {
+                id: 'file:/PROJECTS/ASTRAL/docs/reglament.md',
+                category: 'file',
+                path: '/PROJECTS/ASTRAL/docs/reglament.md',
+                openPath: '/PROJECTS/ASTRAL/docs/reglament.md',
+                placePath: '/PROJECTS/ASTRAL/docs',
+                breadcrumb: 'Проекты › Астрал › Документы',
+                title: 'reglament.md — Регламент согласования',
+                snippet: 'Порядок проверки договоров поставки и счетов.',
+                heading: 'Порядок проверки',
+                typeLabel: 'MD',
+                icon: 'carbon:document',
+                ext: 'md',
+                time: Date.now() - 10800_000,
+                score: 70,
+            },
+        ];
+        for (let i = 0; i < nExtra; i++) {
+            base.push({
+                id: 'file:/PROJECTS/ASTRAL/docs/extra_' + i + '.txt',
+                category: 'file',
+                path: '/PROJECTS/ASTRAL/docs/extra_' + i + '.txt',
+                openPath: '/PROJECTS/ASTRAL/docs/extra_' + i + '.txt',
+                placePath: '/PROJECTS/ASTRAL/docs',
+                breadcrumb: 'Проекты › Астрал',
+                title: 'Дополнительный документ #' + i,
+                snippet: 'Материал по теме поставки #' + i,
+                typeLabel: 'TXT',
+                icon: 'files:file',
+                score: 40 - i * 0.1,
+            });
+        }
+        return base;
+    };
+
+    const el = document.createElement('work-search-test');
+    el.style.cssText = 'display:flex;width:1000px;height:750px;';
+    el.$item = {
+        id: 'ASTRAL',
+        path: '/PROJECTS/ASTRAL',
+        label: 'Астрал',
+        icon: 'odant:structure',
+        async fetch(method, params, post) {
+            if (method === 'smart_search') {
+                searchCalls.push(params);
+                const items = mkItems(params.q === 'поставки' ? 22 : 0);
+                return {
+                    query: params.q,
+                    items,
+                    counts: {
+                        all: items.length,
+                        task: 2,
+                        file: items.length - 2,
+                        object: 0,
+                        node: 0,
+                        log: 0,
+                    },
+                };
+            }
+            if (method === 'ai_overview') {
+                const body = JSON.parse(post);
+                overviewCalls.push(body);
+                WORK.chatEvents.dispatchEvent(new CustomEvent('search:overview', {
+                    detail: {
+                        type: 'search:overview',
+                        streamId: body.streamId,
+                        phase: 'delta',
+                        text: 'Договор поставки согласован [1]. ',
+                        model: 'Test LLM',
+                    },
+                }));
+                WORK.chatEvents.dispatchEvent(new CustomEvent('search:overview', {
+                    detail: {
+                        type: 'search:overview',
+                        streamId: body.streamId,
+                        phase: 'done',
+                        text: 'Договор поставки согласован [1]. Порядок описан в регламенте [3].',
+                        model: 'Test LLM',
+                    },
+                }));
+                return {
+                    available: true,
+                    model: 'Test LLM',
+                    text: 'Договор поставки согласован [1]. Порядок описан в регламенте [3].',
+                };
+            }
+            return null;
+        },
+    };
+    document.body.appendChild(el);
+
+    try {
+        // 1. Стартовый экран
+        await waitFor(() => el.$('.start-box'), 'стартовый экран с примерами');
+        assert(el.$$('.scope-switch .scope-pill').length >= 2, 'переключатель области виден на подпроекте');
+
+        // 2. Однословный запрос: обзор НЕ автозапускается, показывается баннер «Сделать обзор от ИИ»
+        el.query = 'поставки';
+        await el.runSearch();
+        await waitFor(() => el.$$('div.card').length === 20, () => 'первая порция 20 карточек (пагинация), got=' + el.$$('div.card').length);
+        assert(el.$('.more-row'), 'есть кнопка Показать ещё');
+        eq(overviewCalls.length, 0, 'для 1-словного запроса ИИ-обзор не стартует автоматически');
+        assert(el.$('.ai-prompt-banner'), 'показан баннер предложения ИИ-обзора');
+
+        // Проверка подсветки и отсутствия сырого JSON
+        assert(el.$('.card-snippet mark'), 'совпадение подсвечено тегом <mark>: ' + el.$('.card-snippet')?.innerHTML);
+        assert(el.$('.card-title').textContent.includes('Договор поставки'), 'заголовок задачи человекочитаемый');
+
+        // 3. Запуск обзора вручную по кнопке и клик по цитате [1]
+        el.$('.ai-prompt-banner .ai-action-btn').click();
+        await waitFor(() => el.$('.ai-card .cite-chip'), 'отрисовался Обзор от ИИ со ссылкой [1]');
+        el.$('.ai-card .cite-chip').click();
+        await waitFor(() => el.$('div.card[highlighted]'), 'клик по [1] подсветил целевую карточку');
+
+        // 4. Клик по кнопке "Показать ещё"
+        el.$('.more-row oda-button').click();
+        await waitFor(() => el.$$('div.card').length === 25, 'подгрузились оставшиеся карточки');
+
+        // 5. Вкладка "Задачи" и фильтр "Скрывать автоаудиты"
+        el.scopeTab = 'task';
+        await waitFor(() => el.$$('div.card').length === 2, 'во вкладке Задачи 2 задачи');
+        const auditCheck = await waitFor(() => el.$('.filter-toggle input'), 'чекбокс скрытия автоаудитов');
+        auditCheck.click();
+        await waitFor(() => el.$$('div.card').length === 1, 'после включения фильтра осталась только 1 пользовательская задача');
+
+        // 6. Двухсловный запрос: обзор стартует автоматически и запрос сохраняется в истории
+        el.scopeTab = 'all';
+        el.query = 'договор поставки';
+        await el.runSearch();
+        await waitFor(() => overviewCalls.length === 2, 'для 2-словного запроса ИИ-обзор запустился автоматически');
+        assert(el.recentQueries.includes('договор поставки'), 'запрос сохранён в недавних');
+
+        // 7. Клик по хлебной крошке открывает место, а по карточке — сам файл/задачу
+        el.$('.card-crumb').click();
+        await waitFor(() => executed.length === 1, 'клик по хлебной крошке открыл место');
+        eq(executed[0].path, '/PROJECTS/ASTRAL');
+
+        // 8. Сортировка "Сначала новые" и "Создать задачу по итогам"
+        const sortBtns = [...el.$$('.controls-right .scope-pill')];
+        sortBtns[1]?.click();
+        await waitFor(() => el.sortMode === 'date', 'переключились на сортировку Сначала новые');
+
+        let savedTaskName = '';
+        el.$item.save_file = async (file) => {
+            savedTaskName = file.name;
+            return { DATA: { path: '/PROJECTS/ASTRAL/task/2026-12-09/1796800000001.U1.task' } };
+        };
+        const createBtn = [...el.$$('.ai-footer .ai-action-btn')].find(b => b.textContent.includes('Создать задачу'));
+        assert(createBtn, 'есть кнопка Создать задачу по итогам');
+        createBtn.click();
+        await waitFor(() => executed.length === 2, 'по кнопке Создать задачу создана и открыта задача');
+        assert(savedTaskName.includes('договор поставки') && savedTaskName.endsWith('.task'), 'создан .task по итогам поиска');
+    }
+    finally {
+        el.remove();
+        window.execute = prevExecute;
+        WORK.get_item = prevGetItem;
+        localStorage.removeItem('work:search:history');
+        localStorage.removeItem('work:search:hideAudits');
+    }
+});
+window.__done = true;
+</script>
+</body>
+</html>

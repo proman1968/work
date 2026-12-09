@@ -448,7 +448,7 @@ await test('form/system: карточка модели — Модели ИИ, С
     }
 });
 
-await test('Навыки и агенты (дерево ai/), Пользователи и Мессенджеры: work-folder-browser для ai/, кнопка Импорт навыка в шапке, ROLES только у $structure', async () => {
+await test('Навыки и помощники (свои и наследуемые карточки + Файлы ai/ для специалиста), Пользователи и Мессенджеры', async () => {
     const skillsMod = (await import('/$server/$folder/$class/handlers/pages/form/system/agent/skills/$handler/class.js')).default.component;
     if (!customElements.get('test-structure-skills')) {
         const proto = Object.defineProperties({ is: 'test-structure-skills' }, Object.getOwnPropertyDescriptors(skillsMod));
@@ -462,6 +462,15 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
         listen() {},
         unlisten() {},
         async fetch(method) {
+            if (method === 'agent_docs_list') {
+                return {
+                    items: [
+                        { kind: 'skill', id: 'own-check', title: 'Своя проверка', description: 'Собственный навык', body: 'Текст', enabled: true, isOwn: true, isInherited: false, isOverride: false, scopeLabel: 'Этот раздел' },
+                        { kind: 'skill', id: 'grill-me', title: 'grill-me', description: 'Интервью', body: 'Текст', enabled: true, isOwn: false, isInherited: true, isOverride: false, scopeLabel: 'Базовые (система)' },
+                    ],
+                    hostSkills: [{ id: 'local-x', sourceLabel: 'OpenCode', description: 'Локальный', filePath: 'C:/tmp/SKILL.md', installedInWork: true }],
+                };
+            }
             if (method === 'ai_layers') {
                 return [{ path: '/$server/$folder/$class/$structure/ai', scope: '$structure', isOwn: true }];
             }
@@ -478,7 +487,14 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
     sk.style.cssText = 'width:900px;height:600px;display:flex;';
     document.body.appendChild(sk);
     sk.$item = mockSkillsItem;
-    const browser = await waitFor(() => sk.$('work-folder-browser'), 'вкладка Навыки и агенты использует work-folder-browser');
+    await waitFor(() => sk.items?.length === 2, 'загружены свои и наследуемые навыки');
+    await waitFor(() => {
+        const t = sk.__shadowRoot__?.textContent || '';
+        return t.includes('Свои для этого раздела') && t.includes('Своя проверка')
+            && t.includes('Общие (наследуются)') && t.includes('grill-me');
+    }, 'отрисованы блоки своих и наследуемых навыков');
+    sk.$('.raw-toggle')?.click();
+    const browser = await waitFor(() => sk.$('work-folder-browser'), 'вкладка Навыки открывает work-folder-browser по кнопке для специалиста');
     assert(browser, 'work-folder-browser отрендерился');
     await waitFor(() => sk.aiRoot, 'собрано объединённое дерево ai/');
     const tree = await waitFor(() => browser.$('#folderTree'), 'внутри work-folder-browser есть #folderTree');
@@ -494,7 +510,7 @@ await test('Навыки и агенты (дерево ai/), Пользоват�
         assert(browser.previewTarget?.id === 'AGENT.md', 'предпросмотр AGENT.md сохранился после reload');
     }
     const hActs = sk.headerActions || [];
-    assert(hActs.some(a => a.id === 'import-skill' && a.label.includes('Импорт навыка')), 'в headerActions есть кнопка Импорт навыка');
+    assert(hActs.some(a => a.id === 'import-skill' && a.label.includes('Добавить навык')), 'в headerActions есть кнопка Добавить навык');
     sk.remove();
 
     // В «Пользователях» на $server и $project скрыты кнопка + Роль и список ROLES, а на $structure — показаны

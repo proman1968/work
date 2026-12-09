@@ -1421,7 +1421,7 @@ describe('архитектура представлений формы (VIEW п�
         assert.equal(objectMeta.allowSave, true, 'у представления Объект (form/object) allowSave: true');
         assert.ok(!formSrc.includes('onObjectSave()'), 'дублирующая кнопка Save внизу формы объекта убрана (живёт сверху в шапке)');
         assert.ok(formSrc.includes('~if="allowSave"'), 'кнопка Save в шапке контролирует allowSave активного представления');
-        assert.ok(formSrc.includes('vc !== this.view_control'), 'syncFromView игнорирует фоновые вызовы от неактивных вкладок');
+        assert.ok(formSrc.includes('cur === vc') && formSrc.includes('cur = cur.activeControl'), 'syncFromView игнорирует фоновые вызовы от неактивных вкладок (проверка по цепочке activeControl)');
         assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="headerPoint"></item-node-explorer>'), 'шапка формы привязана к headerPoint (view_control.headerItem или rootItem) без ветвления по конкретным типам/расширениям');
         assert.ok(!formSrc.includes('isTaskForm'), 'в универсальном work-form нет ветвлений по конкретным формам/расширениям');
         assert.ok(formSrc.includes('allowSearch: false') && formSrc.includes('showSize: false') && formSrc.includes('hideRoots: 1'), 'дерево классов формы (#formClassTree): без поиска, без размеров файлов и с всегда раскрытым корнем (hideRoots: 1)');

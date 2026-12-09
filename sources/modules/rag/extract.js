@@ -227,6 +227,7 @@ async function readTask(p, disk) {
             owner: digest.owner || taskOwnerUidFromPath(p) || '',
             role: digest.role || '',
             title: digest.title,
+            source: digest.source || '',
         },
     };
 }

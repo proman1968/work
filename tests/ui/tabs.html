@@ -228,6 +228,9 @@ await test('work-form: кнопка #classTreeToggleBtn видна и #formTabsB
     assert(getComputedStyle(bar).borderTopWidth === '0px', 'белой полосы над #formTabsBar нет');
     const barBg = getComputedStyle(bar).backgroundColor;
     assert(barBg !== 'rgba(0, 0, 0, 0)' && barBg !== 'rgb(255, 255, 255)', `фон #formTabsBar цветной (${barBg})`);
+    assert(wf.formTabItems[0].icon === 'icons:home', 'корневая вкладка отображается иконкой домика');
+    assert(wf.formTabItems[0].label === '', 'корневая вкладка без длинного текста');
+    assert(wf.formTabItems[0].title === 'Журнал проводок', 'полное имя корневой вкладки сохранено в title');
 
     wf.remove();
 });

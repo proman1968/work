@@ -266,6 +266,13 @@ await test('Консультант ИИ: переключатель ИИ в пр
     const bottomRect = bottomEl.getBoundingClientRect();
     assert(bottomRect.height > 30, 'панель промпта имеет ненулевую высоту: ' + bottomRect.height);
     assert(bottomRect.bottom <= hostRect.bottom + 2, 'панель промпта прижата к низу и не вытеснена за пределы экрана (' + bottomRect.bottom + ' <= ' + hostRect.bottom + ')');
+    for (let i = 0; i < 25 && !consEl.$('.bottom .down'); i++)
+        await new Promise(r => setTimeout(r, 40));
+    assert(!!consEl.$('.bottom .down'), 'на длинном стартовом экране Консультанта видна кнопка докрутки вниз');
+    consEl.$('.bottom .down').click();
+    for (let i = 0; i < 25 && consEl.$('.bottom .down'); i++)
+        await new Promise(r => setTimeout(r, 40));
+    assert(!consEl.$('.bottom .down'), 'после клика по кнопке докрутки вниз она скрывается');
     consEl.remove();
 
     consEl._getPersonalCabinet = async () => fakeCabinet;

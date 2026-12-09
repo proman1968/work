@@ -367,10 +367,12 @@ export class $server extends $class {
         let page = handler;
         // Поднимаемся к корневому handler внутри pages (структура handlers/pages/<page>[/<view>[/<subview>...]]).
         const relParts = [];
-        while (page?.parent && page.parent.id !== 'pages') {
+        while (page?.parent && page.parent.id !== 'pages' && page.parent.id !== 'handlers') {
             relParts.unshift(page.id);
             page = page.parent;
         }
+        if (!page?.parent || page.parent.id !== 'pages')
+            throw new Error('Страница обработчика не найдена');
         context ??= page.parent?.$parent;
         if(!context)
             throw new Error('Context not found')

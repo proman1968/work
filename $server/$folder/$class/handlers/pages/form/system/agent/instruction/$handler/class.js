@@ -1,6 +1,6 @@
 export default {
     label: 'Инструкция',
-    description: 'Системная инструкция и профиль эксперта узла (ai/AGENT.md) с просмотром унаследованных слоёв',
+    description: 'Особые правила и пожелания для ИИ-помощника в этом разделе',
     icon: 'carbon:document-preliminary',
     order: 10,
     allowSave: true,
@@ -23,41 +23,37 @@ export default {
                 .card {
                     @apply --vertical;
                     gap: 10px;
-                    padding: 12px 14px;
+                    padding: 14px 16px;
                     border: 1px solid var(--subtle-border, var(--border-color));
                     border-radius: 10px;
                     background: var(--subtle-background, rgba(128, 128, 128, 0.03));
                 }
-                .grid {
-                    display: grid;
-                    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-                    gap: 10px;
-                }
                 .field {
                     @apply --vertical;
-                    gap: 4px;
+                    gap: 6px;
                 }
                 .field label {
-                    font-size: 12px;
+                    font-size: 13px;
                     font-weight: 600;
-                    color: var(--muted-color);
+                    color: var(--content-color);
                 }
-                input[type="text"], input[type="number"], select, textarea {
-                    padding: 6px 9px;
+                .hint {
+                    font-size: 12px;
+                    color: var(--muted-color);
+                    line-height: 1.45;
+                }
+                textarea.editor {
+                    padding: 10px 12px;
                     border: 1px solid var(--control-border-color, var(--border-color));
-                    border-radius: 7px;
+                    border-radius: 8px;
                     font: inherit;
                     font-size: 13px;
+                    line-height: 1.55;
                     background: var(--content-background, #ffffff);
                     color: var(--control-color, inherit);
                     box-sizing: border-box;
                     width: 100%;
-                }
-                textarea.editor {
                     min-height: 220px;
-                    font-family: ui-monospace, monospace;
-                    font-size: 12.5px;
-                    line-height: 1.5;
                     resize: vertical;
                 }
                 .row {
@@ -67,29 +63,25 @@ export default {
                     flex-wrap: wrap;
                 }
                 .layer {
-                    padding: 8px 10px;
+                    @apply --vertical;
+                    gap: 4px;
+                    padding: 9px 11px;
                     border-radius: 8px;
                     border: 1px dashed var(--subtle-border, var(--border-color));
-                    background: var(--content-background, #ffffff);
-                    display: flex;
-                    flex-direction: column;
-                    gap: 4px;
+                    background: var(--content-background);
                 }
                 .layer-head {
                     font-size: 12px;
                     font-weight: 700;
-                    color: var(--accent-color, #2563eb);
+                    color: var(--muted-color);
                 }
                 .layer-body {
                     white-space: pre-wrap;
-                    font-size: 12px;
+                    font-size: 12.5px;
                     line-height: 1.45;
-                    color: var(--muted-color);
-                    max-height: 140px;
-                    overflow: auto;
                 }
                 .notice {
-                    padding: 8px 12px;
+                    padding: 9px 12px;
                     border-radius: 8px;
                     font-size: 12.5px;
                     background: rgba(16, 185, 129, 0.12);
@@ -103,65 +95,34 @@ export default {
 
             <div ~if="statusText" class="notice" :error="statusError">{{statusText}}</div>
 
-            <div class="card" ~if="inherited.length">
+            <div class="card" ~if="businessInherited.length">
                 <div class="row" style="justify-content:space-between;">
-                    <strong>Унаследованные слои (только чтение, {{inherited.length}})</strong>
-                    <oda-button :label="showInherited ? 'Скрыть' : 'Показать слои'" @tap="showInherited = !showInherited"></oda-button>
+                    <strong>Общие правила сверху ({{businessInherited.length}})</strong>
+                    <oda-button :label="showInherited ? 'Скрыть' : 'Показать'" @tap="showInherited = !showInherited"></oda-button>
                 </div>
                 <div ~if="showInherited" style="display:flex;flex-direction:column;gap:8px;">
-                    <div class="layer" ~for="inherited">
+                    <div class="layer" ~for="businessInherited">
                         <div class="layer-head">
-                            {{$for.item.scope}}
-                            <span ~if="$for.item.replace" style="margin-left:6px;opacity:0.8;">(replace: true)</span>
+                            {{$for.item.scopeLabel || $for.item.scope}}
+                            <span ~if="$for.item.replace" style="margin-left:6px;opacity:0.8;">(перекрывает предыдущие)</span>
                         </div>
-                        <div ~if="$for.item.meta?.description" style="font-size:12px;font-weight:600;">{{$for.item.meta.description}}</div>
                         <div class="layer-body">{{$for.item.text}}</div>
                     </div>
                 </div>
             </div>
 
             <div class="card">
-                <strong>Собственный профиль эксперта (<code>ai/AGENT.md</code>)</strong>
-                <div class="grid">
-                    <div class="field">
-                        <label>Имя эксперта (name)</label>
-                        <input type="text" placeholder="например: 1c-expert" ::value="name">
-                    </div>
-                    <div class="field">
-                        <label>Модель (необязательно)</label>
-                        <input type="text" placeholder="Путь модели (необязательно)" ::value="model">
-                    </div>
-                    <div class="field">
-                        <label>Уровень рассуждений (effort)</label>
-                        <select ::value="effort">
-                            <option value="">По умолчанию</option>
-                            <option value="off">off</option>
-                            <option value="low">low</option>
-                            <option value="medium">medium</option>
-                            <option value="high">high</option>
-                        </select>
-                    </div>
-                    <div class="field">
-                        <label>Лимит ходов (maxTurns)</label>
-                        <input type="number" min="1" max="200" placeholder="25" ::value="maxTurns">
-                    </div>
-                </div>
                 <div class="field">
-                    <label>Краткая визитка для оркестратора (description)</label>
-                    <input type="text" placeholder="Когда обращаться к этому эксперту через ask_agent…" ::value="description">
+                    <label>Особые правила работы (необязательно)</label>
+                    <div class="hint">Если оставить пустым, помощник всё равно знает структуру и возможности этого раздела. Здесь можно написать особые требования и привычки работы простыми словами.</div>
+                    <textarea class="editor"
+                        placeholder="Например:&#10;• При создании записи всегда проверяй ИНН контрагента&#10;• Перед удалением документа обязательно спрашивай подтверждение&#10;• Если сумма больше 100 000 — предупреждай руководителя"
+                        ::value="text"></textarea>
                 </div>
-                <div class="field">
-                    <label>Разрешённые инструменты (tools — необязательно: *, readonly или список через запятую)</label>
-                    <input type="text" placeholder="* (все доступные в точке)" ::value="tools">
-                </div>
-                <div class="field">
-                    <label>Текст инструкции (Markdown)</label>
-                    <textarea class="editor" placeholder="Опишите роль, правила работы, контракты и ограничения эксперта этого класса или модуля…" ::value="text"></textarea>
-                </div>
-                <div class="row" style="justify-content:flex-start;">
-                    <label class="row" style="gap:6px;cursor:pointer;">
+                <div class="row" ~if="businessInherited.length || replace" style="justify-content:flex-start;">
+                    <label class="row" style="gap:7px;cursor:pointer;">
                         <input type="checkbox" :checked="replace" @change="replace = $event.target.checked">
-                        <span>Заменить унаследованные инструкции сверху (<code>replace: true</code>)</span>
+                        <span>Не применять общие правила сверху — использовать только эту инструкцию</span>
                     </label>
                 </div>
             </div>
@@ -174,12 +135,6 @@ export default {
         },
         $form: null,
         allowSave: true,
-        name: '',
-        description: '',
-        model: '',
-        effort: '',
-        maxTurns: '',
-        tools: '',
         text: '',
         replace: false,
         inherited: [],
@@ -188,14 +143,11 @@ export default {
         statusText: '',
         statusError: false,
         _savedSnap: '',
+        get businessInherited() {
+            return (this.inherited || []).filter(l => !l.isEngine && String(l.text || '').trim());
+        },
         _snap() {
             return JSON.stringify({
-                name: String(this.name || ''),
-                description: String(this.description || ''),
-                model: String(this.model || ''),
-                effort: String(this.effort || ''),
-                maxTurns: String(this.maxTurns || ''),
-                tools: String(this.tools || ''),
                 text: String(this.text || ''),
                 replace: Boolean(this.replace),
             });
@@ -207,8 +159,8 @@ export default {
             return this.isChanged;
         },
         $observers: {
-            _watchChanges(name, description, model, effort, maxTurns, tools, text, replace) {
-                void name; void description; void model; void effort; void maxTurns; void tools; void text; void replace;
+            _watchChanges(text, replace) {
+                void text; void replace;
                 this.$form?.syncFromView?.(this);
             },
         },
@@ -221,12 +173,6 @@ export default {
             this.statusError = false;
             try {
                 const res = await this.$item.fetch('agent_system_get');
-                this.name = String(res?.name || '');
-                this.description = String(res?.description || '');
-                this.model = String(res?.model || '');
-                this.effort = String(res?.effort || '');
-                this.maxTurns = res?.maxTurns ? String(res.maxTurns) : '';
-                this.tools = String(res?.tools || '');
                 this.text = String(res?.text || '');
                 this.replace = Boolean(res?.replace);
                 this.inherited = Array.isArray(res?.inherited) ? res.inherited : [];
@@ -245,17 +191,12 @@ export default {
             this.statusError = false;
             try {
                 await this.$item.fetch('agent_system_save', {}, JSON.stringify({
-                    name: this.name,
-                    description: this.description,
-                    model: this.model,
-                    effort: this.effort,
-                    maxTurns: this.maxTurns ? Number(this.maxTurns) : undefined,
-                    tools: this.tools,
                     text: this.text,
                     replace: Boolean(this.replace),
+                    preserveMeta: true,
                 }));
                 this._savedSnap = this._snap();
-                this.statusText = 'Инструкция ai/AGENT.md сохранена.';
+                this.statusText = 'Настройки помощника сохранены.';
                 this.$form?.syncFromView?.(this);
             }
             catch (e) {

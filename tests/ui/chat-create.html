@@ -686,7 +686,7 @@ await test('мессенджер: даты всегда открыты, точе
         await waitFor(() => wfModal.view_control, 'view_control смонтирован');
         const topHeader = await waitFor(() => wfModal.querySelector('microchat-header[slot="top-panel"]'), 'элементы управления microchat-header встроены в шапку модальной формы .task');
         await waitFor(() => topHeader.closest('#formHeader') && topHeader.offsetWidth > 0 && topHeader.offsetHeight > 0, 'microchat-header реально отображается в #formHeader (slot="top-panel") с ненулевым размером');
-        assert(topHeader.$('.chip') && topHeader.$('.ring') && topHeader.$$('.tool-btn').length === 3, 'в шапке есть статус, кольцо контекста, монитор, файлы и результаты');
+        assert(topHeader.$('.chip') && topHeader.$('.ring') && topHeader.$$('.tool-btn').length === 0, 'в шапке есть статус и кольцо контекста без дублей вкладок правой панели');
         taskCard.remove();
 
         // 3. Правая панель задач в чате: закрыта по умолчанию, бейдж с суммой, открытие и 3 секции
@@ -714,9 +714,21 @@ await test('мессенджер: даты всегда открыты, точе
         eq(chatWrap.tasksPanelOpen, false, 'правая панель закрыта по умолчанию');
         const toggleBtn = chatWrap.$('.tasks-toggle-btn');
         assert(toggleBtn && toggleBtn.textContent.includes('3'), 'на кнопке виден бейдж 3');
+        const badge = toggleBtn.querySelector('.tasks-badge');
+        const bRect = badge?.getBoundingClientRect();
+        assert(bRect && Math.abs(bRect.width - bRect.height) <= 1, 'бабл счётчика задач круглый: ' + bRect?.width + 'x' + bRect?.height);
         toggleBtn.click();
         await waitFor(() => chatWrap.$('.tasks-dock'), 'по клику открылась правая боковая панель');
+        await waitFor(() => !chatWrap.$('.tasks-toggle-btn'), 'при открытой панели задач кнопка «Задачи» скрывается');
         assert(chatWrap.$('.tasks-dock').textContent.includes('Активный аудит') && chatWrap.$('.tasks-dock').textContent.includes('Важный отчёт') && chatWrap.$('.tasks-dock').textContent.includes('Утренняя сводка'), 'в панели отображаются активные, закреплённые и периодические задачи');
+        chatWrap.tasksPanelOpen = false;
+        await waitFor(() => chatWrap.$('.tasks-toggle-btn'), 'после закрытия панели кнопка «Задачи» снова появляется');
+        // Проверка кнопки докрутки вниз в основном чате
+        const rib = chatWrap.$('#ribbon');
+        rib.dispatchEvent(new CustomEvent('ribbon-scroll', { detail: { scrolledUp: true }, bubbles: true, composed: true }));
+        const downBtn = await waitFor(() => chatWrap.$('.chat-composer .down'), 'в основном чате появляется кнопка докрутки вниз');
+        downBtn.click();
+        await waitFor(() => !chatWrap.$('.chat-composer .down'), 'по клику по кнопке докрутки она скрывается');
         chatWrap.remove();
 
         // 4. В ленте chat-day исходящий промпт человека (sender != $twin) НЕ подавляется при наличии taskPath — идут 2 топика: промпт -> .task

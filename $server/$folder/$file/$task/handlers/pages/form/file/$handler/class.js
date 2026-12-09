@@ -99,8 +99,7 @@ export default {
     pinned: true,
     groupOpen: {},
     dockOpen: {
-      $def: false,
-      $save: true
+      $def: false
     },
     /** Вкладка дока: context | monitor | results | files. Выбранный результат — resultKey. */
     dockTab: {
@@ -151,6 +150,7 @@ export default {
         this._docsList = undefined;
         this._filesList = undefined;
         this._resultsList = undefined;
+        this.dockOpen = false;
         this.dockTab = 'context';
         this.resultKey = '';
         this._monitorOpenedFor = '';
@@ -763,7 +763,6 @@ export default {
       this._docKeys = keys;
       if (!before) {
         if (resultKeys.length) {
-          this.dockOpen = true;
           this.dockTab = 'results';
           this.resultKey = resultKeys.at(-1);
           this.resultKeyAt = Date.now();

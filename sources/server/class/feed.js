@@ -324,6 +324,30 @@ export const classFeedMethods = {
         return inspectNodeMcp(this, params);
     },
 
+    /** Список навыков и помощников узла (свои и наследуемые, только BOSS). */
+    async agent_docs_list(params = {}) {
+        const { listNodeAgentDocs } = await import('../../modules/agent/node-rules.js');
+        return listNodeAgentDocs(this, params);
+    },
+
+    /** Сохранить навык или помощника в текущем узле (только BOSS). */
+    async agent_doc_save(params = {}) {
+        const { saveNodeAgentDoc } = await import('../../modules/agent/node-rules.js');
+        return saveNodeAgentDoc(this, params);
+    },
+
+    /** Включить/выключить навык или помощника (локальное переопределение, только BOSS). */
+    async agent_doc_toggle(params = {}) {
+        const { toggleNodeAgentDoc } = await import('../../modules/agent/node-rules.js');
+        return toggleNodeAgentDoc(this, params);
+    },
+
+    /** Удалить собственный навык/помощника или сбросить переопределение (только BOSS). */
+    async agent_doc_remove(params = {}) {
+        const { removeNodeAgentDoc } = await import('../../modules/agent/node-rules.js');
+        return removeNodeAgentDoc(this, params);
+    },
+
     /** Дерево доступных прикладных классов (модули организации + общие /MODULES, только BOSS). */
     async agent_available_classes(params = {}) {
         const { listNodeAvailableClasses } = await import('../../modules/agent/node-rules.js');

@@ -1,6 +1,6 @@
 export default {
     label: 'Модули',
-    icon: 'odant:folder',
+    icon: 'odant:module',
     iconFill: '#e600ff',
     form: 'system',
     container: true,

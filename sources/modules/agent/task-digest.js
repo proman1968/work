@@ -216,6 +216,7 @@ export function extractTaskDigest(rawOrObj, opts = {}) {
         updated,
         summary,
         results,
+        source: typeof body.source === 'string' ? body.source : '',
         isEmpty,
     };
 }

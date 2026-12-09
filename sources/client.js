@@ -1027,7 +1027,8 @@ class WebSocketEvents {
             case 'chat:action':
             case 'chat:read':
             case 'chat:task_pins':
-            case 'support:update': {
+            case 'support:update':
+            case 'search:overview': {
                 WORK.chatEvents ??= new EventTarget();
                 if (data.type === 'chat:message' && data.message?.sender !== WORK.uid) {
                     WORK.chatUnread ??= { total: 0, byThread: {}, byNode: {}, byPeer: {} };

@@ -33,6 +33,12 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/class.js', `export default { '#security': { BOSS: ['WORK_ADMIN'] } }`);
         write('$server/$folder/class.js', `export default {}`);
         write('$server/$folder/$file/class.js', `export default {}`);
+        write('$server/$folder/$class/class.js', `export default {}`);
+        write('$server/$folder/$class/ai/AGENT.md', `Системный канон ядра`);
+        write('$server/$folder/$class/ai/skills/check-inn/SKILL.md', `---\nname: check-inn\nlabel: Проверка ИНН\ndescription: Проверяет ИНН перед оплатой\n---\nСверь ИНН по ЕГРЮЛ.`);
+        write('$server/$folder/$class/ai/mcp.json', JSON.stringify({
+            mcpServers: { erp: { url: 'https://erp.example/mcp', headers: { Authorization: 'secret:erp#token' } } },
+        }));
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
         write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
         write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
@@ -529,5 +535,58 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.match(projectSysMd, /KPI/);
         assert.match(deptSysMd, /подразделения/);
         assert.match(userSysMd, /личный ассистент/);
+
+        // 7. Сохранение метаданных при preserveMeta, человекопонятные слои, навыки (свои/наследуемые) и MCP-серверы
+        await sales.agent_system_save({
+            ...as(BOSS_UID),
+            post: { name: 'sales-expert', model: '/MODULES/Модели/demo', effort: 'medium', maxTurns: 15, tools: 'readonly', text: 'Версия 1' },
+        });
+        await sales.agent_system_save({
+            ...as(BOSS_UID),
+            post: { text: 'Версия 2', replace: false, preserveMeta: true },
+        });
+        const afterPreserve = await sales.agent_system_get(as(BOSS_UID));
+        assert.equal(afterPreserve.text, 'Версия 2');
+        assert.equal(afterPreserve.name, 'sales-expert');
+        assert.equal(afterPreserve.model, '/MODULES/Модели/demo');
+        assert.equal(afterPreserve.effort, 'medium');
+        assert.equal(afterPreserve.maxTurns, 15);
+        assert.equal(afterPreserve.tools, 'readonly');
+        assert.ok(afterPreserve.inherited.some(l => l.isEngine === true), 'ядро помечено isEngine=true');
+        assert.ok(afterPreserve.inherited.some(l => l.isEngine === false && l.scopeLabel), 'родительский слой имеет человеческое scopeLabel');
+
+        // Навыки и помощники: свой на sales и наследуемый от ядра, локальное выключение и сброс к общему
+        await sales.agent_doc_save({
+            ...as(BOSS_UID),
+            post: { kind: 'skill', title: 'Свой регламент', description: 'Своё правило продаж', body: 'Проверяй скидку.' },
+        });
+        let docsSales = await sales.agent_docs_list(as(BOSS_UID));
+        const ownSkill = docsSales.items.find(d => d.kind === 'skill' && d.title === 'Свой регламент');
+        assert.ok(ownSkill && ownSkill.isOwn === true && ownSkill.isInherited === false && ownSkill.enabled === true, 'создан собственный навык');
+        const inhSkill = docsSales.items.find(d => d.kind === 'skill' && d.id === 'check-inn');
+        assert.ok(inhSkill && inhSkill.isOwn === false && inhSkill.isInherited === true && inhSkill.enabled === true, 'навык унаследован от системы');
+
+        await sales.agent_doc_toggle({ ...as(BOSS_UID), post: { kind: 'skill', id: inhSkill.id, enabled: false } });
+        docsSales = await sales.agent_docs_list(as(BOSS_UID));
+        const disabledInh = docsSales.items.find(d => d.id === inhSkill.id);
+        assert.ok(disabledInh && disabledInh.isOwn === false && disabledInh.isOverride === true && disabledInh.enabled === false, 'выключенный наследуемый навык остаётся в наследуемых с enabled=false');
+
+        await sales.agent_doc_remove({ ...as(BOSS_UID), post: { kind: 'skill', id: inhSkill.id } });
+        docsSales = await sales.agent_docs_list(as(BOSS_UID));
+        const resetInh = docsSales.items.find(d => d.id === inhSkill.id);
+        assert.ok(resetInh && resetInh.isOverride === false && resetInh.enabled === true, 'сброс к общему возвращает наследование');
+
+        // MCP: наследуемый от $server/$folder/$class, отключение в sales через disabled: true
+        let mcpSales = await sales.agent_mcp_get(as(BOSS_UID));
+        const erpSrv = mcpSales.servers.find(s => s.id === 'erp');
+        assert.ok(erpSrv && erpSrv.isOwn === false && erpSrv.isInherited === true && erpSrv.disabled === false);
+        assert.deepEqual(erpSrv.secretKeys, ['Authorization']);
+        await sales.agent_mcp_save({
+            ...as(BOSS_UID),
+            post: { text: JSON.stringify({ mcpServers: { erp: { disabled: true } } }) },
+        });
+        mcpSales = await sales.agent_mcp_get(as(BOSS_UID));
+        const erpDisabled = mcpSales.servers.find(s => s.id === 'erp');
+        assert.ok(erpDisabled && erpDisabled.isOwn === false && erpDisabled.isOverride === true && erpDisabled.disabled === true);
     });
 });

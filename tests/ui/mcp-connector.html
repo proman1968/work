@@ -140,15 +140,16 @@ const mcpItem = {
 };
 
 let mcpEl;
-await test('Агент -> MCP: рисует транспорт и ai/mcp.json без лишних кнопок сохранения, отслеживает isDirty', async () => {
+await test('Агент -> MCP: рисует карточки сервисов и скрытый JSON для специалиста, отслеживает isDirty', async () => {
     mcpEl = ODA.createComponent(mcpMod.default.tag, { $item: mcpItem });
     document.body.appendChild(mcpEl);
     await waitFor(() => mcpCalls.includes('agent_mcp_get'), 'загружен agent_mcp_get');
     await tick(100);
     const shadow = mcpEl.__shadowRoot__;
     const text = shadow.textContent;
-    assert(text.includes('Параметры транспорта MCP'), 'нет карточки транспорта');
-    assert(text.includes('Инструменты MCP'), 'нет карточки инструментов');
+    assert(text.includes('Локальная программа: node a.js'), 'нет карточки сервиса');
+    assert(text.includes('Подключить внешний сервис (MCP)'), 'нет блока подключения сервиса');
+    assert(text.includes('Для специалиста (JSON)'), 'нет спойлера JSON для специалиста');
     assert(!text.includes('Сохранить и проверить'), 'нет дублирующей кнопки Сохранить и проверить');
     assert(!text.includes('Сохранить mcp.json'), 'нет дублирующей кнопки Сохранить mcp.json');
     assert(mcpEl.allowSave === true, 'включён allowSave для верхней кнопки Save');
@@ -162,12 +163,14 @@ await test('Агент -> MCP: рисует транспорт и ai/mcp.json б
     noReferenceErrors();
 });
 
-await test('Агент -> MCP: кнопка Проверить tools/list в шапке вызывает проверку и обновляет tools', async () => {
+await test('Агент -> MCP: кнопка Проверить связь в шапке вызывает проверку и обновляет tools', async () => {
     const act = mcpEl.headerActions.find(a => a.id === 'inspect');
-    assert(act, 'действие inspect есть в headerActions');
+    assert(act && act.label.includes('Проверить связь'), 'действие inspect есть в headerActions');
     await act.onClick();
     await waitFor(() => mcpCalls.includes('agent_mcp_inspect'), 'вызван agent_mcp_inspect');
     assert(Array.isArray(mcpEl.tools) && mcpEl.tools.length === 1, 'tools обновились');
+    await tick(60);
+    assert(mcpEl.__shadowRoot__.textContent.includes('Доступные возможности'), 'нет карточки доступных возможностей');
     const title = String(mcpEl.headerTitle);
     assert(title && !title.includes('[object Promise]'), 'headerTitle=' + title);
     noReferenceErrors();
@@ -206,12 +209,26 @@ await test('work-form: вкладки formTabs для реального CORE.$c
         form.$item = cls;
         const tabs = await waitFor(() => (form.formTabs?.length >= 1 ? form.formTabs : null), 'появились вкладки formTabs');
         assert(!tabs.some(t => /\[object Promise\]/.test(String(t.label))), 'в formTabs обнаружен [object Promise]');
+        const rootTabItem = form.formTabItems?.[0];
+        assert(rootTabItem && rootTabItem.icon === 'icons:home' && rootTabItem.label === '' && Boolean(rootTabItem.title), 'корневая вкладка отображается иконкой домика с полным title');
         noReferenceErrors();
         form.remove();
     }
     finally {
         WORK.DEV_MODE = prevDev;
     }
+});
+
+await test('$handler._baseImportPath: перенаправляет унаследованный хендлер /MODULES/~/handlers/... на $context', async () => {
+    const modHandler = new CORE.$handler({
+        id: 'modules',
+        path: '/MODULES/$domain/$folder/$class/$module/handlers/pages/form/system/modules',
+    });
+    modHandler.$context = { short: '/PROJECTS/Org/MODULES/Register', path: '/PROJECTS/Org/MODULES/Register' };
+    assert(
+        modHandler._baseImportPath(modHandler) === '/PROJECTS/Org/MODULES/Register/~/handlers/pages/form/system/modules',
+        'ожидался путь от $context, получено: ' + modHandler._baseImportPath(modHandler)
+    );
 });
 
 window.__done = true;

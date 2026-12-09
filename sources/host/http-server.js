@@ -435,7 +435,7 @@ export function createRequestHandler() {
             if (await handleOfficeWebDav(request, response, session, item, readBody, MAX_UPLOAD_BYTES))
                 return;
         }
-        if (item === undefined){
+        if (item == null){
             if(!path.includes('/@')){
                 if(path === '/index.html'){
                     response.writeHead(302, {
@@ -643,7 +643,7 @@ export function createRequestHandler() {
             header["Content-Type"] = 'application/javascript; charset=utf-8';
         else if (item?.constructor === CORE.$file) {
             if (method === 'download') {
-                const safeAscii = String(item.id || 'file').replace(/[\r\n"\\;]/g, '_');
+                const safeAscii = String(item.id || 'file').replace(/[^\x20-\x7E]|[\r\n"\\;]/g, '_');
                 header["Content-Type"] = "application/octet-stream";
                 header["Content-Disposition"] = `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(String(item.id || 'file'))}`;
                 header["Cache-Control"] = 'no-cache';

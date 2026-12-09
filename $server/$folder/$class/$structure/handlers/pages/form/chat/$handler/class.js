@@ -14,6 +14,7 @@ function rMemo(el) {
       threadMessagesByDay: null,
       preloadedLogsByDay: null,
       scrollDown: true,
+      scrolledUp: false,
       savedScrollTop: 0,
       wasHidden: false,
       restoringScroll: false,
@@ -484,10 +485,25 @@ ODA({
                 box-sizing: border-box;
             }
             .chat-composer {
+                position: relative;
                 z-index: 10;
                 max-height: 50%;
                 overflow: visible;
                 padding-bottom: var(--safe-bottom, 0px);
+            }
+            .down {
+                position: absolute;
+                top: -44px;
+                left: 50%;
+                transform: translateX(-50%);
+                z-index: 11;
+                width: 34px;
+                height: 34px;
+                border-radius: 50%;
+                background: var(--content-background, #ffffff);
+                color: var(--content-color, inherit);
+                border: 1px solid var(--subtle-border, #cbd5e1);
+                box-shadow: 0 2px 8px var(--shadow-color, rgba(0, 0, 0, 0.14));
             }
             .composer-banner {
                 align-items: center;
@@ -567,13 +583,15 @@ ODA({
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
-                min-width: 18px;
-                height: 18px;
-                padding: 0 5px;
+                box-sizing: border-box;
+                min-width: 20px;
+                height: 20px;
+                padding: 0 4px;
                 border-radius: 999px;
                 font-size: 11px;
                 font-weight: 700;
                 line-height: 1;
+                font-variant-numeric: tabular-nums;
                 background: color-mix(in srgb, var(--accent-color, #4f46e5) 16%, transparent);
                 color: var(--accent-color, #4f46e5);
             }
@@ -741,12 +759,13 @@ ODA({
         </div>
         <div class="chat-workspace" horizontal flex>
             <div class="chat-main" flex vertical>
-                <button type="button" class="tasks-toggle-btn" ~if="!hasExpandedCard" :open="tasksPanelOpen" :title="tasksToggleTitle" @tap="toggleTasksPanel($event)">
+                <button type="button" class="tasks-toggle-btn" ~if="!hasExpandedCard && !tasksPanelOpen" :title="tasksToggleTitle" @tap="toggleTasksPanel($event)">
                     <oda-icon icon="carbon:task" :icon-size="16"></oda-icon>
                     <span>Задачи</span>
                     <span class="tasks-badge" ~if="tasksPanelCounts.total > 0" :has-active="tasksPanelCounts.active > 0">{{tasksPanelCounts.total}}</span>
                 </button>
                 <chat-ribbon id="ribbon" :$item
+                    @ribbon-scroll="onRibbonScroll($event)"
                     @chat-item-expanded="onCardExpanded($event)"
                     @chat-reply="onMessageReply($event)"
                     @chat-edit="onMessageEdit($event)"
@@ -760,6 +779,7 @@ ODA({
                     <oda-button :hidden="$('#ribbon').scrollTop > 0" content shadow icon="icons:chevron-right:90"  @tap="$('#ribbon').scrollTop = 0"></oda-button>
                 </div>
                 <div vertical shadow content :hidden="hasExpandedCard" class="chat-composer">
+                    <oda-button class="down" ~if="!hasExpandedCard && showScrollDown" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="scrollToBottom"></oda-button>
                     <div class="composer-banner" ~if="replyTarget || editingTarget" horizontal>
                         <oda-icon :icon="editingTarget ? 'icons:edit' : 'icons:reply'" :icon-size="16" class="banner-icon"></oda-icon>
                         <div class="banner-body" flex vertical>
@@ -843,6 +863,7 @@ ODA({
   },
   files: [],
   hasExpandedCard: false,
+  showScrollDown: false,
   tasksPanelOpen: false,
   tasksPanelWidth: {
     $def: 310,
@@ -1003,6 +1024,17 @@ ODA({
     } else {
       this.hasExpandedCard = Boolean(detail.expanded);
     }
+  },
+  onRibbonScroll(e) {
+    this.showScrollDown = Boolean(e?.detail?.scrolledUp);
+  },
+  scrollToBottom() {
+    const rib = this.$('#ribbon');
+    if (!rib) return;
+    rib._scrollDown = true;
+    rMemo(rib).scrolledUp = false;
+    this.showScrollDown = false;
+    rib.scrollTo({ top: 0, behavior: 'smooth' });
   },
   get isOwnCabinetChat() {
     return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id === WORK.uid);
@@ -2409,6 +2441,11 @@ ODA({
           this.loadOlder();
       }
       const down = this.scrollTop > -10;
+      const scrolledUp = this.scrollTop < -80;
+      if (m.scrolledUp !== scrolledUp) {
+        m.scrolledUp = scrolledUp;
+        this.dispatchEvent(new CustomEvent('ribbon-scroll', { detail: { scrolledUp }, bubbles: true, composed: true }));
+      }
       if (m.scrollDown === down) return;
       m.scrollDown = down;
     },
@@ -2451,6 +2488,11 @@ ODA({
     requestAnimationFrame(() => {
       apply();
       m.restoringScroll = false;
+      const scrolledUp = this.scrollTop < -80;
+      if (m.scrolledUp !== scrolledUp) {
+        m.scrolledUp = scrolledUp;
+        this.dispatchEvent(new CustomEvent('ribbon-scroll', { detail: { scrolledUp }, bubbles: true, composed: true }));
+      }
     });
   },
   get ribbon() {
@@ -2485,6 +2527,8 @@ ODA({
   get _preloadedLogsByDay() { return rMemo(this).preloadedLogsByDay; },
   _resetFeedCursors() {
     const m = rMemo(this);
+    m.scrolledUp = false;
+    this.dispatchEvent(new CustomEvent('ribbon-scroll', { detail: { scrolledUp: false }, bubbles: true, composed: true }));
     m.feedCursorMode = false;
     m.initialFeedLoaded = false;
     m.preloadedLogsByDay = null;
@@ -3311,7 +3355,9 @@ ODA({
       setTimeout(() => {
         if (rib.isConnected && rMemo(rib).scrollDown) {
           rMemo(rib).savedScrollTop = 0;
+          rMemo(rib).scrolledUp = false;
           rib.scrollTop = 0;
+          rib.dispatchEvent(new CustomEvent('ribbon-scroll', { detail: { scrolledUp: false }, bubbles: true, composed: true }));
         }
       }, 0);
     }

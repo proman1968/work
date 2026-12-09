@@ -78,22 +78,10 @@ ODA({ is: 'microchat-header',
                 background: transparent; cursor: pointer; display: flex; align-items: center; justify-content: center; color: inherit;
             }
             .ring:hover, .ring[on] { background: rgba(255,255,255,.2); }
-            .ring[on], .tool-btn[on] { background: rgba(255,255,255,.26); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
-            .ring:focus-visible, .tool-btn:focus-visible { @apply --focus-ring; }
+            .ring[on] { background: rgba(255,255,255,.26); box-shadow: inset 0 0 0 1px rgba(255,255,255,.4); }
+            .ring:focus-visible { @apply --focus-ring; }
             .ring svg { position: absolute; inset: 3px; transform: rotate(-90deg); }
             .ring span { font-size: 8px; font-weight: 700; }
-            .tool-btn {
-                position: relative; min-width: 30px; height: 30px; border-radius: 15px; padding: 0 6px; border: none;
-                background: transparent; color: inherit; cursor: pointer;
-                display: inline-flex; align-items: center; justify-content: center; gap: 4px; opacity: .88;
-                box-sizing: border-box;
-            }
-            .tool-btn:not([has-cnt]) { width: 30px; padding: 0; border-radius: 50%; }
-            .tool-btn:hover { background: rgba(255,255,255,.2); opacity: 1; }
-            .tool-btn[on] { opacity: 1; }
-            .tool-btn .cnt { font-size: 11px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
-            .dot { position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-color); }
-            .dot.live { background: #22c55e; }
             oda-button { border-radius: var(--radius-s); padding: 2px; }
             oda-button[on] { background: rgba(255,255,255,.2); }
             .close-btn { border-radius: 50% !important; flex-shrink: 0; }
@@ -106,26 +94,13 @@ ODA({ is: 'microchat-header',
         <button class="dialog-btn" no-flex ~if="canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить голосовой диалог' : 'Голосовой диалог: говорите с агентом'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice">
             <work-voice-bars :on="voiceOn"></work-voice-bars>
         </button>
-        <button class="ring" no-flex :on="dockOpen && dockTab === 'context'" :title="ringTitle" @tap="openTab('context')">
+        <button class="ring" no-flex :on="dockOpen" :title="ringTitle" @tap="toggleDock">
             <svg viewBox="0 0 24 24" width="24" height="24">
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-opacity=".28" stroke-width="2.5"></circle>
                 <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
                     :stroke-dasharray="dash"></circle>
             </svg>
             <span>{{pct}}</span>
-        </button>
-        <button class="tool-btn" no-flex :on="dockOpen && dockTab === 'monitor'" :title="monitorTitle" @tap="openTab('monitor')">
-            <oda-icon icon="carbon:screen" :icon-size="16"></oda-icon>
-            <i class="dot live" ~if="monitorLive"></i>
-        </button>
-        <button class="tool-btn" no-flex :has-cnt="fileCount > 0" :on="dockOpen && dockTab === 'files'" :title="filesTitle" @tap="openTab('files')">
-            <oda-icon icon="carbon:folder" :icon-size="16"></oda-icon>
-            <span class="cnt" ~if="fileCount > 0">{{fileCount}}</span>
-            <i class="dot" ~if="fresh"></i>
-        </button>
-        <button class="tool-btn" no-flex :has-cnt="resultsCount > 0" :on="dockOpen && dockTab === 'results'" :title="resultsTitle" @tap="openTab('results')">
-            <oda-icon icon="carbon:report" :icon-size="16"></oda-icon>
-            <span class="cnt" ~if="resultsCount > 0">{{resultsCount}}</span>
         </button>
         <oda-button no-flex ~if="canEnablePush" icon="carbon:notification" :icon-size="17" title="Включить уведомления задач" @tap="enablePush"></oda-button>
         <oda-button class="close-btn" no-flex ~if="closable" error content-invert icon="icons:close" :icon-size="18" title="Закрыть" @tap="close"></oda-button>

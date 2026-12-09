@@ -53,11 +53,11 @@ export const MEMBERS = Object.freeze({
     mail_draft_save: L.WRITE, mail_send: L.WRITE, mail_state: L.WRITE, mail_refresh: L.WRITE,
     calendar_list: L.READ, calendar_save: L.WRITE,
     agent_rules_list: L.READ, agent_rule_save: L.BOSS, agent_schedule_save: L.BOSS, agent_proactivity_save: L.BOSS, agent_audit_run: L.BOSS,
-    agent_system_get: L.READ, agent_system_save: L.BOSS, agent_mcp_get: L.READ, agent_mcp_save: L.BOSS, agent_mcp_inspect: L.READ, static_secrets_get: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
+    agent_system_get: L.READ, agent_system_save: L.BOSS, agent_mcp_get: L.READ, agent_mcp_save: L.BOSS, agent_mcp_inspect: L.READ, agent_docs_list: L.READ, agent_doc_save: L.BOSS, agent_doc_toggle: L.BOSS, agent_doc_remove: L.BOSS, static_secrets_get: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
     security_update: L.BOSS,
     roles: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
     work_zone: L.READ, places: L.READ,
-    data_access: L.READ, link_tree: L.READ, search_tree: L.AUTH,
+    data_access: L.READ, link_tree: L.READ, search_tree: L.AUTH, smart_search: L.AUTH, ai_overview: L.AUTH,
     voice_config: L.READ, dot_look: L.READ, voice_speak: L.CALL, voice_transcribe: L.CALL, voice_interim: L.CALL, voice_set_prefs: L.AUTH,
     // геттеры (свойства и списки)
     size: L.READ, METADATA: L.READ, type: L.READ, type_chain: L.READ, label: L.READ, icon: L.READ,

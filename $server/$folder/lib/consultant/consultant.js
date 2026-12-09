@@ -621,8 +621,8 @@ ODA({
         </div>
 
         <div class="bottom" no-flex>
-            <oda-button class="down" ~if="hasMessages && !pinned && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
-            <oda-button class="down attn" ~if="hasMessages && !pinned && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
+            <oda-button class="down" ~if="hasScrollBelow && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
+            <oda-button class="down attn" ~if="(hasScrollBelow || !pinned) && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
             <microchat-voice ~if="voiceOn"></microchat-voice>
             <work-prompt-bar ai :hide-model-picker="isUnassignedUser" ::value ::files :pending="busy" :placeholder="placeholderText"
                 ::model
@@ -655,6 +655,7 @@ ODA({
     activeFormContext: null,
     activeFormSummary: null,
     userScope: null,
+    hasScrollBelow: false,
     _sending: false,
     voiceOn: {
         $def: false,
@@ -825,11 +826,19 @@ ODA({
             if (this.status === 'running')
                 this._clock = Date.now();
         }, 1000);
-        this._ro ??= new ResizeObserver(() => this._stick());
+        this._ro ??= new ResizeObserver(() => {
+            if (this.hasMessages)
+                this._stick();
+            this._updateScrollState();
+        });
         this.async(() => {
             const col = this.$('.col');
+            const scroller = this.$('.scroller');
             if (col)
                 this._ro.observe(col);
+            if (scroller)
+                this._ro.observe(scroller);
+            this._updateScrollState();
         }, 50);
         this._watchPresence();
     },
@@ -1623,10 +1632,22 @@ ODA({
         else if (movedUp && this.pinned) {
             this.pinned = false;
         }
+        this.hasScrollBelow = dist > 80;
+    },
+
+    _updateScrollState() {
+        const el = this.$('.scroller');
+        if (!el || el.clientHeight <= 0) {
+            this.hasScrollBelow = false;
+            return;
+        }
+        const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+        this.hasScrollBelow = dist > 80;
     },
 
     toBottom() {
         this.pinned = true;
+        this.hasScrollBelow = false;
         const el = this.$('.scroller');
         if (el) {
             el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
@@ -1635,20 +1656,22 @@ ODA({
     },
 
     _stick() {
-        if (!this.pinned)
+        if (!this.hasMessages || !this.pinned)
             return;
         cancelAnimationFrame(this._raf);
         this._raf = requestAnimationFrame(() => {
             const el = this.$('.scroller');
-            if (!el || !this.pinned)
+            if (!el || !this.hasMessages || !this.pinned)
                 return;
             this._sticking = true;
             el.scrollTop = el.scrollHeight;
             this._lastScrollTop = el.scrollTop;
+            this.hasScrollBelow = false;
             requestAnimationFrame(() => {
-                if (this.pinned && el) {
+                if (this.hasMessages && this.pinned && el) {
                     el.scrollTop = el.scrollHeight;
                     this._lastScrollTop = el.scrollTop;
+                    this.hasScrollBelow = false;
                 }
                 this._sticking = false;
             });

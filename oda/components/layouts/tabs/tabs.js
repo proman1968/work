@@ -603,6 +603,11 @@ ODA({
                 max-width: 270px;
                 z-index: 1;
             }
+            :host([icon-only]),
+            :host([icon-only][aria-selected="true"]) {
+                flex: 0 0 auto;
+                min-width: 34px;
+            }
             :host([no-shrink]) {
                 flex: 0 0 auto;
                 min-width: max-content;
@@ -824,6 +829,13 @@ ODA({
         $type: Boolean,
         get() {
             return !this.hasIcon;
+        }
+    },
+    iconOnly: {
+        $attr: true,
+        $type: Boolean,
+        get() {
+            return this.hasIcon && !this.label;
         }
     },
     get hasIcon() {

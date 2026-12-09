@@ -98,18 +98,11 @@ async function enabledPluginsOf(aiDir, scope) {
     return out;
 }
 
-/** Документы каталога sub по слоям ~ (навыки — <id>/SKILL.md, субагенты/триггеры — *.md, включая ai/plugins/<id>) → Map(name → { name, meta, body, path, scope }). */
-export async function loadDocs(place, sub) {
-    const out = new Map();
-    const put = (name, entry) => {
-        if (sub !== 'triggers' && (entry.meta?.enabled === false || entry.meta?.enabled === 'false')) {
-            out.delete(name);
-            return;
-        }
-        out.set(name, entry);
-    };
-    for (const { dir, scope } of await aiLayers(place)) {
-        // 9.9: сначала документы из включённых плагинов этого слоя, затем собственные файлы слоя (могут уточнить плагин)
+/** Все слои документов каталога sub по ~ (включая записи с `enabled: false` для UI управления слоями). */
+export async function loadDocLayers(place, sub) {
+    const out = [];
+    for (const { dir, scope, owner } of await aiLayers(place)) {
+        const layerDir = dir?.real_dir || dir?.dir || '';
         for (const p of await enabledPluginsOf(dir, scope)) {
             const subDir = path.join(p.dir, sub);
             let entries;
@@ -127,7 +120,19 @@ export async function loadDocs(place, sub) {
                         continue;
                     const { meta, body } = parseFrontmatter(text);
                     const name = String(meta.name || ent.name);
-                    put(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + ent.name + '/SKILL.md', scope: p.scope, baseDir: path.join(subDir, ent.name) });
+                    out.push({
+                        id: ent.name,
+                        name,
+                        meta,
+                        body,
+                        path: p.workPath + '/' + sub + '/' + ent.name + '/SKILL.md',
+                        scope: p.scope,
+                        owner,
+                        layerDir,
+                        baseDir: path.join(subDir, ent.name),
+                        fromPlugin: true,
+                        enabled: meta?.enabled !== false && meta?.enabled !== 'false',
+                    });
                     continue;
                 }
                 if (sub === 'skills')
@@ -137,11 +142,22 @@ export async function loadDocs(place, sub) {
                     continue;
                 const text = await safe(() => fsp.readFile(path.join(subDir, f), 'utf-8'), '');
                 const { meta, body } = parseFrontmatter(text);
-                const name = String(meta.name || f.replace(/\.md$/i, ''));
-                put(name, { name, meta, body, path: p.workPath + '/' + sub + '/' + f, scope: p.scope });
+                const id = f.replace(/\.md$/i, '');
+                const name = String(meta.name || id);
+                out.push({
+                    id,
+                    name,
+                    meta,
+                    body,
+                    path: p.workPath + '/' + sub + '/' + f,
+                    scope: p.scope,
+                    owner,
+                    layerDir,
+                    fromPlugin: true,
+                    enabled: meta?.enabled !== false && meta?.enabled !== 'false',
+                });
             }
         }
-        // Читаем папочные навыки <id>/SKILL.md напрямую с диска слоя (стандарт Agent Skills)
         if (sub === 'skills' && dir?.dir) {
             const diskSub = path.join(dir.dir, sub);
             const diskEntries = await safe(() => fsp.readdir(diskSub, { withFileTypes: true }), []);
@@ -155,7 +171,19 @@ export async function loadDocs(place, sub) {
                 const { meta, body } = parseFrontmatter(text);
                 const name = String(meta.name || ent.name);
                 const workPath = (dir.path || ENGINE_AI) + '/' + sub + '/' + ent.name + '/SKILL.md';
-                put(name, { name, meta, body, path: workPath, scope, baseDir: path.join(diskSub, ent.name) });
+                out.push({
+                    id: ent.name,
+                    name,
+                    meta,
+                    body,
+                    path: workPath,
+                    scope,
+                    owner,
+                    layerDir,
+                    baseDir: path.join(diskSub, ent.name),
+                    fromPlugin: false,
+                    enabled: meta?.enabled !== false && meta?.enabled !== 'false',
+                });
             }
         }
         if (sub === 'skills')
@@ -172,9 +200,34 @@ export async function loadDocs(place, sub) {
                 continue;
             const text = await safe(() => textOf(f), '');
             const { meta, body } = parseFrontmatter(text);
-            const name = String(meta.name || f.id.replace(/\.md$/i, ''));
-            put(name, { name, meta, body, path: f.path, scope });
+            const id = f.id.replace(/\.md$/i, '');
+            const name = String(meta.name || id);
+            out.push({
+                id,
+                name,
+                meta,
+                body,
+                path: f.path,
+                scope,
+                owner,
+                layerDir,
+                fromPlugin: false,
+                enabled: meta?.enabled !== false && meta?.enabled !== 'false',
+            });
         }
+    }
+    return out;
+}
+
+/** Документы каталога sub по слоям ~ (навыки — <id>/SKILL.md, субагенты/триггеры — *.md, включая ai/plugins/<id>) → Map(name → { name, meta, body, path, scope }). */
+export async function loadDocs(place, sub) {
+    const out = new Map();
+    for (const entry of await loadDocLayers(place, sub)) {
+        if (sub !== 'triggers' && !entry.enabled) {
+            out.delete(entry.name);
+            continue;
+        }
+        out.set(entry.name, entry);
     }
     return out;
 }
@@ -278,8 +331,11 @@ export async function loadMcpLayers(place) {
             continue;
         }
         if (data && typeof data === 'object') {
+            const dir = f.parent;
+            const realDir = dir?.real_source || dir;
             out.push({
-                scope: scopeOfAiDir(f.parent),
+                scope: scopeOfAiDir(dir),
+                owner: realDir?.$owner || null,
                 path: String(f.path || ''),
                 data,
             });

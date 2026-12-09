@@ -237,8 +237,10 @@ export class $folder extends $item {
     }
     async download() {
         const link = document.createElement('a');
-        link.setAttribute('href', this.short + '?download');
-        link.setAttribute('download', this.id);
+        const base = encodeURI(this.short || '/').replace(/#/g, '%23');
+        const rolePart = this.role ? '&role=' + encodeURIComponent(this.role) : '';
+        link.setAttribute('href', `${base}?download${rolePart}`);
+        link.setAttribute('download', this.id || 'file');
         link.click();
     }
     fetch(method, params, post_data) {
