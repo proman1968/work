@@ -112,6 +112,15 @@ test_tts.wav
 /.git/
 /.svn/
 /.vscode/
+/root/
+/root/**
+/ORGANIZATIONS/
+/ORGANIZATIONS/**
+/scripts/import-*.mjs
+/scripts/agent-run.mjs
+/scripts/dump-svn-chat.mjs
+/scripts/extract-chat-day.mjs
+/scripts/restore-chat.mjs
 /tests/
 /docs/
 .DS_Store

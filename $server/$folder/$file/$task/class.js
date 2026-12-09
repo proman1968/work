@@ -164,11 +164,11 @@ export default {
             }
             const aiProto = await WORK.get_item('/$server/$folder/$class/$ai').catch(() => null);
             aiProto?.reset?.();
-            for (const p of ['/MODULES/Модели/odant/Qwen3.8 27b', '/MODULES/Модели/odant/Qwen3-TTS', '/MODULES/Модели/odant/Qwen3-ASR']) {
-                const n = await WORK.get_item(p).catch(() => null);
-                if (n) {
-                    n.reset?.();
-                    await n.init;
+            const modelsRoot = await WORK.get_item('/MODULES/Модели').catch(() => null);
+            for (const prov of (await modelsRoot?.items) || []) {
+                for (const m of (await prov?.items) || []) {
+                    m?.reset?.();
+                    await m?.init?.catch?.(() => {});
                 }
             }
             (await WORK_AGENT_CORE()).voice.resetVoiceProbes?.();

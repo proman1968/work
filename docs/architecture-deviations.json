@@ -519,7 +519,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 330,
+      "total": 316,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -558,11 +558,8 @@
         "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "/USERS": 1
         },
-        "$server/$folder/$class/ai/config.js": {
-          "/MODULES": 3
-        },
         "$server/$folder/$file/$task/class.js": {
-          "/MODULES": 3
+          "/MODULES": 1
         },
         "$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js": {
           "/USERS": 1
@@ -682,7 +679,7 @@
           "/MODULES": 1
         },
         "sources/modules/agent/voice.js": {
-          "/MODULES": 5,
+          "/MODULES": 4,
           "/PROJECTS": 1
         },
         "sources/modules/kladr/index.js": {
@@ -727,7 +724,7 @@
         },
         "sources/modules/trainer/dataset.js": {
           "/MODULES": 1,
-          "/PROJECTS": 3
+          "/PROJECTS": 2
         },
         "sources/modules/trainer/halogen.js": {
           "/MODULES": 16
@@ -740,8 +737,7 @@
           "/PROJECTS": 2
         },
         "sources/modules/trainer/local-engine.js": {
-          "/MODULES": 5,
-          "/PROJECTS": 3
+          "/MODULES": 2
         },
         "sources/modules/trainer/paths.js": {
           "/MODULES": 2
@@ -750,8 +746,7 @@
           "/MODULES": 4
         },
         "sources/modules/trainer/runner.js": {
-          "/MODULES": 3,
-          "/PROJECTS": 1
+          "/MODULES": 3
         },
         "sources/modules/trainer/transfer.js": {
           "/MODULES": 4
@@ -903,7 +898,7 @@
     "5": {
       "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
       "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
-      "total": 62,
+      "total": 61,
       "files": {
         "oda/components/inputs/link/link.js": {
           ".startsWith(/MODULES/)": 1,
@@ -962,8 +957,7 @@
         },
         "sources/modules/agent/voice.js": {
           ".startsWith(/MODULES/Модели/Local/)": 2,
-          "/^\\/(?:PROJECTS\\/[^/]+\\/)?MODULES\\/Модели\\/[^/]+\\/[^/]+$/": 1,
-          "/^\\/MODULES\\/Модели\\/odant\\//": 1
+          "/^\\/(?:PROJECTS\\/[^/]+\\/)?MODULES\\/Модели\\/[^/]+\\/[^/]+$/": 1
         },
         "sources/modules/kladr/index.js": {
           "/^(\\/PROJECTS\\/[^/]+)/": 1

@@ -118,7 +118,7 @@ describe('сквозной сценарий', () => {
     const sum = (list, key = 'amount') => list.reduce((s, e) => s + e[key], 0);
 
     before(() => {
-        ids = seedDemo(db, { since: d('01-01'), author: 'U1' });
+        ids = seedDemo(db, { since: d('01-01'), author: 'U1', prefix: '/PROJECTS/Маслоторг/MODULES/Register' });
     });
 
     it('нормативы заданы при заполнении', () => {

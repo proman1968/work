@@ -18,8 +18,6 @@ import { previewEntries } from '../../data/posting.js';
 import { trialBalance, journal } from '../../data/reports.js';
 import { localDatasetsDir, migrateLocalModelsLayoutSync } from './paths.js';
 
-const DEFAULT_BASE_PATH = '/PROJECTS/Маслоторг';
-
 const SECRET_PATTERNS = [
     /\bsk-[A-Za-z0-9_-]{16,}\b/g,
     /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi,
@@ -76,7 +74,7 @@ export function collectTaskExamples(rootDir = process.cwd()) {
     const examples = [];
     const scanDirs = [
         path.join(rootDir, 'USERS'),
-        path.join(rootDir, DEFAULT_BASE_PATH.split('/').filter(Boolean)[0]),
+        path.join(rootDir, 'PROJECTS'),
     ];
     const taskFiles = [];
     for (const d of scanDirs)
@@ -117,10 +115,13 @@ export function collectTaskExamples(rootDir = process.cwd()) {
 /**
  * 2. Синтез обучающих примеров по реальным данным организации (`work.db`: операции, проводки, ОСВ, справочники).
  */
-export async function collectAccountingExamples(rootDir = process.cwd(), basePath = DEFAULT_BASE_PATH) {
+export async function collectAccountingExamples(rootDir = process.cwd(), basePath = '') {
+    const resolvedBase = String(basePath || '').trim();
+    if (!resolvedBase)
+        return [];
     const examples = [];
     try {
-        const db = await dataStore(basePath);
+        const db = await dataStore(resolvedBase);
 
         // 2.1. Пример анализа общей ОСВ (Экран 1 ODANT)
         const tb = trialBalance(db, {});
@@ -284,8 +285,9 @@ export async function buildWorkDataset({
     rootDir = process.cwd(),
     name = 'work-sft-dataset',
     sources = ['tasks', 'accounting', 'classes'],
-    basePath = DEFAULT_BASE_PATH,
+    basePath = '',
 } = {}) {
+    const resolvedBase = String(basePath || '').trim();
     const activeSources = new Set(Array.isArray(sources) && sources.length ? sources : ['tasks', 'accounting', 'classes']);
     const all = [];
     const bySource = { tasks: 0, accounting: 0, classes: 0 };
@@ -296,7 +298,7 @@ export async function buildWorkDataset({
         all.push(...items);
     }
     if (activeSources.has('accounting')) {
-        const items = await collectAccountingExamples(rootDir, basePath);
+        const items = await collectAccountingExamples(rootDir, resolvedBase);
         bySource.accounting = items.length;
         all.push(...items);
     }
@@ -381,7 +383,7 @@ export async function listWorkDatasets(rootDir = process.cwd()) {
  * и возвращает оценку `reward` в диапазоне `[0.0 .. 1.0]` и список причин `reasons`.
  */
 export async function verifyCompletion({
-    basePath = DEFAULT_BASE_PATH,
+    basePath = '',
     taskType = 'operation',
     completion = '',
 } = {}) {
@@ -407,12 +409,21 @@ export async function verifyCompletion({
         };
     }
 
+    const resolvedBase = String(basePath || '').trim();
+    if (!resolvedBase) {
+        return { reward: 0.25, valid: false, reasons: ['Не указан путь проекта (basePath)'] };
+    }
+
     let reward = 0.25;
     try {
-        const db = await dataStore(basePath);
+        const db = await dataStore(resolvedBase);
 
         if (taskType === 'schema') {
-            const cid = parsed.cid || '/PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Реализация/Покупателю';
+            const cid = parsed.cid || parsed.class || '';
+            if (!cid) {
+                reasons.push('Не указан путь класса (cid)');
+                return { reward, valid: false, reasons };
+            }
             const errs = checkSchema(db, cid);
             if (errs.length === 0) {
                 reward = 1.0;

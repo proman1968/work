@@ -160,7 +160,7 @@ describe('управление effort моделью и субагентами, 
         const archMsg = [{ id: 'u', type: 'user', content: 'Спроектируй архитектуру модуля и проведи комплексный рефакторинг' }];
         assert.equal(resolveTurnEffort(undefined, archMsg, 0), 'high');
         assert.equal(resolveTurnEffort('high', shortMsg, 0), 'high', 'явный выбор модели не понижается');
-        // Для модели со списком efforts: ['low', 'medium', 'xhigh'] (например Qwen3.8 27b) выбор всегда строго из списка
+        // Для модели со списком efforts: ['low', 'medium', 'xhigh'] выбор всегда строго из списка
         const qwenEfforts = ['low', 'medium', 'xhigh'];
         assert.equal(resolveTurnEffort(undefined, archMsg, 0, qwenEfforts), 'xhigh', 'high приводится к xhigh из списка модели');
         assert.equal(resolveTurnEffort('high', shortMsg, 0, qwenEfforts), 'xhigh');

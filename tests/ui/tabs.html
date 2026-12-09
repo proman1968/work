@@ -57,6 +57,13 @@ await test('oda-tabs: капсульная геометрия без рамок 
     assert(tabEls[2].$$('.dirty-dot').length === 1, 'при dirty:true отображается точка-индикатор');
     assert(tabs.$$('.list-btn').length === 1, 'справа отображается кнопка списка вкладок ▾');
 
+    // Резерв места под крестик: неактивная вкладка уже содержит .tab-tail.has-tail шириной 18px, и закрывающий крестик не сдвигает её при активации/наведении
+    const tailBefore = tabEls[1].$('.tab-tail').getBoundingClientRect().width;
+    assert(tailBefore >= 17, `у неактивной закрываемой вкладки зарезервировано место под крестик (${tailBefore}px)`);
+    assert(Math.abs(getComputedStyle(tabEls[1].$('.close-btn')).opacity - 0) < 0.05, 'крестик неактивной вкладки скрыт прозрачностью (opacity: 0), не display:none');
+    const tailWBefore = getComputedStyle(tabEls[1].$('.tab-tail')).width;
+    assert(tailWBefore === '18px', `ширина .tab-tail фиксирована до наведения (${tailWBefore})`);
+
     wrap.remove();
 });
 

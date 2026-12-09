@@ -32,7 +32,7 @@ export const NORMS = Object.freeze({
  * @param {object} [opts] { since — с какого дня действуют нормативы (по умолчанию 1 января текущего года), author }
  * @returns {Record<string, string>} id созданных объектов по коротким именам
  */
-export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Маслоторг/MODULES/Register' } = {}) {
+export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, author, prefix = '/PROJECTS/Demo/MODULES/Register' } = {}) {
     const ids = {};
     const make = (key, cid, body, extra = {}) => {
         ids[key] = createObject(db, { cid, body, author, ...extra }).id;
@@ -69,7 +69,7 @@ export function seedDemo(db, { since = `${new Date().getFullYear()}-01-01`, auth
 /**
  * Провести стартовый пакет демо-операций (поступление, фасовка, реализация, платежи, кадры, зарплата, письмо).
  */
-export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Маслоторг/MODULES/Register', orgBase = '/PROJECTS/Маслоторг' } = {}) {
+export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), author = 'demo', prefix = '/PROJECTS/Demo/MODULES/Register', orgBase = '/PROJECTS/Demo' } = {}) {
     const d = md => `${year}-${md}`;
     const post = (subpath, md, body, unitSub, place = 'head') => {
         const o = createObject(db, {
@@ -146,44 +146,34 @@ export function seedDemoOperations(db, ids, { year = new Date().getFullYear(), a
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-    const targets = [
-        [path.join(root, 'PROJECTS', 'Маслоторг', '$project', '#system', 'work.db'), '/PROJECTS/Маслоторг/MODULES/Register', '/PROJECTS/Маслоторг'],
-    ];
-    for (const [dbFile, prefix, orgBase] of targets) {
-        const db = await openDataDb(dbFile);
-        const problems = (await refreshClasses(db, root)).problems;
-        if (problems.length)
-            console.warn(problems.join('\n'));
-        let ids;
-        if (!queryObjects(db, { cid: `${prefix}/CATALOGS/Виды нормативов`, limit: 1 }).total) {
-            ids = seedDemo(db, { prefix });
-            console.log(`[${prefix}] Создано объектов справочников: ${Object.keys(ids).length} (+ ${Object.keys(NORMS).length} нормативов).`);
-        }
-        if (ids && !queryObjects(db, { cid: `${prefix}/OPERATIONS/Поступление товара`, limit: 1 }).total) {
-            seedDemoOperations(db, ids, { prefix, orgBase });
-            console.log(`[${prefix}] Проведены стартовые демо-операции.`);
-        }
-        db.close();
+    const argProject = process.argv[2] && !process.argv[2].startsWith('-') ? process.argv[2] : '';
+    const projectsDir = path.join(root, 'PROJECTS');
+    const firstProject = !argProject && fs.existsSync(projectsDir)
+        ? fs.readdirSync(projectsDir, { withFileTypes: true })
+            .filter(d => d.isDirectory() && !d.name.startsWith('$') && !d.name.startsWith('#') && !d.name.startsWith('.'))
+            .map(d => d.name)
+            .sort((a, b) => a.localeCompare(b, 'ru'))[0] || ''
+        : '';
+    const projectName = argProject || firstProject;
+    if (!projectName) {
+        console.log('Укажите имя проекта: node scripts/demo-seed.mjs <ИмяПроекта>');
+        process.exit(0);
     }
-
-    const delovayaDb = path.join(root, 'PROJECTS', 'Деловая сфера', '$project', '#system', 'work.db');
-    const workParent = 'D:/business/d.WORK';
-    if (!fs.existsSync(delovayaDb) && fs.existsSync(workParent)) {
-        const found = fs.readdirSync(workParent).find(d => d.includes('Деловая'));
-        if (found) {
-            const { importDelovayaData } = await import('./import-delovaya.mjs');
-            const res = await importDelovayaData(path.join(workParent, found));
-            console.log(`[/PROJECTS/Деловая сфера] Импортировано объектов: ${res.stats.catalogs + res.stats.operations}, двойных проводок: ${res.stats.doubleEntries}.`);
-        }
+    const orgBase = `/PROJECTS/${projectName}`;
+    const prefix = `${orgBase}/MODULES/Register`;
+    const dbFile = path.join(root, 'PROJECTS', projectName, '$project', '#system', 'work.db');
+    const db = await openDataDb(dbFile);
+    const problems = (await refreshClasses(db, root)).problems;
+    if (problems.length)
+        console.warn(problems.join('\n'));
+    let ids;
+    if (!queryObjects(db, { cid: `${prefix}/CATALOGS/Виды нормативов`, limit: 1 }).total) {
+        ids = seedDemo(db, { prefix });
+        console.log(`[${prefix}] Создано объектов справочников: ${Object.keys(ids).length} (+ ${Object.keys(NORMS).length} нормативов).`);
     }
-
-    const bisDb = path.join(root, 'PROJECTS', 'Бизнес Интер Софт', '$project', '#system', 'work.db');
-    if (!fs.existsSync(bisDb) && fs.existsSync(workParent)) {
-        const found = fs.readdirSync(workParent).find(d => d.includes('Бизнес_Инт'));
-        if (found) {
-            const { importBisData } = await import('./import-bis.mjs');
-            const res = await importBisData(path.join(workParent, found));
-            console.log(`[/PROJECTS/Бизнес Интер Софт] Импортировано объектов: ${res.stats.catalogs + res.stats.operations}, двойных проводок: ${res.stats.doubleEntries}.`);
-        }
+    if (ids && !queryObjects(db, { cid: `${prefix}/OPERATIONS/Поступление товара`, limit: 1 }).total) {
+        seedDemoOperations(db, ids, { prefix, orgBase });
+        console.log(`[${prefix}] Проведены стартовые демо-операции.`);
     }
+    db.close();
 }

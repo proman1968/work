@@ -412,7 +412,7 @@ export function ancestorDbRootsSync(basePath, rootDir = process.cwd()) {
 
 /**
  * БД данных проекта ($project) или сервера по умолчанию.
- * @param {string} [basePath] Путь проекта (например, '/PROJECTS/Маслоторг'); пусто — дефолтная БД
+ * @param {string} [basePath] Путь проекта (например, '/PROJECTS/Demo'); пусто — дефолтная БД
  * @param {string} [rootDir] Корневая директория сервера (по умолчанию process.cwd())
  */
 export async function dataDb(basePath = '', rootDir = process.cwd()) {

@@ -276,7 +276,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     consEl.remove();
 
     consEl._getPersonalCabinet = async () => fakeCabinet;
-    consEl._hydrateModel = async () => { consEl.model = '/MODULES/Модели/odant/Qwen3.8 27b'; };
+    consEl._hydrateModel = async () => { consEl.model = '/MODULES/Модели/Local/Qwen3.8-Flash-Next'; };
     try {
         const created = await consEl.askAboutContext(ctx);
         assert(!!created, 'задача создана');
@@ -559,7 +559,7 @@ await test('Проводник: порядок вкладок [контекст,
 
     const { isChatModel, setUserPreferredModel, getUserPreferredModel } = await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
     eq(isChatModel({ type: '$ai', id: 'Qwen3-14B', DATA: { modality: 'llm', capabilities: ['chat'] } }), true, 'Qwen3-14B — языковая модель для чата');
-    eq(isChatModel({ type: '$ai', id: 'Qwen3.8 27b', DATA: { capabilities: ['chat', 'stream'] } }), true, 'Qwen3.8 27b — языковая модель для чата');
+    eq(isChatModel({ type: '$ai', id: 'Model-27B', DATA: { capabilities: ['chat', 'stream'] } }), true, 'Model-27B — языковая модель для чата');
     eq(isChatModel({ type: '$ai', id: 'Flux-Image', DATA: { modality: 'image', capabilities: ['image'] } }), false, 'Flux-Image скрыта из выбора в чате');
     eq(isChatModel({ type: '$ai', id: 'Qwen3-Embedding', DATA: { modality: 'embedding', capabilities: ['embedding'] } }), false, 'Qwen3-Embedding скрыта из выбора в чате');
     eq(isChatModel({ type: '$ai', id: 'Qwen3-Voice', DATA: { modality: 'audio', capabilities: ['asr', 'tts'] } }), false, 'Qwen3-Voice скрыта из выбора в чате');
@@ -1501,7 +1501,7 @@ await test('Проводник: порядок вкладок [контекст,
         const secProjects = mkSec('PROJECTS', 'Проекты', '$domain', 'carbon:portfolio', true);
         const secUsers = mkSec('USERS', 'Пользователи', '$user', 'social:people', true);
         const secNodes = mkSec('NODES', 'Сеть', '$node', 'carbon:network-3', true);
-        const secModules = mkSec('MODULES', 'Модули', '$domain', 'odant:folder', true);
+        const secModules = mkSec('MODULES', 'Модули', '$domain', 'odant:module', true);
         const secSystem = mkSec('SYSTEM', 'SYSTEM', '$folder', 'fontawesome:s-folder', false);
         const secDocs = mkSec('docs', 'Документы', '$folder', 'fontawesome:r-folder', false);
         const secFile = mkSec('readme.md', 'readme.md', '$file', 'icons:description', false);
@@ -1594,6 +1594,35 @@ await test('Проводник: порядок вкладок [контекст,
     eq(wfReset.activeTabKey, '/PROJECTS/Org', 'resetView возвращает на корневую вкладку узла');
     eq(wfReset.host.view_name, 'chat', 'resetView переключает представление на дефолтное (chat)');
     wfReset.remove();
+
+    // 14. Увеличенная кнопка home (36px), margin-top: 1px у bottomBar и скрытие виртуальной ветки Модули у $project в главном дереве
+    assert(explorerProto.template.includes(':icon-size="36"'), 'иконка #bottomHomeBtn увеличена в 2 раза (36px)');
+    assert(explorerProto.template.includes('margin-top: 1px'), 'у #bottomBar задан margin-top: 1px');
+
+    let linkTreeCalledForProject = false;
+    const modKid = makeNode({ id: 'MODULES', path: '/PROJECTS/ProjX/MODULES', short: '/PROJECTS/ProjX/MODULES', type: '$domain', hasItems: false }, []);
+    const buhKid = makeNode({ id: 'buh', path: '/PROJECTS/ProjX/buh', short: '/PROJECTS/ProjX/buh', type: '$role', isRole: true, hasItems: false }, []);
+    const projItem = makeNode({
+        id: 'ProjX', path: '/PROJECTS/ProjX', short: '/PROJECTS/ProjX', type: '$project',
+        isProject: true, isStructure: true, hasSecurity: true, mainTreeChildren: '$role $project',
+        expanded: true, hasItems: true,
+    }, [modKid, buhKid]);
+    projItem.fetch = async (m) => { if (m === 'link_tree') linkTreeCalledForProject = true; return []; };
+    const cleanTree = document.createElement('item-tree');
+    cleanTree.cleanStructure = true;
+    cleanTree.prefetchDeep = 0;
+    cleanTree.restoreState = false;
+    cleanTree.style.cssText = 'display:flex;width:300px;height:300px;';
+    document.body.appendChild(cleanTree);
+    cleanTree.$item = projItem;
+    await waitVerFor(() => {
+        const nodes = [...(cleanTree._mountedNodes || [])];
+        return nodes.some(n => n.$item?.id === 'buh');
+    }, () => 'у $project в cleanStructure отрендерена дочерняя роль buh; mounted=' + [...(cleanTree._mountedNodes || [])].map(n => n.$item?.id + '(exp=' + n.expanded + ')').join(','));
+    const mountedIds = [...(cleanTree._mountedNodes || [])].map(n => n.$item?.id);
+    eq(linkTreeCalledForProject, false, 'в главном дереве $project не подмешивает виртуальную ветку Модули (link_tree)');
+    assert(!mountedIds.includes('MODULES'), 'у $project в главном дереве скрыт узел MODULES: ' + mountedIds.join(','));
+    cleanTree.remove();
 });
 
 window.__done = true;

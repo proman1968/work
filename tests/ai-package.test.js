@@ -234,9 +234,11 @@ describe('ai/: AGENT.md, config.js, prompt и наследование ~', () =>
         assert.equal(m[1].trim(), body.trim(), 'канон в AGENTS.md и $server/$folder/$class/ai/AGENT.md разошёлся');
     });
 
-    it('config.js: модель задана', async () => {
+    it('config.js: по умолчанию конкретная модель не зашита', async () => {
         const cfg = (await import('file:///' + path.join(CLASS_AI, 'config.js').replace(/\\/g, '/'))).default;
-        assert.match(cfg.model, /^\/MODULES\/Модели\//);
+        assert.equal(cfg.model, undefined, 'в системном ai/config.js не должно быть зашитой модели');
+        assert.equal(cfg.ttsModel, undefined, 'в системном ai/config.js не должно быть зашитой ttsModel');
+        assert.equal(cfg.sttModel, undefined, 'в системном ai/config.js не должно быть зашитой sttModel');
     });
 
     it('prompt на $structure: пустой запрос отклоняется до запуска модели', async () => {

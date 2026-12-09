@@ -1353,11 +1353,11 @@ ODA({is: 'oda-tree-node',
                 }
                 catch { /* оставляем исходный список */ }
             }
-            // Виртуальные ссылки модулей и классов: для $role — делегированные, для $project (с #security) — все активные (перед дочерними $role и подпроектами)
+            // Виртуальные ссылки делегированных модулей и классов: только для $role (у $project в главном дереве Модули скрыты)
             try {
                 const wantLinks = this.$item && !isLinkNode(this.$item)
                     && this.$item.DATA?.transitOnly !== true
-                    && (this.$item.DATA?.isRole === true || (this.$pdp?.cleanStructure && this.$item.DATA?.isProject === true && this.hasSecurity));
+                    && this.$item.DATA?.isRole === true;
                 if (wantLinks && Array.isArray(items)) {
                     const keyObj = rawItem(this.$item);
                     let p = SEC_TREE_PROMISES.get(keyObj);

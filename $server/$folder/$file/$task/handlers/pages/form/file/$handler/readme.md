@@ -43,7 +43,7 @@
 | [`ui/voice-policy.js`](ui/voice-policy.js) | чистые правила «что и когда озвучивать»: `speakable`, `leadOf`, `replyPlan`, `attentionText`, `voiceCommand` |
 | [`ui/voice-ui.js`](ui/voice-ui.js) | `microchat-voice` — только лицо над композером: состояние по контроллеру и статусу задачи; тап во время речи — замолчать |
 
-Сервер голоса — методы `$task`: `dot_look` (внешний вид персонажа), `voice_config`, `voice_speak`, `voice_transcribe` (`sources/modules/agent/voice.js`); модели — `ai/config.js` `ttsModel` / `sttModel` (`/MODULES/Модели/odant/Qwen3-TTS`, `/MODULES/Модели/odant/Qwen3-ASR`).
+Сервер голоса — методы `$task`: `dot_look` (внешний вид персонажа), `voice_config`, `voice_speak`, `voice_transcribe` (`sources/modules/agent/voice.js`); модели — `ai/config.js` `ttsModel` / `sttModel` или активные локальные модели из `/MODULES/Модели/Local`.
 
 ## 5. В каком это состоянии
 

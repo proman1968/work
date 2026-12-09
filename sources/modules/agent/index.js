@@ -73,8 +73,8 @@ export { runLoop } from './loop.js';
 export * as voice from './voice.js';
 export { resetServiceRegistry } from './tools/services.js';
 
-/** Запасная модель, если ни один слой ai/config.js её не задал. */
-export const DEFAULT_MODEL = '/MODULES/Модели/odant/Qwen3.8 27b';
+/** Запасная модель по умолчанию отсутствует: при отсутствии явной настройки выбирается активная модель из /MODULES/Модели. */
+export const DEFAULT_MODEL = '';
 
 /** Инструменты, которых у субагентов нет: диалог с человеком, план, перенос, именование задачи, настройки подключений, плагинов и расписаний. */
 const SUBAGENT_DENY = new Set(['ask_user', 'move_task', 'todo_write', 'set_task_title', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push', 'plugin']);
@@ -152,7 +152,7 @@ function restrictCall(tool, methods) {
     };
 }
 
-const MODELS_ROOT = '/' + DEFAULT_MODEL.split('/').filter(Boolean).slice(0, 2).join('/');
+const MODELS_ROOT = '/MODULES/Модели';
 
 /** Преобразовать прежний путь модели в актуальный. */
 export function remapModelPath(modelPath) {
@@ -382,12 +382,14 @@ export async function listAvailableChatModels() {
             const wfmt = String(m.weightFormat || m.DATA?.weightFormat || '').toLowerCase();
             const isCompactOrPythonLocal = /(?:^|[-_\s])(4b|2b|1\.7b|0\.6b)(?:$|[-_\s])/i.test(name)
                 || (String(provider.id || '').toLowerCase() === 'local' && proto !== 'halogen' && wfmt !== 'gguf' && !/flash-next/i.test(name));
+            const isLocal = String(provider.id || '').toLowerCase() === 'local' || proto === 'local' || proto === 'halogen';
             const isPrimary = active && !CLASSIFIER_MODEL_RE.test(name) && !isCompactOrPythonLocal;
             out.push({
                 path: m.path,
                 label: provLabel ? `${label} (${provLabel})` : label,
                 active,
                 default: m.DATA?.default === true,
+                isLocal,
                 isPrimary,
             });
         }
@@ -395,20 +397,23 @@ export async function listAvailableChatModels() {
     return out;
 }
 
-/** Первая доступная чат-модель в /MODULES/Модели (приоритетно default:true и основная LLM, не классификатор и не Python-малютка). */
+/** Первая доступная чат-модель в /MODULES/Модели (приоритетно default:true, активная локальная и основная LLM, не классификатор и не Python-малютка). */
 export async function findFirstAvailableChatModel() {
     const list = await listAvailableChatModels();
     const def = list.find(m => m.active && m.default);
     if (def)
         return def.path;
+    const localPrimary = list.find(m => m.active && m.isPrimary && m.isLocal);
+    if (localPrimary)
+        return localPrimary.path;
     const flash = list.find(m => m.active && /flash-next/i.test(m.path));
     if (flash)
         return flash.path;
-    const primary = list.find(m => m.isPrimary);
+    const primary = list.find(m => m.active && m.isPrimary);
     if (primary)
         return primary.path;
     const active = list.find(m => m.active);
-    return (active || list[0])?.path || '';
+    return active?.path || '';
 }
 /** Найти активную локальную модель в /MODULES/Модели/Local по capabilities (или id). */
 async function findActiveLocalModel({ caps = [], ids = [], method = '' } = {}) {
@@ -546,45 +551,25 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                 await assertLocalModel(llm);
             return llm;
         },
-        /** Автовыбор рабочей модели: пробует preferredPath, config.model, defaultModel и первую активную чат-модель (учитывая privatePlace). */
+        /** Автовыбор рабочей модели: явные preferredPath / config.model проверяются строго (ошибка настройки не скрывается),
+         *  при их отсутствии выбирается первая готовая активная чат-модель из /MODULES/Модели. */
         resolveLlm: async (preferredPath) => {
-            const seen = new Set();
-            const candidates = [];
-            const pushCand = (p) => {
-                const s = remapModelPath(p);
-                if (s && !seen.has(s)) {
-                    seen.add(s);
-                    candidates.push(s);
+            const explicit = [preferredPath, config.model].map(remapModelPath).filter(Boolean);
+            if (explicit.length) {
+                const cand = explicit[0];
+                const item = await WORK.get_item(cand).catch(() => null);
+                await item?.init?.catch?.(() => {});
+                if (!item || typeof item.streamChat !== 'function')
+                    return env.llmFor(cand);
+                if (item.DATA?.disabled === true || item.DATA?.enabled === false || item.DATA?.aiActive === false) {
+                    throw new Error('модель отключена или не настроена: ' + cand);
                 }
-            };
-            pushCand(preferredPath);
-            pushCand(config.model);
-            try { pushCand(await env.defaultModel()); } catch { /* ignore */ }
-            try { pushCand(await findFirstAvailableChatModel()); } catch { /* ignore */ }
-            let lastErr = null;
-            for (const strictActive of [true, false]) {
-                for (const cand of candidates) {
-                    try {
-                        const item = await WORK.get_item(cand).catch(() => null);
-                        await item?.init?.catch?.(() => {});
-                        if (!item || typeof item.streamChat !== 'function')
-                            continue;
-                        if (item.DATA?.disabled === true || item.DATA?.enabled === false)
-                            continue;
-                        if (strictActive && (item.aiActive ?? item.DATA?.aiActive) === false)
-                            continue;
-                        if (!strictActive && item.DATA?.aiActive === false)
-                            continue;
-                        return await env.llmFor(cand);
-                    }
-                    catch (err) {
-                        lastErr = err;
-                    }
-                }
+                return await env.llmFor(cand);
             }
-            if (candidates[0])
-                return env.llmFor(candidates[0]);
-            throw lastErr || new Error('нет доступной чат-модели (подключите или активируйте модель в разделе Модели)');
+            const autoPath = await findFirstAvailableChatModel().catch(() => '');
+            if (autoPath)
+                return await env.llmFor(autoPath);
+            throw new Error('нет доступной чат-модели (подключите или активируйте модель в разделе Модели)');
         },
         /** 9.1: список запасных моделей из ai/config.js слоёв (ближний перекрывает). */
         fallbackModels: () => [].concat(config.fallbackModels || []),
@@ -603,7 +588,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                 try { return await env.llmFor(localCompact.path); }
                 catch (err) { log.debug('compactLlm.localCompact:', err?.message || err); }
             }
-            return env.resolveLlm(fallbackPath || config.model || DEFAULT_MODEL);
+            return env.resolveLlm(fallbackPath || '');
         },
         /** Быстрая локальная модель классификации/маршрутизации (Qwen3-0.6B / Decider-NPU). */
         classifierModel: () => findActiveLocalModel({ ids: ['Qwen3-0.6B', 'Decider-NPU'], caps: ['classify', 'decide'] }),
@@ -816,42 +801,9 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             return [stable, volatile].filter(Boolean).join('\n\n');
         },
         async defaultModel() {
-            let inactiveFallback = '';
-            if (config.model) {
-                const candidate = remapModelPath(config.model);
-                const item = await WORK.get_item(candidate).catch(() => null);
-                if (item) {
-                    await item.init?.catch?.(() => {});
-                    if (typeof item.streamChat === 'function'
-                        && item.DATA?.disabled !== true
-                        && item.DATA?.enabled !== false) {
-                        if ((item.aiActive ?? item.DATA?.aiActive) !== false)
-                            return candidate;
-                        if (item.DATA?.aiActive !== false)
-                            inactiveFallback = candidate;
-                    }
-                }
-            }
-            const list = await listAvailableChatModels();
-            const activeChoice = list.find(m => m.active && m.default)
-                || list.find(m => m.active && /flash-next/i.test(m.path))
-                || list.find(m => m.isPrimary)
-                || list.find(m => m.active);
-            if (activeChoice?.path)
-                return activeChoice.path;
-            if (inactiveFallback)
-                return inactiveFallback;
-            const first = list[0]?.path || '';
-            if (first)
-                return first;
-            const fallback = remapModelPath(DEFAULT_MODEL);
-            const item = await WORK.get_item(fallback).catch(() => null);
-            if (item) {
-                await item.init?.catch?.(() => {});
-                if (typeof item.streamChat === 'function')
-                    return fallback;
-            }
-            return fallback;
+            if (config.model)
+                return remapModelPath(config.model);
+            return await findFirstAvailableChatModel().catch(() => '');
         },
         /** Память изменена инструментом memory — пересобрать блок на следующем ходе. */
         resetMemory() {

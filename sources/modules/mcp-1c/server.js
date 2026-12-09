@@ -2,7 +2,7 @@
  * MCP-адаптер для 1С:Предприятие (OData) на базе `1c-odata-mcp`.
  *
  * Принимает 3 обязательных параметра подключения (из #secret/1c.json через mcpEnv):
- *   - ONEC_URL      — адрес базы (принимает как корень OData, так и URL веб-клиента вроде https://s12.oooblako.ru/east_bp/ru_RU/)
+ *   - ONEC_URL      — адрес базы (принимает как корень OData, так и URL веб-клиента вроде https://1c.example.com/base/ru_RU/)
  *   - ONEC_LOGIN    — логин пользователя 1С (OData)
  *   - ONEC_PASSWORD — пароль пользователя 1С
  *
@@ -17,7 +17,7 @@ import { startMcpStdioServer } from '../mcp-marketplaces/mcp-stdio.js';
 
 /**
  * Нормализовать адрес базы 1С (облачной, веб-клиентской или локальной) к корню OData `/odata/standard.odata/`.
- * Пример: `https://s12.oooblako.ru/east_bp/ru_RU/` -> `https://s12.oooblako.ru/east_bp/odata/standard.odata/`.
+ * Пример: `https://1c.example.com/base/ru_RU/` -> `https://1c.example.com/base/odata/standard.odata/`.
  */
 export function normalize1COdataUrl(rawUrl) {
     let s = String(rawUrl || '').trim();
@@ -122,7 +122,7 @@ async function main() {
                             ...(!login ? ['login (Логин)'] : []),
                             ...(!password ? ['password (Пароль)'] : []),
                         ],
-                        hint: 'Откройте карточку коннектора 1С в разделе «Модули → Коннекторы» и заполните 3 обязательных поля: URL базы 1С (например https://s12.oooblako.ru/east_bp/ru_RU/), Логин и Пароль.',
+                        hint: 'Откройте карточку коннектора 1С в разделе «Модули → Коннекторы» и заполните 3 обязательных поля: URL базы 1С (например https://1c.example.com/base/ru_RU/), Логин и Пароль.',
                     };
                 },
             }],

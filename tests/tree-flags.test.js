@@ -141,7 +141,7 @@ describe('флаги строки дерева', () => {
         write('NODES/$node/class.js', `export default { label: 'Сеть' }`);
         write('NODES/n1/$node/class.js', `export default { label: 'Узел 1' }`);
 
-        write('MODULES/$domain/class.js', `export default { label: 'Модули', mainTreeChildren: ['$folder', '$module', '$provider', '$mcp'] }`);
+        write('MODULES/$domain/class.js', `export default { label: 'Модули', icon: 'odant:module', color: 'magenta', mainTreeChildren: ['$folder', '$module', '$provider', '$mcp'] }`);
         write('MODULES/Reg/$module/class.js', `export default { label: 'Учёт', mainTreeChildren: [] }`);
         write('MODULES/Reg/CATALOGS/Склады/$catalog/class.js', `export default { label: 'Склады' }`);
         write('MODULES/Telegram/$module/class.js', `export default { label: 'Telegram', mainTreeChildren: [] }`);
@@ -167,6 +167,8 @@ describe('флаги строки дерева', () => {
         assert.deepEqual(orgTree.items.map(i => i.id), ['Sales'], 'в главном дереве $project видны только подразделения, без MODULES');
 
         const modRoot = await (await WORK.get_item('/MODULES')).info({ deep: 3, tree: 'main' });
+        assert.equal(modRoot.icon, 'odant:module', 'домен /MODULES имеет иконку odant:module');
+        assert.equal(modRoot.color, 'magenta', 'домен /MODULES имеет color: magenta');
         const regInMain = modRoot.items.find(i => i.id === 'Reg');
         assert.ok(regInMain, 'сам $module виден в /MODULES');
         assert.equal(regInMain.hasItems, false, 'в главном дереве у $module нет вложенных классов (hasItems=false)');
@@ -184,5 +186,41 @@ describe('флаги строки дерева', () => {
 
         const tg = modRoot.items.find(i => i.id === 'Telegram');
         assert.ok(tg && tg.hasItems === false, 'в /MODULES модули-коннекторы видны, но их внутренние файлы не раскрываются');
+    });
+
+    it('extractStubClassJsSync сохраняет названия счетов/субсчетов и repairProjectModuleStubLabelsSync лечит старые проекты', async () => {
+        const { extractStubClassJsSync, scaffoldModuleTreeSync, repairProjectModuleStubLabelsSync } = await import('../sources/server/class/scaffold.js');
+        write('MODULES/Reg2/$module/class.js', `export default { label: 'Учётный регистр', icon: 'odant:module' }`);
+        write('MODULES/Reg2/CATALOGS/$catalog/class.js', `export default { label: 'Справочники' }`);
+        write('MODULES/Reg2/REGISTER/$register/class.js', `export default { label: 'Журнал проводок' }`);
+        write('MODULES/Reg2/REGISTER/10/$account/class.js', `export default { label: '10 Материалы' }`);
+        write('MODULES/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '10.01 Сырьё и материалы' }`);
+
+        const stub10 = extractStubClassJsSync(path.join(tmp, 'MODULES/Reg2/REGISTER/10/$account/class.js'), '10', false, '/MODULES/Reg2/REGISTER/10');
+        assert.match(stub10, /label:\s*'10 Материалы'/);
+        const stub1001 = extractStubClassJsSync(path.join(tmp, 'MODULES/Reg2/REGISTER/10/01/$account/class.js'), '01', false, '/MODULES/Reg2/REGISTER/10/01');
+        assert.match(stub1001, /label:\s*'10\.01 Сырьё и материалы'/);
+
+        // Эмулируем старый сломанный проект с затёртыми label === id и старой иконкой MODULES
+        write('PROJECTS/OldOrg/$project/class.js', `export default { label: 'Старый проект' }`);
+        write('PROJECTS/OldOrg/MODULES/$domain/class.js', `export default { label: 'Модули', icon: 'odant:folder' }`);
+        write('PROJECTS/OldOrg/MODULES/Reg2/$module/class.js', `export default { label: 'Учётный регистр', ancestor: '/MODULES/Reg2' }`);
+        write('PROJECTS/OldOrg/MODULES/Reg2/REGISTER/$register/class.js', `export default { label: 'REGISTER', ancestor: '/MODULES/Reg2/REGISTER' }`);
+        write('PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/$account/class.js', `export default { label: '10', ancestor: '/MODULES/Reg2/REGISTER/10' }`);
+        write('PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '01', ancestor: '/MODULES/Reg2/REGISTER/10/01' }`);
+
+        const fixed = repairProjectModuleStubLabelsSync(tmp);
+        assert.equal(fixed, 3, 'восстановлены label для REGISTER, 10 и 10/01');
+        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/$account/class.js'), 'utf-8'), /label:\s*'10 Материалы'/);
+        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
+        const domTxt = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/MODULES/$domain/class.js'), 'utf-8');
+        assert.match(domTxt, /icon:\s*'odant:module'/);
+        assert.match(domTxt, /color:\s*'magenta'/);
+
+        // И новый scaffoldModuleTreeSync сразу кладёт правильные названия
+        const dstMod = path.join(tmp, 'PROJECTS/OldOrg/MODULES/Reg2Fresh');
+        scaffoldModuleTreeSync(path.join(tmp, 'MODULES/Reg2'), dstMod, '/MODULES/Reg2');
+        assert.match(fs.readFileSync(path.join(dstMod, 'CATALOGS/$catalog/class.js'), 'utf-8'), /label:\s*'Справочники'/);
+        assert.match(fs.readFileSync(path.join(dstMod, 'REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
     });
 });

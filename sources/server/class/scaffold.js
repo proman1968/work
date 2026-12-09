@@ -271,7 +271,7 @@ export function extractStubClassJsSync(srcClassFile, fallbackLabel = '', isModul
     const labelMatch = /\blabel\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(text);
     const iconMatch = /\bicon\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(text);
     const formMatch = /\$public\s*:\s*\{[^}]*\bform\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/s.exec(text);
-    const label = (fallbackLabel || labelMatch?.[2] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    const label = (labelMatch?.[2] || fallbackLabel || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const ancestor = String(ancestorPath || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const icon = isModule ? '' : (iconMatch?.[2] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const form = (formMatch?.[2] || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -333,6 +333,126 @@ export function scaffoldModuleTreeSync(srcModuleDir, dstModuleDir, ancestorBase 
     return created;
 }
 
+/**
+ * Восстановить у stub-классов подключённых модулей в проектах затёртые при прежнем
+ * скаффолдинге `label` (когда `label === id`), взяв их из `ancestor`,
+ * и обновить иконку/цвет домена модулей.
+ */
+export function repairProjectModuleStubLabelsSync(rootDir = process.cwd()) {
+    const absRoot = path.resolve(rootDir);
+    if (!fs.existsSync(absRoot))
+        return 0;
+    let repaired = 0;
+
+    const findMetaClassFile = (dir, preferredMeta) => {
+        if (!fs.existsSync(dir))
+            return '';
+        if (preferredMeta) {
+            const direct = path.join(dir, preferredMeta, 'class.js');
+            if (fs.existsSync(direct))
+                return direct;
+        }
+        try {
+            const meta = fs.readdirSync(dir, { withFileTypes: true })
+                .find(e => e.isDirectory() && e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file');
+            if (meta) {
+                const f = path.join(dir, meta.name, 'class.js');
+                if (fs.existsSync(f))
+                    return f;
+            }
+        }
+        catch { /* ignore */ }
+        return '';
+    };
+
+    const walkModDir = (curDir, folderId) => {
+        let entries;
+        try {
+            entries = fs.readdirSync(curDir, { withFileTypes: true });
+        }
+        catch {
+            return;
+        }
+        for (const ent of entries) {
+            if (!ent.isDirectory())
+                continue;
+            const name = ent.name;
+            if (name[0] === '.' || name[0] === '#' || SCAFFOLD_SKIP.has(name))
+                continue;
+            if (name[0] === '$') {
+                if (name === '$folder' || name === '$file')
+                    continue;
+                const clsFile = path.join(curDir, name, 'class.js');
+                if (!fs.existsSync(clsFile))
+                    continue;
+                try {
+                    const stubText = fs.readFileSync(clsFile, 'utf-8');
+                    const ancMatch = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(stubText);
+                    if (!ancMatch)
+                        continue;
+                    const ancRel = ancMatch[2].trim().replace(/^\/+/, '');
+                    if (!ancRel)
+                        continue;
+                    const ownLblMatch = /\blabel\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(stubText);
+                    const ownLbl = ownLblMatch ? ownLblMatch[2] : '';
+                    if (ownLbl && ownLbl !== folderId)
+                        continue;
+                    const ancDir = path.resolve(absRoot, ...ancRel.split('/').filter(Boolean));
+                    if (!ancDir.startsWith(absRoot + path.sep))
+                        continue;
+                    const ancFile = findMetaClassFile(ancDir, name);
+                    if (!ancFile)
+                        continue;
+                    const ancText = fs.readFileSync(ancFile, 'utf-8');
+                    const ancLblMatch = /\blabel\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(ancText);
+                    const ancLbl = ancLblMatch ? ancLblMatch[2].trim() : '';
+                    if (!ancLbl || ancLbl === ownLbl)
+                        continue;
+                    const escaped = ancLbl.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    let nextText = stubText;
+                    if (ownLblMatch) {
+                        nextText = stubText.replace(ownLblMatch[0], `label: '${escaped}'`);
+                    }
+                    else if (/export\s+default\s*\{/.test(stubText)) {
+                        nextText = stubText.replace(/export\s+default\s*\{/, `export default {\n    label: '${escaped}',`);
+                    }
+                    if (nextText !== stubText) {
+                        fs.writeFileSync(clsFile, nextText, 'utf-8');
+                        repaired++;
+                    }
+                }
+                catch { /* ignore */ }
+                continue;
+            }
+            walkModDir(path.join(curDir, name), name);
+        }
+    };
+
+    try {
+        for (const top of fs.readdirSync(absRoot, { withFileTypes: true })) {
+            if (!top.isDirectory() || top.name[0] === '$' || top.name[0] === '.' || top.name[0] === '#' || SCAFFOLD_SKIP.has(top.name))
+                continue;
+            const topDir = path.join(absRoot, top.name);
+            for (const proj of fs.readdirSync(topDir, { withFileTypes: true })) {
+                if (!proj.isDirectory() || proj.name[0] === '$' || proj.name[0] === '.' || proj.name[0] === '#')
+                    continue;
+                const projDir = path.join(topDir, proj.name);
+                const modsDir = path.join(projDir, 'MODULES');
+                if (!fs.existsSync(modsDir))
+                    continue;
+                ensureBaseModulesDomainSync(projDir);
+                for (const modEnt of fs.readdirSync(modsDir, { withFileTypes: true })) {
+                    if (!modEnt.isDirectory() || modEnt.name[0] === '$' || modEnt.name[0] === '.' || modEnt.name[0] === '#')
+                        continue;
+                    walkModDir(path.join(modsDir, modEnt.name), modEnt.name);
+                }
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return repaired;
+}
+
 /** Гарантировать наличие домена MODULES внутри организации ($project). */
 export function ensureBaseModulesDomainSync(baseDir) {
     if (!baseDir)
@@ -341,7 +461,7 @@ export function ensureBaseModulesDomainSync(baseDir) {
     const domMeta = findFirstMetaDirNameSync(path.resolve('MODULES')) || ('$' + 'domain');
     const [modMeta, provMeta, mcpMeta] = MODULE_META_NAMES;
     const domFile = path.join(modsDir, domMeta, 'class.js');
-    const domSrc = `export default {\n    label: 'Модули',\n    icon: 'odant:folder',\n    allowTypes: '${modMeta} ${mcpMeta}',\n    mainTreeChildren: ['${modMeta}', '${mcpMeta}', '${provMeta}'],\n}\n`;
+    const domSrc = `export default {\n    label: 'Модули',\n    icon: 'odant:module',\n    color: 'magenta',\n    allowTypes: '${modMeta} ${mcpMeta}',\n    mainTreeChildren: ['${modMeta}', '${mcpMeta}', '${provMeta}'],\n}\n`;
     if (!fs.existsSync(domFile)) {
         fs.mkdirSync(path.dirname(domFile), { recursive: true });
         fs.writeFileSync(domFile, domSrc, 'utf-8');
@@ -349,7 +469,7 @@ export function ensureBaseModulesDomainSync(baseDir) {
     else {
         try {
             const cur = fs.readFileSync(domFile, 'utf-8');
-            if (!/\ballowTypes\b/.test(cur) || !/\bmainTreeChildren\b/.test(cur))
+            if (!/\ballowTypes\b/.test(cur) || !/\bmainTreeChildren\b/.test(cur) || /icon\s*:\s*['"]odant:folder['"]/.test(cur) || !/\bcolor\s*:/.test(cur))
                 fs.writeFileSync(domFile, domSrc, 'utf-8');
         }
         catch { /* ignore */ }

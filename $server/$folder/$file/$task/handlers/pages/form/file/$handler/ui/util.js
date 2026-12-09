@@ -411,7 +411,7 @@ export function cleanWorkFilePath(p) {
 
 /**
  * Короткая подпись файла для Markdown: «<Точка хранения>/<Имя файла>»
- * (например, «Перепелкин Роман/Отчёт по локальной сети 192.168.14.0-24.docx»),
+ * (например, «Иванов Иван/Отчёт.docx»),
  * без служебных сегментов ($user, task, даты и .<id>.task).
  */
 export function workPathLabel(rawPath) {

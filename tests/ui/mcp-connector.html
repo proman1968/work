@@ -99,7 +99,7 @@ await test('Свойства (requisites): секретные поля в METADA
     assert(el.hasConnectionTest === true, 'определён test_connection');
     assert(el.headerActions.some(a => a.id === 'test-conn'), 'в headerActions есть Проверить подключение');
 
-    el.editing.url = 'https://s12.oooblako.ru/east_bp/ru_RU/';
+    el.editing.url = 'https://1c.example.com/base/ru_RU/';
     el.editing.login = 'Бухгалтер';
     el.editing.password = 'placeholder-pass';
     el.onFormInput();

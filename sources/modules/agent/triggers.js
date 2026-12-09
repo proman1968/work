@@ -8,7 +8,7 @@
  *   ---
  *   name: big-sale
  *   on: db:register
- *   class: /PROJECTS/Маслоторг/MODULES/Register/OPERATIONS/Реализация
+ *   class: /PROJECTS/Demo/MODULES/Register/OPERATIONS/Реализация
  *   when: "sum > 100000"
  *   template: "Крупная реализация на сумму {{sum}} руб."
  *   approval: false

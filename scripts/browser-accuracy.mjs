@@ -5,12 +5,14 @@
  */
 import '../sources/reactor.js';
 import { $server } from '../sources/server/server.js';
-import { createEnv, llmFor, DEFAULT_MODEL } from '../sources/modules/agent/index.js';
+import { createEnv, llmFor, findFirstAvailableChatModel } from '../sources/modules/agent/index.js';
 import { runLoop } from '../sources/modules/agent/loop.js';
 
-const modelPath = process.argv[2] || DEFAULT_MODEL;
 globalThis.WORK = new $server();
 await WORK.children;
+const modelPath = process.argv[2] || await findFirstAvailableChatModel();
+if (!modelPath)
+    throw new Error('Не указана модель и нет активной чат-модели в /MODULES/Модели');
 const session = { uid: 'eval' };
 const place = await WORK.get_item('/USERS').catch(() => WORK);
 const env = await createEnv({ place, session, host: { mode: 'auto' } });

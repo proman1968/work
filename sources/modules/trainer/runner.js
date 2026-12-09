@@ -507,10 +507,10 @@ export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}
  */
 export async function startTrainingJob({
     rootDir = process.cwd(),
-    adapterName = 'Маслоторг-Ассистент-LoRA',
+    adapterName = 'WORK-Ассистент-LoRA',
     baseModel = '',
     datasetName = 'work-sft-dataset',
-    basePath = '/PROJECTS/Маслоторг',
+    basePath = '',
     mode = 'sft', // 'sft' | 'grpo'
     loraR = 0,
     loraAlpha = 0,

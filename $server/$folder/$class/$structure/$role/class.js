@@ -1,6 +1,7 @@
 export default {
     abstract: false,
     isRole: true,
+    color: 'blue',
     label: 'Роль',
     icon: 'odant:structure',
     iconSize: 'medium',

@@ -6,7 +6,7 @@
  *
  * 3 обязательных поля подключения (описаны в `METADATA.STATIC` как секретное
  * расширение и хранятся в `#secret/1c.json`):
- *   - `url`      — URL базы 1С (в т.ч. ссылка веб-клиента вида `https://s12.oooblako.ru/east_bp/ru_RU/`)
+ *   - `url`      — URL базы 1С (в т.ч. ссылка веб-клиента вида `https://1c.example.com/base/ru_RU/`)
  *   - `login`    — логин пользователя 1С (OData)
  *   - `password` — пароль пользователя 1С
  */
@@ -26,7 +26,7 @@ export default {
                 type: 'Url',
                 required: true,
                 secret: 'secret:1c.json#url',
-                placeholder: 'https://s12.oooblako.ru/east_bp/ru_RU/',
+                placeholder: 'https://1c.example.com/base/ru_RU/',
                 hint: 'При сохранении адрес веб-клиента автоматически приводится к /odata/standard.odata/.',
                 normalize: (v) => {
                     let s = String(v || '').trim().split('#')[0].split('?')[0].trim();

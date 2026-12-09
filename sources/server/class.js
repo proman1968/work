@@ -168,7 +168,7 @@ export class $class extends $folder {
                 if (this.type === '$module')
                     return 'odant:module';
                 if (this.type === '$domain' && this.id === 'MODULES')
-                    return 'odant:folder';
+                    return this.DATA?.icon || 'odant:module';
                 if (this.type === '$structure' || this.DATA?.isRole)
                     return this.DATA?.icon || 'odant:structure';
                 return this.DATA?.icon;

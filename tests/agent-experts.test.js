@@ -272,7 +272,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
         await mod1c.save({
             session: { uid: BOSS },
             post: JSON.stringify({
-                url: 'https://s12.oooblako.ru/east_bp/ru_RU/',
+                url: 'https://1c.example.com/base/ru_RU/',
                 login: 'Бухгалтер',
                 password: 'placeholder-1c-password',
             }),
@@ -283,12 +283,12 @@ describe('Местные эксперты узлов: инкапсуляция, 
         assert.ok(!afterCls.includes('placeholder-1c-password'), 'пароль не попал в class.js');
 
         const sec = await mod1c.read_secret({ session: { uid: BOSS }, filename: '1c.json' });
-        assert.equal(sec.url, 'https://s12.oooblako.ru/east_bp/odata/standard.odata/', 'URL нормализован при сохранении');
+        assert.equal(sec.url, 'https://1c.example.com/base/odata/standard.odata/', 'URL нормализован при сохранении');
         assert.equal(sec.login, 'Бухгалтер');
         assert.equal(sec.password, 'placeholder-1c-password');
 
         const got = await mod1c.static_secrets_get({ session: { uid: BOSS } });
-        assert.equal(got.values.url, 'https://s12.oooblako.ru/east_bp/odata/standard.odata/');
+        assert.equal(got.values.url, 'https://1c.example.com/base/odata/standard.odata/');
         assert.equal(got.values.login, 'Бухгалтер');
         assert.equal(got.values.password, 'placeholder-1c-password');
         assert.equal(got.hasTest, true, 'определён метод test_connection');

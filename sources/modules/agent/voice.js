@@ -321,14 +321,12 @@ async function modelFor(file, key, cap, preferredModelPath = '') {
             return { item: picked, cfg, path: picked.path || preferredModelPath };
     }
     const path = cfg?.[key];
-    const isDefaultCloud = !path || /^\/MODULES\/Модели\/odant\//i.test(String(path));
-    if (isDefaultCloud) {
+    if (!path) {
         const local = await localVoiceModel(cap);
         if (local)
             return { item: local, cfg, path: local.path };
-    }
-    if (!path)
         return null;
+    }
     let item;
     try {
         item = await WORK.get_item(path);

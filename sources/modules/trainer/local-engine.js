@@ -565,12 +565,15 @@ function extractConversationTurns(messages = []) {
     return turns.slice(-6);
 }
 
-async function buildCompactGrounding(question, basePath = '/PROJECTS/Маслоторг') {
+async function buildCompactGrounding(question, basePath = '') {
     const q = String(question || '').toLowerCase();
     const facts = [];
+    const resolvedBase = String(basePath || '').trim();
+    if (!resolvedBase)
+        return '';
 
     try {
-        const db = await dataStore(basePath);
+        const db = await dataStore(resolvedBase);
 
         const formMatch = question.match(/Проконсультируй по открытой форме:\s*«([^»]+)»\s*\(путь:\s*([^,)]+)/i);
         if (formMatch) {
@@ -583,13 +586,13 @@ async function buildCompactGrounding(question, basePath = '/PROJECTS/Масло�
             }
         }
 
+        const projName = resolvedBase.split('/').filter(Boolean).pop() || resolvedBase;
         if (/организац|подразделен|модул|структур|доступн|систем|отдел/i.test(q)) {
             const roleType = roleMetaNameSync();
             const structs = (roleType ? classesOfType(db, roleType) : []).map(s => `${s.label} (${s.path})`).join(', ');
             facts.push(
-                `Данные системы WORK: в домене /PROJECTS находится организация ООО «Маслоторг» (/PROJECTS/Маслоторг, тип $project). ` +
-                `Её подразделения: ${structs}. ` +
-                `Подключённые модули в /MODULES: Учётная система (/MODULES/Register: справочники CATALOGS, структуры STRUCTS, операции OPERATIONS, план счетов REGISTER) и Геоданные (/MODULES/Geo: Координаты и Геоточки).`
+                `Данные системы WORK: проект «${projName}» (${resolvedBase}, тип $project). ` +
+                `Роли/подразделения: ${structs || 'нет'}.`
             );
         }
 
@@ -601,7 +604,7 @@ async function buildCompactGrounding(question, basePath = '/PROJECTS/Масло�
                     const close = r.closing.debit > 0 ? `Дт ${money(r.closing.debit)}` : r.closing.credit > 0 ? `Кт ${money(r.closing.credit)}` : '0';
                     return `сч. ${code} (${r.label}): сальдо ${close}`;
                 }).join('; ');
-                facts.push(`Итоги ОСВ ООО «Маслоторг»: ${top}. Общий оборот Дт ${money(tb.total.turnover.debit)} = Кт ${money(tb.total.turnover.credit)} руб.`);
+                facts.push(`Итоги ОСВ «${projName}»: ${top}. Общий оборот Дт ${money(tb.total.turnover.debit)} = Кт ${money(tb.total.turnover.credit)} руб.`);
             }
         }
     }
@@ -642,7 +645,7 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
     const messages = Array.isArray(body?.messages) ? body.messages : [];
     const turns = extractConversationTurns(messages);
     const lastQuestion = turns.filter(t => t.role === 'user').at(-1)?.content || '';
-    const grounding = await buildCompactGrounding(lastQuestion);
+    const grounding = await buildCompactGrounding(lastQuestion, options?.basePath || body?.basePath || '');
 
     if (hasSafetensorsAndTokenizer(weightsDir)) {
         const tokenizer = await getTokenizer(weightsDir);

@@ -12,8 +12,8 @@ export default {
             }
             #bottomBar oda-button#bottomHomeBtn {
                 border-radius: 9px !important;
-                min-width: 30px;
-                min-height: 30px;
+                min-width: 42px;
+                min-height: 42px;
                 transition: background-color var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
             }
             #bottomBar oda-button#bottomHomeBtn:not([light]):hover {
@@ -35,10 +35,10 @@ export default {
         </div>
         <div id="bottomBar" slot="footer" accent-invert class="pe-no-print" horizontal-center
             :hidden="!hasBottomBar" ~show="hasBottomBar"
-            style="z-index: 2; padding: 0 4px; gap: 4px; min-height: 38px; box-sizing: border-box;">
-            <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="18" title="Главная"
+            style="z-index: 2; padding: 0 4px; gap: 4px; min-height: 46px; margin-top: 1px; box-sizing: border-box;">
+            <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
-                style="border-radius: 9px; min-width: 30px; min-height: 30px;"></oda-button>
+                style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
             <oda-tabs id="bookmarksBar" flex variant="rail" allow-close allow-drag
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
                 :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"

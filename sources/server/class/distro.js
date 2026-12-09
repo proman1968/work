@@ -108,7 +108,13 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     if (rel.includes('/#tmp/') || rel.endsWith('/#tmp') || rel.includes('/#downloads/') || rel.endsWith('/#downloads') || rel.includes('/#cache/') || rel.endsWith('/#cache'))
         return true;
 
-    // 5. Python .venv внутри sources/modules/*
+    // 5. Служебные/одноразовые скрипты разработки, журналы прогресса и миграции конкретных предприятий
+    if (rel === 'progress.md' || rel.endsWith('/progress.md'))
+        return true;
+    if (/^scripts\/(?:import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/.test(rel))
+        return true;
+
+    // 6. Python .venv внутри sources/modules/*
     if (rel.includes('/.venv/') || rel.endsWith('/.venv')) {
         return !opts.includeVenv;
     }

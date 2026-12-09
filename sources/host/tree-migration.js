@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { repairProjectModuleStubLabelsSync } from '../server/class/scaffold.js';
 
 const CFG = JSON.parse(fs.readFileSync(new URL('./tree-migration.json', import.meta.url), 'utf8'));
 
@@ -564,8 +565,8 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
                 const domCls = path.join(pMods, T.domain, 'class.js');
                 if (!dryRun && fs.existsSync(domCls)) {
                     const orig = fs.readFileSync(domCls, 'utf8');
-                    if (!/\ballowTypes\b/.test(orig) || !/\bmainTreeChildren\b/.test(orig)) {
-                        fs.writeFileSync(domCls, `export default {\n    label: 'Модули',\n    icon: 'odant:folder',\n    allowTypes: '${T.module} ${T.mcp}',\n    mainTreeChildren: ['${T.module}', '${T.mcp}', '${T.provider}'],\n}\n`, 'utf8');
+                    if (!/\ballowTypes\b/.test(orig) || !/\bmainTreeChildren\b/.test(orig) || /icon\s*:\s*['"]odant:folder['"]/.test(orig) || !/\bcolor\s*:/.test(orig)) {
+                        fs.writeFileSync(domCls, `export default {\n    label: 'Модули',\n    icon: 'odant:module',\n    color: 'magenta',\n    allowTypes: '${T.module} ${T.mcp}',\n    mainTreeChildren: ['${T.module}', '${T.mcp}', '${T.provider}'],\n}\n`, 'utf8');
                     }
                 }
             }
@@ -577,6 +578,8 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
 
     report.rewrittenFiles += rewriteTextFilesInDir(modulesDir, dryRun);
     report.rewrittenFiles += rewriteTextFilesInDir(projsDir, dryRun);
+    if (!dryRun)
+        report.repairedStubLabels = repairProjectModuleStubLabelsSync(absRoot);
     report.rewrittenFiles += rewriteTextFilesInDir(path.join(absRoot, R.users), dryRun);
     report.rewrittenFiles += rewriteTextFilesInDir(providerTypeDst, dryRun);
 

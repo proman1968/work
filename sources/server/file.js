@@ -103,7 +103,7 @@ export class $file extends $folder{
     static __user_labels__ = Object.create(null);
 
     /**
-     * Разбор имени файла вида `<timestamp>.<user>.<ext>` (например, `1793110507596.CA4E097FF6C1D387.task`).
+     * Разбор имени файла вида `<timestamp>.<user>.<ext>` (например, `1793110507596.USER_01.task`).
      */
     static parseDatedFileName(idOrPath) {
         if (!idOrPath) return null;
@@ -158,7 +158,7 @@ export class $file extends $folder{
     }
 
     /**
-     * Человекочитаемая подпись файла `date.user.ext` → `27.10.2026 17:15 · Перепелкин Роман Александрович`.
+     * Человекочитаемая подпись файла `date.user.ext` → `27.10.2026 17:15 · Иванов Иван Иванович`.
      */
     static formatDatedFileLabel(idOrPath) {
         const parsed = this.parseDatedFileName(idOrPath);

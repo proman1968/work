@@ -754,18 +754,12 @@ ODA({
                 flex-shrink: 0;
                 width: 0;
                 margin-left: 0;
-                opacity: 0;
+                opacity: 1;
                 overflow: hidden;
-                transition: width var(--duration-fast) var(--easing),
-                            opacity var(--duration-fast) var(--easing),
-                            margin-left var(--duration-fast) var(--easing);
             }
-            :host([aria-selected="true"]) .tab-tail.has-tail,
-            :host(:hover) .tab-tail.has-tail,
-            .tab-tail.is-dirty {
+            .tab-tail.has-tail {
                 width: 18px;
                 margin-left: 4px;
-                opacity: 1;
             }
             .dirty-dot {
                 width: 7px;
@@ -781,20 +775,23 @@ ODA({
                 display: none;
             }
             .close-btn {
-                display: none;
+                display: inline-flex;
                 align-items: center;
                 justify-content: center;
                 width: 18px;
                 height: 18px;
                 border-radius: 50%;
                 cursor: pointer;
-                opacity: 0.72;
+                opacity: 0;
+                pointer-events: none;
                 transition: background-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
             }
             :host([aria-selected="true"]) .tab-tail.can-close:not(.is-dirty) .close-btn,
             :host(:hover) .tab-tail.can-close .close-btn {
-                display: inline-flex;
+                opacity: 0.72;
+                pointer-events: auto;
             }
+            :host(:hover) .tab-tail.can-close .close-btn:hover,
             .close-btn:hover {
                 opacity: 1;
                 background: color-mix(in oklch, currentColor 14%, transparent);

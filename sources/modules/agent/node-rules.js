@@ -1903,9 +1903,15 @@ export async function installBaseModule(storage, params = {}) {
     if (!entry)
         throw new Error(`Эталонный модуль «${rawSpec}» не найден в /MODULES`);
 
+    const { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
     let modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
+    if (!modDomain && baseItem.real_dir) {
+        ensureBaseModulesDomainSync(baseItem.real_dir);
+        baseItem.reset?.();
+        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
+    }
     if (!modDomain && typeof baseItem.create === 'function') {
-        await baseItem.create({ ...params, post: undefined, id: 'MODULES', type: '$domain', label: 'Модули' });
+        await baseItem.create({ ...params, post: undefined, id: 'MODULES', type: '$domain', label: 'Модули', icon: 'odant:module' });
         modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
     }
     if (!modDomain)
@@ -1918,7 +1924,6 @@ export async function installBaseModule(storage, params = {}) {
     if (exists)
         return { ok: true, alreadyInstalled: true, path: exists.path };
 
-    const { extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
     const srcCls = path.join(entry.metaDir, 'class.js');
     const dstDir = path.join(modDomain.real_dir, entry.id);
     const dstCls = path.join(dstDir, entry.type, 'class.js');

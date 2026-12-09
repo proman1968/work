@@ -112,8 +112,8 @@ export function scanModulesDirSync(modulesAbsDir, workPrefix = '/MODULES', maxDe
 }
 
 /**
- * По WORK-пути копии модуля внутри проекта (например '/PROJECTS/Маслоторг/MODULES/Коннекторы/1C'
- * или '/PROJECTS/Маслоторг/MODULES/1C') найти эталонный модуль в '/MODULES/...'.
+ * По WORK-пути копии модуля внутри проекта (например '/PROJECTS/Demo/MODULES/Коннекторы/1C'
+ * или '/PROJECTS/Demo/MODULES/1C') найти эталонный модуль в '/MODULES/...'.
  */
 export function resolveSystemModuleEntrySync(rootDir, mod) {
     if (!mod)

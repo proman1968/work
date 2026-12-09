@@ -12,8 +12,5 @@
  *                 accessory: none | glasses | cap }; у подразделения может быть свой «помощник».
  */
 export default {
-    model: '/MODULES/Модели/odant/Qwen3.8 27b',
-    ttsModel: '/MODULES/Модели/odant/Qwen3-TTS',
-    sttModel: '/MODULES/Модели/odant/Qwen3-ASR',
     dot: { eyes: 'round', accessory: 'none' },
 };

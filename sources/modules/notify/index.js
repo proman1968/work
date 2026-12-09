@@ -384,7 +384,7 @@ export async function buildPointChain(point) {
         ? point
         : (point?.path || chain[0]?.path || '/');
     const cleanPath = String(rawPath || '/').replace(/\/+$/, '') || '/';
-    // Отрезаем хвост внутри метапапки (например /PROJECTS/Маслоторг/sales/$structure/task/...)
+    // Отрезаем хвост внутри метапапки (например /PROJECTS/Demo/sales/$structure/task/...)
     const metaIdx = cleanPath.split('/').findIndex((seg, idx) => idx > 0 && seg.startsWith('$'));
     const baseSegs = (metaIdx > 0 ? cleanPath.split('/').slice(0, metaIdx) : cleanPath.split('/')).filter(Boolean);
 

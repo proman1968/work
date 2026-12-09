@@ -66,6 +66,7 @@ export async function askAgent({
     depth = 0,
     visited = [],
     callerEnv = null,
+    callerModel = '',
     host = null,
     entry = null,
     role = null,
@@ -149,12 +150,14 @@ export async function askAgent({
     // Агент $role всегда работает строго в пределах делегированных этой роли прав (даже при вызове от BOSS)
     const isTargetRole = targetItem?.DATA?.isRole === true;
     const useRoleOnly = Boolean(isTargetRole || (hasNodeRole && !hasHumanRoles));
+    const effCallerModel = String(callerModel || session?.callerModel || '').trim();
     const childSession = {
         ...session,
         twinCall: Object.freeze({ fromPath: isTargetRole ? target : from, callerPath: from, targetPath: target, mode: effMode, depth: nextDepth, visited: nextVisited }),
         ...(useRoleOnly ? { twinRoleOnly: true } : {}),
         ...((callerEnv?.private || session?.privateOverride) ? { privateOverride: true } : {}),
         ...((callerEnv?.config || session?.callerConfig) ? { callerConfig: callerEnv?.config || session?.callerConfig } : {}),
+        ...(effCallerModel ? { callerModel: effCallerModel } : {}),
     };
 
     const modeInstruction = effMode === 'act'
@@ -190,7 +193,8 @@ export async function askAgent({
         };
         const env = await core.createEnv({ place: targetItem, session: childSession, host: activeHost, role });
         const callerCfg = childSession.callerConfig || {};
-        const modelPath = env.agentMeta?.model || callerCfg.subagentModel || callerCfg.model || '';
+        const explicitTargetModel = env.agentMeta?.model || env.config?.model || '';
+        const modelPath = explicitTargetModel || childSession.callerModel || callerCfg.subagentModel || callerCfg.model || '';
         const llm = env.resolveLlm ? await env.resolveLlm(modelPath) : await env.llmFor(modelPath || await env.defaultModel());
         const items = [{ id: genId(), type: 'user', time: Date.now(), content: prompt }];
         if (entry) {
@@ -261,6 +265,7 @@ export const askAgentTool = {
             depth,
             visited,
             callerEnv: ctx.env,
+            callerModel: ctx.llm?.used || ctx.llm?.name || '',
             host: ctx.host,
             entry: ctx.entry,
             role: ctx.role,

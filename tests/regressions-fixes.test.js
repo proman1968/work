@@ -274,12 +274,12 @@ describe('3. Документы (.doc, .pdf, .docx)', () => {
 describe('4. Коннектор 1С MCP и URL', () => {
     it('normalize1COdataUrl: отрезает /ru_RU/ и приводит веб-клиентский адрес к /odata/standard.odata/', () => {
         assert.equal(
-            normalize1COdataUrl('https://s12.oooblako.ru/east_bp/ru_RU/'),
-            'https://s12.oooblako.ru/east_bp/odata/standard.odata/'
+            normalize1COdataUrl('https://1c.example.com/base/ru_RU/'),
+            'https://1c.example.com/base/odata/standard.odata/'
         );
         assert.equal(
-            normalize1COdataUrl('https://s12.oooblako.ru/east_bp/odata/standard.odata'),
-            'https://s12.oooblako.ru/east_bp/odata/standard.odata/'
+            normalize1COdataUrl('https://1c.example.com/base/odata/standard.odata'),
+            'https://1c.example.com/base/odata/standard.odata/'
         );
     });
 

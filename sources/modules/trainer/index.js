@@ -906,23 +906,20 @@ async function restartHalogenEngine(settings = null, params = {}) {
     });
 }
 
-const DEFAULT_PROJECT_PATH = '/PROJECTS/Маслоторг';
-
 function resolveDefaultProjectBasePath(rootDir = process.cwd()) {
-    const rootFolder = DEFAULT_PROJECT_PATH.split('/').filter(Boolean)[0];
-    const projectsDir = path.join(rootDir, rootFolder);
+    const projectsDir = path.join(rootDir, 'PROJECTS');
     try {
         if (fs.existsSync(projectsDir)) {
             const dirs = fs.readdirSync(projectsDir, { withFileTypes: true })
-                .filter(d => d.isDirectory() && !d.name.startsWith('$') && !d.name.startsWith('#'))
+                .filter(d => d.isDirectory() && !d.name.startsWith('$') && !d.name.startsWith('#') && !d.name.startsWith('.'))
                 .map(d => d.name)
                 .sort((a, b) => a.localeCompare(b, 'ru'));
             if (dirs.length)
-                return `/${rootFolder}/${dirs[0]}`;
+                return `/PROJECTS/${dirs[0]}`;
         }
     }
     catch { /* ignore */ }
-    return DEFAULT_PROJECT_PATH;
+    return '';
 }
 
 export const TRAINER_METHODS = Object.freeze({
@@ -1746,7 +1743,7 @@ export const TRAINER_METHODS = Object.freeze({
         level: 'read',
         fn: async function (p = {}) {
             return verifyCompletion({
-                basePath: p.basePath || '/PROJECTS/Маслоторг',
+                basePath: p.basePath || resolveDefaultProjectBasePath(),
                 taskType: p.taskType || 'operation',
                 completion: p.completion || '',
             });

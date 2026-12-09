@@ -1353,7 +1353,7 @@ print(json.dumps({
             voice.resetVoiceRate();
             voice.resetVoicePrefsCache();
 
-            const place = { path: '/PROJECTS/Demo', load_config: async () => ({ ttsModel: '/MODULES/Модели/odant/Qwen3-TTS' }) };
+            const place = { path: '/PROJECTS/Demo', load_config: async () => ({}) };
 
             // 2. Без персонального выбора берётся Silero с дефолтом модели ('baya')
             const cfg1 = await voice.voiceConfig(place, { uid: 'U1' });

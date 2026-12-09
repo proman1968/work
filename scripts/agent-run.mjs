@@ -6,9 +6,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const [prompt, port = '8011', folder = '/USERS/CA4E097FF6C1D387/$user/USER/task/demo', timeoutS = '240'] = process.argv.slice(2);
-if (!prompt) {
-    console.log('usage: node scripts/agent-run.mjs "промпт" [порт] [папка] [таймаут_с]');
+const [prompt, port = '8011', folder = process.env.WORK_AGENT_FOLDER || '', timeoutS = '240'] = process.argv.slice(2);
+if (!prompt || !folder) {
+    console.log('usage: node scripts/agent-run.mjs "промпт" [порт=8011] <папка=/USERS/<uid>/$user/USER/task/demo> [таймаут_с=240]');
     process.exit(1);
 }
 const base = 'http://localhost:' + port;

@@ -13,7 +13,7 @@ import './server/server.js';
 import { $server } from './server/server.js';
 import { createRequestHandler, startServers } from './host/http-server.js';
 import { attachWebSocket } from './host/websocket.js';
-import { migrateRoleMetasSync } from './server/class/scaffold.js';
+import { migrateRoleMetasSync, repairProjectModuleStubLabelsSync } from './server/class/scaffold.js';
 
 webPush.setVapidDetails(
     'https://odant.org',
@@ -26,6 +26,9 @@ if (process.env.WORK_MIGRATE_DEPT !== '0') {
     const moved = migrateRoleMetasSync(process.cwd());
     if (moved.length)
         console.log('[WORK] мигрированы роли:', moved.length);
+    const repaired = repairProjectModuleStubLabelsSync(process.cwd());
+    if (repaired)
+        console.log('[WORK] восстановлены названия классов модулей:', repaired);
 }
 
 globalThis.WORK = new $server();

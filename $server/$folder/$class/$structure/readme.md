@@ -15,7 +15,7 @@
          icon: 'icons:account-balance',
          color: '#2563eb',
          '#security': {
-             USER: 'CA4E097FF6C1D387',
+             USER: 'USER_01',
              LINKS: [
                  { id: '/PROJECTS/<Проект>/MODULES/Учёт и процессы/Register/CATALOGS', access: 'write' }
              ]
