@@ -448,8 +448,8 @@ await test('work-form: applyNav({ view: "system", tab: "license" }) открыв
     wf.remove();
 });
 
-await test('дизайнер формы (3 панели), круглая кнопка Save (visibility: hidden) и Tab-навигация по редактируемым ячейкам oda-table', async () => {
-    // 1. Круглая Save с visibility: hidden
+await test('дизайнер формы (без боковых панелей, контекстное меню), круглая кнопка Save (visibility: hidden, padding: 4px) и Tab-навигация по oda-table', async () => {
+    // 1. Круглая Save с visibility: hidden и padding: 4px
     const wf = ODA.createComponent('work-form');
     wf.style.cssText = 'width:1000px;height:600px;';
     wf.allowSave = false;
@@ -461,9 +461,10 @@ await test('дизайнер формы (3 панели), круглая кно�
     assert(!!saveWrap && !!saveBtn, 'кнопка Save всегда присутствует в шапке');
     eq(getComputedStyle(saveWrap).visibility, 'hidden', 'при !allowSave кнопка скрыта через visibility: hidden');
     assert(getComputedStyle(saveBtn).borderRadius === '50%' || parseFloat(getComputedStyle(saveBtn).borderRadius) >= 16, 'кнопка Save круглая');
+    eq(getComputedStyle(saveBtn).paddingTop, '4px', 'у кнопки Save padding: 4px');
     wf.remove();
 
-    // 2. 3-панельный дизайнер форм (структура, холст, property-grid)
+    // 2. Дизайнер форм без боковых панелей и тулбара: выделение .node-selected с контрастным текстом и контекстное меню
     await import('/oda/components/layouts/editor-form/editor-form.js');
     await ODA.waitReg('oda-editor-form');
     const ef = ODA.createComponent('oda-editor-form', {
@@ -479,12 +480,14 @@ await test('дизайнер формы (3 панели), круглая кно�
     ef.style.cssText = 'width:1000px;height:500px;';
     document.body.appendChild(ef);
     await tick(200);
-    assert(!!ef.$('.designer-toolbar'), 'панель дизайнера отрендерена');
-    assert(!!ef.$('oda-layout-designer-tree-node'), 'левое дерево структуры отрендерено');
-    assert(!!ef.$('.designer-side.right'), 'правая панель свойств отрендерена');
+    assert(!ef.$('.designer-toolbar'), 'верхний тулбар дизайнера убран');
+    assert(!ef.$('.designer-side'), 'боковые панели структуры и свойств убраны');
+    const firstNode = ef.$('oda-editor-form-node');
+    assert(!!firstNode, 'узел формы отрендерен');
     ef.selectLayoutNode(ef.rootNode.items[0]);
     await tick(100);
-    assert(!!ef.$('oda-property-grid'), 'oda-property-grid смонтирован при выборе узла');
+    assert(firstNode.classList.contains('node-selected') && !firstNode.classList.contains('selected'), 'выделенный узел использует .node-selected без конфликта со стилем .selected');
+    assert(typeof ef.openDesignMenu === 'function', 'доступен метод контекстного меню openDesignMenu');
     ef.remove();
 
     // 3. Реальная Tab-навигация в oda-table по редактируемым ячейкам

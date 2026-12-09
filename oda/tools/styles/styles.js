@@ -80,9 +80,9 @@ let style = /*css*/`
 
     --disabled-color: color-mix(in oklch, var(--content-color) 40%, transparent);
 
-    --selected-color: light-dark(var(--light-1), var(--light-2));
-    --selected-background: light-dark(var(--light-2), var(--light-1));
-    --selected-filter: brightness(0.8) contrast(1.2);
+    --selected-color: var(--content-color);
+    --selected-background: color-mix(in oklch, var(--accent-color) 16%, var(--content-background));
+    --selected-filter: none;
     --pointer-color: light-dark(var(--main-color), var(--main-color-invert));
 
 

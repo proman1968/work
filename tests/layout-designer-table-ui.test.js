@@ -87,11 +87,8 @@ describe('Иерархический дизайнер раскладки, нав
         assert.ok(restoredGrp, 'группа восстановилась из последовательности actions');
         assert.equal(restoredGrp.items[0].itemType, 'tabs', 'вложенные вкладки восстановились');
 
-        // Проверяем inspector (фасад для oda-property-grid)
-        const insp = m2.root.findNode('inn').inspector;
-        assert.equal(insp.label, 'ИНН организации');
-        insp.label = 'ИНН юр. лица';
-        assert.equal(m2.root.findNode('inn').label, 'ИНН юр. лица');
+        // Проверяем getHiddenNodes (список скрытых элементов для контекстного меню «Показать скрытые»)
+        assert.deepEqual(m2.getHiddenNodes().map(n => n.name), ['inn']);
 
         m2.reset();
         assert.equal(m2.root.findNode('inn').hidden, false);
@@ -113,7 +110,15 @@ describe('Иерархический дизайнер раскладки, нав
         const formSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/handlers/pages/form/$handler/class.js'), 'utf-8');
         assert.ok(formSrc.includes('.save-btn-wrap[data-save-hidden]'), 'место кнопки Save всегда зарезервировано в шапке');
         assert.ok(formSrc.includes('visibility: hidden;'), 'кнопка Save скрывается через visibility: hidden без скачка панели');
-        assert.ok(formSrc.includes('class="save-btn"') && formSrc.includes('border-radius: 50%'), 'кнопка Save круглая');
+        assert.ok(formSrc.includes('class="save-btn"') && formSrc.includes('border-radius: 50%') && formSrc.includes('padding: 4px;'), 'кнопка Save круглая с padding: 4px');
+
+        const stylesSrc = fs.readFileSync(path.join(ROOT, 'oda/tools/styles/styles.js'), 'utf-8');
+        assert.ok(stylesSrc.includes('--selected-color: var(--content-color);') && stylesSrc.includes('--selected-filter: none;'), 'токены --selected адаптивны для светлой и тёмной темы без затемнения');
+
+        const editorSrc = fs.readFileSync(path.join(ROOT, 'oda/components/layouts/editor-form/editor-form.js'), 'utf-8');
+        assert.equal(editorSrc.includes('designer-side'), false, 'боковые панели структуры и свойств убраны из редактора');
+        assert.equal(editorSrc.includes('designer-toolbar'), false, 'верхний тулбар дизайнера убран из редактора');
+        assert.ok(editorSrc.includes('openDesignMenu(') && editorSrc.includes('node-selected'), 'настройки контейнеров работают через контекстное меню и .node-selected');
 
         const rowSrc = fs.readFileSync(path.join(ROOT, 'oda/components/table/row.js'), 'utf-8');
         assert.equal(rowSrc.includes('--selected-background'), false, 'тёмный --selected-background убран из oda-table-row');

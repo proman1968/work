@@ -1,6 +1,5 @@
 import '../../structure/controls.js';
 import '../../icon/icon.js';
-import '../../structure/property-grid/property-grid.js';
 import { CONTROLS, controlOf } from '../../structure/controls-map.js';
 import {
     LayoutTreeModel,
@@ -216,6 +215,16 @@ function isEmpty(v) {
     return v === undefined || v === null || (typeof v === 'string' && !v.trim());
 }
 
+const GROUP_COLOR_CHOICES = [
+    { label: 'По умолчанию', value: '' },
+    { label: 'Акцент темы', value: 'var(--accent-color)' },
+    { label: 'Синий', value: 'light-dark(#1d4ed8, #60a5fa)' },
+    { label: 'Зелёный', value: 'light-dark(#15803d, #4ade80)' },
+    { label: 'Оранжевый', value: 'light-dark(#c2410c, #fb923c)' },
+    { label: 'Фиолетовый', value: 'light-dark(#7e22ce, #c084fc)' },
+    { label: 'Красный', value: 'light-dark(#b91c1c, #f87171)' },
+];
+
 ODA({
     is: 'oda-editor-form',
     template: /*html*/`
@@ -228,93 +237,14 @@ ODA({
             min-width: 0;
             overflow: hidden;
             box-sizing: border-box;
-            @apply --light;
+            background: var(--content-background);
+            color: var(--content-color);
         }
         .form-title {
             @apply --no-flex;
             font-size: 14px;
             font-weight: 700;
             padding: 8px 14px 2px;
-        }
-        .designer-toolbar {
-            @apply --horizontal;
-            @apply --no-flex;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 6px;
-            padding: 6px 12px;
-            background: var(--subtle-background);
-            border-bottom: 1px solid var(--accent-color);
-            font-size: 12px;
-        }
-        .designer-title {
-            font-weight: 700;
-            color: var(--accent-color);
-            margin-right: 4px;
-        }
-        .designer-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 4px;
-            padding: 3px 9px;
-            font-size: 12px;
-            font-weight: 600;
-            border: 1px solid var(--border-color);
-            border-radius: 5px;
-            background: var(--content-background);
-            color: var(--content-color);
-            cursor: pointer;
-        }
-        .designer-btn:hover:not(:disabled) {
-            border-color: var(--accent-color);
-            background: var(--accent-soft);
-            color: var(--accent-color);
-        }
-        .designer-btn:disabled {
-            opacity: 0.45;
-            cursor: default;
-        }
-        .designer-workspace {
-            @apply --flex;
-            min-height: 0;
-            min-width: 0;
-            overflow: hidden;
-        }
-        .designer-side {
-            @apply --vertical;
-            @apply --no-flex;
-            width: 240px;
-            min-width: 180px;
-            max-width: 300px;
-            border-right: 1px solid var(--border-color);
-            background: var(--content-background);
-            overflow: hidden;
-        }
-        .designer-side.right {
-            width: 260px;
-            border-right: none;
-            border-left: 1px solid var(--border-color);
-        }
-        .side-header {
-            @apply --horizontal;
-            @apply --no-flex;
-            align-items: center;
-            justify-content: space-between;
-            padding: 6px 10px;
-            font-size: 11.5px;
-            font-weight: 700;
-            color: var(--muted-color);
-            background: var(--subtle-background);
-            border-bottom: 1px solid var(--subtle-border);
-            text-transform: uppercase;
-            letter-spacing: 0.03em;
-        }
-        .side-scroll {
-            @apply --vertical;
-            @apply --flex;
-            min-height: 0;
-            overflow: auto;
-            padding: 6px;
         }
         .canvas-scroll {
             @apply --vertical;
@@ -323,7 +253,7 @@ ODA({
             min-width: 0;
             overflow-x: hidden;
             overflow-y: auto;
-            padding: 8px 14px;
+            padding: 10px 14px;
             gap: 8px;
             box-sizing: border-box;
         }
@@ -335,61 +265,20 @@ ODA({
             min-height: 0;
             box-sizing: border-box;
         }
-        @media (max-width: 900px) {
-            .designer-side.right {
-                display: none;
-            }
-        }
-        @media (max-width: 680px) {
-            .designer-side {
-                display: none;
-            }
-        }
     </style>
     <div class="form-title" ~if="title && !hideTitle">{{title}}</div>
-    <div class="designer-toolbar" ~if="designMode">
-        <span class="designer-title">Дизайнер формы:</span>
-        <button type="button" class="designer-btn" :disabled="!canGroupSelected" title="Объединить выбранные элементы в группу (Ctrl+клик — мультивыбор)" @tap="groupSelected()">+ Группа</button>
-        <button type="button" class="designer-btn" :disabled="!canUngroupSelected" title="Разгруппировать выбранную группу или блок" @tap="ungroupSelected()">Разгруппировать</button>
-        <button type="button" class="designer-btn" :disabled="!primarySelected || primarySelected.itemType === 'root'" title="Добавить вкладку" @tap="addTabToSelected()">+ Вкладка</button>
-        <button type="button" class="designer-btn" title="Добавить заголовок раздела" @tap="addHeaderToSelected()">+ Метка</button>
-        <button type="button" class="designer-btn" title="Добавить разделитель" @tap="addDividerToSelected()">+ Разделитель</button>
-        <button type="button" class="designer-btn" ~if="canToggleSelectedVisibility" @tap="toggleSelectedVisibility()">{{primarySelected?.hidden ? 'Показать' : 'Скрыть'}}</button>
-        <div class="flex"></div>
-        <button type="button" class="designer-btn" @tap="resetLayout()">По умолчанию</button>
-        <button type="button" class="designer-btn" @tap="designMode = false">Готово</button>
-    </div>
-    <div class="designer-workspace" ~class="{ horizontal: designMode, vertical: !designMode }">
-        <div class="designer-side" ~if="designMode && rootNode">
-            <div class="side-header">
-                <span>Структура</span>
-            </div>
-            <div class="side-scroll">
-                <oda-layout-designer-tree-node :node="rootNode" :designer="this"></oda-layout-designer-tree-node>
-            </div>
-        </div>
-        <div class="canvas-scroll" ~style="{ '--form-label-width': labelColumnWidth }">
-            <div class="root-nodes">
-                <oda-editor-form-node ~for="visibleRootNodes"
-                    :node="$for.item"
-                    :data="data"
-                    :field-errors="fieldErrors"
-                    :readonly="readonly"
-                    :design-mode="designMode"
-                    :designer="this"
-                    :layout-version="layoutVersion"
-                    :is-row-start="true"
-                    ~class="{ flex: isNodeStretch($for.item) }"></oda-editor-form-node>
-            </div>
-        </div>
-        <div class="designer-side right" ~if="designMode">
-            <div class="side-header">
-                <span>Свойства</span>
-            </div>
-            <div class="side-scroll" style="padding: 0;">
-                <oda-property-grid ~if="primarySelected" :inspected="primarySelected.inspector" style="flex: 1;"></oda-property-grid>
-                <div ~if="!primarySelected" style="padding: 12px; color: var(--muted-color); font-size: 12px;">Выберите поле, группу или блок для настройки свойств.</div>
-            </div>
+    <div class="canvas-scroll" ~style="{ '--form-label-width': labelColumnWidth }" @contextmenu.prevent.stop="onCanvasContextMenu($event)">
+        <div class="root-nodes">
+            <oda-editor-form-node ~for="visibleRootNodes"
+                :node="$for.item"
+                :data="data"
+                :field-errors="fieldErrors"
+                :readonly="readonly"
+                :design-mode="designMode"
+                :designer="this"
+                :layout-version="layoutVersion"
+                :is-row-start="true"
+                ~class="{ flex: isNodeStretch($for.item) }"></oda-editor-form-node>
         </div>
     </div>
     `,
@@ -495,20 +384,6 @@ ODA({
         const nodes = this.rootNode?.items || [];
         return this.designMode ? nodes : nodes.filter(n => !n.hidden);
     },
-    get primarySelected() {
-        return this.selectedNodes?.[0] || null;
-    },
-    get canGroupSelected() {
-        return (this.selectedNodes || []).some(n => n && n.itemType !== 'root');
-    },
-    get canUngroupSelected() {
-        const s = this.primarySelected;
-        return Boolean(s && (s.itemType === 'group' || s.itemType === 'block'));
-    },
-    get canToggleSelectedVisibility() {
-        const s = this.primarySelected;
-        return Boolean(s && s.itemType !== 'root' && !s.field?.required);
-    },
     get labelColumnWidth() {
         let maxLen = 10;
         const walk = (nodes) => {
@@ -595,9 +470,8 @@ ODA({
         e?.preventDefault?.();
         e?.stopPropagation?.();
         const align = detectDropAlign(el, e);
-        if (align && (this.dropInfo?.target !== targetNode || this.dropInfo?.align !== align)) {
+        if (align && (this.dropInfo?.target !== targetNode || this.dropInfo?.align !== align))
             this.dropInfo = { target: targetNode, align };
-        }
     },
 
     leaveDragNode(targetNode) {
@@ -611,7 +485,7 @@ ODA({
         const align = this.dropInfo?.target === targetNode ? this.dropInfo.align : detectDropAlign(e?.currentTarget, e);
         const dragged = [...(this.dragNodes || [])];
         this.endDragNode();
-        if (!this.canDropOn(targetNode) && (!dragged.length || !targetNode))
+        if (!dragged.length || !targetNode)
             return;
         if (dragged.some(s => s === targetNode || s.isAncestorOf(targetNode)))
             return;
@@ -627,59 +501,357 @@ ODA({
             this.selectedNodes = [created];
     },
 
-    groupSelected() {
-        const items = (this.selectedNodes || []).filter(n => n && n.itemType !== 'root');
-        if (!items.length)
-            return;
-        const label = typeof prompt === 'function' ? prompt('Название группы:', 'Группа') : 'Группа';
-        if (label === null)
-            return;
-        const grp = this.treeModel.group(items, String(label).trim() || 'Группа');
-        if (grp)
-            this.selectedNodes = [grp];
+    async _ensureContainers() {
+        if (typeof ODA.showMenu !== 'function')
+            await import('../../containers/containers.js');
     },
 
-    ungroupSelected() {
-        const s = this.primarySelected;
-        if (!s || (s.itemType !== 'group' && s.itemType !== 'block'))
-            return;
-        const next = this.treeModel.ungroup(s);
-        this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
+    async _promptText(title, value = '') {
+        await this._ensureContainers();
+        if (typeof ODA.showPrompt === 'function') {
+            try {
+                const res = await ODA.showPrompt(title, { value });
+                return res;
+            } catch {
+                return null;
+            }
+        }
+        if (typeof prompt === 'function')
+            return prompt(title, value);
+        return null;
     },
 
-    addTabToSelected() {
-        const s = this.primarySelected;
-        if (!s || s.itemType === 'root')
-            return;
-        const label = typeof prompt === 'function' ? prompt('Название новой вкладки:', '') : '';
-        if (label === null)
-            return;
-        const tab = this.treeModel.addTab(s, String(label).trim() || undefined);
-        if (tab)
-            this.selectedNodes = [tab];
+    _menuPoint(e) {
+        return e ? { clientX: e.clientX || 0, clientY: e.clientY || 0, target: e.target } : undefined;
     },
 
-    addHeaderToSelected() {
-        const lbl = typeof prompt === 'function' ? prompt('Текст заголовка / метки:', 'Раздел') : 'Раздел';
-        if (!lbl)
+    onCanvasContextMenu(e) {
+        if (!this.designMode)
             return;
-        const node = this.treeModel.addHeader(this.primarySelected || this.rootNode, String(lbl).trim());
-        if (node)
-            this.selectedNodes = [node];
+        this.openDesignMenu(this.rootNode, e);
     },
 
-    addDividerToSelected() {
-        const node = this.treeModel.addDivider(this.primarySelected || this.rootNode);
-        if (node)
-            this.selectedNodes = [node];
+    async openDesignMenu(node, e) {
+        if (!this.designMode)
+            return;
+        await this._ensureContainers();
+        const anchor = this._menuPoint(e);
+        const target = node || this.rootNode;
+        if (target && target.itemType !== 'root' && !this.selectedNodes.includes(target))
+            this.selectedNodes = [target];
+
+        const items = [];
+        const isRoot = !target || target.itemType === 'root';
+
+        if (!isRoot) {
+            if (target.owner && target.owner.itemType !== 'root') {
+                items.push({
+                    group: 'Контейнер',
+                    label: `Настройки контейнера: ${target.owner.label}`,
+                    icon: target.owner.icon || 'icons:view-column',
+                    execute: () => setTimeout(() => this.openDesignMenu(target.owner, anchor), 20),
+                });
+            }
+
+            items.push({
+                group: 'Элемент',
+                label: 'Переименовать…',
+                icon: 'editor:mode-edit',
+                execute: async () => {
+                    const next = await this._promptText('Название элемента', target.label || '');
+                    if (next !== null && String(next).trim()) {
+                        target.label = String(next).trim();
+                        this.layoutVersion++;
+                    }
+                },
+            });
+
+            if (target.itemType !== 'header' && target.itemType !== 'divider') {
+                items.push({
+                    group: 'Элемент',
+                    label: `Ширина (пропорция: ${target.span}/12)…`,
+                    icon: 'icons:aspect-ratio',
+                    execute: () => setTimeout(() => this._openSpanMenu(target, anchor), 20),
+                });
+            }
+
+            if (target.itemType === 'block') {
+                const isVert = target.align === 'top' || target.align === 'bottom';
+                items.push({
+                    group: 'Блок',
+                    label: isVert ? 'Направление: Горизонтально (ряд)' : 'Направление: Вертикально (колонка)',
+                    icon: isVert ? 'icons:view-column' : 'icons:view-agenda',
+                    execute: () => {
+                        target.align = isVert ? 'left' : 'top';
+                        this.layoutVersion++;
+                    },
+                });
+                items.push({
+                    group: 'Блок',
+                    label: 'Разгруппировать блок',
+                    icon: 'fontawesome:s-object-ungroup',
+                    execute: () => {
+                        const next = this.treeModel.ungroup(target);
+                        this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
+                    },
+                });
+            }
+
+            if (target.itemType === 'group') {
+                items.push({
+                    group: 'Группа',
+                    label: target.collapsed ? 'Развернуть по умолчанию' : 'Свернуть по умолчанию',
+                    icon: target.collapsed ? 'icons:expand-more' : 'icons:chevron-right',
+                    execute: () => {
+                        target.collapsed = !target.collapsed;
+                        this.layoutVersion++;
+                    },
+                });
+                items.push({
+                    group: 'Группа',
+                    label: 'Цвет заголовка…',
+                    icon: 'editor:format-color-fill',
+                    execute: () => setTimeout(() => this._openColorMenu(target, anchor), 20),
+                });
+                items.push({
+                    group: 'Группа',
+                    label: '+ Добавить вкладку…',
+                    icon: 'icons:tab',
+                    execute: async () => {
+                        const lbl = await this._promptText('Название вкладки', '');
+                        if (lbl === null)
+                            return;
+                        const tab = this.treeModel.addTab(target, String(lbl).trim() || undefined);
+                        if (tab)
+                            this.selectedNodes = [tab];
+                    },
+                });
+                items.push({
+                    group: 'Группа',
+                    label: 'Разгруппировать группу',
+                    icon: 'fontawesome:s-object-ungroup',
+                    execute: () => {
+                        const next = this.treeModel.ungroup(target);
+                        this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
+                    },
+                });
+            }
+
+            if (target.itemType === 'tabs' || target.itemType === 'tab') {
+                const tabTarget = target.itemType === 'tab' ? target : target.focusedTab;
+                if (tabTarget) {
+                    items.push({
+                        group: 'Вкладки',
+                        label: `Переименовать вкладку «${tabTarget.label}»…`,
+                        icon: 'editor:mode-edit',
+                        execute: async () => {
+                            const lbl = await this._promptText('Название вкладки', tabTarget.label || '');
+                            if (lbl !== null && String(lbl).trim()) {
+                                tabTarget.label = String(lbl).trim();
+                                this.layoutVersion++;
+                            }
+                        },
+                    });
+                }
+                items.push({
+                    group: 'Вкладки',
+                    label: '+ Добавить вкладку…',
+                    icon: 'icons:add',
+                    execute: async () => {
+                        const lbl = await this._promptText('Название вкладки', '');
+                        if (lbl === null)
+                            return;
+                        const tab = this.treeModel.addTab(target, String(lbl).trim() || undefined);
+                        if (tab)
+                            this.selectedNodes = [tab];
+                    },
+                });
+                if (tabTarget) {
+                    items.push({
+                        group: 'Вкладки',
+                        label: `Удалить вкладку «${tabTarget.label}»`,
+                        icon: 'icons:delete',
+                        execute: () => {
+                            this.treeModel.removeTab(tabTarget);
+                        },
+                    });
+                }
+            }
+
+            const groupCandidates = (this.selectedNodes || []).filter(n => n && n.itemType !== 'root');
+            const toGroup = groupCandidates.includes(target) && groupCandidates.length > 1 ? groupCandidates : [target];
+            items.push({
+                group: 'Действия',
+                label: toGroup.length > 1 ? `Сгруппировать выделенные (${toGroup.length})…` : 'Поместить в группу…',
+                icon: 'fontawesome:s-object-group',
+                execute: async () => {
+                    const lbl = await this._promptText('Название группы', 'Группа');
+                    if (lbl === null)
+                        return;
+                    const grp = this.treeModel.group(toGroup, String(lbl).trim() || 'Группа');
+                    if (grp)
+                        this.selectedNodes = [grp];
+                },
+            });
+
+            if (target.itemType !== 'group') {
+                items.push({
+                    group: 'Действия',
+                    label: '+ Добавить вкладку…',
+                    icon: 'icons:tab',
+                    execute: async () => {
+                        const lbl = await this._promptText('Название вкладки', '');
+                        if (lbl === null)
+                            return;
+                        const tab = this.treeModel.addTab(target, String(lbl).trim() || undefined);
+                        if (tab)
+                            this.selectedNodes = [tab];
+                    },
+                });
+            }
+
+            if (!target.field?.required) {
+                items.push({
+                    group: 'Действия',
+                    label: target.hidden ? 'Показать элемент' : 'Скрыть элемент',
+                    icon: target.hidden ? 'icons:visibility' : 'icons:visibility-off',
+                    execute: () => {
+                        target.hidden = !target.hidden;
+                        this.layoutVersion++;
+                    },
+                });
+            }
+        }
+
+        const hiddenNodes = this.treeModel.getHiddenNodes();
+        if (hiddenNodes.length) {
+            items.push({
+                group: 'Форма',
+                label: `Показать скрытые (${hiddenNodes.length})…`,
+                icon: 'icons:visibility',
+                execute: () => setTimeout(() => this._openHiddenMenu(anchor), 20),
+            });
+        }
+        items.push({
+            group: 'Форма',
+            label: '+ Добавить метку (заголовок)…',
+            icon: 'editor:title',
+            execute: async () => {
+                const lbl = await this._promptText('Текст заголовка / метки', 'Раздел');
+                if (lbl && String(lbl).trim()) {
+                    const n = this.treeModel.addHeader(target || this.rootNode, String(lbl).trim());
+                    if (n)
+                        this.selectedNodes = [n];
+                }
+            },
+        });
+        items.push({
+            group: 'Форма',
+            label: '+ Добавить разделитель',
+            icon: 'icons:remove',
+            execute: () => {
+                const n = this.treeModel.addDivider(target || this.rootNode);
+                if (n)
+                    this.selectedNodes = [n];
+            },
+        });
+        items.push({
+            group: 'Форма',
+            label: 'Сбросить раскладку (По умолчанию)',
+            icon: 'carbon:reset',
+            execute: () => this.resetLayout(),
+        });
+        items.push({
+            group: 'Форма',
+            label: 'Завершить настройку',
+            icon: 'icons:check',
+            execute: () => { this.designMode = false; },
+        });
+
+        try {
+            await ODA.showMenu({
+                TITLE: { label: isRoot ? 'Раскладка формы' : target.label },
+                iconSize: 18,
+                items,
+            }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
     },
 
-    toggleSelectedVisibility() {
-        const s = this.primarySelected;
-        if (!s || s.itemType === 'root' || s.field?.required)
+    async _openSpanMenu(node, anchor) {
+        const spans = [2, 3, 4, 5, 6, 8, 9, 12];
+        const items = [
+            {
+                label: 'Увеличить (+2)',
+                icon: 'icons:add',
+                execute: () => { node.span = Math.min(12, node.span + 2); this.layoutVersion++; },
+            },
+            {
+                label: 'Уменьшить (−2)',
+                icon: 'icons:remove',
+                execute: () => { node.span = Math.max(1, node.span - 2); this.layoutVersion++; },
+            },
+            ...spans.map(s => ({
+                group: 'Точная ширина',
+                label: s === 12 ? 'На всю строку (12/12)' : `${s} из 12`,
+                value: s,
+                execute: () => { node.span = s; this.layoutVersion++; },
+            })),
+        ];
+        try {
+            await ODA.showMenu({ TITLE: { label: `Ширина: ${node.label}` }, value: node.span, iconSize: 18, items }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openColorMenu(node, anchor) {
+        const items = GROUP_COLOR_CHOICES.map(c => ({
+            label: c.label,
+            value: c.value,
+            execute: () => { node.textColor = c.value; this.layoutVersion++; },
+        }));
+        try {
+            await ODA.showMenu({ TITLE: { label: `Цвет заголовка: ${node.label}` }, value: node.textColor || '', iconSize: 18, items }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openHiddenMenu(anchor) {
+        const hiddenNodes = this.treeModel.getHiddenNodes();
+        if (!hiddenNodes.length)
             return;
-        s.hidden = !s.hidden;
-        this.layoutVersion++;
+        const items = [
+            {
+                label: `Показать все (${hiddenNodes.length})`,
+                icon: 'icons:visibility',
+                execute: () => {
+                    for (const n of hiddenNodes)
+                        n.hidden = false;
+                    this.layoutVersion++;
+                },
+            },
+            ...hiddenNodes.map(n => ({
+                group: 'Скрытые элементы',
+                label: n.label || n.name,
+                icon: n.icon || 'icons:visibility',
+                execute: () => {
+                    n.hidden = false;
+                    this.layoutVersion++;
+                },
+            })),
+        ];
+        try {
+            await ODA.showMenu({ TITLE: { label: 'Скрытые элементы' }, iconSize: 18, items }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
     },
 
     resetLayout() {
@@ -783,9 +955,9 @@ ODA({
             padding: 3px;
             cursor: grab;
         }
-        :host(.selected) {
+        :host(.node-selected) {
             outline: 2px solid var(--accent-color);
-            background: color-mix(in oklch, var(--accent-color) 7%, var(--content-background));
+            background: var(--accent-soft);
         }
         :host([drop-to="left"])::before {
             content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; z-index: 5; background: var(--success-color, #16a34a);
@@ -917,7 +1089,7 @@ ODA({
     <!-- Режим блока (horizontal / vertical) -->
     <div ~if="node?.itemType === 'block'"
         ~class="{ 'block-col': isVerticalBlock, vertical: isVerticalBlock, 'block-row': !isVerticalBlock, horizontal: !isVerticalBlock, flex: true }">
-        <div class="design-tag" ~if="designMode && isVerticalBlock">
+        <div class="design-tag" ~if="designMode && isVerticalBlock" @contextmenu.prevent.stop="openSelfMenu($event)">
             <oda-icon icon="icons:view-agenda" icon-size="12"></oda-icon>
             <span>{{node?.label}}</span>
         </div>
@@ -936,7 +1108,7 @@ ODA({
 
     <!-- Режим группы / подгруппы -->
     <div ~if="node?.itemType === 'group'" class="group-box flex" ~class="{ collapsed: node?.collapsed }">
-        <div class="group-head" ~style="{ color: node?.textColor || '' }" @tap.stop="toggleGroupCollapse()">
+        <div class="group-head" ~style="{ color: node?.textColor || '' }" @tap.stop="toggleGroupCollapse()" @contextmenu.prevent.stop="openSelfMenu($event)">
             <oda-icon :icon="node?.collapsed ? 'icons:chevron-right' : 'icons:expand-more'" icon-size="16"></oda-icon>
             <span>{{node?.label}}</span>
         </div>
@@ -956,9 +1128,10 @@ ODA({
 
     <!-- Режим вкладок -->
     <div ~if="node?.itemType === 'tabs'" class="vertical flex" style="min-width: 0;">
-        <div class="tabs-strip">
+        <div class="tabs-strip" @contextmenu.prevent.stop="openSelfMenu($event)">
             <div class="tab-btn" ~for="visibleChildren" ~class="{ active: activeTab === $for.item }"
-                @tap.stop="selectTab($for.item)">
+                @tap.stop="selectTab($for.item)"
+                @contextmenu.prevent.stop="openTabMenu($for.item, $event)">
                 <span>{{$for.item.label}}</span>
                 <span ~if="designMode" class="tab-close" title="Удалить вкладку" @tap.stop="removeTab($for.item)">✕</span>
             </div>
@@ -1060,7 +1233,7 @@ ODA({
 
     onRender() {
         this.classList.toggle('designing', Boolean(this.designMode));
-        this.classList.toggle('selected', Boolean(this.designMode && this.designer?.selectedNodes?.includes(this.node)));
+        this.classList.toggle('node-selected', Boolean(this.designMode && this.designer?.selectedNodes?.includes(this.node)));
     },
 
     childFlexStyle(child, isStart) {
@@ -1101,6 +1274,14 @@ ODA({
         if (tab)
             this.designer?.treeModel?.removeTab?.(tab);
     },
+    openSelfMenu(e) {
+        if (this.designMode && this.node)
+            this.designer?.openDesignMenu?.(this.node, e);
+    },
+    openTabMenu(tab, e) {
+        if (this.designMode && tab)
+            this.designer?.openDesignMenu?.(tab, e);
+    },
 
     $listeners: {
         click(e) {
@@ -1108,6 +1289,13 @@ ODA({
                 return;
             e.stopPropagation();
             this.designer?.selectLayoutNode?.(this.node, Boolean(e.ctrlKey || e.metaKey));
+        },
+        contextmenu(e) {
+            if (!this.designMode || !this.node)
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            this.designer?.openDesignMenu?.(this.node, e);
         },
         dragstart(e) {
             if (!this.designMode || !this.node) {
@@ -1170,7 +1358,7 @@ ODA({
             max-width: var(--item-label-width, 185px);
             font-size: 13px;
             font-weight: 500;
-            color: light-dark(#374151, #cbd5e1);
+            color: color-mix(in oklch, var(--content-color) 82%, transparent);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1215,7 +1403,7 @@ ODA({
             gap: 4px;
             font-size: 13.5px;
             font-weight: 700;
-            color: var(--accent-color, #1d4ed8);
+            color: var(--accent-color);
             padding: 2px 0;
             user-select: none;
         }

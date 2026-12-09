@@ -895,6 +895,7 @@ ODA({is: 'work-form',
             .save-btn {
                 border-radius: 50%;
                 flex-shrink: 0;
+                padding: 4px;
             }
             .save-error-icon {
                 position: absolute;
@@ -997,7 +998,7 @@ ODA({is: 'work-form',
                                 :error-invert="isViewChanged && !!saveError"
                                 :success-invert="isViewChanged && !saveError"
                                 title="Сохранить изменения"
-                                style="border-radius: 50%; flex-shrink: 0;"
+                                style="border-radius: 50%; flex-shrink: 0; padding: 4px;"
                                 @tap="save"
                                 center
                             ></oda-button>

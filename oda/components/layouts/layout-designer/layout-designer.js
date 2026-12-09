@@ -1,16 +1,14 @@
 /**
- * oda-layout-designer — иерархическая модель раскладки форм и компоненты дизайнера.
+ * oda-layout-designer — иерархическая модель раскладки форм.
  *
  * Архитектура:
  * - Дерево узлов: `root` → `block` (horizontal/vertical), `group` (вложенные группы/подгруппы),
- *   `tabs` / `tab` (вкладки), `header` (разделительный заголовок) и `field` (поле METADATA).
+ *   `tabs` / `tab` (вкладки), `header` (разделительный заголовок), `divider`, `field` (поле METADATA).
  * - Персональные правки сохраняются как последовательность действий (`actions`) и состояний (`states`)
  *   поверх исходной раскладки из METADATA/LAYOUT: новые поля из METADATA автоматически подхватываются
  *   и не теряются при обновлении схемы класса.
- * - Drag & Drop по 4 сторонам (`left` / `right` / `top` / `bottom`) на границах полей, групп и блоков.
+ * - Drag & Drop по 4 сторонам (`left` / `right` / `top` / `bottom`) и контекстное меню на каждом контейнере.
  */
-import { Reactor } from '../../../../sources/reactor.js';
-
 export const LAYOUT_STORAGE_PREFIX = 'work.form.layout.v3:';
 
 const COMPACT_FIELD_RE = /^(time|date|doc_date|valid_from|until|num|number|doc_num|doc_number|order_number|in_num|doc_n|num_d|invoice_n|sum|amount|total|price|qty|count|nds|nds_rate|nds_sum|vat|vat_sum|inn|kpp|ogrn|okpo|okato|oktmo|bik|priority|order|turn|status|phone|tel|email|code|personnel_number|salary)$/i;
@@ -49,8 +47,6 @@ export function fieldMinWidthPx(node, isRowStart = false) {
             return 220;
         if (node.align === 'top' || node.align === 'bottom')
             return Math.max(...kids.map((k, idx) => fieldMinWidthPx(k, idx === 0)));
-        // В горизонтальном блоке минимум не меньше суммы минимумов детей? Чтобы не запирать перенос —
-        // каждый ребёнок сам имеет свой minWidth и блок разрешает flex-wrap.
         return Math.max(220, Math.min(...kids.map(k => fieldMinWidthPx(k, true))));
     }
     const f = node.field || {};
@@ -58,7 +54,7 @@ export function fieldMinWidthPx(node, isRowStart = false) {
     const id = String(f.id || '').trim();
     const span = Number(node.span) || inferFieldSpan(f);
     if (type === 'Table' || type === 'Text' || type === 'Struct' || Boolean(f.children?.length) || FULL_WIDTH_FIELD_RE.test(id) || span >= 12)
-        return 0; // растягивается на 100%
+        return 0;
     const labelReserve = isRowStart ? 165 : 105;
     if (type === 'Boolean')
         return labelReserve + 48;
@@ -88,19 +84,16 @@ export function isFullWidthNode(node) {
 export function isVerticalStretchNode(node) {
     if (!node)
         return false;
-    if (node.itemType === 'field' || !node.itemType) {
+    if (node.itemType === 'field' || !node.itemType)
         return node.field?.type === 'Table';
-    }
-    if (node.itemType === 'group' || node.itemType === 'tab') {
+    if (node.itemType === 'group' || node.itemType === 'tab')
         return (node.items || []).some(c => !c.hidden && isVerticalStretchNode(c));
-    }
     if (node.itemType === 'tabs') {
         const active = node.focusedTab || (node.items || []).find(c => !c.hidden);
         return Boolean(active && isVerticalStretchNode(active));
     }
-    if (node.itemType === 'block') {
+    if (node.itemType === 'block')
         return (node.items || []).some(c => !c.hidden && isVerticalStretchNode(c));
-    }
     return false;
 }
 
@@ -139,75 +132,6 @@ export function writeDesignSettings(layoutKey, settings) {
 }
 
 /**
- * Инспектор выбранного узла для oda-property-grid: лёгкий Reactor-фасад с $public-свойствами,
- * делегирующими напрямую в LayoutNode (без перегрузки самого дерева реактивными обёртками).
- */
-export class LayoutNodeInspector extends Reactor {
-    constructor(node) {
-        super();
-        this._node = node;
-        const props = {
-            label: {
-                $public: true,
-                $cat: 'Основные',
-                $type: String,
-                get: () => this._node.label,
-                set: (v) => { this._node.label = v; },
-            },
-            hidden: {
-                $public: true,
-                $cat: 'Основные',
-                $type: Boolean,
-                $readonly: Boolean(this._node.field?.required),
-                get: () => this._node.hidden,
-                set: (v) => { this._node.hidden = v; },
-            },
-            span: {
-                $public: true,
-                $cat: 'Размеры и положение',
-                $type: Number,
-                min: 1,
-                max: 12,
-                step: 1,
-                get: () => this._node.span,
-                set: (v) => { this._node.span = v; },
-            },
-        };
-        if (node.itemType === 'block') {
-            props.align = {
-                $public: true,
-                $cat: 'Размеры и положение',
-                $list: [
-                    { id: 'left', label: 'Горизонтально (слева направо)' },
-                    { id: 'top', label: 'Вертикально (сверху вниз)' },
-                ],
-                get: () => (this._node.align === 'top' || this._node.align === 'bottom') ? 'top' : 'left',
-                set: (v) => { this._node.align = v; },
-            };
-        }
-        if (node.itemType === 'group') {
-            props.collapsed = {
-                $public: true,
-                $cat: 'Группа',
-                $type: Boolean,
-                get: () => this._node.collapsed,
-                set: (v) => { this._node.collapsed = v; },
-            };
-            props.textColor = {
-                $public: true,
-                $cat: 'Группа',
-                $type: String,
-                get: () => this._node.textColor,
-                set: (v) => { this._node.textColor = v; },
-            };
-        }
-        const built = Reactor.proto2props(props);
-        this[R].props = built;
-        Object.defineProperties(this, built);
-    }
-}
-
-/**
  * Узел иерархической раскладки (`root`, `block`, `group`, `tabs`, `tab`, `header`, `divider`, `field`).
  */
 export class LayoutNode {
@@ -224,7 +148,6 @@ export class LayoutNode {
         this._icon = icon || '';
         this._items = [];
         this._focusedTab = null;
-        this._expanded = true;
 
         for (const childData of items) {
             if (childData instanceof LayoutNode) {
@@ -233,10 +156,6 @@ export class LayoutNode {
                 this._items.push(childData);
             }
         }
-    }
-
-    get inspector() {
-        return this._inspector ??= new LayoutNodeInspector(this);
     }
 
     get name() { return this._name; }
@@ -351,13 +270,6 @@ export class LayoutNode {
     set focusedTab(tab) {
         if (this._itemType === 'tabs' && (!tab || this._items.includes(tab)))
             this._focusedTab = tab;
-    }
-
-    get treeExpanded() {
-        return this._expanded;
-    }
-    set treeExpanded(v) {
-        this._expanded = Boolean(v);
     }
 
     get layerId() {
@@ -581,6 +493,20 @@ export class LayoutTreeModel {
             this._applyAction(act, false);
     }
 
+    getHiddenNodes() {
+        const list = [];
+        const walk = (node) => {
+            for (const c of node?._items || []) {
+                if (c.hidden && c.itemType !== 'root')
+                    list.push(c);
+                if (c._items?.length)
+                    walk(c);
+            }
+        };
+        walk(this.root);
+        return list;
+    }
+
     _detachNode(node) {
         const owner = node?._owner;
         if (!owner)
@@ -590,7 +516,6 @@ export class LayoutTreeModel {
             owner._items.splice(idx, 1);
         node._owner = null;
 
-        // Автосхлопывание: блок с одним элементом заменяется самим элементом; пустой блок/tabs удаляются
         if (owner._itemType === 'block') {
             if (owner._items.length === 1) {
                 const sole = owner._items[0];
@@ -631,7 +556,6 @@ export class LayoutTreeModel {
                 if (targetIdx < 0)
                     return null;
 
-                // Если бросили внутрь вкладки (tab) или пустой/прямо в group: добавляем внутрь контейнера
                 if ((target._itemType === 'tab' || target._itemType === 'group') && act.inside) {
                     for (const m of itemNodes) {
                         this._detachNode(m);
@@ -642,7 +566,6 @@ export class LayoutTreeModel {
                     break;
                 }
 
-                // Оборачиваем перемещённые и цель в новый блок (как в LayoutItem.addBlock)
                 const blockName = act.blockName || this._nextName('block');
                 const block = new LayoutNode({
                     name: blockName,
@@ -654,7 +577,6 @@ export class LayoutTreeModel {
                     root: this.root,
                 });
 
-                // Если переносимых элементов несколько — сохраняем их относительный порядок в подблоке
                 let insertList = itemNodes;
                 if (itemNodes.length > 1) {
                     const subName = act.subBlockName || this._nextName('block');
@@ -677,7 +599,6 @@ export class LayoutTreeModel {
                     this._detachNode(itemNodes[0]);
                 }
 
-                // Пересчитываем индекс цели (после detach он мог сместиться)
                 const curOwner = target._owner;
                 const curIdx = curOwner._items.indexOf(target);
                 if (curIdx < 0)
@@ -746,7 +667,6 @@ export class LayoutTreeModel {
                 let target = this.root.findNode(act.target);
                 if (!target)
                     return null;
-                // Если добавляют вкладку не на group/tabs — сначала оборачиваем в группу
                 if (target._itemType !== 'group' && target._itemType !== 'tabs') {
                     const anchorOwner = target._owner;
                     if (!anchorOwner)
@@ -841,11 +761,10 @@ export class LayoutTreeModel {
                     owner,
                     root: this.root,
                 });
-                if (target !== owner && owner._items.includes(target)) {
+                if (target !== owner && owner._items.includes(target))
                     owner._items.splice(owner._items.indexOf(target) + 1, 0, node);
-                } else {
+                else
                     owner._items.push(node);
-                }
                 created = node;
             } break;
         }
@@ -965,155 +884,3 @@ export function detectDropAlign(el, e) {
     if (x < min) return 'left';
     return 'right';
 }
-
-ODA({
-    is: 'oda-layout-designer-tree-node',
-    imports: 'oda//icon',
-    template: /*html*/`
-        <style>
-            :host {
-                @apply --vertical;
-                user-select: none;
-            }
-            .tree-row {
-                @apply --horizontal;
-                align-items: center;
-                gap: 4px;
-                padding: 3px 6px;
-                border-radius: 4px;
-                cursor: pointer;
-                position: relative;
-                min-width: 0;
-                font-size: 12px;
-            }
-            .tree-row:hover {
-                background: var(--accent-soft);
-            }
-            .tree-row.selected {
-                background: color-mix(in oklch, var(--accent-color) 16%, var(--content-background));
-                color: var(--accent-color);
-                font-weight: 600;
-            }
-            .tree-row.hidden-node {
-                opacity: 0.48;
-            }
-            .tree-row.drop-top::before {
-                content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--success-color, #16a34a); z-index: 2;
-            }
-            .tree-row.drop-bottom::after {
-                content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; background: var(--success-color, #16a34a); z-index: 2;
-            }
-            .tree-row.drop-left::before {
-                content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--success-color, #16a34a); z-index: 2;
-            }
-            .tree-row.drop-right::after {
-                content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 3px; background: var(--success-color, #16a34a); z-index: 2;
-            }
-            .exp {
-                @apply --no-flex;
-                width: 16px;
-                height: 16px;
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                opacity: 0.7;
-            }
-            .lbl {
-                @apply --flex;
-                min-width: 0;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
-            .vis-btn {
-                @apply --no-flex;
-                opacity: 0.65;
-                cursor: pointer;
-            }
-            .vis-btn:hover {
-                opacity: 1;
-                color: var(--accent-color);
-            }
-            .tree-children {
-                @apply --vertical;
-                padding-left: 14px;
-            }
-        </style>
-        <div class="tree-row"
-            ~class="{ selected: isSelected, 'hidden-node': node?.hidden, 'drop-top': dropDirection === 'top', 'drop-bottom': dropDirection === 'bottom', 'drop-left': dropDirection === 'left', 'drop-right': dropDirection === 'right' }"
-            :draggable="Boolean(node && node.itemType !== 'root')"
-            @tap.stop="onRowTap($event)"
-            @dragstart.stop="onDragStart($event)"
-            @dragend="onDragEnd()"
-            @dragover="onDragOver($event)"
-            @dragleave="onDragLeave()"
-            @drop="onDrop($event)">
-            <span class="exp" @tap.stop="toggleExpand()">
-                <oda-icon ~if="hasKids" :icon="node?.treeExpanded ? 'icons:chevron-right:90' : 'icons:chevron-right'" icon-size="14"></oda-icon>
-            </span>
-            <oda-icon :icon="node?.icon || 'editor:short-text'" icon-size="14" style="flex-shrink:0; opacity:0.75;"></oda-icon>
-            <span class="lbl" :title="node?.label">{{node?.label}}</span>
-            <oda-icon ~if="canToggleHidden" class="vis-btn" :icon="node?.hidden ? 'icons:visibility-off' : 'icons:visibility'" icon-size="14"
-                :title="node?.hidden ? 'Показать на форме' : 'Скрыть с формы'" @tap.stop="toggleHidden()"></oda-icon>
-        </div>
-        <div class="tree-children" ~if="hasKids && node?.treeExpanded">
-            <oda-layout-designer-tree-node ~for="node?.items" :node="$for.item" :designer></oda-layout-designer-tree-node>
-        </div>
-    `,
-    node: null,
-    designer: null,
-    get hasKids() {
-        return Boolean(this.node?.items?.length);
-    },
-    get isSelected() {
-        return Boolean(this.node && this.designer?.selectedNodes?.includes(this.node));
-    },
-    get canToggleHidden() {
-        return Boolean(this.node && this.node.itemType !== 'root' && !this.node.field?.required);
-    },
-    get dropDirection() {
-        const d = this.designer?.dropInfo;
-        if (!d || d.target !== this.node)
-            return '';
-        return d.align || '';
-    },
-    toggleExpand() {
-        if (this.node) {
-            this.node.treeExpanded = !this.node.treeExpanded;
-            this.designer?.notifyLayoutTick?.();
-        }
-    },
-    toggleHidden() {
-        if (!this.canToggleHidden)
-            return;
-        this.node.hidden = !this.node.hidden;
-        this.designer?.notifyLayoutTick?.();
-    },
-    onRowTap(e) {
-        if (this.node)
-            this.designer?.selectLayoutNode?.(this.node, Boolean(e?.ctrlKey || e?.metaKey));
-    },
-    onDragStart(e) {
-        if (!this.node || this.node.itemType === 'root') {
-            e?.preventDefault?.();
-            return;
-        }
-        this.designer?.beginDragNode?.(this.node, e);
-    },
-    onDragEnd() {
-        this.designer?.endDragNode?.();
-    },
-    onDragOver(e) {
-        if (!this.node || this.node.itemType === 'root')
-            return;
-        this.designer?.hoverDragNode?.(this.node, e.currentTarget, e);
-    },
-    onDragLeave() {
-        this.designer?.leaveDragNode?.(this.node);
-    },
-    onDrop(e) {
-        if (!this.node || this.node.itemType === 'root')
-            return;
-        this.designer?.dropOnNode?.(this.node, e);
-    },
-});
