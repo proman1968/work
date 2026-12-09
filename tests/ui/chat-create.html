@@ -785,7 +785,8 @@ await test('мессенджер: даты всегда открыты, точе
         leftTaskCard.$file = taskNode;
         leftTaskCard.log = { path: taskNode.path, ext: 'task', sender: WORK.uid, time: Date.now() };
         document.body.appendChild(leftTaskCard);
-        await waitFor(() => leftTaskCard.$('.card.task-card') && leftTaskCard.$('.avatar-slot item-icon.sender'), 'у карточки таска есть .avatar-slot с иконкой отправителя слева');
+        await waitFor(() => leftTaskCard.$('.card.task-card') && leftTaskCard.$('.avatar-slot item-icon.sender') && leftTaskCard.$('.card-meta .msg-time'), 'у карточки таска есть .avatar-slot слева и время .card-meta .msg-time внизу справа');
+        assert(!leftTaskCard.$('.title .file-time'), 'в шапке карточки таска время не дублируется');
         eq(leftTaskCard.isAgentSender, true, 'карточка таска считается ответом ИИ даже при sender=WORK.uid');
         eq(leftTaskCard.cardLayoutStyle.marginLeft, '0px', 'карточка таска прижата влево');
         eq(leftTaskCard.cardLayoutStyle.marginRight, 'auto', 'справа от карточки таска воздух как у обычного топика');

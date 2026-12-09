@@ -1,3 +1,5 @@
+import { openModalForm, isWorkFileItem } from '../../../../lib/modal-form.js';
+
 export default {
     label: 'Формы',
     icon: 'icons:dashboard',
@@ -995,7 +997,7 @@ ODA({is: 'work-form',
             </div>
             <oda-button ~if="!isEmbeddedNoTree" @tap="close" error icon-size="32" content-invert icon="icons:close" style="border-radius: 50%; margin: 4px; flex-shrink: 0;"></oda-button>
         </div>
-        <div id="formTabsBar" slot="top" class="form-tabs-bar" accent-invert horizontal-center no-flex :hidden="!showTabsBar" ~show="showTabsBar" style="width: 100%; padding: 0 4px 0 8px; gap: 6px; box-sizing: border-box; min-height: 38px;">
+        <div id="formTabsBar" slot="top" class="form-tabs-bar" accent-invert horizontal-center no-flex :hidden="!showTabsBar" ~show="showTabsBar" style="width: 100%; padding: 0 4px; gap: 4px; box-sizing: border-box; min-height: 38px;">
             <oda-button id="classTreeToggleBtn" ~if="hasClassTree" no-flex allow-toggle
                 :light="!classTreeClosed"
                 icon="icons:tree-structure" :icon-size="18"
@@ -1305,6 +1307,8 @@ ODA({is: 'work-form',
     async ready() {
         window.execute = ($item, nav) => {
             if ($item && $item.type !== '$handler') {
+                if (isWorkFileItem($item) && !this.modal)
+                    return openModalForm($item, { view: nav?.view || '' });
                 return this.openInForm($item, nav);
             }
             const short = $item?.short || $item?.path || '';
@@ -1399,6 +1403,25 @@ ODA({is: 'work-form',
         }
         if (nav.targetClassPath || nav.create || nav.copyFrom || (nav.id && this.hasClassTree)) {
             await this._handleNavigationTarget(nav, { isInitial: false });
+            return;
+        }
+        if (nav.resetView && !nav.view) {
+            const list = Array.isArray(this.formTabs) ? this.formTabs : [];
+            if (list.length > 0 && this.activeTabKey !== list[0].key) {
+                await this.activateTab(list[0]);
+            }
+            const rootTarget = this._rootItem || this.currentItem;
+            if (rootTarget) {
+                const defView = await this.resolveView(this.host?.default_view || '', rootTarget, null);
+                if (defView) {
+                    if (this.host)
+                        this.host.view_name = defView.id;
+                    if (this.view?.id !== defView.id)
+                        this.view = defView;
+                    else
+                        await this._mountActiveView(defView);
+                }
+            }
             return;
         }
         const [topView, ...subParts] = String(nav.view || '').split('/').filter(Boolean);
@@ -1651,7 +1674,10 @@ ODA({is: 'work-form',
                 }
                 if (this.hasClassTree)
                     this.syncClassTreeToPath(n.short || n.path);
-                const view_name = nav?.view || this.host?.default_view || this.host?.view_name;
+                const isResetView = Boolean(nav?.resetView && !nav?.view);
+                if (isResetView && this.host)
+                    this.host.view_name = '';
+                const view_name = nav?.view || this.host?.default_view || (isResetView ? '' : this.host?.view_name);
                 if (view_name && String(view_name).includes('/') && !this._pendingNav?.subView) {
                     const [, ...subParts] = String(view_name).split('/').filter(Boolean);
                     if (subParts.length)
@@ -2392,6 +2418,8 @@ ODA({is: 'work-form',
     async openInForm(targetItem, rawNav = null, opts = {}) {
         if (!targetItem)
             return;
+        if (targetItem.type !== '$handler' && isWorkFileItem(targetItem) && !this.modal)
+            return openModalForm(targetItem, { view: rawNav?.view || '' });
         if (this._appliedRole && !targetItem.role)
             targetItem.role = this._appliedRole;
         await targetItem.ensureRole?.();

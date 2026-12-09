@@ -76,8 +76,8 @@ export { resetServiceRegistry } from './tools/services.js';
 /** Запасная модель, если ни один слой ai/config.js её не задал. */
 export const DEFAULT_MODEL = '/MODULES/Модели/odant/Qwen3.8 27b';
 
-/** Инструменты, которых у субагентов нет: диалог с человеком, план, перенос, настройки подключений, плагинов и расписаний. */
-const SUBAGENT_DENY = new Set(['ask_user', 'move_task', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push', 'plugin']);
+/** Инструменты, которых у субагентов нет: диалог с человеком, план, перенос, именование задачи, настройки подключений, плагинов и расписаний. */
+const SUBAGENT_DENY = new Set(['ask_user', 'move_task', 'todo_write', 'set_task_title', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push', 'plugin']);
 
 /** 9.6: исходящие инструменты — вырезаются в режиме «данные не покидают сервер» (private места):
  *  поиск/запросы в интернете, внешние сервисы и MCP, подключения и запросы с их заголовками,
@@ -466,7 +466,7 @@ const ENV_GUIDE = `# Среда WORK
 - Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
 - Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (рабочие места в #security.ROLES и LINKS), escalate.
 - Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, import_objects, create_office_file, export_presentation, render_doc.
-- Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), task (субагент с effort), agent_start/status/message/stop, schema → call (прочие методы).
+- Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), set_task_title (короткое осмысленное имя задачи: 3–6 слов по сути дела — задай на первом шаге и обновляй при изменении темы, не копируй реплики вроде «Да, попробую»), task (субагент с effort), agent_start/status/message/stop, schema → call (прочие методы).
 - Ссылки в ответах — только фактическими WORK-путями из результатов (в т.ч. .task/). Код/настройки системы ($server, sources, oda, MODULES, *.js) меняй только с объяснением и подтверждением.
 # Внешние сервисы (аккаунты пользователя)
 - API сервисов: connections → http_request (GET сразу, изменения с подтверждением в reason); нет подключения — connect_service (пароли и токены в чате не проси).
@@ -546,21 +546,64 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                 await assertLocalModel(llm);
             return llm;
         },
+        /** Автовыбор рабочей модели: пробует preferredPath, config.model, defaultModel и первую активную чат-модель (учитывая privatePlace). */
+        resolveLlm: async (preferredPath) => {
+            const seen = new Set();
+            const candidates = [];
+            const pushCand = (p) => {
+                const s = remapModelPath(p);
+                if (s && !seen.has(s)) {
+                    seen.add(s);
+                    candidates.push(s);
+                }
+            };
+            pushCand(preferredPath);
+            pushCand(config.model);
+            try { pushCand(await env.defaultModel()); } catch { /* ignore */ }
+            try { pushCand(await findFirstAvailableChatModel()); } catch { /* ignore */ }
+            let lastErr = null;
+            for (const strictActive of [true, false]) {
+                for (const cand of candidates) {
+                    try {
+                        const item = await WORK.get_item(cand).catch(() => null);
+                        await item?.init?.catch?.(() => {});
+                        if (!item || typeof item.streamChat !== 'function')
+                            continue;
+                        if (item.DATA?.disabled === true || item.DATA?.enabled === false)
+                            continue;
+                        if (strictActive && (item.aiActive ?? item.DATA?.aiActive) === false)
+                            continue;
+                        if (!strictActive && item.DATA?.aiActive === false)
+                            continue;
+                        return await env.llmFor(cand);
+                    }
+                    catch (err) {
+                        lastErr = err;
+                    }
+                }
+            }
+            if (candidates[0])
+                return env.llmFor(candidates[0]);
+            throw lastErr || new Error('нет доступной чат-модели (подключите или активируйте модель в разделе Модели)');
+        },
         /** 9.1: список запасных моделей из ai/config.js слоёв (ближний перекрывает). */
         fallbackModels: () => [].concat(config.fallbackModels || []),
         /** 9.2: дешёвая/быстрая модель для сжатия контекста (compactModel или активная локальная Qwen3-4B / Qwen3.5-2B). */
         compactLlm: async (fallbackPath) => {
-            if (config.compactModel)
-                return env.llmFor(config.compactModel);
+            if (config.compactModel) {
+                try { return await env.llmFor(config.compactModel); }
+                catch (err) { log.debug('compactLlm.compactModel:', err?.message || err); }
+            }
             const localCompact = await findActiveLocalModel({
                 ids: ['Qwen3-4B', 'Qwen3.5-2B-NPU', 'Qwen3-0.6B'],
                 caps: ['chat'],
                 method: 'streamChat',
             });
-            if (localCompact?.path)
-                return env.llmFor(localCompact.path);
-            const p = fallbackPath || config.model || DEFAULT_MODEL;
-            return env.llmFor(p);
+            if (localCompact?.path) {
+                try { return await env.llmFor(localCompact.path); }
+                catch (err) { log.debug('compactLlm.localCompact:', err?.message || err); }
+            }
+            return env.resolveLlm(fallbackPath || config.model || DEFAULT_MODEL);
         },
         /** Быстрая локальная модель классификации/маршрутизации (Qwen3-0.6B / Decider-NPU). */
         classifierModel: () => findActiveLocalModel({ ids: ['Qwen3-0.6B', 'Decider-NPU'], caps: ['classify', 'decide'] }),
@@ -773,16 +816,32 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             return [stable, volatile].filter(Boolean).join('\n\n');
         },
         async defaultModel() {
+            let inactiveFallback = '';
             if (config.model) {
                 const candidate = remapModelPath(config.model);
                 const item = await WORK.get_item(candidate).catch(() => null);
                 if (item) {
                     await item.init?.catch?.(() => {});
-                    if (typeof item.streamChat === 'function')
-                        return candidate;
+                    if (typeof item.streamChat === 'function'
+                        && item.DATA?.disabled !== true
+                        && item.DATA?.enabled !== false) {
+                        if ((item.aiActive ?? item.DATA?.aiActive) !== false)
+                            return candidate;
+                        if (item.DATA?.aiActive !== false)
+                            inactiveFallback = candidate;
+                    }
                 }
             }
-            const first = await findFirstAvailableChatModel();
+            const list = await listAvailableChatModels();
+            const activeChoice = list.find(m => m.active && m.default)
+                || list.find(m => m.active && /flash-next/i.test(m.path))
+                || list.find(m => m.isPrimary)
+                || list.find(m => m.active);
+            if (activeChoice?.path)
+                return activeChoice.path;
+            if (inactiveFallback)
+                return inactiveFallback;
+            const first = list[0]?.path || '';
             if (first)
                 return first;
             const fallback = remapModelPath(DEFAULT_MODEL);
@@ -979,7 +1038,7 @@ export async function runOnce({ place, session, prompt, model, agent, mode = 'au
     const def = agent ? env.agents.get(agent) : undefined;
     if (agent && !def)
         throw new Error('нет субагента ' + agent);
-    const llm = await env.llmFor(model || def?.meta.model || env.agentMeta?.model || await env.defaultModel()); // 9.1: с запасными моделями
+    const llm = await env.resolveLlm(model || def?.meta.model || env.agentMeta?.model); // 9.1 + автовыбор живой модели
     const items = [{ id: 'u0', type: 'user', time: Date.now(), content: String(prompt || '') }];
     const lazyTools = !def;
     const initialToolGroups = lazyTools ? inferInitialGroups({ place, items }) : undefined;

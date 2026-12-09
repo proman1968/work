@@ -98,6 +98,26 @@ async function ownedChild(path, ctx) {
 
 export const metaTools = [
     {
+        name: 'set_task_title',
+        planSafe: true,
+        description: 'Задать или обновить короткое осмысленное название текущей задачи (3–6 слов по сути дела, без кавычек, без точки в конце и без дословных реплик пользователя вроде «Да, попробую»). Вызывай на первом шаге и при изменении/уточнении темы задачи.',
+        parameters: {
+            type: 'object',
+            properties: {
+                title: { type: 'string', description: 'Короткое осмысленное название задачи (3–6 слов по сути работы)' },
+            },
+            required: ['title'],
+        },
+        async run({ title }, ctx) {
+            const { setTaskTitle, cleanTaskTitle } = await import('../session.js');
+            if (!ctx?.task) {
+                const clean = cleanTaskTitle(title);
+                return { ok: Boolean(clean), title: clean };
+            }
+            return setTaskTitle(ctx.task, title, ctx.session, { byAgent: true });
+        },
+    },
+    {
         name: 'todo_write',
         planSafe: true,
         description: 'План работы (чек-лист), видимый человеку, и выбор уровня рассуждений (effort). Для задач из 3+ шагов: заведи план, держи ровно один пункт in_progress, отмечай completed сразу по факту. Передавай список целиком. Попутно можешь задать свой effort (off|low|medium|high) соразмерно сложности оставшихся шагов.',
@@ -286,9 +306,11 @@ export const metaTools = [
                 entry.effort = effort;
             entry.items = [{ id: genId(), type: 'user', time: Date.now(), content: String(args.prompt) }];
             await ctx.host.save();
-            // 9.2: дешёвая модель для субагентов (ai/config.js subagentModel) — если у агента нет своей
+            // 9.2: дешёвая модель для субагентов (ai/config.js subagentModel) — если у агента нет своей (с автофоллбэком)
             const subModel = def.meta.model || env.config?.subagentModel;
-            const llm = subModel ? await env.llmFor(subModel) : ctx.llm;
+            const llm = subModel
+                ? (env.resolveLlm ? await env.resolveLlm(subModel).catch(() => ctx.llm) : await env.llmFor(subModel).catch(() => ctx.llm))
+                : ctx.llm;
             const res = await ctx.runLoop({
                 llm,
                 system: () => env.makeSystemParts(def),

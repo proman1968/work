@@ -29,7 +29,7 @@ const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'git_', 'lsp_'];
 
 /** Инструменты, которые сами отвечают за диалог/эскалацию/перенос — их не перехватываем. */
 export const MOVE_EXEMPT_TOOLS = new Set([
-    'move_task', 'ask_user', 'escalate', 'todo_write', 'skill',
+    'move_task', 'ask_user', 'escalate', 'todo_write', 'set_task_title', 'skill',
     'memory', 'connections', 'connect_service', 'disconnect_service',
 ]);
 

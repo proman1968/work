@@ -383,6 +383,19 @@ ODA({is: 'chat-item',
             .bubble.own .bubble-meta {
                 opacity: .78;
             }
+            .card-meta {
+                display: inline-flex;
+                align-items: center;
+                justify-content: flex-end;
+                gap: 4px;
+                align-self: flex-end;
+                padding: 0 10px 6px;
+                font-size: 11px;
+                line-height: 1;
+                opacity: .68;
+                user-select: none;
+                white-space: nowrap;
+            }
             .edited-tag {
                 font-style: italic;
                 font-size: 10.5px;
@@ -540,7 +553,7 @@ ODA({is: 'chat-item',
         <div class="card" ~if="!isBubble" ~class="{ 'task-card': isTask && !compact && !expanded }" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
             <div class="title" ~class="{ 'task-title': (isTask || (!isCall && !isOperationLog && Boolean($file))) && !compact && !expanded }" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;" @tap="_onTitleTap($event)">
                 <item-node auto-run :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
-                    <span class="file-time" ~if="fileTime">{{fileTime}}</span>
+                    <span class="file-time" ~if="history && !compact && fileTime">{{fileTime}}</span>
                 </item-node>
                 <div class="card-actions" no-flex>
                     <oda-button ~if="isTask && !compact && !expanded && !missingTargetPath" class="pin-btn" :pinned="isTaskPinned" :icon="isTaskPinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="16" :title="isTaskPinned ? 'Открепить задачу' : 'Закрепить задачу'" @down.stop @tap.stop="toggleTaskPin($event)"></oda-button>
@@ -572,6 +585,9 @@ ODA({is: 'chat-item',
             </div>
             <div class="body" flex vertical ~if="expanded && !missingTargetPath">
                 <div ~is="formTag" flex modal :$item="activeCardFile" @own-header="bodyHeader = true" @close-view="expanded = false"></div>
+            </div>
+            <div class="card-meta" ~if="!compact && !expanded && !history && shortTime">
+                <span class="msg-time">{{shortTime}}</span>
             </div>
         </div>
     `,
@@ -650,13 +666,23 @@ ODA({is: 'chat-item',
         return { ...rp, senderLabel, preview };
     },
     get shortTime() {
-        const ms = +(this.log?.time || this.log?.chatMessage?.created || 0);
-        if (!Number.isFinite(ms) || ms <= 0)
+        const fmt = (ms) => {
+            if (!Number.isFinite(ms) || ms <= 0)
+                return '';
+            const d = new Date(ms);
+            if (isNaN(d))
+                return '';
+            return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        };
+        const direct = +(this.log?.time || this.log?.chatMessage?.created || 0);
+        if (direct > 0)
+            return fmt(direct);
+        if (this.compact || this.expanded || this.history)
             return '';
-        const d = new Date(ms);
-        if (isNaN(d))
-            return '';
-        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return Promise.resolve(this.itemBody).then(body => {
+            const bms = +(body?.time || body?.created || this.log?.time || 0);
+            return fmt(bms);
+        });
     },
     get attachmentItems() {
         const list = [];
@@ -1346,6 +1372,10 @@ ODA({is: 'chat-item',
         }
         if (!item)
             return;
+        if (isWorkFileItem(item)) {
+            await openModalForm(item);
+            return;
+        }
         const exec = window.top?.execute || window.execute;
         if (typeof exec === 'function')
             exec(item);
@@ -1429,11 +1459,13 @@ ODA({is: 'chat-item',
                 const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
                 if (!data.path && item.path && item.ext !== 'logs')
                     data.path = item.path;
-                // сам .task-файл (карточка принята в ленту напрямую): время — из имени файла <мс>.<uid>.task, как у записи журнала
+                // сам .task-файл (карточка принята в ленту напрямую): время — из имени файла <мс>.<uid>.task, created или mtime
                 if (!data.time && item.ext === 'task') {
                     const ts = parseInt(String(item.id || '').split('.')[0], 10);
                     if (ts > 0)
                         data.time = ts;
+                    else if (data.created > 0)
+                        data.time = +data.created;
                 }
                 if (data.sender && !this.senderIsReady)
                     this.senderId = data.sender;

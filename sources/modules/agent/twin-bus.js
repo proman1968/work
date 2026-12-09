@@ -190,8 +190,8 @@ export async function askAgent({
         };
         const env = await core.createEnv({ place: targetItem, session: childSession, host: activeHost, role });
         const callerCfg = childSession.callerConfig || {};
-        const modelPath = env.agentMeta?.model || callerCfg.subagentModel || callerCfg.model || await env.defaultModel();
-        const llm = await env.llmFor(modelPath);
+        const modelPath = env.agentMeta?.model || callerCfg.subagentModel || callerCfg.model || '';
+        const llm = env.resolveLlm ? await env.resolveLlm(modelPath) : await env.llmFor(modelPath || await env.defaultModel());
         const items = [{ id: genId(), type: 'user', time: Date.now(), content: prompt }];
         if (entry) {
             entry.agent = targetItem.DATA?.label || targetItem.id || target;

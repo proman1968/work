@@ -1464,8 +1464,14 @@ ODA({
       this._onWsPanelSync = (ev) => {
         const d = ev?.detail || {};
         const curPath = String(this.$item?.short || this.$item?.path || '/').replace(/\/+$/, '') || '/';
-        if (d.nodePath && String(d.nodePath).replace(/\/+$/, '') !== curPath)
-          return;
+        const np = String(d.nodePath || '').replace(/\/+$/, '');
+        if (np && np !== curPath) {
+          const evPath = String(d.path || d.taskPath || '').trim();
+          const inList = evPath && [...(this.tasksPanel?.active || []), ...(this.tasksPanel?.pinned || [])]
+            .some(t => t?.path === evPath || (t?.path && evPath.endsWith('/' + t.path.split('/').pop())));
+          if (!inList && !(curPath.startsWith(np + '/') && evPath))
+            return;
+        }
         this.debounce?.('tasks-panel-sync', () => this._refreshTasksPanel(), 180);
       };
       globalThis.WORK.chatEvents.addEventListener('chat:task_pins', this._onWsPanelSync);

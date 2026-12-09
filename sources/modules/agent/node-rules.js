@@ -9,7 +9,7 @@ import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig } f
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
-import { getLiveRunsSnapshot } from './session.js';
+import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle } from './session.js';
 import { log } from './log.js';
 import { DEV_MODE } from '../../host/config.js';
 import { audit } from '../../server/access/audit.js';
@@ -2235,6 +2235,7 @@ export async function getChatTasksPanel(storage, params = {}) {
 
     const taskDetails = new Map();
     const stalePins = [];
+    const backfillItems = [];
     for (const tp of candidatePaths) {
         const live = liveRuns.get(tp);
         if (live) {
@@ -2270,10 +2271,16 @@ export async function getChatTasksPanel(storage, params = {}) {
                 status: st,
                 updated: Number(parsed?.updated || parsed?.created || item.mtime || 0),
             });
+            if (backfillItems.length < 3 && needsTaskTitleBackfill(parsed))
+                backfillItems.push(item);
         }
         catch (err) {
             log.debug('getChatTasksPanel.loadTask:', tp, err?.message || err);
         }
+    }
+
+    if (backfillItems.length && !process.env.NODE_TEST_CONTEXT) {
+        queueTaskTitleBackfill(backfillItems, params.session);
     }
 
     if (stalePins.length) {
@@ -2288,6 +2295,25 @@ export async function getChatTasksPanel(storage, params = {}) {
         }
         catch (err) {
             log.debug('getChatTasksPanel.prunePins:', err?.message || err);
+        }
+    }
+
+    const pinTitleUpdates = [];
+    for (const [tp, pin] of pinMap.entries()) {
+        const info = taskDetails.get(tp);
+        if (info?.title && info.title !== pin.title)
+            pinTitleUpdates.push({ tp, title: info.title });
+    }
+    if (pinTitleUpdates.length) {
+        try {
+            tx(db, () => {
+                const upd = db.prepare('UPDATE task_pins SET title = ? WHERE node_path = ? AND task_path = ?');
+                for (const u of pinTitleUpdates)
+                    upd.run(u.title, nodePath, u.tp);
+            });
+        }
+        catch (err) {
+            log.debug('getChatTasksPanel.syncPinTitles:', err?.message || err);
         }
     }
 
@@ -2365,13 +2391,11 @@ export async function toggleChatTaskPin(storage, params = {}) {
     const isUserNode = Boolean(storage?.DATA?.isUser || storage?.isUser);
     const db = await dbForThreadStorage(storage, isUserNode ? 'dm' : 'twin');
     const now = Date.now();
-    let title = String(params.title || '').trim();
-
+    let title = '';
     if (pinned) {
-        if (!title) {
-            const live = getLiveRunsSnapshot().get(taskPath);
-            title = live?.title || '';
-        }
+        const live = getLiveRunsSnapshot().get(taskPath);
+        if (live?.title)
+            title = String(live.title).trim();
         if (!title && globalThis.WORK?.get_item) {
             try {
                 let item = await globalThis.WORK.get_item(taskPath).catch(() => null);
@@ -2385,6 +2409,8 @@ export async function toggleChatTaskPin(storage, params = {}) {
                 log.debug('toggleChatTaskPin.title:', err?.message || err);
             }
         }
+        if (!title)
+            title = String(params.title || '').trim();
         tx(db, () => {
             db.prepare(`
                 INSERT INTO task_pins (node_path, task_path, pinned_by, title, created)
@@ -2396,6 +2422,7 @@ export async function toggleChatTaskPin(storage, params = {}) {
         });
     }
     else {
+        title = String(params.title || '').trim();
         tx(db, () => {
             db.prepare('DELETE FROM task_pins WHERE node_path = ? AND task_path = ?').run(nodePath, taskPath);
         });
@@ -2424,4 +2451,75 @@ export async function toggleChatTaskPin(storage, params = {}) {
     }
 
     return { ok: true, nodePath, taskPath, pinned, title };
+}
+
+const _backfillPending = new Set();
+function queueTaskTitleBackfill(items, session) {
+    for (const item of items) {
+        const key = String(item?.short || item?.path || '').trim();
+        if (!key || _backfillPending.has(key))
+            continue;
+        _backfillPending.add(key);
+        setTimeout(() => {
+            backfillTaskTitle(item, { session })
+                .catch(err => log.debug('backfillTaskTitle:', key, err?.message || err))
+                .finally(() => { _backfillPending.delete(key); });
+        }, 40).unref?.();
+    }
+}
+
+/** Синхронизировать заголовок задачи в таблице `task_pins` и разослать событие панели. */
+export async function syncTaskPinTitle(taskPathRaw, titleRaw, nodePathHint = '') {
+    let taskPath = String(taskPathRaw || '').trim();
+    const title = String(titleRaw || '').trim();
+    if (!taskPath || !title)
+        return 0;
+    if (!taskPath.startsWith('/'))
+        taskPath = '/' + taskPath;
+    const nodeGuess = String(nodePathHint || '').trim()
+        || (taskPath.match(/^(.*?)\/(?:task|USER)(?:\/|$)/)?.[1] || '/');
+    let storage = null;
+    if (globalThis.WORK?.get_item) {
+        storage = await globalThis.WORK.get_item(nodeGuess).catch(() => null);
+        if (Array.isArray(storage))
+            storage = storage.at(-1) || null;
+    }
+    if (!storage)
+        return 0;
+    const isUserNode = Boolean(storage?.DATA?.isUser || storage?.isUser);
+    const db = await dbForThreadStorage(storage, isUserNode ? 'dm' : 'twin').catch(() => null);
+    if (!db)
+        return 0;
+    const rows = db.prepare('SELECT node_path, pinned_by FROM task_pins WHERE task_path = ?').all(taskPath);
+    if (!rows.length)
+        return 0;
+    let changed = 0;
+    tx(db, () => {
+        const r = db.prepare('UPDATE task_pins SET title = ? WHERE task_path = ? AND title != ?').run(title, taskPath, title);
+        changed = Number(r?.changes || 0);
+    });
+    if (changed > 0) {
+        for (const r of rows) {
+            const np = String(r.node_path || nodeGuess || '/');
+            try {
+                const partRows = db.prepare(`
+                    SELECT DISTINCT p.uid FROM chat_participants p
+                    JOIN chat_threads t ON t.id = p.thread_id
+                    WHERE t.node_path = ?
+                `).all(np);
+                const uids = new Set(partRows.map(x => x.uid).filter(Boolean));
+                if (r.pinned_by)
+                    uids.add(r.pinned_by);
+                broadcastChatEvent(uids, {
+                    type: 'chat:task_pins',
+                    nodePath: np,
+                    taskPath,
+                    pinned: true,
+                    title,
+                });
+            }
+            catch { /* ignore */ }
+        }
+    }
+    return changed;
 }

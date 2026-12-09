@@ -21,6 +21,7 @@ export const TOOL_META = {
     web_search: { label: 'Поиск в сети', icon: 'carbon:earth' },
     web_fetch: { label: 'Страница', icon: 'carbon:link' },
     todo_write: { label: 'План', icon: 'carbon:list-checked' },
+    set_task_title: { label: 'Название задачи', icon: 'carbon:tag' },
     ask_user: { label: 'Вопрос', icon: 'carbon:help' },
     move_task: { label: 'Перенос задачи', icon: 'carbon:move' },
     task: { label: 'Субагент', icon: 'carbon:bot' },
@@ -124,6 +125,8 @@ export function toolTarget(t) {
         return String(t?.page?.host || a.url || '');
     if (t?.name === 'connect_service')
         return (t.connect?.label || a.provider || '') + (a.scopes?.length ? ' · ' + a.scopes.join(', ') : '');
+    if (t?.name === 'set_task_title')
+        return String(a.title || '');
     if (t?.name === 'todo_write')
         return (a.todos || []).filter(x => x.status === 'completed').length + '/' + (a.todos || []).length;
     if (t?.name === 'sandbox_exec')

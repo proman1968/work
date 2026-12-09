@@ -1,9 +1,29 @@
+import { openModalForm, isWorkFileItem } from '../modal-form.js';
+
 export default {
     icon: 'odant:structure',
     imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//support.js',
     extends: 'oda-app-layout',
     template: /*html*/`
-        <item-tree order="0" slot='left-panel' :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :$item="treeRootItem" style="height: 0"></item-tree>
+        <style>
+            #bottomBar[hidden],
+            #bookmarksBar[hidden] {
+                display: none !important;
+            }
+            #bottomBar oda-button#bottomHomeBtn {
+                border-radius: 9px !important;
+                min-width: 30px;
+                min-height: 30px;
+                transition: background-color var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
+            }
+            #bottomBar oda-button#bottomHomeBtn:not([light]):hover {
+                background: color-mix(in oklch, var(--accent-back) 14%, transparent);
+            }
+            #bottomBar oda-button#bottomHomeBtn[light] {
+                box-shadow: 0 2px 6px var(--shadow-color);
+            }
+        </style>
+        <item-tree order="0" slot='left-panel' :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :execute="mainTreeExecute" :$item="treeRootItem" style="height: 0"></item-tree>
         <item-consultant order="999" slot='left-panel' id="consultant" label="ИИ" icon="bootstrap:robot" :$item hidden style="height: 0"></item-consultant>
         <div flex vertical slot='main' style="overflow: hidden; position: relative;">
             <call-form ~if="showCall" id="callForm"></call-form>
@@ -13,17 +33,24 @@ export default {
                 <iframe ~show="focusedPage === $for.item" style="border: none;" flex ~for="pages" :src="$for.item"></iframe>
             </div>
         </div>
-        <oda-tabs id="bookmarksBar" slot="footer" class="pe-no-print" variant="rail" allow-close allow-drag
-            :hidden="!hasBookmarks" ~show="hasBookmarks"
-            :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
-            @tab-select="onBookmarkSelect($event)"
-            @tab-close="onBookmarkClose($event)"
-            @close-others="onBookmarkCloseOthers($event)"
-            @close-right="onBookmarkCloseRight($event)"
-            @close-all="closeAllBookmarks($event)"
-            @reorder="onBookmarksReorder($event)"
-            style="z-index: 2;">
-        </oda-tabs>
+        <div id="bottomBar" slot="footer" accent-invert class="pe-no-print" horizontal-center
+            :hidden="!hasBottomBar" ~show="hasBottomBar"
+            style="z-index: 2; padding: 0 4px; gap: 4px; min-height: 38px; box-sizing: border-box;">
+            <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="18" title="Главная"
+                :light="showHexagon" @tap="goHome($event)"
+                style="border-radius: 9px; min-width: 30px; min-height: 30px;"></oda-button>
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close allow-drag
+                :hidden="!hasBookmarks" ~show="hasBookmarks"
+                :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
+                @tab-select="onBookmarkSelect($event)"
+                @tab-close="onBookmarkClose($event)"
+                @close-others="onBookmarkCloseOthers($event)"
+                @close-right="onBookmarkCloseRight($event)"
+                @close-all="closeAllBookmarks($event)"
+                @reorder="onBookmarksReorder($event)"
+                style="min-width: 0; padding-left: 0;">
+            </oda-tabs>
+        </div>
     `,
     visibleMode: 'main',
     cleanStructure: true,
@@ -31,10 +58,35 @@ export default {
     pages: [],
     bookmarks: [],
     focusedPage: '',
+    get hasBottomBar() {
+        if (typeof window !== 'undefined' && window !== window.top)
+            return false;
+        if (this.mobile)
+            return false;
+        return (Array.isArray(this.bookmarks) && this.bookmarks.length > 0) || this.visibleMode !== 'main';
+    },
     get hasBookmarks() {
         if (typeof window !== 'undefined' && window !== window.top)
             return false;
         return !this.mobile && Array.isArray(this.bookmarks) && this.bookmarks.length > 0 && this.visibleMode === 'main';
+    },
+    goHome(e) {
+        e?.stopPropagation?.();
+        this.visibleMode = 'main';
+        this.focusedPage = '';
+        this._saveBookmarksState();
+        history.replaceState(null, '', window.location.pathname + '#');
+    },
+    get mainTreeExecute() {
+        return this._mainTreeExec ??= (item) => {
+            if (!item || item.DATA?.transitOnly === true)
+                return;
+            if (item.type !== '$handler' && isWorkFileItem(item)) {
+                openModalForm(item);
+                return;
+            }
+            window.execute?.(item, { resetView: true });
+        };
     },
     get bookmarkTabItems() {
         return (this.bookmarks || []).map(b => ({
@@ -160,21 +212,6 @@ export default {
                 this.showUser = true;
             },
             errorInvert: !WORK.uid,
-        });
-        buttons.push({
-            round: true,
-            icon: 'icons:apps',
-            default: '',
-            title: 'Главная',
-            rainbow: false,
-            errorInvert: false,
-            style: '',
-            click: (e) => {
-                e.stopPropagation();
-                this.visibleMode = 'main';
-                let url = window.location.origin + window.location.pathname + '#';
-                window.open(url, '_self');
-            }
         });
         return buttons;
     },
@@ -918,6 +955,10 @@ export default {
                 return;
             if ($item.DATA?.transitOnly === true)
                 return;
+            if ($item.type !== '$handler' && isWorkFileItem($item)) {
+                await openModalForm($item, { view: nav?.view || '' });
+                return;
+            }
             if ($item.type === '$handler') {
                 const rawHPath = String($item.path || $item.short || '');
                 const mForm = rawHPath.match(/^(.*?)\/(?:~|\$[^/]+(?:\/\$[^/]+)*)\/handlers\/pages\/form(?:\/(.+?))?(?:\/\$handler)?$/);
@@ -977,6 +1018,7 @@ export default {
                 });
                 const wf = existingFrame?.contentDocument?.querySelector?.('pages-form')?.$?.('work-form');
                 if (wf && wf._rootItem && typeof wf.applyNav === 'function') {
+                    try { sessionStorage.removeItem('work.form.nav:' + navKey); } catch { /* ignore */ }
                     wf.applyNav(effectiveNav);
                 }
             }

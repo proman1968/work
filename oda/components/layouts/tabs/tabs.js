@@ -117,7 +117,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 background: color-mix(in oklch, var(--accent-back) 14%, transparent);
             }
         </style>
-        <slot name="left" class="no-flex horizontal-center"></slot>
+        <slot name="left" class="no-flex horizontal-center" ~show="hasLeftSlot" @slotchange="_onSlotChange"></slot>
         <div class="tablist-wrap" role="tablist" aria-label="Вкладки" tabindex="0" @keydown="_onKeydown">
             <div id="scroller"
                 @resize="_onResize"
@@ -143,7 +143,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 ~props="$for.item">
             </oda-button>
         </div>
-        <slot name="right" class="no-flex horizontal-center"></slot>
+        <slot name="right" class="no-flex horizontal-center" ~show="hasRightSlot" @slotchange="_onSlotChange"></slot>
         <oda-button
             class="list-btn"
             ~if="showListBtn"
@@ -156,6 +156,14 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     `,
     buttons: [],
     items: [],
+    hasLeftSlot: false,
+    hasRightSlot: false,
+    _onSlotChange() {
+        const left = this.$?.('slot[name="left"]');
+        const right = this.$?.('slot[name="right"]');
+        this.hasLeftSlot = Boolean(left?.assignedNodes?.({ flatten: true })?.some(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim())));
+        this.hasRightSlot = Boolean(right?.assignedNodes?.({ flatten: true })?.some(n => n.nodeType === 1 || (n.nodeType === 3 && n.textContent.trim())));
+    },
     _onResize() {
         this.__is_vertical = undefined;
     },

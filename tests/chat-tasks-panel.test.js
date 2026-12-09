@@ -5,8 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { openDataDb } from '../sources/data/db.js';
-import { generateAutoTaskTitle } from '../sources/modules/agent/session.js';
-import { getChatTasksPanel, toggleChatTaskPin } from '../sources/modules/agent/node-rules.js';
+import { dbForThreadStorage } from '../sources/server/chat-threads.js';
+import { generateAutoTaskTitle, isConversationalFillerTitle, needsTaskTitleBackfill, cleanTaskTitle } from '../sources/modules/agent/session.js';
+import { getChatTasksPanel, toggleChatTaskPin, syncTaskPinTitle } from '../sources/modules/agent/node-rules.js';
+import { metaTools } from '../sources/modules/agent/tools/meta.js';
+import { toolGroupOf } from '../sources/modules/agent/tools/tool-groups.js';
 import { createSchedule, cancelSchedule } from '../sources/modules/agent/scheduler.js';
 import { indexDb } from '../sources/host/index-db.js';
 
@@ -110,6 +113,87 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
             globalThis.WORK = prevWork;
             if (prevDir !== undefined && globalThis.WORK)
                 globalThis.WORK.dir = prevDir;
+        }
+    });
+
+    it('set_task_title в стартовом ядре, распознаёт фразы-филлеры и синхронизирует task_pins', async () => {
+        const setTool = metaTools.find(t => t.name === 'set_task_title');
+        assert.ok(setTool, 'инструмент set_task_title присутствует в metaTools');
+        assert.equal(setTool.planSafe, true);
+        assert.equal(toolGroupOf('set_task_title'), null, 'set_task_title всегда в стартовом ядре');
+        assert.equal(cleanTaskTitle('«Выгрузка базы 1С».'), 'Выгрузка базы 1С');
+        assert.equal(isConversationalFillerTitle('Да, попробую'), true);
+        assert.equal(isConversationalFillerTitle('Хорошо, продолжайте! 😊'), true);
+        assert.equal(isConversationalFillerTitle('Выгрузка остатков 1С'), false);
+        assert.equal(needsTaskTitleBackfill({
+            title: 'Да, попробую',
+            items: [{ type: 'user', content: 'Да, попробую' }, { type: 'assistant', content: 'Вот карта объектов 1С' }],
+        }), true);
+        assert.equal(needsTaskTitleBackfill({
+            title: 'Анализ базы 1С',
+            titleByAgent: true,
+            items: [{ type: 'user', content: 'Да, попробую' }, { type: 'assistant', content: 'Вот карта объектов 1С' }],
+        }), false);
+
+        const llmTitle = await generateAutoTaskTitle({
+            classifierModel: async () => null,
+            resolveLlm: async () => ({
+                async *stream() {
+                    yield '«Сверка начислений по сотрудникам»';
+                },
+            }),
+        }, 'Да, попробую');
+        assert.equal(llmTitle, 'Сверка начислений по сотрудникам');
+
+        const prevWork = globalThis.WORK;
+        const fakeTaskPath = '/PROJECTS/PinSyncOrg/task/2026-12-09/200.U1.task';
+        let currentTitle = 'Да, попробую';
+        const orgStorage = {
+            id: 'PinSyncOrg',
+            path: '/PROJECTS/PinSyncOrg',
+            short: '/PROJECTS/PinSyncOrg',
+            type: '$project',
+            dir: tmpDir,
+            real_dir: tmpDir,
+            items: Promise.resolve([]),
+            assertAccess: async () => {},
+            constructor: { resolveUid: () => 'U1' },
+        };
+        globalThis.WORK = {
+            get_item: async (p) => {
+                if (p === '/PROJECTS/PinSyncOrg') return orgStorage;
+                if (p === fakeTaskPath) {
+                    return {
+                        id: '200.U1.task',
+                        path: fakeTaskPath,
+                        short: fakeTaskPath,
+                        ext: 'task',
+                        async load() {
+                            return JSON.stringify({ title: currentTitle, status: 'idle', updated: 6000 });
+                        },
+                    };
+                }
+                return null;
+            },
+            roles: async () => ['BOSS'],
+        };
+        try {
+            // Даже если клиент передал устаревший title, пин сохраняет живой title задачи
+            currentTitle = 'Выгрузка базы 1С';
+            await toggleChatTaskPin(orgStorage, { taskPath: fakeTaskPath, pinned: true, title: 'Да, попробую', session: { uid: 'U1' } });
+            const panel1 = await getChatTasksPanel(orgStorage, { session: { uid: 'U1' } });
+            assert.equal(panel1.pinned[0].title, 'Выгрузка базы 1С');
+
+            // После переименования задачи syncTaskPinTitle обновляет task_pins.title
+            currentTitle = 'Сверка регистров 1С';
+            const updated = await syncTaskPinTitle(fakeTaskPath, 'Сверка регистров 1С', '/PROJECTS/PinSyncOrg');
+            assert.equal(updated, 1);
+            const db = await dbForThreadStorage(orgStorage, 'twin');
+            const row = db.prepare('SELECT title FROM task_pins WHERE task_path = ?').get(fakeTaskPath);
+            assert.equal(row?.title, 'Сверка регистров 1С');
+        }
+        finally {
+            globalThis.WORK = prevWork;
         }
     });
 });

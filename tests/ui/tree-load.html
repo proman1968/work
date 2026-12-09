@@ -327,12 +327,13 @@ await test('Проводник: порядок вкладок [контекст,
     top.RTCCaller = top.RTCCaller || {};
     top.RTCCaller.current_call = null;
     const btnsIdle = explorerProto._buildLeftButtons.call({ showUser: false, showCall: false });
-    eq(btnsIdle.length, 2, 'без звонка внизу ровно 2 кнопки');
+    eq(btnsIdle.length, 1, 'без звонка в левой панели 1 кнопка (профиль; Главная перенесена в нижнюю панель)');
     top.RTCCaller.current_call = { active: true };
     const btnsCall = explorerProto._buildLeftButtons.call({ showUser: false, showCall: false });
-    eq(btnsCall.length, 3, 'во время звонка внизу 3 кнопки');
+    eq(btnsCall.length, 2, 'во время звонка в левой панели 2 кнопки');
     eq(btnsCall[0].icon, 'eva:o-phone-call-outline', 'первая кнопка при звонке — телефон');
     top.RTCCaller.current_call = null;
+    assert(explorerProto.template.includes('id="bottomHomeBtn"') && explorerProto.template.includes('icon="icons:home"'), 'кнопка home вынесена в нижнюю панель');
 
     const nodeProto = (await import('/$server/$folder/lib/node/node.js')).default;
     const sizeFor = (type, isUser = false, id = 'item') => Object.getOwnPropertyDescriptor(nodeProto, 'iconSize').get.call({
@@ -869,18 +870,18 @@ await test('Проводник: порядок вкладок [контекст,
         window.explorer = expEl;
 
         expEl._refreshLeftButtons();
-        await waitVerFor(() => expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.length >= 3, 'все 3 нижние кнопки (?, аватар, Главная) отрендерены');
+        await waitVerFor(() => expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.length >= 2, 'обе нижние кнопки (?, аватар) отрендерены');
         await WORK.syncAuthUI();
         await new Promise(r => setTimeout(r, 80));
-        assert(Array.isArray(expEl.left_buttons) && expEl.left_buttons.length >= 3, 'после WORK.syncAuthUI() массив left_buttons не обнулился');
+        assert(Array.isArray(expEl.left_buttons) && expEl.left_buttons.length >= 2, 'после WORK.syncAuthUI() массив left_buttons не обнулился');
         const renderedBtns = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn') || [];
-        assert(renderedBtns.length >= 3, 'после syncAuthUI() все нижние кнопки остаются в DOM: ' + renderedBtns.length);
-        assert(renderedBtns.some(b => b.icon === 'icons:help') && renderedBtns.some(b => b.icon === 'icons:apps'), 'в DOM присутствуют кнопка ? и кнопка Главная');
+        assert(renderedBtns.length >= 2, 'после syncAuthUI() все нижние кнопки остаются в DOM: ' + renderedBtns.length);
+        assert(renderedBtns.some(b => b.icon === 'icons:help') && !renderedBtns.some(b => b.icon === 'icons:apps'), 'в DOM присутствует кнопка ? и отсутствует кнопка Главная (перенесена вниз)');
 
         // Эмуляция сброса извне и повторного _refreshLeftButtons без смены сигнатуры
         expEl.left_buttons = [];
         expEl._refreshLeftButtons();
-        assert(expEl.left_buttons.length >= 3, '_refreshLeftButtons восстанавливает пустой массив даже при совпадении сигнатуры');
+        assert(expEl.left_buttons.length >= 2, '_refreshLeftButtons восстанавливает пустой массив даже при совпадении сигнатуры');
 
         // Нажатие на нижние кнопки (?, аватар, Главная) НЕ должно сворачивать/раскрывать панель с деревом
         expEl.left_drawer.closed = false;
@@ -897,21 +898,20 @@ await test('Проводник: порядок вкладок [контекст,
         eq(expEl.left_drawer.closed, true, 'клик по кнопке ? не раскрывает закрытую панель дерева');
         expEl.openSupportPanel = prevOpenSupport;
 
-        const homeBtnObj = expEl.left_buttons.find(b => b.icon === 'icons:apps');
-        assert(homeBtnObj, 'кнопка Главная найдена в left_buttons');
-        const prevWinOpen = window.open;
-        window.open = () => null;
-        expEl.left_drawer.closed = false;
-        homeBtnObj.click(new Event('tap'));
-        eq(expEl.left_drawer.closed, false, 'клик по кнопке Главная не сворачивает панель дерева');
-        expEl.left_drawer.closed = true;
-        homeBtnObj.click(new Event('tap'));
-        eq(expEl.left_drawer.closed, true, 'клик по кнопке Главная не раскрывает закрытую панель дерева');
-        window.open = prevWinOpen;
+        assert(!expEl.left_buttons.some(b => b.icon === 'icons:apps'), 'кнопка Главная удалена из left_buttons');
 
-        // Проверка отвязки showUser/showCall/showHexagon от left_drawer.closed
+        // Проверка отвязки showUser/showCall/showHexagon от left_drawer.closed и нижней кнопки home (goHome)
         const expSim = Object.create(explorerProto);
         expSim.left_drawer = { closed: false };
+        expSim.focusedPage = 'http://x/a';
+        expSim.bookmarks = [{ url: 'http://x/a', label: 'A' }];
+        expSim.visibleMode = 'main';
+        expSim._saveBookmarksState = () => {};
+        eq(expSim.hasBottomBar, true, 'hasBottomBar=true при наличии закладок');
+        expSim.goHome(new Event('tap'));
+        eq(expSim.focusedPage, '', 'goHome сбрасывает активную вкладку на Главную');
+        eq(expSim.bookmarks.length, 1, 'goHome не закрывает открытые нижние вкладки');
+        eq(expSim.showHexagon, true, 'после goHome показаны гексагоны Главной');
         expSim.focusedPage = '';
         expSim.visibleMode = 'user';
         eq(expSim.showUser, true, 'showUser=true при открытом дереве');
@@ -1560,6 +1560,40 @@ await test('Проводник: порядок вкладок [контекст,
     finally {
         WORK.uid = prevUidSec;
     }
+
+    // 13. Файлы открываются модально (не вкладкой work-form), главное дерево сбрасывает вид на дефолтный, oda-tabs без пустого slot=left
+    const wfFileRule = document.createElement('work-form');
+    const mdFile = { id: 'secretary.md', path: '/PROJECTS/Org/ai/agents/secretary.md', short: '/PROJECTS/Org/ai/agents/secretary.md', type: '$file' };
+    await wfFileRule.openInForm(mdFile);
+    const modalOv = document.querySelector('.work-modal-form-overlay');
+    assert(modalOv, 'файл secretary.md открыт модально через openModalForm');
+    eq((wfFileRule.formTabs || []).length, 0, 'файл не добавляется во вкладки work-form');
+    modalOv?.remove();
+    wfFileRule.remove();
+
+    const tabsEl = document.createElement('oda-tabs');
+    tabsEl.variant = 'rail';
+    tabsEl.items = [{ label: '', icon: 'icons:home', closable: false }];
+    document.body.appendChild(tabsEl);
+    await waitVerFor(() => tabsEl.$('slot[name="left"]'), 'слот left отрендерен');
+    eq(tabsEl.hasLeftSlot, false, 'при пустом slot=left hasLeftSlot=false (лишний gap не добавляется)');
+    tabsEl.remove();
+
+    const wfReset = document.createElement('work-form');
+    wfReset.host = { view_name: 'system', default_view: '' };
+    wfReset._rootItem = { id: 'Org', path: '/PROJECTS/Org', short: '/PROJECTS/Org', DATA: {} };
+    wfReset.formTabs = [
+        { key: '/PROJECTS/Org', $item: wfReset._rootItem, viewId: 'system', closable: false },
+        { key: '/PROJECTS/Org/Cls', $item: { id: 'Cls', path: '/PROJECTS/Org/Cls', short: '/PROJECTS/Org/Cls' }, viewId: 'objects', closable: true },
+    ];
+    wfReset.activeTabKey = '/PROJECTS/Org/Cls';
+    wfReset.activateTab = async (tab) => { wfReset.activeTabKey = tab.key; };
+    wfReset.resolveView = async () => ({ id: 'chat', label: 'Чат' });
+    wfReset._mountActiveView = async () => {};
+    await wfReset.applyNav({ resetView: true });
+    eq(wfReset.activeTabKey, '/PROJECTS/Org', 'resetView возвращает на корневую вкладку узла');
+    eq(wfReset.host.view_name, 'chat', 'resetView переключает представление на дефолтное (chat)');
+    wfReset.remove();
 });
 
 window.__done = true;
