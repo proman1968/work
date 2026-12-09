@@ -53,7 +53,8 @@ ODA({
                 font-size: 12px;
             }
             .body {
-                flex: none;
+                @apply --vertical;
+                @apply --flex;
                 min-height: 0;
                 overflow: auto;
             }
@@ -61,22 +62,38 @@ ODA({
                 @apply --horizontal;
                 @apply --no-flex;
                 align-items: center;
-                gap: 4px;
+                gap: 6px;
             }
             :host([collapsed]:not([no-header])) .body {
                 display: none;
             }
             .tool {
                 @apply --no-flex;
-                border-radius: 3px;
-                font-size: 12px;
+                min-height: 26px;
+                padding: 3px 10px;
+                border-radius: 6px;
+                font-size: 12.5px;
+                font-weight: 500;
+                border: 1px solid var(--border-color);
+                background: var(--content-background);
+                color: var(--content-color);
+                box-shadow: var(--elevation-1, 0 1px 2px rgba(0, 0, 0, 0.06));
+                transition: background-color var(--duration-fast, .15s), border-color var(--duration-fast, .15s), color var(--duration-fast, .15s);
+            }
+            .tool:hover:not([disabled]) {
+                border-color: var(--accent-color);
+                background: var(--accent-soft);
+                color: var(--accent-color);
+            }
+            .tool[disabled] {
+                opacity: 0.45;
             }
         </style>
         <div class="header" ~show="!noHeader || visibleTools.length">
             <oda-button ~if="collapsible && !noHeader" class="tool" :icon="collapsed ? 'icons:chevron-right' : 'icons:expand-more'" :icon-size title="Свернуть / развернуть" @tap.stop="toggle()"></oda-button>
             <label class="caption" ~if="caption && !noHeader">{{caption}}</label>
             <div class="tools" @tap.stop @dblclick.stop>
-                <oda-button ~for="visibleTools" class="tool" :icon="$for.item.icon" :label="$for.item.label || ''" :title="$for.item.title || ''" :disabled="!!$for.item.disabled" icon-size="16" @tap="runTool($for.item, $event)"></oda-button>
+                <oda-button ~for="visibleTools" class="tool" :icon="$for.item.icon" :label="$for.item.label || ''" :title="$for.item.title || ''" :disabled="!!$for.item.disabled" icon-size="18" @tap="runTool($for.item, $event)"></oda-button>
             </div>
             <span class="summary" :title="summary">{{summary}}</span>
         </div>

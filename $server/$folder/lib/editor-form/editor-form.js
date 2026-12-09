@@ -11,12 +11,15 @@ ODA({
             flex-wrap: wrap;
             gap: 8px;
             padding: 16px;
+            width: 100%;
+            min-height: 0;
+            box-sizing: border-box;
             overflow-x: hidden;
             overflow-y: auto;
         }
     </style>
     <item-editor-form-field-container ~if="!spec" ~for="dataAccessNode?.children" :data-access-node="$for?.item"></item-editor-form-field-container>
-    <oda-editor-form ~if="spec" :metadata="spec" :data="values"></oda-editor-form>
+    <oda-editor-form class="flex" ~if="spec" :metadata="spec" :data="values"></oda-editor-form>
     `,
     dataAccessNode: null,
     /** Мета-спека формы: data.metadata (массив полей oda-editor-form); иначе legacy — dataAccessNode. */

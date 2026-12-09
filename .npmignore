@@ -112,6 +112,8 @@ test_tts.wav
 /.git/
 /.svn/
 /.vscode/
+/graphify-out/
+/graphify-out/**
 /root/
 /root/**
 /ORGANIZATIONS/

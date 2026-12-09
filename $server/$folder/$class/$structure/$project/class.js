@@ -38,9 +38,8 @@ export default {
             },
         ],
         STATIC_LAYOUT: [
-            { id: 'label', kind: 'field', span: 4 },
-            { id: 'full_name', kind: 'field', span: 6 },
-            { id: 'color', kind: 'field', span: 2 },
+            { id: 'label', kind: 'field', span: 5 },
+            { id: 'full_name', kind: 'field', span: 7 },
             { id: 'inn', kind: 'field', span: 3 },
             { id: 'kpp', kind: 'field', span: 3 },
             { id: 'ogrn', kind: 'field', span: 3 },

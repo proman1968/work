@@ -106,7 +106,7 @@ ODA({
     template: /*html*/`${FRAME}
         <!-- ввод слушаем на обёртке: слушатель на теге с ~if/~is теряется при перештамповке (pitfalls §43);
              value-changed контролла composed и всплывает сюда сам -->
-        <div class="control" @focusin="onFocusIn()" @focusout="onFocusOut()" @value-changed="onControlInput($event)">
+        <div class="control" @focusin="onFocusIn()" @focusout="onFocusOut()" @keydown="onKeyDown($event)" @click="onCellClick($event)" @value-changed="onControlInput($event)">
             <span class="text" ~if="!mediatorTag && !controlTag" :group-col="Boolean(column?.field?.isGroupCol && text)" :link-col="Boolean(column?.field?.isLinkCol && text)" :num-col="isNumericCol" @click="onTextClick($event)">{{text}}</span>
             <div ~is="mediatorTag" ~if="mediatorTag" :row :column :table></div>
             <div ~is="controlTag" ~if="controlTag" class="view" borderless dense :field="column.field" :value="valueFor($this)" :readonly="readonly"></div>
@@ -275,8 +275,80 @@ ODA({
     get liveValue() {
         return this.value;
     },
+    get isEditable() {
+        if (this.readonly || this.row?.isGroup || !this.controlTag)
+            return false;
+        const f = this.column?.field;
+        if (f?.readonly || f?.disabled)
+            return false;
+        const ctrl = this.$?.('.view');
+        if (ctrl && (ctrl.disabled || ctrl.readonly || ctrl.isReadonly))
+            return false;
+        return true;
+    },
+    focusControl(selectText = false) {
+        if (!this.isEditable)
+            return false;
+        this.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+        const ctrl = this.$?.('.view');
+        if (!ctrl)
+            return false;
+        if (typeof ctrl.focus === 'function')
+            ctrl.focus();
+        if (selectText) {
+            requestAnimationFrame(() => {
+                const inp = ctrl.$?.('input.control, input[type="text"], input[type="number"], input:not([type="checkbox"]):not([type="radio"])')
+                    || (ctrl.__shadowRoot__ || ctrl.shadowRoot)?.querySelector?.('input.control, input[type="text"], input[type="number"], input:not([type="checkbox"]):not([type="radio"])')
+                    || ctrl.querySelector?.('input');
+                if (inp && typeof inp.select === 'function') {
+                    try { inp.select(); } catch { /* ignore */ }
+                }
+            });
+        }
+        return true;
+    },
+    onCellClick(e) {
+        if (!this.isEditable)
+            return;
+        const path = e?.composedPath?.() || [];
+        const clickedInsideInput = path.some(el => el?.tagName === 'INPUT' || el?.tagName === 'SELECT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'ODA-BUTTON');
+        if (!clickedInsideInput)
+            this.focusControl(false);
+    },
+    onKeyDown(e) {
+        if (!e || e.ctrlKey || e.altKey || e.metaKey)
+            return;
+        if (e.key === 'Tab') {
+            const step = e.shiftKey ? -1 : 1;
+            if (this.table?.navigateCell?.(this, step)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+            return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+            const targetEl = e.composedPath?.()?.[0];
+            if (targetEl?.tagName === 'TEXTAREA' || targetEl?.tagName === 'BUTTON' || targetEl?.tagName === 'ODA-BUTTON')
+                return;
+            const ctrl = this.$?.('.view');
+            if (ctrl?.$?.(':popover-open') || (ctrl?.__shadowRoot__ || ctrl?.shadowRoot)?.querySelector?.(':popover-open'))
+                return;
+            if (this.table?.navigateCell?.(this, 1)) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
+        }
+    },
     onFocusIn() {
         this.editing = true;
+        if (this.table?.allowFocus && this.row && !this.row.isGroup) {
+            for (const node of this.table.items ?? []) {
+                if (node.focused)
+                    node.focused = false;
+            }
+            this.row.focused = true;
+            this.table.focusedRow = raw(this.row.data);
+        }
     },
     onFocusOut() {
         this.editing = false;

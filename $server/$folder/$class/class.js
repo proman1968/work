@@ -6,8 +6,6 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'string', required: true },
-            { id: 'color', label: 'Цвет', type: 'color' },
-            { id: 'disabled', label: 'Отключён', type: 'boolean' },
         ],
     },
     ACCESS: {

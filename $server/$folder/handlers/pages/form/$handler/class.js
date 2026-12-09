@@ -882,6 +882,28 @@ ODA({is: 'work-form',
                 margin-right: 24px;
                 flex-shrink: 0;
             }
+            .save-btn-wrap {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                flex-shrink: 0;
+            }
+            .save-btn-wrap[data-save-hidden] {
+                visibility: hidden;
+                pointer-events: none;
+            }
+            .save-btn {
+                border-radius: 50%;
+                flex-shrink: 0;
+            }
+            .save-error-icon {
+                position: absolute;
+                top: -4px;
+                left: -6px;
+                z-index: 2;
+                color: var(--error-color);
+                anchor-name: --error-icon;
+            }
             .view-selector {
                 justify-content: flex-end;
                 flex-wrap: wrap;
@@ -953,32 +975,32 @@ ODA({is: 'work-form',
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
                     <div class="flow" no-flex horizontal style="flex-wrap: wrap; gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
 
-                        <div icon-size="32"
-                            ~if="allowSave"
-                            :disabled="saving"
-                            :rainbow="saving"
-                            :error-invert="isViewChanged && !!saveError"
-                            :success-invert="isViewChanged && !saveError"
-                            style="position: relative; align-items: center; padding: 4px; border-radius: 8px;"
-                            horizontal
-                        >
-                            <oda-icon 
+                        <div class="save-btn-wrap"
+                            :data-save-hidden="!allowSave || !isViewChanged"
+                            :data-allow-save="Boolean(allowSave)"
+                            ~style="{ visibility: (!allowSave || !isViewChanged) ? 'hidden' : 'visible', pointerEvents: (!allowSave || !isViewChanged) ? 'none' : '' }">
+                            <oda-icon
                                 ~if="saveError"
                                 icon="icons:error"
+                                icon-size="16"
                                 @mouseenter="this.$('#error_tooltip').showPopover()"
                                 @mouseleave="this.$('#error_tooltip').hidePopover()"
                                 class="save-error-icon"
                             ></oda-icon>
                             <div id="error_tooltip" popover="manual">{{saveError}}</div>
                             <oda-button
+                                class="save-btn"
                                 :icon="saving ? 'spinners:8-dots-rotate' : 'icons:save'"
                                 icon-size="32"
-                                :disabled="!isViewChanged"
+                                :disabled="saving || !allowSave || !isViewChanged"
+                                :rainbow="saving"
+                                :error-invert="isViewChanged && !!saveError"
+                                :success-invert="isViewChanged && !saveError"
+                                title="Сохранить изменения"
+                                style="border-radius: 50%; flex-shrink: 0;"
                                 @tap="save"
-                                style="border-radius: 4px;"
                                 center
                             ></oda-button>
-
                         </div>
                         <div ~if="!modal" id="tools" no-flex horizontal style="min-height: 32px; align-items: center; flex-wrap: wrap; gap: 8px; padding: 2px 2px 4px; max-width: 100%; min-width: 0; border-bottom: 2px solid color-mix(in oklch, var(--accent-back) 65%, transparent);">
                             <item-node

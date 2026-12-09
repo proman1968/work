@@ -123,8 +123,14 @@ ODA({
                 @apply --no-flex;
                 @apply --muted;
                 margin-inline-start: auto;
-                margin-block: calc(-1 * var(--space-s));
+                padding: 4px;
+                border-radius: 4px;
                 cursor: pointer;
+            }
+            .tool:hover {
+                color: var(--accent-color);
+                fill: var(--accent-color);
+                background: var(--accent-soft);
             }
             :host([col-lines]) .hcell:not(.end) {
                 border-right: 1px solid var(--subtle-border);
@@ -228,7 +234,7 @@ ODA({
                 <oda-icon ~if="$for.item.node.allowExpand" class="marker" icon="icons:chevron-right" :rotate="$for.item.node.expanded ? 90 : 0" @click.stop="toggleColumn($for.item.node)"></oda-icon>
                 <span class="title">{{$for.item.node.label}}</span>
                 <span class="sort" ~if="sortMark($for.item.node)">{{sortMark($for.item.node)}}</span>
-                <oda-icon ~if="isLeaf($for.item)" class="tool" icon="icons:filter" :icon-size="16" :fill="filterFill($for.item.node)" title="Фильтр колонки" @click.stop="openFilter($for.item.node, $event)"></oda-icon>
+                <oda-icon ~if="isLeaf($for.item)" class="tool" icon="icons:filter" :icon-size="10" :fill="filterFill($for.item.node)" title="Фильтр колонки" @click.stop="openFilter($for.item.node, $event)"></oda-icon>
                 <div class="resizer" ~if="isLeaf($for.item)" title="Потяните для изменения ширины (двойной клик — авто)" @pointerdown.stop.prevent="startResize($for.item.node, $event)" @click.stop @dblclick.stop="autoFitColumn($for.item.node)"></div>
             </div>
         </div>

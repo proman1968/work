@@ -65,15 +65,18 @@ ODA({
                 --row-surface: color-mix(in oklch, var(--accent-color) 10%, var(--content-background));
             }
             :host([focused]) {
-                --row-surface: var(--selected-background);
-                --row-color: var(--selected-color);
+                --row-surface: var(--accent-soft);
+                --row-color: var(--content-color);
+            }
+            :host([focused]) .rgrid {
+                box-shadow: inset 3px 0 0 var(--accent-color);
             }
             :host([odd]:not([selected]):not([focused])) {
                 --row-surface: color-mix(in oklch, var(--content-color) 5%, var(--content-background));
             }
             :host([selected]) {
-                --row-surface: var(--selected-background);
-                --row-color: var(--selected-color);
+                --row-surface: color-mix(in oklch, var(--accent-color) 16%, var(--content-background));
+                --row-color: var(--content-color);
             }
         </style>
         <div class="group-row" ~if="row?.isGroup" ~style="{paddingLeft: (8 + (row?.level || 0) * 18) + 'px'}" @click.stop="toggleGroupRow()">

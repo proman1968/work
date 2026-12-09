@@ -27,6 +27,7 @@ export default {
                 color: var(--content-color);
             }
             .req-scroll {
+                @apply --vertical;
                 @apply --flex;
                 overflow: auto;
                 min-height: 0;
@@ -38,19 +39,20 @@ export default {
                 font-size: 12.5px;
                 background: rgba(16, 185, 129, 0.12);
                 color: #047857;
-                max-width: 952px;
             }
             .req-notice[error] {
                 background: rgba(239, 68, 68, 0.12);
                 color: #b91c1c;
             }
             oda-editor-form {
-                max-width: 980px;
+                @apply --flex;
+                width: 100%;
+                min-height: 0;
             }
         </style>
         <div ~if="noticeText" class="req-notice" :error="noticeError">{{noticeText}}</div>
-        <div class="req-scroll" ~if="schema && editing">
-            <oda-editor-form hide-title ::design-mode="designMode" :layout-key="layoutKey"
+        <div class="req-scroll vertical flex" ~if="schema && editing">
+            <oda-editor-form class="flex" hide-title ::design-mode="designMode" :layout-key="layoutKey"
                 :metadata="schema" :data="editing"
                 @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
         </div>

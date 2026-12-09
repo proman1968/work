@@ -190,7 +190,8 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
             padding-bottom: 8px;
         }
         oda-editor-form {
-            flex-shrink: 0;
+            flex: 1 0 auto;
+            min-height: 0;
         }
         .error {
             padding: 6px 16px;

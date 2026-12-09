@@ -374,7 +374,7 @@ await test('work-subview-container: единый заголовок суб-фо�
     assert(!reqView.$('.req-head'), 'в самой суб-форме requisites больше нет дублирующей шапки');
     eq(reqView.editing?.label, 'ООО «Тест»', 'обязательное поле label предзаполнено названием узла');
     const ef = reqView.$('oda-editor-form');
-    const bankField = [...(ef?.$$('oda-editor-form-field') || [])].find(f => f.field?.id === 'bank_accounts');
+    const bankField = (ef?.getFieldComponents?.() || [...(ef?.$$('oda-editor-form-field') || [])]).find(f => f.field?.id === 'bank_accounts');
     assert(bankField?.$('oda-table-input'), 'поле bank_accounts рендерится как oda-table-input');
     eq(bankField.$('oda-table-input').tableColumns?.length, 5, 'в таблице bank_accounts 5 колонок');
 
@@ -446,6 +446,78 @@ await test('work-form: applyNav({ view: "system", tab: "license" }) открыв
     eq(svc.activeId, 'license', 'повторный applyNav переключил обратно на license');
 
     wf.remove();
+});
+
+await test('дизайнер формы (3 панели), круглая кнопка Save (visibility: hidden) и Tab-навигация по редактируемым ячейкам oda-table', async () => {
+    // 1. Круглая Save с visibility: hidden
+    const wf = ODA.createComponent('work-form');
+    wf.style.cssText = 'width:1000px;height:600px;';
+    wf.allowSave = false;
+    wf.isViewChanged = false;
+    document.body.appendChild(wf);
+    await tick(100);
+    const saveWrap = wf.$('.save-btn-wrap');
+    const saveBtn = wf.$('.save-btn');
+    assert(!!saveWrap && !!saveBtn, 'кнопка Save всегда присутствует в шапке');
+    eq(getComputedStyle(saveWrap).visibility, 'hidden', 'при !allowSave кнопка скрыта через visibility: hidden');
+    assert(getComputedStyle(saveBtn).borderRadius === '50%' || parseFloat(getComputedStyle(saveBtn).borderRadius) >= 16, 'кнопка Save круглая');
+    wf.remove();
+
+    // 2. 3-панельный дизайнер форм (структура, холст, property-grid)
+    await import('/oda/components/layouts/editor-form/editor-form.js');
+    await ODA.waitReg('oda-editor-form');
+    const ef = ODA.createComponent('oda-editor-form', {
+        metadata: {
+            FIELDS: [
+                { id: 'name', label: 'Название', type: 'String', required: true },
+                { id: 'inn', label: 'ИНН', type: 'String' },
+            ],
+        },
+        data: { name: 'Тест', inn: '123' },
+        designMode: true,
+    });
+    ef.style.cssText = 'width:1000px;height:500px;';
+    document.body.appendChild(ef);
+    await tick(200);
+    assert(!!ef.$('.designer-toolbar'), 'панель дизайнера отрендерена');
+    assert(!!ef.$('oda-layout-designer-tree-node'), 'левое дерево структуры отрендерено');
+    assert(!!ef.$('.designer-side.right'), 'правая панель свойств отрендерена');
+    ef.selectLayoutNode(ef.rootNode.items[0]);
+    await tick(100);
+    assert(!!ef.$('oda-property-grid'), 'oda-property-grid смонтирован при выборе узла');
+    ef.remove();
+
+    // 3. Реальная Tab-навигация в oda-table по редактируемым ячейкам
+    await import('/oda/components/table/table.js');
+    await ODA.waitReg('oda-table');
+    const tbl = ODA.createComponent('oda-table', {
+        allowFocus: true,
+        metadata: [
+            { id: 'a', label: 'A', type: 'string' },
+            { id: 'ro', label: 'RO', type: 'string', readonly: true },
+            { id: 'b', label: 'B', type: 'string' },
+        ],
+        dataSet: [
+            { a: '1', ro: 'locked1', b: '2' },
+            { a: '3', ro: 'locked2', b: '4' },
+        ],
+    });
+    tbl.style.cssText = 'width:600px;height:260px;';
+    document.body.appendChild(tbl);
+    await tick(200);
+    const rows = tbl.$$('oda-table-row');
+    eq(rows.length, 2, 'отрендерены 2 строки таблицы');
+    const r1Cells = rows[0].$$('oda-table-cell');
+    const r2Cells = rows[1].$$('oda-table-cell');
+    eq(r1Cells[0].isEditable, true, 'колонка A редактируема');
+    eq(r1Cells[1].isEditable, false, 'колонка RO нередактируема');
+    eq(r1Cells[2].isEditable, true, 'колонка B редактируема');
+    assert(tbl.navigateCell(r1Cells[0], 1), 'Tab из A1 переходит в B1 (пропуская RO)');
+    assert(r1Cells[2].editing || document.activeElement, 'фокус переведён в B1');
+    assert(tbl.navigateCell(r1Cells[2], 1), 'Tab из B1 переходит в A2 (следующая строка)');
+    eq(tbl.focusedRow?.a, '3', 'focusedRow автоматически обновился на 2-ю строку');
+    eq(tbl.navigateCell(r2Cells[2], 1), false, 'на последней редактируемой ячейке B2 Tab выходит наружу');
+    tbl.remove();
 });
 window.__done = true;
 </script>

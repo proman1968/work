@@ -47,13 +47,15 @@ ODA({
     template: /*html*/`
         <style>
             :host {
+                flex: 1 1 auto;
+                min-height: 180px;
                 border: 1px solid var(--border-color);
                 border-radius: 0;
             }
             .body {
                 @apply --vertical;
+                @apply --flex;
                 min-height: 150px;
-                max-height: 320px;
             }
             .table-footer {
                 @apply --horizontal;

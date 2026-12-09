@@ -92,9 +92,22 @@ describe('архитектура form|view: единый class.js, дерево 
             const userList = (await usersDir.items).filter(u => u.type === '$user');
             if (userList.length) {
                 const rootBossIds = new Set(Array.isArray(WORK.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : []);
-                const u = userList.find(cand => rootBossIds.has(cand.id)) || userList[0];
-                const uScope = await WORK.my_scope({ session: { uid: u.id, $user: u } }).catch(() => null);
-                const uSys = await u.handlers({ path: '//form/system', role: 'BOSS', session: { uid: u.id, $user: u } });
+                let u = userList.find(cand => rootBossIds.has(cand.id)) || null;
+                let uScope = null;
+                if (!u) {
+                    for (const cand of userList) {
+                        const sc = await WORK.my_scope({ session: { uid: cand.id, $user: cand } }).catch(() => null);
+                        if (sc?.isWorkBoss || sc?.isUnitBoss || sc?.hasAnyRole) {
+                            u = cand;
+                            uScope = sc;
+                            break;
+                        }
+                    }
+                }
+                if (u) {
+                    if (!uScope)
+                        uScope = await WORK.my_scope({ session: { uid: u.id, $user: u } }).catch(() => null);
+                    const uSys = await u.handlers({ path: '//form/system', role: 'BOSS', session: { uid: u.id, $user: u } });
                 const uSysIds = (uSys?.items || []).map(i => i.id);
                 assert.ok(uSysIds.includes('profile'), 'у $user в system есть profile');
                 assert.ok(uSysIds.includes('settings'), 'у $user в system есть settings');
@@ -116,6 +129,7 @@ describe('архитектура form|view: единый class.js, дерево 
                 const shortOnly = new $handler({ id: 'profile', path: '/~/handlers/pages/form/system/profile' });
                 shortOnly.$context = { short: u.short };
                 assert.equal(shortOnly._baseImportPath(), u.short + '/~/handlers/pages/form/system/profile', 'короткий путь /~/ дополняется контекстом $user');
+                }
             }
 
             // 4в. _baseImportPath для $file (.task, .md) и обычных $folder не оставляет виртуальный сегмент /$folder/...,

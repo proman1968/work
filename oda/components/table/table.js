@@ -399,6 +399,38 @@ ODA({
             return;
         this.focusedRow = data;
     },
+    /** Переход фокуса по редактируемым ячейкам таблицы (step: +1 Tab, -1 Shift+Tab). */
+    navigateCell(fromCell, step = 1) {
+        const rowEls = [...(this.$$?.('oda-table-row') || (this.__shadowRoot__ || this.shadowRoot)?.querySelectorAll?.('oda-table-row') || [])];
+        const editable = [];
+        for (const rEl of rowEls) {
+            if (rEl.row?.isGroup)
+                continue;
+            const cellEls = [...(rEl.$$?.('oda-table-cell, oda-table-cell-tree') || (rEl.__shadowRoot__ || rEl.shadowRoot)?.querySelectorAll?.('oda-table-cell, oda-table-cell-tree') || [])];
+            for (const cEl of cellEls) {
+                if (cEl.isEditable)
+                    editable.push(cEl);
+            }
+        }
+        if (!editable.length)
+            return false;
+        const idx = editable.indexOf(fromCell);
+        if (idx === -1)
+            return false;
+        const nextIdx = idx + step;
+        if (nextIdx < 0 || nextIdx >= editable.length)
+            return false;
+        const target = editable[nextIdx];
+        if (this.allowFocus && target?.row && !target.row.isGroup) {
+            for (const node of this.items ?? []) {
+                if (node.focused)
+                    node.focused = false;
+            }
+            target.row.focused = true;
+            this.focusedRow = raw(target.row.data);
+        }
+        return Boolean(target?.focusControl?.(true));
+    },
     _selectionAnchor: null,
     /** синхронизировать массив selectedRows по отмеченным (checked === 'checked') строкам */
     _syncSelectedRows() {

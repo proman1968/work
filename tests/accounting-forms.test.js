@@ -1406,7 +1406,7 @@ describe('архитектура представлений формы (VIEW п�
         assert.equal(objectsMeta.allowSave, false, 'у табличного представления Объекты (form/objects) allowSave: false');
         assert.equal(objectMeta.allowSave, true, 'у представления Объект (form/object) allowSave: true');
         assert.ok(!formSrc.includes('onObjectSave()'), 'дублирующая кнопка Save внизу формы объекта убрана (живёт сверху в шапке)');
-        assert.ok(formSrc.includes('~if="allowSave"'), 'кнопка Save в шапке контролирует allowSave активного представления');
+        assert.ok(formSrc.includes('data-save-hidden') && formSrc.includes('!allowSave || !isViewChanged'), 'кнопка Save в шапке всегда держит место (visibility: hidden) и контролирует allowSave активного представления');
         assert.ok(formSrc.includes('cur === vc') && formSrc.includes('cur = cur.activeControl'), 'syncFromView игнорирует фоновые вызовы от неактивных вкладок (проверка по цепочке activeControl)');
         assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="headerPoint"></item-node-explorer>'), 'шапка формы привязана к headerPoint (view_control.headerItem или rootItem) без ветвления по конкретным типам/расширениям');
         assert.ok(!formSrc.includes('isTaskForm'), 'в универсальном work-form нет ветвлений по конкретным формам/расширениям');
@@ -1702,13 +1702,15 @@ describe('архитектура представлений формы (VIEW п�
         assert.deepEqual(createdRows[0], { item: 'i1', unit: 'канистра', price: 3200 });
         assert.deepEqual(createdRows[1], { item: 'i2', unit: 'бочка', price: 45000 });
 
-        // 4. Автоподстройка полей при сжатии (horizontal с flex-wrap, min-width по типам, единый отступ слева --form-label-width, выключенный draggable вне designMode и изоляция структурных групп по layer)
-        assert.ok(editorFormSrc.includes('export function fieldSizingStyle('), 'fieldSizingStyle задаёт минимальные ограничения по каждому типу поля');
-        assert.ok(editorFormSrc.includes('class="fields-grid" horizontal'), 'корневой контейнер полей использует horizontal с flex-wrap');
-        assert.ok(editorFormSrc.includes('class="children-box" horizontal'), 'структурные поля используют собственный групповой контейнер horizontal');
-        assert.ok(editorFormSrc.includes('this.dragSourceLayer !== layer'), 'перемещение полей разрешено только внутри своей структурной группы (layer)');
+        // 4. Иерархическая раскладка и защита от наезда полей (LayoutTreeModel, block-row horizontal, единый отступ слева --form-label-width, выключенный draggable вне designMode и изоляция по layerId)
+        const layoutDesignerSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../oda/components/layouts/layout-designer/layout-designer.js'), 'utf-8');
+        assert.ok(editorFormSrc.includes('export function fieldSizingStyle('), 'fieldSizingStyle сохранён для совместимости');
+        assert.ok(editorFormSrc.includes('LayoutTreeModel'), 'oda-editor-form использует иерархическую модель LayoutTreeModel');
+        assert.ok(editorFormSrc.includes("'block-row': !isVerticalBlock") && editorFormSrc.includes('horizontal: !isVerticalBlock'), 'горизонтальные блоки используют horizontal с flex-wrap');
+        assert.ok(editorFormSrc.includes('class="children-box"'), 'структурные поля используют собственный групповой контейнер');
+        assert.ok(layoutDesignerSrc.includes('n.layerId === target?.layerId'), 'перемещение полей разрешено только внутри своего слоя (layerId)');
         assert.ok(editorFormSrc.includes('--form-label-width'), 'поля у левого края выравниваются по единой ширине колонки подписей без лесенки');
-        assert.ok(editorFormSrc.includes(':draggable="Boolean(designMode)"'), 'draggable передаётся булевым значением и выключен вне режима дизайна');
+        assert.ok(editorFormSrc.includes("return this.designMode ? 'true' : 'false'"), 'draggable выключен вне режима дизайна');
 
         // 5. Проведённая операция на форме объекта — только для чтения (isReadonly: true), а отмена проводки возвращает редактирование
         numHost.editing = { id: 'op_reg', status: 'registered', version: 2, time: '2026-01-10', doc_number: '1' };
