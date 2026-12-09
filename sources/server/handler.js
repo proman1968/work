@@ -23,23 +23,13 @@ export class $handler extends $class {
     async _roleAllowed(params = {}) {
         await this.init;
         const allowed = this.DATA?.roles;
-        const allowExternal = this.DATA?.allowExternal !== false;
         const ctx = (params.$context instanceof FS.$folder) ? params.$context : await this.$context;
 
-        if (!allowExternal && ctx && ('declared_roles' in ctx || typeof ctx._declaredRolesSync === 'function')) {
-            await ctx.init?.catch?.(() => {});
-            const declared = typeof ctx._declaredRolesSync === 'function'
-                ? ctx._declaredRolesSync()
-                : await Promise.resolve(ctx.declared_roles).catch(() => ({}));
-            if (params.role) {
-                if (declared[params.role]?.external)
-                    return false;
-            }
-            else if (!DEV_MODE && params.session && typeof ctx.roles === 'function') {
-                const myRoles = await ctx.roles(params).catch(() => []);
-                const uid = $class.resolveUid(params);
-                const selfOwned = Boolean(ctx.id && ctx.id === uid);
-                if (!selfOwned && !myRoles.some(r => r === 'BOSS' || !declared[r]?.external))
+        // Для транзитных узлов (вышестоящих $project / $role без назначения) открытие форм запрещено
+        if (!DEV_MODE && params.session && ctx && typeof ctx.isTransitOnly === 'function') {
+            const p = String(this.path || '');
+            if (p.includes('/handlers/pages/form')) {
+                if (await ctx.isTransitOnly(params).catch(() => false))
                     return false;
             }
         }

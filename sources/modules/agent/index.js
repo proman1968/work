@@ -890,9 +890,9 @@ async function placeBlock(place, session, location, contextPath) {
         const label = place.DATA?.label || place.label || place.id || place.path || 'WORK';
         const cone = contextConeOf(contextPath || place.path);
         const pt = place.type;
-        if (place.DATA?.isDepartment || pt === '$structure') {
+        if (place.DATA?.isRole || pt === '$structure') {
             const orgName = cone?.[1] || '';
-            lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник подразделения «${label}»${orgName ? ` (организация «${orgName}»)` : ''}, путь ${place.path}. Отвечай и действуй от первого лица этого подразделения.`);
+            lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник роли «${label}»${orgName ? ` (проект «${orgName}»)` : ''}, путь ${place.path}. Отвечай и действуй от первого лица этой роли.`);
         }
         else if (pt === '$project') {
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник проекта/организации «${label}» (${place.path}). Отвечай и действуй от первого лица этого проекта.`);

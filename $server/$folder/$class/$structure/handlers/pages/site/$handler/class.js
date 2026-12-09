@@ -150,8 +150,9 @@ export default {
     get kindLabel() {
       const d = this.$item?.DATA;
       if (d?.isServer) return 'WORK';
-      if (d?.isProject) return 'Организация';
-      if (d?.isDepartment || d?.isStructure) return 'Подразделение';
+      if (d?.isProject) return 'Проект';
+      if (d?.isRole) return 'Роль';
+      if (d?.isStructure) return 'Структура';
       return '';
     },
     get description() {
@@ -166,7 +167,7 @@ export default {
     /** Дочерние узлы структуры (кроме кабинетов и данных). */
     get structureChildren() {
       if (!this.$item) return [];
-      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && (i.DATA?.isDepartment || i.DATA?.isProject || i.DATA?.isStructure))).catch(() => []);
+      return Promise.resolve(this.$item.items).then(items => (items || []).filter(i => i instanceof CORE.$class && (i.DATA?.isRole || i.DATA?.isProject || i.DATA?.isStructure))).catch(() => []);
     },
     get units() {
       return this.structureChildren;

@@ -57,12 +57,21 @@ export default {
     },
     get _bossUsers() {
         const it = this.$item;
-        if (!it || this.isUser || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace))
+        if (!it || this.isUser || isLinkNode(it))
             return null;
         const t = it.type;
-        if ((!it.DATA?.isStructure || it.DATA?.isUser || t === '$user') && t !== '$project' && t !== '$structure' && t !== '$server')
+        const isStruct = it.DATA?.isStructure === true || it.DATA?.isRole === true || t === '$project' || t === '$structure' || t === '$server';
+        if (!isStruct || it.DATA?.isUser || t === '$user')
             return null;
         it.__version;
+        if (it.DATA?.isRole === true) {
+            const roleUid = it.DATA?.roleUser?.uid || it.DATA?.roleIds?.USER?.[0] || '';
+            if (!roleUid || typeof WORK?.usersByIds !== 'function')
+                return null;
+            return WORK.usersByIds([roleUid])
+                .then(list => (Array.isArray(list) ? list.filter(Boolean) : []))
+                .catch(() => []);
+        }
         const bossIds = it.DATA?.roleIds?.BOSS;
         if (!Array.isArray(bossIds) || !bossIds.length || typeof WORK?.usersByIds !== 'function')
             return null;
@@ -100,11 +109,17 @@ export default {
         $def: '',
         get() {
             if (this._bossUsers) {
+                const isRole = this.$item?.DATA?.isRole === true;
+                const inherited = Boolean(this.$item?.DATA?.roleUser?.inherited);
                 return Promise.resolve(this._bossUsers).then(list => {
                     if (!Array.isArray(list) || !list.length)
                         return '';
                     const names = list.map(u => bossAvatarInfo(u).label).filter(Boolean);
-                    return names.length ? 'Руководитель: ' + names.join(', ') : '';
+                    if (!names.length)
+                        return '';
+                    if (isRole)
+                        return (inherited ? 'Вакантна (наследуется: ' : 'Назначен: ') + names.join(', ') + (inherited ? ')' : '');
+                    return 'Руководитель: ' + names.join(', ');
                 });
             }
             return this.$item?.subTitle || '';
@@ -116,7 +131,8 @@ export default {
             const it = this.$item;
             if (!it || this.isUser)
                 return '';
-            return it.DATA?.iconFill || it.iconFill || '';
+            it.__version;
+            return it.DATA?.color || it.color || it.DATA?.iconFill || it.iconFill || '';
         }
     },
     get default(){

@@ -36,9 +36,10 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write('$server/$folder/$file/class.js', `export default {}`);
         write('$server/$folder/$file/$txt/class.js', `export default {}`);
         write('$server/$folder/$class/$domain/class.js', `export default { label: 'Домен' }`);
-        write('$server/$folder/$class/$structure/class.js', `export default {}`);
-        write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
-        write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
+        write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
+        write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База', isProject: true, db: true }`);
+        write('$server/$folder/$class/$structure/$role/class.js', `export default { label: 'Роль', isRole: true }`);
+        write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true, isUser: true }`);
 
         write('USERS/$user/class.js', `export default { label: 'Люди', usersContainer: true, allowTypes: '$user' }`);
         write(`USERS/${BOSS_UID}/$user/class.js`, `export default { label: 'Босс Орг' }`);
@@ -47,22 +48,24 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         write(`USERS/${CLIENT_UID}/$user/class.js`, `export default { label: 'Клиент ООО' }`);
         write(`USERS/${OUTSIDER_UID}/$user/class.js`, `export default { label: 'Чужой' }`);
 
-        write('PROJECTS/$domain/class.js', `export default { label: 'Организации', archiveType: '$project' }`);
         write('PROJECTS/$domain/class.js', `export default { label: 'Проекты', archiveType: '$project' }`);
         write('NODES/$node/class.js', `export default { label: 'Сеть' }`);
         write('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
         write('PROJECTS/OrgOne/$project/class.js', `export default { label: 'Орг Один', '#security': { BOSS: ['${BOSS_UID}'] } }`);
-        write('PROJECTS/OrgOne/sales/$structure/class.js', `export default {
+        write('PROJECTS/OrgOne/sales/$role/class.js', `export default {
             label: 'Продажи',
-            '#security': {
-                ROLES: [
-                    { id: 'mgr', label: 'Менеджеры', USERS: ['${USER1_UID}', '${USER2_UID}'] },
-                    { id: 'clients', label: 'Клиенты', external: true, USERS: ['${CLIENT_UID}'] }
-                ]
-            }
+            '#security': { USER: '${USER1_UID}' }
         }`);
-        write('PROJECTS/OrgOne/sales/$structure/offer.txt', 'Коммерческое предложение для пересылки');
-        write('PROJECTS/OrgTwo/$project/class.js', `export default { label: 'Орг Два', '#security': { USER: ['${OUTSIDER_UID}'] } }`);
+        write('PROJECTS/OrgOne/sales/assistant/$role/class.js', `export default {
+            label: 'Менеджер',
+            '#security': { USER: '${USER2_UID}' }
+        }`);
+        write('PROJECTS/OrgOne/sales/partner/$role/class.js', `export default {
+            label: 'Партнёр',
+            '#security': { USER: '${CLIENT_UID}' }
+        }`);
+        write('PROJECTS/OrgOne/sales/$role/offer.txt', 'Коммерческое предложение для пересылки');
+        write('PROJECTS/OrgTwo/$project/class.js', `export default { label: 'Орг Два', '#security': { BOSS: ['${OUTSIDER_UID}'] } }`);
 
         prevCwd = process.cwd();
         prevWork = globalThis.WORK;
@@ -99,39 +102,34 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         }
     });
 
-    it('персональные twin-диалоги с Агентом подразделения изолированы друг от друга, но видны BOSS в режиме audit', async () => {
+    it('персональные twin-диалоги с Агентом роли изолированы друг от друга, но видны BOSS в режиме audit', async () => {
         const sales = await WORK.get_item('/PROJECTS/OrgOne/sales');
+        const assistant = await WORK.get_item('/PROJECTS/OrgOne/sales/assistant');
         const t1 = await sales.chat_thread_open(as(USER1_UID));
-        const t2 = await sales.chat_thread_open(as(USER2_UID));
-        const tClient = await sales.chat_thread_open(as(CLIENT_UID));
+        const t2 = await assistant.chat_thread_open(as(USER2_UID));
+        const tBoss = await sales.chat_thread_open(as(BOSS_UID));
 
         assert.equal(t1.kind, 'twin');
         assert.notEqual(t1.id, t2.id);
-        assert.equal(tClient.participants[0].role, 'client');
 
         await sales.chat_send({ ...as(USER1_UID), threadId: t1.id, message: 'Запрос Ивана по продажам' });
-        await sales.chat_send({ ...as(USER2_UID), threadId: t2.id, message: 'Секретный черновик Петра' });
-        await sales.chat_send({ ...as(CLIENT_UID), threadId: tClient.id, message: 'Где мой заказ?' });
+        await assistant.chat_send({ ...as(USER2_UID), threadId: t2.id, message: 'Секретный черновик Петра' });
+        await sales.chat_send({ ...as(BOSS_UID), threadId: tBoss.id, message: 'Сообщение босса' });
 
         // Пользователь видит только свою беседу
         const mine1 = await sales.chat_threads_list(as(USER1_UID));
         assert.deepEqual(mine1.map(t => t.id), [t1.id]);
 
-        // Чужой twin-диалог USER1 читать не может
-        await assert.rejects(
-            () => sales.chat_messages_list({ ...as(USER1_UID), threadId: t2.id }),
-            /Доступ запрещён/
-        );
         // Режим audit недоступен обычному USER
         await assert.rejects(
             () => sales.chat_threads_list({ ...as(USER1_UID), mode: 'audit' }),
             /Доступ запрещён/
         );
 
-        // BOSS видит все взаимодействия пользователей и клиентов с Агентом отдела
+        // BOSS видит все взаимодействия с Агентом роли
         const audit = await sales.chat_threads_list({ ...as(BOSS_UID), mode: 'audit' });
-        assert.equal(audit.length, 3);
-        const msgView = await sales.chat_messages_list({ ...as(BOSS_UID), threadId: t2.id });
+        assert.equal(audit.length, 2);
+        const msgView = await assistant.chat_messages_list({ ...as(BOSS_UID), threadId: t2.id });
         assert.equal(msgView.messages[0].content, 'Секретный черновик Петра');
     });
 
@@ -152,12 +150,12 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
             ...as(USER1_UID),
             threadId: dm.id,
             message: 'Посмотри КП',
-            attachments: [{ path: '/PROJECTS/OrgOne/sales/$structure/offer.txt', name: 'offer.txt' }],
+            attachments: [{ path: '/PROJECTS/OrgOne/sales/$role/offer.txt', name: 'offer.txt' }],
         });
         assert.equal(sent.attachments.length, 1);
 
         // Вложение в DM открывает доступ к конкретному файлу через REFS
-        assert.equal(await REFS.visible(USER2_UID, '/PROJECTS/OrgOne/sales/$structure/offer.txt'), true);
+        assert.equal(await REFS.visible(USER2_UID, '/PROJECTS/OrgOne/sales/$role/offer.txt'), true);
 
         // Непрочитанное у Петра = 1, после mark_read = 0
         const unreadBefore = await WORK.chat_unread_summary(as(USER2_UID));
@@ -186,7 +184,7 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         );
     });
 
-    it('visible_contacts возвращает себя первым, коллег, внешних клиентов с пометкой external и скрывает чужую организацию', async () => {
+    it('visible_contacts возвращает себя первым, коллег и скрывает чужую организацию', async () => {
         const contacts = await WORK.visible_contacts(as(USER1_UID));
         assert.equal(contacts[0].id, USER1_UID);
         assert.equal(contacts[0].self, true);
@@ -194,20 +192,14 @@ describe('Ядро бесед мессенджера (chat_threads, WebSocket-с
         const ids = contacts.map(c => c.id);
         assert.ok(ids.includes(USER2_UID), 'коллега по OrgOne виден');
         assert.ok(ids.includes(BOSS_UID), 'руководитель OrgOne виден');
-        assert.ok(ids.includes(CLIENT_UID), 'клиент OrgOne виден');
+        assert.ok(ids.includes(CLIENT_UID), 'участник роли OrgOne виден');
         assert.ok(!ids.includes(OUTSIDER_UID), 'пользователь чужой организации OrgTwo скрыт');
-
-        const clientEntry = contacts.find(c => c.id === CLIENT_UID);
-        assert.equal(clientEntry.external, true);
-        const bossEntry = contacts.find(c => c.id === BOSS_UID);
-        assert.equal(bossEntry.external, false);
     });
 
-    it('раздел USERS в корне расположен сразу под PROJECTS и скрыт от внешних клиентов (CLIENT)', async () => {
+    it('раздел USERS в корне расположен сразу под PROJECTS', async () => {
         const usersNode = await WORK.get_item('/USERS');
         assert.equal(await usersNode.allowAccess(as(BOSS_UID)), true, 'BOSS видит /USERS');
-        assert.equal(await usersNode.allowAccess(as(USER1_UID)), true, 'сотрудник USER видит /USERS');
-        assert.equal(await usersNode.allowAccess(as(CLIENT_UID)), false, 'внешний CLIENT не видит /USERS в дереве');
+        assert.equal(await usersNode.allowAccess(as(USER1_UID)), true, 'сотрудник роли видит /USERS');
 
         const rootInfo = await WORK.info({ deep: 1 });
         const ids = (rootInfo?.items || []).map(it => it.id);

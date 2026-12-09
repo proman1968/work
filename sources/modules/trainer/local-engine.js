@@ -13,7 +13,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { dataStore } from '../../data/api.js';
 import { classesOfType } from '../../data/classes.js';
-import { departmentMetaNameSync } from '../../server/class/scaffold.js';
+import { roleMetaNameSync } from '../../server/class/scaffold.js';
 import { classSchema } from '../../data/schema.js';
 import { trialBalance } from '../../data/reports.js';
 import { ensureHalogenBackendRunning, recordHalogenSessionHandle, stopHalogenBackend } from './halogen.js';
@@ -584,8 +584,8 @@ async function buildCompactGrounding(question, basePath = '/PROJECTS/Масло�
         }
 
         if (/организац|подразделен|модул|структур|доступн|систем|отдел/i.test(q)) {
-            const deptType = departmentMetaNameSync();
-            const structs = (deptType ? classesOfType(db, deptType) : []).map(s => `${s.label} (${s.path})`).join(', ');
+            const roleType = roleMetaNameSync();
+            const structs = (roleType ? classesOfType(db, roleType) : []).map(s => `${s.label} (${s.path})`).join(', ');
             facts.push(
                 `Данные системы WORK: в домене /PROJECTS находится организация ООО «Маслоторг» (/PROJECTS/Маслоторг, тип $project). ` +
                 `Её подразделения: ${structs}. ` +

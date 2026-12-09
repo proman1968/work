@@ -132,6 +132,28 @@ export default {
             label.ai-inactive{
                 opacity: 0.48;
             }
+            label.transit-only{
+                opacity: 0.72;
+                cursor: default;
+            }
+            .role-user-chip{
+                @apply --no-flex;
+                font-size: 11px;
+                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                background: light-dark(rgba(100, 116, 139, 0.08), rgba(148, 163, 184, 0.14));
+                border-radius: 999px;
+                padding: 1px 7px;
+                margin-left: 4px;
+                white-space: nowrap;
+                max-width: 120px;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                align-self: center;
+            }
+            .role-user-chip.vacant{
+                font-style: italic;
+                opacity: 0.72;
+            }
             .status-dot{
                 @apply --no-flex;
                 width: 7px;
@@ -262,7 +284,8 @@ export default {
         <div horizontal flex style="align-items: center; min-width: 0; width: 100%;">
             <div vertical flex style="min-width: 0;">
                 <div horizontal flex style="min-width: 0;">
-                    <label flex style="min-width: 0;" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
+                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
+                    <span class="role-user-chip" ~if="roleUserBadge" ~class="{ vacant: roleUserBadge.vacant }" :title="roleUserBadge.title">{{roleUserBadge.text}}</span>
                     <span class="status-dot" ~if="hasStatusDot" ~class="statusDotColor" :title="statusDotReason"></span>
                     <span class="virt-badge" ~if="isVirtual" title="Виртуальный справочник">вирт.</span>
                     <span class="history-time" ~if="historyTime" ~show="!hideLabel">{{historyTime}}</span>
@@ -274,17 +297,48 @@ export default {
                 @tap.stop="onWorkVersionTap($event)">{{workVersionText}}</span>
             <span class="unread-badge" ~if="unreadCount > 0">{{unreadCount > 99 ? '99+' : unreadCount}}</span>
             <span class="obj-count" ~if="objectCount">{{objectCount}}</span>
-            <span class="size" ~if="showSize && !($item instanceof CORE.$class) && !isPlace" ~show="$item?.size">{{$item?.size}}</span>
+            <span class="size" ~if="showSize && !($item instanceof CORE.$class)" ~show="$item?.size">{{$item?.size}}</span>
             <slot></slot>
         </div>
     `,
     showSize: false,
     get objectCount() {
         const it = this.$item;
-        if (!it || ('isPlace' in Object(it) && it.isPlace))
+        if (!it)
             return '';
         const c = isLinkNode(it) ? it.objectCount : (it.DATA?.objects ? it.DATA?.objectCount : undefined);
         return (typeof c === 'number' && c > 0) ? c.toLocaleString('ru-RU') : '';
+    },
+    get nodeColor() {
+        const it = this.$item;
+        if (!it || this.isUser)
+            return '';
+        it.__version;
+        return String(it.DATA?.color || it.color || '').trim();
+    },
+    get labelColorStyle() {
+        const c = this.nodeColor;
+        return c ? `color: ${c};` : '';
+    },
+    get isTransitOnly() {
+        return this.$item?.DATA?.transitOnly === true;
+    },
+    get roleUserBadge() {
+        const it = this.$item;
+        if (!it || this.isLink || it.DATA?.isRole !== true)
+            return null;
+        it.__version;
+        const ru = it.DATA?.roleUser;
+        if (!ru)
+            return null;
+        if (ru.inherited) {
+            return {
+                text: 'вакантна',
+                vacant: true,
+                title: ru.uid ? `Роль вакантна (наследуется выше: ${ru.fromPath || '/'})` : 'Роль вакантна',
+            };
+        }
+        return null;
     },
     get isVirtual() {
         return this.$item?.type === '$virtual';
@@ -352,9 +406,10 @@ export default {
         const it = this.$item;
         if (!it || this.isLink)
             return false;
-        const t = it.type;
-        const isNetServer = t === '$node' && it.id !== 'NODES';
-        return (it.DATA?.isStructure && !it.DATA?.isUser && t !== '$user') || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
+        const sz = it.DATA?.iconSize;
+        if (sz)
+            return sz === 'large';
+        return Boolean(it.DATA?.isStructure && !it.DATA?.isUser && !it.DATA?.isRole);
     },
     // пользователи в строке дерева не показываются (шум и запросы на каждую строку); свойство оставлено для совместимости биндов
     showUsers: false,
@@ -411,14 +466,17 @@ export default {
         }
     },
     get iconSize(){
-        if(this.isLink || ('isPlace' in Object(this.$item) && this.$item.isPlace))
+        if (this.isLink)
             return 24;
-        const t = this.$item?.type;
-        const isNetServer = t === '$node' && this.$item?.id !== 'NODES';
-        if(this.isUser || this.$item?.DATA?.isStructure || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer)
+        const sz = this.$item?.DATA?.iconSize;
+        if (sz === 'large')
             return 48;
-        if(t === '$module' || t === '$provider' || t === '$mcp')
+        if (sz === 'medium')
             return 32;
+        if (sz === 'small')
+            return 24;
+        if (this.isUser || this.isStructureLike)
+            return 48;
         return 24;
     },
     showStatus: false,

@@ -13,7 +13,7 @@ import { $item } from '../core.js';
 import { FS } from './index.js';
 import * as REFS from './access/refs.js';
 import { isOwnLogRow } from './access/policy.js';
-import { dataDb } from '../data/db.js';
+import { dataDb, findNearestDbRootSync } from '../data/db.js';
 
 /** Сегодня по местному времени сервера (YYYY-MM-DD). */
 export const today = () => new Date().toLocalDay();
@@ -55,19 +55,14 @@ export async function dbForStorage(storage) {
     const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
     let basePath = '';
     for (let cur = storage; cur; cur = cur.$parent || cur.parent) {
-        if (cur?.type === '$project' && cur.path) {
+        if ((cur?.DATA?.db === true || cur?.DATA?.isProject === true || cur?.type === '$project') && cur.path) {
             basePath = cur.path;
             break;
         }
     }
     if (!basePath) {
         const fp = feedPathOf(storage);
-        const m = fp.match(/^\/PROJECTS\/([^/]+)/);
-        if (m) {
-            const candidate = path.resolve(rootDir, 'PROJECTS', m[1], '$project');
-            if (fs.existsSync(candidate))
-                basePath = `/PROJECTS/${m[1]}`;
-        }
+        basePath = findNearestDbRootSync(fp, rootDir);
     }
     return dataDb(basePath, rootDir);
 }

@@ -419,7 +419,7 @@ export const classSearchMethods = {
             if ((clsItem.type === '$catalog' || clsItem.type === '$operation') && typeof clsItem.db_query === 'function') {
                 try {
                     const qParams = { ...params, search: rawQ, limit: 25 };
-                    if ((this.type === '$structure' || this.DATA?.isDepartment) && clsItem.type === '$operation')
+                    if ((this.type === '$structure' || this.DATA?.isRole) && clsItem.type === '$operation')
                         qParams.unit = this.path;
                     const res = await clsItem.db_query(qParams);
                     for (const it of res?.items || []) {
@@ -482,26 +482,10 @@ export const classSearchMethods = {
             if (cur.type === '$project' || cur.type === '$structure' || cur.DATA?.isStructure) {
                 const sec = cur.DATA?.['#security'];
                 if (sec) {
-                    const { common, places } = WORKPLACES.normalizeSecurity(sec);
-                    for (const l of common || []) {
-                        if (l?.id)
+                    const { links } = WORKPLACES.normalizeSecurity(sec);
+                    for (const l of links || []) {
+                        if (l?.id && l.access !== 'none')
                             linkedClassPaths.add(l.id);
-                    }
-                    for (const { node: pl, trail } of WORKPLACES.walkPlaces(places)) {
-                        const plLabel = String(pl.label || pl.id || '');
-                        if (plLabel.toLowerCase().includes(q) || String(pl.id || '').toLowerCase().includes(q)) {
-                            nodes.push({
-                                path: curPath,
-                                place: WORKPLACES.trailKey(trail),
-                                label: `${plLabel} (${cur.DATA?.label || cur.id})`,
-                                icon: pl.icon || 'fontawesome:s-user-tie',
-                                type: '$place',
-                            });
-                        }
-                        for (const l of pl.LINKS || []) {
-                            if (l?.id)
-                                linkedClassPaths.add(l.id);
-                        }
                     }
                 }
             }

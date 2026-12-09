@@ -1,5 +1,6 @@
 export default {
     icon: "carbon:network-enterprise",
+    iconSize: "large",
     METADATA: {
         STATIC: [{
             id: "host_id",

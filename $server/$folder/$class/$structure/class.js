@@ -2,8 +2,10 @@ export default {
     abstract: true,
     isStructure: true,
     allowConsultant: false,
-    mainTreeChildren: ['$department'],
-    allowTypes: '$department',
+    iconSize: 'large',
+    treeOrder: 20,
+    mainTreeChildren: ['$role'],
+    allowTypes: '$role',
     ACCESS: {
         sql_databases: 'admin',
         sql_schema: 'admin',

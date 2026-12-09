@@ -916,6 +916,8 @@ export default {
         window.execute = async ($item, nav) => {
             if (!$item)
                 return;
+            if ($item.DATA?.transitOnly === true)
+                return;
             if ($item.type === '$handler') {
                 const rawHPath = String($item.path || $item.short || '');
                 const mForm = rawHPath.match(/^(.*?)\/(?:~|\$[^/]+(?:\/\$[^/]+)*)\/handlers\/pages\/form(?:\/(.+?))?(?:\/\$handler)?$/);

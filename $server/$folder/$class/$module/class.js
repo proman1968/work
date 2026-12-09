@@ -12,6 +12,8 @@ export default {
     label: 'Модуль',
     icon: 'odant:module',
     iconFill: '#e600ff',
+    iconSize: 'medium',
+    treeOrder: 15,
     form: 'system',
     allowCheck: true,
     mainTreeChildren: [],

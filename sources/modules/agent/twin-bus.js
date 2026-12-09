@@ -102,6 +102,14 @@ export async function askAgent({
     await targetItem.init;
     await targetItem.init?.catch?.(() => {});
 
+    // Вертикальные границы между $role: прямые переходы «вбок» к соседним ролям запрещены
+    await fromItem?.init?.catch?.(() => {});
+    if (fromItem?.DATA?.isRole === true && targetItem?.DATA?.isRole === true && from !== target) {
+        const isVertical = target.startsWith(from + '/') || from.startsWith(target + '/');
+        if (!isVertical)
+            throw new Error(`ask_agent: прямой переход «вбок» к соседней роли запрещён (${from} → ${target}); обращайся через общую родительскую роль`);
+    }
+
     // Проверяем конус видимости: свой проект, корень, либо активный модуль области видимости (и классы внутри него)
     const isWorkBoss = DEV_MODE || !session || session.$user === WORK
         || await WORK._isWorkBoss?.({ session }).catch(() => false);
@@ -138,10 +146,12 @@ export async function askAgent({
 
     const nextVisited = [...prevVisited, target];
     const nextDepth = depth + 1;
-    const useRoleOnly = Boolean(hasNodeRole && !hasHumanRoles);
+    // Агент $role всегда работает строго в пределах делегированных этой роли прав (даже при вызове от BOSS)
+    const isTargetRole = targetItem?.DATA?.isRole === true;
+    const useRoleOnly = Boolean(isTargetRole || (hasNodeRole && !hasHumanRoles));
     const childSession = {
         ...session,
-        twinCall: Object.freeze({ fromPath: from, targetPath: target, mode: effMode, depth: nextDepth, visited: nextVisited }),
+        twinCall: Object.freeze({ fromPath: isTargetRole ? target : from, callerPath: from, targetPath: target, mode: effMode, depth: nextDepth, visited: nextVisited }),
         ...(useRoleOnly ? { twinRoleOnly: true } : {}),
         ...((callerEnv?.private || session?.privateOverride) ? { privateOverride: true } : {}),
         ...((callerEnv?.config || session?.callerConfig) ? { callerConfig: callerEnv?.config || session?.callerConfig } : {}),

@@ -182,14 +182,12 @@ function findIncomingReferences(db, targetPath, includeSubtree = true) {
             if (matchesTarget(rule?.credit?.account))
                 refs.push({ from: row.path, kind: 'posting_credit', detail: `POSTINGS[${rule.id}].credit → ${rule.credit.account}` });
         }
-        const roles = own['#security']?.ROLES;
-        if (Array.isArray(roles)) {
-            for (const r of roles) {
-                for (const l of Array.isArray(r?.LINKS) ? r.LINKS : []) {
-                    const lp = typeof l === 'string' ? l : l?.path;
-                    if (matchesTarget(lp))
-                        refs.push({ from: row.path, kind: 'role_link', detail: `ROLES[${r.id || r.label}].LINKS → ${lp}` });
-                }
+        const secLinks = own['#security']?.LINKS;
+        if (Array.isArray(secLinks)) {
+            for (const l of secLinks) {
+                const lp = typeof l === 'string' ? l : (l?.id || l?.path);
+                if (matchesTarget(lp))
+                    refs.push({ from: row.path, kind: 'role_link', detail: `LINKS → ${lp}` });
             }
         }
     }
@@ -262,31 +260,21 @@ async function walkClassSubtree(rootItem, maxDepth = 8) {
                 treeIssues.push(`${cls.path}: несколько метапапок (${dirs.join(', ')})`);
         }
 
-        // Проверка #security.ROLES на $structure / $project
+        // Проверка #security на $role (LINKS) и $project (BOSS)
         const sec = cls.DATA?.['#security'];
-        if (sec && Array.isArray(sec.ROLES)) {
-            const roleIds = new Set();
-            for (const r of sec.ROLES) {
-                const rid = String(r?.id || '').trim();
-                if (!rid)
-                    roleIssues.push(`${cls.path}: рабочее место без id в #security.ROLES`);
-                else if (roleIds.has(rid))
-                    roleIssues.push(`${cls.path}: дублирующийся id рабочего места «${rid}»`);
-                else
-                    roleIds.add(rid);
-                for (const l of Array.isArray(r?.LINKS) ? r.LINKS : []) {
-                    const lp = typeof l === 'string' ? l : l?.path;
+        if (sec && typeof sec === 'object') {
+            if (Array.isArray(sec.LINKS)) {
+                for (const l of sec.LINKS) {
+                    const lp = typeof l === 'string' ? l : (l?.id || l?.path);
                     if (!lp)
                         continue;
                     const target = await globalThis.WORK.get_item(lp).catch(() => null);
                     if (!target)
-                        roleIssues.push(`${cls.path}: битая ссылка LINKS в рабочем месте «${rid || r?.label}» → ${lp}`);
+                        roleIssues.push(`${cls.path}: битая ссылка LINKS → ${lp}`);
                 }
             }
-            if ((cls.DATA?.isDepartment || cls.DATA?.isProject || cls.type === '$structure' || cls.type === '$project') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
-                // Проверяем наличие BOSS выше не обязательно ошибка, но полезно отметить, если у $project нет BOSS
-                if (cls.type === '$project')
-                    roleIssues.push(`${cls.path}: у организации ($project) не назначен руководитель (BOSS)`);
+            if ((cls.DATA?.isProject || cls.type === '$project') && (!Array.isArray(sec.BOSS) || !sec.BOSS.length)) {
+                roleIssues.push(`${cls.path}: у проекта ($project) не назначен руководитель (BOSS)`);
             }
         }
 
@@ -460,18 +448,20 @@ function rewriteClassOwnRefs(obj, oldPath, newPath) {
         if (typeof obj.SOURCE.account === 'string')
             obj.SOURCE.account = rw(obj.SOURCE.account);
     }
-    if (Array.isArray(obj['#security']?.ROLES)) {
-        for (const r of obj['#security'].ROLES) {
-            if (!Array.isArray(r?.LINKS))
-                continue;
-            r.LINKS = r.LINKS.map(l => {
-                if (typeof l === 'string')
-                    return rw(l);
-                if (l && typeof l === 'object' && typeof l.path === 'string')
-                    return { ...l, path: rw(l.path) };
-                return l;
-            });
-        }
+    if (Array.isArray(obj['#security']?.LINKS)) {
+        obj['#security'].LINKS = obj['#security'].LINKS.map(l => {
+            if (typeof l === 'string')
+                return rw(l);
+            if (l && typeof l === 'object') {
+                const next = { ...l };
+                if (typeof l.id === 'string')
+                    next.id = rw(l.id);
+                if (typeof l.path === 'string')
+                    next.path = rw(l.path);
+                return next;
+            }
+            return l;
+        });
     }
     return changed;
 }
@@ -963,6 +953,15 @@ export const moveClass = {
             });
         }
 
+        // Каскадно обновить rolePath в задачах (.task) проекта при переносе/переименовании $role
+        if (srcItem.DATA?.isRole === true) {
+            try {
+                const { updateTasksRolePath } = await import('../../session.js');
+                await updateTasksRolePath(srcBase, srcPath, dstPath);
+            }
+            catch { /* ignore */ }
+        }
+
         oldParentItem?.reset?.();
         newParent.reset?.();
         globalThis.WORK_RAG?.invalidate?.(srcDir);
@@ -1079,6 +1078,22 @@ export const deleteClass = {
         const taskPath = String(ctx?.task?.path || '').replace(/\/+$/, '');
         if (taskPath && (taskPath === p || taskPath.startsWith(p + '/'))) {
             throw new Error(`delete_class: нельзя удалить ${p} из задачи, расположенной внутри этого же узла — перенеси задачу в вышестоящую структуру`);
+        }
+
+        // Удаление $role: проверяем дочерние роли (запрещаем молчаливое удаление ветки) и перепривязываем задачи к родителю
+        if (item.DATA?.isRole === true) {
+            const directKids = ((await item.items) || []).filter(c => c instanceof FS.$class && c.DATA?.isRole === true);
+            if (directKids.length && args.allow_delete_children !== true && args.force !== true) {
+                throw new Error(
+                    `delete_class: у роли ${p} есть дочерние роли (${directKids.map(k => k.path).join(', ')}); `
+                    + `перенеси их заранее или подтверди удаление ветки целиком (allow_delete_children: true). Задачи роли при этом сохранятся в проекте.`
+                );
+            }
+            try {
+                const { reassignTasksOnRoleDelete } = await import('../../session.js');
+                await reassignTasksOnRoleDelete(item);
+            }
+            catch { /* ignore */ }
         }
 
         if (fs.existsSync(itemRealDir))

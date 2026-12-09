@@ -2,11 +2,12 @@ export default {
     abstract: false,
     isProject: true,
     icon: 'carbon:rocket',
+    iconSize: 'large',
+    treeOrder: 30,
     label: 'Проект',
-    allowRoles: false,
     db: true,
-    mainTreeChildren: '$department $project',
-    allowTypes: '$department $project $domain $module $catalog $struct $operation $register',
+    mainTreeChildren: '$role $project',
+    allowTypes: '$role $project $domain $module $catalog $struct $operation $register',
     METADATA: {
         STATIC: [
             { id: 'full_name', label: 'Полное наименование', type: 'string' },
@@ -38,7 +39,8 @@ export default {
         ],
         STATIC_LAYOUT: [
             { id: 'label', kind: 'field', span: 4 },
-            { id: 'full_name', kind: 'field', span: 8 },
+            { id: 'full_name', kind: 'field', span: 6 },
+            { id: 'color', kind: 'field', span: 2 },
             { id: 'inn', kind: 'field', span: 3 },
             { id: 'kpp', kind: 'field', span: 3 },
             { id: 'ogrn', kind: 'field', span: 3 },

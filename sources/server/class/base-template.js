@@ -6,7 +6,7 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, departmentMetaNameSync } from './scaffold.js';
+import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, roleMetaNameSync } from './scaffold.js';
 import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
@@ -594,13 +594,31 @@ export function scaffoldBaseOrganizationSync({
     }
 
     if (preset === 'standard' || preset === 'demo') {
-        const deptMeta = departmentMetaNameSync(process.cwd()) || '$structure';
-        for (const dept of buildTemplateDepartments(orgId)) {
-            const deptClassFile = path.join(targetDir, dept.id, deptMeta, 'class.js');
-            if (!fs.existsSync(deptClassFile)) {
-                fs.mkdirSync(path.dirname(deptClassFile), { recursive: true });
-                fs.writeFileSync(deptClassFile, `export default ${JSON.stringify(dept.data, null, 4)}\n`, 'utf-8');
+        const roleMeta = roleMetaNameSync(process.cwd()) || '$structure';
+        const writeRoleNode = (parentDir, id, label, icon, links = [], children = []) => {
+            const roleDir = path.join(parentDir, id);
+            const roleClassFile = path.join(roleDir, roleMeta, 'class.js');
+            if (!fs.existsSync(roleClassFile)) {
+                fs.mkdirSync(path.dirname(roleClassFile), { recursive: true });
+                const payload = {
+                    ...(icon ? { icon } : {}),
+                    label,
+                    '#security': {
+                        ...(links.length ? { LINKS: links } : {}),
+                    },
+                };
+                fs.writeFileSync(roleClassFile, `export default ${JSON.stringify(payload, null, 4)}\n`, 'utf-8');
             }
+            for (const ch of children || []) {
+                writeRoleNode(roleDir, ch.id, ch.label || ch.id, ch.icon || icon, ch.LINKS || [], ch.ROLES || []);
+            }
+        };
+        for (const dept of buildTemplateDepartments(orgId)) {
+            const topRoles = dept.data?.['#security']?.ROLES || [];
+            const head = topRoles[0];
+            const links = head?.LINKS || dept.data?.['#security']?.LINKS || [];
+            const subRoles = head?.ROLES || topRoles.slice(1);
+            writeRoleNode(targetDir, dept.id, dept.data.label, dept.data.icon, links, subRoles);
         }
     }
 }

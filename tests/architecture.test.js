@@ -179,8 +179,8 @@ describe('канон: сканер находит то, что должен', ()
     });
 
     it('10: лишние встроенные роли; BOSS и маркеры USERS/GUESTS — нет', () => {
-        const r = core("const roles = ['BOSS', 'USER', 'USERS', 'GUESTS']; const m = { ADMIN: 1 };");
-        assert.deepEqual(r[10], { 'sources/x.js': { USER: 1, ADMIN: 1 } });
+        const r = core("const roles = ['BOSS', 'USER', 'USERS', 'GUESTS', 'CLIENT']; const m = { ADMIN: 1 };");
+        assert.deepEqual(r[10], { 'sources/x.js': { CLIENT: 1, ADMIN: 1 } });
     });
 
     it('11: пути документов — от корня и от /ORGANIZATIONS; относительные и служебные не проверяются', () => {

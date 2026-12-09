@@ -196,11 +196,7 @@ export async function openThread(storage, params = {}) {
     const nodePath = LOGS.feedPathOf(storage);
     const threadId = twinThreadId(nodePath, uid);
     const roles = await storage.roles?.(params).catch(() => []) || [];
-    // Внешний клиент — субъект, у которого нет ни одной внутренней роли (BOSS или не-external должность).
-    const declared = storage._declaredRolesSync?.() || {};
-    const hasInternal = roles.includes('BOSS') || roles.some(id => !declared[id]?.external);
-    const isExternalOnly = !hasInternal && roles.some(id => declared[id]?.external);
-    const partRole = roles.includes('BOSS') ? 'owner' : (isExternalOnly ? 'client' : 'member');
+    const partRole = roles.includes('BOSS') ? 'owner' : 'member';
     const title = String(params.title || storage.DATA?.label || storage.label || storage.id || nodePath).trim();
     tx(db, () => {
         db.prepare(`
@@ -678,45 +674,36 @@ export async function visibleContacts(storage, params = {}) {
             const containers = dom ? ((await dom.items) || []).filter(c => c && c.id && c.id[0] !== '$') : [];
             for (const base of containers) {
                 const units = [base];
-                const sub = await Promise.resolve(base.items).catch(() => []) || [];
-                for (const s of sub) {
-                    if (s?.type === '$structure' || s?.DATA?.isDepartment)
-                        units.push(s);
-                }
+                const collectUnits = async (parentNode, depth = 0) => {
+                    if (depth > 8) return;
+                    const sub = await Promise.resolve(parentNode.items).catch(() => []) || [];
+                    for (const s of sub) {
+                        if (s?.type === '$structure' || s?.DATA?.isRole || s?.DATA?.isProject) {
+                            units.push(s);
+                            await collectUnits(s, depth + 1);
+                        }
+                    }
+                };
+                await collectUnits(base, 0);
                 let callerInBase = false;
                 const internalSet = new Set();
-                const externalSet = new Set();
                 for (const u of units) {
                     await Promise.resolve(u.init).catch(() => {});
                     const sec = u.DATA?.['#security'] || {};
                     const roles = await u.roles?.(params).catch(() => []) || [];
                     if (roles.length)
                         callerInBase = true;
-                    for (const id of Array.isArray(sec.BOSS) ? sec.BOSS : []) {
+                    const { boss, user } = WORKPLACES.normalizeSecurity(sec);
+                    for (const id of boss) {
                         if (!WORKPLACES.isPseudoUser(id)) internalSet.add(id);
                     }
-                    for (const id of Array.isArray(sec.USER) ? sec.USER : []) {
-                        if (!WORKPLACES.isPseudoUser(id)) internalSet.add(id);
-                    }
-                    const { places } = WORKPLACES.normalizeSecurity(sec);
-                    for (const { node } of WORKPLACES.walkPlaces(places)) {
-                        for (const id of node.USERS || []) {
-                            if (WORKPLACES.isPseudoUser(id)) continue;
-                            if (node.external) externalSet.add(id);
-                            else internalSet.add(id);
-                        }
-                    }
+                    if (user && !WORKPLACES.isPseudoUser(user))
+                        internalSet.add(user);
                 }
                 if (callerInBase) {
                     for (const id of internalSet) {
                         visibleIds.add(id);
                         externalOnlyIds.delete(id);
-                    }
-                    for (const id of externalSet) {
-                        if (!visibleIds.has(id)) {
-                            visibleIds.add(id);
-                            externalOnlyIds.add(id);
-                        }
                     }
                 }
             }

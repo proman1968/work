@@ -1,32 +1,32 @@
 /**
- * Прикладные роли подразделения ($structure и наследники: $project, $server).
- * Хранятся в `#security` класса:
- *   '#security': {
- *       BOSS: [...],
- *       LINKS: [{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }],
- *       ROLES: [{ id, label?, icon?, external?, USERS: [...], LINKS: [...], ROLES: [...] }],
- *   }
+ * Делегирование и права доступа структур ($structure, $project, $server, $role).
+ *
+ * Формат `#security`:
+ *  - на `$server` и `$project`: `{ BOSS: ['uid1', ...] }` (владельцы-администраторы);
+ *  - на `$role`: `{ USER: 'uid' | null, LINKS: [{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }] }`.
+ *
  * 4-уровневая накопительная модель доступа RWCD (+ явный запрет `none`):
  *  - none   (0) — явный запрет (переопределяет унаследованное от родительской папки/класса право);
  *  - read   (1, R) — чтение данных и отчётов;
  *  - write  (2, W) — R + изменение существующих объектов и проведение/исправление/отмена операций;
  *  - create (3, C) — W + создание новых объектов и документов;
  *  - delete (4, D) — C + удаление и восстановление объектов.
- * Внутри одной роли права проваливаются вниз по дереву классов и могут быть переопределены
- * на любом дочернем классе вверх или вниз (вплоть до `none` — правило наиболее специфичного пути).
- * Между несколькими ролями права объединяются по максимуму.
- * Псевдо-пользователи в `USERS`:
- *  - 'USERS'  — все зарегистрированные (вошедшие) пользователи своего сервера;
- *  - 'GUESTS' — все внешние посетители (включая неавторизованных).
- * Также в `USERS` могут быть:
- *  - локальное подразделение/организация/проект ('/PROJECTS/...', '/PROJECTS/...');
- *  - удалённый сервер сети (host_id или '/NODES/<Узел>');
- *  - удалённый пользователь ('/NODES/<Узел>/USERS/<uid>' или '<uid>@<host_id>');
- *  - удалённое подразделение/организация ('/NODES/<Узел>/PROJECTS/...', '/NODES/<Узел>/PROJECTS/...').
+ *
+ * Внутри одной `$role` права проваливаются вниз по дереву классов и могут переопределяться
+ * на любом дочернем классе (правило наиболее специфичного пути, вплоть до `none`).
+ * По иерархии `$role` действует монотонное сужение сверху вниз: эффективное право
+ * дочерней `$role` равно минимуму (пересечению) её права и эффективных прав всех родительских `$role`.
+ * Между несколькими `$role`, на которые назначен один пользователь, права объединяются по максимуму.
+ *
+ * Псевдо-субъекты в `USER`:
+ *  - 'USERS'  — все вошедшие пользователи сервера;
+ *  - 'GUESTS' — все посетители (включая неавторизованных);
+ *  - путь структурного узла ('/PROJECTS/...') или удалённого субъекта ('/NODES/...').
+ *
  * Чистые функции поверх объекта `#security` (без ввода-вывода).
  */
 
-/** Имена метапапок типов-структур (в них лежит class.js подразделения/организации/проекта). */
+/** Имена базовых метапапок структур (плюс метапапка роли через roleMetaNameSync). */
 export const STRUCTURE_META_NAMES = Object.freeze(['$structure', '$project', '$server']);
 
 /** Допустимые уровни доступа на ссылке (RWCD + явный запрет none). */
@@ -81,7 +81,14 @@ export function maxAccess(a, b) {
     return (ACCESS_RANK[b] || 0) > (ACCESS_RANK[a] || 0) ? b : a;
 }
 
-/** Групповые псевдо-субъекты для назначения на рабочие места. */
+/** Минимум из двух уровней доступа (для монотонного сужения прав сверху вниз по дереву ролей). */
+export function minAccess(a, b) {
+    if (!a || a === 'none' || !b || b === 'none')
+        return 'none';
+    return (ACCESS_RANK[b] || 0) < (ACCESS_RANK[a] || 0) ? b : a;
+}
+
+/** Групповые псевдо-субъекты. */
 export const PSEUDO_USERS = Object.freeze({
     USERS: 'USERS',
     GUESTS: 'GUESTS',
@@ -92,7 +99,7 @@ export function isPseudoUser(id) {
     return id === 'USERS' || id === 'GUESTS';
 }
 
-/** Проверка, является ли идентификатор путём структурного подразделения (/PROJECTS/...). */
+/** Проверка, является ли идентификатор путём структурного узла (/PROJECTS/...). */
 export function isNodeSubject(id) {
     return typeof id === 'string' && id.startsWith('/') && !/^\/NODES(?:\/|$)/i.test(id);
 }
@@ -102,7 +109,7 @@ export function isRemoteSubject(id) {
     return typeof id === 'string' && /^\/NODES\/[^/]+(?:\/.*)?$/i.test(id);
 }
 
-function normNodePath(p) {
+export function normNodePath(p) {
     const s = String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
     return s || '/';
 }
@@ -127,7 +134,7 @@ function parseRemoteEntry(entry) {
 /**
  * Сопоставление субъекта (uid строка/null или объект
  * `{ uid, nodePath, nodeOnly, remoteNodeId, remoteNodePath, remoteActor, remoteFromPath }`)
- * со списком назначенных USERS.
+ * со списком идентификаторов (например `BOSS` или `[USER]`).
  */
 export function matchesUserList(list, subject) {
     if (!Array.isArray(list) || !list.length)
@@ -156,13 +163,10 @@ export function matchesUserList(list, subject) {
             for (const item of list) {
                 if (typeof item !== 'string' || !item)
                     continue;
-                // Совпадение с узлом сети по host_id (principalId)
                 if (normRemoteNodeId && item.toUpperCase() === normRemoteNodeId)
                     return true;
-                // Совпадение по формату actor@host_id
                 if (normActor && normRemoteNodeId && item.toUpperCase() === `${normActor}@${normRemoteNodeId}`.toUpperCase())
                     return true;
-                // Совпадение по пути /NODES/<Узел>[/USERS/<uid> | /PROJECTS/...]
                 const parsed = parseRemoteEntry(item);
                 if (!parsed)
                     continue;
@@ -179,8 +183,6 @@ export function matchesUserList(list, subject) {
                     && (normFrom === parsed.remotePath || normFrom.startsWith(parsed.remotePath + '/')))
                     return true;
             }
-            // Для удалённого узла локальные псевдо-субъекты 'USERS' не подставляются —
-            // только явное назначение узла/его пользователя/подразделения или 'GUESTS'.
             if (list.includes('GUESTS'))
                 return true;
             return false;
@@ -199,29 +201,48 @@ export function matchesUserList(list, subject) {
     return list.includes(uid);
 }
 
-/** Пути (trail) не-external ролей, в которые добавлено подразделение nodePath. */
-export function nodePlaceTrails(security, nodePath) {
-    if (!nodePath)
-        return [];
-    const { places } = normalizeSecurity(security);
-    const subject = { nodePath, nodeOnly: true };
-    return walkPlaces(places)
-        .filter(({ node }) => !node.external && matchesUserList(node.USERS, subject))
-        .map(({ trail }) => trailKey(trail));
+/** Сопоставление субъекта с одиночным значением `#security.USER`. */
+export function matchesUser(userVal, subject) {
+    const u = normalizeRoleUserValue(userVal);
+    return u ? matchesUserList([u], subject) : false;
 }
 
-/** Открыта ли точка для неавторизованных гостей (через любое рабочее место ROLES с GUESTS). */
+/** Нормализовать одиночное значение назначенного пользователя роли (строка или null). */
+export function normalizeRoleUserValue(raw) {
+    if (typeof raw === 'string') {
+        const s = raw.trim();
+        return s || null;
+    }
+    if (Array.isArray(raw)) {
+        const first = raw.find(v => typeof v === 'string' && v.trim());
+        return first ? first.trim() : null;
+    }
+    return null;
+}
+
+/** Извлечь единственного назначенного пользователя из `#security` роли (`USER`). */
+export function normalizeRoleUser(security) {
+    if (!security || typeof security !== 'object')
+        return null;
+    return normalizeRoleUserValue(security.USER);
+}
+
+/** Есть ли у роли прямо назначенный пользователь. */
+export function hasRoleUser(security) {
+    return normalizeRoleUser(security) !== null;
+}
+
+/** Открыта ли точка для неавторизованных гостей (USER === 'GUESTS'). */
 export function isOpenToGuests(security) {
     if (!security || typeof security !== 'object')
         return false;
-    const { places } = normalizeSecurity(security);
-    return walkPlaces(places).some(({ node }) => matchesUserList(node.USERS, null));
+    return matchesUser(security.USER, null);
 }
 
-/** Видимость данных по ссылке (docs/architecture-v2.md, Р8): свои объекты, своего места, подразделения с вложенными, все. */
+/** Видимость данных по ссылке: свои объекты, своей роли, ветки ролей, все. */
 export const LINK_SCOPES = Object.freeze(['own', 'place', 'unit', 'all']);
 
-/** Нормализовать одну ссылку {id, access, scope?}; мусор — null, неизвестный scope отбрасывается (действует умолчание). */
+/** Нормализовать одну ссылку `{id, access, scope?}`; мусор — null. */
 export function normalizeLink(raw) {
     const id = String(raw?.id || '').trim().replace(/\/+$/, '');
     const access = normalizeAccess(raw?.access);
@@ -231,10 +252,30 @@ export function normalizeLink(raw) {
     return LINK_SCOPES.includes(scope) ? { id, access, scope } : { id, access };
 }
 
+/** Нормализовать список ссылок `LINKS`. */
+export function normalizeLinks(rawLinks) {
+    const out = [];
+    for (const l of Array.isArray(rawLinks) ? rawLinks : []) {
+        const n = normalizeLink(l);
+        if (n)
+            out.push(n);
+    }
+    return out;
+}
+
+/** Нормализовать всю секцию `#security` узла: `{ boss, user, links }`. */
+export function normalizeSecurity(security) {
+    const boss = Array.isArray(security?.BOSS)
+        ? security.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim())
+        : [];
+    const user = normalizeRoleUser(security);
+    const links = normalizeLinks(security?.LINKS);
+    return { boss, user, links };
+}
+
 /**
- * Вычислить эффективную ссылку для пути `clsPath` внутри одного набора ссылок (одной роли или общих LINKS)
+ * Вычислить эффективную ссылку для пути `clsPath` внутри одного набора ссылок
  * по правилу наиболее специфичного предка (longest prefix match).
- * Это позволяет переопределять унаследованное от папки право вверх или вниз (вплоть до `none`).
  * @returns {{ link: object, access: string, denied: boolean } | null}
  */
 export function resolveLinkInSet(links, clsPath) {
@@ -254,7 +295,6 @@ export function resolveLinkInSet(links, clsPath) {
             bestLen = lid.length;
         }
         else if (lid.length === bestLen && best) {
-            // При совпадении путей в одном списке — более высокий ранг побеждает (или явный none при равенстве)
             if ((ACCESS_RANK[l.access] || 0) >= (ACCESS_RANK[best.access] || 0))
                 best = l;
         }
@@ -265,10 +305,115 @@ export function resolveLinkInSet(links, clsPath) {
 }
 
 /**
- * Список путей строго ниже `basePath` в том же наборе ссылок, на которых эффективный уровень
+ * Вычислить эффективную ссылку для пути `clsPath` по цепочке ролей `[R1.links, ..., Rn.links]`
+ * от верхней `$role` (прямо под `$project`) к текущей `$role`.
+ * На каждом уровне действует монотонное сужение (пересечение): доступ равен минимуму
+ * эффективных уровней всех ролей в цепочке. Если на любом уровне доступ отсутствует или `none` —
+ * возвращается `null` (или `{ link, access: 'none', denied: true }` при явном запрете).
+ */
+export function resolveLinkInChain(roleLinksChain, clsPath) {
+    if (!Array.isArray(roleLinksChain) || !roleLinksChain.length)
+        return null;
+    let effAccess = null;
+    let leafLink = null;
+    for (const links of roleLinksChain) {
+        const hit = resolveLinkInSet(links, clsPath);
+        if (!hit)
+            return null;
+        if (hit.access === 'none')
+            return { link: hit.link, access: 'none', denied: true };
+        effAccess = effAccess ? minAccess(effAccess, hit.access) : hit.access;
+        leafLink = hit.link;
+    }
+    if (!effAccess || effAccess === 'none' || !leafLink)
+        return null;
+    return { link: leafLink, access: effAccess, denied: false };
+}
+
+/**
+ * Построить эффективный набор ссылок для конечной роли в цепочке `[R1.links, ..., Rn.links]`,
+ * с учётом сужения и запретов `none` от родительских ролей.
+ * Возвращает массив `{ id, access, scope?, ownAccess, parentAccess, cappedByParent }`.
+ */
+export function effectiveLinksForChain(roleLinksChain) {
+    if (!Array.isArray(roleLinksChain) || !roleLinksChain.length)
+        return [];
+    const own = roleLinksChain.at(-1) || [];
+    const parents = roleLinksChain.slice(0, -1);
+    const byId = new Map();
+    const record = (entry) => {
+        const prev = byId.get(entry.id);
+        if (!prev || (ACCESS_RANK[entry.access] || 0) < (ACCESS_RANK[prev.access] || 0))
+            byId.set(entry.id, entry);
+    };
+    for (const l of own) {
+        const id = normNodePath(l.id);
+        if (!parents.length) {
+            record({
+                id,
+                access: l.access,
+                ...(l.scope ? { scope: l.scope } : {}),
+                ownAccess: l.access,
+                parentAccess: 'delete',
+                cappedByParent: false,
+            });
+            continue;
+        }
+        const parentHit = resolveLinkInChain(parents, id);
+        const parentAccess = parentHit && !parentHit.denied ? parentHit.access : 'none';
+        const effAccess = l.access === 'none' ? 'none' : minAccess(parentAccess, l.access);
+        const cappedByParent = l.access !== 'none' && (ACCESS_RANK[effAccess] || 0) < (ACCESS_RANK[l.access] || 0);
+        record({
+            id,
+            access: effAccess,
+            ...(l.scope ? { scope: l.scope } : {}),
+            ownAccess: l.access,
+            parentAccess,
+            cappedByParent,
+        });
+    }
+    // Переносим родительские сужения/запреты (`none` или более узкий доступ) на подпути внутри выбранных веток роли
+    if (parents.length) {
+        const ownAllowedRoots = [...byId.values()].filter(e => e.access !== 'none').map(e => e.id);
+        if (ownAllowedRoots.length) {
+            const parentSpecificIds = new Set();
+            for (const pLinks of parents) {
+                for (const pl of pLinks || []) {
+                    const pid = normNodePath(pl.id);
+                    if (ownAllowedRoots.some(r => pid.startsWith(r + '/')))
+                        parentSpecificIds.add(pid);
+                }
+            }
+            for (const pid of parentSpecificIds) {
+                if (byId.has(pid))
+                    continue;
+                const ownHit = resolveLinkInSet(own, pid);
+                if (!ownHit || ownHit.access === 'none')
+                    continue;
+                const parentHit = resolveLinkInChain(parents, pid);
+                const parentAccess = parentHit && !parentHit.denied ? parentHit.access : 'none';
+                const effAccess = minAccess(parentAccess, ownHit.access);
+                if ((ACCESS_RANK[effAccess] || 0) < (ACCESS_RANK[ownHit.access] || 0)) {
+                    record({
+                        id: pid,
+                        access: effAccess,
+                        ...(ownHit.link?.scope ? { scope: ownHit.link.scope } : {}),
+                        ownAccess: ownHit.access,
+                        parentAccess,
+                        cappedByParent: true,
+                    });
+                }
+            }
+        }
+    }
+    return [...byId.values()];
+}
+
+/**
+ * Список путей строго ниже `basePath` в наборе ссылок, на которых эффективный уровень
  * строго ниже `minAccess` (например, явный запрет `none` или сужение до `read` при проверке `write`).
  */
-export function deniedSubpathsInSet(links, basePath, minAccess = 'read') {
+export function deniedSubpathsInSet(links, basePath, minAccessLevel = 'read') {
     const base = normNodePath(basePath);
     const out = [];
     for (const l of Array.isArray(links) ? links : []) {
@@ -277,126 +422,10 @@ export function deniedSubpathsInSet(links, basePath, minAccess = 'read') {
         const lid = normNodePath(l.id);
         if (!lid.startsWith(base + '/'))
             continue;
-        if (!hasAccess(l.access, minAccess))
+        if (!hasAccess(l.access, minAccessLevel))
             out.push(lid);
     }
     return out;
-}
-
-/** Нормализовать дерево прикладных ролей; мусор отбрасывается. */
-export function normalizePlaces(raw, seen = new Set(), depth = 0) {
-    if (!Array.isArray(raw) || depth > 10)
-        return [];
-    const out = [];
-    for (const r of raw) {
-        if (!r || typeof r !== 'object' || Array.isArray(r))
-            continue;
-        const id = String(r.id || '').trim();
-        if (!id || seen.has(id))
-            continue;
-        seen.add(id);
-        const links = [];
-        for (const l of Array.isArray(r.LINKS) ? r.LINKS : []) {
-            const n = normalizeLink(l);
-            if (n)
-                links.push(n);
-        }
-        out.push({
-            id,
-            label: typeof r.label === 'string' && r.label ? r.label : id,
-            icon: typeof r.icon === 'string' ? r.icon : '',
-            ...(r.external ? { external: true } : {}),
-            ...(r.readonly ? { readonly: true } : {}),
-            USERS: Array.isArray(r.USERS) ? r.USERS.filter(u => typeof u === 'string') : [],
-            LINKS: links,
-            ROLES: normalizePlaces(r.ROLES, seen, depth + 1),
-        });
-    }
-    return out;
-}
-
-/** Нормализовать всю секцию `#security` подразделения: { common, places }. */
-export function normalizeSecurity(security) {
-    const common = [];
-    for (const l of Array.isArray(security?.LINKS) ? security.LINKS : []) {
-        const n = normalizeLink(l);
-        if (n)
-            common.push(n);
-    }
-    return { common, places: normalizePlaces(security?.ROLES) };
-}
-
-/**
- * Обход дерева мест: fn(node, trail), trail — массив id от корня к узлу.
- * @returns {Array<{node, trail: string[]}>}
- */
-export function walkPlaces(places, trail = [], out = []) {
-    for (const node of places || []) {
-        const t = [...trail, node.id];
-        out.push({ node, trail: t });
-        walkPlaces(node.ROLES, t, out);
-    }
-    return out;
-}
-
-/** Строка пути места: ['heads','ceo'] → 'heads/ceo'. */
-export function trailKey(trail) {
-    return trail.join('/');
-}
-
-/** Пути (trail) мест, на которые назначен uid (с учётом псевдо-субъектов USERS и GUESTS). */
-export function memberTrailKeys(security, uid, { includeExternal = true } = {}) {
-    const { places } = normalizeSecurity(security);
-    return walkPlaces(places)
-        .filter(({ node }) => (includeExternal || !node.external) && matchesUserList(node.USERS, uid))
-        .map(({ trail }) => trailKey(trail));
-}
-
-/** Назначен ли uid хоть на одно внутреннее (не-external) рабочее место. */
-export function isPlaceMember(security, uid) {
-    return memberTrailKeys(security, uid, { includeExternal: false }).length > 0;
-}
-
-/** Назначен ли uid как внешний клиент (место с external: true). */
-export function isClientMember(security, uid) {
-    const { places } = normalizeSecurity(security);
-    return walkPlaces(places).some(({ node }) => Boolean(node.external) && matchesUserList(node.USERS, uid));
-}
-
-/** Список USERS узла рабочего места по его trailKey ('head' или 'head/manager'). */
-export function placeUsersByTrail(security, trail) {
-    const key = String(trail || '');
-    if (!key)
-        return [];
-    const { places } = normalizeSecurity(security);
-    const hit = walkPlaces(places).find(x => trailKey(x.trail) === key);
-    return hit ? [...hit.node.USERS] : [];
-}
-
-/** Назначен ли uid на место placeKey или на любое место выше него. */
-export function isAncestorPlaceMember(security, uid, placeKey) {
-    const key = String(placeKey || '');
-    if (!key)
-        return false;
-    return memberTrailKeys(security, uid, { includeExternal: false }).some(m => key === m || key.startsWith(m + '/'));
-}
-
-/** Все uid, назначенные на места подразделения (без дубликатов). */
-export function placeUserIds(security) {
-    const { places } = normalizeSecurity(security);
-    const seen = new Set();
-    for (const { node } of walkPlaces(places))
-        for (const u of node.USERS)
-            seen.add(u);
-    return [...seen];
-}
-
-/** Есть ли назначения на места. */
-export function hasPlaceAssignments(security) {
-    if (!security || typeof security !== 'object')
-        return false;
-    const { places } = normalizeSecurity(security);
-    return walkPlaces(places).some(({ node }) => node.USERS.length > 0);
 }
 
 /**
@@ -421,49 +450,4 @@ export function buildSubject(uid, params = {}) {
         };
     }
     return twinFrom ? { uid, nodePath: twinFrom, nodeOnly } : uid;
-}
-
-/**
- * Эффективные ссылки мест для пользователя: Map id → { access, via: [trailKey] }.
- * Свои ссылки места — своим access; ссылки вложенных мест — на чтение (кроме явного none).
- * @param {object} security Секция `#security`
- * @param {string|object} uid
- * @param {object} [opts]
- * @param {boolean} [opts.bossAll] BOSS: все ссылки всех мест — на чтение
- */
-export function placeLinksFor(security, uid, opts = {}) {
-    const { places } = normalizeSecurity(security);
-    const eff = new Map();
-    const add = (link, via) => {
-        const cur = eff.get(link.id);
-        const next = cur ? maxAccess(cur.access, link.access) : link.access;
-        const seen = new Set(cur?.via || []);
-        seen.add(via);
-        eff.set(link.id, { access: next, via: [...seen] });
-    };
-    const all = walkPlaces(places);
-    if (opts.bossAll)
-        for (const { node, trail } of all)
-            for (const l of node.LINKS)
-                add({ id: l.id, access: l.access === 'none' ? 'none' : 'read' }, trailKey(trail));
-    const mine = new Set(memberTrailKeys(security, uid));
-    if (mine.size) {
-        const under = key => [...mine].some(m => key === m || key.startsWith(m + '/'));
-        for (const { node, trail } of all) {
-            const key = trailKey(trail);
-            if (!under(key))
-                continue;
-            const downgrade = !mine.has(key);
-            for (const l of node.LINKS) {
-                const effAccess = l.access === 'none' ? 'none' : (downgrade ? 'read' : l.access);
-                add({ id: l.id, access: effAccess }, key);
-            }
-        }
-    }
-    return eff;
-}
-
-/** Общие ссылки подразделения (#security.LINKS) — для всех назначенных. */
-export function commonLinks(security) {
-    return normalizeSecurity(security).common;
 }

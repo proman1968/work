@@ -521,6 +521,118 @@ export async function publishTaskResults(file, session) {
     return n;
 }
 
+/** Найти физического владельца задач (.task): для `$role` — ближайший вверх `$project`, иначе сам узел. */
+export async function resolveTaskHost(place) {
+    if (!place)
+        return { host: null, rolePath: '' };
+    await place.init?.catch?.(() => {});
+    if (place.DATA?.isRole === true) {
+        for (let cur = place.$parent; cur; cur = cur.$parent) {
+            await cur.init?.catch?.(() => {});
+            if (cur.DATA?.isProject === true || cur.DATA?.db === true)
+                return { host: cur, rolePath: place.path || '' };
+        }
+        return { host: place, rolePath: place.path || '' };
+    }
+    return { host: place, rolePath: '' };
+}
+
+/** Принадлежит ли задача `.task` указанной роли `$role` (прямо или через дочернюю `$role`). */
+export function taskMatchesRole(body, rolePath) {
+    const rp = String(rolePath || '').trim().replace(/\/+$/, '');
+    if (!rp)
+        return true;
+    const taskRp = String(body?.rolePath || body?.contextPath || '').trim().replace(/\/+$/, '');
+    if (!taskRp)
+        return false;
+    return taskRp === rp || taskRp.startsWith(rp + '/');
+}
+
+/**
+ * Каскадно обновить `rolePath` (и `contextPath`) в `.task`-файлах проекта при переименовании/перемещении `$role`.
+ * Если `newRolePath` пуст — отвязать задачи от удалённой роли (привязать к проекту).
+ */
+export async function updateTasksRolePath(projectNodeOrPath, oldRolePath, newRolePath = '') {
+    const oldRp = String(oldRolePath || '').trim().replace(/\/+$/, '');
+    const newRp = String(newRolePath || '').trim().replace(/\/+$/, '');
+    if (!oldRp)
+        return 0;
+    let proj = projectNodeOrPath;
+    if (typeof proj === 'string' && proj) {
+        proj = await globalThis.WORK?.get_item?.(proj).catch(() => null);
+        if (Array.isArray(proj))
+            proj = proj.at(-1);
+    }
+    const metaDir = proj?.meta_folder?.real_dir || proj?.meta_folder?.dir
+        || (proj?.real_dir ? path.join(proj.real_dir, proj.type || '$class') : '');
+    if (!metaDir)
+        return 0;
+    const taskRoot = path.join(metaDir, 'task');
+    if (!fs.existsSync(taskRoot))
+        return 0;
+    let updated = 0;
+    const walk = async (dir) => {
+        let entries;
+        try {
+            entries = await fsp.readdir(dir, { withFileTypes: true });
+        }
+        catch { return; }
+        for (const e of entries) {
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) {
+                await walk(full);
+                continue;
+            }
+            if (!e.name.endsWith('.task'))
+                continue;
+            try {
+                const raw = await fsp.readFile(full, 'utf-8');
+                const body = JSON.parse(raw);
+                const curRp = String(body.rolePath || '').trim().replace(/\/+$/, '');
+                const curCp = String(body.contextPath || '').trim().replace(/\/+$/, '');
+                let changed = false;
+                if (curRp === oldRp || curRp.startsWith(oldRp + '/')) {
+                    const next = newRp ? (newRp + curRp.slice(oldRp.length)) : '';
+                    if (next)
+                        body.rolePath = next;
+                    else
+                        delete body.rolePath;
+                    changed = true;
+                }
+                if (curCp === oldRp || curCp.startsWith(oldRp + '/')) {
+                    body.contextPath = newRp ? (newRp + curCp.slice(oldRp.length)) : (proj?.path || '/');
+                    changed = true;
+                }
+                if (changed) {
+                    body.updated = Date.now();
+                    await fsp.writeFile(full, JSON.stringify(body, null, 2), 'utf-8');
+                    updated++;
+                }
+            }
+            catch { /* ignore malformed task */ }
+        }
+    };
+    await walk(taskRoot);
+    return updated;
+}
+
+/**
+ * При удалении `$role` перепривязать все её задачи (и задачи дочерних `$role`)
+ * к родительской роли (или к `$project`), не теряя `.task`-файлов.
+ */
+export async function reassignTasksOnRoleDelete(roleItem) {
+    if (!roleItem)
+        return 0;
+    await roleItem.init?.catch?.(() => {});
+    const { host } = await resolveTaskHost(roleItem);
+    if (!host || host === roleItem)
+        return 0;
+    const parent = roleItem.$parent;
+    await parent?.init?.catch?.(() => {});
+    const fallbackRp = parent?.DATA?.isRole === true ? (parent.path || '') : '';
+    return updateTasksRolePath(host, roleItem.path || '', fallbackRp);
+}
+
 /** Роль задачи по месту её файла: `<метапапка>/<РОЛЬ>/…/x.task` → РОЛЬ; вне зон — null.
  * @param {any} file  элемент .task
  * @returns {string | null}
@@ -1105,6 +1217,7 @@ export async function performTaskMove({ file, s, body, session, waiting }) {
         ...(body.effort ? { effort: body.effort } : {}),
         mode: body.mode || 'auto',
         role: targetRole,
+        ...(targetPlace?.DATA?.isRole === true ? { rolePath: resolved.path } : {}),
         contextPath: resolved.path,
         ...(body.tz ? { tz: body.tz } : {}),
         ...(body.location ? { location: body.location } : {}),

@@ -1316,7 +1316,7 @@ describe('архитектура представлений формы (VIEW п�
         assert.equal(postingsMeta.order, 3);
     });
 
-    it('фильтрация списка VIEW (handlers //form) строго соответствует роли (BOSS / прикладная роль / external)', async () => {
+    it('фильтрация списка VIEW (handlers //form) строго соответствует роли (BOSS / USER на $role / без прав)', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
         const { createDemoWorkRoot } = await import('./helpers/demo-org.js');
@@ -1339,14 +1339,14 @@ describe('архитектура представлений формы (VIEW п�
             };
 
             assert.deepEqual(await viewsOf(reg, 'BOSS'), ['journal', 'sheet', 'system'], 'Журнал проводок: у BOSS отчёты и Система (Файлы внутри Система → Файлы)');
-            assert.deepEqual(await viewsOf(reg, 'head/manager'), ['journal', 'sheet'], 'Журнал проводок: у прикладной роли рабочие виды без Системы');
+            assert.deepEqual(await viewsOf(reg, 'MEMBER'), ['journal', 'sheet'], 'Журнал проводок: у не-BOSS рабочие виды без Системы');
 
             assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки и Система');
-            assert.deepEqual(await viewsOf(acc, 'head/manager'), ['turnovers', 'analysis', 'postings'], 'Счёт: у прикладной роли Обороты, Анализ и Проводки');
+            assert.deepEqual(await viewsOf(acc, 'MEMBER'), ['turnovers', 'analysis', 'postings'], 'Счёт: у не-BOSS Обороты, Анализ и Проводки');
 
             const modNode = await WORK.get_item('/MODULES/Учёт и процессы/Register');
             assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['system'], 'Модуль: у BOSS Система (с Файлами внутри)');
-            assert.deepEqual(await viewsOf(modNode, 'head/manager'), [], 'Модуль: для не-BOSS без назначений формы нет');
+            assert.deepEqual(await viewsOf(modNode, 'MEMBER'), [], 'Модуль: для не-BOSS без назначений формы нет');
 
             const accBossRoot = await acc.handlers({ path: '//form', role: 'BOSS' });
             const serviceIds = (accBossRoot?.items || [])
@@ -1355,22 +1355,8 @@ describe('архитектура представлений формы (VIEW п�
                 .map(i => i.id);
             assert.deepEqual(serviceIds, ['turnovers', 'analysis', 'postings'], 'сервисные $handler счёта для подвала формы');
 
-            assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'calendar', 'email', 'search', 'system'], 'Подразделение: у BOSS 5 представлений формы $structure (Файлы внутри Система → Файлы)');
-            assert.deepEqual(await viewsOf(sales, 'head/manager'), ['chat', 'calendar', 'email', 'search'], 'Подразделение: у внутренней должности 4 рабочих представления формы');
-
-            // Проверяем ограничение для внешней роли (external: true) через _declaredRolesSync
-            await sales.init;
-            const origDeclared = sales._declaredRolesSync;
-            sales._declaredRolesSync = () => ({ ...origDeclared.call(sales), buyers: { id: 'buyers', label: 'Клиенты', external: true } });
-            try {
-                assert.deepEqual(await viewsOf(sales, 'buyers'), ['chat'], 'Подразделение: у внешней роли (external: true) в форме только диалог');
-                const pClient = await sales.handlers({ path: '/pages', role: 'buyers' });
-                const clientPages = (pClient?.items || []).filter(i => i.type === '$handler' && i.usable !== false).map(i => i.id);
-                assert.ok(clientPages.includes('data'), `У подразделения для внешней роли доступна страница навигатора pages/data (получено: ${clientPages.join(', ')})`);
-            }
-            finally {
-                sales._declaredRolesSync = origDeclared;
-            }
+            assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'calendar', 'email', 'search', 'system'], 'Роль ($role): у BOSS 5 представлений формы $structure');
+            assert.deepEqual(await viewsOf(sales, 'USER'), ['chat', 'calendar', 'email', 'search', 'system'], 'Роль ($role): у назначенного USER доступны рабочие виды и Система (для управления ai/ и дочерними ролями)');
 
             const sysMeta = (await import('../$server/$folder/$class/handlers/pages/form/system/$handler/class.js')).default;
             assert.equal(sysMeta.layout, 'sidebar', 'в представлении Система разделы расположены в левом боковом меню (layout: sidebar)');

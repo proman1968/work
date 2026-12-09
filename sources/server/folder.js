@@ -12,7 +12,7 @@ import { DEV_MODE } from '../host/config.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
-import { departmentMetaNameSync } from './class/scaffold.js';
+import { roleMetaNameSync } from './class/scaffold.js';
 
 function readOwnAncestorSync(metaRealDir) {
     if (!metaRealDir)
@@ -1355,8 +1355,8 @@ export class $folder extends $item{
             return null;
         if (this.parent?.type === '$server')
             return null;
-        if (this.type === '$project' || this.type === '$structure' || this.DATA?.isDepartment)
-            return new Set([this.type, '$structure', '$project', departmentMetaNameSync()].filter(Boolean));
+        if (this.type === '$project' || this.type === '$structure' || this.DATA?.isRole)
+            return new Set([this.type, '$structure', '$project', roleMetaNameSync()].filter(Boolean));
         if (this.type === '$module' || this.type === '$mcp' || this.type === '$user' || this.type === '$node' || this.type === '$ai')
             return new Set();
         if (this.type === '$provider')
@@ -2455,15 +2455,18 @@ export class $folder extends $item{
 
     sortItems(files, reverse = false, isType = this.isType) {
         const rootOrder = { PROJECTS: 0, USERS: 1, NODES: 2, nodes: 2, MODULES: 3 };
-        const typeGroup = (item) => {
-            const t = item?.type;
-            if (t === '$catalog' || t === '$virtual' || t === '$struct' || t === '$operation' || t === '$register' || t === '$account')
-                return 0;
-            if (t === '$structure' || t === '$project' || item?.DATA?.isDepartment)
-                return 1;
-            if (t === '$module' || t === '$provider' || t === '$mcp' || t === '$domain')
-                return 3;
-            return 2;
+        const typeOrder = (item) => {
+            if (typeof item?.DATA?.treeOrder === 'number')
+                return item.DATA.treeOrder;
+            if (item?.DATA?.objects === true)
+                return 10;
+            if (item?.DATA?.isRole === true)
+                return 20;
+            if (item?.DATA?.isProject === true || item?.type === '$project')
+                return 30;
+            if (item?.DATA?.isStructure === true || item?.type === '$structure')
+                return 20;
+            return 15;
         };
         files = files.sort((a, b) => {
             if (a?.parent === a?.$owner) {
@@ -2489,14 +2492,16 @@ export class $folder extends $item{
                 if (ra !== rb)
                     return ra - rb;
             }
-            if (aCls && bCls && a.type !== b.type) {
-                const ga = typeGroup(a);
-                const gb = typeGroup(b);
+            if (aCls && bCls) {
+                const ga = typeOrder(a);
+                const gb = typeOrder(b);
                 if (ga !== gb)
                     return ga - gb;
             }
             if (a.id[0] !== '$' && b.id[0] === '$')
                 return -1;
+            if (a.id[0] === '$' && b.id[0] === '$')
+                return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
             if (a.id[0] === '$' && b.id[0] !== '$')
                 return 1;
             return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);

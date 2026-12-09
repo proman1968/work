@@ -63,8 +63,8 @@ function filterMainTreeItems(items, parent) {
         return items.filter(f => f && !f.DATA?.objects);
     if (isMainTreeLeaf(parent))
         return [];
-    if (parent.type === '$project' || parent.type === '$structure' || parent.DATA?.isStructure || parent.DATA?.isProject || parent.DATA?.isDepartment)
-        return items.filter(f => f && (f.type === '$structure' || f.type === '$project' || f.DATA?.isStructure || f.DATA?.isDepartment || f.DATA?.isProject));
+    if (parent.type === '$project' || parent.type === '$structure' || parent.DATA?.isStructure || parent.DATA?.isProject || parent.DATA?.isRole)
+        return items.filter(f => f && (f.type === '$structure' || f.type === '$project' || f.DATA?.isStructure || f.DATA?.isRole || f.DATA?.isProject));
     if (parent.type === '$provider')
         return items.filter(f => f?.type === '$ai');
     return items.filter(f => f && !f.DATA?.objects);
@@ -86,7 +86,7 @@ export function knownHasItems(it, pdp = {}) {
             return false;
         if (it.DATA?.mainTree === true && typeof it.DATA?.hasItems === 'boolean')
             return it.DATA.hasItems;
-        if (it.type === '$project' || it.type === '$structure' || it.DATA?.isProject || it.DATA?.isDepartment)
+        if (it.type === '$project' || it.type === '$structure' || it.DATA?.isProject || it.DATA?.isRole)
             return undefined;
     }
     // __version — реактивная зависимость: после события changed флаг удаляется и пересчитывается по items
@@ -791,13 +791,12 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'structure-only-node': isDepartmentNode}" :style="nodeStickyStyle" :category="isCategory"  @tap="isCategory?$pdp.focusedItem=$pdp.focusedItem:$pdp.focusedItem = $item" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1" ~show="showExpander" :disabled="!expanderIcon" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
                     <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status @tap="setItemFocus">
-                        <item-users ~if="isPlace" :$item="$item.owner" :place="$item.trail" :select-mode="false" :icon-size="20"></item-users>
                         <span class="access" ~if="isLinkWrite">A</span>
                         <span class="access" ~if="isLinkRead">R</span>
                     </item-node>
@@ -897,25 +896,29 @@ ODA({is: 'oda-tree-node',
     },
     get isLargeIconNode() {
         const it = this.$item;
-        if (!it || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace))
+        if (!it || isLinkNode(it))
             return false;
+        const sz = it.DATA?.iconSize;
+        if (sz)
+            return sz === 'large';
         const t = it.type;
-        const isNetServer = t === '$node' && it.id !== 'NODES';
-        return it instanceof CORE.$user || it.DATA?.isStructure === true || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
+        const isNetServer = t === '$node' && !isRootSectionNode(it);
+        return it instanceof CORE.$user || (it.DATA?.isStructure === true && !it.DATA?.isRole) || t === '$user' || t === '$project' || t === '$structure' || t === '$server' || isNetServer;
     },
     get isMediumIconNode() {
-        return this.isModule;
-    },
-    get isDepartmentNode() {
-        return false;
+        const it = this.$item;
+        if (!it || isLinkNode(it))
+            return false;
+        const sz = it.DATA?.iconSize;
+        if (sz)
+            return sz === 'medium';
+        return this.isModule || it.DATA?.isRole === true;
     },
     get rowHeight() {
         if (this.isLargeIconNode)
             return 64;
         if (this.isMediumIconNode)
             return 42;
-        if (this.isDepartmentNode)
-            return 36;
         return 32;
     },
     get isStructureNode() {
@@ -1036,8 +1039,21 @@ ODA({is: 'oda-tree-node',
         $def: 'handlers',
         $list: ['tools', 'handlers', 'both']
     },
+    onNodeRowTap(e) {
+        if (this.isCategory)
+            return;
+        if (this.$item?.DATA?.transitOnly === true) {
+            this.expanded = !this.expanded;
+            return;
+        }
+        this.$pdp.focusedItem = this.$item;
+    },
     setItemFocus(e){
         e.stopPropagation();
+        if (this.$item?.DATA?.transitOnly === true) {
+            this.expanded = !this.expanded;
+            return;
+        }
         const tree = this.$pdp?.tree;
         if (tree)
             tree._lastUserFocusTs = Date.now();
@@ -1273,6 +1289,10 @@ ODA({is: 'oda-tree-node',
     onNodeDblClick(e) {
         if (this.isCategory || !this.$item)
             return;
+        if (this.$item.DATA?.transitOnly === true) {
+            this.expanded = !this.expanded;
+            return;
+        }
         this.$pdp.focusedItem = this.$item;
         this.$pdp.focusedNode = this;
         if (this.$pdp.autoRun === false) {
@@ -1333,13 +1353,16 @@ ODA({is: 'oda-tree-node',
                 }
                 catch { /* оставляем исходный список */ }
             }
-            // Места и ссылки подразделения скрыты из левого дерева по умолчанию (перенесены в form/staff и form/data).
+            // Виртуальные ссылки модулей и классов: для $role — делегированные, для $project (с #security) — все активные (перед дочерними $role и подпроектами)
             try {
-                if (this.$pdp?.showPlaces && this.hasSecurity && Array.isArray(items) && this.$item) {
+                const wantLinks = this.$item && !isLinkNode(this.$item)
+                    && this.$item.DATA?.transitOnly !== true
+                    && (this.$item.DATA?.isRole === true || (this.$pdp?.cleanStructure && this.$item.DATA?.isProject === true && this.hasSecurity));
+                if (wantLinks && Array.isArray(items)) {
                     const keyObj = rawItem(this.$item);
                     let p = SEC_TREE_PROMISES.get(keyObj);
                     if (!p) {
-                        p = this._buildSecNodes(this.$item);
+                        p = this._buildLinkNodes(this.$item);
                         SEC_TREE_PROMISES.set(keyObj, p);
                     }
                     this._secTree = p;
@@ -1348,7 +1371,7 @@ ODA({is: 'oda-tree-node',
                         items = [...extra, ...items];
                 }
             }
-            catch { /* без ветки настройки */ }
+            catch { /* без ссылок */ }
             this.$item?.addEventListener?.('changed', e=>{
                 this.async(async ()=>{
                     this._secTree = null;
@@ -1369,79 +1392,51 @@ ODA({is: 'oda-tree-node',
         })
     },
     /**
-     * Ветка настройки подразделения: узлы мест ($place) и цепочки ссылок.
-     * Один запрос places на узел; результат кэшируется (см. items).
+     * Виртуальные ссылки делегированных модулей и классов ($role / $project).
+     * Один запрос link_tree на узел; результат кэшируется.
      */
-    async _buildSecNodes(item) {
+    async _buildLinkNodes(item) {
         if (!item || !item.path || item.type === '$server' || !(item instanceof CORE.$class))
             return [];
-        let d = null;
+        let treeNodes = null;
         try {
-            d = await item.fetch('places');
+            treeNodes = await item.fetch('link_tree');
         }
         catch { return []; }
-        if (!d || !d.places?.length)
+        if (!Array.isArray(treeNodes) || !treeNodes.length)
             return [];
-        const out = [];
-        for (const p of d.places || [])
-            out.push(await this._placeNode(item, p, ''));
-        SEC_NODES_MAP.set(rawItem(item), out);
-        return out;
-    },
-    /** Узел рабочего места: сначала цепочка его ссылок (классы), затем вложенные рабочие места. */
-    async _placeNode(structItem, p, trail) {
-        const t = trail ? trail + '/' + p.id : p.id;
-        const kids = [];
-        try {
-            kids.push(...await bindLinkTree(p.tree || [], (path, node) => {
-                const cached = CORE?.$item?.ITEMS?.[path];
-                if (cached)
-                    return cached;
-                if (node?.type && node?.path && typeof WORK?.__bind === 'function') {
-                    return WORK.__bind({
-                        id: node.path.split('/').pop(),
-                        path: node.path,
-                        label: node.label,
-                        icon: node.icon,
-                        type: node.type,
-                        objectCount: node.objectCount,
-                    }, node.path);
-                }
-                return WORK.get_item(path);
-            }));
-        }
-        catch { /* без ссылок места */ }
-        for (const c of p.roles || [])
-            kids.push(await this._placeNode(structItem, c, t));
-        const placeStateKey = `${structItem.short || structItem.path || ''}#place:${t}`;
-        const stampLinks = (list, prefix) => {
+        const links = await bindLinkTree(treeNodes, (path, node) => {
+            const cached = CORE?.$item?.ITEMS?.[path];
+            if (cached)
+                return cached;
+            if (node?.type && node?.path && typeof WORK?.__bind === 'function') {
+                return WORK.__bind({
+                    id: node.path.split('/').pop(),
+                    path: node.path,
+                    label: node.label,
+                    icon: node.icon,
+                    color: node.color || '',
+                    type: node.type,
+                    objectCount: node.objectCount,
+                }, node.path);
+            }
+            return WORK.get_item(path);
+        });
+        const prefix = `${item.short || item.path || ''}#link`;
+        const stampLinks = (list, pfx) => {
             for (const ln of list || []) {
                 if (!ln || typeof ln !== 'object')
                     continue;
-                const sk = `${prefix}->${ln.short || ln.path || ln.id || ''}`;
+                const sk = `${pfx}->${ln.short || ln.path || ln.id || ''}`;
                 Object.defineProperty(ln, '_stateKey', { value: sk, configurable: true });
                 if (Array.isArray(ln.items) && ln.items.length)
                     stampLinks(ln.items, sk);
             }
             this.$pdp?.tree?._applySavedStateToItems?.(list);
         };
-        stampLinks(kids, placeStateKey);
-        const node = {
-            id: p.id,
-            label: p.label || p.id,
-            icon: p.icon || 'fontawesome:s-user-tie',
-            type: '$place',
-            trail: t,
-            expanded: false,
-            isPlace: true,
-            items: kids,
-        };
-        Object.defineProperty(node, '_stateKey', { value: placeStateKey, configurable: true });
-        // владелец — вне перечисляемых: иначе JSON.stringify узла закольцуется
-        Object.defineProperty(node, 'owner', { value: structItem });
-        const activated = typeof Reactor?.activate === 'function' ? Reactor.activate(node) : node;
-        this.$pdp?.tree?._applySavedStateToItems?.([activated]);
-        return activated;
+        stampLinks(links, prefix);
+        SEC_NODES_MAP.set(rawItem(item), links);
+        return links;
     },
     /**
      * Есть ли дети по флагу сервера (hasItems), без запроса @items. undefined — флага нет

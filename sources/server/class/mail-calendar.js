@@ -58,12 +58,8 @@ async function assertReadAccess(storage, params = {}) {
         return { uid, isBoss: true, hasInternalRole: true, roles: ['BOSS'] };
     }
     const roles = await storage.roles?.(params).catch(() => []) || [];
-    const declared = await storage.declared_roles?.catch?.(() => ({})) || {};
     const isBoss = roles.includes('BOSS');
-    const hasInternalRole = isBoss || roles.some(r => !declared[r]?.external);
-    const isClientOnly = !hasInternalRole && roles.some(r => declared[r]?.external);
-    if (isClientOnly)
-        throw new Error(ACCESS_DENIED);
+    const hasInternalRole = isBoss || roles.length > 0;
     const canSee = await storage.canSee?.(storage, params).catch(() => false);
     if (!hasInternalRole && !canSee)
         throw new Error(ACCESS_DENIED);

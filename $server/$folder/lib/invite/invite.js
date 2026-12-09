@@ -278,15 +278,13 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
             if (!this.$item) return;
             try {
                 await this.$item.init?.catch?.(() => {});
-                const sec = this.$item.DATA?.['#security'] || {};
-                const opts = [];
-                if (this.$item.DATA?.allowRoles !== false) {
-                    flattenRoles(sec.ROLES || [], '', 0, opts);
-                }
-                opts.push({ trail: 'BOSS', label: 'Руководитель (BOSS)' });
+                const isRole = this.$item.DATA?.isRole === true;
+                const opts = isRole
+                    ? [{ trail: 'USER', label: this.$item.DATA?.label || this.$item.label || 'Пользователь роли' }]
+                    : [{ trail: 'BOSS', label: 'Владелец (BOSS)' }];
                 this.placeOptions = opts;
                 if (!this.trail || !opts.some(o => o.trail === this.trail))
-                    this.trail = opts[0]?.trail || 'BOSS';
+                    this.trail = opts[0]?.trail || (isRole ? 'USER' : 'BOSS');
                 await this.reloadInvites();
             } catch (err) {
                 this.errorMsg = err?.message || String(err);

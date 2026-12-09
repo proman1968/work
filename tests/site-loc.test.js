@@ -6,7 +6,7 @@ describe('site-loc: узлы оргструктуры', () => {
     it('вид узла по типу', () => {
         assert.equal(structureKind('$project'), 'org');
         assert.equal(structureKind('$structure'), 'unit');
-        assert.equal(structureKind({ DATA: { isDepartment: true } }), 'unit');
+        assert.equal(structureKind({ DATA: { isRole: true } }), 'unit');
         assert.equal(structureKind('$user'), '', 'кабинет — не узел структуры');
         assert.equal(structureKind('$class'), '', 'данные — не узел структуры');
     });
@@ -14,7 +14,7 @@ describe('site-loc: узлы оргструктуры', () => {
     it('узлы структуры в навигации', () => {
         assert.deepEqual([...STRUCTURE_TYPES], ['$structure', '$project']);
         assert.equal(isStructureNode({ type: '$structure' }), true);
-        assert.equal(isStructureNode({ type: '$department', DATA: { isDepartment: true } }), true);
+        assert.equal(isStructureNode({ type: '$role', DATA: { isRole: true } }), true);
         assert.equal(isStructureNode({ type: '$server' }), false, 'корень WORK — не дочерний узел');
         assert.equal(isStructureNode(null), false);
     });

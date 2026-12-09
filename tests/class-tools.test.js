@@ -68,8 +68,10 @@ before(async () => {
         '$server/$folder/$class/$module/$folder/$class/$data/$register',
         '$server/$folder/$class/$structure',
         '$server/$folder/$class/$structure/$folder/$class/$structure',
+        '$server/$folder/$class/$structure/$role',
         '$server/$folder/$class/$structure/$project',
         '$server/$folder/$class/$structure/$project/$folder/$class/$structure',
+        '$server/$folder/$class/$structure/$project/$folder/$class/$role',
         '$server/$folder/$class/$structure/$project/$folder/$class/$project',
         '$server/$folder/$class/$structure/$project/$folder/$class/$domain',
         '$server/$folder/$class/$structure/$project/$folder/$class/$module',
@@ -134,11 +136,12 @@ before(async () => {
         ],
         POSTINGS: [{ id: 'main', amount: 'sum', debit: { account: '/PROJECTS/OrgA/MODULES/Register/REGISTER/41', analytics: { item: 'item' } }, credit: { account: '/PROJECTS/OrgA/MODULES/Register/REGISTER/60' } }],
     } }`);
-    cls('PROJECTS/OrgA/sales', '$structure', `{
+    cls('PROJECTS/OrgA/sales', '$role', `{
         label: 'Отдел продаж',
         icon: 'icons:shopping-cart',
         '#security': {
-            ROLES: [{ id: 'manager', label: 'Менеджер', USERS: ['${USER1}'], LINKS: [{ path: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', read: true, write: true }] }],
+            USER: '${USER1}',
+            LINKS: [{ id: '/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS', access: 'write' }],
         },
     }`);
 
@@ -240,10 +243,10 @@ describe('inspect_class_tree: 5-уровневый аудит и simulate', () =
         const itemsCls = await WORK.get_item('/PROJECTS/OrgA/MODULES/Register/CATALOGS/ITEMS');
         await itemsCls.db_create({ session: orgCtx.session, unit: '/PROJECTS/OrgA/sales', body: { name: 'Масло оливковое', sku: 'OL-1' } });
 
-        // Добавим подразделение с битой ссылкой в LINKS и конфликтный дочерний класс
-        cls('PROJECTS/OrgA/bad_unit', '$structure', `{
-            label: 'Кривой отдел',
-            '#security': { ROLES: [{ id: 'op', label: 'Оператор', LINKS: ['/PROJECTS/OrgA/NO_SUCH_CLASS'] }] },
+        // Добавим роль с битой ссылкой в LINKS
+        cls('PROJECTS/OrgA/bad_unit', '$role', `{
+            label: 'Кривая роль',
+            '#security': { LINKS: [{ id: '/PROJECTS/OrgA/NO_SUCH_CLASS', access: 'read' }] },
         }`);
         (await WORK.get_item('/PROJECTS/OrgA'))?.reset?.();
         markClassesDirty();

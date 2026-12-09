@@ -2,7 +2,7 @@ export default {
     abstract: false,
     isServer: true,
     isSystem: true,
-    allowRoles: false,
+    iconSize: 'large',
     icon: './odant.png',
     mainTreeChildren: null,
     allowTypes: '$domain',

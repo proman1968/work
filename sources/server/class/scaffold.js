@@ -145,8 +145,8 @@ export function structureSubtypesSync(rootDir = process.cwd()) {
     return [];
 }
 
-/** Имя метапапки подразделения (подтипа с `isDepartment: true` в ветке структур). */
-export function departmentMetaNameSync(rootDir = process.cwd()) {
+/** Имя метапапки роли (подтипа с `isRole: true` в ветке структур). */
+export function roleMetaNameSync(rootDir = process.cwd()) {
     const baseBranch = rootClassBranchSync(rootDir);
     if (!baseBranch)
         return '';
@@ -160,7 +160,7 @@ export function departmentMetaNameSync(rootDir = process.cwd()) {
             for (const sub of fs.readdirSync(subDir, { withFileTypes: true })) {
                 if (!sub.isDirectory() || sub.name[0] !== '$')
                     continue;
-                if (readOwnBoolSync(path.join(subDir, sub.name, 'class.js'), 'isDepartment') === true)
+                if (readOwnBoolSync(path.join(subDir, sub.name, 'class.js'), 'isRole') === true)
                     return sub.name;
             }
         }
@@ -178,13 +178,13 @@ export function readTypePropSync(classBranchDir, type, key) {
 }
 
 /**
- * Одноразовая миграция при старте: папки подразделений с прежней метапапкой
- * базовой структуры переводим на выделенный суб-тип подразделений (`isDepartment: true`).
+ * Одноразовая миграция при старте: папки ролей с метапапкой базовой структуры
+ * переводим на выделенный суб-тип ролей (`isRole: true`).
  * Системный типизатор ($server/$folder/$class/...) и ветки $folder не затрагиваются.
  */
-export function migrateDepartmentMetasSync(rootDir = process.cwd()) {
-    const deptMeta = departmentMetaNameSync(rootDir);
-    if (!deptMeta)
+export function migrateRoleMetasSync(rootDir = process.cwd()) {
+    const roleMeta = roleMetaNameSync(rootDir);
+    if (!roleMeta)
         return [];
     const baseBranch = rootClassBranchSync(rootDir);
     if (!baseBranch)
@@ -199,7 +199,7 @@ export function migrateDepartmentMetasSync(rootDir = process.cwd()) {
         }
     }
     catch { /* ignore */ }
-    if (!structMeta || structMeta === deptMeta)
+    if (!structMeta || structMeta === roleMeta)
         return [];
     const migrated = [];
     const walkProject = (dir) => {
@@ -217,7 +217,7 @@ export function migrateDepartmentMetasSync(rootDir = process.cwd()) {
                 continue;
             const childDir = path.join(dir, ent.name);
             const oldMeta = path.join(childDir, structMeta);
-            const newMeta = path.join(childDir, deptMeta);
+            const newMeta = path.join(childDir, roleMeta);
             if (fs.existsSync(oldMeta) && !fs.existsSync(newMeta)) {
                 try {
                     fs.renameSync(oldMeta, newMeta);

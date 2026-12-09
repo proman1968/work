@@ -1,5 +1,5 @@
 /**
- * Подсистема безопасности, ролей, рабочих мест, ссылок и секретов ($class).
+ * Подсистема безопасности, ролей (`$role`), делегирования (`LINKS`) и секретов (`$class`).
  */
 import * as fs from 'node:fs';
 import { FS } from '../index.js';
@@ -46,6 +46,7 @@ async function fastLinkNodeMeta(pathStr, item) {
         return {
             label: item.DATA?.label || item.name || item.id || pathStr,
             icon: item.DATA?.icon || DEFAULT_LINK_ICONS[type] || '',
+            color: item.DATA?.color || '',
             type,
             family: FAMILY[type] || '',
         };
@@ -74,7 +75,8 @@ async function fastLinkNodeMeta(pathStr, item) {
                     }
                 }
                 icon ||= DEFAULT_LINK_ICONS[type] || '';
-                return { label, icon, type, family: FAMILY[type] || '' };
+                const color = own.color || peerOwn.color || '';
+                return { label, icon, color, type, family: FAMILY[type] || '' };
             }
         }
         catch { /* fallback to item.init */ }
@@ -91,6 +93,7 @@ async function fastLinkNodeMeta(pathStr, item) {
     return {
         label: item.DATA?.label || item.name || pathStr,
         icon: item.DATA?.icon || DEFAULT_LINK_ICONS[type] || '',
+        color: item.DATA?.color || '',
         type,
         family: FAMILY[type] || '',
     };
@@ -100,10 +103,7 @@ async function fastLinkNodeMeta(pathStr, item) {
 const declaredRolesCache = new WeakMap();
 
 export const classSecurityMethods = {
-    /**
-     * Объявленные роли точки: встроенная BOSS + `ROLES` из class.js (по `~`)
-     * + прикладные роли (должности) из `#security.ROLES`.
-     */
+    /** Объявленные роли точки: встроенная BOSS + ROLES из class.js (по `~`). */
     get declared_roles() {
         return Promise.resolve(this.init).then(() => this._declaredRolesSync());
     },
@@ -113,29 +113,32 @@ export const classSecurityMethods = {
         const data = this.DATA;
         if (!data || typeof data !== 'object')
             return POLICY.normalizeRoles(null);
-        const secRoles = data['#security']?.ROLES;
         const hit = declaredRolesCache.get(data);
-        if (hit && hit.rawRoles === data.ROLES && hit.secRoles === secRoles)
+        if (hit && hit.rawRoles === data.ROLES)
             return hit.roles;
-        const roles = POLICY.normalizeRoles(data.ROLES, secRoles);
-        declaredRolesCache.set(data, { rawRoles: data.ROLES, secRoles, roles });
+        const roles = POLICY.normalizeRoles(data.ROLES);
+        declaredRolesCache.set(data, { rawRoles: data.ROLES, roles });
         return roles;
     },
 
-    /** uid, назначенные на роль локально в #security (ключ — id роли или trail рабочего места). */
+    /** uid, назначенные на роль локально в #security (`BOSS` или `USER` для `$role`). */
     _roleIds(roleId, declared = this._declaredRolesSync()) {
         if (roleId === 'LINKS' || roleId === 'ROLES')
             return [];
         const security = this.DATA?.['#security'];
-        if (!security || !declared[roleId])
+        if (!security)
             return [];
-        if (declared[roleId].place)
-            return WORKPLACES.placeUsersByTrail(security, roleId);
+        if (roleId === 'USER') {
+            const u = WORKPLACES.normalizeRoleUser(security);
+            return u ? [u] : [];
+        }
+        if (!declared[roleId])
+            return [];
         const list = security[roleId];
         return Array.isArray(list) ? list.filter(v => typeof v === 'string') : [];
     },
 
-    /** Класс — подразделение ($structure или наследник: $project, $server). */
+    /** Класс — структура (`$structure` или наследник: `$server`, `$project`, `$role`, `$user`). */
     async _isStructure() {
         try {
             return (await this.type_chain).includes('$structure');
@@ -145,41 +148,126 @@ export const classSecurityMethods = {
         }
     },
 
-    /** На классе назначен хотя бы один пользователь (любая роль или место). */
-    hasAssignments() {
-        const declared = this._declaredRolesSync();
-        return Object.keys(declared).some(id => this._roleIds(id, declared).length > 0)
-            || WORKPLACES.hasPlaceAssignments(this.DATA?.['#security']);
+    /** Назначен ли субъект напрямую в `#security.USER` этого узла `$role`. */
+    async isDirectRoleUser(params = {}) {
+        await this.init;
+        if (this.DATA?.isRole !== true)
+            return false;
+        const uid = this.constructor.resolveUid(params);
+        const subject = WORKPLACES.buildSubject(uid, params);
+        return WORKPLACES.matchesUser(this.DATA?.['#security']?.USER, subject);
     },
 
-    /** Назначено ли подразделение nodePath в какую-либо роль (#security.ROLES) этого узла. */
+    /**
+     * Является ли субъект руководителем родительской роли (или BOSS проекта/сервера)
+     * относительно данного узла `$role` — имеет право менять `#security` (`USER`, `LINKS`)
+     * и удалять этот узел `$role`. Сам `USER` роли на своей собственной роли НЕ может
+     * расширять себе `LINKS`, но может управлять дочерними `$role` под собой.
+     */
+    async isParentRoleManager(params = {}) {
+        if (this._isSysSession(params))
+            return true;
+        if (globalThis.WORK && await this._isWorkBoss(params))
+            return true;
+        await this.init;
+        const uid = this.constructor.resolveUid(params);
+        if (!uid)
+            return false;
+        const subject = WORKPLACES.buildSubject(uid, params);
+        // Проверяем BOSS на предках ($project / $server)
+        for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
+            await p.init;
+            if (p._roleIds('BOSS').includes(uid))
+                return true;
+        }
+        if (this.DATA?.isRole !== true)
+            return false;
+        // Проверяем USER на строго вышестоящих $role до границы ближайшего $project
+        for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
+            await p.init;
+            if (p.DATA?.isRole !== true)
+                break;
+            if (WORKPLACES.matchesUser(p.DATA?.['#security']?.USER, subject))
+                return true;
+        }
+        return false;
+    },
+
+    /**
+     * Эффективный назначенный пользователь роли `$role` (с учётом проваливания вверх при вакантной роли).
+     * Возвращает `{ uid, inherited, fromPath, fromBoss }`.
+     */
+    async effectiveRoleUser() {
+        await this.init;
+        if (this.DATA?.isRole !== true)
+            return { uid: null, inherited: false, fromPath: '', fromBoss: false };
+        const direct = WORKPLACES.normalizeRoleUser(this.DATA?.['#security']);
+        if (direct)
+            return { uid: direct, inherited: false, fromPath: this.path || '', fromBoss: false };
+        for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
+            await p.init;
+            if (p.DATA?.isRole === true) {
+                const up = WORKPLACES.normalizeRoleUser(p.DATA?.['#security']);
+                if (up)
+                    return { uid: up, inherited: true, fromPath: p.path || '', fromBoss: false };
+                continue;
+            }
+            const bosses = p._roleIds('BOSS').filter(id => !WORKPLACES.isPseudoUser(id));
+            if (bosses.length)
+                return { uid: bosses[0], inherited: true, fromPath: p.path || '', fromBoss: true };
+            if (p.DATA?.isProject === true || p.DATA?.db === true)
+                break;
+        }
+        // Fallback к BOSS корня WORK
+        if (globalThis.WORK && globalThis.WORK !== this) {
+            await globalThis.WORK.init?.catch?.(() => {});
+            const rootBosses = globalThis.WORK._roleIds?.('BOSS')?.filter(id => !WORKPLACES.isPseudoUser(id)) || [];
+            if (rootBosses.length)
+                return { uid: rootBosses[0], inherited: true, fromPath: '/', fromBoss: true };
+        }
+        return { uid: null, inherited: true, fromPath: '', fromBoss: false };
+    },
+
+    /** На классе назначен хотя бы один пользователь (`BOSS` или `USER`). */
+    hasAssignments() {
+        const declared = this._declaredRolesSync();
+        if (Object.keys(declared).some(id => this._roleIds(id, declared).length > 0))
+            return true;
+        return WORKPLACES.hasRoleUser(this.DATA?.['#security']);
+    },
+
+    /** Назначен ли структурный узел `nodePath` как `USER` этой роли. */
     async hasNodeRole(nodePath) {
         if (!nodePath || !(await this._isStructure()))
             return false;
         await this.init;
-        return WORKPLACES.nodePlaceTrails(this.DATA?.['#security'], nodePath).length > 0;
+        return WORKPLACES.matchesUser(this.DATA?.['#security']?.USER, { nodePath, nodeOnly: true });
     },
 
-    /** Получить список ролей текущего пользователя в классе. */
+    /** Получить список ролей текущего пользователя в классе (`BOSS` и/или `USER` на `$role`). */
     async roles(params = {}) {
         await this.init;
         const twinFrom = params?.session?.twinCall?.fromPath || '';
-        const sec = this.DATA?.['#security'];
+        const isRole = this.DATA?.isRole === true;
         if (params?.session?.twinRoleOnly && twinFrom) {
-            return WORKPLACES.nodePlaceTrails(sec, twinFrom);
+            const same = WORKPLACES.normNodePath(twinFrom) === WORKPLACES.normNodePath(this.path || '');
+            if (same && isRole)
+                return ['USER'];
+            if (WORKPLACES.matchesUser(this.DATA?.['#security']?.USER, { nodePath: twinFrom, nodeOnly: true }))
+                return ['USER'];
+            return [];
         }
         const uid = this.constructor.resolveUid(params);
         const subject = WORKPLACES.buildSubject(uid, params);
         const declared = this._declaredRolesSync();
         if (!uid) {
             const guestRoles = [];
-            for (const id of Object.keys(declared)) {
-                if (WORKPLACES.matchesUserList(this._roleIds(id, declared), null))
-                    guestRoles.push(id);
-            }
-            return POLICY.orderRoles(guestRoles, declared);
+            if (isRole && WORKPLACES.matchesUser(this.DATA?.['#security']?.USER, null))
+                guestRoles.push('USER');
+            return guestRoles;
         }
         const roles = [];
+        // 1. Встроенная роль BOSS (локально или унаследована от родительского $project / $server)
         for (const id of Object.keys(declared)) {
             if (WORKPLACES.matchesUserList(this._roleIds(id, declared), subject)) {
                 roles.push(id);
@@ -198,19 +286,56 @@ export const classSecurityMethods = {
                 }
             }
         }
-        if (twinFrom) {
-            for (const t of WORKPLACES.nodePlaceTrails(sec, twinFrom)) {
-                if (!roles.includes(t))
-                    roles.push(t);
+        // 2. Назначение USER на узле $role (прямое или унаследованное от старшей $role внутри того же $project)
+        if (isRole) {
+            let matchedRoleUser = WORKPLACES.matchesUser(this.DATA?.['#security']?.USER, subject);
+            if (!matchedRoleUser) {
+                for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
+                    await p.init;
+                    if (p.DATA?.isRole !== true)
+                        break; // граница $project: роли родительского проекта не проникают в подпроект
+                    if (WORKPLACES.matchesUser(p.DATA?.['#security']?.USER, subject)) {
+                        matchedRoleUser = true;
+                        break;
+                    }
+                }
             }
+            if (matchedRoleUser && !roles.includes('USER'))
+                roles.push('USER');
         }
         const principal = params.session?.principal;
         if (principal?.kind === 'node') {
             const claimed = principal.roles?.length ? new Set(principal.roles) : null;
             return POLICY.orderRoles(roles.filter(r =>
-                (declared[r]?.principals || []).includes('node') && (!claimed || claimed.has(r))), declared);
+                (r === 'USER' || (declared[r]?.principals || []).includes('node')) && (!claimed || claimed.has(r))), declared);
         }
         return POLICY.orderRoles(roles, declared);
+    },
+
+    /**
+     * Является ли узел транзитным для текущего пользователя (виден в дереве только как
+     * навигационный путь к назначенной дочерней `$role`, без собственного назначения).
+     * Для транзитного узла открытие форм запрещено.
+     */
+    async isTransitOnly(params = {}) {
+        if (this._isSysSession(params))
+            return false;
+        const uid = this.constructor.resolveUid(params);
+        if (!uid)
+            return false;
+        if (globalThis.WORK && await this._isWorkBoss(params))
+            return false;
+        await this.init;
+        if (this.id === uid || this.DATA?.usersContainer === true)
+            return false;
+        const isStruct = await this._isStructure();
+        const isContainer = this.DATA?.container === true;
+        if (!isStruct && !isContainer)
+            return false;
+        const roles = await this.roles(params).catch(() => []);
+        if (roles.length > 0)
+            return false;
+        return true;
     },
 
     /** Идентификатор субъекта, которым является этот класс ($user — uid, $node — id сервера). */
@@ -227,7 +352,7 @@ export const classSecurityMethods = {
         return WORKPLACES.matchesUserList(this._roleIds(role), uid);
     },
 
-    /** Единое файловое хранилище точки — метапапка класса без деления на подпапки ролей. */
+    /** Единое файловое хранилище точки — метапапка класса. */
     async work_zone(params = {}) {
         const role = params.role;
         if (role && (!POLICY.isRoleId(role) || POLICY.RESERVED_ZONE_NAMES.includes(role)))
@@ -235,62 +360,164 @@ export const classSecurityMethods = {
         return this.storage_folder;
     },
 
-    /** @deprecated используй work_zone */
-    get_storage(params) {
-        return this.work_zone(params);
-    },
-
-    /** Доступ пользователя к классу ('admin'|'write'|'read'|null). */
+    /** Доступ пользователя к классу ('admin'|'delete'|'create'|'write'|'read'|null). */
     async data_access(params = {}) {
         if (await this.isModuleBlocked())
             return null;
         return LINKS.dataAccess(this, params);
     },
 
-    /** Цепочки ссылок подразделения для дерева. */
+    /**
+     * Цепочки ссылок для дерева `explorer`:
+     * - у `$role`: эффективные (суженные сверху вниз) делегированные модули и классы;
+     * - у `$project` (для `BOSS`): все активные классы данных и модули проекта.
+     */
     async link_tree(params = {}) {
         if (!(await this._isStructure()))
             return [];
         await this.init;
-        const sec = this.DATA?.['#security'];
-        const { common, places } = WORKPLACES.normalizeSecurity(sec);
         const roles = await this.roles(params).catch(() => []);
         const boss = DEV_MODE || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
         if (!roles.length && !boss)
             return [];
-        const uid = this.constructor.resolveUid(params);
-        const subject = WORKPLACES.buildSubject(uid, params);
-        const rank = WORKPLACES.ACCESS_RANK;
         const eff = new Map();
-        const add = (id, access, via) => {
+        const rank = WORKPLACES.ACCESS_RANK;
+        const add = (id, access, via, extra = {}) => {
             const cur = eff.get(id);
             if (cur && (rank[access] || 0) <= (rank[cur.access] || 0))
                 cur.via.push(...via.filter(v => !cur.via.includes(v)));
             else
-                eff.set(id, { access, via: [...new Set([...(cur?.via || []), ...via])] });
+                eff.set(id, { access, via: [...new Set([...(cur?.via || []), ...via])], ...extra });
         };
-        if (boss) {
-            for (const l of common)
-                add(l.id, l.access === 'none' ? 'none' : (WORKPLACES.hasAccess(l.access, 'write') ? 'admin' : 'read'), [null]);
-            for (const { node, trail } of WORKPLACES.walkPlaces(places)) {
-                const via = [WORKPLACES.trailKey(trail)];
-                for (const l of node.LINKS)
-                    add(l.id, l.access === 'none' ? 'none' : (WORKPLACES.hasAccess(l.access, 'write') ? 'admin' : 'read'), via);
+
+        if (this.DATA?.isRole === true) {
+            const chain = await LINKS.roleLinksChain(this);
+            const effective = WORKPLACES.effectiveLinksForChain(chain);
+            for (const l of effective) {
+                add(l.id, l.access, [this.path], {
+                    ownAccess: l.ownAccess,
+                    parentAccess: l.parentAccess,
+                    cappedByParent: l.cappedByParent,
+                });
             }
+            return this._linkTrie(eff);
         }
-        else {
-            const declared = this._declaredRolesSync();
-            if (roles.some(r => r === 'BOSS' || !declared[r]?.external)) {
-                for (const l of common)
-                    add(l.id, l.access, [null]);
-            }
-            for (const [id, e] of WORKPLACES.placeLinksFor(sec, subject, { bossAll: false }))
-                add(id, e.access, e.via);
+
+        if (this.DATA?.isProject === true && boss)
+            return this._delegatableSourceTree(params);
+
+        // Если у не-`$role` структуры есть прямые LINKS (например, в юнит-тестах)
+        const ownLinks = WORKPLACES.normalizeSecurity(this.DATA?.['#security']).links;
+        if (ownLinks.length) {
+            for (const l of ownLinks)
+                add(l.id, l.access, [null]);
+            return this._linkTrie(eff);
         }
-        return this._linkTrie(eff);
+        return [];
     },
 
-    /** Собрать цепочки ссылок от корней типов (включая всё дочернее поддерево прилинкованного класса, с учётом переопределений RWCD и `none`). */
+    /**
+     * Дерево всех классов данных и модулей проекта (для UI делегирования `staff` и витрины `$project`).
+     * Для дочерней `$role` ограничивается эффективным деревом её родительской `$role`.
+     */
+    async _delegatableSourceTree(params = {}) {
+        await this.init;
+        const parent = this.$parent;
+        if (parent instanceof FS.$class) {
+            await parent.init;
+            if (parent.DATA?.isRole === true) {
+                const chain = await LINKS.roleLinksChain(parent);
+                const effective = WORKPLACES.effectiveLinksForChain(chain);
+                const eff = new Map();
+                for (const l of effective)
+                    eff.set(l.id, { access: l.access, via: [parent.path] });
+                return this._linkTrie(eff);
+            }
+        }
+        // Родитель — $project (или корень): собираем все классы данных и модули ближайшего проекта (+ глобальные активные модули)
+        let proj = null;
+        for (let cur = this; cur instanceof FS.$class; cur = cur.$parent) {
+            await cur.init;
+            if (cur.DATA?.isProject === true || cur.DATA?.db === true) {
+                proj = cur;
+                break;
+            }
+        }
+        const roots = [];
+        const collectKids = async (node, maxAccess = 'delete') => {
+            const items = ((await node.items) || []).filter(c => c instanceof FS.$class && !LINKS.NO_LINK_TYPES.has(c.type) && !c.DATA?.isStructure);
+            const out = [];
+            for (const child of items) {
+                await child.init?.catch?.(() => {});
+                if (typeof child.isModuleBlocked === 'function' && await child.isModuleBlocked().catch(() => false))
+                    continue;
+                const children = await collectKids(child, maxAccess);
+                const isDomain = child.DATA?.container === true || (!child.DATA?.objects && !child.DATA?.allowCheck && !children.length);
+                if (isDomain && !children.length)
+                    continue;
+                out.push({
+                    path: child.path,
+                    label: child.DATA?.label || child.id,
+                    icon: child.DATA?.icon || DEFAULT_LINK_ICONS[child.type] || '',
+                    color: child.DATA?.color || '',
+                    type: child.type || '',
+                    access: maxAccess,
+                    children,
+                });
+            }
+            out.sort((a, b) => String(a.label).localeCompare(String(b.label), 'ru'));
+            return out;
+        };
+        if (proj) {
+            const projItems = await collectKids(proj, 'delete');
+            roots.push(...projItems);
+        }
+        return roots;
+    },
+
+    /** Информация о доступе и делегировании роли для вкладки «Система → Пользователи» (`staff`). */
+    async role_access_info(params = {}) {
+        await this.init;
+        const isRole = this.DATA?.isRole === true;
+        const isSys = this._isSysSession(params);
+        const roles = await this.roles(params).catch(() => []);
+        const isBoss = isSys || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
+        const canManage = isBoss || await this.isParentRoleManager(params).catch(() => false);
+        if (!isRole) {
+            const boss = WORKPLACES.normalizeSecurity(this.DATA?.['#security']).boss;
+            return {
+                isRole: false,
+                isBoss,
+                canManage: isBoss,
+                boss,
+                user: null,
+                effectiveUser: null,
+                ownLinks: [],
+                effectiveLinks: [],
+                parentTree: [],
+            };
+        }
+        const sec = WORKPLACES.normalizeSecurity(this.DATA?.['#security']);
+        const chain = await LINKS.roleLinksChain(this);
+        const effectiveLinks = WORKPLACES.effectiveLinksForChain(chain);
+        const effectiveUser = await this.effectiveRoleUser();
+        const parentTree = canManage || roles.includes('USER')
+            ? await this._delegatableSourceTree(params)
+            : [];
+        return {
+            isRole: true,
+            isBoss,
+            canManage,
+            boss: [],
+            user: sec.user,
+            effectiveUser,
+            ownLinks: sec.links,
+            effectiveLinks,
+            parentTree,
+        };
+    },
+
+    /** Собрать цепочки ссылок от корней типов (включая модули и всё дочернее поддерево прилинкованного класса, с учётом переопределений RWCD и `none`). */
     async _linkTrie(eff) {
         const rank = WORKPLACES.ACCESS_RANK;
         const byPath = new Map();
@@ -307,11 +534,14 @@ export const classSecurityMethods = {
             explicitPaths.set(id, e);
             let modPrefix = '';
             let restPath = '';
-            const mBase = /^((?:\/PROJECTS\/[^/]+)?\/MODULES)\/(.+)$/.exec(id);
-            if (mBase) {
-                const tailSegs = mBase[2].split('/').filter(Boolean);
+            let isDirectModuleTarget = false;
+            const idSegs = id.split('/').filter(Boolean);
+            const modIdx = idSegs.lastIndexOf('MODULES');
+            if (modIdx >= 0 && modIdx < idSegs.length - 1) {
+                const baseModPrefix = '/' + idSegs.slice(0, modIdx + 1).join('/');
+                const tailSegs = idSegs.slice(modIdx + 1);
                 for (let k = 1; k <= Math.min(2, tailSegs.length); k++) {
-                    const candPath = mBase[1] + '/' + tailSegs.slice(0, k).join('/');
+                    const candPath = baseModPrefix + '/' + tailSegs.slice(0, k).join('/');
                     let candItem = await globalThis.WORK?.get_item(candPath).catch(() => null);
                     if (Array.isArray(candItem))
                         candItem = candItem.at(-1);
@@ -320,21 +550,38 @@ export const classSecurityMethods = {
                             modPrefix = '__BLOCKED__';
                             break;
                         }
+                        resolvedItems.set(candPath, candItem);
                         modPrefix = candPath;
                         restPath = tailSegs.slice(k).join('/');
+                        if (!restPath)
+                            isDirectModuleTarget = true;
                         break;
                     }
                 }
             }
             if (modPrefix === '__BLOCKED__')
                 continue;
+            if (isDirectModuleTarget) {
+                let n = byPath.get(id);
+                if (!n) {
+                    n = { path: id, label: id.split('/').pop(), icon: '', color: '', type: '', access: e.access, via: [...(e.via || [])], objectCount: 0, children: [] };
+                    byPath.set(id, n);
+                    roots.push(n);
+                }
+                else if ((rank[e.access] || 0) >= (rank[n.access] || 0)) {
+                    n.access = e.access;
+                    n.via = [...new Set([...(n.via || []), ...(e.via || [])])];
+                }
+                targetPaths.push([id, e]);
+                continue;
+            }
             const segs = modPrefix ? restPath.split('/').filter(Boolean) : id.split('/').filter(Boolean);
             let prefix = modPrefix || '', parent = null;
             segs.forEach((seg, i) => {
                 prefix += '/' + seg;
                 let n = byPath.get(prefix);
                 if (!n) {
-                    n = { path: prefix, label: seg, icon: '', type: '', access: 'read', via: [], objectCount: 0, children: [] };
+                    n = { path: prefix, label: seg, icon: '', color: '', type: '', access: 'read', via: [], objectCount: 0, children: [] };
                     byPath.set(prefix, n);
                     if (parent)
                         parent.children.push(n);
@@ -355,7 +602,7 @@ export const classSecurityMethods = {
                 return;
             let kids = [];
             try {
-                kids = ((await parentItem.items) || []).filter(c => c instanceof FS.$class && !LINKS.NO_LINK_TYPES.has(c.type));
+                kids = ((await parentItem.items) || []).filter(c => c instanceof FS.$class && !LINKS.NO_LINK_TYPES.has(c.type) && !c.DATA?.isStructure);
             }
             catch { kids = []; }
             for (const child of kids) {
@@ -372,6 +619,7 @@ export const classSecurityMethods = {
                         path: childPath,
                         label: child.id,
                         icon: '',
+                        color: '',
                         type: '',
                         access: explicit ? explicit.access : inherited.access,
                         via: [...(explicit ? explicit.via : (inherited.via || []))],
@@ -417,6 +665,8 @@ export const classSecurityMethods = {
                 if (meta) {
                     n.label = meta.label || n.label;
                     n.icon = meta.icon || '';
+                    if (meta.color)
+                        n.color = meta.color;
                     n.type = meta.type || '';
                     if (meta.family)
                         n.family = meta.family;
@@ -435,90 +685,19 @@ export const classSecurityMethods = {
         return roots;
     },
 
-    /** Дерево прикладных ролей подразделения с назначениями и ссылками. */
-    async places(params = {}) {
-        if (!(await this._isStructure()))
-            return { common: [], commonTree: [], places: [] };
-        await this.init;
-        const uid = this.constructor.resolveUid(params);
-        const roles = await this.roles(params).catch(() => []);
-        const cacheKey = `_places:${uid || ''}:${roles.join(',')}`;
-        if (this[R]?.cache?.[cacheKey])
-            return this[R].cache[cacheKey];
-        const promise = (async () => {
-        const sec = this.DATA?.['#security'];
-        const { common, places } = WORKPLACES.normalizeSecurity(sec);
-        const mine = new Set(WORKPLACES.memberTrailKeys(sec, uid));
-        const boss = roles.includes('BOSS');
-        const seen = new Map();
-        const describe = async (id) => {
-            if (!seen.has(id)) {
-                seen.set(id, (async () => {
-                    try {
-                        return await fastLinkNodeMeta(id, null);
-                    }
-                    catch {
-                        return null;
-                    }
-                })());
-            }
-            return seen.get(id);
-        };
-        const toEff = (links, via) => {
-            const rank = WORKPLACES.ACCESS_RANK;
-            const eff = new Map();
-            for (const l of links) {
-                const cur = eff.get(l.id);
-                if (!cur || (rank[l.access] || 0) > (rank[cur.access] || 0))
-                    eff.set(l.id, { access: l.access, via });
-            }
-            return eff;
-        };
-        const outCommon = [];
-        for (const l of common)
-            outCommon.push({ id: l.id, access: l.access, ...(await describe(l.id) || {}) });
-        const walk = async (nodes, trail = []) => {
-            const out = [];
-            for (const node of nodes) {
-                const t = [...trail, node.id];
-                const key = WORKPLACES.trailKey(t);
-                const links = [];
-                for (const l of node.LINKS)
-                    links.push({ id: l.id, access: l.access, ...(await describe(l.id) || {}) });
-                out.push({
-                    id: node.id, label: node.label, icon: node.icon,
-                    ...(node.external ? { external: true } : {}),
-                    users: [...node.USERS], links,
-                    tree: await this._linkTrie(toEff(node.LINKS, [key])),
-                    mine: mine.has(key),
-                    inherited: mine.size > 0 && !mine.has(key)
-                        && [...mine].some(m => key.startsWith(m + '/')),
-                    bossView: boss && !mine.has(key),
-                    roles: await walk(node.ROLES, t),
-                });
-            }
-            return out;
-        };
-        return { common: outCommon, commonTree: await this._linkTrie(toEff(common, [null])), places: await walk(places) };
-        })();
-        if (this[R]?.cache)
-            this[R].cache[cacheKey] = promise;
-        return promise;
-    },
-
     /** Проверить требуемый уровень доступа RWCD к данным класса ('read'|'write'|'create'|'delete'). */
     async _assertDataAccess(requiredLevel = 'write', params = {}) {
         if (params.session?.$user === globalThis.WORK)
             return globalThis.WORK?.id || 'system';
         const uid = this.constructor.resolveUid(params);
-        if (DEV_MODE)
+        if (DEV_MODE && !params?.session?.twinRoleOnly)
             return uid || globalThis.WORK?.id || 'dev';
-        if (!uid || !(await this.canSee(this, params)))
+        if (!params?.session?.twinRoleOnly && (!uid || !(await this.canSee(this, params))))
             throw new Error(ACCESS_DENIED);
         const level = await this.data_access(params);
         if (!WORKPLACES.hasAccess(level, requiredLevel))
             throw new Error(ACCESS_DENIED);
-        return uid;
+        return uid || 'agent';
     },
 
     /** Право писать объекты точки (уровень W и выше). */
@@ -532,7 +711,7 @@ export const classSecurityMethods = {
         return this.meta_folder.dir + '/#secret/' + filename;
     },
 
-    _legacySecretPath(filename) {
+    _fallbackSecretPath(filename) {
         if (!this.meta_folder || !filename)
             return null;
         return this.meta_folder.dir + '/#system/' + filename;
@@ -565,7 +744,10 @@ export const classSecurityMethods = {
         const declared = this._declaredRolesSync();
         const area = this.areaOf(item);
         const opts = area.kind === POLICY.AREA.LOGS ? this._logOwnership(item, uid) : {};
-        return roles.some(r => POLICY.canRead(declared[r], area, opts));
+        return roles.some(r => {
+            const roleObj = declared[r] || (r === 'USER' ? { id: 'USER', label: 'Пользователь роли', principals: ['user', 'node'] } : null);
+            return POLICY.canRead(roleObj, area, opts);
+        });
     },
 
     /** Видимость элемента (чтение). */
@@ -575,6 +757,7 @@ export const classSecurityMethods = {
         if (twinRoleOnly) {
             if (!item || typeof item !== 'object') return false;
             if (this._isSystemItem(item)) return true;
+            if (this.areaOf(item).kind === POLICY.AREA.SECRET) return false;
             if (await LINKS.grants(this, item, params)) return true;
             const roles = await this.roles(params);
             if (!roles.length) return false;
@@ -610,6 +793,10 @@ export const classSecurityMethods = {
             if (isUserSession && await this._hasAccessibleChild(item, params))
                 return true;
         }
+        if (await LINKS.grants(this, item, params))
+            return true;
+        if (await LINKS.isStructureAncestor(this, item, params))
+            return true;
         const roles = await this.roles(params);
         const isModNode = this.type === '$module'
             || item?.type === '$module'
@@ -620,10 +807,6 @@ export const classSecurityMethods = {
             if (!directAccess)
                 return false;
         }
-        if (await LINKS.grants(this, item, params))
-            return true;
-        if (await LINKS.isStructureAncestor(this, item, params))
-            return true;
         if (!this.hasAssignments() && !roles.length) {
             const parent = this.$parent;
             if (parent && await parent.canSee(item, params))
@@ -652,13 +835,14 @@ export const classSecurityMethods = {
         if (!item || typeof item !== 'object') return false;
         if (twinRoleOnly) {
             const roles = await this.roles(params);
-            if (!roles.length) return false;
             const rel = [params.folder, params.filename].filter(Boolean).join('/');
             const target = rel && item.path ? item.path.replace(/\/+$/, '') + '/' + rel : item.path;
             const protectedTarget = POLICY.isSystemMetaPath(target, this.path)
                 || POLICY.isExecutablePath(target, this.path)
                 || POLICY.isAgentControlPath(target, this.path);
             if (protectedTarget) return false;
+            if (roles.includes('USER') && this.DATA?.isRole === true && this.areaOf(item).kind === POLICY.AREA.FILES)
+                return true;
             return LINKS.grantsWrite(this, params);
         }
         const uid = this.constructor.resolveUid(params);
@@ -670,8 +854,6 @@ export const classSecurityMethods = {
             || POLICY.isAgentControlPath(target, this.path);
         if (this.id === uid && params.session?.principal?.kind !== 'node' && !protectedTarget)
             return true;
-        // Руководитель корня WORK проходит и по системным путям ($server, sources, oda),
-        // но только когда он действует от своего имени: принудительная не-BOSS роль проверяется ниже.
         if ((!params.role || params.role === this.constructor.ROLES.BOSS)
             && globalThis.WORK && await this._isWorkBoss(params))
             return true;
@@ -679,18 +861,31 @@ export const classSecurityMethods = {
             return false;
         const roles = await this.roles(params);
         const role = params.role || roles[0] || '';
-        if (!role || !roles.includes(role))
-            return false;
+        if (!role || !roles.includes(role)) {
+            if (protectedTarget)
+                return false;
+            return LINKS.grantsWrite(this, params);
+        }
         const declared = this._declaredRolesSync();
-        if (role !== this.constructor.ROLES.BOSS && protectedTarget)
+        const roleObj = declared[role] || (role === 'USER' ? { id: 'USER', label: 'Пользователь роли', principals: ['user', 'node'] } : null);
+        const isRoleNode = this.DATA?.isRole === true;
+        const roleAiEditable = isRoleNode && role === 'USER' && POLICY.isRoleEditableAiPath(target, this.path);
+        // Создание дочерней роли внутри $role (item === this) разрешено USER роли
+        const roleCreateChild = isRoleNode && role === 'USER' && item === this && !rel;
+        if (role !== this.constructor.ROLES.BOSS && protectedTarget && !roleAiEditable && !roleCreateChild)
             return false;
-        const local = WORKPLACES.matchesUserList(this._roleIds(role, declared), uid);
+        const local = role === 'USER'
+            ? isRoleNode && roles.includes('USER')
+            : WORKPLACES.matchesUserList(this._roleIds(role, declared), uid);
         const targetArea = rel && item.path === this.meta_folder?.path
             ? POLICY.areaOfPath(target, this.path, Object.keys(declared))
             : this.areaOf(item);
-        if (POLICY.canWrite(declared[role], targetArea, {
+        if (roleCreateChild)
+            return true;
+        if (POLICY.canWrite(roleObj, targetArea, {
             local,
             executable: protectedTarget,
+            roleAiEditable,
         }))
             return true;
         if (protectedTarget)
@@ -735,7 +930,7 @@ export const classSecurityMethods = {
         }
     },
 
-    /** Есть ли у субъекта хотя бы одна внутренняя роль сотрудника (BOSS или не-external должность), а не только внешняя. */
+    /** Сводка ролевого контекста пользователя (BOSS корня, BOSS проекта, назначение на `$role`). */
     async _roleSummary(params = {}) {
         if (this._isSysSession(params)) {
             return { hasInternal: true, hasExternal: false, isWorkBoss: true, isUnitBoss: true, hasAnyRole: true };
@@ -745,7 +940,6 @@ export const classSecurityMethods = {
             return { hasInternal: false, hasExternal: false, isWorkBoss: false, isUnitBoss: false, hasAnyRole: false };
         }
         let hasInternal = false;
-        let hasExternal = false;
         let isWorkBoss = false;
         let isUnitBoss = false;
         let hasAnyRole = false;
@@ -755,19 +949,12 @@ export const classSecurityMethods = {
             if (!r.length)
                 return;
             hasAnyRole = true;
-            const decl = node._declaredRolesSync?.() || {};
+            hasInternal = true;
             if (r.includes(this.constructor.ROLES.BOSS)) {
-                hasInternal = true;
                 if (isRoot)
                     isWorkBoss = true;
                 else
                     isUnitBoss = true;
-            }
-            for (const id of r) {
-                if (id === this.constructor.ROLES.BOSS || !decl[id]?.external)
-                    hasInternal = true;
-                else
-                    hasExternal = true;
             }
         };
 
@@ -780,17 +967,17 @@ export const classSecurityMethods = {
         while (stack.length) {
             const { node, depth } = stack.pop();
             await inspectNode(node, false);
-            if (isUnitBoss && hasInternal && hasExternal)
+            if (isUnitBoss && hasInternal)
                 break;
-            if (depth >= 5)
+            if (depth >= 8)
                 continue;
             const sub = await Promise.resolve(node.items).catch(() => []) || [];
             for (const s of sub) {
-                if (s && (s.type === '$structure' || s.DATA?.isDepartment) && s.id?.[0] !== '$')
+                if (s && (s.type === '$structure' || s.DATA?.isStructure || s.DATA?.isRole || s.DATA?.isProject) && s.id?.[0] !== '$')
                     stack.push({ node: s, depth: depth + 1 });
             }
         }
-        return { hasInternal, hasExternal, isWorkBoss, isUnitBoss, hasAnyRole };
+        return { hasInternal, hasExternal: false, isWorkBoss, isUnitBoss, hasAnyRole };
     },
 
     async _hasInternalWorkRole(params = {}) {
@@ -808,11 +995,7 @@ export const classSecurityMethods = {
         if (params?.session?.principal?.kind === 'node')
             return false;
         const uid = this.constructor.resolveUid(params);
-        if (!uid)
-            return false;
-        const sum = await this._roleSummary(params);
-        // Внутренние сотрудники и неназначенные пользователи видят /USERS; внешние (external-only) — нет
-        return sum.hasInternal || !sum.hasExternal;
+        return Boolean(uid);
     },
 
     /** Сводка ролевого контекста текущего пользователя (для UI профиля и Консультанта). */
@@ -835,7 +1018,7 @@ export const classSecurityMethods = {
     },
 
     async _hasAccessibleChild(node, params, depth = 0) {
-        if (!node || depth > 3)
+        if (!node || depth > 5)
             return false;
         const items = await Promise.resolve(node.items).catch(() => []);
         for (const i of items || []) {
@@ -845,7 +1028,7 @@ export const classSecurityMethods = {
                 if (await i.allowAccess(params))
                     return true;
             }
-            else if (depth < 3 && await this._hasAccessibleChild(i, params, depth + 1)) {
+            else if (depth < 5 && await this._hasAccessibleChild(i, params, depth + 1)) {
                 return true;
             }
         }
@@ -855,19 +1038,19 @@ export const classSecurityMethods = {
     async allowAccess(params) {
         const isSysSession = this._isSysSession(params);
         await this.init;
-        // Раздел /USERS (usersContainer): виден внутренним и неназначенным пользователям; скрыт от external-only и гостей
         if (this.DATA?.usersContainer === true) {
             return this._canAccessUsersContainer(params);
         }
-        // Корневой контейнер с rootBossOnly (например /MODULES): виден в дереве и API только BOSS корня WORK
         if (this._hasRootBossOnlyAncestor(this)) {
             if (isSysSession)
                 return true;
             if (params?.session?.principal?.kind === 'node')
                 return false;
-            return Boolean(await this._isWorkBoss(params));
+            if (await this._isWorkBoss(params))
+                return true;
+            // Корневой модуль может быть делегирован роли через LINKS
+            return LINKS.grants(this, this, params);
         }
-        // Домен-контейнер (например /PROJECTS, /MODULES): виден только BOSS или при наличии хотя бы одного доступного потомка
         if (this.DATA?.container === true && !this.hasAssignments()) {
             if (isSysSession)
                 return true;
@@ -891,11 +1074,7 @@ export const classSecurityMethods = {
         return result;
     },
 
-    /**
-     * Проверка BOSS на корневом WORK (в том числе на самом корне: это $server,
-     * который тоже наследует $structure). Рекурсии нет — roles() читает #security
-     * напрямую и не вызывает canWrite/assertAccess/_isWorkBoss.
-     */
+    /** Проверка BOSS на корневом WORK. */
     async _isWorkBoss(params = {}) {
         if (params?.session?.twinRoleOnly) return false;
         if (!globalThis.WORK) return false;
@@ -916,12 +1095,7 @@ export const classSecurityMethods = {
         return this._isSystemPath(item);
     },
 
-    /**
-     * Прочитать секрет из #secret (fallback: #system). Требует BOSS.
-     * @param {object} [params]
-     * @param {string} params.filename Имя файла секрета
-     * @returns {Promise<object>} Объект секрета
-     */
+    /** Прочитать секрет из #secret (fallback: #system). Требует BOSS. */
     async read_secret(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const filename = params.filename;
@@ -929,7 +1103,7 @@ export const classSecurityMethods = {
             throw new Error('Не указано имя файла');
         if (!/^[\p{L}\p{N}_.-]+$/u.test(filename) || filename.includes('..'))
             throw new Error('Имя файла секрета: буквы, цифры, точка и дефис, без обхода каталогов');
-        for (const p of [this._secretPath(filename), this._legacySecretPath(filename)]) {
+        for (const p of [this._secretPath(filename), this._fallbackSecretPath(filename)]) {
             if (!p || !fs.existsSync(p))
                 continue;
             try {
@@ -942,13 +1116,7 @@ export const classSecurityMethods = {
         return {};
     },
 
-    /**
-     * Сохранить секрет в #secret через save_file. Требует BOSS.
-     * @param {object} [params]
-     * @param {string} params.filename Имя файла секрета
-     * @param {object|string} params.post Содержимое секрета
-     * @returns {Promise<object>} Результат сохранения
-     */
+    /** Сохранить секрет в #secret через save_file. Требует BOSS. */
     async save_secret(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         if (!params.filename)
@@ -1005,6 +1173,8 @@ export const classSecurityMethods = {
         const ROLES = this.constructor.ROLES;
         if (role === ROLES.BOSS)
             return inherited ? this.allBosses : this.bosses;
+        if (role === 'USER' && this.DATA?.isRole === true)
+            return this._localRole('USER');
         if (role && (await this.declared_roles)[role])
             return this._localRole(role);
         return this.assignedUsers;
@@ -1029,14 +1199,22 @@ export const classSecurityMethods = {
 
     get users() {
         return Promise.resolve(this.init).then(async () => {
+            const seen = new Set();
+            const out = [];
+            if (this.DATA?.isRole === true) {
+                for (const u of await this._localRole('USER')) {
+                    if (u?.id && !seen.has(u.id)) {
+                        seen.add(u.id);
+                        out.push(u);
+                    }
+                }
+            }
             const declared = this._declaredRolesSync();
             const lists = await Promise.all(
                 Object.keys(declared)
                     .filter(id => id !== this.constructor.ROLES.BOSS)
                     .map(id => this._localRole(id))
             );
-            const seen = new Set();
-            const out = [];
             for (const u of lists.flat()) {
                 if (!u?.id || seen.has(u.id))
                     continue;

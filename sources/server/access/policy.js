@@ -6,12 +6,12 @@
  *  - Размещение определяет наследование (слои `~`), права о нём не знают.
  *    У любого файла — собственного или унаследованного — есть область внутри точки:
  *    первая папка после последнего типизирующего сегмента (`$…`) виртуального пути.
- *  - Область: имя объявленной роли → зона этой роли; `logs` → лента точки;
- *    `DATA` → объекты (пишет только API класса); `INDEX` → производные агрегаты;
- *    `#secret` / `#system` → секреты; всё остальное → система.
- *  - BOSS меняет систему в точке назначения и ниже, читает секреты и все логи.
- *  - Остальные роли читают систему своей точки, пишут только в свою зону,
- *    видят только собственные логи из личного кабинета.
+ *  - Область: `logs` → лента точки; `DATA` → объекты (пишет только API класса);
+ *    `INDEX` → производные агрегаты; `#secret` / `#system` → секреты; всё остальное → система/файлы.
+ *  - BOSS (на `$server` и `$project`) меняет систему в точке назначения и ниже, читает секреты и все логи.
+ *  - Назначенный пользователь роли (`$role`, `#security.USER`) работает в пределах делегированных роли
+ *    модулей, классов и задач, пишет файлы и настройки `ai/` своей и дочерних ролей, но не имеет
+ *    системных прав уровня проекта (`#secret`, БД, настройки модулей проекта).
  *  - Лента определяет, что пользователю показали (индекс лент — access/refs.js).
  */
 
@@ -48,12 +48,8 @@ export const SYSTEM_META_NAMES = Object.freeze([
 ]);
 
 /**
- * Системная роль одна — BOSS. Поведение зашито в коде (canRead/canWrite):
- * BOSS — меняет систему в точке назначения и ниже, читает секреты и все логи.
- * Все остальные роли (должности) объявляются в `#security.ROLES` структуры или `ROLES` class.js
- * и собираются по `~`: читают систему своей точки, пишут только в файлы точки и свою зону
- * (если не external: true), видят только собственные логи из личного кабинета.
- * Ключ назначений в `#security` — id роли (массив uid) или массив `USERS` внутри `#security.ROLES`.
+ * Встроенная роль одна — BOSS (владелец-администратор `$server` и `$project`).
+ * Прикладные роли — узлы дерева `$role` с полем `#security.USER` (0 или 1 пользователь).
  */
 export const BASE_ROLES = Object.freeze({
     BOSS: Object.freeze({ id: 'BOSS', label: 'Руководитель', icon: '', color: '', principals: Object.freeze(['user']) }),
@@ -67,7 +63,7 @@ export function isSystemRole(id) {
 /** Видит ли роль ленту точки целиком (иначе — только свои записи). */
 export function seesFullFeed(role) {
     const id = role?.id;
-    return id === 'BOSS' || id === 'OWNER';
+    return id === 'BOSS' || id === 'OWNER' || id === 'USER';
 }
 
 /** Виды субъектов: пользователь этого сервера | узел сети WORK (другой сервер и его представители). */
@@ -76,20 +72,18 @@ export const PRINCIPALS = Object.freeze(['user', 'node']);
 /** Порядок ролей «по силе»: BOSS первым, затем остальные в порядке объявления. */
 export const BASE_ORDER = Object.freeze(['BOSS']);
 
-/** Имя роли — заглавные латиница/цифры/подчёркивание (совпадает с именем папки зоны). */
+/** Имя роли — заглавные латиница/цифры/подчёркивание. */
 export function isRoleId(id) {
     return typeof id === 'string' && /^[A-Z][A-Z0-9_]*$/.test(id);
 }
 
 /**
- * Нормализовать объявление ролей: скелет из BASE_ROLES + ROLES из class.js + места из #security.ROLES.
- * В данных — внешний вид (label, icon, color), внешнее участие (external) и субъекты (principals);
- * поведение системной роли BOSS — в коде и данными не меняется.
+ * Нормализовать объявление ролей: скелет из BASE_ROLES + ROLES из class.js (внешний вид).
+ * Поведение системной роли BOSS — в коде и данными не меняется.
  * @param {object} [declared] DATA.ROLES
- * @param {Array} [places] DATA['#security']?.ROLES
- * @returns {Record<string, {id, label, icon, color, principals, external?: boolean, place?: boolean}>}
+ * @returns {Record<string, {id, label, icon, color, principals}>}
  */
-export function normalizeRoles(declared, places) {
+export function normalizeRoles(declared) {
     const out = Object.create(null);
     for (const id of Object.keys(BASE_ROLES))
         out[id] = BASE_ROLES[id];
@@ -101,7 +95,6 @@ export function normalizeRoles(declared, places) {
                 continue;
             const base = out[id] || { id, label: id, icon: '', color: '', principals: PRINCIPALS };
             const r = typeof raw === 'object' ? raw : {};
-            // системная роль держит только пользователей — данными не расширить
             const principals = isSystemRole(id) ? ['user']
                 : (Array.isArray(r.principals) ? r.principals.filter(p => PRINCIPALS.includes(p)) : [...base.principals]);
             out[id] = Object.freeze({
@@ -109,37 +102,9 @@ export function normalizeRoles(declared, places) {
                 label: typeof r.label === 'string' && r.label ? r.label : base.label,
                 icon: typeof r.icon === 'string' ? r.icon : (base.icon || ''),
                 color: typeof r.color === 'string' ? r.color : (base.color || ''),
-                ...(r.external ? { external: true } : {}),
                 principals: Object.freeze(principals),
             });
         }
-    }
-    if (Array.isArray(places)) {
-        const walk = (nodes, trail = []) => {
-            for (const node of nodes) {
-                if (!node || typeof node !== 'object' || Array.isArray(node))
-                    continue;
-                const id = String(node.id || '').trim();
-                if (!id)
-                    continue;
-                const t = [...trail, id];
-                const key = t.join('/');
-                if (!isSystemRole(key) && !RESERVED_ZONE_NAMES.includes(key) && !out[key]) {
-                    out[key] = Object.freeze({
-                        id: key,
-                        label: typeof node.label === 'string' && node.label ? node.label : id,
-                        icon: typeof node.icon === 'string' ? node.icon : '',
-                        color: '',
-                        ...(node.external ? { external: true } : {}),
-                        place: true,
-                        principals: Object.freeze(['user', 'node']),
-                    });
-                }
-                if (Array.isArray(node.ROLES))
-                    walk(node.ROLES, t);
-            }
-        };
-        walk(places);
     }
     return out;
 }
@@ -160,7 +125,7 @@ function rank(id, all) {
 
 /**
  * Область по сегментам пути внутри слоя (после последнего `$…`).
- * @param {string[]} segments Например ['MANAGER', 'text', 'a.md'] или ['logs', '2026-09-28', 'x.logs']
+ * @param {string[]} segments Например ['logs', '2026-09-28', 'x.logs']
  * @param {Iterable<string>} roleIds Объявленные роли точки
  * @returns {{kind: string, role?: string}}
  */
@@ -217,8 +182,8 @@ export function areaOfPath(path, pointPath, roleIds) {
 /**
  * Право чтения области ролью.
  * BOSS — всё, включая секреты и все логи.
- * Остальные: система/DATA/INDEX точки — да; своя зона — да;
- * лента — только свои записи; секреты — нет.
+ * Назначенный пользователь роли (`USER` на `$role`) и остальные роли:
+ * система/файлы/DATA/INDEX точки — да; лента роли — да (либо свои записи); секреты — нет.
  * @param {object} role Нормализованное объявление роли
  * @param {{kind, role?}} area
  * @param {object} [opts]
@@ -232,8 +197,6 @@ export function canRead(role, area, opts = {}) {
         return true;
     if (area.kind === AREA.SECRET)
         return false;
-    if (role.external)
-        return area.kind === AREA.SYSTEM;
     switch (area.kind) {
         case AREA.SYSTEM:
         case AREA.FILES:
@@ -243,7 +206,7 @@ export function canRead(role, area, opts = {}) {
         case AREA.ZONE:
             return area.role === role.id;
         case AREA.LOGS:
-            return !!(opts.logsContainer || opts.ownEntry);
+            return !!(opts.logsContainer || opts.ownEntry || role.id === 'USER');
         default:
             return false;
     }
@@ -251,25 +214,49 @@ export function canRead(role, area, opts = {}) {
 
 /**
  * Право записи области ролью.
- * BOSS — всё. Остальные (не external) — общее хранилище файлов точки (AREA.FILES) и своя зона,
- * только там, где роль назначена локально, и никогда — системные метаданные (opts.executable).
+ * BOSS — всё.
+ * Назначенный пользователь роли (`USER` на `$role`, включая вышестоящего `USER`):
+ *  - общее хранилище файлов точки (`AREA.FILES`);
+ *  - `ai/` своей и дочерних `$role` (`opts.roleAiEditable`);
+ *  - никогда — `#secret`, `#system`, `handlers`/`methods`/`triggers`/`timers`/`hooks` (`opts.executable`).
  * @param {object} role Нормализованное объявление роли
  * @param {{kind, role?}} area
  * @param {object} [opts]
- * @param {boolean} [opts.local] Роль назначена в этой точке (не унаследована сверху)
+ * @param {boolean} [opts.local] Роль назначена в этой точке или унаследована от старшей `$role`
+ * @param {boolean} [opts.executable] Защищённый системный/исполняемый путь
+ * @param {boolean} [opts.roleAiEditable] Разрешено редактирование `ai/` и `readme.md` узла `$role`
  */
 export function canWrite(role, area, opts = {}) {
     if (!role || !area)
         return false;
     if (role.id === 'BOSS')
         return true;
-    if (role.external)
+    if (area.kind === AREA.SECRET)
         return false;
+    if (opts.roleAiEditable && opts.local)
+        return true;
     if (!opts.local || opts.executable)
         return false;
     if (area.kind === AREA.FILES)
         return true;
     return area.kind === AREA.ZONE && area.role === role.id;
+}
+
+/**
+ * Является ли путь файлом пакета `ai/` или `readme.md` внутри метапапки (но не `#secret` и не `class.js`).
+ * На `$role` эти пути может редактировать сам `USER` роли и вышестоящие `USER` (канон п. 4.2).
+ */
+export function isRoleEditableAiPath(path, pointPath = '') {
+    const segs = tildeSegments(path, pointPath);
+    if (!segs.length)
+        return false;
+    if (segs.some(s => s[0] === '#'))
+        return false;
+    if (segs[0] === 'ai')
+        return true;
+    if (segs.length === 1 && segs[0] === 'readme.md')
+        return true;
+    return false;
 }
 
 /**
@@ -284,15 +271,12 @@ export function isSystemMetaPath(path, pointPath = '') {
     const rawSegs = rest.split('/').filter(Boolean);
     if (!rawSegs.length)
         return true;
-    // Вне метапапки точки ($…) — системное дерево точки
     if (rawSegs[0][0] !== '$')
         return true;
-    // Типизаторы хендлеров/методов/триггеров/таймеров/файлов внутри метапапки — всегда системные метаданные
     if (rawSegs.slice(1).some(s => s[0] === '#' || ['$handler', '$method', '$trigger', '$timer', '$file'].includes(s)))
         return true;
     const segs = tildeSegments(path, pointPath);
     if (!segs.length) {
-        // Если путь заканчивается на распределяемый системный слой ($folder / $class) — это системная папка
         return rawSegs.length > 1;
     }
     if (segs.some(s => s[0] === '#'))
@@ -322,7 +306,7 @@ export function isExecutablePath(path, pointPath = '') {
 
 /**
  * Пути, которые движок агента исполняет или загружает как инструкции/конфиг: `ai/` внутри метапапки
- * (кроме личной памяти memory.md), `hooks/`, `triggers/`. Писать их может только системная область.
+ * (кроме памяти memory.md), `hooks/`, `triggers/`.
  */
 export function isAgentControlPath(path, pointPath = '') {
     const segs = tildeSegments(path, pointPath);
@@ -333,7 +317,7 @@ export function isAgentControlPath(path, pointPath = '') {
         if (s === 'ai') {
             const rest = segs.slice(i + 1);
             if (rest.length === 1 && rest[0] === 'memory.md')
-                continue;   // память — данные пользователя (tools/memory.js)
+                continue;
             return true;
         }
     }

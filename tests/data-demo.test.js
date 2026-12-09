@@ -93,29 +93,17 @@ describe('классы демо-конфигурации', () => {
         assert.deepEqual(vac.overlay.map(f => f.id), ['position', 'salary', 'personnel_number', 'hire_date', 'until']);
     });
 
-    it('места: ссылки указывают на существующие классы, места уникальны в подразделении', () => {
-        const units = classesOfType(db, ['$department', '$structure']).filter(c => c.own['#security']);
+    it('роли: ссылки LINKS указывают на существующие классы, дерево $role корректно', () => {
+        const units = classesOfType(db, ['$role', '$structure']).filter(c => c.own['#security']);
         assert.ok(units.length >= 6);
         for (const u of [...units, getClass(db, '/PROJECTS/Маслоторг')]) {
             const sec = u.own['#security'];
-            const ids = [];
-            const walk = (places, trail) => {
-                for (const p of places || []) {
-                    ids.push([...trail, p.id].join('/'));
-                    for (const l of p.LINKS || [])
-                        check(l, `${u.path} ${p.id}`);
-                    walk(p.ROLES, [...trail, p.id]);
-                }
-            };
-            const check = (l, where) => {
-                assert.ok(getClass(db, l.id), `${where}: класс ${l.id} не найден`);
-                assert.ok(['read', 'write', 'create', 'delete'].includes(l.access), where);
-                assert.ok(!l.scope || LINK_SCOPES.includes(l.scope), `${where}: scope ${l.scope}`);
-            };
-            for (const l of sec.LINKS || [])
-                check(l, u.path);
-            walk(sec.ROLES, []);
-            assert.equal(new Set(ids).size, ids.length, u.path);
+            assert.equal(sec.ROLES, undefined, `${u.path}: #security.ROLES упразднено`);
+            for (const l of sec.LINKS || []) {
+                assert.ok(getClass(db, l.id), `${u.path}: класс ${l.id} не найден`);
+                assert.ok(['read', 'write', 'create', 'delete', 'none'].includes(l.access), u.path);
+                assert.ok(!l.scope || LINK_SCOPES.includes(l.scope), `${u.path}: scope ${l.scope}`);
+            }
         }
     });
 });

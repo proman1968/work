@@ -195,19 +195,13 @@ export async function consumeInvite({ token = '', uid = '', resolver = null, soc
     const data = JSON.parse(JSON.stringify(item.DATA || {}));
     data['#security'] ??= {};
 
-    if (inv.trail === 'BOSS') {
+    if (inv.trail === 'BOSS' || item.DATA?.isRole !== true) {
         data['#security'].BOSS ??= [];
         if (!data['#security'].BOSS.includes(cleanUid))
             data['#security'].BOSS.push(cleanUid);
     }
     else {
-        data['#security'].ROLES ??= [];
-        const roleNode = findRoleByTrail(data['#security'].ROLES, inv.trail);
-        if (!roleNode)
-            throw new Error(`Рабочее место «${inv.placeLabel || inv.trail}» больше не существует`);
-        roleNode.USERS ??= [];
-        if (!roleNode.USERS.includes(cleanUid))
-            roleNode.USERS.push(cleanUid);
+        data['#security'].USER = cleanUid;
     }
 
     await item.save({
@@ -319,16 +313,12 @@ export const INVITE_METHODS = Object.freeze({
             const ttlHours = Number(post.ttlHours) || 168;
 
             await this.init;
-            const sec = this.DATA?.['#security'] || {};
             let placeLabel = '';
-            if (trail === 'BOSS') {
+            if (trail === 'BOSS' || this.DATA?.isRole !== true) {
                 placeLabel = 'Руководитель (BOSS)';
             }
             else {
-                const roleNode = findRoleByTrail(sec.ROLES, trail);
-                if (!roleNode)
-                    throw new Error(`Рабочее место «${trail}» не найдено`);
-                placeLabel = roleNode.label || roleNode.id;
+                placeLabel = this.label || this.DATA?.label || this.id || 'Роль';
             }
 
             const inv = createInvite({
@@ -518,21 +508,15 @@ export const INVITE_METHODS = Object.freeze({
             const data = JSON.parse(JSON.stringify(this.DATA || {}));
             data['#security'] ??= {};
             let placeLabel = '';
-            if (trail === 'BOSS') {
+            if (trail === 'BOSS' || this.DATA?.isRole !== true) {
                 placeLabel = 'Руководитель (BOSS)';
                 data['#security'].BOSS ??= [];
                 if (!data['#security'].BOSS.includes(cleanUid))
                     data['#security'].BOSS.push(cleanUid);
             }
             else {
-                data['#security'].ROLES ??= [];
-                const roleNode = findRoleByTrail(data['#security'].ROLES, trail);
-                if (!roleNode)
-                    throw new Error(`Рабочее место «${trail}» не найдено`);
-                placeLabel = roleNode.label || roleNode.id;
-                roleNode.USERS ??= [];
-                if (!roleNode.USERS.includes(cleanUid))
-                    roleNode.USERS.push(cleanUid);
+                placeLabel = this.label || this.DATA?.label || this.id || 'Роль';
+                data['#security'].USER = cleanUid;
             }
 
             await this.save({

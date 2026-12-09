@@ -347,17 +347,67 @@ let openedFile = '';
 const openedByBase = new Map();
 
 /**
- * Путь к файлу БД конкретного проекта ($project):
+ * Путь к файлу БД конкретного проекта (`db: true`):
  * `<Проект>/$project/#system/work.db`.
  * Для пустого basePath (режим по умолчанию) — `./.data/work.db`.
  */
+const DB_META_DIR = '$project';
+
 export function baseDbFile(rootDir = process.cwd(), basePath = '') {
     const norm = String(basePath ?? '').trim().replace(/\/+$/, '');
     if (norm && norm !== '/') {
         const rel = norm.replace(/^\/+/, '');
-        return path.resolve(rootDir, rel, '$project', '#system', DATA_FILE);
+        return path.resolve(rootDir, rel, DB_META_DIR, '#system', DATA_FILE);
     }
     return path.resolve(rootDir, DATA_DIR, DATA_FILE);
+}
+
+/**
+ * Найти путь ближайшего вверх проекта (узла с БД) для `pathStr` на диске `rootDir`.
+ * Поддерживает вложенные подпроекты любой глубины.
+ */
+export function findNearestDbRootSync(pathStr, rootDir = process.cwd()) {
+    const clean = String(pathStr ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean || clean === '/')
+        return '';
+    const segs = clean.split('/').filter(Boolean);
+    for (let i = segs.length; i >= 1; i--) {
+        if (segs[i - 1].startsWith('$'))
+            continue;
+        const candidate = path.resolve(rootDir, ...segs.slice(0, i), DB_META_DIR);
+        try {
+            if (fs.existsSync(candidate))
+                return '/' + segs.slice(0, i).join('/');
+        }
+        catch { /* ignore */ }
+    }
+    return '';
+}
+
+/**
+ * Список путей всех предков-проектов от корневого к ближайшему (включая `basePath`).
+ */
+export function ancestorDbRootsSync(basePath, rootDir = process.cwd()) {
+    const clean = String(basePath ?? '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+    if (!clean || clean === '/')
+        return [];
+    const segs = clean.split('/').filter(Boolean);
+    const out = [];
+    for (let i = 1; i <= segs.length; i++) {
+        if (segs[i - 1].startsWith('$'))
+            continue;
+        const p = '/' + segs.slice(0, i).join('/');
+        const candidate = path.resolve(rootDir, ...segs.slice(0, i), DB_META_DIR);
+        try {
+            if (fs.existsSync(candidate) || p === clean)
+                out.push(p);
+        }
+        catch {
+            if (p === clean)
+                out.push(p);
+        }
+    }
+    return out;
 }
 
 /**
@@ -395,9 +445,9 @@ export async function dataDb(basePath = '', rootDir = process.cwd()) {
  * Сбросить WAL-журнал БД организации в основной файл `work.db` перед архивацией.
  * @param {string} basePath Путь организации (например, '/ORGANIZATIONS/Деловая сфера')
  */
-export async function checkpointBaseDb(basePath = '') {
+export async function checkpointBaseDb(basePath = '', rootDir = process.cwd()) {
     const key = String(basePath ?? '').trim().replace(/\/+$/, '');
-    const file = baseDbFile(process.cwd(), key);
+    const file = baseDbFile(rootDir, key);
     if (!fs.existsSync(file))
         return;
     const p = openedByBase.get(file) || openedByBase.get(key);
@@ -417,9 +467,9 @@ export async function checkpointBaseDb(basePath = '') {
  * Закрыть соединение с БД конкретной организации (перед перезаписью из архива).
  * @param {string} basePath Путь организации
  */
-export async function closeBaseDb(basePath = '') {
+export async function closeBaseDb(basePath = '', rootDir = process.cwd()) {
     const key = String(basePath ?? '').trim().replace(/\/+$/, '');
-    const file = baseDbFile(process.cwd(), key);
+    const file = baseDbFile(rootDir, key);
     const p = openedByBase.get(file) || openedByBase.get(key);
     if (!p)
         return;

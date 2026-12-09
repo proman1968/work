@@ -1,10 +1,13 @@
 /**
- * Ссылки подразделений (#security структур) на прикладные классы.
- * Подразделение — класс типа $structure или его наследника ($project, $server);
- * в его `#security`: общие LINKS (всем назначенным) и дерево прикладных ролей
- * ROLES (должности) со своими USERS и LINKS. Ссылка распространяется на всё
- * поддерево класса. Реестр строится лениво обходом структур, сбрасывается
- * при save() любой структуры.
+ * Ссылки ролей (`$role`, `#security.LINKS`) на модули и прикладные классы.
+ *
+ * Каждая `$role` хранит `#security: { USER, LINKS }`.
+ * По иерархии `$role` действует монотонное сужение сверху вниз: эффективные права
+ * дочерней `$role` равны пересечению (минимуму) её прав и эффективных прав всех
+ * родительских `$role` вверх до ближайшего `$project`.
+ * Ссылка на модуль или группу классов распространяется на всё их поддерево с возможностью
+ * точечного сужения или запрета (`none`) на дочерних классах.
+ * Реестр строится лениво обходом структур и сбрасывается при save() любой структуры.
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -12,13 +15,13 @@ import { FS } from '../index.js';
 import { DEV_MODE } from '../../host/config.js';
 import * as POLICY from './policy.js';
 import * as WORKPLACES from './workplaces.js';
-import { departmentMetaNameSync } from '../class/scaffold.js';
+import { roleMetaNameSync } from '../class/scaffold.js';
 
 /** Типы, на которые ссылки не действуют (структура видна по своим правилам). */
 export const NO_LINK_TYPES = new Set(['$structure', '$group', '$user', '$project', '$server']);
 const isNoLinkNode = (cls) => NO_LINK_TYPES.has(cls?.type) || cls?.DATA?.isStructure === true;
 
-/** Имена метапапок, в которых лежит class.js подразделения. */
+/** Имена базовых метапапок структур. */
 const STRUCTURE_METAS = WORKPLACES.STRUCTURE_META_NAMES;
 
 const SKIP_DIRS = new Set(['node_modules', '.git', '.svn', 'sources', 'oda', 'tests', 'docs', 'torus', 'DATA', 'INDEX', 'logs']);
@@ -33,10 +36,32 @@ export function reset() {
 }
 
 /**
- * Все наборы ссылок подразделений:
- * [{ structure, place, external, links: [{ id, access, scope? }] }].
- * Хранение наборами (по ролям) позволяет вычислять эффективный доступ внутри каждой роли
- * по правилу наиболее специфичного пути (переопределение вниз, вплоть до `none`).
+ * Собрать цепочку наборов `LINKS` от верхней `$role` (прямо под `$project`)
+ * вниз к данной структуре `g` (включительно). Для не-`$role` структур с `LINKS`
+ * возвращает массив из одного элемента `[links]`.
+ */
+export async function roleLinksChain(g) {
+    if (!g)
+        return [];
+    await g.init;
+    if (g.DATA?.isRole !== true) {
+        const own = WORKPLACES.normalizeSecurity(g.DATA?.['#security']).links;
+        return own.length ? [own] : [];
+    }
+    const chain = [];
+    for (let cur = g; cur instanceof FS.$class; cur = cur.$parent) {
+        await cur.init;
+        if (cur.DATA?.isRole !== true)
+            break;
+        chain.unshift(WORKPLACES.normalizeSecurity(cur.DATA?.['#security']).links);
+    }
+    return chain;
+}
+
+/**
+ * Все наборы ссылок структур/ролей:
+ * `[{ structure, isRole, chain, links }]`, где `links` — эффективные ссылки с учётом
+ * монотонного сужения по цепочке родительских `$role`.
  */
 async function collectSets() {
     if (setsCache)
@@ -44,6 +69,7 @@ async function collectSets() {
     const out = [];
     const structs = new Set();
     const root = process.cwd();
+    const roleMeta = roleMetaNameSync(root);
     const stack = [''];
     while (stack.length) {
         const rel = stack.pop();
@@ -55,14 +81,11 @@ async function collectSets() {
         for (const e of entries) {
             if (!e.isDirectory() || e.name.startsWith('.'))
                 continue;
-            // DATA/INDEX пропускаем только как зону внутри метапапки ($тип/DATA):
-            // корневой класс /DATA сканируется наравне с остальными
             if (SKIP_DIRS.has(e.name)
                 && (e.name !== 'DATA' && e.name !== 'INDEX' || rel.split('/').some(s => s.startsWith('$'))))
                 continue;
             const sub = rel ? rel + '/' + e.name : e.name;
-            const deptMeta = departmentMetaNameSync(root);
-            if (STRUCTURE_METAS.includes(e.name) || (deptMeta && e.name === deptMeta)) {
+            if (STRUCTURE_METAS.includes(e.name) || (roleMeta && e.name === roleMeta)) {
                 const segs = rel.split('/').filter(Boolean);
                 if (segs.some(s => s.startsWith('$')))
                     continue;
@@ -77,14 +100,11 @@ async function collectSets() {
                     if (!(await g.type_chain).includes('$structure'))
                         continue;
                     structs.add(clsPath);
-                    const { common, places } = WORKPLACES.normalizeSecurity(g.DATA?.['#security']);
-                    if (common.length)
-                        out.push({ structure: clsPath, place: null, external: false, links: common });
-                    for (const { node, trail } of WORKPLACES.walkPlaces(places)) {
-                        if (!node.LINKS.length)
-                            continue;
-                        const place = WORKPLACES.trailKey(trail);
-                        out.push({ structure: clsPath, place, external: Boolean(node.external), links: node.LINKS });
+                    const isRole = g.DATA?.isRole === true;
+                    const chain = await roleLinksChain(g);
+                    if (chain.length && chain.at(-1).length) {
+                        const effective = WORKPLACES.effectiveLinksForChain(chain);
+                        out.push({ structure: clsPath, isRole, chain, links: effective });
                     }
                 }
                 catch { /* нет доступа */ }
@@ -104,23 +124,22 @@ async function collectStructures() {
     return structCache || [];
 }
 
-/** Ссылки, эффективно покрывающие путь (с учётом переопределений вниз и исключений `none`). */
+/** Ссылки, эффективно покрывающие путь (с учётом монотонного сужения по цепочке ролей и запретов `none`). */
 export async function covering(clsPath) {
     const p = String(clsPath || '');
     if (!p.startsWith('/'))
         return [];
     const out = [];
     for (const set of await collectSets()) {
-        const eff = WORKPLACES.resolveLinkInSet(set.links, p);
-        if (!eff || eff.access === 'none')
+        const eff = WORKPLACES.resolveLinkInChain(set.chain, p);
+        if (!eff || eff.denied || eff.access === 'none')
             continue;
         out.push({
             structure: set.structure,
-            place: set.place,
+            place: null,
             id: eff.link.id,
             access: eff.access,
             ...(eff.link.scope ? { scope: eff.link.scope } : {}),
-            ...(set.external ? { external: true } : {}),
         });
     }
     return out;
@@ -135,26 +154,29 @@ function takeRank(best, level) {
 }
 
 /**
- * Единый субъект проверки прав по ссылкам (учитывает локального пользователя,
- * цифровой двойник подразделения и удалённые субъекты /NODES).
- */
-function linkSubject(cls, params = {}) {
-    return WORKPLACES.buildSubject(cls.constructor.resolveUid(params), params);
-}
-
-/**
- * Уровень доступа по ссылкам подразделений (без прямых назначений):
+ * Уровень доступа по ссылкам ролей (без прямых назначений):
  * 'read' | 'write' | 'create' | 'delete' | 'admin' | null.
- * Внутри одной роли действует правило наиболее специфичного пути (переопределение вниз, вплоть до `none`);
- * между разными ролями права объединяются по максимуму.
+ * Внутри цепочки `$role` действует монотонное сужение сверху вниз и правило наиболее специфичного пути;
+ * между разными `$role` одного пользователя права объединяются по максимуму.
  */
 export async function linkLevel(cls, params = {}) {
     if (isNoLinkNode(cls))
         return null;
-    const subject = linkSubject(cls, params);
+    if (params?.session?.twinRoleOnly) {
+        const fromPath = WORKPLACES.normNodePath(params.session?.twinCall?.fromPath || '');
+        if (!fromPath || fromPath === '/')
+            return null;
+        for (const set of await collectSets()) {
+            if (WORKPLACES.normNodePath(set.structure) !== fromPath)
+                continue;
+            const eff = WORKPLACES.resolveLinkInChain(set.chain, cls.path);
+            return eff && !eff.denied && eff.access !== 'none' ? eff.access : null;
+        }
+        return null;
+    }
     const seenStruct = new Map();
     let best = null;
-    for (const { structure, place, access } of await covering(cls.path)) {
+    for (const { structure, access } of await covering(cls.path)) {
         if (!seenStruct.has(structure)) {
             seenStruct.set(structure, (async () => {
                 const g = await structureItem(structure);
@@ -163,24 +185,25 @@ export async function linkLevel(cls, params = {}) {
                 const roles = await g.roles(params).catch(() => []);
                 if (!roles.length)
                     return null;
-                const sec = g.DATA?.['#security'];
-                const declared = g._declaredRolesSync();
-                return { roles, sec, declared, memberTrails: WORKPLACES.memberTrailKeys(sec, subject) };
+                const directUser = typeof g.isDirectRoleUser === 'function'
+                    ? await g.isDirectRoleUser(params).catch(() => false)
+                    : false;
+                const vacant = g.DATA?.isRole === true && !WORKPLACES.hasRoleUser(g.DATA?.['#security']);
+                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true };
             })());
         }
         const s = await seenStruct.get(structure);
         if (!s)
             continue;
-        if (place) {
-            if (s.memberTrails.includes(place))
-                best = takeRank(best, access);
-            else if (!params?.session?.twinRoleOnly && WORKPLACES.isAncestorPlaceMember(s.sec, subject, place))
-                best = takeRank(best, 'read');
-            else if (!params?.session?.twinRoleOnly && s.roles.includes('BOSS'))
-                best = takeRank(best, 'read');
+        if (s.roles.includes('BOSS')) {
+            best = takeRank(best, WORKPLACES.hasAccess(access, 'write') ? 'admin' : access);
         }
-        else if (!params?.session?.twinRoleOnly && s.roles.some(r => r === 'BOSS' || !s.declared[r]?.external)) {
-            best = takeRank(best, s.roles.includes('BOSS') && WORKPLACES.hasAccess(access, 'write') ? 'admin' : access);
+        else if (!s.isRole || s.directUser || s.vacant) {
+            best = takeRank(best, access);
+        }
+        else if (s.roles.length) {
+            // Вышестоящий USER родительской роли видит подчинённую роль (как минимум чтение)
+            best = takeRank(best, 'read');
         }
     }
     return best;
@@ -188,7 +211,7 @@ export async function linkLevel(cls, params = {}) {
 
 /**
  * Доступ пользователя к прикладному классу ('admin'|'delete'|'create'|'write'|'read'|null):
- * прямые назначения плюс ссылки рабочих мест (кроме структурных типов).
+ * прямые назначения плюс ссылки ролей (кроме структурных типов).
  */
 export async function dataAccess(cls, params = {}) {
     if (DEV_MODE && !params?.session?.twinRoleOnly)
@@ -198,30 +221,27 @@ export async function dataAccess(cls, params = {}) {
     return takeRank(await directAccess(cls, params), await linkLevel(cls, params));
 }
 
-/** Доступ по назначениям самого класса (роли #security, системные — и унаследованные сверху), без ссылок мест. */
+/** Доступ по назначениям самого класса (BOSS унаследованный сверху или объявленная роль в class.js), без ссылок ролей. */
 export async function directAccess(cls, params = {}) {
     let best = null;
-    const subject = linkSubject(cls, params);
+    const subject = WORKPLACES.buildSubject(cls.constructor.resolveUid(params), params);
     const roles = await cls.roles(params);
     const declared = cls._declaredRolesSync();
     for (const r of roles) {
-        const d = declared[r];
-        if (!d)
-            continue;
         if (r === 'BOSS')
             best = takeRank(best, 'admin');
-        else if (WORKPLACES.matchesUserList(cls._roleIds(r, declared), subject))
+        else if (declared[r] && WORKPLACES.matchesUserList(cls._roleIds(r, declared), subject))
             best = takeRank(best, 'delete');
-        else
+        else if (declared[r])
             best = takeRank(best, 'read');
     }
     return best;
 }
 
-async function structureItem(path) {
+async function structureItem(p) {
     let g;
     try {
-        g = await globalThis.WORK.get_item(path);
+        g = await globalThis.WORK.get_item(p);
     }
     catch {
         return null;
@@ -232,23 +252,21 @@ async function structureItem(path) {
 }
 
 /**
- * Ссылки рабочих мест на класс, его предков и его поддерево — с отношением пользователя
+ * Ссылки ролей на класс, его предков и его поддерево — с отношением пользователя
  * к каждой, для видимости данных по scope (sources/data/scope.js).
- * Учитывает RWCD, переопределение вниз по дереву классов и исключения `deniedPaths` (`none` или понижение ниже `minAccess`).
  */
-export async function scopeLinks(cls, params = {}, minAccess = 'read') {
+export async function scopeLinks(cls, params = {}, minAccessLevel = 'read') {
     if (isNoLinkNode(cls))
         return [];
-    const subject = linkSubject(cls, params);
     const p = String(cls.path || '').replace(/\/+$/, '');
     if (!p.startsWith('/'))
         return [];
     const out = [];
     const seen = new Map();
     for (const set of await collectSets()) {
-        const eff = WORKPLACES.resolveLinkInSet(set.links, p);
+        const eff = WORKPLACES.resolveLinkInChain(set.chain, p);
         const subLinks = set.links.filter(l => l.id.startsWith(p + '/') && l.access !== 'none');
-        if ((!eff || eff.access === 'none') && !subLinks.length)
+        if ((!eff || eff.denied || eff.access === 'none') && !subLinks.length)
             continue;
 
         if (!seen.has(set.structure)) {
@@ -257,12 +275,11 @@ export async function scopeLinks(cls, params = {}, minAccess = 'read') {
                 const roles = g ? await g.roles(params).catch(() => []) : [];
                 if (!roles.length)
                     return null;
-                const sec = g.DATA?.['#security'];
-                const declared = g._declaredRolesSync();
-                const labels = {};
-                for (const { node, trail } of WORKPLACES.walkPlaces(WORKPLACES.normalizeSecurity(sec).places))
-                    labels[WORKPLACES.trailKey(trail)] = node.label;
-                return { roles, sec, declared, labels, places: WORKPLACES.memberTrailKeys(sec, subject) };
+                const directUser = typeof g.isDirectRoleUser === 'function'
+                    ? await g.isDirectRoleUser(params).catch(() => false)
+                    : false;
+                const vacant = g.DATA?.isRole === true && !WORKPLACES.hasRoleUser(g.DATA?.['#security']);
+                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true };
             })());
         }
         const s = await seen.get(set.structure);
@@ -270,54 +287,45 @@ export async function scopeLinks(cls, params = {}, minAccess = 'read') {
             continue;
 
         const relations = [];
-        if (!set.place) {
-            if (s.roles.some(r => r === 'BOSS' || !s.declared[r]?.external))
-                relations.push({ relation: 'member', downgrade: false });
-        }
-        else {
-            if (s.places.includes(set.place))
-                relations.push({ relation: 'member', downgrade: false });
-            else if (WORKPLACES.isAncestorPlaceMember(s.sec, subject, set.place))
-                relations.push({ relation: 'ancestor', downgrade: true });
-            if (s.roles.includes('BOSS'))
-                relations.push({ relation: 'boss', downgrade: true });
-        }
+        if (s.roles.includes('BOSS'))
+            relations.push({ relation: 'boss', downgrade: false });
+        else if (!s.isRole || s.directUser || s.vacant)
+            relations.push({ relation: 'member', downgrade: false });
+        else if (s.roles.length)
+            relations.push({ relation: 'ancestor', downgrade: true });
         if (!relations.length)
             continue;
 
         for (const { relation, downgrade } of relations) {
-            const reqForDenied = downgrade ? 'read' : minAccess;
-            if (eff && eff.access !== 'none') {
+            const reqForDenied = downgrade ? 'read' : minAccessLevel;
+            if (eff && !eff.denied && eff.access !== 'none') {
                 const deniedPaths = WORKPLACES.deniedSubpathsInSet(set.links, p, reqForDenied);
                 out.push({
                     structure: set.structure,
-                    place: set.place,
+                    place: null,
                     id: eff.link.id,
                     access: downgrade ? 'read' : eff.access,
                     scope: eff.link.scope ?? null,
-                    ...(set.external ? { external: true } : {}),
-                    places: s.places,
-                    labels: s.labels,
+                    places: [],
+                    labels: {},
                     relation,
                     ...(deniedPaths.length ? { deniedPaths } : {}),
                 });
             }
             for (const sl of subLinks) {
                 const slAccess = downgrade ? 'read' : sl.access;
-                const effAccess = eff && eff.access !== 'none' ? (downgrade ? 'read' : eff.access) : null;
-                // Если родительская ссылка уже покрывает подветку с тем же или лучшим уровнем и тем же scope — дубль не нужен
+                const effAccess = eff && !eff.denied && eff.access !== 'none' ? (downgrade ? 'read' : eff.access) : null;
                 if (effAccess && (rank[effAccess] || 0) >= (rank[slAccess] || 0) && (eff.link.scope ?? null) === (sl.scope ?? null))
                     continue;
                 const deniedPaths = WORKPLACES.deniedSubpathsInSet(set.links, sl.id, reqForDenied);
                 out.push({
                     structure: set.structure,
-                    place: set.place,
+                    place: null,
                     id: sl.id,
                     access: slAccess,
                     scope: sl.scope ?? null,
-                    ...(set.external ? { external: true } : {}),
-                    places: s.places,
-                    labels: s.labels,
+                    places: [],
+                    labels: {},
                     relation,
                     ...(deniedPaths.length ? { deniedPaths } : {}),
                 });
@@ -328,10 +336,9 @@ export async function scopeLinks(cls, params = {}, minAccess = 'read') {
 }
 
 /**
- * Видимость элемента прикладного класса по ссылкам: класс, его файлы и DATA.
- * Зоны ролей, ленты и секреты ссылки не открывают — там действуют обычные правила.
- * Плюс каркас вверх: предок ссылки виден как SYSTEM/NESTED (цепочка рабочего места),
- * но его DATA/INDEX/LOGS ссылки не открывают.
+ * Видимость элемента прикладного класса или модуля по ссылкам ролей:
+ * класс/модуль, его файлы и DATA. Секреты (`#secret`), ленты и зоны ссылки не открывают.
+ * Плюс каркас вверх: предок ссылки виден как SYSTEM/NESTED, но его DATA/INDEX/LOGS закрыты.
  */
 export async function grants(cls, item, params) {
     if (isNoLinkNode(cls))
@@ -354,9 +361,8 @@ export async function grants(cls, item, params) {
 }
 
 /**
- * Путь — строгий предок какой-то разрешённой ссылки, элемент — на цепочке к ней
- * (сам класс, путь к ссылке или её поддерево), и у пользователя есть роль
- * в подразделении ссылки. Даёт только каркас для цепочек (см. grants).
+ * Путь — строгий предок какой-то разрешённой ссылки, элемент — на цепочке к ней,
+ * и у пользователя есть роль в `$role` ссылки. Даёт только каркас для цепочек.
  */
 export async function isLinkAncestor(clsPath, params = {}, itemPath = null) {
     const p = String(clsPath || '');
@@ -371,14 +377,14 @@ export async function isLinkAncestor(clsPath, params = {}, itemPath = null) {
         });
         if (!match)
             continue;
-        let g;
-        try {
-            g = await globalThis.WORK.get_item(set.structure);
+        if (params?.session?.twinRoleOnly) {
+            const fromPath = WORKPLACES.normNodePath(params.session?.twinCall?.fromPath || '');
+            if (WORKPLACES.normNodePath(set.structure) === fromPath)
+                return true;
+            continue;
         }
-        catch { continue; }
-        if (Array.isArray(g))
-            g = g.at(-1);
-        if (!(g instanceof FS.$class))
+        const g = await structureItem(set.structure);
+        if (!g)
             continue;
         try {
             if ((await g.roles(params)).length)
@@ -401,9 +407,9 @@ export async function grantsWrite(cls, params, requiredLevel = 'write') {
 }
 
 /**
- * Каркас дерева вверх от подразделения пользователя: если у пользователя есть роль
- * во вложенном подразделении S, то предки S ($domain, $project, $structure) видны
- * пользователю как каркас дерева (SYSTEM/NESTED), не открывая чужие ветки и MODULES.
+ * Каркас дерева вверх от роли пользователя: если у пользователя есть назначение
+ * во вложенной `$role` (или `$project`) S, то предки S ($domain, $project, $role) видны
+ * пользователю как транзитный каркас дерева (SYSTEM/NESTED), не открывая чужие ветки, MODULES и формы.
  */
 export async function isStructureAncestor(cls, item, params = {}) {
     if (!cls || (!['$domain', '$project', '$structure'].includes(cls.type) && cls.DATA?.isStructure !== true))

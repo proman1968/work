@@ -30,8 +30,11 @@ function linkData(real) {
     return data;
 }
 
-function makeLinkNode(real, kids, access, objectCount = 0) {
-    const link = new real.constructor(linkData(real));
+function makeLinkNode(real, kids, access, objectCount = 0, color = '') {
+    const data = linkData(real);
+    if (color && !data.color)
+        data.color = color;
+    const link = new real.constructor(data);
     Object.defineProperty(link, 'isLink', { value: true, enumerable: true });
     Object.defineProperty(link, 'isLinkLeaf', { value: !kids.length, enumerable: true });
     Object.defineProperty(link, 'linkAccess', { value: access || 'read', enumerable: true });
@@ -52,12 +55,13 @@ async function bindLinkNode(n, getItem) {
     if (Array.isArray(real))
         real = real.at(-1);
     if (real)
-        return makeLinkNode(real, kids, n.access, n.objectCount);
+        return makeLinkNode(real, kids, n.access, n.objectCount, n.color || '');
     return {
         id: String(n.path || '').split('/').pop() || n.path,
         path: n.path,
         label: n.label,
         icon: n.icon || 'files:file',
+        color: n.color || '',
         type: n.type || '$folder',
         isLink: true,
         isLinkLeaf: !kids.length,

@@ -39,11 +39,28 @@ function compareTreeLabels(a, b) {
     return TREE_LABEL_COLLATOR.compare(String(a?.label ?? a?.id ?? ''), String(b?.label ?? b?.id ?? ''));
 }
 
+function isSysSession(params) {
+    return Boolean(DEV_MODE || !params?.session || params.session.$user === globalThis.WORK);
+}
+
 async function assertBoss(storage, params = {}) {
-    if (DEV_MODE || !params?.session || params.session.$user === globalThis.WORK)
+    if (isSysSession(params))
         return;
     const roles = await storage.roles?.(params).catch(() => []) || [];
     if (roles.includes('BOSS') || await storage._isWorkBoss?.(params).catch(() => false))
+        return;
+    throw new Error(ACCESS_DENIED);
+}
+
+/** На роли разрешает `BOSS` и `USER` (своего или вышестоящего), на остальных узлах — только `BOSS`. */
+async function assertRoleOrBoss(storage, params = {}) {
+    if (isSysSession(params))
+        return;
+    await storage.init?.catch?.(() => {});
+    const roles = await storage.roles?.(params).catch(() => []) || [];
+    if (roles.includes('BOSS') || await storage._isWorkBoss?.(params).catch(() => false))
+        return;
+    if (storage?.DATA?.isRole === true && roles.includes('USER'))
         return;
     throw new Error(ACCESS_DENIED);
 }
@@ -91,7 +108,7 @@ function serializeTriggerMd({ name, label, on, class: cls, ext, when, template, 
 }
 
 export async function listNodeRules(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const docs = await loadDocs(storage, 'triggers');
     const ownDir = ownTriggersDir(storage);
     const ownNames = new Set(
@@ -140,7 +157,7 @@ export async function listNodeRules(storage, params = {}) {
 }
 
 export async function saveNodeRule(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const name = String(post.name || '').trim().replace(/\.md$/i, '');
     if (!SAFE_RULE_NAME_RE.test(name))
@@ -194,7 +211,7 @@ export async function saveNodeRule(storage, params = {}) {
 }
 
 export async function saveNodeSchedule(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const nodePath = storage?.path || '/';
     const uid = storage.constructor?.resolveUid?.(params) || String(post.uid || '').trim();
@@ -246,6 +263,8 @@ async function saveOwnClassFields(storage, params, patch) {
     if (storage.meta_folder?.save_file) {
         await storage.meta_folder.save_file({
             ...params,
+            session: undefined,
+            sender: params?.session?.uid || params?.sender,
             ignore_save_logs: true,
             filename: 'class.js',
             post: 'export default ' + FS.$class.toScript(copy),
@@ -266,7 +285,7 @@ async function saveOwnClassFields(storage, params, patch) {
  * Сохранить базовые настройки проактивности узла (`autoReply`, `quietDigest`) в class.js.
  */
 export async function saveNodeProactivity(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const prev = storage?.DATA?.proactivity && typeof storage.DATA.proactivity === 'object' ? storage.DATA.proactivity : {};
     const next = {
@@ -376,7 +395,7 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
                 list.push(base);
                 const sub = (await base.items) || [];
                 for (const child of sub) {
-                    if (child && (child.type === STRUCTURE_TYPE || child.DATA?.isDepartment) && child.id?.[0] !== '$')
+                    if (child && (child.type === STRUCTURE_TYPE || child.DATA?.isRole) && child.id?.[0] !== '$')
                         list.push(child);
                 }
             }
@@ -686,7 +705,7 @@ export async function runAutonomousAudits({ now = Date.now(), nodes = null, forc
                 if (!ch || ch.id?.[0] === '$')
                     continue;
                 await ch.init?.catch?.(() => {});
-                if (ch.DATA?.isProject || ch.DATA?.isDepartment) {
+                if (ch.DATA?.isProject || ch.DATA?.isRole) {
                     list.push(ch);
                     await collectProjectTree(ch, depth + 1);
                 }
@@ -743,7 +762,7 @@ export async function runMailAutoRefresh({ nodes = null } = {}) {
                 if (item.type === '$project') {
                     const sub = (await item.items) || [];
                     for (const child of sub) {
-                        if (child && (child.type === '$structure' || child.DATA?.isDepartment) && child.id?.[0] !== '$')
+                        if (child && (child.type === '$structure' || child.DATA?.isRole) && child.id?.[0] !== '$')
                             list.push(child);
                     }
                 }
@@ -872,7 +891,7 @@ async function resolveScopeHumanLabel(scope, owner = null) {
  * Прочитать собственную инструкцию эксперта узла (`ai/AGENT.md`) и унаследованные слои сверху.
  */
 export async function getNodeAgentSystem(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const metaDir = nodeMetaDir(storage);
     const ownFile = ownAgentFiles(storage, metaDir).find(f => fs.existsSync(f)) || '';
     let ownText = '';
@@ -926,7 +945,7 @@ export async function getNodeAgentSystem(storage, params = {}) {
  * Сохранить собственную инструкцию эксперта узла (`ai/AGENT.md`).
  */
 export async function saveNodeAgentSystem(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const text = String(post.text ?? '').trim();
     const replace = Boolean(post.replace);
@@ -1029,7 +1048,7 @@ function extractMcpSecrets(cfg) {
  * Прочитать конфигурацию `ai/mcp.json` текущего узла и унаследованные слои.
  */
 export async function getNodeMcpConfig(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const metaDir = nodeMetaDir(storage);
     const ownFile = metaDir ? path.join(metaDir, 'ai', 'mcp.json') : '';
     let ownText = '';
@@ -1122,7 +1141,7 @@ export async function getNodeMcpConfig(storage, params = {}) {
  * Сохранить собственный `ai/mcp.json` узла (или удалить при пустом вводе).
  */
 export async function saveNodeMcpConfig(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const rawText = String(post.text ?? post.json ?? '').trim();
     const metaDir = nodeMetaDir(storage);
@@ -1200,7 +1219,7 @@ function ownDocDirOrFile(metaDir, kind, id) {
  * с разделением на собственные и наследуемые, включая отключённые переопределения.
  */
 export async function listNodeAgentDocs(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const metaDir = nodeMetaDir(storage);
     const ownAiDir = metaDir ? path.resolve(metaDir, 'ai') : '';
 
@@ -1285,7 +1304,7 @@ export async function listNodeAgentDocs(storage, params = {}) {
  * Создать или обновить собственный навык/помощника узла (с сохранением технических полей фронтматтера).
  */
 export async function saveNodeAgentDoc(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const kind = post.kind === 'agent' ? 'agent' : 'skill';
     const metaDir = nodeMetaDir(storage);
@@ -1337,7 +1356,7 @@ export async function saveNodeAgentDoc(storage, params = {}) {
  * Включить или отключить навык/помощника в текущем узле (для наследуемых — через локальное переопределение).
  */
 export async function toggleNodeAgentDoc(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const kind = post.kind === 'agent' ? 'agent' : 'skill';
     const id = String(post.id || '').trim();
@@ -1385,7 +1404,7 @@ export async function toggleNodeAgentDoc(storage, params = {}) {
  * Удалить собственный навык/помощника или сбросить локальное переопределение наследуемого.
  */
 export async function removeNodeAgentDoc(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const kind = post.kind === 'agent' ? 'agent' : 'skill';
     const id = String(post.id || '').trim();
@@ -1405,7 +1424,7 @@ export async function removeNodeAgentDoc(storage, params = {}) {
  * Проверить `ai/mcp.json` узла и вернуть список инструментов MCP (`tools/list`).
  */
 export async function inspectNodeMcp(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     if (typeof storage?.mcp_inspect === 'function')
         return storage.mcp_inspect(params);
     const { listNodeMcpTools } = await import('./mcp-client.js');
@@ -1529,7 +1548,7 @@ export async function listNodeStructures(storage, params = {}) {
             return;
         await node.init?.catch?.(() => {});
         const p = String(node.path || '').replace(/\/+$/, '') || '/';
-        if ((['$project', '$structure'].includes(node.type) || node.DATA?.isDepartment) && p !== selfPath && !seen.has(p)) {
+        if ((['$project', '$structure'].includes(node.type) || node.DATA?.isRole) && p !== selfPath && !seen.has(p)) {
             seen.add(p);
             out.push({
                 path: p,
@@ -1544,7 +1563,7 @@ export async function listNodeStructures(storage, params = {}) {
             if (!ch || ch.id?.[0] === '$')
                 continue;
             await ch.init?.catch?.(() => {});
-            if (['$domain', '$project', '$structure'].includes(ch.type) || ch.DATA?.isDepartment)
+            if (['$domain', '$project', '$structure'].includes(ch.type) || ch.DATA?.isRole)
                 await visit(ch, depth + 1);
         }
     };
@@ -1595,7 +1614,7 @@ export async function listNodeNetworkNodes(storage, params = {}) {
  * полное дерево классов вышестоящего $project и доступные модули /MODULES.
  */
 export async function getNodeStaffContext(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
     const WORK = globalThis.WORK;
     if (!WORK)
         return { users: [], structures: [], networkNodes: [], inheritedBoss: null, baseClasses: [], systemModules: [], basePath: '' };
@@ -1630,7 +1649,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 userMap.set(entry.id, entry);
                 out.push(entry);
             }
-            else if (['$domain', '$folder', '$group', '$structure'].includes(t) || u?.DATA?.isDepartment) {
+            else if (['$domain', '$folder', '$group', '$structure'].includes(t) || u?.DATA?.isRole) {
                 const children = await walkUsers(u, depth + 1);
                 if (children.length) {
                     out.push({
@@ -1700,7 +1719,7 @@ export async function getNodeStaffContext(storage, params = {}) {
             await node.init?.catch?.(() => {});
             if (!node.id || node.id[0] === '$')
                 return null;
-            if (!['$project', '$structure'].includes(node.type) && !node.DATA?.isDepartment)
+            if (!['$project', '$structure'].includes(node.type) && !node.DATA?.isRole)
                 return null;
             // Проверяем видимость для текущего пользователя (не показываем чужие скрытые организации)
             if (typeof node.canSee === 'function') {
@@ -1715,7 +1734,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 label: node.DATA?.label || node.label || node.id,
                 type: node.type,
                 isProject: Boolean(node.DATA?.isProject),
-                isDepartment: Boolean(node.DATA?.isDepartment),
+                isRole: Boolean(node.DATA?.isRole),
                 isStructure: Boolean(node.DATA?.isStructure),
                 icon: node.DATA?.icon || node.icon || (node.DATA?.isProject ? 'odant:project' : 'odant:structure'),
                 isSelf: p === selfPath,
@@ -1730,7 +1749,7 @@ export async function getNodeStaffContext(storage, params = {}) {
                 if (!ch || ch.id?.[0] === '$')
                     continue;
                 await ch.init?.catch?.(() => {});
-                if (['$project', '$structure'].includes(ch.type) || ch.DATA?.isDepartment) {
+                if (['$project', '$structure'].includes(ch.type) || ch.DATA?.isRole) {
                     const built = await visit(ch, depth + 1);
                     if (built)
                         entry.children.push(built);
@@ -1960,15 +1979,71 @@ export async function createBaseClass(storage, params = {}) {
 }
 
 /**
- * Последние выполненные задачи `.task` подразделения (для повторения по расписанию).
+ * Последние выполненные задачи `.task` узла (для повторения по расписанию).
+ * Для `$role` сканируется единое хранилище ближайшего `$project` с фильтрацией по `rolePath`.
  */
 export async function listNodeTasks(storage, params = {}) {
-    await assertBoss(storage, params);
+    await assertRoleOrBoss(storage, params);
+    const { resolveTaskHost, taskMatchesRole } = await import('./session.js');
+    const { host: taskHost, rolePath } = await resolveTaskHost(storage);
     const out = [];
     const seen = new Set();
-    const scanContainer = async (container) => {
+    const scanTaskDir = async (metaFolder, filterRolePath = '') => {
+        const metaDir = metaFolder?.real_dir || metaFolder?.dir;
+        if (!metaDir)
+            return;
+        const taskRoot = path.join(metaDir, 'task');
+        if (!fs.existsSync(taskRoot))
+            return;
+        const basePath = metaFolder?.path || '';
+        const walk = async (dir, relParts = []) => {
+            let entries;
+            try {
+                entries = await fs.promises.readdir(dir, { withFileTypes: true });
+            }
+            catch { return; }
+            for (const e of entries) {
+                const full = path.join(dir, e.name);
+                if (e.isDirectory()) {
+                    await walk(full, [...relParts, e.name]);
+                    continue;
+                }
+                if (!e.name.endsWith('.task'))
+                    continue;
+                const workPath = basePath ? `${basePath}/task/${[...relParts, e.name].join('/')}` : full;
+                if (seen.has(workPath))
+                    continue;
+                seen.add(workPath);
+                try {
+                    const raw = await fs.promises.readFile(full, 'utf-8');
+                    const parsed = JSON.parse(raw);
+                    if (!parsed || parsed.source === 'boss-setting')
+                        continue;
+                    if (filterRolePath && !taskMatchesRole(parsed, filterRolePath))
+                        continue;
+                    const firstUser = Array.isArray(parsed.items) ? parsed.items.find(i => i?.type === 'user' && i.content) : null;
+                    const prompt = String(firstUser?.content || parsed.prompt || parsed.name || '').trim();
+                    if (!prompt)
+                        continue;
+                    const st = await fs.promises.stat(full).catch(() => null);
+                    out.push({
+                        path: workPath,
+                        title: String(parsed.title || parsed.name || e.name.replace(/\.task$/i, '')).slice(0, 100),
+                        prompt: prompt.slice(0, 1000),
+                        time: Number(parsed.updated || parsed.created || st?.mtimeMs || 0),
+                        ...(parsed.rolePath ? { rolePath: parsed.rolePath } : {}),
+                    });
+                }
+                catch { /* ignore */ }
+            }
+        };
+        await walk(taskRoot, []);
+    };
+    const scanContainer = async (container, filterRolePath = '') => {
         if (!container)
             return;
+        if (container.meta_folder)
+            await scanTaskDir(container.meta_folder, filterRolePath);
         const items = await Promise.resolve(container.items).catch(() => []) || [];
         for (const f of items) {
             if (!(f instanceof FS.$file) || !String(f.id || '').endsWith('.task') || seen.has(f.path))
@@ -1979,6 +2054,8 @@ export async function listNodeTasks(storage, params = {}) {
                 const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
                 if (!parsed || parsed.source === 'boss-setting')
                     continue;
+                if (filterRolePath && !taskMatchesRole(parsed, filterRolePath))
+                    continue;
                 const firstUser = Array.isArray(parsed.items) ? parsed.items.find(i => i?.type === 'user' && i.content) : null;
                 const prompt = String(firstUser?.content || parsed.prompt || parsed.name || '').trim();
                 if (!prompt)
@@ -1988,51 +2065,72 @@ export async function listNodeTasks(storage, params = {}) {
                     title: String(parsed.title || parsed.name || f.id.replace(/\.task$/i, '')).slice(0, 100),
                     prompt: prompt.slice(0, 1000),
                     time: Number(parsed.updated || parsed.created || f.mtime || 0),
+                    ...(parsed.rolePath ? { rolePath: parsed.rolePath } : {}),
                 });
             }
             catch { /* ignore */ }
         }
     };
-    await scanContainer(storage);
-    const uid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
-    if (uid && globalThis.WORK) {
-        const userItem = await globalThis.WORK.get_item(`/USERS/${uid}`).catch(() => null);
-        await scanContainer(userItem);
+    await scanContainer(taskHost || storage, rolePath);
+    if (!rolePath) {
+        const uid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+        if (uid && globalThis.WORK) {
+            const userItem = await globalThis.WORK.get_item(`/USERS/${uid}`).catch(() => null);
+            await scanContainer(userItem, '');
+        }
     }
     out.sort((a, b) => (b.time || 0) - (a.time || 0));
     return { tasks: out.slice(0, 30) };
 }
 
 /**
- * Сохранить `#security` подразделения (BOSS — не более одного, ROLES — роли с людьми/подразделениями и классами)
- * с автоматической фиксацией в журнале босса.
+ * Сохранить `#security`:
+ *  - на `$role`: `USER` (0 или 1 пользователь) и `LINKS` (требует `BOSS` проекта или `USER` строго вышестоящей `$role`);
+ *  - на `$project` и `$server`: `BOSS` (массив владельцев, требует `BOSS`).
  */
 export async function saveNodeSecurity(storage, params = {}) {
-    await assertBoss(storage, params);
     await storage.init;
+    const isRole = storage?.DATA?.isRole === true;
+    if (isRole) {
+        const canManage = await storage.isParentRoleManager?.(params).catch(() => false);
+        if (!canManage)
+            throw new Error(ACCESS_DENIED);
+    }
+    else {
+        await assertBoss(storage, params);
+    }
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const rawSec = post.security && typeof post.security === 'object' ? post.security : post;
-    if (storage?.DATA?.allowRoles === false && Array.isArray(rawSec.ROLES) && rawSec.ROLES.length > 0)
-        throw new Error('Прикладные роли (ROLES) и назначение пользователей задаются только в подразделениях');
-    const bossArr = Array.isArray(rawSec.BOSS)
-        ? rawSec.BOSS.filter(v => typeof v === 'string' && v.trim()).slice(0, 1)
-        : [];
-    const nextSec = {
-        ...rawSec,
-        BOSS: bossArr,
-    };
-    if (storage?.DATA?.allowRoles === false)
-        delete nextSec.ROLES;
+    const WORKPLACES = await import('../../server/access/workplaces.js');
+    let nextSec;
+    let summaryText;
+    if (isRole) {
+        const userVal = WORKPLACES.normalizeRoleUserValue(rawSec.USER);
+        const links = WORKPLACES.normalizeLinks(rawSec.LINKS);
+        nextSec = {};
+        if (userVal)
+            nextSec.USER = userVal;
+        if (links.length)
+            nextSec.LINKS = links;
+        summaryText = String(post.summary || '').trim()
+            || `Обновлён доступ роли ${storage.path || '/'}: USER=${userVal || 'вакантна'}, ссылок=${links.length}.`;
+    }
+    else {
+        const bossArr = Array.isArray(rawSec.BOSS)
+            ? [...new Set(rawSec.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()))]
+            : [];
+        nextSec = { BOSS: bossArr };
+        summaryText = String(post.summary || '').trim()
+            || `Обновлены владельцы (BOSS) в ${storage.path || '/'}: ${bossArr.join(', ') || 'наследуется сверху'}.`;
+    }
     await saveOwnClassFields(storage, params, { '#security': nextSec });
     try {
         const LINKS = await import('../../server/access/links.js');
         LINKS.reset();
     }
     catch { /* ignore */ }
-    const summaryText = String(post.summary || '').trim()
-        || `Обновлена структура прав в ${storage.path || '/'}: BOSS=${bossArr[0] || 'наследуется сверху'}, ролей=${Array.isArray(nextSec.ROLES) ? nextSec.ROLES.length : 0}.`;
     await recordBossSettingTask(storage, params, {
-        title: String(post.title || 'Изменены права и роли подразделения'),
+        title: String(post.title || (isRole ? 'Изменены права и назначение роли' : 'Изменены владельцы узла')),
         summary: summaryText,
     });
     storage.meta_folder?.reset?.();
@@ -2048,12 +2146,12 @@ function normalizeTaskNodePath(storage) {
     return p || '/';
 }
 
-function taskBelongsToNode(taskPath, nodePath, contextPath = '') {
+function taskBelongsToNode(taskPath, nodePath, contextPath = '', isRole = false) {
     const tp = String(taskPath || '').trim().replace(/\/+$/, '');
     const np = String(nodePath || '/').trim().replace(/\/+$/, '') || '/';
     const cp = String(contextPath || '').trim().replace(/\/+$/, '');
     if (cp)
-        return cp === np;
+        return cp === np || (isRole && cp.startsWith(np + '/'));
     if (!tp)
         return false;
     if (np === '/')
@@ -2088,9 +2186,10 @@ export async function getChatTasksPanel(storage, params = {}) {
     }
 
     const liveRuns = getLiveRunsSnapshot();
+    const isRoleNode = storage?.DATA?.isRole === true;
     const candidatePaths = new Set(pinMap.keys());
     for (const [p, info] of liveRuns.entries()) {
-        if (taskBelongsToNode(p, nodePath, info.contextPath))
+        if (taskBelongsToNode(p, nodePath, info.contextPath, isRoleNode))
             candidatePaths.add(p);
     }
 
@@ -2110,12 +2209,24 @@ export async function getChatTasksPanel(storage, params = {}) {
         log.debug('getChatTasksPanel.chat_messages:', err?.message || err);
     }
 
-    // Задачи напрямую в контейнере (например, /PROJECTS/Demo/task/...)
+    // Задачи проекта: для $project — все задачи проекта; для $role — отфильтрованные ссылки по rolePath из $project
     try {
-        const directItems = await Promise.resolve(storage.items).catch(() => []) || [];
+        const { resolveTaskHost, taskMatchesRole } = await import('./session.js');
+        const { host: taskHost, rolePath } = await resolveTaskHost(storage);
+        const directItems = await Promise.resolve((taskHost || storage).items).catch(() => []) || [];
         for (const f of directItems) {
-            if (f instanceof FS.$file && String(f.id || '').endsWith('.task') && f.path)
-                candidatePaths.add(f.short || f.path);
+            if (!(f instanceof FS.$file) || !String(f.id || '').endsWith('.task') || !f.path)
+                continue;
+            if (rolePath) {
+                try {
+                    const raw = await f.load({ encoding: 'utf-8' }).catch(() => '');
+                    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                    if (!parsed || !taskMatchesRole(parsed, rolePath))
+                        continue;
+                }
+                catch { continue; }
+            }
+            candidatePaths.add(f.short || f.path);
         }
     }
     catch (err) {

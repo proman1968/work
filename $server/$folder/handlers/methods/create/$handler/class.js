@@ -9,8 +9,8 @@ const EMPTY_NAME_ERROR = 'Имя пустое или состоит только
 export default {
     icon: 'icons:add',
     access: 'c',
-    /** Создание элементов — только роль BOSS. */
-    roles: ['BOSS'],
+    /** Создание элементов — BOSS (и USER роли для дочерних ролей). */
+    roles: ['BOSS', 'USER'],
     async execute(filter) {
         const $context = await this.$item.$context;
         const isProjectsRoot = $context?.path === '/PROJECTS';
@@ -527,7 +527,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
                     if (!item[itemsSelector]?.length) {
                         item.icon = await getIcon(item);
                     }
-                    else if (item.path.includes('$class') && item.id !== '$role') {
+                    else if (item.path.includes('$class') && !item.DATA?.isRole) {
                         item.isCategory = true;
                     }
                     else if (item.id === '$folder') {
@@ -544,18 +544,11 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
         const { filterItems } = await this._makeTypeFilter();
         const $folder = { id: '$folder', icon: 'fontawesome:r-folder' };
         if (this.filter) {
-            let path = null;
-            switch (this.filter) {
-                case '$project':
-                    path = '/$server/$folder/$class/$structure';
-                    break;
-                case '$role':
-                    path = '/$server/$folder/$class/$structure/$role';
-                    break;
-            }
-            if (path === null)
+            const declared = await collectDeclaredTypes(this.$item);
+            const hit = declared.get(this.filter);
+            if (!hit)
                 throw new Error(`create: неизвестный filter «${this.filter}»`);
-            const items = [await fetchTypes(path)];
+            const items = [hit];
             await filterItems(items);
             return items;
         }

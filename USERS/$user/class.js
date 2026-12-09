@@ -3,6 +3,5 @@ export default {
     icon: 'social:people',
     allowTypes: '$user',
     usersContainer: true,
-    allowRoles: false,
     mainTreeChildren: ['$user'],
 };

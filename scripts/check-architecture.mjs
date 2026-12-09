@@ -47,7 +47,7 @@ export const MEASURES = {
     7: 'Формы (handlers/pages): имена типов в кавычках — сравнения и списки.',
     8: 'Ядро без oda/: списки с именами узлов /MODELS, /SERVICES, /MODULES и константы *_PRESETS, *_TEMPLATES, *_CATALOG.',
     9: 'Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».',
-    10: 'Ядро и системный типизатор: роли ADMIN, GUEST, USER, CLIENT как строки и ключи.',
+    10: 'Ядро и системный типизатор: роли ADMIN, GUEST, CLIENT как строки и ключи.',
     11: 'Документы: пути в обратных кавычках, которых нет в репозитории.',
 };
 
@@ -55,8 +55,8 @@ export const MEASURES = {
 export const BASIS = ['$folder', '$file', '$class', '$handler'];
 /** Папка модулей внутри структуры (канон, п. 4) и маркеры ролей (п. 4.1) — не корневые пути. */
 const NOT_ROOT_WHEN_BARE = ['MODULES', 'USERS'];
-/** Роли, которые канон убирает из встроенных (п. 4.1, инвариант 10). */
-const EXTRA_ROLES = ['ADMIN', 'GUEST', 'USER', 'CLIENT'];
+/** Роли, которые канон убирает из встроенных (п. 4.1, инвариант 10). USER — поле назначения на $role. */
+const EXTRA_ROLES = ['ADMIN', 'GUEST', 'CLIENT'];
 /** Дом единственной функции сборки слоёв (канон, п. 3.4). */
 const LAYER_HOME = 'sources/server/folder.js';
 /** Универсальный контейнер форм (канон, п. 7). */

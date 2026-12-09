@@ -30,8 +30,11 @@ before(async () => {
         write(p + '/class.js', 'export default {}');
     for (const uid of [ADMIN, BOSS, USER1, USER2])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
-    write('WITH/$class/class.js', `export default { label: 'С описанием', '#security': { BOSS: ['${BOSS}'], ROLES: [{ id: 'staff', USERS: ['${USER1}', '${USER2}', 'GUESTS'] }] } }`);
-    write('WITH/$class/readme.md', '# описание');
+    write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
+    write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
+    write('WITH/$role/class.js', `export default { label: 'С описанием', '#security': { BOSS: ['${BOSS}'], USER: '${USER1}' } }`);
+    write('WITH/$role/readme.md', '# описание');
+    write('GUEST_ROLE/$role/class.js', `export default { label: 'Гостевая', '#security': { USER: 'GUESTS' } }`);
     write('WITHOUT/$class/class.js', `export default { label: 'Без описания' }`);
     write('PLAIN/doc/readme.MD', '# в папке');
     write('PLAIN/empty/note.txt', 'x');
@@ -60,12 +63,14 @@ describe('флаги строки дерева', () => {
 
     it('roleIds: uid по ролям, литерал GUESTS отброшен; без назначений — пустые массивы', async () => {
         const withR = await WORK.get_item('/WITH');
+        const guestR = await WORK.get_item('/GUEST_ROLE');
         const without = await WORK.get_item('/WITHOUT');
-        assert.deepEqual((await withR.info({})).roleIds, { BOSS: [BOSS], ROLES: [USER1, USER2] });
+        assert.deepEqual((await withR.info({})).roleIds, { BOSS: [BOSS], USER: [USER1] });
+        assert.deepEqual((await guestR.info({})).roleIds, { BOSS: [] });
         assert.deepEqual((await without.info({})).roleIds, { BOSS: [] });
         const root = await WORK.get_item('/');
         const list = JSON.parse(JSON.stringify(await root.items));
-        assert.deepEqual(list.find(i => i.id === 'WITH').roleIds.ROLES, [USER1, USER2], 'в списке @items');
+        assert.deepEqual(list.find(i => i.id === 'WITH').roleIds.USER, [USER1], 'в списке @items');
     });
 
     it('корень WORK ($server — тоже наследник $structure) отдаёт для строки дерева BOSS и hasSecurity', async () => {
@@ -117,7 +122,7 @@ describe('флаги строки дерева', () => {
     it('roleIds совпадает со старым ответом users/bosses', async () => {
         const withR = await WORK.get_item('/WITH');
         const info = await withR.info({});
-        assert.deepEqual((await withR.users).map(u => u.id), info.roleIds.ROLES);
+        assert.deepEqual((await withR.users).map(u => u.id), info.roleIds.USER);
         assert.deepEqual((await withR.bosses).map(u => u.id), info.roleIds.BOSS);
     });
 

@@ -78,11 +78,22 @@ export async function memoryBlock(place, session) {
     const point = pointOf(place);
     if (point && point !== globalThis.WORK && session?.uid) {
         const roles = await point.roles({ session }).catch(() => []);
-        for (const role of roles.slice(0, 4)) {
-            const zone = await point.work_zone({ role }).catch(() => null);
-            const t = zone ? (await readMemory(zone, { session, role })).trim() : '';
-            if (t)
-                parts.push('## Память места (роль ' + role + ')\n' + clip(t, 3000));
+        if (roles.length) {
+            if (point.DATA?.isRole === true) {
+                // У $role единая память роли лежит в <Роль>/$role/ai/memory.md и сохраняется при смене USER
+                const zone = await point.work_zone({ role: roles[0] }).catch(() => null);
+                const t = zone ? (await readMemory(zone, { session, role: roles[0] })).trim() : '';
+                if (t)
+                    parts.push('## Память роли\n' + clip(t, 3000));
+            }
+            else {
+                for (const role of roles.slice(0, 4)) {
+                    const zone = await point.work_zone({ role }).catch(() => null);
+                    const t = zone ? (await readMemory(zone, { session, role })).trim() : '';
+                    if (t)
+                        parts.push('## Память места (роль ' + role + ')\n' + clip(t, 3000));
+                }
+            }
         }
     }
     if (!parts.length)

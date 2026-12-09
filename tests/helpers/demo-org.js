@@ -6,7 +6,7 @@ import {
     buildBasePassportClassJs,
     scaffoldBaseOrganizationSync,
 } from '../../sources/server/class/base-template.js';
-import { departmentMetaNameSync } from '../../sources/server/class/scaffold.js';
+import { roleMetaNameSync } from '../../sources/server/class/scaffold.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -41,7 +41,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
     if (fs.existsSync(projDomainSrc))
         fs.cpSync(projDomainSrc, projDomainDst, { recursive: true });
 
-    const deptMeta = departmentMetaNameSync(REPO_ROOT) || '$department';
+    const roleMeta = roleMetaNameSync(REPO_ROOT) || '$role';
     for (const org of orgs) {
         const spec = typeof org === 'string' ? { id: org } : org;
         const orgId = spec.id;
@@ -67,7 +67,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
             preset: 'standard',
         });
         for (const extra of spec.extraDepts || []) {
-            const dDir = path.join(targetDir, extra, deptMeta);
+            const dDir = path.join(targetDir, extra, roleMeta);
             fs.mkdirSync(dDir, { recursive: true });
             fs.writeFileSync(path.join(dDir, 'class.js'), `export default { label: ${JSON.stringify(extra)} };\n`, 'utf-8');
         }

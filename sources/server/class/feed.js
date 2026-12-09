@@ -269,9 +269,12 @@ export const classFeedMethods = {
         return (await findFirstAvailableChatModel()) || '';
     },
 
-    /** Запустить автономный аудит узла прямо сейчас (только BOSS). */
+    /** Запустить автономный аудит узла прямо сейчас (BOSS или USER роли). */
     async agent_audit_run(params = {}) {
-        await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
+        await this.init;
+        const roles = await this.roles(params).catch(() => []);
+        if (!(this.DATA?.isRole === true && roles.includes('USER')))
+            await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
         const { runNodeAutonomousAudit } = await import('../../modules/agent/node-rules.js');
         return runNodeAutonomousAudit(this, { force: true, session: params.session });
     },

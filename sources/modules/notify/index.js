@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as SB from '../../host/secret-box.js';
-import { departmentMetaNameSync } from '../../server/class/scaffold.js';
+import { roleMetaNameSync } from '../../server/class/scaffold.js';
 import * as WORKPLACES from '../../server/access/workplaces.js';
 import * as TG from './telegram.js';
 import * as MAX from './max.js';
@@ -527,18 +527,14 @@ export async function getPointMemberUids(point, { roles = null } = {}) {
             continue;
         if (filterRoles && !filterRoles.has(key))
             continue;
-        if (Array.isArray(val)) {
+        if (typeof val === 'string' && val.trim() && !WORKPLACES.isPseudoUser(val.trim())) {
+            uids.add(val.trim());
+        }
+        else if (Array.isArray(val)) {
             for (const id of val) {
                 if (typeof id === 'string' && id && !WORKPLACES.isPseudoUser(id))
                     uids.add(id);
             }
-        }
-    }
-
-    if (!filterRoles || filterRoles.has('ROLES')) {
-        for (const id of WORKPLACES.placeUserIds(sec)) {
-            if (typeof id === 'string' && id && !WORKPLACES.isPseudoUser(id))
-                uids.add(id);
         }
     }
 
@@ -565,8 +561,8 @@ export async function findUserPoints(uid) {
         catch {
             return;
         }
-        const deptMeta = departmentMetaNameSync(root);
-        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (deptMeta && e.name === deptMeta)));
+        const roleMeta = roleMetaNameSync(root);
+        const metaEntry = entries.find(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (roleMeta && e.name === roleMeta)));
         if (metaEntry && relParts.length >= 2) {
             const pointPath = '/' + relParts.join('/');
             const members = await getPointMemberUids(pointPath);
@@ -915,8 +911,8 @@ export async function collectActiveBots() {
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); }
             catch { return; }
-            const deptMeta = departmentMetaNameSync(root);
-            if (entries.some(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (deptMeta && e.name === deptMeta))))
+            const roleMeta = roleMetaNameSync(root);
+            if (entries.some(e => e.isDirectory() && (e.name === '$project' || e.name === '$structure' || (roleMeta && e.name === roleMeta))))
                 addFromConfig(await readPointConfig('/' + relParts.join('/')));
             for (const e of entries) {
                 if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#') || e.name.startsWith('.'))

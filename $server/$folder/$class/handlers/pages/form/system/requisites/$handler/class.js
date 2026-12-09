@@ -270,6 +270,10 @@ export default {
         await this.$item.save(payload);
         if (this.$item.DATA && typeof this.editing.label === 'string' && this.editing.label.trim())
           this.$item.DATA.label = this.editing.label.trim();
+        if (this.$item.DATA && 'color' in this.editing)
+          this.$item.DATA.color = typeof this.editing.color === 'string' ? this.editing.color.trim() : '';
+        this.$item.increaseVersion?.();
+        this.$item.fire?.('changed');
         if (hasSecrets && typeof this.$item.fetch === 'function') {
           const secRes = await this.$item.fetch('static_secrets_get').catch(() => null);
           if (secRes?.values && typeof secRes.values === 'object') {

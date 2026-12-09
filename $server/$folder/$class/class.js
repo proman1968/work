@@ -1,9 +1,12 @@
 export default {
     disabled: false,
     allowCheck: false,
+    iconSize: 'small',
+    treeOrder: 10,
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'string', required: true },
+            { id: 'color', label: 'Цвет', type: 'color' },
             { id: 'disabled', label: 'Отключён', type: 'boolean' },
         ],
     },
@@ -64,9 +67,9 @@ export default {
     },
 
     /**
-     * Мета ролей: внешний вид. Поведение единственной встроенной роли
+     * Мета встроенной роли: внешний вид. Поведение единственной встроенной роли
      * (BOSS) — в коде (sources/server/access/policy.js), данными
-     * меняется только отображение. Должности объявляются в `#security.ROLES`.
+     * меняется только отображение. Прикладные роли — узлы дерева `$role`.
      */
     ROLES: {
         BOSS: { label: 'Руководитель', icon: 'fontawesome:s-user-tie', color: 'indigo' },

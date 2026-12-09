@@ -50,7 +50,7 @@ before(async () => {
         '$server/$folder/$class/$structure/class.js',
         '$server/$folder/$class/$structure/$server/class.js',
         '$server/$folder/$class/$structure/$project/class.js',
-        '$server/$folder/$class/$structure/$department/class.js',
+        '$server/$folder/$class/$structure/$role/class.js',
         '$server/$folder/$class/$structure/$project/$folder/$class/$module/class.js',
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$catalog/class.js',
@@ -335,19 +335,19 @@ describe('методы учётного ядра у классов', () => {
         const orgC = await item('/PROJECTS/ORG_C');
         assert.equal(orgC.type, '$project', 'по умолчанию в ORGANIZATIONS создаётся $project');
 
-        // 3. Внутри $project разрешены $department, $project, $domain, $module и классы данных, но не $account, $virtual или $class
-        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$department', '$domain', '$module', '$operation', '$project', '$register', '$struct']);
+        // 3. Внутри $project разрешены $role, $project, $domain, $module и классы данных, но не $account, $virtual или $class
+        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$domain', '$module', '$operation', '$project', '$register', '$role', '$struct']);
         await assert.rejects(orgC.create({ id: 'ACC', type: '$account', ...as(ADMIN) }), /нельзя создать тип \$account/);
         await assert.rejects(orgC.create({ id: 'DAT', type: '$data', ...as(ADMIN) }), /абстрактный тип/);
-        await orgC.create({ id: 'SALES', type: '$department', ...as(ADMIN), post: `export default { label: 'Отдел продаж', ${SEC} }` });
+        await orgC.create({ id: 'SALES', type: '$role', ...as(ADMIN), post: `export default { label: 'Отдел продаж' }` });
         const sales = await item('/PROJECTS/ORG_C/SALES');
-        assert.equal(sales.type, '$department');
+        assert.equal(sales.type, '$role');
 
-        // 4. Внутри $department разрешены только вложенные $department
-        assert.deepEqual(await sales.allowed_child_types, ['$department']);
+        // 4. Внутри $role разрешены только вложенные $role
+        assert.deepEqual(await sales.allowed_child_types, ['$role']);
         await assert.rejects(sales.create({ id: 'SUB_BASE', type: '$project', ...as(ADMIN) }), /нельзя создать тип \$project/);
-        await sales.create({ id: 'GROUP1', ...as(ADMIN), post: `export default { label: 'Группа 1', ${SEC} }` });
-        assert.equal((await item('/PROJECTS/ORG_C/SALES/GROUP1')).type, '$department');
+        await sales.create({ id: 'GROUP1', ...as(ADMIN), post: `export default { label: 'Группа 1' }` });
+        assert.equal((await item('/PROJECTS/ORG_C/SALES/GROUP1')).type, '$role');
 
         // 5. Внутри $virtual разрешены только дочерние виртуальные справочники ($virtual), а реальные ($catalog) — запрещены
         const clients = await item('/DATA/CATALOGS/CLIENTS');

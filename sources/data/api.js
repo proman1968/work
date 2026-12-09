@@ -22,7 +22,7 @@
  */
 import fs from 'node:fs';
 import { DEV_MODE } from '../host/config.js';
-import { dataDb, baseDbFile, dataGeneration } from './db.js';
+import { dataDb, baseDbFile, dataGeneration, findNearestDbRootSync, ancestorDbRootsSync } from './db.js';
 import { refreshClasses, getClass, descendants, isLeaf, classesOfType, classesGeneration, DEFAULT_ROOTS, STRUCTURE_TYPES, clearScanCache } from './classes.js';
 import { classSchema, checkSchema, analyticSlots, FAMILY } from './schema.js';
 import {
@@ -44,7 +44,7 @@ import { DataError } from './errors.js';
 import { localDay } from './time.js';
 import { buildWorkspace } from './workspace.js';
 import * as SQL_INSPECTOR from './sql-inspector.js';
-import { normalizeSecurity, walkPlaces, trailKey, hasAccess, isOpenToGuests } from '../server/access/workplaces.js';
+import { hasAccess, isOpenToGuests } from '../server/access/workplaces.js';
 
 /** Ссылки рабочих мест — модулем по требованию: links.js тянет сервер, который сам импортирует этот модуль. */
 const linksModule = () => import('../server/access/links.js');
@@ -52,11 +52,23 @@ const linksModule = () => import('../server/access/links.js');
 const storeStates = new Map();
 let dirtyGeneration = 1;
 
-/** Путь организации ($project) или проекта ($project) для вызова: из параметра `base` или из пути элемента `/PROJECTS/<Имя>` / `/PROJECTS/<Имя>`. */
+/** Путь ближайшего вверх проекта (узла с `db: true`) для вызова: из параметра `base`, по цепочке `$parent` или с диска. */
 export function resolveBasePath(item, p = {}) {
     if (typeof p?.base === 'string' && p.base.trim())
         return '/' + p.base.trim().replace(/^\/+|\/+$/g, '');
+    if (item && typeof item === 'object') {
+        for (let cur = item; cur; cur = cur.$parent || cur.parent) {
+            if ((cur.DATA?.db === true || cur.DATA?.isProject === true) && cur.path)
+                return cur.path;
+        }
+    }
     const raw = typeof item === 'string' ? item : String(item?.path ?? '');
+    if (!raw)
+        return '';
+    const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
+    const onDisk = findNearestDbRootSync(raw, rootDir);
+    if (onDisk)
+        return onDisk;
     const m = raw.match(/^\/(PROJECTS|BASES)\/([^/]+)/);
     return m ? `/${m[1]}/${m[2]}` : '';
 }
@@ -64,7 +76,22 @@ export function resolveBasePath(item, p = {}) {
 function rootsForBase(basePath) {
     if (!basePath)
         return DEFAULT_ROOTS;
-    return ['MODULES', 'DATA', basePath.replace(/^\/+/, '')];
+    const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
+    const out = ['MODULES', 'DATA'];
+    const ancestors = ancestorDbRootsSync(basePath, rootDir);
+    for (const anc of ancestors) {
+        const rel = anc.replace(/^\/+/, '');
+        if (!rel)
+            continue;
+        if (anc === basePath)
+            out.push(rel);
+        else
+            out.push(rel + '/MODULES');
+    }
+    const selfRel = basePath.replace(/^\/+/, '');
+    if (selfRel && !out.includes(selfRel))
+        out.push(selfRel);
+    return out;
 }
 
 /** Кэш классов устарел (правка class.js): обновится перед следующим обращением. */
@@ -740,21 +767,9 @@ function schemaSubtree(db, cls) {
     return { classes, leaves, ...(fam === 'account' ? { slots } : {}), ...(opDays ? { days: opDays } : {}) };
 }
 
-/** Пути мест подразделения (дерево ROLES его #security). */
-async function structurePlaces(path) {
-    if (!path)
-        return [];
-    let g = await globalThis.WORK?.get_item(path).catch(() => null);
-    if (Array.isArray(g))
-        g = g.at(-1);
-    await g?.init;
-    return walkPlaces(normalizeSecurity(g?.DATA?.['#security']).places).map(({ trail }) => trailKey(trail));
-}
-
-/** Подразделение и место создаваемого объекта: указанные клиентом (проверка) или единственные доступные. */
+/** Подразделение/роль создаваемого объекта: указанные клиентом (проверка) или единственные доступные. */
 async function writePlace(db, cls, p, scope) {
-    const known = isEmpty(p.unit) || isEmpty(p.place) ? null : await structurePlaces(getClass(db, p.unit)?.path);
-    return resolvePlace(db, writeContexts(db, cls, scope.links), { unit: p.unit, place: p.place }, { full: scope.full, known });
+    return resolvePlace(db, writeContexts(db, cls, scope.links), { unit: p.unit, place: p.place }, { full: scope.full, known: null });
 }
 
 /* ---------- методы ---------- */

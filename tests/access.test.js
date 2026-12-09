@@ -77,7 +77,7 @@ describe('policy: чистые правила', () => {
     });
 
     it('чтение и запись по ролям', () => {
-        const R = POLICY.normalizeRoles({ WORKER: {}, CUSTOMER: {}, BUYER: { external: true } });
+        const R = POLICY.normalizeRoles({ WORKER: {}, CUSTOMER: {} });
         const zone = r => ({ kind: 'zone', role: r });
         assert.equal(POLICY.canRead(R.WORKER, zone('WORKER')), true);
         assert.equal(POLICY.canRead(R.WORKER, zone('BOSS')), false);
@@ -87,11 +87,8 @@ describe('policy: чистые правила', () => {
         assert.equal(POLICY.canRead(R.BOSS, zone('WORKER')), true, 'BOSS видит всё');
         assert.equal(POLICY.canRead(R.BOSS, { kind: 'secret' }), true, 'BOSS видит и секреты');
         assert.equal(POLICY.canRead(R.CUSTOMER, zone('CUSTOMER')), true);
-        assert.equal(POLICY.canRead(R.BUYER, { kind: 'files' }), false, 'external-роль не читает файлы точки');
-        assert.equal(POLICY.canRead(R.BUYER, { kind: 'system' }), true, 'external-роль читает систему точки');
         assert.equal(POLICY.canWrite(R.WORKER, zone('WORKER'), { local: true }), true);
         assert.equal(POLICY.canWrite(R.WORKER, { kind: 'system' }, { local: true }), false);
-        assert.equal(POLICY.canWrite(R.BUYER, { kind: 'files' }, { local: true }), false, 'external-роль не пишет в файлы точки');
         assert.equal(POLICY.canWrite(R.BOSS, zone('BOSS'), { local: false }), true, 'BOSS пишет в своей точке и ниже');
         assert.equal(POLICY.canWrite(R.BOSS, { kind: 'system' }), true);
     });

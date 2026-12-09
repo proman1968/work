@@ -53,7 +53,7 @@ import {
     ensureModelField,
     parseCreateDevice,
     findChildWithModel,
-    departmentMetaNameSync,
+    roleMetaNameSync,
 } from './class/scaffold.js';
 import {
     buildBasePassportClassJs,
@@ -169,7 +169,7 @@ export class $class extends $folder {
                     return 'odant:module';
                 if (this.type === '$domain' && this.id === 'MODULES')
                     return 'odant:folder';
-                if (this.type === '$structure' || this.DATA?.isDepartment)
+                if (this.type === '$structure' || this.DATA?.isRole)
                     return this.DATA?.icon || 'odant:structure';
                 return this.DATA?.icon;
             },
@@ -212,12 +212,13 @@ export class $class extends $folder {
                 const out = {
                     BOSS: this._roleIds($class.ROLES.BOSS, declared).filter(id => !WORKPLACES.isPseudoUser(id)),
                 };
-                const placeIds = WORKPLACES.placeUserIds(this.DATA?.['#security'])
-                    .filter(id => !WORKPLACES.isPseudoUser(id));
-                if (placeIds.length)
-                    out.ROLES = placeIds;
+                if (this.DATA?.isRole === true) {
+                    const u = WORKPLACES.normalizeRoleUser(this.DATA?.['#security']);
+                    if (u && !WORKPLACES.isPseudoUser(u))
+                        out.USER = [u];
+                }
                 for (const role of Object.keys(declared)) {
-                    if (role === $class.ROLES.BOSS || declared[role].place)
+                    if (role === $class.ROLES.BOSS)
                         continue;
                     const ids = this._roleIds(role, declared).filter(id => !WORKPLACES.isPseudoUser(id));
                     if (ids.length)
@@ -229,6 +230,8 @@ export class $class extends $folder {
                 const sec = this.DATA?.['#security'];
                 if (!sec || typeof sec !== 'object')
                     return false;
+                if (WORKPLACES.hasRoleUser(sec))
+                    return true;
                 return Object.values(sec).some(v => Array.isArray(v) && v.length > 0);
             },
             get declaredRoles() {
@@ -237,14 +240,23 @@ export class $class extends $folder {
             get mainTreeChildren() {
                 return this.DATA?.mainTreeChildren;
             },
+            get color() {
+                return this.DATA?.color;
+            },
+            get iconSize() {
+                return this.DATA?.iconSize;
+            },
+            get treeOrder() {
+                return this.DATA?.treeOrder;
+            },
             get isStructure() {
                 return this.DATA?.isStructure;
             },
             get isProject() {
                 return this.DATA?.isProject;
             },
-            get isDepartment() {
-                return this.DATA?.isDepartment;
+            get isRole() {
+                return this.DATA?.isRole;
             },
             get objects() {
                 return this.DATA?.objects ? true : undefined;
@@ -369,6 +381,16 @@ export class $class extends $folder {
             out.allowCall = false;
         if (typeof this.DATA?.iconFill === 'string' && this.DATA.iconFill && out && typeof out === 'object')
             out.iconFill = this.DATA.iconFill;
+        if (typeof this.DATA?.color === 'string' && this.DATA.color && out && typeof out === 'object')
+            out.color = this.DATA.color;
+        if (typeof this.DATA?.iconSize === 'string' && this.DATA.iconSize && out && typeof out === 'object')
+            out.iconSize = this.DATA.iconSize;
+        if (typeof this.DATA?.treeOrder === 'number' && out && typeof out === 'object')
+            out.treeOrder = this.DATA.treeOrder;
+        if (this.DATA?.isRole === true && out && typeof out === 'object')
+            out.roleUser = await this.effectiveRoleUser().catch(() => null);
+        if (out && typeof out === 'object' && await this.isTransitOnly(p).catch(() => false))
+            out.transitOnly = true;
         return out;
     }
 
@@ -466,10 +488,26 @@ export class $class extends $folder {
 
     /** Сохранить class.js этого класса (слои self/inherit) и секретные поля METADATA.STATIC (в #secret/). */
     async save(params = {}) {
-        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
         const { post } = params;
-
         const incoming = await this.constructor.importScript('export default ' + post);
+        await this.init;
+        let allowViaRole = false;
+        if (this.DATA?.isRole === true) {
+            const isParentMgr = await this.isParentRoleManager(params).catch(() => false);
+            const isDirect = !isParentMgr && await this.isDirectRoleUser(params).catch(() => false);
+            if (isParentMgr) {
+                allowViaRole = true;
+            }
+            else if (isDirect) {
+                // Сам USER роли может менять базовые свойства (label, icon, color), но не #security
+                if (incoming && typeof incoming === 'object' && '#security' in incoming)
+                    throw new Error('Доступ запрещён');
+                allowViaRole = true;
+            }
+        }
+        if (!allowViaRole)
+            await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
         const staticFields = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
         let secretsSaved = false;
@@ -574,6 +612,41 @@ export class $class extends $folder {
             if (params.session && params.session.$user !== globalThis.WORK)
                 throw new Error(ACCESS_DENIED);
             return LOGS.saveDataLogRow(this, params);
+        }
+        await this.init;
+        // Все задачи (.task) роли физически хранятся в ближайшем вверх проекте (db: true) с привязкой rolePath
+        if (this.DATA?.isRole === true && String(params.filename || '').toLowerCase().endsWith('.task')) {
+            await this.assertAccess(params, $class.ACCESS_LEVEL.WRITE, this.meta_folder);
+            let proj = null;
+            for (let cur = this.$parent; cur; cur = cur.$parent) {
+                await cur.init?.catch?.(() => {});
+                if (cur.DATA?.isProject === true || cur.DATA?.db === true) {
+                    proj = cur;
+                    break;
+                }
+            }
+            if (proj) {
+                let nextPost = params.post;
+                try {
+                    const obj = typeof nextPost === 'string'
+                        ? JSON.parse(nextPost)
+                        : (nextPost && typeof nextPost === 'object' && !Buffer.isBuffer(nextPost) ? { ...nextPost } : null);
+                    if (obj && typeof obj === 'object') {
+                        obj.rolePath ??= this.path;
+                        obj.contextPath ??= this.path;
+                        nextPost = JSON.stringify(obj, null, 2);
+                    }
+                }
+                catch { /* keep raw */ }
+                const storage = await proj.work_zone(params);
+                const folder = await storage.getFolderToSaveFile(params);
+                return folder.save_file({
+                    ...params,
+                    post: nextPost,
+                    sender: params?.session?.uid || params?.sender,
+                    session: undefined,
+                });
+            }
         }
         const storage = await this.work_zone(params);
         const folder = await storage.getFolderToSaveFile(params);
@@ -1019,8 +1092,8 @@ export class $class extends $folder {
 
         let post = p.post;
         const explicitIcon = typeof p.icon === 'string' ? p.icon.trim() : '';
-        const deptType = departmentMetaNameSync(globalThis.WORK?.real_dir || process.cwd());
-        const defaultIcon = explicitIcon || ((type === '$structure' || (deptType && type === deptType)) ? inferStructureIcon(p.label, id) : '');
+        const roleType = roleMetaNameSync(globalThis.WORK?.real_dir || process.cwd());
+        const defaultIcon = explicitIcon || ((type === '$structure' || (roleType && type === roleType)) ? inferStructureIcon(p.label, id) : '');
         if (post == null) {
             if (srcModClassFile && fs.existsSync(srcModClassFile)) {
                 const customLabel = (p.label && p.label !== id && p.label !== rawId) ? p.label : '';
@@ -1132,8 +1205,11 @@ export class $class extends $folder {
         if (type !== '$class' && fs.existsSync(strayClass) && fs.readdirSync(strayClass).length === 0)
             fs.rmdirSync(strayClass);
         const meta = await item._get_next_item(type, FS.$folder);
+        const saveParams = this.DATA?.isRole === true
+            ? { ...p, session: undefined, sender: p?.session?.uid || p?.sender }
+            : p;
         const log = await meta.save_file({
-            ...p,
+            ...saveParams,
             filename: 'class.js',
             post,
             ignore_save_logs: true,

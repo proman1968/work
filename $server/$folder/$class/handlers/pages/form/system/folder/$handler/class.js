@@ -4,7 +4,7 @@ export default {
     icon: 'fontawesome:r-folder-open',
     label: 'Файлы',
     description: 'Файлы, вложенные папки и системные элементы узла.',
-    roles: ['BOSS'],
+    roles: ['BOSS', 'USER'],
     order: 95,
     group: 'infra',
     default: false,

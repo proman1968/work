@@ -36,10 +36,20 @@ before(async () => {
     write('$server/$folder/$file/$data/class.js', `export default { isDataFile: true, METADATA: { FIELDS: [{ id: 'name' }] } }`);
     for (const [uid, label] of [[ADMIN, 'Админ'], [USER1, 'Продавец'], [NOBODY, 'Чужой']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
-    write('BASE/direction/$structure/class.js', `export default { label: 'Направление' }`);
-    write('BASE/direction/sales/$structure/class.js', `export default { label: 'Продажи',
+    write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
+    write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
+    write('BASE/direction/$role/class.js', `export default { label: 'Направление',
         '#security': {
-            ROLES: [{ id: 'sales_mgr', label: 'Менеджер', USERS: ['${USER1}'] }],
+            LINKS: [
+                { id: '/DATA/OPERATIONS/Финансы/Платежи/Поставщик', access: 'delete' },
+                { id: '/DATA/OPERATIONS/Финансы/Платежи/Покупатель', access: 'delete' },
+                { id: '/DATA/CATALOGS/Контрагенты/Поставщики', access: 'delete' },
+                { id: '/DATA/REGISTER/62', access: 'read' },
+            ],
+        } }`);
+    write('BASE/direction/sales/$role/class.js', `export default { label: 'Продажи',
+        '#security': {
+            USER: '${USER1}',
             LINKS: [
                 { id: '/DATA/OPERATIONS/Финансы/Платежи/Поставщик', access: 'create' },
                 { id: '/DATA/OPERATIONS/Финансы/Платежи/Покупатель', access: 'write' },

@@ -11,7 +11,7 @@
  */
 import { getClass, children } from './classes.js';
 import { FAMILY } from './schema.js';
-import { normalizeSecurity, walkPlaces, trailKey, memberTrailKeys, ACCESS_RANK } from '../server/access/workplaces.js';
+import { normalizeSecurity, ACCESS_RANK } from '../server/access/workplaces.js';
 
 const RANK = ACCESS_RANK;
 const SCOPE_RANK = { null: 0, own: 1, place: 2, unit: 3, all: 4 };
@@ -36,7 +36,7 @@ function mergeLinks(...lists) {
     return [...out.values()];
 }
 
-const ownLinks = node => node.LINKS.filter(l => l.access !== 'none').map(l => ({ id: l.id, access: l.access, scope: l.scope ?? null }));
+const ownLinks = links => (Array.isArray(links) ? links : []).filter(l => l.access !== 'none').map(l => ({ id: l.id, access: l.access, scope: l.scope ?? null }));
 
 /**
  * Подразделения и места пользователя с меню.
@@ -81,43 +81,13 @@ export function buildWorkspace(db, { units, uid = null }) {
         if (!entry.rights)
             continue;
 
-        const { common, places } = normalizeSecurity(u.security);
-        const nodes = walkPlaces(places).map(({ node, trail }) => ({
-            key: trailKey(trail), parent: trail.length > 1 ? trailKey(trail.slice(0, -1)) : null, node,
-        }));
-        const mine = new Set(memberTrailKeys(u.security, uid));
-        const underMine = key => [...mine].some(m => key === m || key.startsWith(m + '/'));
-        const commonLinks = common.map(l => ({ id: l.id, access: l.access, scope: l.scope ?? null }));
-        const placeMenu = (n, view) => {
-            const nested = nodes.filter(x => x.key.startsWith(n.key + '/')).flatMap(x => ownLinks(x.node));
-            const own = ownLinks(n.node);
-            return mergeLinks(commonLinks, view === 'mine' || view === 'admin' ? own : readOnly(own), readOnly(nested));
-        };
-
-        for (const n of nodes) {
-            const view = entry.rights === 'admin' ? 'admin'
-                : mine.has(n.key) ? 'mine'
-                    : underMine(n.key) ? 'below'
-                        : entry.rights === 'boss' ? 'boss' : null;
-            if (!view)
-                continue;
-            entry.places.push({
-                key: n.key, parent: n.parent, label: n.node.label, icon: n.node.icon, view, mine: mine.has(n.key),
-                links: placeMenu(n, view),
-            });
-        }
-
+        const { links } = normalizeSecurity(u.security);
+        const directLinks = ownLinks(links);
         const wide = entry.rights === 'admin' || entry.rights === 'boss';
-        const all = nodes.flatMap(n => ownLinks(n.node));
-        entry.links = mergeLinks(commonLinks, entry.rights === 'admin' ? all : wide ? readOnly(all) : []);
+        entry.links = mergeLinks(directLinks);
+        contexts.push({ unit: u.cid, place: null, kind: 'unit', label: u.label });
 
-        for (const p of entry.places)
-            if (p.mine)
-                contexts.push({ unit: u.cid, place: p.key, kind: 'place', label: `${u.label} / ${p.label}` });
-        if (wide || !entry.places.some(p => p.mine))
-            contexts.push({ unit: u.cid, place: null, kind: 'unit', label: u.label });
-
-        for (const l of [...entry.links, ...entry.places.flatMap(p => p.links)])
+        for (const l of entry.links)
             wanted.add(l.id);
     }
 

@@ -3,7 +3,7 @@ import '/oda/components/icon/icon.js';
 import { CONTROLS, controlOf } from '/oda/components/structure/controls-map.js';
 
 /** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File). */
-export const EDITOR_FIELD_TYPES = ['String', 'Password', 'Url', 'Email', 'Tel', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File'];
+export const EDITOR_FIELD_TYPES = ['String', 'Password', 'Url', 'Email', 'Tel', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Color', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File'];
 
 const COMPACT_FIELD_RE = /^(time|date|doc_date|valid_from|until|num|number|doc_num|doc_number|order_number|in_num|doc_n|num_d|invoice_n|sum|amount|total|price|qty|count|nds|nds_rate|nds_sum|vat|vat_sum|inn|kpp|ogrn|okpo|okato|oktmo|bik|priority|order|turn|status|phone|tel|email|code|personnel_number|salary)$/i;
 const FULL_WIDTH_FIELD_RE = /^(comment|descript|description|base|reason|purpose|content|note|notes|address|legal_address|fact_address|actual_address|postal_address|details|requisites|rekvizity)$/i;
@@ -21,6 +21,7 @@ const WORK_FIELD_TYPE_MAP = Object.freeze({
     int: 'Number',
     boolean: 'Boolean',
     bool: 'Boolean',
+    color: 'Color',
     date: 'Date',
     datetime: 'DateTime',
     timestamp: 'DateTime',
@@ -65,7 +66,7 @@ export function defaultFieldSpan(field) {
         return 12;
     if (FULL_WIDTH_FIELD_RE.test(id))
         return 12;
-    if (type === 'Date' || type === 'DateTime' || type === 'Number' || type === 'Boolean' || COMPACT_FIELD_RE.test(id))
+    if (type === 'Date' || type === 'DateTime' || type === 'Number' || type === 'Boolean' || type === 'Color' || COMPACT_FIELD_RE.test(id))
         return 4;
     return 6;
 }

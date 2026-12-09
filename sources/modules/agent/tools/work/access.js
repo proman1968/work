@@ -65,16 +65,13 @@ export const assign = {
         risk: 'write',
         outbound: true, // смена прав доступа после чтения внешнего содержимого — только с подтверждением (taint.js)
         target: args => absPath(String(args?.path || '') + '/class.js', null),
-        description: 'Назначить/снять роль BOSS или создать/изменить рабочее место в #security.ROLES подразделения ($structure/$project). Требует BOSS.',
+        description: 'Назначить/снять BOSS (на корневом узле или проекте) либо USER и делегированные LINKS на узле роли. Требует BOSS или вышестоящего USER роли.',
         parameters: {
             type: 'object',
             properties: {
-                path: { type: 'string', description: 'WORK-путь ($structure или $project)' },
-                role: { type: 'string', description: 'Роль BOSS или id места' },
-                place: { type: 'string', description: 'id или путь места в ROLES (напр. researcher)' },
-                label: { type: 'string', description: 'Название должности по-русски' },
-                icon: { type: 'string', description: 'Иконка' },
-                links: { type: 'array', items: { type: 'object' }, description: '[{ id, access: "read"|"write", scope? }]' },
+                path: { type: 'string', description: 'WORK-путь узла структуры (проекта, роли или корня)' },
+                role: { type: 'string', description: 'BOSS (для проекта/корня) или USER (для роли)' },
+                links: { type: 'array', items: { type: 'object' }, description: '[{ id, access: "none"|"read"|"write"|"create"|"delete", scope? }] (для роли)' },
                 add: { type: 'array', items: { type: 'string' }, description: 'Кого назначить (uid, ФИО, USERS, GUESTS)' },
                 remove: { type: 'array', items: { type: 'string' }, description: 'Кого снять' },
             },
@@ -92,128 +89,65 @@ export const assign = {
                     if (s.toUpperCase() === 'USERS' || s.toUpperCase() === 'GUESTS')
                         out.push(s.toUpperCase());
                     else if (/^[0-9A-F]{15}$/i.test(s))
-                        out.push(s.toUpperCase()); // узел сети
+                        out.push(s.toUpperCase());
                     else
                         out.push(...(await resolvePeople([s])).map(p => p.id));
                 }
                 return out;
             };
-            const declared = await cls.declared_roles;
-            const roleKey = String(args.role || '').trim().toUpperCase();
-            const declaredRole = (!args.place && !args.label && !Array.isArray(args.links) && roleKey) ? declared[roleKey] : null;
-            const isStruct = typeof cls._isStructure === 'function' ? await cls._isStructure() : (cls.DATA?.isStructure || cls.type === '$structure' || cls.type === '$project');
-
-            // Проверяем, относится ли вызов к рабочему месту (#security.ROLES) в подразделении ($structure / $project)
-            const hasExistingPlace = (rolesList, targetKey) => {
-                if (!Array.isArray(rolesList) || !targetKey)
-                    return false;
-                const steps = String(targetKey).split('/').filter(Boolean);
-                let curList = rolesList;
-                for (const st of steps) {
-                    const found = (curList || []).find(r => r && (String(r.id).toLowerCase() === st.toLowerCase() || String(r.label).toLowerCase() === st.toLowerCase()));
-                    if (!found)
-                        return false;
-                    curList = found.ROLES;
-                }
-                return true;
-            };
-            const isWorkplaceCall = Boolean(
-                args.place
-                || (isStruct && (args.label || Array.isArray(args.links)))
-                || (isStruct && !declaredRole && args.role && hasExistingPlace(cls.DATA?.['#security']?.ROLES, args.role))
-            );
-
-            if (isWorkplaceCall) {
-                if (!isStruct)
-                    throw new Error('assign: рабочие места (#security.ROLES) поддерживаются только в подразделениях ($structure) и организациях ($project)');
-                const rawTrail = String(args.place || args.role || args.label || '').trim();
-                if (!rawTrail)
-                    throw new Error('assign: укажи place (id рабочего места) и/или label (название рабочего места)');
+            const isRoleNode = cls.DATA?.isRole === true;
+            if (isRoleNode) {
+                const canManage = await cls.isParentRoleManager?.({ session: ctx?.session }).catch(() => false);
+                if (!canManage)
+                    throw new Error('Доступ запрещён: управлять назначением и правами роли может только BOSS проекта или вышестоящий пользователь роли');
                 const own = await cls.meta_file;
                 const text = own ? await own.load({ encoding: 'utf-8', session: ctx?.session }) : '';
                 const data = text ? (await FS.$class.importScript(String(text))) || {} : {};
                 const copy = { ...data };
                 const sec = { ...(copy['#security'] || {}) };
-                sec.ROLES = Array.isArray(sec.ROLES) ? JSON.parse(JSON.stringify(sec.ROLES)) : [];
-
-                const steps = rawTrail.split('/').map(s => s.trim()).filter(Boolean);
-                let curList = sec.ROLES;
-                let targetPlace = null;
-                const trailIds = [];
-                for (let i = 0; i < steps.length; i++) {
-                    const st = steps[i];
-                    const isLast = i === steps.length - 1;
-                    let found = curList.find(r => r && (String(r.id).toLowerCase() === st.toLowerCase() || String(r.label).toLowerCase() === st.toLowerCase()));
-                    if (!found) {
-                        const normId = st.toLowerCase().replace(/[^a-zа-яё0-9_-]+/gi, '_').replace(/^_+|_+$/g, '') || ('place_' + Date.now());
-                        found = {
-                            id: normId,
-                            label: (isLast && args.label) ? String(args.label).trim() : st,
-                            USERS: [],
-                            LINKS: [],
-                        };
-                        curList.push(found);
-                    }
-                    else if (isLast && args.label) {
-                        found.label = String(args.label).trim();
-                    }
-                    if (isLast && args.icon)
-                        found.icon = String(args.icon).trim();
-                    trailIds.push(found.id);
-                    targetPlace = found;
-                    if (!isLast) {
-                        found.ROLES = Array.isArray(found.ROLES) ? found.ROLES : [];
-                        curList = found.ROLES;
-                    }
-                }
+                delete sec.ROLES;
+                delete sec.BOSS;
                 const add = await ids(args.add), remove = new Set(await ids(args.remove));
-                if (add.length || remove.size) {
-                    const uSet = new Set((Array.isArray(targetPlace.USERS) ? targetPlace.USERS : []).filter(u => !remove.has(u)));
-                    for (const u of add)
-                        uSet.add(u);
-                    targetPlace.USERS = [...uSet];
-                }
+                if (add.length)
+                    sec.USER = add[0];
+                else if (remove.size && sec.USER && remove.has(sec.USER))
+                    delete sec.USER;
                 if (Array.isArray(args.links)) {
-                    const curLinks = Array.isArray(targetPlace.LINKS) ? [...targetPlace.LINKS] : [];
+                    const { normalizeLink } = await import('../../../../server/access/workplaces.js');
+                    const curLinks = Array.isArray(sec.LINKS) ? [...sec.LINKS] : [];
                     for (const l of args.links) {
-                        if (!l?.id)
+                        const cleanLink = normalizeLink(l);
+                        if (!cleanLink)
                             continue;
-                        const cleanLink = {
-                            id: String(l.id).trim(),
-                            access: l.access === 'write' ? 'write' : 'read',
-                            ...(l.scope ? { scope: String(l.scope).trim() } : {}),
-                        };
                         const idx = curLinks.findIndex(x => x?.id === cleanLink.id);
                         if (idx >= 0)
                             curLinks[idx] = cleanLink;
                         else
                             curLinks.push(cleanLink);
                     }
-                    targetPlace.LINKS = curLinks;
+                    sec.LINKS = curLinks;
                 }
                 copy['#security'] = sec;
-                const trailStr = trailIds.join('/');
-                await callAs(cls.meta_folder, 'save_file', {
-                    filename: 'class.js',
-                    post: 'export default ' + FS.$class.toScript(copy),
-                    message: 'рабочее место ' + trailStr + ' («' + (targetPlace.label || targetPlace.id) + '»)',
-                }, ctx, 'BOSS');
+                await cls.save({
+                    post: FS.$class.toScript(copy),
+                    session: ctx?.session,
+                });
                 cls.meta_folder?.reset?.();
                 cls.reset();
-                return 'рабочее место ' + trailStr + ' («' + (targetPlace.label || targetPlace.id) + '») в ' + cls.path + ' (#security.ROLES)'
-                    + (targetPlace.USERS?.length ? ', сотрудники: ' + targetPlace.USERS.join(', ') : '');
+                return 'роль ' + cls.path + ': USER=' + (sec.USER || 'вакантна')
+                    + (Array.isArray(sec.LINKS) ? ', ссылок=' + sec.LINKS.length : '');
             }
 
-            const role = declaredRole || declared[roleKey];
+            const declared = await cls.declared_roles;
+            const roleKey = String(args.role || 'BOSS').trim().toUpperCase();
+            const role = declared[roleKey];
             if (!role)
-                throw new Error('роль «' + args.role + '» не объявлена в точке; есть: ' + Object.keys(declared).join(', ')
-                    + (isStruct ? ' (для создания рабочего места укажи place и label)' : ''));
+                throw new Error('роль «' + roleKey + '» не объявлена в точке; есть: ' + Object.keys(declared).join(', '));
             const add = await ids(args.add), remove = new Set(await ids(args.remove));
             if (!add.length && !remove.size)
                 throw new Error('assign: нужен add или remove');
             if (add.some(u => /^[0-9A-F]{15}$/.test(u)) && !role.principals?.includes('node'))
                 throw new Error('роль ' + role.id + ' нельзя выдать узлу сети');
-            // только собственный слой (без склейки с предками — иначе наследуемое осело бы в class.js точки)
             const own = await cls.meta_file;
             const text = own ? await own.load({ encoding: 'utf-8', session: ctx?.session }) : '';
             const data = text ? (await FS.$class.importScript(String(text))) || {} : {};
