@@ -1520,9 +1520,11 @@ ODA({is: 'oda-tree-node',
         return loadRaw().then(async raw => {
             let items = applyTreeFilters(raw, this.$pdp, this.$item);
             if (this.$item?.type === '$server') {
-                const isRootBoss = Boolean(WORK?.DEV_MODE || await this.$item.isBoss);
-                if (this.$pdp?.tree)
+                const isRootBoss = Boolean(WORK?.DEV_MODE || await Promise.resolve(this.$item.isBoss).catch(() => false));
+                if (this.$pdp?.tree && this.$pdp.tree._isRootBoss !== isRootBoss) {
                     this.$pdp.tree._isRootBoss = isRootBoss;
+                    this.$pdp.tree._refreshUserNodes?.({ reloadOrder: false });
+                }
                 if (!isRootBoss) {
                     items = items.filter(f => f instanceof CORE.$class);
                 }
@@ -1532,9 +1534,11 @@ ODA({is: 'oda-tree-node',
             }
             if (this.$item?.DATA?.usersContainer === true && Array.isArray(items)) {
                 try {
-                    const isAdm = Boolean(WORK?.DEV_MODE || await globalThis.WORK?.isBoss?.catch?.(() => false));
-                    if (this.$pdp?.tree)
+                    const isAdm = Boolean(WORK?.DEV_MODE || await Promise.resolve(globalThis.WORK?.isBoss).catch(() => false));
+                    if (this.$pdp?.tree && this.$pdp.tree._isRootBoss !== isAdm) {
                         this.$pdp.tree._isRootBoss = isAdm;
+                        this.$pdp.tree._refreshUserNodes?.({ reloadOrder: false });
+                    }
                     if (this.$pdp?.cleanStructure) {
                         if (!isAdm && globalThis.WORK?.uid) {
                             const contacts = await globalThis.WORK.fetch('/', 'visible_contacts').catch(() => []);

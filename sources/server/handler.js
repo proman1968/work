@@ -57,7 +57,7 @@ export class $handler extends $class {
             if (!(await this._usable(params?.$context, params)))
                 return false;
         }
-        const $context = await this.$context;
+        const $context = (params?.$context instanceof FS.$folder) ? params.$context : await this.$context;
         if (!$context)
             return true;
         return $context.allowAccess(params);
@@ -191,7 +191,7 @@ export class $handler extends $class {
         return data;
     }
     async canSee(item, params = {}) {
-        const $context = await this.$context;
+        const $context = (params?.$context instanceof FS.$folder) ? params.$context : await this.$context;
         if (!$context)
             return true;
         return $context.canSee($context, params);

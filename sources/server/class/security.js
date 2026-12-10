@@ -611,7 +611,7 @@ export const classSecurityMethods = {
         if (globalThis.WORK && await this._isWorkBoss(params))
             return false;
         await this.init;
-        if (this.id === uid || this.DATA?.usersContainer === true)
+        if (this.id === uid || this.DATA?.usersContainer === true || this.DATA?.isUser === true)
             return false;
         const isStruct = await this._isStructure();
         const isContainer = this.DATA?.container === true;

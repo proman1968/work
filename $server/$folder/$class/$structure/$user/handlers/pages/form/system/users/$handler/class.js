@@ -178,7 +178,7 @@ export default {
         return;
       this.loading = true;
       try {
-        this.canToggle = Boolean(WORK?.DEV_MODE || await globalThis.WORK?.isBoss?.catch?.(() => false));
+        this.canToggle = Boolean(WORK?.DEV_MODE || await Promise.resolve(globalThis.WORK?.isBoss).catch(() => false));
         const raw = (await this.$item.items) || [];
         const list = [];
         for (const u of raw) {

@@ -887,6 +887,8 @@ class WebSocketEvents {
             try { this.send(JSON.stringify({ type: 'task.presence', path: tp, visible: true })); } catch {}
         }
         WORK.connected = true;
+        WORK._wsRejectReason = '';
+        WORK._wsOriginRetried = false;
         window.explorer?._refreshLeftButtons?.();
         WORK.wsEvents ??= new EventTarget();
         WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
@@ -906,7 +908,19 @@ class WebSocketEvents {
         WORK.wsEvents ??= new EventTarget();
         WORK.wsEvents.dispatchEvent(new CustomEvent('ws:close', { detail: { code: e?.code } }));
         if (e?.code === 4403 || e?.code === 4401) {
+            WORK._wsRejectReason = String(e?.reason || e?.code);
+            window.explorer?._refreshLeftButtons?.();
             console.warn('[ws] соединение отклонено сервером:', e.code, e.reason || '');
+            // Однократная тихая попытка после завершения первичного HTTP-запроса/входа (чтобы сессия успела запомнить origin за прокси)
+            if (e?.code === 4403 && e?.reason !== 'account_disabled' && !WORK._wsOriginRetried) {
+                WORK._wsOriginRetried = true;
+                clearTimeout(WORK._wsReconnectTimer);
+                WORK._wsReconnectTimer = setTimeout(() => {
+                    WORK._wsReconnectTimer = 0;
+                    if (!WORK._ws || WORK._ws.readyState > 1)
+                        new WebSocketEvents();
+                }, 600);
+            }
             return;
         }
         const attempt = Number(WORK._wsReconnectAttempts) || 0;

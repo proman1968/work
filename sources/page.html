@@ -62,28 +62,66 @@
             console.log(e.message)
         }
 
-        // if (!(location.hash?.length > 2) && item_path === '/' && !WORK.uid && !['site'].includes(page_handler)) {
-        //     const base = item_path.replace(/\/$/, '');
-        //     location.replace(location.origin + base + '/~/handlers//site/index.html');
-        // } else {
-            const $item = await WORK.get_item(item_path, 'info');
-            window.$context ??= $item;
-
-            const id = $item.id;
-            let handler = page_handler;
-            const component_name = "{handler-type}-" + handler.toLowerCase();
-            handler = await WORK.get_item($item.short + '/~/handlers//' + handler);
-            let module = await handler.importView(component_name);
-            const el = document.createElement(module.is);
-            let view = '{view_name}';
-            if(view) {
-                el.default_view = view;
-                el.view_name = view;
+        function showPageLoadError(title, details) {
+            document.body.style.visibility = 'visible';
+            let box = document.getElementById('workPageLoadError');
+            if (!box) {
+                box = document.createElement('div');
+                box.id = 'workPageLoadError';
+                box.style.cssText = 'position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:var(--content-background,#f8fafc);color:var(--content-color,#0f172a);font-family:system-ui,-apple-system,sans-serif;box-sizing:border-box;z-index:9999;';
+                const card = document.createElement('div');
+                card.style.cssText = 'max-width:440px;width:100%;padding:24px 28px;border-radius:14px;background:var(--header-background,#ffffff);border:1px solid var(--border-color,#e2e8f0);box-shadow:0 10px 30px rgba(15,23,42,.08);text-align:center;';
+                const h = document.createElement('div');
+                h.dataset.role = 'title';
+                h.style.cssText = 'font-size:17px;font-weight:700;margin-bottom:8px;';
+                const p = document.createElement('div');
+                p.dataset.role = 'details';
+                p.style.cssText = 'font-size:13.5px;line-height:1.5;opacity:.78;';
+                card.append(h, p);
+                box.append(card);
+                document.body.append(box);
             }
-            el.$item = $item;
-            document.body.appendChild(el);
+            box.querySelector('[data-role="title"]').textContent = String(title || 'Не удалось открыть страницу');
+            box.querySelector('[data-role="details"]').textContent = String(details || '');
+        }
 
-            el.$handler = handler;
+        try {
+            const $item = await WORK.get_item(item_path, 'info');
+            if (!$item) {
+                showPageLoadError('Нет доступа или элемент не найден', 'Проверьте права доступа к выбранному разделу.');
+            }
+            else {
+                window.$context ??= $item;
+
+                let handler = page_handler;
+                const component_name = "{handler-type}-" + handler.toLowerCase();
+                const baseShort = $item.short === '/' ? '' : String($item.short || '').replace(/\/+$/, '');
+                handler = await WORK.get_item(baseShort + '/~/handlers//' + handler);
+                if (!handler || typeof handler.importView !== 'function') {
+                    showPageLoadError('Нет доступа к форме', 'Для выбранного узла открытие формы недоступно при текущих правах.');
+                }
+                else {
+                    const module = await handler.importView(component_name);
+                    if (!module?.is) {
+                        showPageLoadError('Представление не найдено', 'Компонент формы не загрузился.');
+                    }
+                    else {
+                        const el = document.createElement(module.is);
+                        let view = '{view_name}';
+                        if (view) {
+                            el.default_view = view;
+                            el.view_name = view;
+                        }
+                        el.$item = $item;
+                        document.body.appendChild(el);
+                        el.$handler = handler;
+                    }
+                }
+            }
+        }
+        catch (err) {
+            showPageLoadError('Не удалось открыть страницу', err?.message || 'Ошибка загрузки представления');
+        }
 
             window.addEventListener('pointerdown', e=>{
                 let parent = window.parent;

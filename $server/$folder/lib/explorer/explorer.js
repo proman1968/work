@@ -190,13 +190,14 @@ export default {
             });
         }
         const isConnected = Boolean(WORK?.uid && (WORK.connected || WORK._ws?.socket?.readyState === 1));
+        const wsRejectNote = WORK?._wsRejectReason ? `: ${WORK._wsRejectReason}` : '';
         buttons.push({
             round: true,
             icon: userIcon,
             default: 'icons:account-circle',
             subIcon: WORK?.uid ? (isConnected ? 'unicon:check-circle' : 'icons:error-outline') : '',
             subIconColor: WORK?.uid ? (isConnected ? 'lime' : '#f59e0b') : '',
-            title: (user?.label || 'Профиль') + (WORK?.uid ? (isConnected ? ' (подключён к серверу)' : ' (нет подключения к серверу)') : ''),
+            title: (user?.label || 'Профиль') + (WORK?.uid ? (isConnected ? ' (подключён к серверу)' : ` (нет подключения к серверу${wsRejectNote})`) : ''),
             rainbow: false,
             style: `color: white; fill: white; background:${userColor}`,
             click: async () => {

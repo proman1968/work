@@ -2,7 +2,8 @@ import { log } from '../modules/agent/log.js';
 import * as WebSocket from 'ws';
 import { parseCookies } from './http-server.js';
 import { getPublicOrigin } from './config.js';
-import { dispatchModuleUpgrade } from './http-routes.js';
+import { dispatchModuleUpgrade, isConfiguredOriginHost } from './http-routes.js';
+import { getTunnelStatus } from '../modules/tunnel/client.js';
 import { $server } from '../server/server.js';
 
 /** F24 (final 8.17): потолок WS-сообщения (подписки — маленькие JSON; RFB-клиент шлёт события мыши/клавиатуры). */
@@ -25,6 +26,56 @@ function isLoopOrPrivateProxyAddr(rawAddr) {
     return false;
 }
 
+const MAX_TRUSTED_ORIGINS = 12;
+
+function stripWsOriginHost(s) {
+    return String(s || '').trim().toLowerCase().replace(/:(?:80|443)$/, '');
+}
+
+/**
+ * Запомнить внешний домен, с которого пользователь легитимно загружает страницу/API в этой сессии
+ * (только при Sec-Fetch-Site: same-origin | none). Нужно за reverse-proxy, который переписывает Host
+ * без X-Forwarded-Host и не передаёт Sec-Fetch-Site при WebSocket-рукопожатии.
+ */
+export function rememberTrustedOrigin(session, req) {
+    if (!session || session.ephemeral)
+        return '';
+    const h = req?.headers;
+    if (!h)
+        return '';
+    const site = String(h['sec-fetch-site'] || '').trim().toLowerCase();
+    if (site !== 'same-origin' && site !== 'none')
+        return '';
+    let host = '';
+    for (const candidate of [h.origin, h.referer]) {
+        const raw = String(candidate || '').trim();
+        if (!raw)
+            continue;
+        try {
+            host = stripWsOriginHost(new URL(raw).host);
+            if (host)
+                break;
+        }
+        catch { /* ignore */ }
+    }
+    if (!host && site === 'none') {
+        const fwd = String(h['x-forwarded-host'] || h['x-original-host'] || h['x-host'] || '').split(',')[0].trim();
+        const direct = String(h.host || h[':authority'] || '').trim();
+        host = stripWsOriginHost(fwd || direct);
+    }
+    if (!host)
+        return '';
+    if (!(session.trustedOrigins instanceof Set))
+        session.trustedOrigins = new Set();
+    if (!session.trustedOrigins.has(host) && session.trustedOrigins.size >= MAX_TRUSTED_ORIGINS) {
+        const oldest = session.trustedOrigins.values().next().value;
+        if (oldest)
+            session.trustedOrigins.delete(oldest);
+    }
+    session.trustedOrigins.add(host);
+    return host;
+}
+
 /**
  * Origin WS/HTTP-запроса должен совпадать с нашим хостом (F24): кросс-сайтовый
  * захват — чужая страница в браузере вошедшего открывает ws://нас, браузер шлёт
@@ -39,7 +90,7 @@ export function sameOrigin(req) {
         const fetchSite = String(req?.headers?.['sec-fetch-site'] || '').trim().toLowerCase();
         if (fetchSite === 'cross-site')
             return false;
-        const strip = s => String(s || '').trim().toLowerCase().replace(/:(?:80|443)$/, '');
+        const strip = stripWsOriginHost;
         const normLoop = h => h.replace(/^127\.0\.0\.1(?=:|$)/, 'localhost').replace(/^\[::1\](?=:|$)/, 'localhost');
         const oHost = strip(new URL(origin).host);
         const hHost = strip(req?.headers?.host || req?.headers?.[':authority'] || '');
@@ -67,6 +118,24 @@ export function sameOrigin(req) {
                     return true;
             } catch { /* ignore */ }
         }
+        if (isConfiguredOriginHost(oHost))
+            return true;
+        try {
+            const tun = getTunnelStatus();
+            for (const tPub of [tun?.runtime?.publicUrl, tun?.config?.publicUrl]) {
+                if (tPub && oHost === strip(new URL(String(tPub)).host))
+                    return true;
+            }
+        }
+        catch { /* ignore */ }
+        // Домен, уже подтверждённый в текущей cookie-сессии запросами с Sec-Fetch-Site: same-origin | none
+        try {
+            const ssid = parseCookies(req)?.ssid;
+            const sess = ssid ? allSessions().find(s => s?.ssid === ssid) : null;
+            if (sess?.trustedOrigins instanceof Set && sess.trustedOrigins.has(oHost))
+                return true;
+        }
+        catch { /* ignore */ }
         return false;
     }
     catch {

@@ -233,7 +233,7 @@ async function fetchServerMentionsCatalog() {
     if (_cachedServerMentions && Date.now() - _cachedServerMentionsAt < 60_000)
         return _cachedServerMentions;
     try {
-        const isBoss = Boolean(globalThis.WORK?.DEV_MODE || await globalThis.WORK?.isBoss?.catch?.(() => false));
+        const isBoss = Boolean(globalThis.WORK?.DEV_MODE || await Promise.resolve(globalThis.WORK?.isBoss).catch(() => false));
         if (!isBoss)
             return null;
         const srv = await globalThis.WORK?.get_item?.('/MODULES');
@@ -864,7 +864,7 @@ ODA({ is: 'work-prompt-bar',
     },
     async selectModel(e) {
         const anchor = e?.currentTarget || (e?.nodeType === 1 ? e : null) || e?.target?.closest?.('button.pill') || this.$('#model-pill') || this;
-        const isWorkBoss = Boolean(WORK?.DEV_MODE || await WORK?.isBoss?.catch?.(() => false));
+        const isWorkBoss = Boolean(WORK?.DEV_MODE || await Promise.resolve(WORK?.isBoss).catch(() => false));
         if (!isWorkBoss) {
             const models = await WORK.fetch('/', 'agent_chat_models').catch(() => []);
             const options = (Array.isArray(models) ? models : []).map(m => ({

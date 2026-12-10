@@ -265,6 +265,29 @@ function matchPathPrefix(prefix, pathname) {
     return pathname === prefix || pathname.startsWith(prefix + '/');
 }
 
+/**
+ * Проверить, настроен ли внешний домен в http-routes.json (`primaryHost` или активные маршруты без wildcard `*`).
+ * Используется проверкой sameOrigin WebSocket за reverse-proxy.
+ */
+export function isConfiguredOriginHost(hostHeader, config = readHttpRoutesConfig()) {
+    const host = normalizeHost(hostHeader);
+    if (!host)
+        return false;
+    const primary = resolvePrimaryHost(config);
+    if (primary && host === primary)
+        return true;
+    const routes = config?.routes;
+    if (!Array.isArray(routes) || !routes.length)
+        return false;
+    for (const route of routes) {
+        if (!route || route.enabled === false || !route.host || route.host === '*')
+            continue;
+        if (matchHostPattern(route.host, host))
+            return true;
+    }
+    return false;
+}
+
 /** Подобрать наиболее специфичный включённый маршрут для (Host, pathname). */
 export function matchHttpRoute(hostHeader, pathname = '/', config = readHttpRoutesConfig()) {
     const routes = config?.routes;

@@ -14,6 +14,7 @@ import { $server } from '../server/server.js';
 import * as GATEWAY from '../server/access/gateway.js';
 import { markUpload } from '../server/upload-mark.js';
 import { dispatchModuleHttp, isSessionAllowedForHost, resolvePortalRedirect } from './http-routes.js';
+import { rememberTrustedOrigin } from './websocket.js';
 
 /** Активное содержимое из пользовательских зон (html/svg/xml/js) — в песочнице: нельзя исполнить на нашем домене. */
 const ACTIVE_TYPE = /^(text\/html|image\/svg\+xml|application\/xhtml\+xml|text\/xml|application\/xml|application\/javascript|text\/javascript)/i;
@@ -357,6 +358,7 @@ export function createRequestHandler() {
             session = $server.get_session(cookies.ssid);
             session.ip = request.socket?.remoteAddress;
             WORK.constructor.enforceSessionEnabled?.(session);
+            rememberTrustedOrigin(session, request);
         }
         const reqWsid = String(request.headers['x-work-wsid'] || '').trim();
         if (reqWsid && session?.uid && session.sockets && !session.sockets[reqWsid]) {
@@ -405,6 +407,11 @@ export function createRequestHandler() {
 
         // шаги `@свойство` — только разрешённые на чтение члены
         GATEWAY.assertPathProps(path);
+        const pathSteps = CORE.$folder.parsePathSteps(path);
+        const tildeStepIdx = pathSteps.findIndex(s => s && s[0] === '~');
+        const tildeContextPath = tildeStepIdx >= 0
+            ? (pathSteps.slice(0, tildeStepIdx).filter(Boolean).join('/') ? '/' + pathSteps.slice(0, tildeStepIdx).filter(Boolean).join('/') : '/')
+            : '';
         item = await WORK.get_item(path, 0, undefined, { session });
 
         const { method, params } = Array.from(url.searchParams).reduce(
@@ -453,6 +460,21 @@ export function createRequestHandler() {
                 walk(res, 0);
         };
         params.session = session;
+        // Для запросов вида /<узел>/~/handlers/... пробрасываем живой целевой узел в $context;
+        // строковый $context из query-параметров отбрасываем.
+        if (tildeContextPath) {
+            const ctxRaw = tildeContextPath === '/'
+                ? WORK
+                : await WORK.get_item(tildeContextPath, 0, undefined, { session }).catch(() => null);
+            const ctxNode = Array.isArray(ctxRaw) ? ctxRaw.at(-1) : ctxRaw;
+            if (ctxNode instanceof CORE.$folder)
+                params.$context = ctxNode;
+            else
+                delete params.$context;
+        }
+        else if (!(params.$context instanceof CORE.$folder)) {
+            delete params.$context;
+        }
         if (item?.constructor === CORE.$file && ['LOCK', 'UNLOCK', 'PROPFIND', 'PUT'].includes(String(request.method || '').toUpperCase())) {
             const { handleOfficeWebDav } = await import('../modules/office/index.js');
             if (await handleOfficeWebDav(request, response, session, item, readBody, MAX_UPLOAD_BYTES))
