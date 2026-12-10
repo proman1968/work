@@ -9,7 +9,7 @@ import { loadDocs, loadDocLayers, loadAgentLayers, loadMcpConfig, loadConfig } f
 import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
-import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle } from './session.js';
+import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle, resolveTaskDisplayTitle } from './session.js';
 import { log } from './log.js';
 import { DEV_MODE } from '../../host/config.js';
 import { audit } from '../../server/access/audit.js';
@@ -2269,7 +2269,7 @@ export async function getChatTasksPanel(storage, params = {}) {
             }
             const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
             const st = String(parsed?.status || 'idle');
-            const title = String(parsed?.title || parsed?.name || item.id?.replace(/\.task$/i, '') || 'Задача').trim();
+            const title = resolveTaskDisplayTitle(parsed, item.id?.replace(/\.task$/i, '') || 'Задача');
             taskDetails.set(tp, {
                 path: item.short || item.path || tp,
                 title,
@@ -2399,23 +2399,24 @@ export async function toggleChatTaskPin(storage, params = {}) {
     let title = '';
     if (pinned) {
         const live = getLiveRunsSnapshot().get(taskPath);
-        if (live?.title)
-            title = String(live.title).trim();
-        if (!title && globalThis.WORK?.get_item) {
+        if (live)
+            title = resolveTaskDisplayTitle(live, '');
+        if ((!title || title === 'Задача') && globalThis.WORK?.get_item) {
             try {
                 let item = await globalThis.WORK.get_item(taskPath).catch(() => null);
                 if (Array.isArray(item))
                     item = item.at(-1) || null;
                 const raw = await item?.load?.({ encoding: 'utf-8', session: params.session }).catch(() => null);
                 const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-                title = String(parsed?.title || parsed?.name || '').trim();
+                if (parsed)
+                    title = resolveTaskDisplayTitle(parsed, '');
             }
             catch (err) {
                 log.debug('toggleChatTaskPin.title:', err?.message || err);
             }
         }
-        if (!title)
-            title = String(params.title || '').trim();
+        if (!title || title === 'Задача')
+            title = String(params.title || '').trim() || title;
         tx(db, () => {
             db.prepare(`
                 INSERT INTO task_pins (node_path, task_path, pinned_by, title, created)

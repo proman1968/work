@@ -60,7 +60,7 @@ export default {
             }
             .act:hover { background: var(--accent-soft); }
             .act[main] { background: var(--accent-color); color: var(--accent-back); border-color: transparent; }
-            .body { font-size: small; max-height: calc(var(--chat-card-max, 88vh) - 96px); overflow-y: auto; }
+            .body { font-size: small; }
             .muted { @apply --muted; font-size: small; }
             .files { @apply --vertical; gap: 4px; flex-shrink: 0; }
             .files-head { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; }

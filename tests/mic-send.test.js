@@ -178,7 +178,9 @@ describe('onSendTap во время записи', () => {
         await ctl.start();
         await tick();
         assert.equal(host.stopMode, false);
-        assert.match(barDef.template, /:disabled="!canSend && !pending && !recording"/);
+        assert.equal(host.actionDisabled, false);
+        assert.equal(host.actionIcon, 'carbon:stop-filled');
+        assert.match(barDef.template, /:disabled="actionDisabled"/);
         fakeInterim(ctl.recognition, 'текст для очереди');
         const p = barDef.onSendTap.call(host);
         ctl.recognition.onend();

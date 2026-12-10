@@ -238,7 +238,7 @@ await test('панель ввода задачи: микрофон диктов�
         const head = await waitFor(() => shell.$('microchat-header'), 'шапка');
         assert(!bar.$('.dialog-btn'), 'в панели ввода кнопки режима беседы нет');
         if (bar.speech)
-            await waitFor(() => [...bar.$$('oda-button')].some(b => String(b.getAttribute('icon')).includes('microphone')), 'микрофон диктовки в панели ввода');
+            await waitFor(() => bar.$('.send[mic]') && String(bar.$('.send oda-icon')?.getAttribute('icon') || '').includes('microphone'), 'объединённая кнопка в режиме микрофона диктовки');
         if (head.canVoice) {
             await waitFor(() => head.$('.dialog-btn'), 'кнопка режима беседы в шапке');
             const calls = [];

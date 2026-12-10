@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { openDataDb } from '../sources/data/db.js';
 import { dbForThreadStorage } from '../sources/server/chat-threads.js';
-import { generateAutoTaskTitle, isConversationalFillerTitle, needsTaskTitleBackfill, cleanTaskTitle } from '../sources/modules/agent/session.js';
+import { generateAutoTaskTitle, isConversationalFillerTitle, needsTaskTitleBackfill, cleanTaskTitle, resolveTaskDisplayTitle, setTaskTitle } from '../sources/modules/agent/session.js';
 import { getChatTasksPanel, toggleChatTaskPin, syncTaskPinTitle } from '../sources/modules/agent/node-rules.js';
 import { metaTools } from '../sources/modules/agent/tools/meta.js';
 import { toolGroupOf } from '../sources/modules/agent/tools/tool-groups.js';
@@ -124,16 +124,41 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
         assert.equal(cleanTaskTitle('«Выгрузка базы 1С».'), 'Выгрузка базы 1С');
         assert.equal(isConversationalFillerTitle('Да, попробую'), true);
         assert.equal(isConversationalFillerTitle('Хорошо, продолжайте! 😊'), true);
+        assert.equal(isConversationalFillerTitle('Хорошо, продолжу'), true);
+        assert.equal(isConversationalFillerTitle('Хорошо, продолжим обсуждение...'), true);
+        assert.equal(isConversationalFillerTitle('Конечно, вот продолжение'), true);
         assert.equal(isConversationalFillerTitle('Выгрузка остатков 1С'), false);
+        assert.equal(isConversationalFillerTitle('скачай базу 1С'), false);
+        assert.equal(resolveTaskDisplayTitle({
+            title: 'Хорошо, продолжим обсуждение...',
+            name: 'скачай базу 1С',
+            items: [{ type: 'user', content: 'скачай базу 1С' }, { type: 'assistant', content: 'Понял, остановился.' }],
+        }), 'скачай базу 1С');
+        assert.equal(resolveTaskDisplayTitle({
+            title: 'Хорошо, продолжу',
+            items: [
+                { type: 'user', content: 'Проверь начисления по сотрудникам в 1С' },
+                { type: 'assistant', content: 'Готово' },
+                { type: 'user', content: 'Хорошо, продолжай' },
+            ],
+        }), 'Проверь начисления по сотрудникам в 1С');
         assert.equal(needsTaskTitleBackfill({
             title: 'Да, попробую',
             items: [{ type: 'user', content: 'Да, попробую' }, { type: 'assistant', content: 'Вот карта объектов 1С' }],
+        }), true);
+        assert.equal(needsTaskTitleBackfill({
+            title: 'Хорошо, продолжим обсуждение...',
+            titleByAgent: true,
+            items: [{ type: 'user', content: 'скачай базу 1С' }, { type: 'assistant', content: 'Понял, остановился.' }],
         }), true);
         assert.equal(needsTaskTitleBackfill({
             title: 'Анализ базы 1С',
             titleByAgent: true,
             items: [{ type: 'user', content: 'Да, попробую' }, { type: 'assistant', content: 'Вот карта объектов 1С' }],
         }), false);
+
+        const rejectedFiller = await setTaskTitle(null, 'Хорошо, продолжу', null, { byAgent: true });
+        assert.equal(rejectedFiller.ok, false, 'агент не может поставить разговорную отписку заголовком');
 
         const llmTitle = await generateAutoTaskTitle({
             classifierModel: async () => null,
@@ -191,6 +216,39 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
             const db = await dbForThreadStorage(orgStorage, 'twin');
             const row = db.prepare('SELECT title FROM task_pins WHERE task_path = ?').get(fakeTaskPath);
             assert.equal(row?.title, 'Сверка регистров 1С');
+
+            // Старая задача с испорченным заголовком-филлером в файле и в task_pins восстанавливается в панели
+            const brokenPath = '/PROJECTS/PinSyncOrg/task/2026-12-09/201.U1.task';
+            const prevGetItem = globalThis.WORK.get_item;
+            globalThis.WORK.get_item = async (p) => {
+                if (p === brokenPath) {
+                    return {
+                        id: '201.U1.task',
+                        path: brokenPath,
+                        short: brokenPath,
+                        ext: 'task',
+                        async load() {
+                            return JSON.stringify({
+                                title: 'Хорошо, продолжим обсуждение...',
+                                name: 'скачай базу 1С',
+                                status: 'waiting',
+                                updated: 7000,
+                                items: [{ type: 'user', content: 'скачай базу 1С' }, { type: 'assistant', content: 'Понял, остановился.' }],
+                            });
+                        },
+                    };
+                }
+                return prevGetItem(p);
+            };
+            db.prepare('INSERT INTO task_pins (node_path, task_path, pinned_by, title, created) VALUES (?, ?, ?, ?, ?)')
+                .run('/PROJECTS/PinSyncOrg', brokenPath, 'U1', 'Хорошо, продолжим обсуждение...', 7000);
+            const panelFixed = await getChatTasksPanel(orgStorage, { session: { uid: 'U1' } });
+            const fixedPinned = panelFixed.pinned.find(p => p.path === brokenPath);
+            const fixedActive = panelFixed.active.find(p => p.path === brokenPath);
+            assert.equal(fixedPinned?.title, 'скачай базу 1С');
+            assert.equal(fixedActive?.title, 'скачай базу 1С');
+            const fixedRow = db.prepare('SELECT title FROM task_pins WHERE task_path = ?').get(brokenPath);
+            assert.equal(fixedRow?.title, 'скачай базу 1С');
         }
         finally {
             globalThis.WORK = prevWork;

@@ -41,6 +41,70 @@ function fileUrlOf(p) {
     }
 }
 
+const TASK_FILLER_BODY_RE = /^(?:(?:да+|нет|ок|окей|ладно|хорошо|понял|понятно|конечно|разумеется|безусловно|без|проблем|привет|здравствуй(?:те)?|спасибо|благодарю|погнали|поехали|начинай|продолж\S*|попробую|давай(?:те)?|готов\S*|приступа\S*|может|быть|посмотрим|сделай|сделаю|помоги|помогу|вот|это|обсуждени[ея]|остановил(?:ся|ась)|дальше|ещ[её]|я|мы|сейчас|просто|начн[её]м|пожалуйста)[\s,!.:;—–-]*)+$/i;
+const TASK_FILLER_REPLY_RE = /^(?:да+|ок|окей|ладно|хорошо|понял|понятно|конечно|разумеется|безусловно)[,!.:;\s]+(?:я\s+|мы\s+|давай(?:те)?\s+|вот\s+)?(?:продолж\S*|остановил\S*|приступа\S*|начн[её]м|готов\S*)(?:[\s,!.:;—–-]+(?:обсуждени[ея]|работ[уы]|разговор|диалог|дальше|сейчас))*[\s!.,:;?…😊👍]*$/i;
+
+function cleanTaskCardTitle(raw) {
+    return String(raw || '')
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/[\r\n]+/g, ' ')
+        .replace(/^["'«»„“]+|["'«»„“.,:;!?]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80);
+}
+
+function isFillerTaskCardTitle(title) {
+    const clean = cleanTaskCardTitle(title).replace(/[😊👍👌🙏🤖✅❌]+/g, '').trim();
+    if (!clean)
+        return true;
+    return TASK_FILLER_BODY_RE.test(clean) || TASK_FILLER_REPLY_RE.test(clean);
+}
+
+function heuristicTaskCardTitle(text) {
+    const firstLine = String(text || '').trim().split(/\r?\n/)[0] || '';
+    const cleaned = firstLine
+        .replace(/^(?:привет|здравствуй(?:те)?|пожалуйста|слушай|можешь|помоги|нужно|надо|сделай|давай)[,!.:;\s]+/i, '')
+        .replace(/[`*_#<>[\]()]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const src = cleaned || firstLine.replace(/\s+/g, ' ').trim();
+    if (!src)
+        return '';
+    const words = src.split(' ').filter(Boolean);
+    const short = words.slice(0, 6).join(' ').slice(0, 56).replace(/[.,:;!?-]+$/, '').trim();
+    return short.length >= 3 && !isFillerTaskCardTitle(short) ? short : '';
+}
+
+function resolveTaskCardTitle(data, fallback = '') {
+    if (data && typeof data === 'object') {
+        const title = cleanTaskCardTitle(data.title || '');
+        if (title && !isFillerTaskCardTitle(title))
+            return title;
+        const name = cleanTaskCardTitle(data.name || '');
+        if (name && !isFillerTaskCardTitle(name))
+            return name;
+        const items = Array.isArray(data.items) ? data.items : [];
+        for (const it of items) {
+            if (it?.type !== 'user' || !it.content)
+                continue;
+            const h = heuristicTaskCardTitle(String(it.content));
+            if (h)
+                return h;
+        }
+        if (data.prompt) {
+            const h = heuristicTaskCardTitle(String(data.prompt));
+            if (h)
+                return h;
+        }
+        if (title)
+            return title;
+        if (name)
+            return name;
+    }
+    return cleanTaskCardTitle(fallback) || '';
+}
+
 export default {
     imports: 'oda//button, oda//icon, oda//markdown//markdown-viewer, ~/lib//node-explorer.js',
 }
@@ -83,6 +147,13 @@ ODA({is: 'chat-item',
             }
             :host(:not([expanded]):not([compact])) .card {
                 max-height: var(--chat-card-max, none);
+            }
+            :host(:not([expanded]):not([compact])) .card.task-card {
+                max-height: none;
+                max-width: none;
+                width: 100%;
+                flex: 1 1 auto;
+                min-width: 0;
             }
             :host([compact]) .card {
                 cursor: pointer;
@@ -472,9 +543,6 @@ ODA({is: 'chat-item',
             @media (max-width: 768px) {
                 .bubble-row {
                     max-width: min(88%, 640px);
-                }
-                :host(:not([expanded]):not([compact])) .card.task-card {
-                    max-width: min(88%, 640px) !important;
                 }
             }
         </style>
@@ -1054,9 +1122,11 @@ ODA({is: 'chat-item',
             return {
                 order: 1,
                 marginLeft: '0px',
-                marginRight: 'auto',
-                width: 'auto',
-                maxWidth: 'min(78%, 820px)',
+                marginRight: '0px',
+                flex: '1 1 auto',
+                minWidth: '0',
+                width: '100%',
+                maxWidth: '100%',
                 boxSizing: 'border-box',
             };
         }
@@ -1192,9 +1262,12 @@ ODA({is: 'chat-item',
                 if (ev.type === 'task.title' && d.title) {
                     const p = String(d.path || '').trim();
                     if (p && (p === myPath || myPath.endsWith('/' + p.split('/').pop()) && p.split('/').pop() === myPath.split('/').pop())) {
-                        this._liveTaskTitle = String(d.title);
-                        this.invalidate?.('fileLabel');
-                        this.render?.();
+                        const clean = cleanTaskCardTitle(d.title);
+                        if (clean && !isFillerTaskCardTitle(clean)) {
+                            this._liveTaskTitle = clean;
+                            this.invalidate?.('fileLabel');
+                            this.render?.();
+                        }
                     }
                 }
                 else if (ev.type === 'chat:task_pins' && d.taskPath) {
@@ -1508,9 +1581,20 @@ ODA({is: 'chat-item',
         }
         if (String(body.path || '').includes('/history/'))
             return CORE.historyEntryLabel(body.path);
+        const isTaskItem = this.isTask || String(body.ext || '').toLowerCase() === 'task' || String(body.path || '').endsWith('.task');
+        if (isTaskItem) {
+            const liveFileTitle = await this._nameFromDataFile(await this.$file);
+            if (liveFileTitle && liveFileTitle !== 'task')
+                return liveFileTitle;
+        }
         try {
             const raw = body.content;
             const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (isTaskItem) {
+                const resolved = resolveTaskCardTitle(data, '');
+                if (resolved)
+                    return resolved;
+            }
             if (data?.title || data?.name)
                 return data.title || data.name;
         } catch { /* content не JSON точки */ }
@@ -1525,6 +1609,11 @@ ODA({is: 'chat-item',
         try {
             const raw = await file.load();
             const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (ext === 'task') {
+                const resolved = resolveTaskCardTitle(data, '');
+                if (resolved)
+                    return resolved;
+            }
             if (data?.title || data?.name)
                 return data.title || data.name;
         } catch { /* не JSON */ }

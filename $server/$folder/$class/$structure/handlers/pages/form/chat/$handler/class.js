@@ -226,7 +226,6 @@ ODA({
       this.chat?.focusInput?.();
     });
   },
-  receivers: [],
   deptUsers: [],
   operationClasses: [],
   async _loadDepartmentContext($item = this.$item) {
@@ -346,7 +345,6 @@ ODA({
   $item: {
     $def: null,
     set($item) {
-      this.receivers = [];
       if ($item) {
         this._hydrateModel();
         this._loadDepartmentContext($item);
@@ -791,8 +789,8 @@ ODA({
                     <microchat-voice ~if="voiceOn"></microchat-voice>
                     <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
                         ::value ::files :ai="isAIMode" :placeholder :pending="awaitTask"
-                        ::model ::tts-mode :receivers="isForeignPrivate ? [] : receivers" :dept-users="isForeignPrivate ? [] : deptUsers" :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
-                        @receivers-changed="onReceiversChanged($event)" @create-operation="onCreateOperation($event)"
+                        ::model ::tts-mode :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
+                        @create-operation="onCreateOperation($event)"
                         @send="onBarSend" @stop="onBarStop" @clear="clear" @prompt-key="_onPromptKey"></work-prompt-bar>
                 </div>
             </div>
@@ -1072,30 +1070,14 @@ ODA({
       const lbl = this.$pdp.$item?.DATA?.label || this.$pdp.$item?.label || 'пользователя';
       return 'Сообщение для ' + lbl + ' ...';
     }
-    if (this.$pdp.receivers.length) return 'Сообщение для ' + this.$pdp.receivers.map(user => user.label).join(', ') + ' ...';
     return 'Новая задача для ИИ ...';
   },
   get isAIMode() {
     if (this.supportChannelMode) return false;
-    const isForeign = this.isForeignPrivate;
-    const hasReceivers = !!this.$pdp?.receivers?.length;
-    return !isForeign && !hasReceivers;
-  },
-  get receivers() {
-    return this.$pdp.receivers;
-  },
-  set receivers(v) {
-    if (this.$pdp) this.$pdp.receivers = Array.isArray(v) ? v : [];
-  },
-  get deptUsers() {
-    return this.$pdp?.deptUsers || [];
+    return !this.isForeignPrivate;
   },
   get operationClasses() {
     return this.$pdp?.operationClasses || [];
-  },
-  onReceiversChanged(e) {
-    const list = e?.detail?.value ?? e?.detail ?? [];
-    if (this.$pdp) this.$pdp.receivers = Array.isArray(list) ? list : [];
   },
   async onCreateOperation(e) {
     const d = e?.detail?.value ?? e?.detail ?? {};
@@ -1906,7 +1888,6 @@ ODA({
             };
             if (WORK.uid) params.sender = WORK.uid;
             if (isPrivate && this.$pdp.$item.id !== WORK.uid) params.receivers = [this.$pdp.$item.id];
-            else if (this.$pdp.receivers.length) params.receivers = this.$pdp.receivers.map(u => u.id);
             const uploadedPaths = [];
             const runWrite = typeof this._runWithCabinetFallback === 'function' ? fn => this._runWithCabinetFallback(fn) : async fn => ({
               target: this.$pdp.$item,
@@ -3147,9 +3128,8 @@ ODA({
                 align-self: center;
                 align-items: center;
                 text-align: center;
-                width: 150px;
                 border-radius: 16px;
-                padding: 2px 8px;
+                padding: 4px;
                 z-index: 2;
                 pointer-events: auto;
             }
@@ -3164,7 +3144,7 @@ ODA({
             }
         </style>
         <div no-flex vertical class="date-line" center>
-            <div class="label" raised dark horizontal>
+            <div class="label" raised horizontal accent-invert>
                 <label flex style="padding: 0px 4px;">{{label}}</label>
             </div>
         </div>

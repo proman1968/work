@@ -1,11 +1,11 @@
 export default {
-    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//user, ~/lib//class-picker',
+    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker',
 }
 
 /**
  * work-prompt-bar — единый композер WORK (чат класса, микрочат задачи).
  * Поле с автовысотой (Enter — отправить, Shift+Enter — строка, Ctrl+Enter — файлы, Esc — стоп/очистить),
- * вложения (+, вставка картинок, перетаскивание), получатели, модель (ai),
+ * вложения (+, вставка картинок, перетаскивание), модель (ai),
  * режим (если задан modes), диктовка (Web Speech; в обычном чате — ещё и аудиофайл), отправка/стоп.
  * Уровень рассуждений (effort) модель выбирает сама в зависимости от сложности задачи.
  * События: send, stop, clear, prompt-key; model/mode — свойства (хост слушает *-changed).
@@ -133,56 +133,6 @@ ODA({ is: 'work-prompt-menu',
     pick(id) { this.parentElement?.close?.(id); },
 });
 
-/** Мультивыбор получателей подразделения для отправки сообщения. */
-ODA({ is: 'work-receivers-menu',
-    imports: 'oda//icon, ~/lib//user',
-    template: /*html*/`
-        <style>
-            :host { @apply --vertical; padding: 4px; min-width: 260px; max-width: 360px; font-size: small; }
-            .it { @apply --horizontal; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius-s, 6px); cursor: pointer; }
-            .it:hover { background: var(--accent-soft); }
-            .it[on] { font-weight: 600; background: var(--subtle-background); }
-            .hint { opacity: .65; font-size: x-small; font-weight: normal; }
-            .clear-row { border-bottom: 1px solid var(--subtle-border, var(--border-color)); margin-bottom: 4px; }
-        </style>
-        <div class="it clear-row" ~if="selectedIds.length" @tap="clearAll()">
-            <oda-icon no-flex icon="bootstrap:robot" :icon-size="16"></oda-icon>
-            <div vertical flex>
-                <span>Снять выбор (задача для ИИ)</span>
-                <span class="hint">Если получатели не выбраны, создаётся задача ИИ</span>
-            </div>
-        </div>
-        <div class="it" ~for="users" :on="isSelected($for.item)" @tap="toggle($for.item)">
-            <oda-icon no-flex :icon="isSelected($for.item) ? 'icons:check' : ''" :icon-size="16"></oda-icon>
-            <item-user no-flex border :$item="$for.item" :icon-size="24"></item-user>
-            <div vertical flex style="min-width: 0;">
-                <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{$for.item.label || $for.item.id}}</span>
-                <span class="hint" ~if="$for.item._placeLabel">{{$for.item._placeLabel}}</span>
-            </div>
-        </div>
-    `,
-    users: [],
-    selectedIds: [],
-    onToggle: null,
-    onClear: null,
-    isSelected(u) {
-        return Boolean(u?.id && (this.selectedIds || []).includes(u.id));
-    },
-    toggle(u) {
-        if (!u?.id) return;
-        const set = new Set(this.selectedIds || []);
-        if (set.has(u.id)) set.delete(u.id);
-        else set.add(u.id);
-        this.selectedIds = [...set];
-        this.onToggle?.(u);
-    },
-    clearAll() {
-        this.selectedIds = [];
-        this.onClear?.();
-        this.parentElement?.close?.(null);
-    },
-});
-
 /**
  * Кнопка голосового диалога: вертикальные полосы спектра, нарисованные здесь (в наборе иконок такой нет).
  * Выключена — неподвижный силуэт; включена — полосы двигаются в такт голосу (setLevel(0..1) без перерисовки)
@@ -300,7 +250,7 @@ async function fetchServerMentionsCatalog() {
 }
 
 ODA({ is: 'work-prompt-bar',
-    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//user, ~/lib//class-picker',
+    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker',
     template: /* html */`
         <style>
             :host { @apply --vertical; position: relative; }
@@ -395,22 +345,28 @@ ODA({ is: 'work-prompt-bar',
             .pill[ask] { color: light-dark(darkorange, orange); }
             .pill span { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
             .icon-btn { width: 32px; height: 32px; border-radius: 50%; padding: 0; flex-shrink: 0; }
-            .icon-btn[rec] { background: var(--error-soft); fill: var(--error-color); }
-            .dialog-btn { width: 32px; height: 32px; border-radius: 50%; padding: 0; flex-shrink: 0; border: none; background: transparent; color: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; opacity: .75; }
-            .dialog-btn:hover { background: var(--code-background, rgba(0,0,0,.05)); opacity: 1; }
-            .dialog-btn:focus-visible { @apply --focus-ring; }
-            .dialog-btn[on] { background: var(--accent-soft); color: var(--accent-color); opacity: 1; }
-            .dialog-btn work-voice-bars { width: 20px; height: 20px; }
             .timer { color: var(--error-color); font-size: small; padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
             .send {
                 width: 34px; height: 34px; border-radius: 50%; border: none; cursor: pointer; flex-shrink: 0;
                 display: flex; align-items: center; justify-content: center;
                 background: var(--accent-color); color: var(--accent-back); fill: var(--accent-back);
-                transition: opacity .15s, transform .1s;
+                transition: opacity .15s, transform .1s, background-color .15s, color .15s;
+            }
+            .send[mic] {
+                background: transparent;
+                color: var(--content-color);
+                fill: currentColor;
+            }
+            .send[mic]:hover {
+                background: var(--code-background, rgba(0,0,0,.06));
+            }
+            .send[rec] {
+                background: var(--error-soft);
+                color: var(--error-color);
+                fill: var(--error-color);
             }
             .send:active { transform: scale(.94); }
             .send[disabled] { opacity: .3; cursor: default; }
-            item-user { flex-shrink: 0; }
         </style>
         <div class="mention-popup" ~if="mentionOpen && mentionFiltered.length" @mousedown.prevent>
             <div class="mention-item" ~for="mentionFiltered" :active="$for.index === mentionIndex"
@@ -432,24 +388,17 @@ ODA({ is: 'work-prompt-bar',
             <textarea id="text" rows="1" :placeholder="recording ? 'Говорите…' : placeholder" :value="value" :readonly="recording"
                 @input="onInput" @keydown="_onKeydown" @click="_onCaretMove" @keyup="_onCaretMove" @blur="_onBlur" @paste="_onPaste"></textarea>
             <div class="row">
-                <oda-button class="icon-btn" icon="carbon:add" :icon-size="20" :title="(deptUsers?.length || operationClasses?.length) ? 'Действия: прикрепить файлы, выбрать получателей, создать операцию' : 'Прикрепить файлы'" @tap="onPlusTap($event)"></oda-button>
-                <oda-button class="icon-btn" ~if="deptUsers?.length" icon="icons:supervisor-account" :icon-size="18" title="Получатели подразделения (если не выбраны — создаётся задача ИИ)" @tap="chooseReceivers($event)"></oda-button>
+                <oda-button class="icon-btn" icon="carbon:add" :icon-size="20" :title="operationClasses?.length ? 'Действия: прикрепить файлы, создать операцию' : 'Прикрепить файлы'" @tap="onPlusTap($event)"></oda-button>
                 <button class="pill" ~if="modes?.length" :plan="mode === 'plan'" :ask="mode === 'ask'" :title="modeMeta?.hint" @tap="chooseMode">
                     <oda-icon :icon="modeMeta?.icon" :icon-size="14"></oda-icon><span>{{modeMeta?.label}}</span><oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
                 </button>
-                <item-user ~for="receivers" border no-flex :$item="$for.item" :icon-size="22" title="Снять получателя" @tap.stop="toggleReceiver($for.item)"></item-user>
                 <div flex></div>
                 <button class="pill" id="model-pill" ~if="ai && !hideModelPicker" :title="modelTitle" @tap.stop="selectModel($event)">
                     <oda-icon :icon="modelIcon" :icon-size="16"></oda-icon><span>{{modelName}}</span><oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
                 </button>
                 <span class="timer" ~if="recording">⏺ {{timer}}</span>
-                <button class="dialog-btn" ~if="dialog" :on="dialogOn" :title="dialogOn ? 'Выключить голосовой диалог' : 'Голосовой диалог: говорите с агентом'" :aria-pressed="dialogOn ? 'true' : 'false'" @tap="toggleDialog">
-                    <work-voice-bars :on="dialogOn"></work-voice-bars>
-                </button>
-                <oda-button class="icon-btn" ~if="speech && !dialog" :rec="recording" :icon="recording ? 'carbon:stop-filled' : 'carbon:microphone'" :icon-size="18"
-                    :title="recording ? 'Остановить диктовку' : 'Диктовка'" @tap="toggleMic"></oda-button>
-                <button class="send" :disabled="!canSend && !pending && !recording" :title="recording ? 'Остановить запись и отправить (Enter)' : (stopMode ? 'Остановить (Esc)' : (pending ? 'Отправить в очередь (Enter)' : 'Отправить (Enter)'))" @tap="onSendTap">
-                    <oda-icon :icon="stopMode ? 'carbon:stop-filled' : 'carbon:arrow-up'" :icon-size="18"></oda-icon>
+                <button class="send" :mic="isMicAction" :rec="recording" :disabled="actionDisabled" :title="actionTitle" @tap="onActionTap">
+                    <oda-icon :icon="actionIcon" :icon-size="18"></oda-icon>
                 </button>
             </div>
         </div>
@@ -492,19 +441,6 @@ ODA({ is: 'work-prompt-bar',
         for (const d of DEFAULT_MENTION_ITEMS)
             addItem(d);
 
-        for (const u of (this.deptUsers || [])) {
-            const uid = u?.id || '';
-            const label = u?.label || uid;
-            if (!uid) continue;
-            addItem({
-                kind: 'user',
-                id: label.replace(/\s+/g, '_'),
-                userObj: u,
-                icon: 'icons:person',
-                description: (u._placeLabel ? u._placeLabel + ' · ' : '') + 'Получатель сообщения в подразделении',
-            }, 'сотрудник');
-        }
-
         const q = String(this.mentionQuery || '').trim().toLowerCase();
         if (!q)
             return rawList.slice(0, 30);
@@ -523,12 +459,6 @@ ODA({ is: 'work-prompt-bar',
     },
     ai: false,
     hideModelPicker: false,
-    /** Вместо микрофона-диктовки — кнопка голосового диалога со спектром (форма задачи); событие dialog с новым состоянием. */
-    dialog: { $attr: true, $def: false },
-    dialogOn: false,
-    /** Уровень голоса 0..1 для полос спектра — без перерисовки. */
-    setDialogLevel(v) { this.$('work-voice-bars')?.setLevel(v); },
-    toggleDialog() { this.fire('dialog', !this.dialogOn); },
     pending: false,
     recording: false,
     timer: '',
@@ -540,8 +470,6 @@ ODA({ is: 'work-prompt-bar',
     /** Режимы: [{ id, label, icon, hint }] — пилюля выбора показывается, если задано. */
     modes: null,
     mode: '',
-    receivers: [],
-    deptUsers: [],
     operationClasses: [],
     /** Совместимость со старыми хостами (TTS убран из бара). */
     ttsMode: 'off',
@@ -581,6 +509,28 @@ ODA({ is: 'work-prompt-bar',
     },
     get speech() {
         return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+    },
+    get isMicAction() {
+        return !this.recording && !this.stopMode && !this.canSend && this.speech;
+    },
+    get actionIcon() {
+        if (this.recording || this.stopMode)
+            return 'carbon:stop-filled';
+        if (this.canSend)
+            return 'carbon:arrow-up';
+        return this.speech ? 'carbon:microphone' : 'carbon:arrow-up';
+    },
+    get actionTitle() {
+        if (this.recording)
+            return 'Остановить диктовку (Enter — отправить)';
+        if (this.stopMode)
+            return 'Остановить (Esc)';
+        if (this.canSend)
+            return this.pending ? 'Отправить в очередь (Enter)' : 'Отправить (Enter)';
+        return this.speech ? 'Диктовка' : 'Отправить (Enter)';
+    },
+    get actionDisabled() {
+        return !this.recording && !this.stopMode && !this.canSend && !this.speech;
     },
     fileIcon(f) {
         return String(f?.type || '').startsWith('image/') ? 'carbon:image' : 'carbon:document';
@@ -647,9 +597,6 @@ ODA({ is: 'work-prompt-bar',
         const text = String(this.value ?? '');
         const start = this._mentionStart >= 0 ? this._mentionStart : text.lastIndexOf('@');
         const end = this._mentionEnd >= start ? this._mentionEnd : text.length;
-        if (item.kind === 'user' && item.userObj) {
-            this.toggleReceiver(item.userObj);
-        }
         const replacement = '@' + item.id + ' ';
         const nextValue = start >= 0
             ? text.slice(0, start) + replacement + text.slice(end)
@@ -813,6 +760,22 @@ ODA({ is: 'work-prompt-bar',
     toggleMic() {
         this._mic().toggle();
     },
+    onActionTap() {
+        if (this.recording) {
+            this._mic().stop();
+            return;
+        }
+        if (this.stopMode) {
+            this.fire('stop');
+            return;
+        }
+        if (this.canSend) {
+            this.onSendTap();
+            return;
+        }
+        if (this.speech)
+            this.toggleMic();
+    },
     onSendTap() {
         if (this._sendPending)
             return;
@@ -854,72 +817,24 @@ ODA({ is: 'work-prompt-bar',
         }
     },
     async onPlusTap(e) {
-        const hasUsers = Array.isArray(this.deptUsers) && this.deptUsers.length > 0;
         const hasOps = Array.isArray(this.operationClasses) && this.operationClasses.length > 0;
-        if (!hasUsers && !hasOps)
+        if (!hasOps)
             return this.getFile();
         const anchor = e?.currentTarget || e?.target || this;
         const options = [
             { id: 'files', label: 'Изображения и файлы', icon: 'carbon:attachment', hint: 'Прикрепить файлы с диска (Ctrl+Enter)' },
-        ];
-        if (hasUsers) {
-            options.push({
-                id: 'receivers',
-                label: 'Получатели подразделения',
-                icon: 'icons:supervisor-account',
-                hint: this.receivers?.length
-                    ? 'Выбрано: ' + this.receivers.map(u => u.label || u.id).join(', ')
-                    : '@ — выбрать сотрудников (если не выбраны — задача ИИ)',
-            });
-        }
-        if (hasOps) {
-            options.push({
+            {
                 id: 'operations',
                 label: 'Создать операцию…',
                 icon: 'carbon:task-complete',
                 hint: '/ — новый документ в доступном классе операций',
-            });
-        }
+            },
+        ];
         const picked = await this._menu({ currentTarget: anchor }, options, '');
         if (picked === 'files')
             return this.getFile();
-        if (picked === 'receivers')
-            return this.chooseReceivers({ currentTarget: anchor });
         if (picked === 'operations')
             return this.chooseOperationClass({ currentTarget: anchor });
-    },
-    toggleReceiver(user) {
-        if (!user?.id) return;
-        const list = Array.isArray(this.receivers) ? [...this.receivers] : [];
-        const idx = list.findIndex(u => u?.id === user.id);
-        if (idx >= 0)
-            list.splice(idx, 1);
-        else
-            list.push(user);
-        this.receivers = list;
-        this.fire('receivers-changed', list);
-    },
-    async chooseReceivers(e) {
-        const users = Array.isArray(this.deptUsers) ? this.deptUsers : [];
-        if (!users.length) return;
-        const anchor = e?.currentTarget || e?.target || this;
-        const el = ODA.createComponent('work-receivers-menu', {
-            users,
-            selectedIds: (this.receivers || []).map(u => u?.id).filter(Boolean),
-            onToggle: (u) => this.toggleReceiver(u),
-            onClear: () => {
-                this.receivers = [];
-                this.fire('receivers-changed', []);
-            },
-        });
-        try {
-            await WORK.showDropdown(el, { TITLE: { label: 'Получатели подразделения' }, placement: 'top' }, anchor);
-        }
-        catch (err) {
-            if (!(err instanceof WORK.CancelError))
-                throw err;
-        }
-        this.focusInput();
     },
     async chooseOperationClass() {
         const ops = Array.isArray(this.operationClasses) ? this.operationClasses : [];

@@ -264,47 +264,71 @@ await test('шапка: персонаж показывает статус за�
     finally { shell.remove(); }
 });
 
-await test('панель ввода: вместо диктовки — кнопка со спектром; включена — полосы двигаются, выключена — неподвижны; событие dialog', async () => {
+await test('панель ввода: объединённая кнопка микрофон/отправка (одинакова во всех барах) и спектр work-voice-bars', async () => {
     await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
     await ODA.waitReg('work-prompt-bar');
     await ODA.waitReg('work-voice-bars');
+    const bars = document.createElement('work-voice-bars');
+    document.body.appendChild(bars);
     const bar = document.createElement('work-prompt-bar');
-    bar.dialog = true;
     document.body.appendChild(bar);
     try {
-        await waitFor(() => bar.$('.dialog-btn'), 'кнопка диалога');
-        assert(!bar.$$('oda-button').some(b => String(b.getAttribute('icon')).includes('microphone')), 'диктовки-микрофона нет');
-        const events = [];
-        bar.addEventListener('dialog', e => events.push(e.detail));
-        bar.$('.dialog-btn').dispatchEvent(new CustomEvent('tap', { bubbles: true }));
-        bar.toggleDialog();
-        eq(events[0]?.value, true, 'событие включения');
-        const bars = bar.$('work-voice-bars');
+        await waitFor(() => bar.$('.send'), 'правая круглая кнопка действия');
+        assert(!bar.$('.dialog-btn'), 'устаревшей кнопки диалога в панели ввода нет');
+        assert(!bar.$$('oda-button').some(b => String(b.getAttribute('icon')).includes('supervisor-account')), 'выбора пользователей в панели ввода нет');
+        assert(!bar.$$('oda-button').some(b => String(b.getAttribute('icon')).includes('microphone')), 'отдельной кнопки микрофона нет — она объединена с .send');
+
+        // Пустое поле + SpeechRecognition -> микрофон; текст -> отправка; запись -> стоп диктовки
+        const prevSR = window.SpeechRecognition;
+        window.SpeechRecognition = class { start() {} stop() {} };
+        try {
+            bar.value = '';
+            bar.recording = false;
+            bar.render();
+            await tick(4);
+            eq(bar.actionIcon, 'carbon:microphone', 'при пустом поле кнопка показывает микрофон');
+            assert(!bar.actionDisabled, 'кнопка микрофона активна');
+
+            let stopCalls = 0;
+            bar._audioController = { stop() { stopCalls++; bar.recording = false; } };
+            bar.recording = true;
+            bar.value = 'проверь отчёт';
+            bar.render();
+            await tick(4);
+            eq(bar.actionIcon, 'carbon:stop-filled', 'во время записи кнопка показывает стоп диктовки');
+            bar.onActionTap();
+            eq(stopCalls, 1, 'клик во время записи останавливает диктовку без отправки');
+            eq(bar.recording, false, 'запись остановлена');
+            eq(bar.value, 'проверь отчёт', 'надиктованный текст остался в поле');
+            eq(bar.actionIcon, 'carbon:arrow-up', 'после остановки кнопка переключается на отправку');
+        }
+        finally {
+            window.SpeechRecognition = prevSR;
+        }
+
+        // Проверка полос спектра work-voice-bars отдельно
         const heights = () => [...bars.$$('i')].map(i => i.style.transform);
         eq(bars.$$('i').length, 5, 'пять полос');
         const still = heights().join();
         await tick(8);
         eq(heights().join(), still, 'выключено — неподвижно');
-        bar.dialogOn = true;
-        await waitFor(() => bar.$('.dialog-btn').hasAttribute('on'), 'включено');
-        bar.setDialogLevel(0.9);
+        bars.on = true;
+        await tick(4);
+        bars.setLevel(0.9);
         await tick(6);
         const a = heights().join();
         await tick(10);
         assert(a !== still, 'включено — полосы изменились');
-        bar.dialogOn = false;
+        bars.on = false;
         await tick(6);
         const off = heights().join();
         await tick(8);
         eq(heights().join(), off, 'после выключения снова неподвижны');
-        // без диалога — обычная диктовка (главный чат)
-        const plain = document.createElement('work-prompt-bar');
-        document.body.appendChild(plain);
-        await waitFor(() => plain.$('.send'), 'обычный бар');
-        assert(!plain.$('.dialog-btn'), 'в главном чате кнопки диалога нет');
-        plain.remove();
     }
-    finally { bar.remove(); }
+    finally {
+        bars.remove();
+        bar.remove();
+    }
 });
 
 await test('карточка задачи в ленте: быстрые действия — стоп, ответ вариантом, продолжить; разрешение решается в раскрытой задаче', async () => {

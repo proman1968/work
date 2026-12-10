@@ -977,16 +977,18 @@ export async function prompt(file, params = {}) {
         // voice: реплика продиктована — агент отвечает первым абзацем для озвучки (VOICE_NOTE), клиент его читает вслух
         body.voice = voice;
         body.items.push({ id: genId(), type: 'user', time: Date.now(), content: text, ...(voice ? { voice: true } : {}), ...(attachments.length ? { attachments } : {}) });
-        if (!body.title) {
+        if (!body.title || isConversationalFillerTitle(body.title)) {
             const fallbackTitle = attachments.map(a => a?.name || String(a?.path || '').split('/').pop()).filter(Boolean).join(', ');
-            const rawSlice = (text.split('\n')[0] || fallbackTitle).slice(0, 80);
-            body.title = rawSlice;
-            if (!process.env.NODE_TEST_CONTEXT && (text || fallbackTitle))
-                scheduleAutoTaskTitle(s, session, file, text || fallbackTitle, rawSlice);
-        }
-        else if (!body.titleManual) {
+            const firstUser = (Array.isArray(body.items) ? body.items : []).find(i => i?.type === 'user' && i.content && !isConversationalFillerTitle(i.content))?.content;
+            const seedText = (!isConversationalFillerTitle(text) ? text : '') || firstUser || text || fallbackTitle;
+            const rawSlice = (String(seedText || '').split('\n')[0] || fallbackTitle).slice(0, 80);
+            if (rawSlice && !isConversationalFillerTitle(rawSlice))
+                body.title = rawSlice;
+            else if (!body.title)
+                body.title = rawSlice;
             body.titleRefined = false;
-            body.titleTurnChanged = false;
+            if (!process.env.NODE_TEST_CONTEXT && seedText)
+                scheduleAutoTaskTitle(s, session, file, seedText, body.title);
         }
     }
     if (params.location && typeof params.location === 'object')
@@ -1775,7 +1777,7 @@ export function getLiveRunsSnapshot() {
         out.set(p, {
             path: p,
             status: st,
-            title: String(body.title || body.name || '').trim(),
+            title: resolveTaskDisplayTitle(body, p.split('/').pop()?.replace(/\.task$/i, '') || 'Задача'),
             name: String(body.name || '').trim(),
             contextPath: String(body.contextPath || '').trim(),
             updated: Number(body.updated || body.created || 0),
@@ -1784,7 +1786,8 @@ export function getLiveRunsSnapshot() {
     return out;
 }
 
-const FILLER_TITLE_RE = /^(?:да+|нет|ок|окей|ладно|хорошо|понял|понятно|привет|здравствуй(?:те)?|спасибо|благодарю|погнали|поехали|начинай|продолжай(?:те)?|попробую|давай(?:те)?|может\s+быть|посмотрим|сделай|помоги)(?:[,!.:;\s]+(?:попробую|продолжим|продолжайте|давайте|пожалуйста|спасибо|ок|ладно|хорошо|дальше|ещё|еще))*[\s!.,:;?…😊👍]*$/i;
+const FILLER_BODY_RE = /^(?:(?:да+|нет|ок|окей|ладно|хорошо|понял|понятно|конечно|разумеется|безусловно|без|проблем|привет|здравствуй(?:те)?|спасибо|благодарю|погнали|поехали|начинай|продолж\S*|попробую|давай(?:те)?|готов\S*|приступа\S*|может|быть|посмотрим|сделай|сделаю|помоги|помогу|вот|это|обсуждени[ея]|остановил(?:ся|ась)|дальше|ещ[её]|я|мы|сейчас|просто|начн[её]м|пожалуйста)[\s,!.:;—–-]*)+$/i;
+const FILLER_REPLY_RE = /^(?:да+|ок|окей|ладно|хорошо|понял|понятно|конечно|разумеется|безусловно)[,!.:;\s]+(?:я\s+|мы\s+|давай(?:те)?\s+|вот\s+)?(?:продолж\S*|остановил\S*|приступа\S*|начн[её]м|готов\S*)(?:[\s,!.:;—–-]+(?:обсуждени[ея]|работ[уы]|разговор|диалог|дальше|сейчас))*[\s!.,:;?…😊👍]*$/i;
 
 export function cleanTaskTitle(raw) {
     return String(raw || '')
@@ -1797,10 +1800,42 @@ export function cleanTaskTitle(raw) {
 }
 
 export function isConversationalFillerTitle(title) {
-    const clean = cleanTaskTitle(title);
+    const clean = cleanTaskTitle(title).replace(/[😊👍👌🙏🤖✅❌]+/g, '').trim();
     if (!clean)
         return true;
-    return FILLER_TITLE_RE.test(clean);
+    return FILLER_BODY_RE.test(clean) || FILLER_REPLY_RE.test(clean);
+}
+
+/**
+ * Вычислить осмысленный заголовок задачи (в т.ч. для старых .task, где в title попала фраза-филлер).
+ */
+export function resolveTaskDisplayTitle(body, fallbackName = 'Задача') {
+    if (body && typeof body === 'object') {
+        const title = cleanTaskTitle(body.title || '');
+        if (title && !isConversationalFillerTitle(title))
+            return title;
+        const name = cleanTaskTitle(body.name || '');
+        if (name && !isConversationalFillerTitle(name))
+            return name;
+        const items = Array.isArray(body.items) ? body.items : [];
+        for (const it of items) {
+            if (it?.type !== 'user' || !it.content)
+                continue;
+            const h = heuristicTaskTitle(String(it.content));
+            if (h && !isConversationalFillerTitle(h))
+                return h;
+        }
+        if (body.prompt) {
+            const h = heuristicTaskTitle(String(body.prompt));
+            if (h && !isConversationalFillerTitle(h))
+                return h;
+        }
+        if (title)
+            return title;
+        if (name)
+            return name;
+    }
+    return cleanTaskTitle(fallbackName) || 'Задача';
 }
 
 function taskNodePathOf(file, body) {
@@ -1831,6 +1866,8 @@ export async function setTaskTitle(file, rawTitle, session, { byAgent = true, ma
     const title = cleanTaskTitle(rawTitle);
     if (title.length < 2)
         return { ok: false, error: 'Слишком короткое название задачи' };
+    if (byAgent && !manual && isConversationalFillerTitle(title))
+        return { ok: false, error: 'Заголовок не должен быть разговорной фразой' };
     const s = stateOf(file);
     const body = await getBody(file);
     body.title = title;
@@ -1851,7 +1888,11 @@ export async function setTaskTitle(file, rawTitle, session, { byAgent = true, ma
 
 /** Сжать длинный промпт в аккуратный заголовок (3–6 слов), если модели недоступны. */
 function heuristicTaskTitle(text) {
-    const firstLine = String(text || '').trim().split(/\r?\n/)[0] || '';
+    const raw = String(text || '')
+        .replace(/\r?\n(?:Результат|Итог)\/ход задачи:[\s\S]*$/i, '')
+        .replace(/^Запрос(?:ы)? пользователя:\s*/i, '')
+        .trim();
+    const firstLine = raw.split(/\r?\n/)[0] || '';
     const cleaned = firstLine
         .replace(/^(?:привет|здравствуй(?:те)?|пожалуйста|слушай|можешь|помоги|нужно|надо|сделай|давай)[,!.:;\s]+/i, '')
         .replace(/[`*_#<>[\]()]+/g, ' ')
@@ -1862,7 +1903,7 @@ function heuristicTaskTitle(text) {
         return '';
     const words = src.split(' ').filter(Boolean);
     const short = words.slice(0, 6).join(' ').slice(0, 56).replace(/[.,:;!?-]+$/, '').trim();
-    return short.length >= 3 ? short : '';
+    return short.length >= 3 && !isConversationalFillerTitle(short) ? short : '';
 }
 
 /** Сгенерировать короткий осмысленный заголовок задачи (3–6 слов) через быструю модель (`Qwen3-0.6B`), рабочую чат-модель или эвристику.
@@ -1948,10 +1989,11 @@ function scheduleAutoTaskTitle(s, session, file, text, expectedPrevTitle) {
                 return;
             const env = await createEnv({ place, session });
             const title = await generateAutoTaskTitle(env, text, { taskModel: s.body.model });
-            if (!title || !s?.body || s.body.title !== expectedPrevTitle || s.body.titleByAgent || s.body.titleManual)
+            if (!title || isConversationalFillerTitle(title) || !s?.body || s.body.title !== expectedPrevTitle || s.body.titleByAgent || s.body.titleManual)
                 return;
             s.body.title = title;
             s.body.titleAuto = 'initial';
+            s.body.titleRefined = true;
             await save(s, session);
             await notifyTaskTitleChanged(s, session, file, title);
         }
@@ -1962,24 +2004,27 @@ function scheduleAutoTaskTitle(s, session, file, text, expectedPrevTitle) {
 }
 
 function scheduleRefineTaskTitle(s, session, file) {
-    if (!s?.body || s.body.titleManual || s.body.titleRefined || s.body.titleTurnChanged || process.env.NODE_TEST_CONTEXT)
+    if (!s?.body || s.body.titleManual || s.body.titleByAgent || s.body.titleRefined || s.body.titleTurnChanged || process.env.NODE_TEST_CONTEXT)
+        return;
+    if (!needsTaskTitleBackfill(s.body))
         return;
     const items = Array.isArray(s.body.items) ? s.body.items : [];
     const userMsgs = items.filter(i => i?.type === 'user' && i.content).map(i => String(i.content).trim()).filter(Boolean);
-    const userMsg = userMsgs.slice(-2).join('\n') || s.body.prompt || '';
+    const meaningfulUsers = userMsgs.filter(m => !isConversationalFillerTitle(m));
+    const userMsg = (meaningfulUsers.length ? meaningfulUsers.slice(0, 2) : userMsgs.slice(0, 2)).join(' | ') || s.body.prompt || '';
     const answer = lastAnswer(s.body);
-    if (!userMsg || !answer)
+    if (!userMsg && !answer)
         return;
     const place = file?.$class || file?.$owner || null;
     const prevTitle = s.body.title;
     const summaryInput = `Запрос пользователя: ${String(userMsg).slice(0, 450)}\nРезультат/ход задачи: ${String(answer).slice(0, 550)}`;
     setTimeout(async () => {
         try {
-            if (!s?.body || s.body.titleManual || s.body.titleRefined || s.body.titleTurnChanged)
+            if (!s?.body || s.body.titleManual || s.body.titleByAgent || s.body.titleRefined || s.body.titleTurnChanged)
                 return;
             const env = await createEnv({ place, session });
             const title = await generateAutoTaskTitle(env, summaryInput, { taskModel: s.body.model });
-            if (!title || !s?.body || s.body.titleManual || s.body.titleRefined || s.body.titleTurnChanged)
+            if (!title || isConversationalFillerTitle(title) || !s?.body || s.body.titleManual || s.body.titleByAgent || s.body.titleRefined || s.body.titleTurnChanged)
                 return;
             s.body.titleRefined = true;
             if (title !== prevTitle && title !== s.body.title) {
@@ -1996,16 +2041,16 @@ function scheduleRefineTaskTitle(s, session, file) {
 
 /** Определить, нужно ли до-именование существующей старой задачи (заголовок = разговорная фраза или сырой промпт). */
 export function needsTaskTitleBackfill(body) {
-    if (!body || body.titleManual || body.titleByAgent)
+    if (!body || body.titleManual)
         return false;
+    const cur = cleanTaskTitle(body.title || body.name || '');
     const items = Array.isArray(body.items) ? body.items : [];
     const hasDialog = items.some(i => i?.type === 'assistant' && String(i.content || '').trim());
     if (!hasDialog)
         return false;
-    const cur = cleanTaskTitle(body.title || body.name || '');
     if (!cur || isConversationalFillerTitle(cur))
         return true;
-    if (body.titleRefined)
+    if (body.titleByAgent || body.titleRefined)
         return false;
     const firstUser = cleanTaskTitle(items.find(i => i?.type === 'user' && i.content)?.content || body.prompt || '');
     if (firstUser && cur.toLowerCase() === firstUser.toLowerCase())
@@ -2025,8 +2070,10 @@ export async function backfillTaskTitle(file, { session = null } = {}) {
         return null;
     const items = Array.isArray(body.items) ? body.items : [];
     const userMsgs = items.filter(i => i?.type === 'user' && i.content).map(i => String(i.content).trim()).filter(Boolean);
+    const meaningfulUsers = userMsgs.filter(m => !isConversationalFillerTitle(m));
+    const userSrc = (meaningfulUsers.length ? meaningfulUsers : userMsgs).slice(0, 3);
     const answer = lastAnswer(body);
-    const summaryInput = `Запросы пользователя: ${userMsgs.slice(0, 3).join(' | ').slice(0, 450)}\nИтог/ход задачи: ${String(answer).slice(0, 600)}`;
+    const summaryInput = `Запросы пользователя: ${userSrc.join(' | ').slice(0, 450)}\nИтог/ход задачи: ${String(answer).slice(0, 600)}`;
     const place = file.$class || file.$owner || null;
     const env = await createEnv({ place, session });
     const title = await generateAutoTaskTitle(env, summaryInput, { taskModel: body.model });

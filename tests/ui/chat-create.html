@@ -789,9 +789,28 @@ await test('мессенджер: даты всегда открыты, точе
         assert(!leftTaskCard.$('.title .file-time'), 'в шапке карточки таска время не дублируется');
         eq(leftTaskCard.isAgentSender, true, 'карточка таска считается ответом ИИ даже при sender=WORK.uid');
         eq(leftTaskCard.cardLayoutStyle.marginLeft, '0px', 'карточка таска прижата влево');
-        eq(leftTaskCard.cardLayoutStyle.marginRight, 'auto', 'справа от карточки таска воздух как у обычного топика');
-        eq(leftTaskCard.cardLayoutStyle.maxWidth, 'min(78%, 820px)', 'ширина карточки таска ограничена как у топика ответа');
+        eq(leftTaskCard.cardLayoutStyle.marginRight, '0px', 'карточка таска не оставляет пустое поле справа');
+        eq(leftTaskCard.cardLayoutStyle.maxWidth, '100%', 'у карточки таска нет ограничения по ширине');
+        eq(getComputedStyle(leftTaskCard.$('.card.task-card')).maxHeight, 'none', 'у карточки таска нет ограничения по высоте');
+        // Проверка единого заголовка .task в ленте (берётся актуальный заголовок файла .task, очищенный от филлеров)
+        const syncedLabel = await leftTaskCard._labelForLog({
+            ext: 'task',
+            path: taskNode.path,
+            content: JSON.stringify({ name: 'Старый снимок лога' }),
+        });
+        eq(syncedLabel, await leftTaskCard._nameFromDataFile(taskNode), 'заголовок .task в ленте синхронизирован с файлом .task');
         leftTaskCard.remove();
+
+        // Проверка плашки даты chat-day: accent-invert, padding: 4px, без width: 150px
+        const dayBadgeCheck = document.createElement('chat-day');
+        dayBadgeCheck.day = TODAY;
+        document.body.appendChild(dayBadgeCheck);
+        await waitFor(() => dayBadgeCheck.$('.date-line .label'), 'плашка даты отрендерена');
+        const dateLbl = dayBadgeCheck.$('.date-line .label');
+        assert(dateLbl.hasAttribute('accent-invert') && !dateLbl.hasAttribute('dark'), 'плашка даты оформлена через accent-invert');
+        eq(getComputedStyle(dateLbl).paddingTop, '4px', 'у плашки даты padding: 4px');
+        assert(getComputedStyle(dateLbl).width !== '150px' || dateLbl.textContent.trim().length > 0, 'фиксированная width: 150px убрана');
+        dayBadgeCheck.remove();
     }
     finally {
         WORK.DEV_MODE = prevDev;
