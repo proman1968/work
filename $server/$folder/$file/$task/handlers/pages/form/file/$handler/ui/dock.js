@@ -7,8 +7,8 @@
  *   microchat-doc     — просмотр дока: html/pdf — страница, картинка, markdown, текст; копировать/сохранить/открыть.
  * Состояние (docs, dockOpen, dockTab, stats) — у шелла (file.js); компоненты читают его через shell.
  */
-import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, linkifyWork, workHref, cleanWorkFilePath } from './util.js';
-import { fmtNum, fmtDate } from './docs.js';
+import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, linkifyWork, workHref, cleanWorkFilePath } from './util.js';
+import { fmtNum, fmtDate, itemWorkDuration } from './docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
 
 let snapshotName;
@@ -62,6 +62,7 @@ ODA({ is: 'microchat-header',
             .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
             .owner-crumb { min-width: 0; max-width: 34vw; flex-shrink: 1; }
             .chip { @apply --chip; background: var(--content-background); color: var(--content-color); }
+            .chip-time { font-variant-numeric: tabular-nums; opacity: .88; font-weight: 500; }
             .chip[running] { background: color-mix(in oklch, var(--accent-color) 18%, var(--content-background)); border-color: transparent; }
             .chip[waiting] { background: var(--warning-soft, #fef3c7); color: var(--warning-color, #92400e); border-color: transparent; }
             .chip[bad] { background: var(--error-soft, #fee2e2); color: var(--error-color, #991b1b); border-color: transparent; }
@@ -88,8 +89,8 @@ ODA({ is: 'microchat-header',
         </style>
         <item-node-explorer class="owner-crumb" no-flex ~if="!inline && ownerPoint" :$item="ownerPoint"></item-node-explorer>
         <span class="title" ~if="!inline" flex :title="title">{{title}}</span>
-        <span class="chip" no-flex :running="status === 'running'" :waiting="status === 'waiting'" :bad="status === 'error' || status === 'limit' || status === 'needs_review'">
-            <oda-icon :icon="statusMeta.icon" :icon-size="12"></oda-icon>{{statusMeta.label}}
+        <span class="chip" no-flex :running="status === 'running'" :waiting="status === 'waiting'" :bad="status === 'error' || status === 'limit' || status === 'needs_review'" :title="chipTitle">
+            <oda-icon :icon="statusMeta.icon" :icon-size="12"></oda-icon>{{statusMeta.label}}<span class="chip-time" ~if="chipTime"> · {{chipTime}}</span>
         </span>
         <button class="dialog-btn" no-flex ~if="canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить голосовой диалог' : 'Голосовой диалог: говорите с агентом'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice">
             <work-voice-bars :on="voiceOn"></work-voice-bars>
@@ -151,6 +152,29 @@ ODA({ is: 'microchat-header',
         return STATUS[this.status] || STATUS.idle;
     },
     get stats() { return this.shell?.stats; },
+    get chipTime() {
+        const s = this.stats;
+        if (!s)
+            return '';
+        if (this.status === 'running')
+            return fmtTimerClock(s.runActiveMs);
+        const total = Number(s.activeMs) || 0;
+        return total > 0 ? fmtWorkDuration(total) : '';
+    },
+    get chipTitle() {
+        const s = this.stats;
+        if (!s)
+            return this.statusMeta?.label || '';
+        const total = fmtWorkDuration(s.activeMs) || '0с';
+        const model = fmtWorkDuration(s.modelMs) || '0с';
+        const tools = fmtWorkDuration(s.toolsMs) || '0с';
+        if (this.status === 'running') {
+            return `Текущий запуск: ${fmtTimerClock(s.runActiveMs)}\nВсего в сессии: ${total}`;
+        }
+        return s.activeMs > 0
+            ? `Время работы: ${total}\nМодель: ${model} · Инструменты: ${tools}`
+            : (this.statusMeta?.label || '');
+    },
     get pct() { return (this.stats?.pct ?? 0) + '%'; },
     get dash() {
         const c = 2 * Math.PI * 10;
@@ -267,6 +291,7 @@ ODA({ is: 'microchat-context',
             .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 16px 24px; }
             .k { @apply --muted; font-size: x-small; margin-bottom: 2px; }
             .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; }
+            .sub { @apply --muted; font-size: 11px; margin-top: 2px; font-variant-numeric: tabular-nums; }
             .cap { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
             .bar { @apply --horizontal; height: 10px; border-radius: 5px; overflow: hidden; background: var(--subtle-border); }
             .bar div { height: 100%; }
@@ -280,10 +305,14 @@ ODA({ is: 'microchat-context',
             .msg .row:hover { background: var(--code-background); }
             .msg .row b { font-weight: 600; }
             .msg .row .id { @apply --muted; font-family: var(--font-mono); font-size: x-small; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-            .msg .row .t { @apply --muted; font-size: x-small; white-space: nowrap; margin-left: auto; }
+            .msg .row .meta-r { @apply --horizontal; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+            .msg .row .dur { @apply --muted; font-size: x-small; white-space: nowrap; font-variant-numeric: tabular-nums; }
+            .msg .row .t { @apply --muted; font-size: x-small; white-space: nowrap; }
             pre { margin: 0; padding: 8px 12px; background: var(--code-background); font-family: var(--font-mono); font-size: 11px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
-            .head { @apply --horizontal; align-items: center; }
+            .head { @apply --horizontal; align-items: center; gap: 8px; flex-wrap: wrap; }
+            .head-actions { @apply --horizontal; align-items: center; gap: 6px; }
             .head oda-button { border-radius: var(--radius-s); padding: 2px 8px; font-size: x-small; }
+            .review-btn { border: 1px solid color-mix(in oklch, var(--accent-color) 40%, transparent); color: var(--accent-color); }
         </style>
         <div class="grid">
             <div><div class="k">Сессия</div><div class="v" :title="s.title">{{s.title}}</div></div>
@@ -302,6 +331,11 @@ ODA({ is: 'microchat-context',
             <div><div class="k">Сжато элементов</div><div class="v">{{fmtNum(s.compacted)}}</div></div>
             <div><div class="k">Сессия создана</div><div class="v">{{fmtDate(s.created)}}</div></div>
             <div><div class="k">Последняя активность</div><div class="v">{{fmtDate(s.updated)}}</div></div>
+            <div>
+                <div class="k">Время работы</div>
+                <div class="v">{{s.activeMs ? fmtWorkDuration(s.activeMs) : '—'}}</div>
+                <div class="sub" ~if="s.modelMs || s.toolsMs">Модель: {{fmtWorkDuration(s.modelMs) || '0с'}} · Инструменты: {{fmtWorkDuration(s.toolsMs) || '0с'}}</div>
+            </div>
         </div>
         <div ~if="s.parts?.length">
             <div class="cap">Разбивка контекста (последний ход, оценка)</div>
@@ -311,13 +345,19 @@ ODA({ is: 'microchat-context',
         <div>
             <div class="head">
                 <div class="cap" flex>Исходные сообщения</div>
-                <oda-button icon="carbon:download" :icon-size="14" label="Экспортировать сессию" @tap="exportSession"></oda-button>
+                <div class="head-actions">
+                    <oda-button ~if="canReview" class="review-btn" icon="carbon:analytics" :icon-size="14" label="ИИ разбор" title="Разобрать задачу с помощью ИИ и найти системную причину" @tap="openReviewDialog"></oda-button>
+                    <oda-button icon="carbon:download" :icon-size="14" label="Экспортировать сессию" @tap="exportSession"></oda-button>
+                </div>
             </div>
             <div class="msgs">
                 <div class="msg" ~for="items">
                     <div class="row" @tap="toggle($for.item.id)">
                         <b>{{$for.item.type}}</b><span class="id">• {{$for.item.id}}</span>
-                        <span class="t">{{fmtDate($for.item.time)}}</span>
+                        <span class="meta-r">
+                            <span class="dur" ~if="itemDuration($for.item)">{{itemDuration($for.item)}}</span>
+                            <span class="t">{{fmtDate($for.item.time)}}</span>
+                        </span>
                         <oda-icon :icon="openId === $for.item.id ? 'carbon:chevron-up' : 'carbon:chevron-down'" :icon-size="12"></oda-icon>
                     </div>
                     <pre ~if="openId === $for.item.id">{{json($for.item)}}</pre>
@@ -326,10 +366,60 @@ ODA({ is: 'microchat-context',
         </div>
     `,
     openId: '',
+    reviewOptions: null,
     fmtNum,
     fmtDate,
+    fmtWorkDuration,
+    attached() {
+        this._loadReviewOptions();
+    },
     get s() { return this.$pdp?.stats || {}; },
     get items() { return this.$pdp?.data?.items || []; },
+    get canReview() {
+        const p = this.$pdp?.$item?.path || this.$pdp?.$item?.short || '';
+        if (p && p !== this._reviewLoadedFor)
+            this.async(() => this._loadReviewOptions(), 0);
+        return Boolean(this.reviewOptions?.allowed && this.reviewOptions?.points?.length);
+    },
+    async _loadReviewOptions() {
+        const item = this.$pdp?.$item;
+        const p = item?.path || item?.short || '';
+        if (!item || typeof item.fetch !== 'function' || !p)
+            return;
+        if (this._reviewLoadingFor === p)
+            return;
+        this._reviewLoadedFor = p;
+        this._reviewLoadingFor = p;
+        try {
+            const res = await item.fetch('review_options');
+            if ((this.$pdp?.$item?.path || this.$pdp?.$item?.short || '') === p)
+                this.reviewOptions = res && typeof res === 'object' ? res : null;
+        }
+        catch {
+            if ((this.$pdp?.$item?.path || this.$pdp?.$item?.short || '') === p)
+                this.reviewOptions = null;
+        }
+        finally {
+            if (this._reviewLoadingFor === p)
+                this._reviewLoadingFor = '';
+        }
+    },
+    itemDuration(item) {
+        const ms = itemWorkDuration(item);
+        return ms > 0 ? fmtWorkDuration(ms) : '';
+    },
+    openReviewDialog() {
+        const item = this.$pdp?.$item;
+        if (!item || !this.canReview)
+            return;
+        const shell = findShell(this);
+        const dlg = document.createElement('microchat-review-dialog');
+        dlg.item = item;
+        dlg.shell = shell;
+        dlg.taskStatus = shell?.status || 'idle';
+        dlg.options = this.reviewOptions;
+        document.body.appendChild(dlg);
+    },
     toggle(id) { this.openId = this.openId === id ? '' : id; },
     json(v) { return JSON.stringify(v, null, 2); },
     exportSession() {
@@ -776,5 +866,289 @@ ODA({ is: 'microchat-doc',
         }
         if (item && typeof exec === 'function')
             await exec(item);
+    },
+});
+
+ODA({ is: 'microchat-review-dialog',
+    imports: 'oda//button, oda//icon',
+    template: /*html*/`
+        <style>
+            :host {
+                position: fixed;
+                inset: 0;
+                z-index: 2200;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                padding: 16px;
+                background: rgba(0, 0, 0, .48);
+                box-sizing: border-box;
+                font-family: inherit;
+            }
+            .card {
+                @apply --vertical;
+                width: min(520px, 100%);
+                max-height: 90dvh;
+                overflow: auto;
+                background: var(--content-background, #ffffff);
+                color: var(--content-color, #111827);
+                border: 1px solid var(--border-color, rgba(148, 163, 184, .3));
+                border-radius: var(--radius-l, 14px);
+                box-shadow: 0 20px 50px rgba(0, 0, 0, .32);
+                box-sizing: border-box;
+            }
+            .head {
+                @apply --horizontal-center;
+                gap: 8px;
+                padding: 14px 16px 12px;
+                border-bottom: 1px solid var(--subtle-border, var(--border-color));
+            }
+            .head b {
+                font-size: 15px;
+                font-weight: 600;
+                flex: 1;
+            }
+            .body {
+                @apply --vertical;
+                gap: 14px;
+                padding: 16px;
+                font-size: 13.5px;
+            }
+            .notice {
+                @apply --horizontal;
+                align-items: center;
+                gap: 8px;
+                padding: 8px 10px;
+                border-radius: var(--radius-s, 8px);
+                background: var(--warning-soft, #fef3c7);
+                color: var(--warning-color, #92400e);
+                font-size: 12.5px;
+            }
+            .field {
+                @apply --vertical;
+                gap: 5px;
+            }
+            .field label {
+                font-size: 12px;
+                font-weight: 600;
+                @apply --muted;
+            }
+            .row2 {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 12px;
+            }
+            @media (max-width: 540px) {
+                .row2 { grid-template-columns: 1fr; }
+            }
+            textarea, select, .static-val {
+                width: 100%;
+                box-sizing: border-box;
+                padding: 8px 10px;
+                border: 1px solid var(--border-color, rgba(148, 163, 184, .35));
+                border-radius: var(--radius-s, 8px);
+                background: var(--subtle-background, transparent);
+                color: inherit;
+                font: inherit;
+                font-size: 13px;
+            }
+            textarea {
+                min-height: 84px;
+                resize: vertical;
+                line-height: 1.45;
+            }
+            textarea:focus, select:focus {
+                outline: none;
+                border-color: var(--accent-color);
+            }
+            .static-val {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                opacity: .88;
+            }
+            .hint {
+                @apply --muted;
+                font-size: 12px;
+                line-height: 1.4;
+            }
+            .err {
+                padding: 8px 10px;
+                border-radius: var(--radius-s, 8px);
+                background: var(--error-soft, #fee2e2);
+                color: var(--error-color, #991b1b);
+                font-size: 12.5px;
+            }
+            .foot {
+                @apply --horizontal-center;
+                justify-content: flex-end;
+                gap: 8px;
+                padding: 12px 16px 14px;
+                border-top: 1px solid var(--subtle-border, var(--border-color));
+            }
+            .foot oda-button {
+                border-radius: var(--radius-s, 8px);
+                padding: 6px 14px;
+            }
+        </style>
+        <div class="card" @tap.stop>
+            <div class="head">
+                <oda-icon icon="carbon:analytics" :icon-size="18"></oda-icon>
+                <b>ИИ разбор задачи</b>
+                <oda-button icon="icons:close" :icon-size="16" title="Закрыть" :disabled="busy" @tap="close"></oda-button>
+            </div>
+            <div class="body">
+                <div class="notice" ~if="isActiveTask">
+                    <oda-icon icon="carbon:information" :icon-size="15"></oda-icon>
+                    <span>Задача сейчас активна — будет проанализирован текущий снимок без её остановки.</span>
+                </div>
+                <div class="field">
+                    <label for="note">Что пошло не так? (необязательно)</label>
+                    <textarea id="note" ::value="note" :disabled="busy" placeholder="Например: агент зациклился, неверные цифры в отчёте, ошибка модуля… Можно оставить пустым." @keydown="onKey"></textarea>
+                </div>
+                <div class="row2">
+                    <div class="field">
+                        <label for="pt">Точка запуска</label>
+                        <select id="pt" ~if="points.length > 1" :value="selectedPoint" :disabled="busy" @change="onPointChange">
+                            <option ~for="points" :value="$for.item.path" :selected="$for.item.path === selectedPoint">{{pointLabel($for.item)}}</option>
+                        </select>
+                        <div class="static-val" ~if="points.length <= 1" :title="singlePointLabel">{{singlePointLabel}}</div>
+                    </div>
+                    <div class="field">
+                        <label for="mdl">Модель разбора</label>
+                        <select id="mdl" :value="selectedModel" :disabled="busy || !modelList.length" @change="onModelChange">
+                            <option ~for="modelList" :value="$for.item.path" :selected="$for.item.path === selectedModel">{{$for.item.label}}</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="hint">Откроется новая сессия в режиме «Авто»: агент сначала выдаст диагноз и план системных исправлений, а правки внесёт только после вашего подтверждения.</div>
+                <div class="err" ~if="error">{{error}}</div>
+            </div>
+            <div class="foot">
+                <oda-button label="Отмена" :disabled="busy" @tap="close"></oda-button>
+                <oda-button accent-invert :icon="busy ? 'spinners:3-dots-scale' : 'carbon:play'" :icon-size="15" :label="busy ? 'Запускаю…' : 'Начать разбор'" :disabled="busy" @tap="start"></oda-button>
+            </div>
+        </div>
+    `,
+    item: null,
+    shell: null,
+    taskStatus: 'idle',
+    options: null,
+    note: '',
+    selectedPoint: '',
+    selectedModel: '',
+    busy: false,
+    error: '',
+    _modelTouched: false,
+    $listeners: {
+        tap() {
+            if (!this.busy)
+                this.close();
+        },
+    },
+    attached() {
+        const pts = this.points;
+        if (!this.selectedPoint && pts.length)
+            this.selectedPoint = pts[0].path;
+        const curPt = pts.find(p => p.path === this.selectedPoint) || pts[0];
+        if (!this.selectedModel)
+            this.selectedModel = curPt?.defaultModel || this.modelList[0]?.path || '';
+        this._onKey = e => {
+            if (e.key === 'Escape' && !this.busy) {
+                e.preventDefault();
+                e.stopPropagation();
+                this.close();
+            }
+        };
+        window.addEventListener('keydown', this._onKey, true);
+        this.async(() => this.$('#note')?.focus(), 40);
+    },
+    detached() {
+        if (this._onKey) {
+            window.removeEventListener('keydown', this._onKey, true);
+            this._onKey = null;
+        }
+    },
+    get isActiveTask() {
+        return this.taskStatus === 'running' || this.taskStatus === 'waiting';
+    },
+    get points() {
+        return Array.isArray(this.options?.points) ? this.options.points : [];
+    },
+    get modelList() {
+        const list = Array.isArray(this.options?.models) ? [...this.options.models] : [];
+        const def = this.points.find(p => p.path === this.selectedPoint)?.defaultModel || '';
+        if (def && !list.some(m => m.path === def))
+            list.unshift({ path: def, label: def.split('/').pop() || def });
+        return list;
+    },
+    get singlePointLabel() {
+        const pt = this.points[0];
+        return pt ? this.pointLabel(pt) : '—';
+    },
+    pointLabel(pt) {
+        if (!pt)
+            return '';
+        return pt.path === '/' ? `${pt.label} (/)` : `${pt.label} (${pt.path})`;
+    },
+    onPointChange(e) {
+        this.selectedPoint = String(e?.target?.value || '');
+        if (!this._modelTouched) {
+            const pt = this.points.find(p => p.path === this.selectedPoint);
+            if (pt?.defaultModel)
+                this.selectedModel = pt.defaultModel;
+        }
+    },
+    onModelChange(e) {
+        this._modelTouched = true;
+        this.selectedModel = String(e?.target?.value || '');
+    },
+    onKey(e) {
+        if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
+            e.preventDefault();
+            if (!this.busy)
+                this.start();
+        }
+    },
+    close() {
+        this.remove();
+    },
+    async start() {
+        if (this.busy || !this.item)
+            return;
+        this.busy = true;
+        this.error = '';
+        let win = null;
+        try {
+            win = window.open('about:blank', '_blank');
+        }
+        catch { win = null; }
+        try {
+            const res = await this.item.fetch('start_review', {}, JSON.stringify({
+                targetPath: this.selectedPoint,
+                model: this.selectedModel,
+                note: this.note,
+            }));
+            if (!res?.ok || !res?.taskPath)
+                throw new Error(res?.error || 'Сервер не вернул путь сессии разбора');
+            const url = location.origin + workHref(res.taskPath);
+            if (win && !win.closed) {
+                win.location.href = url;
+            }
+            else {
+                const opened = window.open(url, '_blank');
+                if (!opened)
+                    await this.shell?.openWorkPath?.(res.taskPath);
+            }
+            this.shell?.toast?.('Сессия разбора запущена в новой вкладке');
+            this.close();
+        }
+        catch (e) {
+            try { win?.close?.(); } catch { /* ignore */ }
+            this.error = String(e?.message || e || 'Не удалось запустить разбор');
+        }
+        finally {
+            this.busy = false;
+        }
     },
 });

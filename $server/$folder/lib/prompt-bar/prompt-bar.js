@@ -194,6 +194,7 @@ ODA({ is: 'work-voice-bars',
 const DEFAULT_MENTION_ITEMS = [
     // Навыки (Skills)
     { kind: 'skill', id: 'grill-me', icon: 'carbon:notebook', description: 'Grill the user relentlessly about a plan, decision, or idea until reaching shared understanding («прожарь идею»)' },
+    { kind: 'skill', id: 'task-review', icon: 'carbon:notebook', description: 'Системный ИИ-разбор проблемной или зависшей задачи (.task): диагностика причины и план исправлений' },
     { kind: 'skill', id: 'office-documents', icon: 'carbon:notebook', description: 'Создание и редактирование таблиц Excel (.xlsx), документов Word (.docx) и презентаций (.pptx)' },
     { kind: 'skill', id: 'import-table', icon: 'carbon:notebook', description: 'Импорт таблиц (.xlsx / .csv) в справочники учётного ядра с проверкой дублей и dry_run' },
     { kind: 'skill', id: 'org-structure', icon: 'carbon:notebook', description: 'Проектирование и развёртывание оргструктуры подразделений ($structure) и рабочих мест (ROLES)' },

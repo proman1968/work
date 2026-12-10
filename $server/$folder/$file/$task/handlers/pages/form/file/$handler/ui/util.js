@@ -166,6 +166,33 @@ export function fmtDuration(ms) {
     return Math.floor(s / 60) + 'м ' + String(s % 60).padStart(2, '0') + 'с';
 }
 
+export function fmtTimerClock(ms) {
+    const totalSec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (h > 0)
+        return h + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+
+export function fmtWorkDuration(ms) {
+    const v = Math.max(0, Number(ms) || 0);
+    if (!v)
+        return '';
+    if (v < 1000)
+        return Math.round(v) + 'мс';
+    const totalSec = Math.round(v / 1000);
+    if (totalSec < 60)
+        return totalSec + 'с';
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (h > 0)
+        return h + 'ч ' + String(m).padStart(2, '0') + 'м';
+    return m + 'м ' + String(s).padStart(2, '0') + 'с';
+}
+
 export function fmtTime(ms) {
     const t = Number(ms) || 0;
     if (!t)

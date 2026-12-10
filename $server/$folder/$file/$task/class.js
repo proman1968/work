@@ -189,11 +189,17 @@ export default {
         const pauseMs = Number(params.pauseMs ?? post.pauseMs ?? 0) || 0;
         return (await WORK_AGENT_CORE()).voice.checkInterim(this, { text, pauseMs, uid: params.session?.principal?.id || params.session?.uid });
     },
-    /** { running, body } — тело не на верхнем уровне: клиентский WORK.__bind принял бы {type:'task'} за элемент дерева и склеил ответы разных задач. */
+    /** { running, body, serverNow } — тело не на верхнем уровне: клиентский WORK.__bind принял бы {type:'task'} за элемент дерева и склеил ответы разных задач. */
     async state(params = {}) {
         const core = await WORK_AGENT();
         const body = await core.getBody(this);
-        return { running: core.isRunning(this), body };
+        return { running: core.isRunning(this), body, serverNow: Date.now() };
+    },
+    async review_options(params = {}) {
+        return (await WORK_AGENT()).getReviewOptions(this, params);
+    },
+    async start_review(params = {}) {
+        return (await WORK_AGENT()).startReview(this, params);
     },
     get body() {
         return WORK_AGENT().then(core => core.getBody(this));

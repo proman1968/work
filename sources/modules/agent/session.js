@@ -94,6 +94,72 @@ function migrateLegacy(blocks) {
     return out;
 }
 
+/** Базовое активное время по уже записанным элементам ленты (оценка для задач без body.timing). */
+export function seedTimingFromItems(items) {
+    let activeMs = 0;
+    const walk = (list) => {
+        for (const it of list || []) {
+            if (!it || it.type !== 'assistant')
+                continue;
+            activeMs += Math.max(0, Number(it.durationMs) || 0);
+            for (const t of it.tools || []) {
+                if (Array.isArray(t?.items) && t.items.length)
+                    walk(t.items);
+                else if (t)
+                    activeMs += Math.max(0, Number(t.durationMs) || 0);
+            }
+        }
+    };
+    walk(items);
+    return activeMs;
+}
+
+function ensureTiming(body, { resetRun = false } = {}) {
+    if (!body || typeof body !== 'object')
+        return null;
+    if (!body.timing || typeof body.timing !== 'object') {
+        body.timing = {
+            activeMs: seedTimingFromItems(body.items),
+            runActiveMs: 0,
+            startedAt: 0,
+        };
+    }
+    body.timing.activeMs = Math.max(0, Number(body.timing.activeMs) || 0);
+    body.timing.runActiveMs = resetRun ? 0 : Math.max(0, Number(body.timing.runActiveMs) || 0);
+    body.timing.startedAt = Math.max(0, Number(body.timing.startedAt) || 0);
+    return body.timing;
+}
+
+export function beginActiveSegment(body, now = Date.now(), { resetRun = false } = {}) {
+    const t = ensureTiming(body, { resetRun });
+    if (!t)
+        return;
+    if (!t.startedAt)
+        t.startedAt = now;
+}
+
+export function pauseActiveSegment(body, now = Date.now()) {
+    const t = body?.timing;
+    if (!t || !t.startedAt)
+        return 0;
+    const dt = Math.max(0, now - Number(t.startedAt));
+    t.activeMs = (Number(t.activeMs) || 0) + dt;
+    t.runActiveMs = (Number(t.runActiveMs) || 0) + dt;
+    t.startedAt = 0;
+    return dt;
+}
+
+export function checkpointActiveSegment(body, now = Date.now()) {
+    const t = body?.timing;
+    if (!t || !t.startedAt)
+        return 0;
+    const dt = Math.max(0, now - Number(t.startedAt));
+    t.activeMs = (Number(t.activeMs) || 0) + dt;
+    t.runActiveMs = (Number(t.runActiveMs) || 0) + dt;
+    t.startedAt = now;
+    return dt;
+}
+
 /** Тело: в работе — из памяти, иначе с диска (его могли поменять снаружи).
  * @param {any} file  элемент .task
  * @returns {Promise<TaskBody>}
@@ -118,6 +184,8 @@ export async function getBody(file) {
         parsed = { items: [{ id: genId(), type: 'error', time: Date.now(), content: 'Файл задачи повреждён (не JSON) — начата новая лента.' }] };
     }
     const next = normalizeBody(parsed);
+    if (!s.running && next.timing && typeof next.timing === 'object' && Number(next.timing.startedAt) > 0)
+        pauseActiveSegment(next, Math.max(Number(next.timing.startedAt) || 0, Number(next.updated) || 0));
     // Если на диске ещё пустой стартовый файл, а в памяти s.body уже содержит реплики — сохраняем память
     if (s.body?.items?.length && !next.items?.length)
         return s.body;
@@ -137,6 +205,8 @@ async function save(s, session) {
     s.writing = (async () => {
         do {
             s.again = false;
+            if (s.running && !s.body?.waiting && s.body?.timing?.startedAt > 0)
+                checkpointActiveSegment(s.body);
             s.body.updated = Date.now();
             const text = JSON.stringify(s.body, null, 2);
             const dir = s.file.dir;
@@ -439,6 +509,7 @@ function makeHost(s, session) {
         /** Состав контекста последнего хода (оценка): лимит модели, system, схемы инструментов, диалог. */
         noteContext: c => { body.context = { ...c, time: Date.now() }; },
         wait: req => {
+            pauseActiveSegment(body);
             body.waiting = {
                 kind: req.kind,
                 item: req.item,
@@ -464,6 +535,8 @@ function makeHost(s, session) {
             return p.then(res => {
                 delete body.waiting;
                 if (!s.controller?.signal.aborted && !s.movedAway) {
+                    if (s.waiters.size === 0)
+                        beginActiveSegment(body);
                     setStatus(s, session, 'running');
                     send(s, session, { type: 'chat.start' });
                 }
@@ -686,6 +759,7 @@ function start(s, session, file, licenseOpts = {}) {
     s.movedAway = false;
     s.controller = new AbortController();
     s.startedAt = Date.now();
+    beginActiveSegment(body, s.startedAt, { resetRun: Boolean(licenseOpts.resetRun) });
     if (!s.runStartedAt) {
         s.runStartedAt = s.startedAt;
         s.runStartItemCount = Array.isArray(body.items) ? body.items.length : 0;
@@ -771,6 +845,7 @@ function start(s, session, file, licenseOpts = {}) {
         }
         finally {
             movedAway = !!s.movedAway;
+            pauseActiveSegment(body);
             s.body = body;
             delete body.waiting;
             s.waiters.clear();
@@ -802,7 +877,7 @@ function start(s, session, file, licenseOpts = {}) {
         if (movedAway)
             return;
         if (restart && !s.missingOnDisk) {
-            start(s, session, file);
+            start(s, session, file, { resetRun: true });
             return;
         }
         send(s, session, { type: 'task.state', status: body.status });
@@ -956,6 +1031,7 @@ export async function prompt(file, params = {}) {
         await save(s, session);
         return { ok: true, queued: true };
     }
+    const wasOfflineWaiting = Boolean(body.waiting);
     if (body.waiting) {
         // ожидание пережило рестарт: текст — ответ на вопрос или отказ с комментарием
         const w = body.waiting;
@@ -1001,7 +1077,7 @@ export async function prompt(file, params = {}) {
         body.model = params.model;
     s.body = body;
     await save(s, session);
-    start(s, session, file, { enforceLicense: params.enforceLicense, license: params.license, systemDir: params.systemDir });
+    start(s, session, file, { enforceLicense: params.enforceLicense, license: params.license, systemDir: params.systemDir, resetRun: !wasOfflineWaiting });
     return { ok: true };
 }
 
@@ -1244,6 +1320,7 @@ export async function performTaskMove({ file, s, body, session, waiting }) {
         items: nextItems,
         todos: mode === 'move' ? (body.todos || []) : [],
         allowed: mode === 'move' ? (body.allowed || []) : [],
+        ...(mode === 'move' && body.timing ? { timing: { activeMs: Math.max(0, Number(body.timing.activeMs) || 0), runActiveMs: Math.max(0, Number(body.timing.runActiveMs) || 0), startedAt: 0 } } : {}),
         results: [],
     };
 
@@ -1620,6 +1697,13 @@ export async function revert(file, params = {}) {
         for (const it of body.items)
             delete it.compacted;
     body.todos = lastTodos(body.items);
+    if (body.timing) {
+        body.timing = {
+            activeMs: seedTimingFromItems(body.items),
+            runActiveMs: 0,
+            startedAt: 0,
+        };
+    }
     delete body.waiting;
     body.status = 'idle';
     await save(s, params.session);
@@ -2087,3 +2171,5 @@ export async function backfillTaskTitle(file, { session = null } = {}) {
     await notifyTaskTitleChanged(s, session, file, title);
     return title;
 }
+
+export { getReviewOptions, startReview } from './review.js';

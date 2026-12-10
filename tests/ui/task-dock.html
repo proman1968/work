@@ -336,6 +336,95 @@ await test('при открытии готовой задачи с резуль�
     finally { shell.remove(); WORK.get_item = realGetItem; }
 });
 
+await test('реальное время работы в шапке и в «Контексте» (живой таймер running и итог в покое)', async () => {
+    const now = Date.now();
+    const d = {
+        name: 'Отчёт',
+        status: 'running',
+        created: now - 80000,
+        results: [],
+        timing: { activeMs: 65000, runActiveMs: 12000, startedAt: now - 3000 },
+        items: [
+            { id: 'u1', type: 'user', time: now - 80000, content: 'Сделай расчёт' },
+            { id: 'a1', type: 'assistant', time: now - 70000, durationMs: 40000, tools: [
+                { id: 't1', name: 'query', status: 'ok', durationMs: 25000 },
+            ] },
+        ],
+    };
+    const shell = await mountShell(d);
+    try {
+        shell.status = 'running';
+        const head = await waitFor(() => shell.$('microchat-header'), 'шапка');
+        await waitFor(() => /Работает/.test(head.$('.chip')?.textContent || '') && /\d{2}:\d{2}/.test(head.$('.chip')?.textContent || ''), 'живой таймер running в шапке');
+        await waitFor(() => {
+            const c = inDock(shell, 'microchat-context');
+            const t = c?.$('.grid')?.textContent || '';
+            return t.includes('Время работы') && t.includes('Модель: 40с') && t.includes('Инструменты: 25с');
+        }, 'метрика и разбивка времени в Контексте', 80);
+        shell.status = 'idle';
+        await waitFor(() => /Готово/.test(head.$('.chip')?.textContent || '') && /1м\s+\d{2}с/.test(head.$('.chip')?.textContent || ''), 'суммарное время после завершения');
+    }
+    finally { shell.remove(); WORK.get_item = realGetItem; }
+});
+
+await test('кнопка «ИИ разбор» видна только при allowed:true и открывает попап запуска с точкой и моделью', async () => {
+    const d = body({ status: 'error' });
+    const shell = await mountShell(d);
+    try {
+        const ctx = await waitFor(() => inDock(shell, 'microchat-context'), 'контекст');
+        await sleep(80);
+        eq(Boolean(ctx.$('.review-btn')), false, 'без allowed кнопка ИИ разбор скрыта');
+
+        const startCalls = [];
+        shell.$item.fetch = async (m, _p, post) => {
+            if (m === 'review_options') {
+                return {
+                    allowed: true,
+                    points: [
+                        { path: '/', label: 'WORK', kind: 'root', defaultModel: '/MODULES/Модели/OpenAI/GPT-5' },
+                        { path: '/ORG', label: 'Пробная', kind: 'project', defaultModel: '/MODULES/Модели/Local/Qwen' },
+                    ],
+                    models: [
+                        { path: '/MODULES/Модели/OpenAI/GPT-5', label: 'GPT-5 (OpenAI)' },
+                        { path: '/MODULES/Модели/Local/Qwen', label: 'Qwen (Local)' },
+                    ],
+                };
+            }
+            if (m === 'start_review') {
+                startCalls.push(JSON.parse(post || '{}'));
+                return { ok: true, taskPath: '/task/2026-12-10/1799000000002.U1.task', nodePath: '/' };
+            }
+            return { ok: true };
+        };
+        await ctx._loadReviewOptions();
+        const btn = await waitFor(() => ctx.$('.review-btn'), 'кнопка ИИ разбор появилась');
+        btn.click();
+
+        const dlg = await waitFor(() => document.querySelector('microchat-review-dialog'), 'попап ИИ разбор открылся');
+        eq(dlg.selectedPoint, '/', 'по умолчанию выбрана верхняя точка /');
+        eq(dlg.selectedModel, '/MODULES/Модели/OpenAI/GPT-5', 'по умолчанию модель выбранной точки');
+
+        dlg.note = 'Неверная сумма в мае';
+        const prevOpen = window.open;
+        const openedUrls = [];
+        const fakeWin = { closed: false, location: { href: '' }, close() {} };
+        window.open = (u) => { openedUrls.push(u); return fakeWin; };
+        try {
+            await dlg.start();
+            eq(startCalls.length, 1, 'start_review вызван');
+            eq(startCalls[0].targetPath, '/');
+            eq(startCalls[0].note, 'Неверная сумма в мае');
+            assert(fakeWin.location.href.includes('1799000000002.U1.task'), 'открыта новая вкладка с новой задачей');
+            await waitFor(() => !document.querySelector('microchat-review-dialog'), 'диалог закрылся');
+        }
+        finally {
+            window.open = prevOpen;
+            document.querySelectorAll('microchat-review-dialog').forEach(el => el.remove());
+        }
+    }
+    finally { shell.remove(); WORK.get_item = realGetItem; }
+});
+
 window.__done = true;
 </script>
 </body>

@@ -93,6 +93,7 @@ export default {
     data: null,
     streams: {},
     status: 'idle',
+    clock: 0,
     missing: false,
     optimistic: null,
     toastText: '',
@@ -161,6 +162,8 @@ export default {
       }
       this._bound = n || null;
       this._hasActiveRun = false;
+      this._serverClockOffset = 0;
+      this.clock = Date.now();
       if (!n) return;
       globalThis.WORK?._subscribeWsPath?.(n.short || n.path);
       this._h = {
@@ -323,9 +326,15 @@ export default {
       if (form) this.mountToolbarSlots(form);
       if (this.closable) this.async(() => this.fire('own-header'));
       this._ro ??= new ResizeObserver(() => this._stick());
-      // тикер строки активности: пока running — раз в секунду обновляем «Жду ответ… N с»
+      // тикер строки активности и таймера: пока running — раз в секунду обновляем таймер и «Жду ответ… N с»
       this._activityTimer ??= setInterval(() => {
-        if (this.status === 'running') this._clock = Date.now();
+        if (this.status === 'running') {
+          this.clock = Date.now();
+          this._syncFormHeader();
+          if (!this.inForm) {
+            this.$('microchat-header')?.invalidate?.('stats', 'chipTime', 'chipTitle');
+          }
+        }
       }, 1000);
       this.async(() => {
         const col = this.$('.col');
@@ -457,7 +466,7 @@ export default {
     },
     _syncFormHeader() {
       if (!this._formHeader) return;
-      this._formHeader.invalidate?.('status', 'statusMeta', 'stats', 'pct', 'dash', 'dockOpen', 'dockTab', 'fresh', 'ringTitle', 'hasComputer', 'monitorLive', 'monitorTitle', 'fileCount', 'filesTitle', 'resultsCount', 'resultsTitle', 'voiceOn');
+      this._formHeader.invalidate?.('status', 'statusMeta', 'stats', 'pct', 'dash', 'chipTime', 'chipTitle', 'dockOpen', 'dockTab', 'fresh', 'ringTitle', 'hasComputer', 'monitorLive', 'monitorTitle', 'fileCount', 'filesTitle', 'resultsCount', 'resultsTitle', 'voiceOn');
       this._formHeader.render?.();
     },
     get title() {
@@ -515,12 +524,15 @@ export default {
       return this._cu;
     },
     get stats() {
+      const clock = this.clock || Date.now();
+      const status = this.status;
       const m = this.data?.model || '';
       if (m && m !== this._limitFor) {
         this._limitFor = m;
         this._loadLimit(m);
       }
-      return computeStats(this.data, this.modelLimit);
+      const nowMs = clock + (this._serverClockOffset || 0);
+      return computeStats(this.data, this.modelLimit, nowMs, status === 'running');
     },
     /** Лимит контекста модели — для задач без body.context (старые/ещё не запускавшиеся). */
     modelLimit: 0,
@@ -540,7 +552,7 @@ export default {
         status: this.status,
         items: this.items,
         streams: this.streams,
-        nowMs: this._clock || Date.now(),
+        nowMs: this.clock || Date.now(),
         lastDeltaMs: this._lastDelta
       });
     },
@@ -688,6 +700,8 @@ export default {
             try {
               const stateRes = await this.$item?.fetch?.('state').catch(() => null);
               const isLiveObj = Boolean(stateRes && typeof stateRes === 'object' && 'body' in stateRes);
+              if (isLiveObj && Number(stateRes.serverNow) > 0)
+                this._serverClockOffset = Number(stateRes.serverNow) - Date.now();
               const raw = isLiveObj ? stateRes.body : await this.$item?.load();
               this.missing = false;
               const data = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw || {};
@@ -718,6 +732,7 @@ export default {
                   : ((this.optimistic || (recentStart && data.status !== 'error' && data.status !== 'stopped')) ? 'running' : (data.status || 'idle')));
               if (this.status === 'running') {
                 this._hasActiveRun = true;
+                this.clock = Date.now();
                 this._ensureRunPoll();
               }
               this._lastDelta = Date.now();

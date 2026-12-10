@@ -882,9 +882,23 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         await host.save();
         return;
     }
+    let callWaitMs = 0;
+    const trackedHost = host && typeof host.wait === 'function'
+        ? Object.assign(Object.create(host), {
+            wait: async (...args) => {
+                const w0 = Date.now();
+                try {
+                    return await host.wait(...args);
+                }
+                finally {
+                    callWaitMs += Math.max(0, Date.now() - w0);
+                }
+            },
+        })
+        : host;
     const ctx = {
         ...(opts.ctx || {}),
-        host, llm, entry, turn: it,
+        host: trackedHost, llm, entry, turn: it,
         signal: host.signal,
         depth: opts.depth || 0,
         tools: opts.tools,
@@ -1055,6 +1069,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         approved = { reason: decision.reason, always: !!(res.always && !entry.noAlways) };
     }
     entry.status = 'running';
+    callWaitMs = 0;
     const t0 = Date.now();
     // чужое содержимое (даже в ответе-ошибке сервиса): помечаем до вызова, чтобы и ошибка заражала ход
     if (tool.untrusted)
@@ -1078,7 +1093,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
     catch (e) {
         if (e instanceof StopError || host.signal?.aborted) {
             entry.status = 'interrupted';
-            entry.durationMs = Date.now() - t0;
+            entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);
             throw new StopError();
         }
         entry.status = 'error';
@@ -1087,7 +1102,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
     // инструмент мог пометить вызов сам (ctx.entry.untrusted = true, например read письма .eml)
     if (entry.untrusted && !entry.nonce)
         entry.nonce = newNonce();
-    entry.durationMs = Date.now() - t0;
+    entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);
     // post_tool: хук может дописать к результату поясняющий текст организации
     if (opts.hooks?.post_tool?.length && (entry.status === 'ok' || entry.status === 'error')) {
         const extra = await runAppend(opts.hooks, 'post_tool', {

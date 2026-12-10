@@ -291,8 +291,86 @@ function sumUsage(items, acc) {
     }
 }
 
+/** Активная длительность одного элемента ленты (ход модели + листовые инструменты/вложенные ходы). */
+export function itemWorkDuration(item) {
+    if (!item || typeof item !== 'object')
+        return 0;
+    if (item.type !== 'assistant')
+        return Math.max(0, Number(item.durationMs) || 0);
+    let ms = Math.max(0, Number(item.durationMs) || 0);
+    for (const t of item.tools || []) {
+        if (!t)
+            continue;
+        if (Array.isArray(t.items) && t.items.length) {
+            for (const sub of t.items)
+                ms += itemWorkDuration(sub);
+        }
+        else {
+            ms += Math.max(0, Number(t.durationMs) || 0);
+        }
+    }
+    return ms;
+}
+
+/** Расчёт чистого активного времени сессии и текущего запуска (с фолбэком по durationMs для старых задач). */
+export function computeWorkTiming(body, nowMs = Date.now(), isRunning = false) {
+    const items = body?.items || [];
+    let modelMs = 0;
+    let toolsMs = 0;
+    const walk = (list) => {
+        for (const it of list || []) {
+            if (!it || it.type !== 'assistant')
+                continue;
+            modelMs += Math.max(0, Number(it.durationMs) || 0);
+            for (const t of it.tools || []) {
+                if (!t)
+                    continue;
+                if (Array.isArray(t.items) && t.items.length)
+                    walk(t.items);
+                else
+                    toolsMs += Math.max(0, Number(t.durationMs) || 0);
+            }
+        }
+    };
+    walk(items);
+    const fallbackActiveMs = modelMs + toolsMs;
+    let lastUserIdx = -1;
+    for (let i = items.length - 1; i >= 0; i--) {
+        if (items[i]?.type === 'user') {
+            lastUserIdx = i;
+            break;
+        }
+    }
+    let lastRunFallbackMs = 0;
+    for (let i = Math.max(0, lastUserIdx + 1); i < items.length; i++)
+        lastRunFallbackMs += itemWorkDuration(items[i]);
+
+    const t = body?.timing;
+    if (t && typeof t === 'object' && t.activeMs != null) {
+        const activeFlag = isRunning || body?.status === 'running';
+        const startedAt = Number(t.startedAt) || 0;
+        const liveDelta = (activeFlag && body?.status !== 'waiting' && startedAt > 0)
+            ? Math.max(0, (Number(nowMs) || Date.now()) - startedAt)
+            : 0;
+        return {
+            activeMs: Math.max(0, Number(t.activeMs) || 0) + liveDelta,
+            runActiveMs: Math.max(0, Number(t.runActiveMs) || 0) + liveDelta,
+            modelMs,
+            toolsMs,
+            isFallback: false,
+        };
+    }
+    return {
+        activeMs: fallbackActiveMs,
+        runActiveMs: lastRunFallbackMs,
+        modelMs,
+        toolsMs,
+        isFallback: true,
+    };
+}
+
 /** Статистика сессии. model — путь модели; limit — из body.context (сервер) или modelLimit. */
-export function computeStats(body, modelLimit = 0) {
+export function computeStats(body, modelLimit = 0, nowMs = Date.now(), isRunning = false) {
     const items = body?.items || [];
     const live = items.filter(i => !i.compacted);
     const acc = { input: 0, output: 0, total: 0, reasoning: 0, calls: 0, callErrors: 0, assistant: 0 };
@@ -328,6 +406,7 @@ export function computeStats(body, modelLimit = 0) {
         p.pct = Math.round(p.tokens / estTotal * 100);
     const times = items.map(i => Number(i.time) || 0).filter(Boolean);
     const lastItem = items[items.length - 1];
+    const workTiming = computeWorkTiming(body, nowMs, isRunning);
     return {
         title: body?.title || body?.name || 'Задача',
         model: String(body?.model || ''),
@@ -348,6 +427,11 @@ export function computeStats(body, modelLimit = 0) {
         compacted: items.filter(i => i.compacted).length,
         created: Number(body?.created) || Number(body?.time) || (times.length ? Math.min(...times) : 0),
         updated: Number(body?.updated) || (lastItem ? (Number(lastItem.time) || 0) + (Number(lastItem.durationMs) || 0) : 0),
+        activeMs: workTiming.activeMs,
+        runActiveMs: workTiming.runActiveMs,
+        modelMs: workTiming.modelMs,
+        toolsMs: workTiming.toolsMs,
+        timingFallback: workTiming.isFallback,
         parts,
     };
 }
