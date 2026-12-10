@@ -968,12 +968,13 @@ ODA({is: 'work-form',
                 <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
-                <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" info class="consultant-btn"
-                    :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
-                <oda-button icon-size="32" ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" success class="call-btn"
-                    :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
+
                 <div ~if="showViewSelector" class="view-selector" no-flex horizontal
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
+                    <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" info class="consultant-btn"
+                        :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
+                    <oda-button icon-size="32" ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" success class="call-btn"
+                        :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
                     <div class="flow" no-flex horizontal style="flex-wrap: wrap; gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
 
                         <div class="save-btn-wrap"
@@ -1680,8 +1681,13 @@ ODA({is: 'work-form',
                     this._initializingItem = false;
                 }
                 this._applyRoleColor(n, this._appliedRole);
-                const nav = this._takeNav(n.short || n.path) || this._pendingInitialNav;
+                let nav = this._takeNav(n.short || n.path) || this._pendingInitialNav;
                 this._pendingInitialNav = null;
+                if (!nav && typeof location !== 'undefined') {
+                    const qView = String(new URLSearchParams(location.search).get('view') || '').trim();
+                    if (qView)
+                        nav = { view: qView };
+                }
                 if (nav?.noClassTree || (typeof location !== 'undefined' && new URLSearchParams(location.search).get('noTree') === '1'))
                     this._noClassTreeFlag = true;
                 this._initClassTreeDrawer();

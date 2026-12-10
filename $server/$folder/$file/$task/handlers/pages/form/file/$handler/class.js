@@ -12,7 +12,7 @@ import './ui/dock.js';
 import './ui/voice-ui.js';
 import { VoiceController } from './ui/voice.js';
 import { collectDocs, computeStats, stableDocs, activityOf, taskFiles, computerUse, realPathOfSnapshot } from './ui/docs.js';
-import { pathOfWorkHref, workHref, playTaskCompletionClick } from './ui/util.js';
+import { parseWorkHref, workHref, playTaskCompletionClick } from './ui/util.js';
 import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 
 /**
@@ -25,10 +25,10 @@ function onMdLink(e) {
     href,
     ctrl
   } = e.detail || {};
-  const path = !ctrl && pathOfWorkHref(href);
-  if (!path) return;
+  const target = !ctrl && parseWorkHref(href);
+  if (!target) return;
   e.preventDefault();
-  this.openWorkPath(path);
+  this.openWorkPath(target.path, '', target.nav);
 }
 export default {
   icon: 'bootstrap:robot',
@@ -1013,7 +1013,7 @@ export default {
       }
     },
     /** Путь WORK: всегда открывает существующий элемент (включая файлы и документы) в стандартном представлении формы; при отсутствии показывает toast вместо битой вкладки. */
-    async openWorkPath(path, fallbackPath = '') {
+    async openWorkPath(path, fallbackPath = '', nav = null) {
       const raw = String(path || '').trim();
       if (!raw) return;
       const targetPath = realPathOfSnapshot(raw) || raw;
@@ -1037,15 +1037,15 @@ export default {
         return;
       }
       if (isWorkFileItem(item)) {
-        await openModalForm(item);
+        await openModalForm(item, nav ? { view: nav.view || '' } : undefined);
         return;
       }
       const exec = window.top?.execute || window.execute;
       if (typeof exec === 'function') {
-        await exec(item);
+        await exec(item, nav || undefined);
         return;
       }
-      window.open(workHref(item.path || targetPath), '_blank');
+      window.open(workHref(item.path || targetPath, nav?.view || ''), '_blank');
     },
     closeView() {
       this.fire('close-view');

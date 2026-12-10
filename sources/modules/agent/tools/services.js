@@ -13,7 +13,7 @@ import { urlCarriesData } from '../taint.js';
 import { callAs } from './work.js';
 import { askScoped } from '../system.js';
 import { loadAgent, loadMcpConfig } from '../resources.js';
-import { evaluateModuleStatusSync } from '../../../server/class/module-status.js';
+import { evaluateModuleStatusSync, reportModuleConnect, clearModuleConnectState } from '../../../server/class/module-status.js';
 
 const REGISTRY_TTL = 60_000;
 const MCP_TOOLS_TTL = 10 * 60_000;
@@ -378,7 +378,25 @@ export async function serviceTools(session, opts = {}) {
                 parameters: spec?.params && typeof spec.params === 'object' ? spec.params : { type: 'object', properties: {} },
                 source: { service: s.path, method },
                 async run(args, ctx) {
-                    return callAs(s.item, method, args || {}, ctx);
+                    try {
+                        const res = await callAs(s.item, method, args || {}, ctx);
+                        if (res && typeof res === 'object') {
+                            if (res.notConfigured || res.signingRequired) {
+                                clearModuleConnectState(s.path);
+                            }
+                            else if (res.error) {
+                                reportModuleConnect(s.path, false, res.error);
+                            }
+                            else {
+                                reportModuleConnect(s.path, true);
+                            }
+                        }
+                        return res;
+                    }
+                    catch (e) {
+                        reportModuleConnect(s.path, false, e?.message || e);
+                        throw e;
+                    }
                 },
             });
         }

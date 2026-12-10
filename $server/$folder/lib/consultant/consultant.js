@@ -14,7 +14,7 @@
 
 let _uiLoaded = null;
 let _activityOf = null;
-let _pathOfWorkHref = null;
+let _parseWorkHref = null;
 let _resolveClientLocation = null;
 let _dotStateOfTask = null;
 let _VoiceController = null;
@@ -27,7 +27,7 @@ function ensureConsultantUI() {
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/voice.js').then(m => { _VoiceController = m.VoiceController; }),
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js').then(m => { _activityOf = m.activityOf; }),
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js').then(m => {
-            _pathOfWorkHref = m.pathOfWorkHref;
+            _parseWorkHref = m.parseWorkHref;
             _resolveClientLocation = m.resolveClientLocation;
             _playTaskCompletionClick = m.playTaskCompletionClick;
             _resolveClientLocation?.(0)?.catch?.(() => {});
@@ -815,11 +815,11 @@ ODA({
         });
         this._mdLinkHandler ??= e => {
             const { href, ctrl } = e.detail || {};
-            const path = !ctrl && _pathOfWorkHref?.(href);
-            if (!path)
+            const target = !ctrl && _parseWorkHref?.(href);
+            if (!target)
                 return;
             e.preventDefault();
-            this.openWorkPath(path);
+            this.openWorkPath(target.path, target.nav);
         };
         this.addEventListener('md-link', this._mdLinkHandler);
         this._activityTimer ??= setInterval(() => {
@@ -1504,7 +1504,7 @@ ODA({
         await this.taskItem.fetch('unqueue', { id: item.id });
     },
 
-    async openWorkPath(path) {
+    async openWorkPath(path, nav = null) {
         const raw = String(path || '').trim();
         if (!raw)
             return;
@@ -1524,7 +1524,7 @@ ODA({
         }
         const exec = window.top?.execute || window.execute;
         if (typeof exec === 'function')
-            exec(item);
+            exec(item, nav || undefined);
     },
 
     openDoc(doc) {

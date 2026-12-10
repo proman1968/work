@@ -559,6 +559,8 @@ export class $class extends $folder {
 
         const hasNonSecretProps = incoming && typeof incoming === 'object' && Object.keys(incoming).length > 0;
         if (!hasNonSecretProps && secretsSaved) {
+            if (isModuleType(this.type))
+                clearModuleConnectState(this.path);
             this.reset();
             this.DATA = await this.import();
             return true;
@@ -599,6 +601,8 @@ export class $class extends $folder {
         }
         await Promise.all(writes);
 
+        if (isModuleType(this.type))
+            clearModuleConnectState(this.path);
         this.reset();
         this.DATA = await this.import();
         if (await this._isStructure())

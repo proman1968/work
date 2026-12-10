@@ -1,4 +1,4 @@
-import { linkifyWork, pathOfWorkHref } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { linkifyWork, parseWorkHref } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 
 const CHAT_PREVIEW_EXTS = new Set([
@@ -1429,9 +1429,10 @@ ODA({is: 'chat-item',
     },
     async _onAgentMdLink(e) {
         const { href, ctrl } = e?.detail || {};
-        const path = !ctrl && pathOfWorkHref(href);
-        if (!path)
+        const target = !ctrl && parseWorkHref(href);
+        if (!target)
             return;
+        const { path, nav } = target;
         e.preventDefault();
         const m = path.match(/^(.*)\/\.([^/]+)\/history\/[^/]+\/[^/]+$/);
         const targetPath = m ? m[1] + '/' + m[2] : path;
@@ -1446,12 +1447,12 @@ ODA({is: 'chat-item',
         if (!item)
             return;
         if (isWorkFileItem(item)) {
-            await openModalForm(item);
+            await openModalForm(item, nav ? { view: nav.view || '' } : undefined);
             return;
         }
         const exec = window.top?.execute || window.execute;
         if (typeof exec === 'function')
-            exec(item);
+            exec(item, nav || undefined);
     },
     get isText() {
         return this.ext === 'txt' || this.ext === 'md';

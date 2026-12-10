@@ -192,9 +192,113 @@ export class LayoutNode {
         if (!host?._settings)
             return;
         host._settings.states ??= {};
+        if (val === undefined || val === null || val === '') {
+            if (host._settings.states[this._name]) {
+                delete host._settings.states[this._name][prop];
+                if (!Object.keys(host._settings.states[this._name]).length)
+                    delete host._settings.states[this._name];
+            }
+            host._persist();
+            return;
+        }
         host._settings.states[this._name] ??= {};
         host._settings.states[this._name][prop] = val;
         host._persist();
+    }
+
+    _inheritedProp(prop, fallback = '') {
+        let cur = this;
+        while (cur) {
+            const v = cur._state?.[prop];
+            if (v !== undefined && v !== null && v !== '')
+                return v;
+            cur = cur._owner;
+        }
+        return fallback;
+    }
+
+    get ownLabelWidth() {
+        const v = this._state?.labelWidth;
+        return v !== undefined && v !== null ? String(v).trim() : '';
+    }
+    get labelWidth() {
+        return this.ownLabelWidth;
+    }
+    get effectiveLabelWidth() {
+        return String(this._inheritedProp('labelWidth', '') || '');
+    }
+    set labelWidth(v) {
+        if (v === undefined || v === null || String(v).trim() === '') {
+            this._setState('labelWidth', undefined);
+            return;
+        }
+        const s = String(v).trim().toLowerCase();
+        if (s === 'auto') {
+            this._setState('labelWidth', 'auto');
+            return;
+        }
+        const num = parseInt(s, 10);
+        if (Number.isFinite(num) && num > 0) {
+            const clamped = Math.max(40, Math.min(480, num));
+            this._setState('labelWidth', `${clamped}px`);
+        }
+    }
+
+    get ownLabelPosition() {
+        const v = this._state?.labelPosition;
+        return v === 'left' || v === 'top' ? v : '';
+    }
+    get labelPosition() {
+        return this.ownLabelPosition;
+    }
+    get effectiveLabelPosition() {
+        return this._inheritedProp('labelPosition', 'left');
+    }
+    set labelPosition(v) {
+        if (!v) {
+            this._setState('labelPosition', undefined);
+            return;
+        }
+        if (v === 'left' || v === 'top')
+            this._setState('labelPosition', v);
+    }
+
+    get ownLabelAlign() {
+        const v = this._state?.labelAlign;
+        return v === 'left' || v === 'right' ? v : '';
+    }
+    get labelAlign() {
+        return this.ownLabelAlign;
+    }
+    get effectiveLabelAlign() {
+        return this._inheritedProp('labelAlign', 'left');
+    }
+    set labelAlign(v) {
+        if (!v) {
+            this._setState('labelAlign', undefined);
+            return;
+        }
+        if (v === 'left' || v === 'right')
+            this._setState('labelAlign', v);
+    }
+
+    get ownDensity() {
+        const v = this._state?.density;
+        return ['compact', 'normal', 'spacious'].includes(v) ? v : '';
+    }
+    get density() {
+        return this.ownDensity;
+    }
+    get effectiveDensity() {
+        return this._inheritedProp('density', 'normal');
+    }
+    set density(v) {
+        if (!v) {
+            this._setState('density', undefined);
+            return;
+        }
+        if (['compact', 'normal', 'spacious'].includes(v))
+            this._setState('density', v);
     }
 
     get label() {
@@ -277,7 +381,7 @@ export class LayoutNode {
         while (cur) {
             if (cur === this._root)
                 return 'ROOT';
-            if (cur._itemType === 'field' && cur._field?.type === 'Struct')
+            if ((!cur._itemType || cur._itemType === 'field') && cur._field?.type === 'Struct')
                 return cur._name;
             cur = cur._owner;
         }
@@ -556,12 +660,15 @@ export class LayoutTreeModel {
                 if (targetIdx < 0)
                     return null;
 
-                if ((target._itemType === 'tab' || target._itemType === 'group') && act.inside) {
+                if ((target._itemType === 'tab' || target._itemType === 'group' || target._itemType === 'block') && act.inside) {
+                    const targetIsVert = target._itemType === 'block' && (target.align === 'top' || target.align === 'bottom');
                     for (const m of itemNodes) {
                         this._detachNode(m);
                         m._owner = target;
                         target._items.push(m);
                     }
+                    if (targetIsVert && !target._items.length)
+                        target.align = 'top';
                     created = target;
                     break;
                 }
@@ -747,17 +854,18 @@ export class LayoutTreeModel {
             } break;
 
             case 'addDivider':
+            case 'addSpacer':
             case 'addHeader': {
                 const target = this.root.findNode(act.target) || this.root;
-                const owner = target === this.root ? this.root : (target._itemType === 'group' || target._itemType === 'tab' ? target : target._owner);
+                const owner = target === this.root ? this.root : (target._itemType === 'group' || target._itemType === 'tab' || target._itemType === 'block' ? target : target._owner);
                 if (!owner)
                     return null;
-                const itemType = act.action === 'addHeader' ? 'header' : 'divider';
+                const itemType = act.action === 'addHeader' ? 'header' : (act.action === 'addSpacer' ? 'spacer' : 'divider');
                 const node = new LayoutNode({
                     name: act.itemName || this._nextName(itemType),
                     itemType,
-                    label: act.label || (itemType === 'header' ? 'Раздел' : ''),
-                    span: 12,
+                    label: act.label || (itemType === 'header' ? 'Раздел' : (itemType === 'spacer' ? 'Отступ' : '')),
+                    span: itemType === 'spacer' ? (act.span || 4) : 12,
                     owner,
                     root: this.root,
                 });
@@ -766,6 +874,80 @@ export class LayoutTreeModel {
                 else
                     owner._items.push(node);
                 created = node;
+            } break;
+
+            case 'addContainer': {
+                const target = this.root.findNode(act.target) || this.root;
+                const isContainerTarget = target === this.root || target._itemType === 'group' || target._itemType === 'tab' || target._itemType === 'block';
+                const owner = (act.inside && isContainerTarget) ? target : (target._owner || this.root);
+                const kind = ['group', 'block', 'tabs'].includes(act.kind) ? act.kind : 'group';
+                const align = kind === 'block' ? (['left', 'right', 'top', 'bottom'].includes(act.align) ? act.align : 'left') : '';
+                const defaultLabel = kind === 'group'
+                    ? 'Группа'
+                    : (kind === 'tabs' ? 'Вкладки' : (align === 'top' || align === 'bottom' ? 'Колонка' : 'Строка'));
+                const node = new LayoutNode({
+                    name: act.containerName || this._nextName(kind),
+                    itemType: kind,
+                    label: act.label || defaultLabel,
+                    span: 12,
+                    align,
+                    owner,
+                    root: this.root,
+                });
+                if (kind === 'tabs') {
+                    const tab1 = new LayoutNode({
+                        name: act.firstTabName || this._nextName('tab'),
+                        itemType: 'tab',
+                        label: act.firstTabLabel || 'Вкладка 1',
+                        span: 12,
+                        owner: node,
+                        root: this.root,
+                    });
+                    node._items.push(tab1);
+                    node.focusedTab = tab1;
+                }
+                if (!act.inside && target !== owner && owner._items.includes(target))
+                    owner._items.splice(owner._items.indexOf(target) + 1, 0, node);
+                else
+                    owner._items.push(node);
+                created = node;
+            } break;
+
+            case 'removeNode': {
+                const target = this.root.findNode(act.target);
+                if (!target || !target._owner || target === this.root)
+                    return null;
+                const removableDecor = ['header', 'divider', 'spacer'].includes(target._itemType);
+                const removableEmptyContainer = ['group', 'block', 'tabs'].includes(target._itemType) && target._items.length === 0;
+                if (!removableDecor && !removableEmptyContainer)
+                    return null;
+                const owner = target._owner;
+                const idx = owner._items.indexOf(target);
+                if (idx >= 0)
+                    owner._items.splice(idx, 1);
+                target._owner = null;
+                created = owner;
+            } break;
+
+            case 'moveOrder': {
+                const target = this.root.findNode(act.target);
+                const owner = target?._owner;
+                if (!target || !owner)
+                    return null;
+                const list = owner._items;
+                const idx = list.indexOf(target);
+                if (idx < 0)
+                    return null;
+                let nextIdx = idx;
+                if (act.dir === 'up') nextIdx = Math.max(0, idx - 1);
+                else if (act.dir === 'down') nextIdx = Math.min(list.length - 1, idx + 1);
+                else if (act.dir === 'top') nextIdx = 0;
+                else if (act.dir === 'bottom') nextIdx = list.length - 1;
+                if (nextIdx === idx)
+                    return target;
+                list.splice(idx, 1);
+                list.splice(nextIdx, 0, target);
+                created = target;
             } break;
         }
 
@@ -852,6 +1034,44 @@ export class LayoutTreeModel {
             target: targetName || 'ROOT',
             itemName: this._nextName('divider'),
         }, true);
+    }
+
+    addSpacer(target, span = 4) {
+        const targetName = typeof target === 'string' ? target : target?.name;
+        return this._applyAction({
+            action: 'addSpacer',
+            target: targetName || 'ROOT',
+            span,
+            itemName: this._nextName('spacer'),
+        }, true);
+    }
+
+    addContainer({ target = 'ROOT', kind = 'group', label = '', align = 'left', inside = true } = {}) {
+        const targetName = typeof target === 'string' ? target : (target?.name || 'ROOT');
+        return this._applyAction({
+            action: 'addContainer',
+            target: targetName,
+            kind,
+            label,
+            align,
+            inside: Boolean(inside),
+            containerName: this._nextName(kind),
+            firstTabName: kind === 'tabs' ? this._nextName('tab') : undefined,
+        }, true);
+    }
+
+    removeNode(target) {
+        const targetName = typeof target === 'string' ? target : target?.name;
+        if (!targetName)
+            return null;
+        return this._applyAction({ action: 'removeNode', target: targetName }, true);
+    }
+
+    moveOrder(target, dir = 'up') {
+        const targetName = typeof target === 'string' ? target : target?.name;
+        if (!targetName)
+            return null;
+        return this._applyAction({ action: 'moveOrder', target: targetName, dir }, true);
     }
 
     reset() {

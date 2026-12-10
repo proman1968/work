@@ -469,10 +469,10 @@ async function findImageModel(config) {
 const ENV_GUIDE = `# Среда WORK
 Инструменты ядра WORK:
 - Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
-- Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (рабочие места в #security.ROLES и LINKS), escalate.
+- Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (рабочие места в #security.ROLES и LINKS), escalate. Полям задавай точные типы (Password для паролей, токенов и secret-полей; Url для адресов; Text для многострочных сертификатов/текстов; Number, Boolean, Date), а коннекторам — secret-параметры и метод test_connection.
 - Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, import_objects, create_office_file, export_presentation, render_doc.
 - Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), set_task_title (короткое осмысленное имя задачи: 3–6 слов по сути дела — задай на первом шаге и обновляй при изменении темы, не копируй реплики вроде «Да, попробую»), task (субагент с effort), agent_start/status/message/stop, schema → call (прочие методы).
-- Ссылки в ответах — только фактическими WORK-путями из результатов (в т.ч. .task/). Код/настройки системы ($server, sources, oda, MODULES, *.js) меняй только с объяснением и подтверждением.
+- Ссылки в ответах — только фактическими WORK-путями из результатов (в т.ч. .task/). Для настройки модуля давай ссылку на вкладку свойств ([Открыть свойства](/путь?view=system/requisites)), а внутренние имена полей, методов и файлов без запроса не выводи — называй поля как на форме. Код/настройки системы ($server, sources, oda, MODULES, *.js) меняй только с объяснением и подтверждением.
 # Внешние сервисы (аккаунты пользователя)
 - API сервисов: connections → http_request (GET сразу, изменения с подтверждением в reason); нет подключения — connect_service (пароли и токены в чате не проси).
 - Сайты без API: только в песочнице (browser_*) или Chrome пользователя (chrome_*) по явной просьбе; для паролей/2FA/капч — chrome_handoff; иначе open_page.

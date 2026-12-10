@@ -46,12 +46,17 @@ const WORK_FIELD_TYPE_MAP = Object.freeze({
 function normalizeEditorType(f) {
     if (f?.table === true)
         return 'Table';
-    if (EDITOR_FIELD_TYPES.includes(f?.type))
-        return f.type;
     const raw = String(f?.type || '').trim();
-    if (raw.startsWith('/'))
-        return 'Link';
-    return WORK_FIELD_TYPE_MAP[raw.toLowerCase()] || 'String';
+    let norm = 'String';
+    if (EDITOR_FIELD_TYPES.includes(f?.type))
+        norm = f.type;
+    else if (raw.startsWith('/'))
+        norm = 'Link';
+    else if (raw)
+        norm = WORK_FIELD_TYPE_MAP[raw.toLowerCase()] || 'String';
+    if (f?.secret && (!raw || norm === 'String'))
+        return 'Password';
+    return norm;
 }
 
 /** Умная дефолтная ширина поля в 12-колоночной сетке (как в классическом ODANT). */
@@ -237,8 +242,8 @@ ODA({
             min-width: 0;
             overflow: hidden;
             box-sizing: border-box;
-            background: var(--content-background);
-            color: var(--content-color);
+            background: var(--light-background);
+            color: var(--light-color, var(--content-color));
         }
         .form-title {
             @apply --no-flex;
@@ -253,21 +258,21 @@ ODA({
             min-width: 0;
             overflow-x: hidden;
             overflow-y: auto;
-            padding: 10px 14px;
-            gap: 8px;
+            padding: var(--form-pad, 10px 14px);
+            gap: var(--form-gap-row, 8px);
             box-sizing: border-box;
         }
         .root-nodes {
             @apply --vertical;
             @apply --flex;
-            gap: 8px;
+            gap: var(--form-gap-row, 8px);
             width: 100%;
             min-height: 0;
             box-sizing: border-box;
         }
     </style>
     <div class="form-title" ~if="title && !hideTitle">{{title}}</div>
-    <div class="canvas-scroll" ~style="{ '--form-label-width': labelColumnWidth }" @contextmenu.prevent.stop="onCanvasContextMenu($event)">
+    <div class="canvas-scroll" ~style="canvasStyle" @contextmenu.prevent.stop="onCanvasContextMenu($event)" @dragover="hoverRootDrag($event)" @drop="dropOnRoot($event)">
         <div class="root-nodes">
             <oda-editor-form-node ~for="visibleRootNodes"
                 :node="$for.item"
@@ -297,6 +302,11 @@ ODA({
     },
     hideTitle: {
         $def: false,
+        $type: Boolean,
+        $attr: true,
+    },
+    light: {
+        $def: true,
         $type: Boolean,
         $attr: true,
     },
@@ -384,7 +394,7 @@ ODA({
         const nodes = this.rootNode?.items || [];
         return this.designMode ? nodes : nodes.filter(n => !n.hidden);
     },
-    get labelColumnWidth() {
+    get autoLabelColumnWidth() {
         let maxLen = 10;
         const walk = (nodes) => {
             for (const n of nodes || []) {
@@ -403,6 +413,45 @@ ODA({
         walk(this.rootNode?.items || []);
         const px = Math.min(185, Math.max(115, Math.round(maxLen * 7.2 + 12)));
         return `${px}px`;
+    },
+    get labelColumnWidth() {
+        void this.layoutVersion;
+        const own = this.rootNode?.ownLabelWidth;
+        if (own && own !== 'auto')
+            return own;
+        if (own === 'auto')
+            return 'auto';
+        return this.autoLabelColumnWidth;
+    },
+    get canvasStyle() {
+        void this.layoutVersion;
+        const root = this.rootNode;
+        const lw = this.labelColumnWidth;
+        const ownLw = root?.ownLabelWidth || '';
+        const lAlign = root?.effectiveLabelAlign || 'left';
+        const density = root?.effectiveDensity || 'normal';
+        const densityMap = {
+            compact: { row: '4px', col: '10px', pad: '6px 10px' },
+            normal: { row: '8px', col: '14px', pad: '10px 14px' },
+            spacious: { row: '14px', col: '20px', pad: '14px 18px' },
+        }[density] || { row: '8px', col: '14px', pad: '10px 14px' };
+        const st = {
+            '--form-label-width': lw,
+            '--form-label-align': lAlign,
+            '--item-label-align': lAlign,
+            '--form-gap-row': densityMap.row,
+            '--form-gap-col': densityMap.col,
+            '--form-pad': densityMap.pad,
+        };
+        if (ownLw && ownLw !== 'auto') {
+            st['--item-label-width'] = ownLw;
+            st['--item-label-max-width'] = ownLw;
+        }
+        else if (ownLw === 'auto') {
+            st['--item-label-width'] = 'auto';
+            st['--item-label-max-width'] = 'none';
+        }
+        return st;
     },
 
     isNodeStretch(node) {
@@ -457,21 +506,96 @@ ODA({
         if (!this.designMode || !targetNode || !this.dragNodes?.length)
             return false;
         if (targetNode.itemType === 'root')
-            return false;
+            return this.dragNodes[0]?.layerId === 'ROOT';
         const src = this.dragNodes;
         if (src.some(s => s === targetNode || s.isAncestorOf(targetNode)))
             return false;
         return src[0].layerId === targetNode.layerId;
     },
 
+    isNodeDropAllowed(targetNode) {
+        if (!this.designMode || !this.dragNodes?.length || !targetNode || targetNode.itemType === 'root')
+            return false;
+        if (this.dragNodes.includes(targetNode))
+            return false;
+        return this.canDropOn(targetNode);
+    },
+
+    isNodeDropDenied(targetNode) {
+        if (!this.designMode || !this.dragNodes?.length || !targetNode || targetNode.itemType === 'root')
+            return false;
+        if (this.dragNodes.includes(targetNode))
+            return false;
+        return !this.canDropOn(targetNode);
+    },
+
+    isLayerDropAllowed(layerId) {
+        if (!this.designMode || !this.dragNodes?.length || !layerId)
+            return false;
+        return this.dragNodes[0]?.layerId === layerId;
+    },
+
+    isLayerDropDenied(layerId) {
+        if (!this.designMode || !this.dragNodes?.length || !layerId)
+            return false;
+        return this.dragNodes[0]?.layerId !== layerId;
+    },
+
+    _isEmptyContainer(node) {
+        if (!node || !['group', 'tab', 'block'].includes(node.itemType))
+            return false;
+        const list = node.items || [];
+        return this.designMode ? list.length === 0 : !list.some(c => !c.hidden);
+    },
+
     hoverDragNode(targetNode, el, e) {
-        if (!this.canDropOn(targetNode))
+        if (!this.designMode || !targetNode || !this.dragNodes?.length)
             return;
-        e?.preventDefault?.();
         e?.stopPropagation?.();
-        const align = detectDropAlign(el, e);
+        if (!this.canDropOn(targetNode)) {
+            if (e?.dataTransfer)
+                e.dataTransfer.dropEffect = 'none';
+            if (this.dropInfo?.target || this.dropInfo?.align)
+                this.dropInfo = { target: null, align: '' };
+            return;
+        }
+        e?.preventDefault?.();
+        if (e?.dataTransfer)
+            e.dataTransfer.dropEffect = 'move';
+        const align = this._isEmptyContainer(targetNode) ? 'inside' : detectDropAlign(el, e);
         if (align && (this.dropInfo?.target !== targetNode || this.dropInfo?.align !== align))
             this.dropInfo = { target: targetNode, align };
+    },
+
+    hoverRootDrag(e) {
+        if (!this.designMode || !this.dragNodes?.length)
+            return;
+        if (this.dragNodes[0]?.layerId !== 'ROOT') {
+            if (e?.dataTransfer)
+                e.dataTransfer.dropEffect = 'none';
+            return;
+        }
+        e?.preventDefault?.();
+        if (e?.dataTransfer)
+            e.dataTransfer.dropEffect = 'move';
+        if (this.dropInfo?.target)
+            this.dropInfo = { target: null, align: '' };
+    },
+
+    dropOnRoot(e) {
+        if (!this.designMode || !this.dragNodes?.length)
+            return;
+        e?.preventDefault?.();
+        const dragged = [...(this.dragNodes || [])];
+        this.endDragNode();
+        if (!dragged.length || dragged[0]?.layerId !== 'ROOT')
+            return;
+        const last = (this.visibleRootNodes || []).at(-1);
+        if (last && !dragged.includes(last) && !dragged.some(s => s.isAncestorOf(last))) {
+            const created = this.treeModel.addBlock({ target: last, items: dragged, align: 'bottom', inside: false });
+            if (created)
+                this.selectedNodes = [created];
+        }
     },
 
     leaveDragNode(targetNode) {
@@ -480,22 +604,20 @@ ODA({
     },
 
     dropOnNode(targetNode, e) {
-        e?.preventDefault?.();
         e?.stopPropagation?.();
         const align = this.dropInfo?.target === targetNode ? this.dropInfo.align : detectDropAlign(e?.currentTarget, e);
         const dragged = [...(this.dragNodes || [])];
+        const can = this.canDropOn(targetNode);
         this.endDragNode();
-        if (!dragged.length || !targetNode)
+        if (!can || !dragged.length || !targetNode)
             return;
-        if (dragged.some(s => s === targetNode || s.isAncestorOf(targetNode)))
-            return;
-        if (dragged[0]?.layerId !== targetNode.layerId)
-            return;
+        e?.preventDefault?.();
+        const inside = align === 'inside' || targetNode.itemType === 'tab' || this._isEmptyContainer(targetNode);
         const created = this.treeModel.addBlock({
             target: targetNode,
             items: dragged,
-            align: align || 'left',
-            inside: targetNode.itemType === 'tab',
+            align: inside ? 'bottom' : (align || 'left'),
+            inside,
         });
         if (created)
             this.selectedNodes = [created];
@@ -531,6 +653,60 @@ ODA({
         this.openDesignMenu(this.rootNode, e);
     },
 
+    _calcMaxLabelWidth(node) {
+        let maxLen = 10;
+        const walk = (nodes) => {
+            for (const n of nodes || []) {
+                if (n.hidden)
+                    continue;
+                if (n.field && n.field.type !== 'Table' && n.field.type !== 'Struct') {
+                    const lbl = String(n.label || n.field.label || n.field.id || '').trim();
+                    const len = lbl.length + (n.field.required ? 3 : 1);
+                    if (len > maxLen)
+                        maxLen = len;
+                }
+                if (n.items?.length)
+                    walk(n.items);
+            }
+        };
+        walk(node?.items || (node ? [node] : []));
+        return Math.min(320, Math.max(100, Math.round(maxLen * 7.4 + 14)));
+    },
+
+    _nodeMenuTitle(target) {
+        if (!target || target.itemType === 'root')
+            return 'Раскладка формы';
+        switch (target.itemType) {
+            case 'block': {
+                const isVert = target.align === 'top' || target.align === 'bottom';
+                return `${isVert ? 'Колонка' : 'Строка'}: ${target.label}`;
+            }
+            case 'group': return `Группа: ${target.label}`;
+            case 'tabs': return 'Вкладки';
+            case 'tab': return `Вкладка: ${target.label}`;
+            case 'header': return `Заголовок: ${target.label}`;
+            case 'divider': return 'Разделитель';
+            case 'spacer': return 'Пустой отступ';
+            default: return `Поле: ${target.label}`;
+        }
+    },
+
+    _labelWidthHint(node) {
+        if (!node)
+            return '';
+        const own = node.ownLabelWidth;
+        const eff = node.effectiveLabelWidth;
+        if (own === 'auto')
+            return 'Авто (задано здесь)';
+        if (own)
+            return `${own} (задано здесь)`;
+        if (eff === 'auto')
+            return 'Авто (наследуется)';
+        if (eff)
+            return `${eff} (наследуется)`;
+        return node.itemType === 'root' ? `Авто (${this.autoLabelColumnWidth})` : 'Как у родителя';
+    },
+
     async openDesignMenu(node, e) {
         if (!this.designMode)
             return;
@@ -542,34 +718,43 @@ ODA({
 
         const items = [];
         const isRoot = !target || target.itemType === 'root';
+        const isContainer = isRoot || ['block', 'group', 'tabs', 'tab'].includes(target.itemType);
 
         if (!isRoot) {
             if (target.owner && target.owner.itemType !== 'root') {
                 items.push({
-                    group: 'Контейнер',
-                    label: `Настройки контейнера: ${target.owner.label}`,
+                    group: 'Навигация',
+                    label: `Контейнер: ${target.owner.label}`,
                     icon: target.owner.icon || 'icons:view-column',
                     execute: () => setTimeout(() => this.openDesignMenu(target.owner, anchor), 20),
                 });
             }
-
             items.push({
-                group: 'Элемент',
-                label: 'Переименовать…',
-                icon: 'editor:mode-edit',
-                execute: async () => {
-                    const next = await this._promptText('Название элемента', target.label || '');
-                    if (next !== null && String(next).trim()) {
-                        target.label = String(next).trim();
-                        this.layoutVersion++;
-                    }
-                },
+                group: 'Навигация',
+                label: 'Раскладка всей формы…',
+                icon: 'icons:dashboard',
+                execute: () => setTimeout(() => this.openDesignMenu(this.rootNode, anchor), 20),
             });
+
+            if (target.itemType !== 'divider' && target.itemType !== 'spacer') {
+                items.push({
+                    group: 'Элемент',
+                    label: 'Переименовать…',
+                    icon: 'editor:mode-edit',
+                    execute: async () => {
+                        const next = await this._promptText('Название элемента', target.label || '');
+                        if (next !== null && String(next).trim()) {
+                            target.label = String(next).trim();
+                            this.layoutVersion++;
+                        }
+                    },
+                });
+            }
 
             if (target.itemType !== 'header' && target.itemType !== 'divider') {
                 items.push({
                     group: 'Элемент',
-                    label: `Ширина (пропорция: ${target.span}/12)…`,
+                    label: `Ширина (${target.span}/12)…`,
                     icon: 'icons:aspect-ratio',
                     execute: () => setTimeout(() => this._openSpanMenu(target, anchor), 20),
                 });
@@ -578,16 +763,24 @@ ODA({
             if (target.itemType === 'block') {
                 const isVert = target.align === 'top' || target.align === 'bottom';
                 items.push({
-                    group: 'Блок',
-                    label: isVert ? 'Направление: Горизонтально (ряд)' : 'Направление: Вертикально (колонка)',
+                    group: 'Контейнер',
+                    label: isVert ? 'Направление: в строку (ряд)' : 'Направление: в колонку',
                     icon: isVert ? 'icons:view-column' : 'icons:view-agenda',
                     execute: () => {
                         target.align = isVert ? 'left' : 'top';
                         this.layoutVersion++;
                     },
                 });
+                if (target.items?.length) {
+                    items.push({
+                        group: 'Контейнер',
+                        label: 'Выровнять ширину детей…',
+                        icon: 'icons:view-module',
+                        execute: () => setTimeout(() => this._openColumnsMenu(target, anchor), 20),
+                    });
+                }
                 items.push({
-                    group: 'Блок',
+                    group: 'Контейнер',
                     label: 'Разгруппировать блок',
                     icon: 'fontawesome:s-object-ungroup',
                     execute: () => {
@@ -595,6 +788,17 @@ ODA({
                         this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
                     },
                 });
+                if (!target.items?.length) {
+                    items.push({
+                        group: 'Контейнер',
+                        label: 'Удалить пустой блок',
+                        icon: 'icons:delete',
+                        execute: () => {
+                            const next = this.treeModel.removeNode(target);
+                            this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
+                        },
+                    });
+                }
             }
 
             if (target.itemType === 'group') {
@@ -613,6 +817,14 @@ ODA({
                     icon: 'editor:format-color-fill',
                     execute: () => setTimeout(() => this._openColorMenu(target, anchor), 20),
                 });
+                if (target.items?.length) {
+                    items.push({
+                        group: 'Группа',
+                        label: 'Выровнять ширину детей…',
+                        icon: 'icons:view-module',
+                        execute: () => setTimeout(() => this._openColumnsMenu(target, anchor), 20),
+                    });
+                }
                 items.push({
                     group: 'Группа',
                     label: '+ Добавить вкладку…',
@@ -635,6 +847,17 @@ ODA({
                         this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
                     },
                 });
+                if (!target.items?.length) {
+                    items.push({
+                        group: 'Группа',
+                        label: 'Удалить пустую группу',
+                        icon: 'icons:delete',
+                        execute: () => {
+                            const next = this.treeModel.removeNode(target);
+                            this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
+                        },
+                    });
+                }
             }
 
             if (target.itemType === 'tabs' || target.itemType === 'tab') {
@@ -666,6 +889,14 @@ ODA({
                             this.selectedNodes = [tab];
                     },
                 });
+                if (tabTarget?.items?.length) {
+                    items.push({
+                        group: 'Вкладки',
+                        label: 'Выровнять ширину детей…',
+                        icon: 'icons:view-module',
+                        execute: () => setTimeout(() => this._openColumnsMenu(tabTarget, anchor), 20),
+                    });
+                }
                 if (tabTarget) {
                     items.push({
                         group: 'Вкладки',
@@ -676,6 +907,61 @@ ODA({
                         },
                     });
                 }
+            }
+        }
+
+        if (isContainer) {
+            items.push({
+                group: 'Оформление',
+                label: 'Ширина подписей (labelWidth)…',
+                hint: this._labelWidthHint(target),
+                icon: 'editor:format-indent-increase',
+                execute: () => setTimeout(() => this._openLabelWidthMenu(target, anchor), 20),
+            });
+            items.push({
+                group: 'Оформление',
+                label: 'Свойства оформления…',
+                hint: 'Положение и выравнивание подписей, плотность',
+                icon: 'icons:tune',
+                execute: () => setTimeout(() => this._openStyleMenu(target, anchor), 20),
+            });
+            if (isRoot && target?.items?.length) {
+                items.push({
+                    group: 'Оформление',
+                    label: 'Выровнять ширину верхних элементов…',
+                    icon: 'icons:view-module',
+                    execute: () => setTimeout(() => this._openColumnsMenu(target, anchor), 20),
+                });
+            }
+        }
+        else if (target.itemType !== 'header' && target.itemType !== 'divider' && target.itemType !== 'spacer') {
+            items.push({
+                group: 'Оформление',
+                label: 'Оформление подписи…',
+                hint: this._labelWidthHint(target),
+                icon: 'icons:tune',
+                execute: () => setTimeout(() => this._openStyleMenu(target, anchor), 20),
+            });
+        }
+
+        if (!isRoot) {
+            const siblings = target.owner?.items || [];
+            const idx = siblings.indexOf(target);
+            if (idx > 0) {
+                items.push({
+                    group: 'Действия',
+                    label: 'Переместить выше / левее',
+                    icon: 'icons:arrow-upward',
+                    execute: () => { this.treeModel.moveOrder(target, 'up'); },
+                });
+            }
+            if (idx >= 0 && idx < siblings.length - 1) {
+                items.push({
+                    group: 'Действия',
+                    label: 'Переместить ниже / правее',
+                    icon: 'icons:arrow-downward',
+                    execute: () => { this.treeModel.moveOrder(target, 'down'); },
+                });
             }
 
             const groupCandidates = (this.selectedNodes || []).filter(n => n && n.itemType !== 'root');
@@ -697,10 +983,10 @@ ODA({
             if (target.itemType !== 'group') {
                 items.push({
                     group: 'Действия',
-                    label: '+ Добавить вкладку…',
+                    label: '+ Обернуть во вкладки…',
                     icon: 'icons:tab',
                     execute: async () => {
-                        const lbl = await this._promptText('Название вкладки', '');
+                        const lbl = await this._promptText('Название новой вкладки', '');
                         if (lbl === null)
                             return;
                         const tab = this.treeModel.addTab(target, String(lbl).trim() || undefined);
@@ -710,7 +996,18 @@ ODA({
                 });
             }
 
-            if (!target.field?.required) {
+            if (['header', 'divider', 'spacer'].includes(target.itemType)) {
+                items.push({
+                    group: 'Действия',
+                    label: 'Удалить элемент',
+                    icon: 'icons:delete',
+                    execute: () => {
+                        const next = this.treeModel.removeNode(target);
+                        this.selectedNodes = next && next.itemType !== 'root' ? [next] : [];
+                    },
+                });
+            }
+            else if (!target.field?.required) {
                 items.push({
                     group: 'Действия',
                     label: target.hidden ? 'Показать элемент' : 'Скрыть элемент',
@@ -723,6 +1020,14 @@ ODA({
             }
         }
 
+        items.push({
+            group: 'Добавить',
+            label: '+ Добавить в раскладку…',
+            hint: 'Группа, колонка, строка, вкладки, заголовок, отступ',
+            icon: 'icons:add-box',
+            execute: () => setTimeout(() => this._openAddMenu(target, anchor), 20),
+        });
+
         const hiddenNodes = this.treeModel.getHiddenNodes();
         if (hiddenNodes.length) {
             items.push({
@@ -734,30 +1039,7 @@ ODA({
         }
         items.push({
             group: 'Форма',
-            label: '+ Добавить метку (заголовок)…',
-            icon: 'editor:title',
-            execute: async () => {
-                const lbl = await this._promptText('Текст заголовка / метки', 'Раздел');
-                if (lbl && String(lbl).trim()) {
-                    const n = this.treeModel.addHeader(target || this.rootNode, String(lbl).trim());
-                    if (n)
-                        this.selectedNodes = [n];
-                }
-            },
-        });
-        items.push({
-            group: 'Форма',
-            label: '+ Добавить разделитель',
-            icon: 'icons:remove',
-            execute: () => {
-                const n = this.treeModel.addDivider(target || this.rootNode);
-                if (n)
-                    this.selectedNodes = [n];
-            },
-        });
-        items.push({
-            group: 'Форма',
-            label: 'Сбросить раскладку (По умолчанию)',
+            label: 'Вернуть дизайн по умолчанию',
             icon: 'carbon:reset',
             execute: () => this.resetLayout(),
         });
@@ -770,10 +1052,366 @@ ODA({
 
         try {
             await ODA.showMenu({
-                TITLE: { label: isRoot ? 'Раскладка формы' : target.label },
+                TITLE: { label: this._nodeMenuTitle(target) },
                 iconSize: 18,
                 items,
             }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openStyleMenu(node, anchor) {
+        if (!node)
+            return;
+        const posLabels = { left: 'Слева', top: 'Сверху' };
+        const alignLabels = { left: 'По левому краю', right: 'По правому краю' };
+        const densityLabels = { compact: 'Компактная', normal: 'Обычная', spacious: 'Свободная' };
+        const isContainer = node.itemType === 'root' || ['block', 'group', 'tabs', 'tab'].includes(node.itemType);
+
+        const items = [
+            {
+                label: 'Ширина подписей (labelWidth)…',
+                hint: this._labelWidthHint(node),
+                icon: 'editor:format-indent-increase',
+                execute: () => setTimeout(() => this._openLabelWidthMenu(node, anchor), 20),
+            },
+            {
+                label: 'Расположение подписей…',
+                hint: node.ownLabelPosition
+                    ? `${posLabels[node.ownLabelPosition]} (задано здесь)`
+                    : `${posLabels[node.effectiveLabelPosition] || 'Слева'} (${node.itemType === 'root' ? 'по умолчанию' : 'наследуется'})`,
+                icon: 'icons:vertical-align-top',
+                execute: () => setTimeout(() => this._openLabelPosMenu(node, anchor), 20),
+            },
+            {
+                label: 'Выравнивание подписей…',
+                hint: node.ownLabelAlign
+                    ? `${alignLabels[node.ownLabelAlign]} (задано здесь)`
+                    : `${alignLabels[node.effectiveLabelAlign] || 'По левому краю'} (${node.itemType === 'root' ? 'по умолчанию' : 'наследуется'})`,
+                icon: 'editor:format-align-right',
+                execute: () => setTimeout(() => this._openLabelAlignMenu(node, anchor), 20),
+            },
+        ];
+        if (isContainer) {
+            items.push({
+                label: 'Плотность отступов…',
+                hint: node.ownDensity
+                    ? `${densityLabels[node.ownDensity]} (задано здесь)`
+                    : `${densityLabels[node.effectiveDensity] || 'Обычная'} (${node.itemType === 'root' ? 'по умолчанию' : 'наследуется'})`,
+                icon: 'icons:view-compact',
+                execute: () => setTimeout(() => this._openDensityMenu(node, anchor), 20),
+            });
+        }
+        items.push({
+            group: 'Назад',
+            label: '← К меню элемента',
+            icon: 'icons:arrow-back',
+            execute: () => setTimeout(() => this.openDesignMenu(node, anchor), 20),
+        });
+        try {
+            await ODA.showMenu({ TITLE: { label: `Оформление: ${node.label}` }, iconSize: 18, items }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openLabelWidthMenu(node, anchor) {
+        if (!node)
+            return;
+        const isRoot = node.itemType === 'root';
+        const autoFitPx = this._calcMaxLabelWidth(node);
+        const presets = [100, 120, 140, 160, 180, 210, 240];
+        const items = [];
+        if (!isRoot) {
+            items.push({
+                label: 'Как у родителя (сбросить)',
+                hint: 'Наследовать сверху',
+                value: '',
+                execute: () => { node.labelWidth = ''; this.layoutVersion++; },
+            });
+        }
+        items.push({
+            label: 'Авто (по строке)',
+            hint: 'Ширина по первому полю в строке',
+            value: 'auto',
+            execute: () => { node.labelWidth = 'auto'; this.layoutVersion++; },
+        });
+        items.push({
+            label: `Одинаковая по самому длинному (${autoFitPx} px)`,
+            hint: 'Зафиксировать для всех потомков',
+            icon: 'icons:straighten',
+            execute: () => { node.labelWidth = `${autoFitPx}px`; this.layoutVersion++; },
+        });
+        for (const px of presets) {
+            items.push({
+                group: 'Фиксированная ширина (наследуется)',
+                label: `${px} px`,
+                value: `${px}px`,
+                execute: () => { node.labelWidth = `${px}px`; this.layoutVersion++; },
+            });
+        }
+        items.push({
+            group: 'Другое',
+            label: 'Своё значение (px)…',
+            icon: 'editor:mode-edit',
+            execute: async () => {
+                const cur = parseInt(node.effectiveLabelWidth || this.autoLabelColumnWidth, 10) || 160;
+                const val = await this._promptText('Ширина подписей в px (40–480)', String(cur));
+                if (val !== null && String(val).trim()) {
+                    node.labelWidth = String(val).trim();
+                    this.layoutVersion++;
+                }
+            },
+        });
+        try {
+            await ODA.showMenu({
+                TITLE: { label: `Ширина подписей: ${node.label}` },
+                value: node.ownLabelWidth || '',
+                iconSize: 18,
+                items,
+            }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openLabelPosMenu(node, anchor) {
+        if (!node)
+            return;
+        const isRoot = node.itemType === 'root';
+        const items = [];
+        if (!isRoot) {
+            items.push({
+                label: 'Как у родителя (сбросить)',
+                value: '',
+                execute: () => { node.labelPosition = ''; this.layoutVersion++; },
+            });
+        }
+        items.push({
+            label: 'Слева от поля',
+            value: 'left',
+            execute: () => { node.labelPosition = 'left'; this.layoutVersion++; },
+        });
+        items.push({
+            label: 'Сверху над полем',
+            value: 'top',
+            execute: () => { node.labelPosition = 'top'; this.layoutVersion++; },
+        });
+        try {
+            await ODA.showMenu({
+                TITLE: { label: `Расположение подписей: ${node.label}` },
+                value: node.ownLabelPosition || (isRoot ? 'left' : ''),
+                iconSize: 18,
+                items,
+            }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openLabelAlignMenu(node, anchor) {
+        if (!node)
+            return;
+        const isRoot = node.itemType === 'root';
+        const items = [];
+        if (!isRoot) {
+            items.push({
+                label: 'Как у родителя (сбросить)',
+                value: '',
+                execute: () => { node.labelAlign = ''; this.layoutVersion++; },
+            });
+        }
+        items.push({
+            label: 'По левому краю',
+            value: 'left',
+            execute: () => { node.labelAlign = 'left'; this.layoutVersion++; },
+        });
+        items.push({
+            label: 'По правому краю',
+            value: 'right',
+            execute: () => { node.labelAlign = 'right'; this.layoutVersion++; },
+        });
+        try {
+            await ODA.showMenu({
+                TITLE: { label: `Выравнивание подписей: ${node.label}` },
+                value: node.ownLabelAlign || (isRoot ? 'left' : ''),
+                iconSize: 18,
+                items,
+            }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openDensityMenu(node, anchor) {
+        if (!node)
+            return;
+        const isRoot = node.itemType === 'root';
+        const items = [];
+        if (!isRoot) {
+            items.push({
+                label: 'Как у родителя (сбросить)',
+                value: '',
+                execute: () => { node.density = ''; this.layoutVersion++; },
+            });
+        }
+        items.push({
+            label: 'Компактная',
+            value: 'compact',
+            execute: () => { node.density = 'compact'; this.layoutVersion++; },
+        });
+        items.push({
+            label: 'Обычная',
+            value: 'normal',
+            execute: () => { node.density = 'normal'; this.layoutVersion++; },
+        });
+        items.push({
+            label: 'Свободная',
+            value: 'spacious',
+            execute: () => { node.density = 'spacious'; this.layoutVersion++; },
+        });
+        try {
+            await ODA.showMenu({
+                TITLE: { label: `Плотность: ${node.label}` },
+                value: node.ownDensity || (isRoot ? 'normal' : ''),
+                iconSize: 18,
+                items,
+            }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openAddMenu(target, anchor) {
+        const ref = target || this.rootNode;
+        const inside = ref === this.rootNode || ['group', 'tab', 'block'].includes(ref.itemType);
+        const items = [
+            {
+                group: 'Контейнеры',
+                label: '+ Группа…',
+                icon: 'icons:folder-open',
+                execute: async () => {
+                    const lbl = await this._promptText('Название группы', 'Группа');
+                    if (lbl === null)
+                        return;
+                    const n = this.treeModel.addContainer({ target: ref, kind: 'group', label: String(lbl).trim() || 'Группа', inside });
+                    if (n)
+                        this.selectedNodes = [n];
+                },
+            },
+            {
+                group: 'Контейнеры',
+                label: '+ Колонка (вертикальный блок)',
+                icon: 'icons:view-agenda',
+                execute: () => {
+                    const n = this.treeModel.addContainer({ target: ref, kind: 'block', align: 'top', label: 'Колонка', inside });
+                    if (n)
+                        this.selectedNodes = [n];
+                },
+            },
+            {
+                group: 'Контейнеры',
+                label: '+ Строка (горизонтальный блок)',
+                icon: 'icons:view-column',
+                execute: () => {
+                    const n = this.treeModel.addContainer({ target: ref, kind: 'block', align: 'left', label: 'Строка', inside });
+                    if (n)
+                        this.selectedNodes = [n];
+                },
+            },
+            {
+                group: 'Контейнеры',
+                label: '+ Вкладки',
+                icon: 'icons:tab',
+                execute: () => {
+                    const n = this.treeModel.addContainer({ target: ref, kind: 'tabs', label: 'Вкладки', inside });
+                    if (n)
+                        this.selectedNodes = [n];
+                },
+            },
+            {
+                group: 'Элементы',
+                label: '+ Заголовок (метка)…',
+                icon: 'editor:title',
+                execute: async () => {
+                    const lbl = await this._promptText('Текст заголовка / метки', 'Раздел');
+                    if (lbl && String(lbl).trim()) {
+                        const n = this.treeModel.addHeader(ref, String(lbl).trim());
+                        if (n)
+                            this.selectedNodes = [n];
+                    }
+                },
+            },
+            {
+                group: 'Элементы',
+                label: '+ Разделитель',
+                icon: 'icons:remove',
+                execute: () => {
+                    const n = this.treeModel.addDivider(ref);
+                    if (n)
+                        this.selectedNodes = [n];
+                },
+            },
+            {
+                group: 'Элементы',
+                label: '+ Пустой отступ',
+                icon: 'icons:space-bar',
+                execute: () => {
+                    const n = this.treeModel.addSpacer(ref, 4);
+                    if (n)
+                        this.selectedNodes = [n];
+                },
+            },
+        ];
+        try {
+            await ODA.showMenu({ TITLE: { label: 'Добавить в раскладку' }, iconSize: 18, items }, anchor);
+        } catch (err) {
+            if (!(ODA.CancelError && err instanceof ODA.CancelError))
+                console.warn(err);
+        }
+    },
+
+    async _openColumnsMenu(container, anchor) {
+        if (!container?.items?.length)
+            return;
+        const setCols = (cols) => {
+            if (container.itemType === 'block')
+                container.align = cols === 1 ? 'top' : 'left';
+            const span = Math.max(1, Math.round(12 / cols));
+            for (const c of container.items) {
+                if (c.itemType === 'header' || c.itemType === 'divider')
+                    continue;
+                c.span = span;
+            }
+            this.layoutVersion++;
+        };
+        const items = [
+            { label: '1 в ряд (на всю ширину)', icon: 'icons:view-agenda', execute: () => setCols(1) },
+            { label: '2 колонки (6/12)', icon: 'icons:view-column', execute: () => setCols(2) },
+            { label: '3 колонки (4/12)', icon: 'icons:view-column', execute: () => setCols(3) },
+            { label: '4 колонки (3/12)', icon: 'icons:view-module', execute: () => setCols(4) },
+            {
+                group: 'Сброс',
+                label: 'Автоширина по типу полей',
+                icon: 'carbon:reset',
+                execute: () => {
+                    for (const c of container.items) {
+                        if (c.field)
+                            c.span = inferFieldSpan(c.field);
+                    }
+                    this.layoutVersion++;
+                },
+            },
+        ];
+        try {
+            await ODA.showMenu({ TITLE: { label: `Колонки: ${container.label}` }, iconSize: 18, items }, anchor);
         } catch (err) {
             if (!(ODA.CancelError && err instanceof ODA.CancelError))
                 console.warn(err);
@@ -784,14 +1422,24 @@ ODA({
         const spans = [2, 3, 4, 5, 6, 8, 9, 12];
         const items = [
             {
-                label: 'Увеличить (+2)',
+                label: 'Шире (+2)',
                 icon: 'icons:add',
                 execute: () => { node.span = Math.min(12, node.span + 2); this.layoutVersion++; },
             },
             {
-                label: 'Уменьшить (−2)',
+                label: 'Узже (−2)',
                 icon: 'icons:remove',
                 execute: () => { node.span = Math.max(1, node.span - 2); this.layoutVersion++; },
+            },
+            {
+                label: 'Чуть шире (+1)',
+                icon: 'icons:add',
+                execute: () => { node.span = Math.min(12, node.span + 1); this.layoutVersion++; },
+            },
+            {
+                label: 'Чуть уже (−1)',
+                icon: 'icons:remove',
+                execute: () => { node.span = Math.max(1, node.span - 1); this.layoutVersion++; },
             },
             ...spans.map(s => ({
                 group: 'Точная ширина',
@@ -971,18 +1619,35 @@ ODA({
         :host([drop-to="bottom"])::after {
             content: ""; position: absolute; bottom: 0; left: 0; right: 0; height: 3px; z-index: 5; background: var(--success-color, #16a34a);
         }
+        :host([drop-to="inside"]) {
+            outline: 2px solid var(--success-color, #16a34a) !important;
+            background: color-mix(in oklch, var(--success-color, #16a34a) 18%, transparent) !important;
+        }
+        :host([allow]) {
+            background: color-mix(in oklch, var(--success-color, #16a34a) 11%, transparent);
+            border-radius: 4px;
+        }
+        :host([allow][drag-over]) {
+            background: color-mix(in oklch, var(--success-color, #16a34a) 17%, transparent);
+        }
+        :host([denied]) {
+            background: color-mix(in oklch, var(--error-color, #dc2626) 13%, transparent);
+            outline-color: color-mix(in oklch, var(--error-color, #dc2626) 55%, transparent);
+            cursor: not-allowed !important;
+            border-radius: 4px;
+        }
         .block-row {
             @apply --horizontal;
             flex-wrap: wrap;
             align-items: stretch;
-            gap: 8px 14px;
+            gap: var(--form-gap-row, 8px) var(--form-gap-col, 14px);
             width: 100%;
             min-width: 0;
             box-sizing: border-box;
         }
         .block-col {
             @apply --vertical;
-            gap: 8px;
+            gap: var(--form-gap-row, 8px);
             width: 100%;
             min-width: 0;
             box-sizing: border-box;
@@ -1014,7 +1679,7 @@ ODA({
         .group-body {
             @apply --vertical;
             padding: 10px;
-            gap: 8px;
+            gap: var(--form-gap-row, 8px);
             min-width: 0;
         }
         .tabs-strip {
@@ -1048,6 +1713,14 @@ ODA({
             margin-bottom: -1px;
             padding-bottom: 7px;
         }
+        .tab-btn[allow] {
+            background: color-mix(in oklch, var(--success-color, #16a34a) 13%, transparent);
+            border-color: var(--success-color, #16a34a);
+        }
+        .tab-btn[denied] {
+            background: color-mix(in oklch, var(--error-color, #dc2626) 13%, transparent);
+            cursor: not-allowed;
+        }
         .tab-close {
             font-size: 11px;
             opacity: 0.6;
@@ -1059,7 +1732,7 @@ ODA({
         .tab-content {
             @apply --vertical;
             padding: 10px 4px 4px;
-            gap: 8px;
+            gap: var(--form-gap-row, 8px);
             min-width: 0;
         }
         .header-box {
@@ -1073,6 +1746,29 @@ ODA({
             height: 1px;
             margin: 6px 0;
             background: var(--border-color);
+        }
+        .spacer-box {
+            min-height: 28px;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .spacer-box.designing {
+            border: 1px dashed var(--subtle-border, var(--border-color));
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11px;
+            color: var(--muted-color);
+        }
+        .empty-drop-zone {
+            border: 1px dashed var(--subtle-border, var(--border-color));
+            border-radius: 4px;
+            padding: 10px 12px;
+            font-size: 12px;
+            color: var(--muted-color);
+            text-align: center;
+            user-select: none;
         }
         .design-tag {
             @apply --horizontal;
@@ -1104,6 +1800,7 @@ ODA({
             :is-row-start="isVerticalBlock || $for.index === 0"
             ~style="childFlexStyle($for.item, isVerticalBlock || $for.index === 0)"
             ~class="{ flex: isChildStretch($for.item) }"></oda-editor-form-node>
+        <div class="empty-drop-zone flex" ~if="designMode && !visibleChildren.length" @contextmenu.prevent.stop="openSelfMenu($event)">Пустой блок — перетащите элемент или откройте меню ПКМ</div>
     </div>
 
     <!-- Режим группы / подгруппы -->
@@ -1123,6 +1820,7 @@ ODA({
                 :layout-version="layoutVersion"
                 :is-row-start="true"
                 ~class="{ flex: isChildStretch($for.item) }"></oda-editor-form-node>
+            <div class="empty-drop-zone" ~if="designMode && !visibleChildren.length" @contextmenu.prevent.stop="openSelfMenu($event)">Пустая группа — перетащите элемент или откройте меню ПКМ</div>
         </div>
     </div>
 
@@ -1130,14 +1828,21 @@ ODA({
     <div ~if="node?.itemType === 'tabs'" class="vertical flex" style="min-width: 0;">
         <div class="tabs-strip" @contextmenu.prevent.stop="openSelfMenu($event)">
             <div class="tab-btn" ~for="visibleChildren" ~class="{ active: activeTab === $for.item }"
+                :allow="designer?.isNodeDropAllowed?.($for.item)"
+                :denied="designer?.isNodeDropDenied?.($for.item)"
                 @tap.stop="selectTab($for.item)"
-                @contextmenu.prevent.stop="openTabMenu($for.item, $event)">
+                @contextmenu.prevent.stop="openTabMenu($for.item, $event)"
+                @dragover="hoverTabDrag($for.item, $event)"
+                @dragleave="leaveTabDrag($for.item)"
+                @drop="dropOnTab($for.item, $event)">
                 <span>{{$for.item.label}}</span>
                 <span ~if="designMode" class="tab-close" title="Удалить вкладку" @tap.stop="removeTab($for.item)">✕</span>
             </div>
             <button ~if="designMode" type="button" class="tab-btn" title="Добавить вкладку" @tap.stop="addTab()">+</button>
         </div>
-        <div class="tab-content flex" ~if="activeTab">
+        <div class="tab-content flex" ~if="activeTab"
+            @dragover="hoverTabDrag(activeTab, $event)"
+            @drop="dropOnTab(activeTab, $event)">
             <oda-editor-form-node ~for="activeTabChildren"
                 :node="$for.item"
                 :data="data"
@@ -1148,12 +1853,14 @@ ODA({
                 :layout-version="layoutVersion"
                 :is-row-start="true"
                 ~class="{ flex: isChildStretch($for.item) }"></oda-editor-form-node>
+            <div class="empty-drop-zone" ~if="designMode && !activeTabChildren.length" @contextmenu.prevent.stop="openTabMenu(activeTab, $event)">Пустая вкладка — перетащите элемент или откройте меню ПКМ</div>
         </div>
     </div>
 
-    <!-- Заголовок / разделитель -->
+    <!-- Заголовок / разделитель / отступ -->
     <div ~if="node?.itemType === 'header'" class="header-box">{{node?.label}}</div>
     <div ~if="node?.itemType === 'divider'" class="divider-box"></div>
+    <div ~if="node?.itemType === 'spacer'" class="spacer-box" ~class="{ designing: designMode }">{{designMode ? 'Пустой отступ' : ''}}</div>
 
     <!-- Обычное поле или Struct -->
     <oda-editor-form-field ~if="isFieldNode"
@@ -1163,6 +1870,7 @@ ODA({
         :field-errors="fieldErrors"
         :readonly="readonly"
         :node="node"
+        :label-pos="effectiveLabelPos"
         :design-mode="designMode"
         :designer="designer"
         :layout-version="layoutVersion"></oda-editor-form-field>
@@ -1209,6 +1917,10 @@ ODA({
         const list = this.activeTab?.items || [];
         return this.designMode ? list : list.filter(c => !c.hidden);
     },
+    get effectiveLabelPos() {
+        void this.layoutVersion;
+        return this.node?.effectiveLabelPosition || 'left';
+    },
     dropTo: {
         $attr: true,
         get() {
@@ -1216,6 +1928,25 @@ ODA({
             if (!this.designMode || !d || d.target !== this.node)
                 return '';
             return d.align || '';
+        },
+    },
+    allow: {
+        $attr: true,
+        get() {
+            return Boolean(this.designer?.isNodeDropAllowed?.(this.node));
+        },
+    },
+    denied: {
+        $attr: true,
+        get() {
+            return Boolean(this.designer?.isNodeDropDenied?.(this.node));
+        },
+    },
+    dragOver: {
+        $attr: true,
+        get() {
+            const d = this.designer?.dropInfo;
+            return Boolean(this.designMode && d && d.target === this.node && d.align);
         },
     },
     hiddenNode: {
@@ -1234,6 +1965,47 @@ ODA({
     onRender() {
         this.classList.toggle('designing', Boolean(this.designMode));
         this.classList.toggle('node-selected', Boolean(this.designMode && this.designer?.selectedNodes?.includes(this.node)));
+        this._syncCascadeCss();
+    },
+    _syncCascadeCss() {
+        const n = this.node;
+        const ownLw = n?.ownLabelWidth || '';
+        const ownAlign = n?.ownLabelAlign || '';
+        const ownDensity = n?.ownDensity || '';
+        if (ownLw && ownLw !== 'auto') {
+            this.style.setProperty('--form-label-width', ownLw);
+            this.style.setProperty('--item-label-width', ownLw);
+            this.style.setProperty('--item-label-max-width', ownLw);
+        }
+        else if (ownLw === 'auto') {
+            this.style.setProperty('--form-label-width', 'auto');
+            this.style.setProperty('--item-label-width', 'auto');
+            this.style.setProperty('--item-label-max-width', 'none');
+        }
+        else {
+            this.style.removeProperty('--form-label-width');
+            this.style.removeProperty('--item-label-width');
+            this.style.removeProperty('--item-label-max-width');
+        }
+        if (ownAlign)
+            this.style.setProperty('--item-label-align', ownAlign);
+        else
+            this.style.removeProperty('--item-label-align');
+        if (ownDensity) {
+            const map = {
+                compact: { row: '4px', col: '10px' },
+                normal: { row: '8px', col: '14px' },
+                spacious: { row: '14px', col: '20px' },
+            }[ownDensity];
+            if (map) {
+                this.style.setProperty('--form-gap-row', map.row);
+                this.style.setProperty('--form-gap-col', map.col);
+            }
+        }
+        else {
+            this.style.removeProperty('--form-gap-row');
+            this.style.removeProperty('--form-gap-col');
+        }
     },
 
     childFlexStyle(child, isStart) {
@@ -1281,6 +2053,19 @@ ODA({
     openTabMenu(tab, e) {
         if (this.designMode && tab)
             this.designer?.openDesignMenu?.(tab, e);
+    },
+    hoverTabDrag(tab, e) {
+        if (!this.designMode || !tab)
+            return;
+        this.designer?.hoverDragNode?.(tab, e?.currentTarget || this, e);
+    },
+    leaveTabDrag(tab) {
+        if (this.designMode && tab)
+            this.designer?.leaveDragNode?.(tab);
+    },
+    dropOnTab(tab, e) {
+        if (this.designMode && tab)
+            this.designer?.dropOnNode?.(tab, e);
     },
 
     $listeners: {
@@ -1345,17 +2130,36 @@ ODA({
             font-size: 13px;
             box-sizing: border-box;
         }
+        .field-row.label-top {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 3px;
+        }
+        .field-row.label-top .field-label {
+            width: 100%;
+            min-width: 0;
+            max-width: 100%;
+            text-align: left;
+        }
+        .field-row.label-top .editor-box {
+            flex: 0 0 auto;
+            width: 100%;
+        }
         .field-row.multiline {
             align-items: flex-start;
         }
         .field-row.multiline .field-label {
             padding-top: 5px;
         }
+        .field-row.label-top.multiline .field-label {
+            padding-top: 0;
+        }
         .field-label {
             flex: 0 0 auto;
             width: var(--item-label-width, auto);
             min-width: var(--item-label-width, auto);
-            max-width: var(--item-label-width, 185px);
+            max-width: var(--item-label-max-width, var(--item-label-width, 185px));
+            text-align: var(--item-label-align, left);
             font-size: 13px;
             font-weight: 500;
             color: color-mix(in oklch, var(--content-color) 82%, transparent);
@@ -1412,9 +2216,18 @@ ODA({
             padding: 8px 10px;
             border: 1px solid var(--border-color);
             border-radius: 4px;
-            gap: 8px;
+            gap: var(--form-gap-row, 8px);
             width: 100%;
             box-sizing: border-box;
+        }
+        .children-box[allow] {
+            background: color-mix(in oklch, var(--success-color, #16a34a) 9%, transparent);
+            border-color: var(--success-color, #16a34a);
+        }
+        .children-box[denied] {
+            background: color-mix(in oklch, var(--error-color, #dc2626) 11%, transparent);
+            border-color: var(--error-color, #dc2626);
+            cursor: not-allowed;
         }
         .req {
             color: var(--error-color, #dc2626);
@@ -1431,7 +2244,7 @@ ODA({
             padding: 2px 4px 0;
         }
     </style>
-    <div class="field-row" ~if="!isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text' }">
+    <div class="field-row" ~if="!isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text', 'label-top': labelPos === 'top' }">
         <label class="field-label" :title="label">{{label}}<span class="req" ~if="required"> *</span>:</label>
         <div class="editor-box">
             <div class="field-control" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
@@ -1446,7 +2259,7 @@ ODA({
         </div>
         <div class="editor-box">
             <div ~if="field?.type !== 'Struct'" class="flex" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
-            <div ~if="children?.length && expanded" class="children-box">
+            <div ~if="children?.length && expanded" class="children-box" :allow="isStructAllow" :denied="isStructDenied">
                 <oda-editor-form-node ~for="visibleSubNodes"
                     :node="$for.item"
                     :data="subData"
@@ -1473,8 +2286,19 @@ ODA({
     designMode: false,
     designer: null,
     layoutVersion: 0,
+    labelPos: 'left',
     pathPrefix: '',
     expanded: true,
+
+    get structLayerId() {
+        return this.node?.name || this.fullPath || this.field?.id || '';
+    },
+    get isStructAllow() {
+        return Boolean(this.field?.type === 'Struct' && this.designer?.isLayerDropAllowed?.(this.structLayerId));
+    },
+    get isStructDenied() {
+        return Boolean(this.field?.type === 'Struct' && this.designer?.isLayerDropDenied?.(this.structLayerId));
+    },
 
     get isBlockField() {
         const t = this.field?.type;

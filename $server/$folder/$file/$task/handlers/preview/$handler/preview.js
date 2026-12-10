@@ -1,4 +1,4 @@
-import { linkifyWork, pathOfWorkHref, toolMeta, toolTarget, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { linkifyWork, parseWorkHref, toolMeta, toolTarget, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
 import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
@@ -173,11 +173,17 @@ export default {
         if (s === 'running')
             return [{ id: 'stop', label: 'Остановить', title: 'Остановить работу агента' }];
         if (s === 'waiting') {
-            const options = t?.name === 'ask_user' && Array.isArray(t.args?.options) && !t.args?.fields?.length
+            const isMulti = Boolean(t?.name === 'ask_user' && t.args?.multiple);
+            const options = t?.name === 'ask_user' && !isMulti && Array.isArray(t.args?.options) && !t.args?.fields?.length
                 ? t.args.options.map(String).slice(0, 4) : [];
             return [
                 ...options.map(o => ({ id: 'answer', label: o, call: t.id, title: 'Ответить: ' + o })),
-                { id: 'open', label: options.length ? 'Другой ответ…' : (t?.name === 'ask_user' ? 'Ответить' : 'Решить'), main: !options.length, title: 'Открыть задачу' },
+                {
+                    id: 'open',
+                    label: isMulti ? 'Выбрать варианты…' : (options.length ? 'Другой ответ…' : (t?.name === 'ask_user' ? 'Ответить' : 'Решить')),
+                    main: !options.length,
+                    title: 'Открыть задачу',
+                },
             ];
         }
         if (['stopped', 'interrupted', 'error', 'limit'].includes(s) && this.items.length)
@@ -186,9 +192,10 @@ export default {
     },
     async _onMdLink(e) {
         const { href, ctrl } = e?.detail || {};
-        const path = !ctrl && pathOfWorkHref(href);
-        if (!path)
+        const target = !ctrl && parseWorkHref(href);
+        if (!target)
             return;
+        const { path, nav } = target;
         e.preventDefault();
         let item = await WORK.get_item(path).catch(() => null);
         if (Array.isArray(item))
@@ -196,12 +203,12 @@ export default {
         if (!item)
             return;
         if (isWorkFileItem(item)) {
-            await openModalForm(item);
+            await openModalForm(item, nav ? { view: nav.view || '' } : undefined);
             return;
         }
         const exec = window.top?.execute || window.execute;
         if (typeof exec === 'function')
-            await exec(item);
+            await exec(item, nav || undefined);
     },
     async act(a) {
         const n = this.$item;

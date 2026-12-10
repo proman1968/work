@@ -94,7 +94,7 @@ export const createClass = {
                 type: { type: 'string', description: 'Типизатор ($structure, $project, $catalog, $operation, $account, $struct, $virtual, $handler…)' },
                 label: { type: 'string', description: 'Название по-русски' },
                 icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
-                class_js: { type: 'string', description: 'Содержимое class.js' },
+                class_js: { type: 'string', description: 'Содержимое class.js (для METADATA.FIELDS / METADATA.STATIC указывай точные типы: Password для паролей/токенов/secret-полей, Url, Text, Number, Boolean, Date)' },
             },
             required: ['parent', 'id'],
         },

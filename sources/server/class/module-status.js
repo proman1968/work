@@ -286,9 +286,35 @@ function hasSecretFileSync(item, filename, rootDir) {
     return false;
 }
 
+const META_UI_FIELDS = new Set(['label', 'color', 'description', 'icon', 'enabled', 'disabled']);
+
+function normalizeStaticSecretSpec(secret, fieldId) {
+    if (!secret)
+        return '';
+    if (typeof secret === 'string') {
+        const clean = secret.trim().replace(/^secret\??:/i, '').trim();
+        if (!clean)
+            return '';
+        return clean.includes('#') ? clean : `${clean}#${fieldId}`;
+    }
+    return '';
+}
+
+function isStaticFieldFilledSync(item, field, rootDir) {
+    if (!field?.id)
+        return true;
+    if (field.secret) {
+        const spec = normalizeStaticSecretSpec(field.secret, field.id);
+        if (spec)
+            return hasSecretFileSync(item, spec, rootDir);
+    }
+    const v = item?.DATA?.[field.id];
+    return v != null && String(v).trim() !== '';
+}
+
 /**
  * Вычислить 4-цветный статус модуля ($module | $provider | $mcp | $ai):
- *   'gray'   — не настроен;
+ *   'gray'   — не настроен (или не проверен при наличии подключения/настроек);
  *   'yellow' — настроен, но выключен чекбоксом (enabled: false или системная блокировка);
  *   'green'  — настроен, включён и работает;
  *   'red'    — настроен, включён, но последний коннект / вызов завершился ошибкой.
@@ -342,18 +368,19 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
     if (type === '$module' || type === '$mcp') {
         const reqSecrets = detectRequiredSecretsSync(item, rootDir);
         const missing = reqSecrets.filter(f => !hasSecretFileSync(item, f, rootDir));
-        // Также проверяем обязательные поля METADATA.STATIC (если заданы)
         const statics = Array.isArray(item.DATA?.METADATA?.STATIC) ? item.DATA.METADATA.STATIC : [];
         const missingFields = [];
+        const emptyConfigFields = [];
         for (const f of statics) {
-            if (!f?.required || !f.id)
+            if (!f?.id)
                 continue;
-            const v = item.DATA?.[f.id];
-            if (v == null || String(v).trim() === '')
+            const filled = isStaticFieldFilledSync(item, f, rootDir);
+            if (f.required && !filled)
                 missingFields.push(f.label || f.id);
+            if (!META_UI_FIELDS.has(f.id) && !filled)
+                emptyConfigFields.push(f.label || f.id);
         }
-        const configured = missing.length === 0 && missingFields.length === 0;
-        if (!configured) {
+        if (missing.length > 0 || missingFields.length > 0) {
             const parts = [];
             if (missing.length)
                 parts.push('секреты: ' + missing.join(', '));
@@ -366,20 +393,52 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
                 enabled,
             };
         }
+        if (conn && conn.ok === false) {
+            if (!enabled) {
+                return {
+                    status: 'yellow',
+                    reason: systemBlocked ? 'Отключён на уровне системы WORK' : 'Отключён вручную',
+                    configured: true,
+                    enabled: false,
+                };
+            }
+            return {
+                status: 'red',
+                reason: 'Нет связи: ' + conn.error,
+                configured: true,
+                enabled: true,
+            };
+        }
+        const hasTestConn = Boolean(
+            typeof item.test_connection === 'function'
+            || typeof item.DATA?.test_connection === 'function'
+            || item.DATA?.SCHEMA?.test_connection
+            || item.DATA?.SCHEMA?.self_test
+        );
+        if (!conn || conn.ok !== true) {
+            if (emptyConfigFields.length > 0) {
+                return {
+                    status: 'gray',
+                    reason: 'Требуется настройка (' + emptyConfigFields.join(', ') + ')',
+                    configured: false,
+                    enabled,
+                };
+            }
+            if (hasTestConn) {
+                return {
+                    status: 'gray',
+                    reason: 'Требуется проверка подключения',
+                    configured: false,
+                    enabled,
+                };
+            }
+        }
         if (!enabled) {
             return {
                 status: 'yellow',
                 reason: systemBlocked ? 'Отключён на уровне системы WORK' : 'Отключён вручную',
                 configured: true,
                 enabled: false,
-            };
-        }
-        if (conn && conn.ok === false) {
-            return {
-                status: 'red',
-                reason: 'Нет связи: ' + conn.error,
-                configured: true,
-                enabled: true,
             };
         }
         return {

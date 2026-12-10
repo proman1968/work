@@ -380,24 +380,45 @@ export function isWorkPath(s, plain = false) {
     return !plain && LOWER_ROOTS.includes(first);
 }
 
-/** WORK-ссылка на форму элемента (rules.md 1.1.1): /путь/~/handlers/pages/form/ */
-export function workHref(path) {
-    const p = String(path || '').trim().replace(/\/+$/, '');
-    return encodeURI(p + '/~/handlers/pages/form/');
+function splitPathAndView(raw) {
+    const s = String(raw || '').trim();
+    const qIdx = s.indexOf('?');
+    if (qIdx < 0)
+        return { path: s.replace(/\/+$/, ''), view: '' };
+    const pathPart = s.slice(0, qIdx).replace(/\/+$/, '');
+    const qs = new URLSearchParams(s.slice(qIdx + 1));
+    return { path: pathPart, view: String(qs.get('view') || '').trim().replace(/^\/+|\/+$/g, '') };
 }
 
-/** Путь из WORK-ссылки формы (или null). */
-export function pathOfWorkHref(href) {
+/** WORK-ссылка на форму элемента (rules.md 1.1.1): /путь/~/handlers/pages/form/[?view=...] */
+export function workHref(path, view = '') {
+    const parsed = splitPathAndView(path);
+    const v = String(view || parsed.view || '').trim().replace(/^\/+|\/+$/g, '');
+    const base = encodeURI((parsed.path || '') + '/~/handlers/pages/form/');
+    return v ? `${base}?view=${encodeURIComponent(v)}` : base;
+}
+
+/** Разбор WORK-ссылки формы: { path, view, nav } (или null). */
+export function parseWorkHref(href) {
     try {
-        const u = new URL(href, location.origin);
-        if (u.origin !== location.origin)
+        const base = typeof location !== 'undefined' ? location.origin : 'http://localhost';
+        const u = new URL(href, base);
+        if (u.origin !== base)
             return null;
         const m = decodeURI(u.pathname).match(/^(.*?)\/~\/handlers\/(?:pages\/)?form\/?$/);
-        return m ? m[1] : null;
+        if (!m)
+            return null;
+        const view = String(u.searchParams.get('view') || '').trim().replace(/^\/+|\/+$/g, '');
+        return { path: m[1], view, nav: view ? { view } : null };
     }
     catch {
         return null;
     }
+}
+
+/** Путь из WORK-ссылки формы (или null). */
+export function pathOfWorkHref(href) {
+    return parseWorkHref(href)?.path ?? null;
 }
 
 const TRAIL = /[.,;:!?)»"'…]+$/;
@@ -482,7 +503,8 @@ export function linkifyWork(md, artifacts = new Map()) {
 function linkifySegment(text, artifacts) {
     const keep = [];
     const hold = s => '\u0000' + (keep.push(s) - 1) + '\u0000';
-    const formatWorkLink = (path, customLabel = '', codeWrap = false) => {
+    const formatWorkLink = (rawPath, customLabel = '', codeWrap = false) => {
+        const { path, view } = splitPathAndView(rawPath);
         const real = cleanWorkFilePath(path);
         const isFile = Boolean(extOf(real));
         const target = isFile ? real : path;
@@ -496,7 +518,7 @@ function linkifySegment(text, artifacts) {
             label = path;
         }
         const disp = codeWrap ? '`' + label + '`' : label;
-        return '[' + disp + '](' + workHref(target) + ')';
+        return '[' + disp + '](' + workHref(target, view) + ')';
     };
     const artifact = (path, customLabel = '') => {
         if (!artifacts.has(path))
@@ -507,15 +529,23 @@ function linkifySegment(text, artifacts) {
     text = text.replace(/\[([^\]\n]*)\]\(([^)\s]+)\)/g, (m, label, href) => {
         let h = href;
         try { h = decodeURI(href); } catch { /* как есть */ }
-        const cleanH = h.replace(/\/~\/handlers\/(?:pages\/)?form\/?$/, '');
-        return hold(artifact(cleanH, label) ?? (isWorkPath(cleanH) ? formatWorkLink(cleanH, label) : m));
+        const parsedHref = parseWorkHref(h);
+        if (parsedHref) {
+            const rawWithView = parsedHref.view ? `${parsedHref.path}?view=${parsedHref.view}` : parsedHref.path;
+            return hold(artifact(parsedHref.path, label) ?? formatWorkLink(rawWithView, label));
+        }
+        const cleanSplit = splitPathAndView(h.replace(/\/~\/handlers\/(?:pages\/)?form\/?$/, ''));
+        const cleanH = cleanSplit.path;
+        const rawWithView = cleanSplit.view ? `${cleanH}?view=${cleanSplit.view}` : cleanH;
+        return hold(artifact(cleanH, label) ?? (isWorkPath(cleanH) ? formatWorkLink(rawWithView, label) : m));
     });
     text = text.replace(/https?:\/\/[^\s)\]]+/g, m => hold(m));
     text = text.replace(/<[^>\n]+>/g, m => hold(m));
     // `путь` в бэктиках
     text = text.replace(/`([^`\n]+)`/g, (m, code) => {
         const c = code.trim();
-        return hold(artifact(c) ?? (isWorkPath(c) ? formatWorkLink(c, '', !extOf(cleanWorkFilePath(c))) : m));
+        const cs = splitPathAndView(c);
+        return hold(artifact(cs.path) ?? (isWorkPath(cs.path) ? formatWorkLink(c, '', !extOf(cleanWorkFilePath(cs.path))) : m));
     });
     // голые пути из известных артефактов задачи (могут содержать пробелы в имени файла)
     if (artifacts?.size) {
@@ -529,9 +559,10 @@ function linkifySegment(text, artifacts) {
     text = text.replace(/(^|[\s(«"'])(\/[^\s`'"«»()\[\]<>]+)/g, (m, pre, raw) => {
         const tail = (raw.match(TRAIL) || [''])[0];
         const path = tail ? raw.slice(0, -tail.length) : raw;
-        if (!isWorkPath(path, true))
+        const ps = splitPathAndView(path);
+        if (!isWorkPath(ps.path, true))
             return m;
-        return pre + hold(artifact(path) ?? formatWorkLink(path)) + tail;
+        return pre + hold(artifact(ps.path) ?? formatWorkLink(path)) + tail;
     });
     return text.replace(/\u0000(\d+)\u0000/g, (_, n) => keep[+n]);
 }

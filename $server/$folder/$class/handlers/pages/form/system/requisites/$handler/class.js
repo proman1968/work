@@ -240,6 +240,9 @@ export default {
       }
       finally {
         this.testing = false;
+        this.$item?.reset?.();
+        await this.$item?.info?.({ deep: 0, reset: true }).catch(() => null);
+        this.$item?.fire?.('changed');
         this._notifyForm();
       }
     },

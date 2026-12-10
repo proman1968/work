@@ -368,7 +368,13 @@ ODA({ is: 'microchat-tool',
             .explain-err { color: var(--error-color); font-size: 12px; }
             .ghost { border: 1px solid var(--subtle-border); background: var(--content-background); }
             .danger { color: var(--error-color); fill: var(--error-color); }
-            .opt[selected] { outline: 2px solid var(--accent-color); }
+            .btns oda-button[disabled] { opacity: .42; filter: grayscale(.35); cursor: default; pointer-events: none; }
+            .ask-hint { @apply --horizontal; @apply --muted; align-items: center; gap: 8px; font-size: x-small; flex-wrap: wrap; }
+            .select-all-btn { padding: 2px 8px; font-size: x-small; }
+            .opt { cursor: pointer; transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease; }
+            .opt:hover { background: var(--accent-soft); border-color: var(--accent-color); }
+            .opt[selected] { background: var(--accent-soft); border-color: var(--accent-color); outline: 1.5px solid var(--accent-color); color: var(--accent-color); font-weight: 500; }
+            .opt[selected]:hover { background: color-mix(in oklch, var(--accent-color) 16%, var(--content-background)); }
             .field { @apply --vertical; gap: 6px; }
             .frame { @apply --vertical; gap: 6px; }
             .frame iframe { width: 100%; height: 60vh; min-height: 360px; border: 1px solid var(--subtle-border); border-radius: var(--radius-s); background: var(--content-background); }
@@ -484,13 +490,17 @@ ODA({ is: 'microchat-tool',
 
         <div class="ask" ~if="isQuestion">
             <div class="q">{{data?.args?.question}}</div>
+            <div class="ask-hint" ~if="multiple && options.length">
+                <span>Можно выбрать несколько вариантов</span>
+                <oda-button class="ghost select-all-btn" :icon="allPicked ? 'carbon:checkbox-checked-filled' : 'carbon:checkbox'" :icon-size="14" :label="allPicked ? 'Снять все' : 'Выбрать все'" @tap="toggleAll()"></oda-button>
+            </div>
             <div class="btns" ~if="options.length">
-                <oda-button hide-icon class="opt ghost" ~for="options" :label="$for.item" :selected="isPicked($for.item)" @tap="pick($for.item)"></oda-button>
+                <oda-button class="opt ghost" ~for="options" :icon="multiple ? (isPicked($for.item) ? 'carbon:checkbox-checked-filled' : 'carbon:checkbox') : ''" :hide-icon="!multiple" :icon-size="16" :label="$for.item" :selected="isPicked($for.item)" @tap="pick($for.item)"></oda-button>
             </div>
             <microchat-field ~for="fields" :field="$for.item" :value="values[$for.item.id]" @value="setValue($event.detail.value.id, $event.detail.value.value)"></microchat-field>
             <textarea ~if="!fields.length" :placeholder="options.length ? 'Или свой ответ…' : 'Ваш ответ…'" ::value="comment" @keydown="onKey"></textarea>
             <div class="btns">
-                <oda-button hide-icon accent-invert label="Ответить" :disabled="!canAnswer" @tap="answer()"></oda-button>
+                <oda-button hide-icon accent-invert :label="answerBtnLabel" :disabled="!canAnswer" @tap="answer()"></oda-button>
             </div>
         </div>
 
@@ -609,6 +619,8 @@ ODA({ is: 'microchat-tool',
     get attention() { return this.isApproval || this.isQuestion || this.isHandoff; },
     get options() { return Array.isArray(this.data?.args?.options) ? this.data.args.options.map(String) : []; },
     get multiple() { return !!this.data?.args?.multiple; },
+    get allPicked() { return this.options.length > 0 && this.options.every(o => this.picked.includes(o)); },
+    get answerBtnLabel() { return (this.multiple && this.picked.length) ? 'Ответить (' + this.picked.length + ')' : 'Ответить'; },
     get fields() { return Array.isArray(this.data?.args?.fields) ? this.data.args.fields : []; },
     get canAnswer() {
         if (this.fields.length) {
@@ -680,6 +692,11 @@ ODA({ is: 'microchat-tool',
         return t === 'number' ? 'number' : t === 'date' ? 'date' : 'text';
     },
     isPicked(o) { return this.picked.includes(o); },
+    toggleAll() {
+        if (!this.options.length)
+            return;
+        this.picked = this.allPicked ? [] : [...this.options];
+    },
     pick(o) {
         if (!this.multiple) {
             this.picked = [o];
