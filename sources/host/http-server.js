@@ -13,6 +13,7 @@ import * as CORE from '../server/index.js';
 import { $server } from '../server/server.js';
 import * as GATEWAY from '../server/access/gateway.js';
 import { markUpload } from '../server/upload-mark.js';
+import { dispatchModuleHttp, isSessionAllowedForHost, resolvePortalRedirect } from './http-routes.js';
 
 /** Активное содержимое из пользовательских зон (html/svg/xml/js) — в песочнице: нельзя исполнить на нашем домене. */
 const ACTIVE_TYPE = /^(text\/html|image\/svg\+xml|application\/xhtml\+xml|text\/xml|application\/xml|application\/javascript|text\/javascript)/i;
@@ -316,6 +317,14 @@ export function createRequestHandler() {
         }
         // WORK как MCP-сервер (внешние ИИ-клиенты, токен вместо cookie-сессии) — до разбора сессии и дерева
         const reqPath = String(request.url).split('?')[0];
+        // Виртуальные хосты и изолированные HTTP-точки модулей — до чтения cookie-сессии WORK
+        const preRoute = await dispatchModuleHttp(request, response, {
+            phase: 'preSession',
+            readBody,
+            maxBodyBytes: MAX_BODY_BYTES,
+        });
+        if (preRoute.handled)
+            return;
         if (reqPath === '/mcp') {
             const { handleMcp } = await import('../modules/mcp/server.js');
             await handleMcp(request, response);
@@ -333,12 +342,16 @@ export function createRequestHandler() {
             if (await handleBridgeHttp(request, response))
                 return;
         }
-        const cookies = parseCookies(request);
+        const sessionAllowed = isSessionAllowedForHost(request.headers?.host || '', reqPath);
+        const cookies = sessionAllowed ? parseCookies(request) : {};
         let session;
         // Подписанный запрос узла сети WORK — эфемерная сессия субъекта-узла (без cookie)
         if (request.headers['work-signature']) {
             const { verifyNodeRequest } = await import('../modules/nodes/inbound.js');
             session = await verifyNodeRequest(request);
+        }
+        else if (!sessionAllowed) {
+            session = { ssid: '', uid: '', ephemeral: true, sockets: {} };
         }
         else {
             session = $server.get_session(cookies.ssid);
@@ -355,6 +368,16 @@ export function createRequestHandler() {
         let path = decodeURIComponent(url.pathname);
         if (path.includes('\0'))
             throw new Error('Недопустимый путь');
+
+        // HTTP-точки модулей на основном домене (с передачей сессии WORK) — до разбора дерева
+        const sessionRoute = await dispatchModuleHttp(request, response, {
+            phase: 'withSession',
+            session,
+            readBody,
+            maxBodyBytes: MAX_BODY_BYTES,
+        });
+        if (sessionRoute.handled)
+            return;
 
         // Возврат со страницы входа провайдера (OAuth подключения агента) — до разбора дерева
         if (path === '/oauth/callback') {
@@ -438,13 +461,9 @@ export function createRequestHandler() {
         if (item == null){
             if(!path.includes('/@')){
                 if(path === '/index.html'){
+                    const portal = await resolvePortalRedirect(session);
                     response.writeHead(302, {
-
-                        Location: encodeURI(`/~/handlers//${'explorer'}/index.html`),
-
-                        // Location: encodeURI(session?.uid
-                        //     ? `/~/handlers//${'explorer'}/index.html`
-                        //     : `/PAAS/~/handlers//landing/`),
+                        Location: encodeURI(portal || `/~/handlers//${'explorer'}/index.html`),
                     });
                     response.end();
                     return;
@@ -696,7 +715,7 @@ export function createRequestHandler() {
                 const packed = createBodyEncoder(request.headers['accept-encoding'] || '', size);
                 if (packed) {
                     header["Content-Encoding"] = packed.encoding;
-                    if (!session.ephemeral && cookies.ssid !== session.ssid)
+                    if (sessionAllowed && !session.ephemeral && cookies.ssid !== session.ssid)
                         header['Set-Cookie'] = sessionCookie(session, request);
                     response.writeHead(200, header);
                     const source = result?.pipe ? result : Readable.from(result);
@@ -758,7 +777,7 @@ export function createRequestHandler() {
         else{
             result = result?.toString?.();
         }
-        if (!session.ephemeral && cookies.ssid !== session.ssid) {
+        if (sessionAllowed && !session.ephemeral && cookies.ssid !== session.ssid) {
             header['Set-Cookie'] = sessionCookie(session, request);
         }
 

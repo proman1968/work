@@ -2,6 +2,7 @@ import { log } from '../modules/agent/log.js';
 import * as WebSocket from 'ws';
 import { parseCookies } from './http-server.js';
 import { getPublicOrigin } from './config.js';
+import { dispatchModuleUpgrade } from './http-routes.js';
 import { $server } from '../server/server.js';
 
 /** F24 (final 8.17): потолок WS-сообщения (подписки — маленькие JSON; RFB-клиент шлёт события мыши/клавиатуры). */
@@ -309,13 +310,44 @@ export function onWebSocketConnect(ws, request) {
     ws.on('error', e => log.debug('ws.error', e));
 }
 
+function bindServerUpgrade(server, wss) {
+    server.on('upgrade', async (request, socket, head) => {
+        try {
+            const cookies = parseCookies(request);
+            const session = cookies.ssid ? globalThis.WORK?.constructor?.get_session?.(cookies.ssid) : null;
+            const res = await dispatchModuleUpgrade(request, socket, head, { session });
+            if (res.handled)
+                return;
+            if (res.blocked) {
+                socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+                socket.destroy();
+                return;
+            }
+        }
+        catch (err) {
+            log.debug('ws.module-upgrade', err);
+            try {
+                socket.write('HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n');
+                socket.destroy();
+            }
+            catch { /* ignore */ }
+            return;
+        }
+        wss.handleUpgrade(request, socket, head, (ws) => {
+            wss.emit('connection', ws, request);
+        });
+    });
+}
+
 export function attachWebSocket(httpServer, httpsServer) {
     // F24: maxPayload — гигантский кадр от клиента не оседает в памяти
-    const wsServer = new WebSocket.WebSocketServer({ server: httpServer, maxPayload: WS_MAX_PAYLOAD });
+    const wsServer = new WebSocket.WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
     wsServer.on('connection', onWebSocketConnect);
+    bindServerUpgrade(httpServer, wsServer);
 
     if (httpsServer) {
-        const wssServer = new WebSocket.WebSocketServer({ server: httpsServer, maxPayload: WS_MAX_PAYLOAD });
+        const wssServer = new WebSocket.WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD });
         wssServer.on('connection', onWebSocketConnect);
+        bindServerUpgrade(httpsServer, wssServer);
     }
 }

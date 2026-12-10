@@ -288,6 +288,30 @@ export class $server extends $class {
         });
         return { ok: true, phone, ...res };
     }
+    async http_routes_get(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { readHttpRoutesConfig } = await import('../host/http-routes.js');
+        return readHttpRoutesConfig();
+    }
+    async http_routes_save(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { writeHttpRoutesConfig } = await import('../host/http-routes.js');
+        const body = (params.post && typeof params.post === 'object') ? params.post : params;
+        return writeHttpRoutesConfig(body);
+    }
+    async tunnel_status(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { getTunnelStatus } = await import('../modules/tunnel/client.js');
+        return getTunnelStatus();
+    }
+    async tunnel_configure(params = {}) {
+        await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        const { writeTunnelConfig, startTunnelFromConfig, getTunnelStatus } = await import('../modules/tunnel/client.js');
+        const body = (params.post && typeof params.post === 'object') ? params.post : params;
+        writeTunnelConfig(body);
+        startTunnelFromConfig();
+        return getTunnelStatus();
+    }
     async store_push_subscription(params) {
         this._assertPushSubject(params);
         const endpoint = params.post?.endpoint;

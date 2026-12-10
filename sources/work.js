@@ -113,6 +113,13 @@ if (process.env.WORK_NOTIFY !== '0' && !process.env.WORK_TEST) {
     startNotifier();
 }
 
+// Исходящий wss:// туннель (только если включён в #system/tunnel.json); WORK_TUNNEL=0 — выключить
+if (process.env.WORK_TUNNEL !== '0' && !process.env.WORK_TEST) {
+    import('./modules/tunnel/client.js')
+        .then(m => m.startTunnelFromConfig())
+        .catch(e => console.warn('[tunnel]', e?.message || e));
+}
+
 // Песочницы: остановка простаивающих компьютеров (флаг + тихий пропуск без Docker); WORK_SWEEP=0 — выключить
 if (process.env.WORK_SWEEP !== '0') {
     setInterval(async () => {

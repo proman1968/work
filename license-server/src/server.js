@@ -980,9 +980,12 @@ export function createLicenseServerApp(options = {}) {
                 return sendJson(res, 200, calculateOrderQuote(body));
             }
 
-            // 4. Выпуск базовой лицензии ПАК (10 вечных мест + 1 год поддержки Enterprise)
+            // 4. Выпуск базовой лицензии ПАК (только с правами администратора)
             if (req.method === 'POST' && pathname === '/api/license/issue') {
                 const body = await readJsonBody(req);
+                const tok = extractBearerToken(req, body, url);
+                if (!store.verifyAdminToken(tok))
+                    return sendJson(res, 401, { error: 'Требуются права администратора для прямого выпуска лицензии' });
                 const summary = store.issueOrUpdateLicense(body);
                 await bots?.notifyAdmins('license_issued', { license: summary, source: 'Прямой выпуск /api/license/issue' }).catch(() => {});
                 return sendJson(res, 200, summary);

@@ -1342,6 +1342,7 @@ export class LicenseStore {
             includeSystemDefaults: !(isTestTempPath(this.dataDir) && allRoots.length > 0),
         });
         let bestKeyFile = '';
+        let bestWeight = -1;
         let bestMtime = 0;
         for (const d of dirs) {
             const kf = path.join(d, 'authority-key.json');
@@ -1350,8 +1351,15 @@ export class LicenseStore {
                 if (!fs.existsSync(kf)) continue;
                 const stat = fs.statSync(kf);
                 const parsed = JSON.parse(fs.readFileSync(kf, 'utf8'));
-                if (parsed?.publicKey && parsed?.privateKey && stat.mtimeMs >= bestMtime) {
+                if (!parsed?.publicKey || !parsed?.privateKey) continue;
+                const st = this._tryParseStateFile(path.join(d, 'store.json'));
+                const c = st ? this.getStoreCounts(st) : null;
+                const weight = c
+                    ? (c.orders * 10 + c.licenses * 5 + c.users * 2 + c.reservations * 5 + c.partners * 5)
+                    : 0;
+                if (weight > bestWeight || (weight === bestWeight && stat.mtimeMs >= bestMtime)) {
                     bestKeyFile = kf;
+                    bestWeight = weight;
                     bestMtime = stat.mtimeMs;
                 }
             }

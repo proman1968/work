@@ -3120,7 +3120,7 @@ ODA({
      
             }
             .day-ribbon{
-                gap: 2px;
+                gap: 8px;
                 padding: 8px 12px;
                 opacity: 1;
             }
@@ -3158,7 +3158,7 @@ ODA({
                 :peer-last-read-id="peerLastReadId"
                 :group-first="_isGroupFirst($for.index)"
                 :group-last="_isGroupLast($for.index)"
-                ~style="{ marginTop: _isGroupFirst($for.index) && $for.index > 0 ? '6px' : '0px' }"></chat-item>
+                ></chat-item>
         </div>
     `,
   get isDmFeed() {

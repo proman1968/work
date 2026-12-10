@@ -25,6 +25,8 @@ import { NODE_FEDERATION_METHODS } from '../../modules/nodes/outbox.js';
 import { NOTIFY_METHODS } from '../../modules/notify/index.js';
 import { INVITE_METHODS } from './invites.js';
 import { KLADR_METHODS } from '../../modules/kladr/index.js';
+import { HTTP_ROUTE_METHODS } from '../../host/http-routes.js';
+import { TUNNEL_METHODS } from '../../modules/tunnel/client.js';
 
 export const LEVEL = Object.freeze({ PUBLIC: 'public', AUTH: 'user', READ: 'read', CALL: 'call', WRITE: 'write', BOSS: 'admin' });
 
@@ -97,6 +99,10 @@ export const MEMBERS = Object.freeze({
     ...Object.fromEntries(Object.entries(INVITE_METHODS).map(([name, m]) => [name, m.level])),
     // адресный классификатор РФ и подразделения МВД (sources/modules/kladr/index.js)
     ...Object.fromEntries(Object.entries(KLADR_METHODS).map(([name, m]) => [name, m.level])),
+    // виртуальные хосты и HTTP/WS-точки модулей (sources/host/http-routes.js)
+    ...Object.fromEntries(Object.entries(HTTP_ROUTE_METHODS).map(([name, m]) => [name, m.level])),
+    // исходящий wss:// туннель (sources/modules/tunnel/client.js)
+    ...Object.fromEntries(Object.entries(TUNNEL_METHODS).map(([name, m]) => [name, m.level])),
     send_push_notification: L.WRITE,
     // администрирование
     delete: L.BOSS, npm: L.BOSS, restart_normal: L.BOSS, restart_server: L.BOSS, read_secret: L.BOSS,
