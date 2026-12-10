@@ -25,14 +25,16 @@ function write(rel, content) {
 before(async () => {
     prev = process.cwd();
     tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-flags-'));
-    write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${ADMIN}'] } }`);
+    write('$server/class.js', `export default { label: 'WORK', '#security': { USER: '${ADMIN}' } }`);
     for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file'])
         write(p + '/class.js', 'export default {}');
     for (const uid of [ADMIN, BOSS, USER1, USER2])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${uid}' }`);
     write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
+    write('$server/$folder/$class/$structure/$project/class.js', `export default { isProject: true }`);
     write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
-    write('WITH/$role/class.js', `export default { label: 'С описанием', '#security': { BOSS: ['${BOSS}'], USER: '${USER1}' } }`);
+    write('WITH_PROJ/$project/class.js', `export default { label: 'Проект', '#security': { USER: '${BOSS}' } }`);
+    write('WITH/$role/class.js', `export default { label: 'С описанием', '#security': { USER: '${USER1}' } }`);
     write('WITH/$role/readme.md', '# описание');
     write('GUEST_ROLE/$role/class.js', `export default { label: 'Гостевая', '#security': { USER: 'GUESTS' } }`);
     write('WITHOUT/$class/class.js', `export default { label: 'Без описания' }`);
@@ -62,10 +64,12 @@ describe('флаги строки дерева', () => {
     });
 
     it('roleIds: uid по ролям, литерал GUESTS отброшен; без назначений — пустые массивы', async () => {
+        const withProj = await WORK.get_item('/WITH_PROJ');
         const withR = await WORK.get_item('/WITH');
         const guestR = await WORK.get_item('/GUEST_ROLE');
         const without = await WORK.get_item('/WITHOUT');
-        assert.deepEqual((await withR.info({})).roleIds, { BOSS: [BOSS], USER: [USER1] });
+        assert.deepEqual((await withProj.info({})).roleIds, { BOSS: [BOSS] });
+        assert.deepEqual((await withR.info({})).roleIds, { BOSS: [], USER: [USER1] });
         assert.deepEqual((await guestR.info({})).roleIds, { BOSS: [] });
         assert.deepEqual((await without.info({})).roleIds, { BOSS: [] });
         const root = await WORK.get_item('/');

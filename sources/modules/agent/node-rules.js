@@ -1683,10 +1683,9 @@ export async function getNodeStaffContext(storage, params = {}) {
             chain.push(WORK);
         for (const anc of chain) {
             await anc.init?.catch?.(() => {});
-            const localIds = typeof anc._roleIds === 'function'
-                ? anc._roleIds('BOSS')
-                : (Array.isArray(anc.DATA?.['#security']?.BOSS) ? anc.DATA['#security'].BOSS : []);
-            const cleanIds = (Array.isArray(localIds) ? localIds : []).filter(v => typeof v === 'string' && v.trim());
+            const { normalizeStructureUser } = await import('../../server/access/workplaces.js');
+            const uid = normalizeStructureUser(anc.DATA?.['#security'], { isRole: anc.DATA?.isRole === true });
+            const cleanIds = uid ? [uid] : [];
             if (cleanIds.length) {
                 const resolved = cleanIds.slice(0, 1).map(uid => {
                     const found = userMap.get(uid);
@@ -2145,19 +2144,19 @@ async function notifySecurityChanges(storage, changes, params = {}) {
         let title = '';
         let paragraphs = [];
         if (ch.roleKind === 'BOSS' && ch.action === 'assigned') {
-            subject = `Назначение владельцем (BOSS): ${nodeLabel}`;
-            title = 'Вы назначены владельцем (BOSS)';
+            subject = `Назначение ответственным (USER): ${nodeLabel}`;
+            title = `Вы назначены ответственным за «${nodeLabel}»`;
             paragraphs = [
                 `Узел: ${nodeLabel} (${nodePath})`,
-                'Вам предоставлен полный доступ владельца (BOSS) к этому узлу, его базе данных, модулям, секретам и дочерней структуре ролей.',
+                'Вам предоставлен полный доступ владельца к этому узлу, его базе данных, модулям, секретам и дочерней структуре ролей.',
             ];
         }
         else if (ch.roleKind === 'BOSS' && ch.action === 'removed') {
-            subject = `Снятие статуса владельца (BOSS): ${nodeLabel}`;
-            title = 'Статус владельца (BOSS) снят';
+            subject = `Снятие назначения: ${nodeLabel}`;
+            title = `Вы сняты с управления «${nodeLabel}»`;
             paragraphs = [
                 `Узел: ${nodeLabel} (${nodePath})`,
-                'Ваши прямые права владельца (BOSS) на данном узле сняты администратором.',
+                'Ваши прямые права ответственного (USER) на данном узле изменены администратором.',
             ];
         }
         else if (ch.roleKind === 'USER' && ch.action === 'assigned') {
@@ -2237,17 +2236,23 @@ async function notifySecurityChanges(storage, changes, params = {}) {
 }
 
 /**
- * Сохранить `#security`:
- *  - на `$role`: `USER` (0 или 1 пользователь) и `LINKS` (требует `BOSS` проекта или `USER` строго вышестоящей `$role`);
- *    обновляются независимо, если передано только одно из полей;
- *  - на `$project` и `$server`: `BOSS` (массив владельцев, требует `BOSS`).
+ * Сохранить `#security` структуры (`$server`, `$project`, `$role`):
+ *  - на `$role`: `USER` (0..1: `$user`, допустимая `$structure`, `USERS`/`GUESTS`, `/NODES/...` или `null`) и `LINKS`
+ *    (требует владельца проекта или `USER` строго вышестоящей `$role`);
+ *  - на `$project` и `$server`: `USER` (строго 1 человек `$user`, без сброса в пусто; заместитель менять `USER` не может).
  */
 export async function saveNodeSecurity(storage, params = {}) {
     await storage.init;
     const isRole = storage?.DATA?.isRole === true;
-    if (isRole) {
-        const canManage = await storage.isParentRoleManager?.(params).catch(() => false);
+    const isStruct = typeof storage?._isStructNodeSync === 'function' ? storage._isStructNodeSync() : Boolean(storage?.DATA?.isStructure || storage?.DATA?.isProject || storage?.DATA?.isServer);
+    if (typeof storage?.canManageUser === 'function') {
+        const canManage = await storage.canManageUser(params).catch(() => false);
         if (!canManage)
+            throw new Error(ACCESS_DENIED);
+    }
+    else if (isRole) {
+        const mgr = await storage.isParentRoleManager?.(params).catch(() => false);
+        if (!mgr)
             throw new Error(ACCESS_DENIED);
     }
     else {
@@ -2260,45 +2265,96 @@ export async function saveNodeSecurity(storage, params = {}) {
         ? await storage.import({ reset: true }).catch(() => storage.DATA)
         : storage.DATA;
     const curSec = WORKPLACES.normalizeSecurity(freshData?.['#security']);
+    const curUser = WORKPLACES.normalizeStructureUser(freshData?.['#security'], { isRole });
     let nextSec;
     let summaryText;
     const statusChanges = [];
     if (isRole) {
         const hasUserField = Object.prototype.hasOwnProperty.call(rawSec, 'USER');
         const hasLinksField = Object.prototype.hasOwnProperty.call(rawSec, 'LINKS');
-        const userVal = hasUserField ? WORKPLACES.normalizeRoleUserValue(rawSec.USER) : curSec.user;
+        const userVal = hasUserField ? WORKPLACES.normalizeRoleUserValue(rawSec.USER) : curUser;
+        if (hasUserField && userVal && WORKPLACES.isNodeSubject(userVal)) {
+            const selfPath = WORKPLACES.normNodePath(storage.path || '/');
+            const targetPath = WORKPLACES.normNodePath(userVal);
+            if (targetPath === selfPath || targetPath.startsWith(selfPath + '/'))
+                throw new Error('Нельзя назначить саму роль или её дочернюю структуру');
+            let targetItem = await globalThis.WORK?.get_item?.(targetPath).catch(() => null);
+            if (Array.isArray(targetItem))
+                targetItem = targetItem.at(-1);
+            if (!targetItem || !(targetItem instanceof FS.$class))
+                throw new Error(`Структура ${targetPath} не найдена`);
+            await targetItem.init?.catch?.(() => {});
+            let topProjPath = '';
+            for (let cur = storage; cur instanceof FS.$class; cur = cur.$parent) {
+                await cur.init?.catch?.(() => {});
+                if (cur.DATA?.isProject === true)
+                    topProjPath = WORKPLACES.normNodePath(cur.path || '');
+            }
+            const allowedScope = targetPath === '/'
+                || selfPath === targetPath
+                || selfPath.startsWith(targetPath + '/')
+                || (topProjPath && (targetPath === topProjPath || targetPath.startsWith(topProjPath + '/')));
+            if (!allowedScope)
+                throw new Error('Нельзя ссылаться на структуру из другого проекта');
+            // Проверка отсутствия циклов по цепочке ссылок
+            const visited = new Set([selfPath]);
+            let probe = targetItem;
+            while (probe instanceof FS.$class) {
+                const pp = WORKPLACES.normNodePath(probe.path || '/');
+                if (visited.has(pp))
+                    throw new Error('Обнаружена циклическая ссылка между структурами');
+                visited.add(pp);
+                await probe.init?.catch?.(() => {});
+                const nextU = WORKPLACES.normalizeStructureUser(probe.DATA?.['#security'], { isRole: probe.DATA?.isRole === true });
+                if (!nextU || !WORKPLACES.isNodeSubject(nextU))
+                    break;
+                let nextItem = await globalThis.WORK?.get_item?.(WORKPLACES.normNodePath(nextU)).catch(() => null);
+                if (Array.isArray(nextItem))
+                    nextItem = nextItem.at(-1);
+                probe = nextItem;
+            }
+        }
         const links = hasLinksField ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curSec.links;
         nextSec = {};
         if (userVal)
             nextSec.USER = userVal;
+        if (curSec.delegate)
+            nextSec.DELEGATE = curSec.delegate;
         if (links.length)
             nextSec.LINKS = links;
-        if (hasUserField && userVal !== curSec.user) {
-            if (curSec.user && !WORKPLACES.isPseudoUser(curSec.user))
-                statusChanges.push({ uid: curSec.user, action: 'removed', roleKind: 'USER' });
-            if (userVal && !WORKPLACES.isPseudoUser(userVal))
+        if (hasUserField && userVal !== curUser) {
+            if (curUser && !WORKPLACES.isPseudoUser(curUser) && !WORKPLACES.isNodeSubject(curUser))
+                statusChanges.push({ uid: curUser, action: 'removed', roleKind: 'USER' });
+            if (userVal && !WORKPLACES.isPseudoUser(userVal) && !WORKPLACES.isNodeSubject(userVal))
                 statusChanges.push({ uid: userVal, action: 'assigned', roleKind: 'USER' });
         }
         summaryText = String(post.summary || '').trim()
-            || `Обновлён доступ роли ${storage.path || '/'}: USER=${userVal || 'не назначен'}, ссылок=${links.length}.`;
+            || `Обновлён доступ роли ${storage.path || '/'}: USER=${userVal || 'наследуется'}, ссылок=${links.length}.`;
     }
     else {
-        const prevBoss = new Set(curSec.boss.filter(id => id && !WORKPLACES.isPseudoUser(id)));
-        const bossArr = Array.isArray(rawSec.BOSS)
-            ? [...new Set(rawSec.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()))]
-            : [];
-        const nextBossSet = new Set(bossArr.filter(id => id && !WORKPLACES.isPseudoUser(id)));
-        for (const uid of prevBoss) {
-            if (!nextBossSet.has(uid))
-                statusChanges.push({ uid, action: 'removed', roleKind: 'BOSS' });
+        const hasUserField = Object.prototype.hasOwnProperty.call(rawSec, 'USER');
+        const rawIncoming = hasUserField
+            ? rawSec.USER
+            : (Object.prototype.hasOwnProperty.call(rawSec, 'BOSS') ? rawSec.BOSS : curUser);
+        const userVal = WORKPLACES.normalizeRoleUserValue(rawIncoming);
+        if (isStruct && (!userVal || WORKPLACES.isPseudoUser(userVal) || WORKPLACES.isNodeSubject(userVal) || WORKPLACES.isRemoteSubject(userVal)))
+            throw new Error('Для проекта и сервера необходимо назначить конкретного пользователя');
+        if (curUser && userVal !== curUser && !WORKPLACES.isPseudoUser(curUser))
+            statusChanges.push({ uid: curUser, action: 'removed', roleKind: 'BOSS' });
+        if (userVal && userVal !== curUser && !WORKPLACES.isPseudoUser(userVal))
+            statusChanges.push({ uid: userVal, action: 'assigned', roleKind: 'BOSS' });
+        nextSec = {};
+        if (userVal)
+            nextSec.USER = userVal;
+        if (curSec.delegate)
+            nextSec.DELEGATE = curSec.delegate;
+        if (Array.isArray(rawSec.LINKS) || curSec.links.length) {
+            const links = Array.isArray(rawSec.LINKS) ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curSec.links;
+            if (links.length)
+                nextSec.LINKS = links;
         }
-        for (const uid of nextBossSet) {
-            if (!prevBoss.has(uid))
-                statusChanges.push({ uid, action: 'assigned', roleKind: 'BOSS' });
-        }
-        nextSec = { BOSS: bossArr };
         summaryText = String(post.summary || '').trim()
-            || `Обновлены владельцы (BOSS) в ${storage.path || '/'}: ${bossArr.join(', ') || 'наследуется сверху'}.`;
+            || `Обновлён ответственный (USER) в ${storage.path || '/'}: ${userVal || 'не назначен'}.`;
     }
     await saveOwnClassFields(storage, params, { '#security': nextSec });
     try {
@@ -2307,7 +2363,7 @@ export async function saveNodeSecurity(storage, params = {}) {
     }
     catch { /* ignore */ }
     await recordBossSettingTask(storage, params, {
-        title: String(post.title || (isRole ? 'Изменены права и назначение роли' : 'Изменены владельцы узла')),
+        title: String(post.title || (isRole ? 'Изменены права и назначение роли' : 'Изменён ответственный узла')),
         summary: summaryText,
     });
     storage.meta_folder?.reset?.();
@@ -2317,6 +2373,88 @@ export async function saveNodeSecurity(storage, params = {}) {
     await storage.init;
     const notifications = await notifySecurityChanges(storage, statusChanges, params).catch(() => []);
     return { ok: true, security: nextSec, notifications };
+}
+
+/**
+ * Установить, изменить или отозвать временное замещение (`#security.DELEGATE`) на структуре.
+ */
+export async function saveNodeDelegate(storage, params = {}) {
+    await storage.init;
+    const canDel = typeof storage?.canManageDelegate === 'function'
+        ? await storage.canManageDelegate(params).catch(() => false)
+        : false;
+    if (!canDel)
+        throw new Error(ACCESS_DENIED);
+    const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
+    const WORKPLACES = await import('../../server/access/workplaces.js');
+    const freshData = typeof storage.import === 'function'
+        ? await storage.import({ reset: true }).catch(() => storage.DATA)
+        : storage.DATA;
+    const isRole = storage?.DATA?.isRole === true;
+    const curUser = WORKPLACES.normalizeStructureUser(freshData?.['#security'], { isRole });
+    const curSec = WORKPLACES.normalizeSecurity(freshData?.['#security']);
+    const actorUid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+
+    const nextSec = {};
+    if (curUser)
+        nextSec.USER = curUser;
+    if (curSec.links?.length)
+        nextSec.LINKS = curSec.links;
+
+    let delegateOut = null;
+    let summaryText = '';
+    const clear = post.clear === true || post.clear === 'true' || !String(post.user || '').trim();
+    if (clear) {
+        summaryText = `Отозвано временное замещение в ${storage.path || '/'}.`;
+    }
+    else {
+        const delegate = WORKPLACES.normalizeDelegate({
+            user: String(post.user || '').trim(),
+            from: typeof post.from === 'string' ? post.from.trim() : '',
+            to: typeof post.to === 'string' ? post.to.trim() : '',
+            by: actorUid,
+        });
+        if (!delegate)
+            throw new Error('Укажите корректного пользователя-заместителя');
+        if (delegate.from && delegate.to && delegate.from > delegate.to)
+            throw new Error('Дата начала замещения не может быть позже даты окончания');
+        const usersRoot = await globalThis.WORK?.$users;
+        if (usersRoot) {
+            const uNode = await usersRoot.get_item('//' + delegate.user).catch(() => null);
+            if (!uNode)
+                throw new Error('Выбранный заместитель не найден в списке пользователей');
+            await uNode.init?.catch?.(() => {});
+            if (typeof uNode._ownUserEnabledSync === 'function' && !uNode._ownUserEnabledSync())
+                throw new Error('Учётная запись выбранного заместителя отключена');
+        }
+        nextSec.DELEGATE = delegate;
+        delegateOut = { ...delegate, active: WORKPLACES.isDelegateActive(delegate) };
+        const period = [delegate.from ? `с ${delegate.from}` : '', delegate.to ? `по ${delegate.to}` : ''].filter(Boolean).join(' ');
+        summaryText = `Назначено временное замещение в ${storage.path || '/'}: ${delegate.user}${period ? ` (${period})` : ''}.`;
+    }
+
+    await saveOwnClassFields(storage, params, { '#security': nextSec });
+    try {
+        const LINKS = await import('../../server/access/links.js');
+        LINKS.reset();
+    }
+    catch { /* ignore */ }
+    audit('delegate_update', {
+        path: storage.path || '/',
+        delegate: delegateOut,
+        clear,
+        params,
+    });
+    await recordBossSettingTask(storage, params, {
+        title: clear ? 'Отозвано временное замещение' : 'Назначено временное замещение',
+        summary: summaryText,
+    });
+    storage.meta_folder?.reset?.();
+    storage.reset?.();
+    if (typeof storage.import === 'function')
+        storage.DATA = await storage.import({ reset: true });
+    await storage.init;
+    return { ok: true, security: nextSec, delegate: delegateOut };
 }
 
 function normalizeTaskNodePath(storage) {

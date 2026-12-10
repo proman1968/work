@@ -141,7 +141,7 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                 }
             </style>
 
-            <div class="field">
+            <div class="field" ~if="!isUsersContainer">
                 <label>Рабочее место в «{{$item?.DATA?.label || $item?.label || $item?.id}}»</label>
                 <select ::value="trail">
                     <option ~for="placeOptions" :value="$for.item.trail">{{$for.item.label}}</option>
@@ -173,7 +173,7 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                     <span ~if="existingUser.enabled === false" style="color:#dc2626;"> (отключён)</span>
                 </div>
                 <div class="row-btns" ~if="existingUser.enabled !== false">
-                    <oda-button primary icon="icons:check" label="Назначить сразу" @tap="assignExisting" :disabled="busy || !trail"></oda-button>
+                    <oda-button ~if="!isUsersContainer" primary icon="icons:check" label="Назначить сразу" @tap="assignExisting" :disabled="busy || !trail"></oda-button>
                     <oda-button icon="icons:send" label="Отправить приглашение" @tap="createInvite" :disabled="busy || !trail"></oda-button>
                 </div>
             </div>
@@ -274,17 +274,23 @@ if (typeof ODA === 'function' && !customElements.get('work-invite-dialog')) {
                 this.existingUser = res?.exists ? res : null;
             } catch { /* ignore */ }
         },
+        get isUsersContainer() {
+            return Boolean(this.$item?.DATA?.usersContainer);
+        },
         async load() {
             if (!this.$item) return;
             try {
                 await this.$item.init?.catch?.(() => {});
+                const isUsers = Boolean(this.$item.DATA?.usersContainer);
                 const isRole = this.$item.DATA?.isRole === true;
-                const opts = isRole
-                    ? [{ trail: 'USER', label: this.$item.DATA?.label || this.$item.label || 'Пользователь роли' }]
-                    : [{ trail: 'BOSS', label: 'Владелец (BOSS)' }];
+                const opts = isUsers
+                    ? [{ trail: 'USERS', label: 'Пользователь системы WORK' }]
+                    : (isRole
+                        ? [{ trail: 'USER', label: this.$item.DATA?.label || this.$item.label || 'Пользователь роли' }]
+                        : [{ trail: 'USER', label: `Ответственный (${this.$item.DATA?.label || this.$item.label || this.$item.id || 'WORK'})` }]);
                 this.placeOptions = opts;
                 if (!this.trail || !opts.some(o => o.trail === this.trail))
-                    this.trail = opts[0]?.trail || (isRole ? 'USER' : 'BOSS');
+                    this.trail = opts[0]?.trail || (isUsers ? 'USERS' : 'USER');
                 await this.reloadInvites();
             } catch (err) {
                 this.errorMsg = err?.message || String(err);

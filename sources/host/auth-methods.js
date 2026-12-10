@@ -149,7 +149,8 @@ async function isFirstOrBossUser(uid) {
         const users = await $users.items;
         await WORK.init;
         const existingUserIds = new Set((users || []).map(u => u?.id).filter(Boolean));
-        const currentBosses = Array.isArray(WORK?.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : [];
+        const rootOwner = (await import('../server/access/workplaces.js')).normalizeStructureUser(WORK?.DATA?.['#security'], { isRole: false });
+        const currentBosses = rootOwner ? [rootOwner] : [];
         const isFirstUser = !users?.length || !currentBosses.some(id => existingUserIds.has(id));
         return isFirstUser || (Boolean(uid) && currentBosses.includes(uid));
     }
@@ -451,7 +452,8 @@ export const authMethods = {
         const users = await $users.items;
         await WORK.init;
         const existingUserIds = new Set((users || []).map(u => u?.id).filter(Boolean));
-        const currentBosses = Array.isArray(WORK?.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : [];
+        const rootOwner = (await import('../server/access/workplaces.js')).normalizeStructureUser(WORK?.DATA?.['#security'], { isRole: false });
+        const currentBosses = rootOwner ? [rootOwner] : [];
         const isFirstUser = users.length === 0 || !currentBosses.some(id => existingUserIds.has(id));
         let $user_item = await $users._get_next_item(uid, CORE.$user);
         await $user_item.init?.catch?.(() => {});
@@ -602,8 +604,8 @@ export const authMethods = {
                 audit('login_fail', { uid, params });
                 throw new Error("login failed");
             }
-            const rootBosses = Array.isArray(WORK?.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : [];
-            const isAdmin = rootBosses.includes(uid);
+            const rootOwner = (await import('../server/access/workplaces.js')).normalizeStructureUser(WORK?.DATA?.['#security'], { isRole: false });
+            const isAdmin = rootOwner === uid;
             assertWorkplaceAvailableForLogin(uid, {
                 sessions: $server.sessions,
                 currentSsid: session.ssid,
@@ -796,7 +798,8 @@ export const authMethods = {
             throw new Error('Обращение уже отправлено. Повторная отправка возможна через час.');
 
         await WORK.init;
-        const bosses = (Array.isArray(WORK?.DATA?.['#security']?.BOSS) ? WORK.DATA['#security'].BOSS : []).filter(b => b && b !== uid);
+        const rootOwner = (await import('../server/access/workplaces.js')).normalizeStructureUser(WORK?.DATA?.['#security'], { isRole: false });
+        const bosses = (rootOwner && rootOwner !== uid) ? [rootOwner] : [];
         if (!bosses.length)
             throw new Error('Администратор системы не назначен');
 
@@ -891,8 +894,8 @@ async function ensureBootstrapBoss(uid, params = {}) {
     await WORK.init;
     const data = await WORK.DATA;
     data['#security'] ??= {};
-    data['#security'].BOSS ??= [];
-    data['#security'].BOSS.add(uid);
+    delete data['#security'].BOSS;
+    data['#security'].USER = uid;
     await WORK.save({ post: WORK.constructor.toScript(data), session: sysSession(), sockets: params.sockets });
     WORK.reset();
     return true;

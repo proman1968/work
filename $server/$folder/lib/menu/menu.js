@@ -100,14 +100,24 @@ export default {
         }
         const seq = (this._handlersSeq = (this._handlersSeq || 0) + 1);
         this._loadingHandlers = true;
-        const stampContext = (node) => {
+        const stampContext = (node, inMethods = false) => {
             if (!node || typeof node !== 'object')
                 return node;
             node.$context = $item;
+            const nodeInMethods = inMethods || node.id === 'methods';
             if (Array.isArray(node.items)) {
                 node.items = node.items
-                    .filter(ch => ch && !(ch.DATA?.hidden === true || (ch.type === '$handler' && ch.hidden === true)))
-                    .map(ch => stampContext(ch));
+                    .filter(ch => {
+                        if (!ch)
+                            return false;
+                        if (ch.DATA?.hidden === true || (ch.type === '$handler' && ch.hidden === true))
+                            return false;
+                        if (nodeInMethods && ch.type === '$handler')
+                            return Boolean(ch.isMenu ?? ch.DATA?.isMenu);
+                        return true;
+                    })
+                    .map(ch => stampContext(ch, nodeInMethods))
+                    .filter(ch => !(ch.type !== '$handler' && (!Array.isArray(ch.items) || !ch.items.length)));
             }
             return node;
         };

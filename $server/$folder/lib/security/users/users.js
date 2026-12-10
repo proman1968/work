@@ -303,6 +303,14 @@ export default {
         if (this.place)
             return this._assignPlace(user, false);
         const security = await this.getSecurity();
+        if (this.isBossRole || this.securityKey === 'USER') {
+            delete security.BOSS;
+            security.USER = user.id;
+            await this.saveSecurity(security);
+            if (this.$item?.DATA?.roleIds)
+                this.$item.DATA.roleIds[this.securityKey] = [user.id];
+            return;
+        }
         const key = this.securityKey;
         security[key] ??= [];
         if (!security[key].includes(user.id))
@@ -315,12 +323,18 @@ export default {
         if (this.place)
             return this._assignPlace(user, true);
         const security = await this.getSecurity();
+        if (this.isBossRole)
+            return;
         const key = this.securityKey;
-        if (security[key])
+        if (key === 'USER') {
+            delete security.USER;
+        }
+        else if (security[key]) {
             security[key] = security[key].filter(id => id !== user.id);
+        }
         await this.saveSecurity(security);
         if (this.$item?.DATA?.roleIds)
-            this.$item.DATA.roleIds[key] = [...(security[key] || [])];
+            this.$item.DATA.roleIds[key] = Array.isArray(security[key]) ? [...security[key]] : [];
     },
     /** Назначить на место / снять с места: правка USERS узла #security.ROLES по trail. */
     async _assignPlace(user, remove) {

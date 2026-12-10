@@ -16,6 +16,8 @@ function formatBytes(bytes = 0) {
 export default {
     icon: 'icons:archive',
     label: 'Создать дистрибутив…',
+    description: 'Сохранить автономный функциональный клон сервера WORK (папка или ZIP)',
+    isAction: true,
     roles: ['BOSS'],
     order: 5,
     async execute() {

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Staff, Actions & Menu UI tests</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+function assert(v, msg) {
+    if (!v)
+        throw new Error(msg || 'assert');
+}
+function eq(a, b, msg) {
+    if (JSON.stringify(a) !== JSON.stringify(b))
+        throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b));
+}
+async function waitVerFor(fn, label, ms = 2500) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await new Promise(r => setTimeout(r, 25));
+    }
+    throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
+}
+
+await test('item-menu фильтрует methods строго по isMenu и скрывает пустые категории', async () => {
+    await import('/$server/$folder/lib/menu/menu.js');
+    await ODA.waitReg('item-menu');
+    const menuEl = document.createElement('item-menu');
+    menuEl.$item = {
+        path: '/PROJECTS/Org',
+        ensureRole: async () => {},
+        fetch: async (m) => {
+            if (m !== 'handlers') return null;
+            return {
+                id: 'handlers',
+                items: [
+                    {
+                        id: 'methods', label: 'methods', type: '$folder',
+                        items: [
+                            { id: 'help', label: 'Справка', type: '$handler', isMenu: true },
+                            { id: 'archive', label: 'Архивация', type: '$handler', isAction: true },
+                            { id: 'info', label: 'info', type: '$handler', isAction: true },
+                        ],
+                    },
+                    {
+                        id: 'pages', label: 'pages', type: '$folder',
+                        items: [{ id: 'form', label: 'Формы', type: '$handler' }],
+                    },
+                ],
+            };
+        },
+    };
+    await waitVerFor(() => menuEl.handlersRoot?.items?.length === 2, 'item-menu загрузил handlersRoot');
+    const menuMethods = menuEl.handlersRoot.items.find(x => x.id === 'methods');
+    eq((menuMethods?.items || []).map(x => x.id).join(','), 'help', 'в меню узла остаётся только Справка (isMenu: true)');
+
+    // Если в methods нет ни одного isMenu: true — сама категория methods скрывается
+    menuEl.$item = {
+        path: '/PROJECTS/EmptyMethods',
+        ensureRole: async () => {},
+        fetch: async () => ({
+            id: 'handlers',
+            items: [
+                { id: 'methods', label: 'methods', type: '$folder', items: [{ id: 'info', label: 'info', type: '$handler', isAction: true }] },
+                { id: 'pages', label: 'pages', type: '$folder', items: [{ id: 'form', label: 'Формы', type: '$handler' }] },
+            ],
+        }),
+    };
+    await waitVerFor(() => menuEl.handlersRoot?.items?.length === 1, 'пустая категория methods скрыта');
+    eq(menuEl.handlersRoot.items[0].id, 'pages', 'осталась только непустая категория pages');
+    menuEl.remove();
+});
+
+await test('Система → Действия (form/system/actions) рендерит методы с isAction: true в порядке order', async () => {
+    const actionsMod = (await import('/$server/$folder/$class/handlers/pages/form/system/actions/$handler/class.js')).default;
+    const actionComp = actionsMod.component;
+    if (!customElements.get('test-system-actions')) {
+        await WORK(Object.defineProperties({ is: 'test-system-actions' }, Object.getOwnPropertyDescriptors(actionComp)));
+    }
+    await ODA.telemetry['test-system-actions'];
+    await ODA.waitReg('test-system-actions');
+    let executedId = '';
+    const actEl = ODA.createComponent('test-system-actions', {
+        $item: {
+            path: '/PROJECTS/Org',
+            listen() {}, unlisten() {},
+            fetch: async () => ({
+                items: [
+                    { id: 'delegate', label: 'Делегировать права…', description: 'Замещение', type: '$handler', isAction: true, order: 3, execute() { executedId = 'delegate'; } },
+                    { id: 'archive', label: 'Архивация', description: 'ZIP', type: '$handler', isAction: true, order: 10, execute() { executedId = 'archive'; } },
+                    { id: 'help', label: 'Справка', type: '$handler', isMenu: true, execute() { executedId = 'help'; } },
+                ],
+            }),
+        },
+    });
+    actEl.style.cssText = 'display:flex;width:600px;height:400px;';
+    document.body.appendChild(actEl);
+    await waitVerFor(() => { actEl.render?.(true); return (actEl.$$?.('div.action-card') || []).length === 2; }, () => `Система -> Действия: actions=${actEl.actions?.length}`);
+    const cards = [...actEl.$$('div.action-card')];
+    const titles = cards.map(c => (c.querySelector('.action-title')?.textContent || '').trim());
+    eq(titles.join(','), 'Делегировать права…,Архивация', 'действия отсортированы по order');
+    cards[0].click();
+    await waitVerFor(() => executedId === 'delegate', 'клик запускает execute() действия');
+    actEl.remove();
+});
+
+await test('Система → Пользователи (form/system/staff): единый дропдаун USER, наследование, ссылки на структуры, замещение и +', async () => {
+    const staffMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js')).default;
+    if (!customElements.get('test-system-staff')) {
+        await WORK(Object.defineProperties({ is: 'test-system-staff' }, Object.getOwnPropertyDescriptors(staffMod.component)));
+    }
+    await ODA.telemetry['test-system-staff'];
+    await ODA.waitReg('test-system-staff');
+    const stEl = ODA.createComponent('test-system-staff', {
+        $item: {
+        path: '/PROJECTS/Org',
+        listen() {}, unlisten() {},
+        fetch: async (m) => {
+            if (m !== 'staff_tree') return null;
+            return {
+                allUsers: [
+                    { id: 'U1', label: 'Иванов Иван' },
+                    { id: 'U2', label: 'Петров Пётр' },
+                ],
+                selectableStructures: {
+                    path: '/PROJECTS/Org', label: 'Организация', isProject: true,
+                    effectiveUser: { uid: 'U1' },
+                    children: [
+                        { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, effectiveUser: { uid: 'U1' }, children: [] },
+                    ],
+                },
+                root: {
+                    path: '/PROJECTS/Org', label: 'Организация', isProject: true,
+                    canManage: true, canManageDelegate: true, canCreateChild: true,
+                    childKinds: [{ type: '$role', label: 'Роль', requireHuman: false }],
+                    user: 'U1',
+                    effectiveUser: { uid: 'U1', inherited: false },
+                    delegate: { user: 'U2', to: '2026-12-31', active: true },
+                    children: [
+                        {
+                            path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true,
+                            canManage: true, canCreateChild: true,
+                            childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
+                            user: null,
+                            effectiveUser: { uid: 'U1', inherited: true, inheritedFromLabel: 'Организация' },
+                            children: [],
+                        },
+                        {
+                            path: '/PROJECTS/Org/linked', label: 'Контроль', isRole: true,
+                            canManage: true, canCreateChild: true,
+                            childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
+                            user: '/PROJECTS/Org/buh',
+                            effectiveUser: { uid: 'U1', viaStructure: '/PROJECTS/Org/buh', viaStructureLabel: 'Бухгалтерия' },
+                            children: [],
+                        },
+                    ],
+                },
+            };
+        },
+        },
+    });
+    stEl.style.cssText = 'display:flex;width:800px;height:500px;';
+    document.body.appendChild(stEl);
+    const collectRows = (host) => {
+        const out = [];
+        const walk = (el) => {
+            for (const r of el.$$?.('staff-tree-row') || []) {
+                out.push(r);
+                walk(r);
+            }
+        };
+        walk(host);
+        return out;
+    };
+    await waitVerFor(() => {
+        stEl.render?.(true);
+        const all = collectRows(stEl);
+        all.forEach(r => r.render?.(true));
+        return all.length === 3;
+    }, () => `Система -> Пользователи: count=${collectRows(stEl).length}`);
+    const rows = collectRows(stEl);
+    const orgRow = rows[0];
+    const buhRow = rows[1];
+    const linkedRow = rows[2];
+    eq(Boolean(orgRow.$('.kind-tag')), false, 'бейдж BOSS удалён');
+    eq(Boolean(orgRow.$('.chip')), false, 'плашки-чипсы удалены');
+    eq(orgRow.$('.user-select .sel-text').textContent.trim(), 'Иванов Иван', 'в дропдауне проекта выбран Иванов Иван');
+    assert(orgRow.$('.del-pill').textContent.includes('замещает: Петров Пётр до 2026-12-31'), 'видна плашка активного замещения');
+    eq(buhRow.$('.user-select .sel-text').textContent.trim(), 'Наследуется от Организация (Иванов Иван)', 'для пустого USER роли внутри дропдауна показано наследование');
+    eq(linkedRow.$('.user-select .sel-text').textContent.trim(), 'Бухгалтерия (Иванов Иван)', 'для ссылки на структуру показано Имя структуры (Фактический человек)');
+    eq(Boolean(orgRow.$('.act-btn')), true, 'справа есть кнопка + для создания дочерних структур');
+    stEl.remove();
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

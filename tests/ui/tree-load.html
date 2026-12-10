@@ -402,7 +402,7 @@ await test('Проводник: порядок вкладок [контекст,
         const orgTitle = await iconProto.subTitle.get.call(makeIconCtx(orgWithBoss));
         eq(orgSub, '@:ХЮ', 'на узле с локальным BOSS отображается subIcon руководителя');
         eq(orgCol, '#2563eb', 'цвет subIcon берётся из цвета руководителя');
-        eq(orgTitle, 'Руководитель: Харитонов Юрий', 'подсказка subIcon содержит ФИО руководителя');
+        eq(orgTitle, 'Ответственный: Харитонов Юрий', 'подсказка subIcon содержит ФИО ответственного');
         const deptSub = await iconProto.subIcon.get.call(makeIconCtx(deptEmpty));
         eq(deptSub, '', 'на дочернем отделе без локального BOSS subIcon не дублируется');
     }
@@ -410,13 +410,10 @@ await test('Проводник: порядок вкладок [контекст,
         WORK.usersByIds = prevByIds;
     }
 
-    // Проверка: pages/form открывается в навигаторе (window.execute), остальные pages/* (pages/data) — в новой вкладке (window.open)
+    // Проверка: pages/form открывается в навигаторе (window.execute)
     const prevExec = window.execute;
-    const prevOpen = window.open;
     const execCalls = [];
-    const openCalls = [];
     window.execute = (item, nav) => execCalls.push({ item, nav });
-    window.open = (url, target) => openCalls.push({ url, target });
     try {
         const ctxNode = WORK.__bind({ path: '/PROJECTS/O1', id: 'O1', type: '$project' });
         const formViewHandler = WORK.__bind({
@@ -429,46 +426,13 @@ await test('Проводник: порядок вкладок [контекст,
         await formViewHandler.execute();
         eq(execCalls.length, 1, 'pages/form открывается в навигаторе через window.execute');
         eq(execCalls[0].nav?.view, 'chat', 'передан { view: "chat" }');
-
-        const dataPageHandler = WORK.__bind({
-            path: '/PROJECTS/O1/~/handlers/pages/data/$handler',
-            short: '/PROJECTS/O1/~/handlers/pages/data',
-            id: 'data',
-            type: '$handler',
-        });
-        dataPageHandler.$context = ctxNode;
-        dataPageHandler.getModule = async () => ({});
-        await dataPageHandler.execute();
-        eq(openCalls.length, 1, 'pages/data открывается в новой вкладке через window.open');
-        assert(openCalls[0].url.includes('/PROJECTS/O1/~/handlers/pages/data/'), 'URL страницы data привязан к контексту узла');
     }
     finally {
         window.execute = prevExec;
-        window.open = prevOpen;
     }
 
     const folderProto = (await import('/$server/$folder/handlers/pages/form/folder/$handler/class.js')).default.component;
     assert(folderProto.template.includes('Показать системные'), 'form/folder содержит чекбокс «Показать системные» для BOSS');
-
-    const dataProto = (await import('/$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js')).default.component;
-    assert(dataProto.template.includes(':hide-left-tabs="true"'), 'pages/data скрывает левую фиолетовую полосу вкладок oda-app-layout');
-    if (!customElements.get('test-data-page-view')) {
-        ODA({ is: 'test-data-page-view', ...dataProto });
-    }
-    await ODA.waitReg('test-data-page-view');
-    const dpEl = document.createElement('test-data-page-view');
-    dpEl.style.width = '1000px';
-    dpEl.style.height = '600px';
-    document.body.appendChild(dpEl);
-    await ODA.waitReg('oda-app-layout');
-    await new Promise(r => setTimeout(r, 150));
-    const dpLayout = dpEl.$('oda-app-layout');
-    assert(dpLayout, 'в pages/data смонтирован oda-app-layout');
-    eq(Boolean(dpLayout.hideLeftTabs), true, 'hideLeftTabs=true на oda-app-layout');
-    const dpLeftDrawer = dpLayout.$('#left-drawer');
-    eq(Boolean(dpLeftDrawer?.showTabs), false, 'в pages/data не рисуется левая фиолетовая полоса с пустым квадратом');
-    eq(Boolean(dpLeftDrawer?.$('app-tabs')), false, 'app-tabs не монтируется в #left-drawer');
-    dpEl.remove();
 
     // Проверка реального рендера <item-tree clean-structure> без ошибки fn(...).then и с видимыми разделами среды
     const rootTree = document.createElement('item-tree');

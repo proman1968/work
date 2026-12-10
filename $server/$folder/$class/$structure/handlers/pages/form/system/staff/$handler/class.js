@@ -1,9 +1,148 @@
 /**
  * Вкладка «Система → Пользователи» (`form/system/staff`):
- * единое организационное дерево структур от текущей точки (`$server`, `$project`, `$role`)
- * с inline-назначением и снятием `BOSS` (для `$server`/`$project`) и `USER` (для `$role`)
- * прямо в правой части каждой строки дерева.
+ * единое организационное дерево структур с одним дропдауном `USER` в каждой строке
+ * (для `$server`/`$project` — только люди, только замена; для `$role` — люди, структуры или наследование)
+ * и кнопкой `+` для создания дочерних проектов, ролей и подролей.
  */
+
+if (typeof ODA === 'function' && !customElements.get('staff-struct-picker-node')) {
+    ODA({
+        is: 'staff-struct-picker-node',
+        imports: 'oda//icon',
+        template: /* html */`
+            <style>
+                :host {
+                    display: block;
+                }
+                .srow {
+                    @apply --horizontal;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 5px 8px;
+                    border-radius: 6px;
+                    cursor: pointer;
+                }
+                .srow:hover:not(.disabled) {
+                    background: var(--subtle-background);
+                }
+                .srow.selected {
+                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
+                    color: var(--accent-color, #2563eb);
+                    font-weight: 600;
+                }
+                .srow.disabled {
+                    opacity: 0.45;
+                    cursor: not-allowed;
+                }
+                .exp {
+                    width: 16px;
+                    display: inline-flex;
+                    justify-content: center;
+                    flex: none;
+                    opacity: 0.72;
+                }
+                .exp.empty {
+                    opacity: 0;
+                    pointer-events: none;
+                }
+                .sname {
+                    @apply --flex;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .seff {
+                    font-size: 11.5px;
+                    color: var(--muted-color);
+                    max-width: 150px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    flex: none;
+                }
+            </style>
+            <div ~if="visible" class="srow" ~class="{ selected: isSelected, disabled: isBlocked }" :style="indentStyle" @tap.stop="onRowTap">
+                <span class="exp" ~class="{ empty: !hasVisibleChildren }" @tap.stop="expanded = !expanded">
+                    <oda-icon ~if="hasVisibleChildren" :icon="expanded ? 'icons:chevron-right:90' : 'icons:chevron-right'" icon-size="14"></oda-icon>
+                </span>
+                <oda-icon :icon="node?.icon || 'icons:supervisor-account'" :fill="node?.color || ''" icon-size="16"></oda-icon>
+                <span class="sname" :title="node?.path">{{node?.label || node?.path}}</span>
+                <span class="seff" ~if="effectiveLabel">({{effectiveLabel}})</span>
+            </div>
+            <div ~if="visible && hasVisibleChildren && (expanded || hasQuery)">
+                <staff-struct-picker-node
+                    ~for="node.children"
+                    :node="$for.item"
+                    :depth="depth + 1"
+                    :query
+                    :current-value
+                    :forbidden-path
+                    :picker>
+                </staff-struct-picker-node>
+            </div>
+        `,
+        node: null,
+        depth: 0,
+        query: '',
+        currentValue: '',
+        forbiddenPath: '',
+        picker: null,
+        expanded: false,
+        attached() {
+            if (this.depth < 2)
+                this.expanded = true;
+        },
+        get hasQuery() {
+            return Boolean(String(this.query || '').trim());
+        },
+        get isBlocked() {
+            const p = String(this.node?.path || '');
+            const f = String(this.forbiddenPath || '');
+            if (!p || !f)
+                return false;
+            return p === f || p.startsWith(f + '/');
+        },
+        get isSelected() {
+            return Boolean(this.currentValue && this.node?.path === this.currentValue);
+        },
+        get effectiveLabel() {
+            const uid = this.node?.effectiveUser?.uid;
+            if (!uid)
+                return '';
+            return this.picker?.userLabel?.(uid) || uid;
+        },
+        _matches(node, q) {
+            if (!node)
+                return false;
+            if (!q)
+                return true;
+            const hay = `${node.label || ''} ${node.path || ''} ${this.picker?.userLabel?.(node.effectiveUser?.uid) || ''}`.toLowerCase();
+            if (hay.includes(q))
+                return true;
+            return Array.isArray(node.children) && node.children.some(c => this._matches(c, q));
+        },
+        get visible() {
+            const q = String(this.query || '').trim().toLowerCase();
+            return this._matches(this.node, q);
+        },
+        get hasVisibleChildren() {
+            const q = String(this.query || '').trim().toLowerCase();
+            const ch = Array.isArray(this.node?.children) ? this.node.children : [];
+            if (!q)
+                return ch.length > 0;
+            return ch.some(c => this._matches(c, q));
+        },
+        get indentStyle() {
+            return `padding-left: ${6 + (Number(this.depth) || 0) * 14}px;`;
+        },
+        onRowTap() {
+            if (this.isBlocked)
+                return;
+            this.picker?.pick?.(this.node?.path);
+        },
+    });
+}
 
 if (typeof ODA === 'function' && !customElements.get('staff-user-picker')) {
     ODA({
@@ -13,9 +152,9 @@ if (typeof ODA === 'function' && !customElements.get('staff-user-picker')) {
             <style>
                 :host {
                     @apply --vertical;
-                    min-width: 260px;
-                    max-width: 340px;
-                    max-height: 360px;
+                    min-width: 300px;
+                    max-width: 400px;
+                    max-height: 420px;
                     background: var(--content-background);
                     color: var(--content-color);
                     font-size: 13px;
@@ -39,6 +178,14 @@ if (typeof ODA === 'function' && !customElements.get('staff-user-picker')) {
                     overflow-y: auto;
                     padding: 4px;
                 }
+                .sec-hdr {
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    text-transform: uppercase;
+                    letter-spacing: 0.04em;
+                    color: var(--muted-color);
+                    padding: 8px 8px 4px;
+                }
                 .row {
                     @apply --horizontal;
                     align-items: center;
@@ -49,6 +196,16 @@ if (typeof ODA === 'function' && !customElements.get('staff-user-picker')) {
                 }
                 .row:hover {
                     background: var(--subtle-background);
+                }
+                .row.selected {
+                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
+                    color: var(--accent-color, #2563eb);
+                    font-weight: 600;
+                }
+                .row.inherit-row {
+                    border-bottom: 1px solid color-mix(in srgb, var(--subtle-border) 65%, transparent);
+                    margin-bottom: 2px;
+                    font-style: italic;
                 }
                 .name {
                     @apply --flex;
@@ -69,25 +226,70 @@ if (typeof ODA === 'function' && !customElements.get('staff-user-picker')) {
                 }
             </style>
             <div class="search">
-                <input type="text" placeholder="Поиск пользователя…" ::value="query" autofocus>
+                <input type="text" placeholder="Поиск…" ::value="query" autofocus>
             </div>
             <div class="list">
-                <div class="row" ~for="filtered" @tap="pick($for.item.id)">
-                    <oda-icon :icon="$for.item.icon || 'icons:person'" icon-size="20"></oda-icon>
-                    <span class="name">{{$for.item.label}}</span>
-                    <span class="uid">{{$for.item.id}}</span>
+                <div class="row inherit-row" ~if="allowInherit" ~class="{ selected: !currentValue }" @tap="pick('')">
+                    <oda-icon icon="icons:subdirectory-arrow-right" icon-size="16"></oda-icon>
+                    <span class="name">{{inheritOptionText}}</span>
+                    <oda-icon ~if="!currentValue" icon="icons:check" icon-size="15"></oda-icon>
                 </div>
-                <div class="empty" ~if="!filtered.length">Пользователи не найдены</div>
+
+                <div class="sec-hdr" ~if="allowStructures && filteredUsers.length">Пользователи</div>
+                <div class="row" ~for="filteredUsers" ~class="{ selected: currentValue === $for.item.id }" @tap="pick($for.item.id)">
+                    <oda-icon :icon="$for.item.icon || 'icons:person'" icon-size="18"></oda-icon>
+                    <span class="name">{{$for.item.label}}</span>
+                    <span class="uid" ~if="$for.item.id !== 'USERS' && $for.item.id !== 'GUESTS'">{{$for.item.id}}</span>
+                    <oda-icon ~if="currentValue === $for.item.id" icon="icons:check" icon-size="15"></oda-icon>
+                </div>
+
+                <div class="sec-hdr" ~if="allowStructures && structuresRoot">Структуры</div>
+                <staff-struct-picker-node
+                    ~if="allowStructures && structuresRoot"
+                    :node="structuresRoot"
+                    :depth="0"
+                    :query
+                    :current-value
+                    :forbidden-path
+                    :picker="selfPicker">
+                </staff-struct-picker-node>
+
+                <div class="empty" ~if="!allowInherit && !filteredUsers.length && (!allowStructures || !structuresRoot)">Ничего не найдено</div>
             </div>
         `,
         users: [],
-        exclude: [],
+        allowInherit: false,
+        inheritOptionText: 'Наследуется',
+        allowStructures: false,
+        structuresRoot: null,
+        forbiddenPath: '',
+        currentValue: '',
         query: '',
-        get filtered() {
+        get selfPicker() {
+            return this;
+        },
+        userLabel(uid) {
+            const id = String(uid || '').trim();
+            if (!id)
+                return '';
+            if (id === 'USERS')
+                return 'Все пользователи (USERS)';
+            if (id === 'GUESTS')
+                return 'Гости (GUESTS)';
+            const found = (this.users || []).find(u => u.id === id);
+            return found?.label || id;
+        },
+        get filteredUsers() {
             const q = String(this.query || '').trim().toLowerCase();
-            const ex = new Set(Array.isArray(this.exclude) ? this.exclude : []);
-            return (this.users || []).filter(u => {
-                if (!u?.id || ex.has(u.id))
+            const list = [...(this.users || [])];
+            if (this.allowStructures) {
+                list.push(
+                    { id: 'USERS', label: 'Все пользователи (USERS)', email: '', icon: 'icons:supervisor-account' },
+                    { id: 'GUESTS', label: 'Гости (GUESTS)', email: '', icon: 'icons:language' }
+                );
+            }
+            return list.filter(u => {
+                if (!u?.id)
                     return false;
                 if (!q)
                     return true;
@@ -96,8 +298,163 @@ if (typeof ODA === 'function' && !customElements.get('staff-user-picker')) {
                     || String(u.id || '').toLowerCase().includes(q);
             });
         },
-        pick(id) {
-            this.fire('ok', id);
+        pick(val) {
+            this.fire('ok', val == null ? '' : String(val));
+        },
+    });
+}
+
+if (typeof ODA === 'function' && !customElements.get('staff-create-child-dialog')) {
+    ODA({
+        is: 'staff-create-child-dialog',
+        imports: 'oda//icon',
+        template: /* html */`
+            <style>
+                :host {
+                    @apply --vertical;
+                    gap: 12px;
+                    padding: 16px 18px;
+                    min-width: 380px;
+                    max-width: 480px;
+                    color: var(--content-color);
+                    background: var(--content-background);
+                    font-size: 13px;
+                    box-sizing: border-box;
+                }
+                .field {
+                    @apply --vertical;
+                    gap: 5px;
+                }
+                .field > label {
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: var(--muted-color);
+                }
+                .kinds {
+                    @apply --horizontal;
+                    gap: 8px;
+                }
+                .kind-btn {
+                    @apply --horizontal;
+                    @apply --flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 6px;
+                    padding: 8px 10px;
+                    border-radius: 8px;
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
+                    color: var(--content-color);
+                    font: inherit;
+                    font-size: 13px;
+                    cursor: pointer;
+                }
+                .kind-btn.active {
+                    border-color: var(--accent-color, #2563eb);
+                    background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background));
+                    color: var(--accent-color, #2563eb);
+                    font-weight: 600;
+                }
+                input[type="text"], select {
+                    width: 100%;
+                    box-sizing: border-box;
+                    padding: 8px 10px;
+                    border-radius: 7px;
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
+                    color: var(--content-color);
+                    font: inherit;
+                    font-size: 13px;
+                    outline: none;
+                }
+                input[type="text"]:focus, select:focus {
+                    border-color: var(--accent-color, #2563eb);
+                }
+                .err {
+                    padding: 8px 10px;
+                    border-radius: 7px;
+                    background: rgba(239, 68, 68, 0.12);
+                    color: light-dark(#b91c1c, #f87171);
+                    font-size: 12.5px;
+                }
+            </style>
+
+            <div class="err" ~if="error">{{error}}</div>
+
+            <div class="field" ~if="kinds.length > 1">
+                <label>Что создать</label>
+                <div class="kinds">
+                    <button type="button" class="kind-btn" ~for="kinds" ~class="{ active: selectedType === $for.item.type }" @tap="selectKind($for.item)">
+                        <oda-icon :icon="$for.item.icon || 'icons:add'" icon-size="16"></oda-icon>
+                        <span>{{$for.item.label}}</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="field">
+                <label>Название ({{activeKind?.label || 'Узел'}})</label>
+                <input type="text" placeholder="Например: Бухгалтерия" ::value="name" autofocus>
+            </div>
+
+            <div class="field">
+                <label>{{activeKind?.requireHuman ? 'Ответственный (USER, обязательно человек)' : 'Ответственный (USER)'}}</label>
+                <select ::value="selectedUser">
+                    <option ~if="!activeKind?.requireHuman" value="">Наследуется от «{{parentNode?.label || parentNode?.path}}»</option>
+                    <option ~for="users" :value="$for.item.id">{{$for.item.label}} ({{$for.item.id}})</option>
+                </select>
+            </div>
+        `,
+        parentNode: null,
+        kinds: [],
+        users: [],
+        selectedType: '',
+        name: '',
+        selectedUser: '',
+        error: '',
+        get activeKind() {
+            return (this.kinds || []).find(k => k.type === this.selectedType) || this.kinds?.[0] || null;
+        },
+        attached() {
+            if (!this.selectedType && this.kinds?.length)
+                this.selectedType = this.kinds[0].type;
+            this._syncDefaultUser();
+        },
+        selectKind(kind) {
+            this.selectedType = kind?.type || '';
+            this._syncDefaultUser();
+        },
+        _syncDefaultUser() {
+            if (this.activeKind?.requireHuman) {
+                const fallback = this.parentNode?.user || this.parentNode?.effectiveUser?.uid || this.users?.[0]?.id || '';
+                if (!this.selectedUser)
+                    this.selectedUser = fallback;
+            }
+            else {
+                this.selectedUser = '';
+            }
+        },
+        validate() {
+            const nm = String(this.name || '').trim();
+            if (!nm) {
+                this.error = 'Введите название';
+                return null;
+            }
+            const kind = this.activeKind;
+            if (!kind?.type) {
+                this.error = 'Не выбран тип создаваемого узла';
+                return null;
+            }
+            if (kind.requireHuman && !this.selectedUser) {
+                this.error = 'Для проекта необходимо выбрать ответственного пользователя';
+                return null;
+            }
+            this.error = '';
+            return {
+                name: nm,
+                type: kind.type,
+                kindLabel: kind.label,
+                user: this.selectedUser || '',
+            };
         },
     });
 }
@@ -118,7 +475,7 @@ if (typeof ODA === 'function' && !customElements.get('staff-tree-row')) {
                     gap: 8px;
                     padding: 7px 12px;
                     border-bottom: 1px solid color-mix(in srgb, var(--subtle-border) 55%, transparent);
-                    min-height: 38px;
+                    min-height: 40px;
                     box-sizing: border-box;
                 }
                 .line:hover {
@@ -150,90 +507,93 @@ if (typeof ODA === 'function' && !customElements.get('staff-tree-row')) {
                     text-overflow: ellipsis;
                     white-space: nowrap;
                     font-size: 13px;
+                    cursor: pointer;
+                }
+                .lbl:hover {
+                    color: var(--accent-color, #2563eb);
+                    text-decoration: underline;
                 }
                 .lbl.root-kind {
                     font-weight: 700;
                 }
-                .kind-tag {
+                .del-pill {
                     flex: none;
-                    font-size: 10.5px;
-                    padding: 1px 6px;
+                    font-size: 11px;
+                    padding: 2px 7px;
                     border-radius: 999px;
-                    border: 1px solid var(--subtle-border);
-                    color: var(--muted-color);
-                    background: var(--subtle-background);
+                    border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--subtle-border));
+                    background: color-mix(in srgb, #f59e0b 12%, var(--content-background));
+                    color: light-dark(#b45309, #fbbf24);
+                    white-space: nowrap;
+                }
+                .del-pill.clickable {
+                    cursor: pointer;
+                }
+                .del-pill.clickable:hover {
+                    border-color: #f59e0b;
                 }
                 .assign-col {
                     @apply --horizontal;
                     align-items: center;
                     justify-content: flex-end;
-                    flex-wrap: wrap;
                     gap: 6px;
-                    flex: 1 1 260px;
+                    flex: 0 1 340px;
                     min-width: 0;
                 }
-                .chip {
+                .user-select {
                     @apply --horizontal;
                     align-items: center;
-                    gap: 5px;
-                    padding: 3px 9px 3px 7px;
-                    border-radius: 16px;
-                    border: 1px solid color-mix(in srgb, var(--accent-color, #2563eb) 32%, var(--subtle-border));
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background));
-                    font-size: 12px;
-                    max-width: 240px;
-                }
-                .chip.clickable {
-                    cursor: pointer;
-                }
-                .chip.clickable:hover {
-                    border-color: var(--accent-color, #2563eb);
-                }
-                .chip-name {
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                .chip-x {
-                    border: none;
-                    background: transparent;
-                    color: var(--muted-color);
-                    cursor: pointer;
-                    padding: 0 2px;
-                    font-size: 12px;
-                    line-height: 1;
-                    flex: none;
-                }
-                .chip-x:hover {
-                    color: #dc2626;
-                }
-                .inherited-hint {
-                    font-size: 12px;
-                    color: var(--muted-color);
-                    font-style: italic;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    max-width: 240px;
-                }
-                .act-btn {
-                    @apply --horizontal;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 4px;
-                    height: 26px;
+                    gap: 6px;
+                    height: 29px;
+                    min-width: 190px;
+                    max-width: 290px;
                     padding: 0 9px;
                     border-radius: 7px;
                     border: 1px solid var(--subtle-border);
                     background: var(--content-background);
                     color: var(--content-color);
-                    font-size: 12px;
+                    font: inherit;
+                    font-size: 12.5px;
                     cursor: pointer;
+                    box-sizing: border-box;
+                    text-align: left;
+                }
+                .user-select:hover:not(:disabled) {
+                    border-color: var(--accent-color, #2563eb);
+                }
+                .user-select:disabled {
+                    opacity: 0.72;
+                    cursor: default;
+                    background: var(--subtle-background);
+                }
+                .user-select.inherited .sel-text {
+                    color: var(--muted-color);
+                    font-style: italic;
+                }
+                .sel-text {
+                    @apply --flex;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .sel-arrow {
+                    opacity: 0.65;
                     flex: none;
                 }
-                .act-btn.icon-only {
-                    width: 26px;
+                .act-btn {
+                    @apply --horizontal;
+                    align-items: center;
+                    justify-content: center;
+                    width: 28px;
+                    height: 28px;
                     padding: 0;
+                    border-radius: 7px;
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
+                    color: var(--content-color);
+                    cursor: pointer;
+                    flex: none;
                 }
                 .act-btn:hover:not(:disabled) {
                     border-color: var(--accent-color, #2563eb);
@@ -250,31 +610,17 @@ if (typeof ODA === 'function' && !customElements.get('staff-tree-row')) {
                 </span>
                 <div class="node-info">
                     <oda-icon :icon="node?.icon || 'icons:supervisor-account'" :fill="node?.color || ''" icon-size="18"></oda-icon>
-                    <span class="lbl" ~class="{ 'root-kind': !node?.isRole }" :style="labelStyle" :title="node?.path">{{node?.label || node?.path}}</span>
-                    <span class="kind-tag" ~if="!node?.isRole">BOSS</span>
+                    <span class="lbl" ~class="{ 'root-kind': !node?.isRole }" :style="labelStyle" :title="node?.path" @tap.stop="openNode">{{node?.label || node?.path}}</span>
+                    <span class="del-pill" ~if="delegateText" ~class="{ clickable: canManageDelegate }" :title="delegateTitle" @tap.stop="openDelegate">{{delegateText}}</span>
                 </div>
-                <div class="assign-col" ~if="!node?.isRole">
-                    <span class="chip" ~for="bossList">
-                        <oda-icon icon="icons:person" icon-size="14"></oda-icon>
-                        <span class="chip-name">{{userLabel($for.item)}}</span>
-                        <button type="button" class="chip-x" ~if="canManage" title="Снять BOSS" @tap.stop="removeBoss($for.item)">✕</button>
-                    </span>
-                    <span class="inherited-hint" ~if="!bossList.length && inheritedBossText" :title="inheritedBossTitle">наследуется: {{inheritedBossText}}</span>
-                    <span class="inherited-hint" ~if="!bossList.length && !inheritedBossText">не задан</span>
-                    <button type="button" class="act-btn icon-only" ~if="canManage" title="Добавить владельца (BOSS)" @tap.stop="pickBoss($event)">
-                        <oda-icon icon="icons:add" icon-size="15"></oda-icon>
+                <div class="assign-col">
+                    <button type="button" class="user-select" ~class="{ inherited: !directUser }" :disabled="!canManage" :title="dropdownTitle" @tap.stop="openUserDropdown($event)">
+                        <oda-icon :icon="dropdownIcon" icon-size="15"></oda-icon>
+                        <span class="sel-text">{{dropdownText}}</span>
+                        <oda-icon ~if="canManage" class="sel-arrow" icon="icons:expand-more" icon-size="15"></oda-icon>
                     </button>
-                </div>
-                <div class="assign-col" ~if="node?.isRole">
-                    <span class="chip" ~if="roleUser" ~class="{ clickable: canManage }" :title="canManage ? 'Нажмите, чтобы сменить пользователя' : ''" @tap.stop="onRoleChipTap($event)">
-                        <oda-icon icon="icons:person" icon-size="14"></oda-icon>
-                        <span class="chip-name">{{userLabel(roleUser)}}</span>
-                        <button type="button" class="chip-x" ~if="canManage" title="Снять назначение" @tap.stop="clearRoleUser()">✕</button>
-                    </span>
-                    <span class="inherited-hint" ~if="!roleUser && inheritedRoleText" :title="inheritedRoleTitle">наследуется: {{inheritedRoleText}}</span>
-                    <span class="inherited-hint" ~if="!roleUser && !inheritedRoleText">не назначен</span>
-                    <button type="button" class="act-btn" ~if="!roleUser && canManage" @tap.stop="pickRoleUser($event)">
-                        <oda-icon icon="icons:person-add" icon-size="14"></oda-icon>Назначить
+                    <button type="button" class="act-btn" ~if="canCreateChild" title="Добавить дочерний узел" @tap.stop="createChild($event)">
+                        <oda-icon icon="icons:add" icon-size="15"></oda-icon>
                     </button>
                 </div>
             </div>
@@ -304,73 +650,100 @@ if (typeof ODA === 'function' && !customElements.get('staff-tree-row')) {
             void this.version;
             return Boolean(this.node?.canManage) && !this.controller?.saving;
         },
-        get bossList() {
+        get canManageDelegate() {
             void this.version;
-            return Array.isArray(this.node?.boss) ? this.node.boss : [];
+            return Boolean(this.node?.canManageDelegate) && !this.controller?.saving;
         },
-        get roleUser() {
+        get canCreateChild() {
+            void this.version;
+            return Boolean(this.node?.canCreateChild) && Array.isArray(this.node?.childKinds) && this.node.childKinds.length > 0 && !this.controller?.saving;
+        },
+        get directUser() {
             void this.version;
             return this.node?.user || '';
         },
-        get inheritedBossText() {
+        get dropdownIcon() {
+            const u = this.directUser;
+            if (!u)
+                return 'icons:subdirectory-arrow-right';
+            if (u.startsWith('/'))
+                return this.controller?.structureIcon?.(u) || 'odant:structure';
+            if (u === 'USERS')
+                return 'icons:supervisor-account';
+            if (u === 'GUESTS')
+                return 'icons:language';
+            return 'icons:person';
+        },
+        get dropdownText() {
             void this.version;
-            const uids = this.node?.inheritedBoss?.uids;
-            if (!Array.isArray(uids) || !uids.length)
-                return '';
-            return uids.map(u => this.userLabel(u)).filter(Boolean).join(', ');
+            const u = this.directUser;
+            if (u) {
+                if (u.startsWith('/')) {
+                    const structName = this.node?.effectiveUser?.viaStructureLabel || this.controller?.structureLabel?.(u) || u;
+                    const effUid = this.node?.effectiveUser?.uid;
+                    const effName = effUid ? this.userLabel(effUid) : '';
+                    return effName ? `${structName} (${effName})` : structName;
+                }
+                return this.userLabel(u);
+            }
+            const eff = this.node?.effectiveUser;
+            if (eff?.uid) {
+                const from = eff.inheritedFromLabel || eff.fromLabel || eff.fromPath || '';
+                const who = this.userLabel(eff.uid);
+                return from ? `Наследуется от ${from} (${who})` : `Наследуется (${who})`;
+            }
+            return 'Не назначен';
         },
-        get inheritedBossTitle() {
-            const from = this.node?.inheritedBoss?.fromPath;
-            return from ? `Наследуется от ${from}` : '';
+        get dropdownTitle() {
+            return this.dropdownText;
         },
-        get inheritedRoleText() {
+        get delegateText() {
             void this.version;
-            const uid = this.node?.effectiveUser?.uid;
-            if (!uid)
+            const d = this.node?.delegate;
+            if (!d?.user)
                 return '';
-            return this.userLabel(uid);
+            const who = this.userLabel(d.user);
+            const until = d.to ? ` до ${d.to}` : (d.from ? ` с ${d.from}` : '');
+            return d.active ? `замещает: ${who}${until}` : `запланировано: ${who}${until}`;
         },
-        get inheritedRoleTitle() {
-            const from = this.node?.effectiveUser?.fromPath;
-            return from ? `Наследуется от ${from}` : '';
+        get delegateTitle() {
+            const d = this.node?.delegate;
+            if (!d?.user)
+                return '';
+            return this.canManageDelegate
+                ? 'Нажмите, чтобы изменить или отозвать временное замещение'
+                : 'Активное временное замещение';
         },
         userLabel(uid) {
             return this.controller?.userLabel?.(uid) || uid || '';
         },
-        pickBoss(e) {
-            if (!this.canManage)
-                return;
-            this.controller?.pickBoss?.(this.node, e?.currentTarget);
+        openNode() {
+            this.controller?.openNode?.(this.node);
         },
-        removeBoss(uid) {
-            if (!this.canManage)
+        openDelegate() {
+            if (!this.canManageDelegate)
                 return;
-            this.controller?.removeBoss?.(this.node, uid);
+            this.controller?.openDelegate?.(this.node);
         },
-        onRoleChipTap(e) {
+        openUserDropdown(e) {
             if (!this.canManage)
                 return;
-            this.controller?.pickRoleUser?.(this.node, e?.currentTarget);
+            this.controller?.pickUser?.(this.node, e?.currentTarget);
         },
-        pickRoleUser(e) {
-            if (!this.canManage)
+        createChild(e) {
+            if (!this.canCreateChild)
                 return;
-            this.controller?.pickRoleUser?.(this.node, e?.currentTarget);
-        },
-        clearRoleUser() {
-            if (!this.canManage)
-                return;
-            this.controller?.clearRoleUser?.(this.node);
+            this.controller?.createChild?.(this.node, e?.currentTarget);
         },
     });
 }
 
 export default {
     label: 'Пользователи',
-    description: 'Структурное дерево и назначение владельцев (BOSS) и пользователей ролей (USER)',
+    description: 'Структурное дерево, назначение ответственных (USER) и создание дочерних подразделений',
     icon: 'icons:supervisor-account',
     order: 20,
-    consultantHint: 'Поясни структуру дерева, текущие назначения BOSS/USER и наследование на узлах.',
+    consultantHint: 'Поясни структуру дерева, текущие назначения USER, наследование, ссылки на структуры и временные замещения.',
     component: {
         imports: 'oda//icon, oda//button',
         template: /* html */`
@@ -448,10 +821,31 @@ export default {
         error: '',
         notice: '',
         rootNode: null,
+        selectableStructures: null,
         allUsers: [],
         treeVersion: 0,
         get selfController() {
             return this;
+        },
+        _findStructInTree(node, targetPath) {
+            if (!node)
+                return null;
+            if (node.path === targetPath)
+                return node;
+            for (const ch of node.children || []) {
+                const found = this._findStructInTree(ch, targetPath);
+                if (found)
+                    return found;
+            }
+            return null;
+        },
+        structureLabel(p) {
+            const found = this._findStructInTree(this.selectableStructures || this.rootNode, p);
+            return found?.label || p;
+        },
+        structureIcon(p) {
+            const found = this._findStructInTree(this.selectableStructures || this.rootNode, p);
+            return found?.icon || 'odant:structure';
         },
         userLabel(uid) {
             const id = String(uid || '').trim();
@@ -478,26 +872,14 @@ export default {
             this.loading = true;
             this.error = '';
             try {
-                const [treeRes, usersRoot] = await Promise.all([
-                    this.$item.fetch('staff_tree').catch(err => {
-                        this.error = String(err?.message || err);
-                        return null;
-                    }),
-                    WORK.get_item('/USERS').catch(() => null),
-                ]);
-                if (usersRoot) {
-                    const kids = await Promise.resolve(usersRoot.items).catch(() => []) || [];
-                    this.allUsers = kids
-                        .filter(u => u && u.id && u.id[0] !== '$' && u.DATA?.disabled !== true && u.DATA?.enabled !== false)
-                        .map(u => ({
-                            id: u.id,
-                            label: u.DATA?.label || u.label || u.id,
-                            email: u.DATA?.email || '',
-                            icon: u.DATA?.icon || '',
-                        }))
-                        .sort((a, b) => a.label.localeCompare(b.label, 'ru'));
-                }
+                const treeRes = await this.$item.fetch('staff_tree').catch(err => {
+                    this.error = String(err?.message || err);
+                    return null;
+                });
                 this.rootNode = treeRes?.root || null;
+                this.selectableStructures = treeRes?.selectableStructures || treeRes?.root || null;
+                if (Array.isArray(treeRes?.allUsers))
+                    this.allUsers = treeRes.allUsers;
                 this.treeVersion++;
             }
             catch (err) {
@@ -519,6 +901,34 @@ export default {
             if (failed.length)
                 parts.push(`письмо не отправлено: ${failed.map(f => f.reason || f.uid).join(', ')}`);
             return `${baseSummary}${parts.length ? ' · ' + parts.join('; ') : ''}`;
+        },
+        async openNode(node) {
+            if (!node?.path)
+                return;
+            const target = node.path === this.$item?.path
+                ? this.$item
+                : await WORK.get_item(node.path).catch(() => null);
+            const item = Array.isArray(target) ? target.at(-1) : target;
+            if (!item)
+                return;
+            const exec = top?.execute || window.execute;
+            exec?.(item);
+        },
+        async openDelegate(node) {
+            if (!node?.path || !node.canManageDelegate)
+                return;
+            const target = node.path === this.$item?.path
+                ? this.$item
+                : await WORK.get_item(node.path).catch(() => null);
+            const item = Array.isArray(target) ? target.at(-1) : target;
+            if (!item)
+                return;
+            const mod = await import('/$server/$folder/$class/$structure/handlers/methods/delegate/$handler/class.js');
+            const handler = mod?.default;
+            if (handler?.execute) {
+                await handler.execute.call({ $context: item, $item: item });
+                await this.reload();
+            }
         },
         async _persistNodeSecurity(node, security, summary) {
             if (!node?.path || !node.canManage)
@@ -555,61 +965,115 @@ export default {
                 this.saving = false;
             }
         },
-        async _openUserPicker(anchor, exclude = []) {
+        async pickUser(node, anchor) {
+            if (!node?.canManage)
+                return;
+            const isRole = Boolean(node.isRole);
+            let inheritOptionText = 'Наследуется';
+            if (isRole) {
+                const eff = node.effectiveUser;
+                const parentHint = eff?.inheritedFromLabel || eff?.fromLabel || '';
+                const effWho = eff?.uid ? this.userLabel(eff.uid) : '';
+                inheritOptionText = parentHint && effWho
+                    ? `Наследуется от ${parentHint} (${effWho})`
+                    : (effWho ? `Наследуется (${effWho})` : 'Наследуется (не назначен)');
+            }
             const el = ODA.createComponent('staff-user-picker', {
                 users: this.allUsers,
-                exclude,
+                allowInherit: isRole,
+                inheritOptionText,
+                allowStructures: isRole,
+                structuresRoot: isRole ? this.selectableStructures : null,
+                forbiddenPath: node.path || '',
+                currentValue: node.user || '',
             });
+            let picked = null;
             try {
-                return await WORK.showDropdown(el, {
-                    TITLE: { label: 'Выберите пользователя' },
+                picked = await WORK.showDropdown(el, {
+                    TITLE: { label: isRole ? `Назначение: ${node.label || node.path}` : `Ответственный: ${node.label || node.path}` },
                     placement: 'bottom',
                 }, anchor);
             }
             catch (err) {
-                if (err instanceof WORK.CancelError)
-                    return null;
-                this.error = String(err?.message || err);
-                return null;
+                if (!(err instanceof WORK.CancelError))
+                    this.error = String(err?.message || err);
+                return;
             }
-        },
-        async pickBoss(node, anchor) {
-            const cur = Array.isArray(node?.boss) ? node.boss : [];
-            const uid = await this._openUserPicker(anchor, cur);
-            if (!uid)
+            if (picked == null)
                 return;
-            const next = [...new Set([...cur, uid])];
-            await this._persistNodeSecurity(
-                node,
-                { BOSS: next },
-                `Добавлен владелец (BOSS) в ${node.label || node.path}: ${this.userLabel(uid)}`
-            );
-        },
-        async removeBoss(node, uid) {
-            const cur = Array.isArray(node?.boss) ? node.boss : [];
-            const next = cur.filter(id => id !== uid);
-            await this._persistNodeSecurity(
-                node,
-                { BOSS: next },
-                `Снят владелец (BOSS) в ${node.label || node.path}: ${this.userLabel(uid)}`
-            );
-        },
-        async pickRoleUser(node, anchor) {
-            const uid = await this._openUserPicker(anchor, node?.user ? [node.user] : []);
-            if (!uid)
+            const nextVal = String(picked).trim() || null;
+            if ((nextVal || '') === (node.user || ''))
                 return;
+            const desc = nextVal
+                ? (nextVal.startsWith('/') ? this.structureLabel(nextVal) : this.userLabel(nextVal))
+                : 'наследуется';
             await this._persistNodeSecurity(
                 node,
-                { USER: uid },
-                `Назначен пользователь роли ${node.label || node.path}: ${this.userLabel(uid)}`
+                { USER: nextVal },
+                `Назначен USER в ${node.label || node.path}: ${desc}`
             );
         },
-        async clearRoleUser(node) {
-            await this._persistNodeSecurity(
-                node,
-                { USER: null },
-                `Снят пользователь роли ${node.label || node.path}`
-            );
+        async createChild(node, anchor) {
+            if (!node?.canCreateChild || !Array.isArray(node.childKinds) || !node.childKinds.length)
+                return;
+            const dlg = ODA.createComponent('staff-create-child-dialog', {
+                parentNode: node,
+                kinds: node.childKinds,
+                users: this.allUsers,
+            });
+            try {
+                const res = await WORK.showDialog(dlg, {
+                    allowClose: true,
+                    TITLE: { label: `Новый элемент в «${node.label || node.path}»`, icon: 'icons:add' },
+                    OK: {
+                        label: 'Создать',
+                        icon: 'icons:check',
+                        tap: async (d) => {
+                            const payload = dlg.validate();
+                            if (!payload)
+                                return;
+                            d?.close?.(payload);
+                        },
+                    },
+                    CANCEL: { label: 'Отмена', icon: 'icons:close' },
+                }, anchor);
+                if (!res || typeof res !== 'object')
+                    return;
+                this.saving = true;
+                this.error = '';
+                this.notice = '';
+                const targetPath = node.createTargetPath || node.path;
+                let target = targetPath === this.$item?.path
+                    ? this.$item
+                    : await WORK.get_item(targetPath).catch(() => null);
+                if (Array.isArray(target))
+                    target = target.at(-1);
+                if (!target)
+                    throw new Error(`Контейнер ${targetPath} не найден`);
+                await target.fetch('create', {
+                    id: res.name,
+                    label: res.name,
+                    type: res.type,
+                    ...(res.user ? { user: res.user } : {}),
+                });
+                target.reset?.();
+                target.increaseVersion?.();
+                target.fire?.('changed');
+                if (target !== this.$item) {
+                    this.$item?.reset?.();
+                    this.$item?.increaseVersion?.();
+                    this.$item?.fire?.('changed');
+                }
+                this.notice = `Создан узел «${res.name}» (${res.kindLabel})`;
+                await this.reload();
+            }
+            catch (err) {
+                if (!(err instanceof WORK.CancelError))
+                    this.error = String(err?.message || err);
+            }
+            finally {
+                this.saving = false;
+            }
         },
     },
 };

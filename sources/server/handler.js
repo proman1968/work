@@ -141,6 +141,10 @@ export class $handler extends $class {
             data.service = true;
         if (this.DATA?.isButton)
             data.isButton = true;
+        if (this.DATA?.isMenu != null)
+            data.isMenu = Boolean(this.DATA.isMenu);
+        if (this.DATA?.isAction != null)
+            data.isAction = Boolean(this.DATA.isAction);
         if (this.DATA?.allowList)
             data.allowList = true;
         if (this.DATA?.allowSave != null)

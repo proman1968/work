@@ -5,6 +5,7 @@
 export default {
     icon: 'icons:help',
     label: 'Справка',
+    isMenu: true,
     async execute() {
         const ctx = this.$context;
         if (!ctx?.fetch)

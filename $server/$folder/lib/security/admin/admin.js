@@ -23,9 +23,8 @@ export default {
     },
     async assignUser(user) {
         const security = await this.getSecurity();
-        security.BOSS ??= [];
-        if (!security.BOSS.includes(user.id))
-            security.BOSS.push(user.id);
+        delete security.BOSS;
+        security.USER = user.id;
         await this.saveSecurity(security);
     }
 }

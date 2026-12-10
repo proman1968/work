@@ -65,12 +65,12 @@ export const assign = {
         risk: 'write',
         outbound: true, // смена прав доступа после чтения внешнего содержимого — только с подтверждением (taint.js)
         target: args => absPath(String(args?.path || '') + '/class.js', null),
-        description: 'Назначить/снять BOSS (на корневом узле или проекте) либо USER и делегированные LINKS на узле роли. Требует BOSS или вышестоящего USER роли.',
+        description: 'Назначить/снять USER (ответственного на корне, проекте или роли) и делегированные LINKS на узле роли. Требует прав владельца или вышестоящего USER роли.',
         parameters: {
             type: 'object',
             properties: {
                 path: { type: 'string', description: 'WORK-путь узла структуры (проекта, роли или корня)' },
-                role: { type: 'string', description: 'BOSS (для проекта/корня) или USER (для роли)' },
+                role: { type: 'string', description: 'USER (или объявленная роль класса)' },
                 links: { type: 'array', items: { type: 'object' }, description: '[{ id, access: "none"|"read"|"write"|"create"|"delete", scope? }] (для роли)' },
                 add: { type: 'array', items: { type: 'string' }, description: 'Кого назначить (uid, ФИО, USERS, GUESTS)' },
                 remove: { type: 'array', items: { type: 'string' }, description: 'Кого снять' },
@@ -138,6 +138,27 @@ export const assign = {
                     + (Array.isArray(sec.LINKS) ? ', ссылок=' + sec.LINKS.length : '');
             }
 
+            const isStructNode = typeof cls._isStructNodeSync === 'function' && cls._isStructNodeSync();
+            if (isStructNode && (!args.role || String(args.role).trim().toUpperCase() === 'BOSS' || String(args.role).trim().toUpperCase() === 'USER')) {
+                const canManage = typeof cls.canManageUser === 'function'
+                    ? await cls.canManageUser({ session: ctx?.session }).catch(() => false)
+                    : false;
+                if (!canManage)
+                    throw new Error('Доступ запрещён');
+                const add = await ids(args.add);
+                const remove = new Set(await ids(args.remove));
+                if (!add.length && !remove.size)
+                    throw new Error('assign: нужен add или remove');
+                if (remove.size && !add.length)
+                    throw new Error('Для проекта и сервера нельзя снять USER без замены — передайте нового в add');
+                const nextUid = add[0];
+                const { saveNodeSecurity } = await import('../../node-rules.js');
+                await saveNodeSecurity(cls, {
+                    session: ctx?.session,
+                    post: { security: { USER: nextUid } },
+                });
+                return 'USER в ' + cls.path + ': ' + nextUid;
+            }
             const declared = await cls.declared_roles;
             const roleKey = String(args.role || 'BOSS').trim().toUpperCase();
             const role = declared[roleKey];
@@ -199,15 +220,27 @@ export const escalate = {
             point ??= WORK;
             await point.init;
             const pick = async list => (await list || []).map(u => u.id).filter(id => id && id !== uid);
-            let to = await pick(point.bosses), whom = 'руководитель ' + (point.path || '/');
+            const addDel = (node, arr) => {
+                const d = node?._activeDelegateSync?.();
+                if (d?.user && d.user !== uid && !arr.includes(d.user))
+                    arr.push(d.user);
+            };
+            let to = await pick(point.bosses), whom = 'ответственный ' + (point.path || '/');
+            addDel(point, to);
             if (!to.length) {
                 for (let p = point.$parent; p && p !== WORK && !to.length; p = p.$parent) {
-                    if (p instanceof FS.$class)
+                    if (p instanceof FS.$class) {
                         to = await pick(p.bosses);
+                        addDel(p, to);
+                    }
                 }
-                whom = 'вышестоящий руководитель';
+                whom = 'вышестоящий ответственный';
             }
-            if (!to.length) { to = await pick(WORK.bosses); whom = 'руководитель WORK'; }
+            if (!to.length) {
+                to = await pick(WORK.bosses);
+                addDel(WORK, to);
+                whom = 'ответственный WORK';
+            }
             if (!to.length)
                 throw new Error('escalate: не найден ответственный за ' + (point.path || '/'));
             let cab = await (await WORK.$users).get_item('//' + uid);

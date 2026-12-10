@@ -519,7 +519,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 316,
+      "total": 313,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -545,17 +545,10 @@
         "$server/$folder/$class/$structure/$server/handlers/methods/distro/$handler/class.js": {
           "/MODULES": 4
         },
-        "$server/$folder/$class/$structure/handlers/pages/data/$handler/class.js": {
-          "/MODULES": 1,
-          "/PROJECTS": 1
-        },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "/USERS": 2
         },
         "$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js": {
-          "/USERS": 1
-        },
-        "$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js": {
           "/USERS": 1
         },
         "$server/$folder/$file/$task/class.js": {
@@ -1137,7 +1130,7 @@
       }
     },
     "10": {
-      "invariant": "Встроенная роль одна — `BOSS`.",
+      "invariant": "Назначение в структурах едино — `USER` (права владельца вычисляются сверху вниз; встроенных ролей `ADMIN`, `GUEST`, `CLIENT` нет).",
       "measure": "Ядро и системный типизатор: роли ADMIN, GUEST, CLIENT как строки и ключи.",
       "total": 0,
       "files": {}

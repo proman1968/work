@@ -389,6 +389,8 @@ export class $class extends $folder {
             out.treeOrder = this.DATA.treeOrder;
         if (this.DATA?.isRole === true && out && typeof out === 'object')
             out.roleUser = await this.effectiveRoleUser().catch(() => null);
+        else if (this._isStructNodeSync?.() && !this.DATA?.isUser && !this.DATA?.usersContainer && out && typeof out === 'object')
+            out.roleUser = await this.effectiveOwner().catch(() => null);
         if (out && typeof out === 'object' && await this.isTransitOnly(p).catch(() => false))
             out.transitOnly = true;
         return out;
@@ -1114,6 +1116,13 @@ export class $class extends $folder {
         else if (defaultIcon && !/\bicon\s*:/.test(String(post))) {
             post = ensureIconField(post, defaultIcon);
         }
+        const explicitUser = typeof p.user === 'string' ? p.user.trim() : '';
+        if (explicitUser && p.post == null) {
+            const safeLbl = String(p.label || id).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const iconLine = defaultIcon ? `\n    icon: '${defaultIcon.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',` : '';
+            const safeUsr = explicitUser.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            post = `export default {\n    label: '${safeLbl}',${iconLine}\n    '#security': { USER: '${safeUsr}' },\n}`;
+        }
         if (type === '$ai' && rawId && rawId !== id) {
             const early = await parseCreateDevice(post, s => this.constructor.importScript(s));
             if (!early?.model)
@@ -1170,6 +1179,33 @@ export class $class extends $folder {
                 const createdItem = await this._get_next_item(id, ctor);
                 createdItem?.reset?.();
                 this.reset();
+            }
+        }
+        if (p.post == null && !explicitUser) {
+            const createdItem = await this._get_next_item(id, ctor).catch(() => null);
+            await createdItem?.init?.catch?.(() => {});
+            if (createdItem?.DATA?.isProject === true) {
+                const parentOwner = await this.effectiveOwner?.().catch(() => null);
+                const fallbackUid = (parentOwner?.uid && !WORKPLACES.isPseudoUser(parentOwner.uid) && !WORKPLACES.isNodeSubject(parentOwner.uid))
+                    ? parentOwner.uid
+                    : (this.constructor.resolveUid(p) || '');
+                if (fallbackUid) {
+                    const ownData = {
+                        label: p.label || id,
+                        ...(defaultIcon ? { icon: defaultIcon } : {}),
+                        '#security': { USER: fallbackUid },
+                    };
+                    const meta = await createdItem._get_next_item(type, FS.$folder).catch(() => null);
+                    if (meta) {
+                        await meta.save_file({
+                            ...p,
+                            filename: 'class.js',
+                            post: 'export default ' + this.constructor.toScript(ownData),
+                            ignore_save_logs: true,
+                        }).catch(() => {});
+                        createdItem.reset?.();
+                    }
+                }
             }
         }
         const inModels = this.path === '/MODULES/Модели' || String(this.path || '').endsWith('/MODULES/Модели');

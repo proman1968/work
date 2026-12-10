@@ -103,10 +103,29 @@ export default {
         .toggle-btn:hover {
           border-color: var(--accent-color, #4f46e5);
         }
+        .invite-btn {
+          @apply --horizontal-center;
+          gap: 6px;
+          padding: 6px 12px;
+          border-radius: 8px;
+          border: 1px solid color-mix(in srgb, var(--accent-color, #2563eb) 45%, var(--subtle-border, #cbd5e1));
+          background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, var(--content-background));
+          color: var(--accent-color, #2563eb);
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+          flex: none;
+        }
+        .invite-btn:hover {
+          background: color-mix(in srgb, var(--accent-color, #2563eb) 18%, var(--content-background));
+        }
       </style>
       <div class="header">
         <input class="search" placeholder="Поиск по имени, email или uid…" ::value="query">
         <span class="count">Всего: {{filtered.length}}</span>
+        <button ~if="canToggle" type="button" class="invite-btn" @tap="openInvite">
+          <oda-icon icon="social:person-add" icon-size="16"></oda-icon>Пригласить
+        </button>
       </div>
       <div ~if="loading" class="count">Загрузка пользователей…</div>
       <div ~if="!loading && !filtered.length" class="count">Пользователи не найдены</div>
@@ -192,6 +211,24 @@ export default {
         return;
       const exec = top?.execute || window.execute;
       exec?.(entry.item, { view: 'system/profile' });
+    },
+    async openInvite() {
+      if (!this.$item || !this.canToggle)
+        return;
+      await import('/$server/$folder/lib/invite/invite.js');
+      const el = ODA.createComponent('work-invite-dialog', { $item: this.$item });
+      try {
+        await WORK.showDialog(el, {
+          allowClose: true,
+          TITLE: { label: 'Пригласить пользователя', icon: 'social:person-add' },
+          CANCEL: { label: 'Закрыть', icon: 'icons:close' },
+        });
+        await this.reload();
+      }
+      catch (err) {
+        if (!(err instanceof WORK.CancelError))
+          console.warn('[users.invite]', err);
+      }
     },
     async toggleEnabled(entry) {
       if (!entry?.item || !this.canToggle)

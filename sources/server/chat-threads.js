@@ -643,9 +643,9 @@ export async function visibleContacts(storage, params = {}) {
     }
 
     await Promise.resolve(globalThis.WORK?.init).catch(() => {});
+    const rootOwner = WORKPLACES.normalizeStructureUser(globalThis.WORK?.DATA?.['#security'], { isRole: false });
     const rootBossIds = new Set(
-        (Array.isArray(globalThis.WORK?.DATA?.['#security']?.BOSS) ? globalThis.WORK.DATA['#security'].BOSS : [])
-            .filter(id => id && !WORKPLACES.isPseudoUser(id))
+        (rootOwner && !WORKPLACES.isPseudoUser(rootOwner)) ? [rootOwner] : []
     );
 
     const isWorkBoss = uid && globalThis.WORK
@@ -693,12 +693,12 @@ export async function visibleContacts(storage, params = {}) {
                     const roles = await u.roles?.(params).catch(() => []) || [];
                     if (roles.length)
                         callerInBase = true;
-                    const { boss, user } = WORKPLACES.normalizeSecurity(sec);
-                    for (const id of boss) {
-                        if (!WORKPLACES.isPseudoUser(id)) internalSet.add(id);
-                    }
-                    if (user && !WORKPLACES.isPseudoUser(user))
-                        internalSet.add(user);
+                    const unitUser = WORKPLACES.normalizeStructureUser(sec, { isRole: Boolean(u.DATA?.isRole) });
+                    if (unitUser && !WORKPLACES.isPseudoUser(unitUser) && !WORKPLACES.isNodeSubject(unitUser))
+                        internalSet.add(unitUser);
+                    const unitDel = WORKPLACES.normalizeDelegate(sec.DELEGATE);
+                    if (unitDel && WORKPLACES.isDelegateActive(unitDel))
+                        internalSet.add(unitDel.user);
                 }
                 if (callerInBase) {
                     for (const id of internalSet) {

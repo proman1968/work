@@ -1,13 +1,15 @@
 /**
- * Приглашение нового или существующего пользователя на рабочее место активной структуры ($structure) для BOSS.
+ * Приглашение нового пользователя на сервер WORK (доступно в контейнере /USERS).
  */
 export default {
     icon: 'social:person-add',
-    label: 'Пригласить',
+    label: 'Пригласить пользователя',
+    description: 'Отправить одноразовую ссылку или приглашение по email, телефону или мессенджеру',
+    isAction: true,
     roles: ['BOSS'],
     order: 5,
     allowUse($context) {
-        return Boolean($context && !$context.DATA?.isUser && !$context.DATA?.usersContainer);
+        return Boolean($context?.DATA?.usersContainer);
     },
     async execute() {
         const target = await (this.$context || this.$item?.$context || this.$item);

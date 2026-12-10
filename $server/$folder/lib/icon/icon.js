@@ -64,18 +64,10 @@ export default {
         if (!isStruct || it.DATA?.isUser || t === '$user')
             return null;
         it.__version;
-        if (it.DATA?.isRole === true) {
-            const roleUid = it.DATA?.roleUser?.uid || it.DATA?.roleIds?.USER?.[0] || '';
-            if (!roleUid || typeof WORK?.usersByIds !== 'function')
-                return null;
-            return WORK.usersByIds([roleUid])
-                .then(list => (Array.isArray(list) ? list.filter(Boolean) : []))
-                .catch(() => []);
-        }
-        const bossIds = it.DATA?.roleIds?.BOSS;
-        if (!Array.isArray(bossIds) || !bossIds.length || typeof WORK?.usersByIds !== 'function')
+        const uid = it.DATA?.roleUser?.uid || it.DATA?.roleIds?.USER?.[0] || it.DATA?.roleIds?.BOSS?.[0] || '';
+        if (!uid || typeof WORK?.usersByIds !== 'function')
             return null;
-        return WORK.usersByIds(bossIds)
+        return WORK.usersByIds([uid])
             .then(list => (Array.isArray(list) ? list.filter(Boolean) : []))
             .catch(() => []);
     },
@@ -119,7 +111,7 @@ export default {
                         return '';
                     if (isRole)
                         return (inherited ? 'Наследуется: ' : 'Назначен: ') + names.join(', ');
-                    return 'Руководитель: ' + names.join(', ');
+                    return 'Ответственный: ' + names.join(', ');
                 });
             }
             return this.$item?.subTitle || '';

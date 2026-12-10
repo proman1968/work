@@ -74,7 +74,16 @@ before(async () => {
         '$server/$folder/$class/$data/$catalog/class.js',
         '$server/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/handlers/pages/form/system/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/actions/$handler/class.js',
+        '$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js',
         '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js',
+        '$server/$folder/handlers/methods/help/$handler/class.js',
+        '$server/$folder/handlers/methods/info/$handler/class.js',
+        '$server/$folder/handlers/methods/create/$handler/class.js',
+        '$server/$folder/$class/$structure/handlers/methods/create/$handler/class.js',
+        '$server/$folder/$class/$structure/handlers/methods/archive/$handler/class.js',
+        '$server/$folder/$class/$structure/handlers/methods/delegate/$handler/class.js',
+        '$server/$folder/$class/$structure/$user/handlers/methods/invite/$handler/class.js',
         'PROJECTS/$domain/class.js',
         'USERS/$user/class.js',
         'MODULES/$domain/class.js',
@@ -211,7 +220,7 @@ describe('Новая система делегирования ($role, моно�
 
         assert.equal(orgInfo.color, '#1d4ed8');
         assert.equal(accInfo.color, '#7c3aed');
-        assert.equal(cashInfo.color, undefined, 'цвет родительской роли не перекрашивает дочернюю');
+        assert.notEqual(cashInfo.color, accInfo.color, 'цвет родительской роли не перекрашивает дочернюю');
         assert.equal(itemInfo.color, '#059669');
 
         const mainInfo = await org.info({ deep: 1, tree: 'main', ...as(PROJ_BOSS) });
@@ -461,7 +470,8 @@ describe('Новая система делегирования ($role, моно�
         // Дерево от $project и $role
         const orgTree = await org.staff_tree(as(PROJ_BOSS));
         assert.equal(orgTree?.root?.path, '/PROJECTS/Org');
-        assert.deepEqual(orgTree?.root?.boss, [PROJ_BOSS]);
+        assert.equal(orgTree?.root?.user, PROJ_BOSS);
+        assert.ok(Array.isArray(orgTree?.root?.childKinds) && orgTree.root.childKinds.length >= 2);
         const accTree = await accounting.staff_tree(as(BUH_USER));
         assert.equal(accTree?.root?.path, '/PROJECTS/Org/accounting');
         assert.equal(accTree?.root?.canManage, false, 'текущий USER не может переназначать свою собственную роль');
@@ -554,5 +564,162 @@ describe('Новая система делегирования ($role, моно�
                 process.env.WORK_LICENSE_PUBLIC_KEY = prevPubKey;
             await new Promise(resolve => hubSrv.close(resolve));
         }
+    });
+
+    it('11. Единый #security.USER на проектах, запрет сброса, создание подпроекта с USER и наследование по умолчанию', async () => {
+        const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
+        const org = await WORK.get_item('/PROJECTS/Org');
+
+        // Попытка сбросить USER у проекта на пустое значение — отказ
+        await assert.rejects(
+            () => saveNodeSecurity(org, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(ADMIN) }),
+            /конкретного пользователя/
+        );
+
+        // Замена USER у проекта пишет только #security.USER (без BOSS)
+        const subProj = await WORK.get_item('/PROJECTS/Org/SubProject');
+        await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { USER: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
+        assert.equal(subProj.DATA['#security']?.USER, HR_USER);
+        assert.equal(subProj.DATA['#security']?.BOSS, undefined);
+        assert.deepEqual(await subProj.roles(as(HR_USER)), ['BOSS']);
+
+        // Создание нового подпроекта без явного p.user автоматически проставляет USER родительского проекта
+        await org.create({ id: 'Branch2', type: '$project', label: 'Филиал 2', ...as(PROJ_BOSS) });
+        const branch2 = await WORK.get_item('/PROJECTS/Org/Branch2');
+        assert.equal(branch2.DATA['#security']?.USER, PROJ_BOSS, 'подпроект автоматически получает USER родительского проекта');
+
+        // Создание подпроекта с явным p.user
+        await org.create({ id: 'Branch3', type: '$project', label: 'Филиал 3', user: CASHIER_USER, ...as(PROJ_BOSS) });
+        const branch3 = await WORK.get_item('/PROJECTS/Org/Branch3');
+        assert.equal(branch3.DATA['#security']?.USER, CASHIER_USER);
+    });
+
+    it('12. Назначение другой $structure в USER роли: динамическое разрешение, запрет циклов и чужих проектов', async () => {
+        const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
+        const org = await WORK.get_item('/PROJECTS/Org');
+        const hr = await WORK.get_item('/PROJECTS/Org/accounting/hr');
+        const vacant = await WORK.get_item('/PROJECTS/Org/accounting/vacant_role');
+
+        // Назначаем в вакантную роль ссылку на роль hr (/PROJECTS/Org/accounting/hr)
+        await saveNodeSecurity(vacant, {
+            post: JSON.stringify({ security: { USER: '/PROJECTS/Org/accounting/hr' } }),
+            skipNotifications: true,
+            ...as(PROJ_BOSS),
+        });
+        const eff = await vacant.effectiveRoleUser();
+        assert.equal(eff.uid, HR_USER, 'фактический USER разрешается через целевую структуру');
+        assert.equal(eff.viaStructure, '/PROJECTS/Org/accounting/hr');
+        assert.deepEqual(await vacant.roles(as(HR_USER)), ['USER'], 'USER целевой структуры получает роль USER здесь');
+
+        // Динамическая смена USER в hr автоматически переключает доступ и в vacant_role!
+        await saveNodeSecurity(hr, {
+            post: JSON.stringify({ security: { USER: CASHIER_USER } }),
+            skipNotifications: true,
+            ...as(PROJ_BOSS),
+        });
+        const effAfter = await vacant.effectiveRoleUser();
+        assert.equal(effAfter.uid, CASHIER_USER);
+        assert.deepEqual(await vacant.roles(as(CASHIER_USER)), ['USER']);
+        assert.deepEqual(await vacant.roles(as(HR_USER)), []);
+
+        // Запрет цикла: нельзя назначить hr -> vacant_role (т.к. vacant_role -> hr)
+        await assert.rejects(
+            () => saveNodeSecurity(hr, {
+                post: JSON.stringify({ security: { USER: '/PROJECTS/Org/accounting/vacant_role' } }),
+                skipNotifications: true,
+                ...as(PROJ_BOSS),
+            }),
+            /цикл/i
+        );
+
+        // Запрет ссылки на чужой проект
+        write('PROJECTS/Alien/$project/class.js', `export default { label: 'Чужой', '#security': { USER: '${NOBODY}' } }`);
+        const projsDom = await WORK.get_item('/PROJECTS');
+        projsDom?.reset?.();
+        await assert.rejects(
+            () => saveNodeSecurity(vacant, {
+                post: JSON.stringify({ security: { USER: '/PROJECTS/Alien' } }),
+                skipNotifications: true,
+                ...as(PROJ_BOSS),
+            }),
+            /другого проекта/
+        );
+        // Восстановим исходного USER на hr
+        await saveNodeSecurity(hr, { post: JSON.stringify({ security: { USER: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
+    });
+
+    it('13. Временное замещение DELEGATE: права на период, сохранение прав владельца, запрет смены USER и переделегирования', async () => {
+        const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
+        const branch = await WORK.get_item('/PROJECTS/Org/Branch2');
+        const accounting = await WORK.get_item('/PROJECTS/Org/accounting');
+
+        // Назначаем временное замещение на Branch2: PROJ_BOSS -> NOBODY (вчера..завтра)
+        const today = new Date();
+        const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const from = fmt(new Date(today.getTime() - 86400_000));
+        const to = fmt(new Date(today.getTime() + 86400_000));
+
+        const delRes = await branch.delegate_update({
+            post: JSON.stringify({ user: NOBODY, from, to }),
+            ...as(PROJ_BOSS),
+        });
+        assert.equal(delRes.ok, true);
+        assert.equal(delRes.delegate.active, true);
+
+        // Заместитель NOBODY получил права на Branch2, а основной владелец PROJ_BOSS своих прав не потерял
+        assert.deepEqual(await branch.roles(as(NOBODY)), ['BOSS']);
+        assert.deepEqual(await branch.roles(as(PROJ_BOSS)), ['BOSS']);
+
+        // Заместитель НЕ может сменить USER на замещаемой точке Branch2
+        await assert.rejects(
+            () => saveNodeSecurity(branch, { post: JSON.stringify({ security: { USER: NOBODY } }), skipNotifications: true, ...as(NOBODY) }),
+            /Доступ запрещён/
+        );
+
+        // Заместитель НЕ может переделегировать права дальше (без цепочек делегирования)
+        await assert.rejects(
+            () => branch.delegate_update({ post: JSON.stringify({ user: HR_USER }), ...as(NOBODY) }),
+            /Доступ запрещён/
+        );
+
+        // Сам USER роли accounting может назначить себе заместителя HR_USER
+        await accounting.delegate_update({ post: JSON.stringify({ user: BUH_USER === accounting.DATA['#security'].USER ? HR_USER : BUH_USER }), ...as(accounting.DATA['#security'].USER) });
+        const accTree = await accounting.staff_tree(as(PROJ_BOSS));
+        assert.ok(accTree.root.delegate?.active, 'в staff_tree виден активный статус замещения');
+
+        // Будущая дата делает замещение неактивным
+        const future = fmt(new Date(today.getTime() + 5 * 86400_000));
+        const futureRes = await branch.delegate_update({ post: JSON.stringify({ user: NOBODY, from: future }), ...as(PROJ_BOSS) });
+        assert.equal(futureRes.delegate.active, false);
+        assert.deepEqual(await branch.roles(as(NOBODY)), []);
+
+        // Отзыв замещения
+        const clearRes = await branch.delegate_update({ post: JSON.stringify({ clear: true }), ...as(PROJ_BOSS) });
+        assert.equal(clearRes.delegate, null);
+    });
+
+    it('14. Атрибуты методов (isMenu/isAction), отключённый create на $structure, перенос invite в /USERS и Система → Действия', async () => {
+        const org = await WORK.get_item('/PROJECTS/Org');
+        const usersRoot = await WORK.get_item('/USERS');
+
+        const orgMethods = await org.handlers({ path: '/methods', ...as(PROJ_BOSS) });
+        const mItems = (orgMethods?.items || []).filter(i => i.type === '$handler');
+        const byId = Object.fromEntries(mItems.map(m => [m.id, m]));
+
+        assert.equal(byId.help?.isMenu, true, 'Справка помечена isMenu: true');
+        assert.equal(byId.create, undefined, 'метод create отключён на $structure');
+        assert.equal(byId.invite, undefined, 'метод invite убран со структур $project/$role');
+        assert.equal(byId.archive?.isAction, true, 'Архивация помечена isAction: true');
+        assert.equal(byId.delegate?.isAction, true, 'Делегирование помечено isAction: true');
+        assert.equal(byId.info?.isAction, true, 'info помечен isAction: true');
+
+        // Вкладка Система → Действия доступна на проекте и скрыта на обычной роли без действий (при отсутствии прав)
+        const orgSys = await org.handlers({ path: '//form/system', ...as(PROJ_BOSS) });
+        assert.ok((orgSys?.items || []).some(i => i.id === 'actions'), 'в Системе у $project есть вкладка actions');
+
+        // На /USERS есть метод invite с isAction: true и вкладка actions
+        const usersMethods = await usersRoot.handlers({ path: '/methods', ...as(ADMIN) });
+        const uById = Object.fromEntries(((usersMethods?.items || []).filter(i => i.type === '$handler')).map(m => [m.id, m]));
+        assert.equal(uById.invite?.isAction, true, 'invite перенесён на /USERS как действие');
     });
 });

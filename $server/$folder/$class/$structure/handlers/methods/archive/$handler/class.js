@@ -5,6 +5,8 @@
 export default {
     icon: 'icons:archive',
     label: 'Архивация',
+    description: 'Упаковать проект, классы, файлы и базу данных work.db в ZIP-архив',
+    isAction: true,
     roles: ['BOSS'],
     order: 10,
     allowUse($context) {

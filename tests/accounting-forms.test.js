@@ -1367,10 +1367,15 @@ describe('архитектура представлений формы (VIEW п�
                     .filter(i => i.type === '$handler' && i.usable !== false)
                     .map(i => i.id);
             };
-            for (const r of ['BOSS', 'head/manager']) {
+            for (const r of ['BOSS', 'USER']) {
                 const pIds = await pagesOf(sales, r);
-                assert.ok(pIds.includes('data'), `У подразделения для ${r} доступна отдельная страница навигатора pages/data (получено: ${pIds.join(', ')})`);
+                assert.ok(!pIds.includes('data'), `Устаревшая страница pages/data удалена (получено: ${pIds.join(', ')})`);
+                assert.ok(pIds.includes('form') && pIds.includes('explorer'), `Доступны страницы form и explorer (получено: ${pIds.join(', ')})`);
             }
+            const salesSys = await sales.handlers({ path: '//form/system', role: 'BOSS' });
+            const salesSysIds = (salesSys?.items || []).map(i => i.id);
+            assert.ok(salesSysIds.includes('staff'), 'в Системе есть вкладка Пользователи (staff)');
+            assert.ok(salesSysIds.includes('actions'), 'в Системе есть вкладка Действия (actions) при наличии доступных действий');
         }
         finally {
             globalThis.WORK = prevWork;

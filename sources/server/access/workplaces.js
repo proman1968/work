@@ -1,9 +1,11 @@
 /**
  * Делегирование и права доступа структур ($structure, $project, $server, $role).
  *
- * Формат `#security`:
- *  - на `$server` и `$project`: `{ BOSS: ['uid1', ...] }` (владельцы-администраторы);
- *  - на `$role`: `{ USER: 'uid' | null, LINKS: [{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }] }`.
+ * Формат `#security` на любом `$structure`:
+ *  - `{ USER: 'uid' | '/ПУТЬ_СТРУКТУРЫ' | 'USERS' | 'GUESTS' | null, DELEGATE?: { user, from?, to?, by? }, LINKS?: [...] }`
+ *  - на `$server` и `$project`: `USER` — ровно 1 человек (`$user`), только замена;
+ *  - на `$role`: `USER` — человек, другая `$structure` (динамическая ссылка), `USERS`/`GUESTS`, `/NODES/...` или `null` (наследование вверх);
+ *  - `LINKS`: `[{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }]`.
  *
  * 4-уровневая накопительная модель доступа RWCD (+ явный запрет `none`):
  *  - none   (0) — явный запрет (переопределяет унаследованное от родительской папки/класса право);
@@ -220,14 +222,78 @@ export function normalizeRoleUserValue(raw) {
     return null;
 }
 
-/** Извлечь единственного назначенного пользователя из `#security` роли (`USER`). */
+/** Извлечь единственного назначенного субъекта из `#security` структуры (`USER`, с авточтением прежнего `BOSS` при отсутствии `USER`). */
 export function normalizeRoleUser(security) {
     if (!security || typeof security !== 'object')
         return null;
+    const u = normalizeRoleUserValue(security.USER);
+    if (u)
+        return u;
+    return normalizeRoleUserValue(security.BOSS);
+}
+
+/** Извлечь назначенного субъекта структуры с учётом типа узла (на не-`$role` прежний `BOSS` имеет приоритет над старым `USER` до пересохранения). */
+export function normalizeStructureUser(security, { isRole = false } = {}) {
+    if (!security || typeof security !== 'object')
+        return null;
+    if (isRole)
+        return normalizeRoleUserValue(security.USER);
+    if (Array.isArray(security.BOSS) && security.BOSS.length) {
+        const b = normalizeRoleUserValue(security.BOSS);
+        if (b)
+            return b;
+    }
     return normalizeRoleUserValue(security.USER);
 }
 
-/** Есть ли у роли прямо назначенный пользователь. */
+function normalizeDateOnly(raw) {
+    if (typeof raw !== 'string')
+        return '';
+    const s = raw.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s))
+        return '';
+    const dt = new Date(`${s}T00:00:00Z`);
+    return Number.isNaN(dt.getTime()) ? '' : s;
+}
+
+/** Нормализовать временное замещение на точке: `{ user, from?, to?, by? }` или null. */
+export function normalizeDelegate(raw) {
+    if (!raw || typeof raw !== 'object')
+        return null;
+    const user = typeof raw.user === 'string' ? raw.user.trim() : '';
+    if (!user || isPseudoUser(user) || isNodeSubject(user) || isRemoteSubject(user))
+        return null;
+    const from = normalizeDateOnly(raw.from);
+    const to = normalizeDateOnly(raw.to);
+    const by = typeof raw.by === 'string' ? raw.by.trim() : '';
+    return {
+        user,
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        ...(by ? { by } : {}),
+    };
+}
+
+/** Активно ли временное замещение на текущую дату. */
+export function isDelegateActive(delegate, now = new Date()) {
+    const d = normalizeDelegate(delegate);
+    if (!d)
+        return false;
+    const dt = now instanceof Date ? now : new Date(now);
+    if (Number.isNaN(dt.getTime()))
+        return false;
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const day = String(dt.getDate()).padStart(2, '0');
+    const today = `${y}-${m}-${day}`;
+    if (d.from && today < d.from)
+        return false;
+    if (d.to && today > d.to)
+        return false;
+    return true;
+}
+
+/** Есть ли у структуры прямо назначенный пользователь. */
 export function hasRoleUser(security) {
     return normalizeRoleUser(security) !== null;
 }
@@ -263,14 +329,15 @@ export function normalizeLinks(rawLinks) {
     return out;
 }
 
-/** Нормализовать всю секцию `#security` узла: `{ boss, user, links }`. */
+/** Нормализовать всю секцию `#security` узла: `{ boss, user, delegate, links }`. */
 export function normalizeSecurity(security) {
     const boss = Array.isArray(security?.BOSS)
         ? security.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim())
         : [];
     const user = normalizeRoleUser(security);
+    const delegate = normalizeDelegate(security?.DELEGATE);
     const links = normalizeLinks(security?.LINKS);
-    return { boss, user, links };
+    return { boss, user, delegate, links };
 }
 
 /**

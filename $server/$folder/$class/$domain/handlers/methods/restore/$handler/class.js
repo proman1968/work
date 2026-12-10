@@ -31,6 +31,8 @@ function pickZipFile() {
 export default {
     icon: 'icons:file-upload',
     label: 'Загрузить из архива',
+    description: 'Развернуть проект из ранее сохранённого ZIP-архива',
+    isAction: true,
     roles: ['BOSS'],
     order: 1,
     async allowUse($context) {

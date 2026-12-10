@@ -192,25 +192,20 @@ export async function consumeInvite({ token = '', uid = '', resolver = null, soc
         throw new Error(`Точка приглашения ${inv.pointPath} не найдена`);
 
     await item.init;
-    const data = JSON.parse(JSON.stringify(item.DATA || {}));
-    data['#security'] ??= {};
-
-    if (inv.trail === 'BOSS' || item.DATA?.isRole !== true) {
-        data['#security'].BOSS ??= [];
-        if (!data['#security'].BOSS.includes(cleanUid))
-            data['#security'].BOSS.push(cleanUid);
-    }
-    else {
+    if (item.DATA?.usersContainer !== true) {
+        const data = JSON.parse(JSON.stringify(item.DATA || {}));
+        data['#security'] ??= {};
+        delete data['#security'].BOSS;
         data['#security'].USER = cleanUid;
-    }
 
-    await item.save({
-        post: item.constructor.toScript(data),
-        session: sysSession(),
-        sockets,
-    });
-    item.reset?.();
-    item.fire?.('changed', { value: null });
+        await item.save({
+            post: item.constructor.toScript(data),
+            session: sysSession(),
+            sockets,
+        });
+        item.reset?.();
+        item.fire?.('changed', { value: null });
+    }
 
     inv.status = 'used';
     inv.usedBy = cleanUid;
@@ -313,9 +308,13 @@ export const INVITE_METHODS = Object.freeze({
             const ttlHours = Number(post.ttlHours) || 168;
 
             await this.init;
+            const effectiveTrail = trail || (this.DATA?.usersContainer ? 'USERS' : 'USER');
             let placeLabel = '';
-            if (trail === 'BOSS' || this.DATA?.isRole !== true) {
-                placeLabel = 'Руководитель (BOSS)';
+            if (this.DATA?.usersContainer === true) {
+                placeLabel = 'Пользователь системы';
+            }
+            else if (this.DATA?.isRole !== true) {
+                placeLabel = `Ответственный (${this.label || this.DATA?.label || this.id || 'WORK'})`;
             }
             else {
                 placeLabel = this.label || this.DATA?.label || this.id || 'Роль';
@@ -324,7 +323,7 @@ export const INVITE_METHODS = Object.freeze({
             const inv = createInvite({
                 pointPath: this.path || '/',
                 pointLabel: this.label || this.DATA?.label || this.id || this.path || 'WORK',
-                trail,
+                trail: effectiveTrail,
                 placeLabel,
                 channel,
                 recipient,
@@ -505,27 +504,27 @@ export const INVITE_METHODS = Object.freeze({
                 throw new Error('Учётная запись пользователя отключена администратором');
 
             await this.init;
-            const data = JSON.parse(JSON.stringify(this.DATA || {}));
-            data['#security'] ??= {};
             let placeLabel = '';
-            if (trail === 'BOSS' || this.DATA?.isRole !== true) {
-                placeLabel = 'Руководитель (BOSS)';
-                data['#security'].BOSS ??= [];
-                if (!data['#security'].BOSS.includes(cleanUid))
-                    data['#security'].BOSS.push(cleanUid);
+            if (this.DATA?.usersContainer === true) {
+                placeLabel = 'Пользователь системы';
             }
             else {
-                placeLabel = this.label || this.DATA?.label || this.id || 'Роль';
+                const data = JSON.parse(JSON.stringify(this.DATA || {}));
+                data['#security'] ??= {};
+                delete data['#security'].BOSS;
                 data['#security'].USER = cleanUid;
-            }
+                placeLabel = this.DATA?.isRole === true
+                    ? (this.label || this.DATA?.label || this.id || 'Роль')
+                    : `Ответственный (${this.label || this.DATA?.label || this.id || 'WORK'})`;
 
-            await this.save({
-                post: this.constructor.toScript(data),
-                session: sysSession(),
-                sockets: params.sockets,
-            });
-            this.reset?.();
-            this.fire?.('changed', { value: null });
+                await this.save({
+                    post: this.constructor.toScript(data),
+                    session: sysSession(),
+                    sockets: params.sockets,
+                });
+                this.reset?.();
+                this.fire?.('changed', { value: null });
+            }
             audit('invite_assign_existing', { pointPath: this.path || '/', uid: cleanUid, trail, params });
             return {
                 ok: true,
