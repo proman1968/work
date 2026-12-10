@@ -38,7 +38,7 @@ async function findTypeNode(folder, targetId) {
   return null;
 }
 export default {
-  label: 'Классы и модули',
+  label: 'Модули и классы',
   description: 'Подключённые модули, классы данных и настройка дерева структуры',
   icon: 'odant:module',
   order: 30,
@@ -110,7 +110,7 @@ export default {
       return this.$item?.DATA?.disabled !== true && this.$item?.DATA?.enabled !== false && this.$item?.DATA?.blocked !== true && this.$item?.DATA?.systemBlocked !== true && this.$item?.DATA?.parentDisabled !== true;
     },
     get headerTitle() {
-      return this.isModuleItem ? 'Классы модуля' : 'Классы и модули';
+      return this.isModuleItem ? 'Классы модуля' : 'Модули и классы';
     },
     get headerDescription() {
       const name = this.$item?.DATA?.label || this.$item?.label || this.$item?.id || '';

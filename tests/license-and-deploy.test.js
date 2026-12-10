@@ -34,6 +34,7 @@ import {
     bindOwnerTokenAndSync,
     syncWithLicenseHub,
     sendLoginCodeViaLicenseHub,
+    sendSystemEmailViaLicenseHub,
     getHardwareIdentity,
     createHubCheckoutOrder,
 } from '../sources/modules/license/index.js';
@@ -76,6 +77,10 @@ describe('ПАК WORK: спецификация, лицензирование, �
             sendEmail: async (msg) => {
                 sentEmails.push(msg);
                 return { ok: true, messageId: `test-${sentEmails.length}` };
+            },
+            sendSystemEmail: async (msg) => {
+                sentEmails.push(msg);
+                return { ok: true, messageId: `sys-${sentEmails.length}` };
             },
         });
         hubServer = await hubApp.listen(0, '127.0.0.1');
@@ -289,6 +294,69 @@ describe('ПАК WORK: спецификация, лицензирование, �
             }),
         });
         assert.equal(unknownRes.status, 404);
+    });
+
+    it('3.2 Отправка системных уведомлений на Email через сервер поддержки (/api/license/send-system-email)', async () => {
+        const clientDir = path.join(tmpDir, 'sys-relay-client');
+        const clientLicFile = path.join(clientDir, 'license.json');
+        await syncWithLicenseHub({ hubUrl, licensePath: clientLicFile, systemDir: clientDir });
+        const local = loadLocalLicense(clientLicFile, { systemDir: clientDir });
+
+        const before = sentEmails.length;
+        const sent = await sendSystemEmailViaLicenseHub({
+            email: 'assigned@client.ru',
+            subject: 'Назначение на роль: Бухгалтерия',
+            title: 'Вы назначены на роль «Бухгалтерия»',
+            paragraphs: ['Рабочее место: Бухгалтерия (/PROJECTS/Org/accounting)'],
+            actionUrl: 'http://localhost:8011/#/PROJECTS/Org/accounting/~/handlers/pages/form',
+            actionLabel: 'Открыть в WORK',
+            systemDir: clientDir,
+            licensePath: clientLicFile,
+        });
+        assert.equal(sent.ok, true);
+        assert.equal(sent.licenseId, local.licenseId);
+        assert.equal(sentEmails.length, before + 1);
+        const lastMail = sentEmails.at(-1);
+        assert.equal(lastMail.to, 'assigned@client.ru');
+        assert.equal(lastMail.subject, 'Назначение на роль: Бухгалтерия');
+        assert.match(lastMail.actionUrl, /\/accounting\//);
+
+        // Валидация адреса и темы, а также проверка HWID
+        const badEmailRes = await fetch(`${hubUrl}/api/license/send-system-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'not-an-email',
+                subject: 'Тест',
+                licenseId: local.licenseId,
+                hwid: local.hardware?.hwid || getHardwareIdentity().hwid,
+            }),
+        });
+        assert.equal(badEmailRes.status, 400);
+
+        const noSubjRes = await fetch(`${hubUrl}/api/license/send-system-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'assigned@client.ru',
+                subject: '',
+                licenseId: local.licenseId,
+                hwid: local.hardware?.hwid || getHardwareIdentity().hwid,
+            }),
+        });
+        assert.equal(noSubjRes.status, 400);
+
+        const badHwidRes = await fetch(`${hubUrl}/api/license/send-system-email`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: 'assigned@client.ru',
+                subject: 'Тест',
+                licenseId: local.licenseId,
+                hwid: 'PAK-0000-0000-0000-0000',
+            }),
+        });
+        assert.equal(badHwidRes.status, 403);
     });
 
     it('4. Подсчёт рабочих мест по одновременным активным сессиям (concurrent sessions) и лимит 10 вечных + N годовых', () => {

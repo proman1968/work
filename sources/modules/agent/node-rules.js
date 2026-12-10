@@ -11,7 +11,8 @@ import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
 import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle, resolveTaskDisplayTitle } from './session.js';
 import { log } from './log.js';
-import { DEV_MODE } from '../../host/config.js';
+import { DEV_MODE, LOCAL_ORIGIN, getPublicOrigin } from '../../host/config.js';
+import { getMailer } from '../../host/mail.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
 import { indexDb, registerSchema } from '../../host/index-db.js';
@@ -1609,7 +1610,7 @@ export async function listNodeNetworkNodes(storage, params = {}) {
 }
 
 /**
- * Единый контекст для вкладки «Пользователи» и «Классы и модули» подразделения / $project:
+ * Единый контекст для вкладки «Пользователи» и «Модули и классы» подразделения / $project:
  * реальные пользователи, подразделения, серверы сети, унаследованный BOSS,
  * полное дерево классов вышестоящего $project и доступные модули /MODULES.
  */
@@ -2088,9 +2089,157 @@ export async function listNodeTasks(storage, params = {}) {
     return { tasks: out.slice(0, 30) };
 }
 
+function escapeHtmlText(v) {
+    return String(v ?? '').replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+    }[ch]));
+}
+
+async function notifySecurityChanges(storage, changes, params = {}) {
+    if (!Array.isArray(changes) || !changes.length || params?.skipNotifications)
+        return [];
+    const post = (typeof params.post === 'string' ? (() => { try { return JSON.parse(params.post); } catch { return {}; } })() : params.post) || {};
+    const reqHeaders = params?.request?.headers || {};
+    const hostHdr = String(reqHeaders['x-forwarded-host'] || reqHeaders.host || '').split(',')[0].trim();
+    const protoHdr = String(reqHeaders['x-forwarded-proto'] || '').split(',')[0].trim()
+        || (params?.request?.socket?.encrypted ? 'https' : 'http');
+    const origin = String(
+        post.origin
+        || params.origin
+        || (hostHdr ? `${protoHdr}://${hostHdr}` : '')
+        || getPublicOrigin()
+        || LOCAL_ORIGIN
+    ).replace(/\/+$/, '');
+    const nodePath = storage.path || '/';
+    const nodeLabel = String(storage.DATA?.label || storage.label || storage.id || (nodePath === '/' ? 'WORK' : nodePath));
+    const nodeUrl = `${origin}/#${nodePath === '/' ? '' : encodeURI(nodePath)}/~/handlers/pages/form`;
+
+    const mailer = params?.skipLocalMailer ? null : getMailer();
+    const results = [];
+
+    const usersRoot = await Promise.resolve(globalThis.WORK?.$users).catch(() => null);
+    for (const ch of changes) {
+        const uid = String(ch?.uid || '').trim();
+        if (!uid)
+            continue;
+        let uItem = await usersRoot?.get_item?.(uid).catch(() => null);
+        if (!uItem && usersRoot) {
+            const uItems = await Promise.resolve(usersRoot.items).catch(() => []) || [];
+            uItem = uItems.find(u => u?.id === uid) || null;
+        }
+        if (Array.isArray(uItem))
+            uItem = uItem.at(-1);
+        await uItem?.init?.catch?.(() => {});
+        const email = String(uItem?.DATA?.email || '').trim().toLowerCase();
+        const userLabel = String(uItem?.DATA?.label || uItem?.label || uid);
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            results.push({ uid, label: userLabel, sent: false, reason: 'у пользователя не указан email' });
+            continue;
+        }
+
+        let subject = '';
+        let title = '';
+        let paragraphs = [];
+        if (ch.roleKind === 'BOSS' && ch.action === 'assigned') {
+            subject = `Назначение владельцем (BOSS): ${nodeLabel}`;
+            title = 'Вы назначены владельцем (BOSS)';
+            paragraphs = [
+                `Узел: ${nodeLabel} (${nodePath})`,
+                'Вам предоставлен полный доступ владельца (BOSS) к этому узлу, его базе данных, модулям, секретам и дочерней структуре ролей.',
+            ];
+        }
+        else if (ch.roleKind === 'BOSS' && ch.action === 'removed') {
+            subject = `Снятие статуса владельца (BOSS): ${nodeLabel}`;
+            title = 'Статус владельца (BOSS) снят';
+            paragraphs = [
+                `Узел: ${nodeLabel} (${nodePath})`,
+                'Ваши прямые права владельца (BOSS) на данном узле сняты администратором.',
+            ];
+        }
+        else if (ch.roleKind === 'USER' && ch.action === 'assigned') {
+            subject = `Назначение на роль: ${nodeLabel}`;
+            title = `Вы назначены на роль «${nodeLabel}»`;
+            paragraphs = [
+                `Рабочее место: ${nodeLabel} (${nodePath})`,
+                'Вам открыт доступ к задачам, переписке и делегированным модулям и классам этой роли (а также к её вакантным дочерним ролям).',
+            ];
+        }
+        else {
+            subject = `Снятие с роли: ${nodeLabel}`;
+            title = `Назначение на роль «${nodeLabel}» снято`;
+            paragraphs = [
+                `Рабочее место: ${nodeLabel} (${nodePath})`,
+                'Вы сняты с данной роли. При необходимости обратитесь к руководителю проекта.',
+            ];
+        }
+
+        const textBody = `${title}\n\n${paragraphs.join('\n\n')}\n\nОткрыть в WORK: ${nodeUrl}`;
+        const htmlBody = `
+            <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:10px">
+                <h2 style="margin:0 0 12px;color:#0f172a">${escapeHtmlText(title)}</h2>
+                ${paragraphs.map(p => `<p style="margin:0 0 10px;color:#1e293b;line-height:1.5">${escapeHtmlText(p)}</p>`).join('')}
+                <p style="margin:18px 0">
+                    <a href="${escapeHtmlText(nodeUrl)}" style="display:inline-block;padding:11px 18px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">Открыть в WORK</a>
+                </p>
+                <p style="font-size:12px;color:#64748b;word-break:break-all">Прямая ссылка: ${escapeHtmlText(nodeUrl)}</p>
+            </div>
+        `;
+
+        if (mailer?.transport) {
+            try {
+                const fromUser = mailer.fromUser || mailer.transport?.options?.auth?.user || 'noreply@localhost';
+                await mailer.transport.sendMail({
+                    from: `"ODANT-WORK" <${fromUser}>`,
+                    to: email,
+                    subject,
+                    text: textBody,
+                    html: htmlBody,
+                });
+                results.push({ uid, label: userLabel, email, sent: true, via: 'smtp' });
+            }
+            catch (err) {
+                results.push({ uid, label: userLabel, email, sent: false, reason: String(err?.message || err) });
+            }
+            continue;
+        }
+
+        if (DEV_MODE && !params?.hubUrl) {
+            results.push({ uid, label: userLabel, email, sent: false, reason: 'SMTP не настроен' });
+            continue;
+        }
+
+        try {
+            const { sendSystemEmailViaLicenseHub } = await import('../license/index.js');
+            const metaDir = globalThis.WORK?.meta_folder?.real_dir || '';
+            const sysDir = metaDir ? path.join(metaDir, '#system') : '';
+            await sendSystemEmailViaLicenseHub({
+                email,
+                subject,
+                text: textBody,
+                title,
+                paragraphs,
+                actionUrl: nodeUrl,
+                actionLabel: 'Открыть в WORK',
+                ...(sysDir ? { systemDir: sysDir, licensePath: path.join(sysDir, 'license.json') } : {}),
+                ...(params?.hubUrl ? { hubUrl: params.hubUrl } : {}),
+            });
+            results.push({ uid, label: userLabel, email, sent: true, via: 'support-hub' });
+        }
+        catch (err) {
+            results.push({ uid, label: userLabel, email, sent: false, reason: String(err?.message || err) });
+        }
+    }
+    return results;
+}
+
 /**
  * Сохранить `#security`:
  *  - на `$role`: `USER` (0 или 1 пользователь) и `LINKS` (требует `BOSS` проекта или `USER` строго вышестоящей `$role`);
+ *    обновляются независимо, если передано только одно из полей;
  *  - на `$project` и `$server`: `BOSS` (массив владельцев, требует `BOSS`).
  */
 export async function saveNodeSecurity(storage, params = {}) {
@@ -2107,23 +2256,46 @@ export async function saveNodeSecurity(storage, params = {}) {
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
     const rawSec = post.security && typeof post.security === 'object' ? post.security : post;
     const WORKPLACES = await import('../../server/access/workplaces.js');
+    const freshData = typeof storage.import === 'function'
+        ? await storage.import({ reset: true }).catch(() => storage.DATA)
+        : storage.DATA;
+    const curSec = WORKPLACES.normalizeSecurity(freshData?.['#security']);
     let nextSec;
     let summaryText;
+    const statusChanges = [];
     if (isRole) {
-        const userVal = WORKPLACES.normalizeRoleUserValue(rawSec.USER);
-        const links = WORKPLACES.normalizeLinks(rawSec.LINKS);
+        const hasUserField = Object.prototype.hasOwnProperty.call(rawSec, 'USER');
+        const hasLinksField = Object.prototype.hasOwnProperty.call(rawSec, 'LINKS');
+        const userVal = hasUserField ? WORKPLACES.normalizeRoleUserValue(rawSec.USER) : curSec.user;
+        const links = hasLinksField ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curSec.links;
         nextSec = {};
         if (userVal)
             nextSec.USER = userVal;
         if (links.length)
             nextSec.LINKS = links;
+        if (hasUserField && userVal !== curSec.user) {
+            if (curSec.user && !WORKPLACES.isPseudoUser(curSec.user))
+                statusChanges.push({ uid: curSec.user, action: 'removed', roleKind: 'USER' });
+            if (userVal && !WORKPLACES.isPseudoUser(userVal))
+                statusChanges.push({ uid: userVal, action: 'assigned', roleKind: 'USER' });
+        }
         summaryText = String(post.summary || '').trim()
-            || `Обновлён доступ роли ${storage.path || '/'}: USER=${userVal || 'вакантна'}, ссылок=${links.length}.`;
+            || `Обновлён доступ роли ${storage.path || '/'}: USER=${userVal || 'не назначен'}, ссылок=${links.length}.`;
     }
     else {
+        const prevBoss = new Set(curSec.boss.filter(id => id && !WORKPLACES.isPseudoUser(id)));
         const bossArr = Array.isArray(rawSec.BOSS)
             ? [...new Set(rawSec.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()))]
             : [];
+        const nextBossSet = new Set(bossArr.filter(id => id && !WORKPLACES.isPseudoUser(id)));
+        for (const uid of prevBoss) {
+            if (!nextBossSet.has(uid))
+                statusChanges.push({ uid, action: 'removed', roleKind: 'BOSS' });
+        }
+        for (const uid of nextBossSet) {
+            if (!prevBoss.has(uid))
+                statusChanges.push({ uid, action: 'assigned', roleKind: 'BOSS' });
+        }
         nextSec = { BOSS: bossArr };
         summaryText = String(post.summary || '').trim()
             || `Обновлены владельцы (BOSS) в ${storage.path || '/'}: ${bossArr.join(', ') || 'наследуется сверху'}.`;
@@ -2143,7 +2315,8 @@ export async function saveNodeSecurity(storage, params = {}) {
     if (typeof storage.import === 'function')
         storage.DATA = await storage.import({ reset: true });
     await storage.init;
-    return { ok: true, security: nextSec };
+    const notifications = await notifySecurityChanges(storage, statusChanges, params).catch(() => []);
+    return { ok: true, security: nextSec, notifications };
 }
 
 function normalizeTaskNodePath(storage) {

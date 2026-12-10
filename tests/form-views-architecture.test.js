@@ -51,7 +51,7 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(!serverSysIds.includes('files'), 'дубль system/files отсутствует');
             assert.ok(serverSysIds.includes('folder'), 'WORK/system содержит folder («Файлы»)');
             assert.ok(serverSysIds.includes('staff'), 'WORK/system содержит staff');
-            assert.ok(!serverSysIds.includes('modules'), 'у $server (WORK) нет вкладки «Классы и модули» (она объявлена только в $project)');
+            assert.ok(!serverSysIds.includes('modules'), 'у $server (WORK) нет вкладки «Модули и классы» (она объявлена только в $project и $role)');
             assert.ok(serverSysIds.includes('database'), 'WORK/system содержит database');
             assert.ok(serverSysIds.includes('license'), 'WORK/system содержит license');
             const folderOnServer = (formNode?.items || []).find(i => i.id === 'folder');
@@ -79,7 +79,9 @@ describe('архитектура form|view: единый class.js, дерево 
             const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
             const salesSys = await sales.handlers({ path: '//form/system', role: 'BOSS' });
             const salesSysIds = (salesSys?.items || []).map(i => i.id);
-            assert.ok(!salesSysIds.includes('modules'), 'у подразделения $structure нет вкладки «Классы и модули» (только в $project)');
+            assert.ok(salesSysIds.includes('modules'), 'у роли $role есть вкладка «Модули и классы» для настройки делегированных LINKS');
+            const salesModules = (salesSys?.items || []).find(i => i.id === 'modules');
+            assert.equal(salesModules?.label, 'Модули и классы', 'вкладка modules у роли называется «Модули и классы»');
             const rawReqHandler = await org.get_item('/~/handlers/pages/form/system/requisites');
             const reqHandler = Array.isArray(rawReqHandler) ? rawReqHandler.at(-1) : rawReqHandler;
             await reqHandler.init;

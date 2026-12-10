@@ -369,7 +369,7 @@ export const classFeedMethods = {
         return listNodeNetworkNodes(this, params);
     },
 
-    /** Единый контекст для вкладки «Пользователи» и «Классы и модули» (только BOSS). */
+    /** Единый контекст для вкладки «Пользователи» и «Модули и классы» (только BOSS). */
     async agent_staff_context(params = {}) {
         const { getNodeStaffContext } = await import('../../modules/agent/node-rules.js');
         return getNodeStaffContext(this, params);

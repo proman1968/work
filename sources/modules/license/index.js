@@ -1301,6 +1301,65 @@ export async function sendLoginCodeViaLicenseHub({
 }
 
 /**
+ * Отправить системное уведомление (например, о назначении на роль или снятии)
+ * через сервер поддержки, если на локальном WORK не настроен SMTP.
+ */
+export async function sendSystemEmailViaLicenseHub({
+    email = '',
+    subject = '',
+    text = '',
+    title = '',
+    paragraphs = [],
+    actionUrl = '',
+    actionLabel = '',
+    hubUrl,
+    systemDir,
+    licensePath,
+    trustedPublicKey = '',
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
+        throw new Error('Укажите корректный email получателя');
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const lic = loadLocalLicense(licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
+    if (lic.unlicensed) {
+        throw new Error('Локальная система не подключена к серверу поддержки и не имеет собственного SMTP');
+    }
+    const binding = loadOwnerTokenBinding(sysDir);
+    const baseUrl = String(hubUrl || binding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
+    const hw = getHardwareIdentity();
+    const res = await fetchImpl(`${baseUrl}/api/license/send-system-email`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            ...(binding?.token ? { Authorization: `Bearer ${binding.token}` } : {}),
+        },
+        signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+            ? AbortSignal.timeout(15000)
+            : undefined,
+        body: JSON.stringify({
+            email: cleanEmail,
+            subject,
+            text,
+            title,
+            paragraphs,
+            actionUrl,
+            actionLabel,
+            licenseId: lic.licenseId,
+            hwid: lic.hardware?.hwid || hw.hwid,
+            nodeFingerprint: lic.hardware?.nodeFingerprint || hw.nodeFingerprint,
+            ...(binding?.token ? { token: binding.token } : {}),
+        }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(data?.error || `Сервер поддержки (${baseUrl}) отклонил отправку уведомления (HTTP ${res.status})`);
+    }
+    return data;
+}
+
+/**
  * Создать заказ (через ЮKassa или по договору/счёту для юрлиц) на сервере work.odant.org.
  */
 export async function createHubCheckoutOrder(params = {}) {

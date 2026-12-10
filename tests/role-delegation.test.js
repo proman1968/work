@@ -444,4 +444,115 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(parsed.itemsAccess, 'read', 'агент hr видит делегированный класс Items на read');
         assert.equal(parsed.secretAccess, null, 'агент hr не видит Secret даже при вызове от BOSS');
     });
+
+    it('9. staff_tree строит дерево структур от текущей точки и saveNodeSecurity обновляет USER/LINKS независимо', async () => {
+        const org = await WORK.get_item('/PROJECTS/Org');
+        const accounting = await WORK.get_item('/PROJECTS/Org/accounting');
+
+        // Дерево от корня WORK содержит Org, под ним accounting (и его детей) и SubProject ниже ролей
+        const rootTree = await WORK.staff_tree(as(PROJ_BOSS));
+        const orgNode = (rootTree?.root?.children || []).find(c => c.path === '/PROJECTS/Org');
+        assert.ok(orgNode, 'в staff_tree от WORK виден проект Org');
+        const childPaths = (orgNode.children || []).map(c => c.path);
+        const accIdx = childPaths.indexOf('/PROJECTS/Org/accounting');
+        const subIdx = childPaths.indexOf('/PROJECTS/Org/SubProject');
+        assert.ok(accIdx >= 0 && subIdx >= 0 && accIdx < subIdx, 'в staff_tree роли отображаются выше подпроектов');
+
+        // Дерево от $project и $role
+        const orgTree = await org.staff_tree(as(PROJ_BOSS));
+        assert.equal(orgTree?.root?.path, '/PROJECTS/Org');
+        assert.deepEqual(orgTree?.root?.boss, [PROJ_BOSS]);
+        const accTree = await accounting.staff_tree(as(BUH_USER));
+        assert.equal(accTree?.root?.path, '/PROJECTS/Org/accounting');
+        assert.equal(accTree?.root?.canManage, false, 'текущий USER не может переназначать свою собственную роль');
+        assert.ok((accTree?.root?.children || []).every(c => c.canManage === true), 'но может управлять дочерними ролями');
+
+        // Частичное сохранение USER на роли не затирает её LINKS, и наоборот
+        const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
+        const linksBefore = [...(accounting.DATA?.['#security']?.LINKS || [])];
+        assert.ok(linksBefore.length > 0);
+        await saveNodeSecurity(accounting, {
+            post: JSON.stringify({ security: { USER: HR_USER } }),
+            skipNotifications: true,
+            ...as(PROJ_BOSS),
+        });
+        assert.equal(accounting.DATA?.['#security']?.USER, HR_USER, 'USER обновлён');
+        assert.equal((accounting.DATA?.['#security']?.LINKS || []).length, linksBefore.length, 'LINKS не затёрты при смене USER');
+
+        await saveNodeSecurity(accounting, {
+            post: JSON.stringify({ security: { LINKS: [{ id: '/PROJECTS/Org/MODULES/Register', access: 'read' }] } }),
+            skipNotifications: true,
+            ...as(PROJ_BOSS),
+        });
+        assert.equal(accounting.DATA?.['#security']?.USER, HR_USER, 'USER не затёрт при смене LINKS');
+        assert.equal(accounting.DATA?.['#security']?.LINKS?.[0]?.access, 'read', 'LINKS обновлены');
+    });
+
+    it('10. Автоматическое письмо на email при назначении и снятии BOSS / USER (через релей сервера поддержки)', async () => {
+        const { createLicenseServerApp } = await import('../license-server/src/index.js');
+        const { syncWithLicenseHub } = await import('../sources/modules/license/index.js');
+        const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
+
+        // Добавляем email пользователям во временном /USERS
+        await fsp.writeFile(path.join(tmp, 'USERS', BUH_USER, '$user', 'class.js'), `export default { label: 'Главбух', email: 'buh@org.ru' }`, 'utf-8');
+        await fsp.writeFile(path.join(tmp, 'USERS', HR_USER, '$user', 'class.js'), `export default { label: 'Кадровик', email: 'hr@org.ru' }`, 'utf-8');
+        const uRoot = await WORK.$users;
+        for (const u of await uRoot.items) {
+            u.meta_folder?.reset?.();
+            u.reset?.();
+            if (typeof u.import === 'function')
+                u.DATA = await u.import({ reset: true });
+            await u.init?.catch?.(() => {});
+        }
+
+        const delivered = [];
+        const hubApp = createLicenseServerApp({
+            dataDir: path.join(tmp, 'hub-notify-data'),
+            publicOrigin: 'http://127.0.0.1:0',
+            skipSmsSend: true,
+            sendSystemEmail: async (msg) => {
+                delivered.push(msg);
+                return { ok: true, messageId: `msg-${delivered.length}` };
+            },
+        });
+        const hubSrv = await hubApp.listen(0, '127.0.0.1');
+        const hubUrl = `http://127.0.0.1:${hubSrv.address().port}`;
+        const prevPubKey = process.env.WORK_LICENSE_PUBLIC_KEY;
+        process.env.WORK_LICENSE_PUBLIC_KEY = hubApp.store.authorityKeys.publicKey;
+        try {
+            const licDir = path.join(tmp, '$server', '#system');
+            fs.mkdirSync(licDir, { recursive: true });
+            await syncWithLicenseHub({ hubUrl, systemDir: licDir, licensePath: path.join(licDir, 'license.json') });
+
+            const accounting = await WORK.get_item('/PROJECTS/Org/accounting');
+            const res = await saveNodeSecurity(accounting, {
+                post: JSON.stringify({
+                    security: { USER: BUH_USER },
+                    origin: 'http://localhost:8011',
+                }),
+                hubUrl,
+                skipLocalMailer: true,
+                ...as(PROJ_BOSS),
+            });
+            assert.equal(res.ok, true);
+            assert.equal(res.notifications.length, 2, 'отправлены уведомления снятому и назначенному пользователю');
+            assert.ok(
+                res.notifications.every(n => n.sent && n.via === 'support-hub'),
+                'оба письма ушли через сервер поддержки: ' + JSON.stringify(res.notifications)
+            );
+
+            const removedMsg = delivered.find(m => m.to === 'hr@org.ru');
+            const assignedMsg = delivered.find(m => m.to === 'buh@org.ru');
+            assert.ok(removedMsg && removedMsg.subject.includes('Снятие'), 'снятому пользователю отправлено письмо о снятии');
+            assert.ok(assignedMsg && assignedMsg.subject.includes('Назначение'), 'новому пользователю отправлено письмо о назначении');
+            assert.match(assignedMsg.actionUrl, /^http:\/\/localhost:8011\/#\/PROJECTS\/Org\/accounting\/~\/handlers\/pages\/form$/);
+        }
+        finally {
+            if (prevPubKey === undefined)
+                delete process.env.WORK_LICENSE_PUBLIC_KEY;
+            else
+                process.env.WORK_LICENSE_PUBLIC_KEY = prevPubKey;
+            await new Promise(resolve => hubSrv.close(resolve));
+        }
+    });
 });

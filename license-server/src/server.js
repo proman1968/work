@@ -201,34 +201,10 @@ function escapeHtml(value = '') {
  * с полноценными RFC 5322 заголовками Date, Message-ID и text+html, чтобы Gmail доставлял письмо мгновенно).
  */
 let _cachedTransporter = null;
-async function sendOtpEmail({ to, code, store = null, isTest = false, client = null }) {
+async function deliverSmtpEmail({ to, subject, textBody, htmlBody, store = null }) {
     const cfg = loadSmtpConfig(store);
     const senderName = cfg.senderName || 'ODANT-WORK';
     const fromAddr = cfg.fromEmail || cfg.user;
-    const clientName = String(client?.serverName || client?.customerName || '')
-        .replace(/[\r\n]+/g, ' ')
-        .trim()
-        .slice(0, 80);
-    const subject = isTest
-        ? `Тестовое письмо SMTP · ${senderName}`
-        : (clientName ? `Код входа · ${clientName}` : `Код подтверждения ${senderName}`);
-    const textBody = isTest
-        ? `Почтовый сервер SMTP (${cfg.host}:${cfg.port}) успешно настроен и отправляет письма от ${senderName} <${fromAddr}>.`
-        : `Ваш одноразовый код: ${code}\n\nДействует 10 минут.${clientName ? `\n\nСервер: ${clientName}` : ''}`;
-    const htmlBody = isTest
-        ? `<h2>Проверка SMTP прошла успешно</h2><p>Почтовый сервер <b>${cfg.host}:${cfg.port}</b> подключён и доставляет письма от <b>${senderName} &lt;${fromAddr}&gt;</b>.</p>`
-        : `
-        <h2>Код подтверждения</h2>
-        <p>Ваш код для входа в систему WORK:</p>
-        <h1 style="font-size: 48px; letter-spacing: 10px; font-weight: bold; text-align: center;">
-        ${code}
-        </h1>
-        <p>Код действителен <strong>10 минут</strong>. Ни с кем не делитесь.</p>
-        ${clientName ? `<p>Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}
-        <p>Если это не вы — просто проигнорируйте письмо.</p>
-        <p>С уважением,<br>${senderName}</p>
-    `;
-
     try {
         let nm;
         try {
@@ -331,10 +307,78 @@ async function sendOtpEmail({ to, code, store = null, isTest = false, client = n
     });
 }
 
+async function sendOtpEmail({ to, code, store = null, isTest = false, client = null }) {
+    const cfg = loadSmtpConfig(store);
+    const senderName = cfg.senderName || 'ODANT-WORK';
+    const fromAddr = cfg.fromEmail || cfg.user;
+    const clientName = String(client?.serverName || client?.customerName || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 80);
+    const subject = isTest
+        ? `Тестовое письмо SMTP · ${senderName}`
+        : (clientName ? `Код входа · ${clientName}` : `Код подтверждения ${senderName}`);
+    const textBody = isTest
+        ? `Почтовый сервер SMTP (${cfg.host}:${cfg.port}) успешно настроен и отправляет письма от ${senderName} <${fromAddr}>.`
+        : `Ваш одноразовый код: ${code}\n\nДействует 10 минут.${clientName ? `\n\nСервер: ${clientName}` : ''}`;
+    const htmlBody = isTest
+        ? `<h2>Проверка SMTP прошла успешно</h2><p>Почтовый сервер <b>${cfg.host}:${cfg.port}</b> подключён и доставляет письма от <b>${senderName} &lt;${fromAddr}&gt;</b>.</p>`
+        : `
+        <h2>Код подтверждения</h2>
+        <p>Ваш код для входа в систему WORK:</p>
+        <h1 style="font-size: 48px; letter-spacing: 10px; font-weight: bold; text-align: center;">
+        ${code}
+        </h1>
+        <p>Код действителен <strong>10 минут</strong>. Ни с кем не делитесь.</p>
+        ${clientName ? `<p>Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}
+        <p>Если это не вы — просто проигнорируйте письмо.</p>
+        <p>С уважением,<br>${senderName}</p>
+    `;
+    return deliverSmtpEmail({ to, subject, textBody, htmlBody, store });
+}
+
+async function sendHubSystemEmail({ to, subject, text, title = '', paragraphs = [], actionUrl = '', actionLabel = '', store = null, client = null }) {
+    const cfg = loadSmtpConfig(store);
+    const senderName = cfg.senderName || 'ODANT-WORK';
+    const clientName = String(client?.serverName || client?.customerName || '')
+        .replace(/[\r\n]+/g, ' ')
+        .trim()
+        .slice(0, 80);
+    const safeSubject = String(subject || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 180)
+        || (clientName ? `Уведомление · ${clientName}` : `Уведомление ${senderName}`);
+    const safeTitle = String(title || safeSubject).trim().slice(0, 180);
+    const safeParagraphs = (Array.isArray(paragraphs) ? paragraphs : [])
+        .map(p => String(p || '').trim())
+        .filter(Boolean)
+        .slice(0, 12);
+    const cleanUrl = /^https?:\/\/[^\s"'<>]+$/i.test(String(actionUrl || '').trim())
+        ? String(actionUrl).trim().slice(0, 1000)
+        : '';
+    const safeBtnLabel = String(actionLabel || 'Открыть в WORK').trim().slice(0, 80);
+    const textBody = String(text || '').trim().slice(0, 8000)
+        || [safeTitle, ...safeParagraphs, cleanUrl ? `${safeBtnLabel}: ${cleanUrl}` : ''].filter(Boolean).join('\n\n');
+    const htmlBody = `
+        <div style="font-family:Segoe UI,Arial,sans-serif;max-width:560px;margin:0 auto;padding:20px;border:1px solid #e5e7eb;border-radius:10px">
+            <h2 style="margin:0 0 12px;color:#0f172a">${escapeHtml(safeTitle)}</h2>
+            ${safeParagraphs.map(p => `<p style="margin:0 0 10px;color:#1e293b;line-height:1.5">${escapeHtml(p)}</p>`).join('')}
+            ${cleanUrl ? `
+            <p style="margin:18px 0">
+                <a href="${escapeHtml(cleanUrl)}" style="display:inline-block;padding:11px 18px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;font-weight:600">${escapeHtml(safeBtnLabel)}</a>
+            </p>
+            <p style="font-size:12px;color:#64748b;word-break:break-all">Прямая ссылка: ${escapeHtml(cleanUrl)}</p>
+            ` : ''}
+            ${clientName ? `<p style="margin:14px 0 0;font-size:12px;color:#64748b">Сервер: <b>${escapeHtml(clientName)}</b></p>` : ''}
+            <p style="margin:10px 0 0;font-size:12px;color:#64748b">С уважением,<br>${escapeHtml(senderName)}</p>
+        </div>
+    `;
+    return deliverSmtpEmail({ to, subject: safeSubject, textBody, htmlBody, store });
+}
+
 export function createLicenseServerApp(options = {}) {
     const pendingOtpCodes = new Map(); // email -> { code, expiresAt, attempts }
     const clientLoginCodeLimits = new Map(); // ключ -> [метки времени]
     const sendEmail = options.sendEmail || sendOtpEmail;
+    const sendSystemEmail = options.sendSystemEmail || sendHubSystemEmail;
 
     function consumeClientLoginCodeLimit(key, max, windowMs = 3600_000) {
         const now = Date.now();
@@ -1094,6 +1138,48 @@ export function createLicenseServerApp(options = {}) {
                     serverName: client.serverName,
                     message: `На адрес ${cleanEmail} отправлено письмо с 6-значным кодом подтверждения.`,
                     ...(generated ? { code } : {}),
+                });
+            }
+
+            // 5.3 Отправка системного уведомления (назначение/смена статуса пользователя и т.п.) подключённого клиента
+            if (req.method === 'POST' && pathname === '/api/license/send-system-email') {
+                const body = await readJsonBody(req);
+                const cleanEmail = String(body.email || '').trim().toLowerCase();
+                if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
+                    return sendJson(res, 400, { error: 'Укажите корректный email адрес' });
+                const subject = String(body.subject || '').replace(/[\r\n]+/g, ' ').trim();
+                if (!subject)
+                    return sendJson(res, 400, { error: 'Укажите тему письма' });
+                const authToken = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim() || body.token || '';
+                const client = store.authorizeConnectedClient({
+                    licenseId: body.licenseId || '',
+                    hwid: body.hwid || '',
+                    nodeFingerprint: body.nodeFingerprint || '',
+                    token: authToken,
+                });
+                if (!consumeClientLoginCodeLimit(`sys-email:${cleanEmail}`, 20)
+                    || !consumeClientLoginCodeLimit(`sys-license:${client.licenseId}`, 120)) {
+                    return sendJson(res, 429, { error: 'Превышен лимит отправки системных уведомлений. Повторите позже.' });
+                }
+                if (!options.skipEmailSend) {
+                    await sendSystemEmail({
+                        to: cleanEmail,
+                        subject,
+                        text: body.text || '',
+                        title: body.title || subject,
+                        paragraphs: Array.isArray(body.paragraphs) ? body.paragraphs : [],
+                        actionUrl: body.actionUrl || '',
+                        actionLabel: body.actionLabel || '',
+                        store,
+                        client,
+                    });
+                }
+                console.log('[work.odant.org] System email sent to', cleanEmail, 'for license', client.licenseId);
+                return sendJson(res, 200, {
+                    ok: true,
+                    email: cleanEmail,
+                    licenseId: client.licenseId,
+                    serverName: client.serverName,
                 });
             }
 

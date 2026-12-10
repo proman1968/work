@@ -1381,7 +1381,7 @@ await test('Проводник: порядок вкладок [контекст,
     let receivedCurrentTarget = null;
     subViewCont._controls = {
         m: {
-            headerTitle: 'Классы и модули',
+            headerTitle: 'Модули и классы',
             headerActions: [{ id: 'act1', label: 'Тест', onClick: (e) => { receivedEvt = e; receivedCurrentTarget = e?.currentTarget || null; } }],
         },
     };
@@ -1402,7 +1402,7 @@ await test('Проводник: порядок вкладок [контекст,
     await ODA.waitReg('test-system-modules');
     const smEl = document.createElement('test-system-modules');
     const smActs = smEl.headerActions || [];
-    assert(!smActs.some(a => a.id === 'open' || a.label === 'Открыть'), 'лишняя кнопка Открыть удалена из Классы и модули');
+    assert(!smActs.some(a => a.id === 'open' || a.label === 'Открыть'), 'лишняя кнопка Открыть удалена из Модули и классы');
     assert(smActs.some(a => a.id === 'install') && smActs.some(a => a.id === 'create'), 'оставлены кнопки Подключить модуль и Создать класс');
 
     const prevShowDropdown = WORK.showDropdown;

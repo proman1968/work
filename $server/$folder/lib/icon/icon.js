@@ -118,7 +118,7 @@ export default {
                     if (!names.length)
                         return '';
                     if (isRole)
-                        return (inherited ? 'Вакантна (наследуется: ' : 'Назначен: ') + names.join(', ') + (inherited ? ')' : '');
+                        return (inherited ? 'Наследуется: ' : 'Назначен: ') + names.join(', ');
                     return 'Руководитель: ' + names.join(', ');
                 });
             }

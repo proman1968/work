@@ -517,6 +517,134 @@ export const classSecurityMethods = {
         };
     },
 
+    /** Полное организационное дерево структур от текущего узла для вкладки «Система → Пользователи» (`staff`). */
+    async staff_tree(params = {}) {
+        await this.init;
+        await this.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
+        const isSys = this._isSysSession(params);
+        const isWorkBoss = isSys || await this._isWorkBoss(params).catch(() => false);
+        const seen = new Set();
+
+        const findInheritedBoss = async (node) => {
+            for (let p = node.$parent; p instanceof FS.$class; p = p.$parent) {
+                await p.init?.catch?.(() => {});
+                if (p.DATA?.isRole === true)
+                    continue;
+                const bosses = (typeof p._roleIds === 'function' ? p._roleIds('BOSS') : [])
+                    .filter(id => id && !WORKPLACES.isPseudoUser(id));
+                if (bosses.length)
+                    return { uids: bosses, fromPath: p.path || '/' };
+            }
+            if (globalThis.WORK && globalThis.WORK !== node) {
+                await globalThis.WORK.init?.catch?.(() => {});
+                const rootBosses = (typeof globalThis.WORK._roleIds === 'function' ? globalThis.WORK._roleIds('BOSS') : [])
+                    .filter(id => id && !WORKPLACES.isPseudoUser(id));
+                if (rootBosses.length)
+                    return { uids: rootBosses, fromPath: '/' };
+            }
+            return null;
+        };
+
+        const buildNode = async (node) => {
+            await node.init?.catch?.(() => {});
+            const nodePath = node.path || '/';
+            if (seen.has(nodePath))
+                return null;
+            seen.add(nodePath);
+
+            const isServer = node === globalThis.WORK || nodePath === '/';
+            const isRole = node.DATA?.isRole === true;
+            const isProject = !isServer && !isRole && node.DATA?.isProject === true;
+            const nodeRoles = await node.roles(params).catch(() => []);
+            const isNodeBoss = isSys || isWorkBoss || nodeRoles.includes('BOSS');
+            const canManage = isRole
+                ? (isNodeBoss || await node.isParentRoleManager(params).catch(() => false))
+                : isNodeBoss;
+
+            const sec = WORKPLACES.normalizeSecurity(node.DATA?.['#security']);
+            const boss = isRole ? [] : sec.boss;
+            const user = isRole ? sec.user : null;
+            const effectiveUser = isRole ? await node.effectiveRoleUser().catch(() => null) : null;
+            const inheritedBoss = (!isRole && !boss.length) ? await findInheritedBoss(node) : null;
+
+            const rawChildren = [];
+            if (isServer) {
+                const topKids = (await node.items) || [];
+                for (const c of topKids) {
+                    if (!(c instanceof FS.$class))
+                        continue;
+                    await c.init?.catch?.(() => {});
+                    if (c.DATA?.isProject === true) {
+                        rawChildren.push(c);
+                        continue;
+                    }
+                    if (!c.DATA?.usersContainer && !c.DATA?.isStructure) {
+                        const subKids = (await c.items) || [];
+                        for (const sc of subKids) {
+                            if (!(sc instanceof FS.$class))
+                                continue;
+                            await sc.init?.catch?.(() => {});
+                            if (sc.DATA?.isProject === true)
+                                rawChildren.push(sc);
+                        }
+                    }
+                }
+            }
+            else {
+                const kids = (await node.items) || [];
+                for (const c of kids) {
+                    if (!(c instanceof FS.$class))
+                        continue;
+                    await c.init?.catch?.(() => {});
+                    if (c.DATA?.isRole === true || c.DATA?.isProject === true)
+                        rawChildren.push(c);
+                }
+            }
+
+            rawChildren.sort((a, b) => {
+                const ar = a.DATA?.isRole === true ? 0 : 1;
+                const br = b.DATA?.isRole === true ? 0 : 1;
+                if (ar !== br)
+                    return ar - br;
+                return String(a.DATA?.label || a.label || a.id || '').localeCompare(
+                    String(b.DATA?.label || b.label || b.id || ''),
+                    'ru'
+                );
+            });
+
+            const children = [];
+            for (const c of rawChildren) {
+                const visible = isSys || await c.canSee(c, params).catch(() => false);
+                if (!visible)
+                    continue;
+                const childOut = await buildNode(c);
+                if (childOut)
+                    children.push(childOut);
+            }
+
+            return {
+                path: nodePath,
+                id: node.id || '',
+                label: node.DATA?.label || node.label || node.id || (isServer ? 'WORK' : ''),
+                icon: node.DATA?.icon || (isServer ? '/logo.png' : (isRole ? 'icons:supervisor-account' : 'social:domain')),
+                color: node.DATA?.color || '',
+                type: node.type || '',
+                isServer,
+                isProject,
+                isRole,
+                canManage,
+                boss,
+                user,
+                effectiveUser,
+                inheritedBoss,
+                children,
+            };
+        };
+
+        const root = await buildNode(this);
+        return { root };
+    },
+
     /** Собрать цепочки ссылок от корней типов (включая модули и всё дочернее поддерево прилинкованного класса, с учётом переопределений RWCD и `none`). */
     async _linkTrie(eff) {
         const rank = WORKPLACES.ACCESS_RANK;

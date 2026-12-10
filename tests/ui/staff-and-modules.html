@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Staff & Modules UI tests</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/oda//icon.js');
+await import('/oda//button.js');
+const nodeProto = (await import('/$server/$folder/lib/node/node.js')).default;
+await import('/$server/$folder/lib/tree/tree.js');
+const staffMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js')).default;
+const roleModulesMod = (await import('/$server/$folder/$class/$structure/$role/handlers/pages/form/system/modules/$handler/class.js')).default;
+const projModulesMod = (await import('/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js')).default;
+
+const results = [];
+window.__results = results;
+const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
+const until = async (fn, ms = 3000) => {
+    const t0 = Date.now();
+    while (Date.now() - t0 < ms) {
+        const v = fn();
+        if (v) return v;
+        await tick(25);
+    }
+    throw new Error('timeout');
+};
+const assert = (cond, msg) => { if (!cond) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error(`${msg || 'eq'}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`); };
+const shadowText = (el) => String((el?.shadowRoot || el?.__shadowRoot__ || el)?.textContent || '');
+const deepAll = (root, sel, out = []) => {
+    const sr = root?.shadowRoot || root?.__shadowRoot__ || root;
+    if (!sr?.querySelectorAll) return out;
+    for (const el of sr.querySelectorAll('*')) {
+        if (el.matches?.(sel)) out.push(el);
+        if (el.shadowRoot || el.__shadowRoot__) deepAll(el, sel, out);
+    }
+    return out;
+};
+const tap = (el) => el.click();
+const test = async (name, fn) => {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (err) { results.push({ name, ok: false, error: String(err?.stack || err) }); }
+};
+
+function cloneProto(src, is) {
+    const proto = {};
+    for (const k of [...Object.getOwnPropertyNames(src), ...Object.getOwnPropertySymbols(src)])
+        Object.defineProperty(proto, k, Object.getOwnPropertyDescriptor(src, k));
+    proto.is = is;
+    return proto;
+}
+
+async function defTestComp(tag, compDef) {
+    if (!customElements.get(tag)) {
+        await ODA(cloneProto(compDef, tag));
+    }
+    return ODA.waitReg(tag);
+}
+
+const persistedCalls = [];
+const mockUsers = [
+    { id: 'u1', label: 'Харитонов Юрий', DATA: { label: 'Харитонов Юрий', email: 'u1@example.com' } },
+    { id: 'u2', label: 'Иванова Анна', DATA: { label: 'Иванова Анна', email: 'u2@example.com' } },
+];
+
+const mkNodeItem = (path, extra = {}) => ({
+    path,
+    short: path,
+    id: path.split('/').pop() || 'WORK',
+    DATA: extra.DATA || {},
+    listen() {},
+    unlisten() {},
+    reset() {},
+    increaseVersion() {},
+    fire() {},
+    async fetch(method, params) {
+        if (method === 'security_update') {
+            const body = typeof params?.post === 'string' ? JSON.parse(params.post) : (params?.post || {});
+            persistedCalls.push({ path, body });
+            return { ok: true, security: body.security, notifications: [] };
+        }
+        return extra.fetch ? extra.fetch(method, params) : {};
+    },
+});
+
+const prevGetItem = WORK.get_item;
+const prevShowDropdown = WORK.showDropdown;
+const prevChatUnread = WORK.chatUnread;
+WORK.chatUnread = { byNode: { '/PROJECTS/Org/buh': 4 } };
+WORK.get_item = async (p) => {
+    if (p === '/USERS')
+        return { items: Promise.resolve(mockUsers) };
+    return mkNodeItem(p);
+};
+WORK.showDropdown = async () => 'u2';
+
+try {
+    await defTestComp('test-tree-node', nodeProto);
+    await defTestComp('test-staff-tab', staffMod.component);
+    await defTestComp('test-role-modules-tab', roleModulesMod.component);
+    await defTestComp('test-proj-modules-tab', projModulesMod.component);
+
+    await test('node.js: нет пилюли «вакантна» и есть бабл непрочитанного в правом слоте', async () => {
+        const el = document.createElement('test-tree-node');
+        el.$item = {
+            id: 'buh',
+            path: '/PROJECTS/Org/buh',
+            short: '/PROJECTS/Org/buh',
+            label: 'Бухгалтерия',
+            DATA: {
+                isRole: true,
+                label: 'Бухгалтерия',
+                roleUser: { uid: 'u1', inherited: true, fromPath: '/PROJECTS/Org' },
+            },
+        };
+        document.body.appendChild(el);
+        await until(() => el.$('label')?.textContent?.includes('Бухгалтерия'));
+        assert(!shadowText(el).includes('вакантна'), 'в узле дерева не должно быть текста «вакантна»');
+        assert(!el.$('.role-user-chip'), 'элемент .role-user-chip удалён');
+        const badge = await until(() => el.$('.unread-badge'));
+        eq(badge.textContent.trim(), '4', 'в правом слоте отображается бабл непрочитанного');
+        el.remove();
+    });
+
+    await test('staff: полное дерево структур, inline BOSS/USER, без Добавить BOSS / Пригласить / LINKS', async () => {
+        persistedCalls.length = 0;
+        const el = document.createElement('test-staff-tab');
+        el.$item = mkNodeItem('/PROJECTS/Org', {
+            fetch: async (method) => {
+                if (method === 'staff_tree') {
+                    return {
+                        root: {
+                            path: '/PROJECTS/Org',
+                            id: 'Org',
+                            label: 'Пробная организация',
+                            isServer: false,
+                            isProject: true,
+                            isRole: false,
+                            canManage: true,
+                            boss: ['u1'],
+                            children: [
+                                {
+                                    path: '/PROJECTS/Org/buh',
+                                    id: 'buh',
+                                    label: 'Бухгалтерия',
+                                    isRole: true,
+                                    canManage: true,
+                                    user: '',
+                                    effectiveUser: { uid: 'u1', inherited: true, fromPath: '/PROJECTS/Org' },
+                                    children: [],
+                                },
+                                {
+                                    path: '/PROJECTS/Org/hr',
+                                    id: 'hr',
+                                    label: 'Кадры',
+                                    isRole: true,
+                                    canManage: true,
+                                    user: 'u2',
+                                    effectiveUser: { uid: 'u2', inherited: false, fromPath: '/PROJECTS/Org/hr' },
+                                    children: [],
+                                },
+                                {
+                                    path: '/PROJECTS/Org/branch',
+                                    id: 'branch',
+                                    label: 'Филиал в Самаре',
+                                    isProject: true,
+                                    isRole: false,
+                                    canManage: true,
+                                    boss: [],
+                                    inheritedBoss: { uids: ['u1'], fromPath: '/PROJECTS/Org' },
+                                    children: [],
+                                },
+                            ],
+                        },
+                    };
+                }
+                return {};
+            },
+        });
+        document.body.appendChild(el);
+        try {
+            await until(() => deepAll(el, 'staff-tree-row').length === 4);
+        }
+        catch {
+            throw new Error(`staff-tree-row count=${deepAll(el, 'staff-tree-row').length}, reg=${!!customElements.get('staff-tree-row')}, html=${el.shadowRoot?.innerHTML?.slice(0, 300)}`);
+        }
+        await tick(40);
+
+        const rows = deepAll(el, 'staff-tree-row');
+        const allText = rows.map(r => shadowText(r)).join(' ');
+        assert(!allText.includes('Добавить BOSS'), 'убрана кнопка Добавить BOSS');
+        assert(!allText.includes('Пригласить'), 'убрана кнопка Пригласить');
+        assert(!allText.includes('вакантна'), 'нет слова вакантна');
+        assert(!el.$('staff-link-row'), 'вкладка Пользователи не содержит матрицу LINKS');
+        assert(allText.includes('Харитонов Юрий'), 'показан BOSS проекта');
+        assert(allText.includes('наследуется: Харитонов Юрий'), 'показано наследование в строке вакантной роли/подпроекта');
+        assert(allText.includes('Иванова Анна'), 'показан назначенный USER роли');
+
+        const buhRow = rows.find(r => shadowText(r).includes('Бухгалтерия'));
+        const assignBtn = buhRow.$('button.act-btn');
+        assert(assignBtn && assignBtn.textContent.includes('Назначить'), 'есть кнопка Назначить в строке роли');
+        tap(assignBtn);
+        try {
+            await until(() => persistedCalls.some(c => c.path === '/PROJECTS/Org/buh' && c.body?.security?.USER === 'u2'));
+        }
+        catch (err) {
+            throw new Error(`wait USER update failed: err=${el.error}, notice=${el.notice}, saving=${el.saving}, buhCanManage=${buhRow.canManage}, ctrl=${!!buhRow.controller}, calls=${JSON.stringify(persistedCalls)}`);
+        }
+
+        const orgRow = rows[0];
+        const bossX = orgRow.$('button.chip-x');
+        tap(bossX);
+        await until(() => persistedCalls.some(c => c.path === '/PROJECTS/Org' && Array.isArray(c.body?.security?.BOSS) && c.body.security.BOSS.length === 0));
+
+        el.remove();
+    });
+
+    await test('$role/modules и $project/modules: название «Модули и классы» и матрица LINKS только из родителя', async () => {
+        eq(roleModulesMod.label, 'Модули и классы', 'вкладка роли называется Модули и классы');
+        eq(projModulesMod.label, 'Модули и классы', 'вкладка проекта называется Модули и классы');
+
+        const pm = document.createElement('test-proj-modules-tab');
+        eq(pm.headerTitle, 'Модули и классы', 'заголовок проекта — Модули и классы');
+        pm.remove();
+
+        persistedCalls.length = 0;
+        const rm = document.createElement('test-role-modules-tab');
+        rm.$item = mkNodeItem('/PROJECTS/Org/buh', {
+            fetch: async (method) => {
+                if (method === 'role_access_info') {
+                    return {
+                        isRole: true,
+                        canManage: true,
+                        ownLinks: [{ id: '/PROJECTS/Org/MODULES/Reg', access: 'read' }],
+                        effectiveLinks: [{ id: '/PROJECTS/Org/MODULES/Reg', access: 'read' }],
+                        parentTree: [
+                            { path: '/PROJECTS/Org/MODULES/Reg', label: 'Учётный регистр', access: 'delete', children: [] },
+                        ],
+                    };
+                }
+                return {};
+            },
+        });
+        document.body.appendChild(rm);
+        let linkRow;
+        try {
+            linkRow = await until(() => rm.$('staff-link-row'));
+        }
+        catch {
+            throw new Error(`no staff-link-row: loading=${rm.loading}, err=${rm.error}, parentTree=${JSON.stringify(rm.parentTree)}`);
+        }
+        try {
+            await until(() => shadowText(linkRow).includes('Учётный регистр'));
+        }
+        catch {
+            throw new Error(`linkRow reg=${!!customElements.get('staff-link-row')}, sr=${!!linkRow.shadowRoot}, html=${linkRow.shadowRoot?.innerHTML?.slice(0, 300)}, node=${JSON.stringify(linkRow.node)}`);
+        }
+        assert(shadowText(linkRow).includes('Учётный регистр'), 'отображён родительский модуль');
+        const btnW = [...linkRow.$$('.rwcd button')].find(b => b.textContent.trim() === 'W');
+        tap(btnW);
+        try {
+            await until(() => persistedCalls.some(c => c.path === '/PROJECTS/Org/buh' && c.body?.security?.LINKS?.[0]?.access === 'write'));
+        }
+        catch (err) {
+            throw new Error(`wait LINKS update failed: err=${rm.error}, notice=${rm.notice}, btnDisabled=${btnW?.disabled}, ctrl=${!!linkRow.controller}, rmCanManage=${rm.canManage}, calls=${JSON.stringify(persistedCalls)}`);
+        }
+        rm.remove();
+    });
+}
+finally {
+    WORK.get_item = prevGetItem;
+    WORK.showDropdown = prevShowDropdown;
+    WORK.chatUnread = prevChatUnread;
+    window.__done = true;
+}
+</script>
+</body>
+</html>

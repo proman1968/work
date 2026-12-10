@@ -136,24 +136,6 @@ export default {
                 opacity: 0.72;
                 cursor: default;
             }
-            .role-user-chip{
-                @apply --no-flex;
-                font-size: 11px;
-                color: var(--muted-color, light-dark(#64748b, #94a3b8));
-                background: light-dark(rgba(100, 116, 139, 0.08), rgba(148, 163, 184, 0.14));
-                border-radius: 999px;
-                padding: 1px 7px;
-                margin-left: 4px;
-                white-space: nowrap;
-                max-width: 120px;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                align-self: center;
-            }
-            .role-user-chip.vacant{
-                font-style: italic;
-                opacity: 0.72;
-            }
             .status-dot{
                 @apply --no-flex;
                 width: 7px;
@@ -285,7 +267,6 @@ export default {
             <div vertical flex style="min-width: 0;">
                 <div horizontal flex style="min-width: 0;">
                     <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
-                    <span class="role-user-chip" ~if="roleUserBadge" ~class="{ vacant: roleUserBadge.vacant }" :title="roleUserBadge.title">{{roleUserBadge.text}}</span>
                     <span class="status-dot" ~if="hasStatusDot" ~class="statusDotColor" :title="statusDotReason"></span>
                     <span class="virt-badge" ~if="isVirtual" title="Виртуальный справочник">вирт.</span>
                     <span class="history-time" ~if="historyTime" ~show="!hideLabel">{{historyTime}}</span>
@@ -322,23 +303,6 @@ export default {
     },
     get isTransitOnly() {
         return this.$item?.DATA?.transitOnly === true;
-    },
-    get roleUserBadge() {
-        const it = this.$item;
-        if (!it || this.isLink || it.DATA?.isRole !== true)
-            return null;
-        it.__version;
-        const ru = it.DATA?.roleUser;
-        if (!ru)
-            return null;
-        if (ru.inherited) {
-            return {
-                text: 'вакантна',
-                vacant: true,
-                title: ru.uid ? `Роль вакантна (наследуется выше: ${ru.fromPath || '/'})` : 'Роль вакантна',
-            };
-        }
-        return null;
     },
     get isVirtual() {
         return this.$item?.type === '$virtual';

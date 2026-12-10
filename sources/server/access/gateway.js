@@ -56,7 +56,7 @@ export const MEMBERS = Object.freeze({
     agent_system_get: L.READ, agent_system_save: L.WRITE, agent_mcp_get: L.READ, agent_mcp_save: L.WRITE, agent_mcp_inspect: L.READ, agent_docs_list: L.READ, agent_doc_save: L.WRITE, agent_doc_toggle: L.WRITE, agent_doc_remove: L.WRITE, static_secrets_get: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
     security_update: L.WRITE,
     roles: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
-    work_zone: L.READ, role_access_info: L.READ,
+    work_zone: L.READ, role_access_info: L.READ, staff_tree: L.READ,
     data_access: L.READ, link_tree: L.READ, search_tree: L.AUTH, smart_search: L.AUTH, ai_overview: L.AUTH,
     voice_config: L.READ, dot_look: L.READ, voice_speak: L.CALL, voice_transcribe: L.CALL, voice_interim: L.CALL, voice_set_prefs: L.AUTH,
     // геттеры (свойства и списки)

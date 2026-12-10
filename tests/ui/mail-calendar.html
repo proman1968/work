@@ -181,7 +181,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
                 return {
                     items: await Promise.all([
                         mockTab('staff', 'Пользователи', 'icons:supervisor-account', 20, '/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js'),
-                        mockTab('modules', 'Классы и модули', 'odant:module', 30, '/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js'),
+                        mockTab('modules', 'Модули и классы', 'odant:module', 30, '/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js'),
                         mockTab('messengers', 'Мессенджеры', 'communication:phonelink-ring', 60, '/$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js', 'infra'),
                         mockTab('agent', 'Агент', 'bootstrap:robot', 70, '/$server/$folder/$class/$structure/handlers/pages/form/system/agent/rules/$handler/class.js', 'infra'),
                         mockTab('database', 'База данных', 'carbon:data-base', 80, '/$server/$folder/$class/$structure/handlers/pages/form/system/database/$handler/class.js', 'infra'),
@@ -256,7 +256,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     };
     const nav = await waitFor(() => el.$('.sub-nav'), 'левое боковое меню Системы');
     const labels = [...nav.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-    assert(labels.includes('Пользователи') && labels.includes('Классы и модули') && labels.includes('Мессенджеры') && labels.includes('Агент'), 'разделы Системы у $project включают Классы и модули');
+    assert(labels.includes('Пользователи') && labels.includes('Модули и классы') && labels.includes('Мессенджеры') && labels.includes('Агент'), 'разделы Системы у $project включают Модули и классы');
     assert(!labels.includes('Поиск'), 'Поиск вынесен из Системы');
 
     // 3. Проверка вкладки Пользователи: кликабельная плашка BOSS без кнопки Назначить, 2 подгруппы (Пользователи / Классы), RWCD-движок и иерархический пикер
@@ -347,11 +347,11 @@ await test('Система: левое боковое меню .sys-sidebar бе
         return sl && sl.dataset.access === 'create' && sl.classList.contains('inherited') && !skRow.querySelector('.rwcd-reset') ? sl : null;
     }, 'кнопка ↩ сбрасывает переопределение и возвращает наследование от родителя');
 
-    // Проверяем вкладку "Классы и модули"
-    const modTabBtn = [...nav.querySelectorAll('.sub-btn')].find(b => b.textContent.includes('Классы и модули'));
+    // Проверяем вкладку "Модули и классы"
+    const modTabBtn = [...nav.querySelectorAll('.sub-btn')].find(b => b.textContent.includes('Модули и классы'));
     modTabBtn.dispatchEvent(new MouseEvent('tap', { bubbles: true, composed: true }));
     if (el.activeId !== 'modules') el.selectTab('modules');
-    await waitFor(() => el.$('system-tab-modules'), 'смонтирована вкладка Классы и модули');
+    await waitFor(() => el.$('system-tab-modules'), 'смонтирована вкладка Модули и классы');
 
     const staffSrc = await fetch('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js').then(r => r.text());
     assert(!staffSrc.includes('<oda-messenger-settings'), 'нет дублирующих настроек мессенджеров на вкладке Пользователи');
