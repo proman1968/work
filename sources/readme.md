@@ -64,7 +64,7 @@ WORK построен вокруг `$item`.
 
 Прикладные и тяжелые модули, которые не являются ядром объектной модели.
 
-- `embeddings/` — embeddings/RAG support (Xenova, kreuzberg).
+- `embeddings/` — embeddings/RAG support (локальный движок `sources/modules/office/` и эмбеддинги).
 - `call/` — WebRTC call support.
 - `user-profile/` — клиентский UI профиля пользователя.
 - `ai-schema.js` — построение схемы методов элемента для ИИ-агента (см. ниже).

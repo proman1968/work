@@ -66,14 +66,21 @@ async function extractText(buf, ext, _path) {
     // zip-архивы (docx/xlsx/pptx/odt) — проверить до любого распаковщика (F16)
     if (kind === 'zip')
         assertZipSafe(buf);
+    // HTML / SpreadsheetML с расширением таблицы (.xls и др.) разбираем как таблицу (CSV), а не как сырой XML/текст
+    if ((kind === 'html' || kind === 'xml') && SHEET_EXTS.has(e)) {
+        try {
+            const text = spreadsheetToText(buf, ext);
+            if (text) return text;
+        } catch { /* откат к markupText ниже */ }
+    }
     if (kind === 'text' || kind === 'html' || kind === 'xml')
         return markupText(buf, kind);
     let lastErr;
     try {
         const text = await extractOfficeOrPdfTextAsync(buf, ext);
         if (text) return text;
-    } catch (e) {
-        lastErr = e;
+    } catch (err) {
+        lastErr = err;
     }
     const head = buf.subarray(0, 400).toString('utf8');
     if (kind === 'html' || /<!DOCTYPE\s+html|<html[\s>]/i.test(head))
@@ -83,7 +90,7 @@ async function extractText(buf, ext, _path) {
             const text = spreadsheetToText(buf, ext);
             if (text) return text;
         } catch (err) {
-            lastErr = err;
+            if (!lastErr) lastErr = err;
         }
     }
     if (!NO_RAW_UTF8_EXTS.has(e) && kind !== 'ole' && kind !== 'zip' && looksUtf8(buf))
@@ -434,7 +441,7 @@ export class $file extends $folder{
         throw new Error(`file ${this.path} not found`);
     }
     /**
-     * Прочитать файл как текст: sniff байтов, utf-8 / html, Kreuzberg, запасной разбор таблиц.
+     * Прочитать файл как текст: sniff байтов, utf-8 / html, локальный движок Office/PDF (`sources/modules/office/`), запасной разбор таблиц.
      * @param {object} [params]
      * @returns {Promise<string>} Извлечённый текст
      */
@@ -750,5 +757,5 @@ export class $file extends $folder{
 }
 $file.type_chain = Object.create(null);
 $file.__type_data__ = Object.create(null);
-/** Извлечение текста из байтов (sniff → utf-8/html → Kreuzberg → таблицы); используется read_text и RAG. */
+/** Извлечение текста из байтов (sniff → utf-8/html → локальный движок Office/PDF → таблицы); используется read_text и RAG. */
 $file.extractText = extractText;

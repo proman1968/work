@@ -7,7 +7,7 @@
 ## Модули
 
 - `ai-schema.js` — построение схемы методов элемента для ИИ-агента (`buildAiSchema`)
-- `embeddings/` — embeddings/RAG (Xenova, kreuzberg)
+- `embeddings/` — embeddings/RAG (локальный движок `sources/modules/office/` и эмбеддинги)
 - локальные модели лежат в [`/MODELS/Local/`](/MODELS/Local/~/handlers/pages/form/) (провайдер `Local`, протокол `local` или OpenAI-совместимый endpoint);
 - `call/` — WebRTC-звонки
 - `user-profile/` — клиентский UI профиля пользователя

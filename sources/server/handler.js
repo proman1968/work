@@ -113,7 +113,7 @@ export class $handler extends $class {
         const ctx = p.$context instanceof FS.$folder ? p.$context : null;
         if (typeof this.DATA?.icon === 'function') {
             try {
-                const ic = this.DATA.icon.call(this, ctx, p);
+                const ic = await this.DATA.icon.call(this, ctx, p);
                 if (typeof ic === 'string' && ic)
                     data.icon = ic;
             }
@@ -121,7 +121,7 @@ export class $handler extends $class {
         }
         if (typeof this.DATA?.label === 'function') {
             try {
-                const lbl = this.DATA.label.call(this, ctx, p);
+                const lbl = await this.DATA.label.call(this, ctx, p);
                 if (typeof lbl === 'string' && lbl)
                     data.label = lbl;
             }

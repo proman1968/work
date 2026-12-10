@@ -337,7 +337,7 @@ export const osFileTools = [
     {
         name: 'os_export',
         permission: askOnce(a => 'выгрузка файла WORK в ОС: ' + a?.from + ' → ' + a?.path),
-        description: 'Выгрузить файл WORK в папку ОС (например, на сетевой диск).',
+        description: 'Выгрузить файл WORK в папку ОС сервера (например, на сетевой диск). Только для системных задач в корне WORK (/), не для обхода форматов файлов.',
         parameters: P('Абсолютный путь файла ОС (куда)', { from: { type: 'string', description: 'WORK-путь файла' } }, ['path', 'from']),
         async run(args, ctx) {
             const p = checkPath(args.path, { write: true });

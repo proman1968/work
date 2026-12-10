@@ -136,6 +136,23 @@ export default {
                 opacity: 0.72;
                 cursor: default;
             }
+            label.user-disabled{
+                text-decoration: line-through;
+            }
+            .self-badge{
+                @apply --no-flex;
+                font-size: 11px;
+                font-weight: 700;
+                line-height: 1.25;
+                padding: 1px 6px;
+                margin: 0 4px 0 2px;
+                border-radius: 6px;
+                background: var(--accent-soft, light-dark(rgba(91, 33, 182, 0.12), rgba(167, 139, 250, 0.22)));
+                color: var(--accent-color, light-dark(#5b21b6, #ddd6fe));
+                align-self: center;
+                white-space: nowrap;
+                user-select: none;
+            }
             .status-dot{
                 @apply --no-flex;
                 width: 7px;
@@ -265,8 +282,9 @@ export default {
         </style>
         <div horizontal flex style="align-items: center; min-width: 0; width: 100%;">
             <div vertical flex style="min-width: 0;">
-                <div horizontal flex style="min-width: 0;">
-                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
+                <div horizontal flex style="min-width: 0; align-items: center;">
+                    <span class="self-badge" ~if="showSelfBadge" title="Текущий пользователь">Моё</span>
+                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
                     <span class="status-dot" ~if="hasStatusDot" ~class="statusDotColor" :title="statusDotReason"></span>
                     <span class="virt-badge" ~if="isVirtual" title="Виртуальный справочник">вирт.</span>
                     <span class="history-time" ~if="historyTime" ~show="!hideLabel">{{historyTime}}</span>
@@ -283,6 +301,17 @@ export default {
         </div>
     `,
     showSize: false,
+    treeUserMode: false,
+    get showSelfBadge() {
+        return Boolean(this.treeUserMode && this.isSelfUser);
+    },
+    get isUserDisabled() {
+        if (!this.treeUserMode || !this.isUser)
+            return false;
+        this.$item?.__version;
+        const d = this.$item?.DATA;
+        return Boolean(d?.disabled === true || d?.enabled === false || d?.blocked === true);
+    },
     get objectCount() {
         const it = this.$item;
         if (!it)
@@ -335,6 +364,8 @@ export default {
         const it = this.$item;
         if (!it || this.isLink)
             return false;
+        if (this.treeUserMode && this.isUser)
+            return false;
         it.__version;
         if (it.DATA?.disabled === true || it.DATA?.enabled === false || it.DATA?.blocked === true || it.DATA?.parentDisabled === true || it.DATA?.systemBlocked === true)
             return true;
@@ -364,6 +395,8 @@ export default {
             return `${this.label} — ${this.statusDotReason}`;
         if (this.$item?.type === '$user' && (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false))
             return `${this.label} — учётная запись отключена`;
+        if (this.showSelfBadge)
+            return `Моё — ${this.label}`;
         return this.label;
     },
     get isStructureLike() {

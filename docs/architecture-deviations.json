@@ -519,7 +519,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 313,
+      "total": 312,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODULES": 8
@@ -583,8 +583,7 @@
         "$server/$folder/lib/tree/tree.js": {
           "/MODULES": 3,
           "/NODES": 2,
-          "/PROJECTS": 1,
-          "/USERS": 1
+          "/PROJECTS": 1
         },
         "oda/components/inputs/link/link.js": {
           "/MODULES": 1

@@ -99,8 +99,13 @@ export class $user extends $class {
             cur.chatSound = patch.chatSound !== false;
         if ('aiModel' in patch)
             cur.aiModel = typeof patch.aiModel === 'string' ? patch.aiModel.trim().slice(0, 512) : '';
+        if ('pinnedUsers' in patch) {
+            cur.pinnedUsers = Array.isArray(patch.pinnedUsers)
+                ? [...new Set(patch.pinnedUsers.map(x => String(x || '').trim()).filter(x => x && x !== this.id))]
+                : [];
+        }
         for (const [k, v] of Object.entries(patch)) {
-            if (k === 'chatSound' || k === 'aiModel' || k === '__proto__' || k === 'constructor' || k === 'prototype')
+            if (k === 'chatSound' || k === 'aiModel' || k === 'pinnedUsers' || k === '__proto__' || k === 'constructor' || k === 'prototype')
                 continue;
             if (!/^[a-zA-Z0-9_-]{1,64}$/.test(k))
                 continue;

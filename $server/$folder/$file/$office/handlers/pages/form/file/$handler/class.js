@@ -901,6 +901,10 @@ ODA({
     this._loadingOffice = true;
     try {
       this.kind = data.kind || 'document';
+      this.readOnly = Boolean(data.readOnly);
+      if (this.readOnly) {
+        this.statusMessage = `Только чтение (.${this.ext || 'xls'}) — для правки сохраните как .${this.ext === 'ppt' ? 'pptx' : 'xlsx'}`;
+      }
       if (this.kind === 'spreadsheet') {
         this.sheets = Array.isArray(data.sheets) && data.sheets.length ? data.sheets : [{
           name: 'Лист1',
@@ -967,6 +971,10 @@ ODA({
   },
   async save() {
     if (!this.$item || this.saving) return false;
+    if (this.readOnly) {
+      this.statusMessage = `Формат .${this.ext || 'xls'} открыт только для чтения — сохраните копию в формате .${this.ext === 'ppt' ? 'pptx' : 'xlsx'}`;
+      return false;
+    }
     if (this.editingCoord) this.commitInlineEdit();
     this.saving = true;
     try {

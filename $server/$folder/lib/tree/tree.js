@@ -6,6 +6,73 @@ function rawItem(it) {
     return it?.[R]?.target || it;
 }
 
+function isUserDisabledItem(u) {
+    const d = u?.DATA;
+    return Boolean(d?.disabled === true || d?.enabled === false || d?.blocked === true);
+}
+
+function isUserOnlineItem(u) {
+    if (isUserDisabledItem(u))
+        return false;
+    return Boolean(u?.DATA?.online ?? u?.online);
+}
+
+function sortUserListItems(items, { selfUid = '', pinnedSet = new Set() } = {}) {
+    if (!Array.isArray(items) || items.length < 2)
+        return Array.isArray(items) ? [...items] : [];
+    const groupRank = (u) => {
+        const id = String(u?.id || '');
+        if (selfUid && id === selfUid)
+            return 0;
+        if (pinnedSet.has(id))
+            return 1;
+        return 2;
+    };
+    const statusRank = (u) => {
+        if (isUserDisabledItem(u))
+            return 2;
+        if (isUserOnlineItem(u))
+            return 0;
+        return 1;
+    };
+    const labelOf = (u) => String(u?.label || u?.DATA?.label || u?.id || '');
+    return [...items].sort((a, b) => {
+        const ga = groupRank(a);
+        const gb = groupRank(b);
+        if (ga !== gb)
+            return ga - gb;
+        if (ga !== 0) {
+            const sa = statusRank(a);
+            const sb = statusRank(b);
+            if (sa !== sb)
+                return sa - sb;
+        }
+        const cmp = labelOf(a).localeCompare(labelOf(b), 'ru', { sensitivity: 'base' });
+        if (cmp !== 0)
+            return cmp;
+        return String(a?.id || '').localeCompare(String(b?.id || ''));
+    });
+}
+
+function computeUserDividerId(list) {
+    if (!Array.isArray(list) || list.length < 2)
+        return '';
+    const selfUid = String(globalThis.WORK?.uid || '');
+    const pinned = globalThis.WORK?.userSettings?.pinnedUsers;
+    const pinnedSet = new Set(Array.isArray(pinned) ? pinned.map(String) : []);
+    let lastTopIdx = -1;
+    for (let i = 0; i < list.length; i++) {
+        const id = String(list[i]?.id || '');
+        if (!id)
+            continue;
+        if ((selfUid && id === selfUid) || pinnedSet.has(id))
+            lastTopIdx = i;
+    }
+    if (lastTopIdx < 0 || lastTopIdx >= list.length - 1)
+        return '';
+    return String(list[lastTopIdx]?.id || '');
+}
+
 const MAIN_TREE_LEAF_TYPES = new Set(['$module', '$mcp', '$user', '$ai']);
 
 function isRootSectionNode(it) {
@@ -679,6 +746,53 @@ export default {
         if (target && typeof window?.execute === 'function')
             window.execute(target, { view: 'search', q });
     },
+    _userListTick: 0,
+    attached() {
+        if (!this._onUserTreeAuthEvt && globalThis.WORK?.authEvents) {
+            this._onUserTreeAuthEvt = (ev) => {
+                const type = ev?.type;
+                this._refreshUserNodes({
+                    reloadOrder: true,
+                    resetBoss: type === 'auth',
+                });
+            };
+            globalThis.WORK.authEvents.addEventListener('user-settings', this._onUserTreeAuthEvt);
+            globalThis.WORK.authEvents.addEventListener('user-online', this._onUserTreeAuthEvt);
+            globalThis.WORK.authEvents.addEventListener('auth', this._onUserTreeAuthEvt);
+        }
+    },
+    detached() {
+        if (this._onUserTreeAuthEvt && globalThis.WORK?.authEvents) {
+            globalThis.WORK.authEvents.removeEventListener('user-settings', this._onUserTreeAuthEvt);
+            globalThis.WORK.authEvents.removeEventListener('user-online', this._onUserTreeAuthEvt);
+            globalThis.WORK.authEvents.removeEventListener('auth', this._onUserTreeAuthEvt);
+            this._onUserTreeAuthEvt = null;
+        }
+    },
+    _refreshUserNodes({ reloadOrder = true, resetBoss = false } = {}) {
+        if (resetBoss)
+            this._isRootBoss = undefined;
+        this._userListTick = (this._userListTick || 0) + 1;
+        for (const node of this._mountedNodes || []) {
+            if (!node?.isConnected)
+                continue;
+            if (reloadOrder && node.$item?.DATA?.usersContainer === true) {
+                node.invalidate?.('items');
+                node.render?.();
+            }
+            if (node.isListUser || node.$item?.type === '$user' || node.$item?.DATA?.isUser === true) {
+                node.invalidate?.(
+                    'isListUser', 'isSelfUser', 'isPinnedUser', 'isUserDisabled', 'isUserOnline',
+                    'isUserOffline', 'isToggleableUser', 'isCheckableClass', 'showCheckbox',
+                    'hasUserGroupDivider', 'moduleCheckboxTitle'
+                );
+                node.$?.('item-node')?.invalidate?.(
+                    'isSelfUser', 'showSelfBadge', 'isUserDisabled', 'subIcon', 'subIconColor', 'nodeTooltip', 'online'
+                );
+                node.render?.();
+            }
+        }
+    },
     _onTreeScroll() {
         if (this._scrollRaf)
             return;
@@ -744,6 +858,20 @@ ODA({is: 'oda-tree-node',
                 opacity: .5;
                 filter: grayscale(1);
             }
+            .node.user-offline item-node {
+                opacity: .52;
+                filter: grayscale(1);
+            }
+            .node.user-group-divider {
+                border-bottom: 1px solid var(--border-color, var(--subtle-border));
+            }
+            .pin-indicator {
+                @apply --no-flex;
+                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                opacity: .78;
+                margin: 0 4px;
+                cursor: inherit !important;
+            }
             .sub-nodes {
                 @apply --vertical;
                 @apply --flex;
@@ -791,12 +919,13 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'user-group-divider': hasUserGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1" ~show="showExpander" :disabled="!expanderIcon" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
-                    <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
+                        <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>
                         <span class="access" ~if="isLinkRead">R</span>
                     </item-node>
@@ -814,6 +943,7 @@ ODA({is: 'oda-tree-node',
     stickyTop: 0,
     indentLevel: 0,
     isStuck: false,
+    _userListVersion: 0,
     _watchedRawItem: null,
     _onWatchedChanged: null,
     attached() {
@@ -933,7 +1063,59 @@ ODA({is: 'oda-tree-node',
         const it = this.$item;
         return Boolean(it && !isLinkNode(it) && (it.type === '$module' || it.type === '$provider' || it.type === '$mcp'));
     },
+    get isListUser() {
+        const it = this.$item;
+        return Boolean(it && !isLinkNode(it) && (it.type === '$user' || it.DATA?.isUser === true) && it.DATA?.usersContainer !== true);
+    },
+    get isSelfUser() {
+        void this.$pdp?.tree?._userListTick;
+        if (!this.isListUser)
+            return false;
+        const uid = globalThis.WORK?.uid;
+        return Boolean(uid && this.$item?.id === uid);
+    },
+    get isPinnedUser() {
+        void this.$pdp?.tree?._userListTick;
+        if (!this.isListUser || this.isSelfUser)
+            return false;
+        const pinned = globalThis.WORK?.userSettings?.pinnedUsers;
+        return Array.isArray(pinned) && pinned.includes(this.$item?.id);
+    },
+    get isUserDisabled() {
+        void this.$pdp?.tree?._userListTick;
+        if (!this.isListUser)
+            return false;
+        this.$item?.__version;
+        return isUserDisabledItem(this.$item);
+    },
+    get isUserOnline() {
+        void this.$pdp?.tree?._userListTick;
+        if (!this.isListUser || this.isUserDisabled)
+            return false;
+        this.$item?.__version;
+        return isUserOnlineItem(this.$item);
+    },
+    get isUserOffline() {
+        return Boolean(this.isListUser && !this.isSelfUser && !this.isUserDisabled && !this.isUserOnline);
+    },
+    get hasUserGroupDivider() {
+        void this.$pdp?.tree?._userListTick;
+        if (!this.isListUser)
+            return false;
+        const parentNode = this.host || this.getRootNode?.()?.host;
+        if (!parentNode || parentNode.$item?.DATA?.usersContainer !== true)
+            return false;
+        void parentNode._userListVersion;
+        const list = Array.isArray(parentNode._sortedUserItems) ? parentNode._sortedUserItems : [];
+        if (!list.length)
+            return false;
+        const f = String(this.$pdp?.filter || '').trim().toLowerCase();
+        const visible = f ? list.filter(u => this._deepMatch(u, f)) : list;
+        const dividerId = computeUserDividerId(visible);
+        return Boolean(dividerId && this.$item?.id === dividerId);
+    },
     get isToggleableUser() {
+        void this.$pdp?.tree?._userListTick;
         const it = this.$item;
         if (!it || isLinkNode(it) || it.type !== '$user' || it.DATA?.usersContainer === true)
             return false;
@@ -1120,6 +1302,8 @@ ODA({is: 'oda-tree-node',
             return false;
         if (String(item.label || item.id || '').toLowerCase().includes(f))
             return true;
+        if (globalThis.WORK?.uid && item?.id === globalThis.WORK.uid && (item?.type === '$user' || item?.DATA?.isUser === true) && !item?.DATA?.usersContainer && ('моё'.includes(f) || 'мое'.includes(f)))
+            return true;
         const rawKids = item[this.$pdp.itemsSelector];
         const cachedKids = Array.isArray(rawKids) ? rawKids : (item[R]?.cache?.[this.$pdp.itemsSelector] || []);
         if (Array.isArray(cachedKids) && cachedKids.some(k => this._deepMatch(k, f)))
@@ -1271,16 +1455,24 @@ ODA({is: 'oda-tree-node',
                     }
                 }
             }
-            this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle');
+            const isUserToggle = it?.type === '$user' || it?.DATA?.isUser === true;
+            this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline', 'hasUserGroupDivider');
             for (const comp of this.$pdp?.tree?._mountedNodes || []) {
                 if (comp && comp !== this) {
-                    comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle');
+                    comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline', 'hasUserGroupDivider');
+                    if (isUserToggle && comp.$item?.DATA?.usersContainer === true)
+                        comp.invalidate?.('items');
                     comp.render?.();
                 }
             }
             this.render?.();
             it.increaseVersion?.();
             it.fire?.('changed');
+            if (isUserToggle) {
+                try {
+                    globalThis.WORK?.authEvents?.dispatchEvent?.(new CustomEvent('user-online', { detail: { item: it } }));
+                } catch {}
+            }
         }
         catch (e) {
             console.warn('[tree] set_enabled:', e?.message || e);
@@ -1338,17 +1530,27 @@ ODA({is: 'oda-tree-node',
             if (this.$pdp?.cleanStructure) {
                 items = filterMainTreeItems(items, this.$item);
             }
-            if (this.$pdp?.cleanStructure && this.$item?.path === '/USERS' && Array.isArray(items) && globalThis.WORK?.uid) {
+            if (this.$item?.DATA?.usersContainer === true && Array.isArray(items)) {
                 try {
-                    const isAdm = Boolean(WORK?.DEV_MODE || await globalThis.WORK.isBoss?.catch?.(() => false));
-                    if (!isAdm) {
-                        const contacts = await globalThis.WORK.fetch('/', 'visible_contacts').catch(() => []);
-                        if (Array.isArray(contacts)) {
-                            const order = new Map(contacts.map((c, idx) => [c.id, idx]));
-                            items = items
-                                .filter(u => order.has(u?.id))
-                                .sort((a, b) => (order.get(a.id) ?? 9999) - (order.get(b.id) ?? 9999));
+                    const isAdm = Boolean(WORK?.DEV_MODE || await globalThis.WORK?.isBoss?.catch?.(() => false));
+                    if (this.$pdp?.tree)
+                        this.$pdp.tree._isRootBoss = isAdm;
+                    if (this.$pdp?.cleanStructure) {
+                        if (!isAdm && globalThis.WORK?.uid) {
+                            const contacts = await globalThis.WORK.fetch('/', 'visible_contacts').catch(() => []);
+                            if (Array.isArray(contacts)) {
+                                const allowed = new Set(contacts.map(c => c?.id).filter(Boolean));
+                                items = items.filter(u => allowed.has(u?.id));
+                            }
                         }
+                        if (globalThis.WORK?.uid && !globalThis.WORK._userSettingsLoaded && typeof globalThis.WORK.loadUserSettings === 'function')
+                            await globalThis.WORK.loadUserSettings().catch(() => {});
+                        const selfUid = String(globalThis.WORK?.uid || '');
+                        const rawPinned = globalThis.WORK?.userSettings?.pinnedUsers;
+                        const pinnedSet = new Set(Array.isArray(rawPinned) ? rawPinned.map(String).filter(x => x && x !== selfUid) : []);
+                        items = sortUserListItems(items, { selfUid, pinnedSet });
+                        this._sortedUserItems = items;
+                        this._userListVersion = (this._userListVersion || 0) + 1;
                     }
                 }
                 catch { /* оставляем исходный список */ }
@@ -1372,21 +1574,25 @@ ODA({is: 'oda-tree-node',
                 }
             }
             catch { /* без ссылок */ }
-            this.$item?.addEventListener?.('changed', e=>{
-                this.async(async ()=>{
-                    this._secTree = null;
-                    if (this.$item)
-                        SEC_TREE_PROMISES.delete(rawItem(this.$item));
-                    const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
-                    if (createdChildId || this.$item?.expanded || this.hideTops > 0 || this.hideRoots > 0)
-                        this.$item.expanded = true;
-                    if (createdChildId) {
-                        let item = (await this.items)?.find(f => f.id === createdChildId);
-                        if (item)
-                            this.$pdp.tree.focusedItem = item;
-                    }
-                })
-            }, {once: true})
+            if (!this._boundChangedOnce && this.$item?.addEventListener) {
+                this._boundChangedOnce = true;
+                this.$item.addEventListener('changed', e => {
+                    this._boundChangedOnce = false;
+                    this.async(async () => {
+                        this._secTree = null;
+                        if (this.$item)
+                            SEC_TREE_PROMISES.delete(rawItem(this.$item));
+                        const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
+                        if (createdChildId || this.$item?.expanded || this.hideTops > 0 || this.hideRoots > 0)
+                            this.$item.expanded = true;
+                        if (createdChildId) {
+                            let item = (await this.items)?.find(f => f.id === createdChildId);
+                            if (item)
+                                this.$pdp.tree.focusedItem = item;
+                        }
+                    });
+                }, { once: true });
+            }
             this.$pdp?.tree?._applySavedStateToItems?.(items);
             return items;
         })

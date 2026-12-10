@@ -210,7 +210,7 @@ async function runLoopCore(opts) {
     const lazy = Boolean(opts.lazyTools && !opts.depth);
     const allTools = visibleTools(opts.tools || [], host.mode);
     if (lazy && !allTools.some(t => t.name === 'tools_enable'))
-        allTools.unshift(createToolsEnableTool(() => allTools));
+        allTools.unshift(createToolsEnableTool(() => allTools, { getPlacePath: () => opts.ctx?.contextPath || opts.ctx?.place?.path || '/' }));
     let activeGroups = lazy ? collectActiveGroups(items, opts.initialToolGroups) : null;
     let tools = lazy ? filterLazyTools(allTools, activeGroups) : allTools;
     let byName = new Map(tools.map(t => [t.name, t]));

@@ -142,6 +142,17 @@ export function inferInitialGroups({ place, items } = {}) {
     if (place?.DATA?.objects || place?.isRegistry)
         groups.add('accounting');
 
+    const attachNames = [];
+    for (const it of Array.isArray(items) ? items : []) {
+        if (Array.isArray(it?.attachments)) {
+            for (const a of it.attachments)
+                attachNames.push(String(a?.name || a?.path || ''));
+        }
+    }
+    const attachText = attachNames.join('\n').toLowerCase();
+    if (/\.(?:xlsx|xls|xlsm|xlsb|ods|csv|tsv|docx|doc|rtf|odt|pdf|pptx|ppt|odp)(?:\b|$)/i.test(attachText))
+        groups.add('docs');
+
     const userText = (Array.isArray(items) ? items : [])
         .filter(i => i?.type === 'user' && i.content)
         .map(i => String(i.content))
@@ -158,7 +169,7 @@ export function inferInitialGroups({ place, items } = {}) {
             groups.add('browser');
             groups.add('chrome');
         }
-        if (/(?<![а-яёa-z0-9_])(?:excel|xlsx|docx|word|pdf|презентац|pptx|таблиц[уы]\s+импорт|отч[её]т\s+pdf)(?![а-яёa-z0-9_])/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:excel|xlsx|xls|csv|tsv|ods|docx|word|pdf|презентац|pptx|таблиц[ауеыой]?|осв|отч[её]т\s+pdf)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('docs');
         if (/(?<![а-яёa-z0-9_])(?:класс[аы]?|реквизит|проводк|справочник|каталог|регистр|операци[юия])(?![а-яёa-z0-9_])/i.test(userText)) {
             groups.add('classes');
@@ -204,21 +215,58 @@ export function collectActiveGroups(items, initialGroups = null) {
 }
 
 /**
- * Отфильтровать массив инструментов по активным группам.
+ * Отфильтровать массив инструментов по активным группам в append-only порядке:
+ * сначала всегда базовые (core) инструменты, затем активированные группы строго в порядке их активации.
+ * Так подключение новой группы через `tools_enable` дописывает схемы в хвост и не сдвигает префикс KV-кэша.
  */
 export function filterLazyTools(tools, activeGroups) {
     const groups = activeGroups instanceof Set ? activeGroups : new Set(activeGroups || []);
-    return (tools || []).filter(t => {
+    const core = [];
+    const byGroup = new Map();
+    for (const t of tools || []) {
         const g = toolGroupOf(t?.name);
-        return !g || groups.has(g);
-    });
+        if (!g) {
+            core.push(t);
+            continue;
+        }
+        if (!groups.has(g))
+            continue;
+        let bucket = byGroup.get(g);
+        if (!bucket) {
+            bucket = [];
+            byGroup.set(g, bucket);
+        }
+        bucket.push(t);
+    }
+    const out = [...core];
+    for (const g of groups) {
+        const bucket = byGroup.get(g);
+        if (bucket?.length)
+            out.push(...bucket);
+    }
+    return out;
+}
+
+function unavailableReasonForGroup(group, placePath) {
+    const normPlace = String(placePath || '/').replace(/\/+$/, '') || '/';
+    if (group === 'computer' || group === 'browser')
+        return 'Docker-песочница не включена или недоступна в этой среде';
+    if (group === 'desktop' || group === 'chrome')
+        return 'Мост ПК / расширение Chrome не подключены для пользователя';
+    if (group === 'os') {
+        return normPlace !== '/'
+            ? 'Группа os доступна только на уровне корня WORK (/) для роли BOSS; локальные задачи проектов решаются инструментами WORK без переноса в /'
+            : 'Доступна только корневому BOSS WORK при включённой настройке ОС';
+    }
+    return 'Нет доступных инструментов этой группы в текущем контексте';
 }
 
 /**
  * Создать мета-инструмент tools_enable для ленивого подключения специализированных групп.
  * @param {() => Array<{ name: string }>} [getAllTools]
+ * @param {{ getPlacePath?: () => string }} [opts]
  */
-export function createToolsEnableTool(getAllTools) {
+export function createToolsEnableTool(getAllTools, opts = {}) {
     const groupHelp = TOOL_GROUP_NAMES.map(g => `${g}: ${GROUP_DESCRIPTIONS[g]}`).join('; ');
     return {
         name: 'tools_enable',
@@ -243,8 +291,10 @@ export function createToolsEnableTool(getAllTools) {
             if (!requested.length)
                 return { error: 'Укажи хотя бы одну группу в groups' };
             const all = typeof getAllTools === 'function' ? (getAllTools() || []) : [];
+            const placePath = typeof opts?.getPlacePath === 'function' ? opts.getPlacePath() : '/';
             const enabled = [];
             const unavailable = [];
+            const reasons = {};
             const unknown = [];
             for (const g of requested) {
                 if (!GROUP_DESCRIPTIONS[g]) {
@@ -254,12 +304,17 @@ export function createToolsEnableTool(getAllTools) {
                 const matched = all.filter(t => toolGroupOf(t?.name) === g).map(t => t.name);
                 if (matched.length)
                     enabled.push({ group: g, tools: matched });
-                else
+                else {
                     unavailable.push(g);
+                    reasons[g] = unavailableReasonForGroup(g, placePath);
+                }
             }
+            const note = unavailable.length
+                ? unavailable.map(g => `${g}: ${reasons[g]}`).join('; ')
+                : undefined;
             return {
                 enabled,
-                ...(unavailable.length ? { unavailable, note: 'Недоступны в текущей роли или среде' } : {}),
+                ...(unavailable.length ? { unavailable, reasons, note } : {}),
                 ...(unknown.length ? { unknown } : {}),
             };
         },

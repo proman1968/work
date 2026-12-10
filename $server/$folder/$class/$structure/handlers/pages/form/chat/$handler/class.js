@@ -763,6 +763,7 @@ ODA({
                     <span class="tasks-badge" ~if="tasksPanelCounts.total > 0" :has-active="tasksPanelCounts.active > 0">{{tasksPanelCounts.total}}</span>
                 </button>
                 <chat-ribbon id="ribbon" :$item
+                    ~style="{ '--chat-sticky-top': (!hasExpandedCard && !tasksPanelOpen) ? '46px' : '8px' }"
                     @ribbon-scroll="onRibbonScroll($event)"
                     @chat-item-expanded="onCardExpanded($event)"
                     @chat-reply="onMessageReply($event)"

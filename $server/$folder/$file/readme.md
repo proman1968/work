@@ -17,7 +17,7 @@
 ## Методы `$file`
 
 - `load()` — чтение содержимого
-- `read_text()` — текст: sniff байтов (не только расширение), utf-8 / html, Kreuzberg, запасной разбор таблиц (SheetJS)
+- `read_text()` — текст: sniff байтов (не только расширение), utf-8 / html, локальный движок Office/PDF (`sources/modules/office/`), запасной разбор таблиц
 - `save()` — сохранение (перезапись)
 - `edit()` — точечное редактирование через SEARCH/REPLACE (deprecated-алиас: `edit_file`)
 - `download()` — скачивание как потока

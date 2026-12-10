@@ -1,11 +1,12 @@
 /**
- * Локальный OOXML-движок офисных документов WORK (`sources/modules/office/index.js`).
+ * Локальный движок офисных документов WORK (`sources/modules/office/index.js`).
  *
  * Обеспечивает 100% локальное чтение и сохранение офисных форматов без Docker и внешних серверов:
- *  - Таблицы (`.xlsx`, `.xls`, `.csv`, `.ods`, `.tsv`) — через собственный OOXML-движок (`adm-zip` + `linkedom`);
- *  - Документы Word (`.docx`, `.doc`, `.rtf`, `.odt`) — через OOXML (`adm-zip` + `linkedom`);
- *  - Презентации PowerPoint (`.pptx`, `.ppt`, `.odp`) — через OOXML (`adm-zip` + `linkedom`);
- *  - Извлечение текста из `.xlsx`, `.docx`, `.pptx`, `.csv`, `.tsv`, `.rtf`, `.pdf` (`extractOfficeOrPdfText`);
+ *  - Таблицы (`.xlsx`, `.csv`, `.ods`, `.tsv`) — собственный OOXML/CSV-движок (`adm-zip` + `linkedom`);
+ *  - Старые таблицы `.xls` (только чтение) — собственный JS-парсер OLE2/BIFF8/BIFF5 + HTML/SpreadsheetML (`./xls.js`);
+ *  - Документы Word (`.docx`, `.doc`, `.rtf`, `.odt`) — OOXML (`adm-zip` + `linkedom`) и `word-extractor` для `.doc`;
+ *  - Презентации PowerPoint (`.pptx`, `.odp`) — OOXML (`adm-zip` + `linkedom`);
+ *  - Извлечение текста из `.xlsx`, `.xls`, `.docx`, `.doc`, `.pptx`, `.csv`, `.tsv`, `.rtf`, `.pdf` (`extractOfficeOrPdfTextAsync`);
  *  - Прямое редактирование в десктопном MS Office / LibreOffice / Р7 / МойОфис по WebDAV (`ms-word:ofe|u|...`).
  */
 import fs from 'node:fs';
@@ -15,6 +16,10 @@ import { DOMParser } from 'linkedom';
 import WordExtractor from 'word-extractor';
 import { extractText as extractPdfViaUnpdf } from 'unpdf';
 import { assertZipSafe, isZip } from '../../server/zip-guard.js';
+import { parseOle2Xls, detectMarkupSpreadsheet, parseHtmlSpreadsheet, parseSpreadsheetMl } from './xls.js';
+
+/** Лимиты таблиц при чтении данных агентом (`read_table` / `read_text`) — шире UI-лимитов редактора. */
+export const TABLE_READ_LIMITS = { maxRows: 50_000, maxCols: 256 };
 
 function isOle2(buf) {
     return Buffer.isBuffer(buf) && buf.length >= 4 && buf[0] === 0xD0 && buf[1] === 0xCF && buf[2] === 0x11 && buf[3] === 0xE0;
@@ -286,7 +291,9 @@ function getWorkbookSheetTargets(zip) {
     return sheets;
 }
 
-export function parseSpreadsheet(buf, ext = 'xlsx') {
+export function parseSpreadsheet(buf, ext = 'xlsx', { maxRows = 2000, maxCols = 52 } = {}) {
+    const maxRBound = Math.max(1, Number(maxRows) || 2000);
+    const maxCBound = Math.max(1, Number(maxCols) || 52);
     const defaultSheet = () => ({
         name: 'Лист1',
         rowCount: 30,
@@ -297,17 +304,27 @@ export function parseSpreadsheet(buf, ext = 'xlsx') {
     });
 
     if (!buf || !buf.length)
-        return { kind: 'spreadsheet', ext, sheets: [defaultSheet()] };
+        return { kind: 'spreadsheet', ext, ...(String(ext || '').replace(/^\./, '').toLowerCase() === 'xls' ? { readOnly: true } : {}), sheets: [defaultSheet()] };
 
     const e = String(ext || 'xlsx').replace(/^\./, '').toLowerCase();
     if (e === 'csv' || e === 'tsv' || !isZip(buf)) {
         if (isZip(buf))
             assertZipSafe(buf);
         if (Buffer.isBuffer(buf)) {
-            if (isOle2(buf))
+            if (isOle2(buf)) {
+                if (e === 'xls')
+                    return parseOle2Xls(buf, ext, { maxRows: maxRBound, maxCols: maxCBound });
                 throw new Error(`Файл .${e} имеет двоичный формат OLE и не является текстовой таблицей/CSV`);
-            if (e !== 'csv' && e !== 'tsv' && buf.subarray(0, Math.min(buf.length, 2048)).includes(0))
-                throw new Error(`Файл .${e} содержит двоичные данные и не является текстовой таблицей`);
+            }
+            if (e !== 'csv' && e !== 'tsv') {
+                const markup = detectMarkupSpreadsheet(buf);
+                if (markup?.format === 'spreadsheetml')
+                    return parseSpreadsheetMl(markup.text, ext, { maxRows: maxRBound, maxCols: maxCBound });
+                if (markup?.format === 'html')
+                    return parseHtmlSpreadsheet(markup.text, ext, { maxRows: maxRBound, maxCols: maxCBound });
+                if (buf.subarray(0, Math.min(buf.length, 2048)).includes(0))
+                    throw new Error(`Файл .${e} содержит двоичные данные и не является текстовой таблицей`);
+            }
         }
         const text = Buffer.isBuffer(buf) ? buf.toString('utf-8') : String(buf);
         const delim = e === 'tsv' ? '\t' : ',';
@@ -317,24 +334,29 @@ export function parseSpreadsheet(buf, ext = 'xlsx') {
 
         let maxC = 0;
         const cells = {};
-        rows2D.forEach((row, r) => {
-            if (row.length - 1 > maxC)
-                maxC = row.length - 1;
-            row.forEach((rawVal, c) => {
+        const rowLimit = Math.min(rows2D.length, maxRBound);
+        for (let r = 0; r < rowLimit; r++) {
+            const row = rows2D[r];
+            const colLimit = Math.min(row.length, maxCBound);
+            if (colLimit - 1 > maxC)
+                maxC = colLimit - 1;
+            for (let c = 0; c < colLimit; c++) {
+                const rawVal = row[c];
                 if (rawVal === '' || rawVal == null)
-                    return;
+                    continue;
                 const trimmed = String(rawVal).trim();
                 const isNum = trimmed !== '' && /^-?\d+(\.\d+)?$/.test(trimmed) && !/^0\d+/.test(trimmed);
                 cells[`${r}:${c}`] = isNum
                     ? { v: Number(trimmed), t: 'n' }
                     : { v: String(rawVal), t: 's' };
-            });
-        });
-        const totalR = Math.min(2000, Math.max(29, (rows2D.length - 1) + 8));
-        const totalC = Math.min(52, Math.max(11, maxC + 4));
+            }
+        }
+        const totalR = Math.min(maxRBound - 1, Math.max(29, (rowLimit - 1) + 8));
+        const totalC = Math.min(maxCBound - 1, Math.max(11, maxC + 4));
         return {
             kind: 'spreadsheet',
             ext,
+            ...(e === 'xls' ? { readOnly: true } : {}),
             sheets: [{
                 name: 'Лист1',
                 rowCount: totalR + 1,
@@ -422,8 +444,8 @@ export function parseSpreadsheet(buf, ext = 'xlsx') {
             rawMerges.push(mr);
         }
 
-        const boundR = Math.min(2000, Math.max(29, maxR + 8));
-        const boundC = Math.min(52, Math.max(11, maxC + 4));
+        const boundR = Math.min(maxRBound - 1, Math.max(29, maxR + 8));
+        const boundC = Math.min(maxCBound - 1, Math.max(11, maxC + 4));
 
         const colWidthMap = new Map();
         for (const colNode of findAllElements(dom, 'col')) {
@@ -754,10 +776,10 @@ ${wbRelsXml}
 }
 
 /**
- * Прочитать лист таблицы (.xlsx/.csv/.tsv) как массив объектов по заголовкам первой строки.
+ * Прочитать лист таблицы (.xlsx/.xls/.csv/.tsv) как массив объектов по заголовкам первой строки.
  */
 export function spreadsheetToRows(buf, ext = 'xlsx', requestedSheet = '') {
-    const parsed = parseSpreadsheet(buf, ext);
+    const parsed = parseSpreadsheet(buf, ext, TABLE_READ_LIMITS);
     const sheetNames = parsed.sheets.map(s => s.name);
     const targetName = requestedSheet && sheetNames.includes(requestedSheet) ? requestedSheet : sheetNames[0];
     if (requestedSheet && targetName !== requestedSheet)
@@ -847,10 +869,10 @@ export function rowsToSpreadsheetBuffer(sheetsMap, ext = 'xlsx', { shieldFormula
 }
 
 /**
- * Извлечь плоский текст (CSV по листам) из таблицы (.xlsx/.csv/.tsv).
+ * Извлечь плоский текст (CSV по листам) из таблицы (.xlsx/.xls/.csv/.tsv).
  */
 export function spreadsheetToText(buf, ext = 'xlsx') {
-    const parsed = parseSpreadsheet(buf, ext);
+    const parsed = parseSpreadsheet(buf, ext, TABLE_READ_LIMITS);
     return (parsed.sheets || []).map(sh => {
         const rows2D = sheetCellsTo2D(sh);
         const csv = serialize2DToCsv(rows2D, ',').trim();
@@ -1991,15 +2013,21 @@ export async function officeLoadFile(fileItem) {
         buf = Buffer.alloc(0);
     }
 
-    if (kind === 'spreadsheet')
-        return parseSpreadsheet(buf, ext);
-    if (kind === 'presentation')
-        return parsePresentation(buf, ext);
+    if (kind === 'spreadsheet') {
+        const res = parseSpreadsheet(buf, ext);
+        return ext === 'xls' ? { ...res, readOnly: true } : res;
+    }
+    if (kind === 'presentation') {
+        const res = parsePresentation(buf, ext);
+        return ext === 'ppt' ? { ...res, readOnly: true } : res;
+    }
     return parseDocument(buf, ext);
 }
 
 export async function officeSaveFile(fileItem, params = {}) {
     const ext = String(fileItem?.ext || fileItem?.id?.split('.').pop() || '').toLowerCase();
+    if (ext === 'xls' || ext === 'ppt')
+        throw new Error(`Формат .${ext} открыт только для чтения — сохраните копию в формате .${ext}x`);
     const kind = detectOfficeKind(ext);
     const rawBody = params.post ?? params.body ?? params.data ?? {};
     const payload = typeof rawBody === 'string' ? JSON.parse(rawBody) : rawBody;
@@ -2344,7 +2372,9 @@ export async function extractOfficeOrPdfTextAsync(buf, ext = '') {
     if (isPdf)
         return extractPdfTextAsync(buf);
     if (e === 'doc' || isOle2(buf)) {
-        if (e === 'xls' || e === 'ppt')
+        if (e === 'xls')
+            return spreadsheetToText(buf, 'xls');
+        if (e === 'ppt')
             throw new Error(`Двоичный формат .${e} не поддерживается для текстового чтения — сохраните как .${e}x`);
         return extractDocTextAsync(buf);
     }

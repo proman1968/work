@@ -336,14 +336,16 @@ export class $server extends $class {
     async user_settings_get(params = {}) {
         const uItem = await this._resolveSelfUserItem(params);
         if (!uItem)
-            return { chatSound: true, aiModel: '' };
+            return { chatSound: true, aiModel: '', pinnedUsers: [] };
         await uItem.init;
         const raw = uItem.DATA?.settings;
         return {
             chatSound: raw?.chatSound !== false,
             aiModel: typeof raw?.aiModel === 'string' ? raw.aiModel : '',
+            pinnedUsers: Array.isArray(raw?.pinnedUsers) ? raw.pinnedUsers.map(String).filter(Boolean) : [],
             ...(raw && typeof raw === 'object' ? raw : {}),
             ...(raw?.chatSound === undefined ? { chatSound: true } : {}),
+            ...(Array.isArray(raw?.pinnedUsers) ? { pinnedUsers: raw.pinnedUsers.map(String).filter(Boolean) } : { pinnedUsers: [] }),
         };
     }
 

@@ -811,6 +811,80 @@ await test('мессенджер: даты всегда открыты, точе
         eq(getComputedStyle(dateLbl).paddingTop, '4px', 'у плашки даты padding: 4px');
         assert(getComputedStyle(dateLbl).width !== '150px' || dateLbl.textContent.trim().length > 0, 'фиксированная width: 150px убрана');
         dayBadgeCheck.remove();
+
+        // 6. Ширина входящего сообщения (отступ справа = ширина иконки 38px), широкий .md/документ и вертикальное sticky-меню
+        const feedBox = document.createElement('div');
+        feedBox.style.cssText = 'position:relative;width:1200px;height:260px;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:8px;box-sizing:border-box;';
+        document.body.appendChild(feedBox);
+
+        const shortPeer = document.createElement('chat-item');
+        shortPeer.visible = true;
+        shortPeer.senderId = '$twin';
+        shortPeer.log = {
+            sender: '$twin',
+            content: 'Ок',
+            time: Date.now(),
+            chatMessage: { id: 601, sender: '$twin', kind: 'twin', content: 'Ок', created: Date.now() },
+        };
+        feedBox.appendChild(shortPeer);
+        await waitFor(() => shortPeer.$('.bubble') && shortPeer.$('.hover-actions'), 'короткое входящее отрендерено');
+        assert(shortPeer.$('.bubble').getBoundingClientRect().width < 260, 'короткое входящее сообщение остаётся компактным по тексту');
+
+        const longMd = Array.from({ length: 18 }, (_, i) => `${i + 1}. Очень длинный абзац документа в формате Markdown для проверки максимальной ширины входящего сообщения и вертикального подъезда меню ответа при прокрутке топика в ленте чата WORK.`).join('\n\n');
+        const longFileName = 'Очень_длинное_название_документа_аудита_организации_в_формате_markdown_для_проверки_снятия_ограничения_340px_на_вложения.md';
+        const widePeer = document.createElement('chat-item');
+        widePeer.visible = true;
+        widePeer.senderId = '$twin';
+        widePeer.log = {
+            sender: '$twin',
+            content: longMd,
+            time: Date.now(),
+            chatMessage: {
+                id: 602,
+                sender: '$twin',
+                kind: 'twin',
+                content: longMd,
+                attachments: [{ path: '/PROJECTS/PanelNode/' + longFileName, name: longFileName }],
+                created: Date.now(),
+            },
+        };
+        feedBox.appendChild(widePeer);
+        await waitFor(() => widePeer.$('.bubble') && widePeer.$('.hover-actions') && widePeer.$('.att-file'), 'широкий входящий md-топик и вложение отрендерены');
+        await new Promise(r => setTimeout(r, 80));
+
+        const feedRect = feedBox.getBoundingClientRect();
+        const avatarRect = widePeer.$('.avatar-slot').getBoundingClientRect();
+        const bubbleRect = widePeer.$('.bubble').getBoundingClientRect();
+        const attRect = widePeer.$('.att-file').getBoundingClientRect();
+        const actionsEl = widePeer.$('.hover-actions');
+        const actionsStyle = getComputedStyle(actionsEl);
+        const leftGap = Math.round(bubbleRect.left - feedRect.left);
+        const rightGap = Math.round(feedRect.right - bubbleRect.right);
+
+        assert(bubbleRect.width > 950, 'входящее md-сообщение растянулось шире прежних 640px/78%: ' + Math.round(bubbleRect.width));
+        assert(attRect.width > 420, 'вложение-документ .md не обрезано по 340px: ' + Math.round(attRect.width));
+        assert(Math.abs(leftGap - 38) <= 2, 'левый отступ слота иконки = 38px: ' + leftGap);
+        assert(rightGap >= 36 && rightGap <= 42, 'правый отступ входящего сообщения равен ширине слота иконки (~38px): ' + rightGap);
+        eq(actionsStyle.flexDirection, 'column', 'меню ответа вертикальное');
+        eq(actionsStyle.position, 'sticky', 'меню ответа использует position: sticky');
+        assert(actionsEl.getBoundingClientRect().width <= 34, 'вертикальное меню компактно помещается в правом отступе: ' + actionsEl.getBoundingClientRect().width);
+
+        // Проверка sticky-подъезда меню при прокрутке длинного топика
+        const topicTopBefore = widePeer.getBoundingClientRect().top;
+        feedBox.scrollTop = Math.max(120, widePeer.offsetTop + 140);
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const actionsRectScrolled = actionsEl.getBoundingClientRect();
+        const wideRectScrolled = widePeer.getBoundingClientRect();
+        assert(wideRectScrolled.top < feedRect.top && wideRectScrolled.bottom > feedRect.top + 80, 'верх топика прокручен выше видимой зоны, сам топик ещё виден');
+        assert(actionsRectScrolled.top >= feedRect.top && actionsRectScrolled.top <= feedRect.top + 24, 'менюшка подъехала в видимую зону сверху: ' + Math.round(actionsRectScrolled.top - feedRect.top));
+        assert(actionsRectScrolled.bottom <= wideRectScrolled.bottom + 1, 'менюшка не выходит за нижнюю границу своего топика');
+
+        // Проверка удержания видимости при открытом меню
+        widePeer._menuOpen = true;
+        await waitFor(() => widePeer.$('.bubble-row')?.classList.contains('menu-open'), 'выставлен класс .menu-open');
+        await waitFor(() => getComputedStyle(actionsEl).opacity === '1', 'менюшка остаётся видимой при _menuOpen=true');
+        widePeer._menuOpen = false;
+        feedBox.remove();
     }
     finally {
         WORK.DEV_MODE = prevDev;

@@ -3,7 +3,6 @@ ODA({
   extends: 'oda-app-layout',
   template: /* html */`
         <oda-code-editor slot="main" class="flex" @change :src="value"></oda-code-editor>
-        <oda-icons-tree slot="right-panel" light label="Icons" icon="carbon:image" style="height: 0px;"></oda-icons-tree>
     `,
   $item: null,
   get value() {
@@ -24,7 +23,6 @@ ODA({
 });
 export default {
   component: {
-    imports: 'oda//code-editor, oda//app-layout, oda//tools/icons/icons-tree/icons-tree.js',
     fileControl: 'oda-devs-viewer',
     allowSave: true
   }

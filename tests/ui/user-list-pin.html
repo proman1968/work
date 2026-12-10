@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>User list pin, status & checkbox UI tests</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/$server/$folder/lib/tree/tree.js');
+await ODA.waitReg('item-tree');
+await ODA.waitReg('oda-tree-node');
+await ODA.waitReg('item-node');
+await ODA.waitReg('item-user');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+function assert(v, msg) {
+    if (!v)
+        throw new Error(msg || 'assert');
+}
+function eq(a, b, msg) {
+    if (JSON.stringify(a) !== JSON.stringify(b))
+        throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b));
+}
+async function waitVerFor(fn, label, ms = 3000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await new Promise(r => setTimeout(r, 25));
+    }
+    throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
+}
+
+function makeFakeUser({ id, label, online = false, disabled = false }) {
+    return WORK.__bind({
+        id,
+        label,
+        path: '/USERS/' + id,
+        short: '/USERS/' + id,
+        type: '$user',
+        isUser: true,
+        online,
+        disabled,
+        enabled: !disabled,
+        blocked: false,
+        icon: '@:' + label.split(' ').slice(0, 2).map(s => s[0]).join('').toUpperCase(),
+        iconColor: '#3b82f6',
+    }, '/USERS/' + id);
+}
+
+function makeUsersContainer(children) {
+    const c = WORK.__bind({
+        id: 'USERS',
+        label: 'Пользователи',
+        path: '/USERS',
+        short: '/USERS',
+        type: '$user',
+        usersContainer: true,
+        mainTree: true,
+        hasItems: true,
+    }, '/USERS');
+    Object.defineProperty(c, 'items', { value: children, configurable: true, writable: true });
+    return c;
+}
+
+await test('список пользователей в дереве: порядок (Моё → закреп → остальные), статусы, бейдж, зачёркивание, разделитель и чекбокс', async () => {
+    const prevUid = WORK.uid;
+    const prevDev = WORK.DEV_MODE;
+    const prevIsBoss = WORK.isBoss;
+    const prevSettings = WORK.userSettings;
+    const prevLoaded = WORK._userSettingsLoaded;
+
+    try {
+        WORK.uid = 'U_SELF';
+        WORK.DEV_MODE = false;
+        Object.defineProperty(WORK, 'isBoss', { configurable: true, get: () => Promise.resolve(true) });
+        WORK._userSettingsLoaded = true;
+        WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: ['U_PIN_OFF', 'U_PIN_DIS', 'U_PIN_ON'] };
+
+        const uSelf = makeFakeUser({ id: 'U_SELF', label: 'Харитонов Юрий', online: true, disabled: false });
+        const uPinOn = makeFakeUser({ id: 'U_PIN_ON', label: 'Борисов Борис', online: true, disabled: false });
+        const uPinOff = makeFakeUser({ id: 'U_PIN_OFF', label: 'Андреева Анна', online: false, disabled: false });
+        const uPinDis = makeFakeUser({ id: 'U_PIN_DIS', label: 'Власов Виктор', online: false, disabled: true });
+        const uOtherOn = makeFakeUser({ id: 'U_OTH_ON', label: 'Яковлев Яков', online: true, disabled: false });
+        const uOtherOff = makeFakeUser({ id: 'U_OTH_OFF', label: 'Григорьев Глеб', online: false, disabled: false });
+        const uOtherDis = makeFakeUser({ id: 'U_OTH_DIS', label: 'Данилов Денис', online: false, disabled: true });
+
+        const usersRoot = makeUsersContainer([uOtherDis, uPinDis, uOtherOff, uPinOff, uOtherOn, uSelf, uPinOn]);
+
+        // Симулируем вкладку «Пользователи» (корень дерева — /USERS, НЕ $server)
+        const usersTabTree = document.createElement('item-tree');
+        usersTabTree.prefetch = async () => {};
+        usersTabTree.cleanStructure = true;
+        usersTabTree.hideRoots = 1;
+        usersTabTree.hideTops = 0;
+        usersTabTree.style.cssText = 'display:flex;width:320px;height:600px;';
+        document.body.appendChild(usersTabTree);
+        usersTabTree.$item = usersRoot;
+
+        const getChildNodes = () => [...(usersTabTree._mountedNodes || [])].filter(n => n.isConnected && n.isListUser);
+        await waitVerFor(() => getChildNodes().length === 7, () => `nodes=${getChildNodes().length}`);
+        await new Promise(r => setTimeout(r, 60));
+
+        // Сортируем по DOM порядку (top)
+        const nodes = getChildNodes().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+        const ids = nodes.map(n => n.$item.id);
+        eq(ids, ['U_SELF', 'U_PIN_ON', 'U_PIN_OFF', 'U_PIN_DIS', 'U_OTH_ON', 'U_OTH_OFF', 'U_OTH_DIS'],
+            'порядок: Моё → закреп (в сети, не в сети, отключён) → остальные (в сети, не в сети, отключён)');
+
+        const byId = Object.fromEntries(nodes.map(n => [n.$item.id, n]));
+
+        // 1. Чекбокс на вкладке Пользователи: нет у Моё, есть у всех остальных
+        assert(byId.U_SELF.showCheckbox === false, 'у Моё нет чекбокса');
+        assert(byId.U_PIN_ON.showCheckbox === true, 'во вкладке Пользователи у другого пользователя ЕСТЬ чекбокс');
+        assert(byId.U_OTH_OFF.showCheckbox === true, 'у оффлайн пользователя есть чекбокс');
+        assert(byId.U_OTH_DIS.showCheckbox === true, 'у отключённого пользователя есть чекбокс');
+
+        // 2. Моё: бейдж «Моё», нет зелёной галочки, не приглушён
+        const selfItemNode = byId.U_SELF.$('item-node');
+        assert(selfItemNode.showSelfBadge === true, 'у Моё есть бейдж Моё');
+        assert(Boolean(selfItemNode.$('.self-badge')), 'в DOM есть .self-badge');
+        assert(await Promise.resolve(selfItemNode.subIcon) === '', 'у Моё нет зелёной галочки');
+        assert(byId.U_SELF.isUserOffline === false, 'Моё не считается оффлайн');
+
+        // 3. Онлайн другой пользователь: зелёная галочка есть, не серый
+        const onItemNode = byId.U_PIN_ON.$('item-node');
+        assert(await Promise.resolve(onItemNode.subIcon) === 'unicon:check-circle', 'у другого онлайн есть зелёная галочка');
+        assert(byId.U_PIN_ON.isUserOffline === false, 'онлайн не приглушается');
+        assert(byId.U_PIN_ON.isPinnedUser === true, 'отметка закрепления');
+        assert(Boolean(byId.U_PIN_ON.$('.pin-indicator')), 'иконка булавки есть у закреплённого');
+
+        // 4. Оффлайн активный: нет галочки, есть user-offline, нет зачёркивания
+        const offItemNode = byId.U_OTH_OFF.$('item-node');
+        assert(await Promise.resolve(offItemNode.subIcon) === '', 'у оффлайн нет галочки');
+        assert(byId.U_OTH_OFF.isUserOffline === true, 'у оффлайн выставлен isUserOffline');
+        assert(byId.U_OTH_OFF.$('.node').classList.contains('user-offline'), 'класс user-offline на .node');
+        assert(offItemNode.isUserDisabled === false, 'оффлайн не зачёркнут');
+
+        // 5. Отключённый: нет галочки, module-blocked, зачёркнут
+        const disItemNode = byId.U_OTH_DIS.$('item-node');
+        assert(await Promise.resolve(disItemNode.subIcon) === '', 'у отключённого нет галочки');
+        assert(byId.U_OTH_DIS.isModuleBlocked === true, 'у отключённого module-blocked');
+        assert(disItemNode.isUserDisabled === true, 'у отключённого выставлен isUserDisabled');
+        assert(disItemNode.$('label').classList.contains('user-disabled'), 'класс user-disabled (зачёркивание) на label');
+
+        // 6. Разделитель: только у последнего закреплённого (U_PIN_DIS)
+        assert(byId.U_SELF.hasUserGroupDivider === false, 'нет разделителя после Моё, если есть закреплённые');
+        assert(byId.U_PIN_ON.hasUserGroupDivider === false);
+        assert(byId.U_PIN_DIS.hasUserGroupDivider === true, 'разделитель после последнего закреплённого');
+        assert(byId.U_OTH_ON.hasUserGroupDivider === false);
+
+        // 7. Открепляем всех — разделитель переносится сразу под «Моё», иконки булавки исчезают
+        WORK._applyUserSettings({ pinnedUsers: [] }, { broadcast: false });
+        await waitVerFor(() => byId.U_SELF.hasUserGroupDivider === true, 'после снятия закрепов разделитель сразу под Моё');
+        await new Promise(r => setTimeout(r, 40));
+        const nodesAfterUnpin = getChildNodes().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+        eq(nodesAfterUnpin.map(n => n.$item.id), ['U_SELF', 'U_PIN_ON', 'U_OTH_ON', 'U_PIN_OFF', 'U_OTH_OFF', 'U_PIN_DIS', 'U_OTH_DIS'],
+            'порядок без закреплений: Моё → онлайн А-Я → оффлайн А-Я → отключённые А-Я');
+
+        // 8. Живое событие онлайна поднимает Глеба вверх
+        uOtherOff.DATA.online = true;
+        uOtherOff.increaseVersion();
+        WORK.authEvents.dispatchEvent(new CustomEvent('user-online', { detail: { item: uOtherOff, online: true } }));
+        await waitVerFor(() => {
+            const cur = getChildNodes().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            return cur[2]?.$item?.id === 'U_OTH_OFF';
+        }, 'онлайн пользователь сразу поднялся вверх списка');
+
+        // 9. Фильтр по слову «Моё» находит текущего пользователя и скрывает остальных
+        usersTabTree.filter = 'моё';
+        await waitVerFor(() => byId.U_SELF.hidden === false && byId.U_PIN_ON.hidden === true, 'фильтр "моё" оставляет только текущего пользователя');
+        usersTabTree.filter = '';
+
+        // 10. Иконка вне дерева (item-user, например в шапке сайта) сохраняет стандартную галочку у себя
+        const extAvatar = document.createElement('item-user');
+        extAvatar.$item = uSelf;
+        document.body.appendChild(extAvatar);
+        assert(await Promise.resolve(extAvatar.subIcon) === 'unicon:check-circle', 'item-user вне дерева не затронут');
+        extAvatar.remove();
+
+        usersTabTree.remove();
+    }
+    finally {
+        WORK.uid = prevUid;
+        WORK.DEV_MODE = prevDev;
+        if (prevIsBoss !== undefined)
+            Object.defineProperty(WORK, 'isBoss', { configurable: true, value: prevIsBoss, writable: true });
+        WORK.userSettings = prevSettings;
+        WORK._userSettingsLoaded = prevLoaded;
+    }
+});
+window.__done = true;
+</script>
+</body>
+</html>

@@ -71,6 +71,14 @@ export default {
             .then(list => (Array.isArray(list) ? list.filter(Boolean) : []))
             .catch(() => []);
     },
+    hideSelfOnline: false,
+    get isSelfUser() {
+        const it = this.$item;
+        if (!it || !this.isUser || it.DATA?.usersContainer === true)
+            return false;
+        const uid = globalThis.WORK?.uid;
+        return Boolean(uid && it.id === uid);
+    },
     subIcon:{
         $def: '',
         get (){
@@ -81,6 +89,8 @@ export default {
                     return Promise.resolve(this._bossUsers).then(list => bossAvatarInfo(Array.isArray(list) ? list[0] : null).icon);
                 return this.$item?.subIcon;
             }
+            if (this.hideSelfOnline && this.isSelfUser)
+                return '';
             return Promise.resolve(this.online).then(res => res ? 'unicon:check-circle' : '');
         }
     },
@@ -94,6 +104,8 @@ export default {
                     return Promise.resolve(this._bossUsers).then(list => bossAvatarInfo(Array.isArray(list) ? list[0] : null).color);
                 return '';
             }
+            if (this.hideSelfOnline && this.isSelfUser)
+                return '';
             return Promise.resolve(this.online).then(res => res ? 'lime' : '');
         }
     },

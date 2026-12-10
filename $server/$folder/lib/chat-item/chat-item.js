@@ -263,18 +263,28 @@ ODA({is: 'chat-item',
                 align-items: flex-end;
                 gap: 6px;
                 min-width: 0;
-                max-width: min(76%, 640px);
+                flex: 0 1 auto;
+                max-width: 100%;
                 position: relative;
             }
             .bubble-row.own {
                 flex-direction: row-reverse;
+                max-width: 78%;
+            }
+            .bubble-row.peer.with-avatar {
+                max-width: calc(100% - 38px);
+            }
+            .bubble-row.peer.no-actions {
+                padding-right: 38px;
+                box-sizing: border-box;
             }
             .bubble {
                 position: relative;
                 display: flex;
                 flex-direction: column;
                 gap: 4px;
-                min-width: 68px;
+                flex: 0 1 auto;
+                min-width: min(68px, 100%);
                 max-width: 100%;
                 padding: 7px 11px 6px;
                 box-sizing: border-box;
@@ -385,7 +395,7 @@ ODA({is: 'chat-item',
                 border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
                 cursor: pointer;
                 min-width: 180px;
-                max-width: 340px;
+                max-width: 100%;
                 box-sizing: border-box;
             }
             .att-file:hover {
@@ -505,21 +515,28 @@ ODA({is: 'chat-item',
             }
             .hover-actions {
                 display: flex;
+                flex-direction: column;
                 align-items: center;
                 gap: 2px;
+                width: 32px;
+                box-sizing: border-box;
                 opacity: 0;
                 pointer-events: none;
                 transition: opacity .14s ease;
                 flex-shrink: 0;
-                align-self: center;
+                align-self: flex-start;
+                position: sticky;
+                top: var(--chat-sticky-top, 8px);
+                z-index: 1;
                 background: color-mix(in oklch, var(--content-background, #fff) 92%, transparent);
                 border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 60%, transparent);
                 border-radius: 999px;
-                padding: 1px 3px;
+                padding: 3px 4px;
                 box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
             }
             .bubble-row:hover .hover-actions,
-            .bubble-row:focus-within .hover-actions {
+            .bubble-row:focus-within .hover-actions,
+            .bubble-row.menu-open .hover-actions {
                 opacity: 1;
                 pointer-events: auto;
             }
@@ -527,8 +544,8 @@ ODA({is: 'chat-item',
                 border: none;
                 background: transparent;
                 color: var(--content-color, #334155);
-                width: 24px;
-                height: 24px;
+                width: 22px;
+                height: 22px;
                 border-radius: 50%;
                 display: inline-flex;
                 align-items: center;
@@ -541,8 +558,8 @@ ODA({is: 'chat-item',
                 color: var(--accent-color, #4f46e5);
             }
             @media (max-width: 768px) {
-                .bubble-row {
-                    max-width: min(88%, 640px);
+                .bubble-row.own {
+                    max-width: 88%;
                 }
             }
         </style>
@@ -551,7 +568,7 @@ ODA({is: 'chat-item',
         <div class="avatar-slot" ~if="isBubble && !isSender && !isDm && hasSenderAvatar" ~class="{'hidden-avatar': !groupLast}">
             <item-icon class="sender" icon-size="28" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" :default="isAgentSender ? 'bootstrap:robot' : ''"></item-icon>
         </div>
-        <div class="bubble-row" ~if="isBubble" ~class="{ own: isSender, peer: !isSender }" ~style="cardLayoutStyle">
+        <div class="bubble-row" ~if="isBubble" ~class="{ own: isSender, peer: !isSender, 'with-avatar': !isSender && !isDm && hasSenderAvatar, 'no-actions': isPending || sendError, 'menu-open': _menuOpen }" ~style="cardLayoutStyle">
             <div class="bubble" ~class="{ own: isSender, peer: !isSender, 'grp-first': groupFirst, 'grp-last': groupLast, pending: isPending, 'send-error': Boolean(sendError) }" @contextmenu.prevent.stop="openMessageMenu($event)">
                 <div class="bubble-author" ~if="!isDm && !isSender && groupFirst && senderDisplayName" ~style="{ color: authorColor }">{{senderDisplayName}}</div>
                 <div class="reply-quote" ~if="replyInfo" @tap.stop="scrollToReply($event)">
@@ -660,6 +677,7 @@ ODA({is: 'chat-item',
         </div>
     `,
     isDm: false,
+    _menuOpen: false,
     groupFirst: true,
     groupLast: true,
     peerLastReadId: 0,
@@ -852,10 +870,16 @@ ODA({is: 'chat-item',
             tools.push({ label: 'Открыть в отдельной вкладке', icon: 'icons:launch', execute: () => item.execute() });
         }
         if (typeof WORK?.showMenu === 'function') {
-            WORK.showMenu({
-                ...(item ? { $item: item, mode: 'both' } : { mode: 'tools' }),
-                customTools: tools,
-            }, e);
+            this._menuOpen = true;
+            try {
+                await WORK.showMenu({
+                    ...(item ? { $item: item, mode: 'both' } : { mode: 'tools' }),
+                    customTools: tools,
+                }, e);
+            } catch { /* отмена меню */ }
+            finally {
+                this._menuOpen = false;
+            }
         }
     },
     _messageActionDetail() {
@@ -876,7 +900,7 @@ ODA({is: 'chat-item',
             detail: this._messageActionDetail(),
         }));
     },
-    openMessageMenu(e) {
+    async openMessageMenu(e) {
         const sel = typeof window?.getSelection === 'function' ? String(window.getSelection() || '').trim() : '';
         if (e?.type === 'contextmenu' && sel)
             return; // при выделении текста не мешаем стандартному копированию
@@ -926,7 +950,13 @@ ODA({is: 'chat-item',
             });
         }
         if (tools.length && typeof WORK?.showMenu === 'function') {
-            WORK.showMenu({ mode: 'tools', customTools: tools }, e);
+            this._menuOpen = true;
+            try {
+                await WORK.showMenu({ mode: 'tools', customTools: tools }, e);
+            } catch { /* отмена меню */ }
+            finally {
+                this._menuOpen = false;
+            }
         }
     },
     scrollToReply(e) {
@@ -1131,6 +1161,13 @@ ODA({is: 'chat-item',
             };
         }
         if (this.isSender) {
+            if (this.isBubble) {
+                return {
+                    order: 1,
+                    marginLeft: 'auto',
+                    marginRight: '0px',
+                };
+            }
             return {
                 order: 1,
                 marginLeft: 'auto',
@@ -1138,11 +1175,19 @@ ODA({is: 'chat-item',
                 maxWidth: '78%',
             };
         }
+        if (this.isBubble) {
+            return {
+                order: 1,
+                marginLeft: '0px',
+                marginRight: 'auto',
+            };
+        }
         return {
             order: 1,
             marginLeft: '0px',
-            marginRight: 'auto',
-            maxWidth: '78%',
+            marginRight: '38px',
+            maxWidth: 'calc(100% - 38px)',
+            ...(this.isText ? { width: '100%' } : {}),
         };
     },
     _liveTaskTitle: '',

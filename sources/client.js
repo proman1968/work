@@ -585,7 +585,7 @@ WORK.login = async function(force = false){
                 WORK._pushSyncedUid = '';
                 WORK._loginError = null;
                 WORK.USER = undefined;
-                WORK.userSettings = { chatSound: true, aiModel: '' };
+                WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [] };
                 WORK._userSettingsLoaded = false;
                 WORK.chatUnread = { total: 0, byThread: {}, byNode: {}, byPeer: {} };
                 if (hadAuth || !WORK._anonExitSynced) {
@@ -728,7 +728,7 @@ WORK.removePushSubscription = function (subscription) {
     try { globalThis.localStorage?.removeItem('work.push.endpoint'); } catch {}
     return WORK.fetch("/", 'remove_push_subscription', {}, { ...sub, ...(deviceId ? { deviceId } : {}) });
 }
-WORK.userSettings = { chatSound: true, aiModel: '' };
+WORK.userSettings = { chatSound: true, aiModel: '', pinnedUsers: [] };
 WORK._userSettingsLoaded = false;
 WORK._applyUserSettings = function (next, { broadcast = false } = {}) {
     if (!next || typeof next !== 'object')
@@ -738,6 +738,9 @@ WORK._applyUserSettings = function (next, { broadcast = false } = {}) {
         ...next,
         chatSound: next.chatSound !== false,
         aiModel: typeof next.aiModel === 'string' ? next.aiModel : (WORK.userSettings?.aiModel || ''),
+        pinnedUsers: Array.isArray(next.pinnedUsers)
+            ? [...new Set(next.pinnedUsers.map(x => String(x || '').trim()).filter(Boolean))]
+            : (Array.isArray(WORK.userSettings?.pinnedUsers) ? WORK.userSettings.pinnedUsers : []),
     };
     if (WORK.USER?.DATA)
         WORK.USER.DATA.settings = { ...WORK.userSettings };
@@ -1077,6 +1080,9 @@ class WebSocketEvents {
                         Reactor.invalidate(item, 'DATA');
                         Reactor.invalidate(item, 'online');
                         item.increaseVersion();
+                        try {
+                            WORK.authEvents?.dispatchEvent?.(new CustomEvent('user-online', { detail: { item, path: data.path, online: data.online } }));
+                        } catch {}
                         continue;
                     }
                     const LISTS = item.constructor.LISTS || CORE.$item.LISTS;
