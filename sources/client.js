@@ -134,7 +134,7 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
 
     }
 
-    return fetches[url] ??= new Promise((resolve, reject) => {
+    const runFetch = () => new Promise((resolve, reject) => {
         queueMicrotask(async ()=>{
             const loaderState = getTopLoaderState();
             if (trackInLoader) {
@@ -202,8 +202,10 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                 reject(e);
             }
             finally{
-                fetches[url] = undefined;
-                delete fetches[url];
+                if (!postObject) {
+                    fetches[url] = undefined;
+                    delete fetches[url];
+                }
                 if (trackInLoader) {
                     loaderState.activeCount = Math.max(0, loaderState.activeCount - 1);
                     setTimeout(() => {
@@ -218,7 +220,10 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                 }
             }
         })
-    })
+    });
+    if (postObject)
+        return runFetch();
+    return fetches[url] ??= runFetch();
 }
 ODA({is: 'work-loader',
     template: /*html*/`
@@ -399,14 +404,18 @@ WORK.setPreferredRole = function (role) {
     WORK.preferredRole = role;
     try { globalThis.localStorage?.setItem(WORK.ROLE_KEY, role); } catch {}
     try { WORK.ROLE_CHANNEL?.postMessage({ role }); } catch {}
-    WORK.applyRoleToItems();
+    Promise.resolve(WORK.applyRoleToItems()).finally(() => {
+        try { WORK.authEvents?.dispatchEvent?.(new CustomEvent('role', { detail: { role } })); } catch {}
+    });
 };
 WORK.applyRoleToItems = function () {
+    const jobs = [];
     try {
         for (const item of Object.values(CORE.$item.ITEMS))
             if (item?.role && typeof item.syncRole === 'function')
-                item.syncRole().catch(() => {});
+                jobs.push(item.syncRole().catch(() => {}));
     } catch {}
+    return Promise.all(jobs);
 };
 if (typeof BroadcastChannel !== 'undefined') {
     WORK.ROLE_CHANNEL ??= new BroadcastChannel(WORK.ROLE_KEY);
@@ -414,7 +423,9 @@ if (typeof BroadcastChannel !== 'undefined') {
         const role = String(e.data?.role || '');
         WORK.preferredRole = role;
         try { globalThis.localStorage?.setItem(WORK.ROLE_KEY, role); } catch {}
-        WORK.applyRoleToItems();
+        Promise.resolve(WORK.applyRoleToItems()).finally(() => {
+            try { WORK.authEvents?.dispatchEvent?.(new CustomEvent('role', { detail: { role } })); } catch {}
+        });
     });
 }
 WORK.notifyAuth = function (payload = {}) {

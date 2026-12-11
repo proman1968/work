@@ -553,7 +553,7 @@ await test('Проводник: порядок вкладок [контекст,
     ci.log = { ext: 'task', path: '/ORG/1.u1.task' };
     eq(ci.isBubble, false, 'задача .task остаётся карточкой');
     eq(ci.cardLayoutStyle.marginLeft, '0px', 'карточка таска — прижата влево (marginLeft=0px)');
-    eq(ci.cardLayoutStyle.marginRight, 'auto', 'карточка таска — прижата влево (marginRight=auto)');
+    eq(ci.cardLayoutStyle.marginRight, '38px', 'карточка таска — с единым правым отступом 38px (marginRight=38px)');
 
     // 12. Плашка версии на корневой ноде WORK ($server): обычная -> проверка -> зелёная с обновлением -> подтверждение
     const waitVerFor = async (fn, label, ms = 2500) => {
@@ -1587,6 +1587,28 @@ await test('Проводник: порядок вкладок [контекст,
     eq(linkTreeCalledForProject, false, 'в главном дереве $project не подмешивает виртуальную ветку Модули (link_tree)');
     assert(!mountedIds.includes('MODULES'), 'у $project в главном дереве скрыт узел MODULES: ' + mountedIds.join(','));
     cleanTree.remove();
+
+    // 15. item-icon / item-node / oda-tree-node не вызывают _onEmpty для color/iconFill/subTitle/allowCheck и чистят listeners при detached
+    const plainNode = WORK.__bind({ path: '/PROJECTS/PlainCheck', id: 'PlainCheck', type: '$folder', hasItems: false });
+    const prevFetchEmpty = WORK.fetch;
+    const emptyCalls = [];
+    WORK.fetch = async (url, method) => { emptyCalls.push(url + (method ? '?' + method : '')); return null; };
+    try {
+        const ico = document.createElement('item-icon');
+        ico.$item = plainNode;
+        const nd = document.createElement('item-node');
+        nd.$item = plainNode;
+        const tn = document.createElement('oda-tree-node');
+        tn.$item = plainNode;
+        void ico.fill;
+        void ico.subTitle;
+        void nd.nodeColor;
+        void tn.isCheckableClass;
+        eq(emptyCalls.length, 0, 'чтение fill/subTitle/nodeColor/isCheckableClass у узла без свойств не шлёт запросов: ' + emptyCalls.join(', '));
+    }
+    finally {
+        WORK.fetch = prevFetchEmpty;
+    }
 });
 
 window.__done = true;

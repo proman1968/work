@@ -789,8 +789,8 @@ await test('мессенджер: даты всегда открыты, точе
         assert(!leftTaskCard.$('.title .file-time'), 'в шапке карточки таска время не дублируется');
         eq(leftTaskCard.isAgentSender, true, 'карточка таска считается ответом ИИ даже при sender=WORK.uid');
         eq(leftTaskCard.cardLayoutStyle.marginLeft, '0px', 'карточка таска прижата влево');
-        eq(leftTaskCard.cardLayoutStyle.marginRight, '0px', 'карточка таска не оставляет пустое поле справа');
-        eq(leftTaskCard.cardLayoutStyle.maxWidth, '100%', 'у карточки таска нет ограничения по ширине');
+        eq(leftTaskCard.cardLayoutStyle.marginRight, '38px', 'карточка таска имеет такой же правый отступ 38px, как и входящие сообщения');
+        eq(leftTaskCard.cardLayoutStyle.maxWidth, 'calc(100% - 76px)', 'карточка таска вписывается между левым 38px и правым 38px отступами');
         eq(getComputedStyle(leftTaskCard.$('.card.task-card')).maxHeight, 'none', 'у карточки таска нет ограничения по высоте');
         // Проверка единого заголовка .task в ленте (берётся актуальный заголовок файла .task, очищенный от филлеров)
         const syncedLabel = await leftTaskCard._labelForLog({
@@ -884,6 +884,53 @@ await test('мессенджер: даты всегда открыты, точе
         await waitFor(() => widePeer.$('.bubble-row')?.classList.contains('menu-open'), 'выставлен класс .menu-open');
         await waitFor(() => getComputedStyle(actionsEl).opacity === '1', 'менюшка остаётся видимой при _menuOpen=true');
         widePeer._menuOpen = false;
+
+        // 7. Исходящее сообщение: без .hover-actions, без правого отступа, но с контекстным меню ПКМ; таск — с тем же правым отступом ~38px, что и входящее
+        const ownBubbleItem = document.createElement('chat-item');
+        ownBubbleItem.visible = true;
+        ownBubbleItem.senderId = WORK.uid;
+        ownBubbleItem.log = {
+            sender: WORK.uid,
+            content: 'Исходящее без тулзов',
+            time: Date.now(),
+            chatMessage: { id: 603, sender: WORK.uid, kind: 'text', content: 'Исходящее без тулзов', created: Date.now() },
+        };
+        feedBox.appendChild(ownBubbleItem);
+        await waitFor(() => ownBubbleItem.$('.bubble.own'), 'исходящее сообщение отрендерено');
+        assert(!ownBubbleItem.$('.hover-actions'), 'у исходящего сообщения нет .hover-actions');
+        const ownHostRect = ownBubbleItem.getBoundingClientRect();
+        const ownRect = ownBubbleItem.$('.bubble.own').getBoundingClientRect();
+        assert(Math.round(ownHostRect.right - ownRect.right) <= 1, 'исходящее сообщение прижато вправо без отступа: ' + Math.round(ownHostRect.right - ownRect.right));
+        const prevShowMenu = WORK.showMenu;
+        let ctxTools = null;
+        WORK.showMenu = async (opts) => { ctxTools = opts?.customTools || []; };
+        try {
+            ownBubbleItem.$('.bubble.own').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+            await waitFor(() => Array.isArray(ctxTools), 'контекстное меню ПКМ для исходящего открывается');
+            const labels = ctxTools.map(t => t.label);
+            assert(labels.includes('Редактировать') && labels.includes('Удалить'), 'в ПКМ-меню исходящего сохранены Редактировать и Удалить: ' + labels.join(', '));
+        }
+        finally {
+            WORK.showMenu = prevShowMenu;
+        }
+
+        const feedTaskCard = document.createElement('chat-item');
+        feedTaskCard.visible = true;
+        feedTaskCard.senderId = WORK.uid;
+        feedTaskCard.$file = taskNode;
+        feedTaskCard.log = { path: taskNode.path, ext: 'task', sender: WORK.uid, time: Date.now() };
+        feedBox.appendChild(feedTaskCard);
+        await waitFor(() => feedTaskCard.$('.card.task-card'), 'карточка таска в широкой ленте отрендерена');
+        await new Promise(r => setTimeout(r, 40));
+        const taskHostRect = feedTaskCard.getBoundingClientRect();
+        const taskRect = feedTaskCard.$('.card.task-card').getBoundingClientRect();
+        const taskLeftGap = Math.round(taskRect.left - taskHostRect.left);
+        const taskRightGap = Math.round(taskHostRect.right - taskRect.right);
+        const peerHostRect = widePeer.getBoundingClientRect();
+        const peerRightGap = Math.round(peerHostRect.right - widePeer.$('.bubble').getBoundingClientRect().right);
+        assert(Math.abs(taskLeftGap - 38) <= 2, 'левый отступ карточки таска = 38px: ' + taskLeftGap);
+        assert(Math.abs(taskRightGap - peerRightGap) <= 2, `правый отступ карточки таска (${taskRightGap}px) совпадает с входящим сообщением (${peerRightGap}px)`);
+
         feedBox.remove();
     }
     finally {

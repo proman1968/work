@@ -237,6 +237,8 @@ await test('панель ввода задачи: микрофон диктов�
         const bar = await waitFor(() => shell.$('microchat-panel')?.$('work-prompt-bar'), 'бар');
         const head = await waitFor(() => shell.$('microchat-header'), 'шапка');
         assert(!bar.$('.dialog-btn'), 'в панели ввода кнопки режима беседы нет');
+        eq(bar.$$('button.pill').length, 1, 'в панели ввода только одна пилюля (модель), без выбора режима');
+        assert(!!bar.$('#model-pill'), 'пилюля выбора модели присутствует');
         if (bar.speech)
             await waitFor(() => bar.$('.send[mic]') && String(bar.$('.send oda-icon')?.getAttribute('icon') || '').includes('microphone'), 'объединённая кнопка в режиме микрофона диктовки');
         if (head.canVoice) {
@@ -246,6 +248,14 @@ await test('панель ввода задачи: микрофон диктов�
             head.toggleVoice();
             eq(calls[0], true, 'включение из шапки дошло до шелла');
         }
+        // Старая/аудитная задача в режиме plan/ask при ответе человека переводится в auto
+        const panel = shell.$('microchat-panel');
+        const fetches = [];
+        panel.$item = { path: '/PROJECTS/Demo/$project/task/1.task', fetch: async (method, _q, rawBody) => { fetches.push({ method, body: JSON.parse(rawBody || '{}') }); return { ok: true }; } };
+        panel.data = { mode: 'plan', items: [] };
+        await panel.dispatch('Выполни пункты 1-3');
+        eq(panel.data.mode, 'auto', 'при отправке сообщения задача переводится в режим auto');
+        eq(fetches[0]?.body?.mode, 'auto', 'в prompt передано mode: auto');
     }
     finally { shell.remove(); WORK.get_item = realGetItem; }
 });

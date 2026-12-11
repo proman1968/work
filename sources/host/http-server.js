@@ -648,8 +648,16 @@ export function createRequestHandler() {
                     // превью (load) и сырой вид получают одну сборку. Остальное как раньше.
                     const readmeMerged = path.includes('~') && item.id === 'readme.md'
                         && typeof result === 'string' && result !== '';
-                    if (!readmeMerged && item.constructor === CORE.$file && request.method !== 'POST' && isFileBodyMethod(method))
-                        result = item.download(params);
+                    if (!readmeMerged && item.constructor === CORE.$file && request.method !== 'POST' && isFileBodyMethod(method)) {
+                        const symRaw = params.symbols || params.symbol;
+                        if (symRaw && path.startsWith('/oda/tools/icons/lib/svg/') && path.endsWith('.svg') && item.real_dir) {
+                            const { extractSvgSymbols } = await import('./svg-symbols.js');
+                            result = await extractSvgSymbols(item.real_dir, String(symRaw)) ?? item.download(params);
+                        }
+                        else {
+                            result = item.download(params);
+                        }
+                    }
                     else if (result == null)
                         result = execItemMethod(item, method, params, request)
                 }

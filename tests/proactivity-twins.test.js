@@ -505,6 +505,9 @@ describe('Проактивность Агентов $structure, when-преди�
         assert.equal(findRes.ok, true);
         assert.equal(findRes.quiet, false);
         assert.ok(findRes.taskPath.endsWith('.task'));
+        const savedTaskFile = await WORK.get_item(findRes.taskPath);
+        const savedTaskBody = JSON.parse(await savedTaskFile.read());
+        assert.equal(savedTaskBody.mode, 'auto', 'сохранённая задача аудита открывается пользователю в режиме auto');
 
         // Миграция подразделений $structure -> $department и абстрактность $structure
         const { migrateDepartmentMetasSync } = await import('../sources/server/class/scaffold.js');

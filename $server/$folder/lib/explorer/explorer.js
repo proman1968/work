@@ -905,38 +905,41 @@ export default {
         if (!this._supportBadgeTimer && typeof window !== 'undefined') {
             this._supportBadgeTimer = setInterval(() => this._refreshSupportBadge(), 60_000);
         }
-        WORK.authEvents?.addEventListener('auth', () => {
-            this._resolvedUserIcon = '';
-            this.user_icon = undefined;
-            if (!WORK.uid && !WORK.DEV_MODE) {
-                this.focusedPage = '';
-                this.pages = [];
-                this.bookmarks = [];
-                this._autoOpenedLogin = true;
-                this.visibleMode = 'user';
-                if (this.left_drawer)
-                    this.left_drawer.closed = true;
-            }
-            else if (WORK.uid && this._autoOpenedLogin && this.visibleMode === 'user') {
-                this._autoOpenedLogin = false;
-                this.visibleMode = 'main';
-                if (this.left_drawer)
-                    this.left_drawer.closed = false;
-            }
-            this._refreshLeftButtons(true);
-            this._initTopLicenseBanner();
-            this._refreshSupportBadge();
-            this._syncExplorerTreeScope();
-            this.invalidate?.('available');
-            this.$('#consultant')?._refreshUserScope?.();
-            if (WORK.uid || WORK.DEV_MODE) {
-                if (!this.bookmarks?.length)
-                    this._restoreBookmarksState();
-                else
-                    this._verifyBookmarksAlive();
-            }
-            this.render?.();
-        });
+        if (!this._onExplorerAuth && WORK.authEvents) {
+            this._onExplorerAuth = () => {
+                this._resolvedUserIcon = '';
+                this.user_icon = undefined;
+                if (!WORK.uid && !WORK.DEV_MODE) {
+                    this.focusedPage = '';
+                    this.pages = [];
+                    this.bookmarks = [];
+                    this._autoOpenedLogin = true;
+                    this.visibleMode = 'user';
+                    if (this.left_drawer)
+                        this.left_drawer.closed = true;
+                }
+                else if (WORK.uid && this._autoOpenedLogin && this.visibleMode === 'user') {
+                    this._autoOpenedLogin = false;
+                    this.visibleMode = 'main';
+                    if (this.left_drawer)
+                        this.left_drawer.closed = false;
+                }
+                this._refreshLeftButtons(true);
+                this._initTopLicenseBanner();
+                this._refreshSupportBadge();
+                this._syncExplorerTreeScope();
+                this.invalidate?.('available');
+                this.$('#consultant')?._refreshUserScope?.();
+                if (WORK.uid || WORK.DEV_MODE) {
+                    if (!this.bookmarks?.length)
+                        this._restoreBookmarksState();
+                    else
+                        this._verifyBookmarksAlive();
+                }
+                this.render?.();
+            };
+            WORK.authEvents.addEventListener('auth', this._onExplorerAuth);
+        }
         if (!this._onNodeDeleted && WORK.chatEvents) {
             this._onNodeDeleted = (ev) => this._handleNodeDeleted(ev?.detail);
             WORK.chatEvents.addEventListener('node.deleted', this._onNodeDeleted);
@@ -987,7 +990,8 @@ export default {
             if (effectiveNav && typeof effectiveNav === 'object') {
                 try {
                     sessionStorage.setItem('work.form.nav:' + navKey, JSON.stringify(effectiveNav));
-                    new BroadcastChannel('work-form-nav').postMessage({ short: navKey, nav: effectiveNav });
+                    this._navChannel ??= (typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('work-form-nav') : null);
+                    this._navChannel?.postMessage({ short: navKey, nav: effectiveNav });
                 }
                 catch { /* ignore */ }
             }
@@ -1024,9 +1028,10 @@ export default {
                 }
             }
         }
-        window.addEventListener('hashchange', ()=>{
-            this.load_page();
-        });
+        if (!this._onHashChange) {
+            this._onHashChange = () => this.load_page();
+            window.addEventListener('hashchange', this._onHashChange);
+        }
         if (!this._swMsgHooked && typeof navigator !== 'undefined' && navigator.serviceWorker?.addEventListener) {
             this._swMsgHooked = true;
             navigator.serviceWorker.addEventListener('message', async (ev) => {
@@ -1097,6 +1102,18 @@ export default {
     detached() {
         if (this.$item?.unlisten && this._onRootChanged)
             this.$item.unlisten('changed', this._onRootChanged);
+        if (this._onExplorerAuth && WORK.authEvents) {
+            WORK.authEvents.removeEventListener('auth', this._onExplorerAuth);
+            this._onExplorerAuth = null;
+        }
+        if (this._onHashChange) {
+            window.removeEventListener('hashchange', this._onHashChange);
+            this._onHashChange = null;
+        }
+        if (this._navChannel) {
+            try { this._navChannel.close(); } catch {}
+            this._navChannel = null;
+        }
         if (this._supportBadgeTimer) {
             clearInterval(this._supportBadgeTimer);
             this._supportBadgeTimer = null;

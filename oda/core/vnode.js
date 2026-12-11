@@ -342,13 +342,17 @@ export class VNode{
             else {
                 element = document.createElement(tag);
             }
-            if (!tag.startsWith('for-') && !this.isSvg && tag !== 'slot' && !this.isStyle && element.nodeType === 1)
+            if (!tag.startsWith('for-') && !this.isSvg && tag !== 'slot' && !this.isStyle && element.nodeType === 1) {
+                element.__odaIO = true;
                 ODA.intersectionObserver.observe(element);
+            }
             for (let attr in this.#attributes)
                 element.setAttribute(attr, this.#attributes[attr]);
             for (let event in this.#listeners) {
-                if (event === 'resize')
+                if (event === 'resize') {
+                    element.__odaRO = true;
                     ODA.resizeObserver.observe(element);
+                }
                 let fn = this.#listeners[event];
                 event = ODA.EVENTS[event] || event;
                 if (typeof event === 'string'){

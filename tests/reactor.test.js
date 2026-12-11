@@ -93,4 +93,42 @@ describe('Reactor', () => {
         assert.ok(!Reactor.equal({ o: { a: 1 } }, { o: { a: 1 } }), 'вложенные объекты — по ссылке (глубина 1)');
         assert.ok(Reactor.equal({ o: { a: 1 } }, { o: { a: 1 } }, 2));
     });
+
+    it('перезапись кэша или invalidate отцепляет старый hosts без накопления', () => {
+        const a = Reactor.activate({ x: 1 });
+        const b = Reactor.activate({ x: 2 });
+        const v = View();
+        v.src = a;
+        void v.sum;
+        assert.equal(a[R].hosts.length, 1);
+        v.src = b;
+        assert.equal(a[R].hosts.length, 0, 'после замены src на b объект a больше не держит v');
+        assert.equal(b[R].hosts.length, 1);
+        v.src = null;
+        assert.equal(b[R].hosts.length, 0, 'после сброса в null объект b больше не держит v');
+    });
+
+    it('$folder._onEmpty не ходит на сервер за произвольными свойствами (color/subTitle/allowCheck)', async () => {
+        const { $folder } = await import('../sources/client/folder.js');
+        const { $item } = await import('../sources/core.js');
+        const prevWork = globalThis.WORK;
+        const fetches = [];
+        globalThis.WORK = {
+            fetch: async (url) => { fetches.push(url); return []; },
+            __bind: (d) => d,
+        };
+        globalThis.CORE ??= { $item };
+        try {
+            const f = Reactor.activate(new $folder({ path: '/T_EMPTY', id: 'T_EMPTY', type: '$folder' }));
+            assert.equal(f.color, '');
+            assert.equal(f.iconFill, '');
+            assert.equal(f.allowCheck, false);
+            assert.equal(f.subTitle, '');
+            assert.equal(f.nonExistentProp, undefined);
+            assert.equal(fetches.length, 0, 'произвольные свойства не триггерят WORK.fetch: ' + fetches.join(', '));
+        }
+        finally {
+            globalThis.WORK = prevWork;
+        }
+    });
 });

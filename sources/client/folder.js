@@ -42,6 +42,18 @@ export class $folder extends $item {
     get subIcon() {
         return '';
     }
+    get color() {
+        return this.DATA?.color || '';
+    }
+    get iconFill() {
+        return this.DATA?.iconFill || '';
+    }
+    get allowCheck() {
+        return this.DATA?.allowCheck === true;
+    }
+    get subTitle() {
+        return this.DATA?.subTitle || '';
+    }
     get tools() {
         return [];
     }
@@ -336,6 +348,9 @@ export class $folder extends $item {
     }
     _onEmpty(key, params = {}) {
         if (key[0] === '#')
+            return undefined;
+        const lists = CORE?.$item?.LISTS || ['items', 'entries', 'files', 'folders', 'children', 'users'];
+        if (!lists.includes(key))
             return undefined;
         // отладка: сколько раз какое свойство ушло на сервер (WORK.emptyHits; tests/perf/tree-load.mjs)
         if (WORK.DEV_MODE)

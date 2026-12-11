@@ -15,7 +15,8 @@ export function initObservers() {
         for (let i = 0, entry, l = entries.length; i < l; i++) {
             entry = entries[i];
             if (!entry.target.isConnected) continue;
-            const states = entry.target[R].states;
+            const states = entry.target?.[R]?.states;
+            if (!states) continue;
             const wasSleeping = states.sleep === true;
             states.sleep = !entry.isIntersecting;
             if (wasSleeping && entry.isIntersecting) {

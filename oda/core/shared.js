@@ -25,18 +25,75 @@ export function setAttribute(name, value) {
     }
 }
 
-export function removeElement() {
-    const unobs = (node) => {
-        if (node?.nodeType === 1) {
-            globalThis.ODA?.intersectionObserver?.unobserve?.(node);
-            globalThis.ODA?.resizeObserver?.unobserve?.(node);
+export function unobserveTree(root, includeLightChildren = true) {
+    if (!root) return;
+    const io = globalThis.ODA?.intersectionObserver;
+    const ro = globalThis.ODA?.resizeObserver;
+    const stack = [root];
+    const seen = new Set();
+    while (stack.length) {
+        const node = stack.pop();
+        if (!node || seen.has(node)) continue;
+        seen.add(node);
+        if (node.nodeType === 1) {
+            if (node.__odaIO || node.isComponent)
+                io?.unobserve?.(node);
+            if (node.__odaRO || node.$listeners?.resize)
+                ro?.unobserve?.(node);
         }
-    };
+        const repl = node[R]?.cache?.replacer;
+        if (repl && typeof repl === 'object') {
+            for (const r of Object.values(repl))
+                if (r && r !== node) stack.push(r);
+        }
+        const sr = node.__shadowRoot__ || node.shadowRoot;
+        if (sr)
+            stack.push(sr);
+        if (includeLightChildren || node !== root) {
+            const ch = node.childNodes;
+            if (ch && ch.length) {
+                for (let i = ch.length - 1; i >= 0; i--)
+                    stack.push(ch[i]);
+            }
+        }
+    }
+}
+
+export function reobserveTree(root, includeLightChildren = false) {
+    if (!root) return;
+    const io = globalThis.ODA?.intersectionObserver;
+    const ro = globalThis.ODA?.resizeObserver;
+    const stack = [root];
+    const seen = new Set();
+    while (stack.length) {
+        const node = stack.pop();
+        if (!node || seen.has(node)) continue;
+        seen.add(node);
+        if (node.nodeType === 1) {
+            if (node.__odaIO)
+                io?.observe?.(node);
+            if (node.__odaRO)
+                ro?.observe?.(node);
+        }
+        const sr = node.__shadowRoot__ || node.shadowRoot;
+        if (sr)
+            stack.push(sr);
+        if (includeLightChildren || node !== root) {
+            const ch = node.childNodes;
+            if (ch && ch.length) {
+                for (let i = ch.length - 1; i >= 0; i--)
+                    stack.push(ch[i]);
+            }
+        }
+    }
+}
+
+export function removeElement() {
     for (let el of Object.values(this[R].cache.replacer || {})) {
-        unobs(el);
+        unobserveTree(el, true);
         el.remove();
     }
-    unobs(this);
+    unobserveTree(this, true);
     this.remove();
 }
 

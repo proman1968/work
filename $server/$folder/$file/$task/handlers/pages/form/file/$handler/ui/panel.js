@@ -1,15 +1,9 @@
 /**
  * Нижняя панель задачи: единый композер WORK (work-prompt-bar из ~/lib/prompt-bar) + строка подсказки/«Продолжить».
- * Режим, модель, уровень рассуждения — свойства бара → configure задачи.
+ * Модель — свойство бара → configure задачи.
  * Во время вопроса агента текст — ответ, во время подтверждения — отказ с комментарием.
  */
 import { findShell, attachmentName, offlineQueuePush, offlineQueue, offlineQueueDrop, resolveClientLocation } from './util.js';
-
-export const MODES = [
-    { id: 'auto', label: 'Авто', icon: 'carbon:flash', hint: 'Рабочие данные — без вопросов; изменения системы и опасные действия — с подтверждением' },
-    { id: 'ask', label: 'Спрашивать', icon: 'carbon:locked', hint: 'Каждое действие с побочным эффектом — с вашим подтверждением' },
-    { id: 'plan', label: 'План', icon: 'carbon:view', hint: 'Только исследование и план, без изменений' },
-];
 
 ODA({ is: 'microchat-panel',
     imports: 'oda//button, oda//icon, ~/lib//prompt-bar',
@@ -20,8 +14,8 @@ ODA({ is: 'microchat-panel',
             .go { border-radius: 999px; padding: 0 12px; height: 24px; font-size: x-small; border: 1px solid var(--subtle-border); }
         </style>
         <work-prompt-bar ai ::value ::files :pending="busy" :placeholder
-            :model="data?.model" :modes :mode
-            @model-changed.stop="onModel" @mode-changed.stop="onMode"
+            :model="data?.model"
+            @model-changed.stop="onModel"
             @send="send" @stop="stop"></work-prompt-bar>
         <div class="foot">
             <span flex>{{hint}}</span>
@@ -31,14 +25,13 @@ ODA({ is: 'microchat-panel',
     data: null,
     files: [],
     value: '',
-    modes: MODES,
     $item: null,
     detached() {
         globalThis.removeEventListener?.('online', this._onOnline);
-    },    get status() { return this.$pdp?.status || this.data?.status || 'idle'; },
+    },
+    get status() { return this.$pdp?.status || this.data?.status || 'idle'; },
     get busy() { return this.status === 'running'; },
     get waiting() { return this.status === 'waiting' ? this.data?.waiting : null; },
-    get mode() { return this.data?.mode || 'auto'; },
     get canContinue() {
         return !this.busy && !this.waiting && ['stopped', 'error', 'limit'].includes(this.status) && this.data?.items?.length > 0;
     },
@@ -90,7 +83,6 @@ ODA({ is: 'microchat-panel',
         this.$item?.fetch('configure', { [key]: v });
     },
     onModel(e) { this._set('model', e.detail?.value); },
-    onMode(e) { this._set('mode', e.detail?.value); },
     async _upload(files) {
         const target = typeof this.$item?.save_file === 'function'
             ? this.$item
@@ -145,12 +137,19 @@ ODA({ is: 'microchat-panel',
         if (text)
             await this.dispatch(text, [], { voice, interrupt, spokenText });
     },
+    _takeAutoModePayload() {
+        if (!this.data?.mode || this.data.mode === 'auto')
+            return {};
+        this.data.mode = 'auto';
+        return { mode: 'auto' };
+    },
     async dispatch(text, attachments = [], { voice = false, interrupt = false, spokenText } = {}) {
         const shell = findShell(this);
         const location = await resolveClientLocation(150).catch(() => null);
         const body = JSON.stringify({
             prompt: text,
             attachments,
+            ...this._takeAutoModePayload(),
             ...(location ? { location, ...(location.tz ? { tz: location.tz } : {}) } : {}),
             ...(voice ? { voice: true } : {}),
             ...(interrupt ? { interrupt: true } : {}),
@@ -201,7 +200,7 @@ ODA({ is: 'microchat-panel',
         this.focus();
     },
     async resume() {
-        await this.$item.fetch('prompt', {}, JSON.stringify({ prompt: '' }));
+        await this.$item.fetch('prompt', {}, JSON.stringify({ prompt: '', ...this._takeAutoModePayload() }));
     },
     stop() {
         this.$item?.fetch('stop', {});

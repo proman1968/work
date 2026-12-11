@@ -8,7 +8,7 @@
 import ODAStyles from '../tools/styles/styles.js';
 import { Reactor } from '../../sources/reactor.js';
 import { VNode } from './vnode.js';
-import { domParser, componentCounter, setAttribute } from './shared.js';
+import { domParser, componentCounter, setAttribute, unobserveTree, reobserveTree } from './shared.js';
 
 /**
  * $pdp-наследование (паритет предшественника): голые чтения this.X в методах
@@ -240,8 +240,10 @@ export function registerODA() {
                         queueMicrotask(() => {
                             if (this.$listeners) {
                                 this.init_reactive_services(ODA.EVENTS);
-                                if (this.$listeners.resize)
+                                if (this.$listeners.resize) {
+                                    this.__odaRO = true;
                                     ODA.resizeObserver.observe(this);
+                                }
                             }
                             initKeyBindings(this);
 
@@ -278,8 +280,8 @@ export function registerODA() {
                         // Возврат после ~if/~is/переноса слота: подписки на чужие данные сняты при отключении —
                         // геттеры пересчитаются при рендере и подпишутся заново
                         const back = Reactor.reattach(this);
-                        if (back && this.$listeners?.resize)
-                            ODA.resizeObserver.observe(this);
+                        if (back)
+                            reobserveTree(this, false);
                         queueMicrotask(() => {
                             this.attached?.();
                             if (back)
@@ -288,9 +290,7 @@ export function registerODA() {
                     }
                     disconnectedCallback() {
                         this.detached?.();
-                        if (this.$listeners?.resize)
-                            ODA.resizeObserver.unobserve?.(this);
-                        ODA.intersectionObserver?.unobserve?.(this);
+                        unobserveTree(this, false);
                         Reactor.cleanupDeps(this);
                     }
                     static get observedAttributes() {

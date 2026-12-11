@@ -6,9 +6,9 @@ export default {
  * work-prompt-bar — единый композер WORK (чат класса, микрочат задачи).
  * Поле с автовысотой (Enter — отправить, Shift+Enter — строка, Ctrl+Enter — файлы, Esc — стоп/очистить),
  * вложения (+, вставка картинок, перетаскивание), модель (ai),
- * режим (если задан modes), диктовка (Web Speech; в обычном чате — ещё и аудиофайл), отправка/стоп.
+ * диктовка (Web Speech; в обычном чате — ещё и аудиофайл), отправка/стоп.
  * Уровень рассуждений (effort) модель выбирает сама в зависимости от сложности задачи.
- * События: send, stop, clear, prompt-key; model/mode — свойства (хост слушает *-changed).
+ * События: send, stop, clear, prompt-key; model — свойство (хост слушает model-changed).
  */
 
 /** Является ли узел $ai языковой моделью, подходящей для чата (не image/audio/embedding/asr/tts). */
@@ -342,8 +342,6 @@ ODA({ is: 'work-prompt-bar',
                 border: none; background: transparent; color: inherit; fill: currentColor; font: inherit; font-size: small; cursor: pointer; white-space: nowrap;
             }
             .pill:hover { background: var(--code-background, rgba(0,0,0,.05)); }
-            .pill[plan] { color: var(--accent-color); }
-            .pill[ask] { color: light-dark(darkorange, orange); }
             .pill span { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
             .icon-btn { width: 32px; height: 32px; border-radius: 50%; padding: 0; flex-shrink: 0; }
             .timer { color: var(--error-color); font-size: small; padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -390,9 +388,6 @@ ODA({ is: 'work-prompt-bar',
                 @input="onInput" @keydown="_onKeydown" @click="_onCaretMove" @keyup="_onCaretMove" @blur="_onBlur" @paste="_onPaste"></textarea>
             <div class="row">
                 <oda-button class="icon-btn" icon="carbon:add" :icon-size="20" :title="operationClasses?.length ? 'Действия: прикрепить файлы, создать операцию' : 'Прикрепить файлы'" @tap="onPlusTap($event)"></oda-button>
-                <button class="pill" ~if="modes?.length" :plan="mode === 'plan'" :ask="mode === 'ask'" :title="modeMeta?.hint" @tap="chooseMode">
-                    <oda-icon :icon="modeMeta?.icon" :icon-size="14"></oda-icon><span>{{modeMeta?.label}}</span><oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
-                </button>
                 <div flex></div>
                 <button class="pill" id="model-pill" ~if="ai && !hideModelPicker" :title="modelTitle" @tap.stop="selectModel($event)">
                     <oda-icon :icon="modelIcon" :icon-size="16"></oda-icon><span>{{modelName}}</span><oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
@@ -468,9 +463,6 @@ ODA({ is: 'work-prompt-bar',
     placeholder: 'Сообщение…',
     model: '',
     effort: '',
-    /** Режимы: [{ id, label, icon, hint }] — пилюля выбора показывается, если задано. */
-    modes: null,
-    mode: '',
     operationClasses: [],
     /** Совместимость со старыми хостами (TTS убран из бара). */
     ttsMode: 'off',
@@ -497,9 +489,6 @@ ODA({ is: 'work-prompt-bar',
         const modIdx = parts.indexOf('Модели');
         const short = modIdx >= 0 ? parts.slice(modIdx + 1) : (parts[0]?.toUpperCase() === 'MODELS' ? parts.slice(1) : parts);
         return short.length >= 2 ? 'Модель: ' + short.join(' / ') : 'Выбрать модель';
-    },
-    get modeMeta() {
-        return (this.modes || []).find(m => m.id === this.mode) || this.modes?.[0];
     },
     get canSend() {
         return !!(String(this.value ?? '').trim() || this.files.length);
@@ -854,12 +843,6 @@ ODA({ is: 'work-prompt-bar',
         });
         if (id)
             this.fire('create-operation', { path: id });
-        this.focusInput();
-    },
-    async chooseMode(e) {
-        const id = await this._menu(e, this.modes || [], this.mode);
-        if (id)
-            this.mode = id;
         this.focusInput();
     },
     async selectModel(e) {

@@ -644,7 +644,7 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
             title,
             status: res?.status === 'error' ? 'error' : 'done',
             source: 'autonomous-audit',
-            mode: 'plan',
+            mode: 'auto',
             model: cfg.model || '',
             nodePath,
             created: now,

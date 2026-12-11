@@ -459,6 +459,20 @@ export class Reactor extends EventTarget {
         return true;
     }
 
+    /** Убрать target из hosts старого значения, если оно больше не хранится в actor.cache. */
+    static _detachStaleHost(target, actor, old) {
+        const hosts = old?.[R]?.hosts;
+        if (!hosts || !hosts.length)
+            return;
+        for (const v of Object.values(actor.cache)) {
+            if (v === old)
+                return;
+        }
+        const i = hosts.indexOf(target);
+        if (i >= 0)
+            hosts.splice(i, 1);
+    }
+
     /** Сброс кэша геттера и зависящих от него геттеров того же объекта — без уведомлений. */
     static _dropCache(target, key, seen = new Set()) {
         const actor = target[R];
@@ -467,7 +481,9 @@ export class Reactor extends EventTarget {
         seen.add(key);
         if (!actor.props[key]?.get?.getter)
             return;
+        const old = actor.cache[key];
         actor.cache[key] = undefined;
+        Reactor._detachStaleHost(target, actor, old);
         const readers = actor.deps[key]?.get(target);
         if (readers)
             for (const k of readers)
@@ -488,7 +504,9 @@ export class Reactor extends EventTarget {
         for (const key of keys) {
             if (actor.cache[key] === undefined && !actor.deps[key])
                 continue;
+            const old = actor.cache[key];
             actor.cache[key] = undefined;
+            Reactor._detachStaleHost(target, actor, old);
             Reactor.reset_deps(target, key);
         }
     }
@@ -602,12 +620,14 @@ export class Reactor extends EventTarget {
                         // Применяем конвертер типа и активируем результат — как для синхронного значения
                         res = getTypeConverter(prop?.$type)(res);
                         res = actor.cache[key] = Reactor.activate(res, target);
+                        Reactor._detachStaleHost(target, actor, pending);
                         Reactor.reset_deps(target, key);
                         Reactor._notifyTarget(target, prop, res);
                     }).catch(err => {
                         // При ошибке очищаем кэш без уведомления — избегаем цикла повторных вызовов
                         if (actor.cache[key] === pending) {
                             actor.cache[key] = undefined;
+                            Reactor._detachStaleHost(target, actor, pending);
                             console.warn(`Асинхронный геттер '${key}' отклонён:`, err);
                         }
                     });
@@ -648,6 +668,7 @@ export class Reactor extends EventTarget {
                 }
                 value = Reactor.activate(value, target);
                 value = actor.cache[key] = value;
+                Reactor._detachStaleHost(target, actor, old);
                 if (prop?.set?.setter) {
                     prop?.set?.setter?.call(target, value, old);
                     if (actor.cache[key] === undefined && value !== undefined)

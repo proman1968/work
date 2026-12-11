@@ -1305,6 +1305,14 @@ ODA({
       this.removeEventListener('work-task-moved', this._onLocalTaskMoved);
       this._onLocalTaskMoved = null;
     }
+    if (this._voice && this._voiceLevelFn) {
+      this._voice.removeEventListener?.('level', this._voiceLevelFn);
+      this._voiceLevelFn = null;
+    }
+    if (this._voice && this._voiceSpeechLevelFn) {
+      this._voice.removeEventListener?.('speechlevel', this._voiceSpeechLevelFn);
+      this._voiceSpeechLevelFn = null;
+    }
   },
   _isWsConnected() {
     return Boolean(globalThis.WORK?.connected || globalThis.WORK?._ws?.readyState === 1 || globalThis.WORK?._ws?.socket?.readyState === 1);
@@ -1665,16 +1673,26 @@ ODA({
     set(v) {
       this.async(() => {
         const bar = this.$('work-prompt-bar');
+        if (this._voice && this._voiceLevelFn) {
+          this._voice.removeEventListener?.('level', this._voiceLevelFn);
+          this._voiceLevelFn = null;
+        }
+        if (this._voice && this._voiceSpeechLevelFn) {
+          this._voice.removeEventListener?.('speechlevel', this._voiceSpeechLevelFn);
+          this._voiceSpeechLevelFn = null;
+        }
         if (!v || !this._voice) {
           bar?.setDialogLevel?.(0);
           return;
         }
-        this._voice.addEventListener('level', e => {
+        this._voiceLevelFn = e => {
           if (this._voice?.state !== 'speaking') bar?.setDialogLevel?.(e.detail);
-        });
-        this._voice.addEventListener('speechlevel', e => {
+        };
+        this._voiceSpeechLevelFn = e => {
           if (this._voice?.state === 'speaking') bar?.setDialogLevel?.(e.detail);
-        });
+        };
+        this._voice.addEventListener('level', this._voiceLevelFn);
+        this._voice.addEventListener('speechlevel', this._voiceSpeechLevelFn);
       });
     }
   },
@@ -2799,7 +2817,19 @@ ODA({
       WORK.applyChatReadLocal?.(fallbackInfo);
     }
   },
-  async refreshDates(force = false) {
+  refreshDates(force = false) {
+    if (!this.$item) return Promise.resolve(false);
+    if (this._refreshDatesInFlight) {
+      if (!force) return this._refreshDatesInFlight;
+      return this._refreshDatesInFlight.catch(() => false).then(() => this._runRefreshDates(true));
+    }
+    const p = this._runRefreshDates(force).finally(() => {
+      if (this._refreshDatesInFlight === p) this._refreshDatesInFlight = null;
+    });
+    this._refreshDatesInFlight = p;
+    return p;
+  },
+  async _runRefreshDates(force = false) {
     if (!this.$item) return false;
     const curRole = this.activeRole;
     if (this._lastRole && this._lastRole !== curRole) {
@@ -3075,23 +3105,26 @@ ODA({
         if (rm.feedCursorMode && rm.initialFeedLoaded)
           this.debounce('chat-ribbon-delta', () => this._fetchNewLogsDelta(), 60);
         else
-          this.refreshDates();
+          this.debounce('chat-ribbon-dates', () => this.refreshDates(), 80);
       };
     }
     return this._onChangedFn;
   },
   _ensureDatesWatch() {
     if (this._datesWatch) return this._datesWatch;
+    const token = (this._watchToken = (this._watchToken || 0) + 1);
     this._datesWatch = this.refreshDates().then(() => {
+      if (!this.isConnected || this._watchToken !== token) return;
       this.$item?.listen?.('changed', this.onChanged);
     });
-    if (!this._rolePollTimer) {
-      this._rolePollTimer = setInterval(() => {
+    if (!this._onRoleEvt && globalThis.WORK?.authEvents) {
+      this._onRoleEvt = () => {
         if (this.$item && this._lastRole && this.activeRole !== this._lastRole) {
           this.$pdp?._refreshCanLocalFeed?.();
           this.refreshFeed();
         }
-      }, 400);
+      };
+      globalThis.WORK.authEvents.addEventListener('role', this._onRoleEvt);
     }
     return this._datesWatch;
   },
@@ -3100,13 +3133,20 @@ ODA({
     return this.dateList;
   },
   detached() {
+    this._watchToken = (this._watchToken || 0) + 1;
     this.$item?.unlisten?.('changed', this.onChanged);
     if (this._listenedSource && this._listenedSource !== this.$item) this._listenedSource.unlisten?.('changed', this.onChanged);
     this._listenedSource = null;
-    if (this._rolePollTimer) {
-      clearInterval(this._rolePollTimer);
-      this._rolePollTimer = 0;
+    if (this._onRoleEvt && globalThis.WORK?.authEvents) {
+      globalThis.WORK.authEvents.removeEventListener('role', this._onRoleEvt);
+      this._onRoleEvt = null;
     }
+    const rm = rMemo(this);
+    rm.preloadedLogsByDay?.clear?.();
+    rm.preloadedLogsByDay = null;
+    rm.threadMessagesByDay?.clear?.();
+    rm.threadMessagesByDay = null;
+    rm.threadMessages = [];
     this._datesWatch = null;
   }
 });
@@ -3818,6 +3858,7 @@ ODA({
       this._logsFolder.unlisten?.('changed', this._dayHandler);
       this._dayFolderHooked = false;
     }
+    this._wrappedById?.clear?.();
   },
   get logsSource() {
     // Каждый узел хранит свою ленту (chatSource = this.path; серверный logs() сам вызывает _logSource),
@@ -3871,8 +3912,14 @@ export default {
     },
     onShow() {
       const rib = this.$?.('form-chat')?.$?.('oda-chat')?.$?.('#ribbon');
-      if (rib && typeof rib.restoreScrollPosition === 'function')
-        rib.restoreScrollPosition();
+      if (rib) {
+        if (rib.$item && rib._lastRole && rib.activeRole !== rib._lastRole) {
+          rib.$pdp?._refreshCanLocalFeed?.();
+          rib.refreshFeed();
+        }
+        if (typeof rib.restoreScrollPosition === 'function')
+          rib.restoreScrollPosition();
+      }
     }
   }
 };

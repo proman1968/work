@@ -324,7 +324,7 @@ export default {
         if (!it || this.isUser)
             return '';
         it.__version;
-        return String(it.DATA?.color || it.color || '').trim();
+        return String(it.DATA?.color || (('color' in Object(it)) ? it.color : '') || '').trim();
     },
     get labelColorStyle() {
         const c = this.nodeColor;

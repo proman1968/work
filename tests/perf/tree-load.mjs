@@ -71,6 +71,8 @@ ws.on('message', raw => {
     const m = JSON.parse(String(raw));
     if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
     if (m.method === 'Network.requestWillBeSent') {
+        if (m.params.request.url.startsWith('blob:'))
+            return;
         const u = new URL(m.params.request.url);
         if (u.origin !== base)
             return;
@@ -104,7 +106,11 @@ const t0 = Date.now();
 await send('Page.navigate', { url: base + '/~/handlers//explorer/index.html' });
 for (let i = 0; i < 60; i++) {
     await sleep(250);
-    if (await evaluate('!!(window.explorer && window.explorer.left_drawer)'))
+    if (await evaluate(`(() => {
+        if (!window.explorer?.left_drawer) return false;
+        const find = (r) => { for (const el of r.querySelectorAll('*')) { if (el.localName === 'item-tree') return el; const x = el.__shadowRoot__ && find(el.__shadowRoot__); if (x) return x; } return null; };
+        return (find(document)?._mountedNodes?.size || 0) > 0;
+    })()`))
         break;
 }
 const tOpen = Date.now();
@@ -232,12 +238,17 @@ const hitList = Object.entries(hits).sort((a, b) => b[1] - a[1]);
 if (hitList.length)
     console.log('свойства элементов, ушедшие на сервер (_onEmpty): ' + hitList.slice(0, 10).map(([k, n]) => `${k}×${n}`).join(', '));
 
+const forbiddenEmpty = ['color', 'subTitle', 'allowCheck', 'iconFill', 'isLink'].filter(k => (hits[k] || 0) > 0);
 ws.close();
 browser.kill();
 server.kill();
 try { fs.rmSync(prof, { recursive: true, force: true }); } catch { }
 if (MAX != null && dataTotal > MAX) {
     console.error(`ПРЕВЫШЕНИЕ: ${dataTotal} запросов данных > ${MAX}`);
+    process.exit(1);
+}
+if (MAX != null && forbiddenEmpty.length) {
+    console.error(`ЛИШНИЕ _onEmpty: ${forbiddenEmpty.map(k => k + '×' + hits[k]).join(', ')}`);
     process.exit(1);
 }
 process.exit(0);

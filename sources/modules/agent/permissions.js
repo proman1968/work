@@ -226,7 +226,7 @@ export async function decide(tool, args, ctx) {
     const host = ctx.host || /** @type {Host} */ ({});
     const mode = host.mode || 'auto';
     if (mode === 'plan' && !tool.planSafe)
-        return { verdict: 'deny', reason: 'режим «План»: изменения запрещены — предложи план и попроси переключить режим' };
+        return { verdict: 'deny', reason: 'режим «План»: изменения запрещены — предложи план и уточни у пользователя, какие пункты выполнять' };
     // в контексте внешнее содержимое (taint.js): действия «наружу» — только с подтверждением, даже в auto и без «разрешить всегда»
     if (ctx.tainted?.length && isOutbound(tool, args, ctx)) {
         let own = null;

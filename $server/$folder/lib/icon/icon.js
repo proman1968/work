@@ -126,7 +126,7 @@ export default {
                     return 'Ответственный: ' + names.join(', ');
                 });
             }
-            return this.$item?.subTitle || '';
+            return this.$item?.DATA?.subTitle || (('subTitle' in Object(this.$item)) ? this.$item.subTitle : '') || '';
         }
     },
     fill: {
@@ -136,7 +136,7 @@ export default {
             if (!it || this.isUser)
                 return '';
             it.__version;
-            return it.DATA?.color || it.color || it.DATA?.iconFill || it.iconFill || '';
+            return it.DATA?.color || it.DATA?.iconFill || (('color' in Object(it)) ? it.color : '') || (('iconFill' in Object(it)) ? it.iconFill : '') || '';
         }
     },
     get default(){

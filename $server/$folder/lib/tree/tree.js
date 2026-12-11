@@ -751,10 +751,13 @@ export default {
         if (!this._onUserTreeAuthEvt && globalThis.WORK?.authEvents) {
             this._onUserTreeAuthEvt = (ev) => {
                 const type = ev?.type;
-                this._refreshUserNodes({
-                    reloadOrder: true,
-                    resetBoss: type === 'auth',
-                });
+                if (type === 'auth')
+                    this._pendingResetBoss = true;
+                this.debounce('user-tree-refresh', () => {
+                    const resetBoss = Boolean(this._pendingResetBoss);
+                    this._pendingResetBoss = false;
+                    this._refreshUserNodes({ reloadOrder: true, resetBoss });
+                }, 50);
             };
             globalThis.WORK.authEvents.addEventListener('user-settings', this._onUserTreeAuthEvt);
             globalThis.WORK.authEvents.addEventListener('user-online', this._onUserTreeAuthEvt);
@@ -959,6 +962,11 @@ ODA({is: 'oda-tree-node',
         if (this._watchedRawItem && this._onWatchedChanged)
             this._watchedRawItem.removeEventListener?.('changed', this._onWatchedChanged);
         this._watchedRawItem = null;
+        if (this._onceChangedTarget && this._onceChangedFn)
+            this._onceChangedTarget.removeEventListener?.('changed', this._onceChangedFn);
+        this._onceChangedTarget = null;
+        this._onceChangedFn = null;
+        this._boundChangedOnce = false;
     },
     _bindItemWatch(it) {
         const raw = rawItem(it);
@@ -1132,7 +1140,7 @@ ODA({is: 'oda-tree-node',
             return this.isToggleableUser;
         if (this.isModule)
             return true;
-        return Boolean(it.DATA?.allowCheck === true || it.allowCheck === true);
+        return Boolean(it.DATA?.allowCheck === true || (('allowCheck' in Object(it)) && it.allowCheck === true));
     },
     get _isOwnOrDataBlocked() {
         const it = this.$item;
@@ -1580,8 +1588,11 @@ ODA({is: 'oda-tree-node',
             catch { /* без ссылок */ }
             if (!this._boundChangedOnce && this.$item?.addEventListener) {
                 this._boundChangedOnce = true;
-                this.$item.addEventListener('changed', e => {
+                this._onceChangedTarget = this.$item;
+                this._onceChangedFn = e => {
                     this._boundChangedOnce = false;
+                    this._onceChangedTarget = null;
+                    this._onceChangedFn = null;
                     this.async(async () => {
                         this._secTree = null;
                         if (this.$item)
@@ -1595,7 +1606,8 @@ ODA({is: 'oda-tree-node',
                                 this.$pdp.tree.focusedItem = item;
                         }
                     });
-                }, { once: true });
+                };
+                this.$item.addEventListener('changed', this._onceChangedFn, { once: true });
             }
             this.$pdp?.tree?._applySavedStateToItems?.(items);
             return items;

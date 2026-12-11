@@ -375,6 +375,8 @@ export class $class extends $folder {
         const out = await super.info(arg);
         if (this.DATA?.objects && out && typeof out === 'object')
             out.objects = true;
+        if (this.allowCheck && out && typeof out === 'object')
+            out.allowCheck = true;
         if (this.DATA?.allowConsultant === false && out && typeof out === 'object')
             out.allowConsultant = false;
         if (this.DATA?.allowCall === false && out && typeof out === 'object')

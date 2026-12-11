@@ -1,4 +1,65 @@
 const DEF_ICON_SIZE = 24;
+const SVG_HREF_CACHE = new Map();
+const SVG_BATCHES = new Map();
+const SVG_BATCH_CHUNK = 80;
+
+function flushSvgBatch(lib) {
+    const batch = SVG_BATCHES.get(lib);
+    if (!batch)
+        return;
+    SVG_BATCHES.delete(lib);
+    const names = [...batch.names];
+    for (let i = 0; i < names.length; i += SVG_BATCH_CHUNK) {
+        const chunk = names.slice(i, i + SVG_BATCH_CHUNK);
+        const chunkSet = new Set(chunk);
+        const waiters = batch.waiters.filter(w => chunkSet.has(w.name));
+        const url = `/oda/tools/icons/lib/svg/${encodeURIComponent(lib)}.svg?symbols=${encodeURIComponent(chunk.join(','))}`;
+        fetch(url)
+            .then(res => (res.ok ? res.text() : Promise.reject(new Error('HTTP ' + res.status))))
+            .then(svgText => {
+                if (!svgText || !svgText.includes('<svg'))
+                    throw new Error('invalid svg');
+                const blobUrl = URL.createObjectURL(new Blob([svgText], { type: 'image/svg+xml' }));
+                for (const n of chunk)
+                    SVG_HREF_CACHE.set(`${lib}:${n}`, `${blobUrl}#${n}`);
+                for (const w of waiters)
+                    w.resolve(`${blobUrl}#${w.name}`);
+            })
+            .catch(() => {
+                for (const n of chunk)
+                    SVG_HREF_CACHE.delete(`${lib}:${n}`);
+                for (const w of waiters)
+                    w.resolve(`/oda/tools/icons/lib/svg/${lib}.svg#${w.name}`);
+            });
+    }
+}
+
+function resolveSvgSymbolHref(lib, name) {
+    if (!lib || !name)
+        return '';
+    const key = `${lib}:${name}`;
+    const cached = SVG_HREF_CACHE.get(key);
+    if (cached)
+        return cached;
+    if (typeof fetch !== 'function' || typeof Blob === 'undefined' || typeof URL?.createObjectURL !== 'function')
+        return `/oda/tools/icons/lib/svg/${lib}.svg#${name}`;
+    const pending = new Promise(resolve => {
+        let batch = SVG_BATCHES.get(lib);
+        if (!batch) {
+            batch = { names: new Set(), waiters: [], scheduled: false };
+            SVG_BATCHES.set(lib, batch);
+        }
+        batch.names.add(name);
+        batch.waiters.push({ name, resolve });
+        if (!batch.scheduled) {
+            batch.scheduled = true;
+            queueMicrotask(() => flushSvgBatch(lib));
+        }
+    });
+    SVG_HREF_CACHE.set(key, pending);
+    return pending;
+}
+
 ODA({is: 'oda-icon',
     template: /*html*/`
         <style>
@@ -200,7 +261,7 @@ ODA({is: 'oda-icon',
             case 'https':
                 return this._icon.lib+':'+this._icon.name;
             default:
-                return `/oda/tools/icons/lib/svg/${this._icon.lib}.svg#${this._icon.name}`;
+                return resolveSvgSymbolHref(this._icon.lib, this._icon.name);
         }
     },
     get bb2str(){

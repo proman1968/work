@@ -150,9 +150,8 @@ ODA({is: 'chat-item',
             }
             :host(:not([expanded]):not([compact])) .card.task-card {
                 max-height: none;
-                max-width: none;
-                width: 100%;
-                flex: 1 1 auto;
+                max-width: calc(100% - 76px);
+                flex: 1 1 0%;
                 min-width: 0;
             }
             :host([compact]) .card {
@@ -621,7 +620,7 @@ ODA({is: 'chat-item',
                     </span>
                 </div>
             </div>
-            <div class="hover-actions" ~if="!isPending && !sendError">
+            <div class="hover-actions" ~if="!isSender && !isPending && !sendError">
                 <button type="button" class="hover-btn" title="Ответить" @down.stop @tap.stop="_replyAction($event)">
                     <oda-icon icon="icons:reply" :icon-size="15"></oda-icon>
                 </button>
@@ -1140,9 +1139,9 @@ ODA({is: 'chat-item',
     },
     /**
      * Раскладка на ленте чата:
-     * - исходящие от текущего пользователя (isSender && !isTask) — справа;
-     * - входящие от других пользователей / двойника (!isSender && !isTask) — слева;
-     * - задачи ИИ (isTask) — обычный топик ответа ИИ, прижатый влево с аватаром отправителя.
+     * - исходящие от текущего пользователя (isSender && !isTask) — справа, без правого отступа;
+     * - входящие от других пользователей / двойника (!isSender && !isTask) — слева, с отступом 38px справа;
+     * - задачи ИИ (isTask) — топик ответа ИИ, прижатый влево с аватаром отправителя и таким же отступом 38px справа.
      */
     get cardLayoutStyle() {
         if (this.expanded || this.compact) {
@@ -1152,11 +1151,10 @@ ODA({is: 'chat-item',
             return {
                 order: 1,
                 marginLeft: '0px',
-                marginRight: '0px',
-                flex: '1 1 auto',
+                marginRight: '38px',
+                flex: '1 1 0%',
                 minWidth: '0',
-                width: '100%',
-                maxWidth: '100%',
+                maxWidth: 'calc(100% - 76px)',
                 boxSizing: 'border-box',
             };
         }
