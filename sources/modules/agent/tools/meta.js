@@ -3,7 +3,7 @@
  * ctx.env — окружение сессии: { agents, skills, makeTools(def, depth), makeSystem(def), place, config, llmFor(model) }.
  */
 import { genId, stringifyFrontmatter, clip, callSnapshots, snapshotName } from '../util.js';
-import { absPath, assertContextCone, callAs, getItem, writeBinary } from './work.js';
+import { absPath, assertContextCone, callAs, getItem, writeBinary, markUntrustedByPaths } from './work.js';
 import { ENGINE_AI } from '../resources.js';
 import { untrustedNames } from '../taint.js';
 
@@ -659,6 +659,57 @@ export const metaTools = [
             ctx.entry.path = real;
             ctx.entry.image = true;
             return 'изображение сохранено: ' + real + ' (' + (pic.model || model.short) + ')';
+        },
+    },
+    {
+        name: 'transcribe_audio',
+        readonly: true,
+        concurrent: true,
+        untrusted: true,
+        target: args => absPath(args?.path, null),
+        description: 'Распознать речь из аудиофайла в дереве WORK (wav, ogg, oga, mp3, m4a, webm) и вернуть расшифровку текстом.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: { type: 'string', description: 'WORK-путь аудиофайла, например work/voice.ogg' },
+                language: { type: 'string', description: 'Язык речи (по умолчанию ru)' },
+                prompt: { type: 'string', description: 'Необязательная подсказка терминов/имён для точности распознавания' },
+            },
+            required: ['path'],
+        },
+        async run(args, ctx) {
+            const targetPath = absPath(args?.path, ctx);
+            assertContextCone(targetPath, ctx);
+            const item = await getItem(targetPath, ctx);
+            if (!item || Array.isArray(item))
+                throw new Error('аудиофайл не найден: ' + targetPath);
+            const data = await item.load({ session: ctx?.session });
+            const audio = Buffer.isBuffer(data) ? data : Buffer.from(data ?? '');
+            if (!audio.length)
+                throw new Error('аудиофайл пуст: ' + targetPath);
+            if (audio.length > 25 * 1024 * 1024)
+                throw new Error('аудиофайл больше 25 МБ (' + Math.round(audio.length / 1024 / 1024) + ' МБ)');
+            const model = await ctx.env?.sttModel?.();
+            if (!model) {
+                throw new Error(ctx.env?.private
+                    ? 'нет локальной STT-модели (capabilities stt) для режима «данные не покидают сервер»'
+                    : 'нет активной модели распознавания речи (capabilities stt; укажите sttModel в ai/config.js или активируйте модель)');
+            }
+            const filename = String(item.id || targetPath.split('/').pop() || 'speech.wav');
+            const res = await model.transcribe({
+                audio,
+                filename,
+                language: args?.language || 'ru',
+                prompt: args?.prompt,
+            });
+            await markUntrustedByPaths([item.path || targetPath], ctx);
+            if (ctx?.entry)
+                ctx.entry.path = item.path || targetPath;
+            return {
+                path: item.path || targetPath,
+                model: res?.model || model.short || model.id || '',
+                text: String(res?.text ?? '').trim(),
+            };
         },
     },
     {

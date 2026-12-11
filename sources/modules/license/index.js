@@ -1,10 +1,13 @@
 /**
  * Клиентский модуль лицензирования и автообновления ПАК WORK (sources/modules/license/index.js).
  *
- * Реализует механику автономных машин AMD Ryzen™ AI Max+ PRO 495 (192 ГБ):
- *  1. Сразу после установки через npm и регистрации первого пользователя (BOSS) система полностью
- *     функциональна, кроме агентской ИИ-системы, и допускает только 1 сессию (BOSS) для настройки.
- *  2. Ограничения снимаются при получении первичной постоянной лицензии (10 вечных пользователей).
+ * Реализует механику автономных машин AMD Ryzen™ AI Max+ PRO 495 (192 ГБ) и бесплатный режим «Солопренер»:
+ *  1. Сразу после установки через npm и регистрации первого пользователя (BOSS) система работает
+ *     в бесплатном режиме «Солопренер»: доступна 1 одновременная сессия (BOSS), а вся агентская
+ *     ИИ-система (чат, субагенты, навыки, роли, расписание, ночной аудит) открыта полностью на
+ *     собственных API-ключах или локальных моделях пользователя (без SLA-поддержки ODANT).
+ *  2. Командная работа (от 2+ пользователей), 10 вечных мест и SLA-поддержка открываются при
+ *     получении первичной постоянной лицензии.
  *  3. Дополнительно могут добавляться временные лицензии (на N конкурентных пользователей кратно годам).
  *  4. Лицензии хранятся подписанными файлами (.lic.json) в папке #system и связаны с аккаунтом владельца.
  *  5. Владелец в личном кабинете work.odant.org генерирует токен (owk1...), содержащий URL сервера поддержки,
@@ -595,8 +598,8 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
         };
     }
 
-    // Состояние сразу после локальной установки системы (до получения первичной постоянной лицензии):
-    // доступна 1 сессия (для первого пользователя BOSS), агентская система отключена.
+    // Состояние сразу после локальной установки системы (до получения командной базовой лицензии):
+    // бесплатный режим «Солопренер» — 1 сессия (для первого пользователя BOSS), вся агентская ИИ-система включена.
     const hw = getHardwareIdentity();
     const now = Date.now();
     return {
@@ -662,7 +665,8 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         && Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats) > 0;
     const baseSeats = isBaseLicensed ? Math.max(0, Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats)) : 0;
     const unlicensedBossSeats = isBaseLicensed ? 0 : PAK_HARDWARE_SPEC.unlicensedBossSeats;
-    const aiAgentsEnabled = isBaseLicensed;
+    const solopreneurMode = !isBaseLicensed;
+    const aiAgentsEnabled = true;
 
     const subs = Array.isArray(lic.addonSubscriptions) ? lic.addonSubscriptions : [];
     const activeSubs = [];
@@ -726,6 +730,7 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         ownerAccountId: lic.ownerAccountId || '',
         ownerEmail: lic.ownerEmail || '',
         baseLicensed: isBaseLicensed,
+        solopreneurMode,
         aiAgentsEnabled,
         issuer: lic.issuer || 'work.odant.org',
         issuedAt: lic.issuedAt || now,
@@ -762,14 +767,16 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
 }
 
 /**
- * Проверить, разрешена ли работа агентской ИИ-системы (требуется первичная постоянная лицензия).
+ * Проверить, разрешена ли работа агентской ИИ-системы.
+ * В бесплатном режиме «Солопренер» (1 пользователь BOSS) и при наличии базовой лицензии
+ * агентская ИИ-система полностью открыта (на собственных ключах / локальных моделях).
  */
 export function assertAgentSystemLicensed(options = {}) {
     const lic = options.license || loadLocalLicense(options.licensePath, { systemDir: options.systemDir });
     const state = evaluateLicenseState(lic, options.now);
     if (!state.aiAgentsEnabled) {
         const err = new Error(
-            'Агентская ИИ-система отключена до получения первичной постоянной лицензии (10 вечных пользователей). '
+            'Агентская ИИ-система отключена текущей конфигурацией лицензии. '
             + 'Зарегистрируйтесь в личном кабинете на work.odant.org, получите токен владельца и привяжите его в разделе «Лицензирование».'
         );
         err.code = 'LICENSE_REQUIRED';
@@ -806,7 +813,7 @@ export function getActiveWorkplaces(sessionsMap = globalThis.$server?.sessions) 
 
 /**
  * Проверить доступность одновременной пользовательской сессии (рабочего места) перед входом:
- *  - До активации базовой лицензии доступна только 1 сессия (для BOSS) для первичной настройки.
+ *  - В бесплатном режиме «Солопренер» (без базовой лицензии) доступна 1 сессия (для BOSS).
  *  - После активации базовой лицензии доступно 10 вечных + активные срочные годовые места.
  */
 export function assertWorkplaceAvailableForLogin(uid, { sessions, currentSsid = '', license, isAdmin = false, systemDir } = {}) {
@@ -820,13 +827,13 @@ export function assertWorkplaceAvailableForLogin(uid, { sessions, currentSsid = 
     if (!licState.baseLicensed) {
         if (!isAdmin && activeSessions.length >= 1) {
             throw new Error(
-                'До активации первичной постоянной лицензии ODANT-WORK доступна только 1 сессия (BOSS) для настройки системы. '
-                + `Привяжите токен личного кабинета владельца (${licState.hubUrl}) в разделе «Лицензирование».`
+                'В бесплатном режиме «Солопренер» доступна только 1 одновременная сессия (BOSS). '
+                + `Для подключения сотрудников (2+ пользователей) активируйте базовую лицензию в личном кабинете (${licState.hubUrl}) в разделе «Лицензирование».`
             );
         }
         if (activeSessions.length >= licState.totalSeats && !isAdmin) {
             throw new Error(
-                'Система находится в режиме первичной настройки (1 сессия BOSS). Для работы сотрудников активируйте базовую лицензию на 10 вечных мест.'
+                'Система работает в бесплатном режиме «Солопренер» (1 сессия BOSS). Для работы сотрудников активируйте базовую лицензию на 10 вечных мест.'
             );
         }
         return true;

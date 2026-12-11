@@ -44,6 +44,7 @@ const DATA_AI = path.join(ROOT, '$server/$folder/$class/$data/ai');
 const PLACE_SKILL_DIRS = [
     path.join(ROOT, 'MODULES/Учёт и процессы/Register/REGISTER/$register/ai/skills'),
     path.join(ROOT, 'MODULES/Коннекторы/Telegram/$module/ai/skills'),
+    path.join(ROOT, 'MODULES/Маркетинг/Контент-фабрика/$module/ai/skills'),
 ];
 
 const AGENT_LAYERS = [SERVER_AI, STRUCT_AI, PROJECT_AI];

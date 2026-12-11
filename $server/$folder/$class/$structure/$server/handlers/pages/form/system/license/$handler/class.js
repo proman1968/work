@@ -240,16 +240,16 @@ export default {
             <div class="card">
                 <div class="card-head">
                     <span class="badge" :class="status?.baseLicensed ? '' : 'warn'">
-                        {{status?.baseLicensed ? 'Лицензия активна · ИИ-агенты включены' : 'Базовая лицензия не установлена'}}
+                        {{status?.baseLicensed ? 'Лицензия активна · ИИ-агенты включены' : 'Режим «Солопренер» · ИИ-агенты включены'}}
                     </span>
                 </div>
 
                 <div class="alert-box" ~if="!status?.baseLicensed">
                     <div class="alert-title">
                         <oda-icon icon="carbon:warning-alt" :icon-size="18"></oda-icon>
-                        <span>Система работает в режиме первичной настройки (1 сессия BOSS, агентская ИИ-система отключена)</span>
+                        <span>Система работает в бесплатном режиме «Солопренер» (1 сессия BOSS, все ИИ-агенты включены на ваших ключах или локальных моделях)</span>
                     </div>
-                    <div>Чтобы снять ограничения, включить агентскую ИИ-систему и открыть 10 вечных пользовательских мест:</div>
+                    <div>Чтобы подключить команду (от 2+ пользователей, 10 вечных мест) и корпоративную поддержку ODANT:</div>
                     <ol class="steps">
                         <li>Откройте сайт <span class="portal-link" @tap="openPortal">{{portalUrl}} ↗</span>, войдите в Личный кабинет и приобретите базовую лицензию.</li>
                         <li>В Личном кабинете скопируйте <strong>Токен владельца</strong> (<code>owk1...</code>).</li>
@@ -262,13 +262,13 @@ export default {
                         <span class="stat-label">Одновременные сессии (рабочие места)</span>
                         <span class="stat-val big">{{status?.activeSeatsCount || 0}} / {{status?.totalSeats || 1}}</span>
                         <span class="stat-label">
-                            {{status?.baseLicensed ? ((status?.baseSeats || 10) + ' вечных + ' + (status?.addonSeats || 0) + ' временных') : 'Только 1 сессия BOSS (настройка)'}}
+                            {{status?.baseLicensed ? ((status?.baseSeats || 10) + ' вечных + ' + (status?.addonSeats || 0) + ' временных') : '1 сессия BOSS (режим «Солопренер»)'}}
                         </span>
                     </div>
                     <div class="stat-box">
                         <span class="stat-label">Агентская ИИ-система</span>
                         <span class="stat-val">{{status?.aiAgentsEnabled ? 'Включена' : 'Отключена'}}</span>
-                        <span class="stat-label">{{status?.aiAgentsEnabled ? 'Доступны все ИИ-агенты и Консультант' : 'Требуется базовая лицензия'}}</span>
+                        <span class="stat-label">{{status?.baseLicensed ? 'Доступны все ИИ-агенты и Консультант' : 'Режим «Солопренер» (свои ключи / локальные модели)'}}</span>
                     </div>
                     <div class="stat-box">
                         <span class="stat-label">Аккаунт владельца и портал (ЛК)</span>

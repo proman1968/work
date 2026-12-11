@@ -734,13 +734,31 @@ export default {
         const headers = await getAuthHeaders(ai);
         delete headers['Content-Type'];
         const isHalogen = isHalogenModel(ai) || /qwen3-asr/i.test(tag);
+        const rawFilename = String(params.filename || '').trim();
+        const safeFilename = rawFilename && /^[\w.\-]+$/i.test(rawFilename) ? rawFilename : 'speech.wav';
+        const inferredMime = (() => {
+            if (params.mimeType)
+                return String(params.mimeType);
+            const ext = safeFilename.split('.').pop()?.toLowerCase();
+            if (ext === 'ogg' || ext === 'oga' || ext === 'opus')
+                return 'audio/ogg';
+            if (ext === 'mp3')
+                return 'audio/mpeg';
+            if (ext === 'm4a' || ext === 'mp4')
+                return 'audio/mp4';
+            if (ext === 'webm')
+                return 'audio/webm';
+            if (ext === 'flac')
+                return 'audio/flac';
+            return 'audio/wav';
+        })();
         const parts = [
             { name: 'model', value: tag },
             { name: 'language', value: String(params.language || ai.language || 'ru').slice(0, 8) },
             { name: 'response_format', value: 'json' },
             ...(isHalogen ? [] : [{ name: 'temperature', value: '0' }]),
             ...(params.prompt ? [{ name: 'prompt', value: String(params.prompt) }] : []),
-            { name: 'file', filename: 'speech.wav', type: 'audio/wav', value: audio },
+            { name: 'file', filename: safeFilename, type: inferredMime, value: audio },
         ];
         const form = buildMultipart(parts);
         let buf;

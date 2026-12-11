@@ -534,18 +534,18 @@ export async function speak(file, { text, language, instructions, voice, ttsMode
     });
 }
 
-/** Распознавание: аудио (Buffer, WAV) → { text }. */
-export async function transcribe(file, { audio, language, uid } = {}) {
+/** Распознавание: аудио (Buffer, WAV/OGG/MP3/M4A/WEBM) → { text }. */
+export async function transcribe(file, { audio, filename, mimeType, prompt, language, sttModel, uid } = {}) {
     if (!Buffer.isBuffer(audio) || !audio.length)
         throw new Error('voice_transcribe: нет аудио');
     if (!voiceRateOk('transcribe', uid))
         throw new Error('voice_transcribe: слишком часто (лимит ' + VOICE_RATE.transcribe + '/мин) — попробуйте через минуту');
     if (audio.length > MAX_AUDIO_BYTES)
         throw new Error('voice_transcribe: запись слишком длинная (' + Math.round(audio.length / 1024) + ' КБ)');
-    const m = await modelFor(file, 'sttModel', 'stt');
+    const m = await modelFor(file, 'sttModel', 'stt', sttModel);
     if (!m)
         throw new Error('voice_transcribe: модель распознавания речи не настроена (ai/config.js sttModel)');
-    return m.item.transcribe({ audio, language });
+    return m.item.transcribe({ audio, filename, mimeType, prompt, language });
 }
 
 const GENERIC_WAREHOUSE_WORDS = new Set(['основной', 'главный', 'наш', 'этот', 'какой', 'любой', 'товары', 'материалы', 'склад']);

@@ -469,6 +469,41 @@ async function findImageModel(config) {
     return null;
 }
 
+async function findSttModel(config, { privateOnly = false } = {}) {
+    const allowed = m => {
+        if (!m || (m.aiActive ?? m.DATA?.aiActive) === false)
+            return false;
+        if (privateOnly && !isLocalBaseUrl(m.baseUrl || m.DATA?.baseUrl))
+            return false;
+        return typeof m.transcribe === 'function';
+    };
+    if (config.sttModel) {
+        const m = await WORK.get_item(config.sttModel).catch(() => null);
+        await m?.init?.catch?.(() => {});
+        const caps = Array.isArray(m?.capabilities) ? m.capabilities : String(m?.capabilities || '').split(/[\s,]+/);
+        if (m && caps.includes('stt') && allowed(m))
+            return m;
+    }
+    const localStt = await findActiveLocalModel({ caps: ['stt'], ids: ['Qwen3-ASR', 'Qwen3-Voice'], method: 'transcribe' });
+    if (localStt && allowed(localStt))
+        return localStt;
+    const root = await WORK.get_item(MODELS_ROOT).catch(() => null);
+    for (const provider of (await root?.items) || []) {
+        await provider?.init?.catch?.(() => {});
+        if (provider?.DATA?.disabled === true || provider?.DATA?.enabled === false)
+            continue;
+        for (const m of (await provider.items) || []) {
+            await m.init?.catch?.(() => {});
+            if (m?.DATA?.disabled === true || m?.DATA?.enabled === false)
+                continue;
+            const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
+            if ((caps.includes('stt') || caps.includes('asr')) && allowed(m))
+                return m;
+        }
+    }
+    return null;
+}
+
 const ENV_GUIDE = `# Среда WORK
 Инструменты ядра WORK:
 - Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
@@ -599,6 +634,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
         /** Быстрая локальная модель классификации/маршрутизации (Qwen3-0.6B / Decider-NPU). */
         classifierModel: () => findActiveLocalModel({ ids: ['Qwen3-0.6B', 'Decider-NPU'], caps: ['classify', 'decide'] }),
         imageModel: () => findImageModel(config),
+        sttModel: () => findSttModel(config, { privateOnly: privatePlace }),
         async extTools() {
             extTools ??= Promise.all([serviceTools(session, { place }), mcpTools({ place, onError: (s, e) => {
                 // F17: текст ошибки несёт stderr чужого процесса — в промпт только id,

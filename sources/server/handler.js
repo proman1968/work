@@ -57,9 +57,12 @@ export class $handler extends $class {
             if (!(await this._usable(params?.$context, params)))
                 return false;
         }
-        const $context = (params?.$context instanceof FS.$folder) ? params.$context : await this.$context;
+        const rawCtx = (params?.$context instanceof FS.$folder && !(params.$context instanceof FS.$handler) && params.$context !== this)
+            ? params.$context
+            : await this.$context;
+        const $context = (rawCtx instanceof FS.$folder && !(rawCtx instanceof FS.$handler) && rawCtx !== this) ? rawCtx : null;
         if (!$context)
-            return true;
+            return super.allowAccess(params);
         return $context.allowAccess(params);
     }
     /**
@@ -191,9 +194,12 @@ export class $handler extends $class {
         return data;
     }
     async canSee(item, params = {}) {
-        const $context = (params?.$context instanceof FS.$folder) ? params.$context : await this.$context;
+        const rawCtx = (params?.$context instanceof FS.$folder && !(params.$context instanceof FS.$handler) && params.$context !== this)
+            ? params.$context
+            : await this.$context;
+        const $context = (rawCtx instanceof FS.$folder && !(rawCtx instanceof FS.$handler) && rawCtx !== this) ? rawCtx : null;
         if (!$context)
-            return true;
+            return super.canSee(item, params);
         return $context.canSee($context, params);
     }
 }

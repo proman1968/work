@@ -951,7 +951,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(issuedByPartner.license.partner.addons.agentTrainingSkills, true);
     });
 
-    it('9. Полный цикл автономной машины: режим 1 сессии BOSS без агентской системы, базовая лицензия без железа 4 млн ₽, оплата по счёту юрлица, токен владельца с URL и файлы лицензий в #system', async () => {
+    it('9. Полный цикл автономной машины: режим «Солопренер» (1 сессия BOSS с ИИ-агентами), базовая лицензия без железа 4 млн ₽, оплата по счёту юрлица, токен владельца с URL и файлы лицензий в #system', async () => {
         // 9.1 Базовая лицензия без железа = 4 000 000 ₽
         assert.equal(PAK_HARDWARE_SPEC.baseLicensePriceRub, 4_000_000);
         assert.equal(BASE_LICENSE_PRODUCT.priceRub, 4_000_000);
@@ -961,25 +961,27 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(quoteLicOnly.years, 2);
 
         // 9.2 Чистая локальная установка без файлов лицензий в #system:
-        // доступна только 1 сессия (BOSS) для настройки, агентская ИИ-система отключена
+        // бесплатный режим «Солопренер» — 1 сессия (BOSS) и полностью открытая агентская ИИ-система
         const cleanSysDir = path.join(tmpDir, 'clean-node-system');
         fs.mkdirSync(cleanSysDir, { recursive: true });
         const unlic = loadLocalLicense(path.join(cleanSysDir, 'license.json'), { systemDir: cleanSysDir });
         const unlicState = evaluateLicenseState(unlic);
 
-        assert.equal(unlicState.baseLicensed, false, 'До получения базовой лицензии система не лицензирована');
-        assert.equal(unlicState.aiAgentsEnabled, false, 'Агентские функции отключены до получения первичной постоянной лицензии');
-        assert.equal(unlicState.totalSeats, 1, 'До активации базовой лицензии доступна только 1 сессия (BOSS)');
+        assert.equal(unlicState.baseLicensed, false, 'До получения базовой лицензии командная лицензия не активна');
+        assert.equal(unlicState.solopreneurMode, true, 'Активен бесплатный режим «Солопренер»');
+        assert.equal(unlicState.aiAgentsEnabled, true, 'В режиме «Солопренер» агентские функции открыты полностью');
+        assert.equal(unlicState.totalSeats, 1, 'В режиме «Солопренер» доступна только 1 сессия (BOSS)');
 
-        // Попытка запустить агентскую систему без базовой лицензии блокируется
-        assert.throws(
-            () => assertAgentSystemLicensed({ systemDir: cleanSysDir, licensePath: path.join(cleanSysDir, 'license.json') }),
-            /Агентская ИИ-система отключена до получения первичной постоянной лицензии/
+        // Проверка лицензии для агентской системы проходит свободно в режиме «Солопренер»
+        assert.equal(
+            assertAgentSystemLicensed({ systemDir: cleanSysDir, licensePath: path.join(cleanSysDir, 'license.json') }),
+            true
         );
-        await assert.rejects(
-            () => runOnce({ prompt: 'Тест агента', enforceLicense: true, systemDir: cleanSysDir }),
-            /Агентская ИИ-система отключена до получения первичной постоянной лицензии/
-        );
+        try {
+            await runOnce({ prompt: 'Тест агента', enforceLicense: true, systemDir: cleanSysDir });
+        } catch (err) {
+            assert.notEqual(err?.code, 'LICENSE_REQUIRED', 'В режиме «Солопренер» runOnce не блокируется LICENSE_REQUIRED');
+        }
 
         // Первый пользователь (BOSS) входит свободно (1 сессия), но 2-й пользователь до загрузки базовой лицензии блокируется
         const bossSessionMap = {
@@ -992,7 +994,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
                 license: unlic,
                 isAdmin: false,
             }),
-            /До активации первичной постоянной лицензии ODANT-WORK доступна только 1 сессия \(BOSS\)/
+            /В бесплатном режиме «Солопренер» доступна только 1 одновременная сессия \(BOSS\)/
         );
 
         // 9.3 Будущий владелец регистрируется в ЛК work.odant.org, покупает базовую лицензию без железа (4 млн ₽) +
@@ -1248,7 +1250,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         );
 
         // 11.3 Даже если злоумышленник вручную скопирует фейковый .lic.json и license.json в папку #system,
-        // локальный WORK проигнорирует их и оставит агентскую систему и 10 мест заблокированными
+        // локальный WORK проигнорирует их и оставит систему в режиме «Солопренер» (1 место, без 10 командных мест)
         fs.writeFileSync(
             path.join(victimSysDir, 'license-base-FAKE.lic.json'),
             JSON.stringify(fakeBaseFile, null, 2),
@@ -1263,8 +1265,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const loadedAfterAttack = loadLocalLicense(path.join(victimSysDir, 'license.json'), { systemDir: victimSysDir });
         const stateAfterAttack = evaluateLicenseState(loadedAfterAttack);
         assert.equal(stateAfterAttack.baseLicensed, false, 'Поддельные файлы лицензий в #system не активируют базовую лицензию');
-        assert.equal(stateAfterAttack.aiAgentsEnabled, false, 'Агентская ИИ-система остаётся отключённой');
-        assert.equal(stateAfterAttack.totalSeats, 1, 'Доступна только 1 настроечная сессия');
+        assert.equal(stateAfterAttack.solopreneurMode, true, 'Система остаётся в режиме «Солопренер»');
+        assert.equal(stateAfterAttack.totalSeats, 1, 'Доступна только 1 пользовательская сессия (10 мест не открываются)');
     });
 
     it('12. Личный кабинет: Реестр серверов (N устройств со своими токенами и лицензиями) и Реестр франшиз (лимит 1 на регион, таймер 15 мин ЮKassa, 12-месячный график погашения)', async () => {
