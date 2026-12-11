@@ -9,6 +9,10 @@ import { untrustedNames } from '../taint.js';
 
 const TODO_STATUS = ['pending', 'in_progress', 'completed'];
 export const MAX_DEPTH = 2;
+export const SUBAGENT_MAX_TURNS = 20;
+export const SUBAGENT_TIMEOUT_MS = 5 * 60 * 1000;
+export const SUBAGENT_MAX_OUTPUT = 12288;
+export const SUBAGENT_MAX_FAILURES = 2;
 
 /** F31 (final 8.24): потолок дочерних задач на зону роли (env WORK_AGENT_START_MAX). */
 const MAX_CHILD_TASKS = Number(process.env.WORK_AGENT_START_MAX) || 20;
@@ -293,6 +297,9 @@ export const metaTools = [
             const depth = (ctx.depth || 0) + 1;
             if (depth > MAX_DEPTH)
                 throw new Error('слишком глубокая вложенность субагентов');
+            const breaker = ctx.taskBreaker;
+            if (breaker && breaker.consecutiveFailures >= SUBAGENT_MAX_FAILURES)
+                return { error: `Делегирование субагенту (task) уже ${breaker.consecutiveFailures} раза подряд завершилось без результата. Не перезапускай task снова — выполни задачу напрямую (например через eval_data) или уточни ограничение пользователю.` };
             const name = String(args.agent || 'general');
             const def = env.agents.get(name);
             if (!def)
@@ -308,30 +315,82 @@ export const metaTools = [
             await ctx.host.save();
             // 9.2: дешёвая модель для субагентов (ai/config.js subagentModel) — если у агента нет своей (с автофоллбэком)
             const subModel = def.meta.model || env.config?.subagentModel;
-            const llm = subModel
+            const rawLlm = subModel
                 ? (env.resolveLlm ? await env.resolveLlm(subModel).catch(() => ctx.llm) : await env.llmFor(subModel).catch(() => ctx.llm))
                 : ctx.llm;
-            const res = await ctx.runLoop({
-                llm,
-                system: () => env.makeSystemParts(def),
-                items: entry.items,
-                tools: await env.makeTools(def, depth, ctx.tools),
-                host: ctx.host,
-                depth,
-                taintedFrom: ctx.tainted || [],
-                hooks: ctx.hooks, // правила организации действуют и на субагента: иначе их обходило бы делегирование
-                // субагент работает в той же роли задачи (и тех же правах), что и основной агент
-                ctx: { session: ctx.session, place: ctx.place, contextPath: ctx.contextPath, env, role: ctx.role, task: ctx.task, tz: ctx.tz },
-                loadImage: env.loadImage,
-                effort,
-                maxTurns: Number(def.meta.maxTurns) || 40,
-            });
+            const subMaxOut = Math.min(Number(rawLlm?.maxOutput) || SUBAGENT_MAX_OUTPUT, SUBAGENT_MAX_OUTPUT);
+            const llm = typeof rawLlm?.stream === 'function'
+                ? {
+                    ...rawLlm,
+                    maxOutput: subMaxOut,
+                    stream(req) {
+                        const cap = Math.min(Number(req?.maxOutput) || subMaxOut, subMaxOut);
+                        return rawLlm.stream({ ...req, maxOutput: cap });
+                    },
+                }
+                : rawLlm;
+            const timeoutMs = Math.max(100, Number(args.timeoutMs || def.meta.timeoutMs || env.config?.subagentTimeoutMs) || SUBAGENT_TIMEOUT_MS);
+            const subAc = new AbortController();
+            let timedOut = false;
+            const parentSignal = ctx.host?.signal;
+            const onParentAbort = () => subAc.abort();
+            if (parentSignal?.aborted)
+                subAc.abort();
+            else
+                parentSignal?.addEventListener?.('abort', onParentAbort, { once: true });
+            const timer = setTimeout(() => {
+                timedOut = true;
+                subAc.abort();
+            }, timeoutMs);
+            const subHost = {
+                mode: ctx.host?.mode || 'auto',
+                allowed: ctx.host?.allowed,
+                signal: subAc.signal,
+                save: () => ctx.host?.save?.(),
+                emit: e => ctx.host?.emit?.(e),
+                wait: typeof ctx.host?.wait === 'function' ? req => ctx.host.wait(req) : undefined,
+                noteRetry: r => ctx.host?.noteRetry?.(r),
+            };
+            let res;
+            try {
+                res = await ctx.runLoop({
+                    llm,
+                    system: () => env.makeSystemParts(def),
+                    items: entry.items,
+                    tools: await env.makeTools(def, depth, ctx.tools),
+                    host: subHost,
+                    depth,
+                    taintedFrom: ctx.tainted || [],
+                    hooks: ctx.hooks, // правила организации действуют и на субагента: иначе их обходило бы делегирование
+                    // субагент работает в той же роли задачи (и тех же правах), что и основной агент
+                    ctx: { session: ctx.session, place: ctx.place, contextPath: ctx.contextPath, env, role: ctx.role, task: ctx.task, tz: ctx.tz },
+                    loadImage: env.loadImage,
+                    effort,
+                    maxTurns: Number(def.meta.maxTurns) || SUBAGENT_MAX_TURNS,
+                });
+            }
+            finally {
+                clearTimeout(timer);
+                parentSignal?.removeEventListener?.('abort', onParentAbort);
+            }
+            const last = [...entry.items].reverse().find(i => i.type === 'assistant' && i.content && !i.error);
+            const text = res.content || last?.content || '';
+            if (timedOut && !parentSignal?.aborted) {
+                if (breaker)
+                    breaker.consecutiveFailures++;
+                if (text)
+                    return text + `\n\n[Частичный отчёт: субагент остановлен по таймауту (${Math.round(timeoutMs / 1000)} с)]`;
+                return { error: `субагент остановлен по таймауту (${Math.round(timeoutMs / 1000)} с)` };
+            }
             if (res.status === 'stopped')
                 return { error: 'остановлено' };
-            const last = [...entry.items].reverse().find(i => i.type === 'assistant' && i.content);
-            const text = res.content || last?.content || '';
-            if (!text)
-                return { error: 'субагент не вернул отчёт (' + res.status + ')' };
+            if (!text || res.status === 'error') {
+                if (breaker)
+                    breaker.consecutiveFailures++;
+                return { error: res.content || ('субагент не вернул отчёт (' + res.status + ')') };
+            }
+            if (breaker)
+                breaker.consecutiveFailures = 0;
             return text;
         },
     },

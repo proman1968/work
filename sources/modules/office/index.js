@@ -775,19 +775,42 @@ ${wbRelsXml}
     return zip.toBuffer();
 }
 
+/** Убрать IEEE-754 хвосты чисел из ячеек таблиц (121743.16999999993 → 121743.17), не трогая даты/коды/версии. */
+export function cleanFloatCell(val) {
+    if (val === undefined || val === null || val === '')
+        return '';
+    const fixNum = (n, raw) => {
+        if (!Number.isFinite(n))
+            return raw;
+        const frac = raw.split('.')[1] || '';
+        if (/(?:00000|99999)\d{0,4}$/.test(frac) || frac.length > 10) {
+            const rounded = Number(n.toPrecision(13));
+            return Number.isFinite(rounded) ? String(rounded) : raw;
+        }
+        return raw;
+    };
+    if (typeof val === 'number')
+        return fixNum(val, String(val));
+    const s = String(val);
+    if (/^-?\d+\.\d+$/.test(s))
+        return fixNum(Number(s), s);
+    return s;
+}
+
 /**
- * Прочитать лист таблицы (.xlsx/.xls/.csv/.tsv) как массив объектов по заголовкам первой строки.
+ * Прочитать лист таблицы (.xlsx/.xls/.csv/.tsv) как матрицу и массив объектов по заголовкам первой строки.
  */
-export function spreadsheetToRows(buf, ext = 'xlsx', requestedSheet = '') {
+export function spreadsheetToData(buf, ext = 'xlsx', requestedSheet = '') {
     const parsed = parseSpreadsheet(buf, ext, TABLE_READ_LIMITS);
     const sheetNames = parsed.sheets.map(s => s.name);
     const targetName = requestedSheet && sheetNames.includes(requestedSheet) ? requestedSheet : sheetNames[0];
     if (requestedSheet && targetName !== requestedSheet)
         throw new Error('лист «' + requestedSheet + '» не найден; есть: ' + sheetNames.join(', '));
     const sheetObj = parsed.sheets.find(s => s.name === targetName) || parsed.sheets[0];
-    const grid = sheetCellsTo2D(sheetObj);
-    if (!grid.length)
-        return { sheet: targetName, sheets: sheetNames, rows: [] };
+    const rawGrid = sheetCellsTo2D(sheetObj);
+    if (!rawGrid.length)
+        return { sheet: targetName, sheets: sheetNames, columns: [], rows: [], grid: [] };
+    const grid = rawGrid.map(line => Array.isArray(line) ? line.map(cleanFloatCell) : []);
     const headers = grid[0].map((h, idx) => String(h ?? '').trim() || `Колонка_${idx + 1}`);
     const rows = [];
     for (let r = 1; r < grid.length; r++) {
@@ -796,10 +819,18 @@ export function spreadsheetToRows(buf, ext = 'xlsx', requestedSheet = '') {
             continue;
         const obj = {};
         for (let c = 0; c < headers.length; c++)
-            obj[headers[c]] = line[c] === undefined || line[c] === null ? '' : String(line[c]);
+            obj[headers[c]] = line[c] ?? '';
         rows.push(obj);
     }
-    return { sheet: targetName, sheets: sheetNames, rows };
+    return { sheet: targetName, sheets: sheetNames, columns: headers, rows, grid };
+}
+
+/**
+ * Прочитать лист таблицы (.xlsx/.xls/.csv/.tsv) как массив объектов по заголовкам первой строки.
+ */
+export function spreadsheetToRows(buf, ext = 'xlsx', requestedSheet = '') {
+    const { sheet, sheets, rows } = spreadsheetToData(buf, ext, requestedSheet);
+    return { sheet, sheets, rows };
 }
 
 /**

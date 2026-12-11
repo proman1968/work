@@ -20,6 +20,7 @@ import { osProcTools } from './tools/os-proc.js';
 import { netTools } from './tools/net.js';
 import { scheduleTools } from './tools/schedule.js';
 import { docTools } from './tools/docs.js';
+import { calcTools } from './tools/calc.js';
 import { memoryTools, memoryBlock } from './tools/memory.js';
 import { sandboxTools, sandboxAvailable } from './tools/sandbox.js';
 import { devSearchTools } from './tools/dev/search.js';
@@ -472,8 +473,9 @@ const ENV_GUIDE = `# Среда WORK
 Инструменты ядра WORK:
 - Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
 - Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (рабочие места в #security.ROLES и LINKS), escalate. Полям задавай точные типы (Password для паролей, токенов и secret-полей; Url для адресов; Text для многострочных сертификатов/текстов; Number, Boolean, Date), а коннекторам — secret-параметры и метод test_connection.
-- Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, import_objects, create_office_file, export_presentation, render_doc.
-- Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), set_task_title (короткое осмысленное имя задачи: 3–6 слов по сути дела — задай на первом шаге и обновляй при изменении темы, не копируй реплики вроде «Да, попробую»), task (субагент с effort), agent_start/status/message/stop, schema → call (прочие методы).
+- Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, eval_data (точные JS-расчёты/агрегации по таблицам и файлам без счёта в уме), import_objects, create_office_file, export_presentation, render_doc. Суммы, доли, группировки и сверки по таблицам (>5 строк) считай только через eval_data / report / query — не складывай числа в уме и не ставь «✓» без программной проверки.
+- Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), set_task_title (короткое осмысленное имя задачи: 3–6 слов по сути дела — задай на первом шаге и обновляй при изменении темы, не копируй реплики вроде «Да, попробую»), task (субагент с effort; не поручай ему повторно читать уже открытый здесь файл), agent_start/status/message/stop, schema → call (прочие методы).
+- Завершение и память: memory (remember) вызывай до финального ответа, а ask_user — только когда без решения человека нельзя продолжить (не спрашивай в конце выполненной задачи «Всё устраивает?»).
 - Ссылки в ответах — только фактическими WORK-путями из результатов (в т.ч. .task/). Для настройки модуля давай ссылку на вкладку свойств ([Открыть свойства](/путь?view=system/requisites)), а внутренние имена полей, методов и файлов без запроса не выводи — называй поля как на форме. Код/настройки системы ($server, sources, oda, MODULES, *.js) меняй только с объяснением и подтверждением.
 # Внешние сервисы (аккаунты пользователя)
 - API сервисов: connections → http_request (GET сразу, изменения с подтверждением в reason); нет подключения — connect_service (пароли и токены в чате не проси).
@@ -616,7 +618,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
          * restrict — ограничение call родителя, пережившее перезапуск (body.callRestrict дочерней задачи, R3/8.31).
          */
         async makeTools(def, depth = 0, parent = null, restrict = null) {
-            let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools, ...branchTools, ...pluginTools, ...docTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
+            let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools, ...branchTools, ...pluginTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
             // не-администратор этих инструментов даже не видит
             if (await system())
                 all.push(...SYSTEM_TOOLS);

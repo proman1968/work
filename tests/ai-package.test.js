@@ -15,6 +15,7 @@ import { workTools, accountingTools, classTools } from '../sources/modules/agent
 import { twinTools } from '../sources/modules/agent/twin-bus.js';
 import { calendarMailTools } from '../sources/modules/agent/tools/calendar-mail.js';
 import { docTools } from '../sources/modules/agent/tools/docs.js';
+import { calcTools } from '../sources/modules/agent/tools/calc.js';
 import { memoryTools } from '../sources/modules/agent/tools/memory.js';
 import { webTools } from '../sources/modules/agent/tools/services.js';
 import { connectTools } from '../sources/modules/agent/tools/connect.js';
@@ -52,7 +53,7 @@ const MAX_DESCRIPTION = 400;
 const SUBAGENT_DENY = ['ask_user', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push'];
 const REQUIRES = ['system', 'sandbox'];
 
-const TOOLS = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...docTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools,
+const TOOLS = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools,
     ...scheduleTools, ...osFileTools, ...osProcTools, ...netTools, ...sandboxTools, ...computerTools, ...browserTools,
     ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools];
 const BY_NAME = new Map(TOOLS.map(t => [t.name, t]));

@@ -237,8 +237,14 @@ describe('документы и таблицы', () => {
         const csv = fs.readdirSync(path.join(tmp, 'ORG/$class'), { recursive: true })
             .find(f => path.basename(String(f)) === 'товары.csv' && fs.statSync(path.join(tmp, 'ORG/$class', f)).isFile());
         const src = '/ORG/$class/' + String(csv).replace(/\\/g, '/');
-        const table = JSON.parse(await tool('read_table').run({ path: src }, as(PETR)));
+        const tsv = await tool('read_table').run({ path: src }, as(PETR));
+        assert.match(tsv, /# Лист: .*Всего строк: 3.*hasMore=false/);
+        assert.match(tsv, /Наименование\tКод\tЦена\tАктивен/);
+        assert.match(tsv, /Молоко\tA1\t89,90\tда/);
+        const table = JSON.parse(await tool('read_table').run({ path: src, format: 'json' }, as(PETR)));
         assert.equal(table.total, 3);
+        assert.equal(table.returned, 3);
+        assert.equal(table.hasMore, false);
         assert.deepEqual(table.columns, ['Наименование', 'Код', 'Цена', 'Активен']);
 
         const map = { 'Наименование': 'name', 'Код': 'code', 'Цена': 'price', 'Активен': 'active' };

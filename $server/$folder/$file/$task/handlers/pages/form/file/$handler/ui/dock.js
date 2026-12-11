@@ -321,20 +321,24 @@ ODA({ is: 'microchat-context',
             <div><div class="k">Модель</div><div class="v" :title="s.model">{{s.modelName}}</div></div>
             <div><div class="k">Лимит контекста</div><div class="v">{{s.limit ? fmtNum(s.limit) : '—'}}</div></div>
             <div><div class="k">Использование</div><div class="v">{{s.pct}}% · {{fmtNum(s.used)}}</div></div>
-            <div><div class="k">Всего токенов</div><div class="v">{{fmtNum(s.total)}}</div></div>
+            <div>
+                <div class="k">Всего токенов</div>
+                <div class="v">{{fmtNum(s.total)}}</div>
+                <div class="sub" ~if="s.retries?.count">в т.ч. повторы: {{fmtNum((s.retries.input || 0) + (s.retries.output || 0))}}</div>
+            </div>
             <div><div class="k">Входные токены</div><div class="v">{{fmtNum(s.input)}}</div></div>
             <div><div class="k">Выходные токены</div><div class="v">{{fmtNum(s.output)}}</div></div>
             <div><div class="k">Рассуждение (оценка)</div><div class="v">{{fmtNum(s.reasoning)}}</div></div>
             <div><div class="k">Сообщения пользователя</div><div class="v">{{fmtNum(s.users)}}</div></div>
             <div><div class="k">Ходы агента</div><div class="v">{{fmtNum(s.assistant)}}</div></div>
             <div><div class="k">Вызовы инструментов</div><div class="v">{{fmtNum(s.calls)}}{{s.callErrors ? ' · ошибок ' + s.callErrors : ''}}</div></div>
-            <div><div class="k">Сжато элементов</div><div class="v">{{fmtNum(s.compacted)}}</div></div>
+            <div><div class="k">Сжато элементов</div><div class="v">{{fmtNum(s.compacted)}}{{s.clipped ? ' · урезано ' + fmtNum(s.clipped) : ''}}</div></div>
             <div><div class="k">Сессия создана</div><div class="v">{{fmtDate(s.created)}}</div></div>
             <div><div class="k">Последняя активность</div><div class="v">{{fmtDate(s.updated)}}</div></div>
             <div>
                 <div class="k">Время работы</div>
                 <div class="v">{{s.activeMs ? fmtWorkDuration(s.activeMs) : '—'}}</div>
-                <div class="sub" ~if="s.modelMs || s.toolsMs">Модель: {{fmtWorkDuration(s.modelMs) || '0с'}} · Инструменты: {{fmtWorkDuration(s.toolsMs) || '0с'}}</div>
+                <div class="sub" ~if="s.modelMs || s.toolsMs || s.retries?.count">Модель: {{fmtWorkDuration(s.modelMs) || '0с'}} · Инструменты: {{fmtWorkDuration(s.toolsMs) || '0с'}}<span ~if="s.retries?.count"> · Повторы ({{fmtNum(s.retries.count)}}): {{fmtWorkDuration(s.retries.durationMs) || '0с'}}</span></div>
             </div>
         </div>
         <div ~if="s.parts?.length">

@@ -54,10 +54,14 @@ export const OLD_RESULT_MAX = 1500;
 export const KEEP_FULL_TURNS = 6;
 export const STREAM_RETRIES = 2;
 export const EMPTY_RETRIES = 2;
+export const MICRO_COMPACT_AT = 0.50;
 export const COMPACT_AT = 0.72;
 export const IMAGE_TOKENS_EST = 1200;
 /** usage ответа считается достоверным, если не меньше этой доли от system + схем инструментов (они есть в каждом запросе). */
 export const USAGE_TRUST_MIN = 0.7;
+
+/** Подсказка после обрыва по лимиту вывода (maxOutput) из-за длинных рассуждений. */
+export const LENGTH_NUDGE = '[Система] Предыдущая попытка исчерпала лимит вывода (maxOutput) на рассуждениях до появления текста или вызова инструмента. Не считай числа в уме и не пиши длинных рассуждений — сразу вызови нужный инструмент (например eval_data) или дай краткий ответ.';
 
 const CONTEXT_OVERFLOW_RE = /context_length_exceeded|model_context_window_exceeded|prompt exceeds.*context|context.*exceeded|maximum context length|too many tokens|prompt is too long|exceeds\s+(?:the\s+)?\d{4,7}[-\s]?token/i;
 
@@ -204,10 +208,24 @@ async function notifyStop(opts, res) {
     }, opts.ctx);
 }
 
+function recordRetryAttempt(host, it, reason) {
+    if (!it || typeof host?.noteRetry !== 'function')
+        return;
+    host.noteRetry({
+        reason: String(reason || 'retry'),
+        durationMs: Math.max(0, Number(it.durationMs) || 0),
+        input: Number(it.usage?.prompt) || 0,
+        output: Number(it.usage?.completion) || 0,
+    });
+}
+
 async function runLoopCore(opts) {
     const { llm, items, host } = opts;
     const maxTurns = opts.maxTurns ?? MAX_TURNS;
     const lazy = Boolean(opts.lazyTools && !opts.depth);
+    const readTracker = opts.readTracker || { exactCounts: new Map(), tableReadCounts: new Map(), calcUsed: false };
+    const taskBreaker = opts.taskBreaker || { consecutiveFailures: 0 };
+    const runOpts = { ...opts, readTracker, taskBreaker };
     const allTools = visibleTools(opts.tools || [], host.mode);
     if (lazy && !allTools.some(t => t.name === 'tools_enable'))
         allTools.unshift(createToolsEnableTool(() => allTools, { getPlacePath: () => opts.ctx?.contextPath || opts.ctx?.place?.path || '/' }));
@@ -236,15 +254,16 @@ async function runLoopCore(opts) {
             syncLazyTools();
             for (const entry of last.tools) {
                 if (entry.status === 'approved')
-                    await runOne({ entry, tool: byName.get(entry.name), it: last, host, llm, opts, preapproved: true });
+                    await runOne({ entry, tool: byName.get(entry.name), it: last, host, llm, opts: runOpts, preapproved: true });
                 else if (entry.status === 'pending')
-                    await runOne({ entry, tool: byName.get(entry.name), it: last, host, llm, opts });
+                    await runOne({ entry, tool: byName.get(entry.name), it: last, host, llm, opts: runOpts });
             }
         }
         await recoverInterrupted(items, host);
         let empty = 0;
         let overflowRetries = 0;
         let lengthRetries = 0;
+        let pendingLengthNudge = false;
         let effortOverride = null;
         let selfChecked = false; // 9.5: самопроверка — не чаще одного раза на задачу (без зацикливания)
         for (let turn = 0; ; turn++) {
@@ -274,11 +293,17 @@ async function runLoopCore(opts) {
                 hooks: opts.hooks, task: opts.ctx?.task, contextTokens: llm.contextTokens, vision: Boolean(llm.vision),
             });
             const images = llm.vision ? await loadImages(items, opts.loadImage) : null;
-            const messages = toMessages(system, items, images);
-            if (empty)
-                messages.push({ role: 'user', content: EMPTY_NUDGE });
             const systemTokens = estimateTokens(systemText(system));
             const measured = estimateContext({ items, system, toolsTokens, images });
+            const ctxLimit = Number(llm.contextTokens) || 32000;
+            const useMicroCompact = measured.tokens >= ctxLimit * MICRO_COMPACT_AT;
+            const messages = toMessages(system, items, images, { microCompact: useMicroCompact });
+            const useLengthNudge = pendingLengthNudge;
+            pendingLengthNudge = false;
+            if (useLengthNudge)
+                messages.push({ role: 'user', content: LENGTH_NUDGE });
+            if (empty)
+                messages.push({ role: 'user', content: EMPTY_NUDGE });
             if (!opts.depth) {
                 host.noteContext?.({
                     limit: Number(llm.contextTokens) || 0,
@@ -317,6 +342,7 @@ async function runLoopCore(opts) {
                     overflowRetries++;
                     if (ov.limit > 0 && (!llm.contextTokens || ov.limit < llm.contextTokens))
                         llm.contextTokens = ov.limit;
+                    recordRetryAttempt(host, it, 'context_overflow');
                     const idxIt = items.indexOf(it);
                     if (idxIt >= 0)
                         items.splice(idxIt, 1);
@@ -360,6 +386,7 @@ async function runLoopCore(opts) {
                 }
                 if (it.finish === 'context_length' && overflowRetries < 2) {
                     overflowRetries++;
+                    recordRetryAttempt(host, it, 'context_length');
                     items.splice(items.indexOf(it), 1);
                     const compacted = await maybeCompact({
                         llm: compactLlm, fallbackLlm: llm, items, host, system, force: true,
@@ -372,20 +399,25 @@ async function runLoopCore(opts) {
                     items.push(it);
                 }
                 if (!it.content.trim()) {
-                    // пустой ход из-за сгорания maxOutput на рассуждения: 1 автоповтор со сниженным effort
+                    // пустой ход из-за сгорания maxOutput на рассуждения: 1 автоповтор со сниженным effort и подсказкой
                     if (it.finish === 'length' && lengthRetries < 1) {
-                        const lower = lowerEffortOf(turnEffort, llm.efforts);
-                        if (lower && lower !== turnEffort) {
-                            lengthRetries++;
+                        const fastLow = pickAllowedEffort('low', llm.efforts);
+                        const lower = (fastLow && fastLow !== turnEffort && (EFFORT_RANK[fastLow] ?? 1) < (EFFORT_RANK[turnEffort] ?? 2))
+                            ? fastLow
+                            : lowerEffortOf(turnEffort, llm.efforts);
+                        lengthRetries++;
+                        pendingLengthNudge = true;
+                        if (lower && lower !== turnEffort)
                             effortOverride = lower;
-                            items.splice(items.indexOf(it), 1);
-                            await host.save();
-                            continue;
-                        }
+                        recordRetryAttempt(host, it, 'length');
+                        items.splice(items.indexOf(it), 1);
+                        await host.save();
+                        continue;
                     }
                     // пустой ход (только рассуждение / обрыв без ошибки) — сами делаем «дальше»
                     if (it.finish !== 'length' && it.finish !== 'context_length' && empty < EMPTY_RETRIES) {
                         empty++;
+                        recordRetryAttempt(host, it, 'empty');
                         items.splice(items.indexOf(it), 1);
                         await host.save();
                         continue;
@@ -418,7 +450,7 @@ async function runLoopCore(opts) {
             lengthRetries = 0;
             it.tools = calls.map(c => ({ id: c.id || genId(), name: c.name, args: c.arguments || {}, status: 'pending' }));
             await host.save();
-            await runCalls({ it, byName, host, llm, opts });
+            await runCalls({ it, byName, host, llm, opts: runOpts });
             if (takeQueued(items, host, opts.depth))
                 await host.save();
         }
@@ -453,8 +485,8 @@ export const SHOT_MAX_BYTES = 3 * 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 /**
- * Картинки результата инструмента [{ png: Buffer|base64, label? }] → [{ url, label }] для ленты.
- * Хранятся data-URL в JSON задачи (последние 3 — в контексте модели, см. toMessages).
+ * Картинки результата инструмента [{ png: Buffer|base64, label?, kind? }] → [{ url, label, kind? }] для ленты.
+ * Хранятся data-URL в JSON задачи (экранные — последние 3, документы — только на следующий ход, см. toMessages).
  */
 export function normalizeShots(shots) {
     const out = [];
@@ -464,7 +496,10 @@ export function normalizeShots(shots) {
             continue;
         if (!buf.subarray(0, 8).equals(PNG_MAGIC))
             continue;
-        out.push({ url: 'data:image/png;base64,' + buf.toString('base64'), label: String(s?.label || 'экран').slice(0, 200) });
+        const item = { url: 'data:image/png;base64,' + buf.toString('base64'), label: String(s?.label || 'экран').slice(0, 200) };
+        if (s?.kind === 'document')
+            item.kind = 'document';
+        out.push(item);
     }
     return out.slice(-SHOTS_IN_CONTEXT);
 }
@@ -480,7 +515,7 @@ export function stripOldShots(items, keep = SHOTS_IN_CONTEXT) {
             }
 }
 
-/** Последние скриншоты живой ленты → [{ url, label }]. */
+/** Последние скриншоты экрана живой ленты → [{ url, label }]. */
 export function collectShots(items, keep = SHOTS_IN_CONTEXT) {
     const out = [];
     for (const it of items || []) {
@@ -488,10 +523,24 @@ export function collectShots(items, keep = SHOTS_IN_CONTEXT) {
             continue;
         for (const t of it.tools || [])
             for (const s of t?.images || [])
-                if (s?.url)
+                if (s?.url && s?.kind !== 'document')
                     out.push({ url: s.url, label: s.label || 'экран' });
     }
     return out.slice(-keep);
+}
+
+/** Изображения/страницы документов (read PDF/картинки) — передаются модели только на ход сразу после чтения. */
+export function collectDocumentImages(items) {
+    const live = (items || []).filter(i => i && !i.compacted);
+    const last = live[live.length - 1];
+    if (!last || last.type !== 'assistant')
+        return [];
+    const out = [];
+    for (const t of last.tools || [])
+        for (const s of t?.images || [])
+            if (s?.url && s?.kind === 'document')
+                out.push({ url: s.url, label: s.label || 'документ' });
+    return out;
 }
 
 /**
@@ -903,6 +952,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         depth: opts.depth || 0,
         tools: opts.tools,
         hooks: opts.hooks,
+        taskBreaker: opts.taskBreaker,
         runLoop,
     };
     // внешнее содержимое после последней реплики человека (и от родителя субагента) → действия наружу только с подтверждением
@@ -1075,22 +1125,71 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
     if (tool.untrusted)
         entry.untrusted = true;
     await host.save();
+
+    // Детектор зацикливания чтения (read_table / read)
+    const tracker = opts.readTracker;
+    const isReadLoopTool = tool.name === 'read_table' || tool.name === 'read';
+    let readExactKey = '';
+    let readPrevCount = 0;
+    let tablePathKey = '';
+    if (tracker && isReadLoopTool && entry.args?.path) {
+        const p = String(entry.args.path);
+        readExactKey = tool.name === 'read_table'
+            ? `rt|${p}|${entry.args.sheet || ''}|${Number(entry.args.offset) || 0}|${Number(entry.args.limit) || 200}|${entry.args.format || 'tsv'}`
+            : `rd|${p}|${entry.args.pages || ''}|${Number(entry.args.offset) || 0}|${entry.args.limit ?? ''}|${entry.args.raw ? 1 : 0}`;
+        readPrevCount = tracker.exactCounts.get(readExactKey) || 0;
+        if (readPrevCount >= 2) {
+            entry.status = 'error';
+            entry.error = `Предотвращено зацикливание: этот диапазон файла уже прочитан (${readPrevCount} раза). Используй данные из контекста или eval_data для расчётов по таблице.`;
+            entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);
+            await host.save();
+            return;
+        }
+        tracker.exactCounts.set(readExactKey, readPrevCount + 1);
+        if (tool.name === 'read_table') {
+            tablePathKey = p;
+            tracker.tableReadCounts.set(tablePathKey, (tracker.tableReadCounts.get(tablePathKey) || 0) + 1);
+        }
+    }
+
     try {
         const value = await tool.run(entry.args || {}, ctx);
         throwIfStopped(host.signal);
         if (value && typeof value === 'object' && !Array.isArray(value) && value.error && Object.keys(value).length <= 3) {
             entry.status = 'error';
             entry.error = String(value.error);
+            if (tracker && readExactKey)
+                tracker.exactCounts.set(readExactKey, readPrevCount);
         }
         else {
             entry.status = 'ok';
-            entry.result = clip(resultText(value), RESULT_MAX);
+            let resStr = resultText(value);
+            if (tracker && tool.name === 'eval_data')
+                tracker.calcUsed = true;
+            if (tracker && isReadLoopTool && readExactKey) {
+                if (resStr.length > RESULT_MAX) {
+                    // если результат всё равно урезается на входе — не считаем диапазон полноценно прочитанным
+                    tracker.exactCounts.set(readExactKey, readPrevCount);
+                }
+                else {
+                    if (readPrevCount === 1)
+                        resStr += '\n\n[Система: этот диапазон уже был прочитан ранее. Не перечитывай повторно — используй данные из истории или eval_data для расчёта.]';
+                    if (tablePathKey) {
+                        const nReads = tracker.tableReadCounts.get(tablePathKey) || 0;
+                        if (nReads > 6 && !tracker.calcUsed)
+                            resStr += `\n\n[Система: файл прочитан уже ${nReads} раз(а) постранично без вызова eval_data. Чтобы не тратить шаги и не ошибиться в расчётах, обработай таблицу целиком за один вызов eval_data.]`;
+                    }
+                }
+            }
+            entry.result = clip(resStr, RESULT_MAX);
             const rich = value && typeof value === 'object' && !Array.isArray(value) ? value.images : null;
             if (Array.isArray(rich) && rich.length)
                 entry.images = normalizeShots(rich);
         }
     }
     catch (e) {
+        if (tracker && readExactKey)
+            tracker.exactCounts.set(readExactKey, readPrevCount);
         if (e instanceof StopError || host.signal?.aborted) {
             entry.status = 'interrupted';
             entry.durationMs = Math.max(0, Date.now() - t0 - callWaitMs);
@@ -1184,17 +1283,19 @@ export function toolContent(t, old = false) {
 
 /**
  * Лента → messages (OpenAI-формат). Сжатые элементы пропускаются,
- * результаты старых ходов урезаются (микросжатие).
+ * результаты старых ходов урезаются (микросжатие при включённом microCompact).
  */
-export function toMessages(system, items, images = null) {
+export function toMessages(system, items, images = null, { microCompact = true } = {}) {
     const out = [];
     const { stable, volatile } = splitSystem(system);
     if (stable)
         out.push({ role: 'system', content: stable });
     const live = items.filter(i => !i.compacted);
     const assistants = live.filter(i => i.type === 'assistant');
-    // ступенчатая граница микросжатия (шагами по KEEP_FULL_TURNS): префикс истории не меняется на каждом ходе, сохраняя Prompt Cache
-    const fullFrom = Math.floor(Math.max(0, assistants.length - 1) / KEEP_FULL_TURNS) * KEEP_FULL_TURNS;
+    // ступенчатая граница микросжатия (шагами по KEEP_FULL_TURNS): всегда сохраняет минимум KEEP_FULL_TURNS полных ходов,
+    // а до достижения порога MICRO_COMPACT_AT не трогает историю вообще, сохраняя Prompt Cache
+    const rawCut = Math.max(0, assistants.length - KEEP_FULL_TURNS);
+    const fullFrom = microCompact ? Math.floor(rawCut / KEEP_FULL_TURNS) * KEEP_FULL_TURNS : 0;
     let ai = 0;
     for (const it of live) {
         switch (it.type) {
@@ -1242,7 +1343,7 @@ export function toMessages(system, items, images = null) {
     // Роль user, а не второй system: шаблоны многих моделей допускают system только первым сообщением.
     if (volatile)
         out.push({ role: 'user', content: VOLATILE_HEAD + volatile });
-    // Скриншоты — отдельным сообщением в конце: не все провайдеры понимают картинки в role:'tool'.
+    // Скриншоты экрана компьютера — отдельным сообщением в конце: не все провайдеры понимают картинки в role:'tool'.
     const shots = collectShots(live);
     if (shots.length && images !== null) {
         out.push({
@@ -1251,6 +1352,18 @@ export function toMessages(system, items, images = null) {
                 { type: 'text', text: '[Скриншоты экрана компьютера — свежие, по порядку (разрешение 1280×800):\n'
                     + shots.map((s, i) => '[' + (i + 1) + '] ' + s.label).join('\n') + ']' },
                 ...shots.map(s => ({ type: 'image_url', image_url: { url: s.url } })),
+            ],
+        });
+    }
+    // Страницы PDF и изображения из read — только на ход сразу после чтения, с честной пометкой (не от пользователя).
+    const docImages = collectDocumentImages(live);
+    if (docImages.length && images !== null) {
+        out.push({
+            role: 'user',
+            content: [
+                { type: 'text', text: '[Изображения / страницы документов, загруженные инструментом read — не новое сообщение пользователя:\n'
+                    + docImages.map((s, i) => '[' + (i + 1) + '] ' + s.label).join('\n') + ']' },
+                ...docImages.map(s => ({ type: 'image_url', image_url: { url: s.url } })),
             ],
         });
     }
@@ -1344,7 +1457,7 @@ function countVisionImageTokens(items, { includeShots = true, images = undefined
         }
     }
     if (includeShots)
-        count += collectShots(items).length;
+        count += collectShots(items).length + collectDocumentImages(items).length;
     return count * IMAGE_TOKENS_EST;
 }
 

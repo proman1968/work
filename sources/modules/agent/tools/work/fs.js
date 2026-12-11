@@ -141,7 +141,7 @@ export const read = {
                     return `Не удалось отрендерить страницы ${pageNumbers.join(', ')} из PDF ${item.path}.`;
                 return {
                     text: `Визуальный просмотр PDF ${item.path} (страницы: ${pageNumbers.join(', ')} из ${pdfRes.totalPages}).`,
-                    images: pdfRes.images.map(im => ({ png: im.buffer, label: `${item.id || 'PDF'} · ${im.label}` })),
+                    images: pdfRes.images.map(im => ({ png: im.buffer, label: `${item.id || 'PDF'} · ${im.label}`, kind: 'document' })),
                 };
             }
 
@@ -165,7 +165,7 @@ export const read = {
                             : '';
                         return {
                             text: `PDF ${item.path} не содержит текстового слоя (скан). Показаны страницы 1–${pdfRes.images.length} из ${pdfRes.totalPages}.${restHint}`,
-                            images: pdfRes.images.map(im => ({ png: im.buffer, label: `${item.id || 'PDF'} · ${im.label}` })),
+                            images: pdfRes.images.map(im => ({ png: im.buffer, label: `${item.id || 'PDF'} · ${im.label}`, kind: 'document' })),
                         };
                     }
                 }
@@ -186,7 +186,7 @@ export const read = {
                         if (med.images?.length) {
                             return {
                                 text: `Изображение ${item.path} (${formatSize(buf.length)})${med.note ? ': ' + med.note : ''}.`,
-                                images: med.images.map(im => ({ png: im.buffer, label: im.label })),
+                                images: med.images.map(im => ({ png: im.buffer, label: im.label, kind: 'document' })),
                             };
                         }
                         if (med.warning)

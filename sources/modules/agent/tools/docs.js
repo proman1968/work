@@ -17,12 +17,14 @@ import { FS } from '../../../server/index.js';
 import { getItem, callAs, writeBinary, absPath, markUntrustedByPaths } from './work.js';
 import { run } from '../system.js';
 import { assertZipSafe } from '../../../server/zip-guard.js';
-import { buildPresentationBuffer, buildSpreadsheetBuffer, buildDocumentBuffer, spreadsheetToRows, extractOfficeOrPdfTextAsync } from '../../office/index.js';
+import { buildPresentationBuffer, buildSpreadsheetBuffer, buildDocumentBuffer, spreadsheetToData, extractOfficeOrPdfTextAsync } from '../../office/index.js';
 
 const IMPORT_MAX = 1000;
 const PDF_SOURCE_MAX = 5 * 1024 * 1024;
 /** Потолок файла таблицы для инструментов агента (F16). */
-const TABLE_MAX_BYTES = 25 * 1024 * 1024;
+export const TABLE_MAX_BYTES = 25 * 1024 * 1024;
+/** Бюджет одного ответа read_table в символах (с запасом ниже RESULT_MAX=24000, чтобы не резать середину). */
+export const READ_TABLE_CHAR_BUDGET = 20000;
 const PDF_RENDER_TIMEOUT = 60000;
 
 /** Кандидаты headless-браузера для рендера PDF по платформам. */
@@ -173,7 +175,7 @@ async function waitPdf(pdfFile, signal, deadlineMs = 5000) {
     }
 }
 
-async function fileAt(path, ctx) {
+export async function fileAt(path, ctx) {
     let item = await getItem(path, ctx);
     if (Array.isArray(item))
         item = item.at(-1);
@@ -401,7 +403,7 @@ async function tableRows(file, ctx, sheet) {
     if (buf.length > TABLE_MAX_BYTES)
         throw new Error('таблица больше ' + Math.round(TABLE_MAX_BYTES / 1048576) + ' МБ — упрости или разреж (F16)');
     assertZipSafe(buf); // xlsx/ods — zip: бомба не должна дойти до разбора
-    return spreadsheetToRows(buf, ext, sheet);
+    return spreadsheetToData(buf, ext, sheet);
 }
 
 function coerce(value, type) {
@@ -618,11 +620,76 @@ async function fillBinaryDocToDocx(docBuf, data) {
     return buildDocumentBuffer({ html });
 }
 
+/** Отформатировать окно строк read_table с точным учётом бюджета символов. */
+export function formatTableWindow({ sheet, sheets, columns, rows, offset = 0, limit = 200, format = 'tsv', charBudget = READ_TABLE_CHAR_BUDGET }) {
+    const total = rows.length;
+    const cols = Array.isArray(columns) && columns.length ? columns : Object.keys(rows[0] || {});
+    const safeOffset = Math.max(0, Number(offset) || 0);
+    const safeLimit = Math.min(2000, Math.max(1, Number(limit) || 200));
+    const slice = rows.slice(safeOffset, safeOffset + safeLimit);
+    const fmt = String(format || 'tsv').toLowerCase() === 'json' ? 'json' : 'tsv';
+
+    if (fmt === 'json') {
+        const picked = [];
+        const baseMeta = { sheet, sheets, total, offset: safeOffset, returned: 0, hasMore: false, nextOffset: null, columns: cols, rows: [] };
+        let used = JSON.stringify(baseMeta, null, 1).length;
+        for (const row of slice) {
+            const chunk = JSON.stringify(row, null, 1);
+            if (picked.length > 0 && used + chunk.length + 4 > charBudget)
+                break;
+            picked.push(row);
+            used += chunk.length + 4;
+        }
+        const nextOffset = safeOffset + picked.length;
+        const hasMore = nextOffset < total;
+        return JSON.stringify({
+            sheet,
+            sheets,
+            total,
+            offset: safeOffset,
+            returned: picked.length,
+            hasMore,
+            nextOffset: hasMore ? nextOffset : null,
+            columns: cols,
+            rows: picked,
+        }, null, 1);
+    }
+
+    const escCell = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
+    const headerLine = cols.map(escCell).join('\t');
+    const extraLines = [];
+    if (Array.isArray(sheets) && sheets.length > 1)
+        extraLines.push('# Листы: ' + sheets.join(', '));
+    if (total > 20)
+        extraLines.push('# Подсказка: для подсчёта сумм, группировок и сверки используй eval_data вместо ручного сложения.');
+
+    const buildTsv = (linesOut, count) => {
+        const nextOff = safeOffset + count;
+        const hasMore = nextOff < total;
+        const range = count > 0 ? `${safeOffset}–${nextOff - 1}` : 'нет';
+        const metaLine = `# Лист: ${sheet} | Всего строк: ${total} | Диапазон: ${range} (показано ${count}) | hasMore=${hasMore}`
+            + (hasMore ? ` | nextOffset=${nextOff}` : '');
+        return [metaLine, ...extraLines, headerLine, ...linesOut].filter(Boolean).join('\n');
+    };
+
+    const pickedLines = [];
+    const overhead = buildTsv([], 0).length + 64;
+    let used = overhead;
+    for (const row of slice) {
+        const line = cols.map(c => escCell(row?.[c] ?? '')).join('\t');
+        if (pickedLines.length > 0 && used + line.length + 1 > charBudget)
+            break;
+        pickedLines.push(line);
+        used += line.length + 1;
+    }
+    return buildTsv(pickedLines, pickedLines.length);
+}
+
 export const docTools = [
     {
         name: 'read_table',
         readonly: true,
-        description: 'Прочитать таблицу (xlsx/xls/ods/csv) файла WORK как строки-объекты: ключи — заголовки первой строки. Для импорта, сверки, отчётов.',
+        description: 'Прочитать таблицу (xlsx/xls/ods/csv/tsv) файла WORK. По умолчанию отдаёт компактный TSV с метаданными пагинации (returned/hasMore/nextOffset); для агрегаций и точных расчётов используй eval_data.',
         parameters: {
             type: 'object',
             properties: {
@@ -630,6 +697,7 @@ export const docTools = [
                 sheet: { type: 'string', description: 'Лист (по умолчанию первый)' },
                 offset: { type: 'integer', description: 'С какой строки (с 0)' },
                 limit: { type: 'integer', description: 'Сколько строк (по умолчанию 200, до 2000)' },
+                format: { type: 'string', enum: ['tsv', 'json'], description: 'Формат вывода: tsv (компактно, по умолчанию) или json' },
             },
             required: ['path'],
         },
@@ -637,14 +705,13 @@ export const docTools = [
             const file = await fileAt(args.path, ctx);
             // R15 (8.38): загруженная таблица — чужой текст (внешний источник/письмо): <untrusted> + заражение хода
             await markUntrustedByPaths([file?.path], ctx);
-            const { sheet, sheets, rows } = await tableRows(file, ctx, args.sheet);
-            const offset = Math.max(0, Number(args.offset) || 0);
-            const limit = Math.min(2000, Math.max(1, Number(args.limit) || 200));
-            return JSON.stringify({
-                sheet, sheets, total: rows.length, offset,
-                columns: Object.keys(rows[0] || {}),
-                rows: rows.slice(offset, offset + limit),
-            }, null, 1);
+            const { sheet, sheets, columns, rows } = await tableRows(file, ctx, args.sheet);
+            return formatTableWindow({
+                sheet, sheets, columns, rows,
+                offset: args.offset,
+                limit: args.limit,
+                format: args.format,
+            });
         },
     },
     {

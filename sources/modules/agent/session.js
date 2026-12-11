@@ -508,6 +508,20 @@ function makeHost(s, session) {
         },
         /** Состав контекста последнего хода (оценка): лимит модели, system, схемы инструментов, диалог. */
         noteContext: c => { body.context = { ...c, time: Date.now() }; },
+        /** Учёт отброшенных неудачных попыток (length/empty/overflow), не остающихся в ленте items. */
+        noteRetry: r => {
+            if (!r || typeof r !== 'object')
+                return;
+            const prev = body.retries && typeof body.retries === 'object'
+                ? body.retries
+                : { count: 0, durationMs: 0, input: 0, output: 0 };
+            body.retries = {
+                count: (Number(prev.count) || 0) + 1,
+                durationMs: (Number(prev.durationMs) || 0) + Math.max(0, Number(r.durationMs) || 0),
+                input: (Number(prev.input) || 0) + Math.max(0, Number(r.input) || 0),
+                output: (Number(prev.output) || 0) + Math.max(0, Number(r.output) || 0),
+            };
+        },
         wait: req => {
             pauseActiveSegment(body);
             body.waiting = {

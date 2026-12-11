@@ -25,7 +25,7 @@ async function useDisplayComputer(args, ctx) {
 }
 
 function shotResult(png, label) {
-    return { text: 'Скриншот [' + label + '] — экран 1280×800, смотри изображение в конце контекста.', images: [{ png, label }] };
+    return { text: 'Скриншот [' + label + '] — экран 1280×800, смотри изображение в конце контекста.', images: [{ png, label, kind: 'screen' }] };
 }
 
 const NAME_PROP = { name: { type: 'string', description: 'Компьютер (по умолчанию main)' } };
@@ -105,7 +105,7 @@ export const computerTools = [
             const out = answer ? 'Ответ человека: ' + answer : 'Человек не ответил по существу — действуй сам в пределах песочницы.';
             if (!png)
                 return out;
-            return { text: out + ' Актуальный скриншот приложен.', images: [{ png, label: 'экран после ответа человека' }] };
+            return { text: out + ' Актуальный скриншот приложен.', images: [{ png, label: 'экран после ответа человека', kind: 'screen' }] };
         }),
     },
 ];

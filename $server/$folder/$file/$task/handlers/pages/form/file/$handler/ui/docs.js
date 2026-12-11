@@ -285,6 +285,8 @@ function sumUsage(items, acc) {
             acc.calls++;
             if (t.status === 'error')
                 acc.callErrors++;
+            if (t.clipped)
+                acc.clipped++;
             if (Array.isArray(t.items))
                 sumUsage(t.items, acc);
         }
@@ -373,8 +375,15 @@ export function computeWorkTiming(body, nowMs = Date.now(), isRunning = false) {
 export function computeStats(body, modelLimit = 0, nowMs = Date.now(), isRunning = false) {
     const items = body?.items || [];
     const live = items.filter(i => !i.compacted);
-    const acc = { input: 0, output: 0, total: 0, reasoning: 0, calls: 0, callErrors: 0, assistant: 0 };
+    const acc = { input: 0, output: 0, total: 0, reasoning: 0, calls: 0, callErrors: 0, clipped: 0, assistant: 0 };
     sumUsage(items, acc);
+    const retriesRaw = body?.retries && typeof body.retries === 'object' ? body.retries : null;
+    const retries = retriesRaw ? {
+        count: Math.max(0, Number(retriesRaw.count) || 0),
+        durationMs: Math.max(0, Number(retriesRaw.durationMs) || 0),
+        input: Math.max(0, Number(retriesRaw.input) || 0),
+        output: Math.max(0, Number(retriesRaw.output) || 0),
+    } : null;
     const users = items.filter(i => i.type === 'user').length;
     const ctx = body?.context || {};
     const lastAssistant = [...items].reverse().find(i => i.type === 'assistant' && i.usage?.prompt);
@@ -415,14 +424,16 @@ export function computeStats(body, modelLimit = 0, nowMs = Date.now(), isRunning
         limit,
         used,
         pct: limit ? Math.min(100, Math.round(used / limit * 100)) : 0,
-        total: acc.total,
-        input: acc.input,
-        output: acc.output,
+        total: acc.total + (retries ? retries.input + retries.output : 0),
+        input: acc.input + (retries ? retries.input : 0),
+        output: acc.output + (retries ? retries.output : 0),
         reasoning: acc.reasoning,
         users,
         assistant: acc.assistant,
         calls: acc.calls,
         callErrors: acc.callErrors,
+        clipped: acc.clipped,
+        retries,
         items: items.length,
         compacted: items.filter(i => i.compacted).length,
         created: Number(body?.created) || Number(body?.time) || (times.length ? Math.min(...times) : 0),
