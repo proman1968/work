@@ -102,7 +102,7 @@ export default {
                     return '#ede9fe';
                 if (this._bossUsers)
                     return Promise.resolve(this._bossUsers).then(list => bossAvatarInfo(Array.isArray(list) ? list[0] : null).color);
-                return '';
+                return this.$item?.subIconColor || '';
             }
             if (this.hideSelfOnline && this.isSelfUser)
                 return '';

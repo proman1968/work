@@ -40,7 +40,10 @@ export class $folder extends $item {
         return undefined;
     }
     get subIcon() {
-        return '';
+        return this.DATA?.subIcon || '';
+    }
+    get subIconColor() {
+        return this.DATA?.subIconColor || '';
     }
     get color() {
         return this.DATA?.color || '';

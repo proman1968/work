@@ -2,8 +2,9 @@ export default {
     label: 'Модули',
     icon: 'odant:module',
     color: 'magenta',
-    form: 'system',
+    form: 'marketplace',
     container: true,
+    modulesContainer: true,
     rootBossOnly: true,
     allowTypes: '$domain',
     mainTreeChildren: ['$domain', '$folder', '$module', '$provider', '$mcp'],
@@ -14,6 +15,14 @@ export default {
         mcp_install: 'write',
         mcp_toggle: 'write',
         mcp_remove: 'write',
+        marketplace_installed: 'read',
+        marketplace_catalog: 'read',
+        marketplace_my_stats: 'read',
+        marketplace_buy: 'admin',
+        marketplace_update: 'admin',
+        wallet_summary: 'read',
+        wallet_topup: 'admin',
+        wallet_withdraw: 'admin',
     },
 
     /** Быстрый каталог @-упоминаний (навыки, субагенты, инструменты и MCP) для work-prompt-bar. */
@@ -54,6 +63,141 @@ export default {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
         return ext.inspectMcpServer({ id: payload.id || params.id, place: payload.place || params.place }, { session: params.session });
+    },
+
+    /** Список локально установленных модулей в `/MODULES`. */
+    async marketplace_installed() {
+        const mp = await WORK_MARKETPLACE();
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const items = await mp.listInstalledModules(this.real_dir, { rootDir });
+        return {
+            ok: true,
+            rootPath: this.path,
+            hubUrl: mp.resolveMarketplaceHubUrl({ rootDir }),
+            items,
+        };
+    },
+
+    /** Витрина Маркетплейса WORK (с учётом локально развёрнутого хаба, если задан). */
+    async marketplace_catalog(params = {}) {
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        try {
+            const res = await mp.fetchMarketplaceCatalog({
+                hubUrl: payload.hubUrl || '',
+                rootDir,
+                query: payload.q || payload.query || '',
+                category: payload.category || '',
+            });
+            return { ok: true, ...res };
+        }
+        catch (err) {
+            return {
+                ok: false,
+                offline: true,
+                error: String(err?.message || err),
+                hubUrl: mp.resolveMarketplaceHubUrl({ rootDir, overrideUrl: payload.hubUrl || '' }),
+                items: [],
+            };
+        }
+    },
+
+    /** Статистика продаж опубликованных модулей текущего владельца. */
+    async marketplace_my_stats(params = {}) {
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        try {
+            return await mp.fetchMyMarketplaceStats({ hubUrl: payload.hubUrl || '', rootDir });
+        }
+        catch (err) {
+            return { ok: false, offline: true, error: String(err?.message || err), items: [] };
+        }
+    },
+
+    /** Купить и установить модуль из Маркетплейса WORK (списание с work-wallet + Ed25519 лицензия). */
+    async marketplace_buy(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const res = await mp.buyAndInstallModule({
+            moduleId: payload.moduleId,
+            hubUrl: payload.hubUrl || '',
+            rootDir,
+            modulesRootDir: this.real_dir,
+        });
+        this.reset?.();
+        return res;
+    },
+
+    /** Бесплатно обновить ранее купленный модуль (без потери #secret и проектных копий). */
+    async marketplace_update(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const relPath = String(payload.relPath || '').replace(/^\/+|\/+$/g, '');
+        if (!relPath || relPath.includes('..'))
+            throw new Error('Некорректный относительный путь модуля');
+        const targetDir = `${this.real_dir}/${relPath}`;
+        const res = await mp.updateInstalledModule({
+            moduleId: payload.moduleId,
+            targetDir,
+            hubUrl: payload.hubUrl || '',
+            rootDir,
+        });
+        this.reset?.();
+        return res;
+    },
+
+    /** Баланс, операции и заявки на вывод `work-wallet`. */
+    async wallet_summary(params = {}) {
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        try {
+            return await mp.fetchWalletSummary({ hubUrl: payload.hubUrl || '', rootDir });
+        }
+        catch (err) {
+            return {
+                ok: false,
+                offline: true,
+                error: String(err?.message || err),
+                balance: 0,
+                transactions: [],
+                withdrawals: [],
+            };
+        }
+    },
+
+    /** Пополнить `work-wallet` (ЮKassa или счёт-договор). */
+    async wallet_topup(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        return mp.requestWalletTopup({
+            hubUrl: payload.hubUrl || '',
+            rootDir,
+            amount: payload.amount,
+            paymentMethod: payload.paymentMethod || 'yookassa',
+        });
+    },
+
+    /** Создать заявку на вывод средств из `work-wallet` в фиат (от 1 000 ₽). */
+    async wallet_withdraw(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const mp = await WORK_MARKETPLACE();
+        const payload = parsePostPayload(params);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        return mp.requestWalletWithdrawal({
+            hubUrl: payload.hubUrl || '',
+            rootDir,
+            amount: payload.amount,
+            requisites: payload.requisites || {},
+        });
     },
 };
 

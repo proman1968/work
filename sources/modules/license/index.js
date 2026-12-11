@@ -303,6 +303,141 @@ export function verifyLicenseFile(fileObj, trustedPublicKeyB64 = '') {
     return false;
 }
 
+/** Протокол криптографической лицензии купленного модуля Маркетплейса WORK. */
+export const MODULE_LICENSE_PROTOCOL = 'WORK-MOD-LIC-v1';
+
+/** Каноническая строка лицензии модуля для подписи и проверки Ed25519. */
+export function canonicalModuleLicenseString(lic = {}) {
+    return JSON.stringify({
+        protocol: lic.protocol || MODULE_LICENSE_PROTOCOL,
+        licenseId: String(lic.licenseId || ''),
+        moduleId: String(lic.moduleId || ''),
+        ownerAccountId: String(lic.ownerAccountId || ''),
+        nodeFingerprint: String(lic.nodeFingerprint || ''),
+        price: Number(lic.price || 0),
+        currency: String(lic.currency || 'RUB'),
+        perpetual: lic.perpetual !== false,
+        issuedAt: Number(lic.issuedAt || 0),
+        expiresAt: lic.expiresAt ? Number(lic.expiresAt) : null,
+    });
+}
+
+/** Подписать файл лицензии модуля закрытым ключом Ed25519 (сервер Маркетплейса WORK). */
+export function signModuleLicense(lic = {}, privateKeyB64 = '', publicKeyB64 = '') {
+    const priv = crypto.createPrivateKey({
+        key: Buffer.from(String(privateKeyB64), 'base64'),
+        format: 'der',
+        type: 'pkcs8',
+    });
+    const normalized = {
+        protocol: MODULE_LICENSE_PROTOCOL,
+        kind: 'module',
+        licenseId: String(lic.licenseId || `MODLIC-${crypto.randomBytes(6).toString('hex').toUpperCase()}`),
+        moduleId: String(lic.moduleId || ''),
+        ownerAccountId: String(lic.ownerAccountId || ''),
+        nodeFingerprint: String(lic.nodeFingerprint || ''),
+        price: Number(lic.price || 0),
+        currency: String(lic.currency || 'RUB'),
+        perpetual: lic.perpetual !== false,
+        issuedAt: Number(lic.issuedAt || Date.now()),
+        expiresAt: lic.expiresAt ? Number(lic.expiresAt) : null,
+    };
+    const payload = canonicalModuleLicenseString(normalized);
+    const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), priv).toString('base64');
+    return {
+        ...normalized,
+        issuerPublicKey: String(publicKeyB64 || ''),
+        signature: sig,
+    };
+}
+
+/** Проверить подпись Ed25519 лицензии модуля строго по доверенным публичным ключам ODANT. */
+export function verifyModuleLicense(lic, trustedPublicKeyB64 = '') {
+    if (!lic || typeof lic !== 'object' || !lic.signature || !lic.moduleId)
+        return false;
+    const trustedKeys = resolveTrustedAuthorityKeys(trustedPublicKeyB64);
+    const payload = canonicalModuleLicenseString(lic);
+    const sigBuf = Buffer.from(String(lic.signature), 'base64');
+    for (const pubB64 of trustedKeys) {
+        try {
+            const pub = crypto.createPublicKey({
+                key: Buffer.from(String(pubB64), 'base64'),
+                format: 'der',
+                type: 'spki',
+            });
+            if (crypto.verify(null, Buffer.from(payload, 'utf8'), pub, sigBuf))
+                return true;
+        }
+        catch { /* пробуем следующий доверенный ключ */ }
+    }
+    return false;
+}
+
+/** Безопасное имя файла лицензии модуля в `#system`. */
+export function moduleLicenseFileName(moduleId = '') {
+    const safe = String(moduleId || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
+    return `license-module-${safe || 'unknown'}.lic.json`;
+}
+
+/** Сохранить проверенный файл лицензии модуля в `#system/license-module-<id>.lic.json`. */
+export function saveModuleLicenseFile(lic, { systemDir = SYSTEM_DIR, trustedPublicKey = '' } = {}) {
+    if (!verifyModuleLicense(lic, trustedPublicKey)) {
+        const err = new Error(`Лицензия модуля ${lic?.moduleId || '?'} отклонена: неверная подпись центра сертификации ODANT`);
+        err.code = 'UNTRUSTED_MODULE_LICENSE';
+        throw err;
+    }
+    fs.mkdirSync(systemDir, { recursive: true });
+    const fileName = moduleLicenseFileName(lic.moduleId);
+    const fullPath = path.join(systemDir, fileName);
+    const tmp = `${fullPath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(lic, null, 2), 'utf8');
+    fs.renameSync(tmp, fullPath);
+    return { fileName, path: fullPath, license: lic };
+}
+
+/** Загрузить все валидные лицензии купленных модулей из `#system`. */
+export function loadModuleLicenses({ systemDir = SYSTEM_DIR, trustedPublicKey = '' } = {}) {
+    const out = new Map();
+    try {
+        if (!fs.existsSync(systemDir))
+            return out;
+        for (const name of fs.readdirSync(systemDir)) {
+            if (!name.startsWith('license-module-') || !name.endsWith('.lic.json'))
+                continue;
+            try {
+                const parsed = JSON.parse(fs.readFileSync(path.join(systemDir, name), 'utf8'));
+                if (!parsed?.moduleId)
+                    continue;
+                if (!verifyModuleLicense(parsed, trustedPublicKey))
+                    continue;
+                if (parsed.expiresAt && Number(parsed.expiresAt) < Date.now())
+                    continue;
+                out.set(String(parsed.moduleId), parsed);
+            }
+            catch { /* пропускаем битый файл */ }
+        }
+    }
+    catch { /* ignore */ }
+    return out;
+}
+
+/** Быстрая синхронная проверка наличия валидной лицензии модуля для текущего сервера/владельца. */
+export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir = '', trustedPublicKey = '' } = {}) {
+    const cleanId = String(moduleId || '').trim();
+    if (!cleanId)
+        return { valid: false, reason: 'Не указан идентификатор модуля' };
+    const dir = systemDir || (rootDir ? path.join(rootDir, '#system') : SYSTEM_DIR);
+    const map = loadModuleLicenses({ systemDir: dir, trustedPublicKey });
+    const lic = map.get(cleanId);
+    if (!lic)
+        return { valid: false, reason: 'Лицензия модуля не найдена' };
+    const binding = loadOwnerTokenBinding(dir);
+    if (lic.ownerAccountId && binding?.accountId && lic.ownerAccountId !== binding.accountId) {
+        return { valid: false, reason: 'Лицензия принадлежит другому аккаунту владельца' };
+    }
+    return { valid: true, license: lic };
+}
+
 /**
  * Распарсить токен владельца (owk1.<payload_b64url>.<sig_b64url>), содержащий URL сервера поддержки.
  */
@@ -443,7 +578,7 @@ export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = SYSTEM_D
     if (replaceExisting) {
         try {
             for (const name of fs.readdirSync(systemDir)) {
-                if (name.endsWith('.lic.json') && !expectedNames.has(name)) {
+                if (name.endsWith('.lic.json') && !name.startsWith('license-module-') && !expectedNames.has(name)) {
                     try { fs.unlinkSync(path.join(systemDir, name)); } catch { /* ignore */ }
                 }
             }

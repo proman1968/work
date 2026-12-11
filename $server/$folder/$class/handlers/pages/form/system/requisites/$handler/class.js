@@ -95,11 +95,14 @@ export default {
       }
       return JSON.stringify(out);
     },
+    _isSecretField(f) {
+      return Boolean(f?.secret || f?.isSecret === true);
+    },
     _nonSecretSnapOf(obj) {
       const fields = this.schema?.FIELDS || [];
       const out = {};
       for (const f of fields) {
-        if (f?.id && !f.secret)
+        if (f?.id && !this._isSecretField(f))
           out[f.id] = obj?.[f.id] ?? '';
       }
       return JSON.stringify(out);
@@ -177,7 +180,7 @@ export default {
         if (list.some(f => f?.id === 'label') && !String(ed.label || '').trim()) {
           ed.label = item.DATA?.label || item.label || item.id || '';
         }
-        if (list.some(f => f?.secret) && typeof item.fetch === 'function') {
+        if (list.some(f => this._isSecretField(f)) && typeof item.fetch === 'function') {
           const secRes = await item.fetch('static_secrets_get').catch(() => null);
           if (seq !== this._syncSeq) return;
           if (secRes?.values && typeof secRes.values === 'object') {
@@ -189,10 +192,15 @@ export default {
         else {
           this.hasConnectionTest = typeof item.test_connection === 'function';
         }
+        const uiFields = list.map(f => {
+          if (f?.isSecret === true && (!f.type || String(f.type).toLowerCase() === 'string'))
+            return { ...f, type: 'password' };
+          return f;
+        });
         this.schema = {
           path: item.path || '',
           title: item.label || item.id || '',
-          FIELDS: list,
+          FIELDS: uiFields,
           LAYOUT: md?.STATIC_LAYOUT || md?.LAYOUT || null,
         };
         this.editing = ed;
@@ -262,13 +270,13 @@ export default {
       this.noticeError = false;
       this._notifyForm();
       try {
-        const hasSecrets = fields.some(f => f?.secret);
+        const hasSecrets = fields.some(f => this._isSecretField(f));
         const classChanged = this._nonSecretSnapOf(this.editing) !== this._initialClassSnap;
         let payload = this.editing;
         if (hasSecrets && !classChanged) {
           payload = {};
           for (const f of fields) {
-            if (f?.secret && f.id)
+            if (this._isSecretField(f) && f.id)
               payload[f.id] = this.editing[f.id] ?? '';
           }
         }

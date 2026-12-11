@@ -5,4 +5,5 @@ export default {
     container: true,
     allowTypes: '$module $mcp',
     mainTreeChildren: ['$module', '$mcp'],
+    excludeFromDistro: true,
 };

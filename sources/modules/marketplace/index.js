@@ -1,0 +1,961 @@
+/**
+ * Клиентское и общее ядро Маркетплейса WORK:
+ *  - упаковка и распаковка модулей (детерминированный gzip-бандл с SHA-256);
+ *  - сканирование на случайно зашитые секреты;
+ *  - публикация разработанного в проекте модуля в корневой реестр и обновление версий;
+ *  - взаимодействие с центральным Маркетплейсом WORK и кошельком work-wallet.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
+import {
+    DEFAULT_LICENSE_HUB_URL,
+    loadOwnerTokenBinding,
+    loadModuleLicenses,
+    saveModuleLicenseFile,
+    checkModuleLicenseSync,
+} from '../license/index.js';
+import { serverKeys, sign as signNodeData, fingerprint as nodeKeyFingerprint } from '../nodes/identity.js';
+import { serverId } from '../../host/server-id.js';
+
+export const BUNDLE_FORMAT = 'work-module-bundle-v1';
+export const DEFAULT_MODULE_PRICE = 100;
+export const MIN_AUTHOR_MODULE_PRICE = 100;
+export const DEFAULT_COMMISSION_RATE = 0.20;
+export const MIN_WITHDRAWAL_AMOUNT = 1000;
+
+/** Папки, которые никогда не попадают в публикацию и пакет маркетплейса. */
+export const EXCLUDED_DIR_NAMES = Object.freeze(new Set([
+    '#secret',
+    '#system',
+    '#weights',
+    '#datasets',
+    '#adapters',
+    'node_modules',
+    '.git',
+    '.svn',
+    '.data',
+    '.index',
+    '.RAG',
+    'logs',
+    'history',
+]));
+
+/** Файлы, которые никогда не попадают в публикацию и пакет маркетплейса. */
+export const EXCLUDED_FILE_RE = /(\.db(-wal|-shm)?$|\.env(\.|$)|\.gguf$|\.safetensors$|\.onnx$|\.bin$|\.pt$|\.ckpt$)/i;
+
+const BASIS_META_SKIP = new Set(['$folder', '$file', '$handler']);
+
+const SECRET_SCAN_RULES = Object.freeze([
+    { id: 'private-key', label: 'Приватный криптоключ PEM', re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+    { id: 'owner-token', label: 'Токен владельца WORK (owk1)', re: /\bowk1\.[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}\b/ },
+    { id: 'openai-key', label: 'API-ключ sk-...', re: /\bsk-(?:proj-)?[A-Za-z0-9_-]{24,}\b/ },
+    { id: 'github-pat', label: 'GitHub токен', re: /\bgh[pousr]_[A-Za-z0-9]{24,}\b/ },
+    { id: 'yandex-oauth', label: 'Яндекс OAuth-токен', re: /\by0_[A-Za-z0-9_-]{24,}\b/ },
+    { id: 'yandex-api', label: 'Яндекс API-ключ', re: /\bAQVN[A-Za-z0-9_-]{24,}\b/ },
+    { id: 'tg-bot-token', label: 'Токен Telegram-бота', re: /\b\d{8,10}:AA[A-Za-z0-9_-]{30,}\b/ },
+    { id: 'aws-key', label: 'AWS Access Key', re: /\bAKIA[0-9A-Z]{16}\b/ },
+]);
+
+const TEXT_SCAN_EXT_RE = /\.(js|mjs|cjs|json|md|txt|html|css|yml|yaml|xml|env|ini|toml|sh|ps1)$/i;
+
+/** Безопасно нормализовать идентификатор модуля для маркетплейса. */
+export function slugifyModuleId(raw = '') {
+    const map = {
+        а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z',
+        и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r',
+        с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch',
+        ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya',
+    };
+    const low = String(raw || '').trim().toLowerCase();
+    let out = '';
+    for (const ch of low) {
+        if (ch in map) out += map[ch];
+        else if (/[a-z0-9._-]/.test(ch)) out += ch;
+        else if (ch === '/' || ch === '\\' || ch === ' ') out += '-';
+    }
+    return out.replace(/-+/g, '-').replace(/^-|-$/g, '') || 'module';
+}
+
+/** Найти имя метапапки класса внутри директории (по канону — единственная папка `$тип`). */
+export function findMetaDirName(dirPath) {
+    try {
+        if (!dirPath || !fs.existsSync(dirPath))
+            return '';
+        for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+            if (ent.isDirectory() && ent.name.startsWith('$') && !BASIS_META_SKIP.has(ent.name))
+                return ent.name;
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
+
+/** Прочитать объект class.js (или вернуть пустой объект) без побочных эффектов. */
+export async function readClassObject(classJsPath) {
+    if (!classJsPath || !fs.existsSync(classJsPath))
+        return {};
+    const raw = fs.readFileSync(classJsPath, 'utf-8');
+    if (globalThis.FS?.$class?.importScript) {
+        try {
+            return (await globalThis.FS.$class.importScript(raw, classJsPath)) || {};
+        }
+        catch { /* fallback ниже */ }
+    }
+    try {
+        const cleaned = raw
+            .replace(/^\s*import\s+[\s\S]*?;\s*/gm, '')
+            .replace(/export\s+default\s+/, 'return ');
+        const fn = new Function(cleaned);
+        return fn() || {};
+    }
+    catch {
+        return {};
+    }
+}
+
+/** Сериализовать объект в валидный `export default ...` для class.js. */
+export function serializeClassObject(obj) {
+    if (globalThis.FS?.$class?.toScript)
+        return `export default ${globalThis.FS.$class.toScript(obj)}\n`;
+    return `export default ${JSON.stringify(obj, null, 2)};\n`;
+}
+
+/** Инкремент семантической версии `X.Y.Z`. */
+export function bumpSemver(version = '1.0.0', part = 'patch') {
+    const m = String(version || '').trim().match(/^(\d+)\.(\d+)\.(\d+)/);
+    if (!m)
+        return '1.0.1';
+    let major = Number(m[1]);
+    let minor = Number(m[2]);
+    let patch = Number(m[3]);
+    if (part === 'major') {
+        major += 1; minor = 0; patch = 0;
+    }
+    else if (part === 'minor') {
+        minor += 1; patch = 0;
+    }
+    else {
+        patch += 1;
+    }
+    return `${major}.${minor}.${patch}`;
+}
+
+/** Сравнить две семантические версии: -1 (a < b), 0 (a == b), 1 (a > b). */
+export function compareSemver(a = '0.0.0', b = '0.0.0') {
+    const pa = String(a || '0.0.0').split('.').map(n => Number.parseInt(n, 10) || 0);
+    const pb = String(b || '0.0.0').split('.').map(n => Number.parseInt(n, 10) || 0);
+    for (let i = 0; i < 3; i++) {
+        if ((pa[i] || 0) > (pb[i] || 0)) return 1;
+        if ((pa[i] || 0) < (pb[i] || 0)) return -1;
+    }
+    return 0;
+}
+
+/** Нормализовать метаданные блока `marketplace` в `class.js`. */
+export function normalizeMarketplaceMeta(raw = {}, fallback = {}) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const allowFree = Boolean(fallback.allowFree || src.official === true);
+    const parsedPrice = Number(src.price);
+    let price = Number.isFinite(parsedPrice) ? Math.round(parsedPrice) : DEFAULT_MODULE_PRICE;
+    if (!allowFree && price < MIN_AUTHOR_MODULE_PRICE)
+        price = DEFAULT_MODULE_PRICE;
+    if (allowFree && price < 0)
+        price = 0;
+
+    const moduleId = String(src.moduleId || fallback.moduleId || slugifyModuleId(fallback.relPath || fallback.id || '')).trim();
+    return {
+        forSale: src.forSale === true,
+        price,
+        version: String(src.version || fallback.version || '1.0.0').trim() || '1.0.0',
+        summary: String(src.summary ?? fallback.summary ?? '').trim(),
+        category: String(src.category || fallback.category || '').trim(),
+        moduleId,
+        authorAccountId: String(src.authorAccountId || fallback.authorAccountId || '').trim(),
+        authorName: String(src.authorName || fallback.authorName || '').trim(),
+        source: String(src.source || fallback.source || 'local').trim(), // 'local' | 'purchased' | 'official'
+        official: src.official === true || fallback.official === true,
+        licenseRequired: src.licenseRequired === true || src.source === 'purchased',
+        publishedAt: src.publishedAt || fallback.publishedAt || null,
+        updatedAt: src.updatedAt || null,
+        tags: Array.isArray(src.tags) ? src.tags.map(t => String(t).trim()).filter(Boolean) : [],
+    };
+}
+
+/** Проверить, является ли путь/сегмент исключённым из публикации. */
+export function isExcludedRelativePath(relPosix = '') {
+    const segs = String(relPosix || '').split('/').filter(Boolean);
+    for (const seg of segs) {
+        if (EXCLUDED_DIR_NAMES.has(seg))
+            return true;
+    }
+    const base = segs.at(-1) || '';
+    if (EXCLUDED_FILE_RE.test(base))
+        return true;
+    return false;
+}
+
+/** Просканировать директорию модуля на случайно зашитые токены/ключи. */
+export function scanDirectoryForSecrets(dirPath) {
+    const findings = [];
+    if (!dirPath || !fs.existsSync(dirPath))
+        return findings;
+
+    const walk = (curDir, relPrefix) => {
+        for (const ent of fs.readdirSync(curDir, { withFileTypes: true })) {
+            const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+            if (ent.isDirectory()) {
+                if (EXCLUDED_DIR_NAMES.has(ent.name))
+                    continue;
+                walk(path.join(curDir, ent.name), rel);
+                continue;
+            }
+            if (!ent.isFile() || EXCLUDED_FILE_RE.test(ent.name) || !TEXT_SCAN_EXT_RE.test(ent.name))
+                continue;
+            const abs = path.join(curDir, ent.name);
+            let st;
+            try { st = fs.statSync(abs); } catch { continue; }
+            if (st.size > 2 * 1024 * 1024)
+                continue;
+            let text = '';
+            try { text = fs.readFileSync(abs, 'utf-8'); } catch { continue; }
+            const lines = text.split(/\r?\n/);
+            for (let i = 0; i < lines.length; i++) {
+                const line = lines[i];
+                for (const rule of SECRET_SCAN_RULES) {
+                    if (rule.re.test(line)) {
+                        findings.push({
+                            file: rel,
+                            line: i + 1,
+                            rule: rule.id,
+                            label: rule.label,
+                        });
+                    }
+                }
+            }
+        }
+    };
+    walk(dirPath, '');
+    return findings;
+}
+
+/** Собрать список всех публикуемых и исключённых файлов модуля. */
+export function collectModuleFiles(moduleDir) {
+    const included = [];
+    const excluded = [];
+    if (!moduleDir || !fs.existsSync(moduleDir))
+        return { included, excluded };
+
+    const walk = (curDir, relPrefix) => {
+        const entries = fs.readdirSync(curDir, { withFileTypes: true })
+            .sort((a, b) => a.name.localeCompare(b.name));
+        for (const ent of entries) {
+            const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+            const abs = path.join(curDir, ent.name);
+            if (ent.isDirectory()) {
+                if (EXCLUDED_DIR_NAMES.has(ent.name)) {
+                    excluded.push({ path: rel + '/', reason: 'Исключённая системная/секретная папка' });
+                    continue;
+                }
+                walk(abs, rel);
+                continue;
+            }
+            if (!ent.isFile())
+                continue;
+            if (EXCLUDED_FILE_RE.test(ent.name)) {
+                excluded.push({ path: rel, reason: 'Исключённый тип файла (БД/веса/секреты)' });
+                continue;
+            }
+            const buf = fs.readFileSync(abs);
+            const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
+            included.push({ path: rel, abs, size: buf.length, sha256, buffer: buf });
+        }
+    };
+    walk(moduleDir, '');
+    return { included, excluded };
+}
+
+/** Упаковать директорию модуля в детерминированный gzip-бандл с контрольными суммами. */
+export function packModuleBundle(moduleDir, meta = {}) {
+    const { included, excluded } = collectModuleFiles(moduleDir);
+    if (!included.length)
+        throw new Error('Директория модуля пуста — нечего упаковывать');
+    const files = included.map(f => ({
+        path: f.path,
+        size: f.size,
+        sha256: f.sha256,
+        contentBase64: f.buffer.toString('base64'),
+    }));
+    const manifestHash = crypto.createHash('sha256')
+        .update(JSON.stringify(files.map(f => [f.path, f.sha256])))
+        .digest('hex');
+    const bundleObj = {
+        format: BUNDLE_FORMAT,
+        moduleId: String(meta.moduleId || ''),
+        version: String(meta.version || '1.0.0'),
+        meta: {
+            label: String(meta.label || ''),
+            icon: String(meta.icon || ''),
+            color: String(meta.color || ''),
+            category: String(meta.category || ''),
+            summary: String(meta.summary || ''),
+            price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            authorAccountId: String(meta.authorAccountId || ''),
+            authorName: String(meta.authorName || ''),
+            official: Boolean(meta.official),
+            folderName: String(meta.folderName || path.basename(moduleDir)),
+        },
+        bundleSha256: manifestHash,
+        packedAt: Date.now(),
+        files,
+    };
+    const jsonBuf = Buffer.from(JSON.stringify(bundleObj), 'utf-8');
+    const gzipBuf = zlib.gzipSync(jsonBuf, { level: 9 });
+    return {
+        gzipBuffer: gzipBuf,
+        gzipBase64: gzipBuf.toString('base64'),
+        bundleSha256: manifestHash,
+        fileCount: files.length,
+        sizeBytes: gzipBuf.length,
+        excluded,
+        bundleObj,
+    };
+}
+
+/** Проверить и распаковать gzip-бандл модуля (безопасно, без перезаписи `#secret` и `#system`). */
+export function unpackModuleBundle(gzipInput, targetDir, {
+    preserveSecrets = true,
+    patchMarketplaceMeta = null,
+} = {}) {
+    const gzipBuf = Buffer.isBuffer(gzipInput)
+        ? gzipInput
+        : Buffer.from(String(gzipInput || ''), 'base64');
+    const rawJson = zlib.gunzipSync(gzipBuf).toString('utf-8');
+    const bundle = JSON.parse(rawJson);
+    if (!bundle || bundle.format !== BUNDLE_FORMAT || !Array.isArray(bundle.files))
+        throw new Error('Некорректный формат пакета модуля Маркетплейса');
+
+    const expectedHash = crypto.createHash('sha256')
+        .update(JSON.stringify(bundle.files.map(f => [f.path, f.sha256])))
+        .digest('hex');
+    if (bundle.bundleSha256 && expectedHash !== bundle.bundleSha256)
+        throw new Error('Нарушена контрольная сумма пакета модуля (bundleSha256)');
+
+    const absTarget = path.resolve(targetDir);
+    fs.mkdirSync(absTarget, { recursive: true });
+    const written = [];
+
+    for (const f of bundle.files) {
+        const rel = String(f.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!rel || rel.includes('..') || path.isAbsolute(rel))
+            throw new Error(`Небезопасный путь в пакете модуля: ${rel}`);
+        if (preserveSecrets && isExcludedRelativePath(rel))
+            continue;
+        const buf = Buffer.from(String(f.contentBase64 || ''), 'base64');
+        const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
+        if (f.sha256 && actualSha !== f.sha256)
+            throw new Error(`Повреждён файл пакета модуля: ${rel}`);
+        const dest = path.resolve(absTarget, rel);
+        if (!dest.startsWith(absTarget + path.sep) && dest !== absTarget)
+            throw new Error(`Выход за пределы каталога модуля: ${rel}`);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, buf);
+        written.push(rel);
+    }
+
+    // При необходимости обновляем блок marketplace в корневом class.js установленного модуля
+    if (patchMarketplaceMeta && typeof patchMarketplaceMeta === 'object') {
+        const metaDir = findMetaDirName(absTarget);
+        if (metaDir) {
+            const clsFile = path.join(absTarget, metaDir, 'class.js');
+            if (fs.existsSync(clsFile)) {
+                const raw = fs.readFileSync(clsFile, 'utf-8');
+                let obj = {};
+                try {
+                    const cleaned = raw
+                        .replace(/^\s*import\s+[\s\S]*?;\s*/gm, '')
+                        .replace(/export\s+default\s+/, 'return ');
+                    obj = (new Function(cleaned))() || {};
+                }
+                catch { obj = {}; }
+                if (obj && typeof obj === 'object') {
+                    obj.marketplace = {
+                        ...(obj.marketplace && typeof obj.marketplace === 'object' ? obj.marketplace : {}),
+                        ...patchMarketplaceMeta,
+                    };
+                    // Если в исходнике были import-строки — сохраняем их наверху
+                    const imports = (raw.match(/^\s*import\s+[\s\S]*?;\s*/gm) || []).join('');
+                    fs.writeFileSync(clsFile, imports + serializeClassObject(obj), 'utf-8');
+                }
+            }
+        }
+    }
+
+    return {
+        moduleId: bundle.moduleId,
+        version: bundle.version,
+        meta: bundle.meta || {},
+        bundleSha256: expectedHash,
+        writtenFiles: written,
+        targetDir: absTarget,
+    };
+}
+
+/** Подготовить предпросмотр публикации проектного модуля в корневой реестр. */
+export async function previewPublishModule(projectModuleDir) {
+    const metaDir = findMetaDirName(projectModuleDir);
+    if (!metaDir)
+        throw new Error('В выбранной папке не найдена метапапка класса');
+    const clsFile = path.join(projectModuleDir, metaDir, 'class.js');
+    const clsObj = await readClassObject(clsFile);
+    const { included, excluded } = collectModuleFiles(projectModuleDir);
+    const secretFindings = scanDirectoryForSecrets(projectModuleDir);
+    const staticFields = Array.isArray(clsObj?.METADATA?.STATIC) ? clsObj.METADATA.STATIC : [];
+    const filledStaticValues = [];
+    for (const f of staticFields) {
+        if (!f?.id || f.secret || f.isSecret === true)
+            continue;
+        if (['label', 'icon', 'color', 'description'].includes(f.id))
+            continue;
+        const val = clsObj[f.id];
+        if (val != null && String(val).trim() !== '') {
+            filledStaticValues.push({
+                id: f.id,
+                label: f.label || f.id,
+                valuePreview: String(val).slice(0, 80),
+            });
+        }
+    }
+    return {
+        metaDir,
+        label: clsObj.label || path.basename(projectModuleDir),
+        icon: clsObj.icon || '',
+        ancestor: clsObj.ancestor || '',
+        marketplace: clsObj.marketplace || null,
+        includedFiles: included.map(f => ({ path: f.path, size: f.size })),
+        excludedFiles: excluded,
+        filledStaticValues,
+        secretFindings,
+    };
+}
+
+/**
+ * Опубликовать модуль, разработанный в проекте-песочнице, в корневой реестр модулей
+ * (или обновить уже опубликованный оригинал с поднятием версии).
+ * Секреты (#secret), системные файлы, БД и логи не переносятся.
+ * Проектному модулю прописывается `ancestor` на опубликованный оригинал.
+ */
+export async function publishProjectModuleToRoot({
+    projectModuleDir,
+    modulesRootDir,
+    modulesRootPath,
+    targetGroup = '',
+    targetId = '',
+    clearStaticValues = true,
+    keepStaticFieldIds = [],
+    bumpVersion = false,
+    versionPart = 'patch',
+    marketplaceOverrides = {},
+} = {}) {
+    if (!projectModuleDir || !fs.existsSync(projectModuleDir))
+        throw new Error('Исходная папка модуля в проекте не найдена');
+    if (!modulesRootDir)
+        throw new Error('Не указан корневой каталог модулей');
+
+    const metaDir = findMetaDirName(projectModuleDir);
+    if (!metaDir)
+        throw new Error('В исходной папке отсутствует метапапка модуля');
+
+    const srcClassFile = path.join(projectModuleDir, metaDir, 'class.js');
+    const srcObj = await readClassObject(srcClassFile);
+    if (srcObj?.marketplace?.source === 'purchased')
+        throw new Error('Купленный чужой модуль нельзя публиковать как собственный');
+
+    const secretFindings = scanDirectoryForSecrets(projectModuleDir);
+    if (secretFindings.length > 0) {
+        const first = secretFindings[0];
+        throw new Error(`Обнаружен возможный секрет в файле ${first.file}:${first.line} (${first.label}). Перенесите секреты в поля с isSecret: true (#secret/class.js).`);
+    }
+
+    const folderId = String(targetId || path.basename(projectModuleDir)).trim();
+    const groupClean = String(targetGroup || '').trim().replace(/^\/+|\/+$/g, '');
+    const relTarget = groupClean ? `${groupClean}/${folderId}` : folderId;
+    const targetDir = path.join(modulesRootDir, ...relTarget.split('/'));
+    const rootPathNorm = '/' + String(modulesRootPath || '').replace(/^\/+|\/+$/g, '');
+    const ancestorWorkPath = `${rootPathNorm}/${relTarget}`.replace(/\/+/g, '/');
+
+    // Читаем предыдущий оригинал (если обновляем публикацию)
+    const prevTargetClassFile = path.join(targetDir, metaDir, 'class.js');
+    const prevTargetObj = fs.existsSync(prevTargetClassFile) ? await readClassObject(prevTargetClassFile) : {};
+    const prevVersion = prevTargetObj?.marketplace?.version || srcObj?.marketplace?.version || '1.0.0';
+    const nextVersion = bumpVersion && fs.existsSync(prevTargetClassFile)
+        ? bumpSemver(prevVersion, versionPart)
+        : (marketplaceOverrides.version || prevVersion || '1.0.0');
+
+    // Копируем чистые файлы модуля (без #secret, #system, БД, логов)
+    const { included, excluded } = collectModuleFiles(projectModuleDir);
+    fs.mkdirSync(targetDir, { recursive: true });
+    for (const f of included) {
+        const dest = path.join(targetDir, ...f.path.split('/'));
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, f.buffer);
+    }
+
+    // Очищаем class.js оригинала от ancestor (оригинал сам корневой), секретных полей и локальных STATIC-значений
+    const keepSet = new Set(Array.isArray(keepStaticFieldIds) ? keepStaticFieldIds : []);
+    const targetObj = { ...srcObj };
+    delete targetObj.ancestor;
+    delete targetObj.disabled;
+
+    const staticFields = Array.isArray(targetObj?.METADATA?.STATIC) ? targetObj.METADATA.STATIC : [];
+    for (const f of staticFields) {
+        if (!f?.id) continue;
+        if (f.secret || f.isSecret === true) {
+            delete targetObj[f.id];
+            continue;
+        }
+        if (clearStaticValues && !keepSet.has(f.id) && !['label', 'icon', 'color', 'description'].includes(f.id)) {
+            delete targetObj[f.id];
+        }
+    }
+
+    const mergedMp = normalizeMarketplaceMeta({
+        ...(prevTargetObj.marketplace || {}),
+        ...(srcObj.marketplace || {}),
+        ...marketplaceOverrides,
+        version: nextVersion,
+        category: marketplaceOverrides.category || groupClean || prevTargetObj?.marketplace?.category || '',
+        source: 'local',
+        publishedAt: prevTargetObj?.marketplace?.publishedAt || Date.now(),
+        updatedAt: Date.now(),
+    }, {
+        relPath: relTarget,
+        id: folderId,
+    });
+    targetObj.marketplace = mergedMp;
+
+    const srcRaw = fs.existsSync(srcClassFile) ? fs.readFileSync(srcClassFile, 'utf-8') : '';
+    const srcImports = (srcRaw.match(/^\s*import\s+[\s\S]*?;\s*/gm) || []).join('');
+    fs.writeFileSync(prevTargetClassFile, srcImports + serializeClassObject(targetObj), 'utf-8');
+
+    // Связываем проектный модуль с опубликованным оригиналом через ancestor (не трогая #secret и локальные поля!)
+    const updatedSrcObj = { ...srcObj, ancestor: ancestorWorkPath };
+    updatedSrcObj.marketplace = {
+        ...(srcObj.marketplace || {}),
+        moduleId: mergedMp.moduleId,
+        version: mergedMp.version,
+        publishedPath: ancestorWorkPath,
+    };
+    fs.writeFileSync(srcClassFile, srcImports + serializeClassObject(updatedSrcObj), 'utf-8');
+
+    return {
+        ok: true,
+        targetPath: ancestorWorkPath,
+        targetDir,
+        moduleId: mergedMp.moduleId,
+        version: mergedMp.version,
+        marketplace: mergedMp,
+        copiedFiles: included.length,
+        excludedCount: excluded.length,
+    };
+}
+
+/** Вычислить URL центрального хаба Маркетплейса WORK. */
+export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl = '' } = {}) {
+    if (overrideUrl)
+        return String(overrideUrl).trim().replace(/\/+$/, '');
+    if (process.env.WORK_MARKETPLACE_HUB_URL)
+        return String(process.env.WORK_MARKETPLACE_HUB_URL).trim().replace(/\/+$/, '');
+    const sysDir = path.join(rootDir, '#system');
+    const binding = loadOwnerTokenBinding(sysDir);
+    if (binding?.hubUrl)
+        return String(binding.hubUrl).trim().replace(/\/+$/, '');
+    return String(DEFAULT_LICENSE_HUB_URL || 'https://work.odant.org').replace(/\/+$/, '');
+}
+
+/** Сформировать заголовки авторизации клиентского сервера WORK к хабу Маркетплейса. */
+export function buildMarketplaceAuthHeaders({ rootDir = process.cwd(), payload = '' } = {}) {
+    const sysDir = path.join(rootDir, '#system');
+    const binding = loadOwnerTokenBinding(sysDir);
+    const keys = serverKeys();
+    const ts = String(Date.now());
+    const bodyHash = crypto.createHash('sha256').update(String(payload || '')).digest('hex');
+    const sig = signNodeData(`${ts}.${bodyHash}`);
+    const headers = {
+        'Content-Type': 'application/json',
+        'x-work-server-id': String(serverId || ''),
+        'x-work-node-pubkey': keys.publicKey,
+        'x-work-node-fingerprint': nodeKeyFingerprint(keys.publicKey),
+        'x-work-ts': ts,
+        'x-work-node-sig': sig,
+    };
+    if (binding?.token)
+        headers['x-work-owner-token'] = binding.token;
+    if (binding?.accountId)
+        headers['x-work-account-id'] = binding.accountId;
+    return headers;
+}
+
+async function hubJsonRequest(hubUrl, routePath, { method = 'GET', body = null, rootDir = process.cwd() } = {}) {
+    const payloadStr = body != null ? JSON.stringify(body) : '';
+    const headers = buildMarketplaceAuthHeaders({ rootDir, payload: payloadStr });
+    const url = `${String(hubUrl).replace(/\/+$/, '')}${routePath}`;
+    const res = await fetch(url, {
+        method,
+        headers,
+        body: method === 'GET' || method === 'HEAD' ? undefined : payloadStr,
+    });
+    const text = await res.text().catch(() => '');
+    let data = null;
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!res.ok) {
+        const msg = data?.error || data?.message || `HTTP ${res.status}`;
+        const err = new Error(msg);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+    }
+    return data;
+}
+
+/** Получить витрину Маркетплейса WORK. */
+export async function fetchMarketplaceCatalog({ hubUrl = '', rootDir = process.cwd(), query = '', category = '' } = {}) {
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    const qs = new URLSearchParams();
+    if (query) qs.set('q', query);
+    if (category) qs.set('category', category);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return hubJsonRequest(base, `/api/marketplace/catalog${suffix}`, { method: 'GET', rootDir });
+}
+
+/** Отправить модуль с флагом «для продажи» на витрину центрального Маркетплейса WORK. */
+export async function pushModuleToMarketplace({
+    moduleDir,
+    relPath = '',
+    hubUrl = '',
+    rootDir = process.cwd(),
+    overrides = {},
+} = {}) {
+    const metaDir = findMetaDirName(moduleDir);
+    if (!metaDir)
+        throw new Error('Метапапка модуля не найдена');
+    const clsFile = path.join(moduleDir, metaDir, 'class.js');
+    const clsObj = await readClassObject(clsFile);
+    if (clsObj?.marketplace?.source === 'purchased')
+        throw new Error('Купленный чужой модуль нельзя выставлять на продажу');
+
+    const secretFindings = scanDirectoryForSecrets(moduleDir);
+    if (secretFindings.length > 0) {
+        const first = secretFindings[0];
+        throw new Error(`Публикация заблокирована: обнаружен секрет в ${first.file}:${first.line} (${first.label})`);
+    }
+
+    const parts = String(relPath || '').split('/').filter(Boolean);
+    const defaultCategory = parts.length > 1 ? parts[0] : '';
+    const mp = normalizeMarketplaceMeta({
+        ...(clsObj.marketplace || {}),
+        ...overrides,
+        forSale: true,
+    }, {
+        relPath,
+        id: path.basename(moduleDir),
+        category: defaultCategory,
+        summary: clsObj.description || '',
+    });
+
+    const packed = packModuleBundle(moduleDir, {
+        moduleId: mp.moduleId,
+        version: mp.version,
+        label: clsObj.label || path.basename(moduleDir),
+        icon: clsObj.icon || '',
+        color: clsObj.color || '',
+        category: mp.category,
+        summary: mp.summary,
+        price: mp.price,
+        authorAccountId: mp.authorAccountId,
+        authorName: mp.authorName,
+        official: mp.official,
+        folderName: path.basename(moduleDir),
+    });
+
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    return hubJsonRequest(base, '/api/marketplace/publish', {
+        method: 'POST',
+        rootDir,
+        body: {
+            moduleId: mp.moduleId,
+            version: mp.version,
+            label: clsObj.label || path.basename(moduleDir),
+            icon: clsObj.icon || '',
+            color: clsObj.color || '',
+            category: mp.category,
+            summary: mp.summary,
+            price: mp.price,
+            tags: mp.tags,
+            folderName: path.basename(moduleDir),
+            bundleSha256: packed.bundleSha256,
+            bundleBase64: packed.gzipBase64,
+        },
+    });
+}
+
+/** Снять модуль с витрины Маркетплейса WORK. */
+export async function unpublishModuleFromMarketplace({ moduleId, hubUrl = '', rootDir = process.cwd() } = {}) {
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    return hubJsonRequest(base, '/api/marketplace/unpublish', {
+        method: 'POST',
+        rootDir,
+        body: { moduleId },
+    });
+}
+
+/** Получить статистику продаж своих опубликованных модулей. */
+export async function fetchMyMarketplaceStats({ hubUrl = '', rootDir = process.cwd() } = {}) {
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    return hubJsonRequest(base, '/api/marketplace/my-stats', { method: 'GET', rootDir });
+}
+
+/** Получить состояние кошелька `work-wallet` (баланс, журнал операций, заявки на вывод). */
+export async function fetchWalletSummary({ hubUrl = '', rootDir = process.cwd() } = {}) {
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    return hubJsonRequest(base, '/api/wallet/summary', { method: 'GET', rootDir });
+}
+
+/** Запросить пополнение `work-wallet` (через ЮKassa или счёт-договор). */
+export async function requestWalletTopup({ hubUrl = '', rootDir = process.cwd(), amount, paymentMethod = 'yookassa' } = {}) {
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    return hubJsonRequest(base, '/api/wallet/topup', {
+        method: 'POST',
+        rootDir,
+        body: { amount: Number(amount), paymentMethod },
+    });
+}
+
+/** Создать заявку на вывод средств из `work-wallet` в фиат (минимум 1 000 ₽). */
+export async function requestWalletWithdrawal({ hubUrl = '', rootDir = process.cwd(), amount, requisites = {} } = {}) {
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    return hubJsonRequest(base, '/api/wallet/withdraw', {
+        method: 'POST',
+        rootDir,
+        body: { amount: Number(amount), requisites },
+    });
+}
+
+/**
+ * Купить модуль в Маркетплейсе WORK (списание с work-wallet),
+ * сохранить подписанную Ed25519 лицензию в `#system/license-module-<id>.lic.json`
+ * и установить пакет в корневой каталог модулей.
+ */
+export async function buyAndInstallModule({
+    moduleId,
+    hubUrl = '',
+    rootDir = process.cwd(),
+    modulesRootDir = '',
+    trustedPublicKey = '',
+} = {}) {
+    if (!moduleId)
+        throw new Error('Не указан идентификатор модуля');
+    if (!modulesRootDir)
+        throw new Error('Не указан каталог установки модулей');
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    const res = await hubJsonRequest(base, '/api/marketplace/buy', {
+        method: 'POST',
+        rootDir,
+        body: { moduleId },
+    });
+    if (!res?.ok)
+        throw new Error(res?.error || 'Не удалось купить модуль');
+
+    const sysDir = path.join(rootDir, '#system');
+    let savedLic = null;
+    if (res.license) {
+        savedLic = saveModuleLicenseFile(res.license, {
+            systemDir: sysDir,
+            trustedPublicKey,
+        });
+    }
+
+    let bundleBase64 = res.bundleBase64 || '';
+    let meta = res.module || {};
+    if (!bundleBase64) {
+        const dl = await hubJsonRequest(base, `/api/marketplace/download/${encodeURIComponent(moduleId)}`, {
+            method: 'GET',
+            rootDir,
+        });
+        bundleBase64 = dl.bundleBase64 || '';
+        meta = { ...meta, ...(dl.module || {}) };
+    }
+    if (!bundleBase64)
+        throw new Error('Сервер Маркетплейса не вернул пакет модуля');
+
+    const safeCategory = String(meta.category || 'Маркетплейс').trim().replace(/[\\/]+/g, ' ');
+    const safeFolder = String(meta.folderName || moduleId).trim().replace(/[\\/]+/g, '_');
+    const targetDir = path.join(modulesRootDir, safeCategory, safeFolder);
+    const unpacked = unpackModuleBundle(bundleBase64, targetDir, {
+        preserveSecrets: true,
+        patchMarketplaceMeta: {
+            moduleId,
+            version: meta.version || '1.0.0',
+            price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            category: safeCategory,
+            summary: meta.summary || '',
+            authorAccountId: meta.authorAccountId || '',
+            authorName: meta.authorName || '',
+            forSale: false,
+            source: 'purchased',
+            licenseRequired: Number(meta.price ?? DEFAULT_MODULE_PRICE) > 0,
+            installedAt: Date.now(),
+        },
+    });
+
+    return {
+        ok: true,
+        moduleId,
+        version: unpacked.version,
+        targetDir: unpacked.targetDir,
+        relPath: `${safeCategory}/${safeFolder}`,
+        license: savedLic?.license || null,
+        walletBalance: res.walletBalance,
+        alreadyOwned: Boolean(res.alreadyOwned),
+    };
+}
+
+/** Бесплатно обновить уже купленный/установленный модуль с сохранением `#secret` и проектных копий. */
+export async function updateInstalledModule({
+    moduleId,
+    targetDir,
+    hubUrl = '',
+    rootDir = process.cwd(),
+} = {}) {
+    if (!moduleId || !targetDir)
+        throw new Error('Не указаны moduleId и путь модуля');
+    const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    const dl = await hubJsonRequest(base, `/api/marketplace/download/${encodeURIComponent(moduleId)}`, {
+        method: 'GET',
+        rootDir,
+    });
+    if (!dl?.bundleBase64)
+        throw new Error('Пакет обновления не получен с сервера Маркетплейса');
+    const meta = dl.module || {};
+    const unpacked = unpackModuleBundle(dl.bundleBase64, targetDir, {
+        preserveSecrets: true,
+        patchMarketplaceMeta: {
+            moduleId,
+            version: meta.version || dl.version || '1.0.0',
+            price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            category: meta.category || '',
+            summary: meta.summary || '',
+            authorAccountId: meta.authorAccountId || '',
+            authorName: meta.authorName || '',
+            forSale: false,
+            source: 'purchased',
+            licenseRequired: Number(meta.price ?? DEFAULT_MODULE_PRICE) > 0,
+            updatedAt: Date.now(),
+        },
+    });
+    return {
+        ok: true,
+        moduleId,
+        version: unpacked.version,
+        writtenFiles: unpacked.writtenFiles.length,
+    };
+}
+
+/** Собрать локальный список установленных модулей в корневом каталоге модулей. */
+export async function listInstalledModules(modulesRootDir, { rootDir = process.cwd(), trustedPublicKey = '' } = {}) {
+    const out = [];
+    if (!modulesRootDir || !fs.existsSync(modulesRootDir))
+        return out;
+    const licenses = loadModuleLicenses({ systemDir: path.join(rootDir, '#system'), trustedPublicKey });
+
+    const walk = async (curDir, relPrefix, depth) => {
+        if (depth > 4) return;
+        let entries = [];
+        try { entries = fs.readdirSync(curDir, { withFileTypes: true }); } catch { return; }
+        for (const ent of entries) {
+            if (!ent.isDirectory() || ent.name.startsWith('$') || ent.name.startsWith('#') || ent.name.startsWith('.'))
+                continue;
+            const abs = path.join(curDir, ent.name);
+            const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
+            const metaDir = findMetaDirName(abs);
+            if (metaDir) {
+                const clsFile = path.join(abs, metaDir, 'class.js');
+                const clsObj = await readClassObject(clsFile);
+                const isContainer = clsObj?.container === true || clsObj?.allowTypes === metaDir;
+                if (!isContainer) {
+                    const mpRaw = clsObj?.marketplace && typeof clsObj.marketplace === 'object' ? clsObj.marketplace : null;
+                    const moduleId = mpRaw?.moduleId || slugifyModuleId(rel);
+                    const hasLicense = mpRaw?.source === 'purchased'
+                        ? (licenses.has(moduleId) || checkModuleLicenseSync(moduleId, { rootDir, trustedPublicKey }).valid)
+                        : true;
+                    out.push({
+                        id: ent.name,
+                        relPath: rel,
+                        category: relPrefix.split('/')[0] || '',
+                        label: clsObj?.label || ent.name,
+                        icon: clsObj?.icon || 'odant:module',
+                        color: clsObj?.color || '',
+                        description: clsObj?.description || mpRaw?.summary || '',
+                        disabled: clsObj?.disabled === true,
+                        moduleId,
+                        marketplace: mpRaw,
+                        forSale: mpRaw?.forSale === true,
+                        price: mpRaw?.price ?? DEFAULT_MODULE_PRICE,
+                        version: mpRaw?.version || '1.0.0',
+                        source: mpRaw?.source || 'local',
+                        hasLicense,
+                    });
+                    continue;
+                }
+            }
+            await walk(abs, rel, depth + 1);
+        }
+    };
+    await walk(modulesRootDir, '', 0);
+    return out.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+}
+
+const _excludeDistroDirCache = new Map();
+
+/**
+ * Проверить синхронно, помечена ли папка (или один из её предков в дереве)
+ * флагом `excludeFromDistro: true` в собственном `class.js`.
+ * Позволяет не дублировать списки модулей в коде ядра (канон, инвариант 8).
+ */
+export function hasExcludeFromDistroFlagSync(absRoot = process.cwd(), relPath = '') {
+    const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!clean)
+        return false;
+    const segs = clean.split('/').filter(Boolean);
+    const maxDepth = Math.min(segs.length, 3);
+    for (let i = 1; i <= maxDepth; i++) {
+        const dirRel = segs.slice(0, i).join('/');
+        const dirAbs = path.join(absRoot, dirRel);
+        if (_excludeDistroDirCache.has(dirAbs)) {
+            if (_excludeDistroDirCache.get(dirAbs) === true)
+                return true;
+            continue;
+        }
+        let excluded = false;
+        try {
+            if (fs.existsSync(dirAbs) && fs.statSync(dirAbs).isDirectory()) {
+                const metaDir = findMetaDirName(dirAbs);
+                if (metaDir) {
+                    const clsPath = path.join(dirAbs, metaDir, 'class.js');
+                    if (fs.existsSync(clsPath)) {
+                        const raw = fs.readFileSync(clsPath, 'utf-8');
+                        if (/\bexcludeFromDistro\s*:\s*true\b/.test(raw))
+                            excluded = true;
+                    }
+                }
+            }
+        }
+        catch { /* ignore */ }
+        _excludeDistroDirCache.set(dirAbs, excluded);
+        if (excluded)
+            return true;
+    }
+    return false;
+}
+

@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { evaluateAiNodeActivitySync } from '../../modules/trainer/index.js';
+import { checkModuleLicenseSync } from '../../modules/license/index.js';
 
 export const MODULE_TYPES = Object.freeze(new Set(['$module', '$provider', '$mcp']));
 export const MODULE_META_NAMES = Object.freeze(['$module', '$provider', '$mcp']);
@@ -248,7 +249,10 @@ function hasSecretFileSync(item, filename, rootDir) {
             dirs.push(sysSec);
     }
     for (const secDir of dirs) {
-        for (const cand of [clean, clean.endsWith('.json') ? clean : clean + '.json']) {
+        const candidates = clean.endsWith('.json') || clean.endsWith('.js')
+            ? [clean]
+            : [clean, clean + '.json'];
+        for (const cand of candidates) {
             const p = path.join(secDir, cand);
             if (!fs.existsSync(p))
                 continue;
@@ -256,8 +260,11 @@ function hasSecretFileSync(item, filename, rootDir) {
                 const raw = fs.readFileSync(p, 'utf-8').trim();
                 if (!raw || raw === '{}')
                     continue;
-                if (cand.endsWith('.json')) {
-                    const obj = JSON.parse(raw);
+                if (cand.endsWith('.json') || cand.endsWith('.js')) {
+                    const normalizedRaw = cand.endsWith('.js')
+                        ? raw.replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '').trim()
+                        : raw;
+                    const obj = JSON.parse(normalizedRaw);
                     if (obj && typeof obj === 'object') {
                         if (fieldName) {
                             const val = obj[fieldName];
@@ -291,6 +298,8 @@ const META_UI_FIELDS = new Set(['label', 'color', 'description', 'icon', 'enable
 function normalizeStaticSecretSpec(secret, fieldId) {
     if (!secret)
         return '';
+    if (secret === true)
+        return `secrets.json#${fieldId}`;
     if (typeof secret === 'string') {
         const clean = secret.trim().replace(/^secret\??:/i, '').trim();
         if (!clean)
@@ -307,6 +316,9 @@ function isStaticFieldFilledSync(item, field, rootDir) {
         const spec = normalizeStaticSecretSpec(field.secret, field.id);
         if (spec)
             return hasSecretFileSync(item, spec, rootDir);
+    }
+    if (field.isSecret === true) {
+        return hasSecretFileSync(item, `class.js#${field.id}`, rootDir);
     }
     const v = item?.DATA?.[field.id];
     return v != null && String(v).trim() !== '';
@@ -325,6 +337,22 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
     const type = item.type;
     const enabled = Boolean(localEnabled && !systemBlocked);
     const conn = getModuleConnectState(item.path || item.short);
+
+    // Проверка Ed25519-лицензии для купленных/платных модулей Маркетплейса WORK
+    const mp = item.DATA?.marketplace;
+    if (mp && typeof mp === 'object' && (mp.source === 'purchased' || mp.licenseRequired === true) && mp.moduleId) {
+        const licCheck = checkModuleLicenseSync(mp.moduleId, { rootDir });
+        if (!licCheck.valid) {
+            const price = Math.max(100, Number(mp.price) || 100);
+            return {
+                status: 'gray',
+                reason: `Требуется лицензия маркетплейса — купить за ${price} ₽`,
+                configured: false,
+                enabled: false,
+                licenseMissing: true,
+            };
+        }
+    }
 
     // Провайдеры ($provider) и модели ($ai)
     if (type === '$provider' || type === '$ai') {

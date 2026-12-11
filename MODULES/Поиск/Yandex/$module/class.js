@@ -62,6 +62,7 @@ export default {
     folderId: '',
     capabilities: ['search'],
     enabled: true,
+    excludeFromDistro: true,
     METADATA: {
         STATIC: [
             { id: 'baseUrl', type: 'String', placeholder: 'https://searchapi.api.cloud.yandex.net' },

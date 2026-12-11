@@ -6,4 +6,5 @@ export default {
     rootBossOnly: true,
     allowTypes: '$module $mcp',
     mainTreeChildren: ['$module', '$mcp'],
+    excludeFromDistro: true,
 };

@@ -17,6 +17,7 @@ export default {
 
     capabilities: ['search'],
     enabled: true,
+    excludeFromDistro: true,
     METADATA: {
         STATIC: [
             { id: 'baseUrl', type: 'String', placeholder: 'https://search.odant.org' },

@@ -53,7 +53,7 @@ if (!candidates.length) {
     process.exit(1);
 }
 
-const NPM_INTENTIONAL_EXCLUDE = /^MODULES\/Модели\/(?:odant|Halogen)\/|^MODULES\/Модели\/Local\/(?!\$provider\/)|^NODES\/(?!\$node\/|\$nodes\/)|^scripts\/(?:import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$|^eslint\.config\.js$/;
+const NPM_INTENTIONAL_EXCLUDE = /^MODULES\/(?:Маркетплейс WORK|Коннекторы|Маркетплейсы|Маркетинг|Данные)\/|^MODULES\/Поиск\/(?:SearXNG|Yandex)\/|^MODULES\/Модели\/(?:odant|Halogen)\/|^MODULES\/Модели\/Local\/(?!\$provider\/)|^NODES\/(?!\$node\/|\$nodes\/)|^scripts\/(?:import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$|^eslint\.config\.js$/;
 const gitCandidates = candidates.filter(f => !/^MODULES\/Модели\/Local\/(?!\$provider\/)/.test(f));
 
 // git check-ignore --stdin печатает только игнорируемые пути; код 1 — «ни один» (это норма)

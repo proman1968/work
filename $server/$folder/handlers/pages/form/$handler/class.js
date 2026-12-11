@@ -1,4 +1,4 @@
-import { openModalForm, isWorkFileItem } from '../../../../lib/modal-form.js';
+import { openModalForm, isWorkFileItem } from '/~/lib/modal-form.js';
 
 export default {
     label: 'Формы',

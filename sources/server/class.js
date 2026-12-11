@@ -64,7 +64,7 @@ import {
 } from './class/base-template.js';
 import { classScriptStatics } from './class/script.js';
 import { classFeedMethods } from './class/feed.js';
-import { classSecurityMethods, parseStaticSecretSpec } from './class/security.js';
+import { classSecurityMethods, parseStaticSecretSpec, resolveStaticSecretSpec } from './class/security.js';
 import { classSearchMethods } from './class/search.js';
 import { classArchiveMethods } from './class/archive.js';
 import {
@@ -355,6 +355,17 @@ export class $class extends $folder {
             });
             this.DATA.moduleStatus = st.status;
             this.DATA.moduleStatusReason = st.reason;
+            this.DATA.licenseMissing = st.licenseMissing === true ? true : undefined;
+        }
+        if (this.DATA?.marketplace && typeof this.DATA.marketplace === 'object') {
+            if (this.DATA.marketplace.forSale === true) {
+                this.DATA.subIcon = 'carbon:currency';
+                this.DATA.subIconColor = '#d97706';
+            }
+            else if (this.DATA.subIcon === 'carbon:currency') {
+                this.DATA.subIcon = '';
+                this.DATA.subIconColor = '';
+            }
         }
         if ((this.type === '$provider' || this.type === '$ai') && this.DATA) {
             const act = evaluateAiNodeActivitySync(this, rootDir);
@@ -387,6 +398,14 @@ export class $class extends $folder {
             out.color = this.DATA.color;
         if (typeof this.DATA?.iconSize === 'string' && this.DATA.iconSize && out && typeof out === 'object')
             out.iconSize = this.DATA.iconSize;
+        if (typeof this.DATA?.subIcon === 'string' && this.DATA.subIcon && out && typeof out === 'object')
+            out.subIcon = this.DATA.subIcon;
+        if (typeof this.DATA?.subIconColor === 'string' && this.DATA.subIconColor && out && typeof out === 'object')
+            out.subIconColor = this.DATA.subIconColor;
+        if (this.DATA?.marketplace && typeof this.DATA.marketplace === 'object' && out && typeof out === 'object')
+            out.marketplace = this.DATA.marketplace;
+        if (this.DATA?.licenseMissing === true && out && typeof out === 'object')
+            out.licenseMissing = true;
         if (typeof this.DATA?.treeOrder === 'number' && out && typeof out === 'object')
             out.treeOrder = this.DATA.treeOrder;
         if (this.DATA?.isRole === true && out && typeof out === 'object')
@@ -515,12 +534,12 @@ export class $class extends $folder {
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
         const staticFields = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
         let secretsSaved = false;
-        if (incoming && typeof incoming === 'object' && staticFields.some(f => f?.secret)) {
+        if (incoming && typeof incoming === 'object' && staticFields.some(f => f?.secret || f?.isSecret)) {
             const byFile = new Map();
             for (const f of staticFields) {
-                if (!f?.id || !f.secret || !(f.id in incoming))
+                if (!f?.id || !(f.id in incoming))
                     continue;
-                const spec = parseStaticSecretSpec(f.secret, f.id);
+                const spec = resolveStaticSecretSpec(f);
                 if (!spec)
                     continue;
                 let val = incoming[f.id];
@@ -537,10 +556,10 @@ export class $class extends $folder {
                 if (f.required && !String(val).trim())
                     throw new Error(`Заполните обязательное поле «${f.label || f.id}»`);
                 if (!byFile.has(spec.filename))
-                    byFile.set(spec.filename, []);
-                byFile.get(spec.filename).push({ spec, val });
+                    byFile.set(spec.filename, { format: spec.format, entries: [] });
+                byFile.get(spec.filename).entries.push({ spec, val });
             }
-            for (const [filename, entries] of byFile.entries()) {
+            for (const [filename, { format, entries }] of byFile.entries()) {
                 let prev = {};
                 try {
                     prev = await this.read_secret({ ...params, filename }) || {};
@@ -549,7 +568,10 @@ export class $class extends $folder {
                 const next = (prev && typeof prev === 'object' && !Array.isArray(prev)) ? { ...prev } : {};
                 for (const { spec, val } of entries)
                     next[spec.key] = val;
-                await this.save_secret({ ...params, filename, post: JSON.stringify(next, null, 2) });
+                const serialized = format === 'js'
+                    ? `export default ${JSON.stringify(next, null, 2)};\n`
+                    : JSON.stringify(next, null, 2);
+                await this.save_secret({ ...params, filename, post: serialized });
                 secretsSaved = true;
             }
             if (secretsSaved) {
@@ -847,6 +869,14 @@ export class $class extends $folder {
         const nextDisabled = params.disabled !== undefined
             ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
             : (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
+
+        if (!nextDisabled && isModuleType(this.type)) {
+            await this.init;
+            const rootDir = globalThis.WORK?.real_dir || process.cwd();
+            const st = evaluateModuleStatusSync(this, { rootDir, localEnabled: true, systemBlocked: false });
+            if (st.licenseMissing)
+                throw new Error(st.reason || 'Для активации модуля требуется лицензия Маркетплейса WORK');
+        }
 
         const ownFile = path.join(this.real_dir, this.type, 'class.js');
         let ownObj = {};

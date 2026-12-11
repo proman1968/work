@@ -26,7 +26,22 @@ export function parseStaticSecretSpec(secretProp, fieldId) {
     const [filename, key] = raw.split('#');
     if (!filename || !/^[\p{L}\p{N}_.-]+$/u.test(filename) || filename.includes('..'))
         throw new Error('Имя файла секрета: буквы, цифры, точка и дефис, без обхода каталогов');
-    return { filename, key: key || fieldId };
+    return { filename, key: key || fieldId, format: filename.endsWith('.js') ? 'js' : 'json' };
+}
+
+/**
+ * Разобрать спецификацию секретного поля METADATA.STATIC:
+ * - явный `field.secret` (как `'1c.json#url'` | `true`);
+ * - метаданный атрибут `field.isSecret: true` → `#secret/class.js` (`export default { ... }`).
+ */
+export function resolveStaticSecretSpec(field) {
+    if (!field?.id)
+        return null;
+    if (field.secret)
+        return parseStaticSecretSpec(field.secret, field.id);
+    if (field.isSecret === true)
+        return { filename: 'class.js', key: field.id, format: 'js' };
+    return null;
 }
 
 const DEFAULT_LINK_ICONS = {
@@ -1666,7 +1681,14 @@ export const classSecurityMethods = {
             if (!p || !fs.existsSync(p))
                 continue;
             try {
-                return JSON.parse(fs.readFileSync(p, { encoding: 'utf-8' }));
+                const raw = fs.readFileSync(p, { encoding: 'utf-8' });
+                if (filename.endsWith('.js')) {
+                    if (typeof this.constructor?.importScript === 'function')
+                        return await this.constructor.importScript(raw) || {};
+                    const stripped = raw.trim().replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '');
+                    return JSON.parse(stripped);
+                }
+                return JSON.parse(raw);
             }
             catch (e) {
                 console.warn('[WORK] read_secret:', e.message);
@@ -1688,7 +1710,9 @@ export const classSecurityMethods = {
             throw new Error('Нет метапапки класса');
         const secretFolder = await this.meta_folder._get_next_item('#secret', FS.$folder);
         const body = (typeof params.post === 'object' && !Buffer.isBuffer(params.post) && !params.post?.path)
-            ? JSON.stringify(params.post, null, 2)
+            ? (params.filename.endsWith('.js')
+                ? `export default ${JSON.stringify(params.post, null, 2)};\n`
+                : JSON.stringify(params.post, null, 2))
             : params.post;
         return secretFolder.save_file({ ...params, post: body });
     },
@@ -1701,9 +1725,7 @@ export const classSecurityMethods = {
         const values = {};
         const fileCache = new Map();
         for (const f of list) {
-            if (!f?.id || !f.secret)
-                continue;
-            const spec = parseStaticSecretSpec(f.secret, f.id);
+            const spec = resolveStaticSecretSpec(f);
             if (!spec)
                 continue;
             if (!fileCache.has(spec.filename)) {

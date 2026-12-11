@@ -23,6 +23,7 @@
  *    сжимает методом `DEFLATE`.
  */
 import * as fs from 'node:fs';
+import { hasExcludeFromDistroFlagSync } from '../../modules/marketplace/index.js';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
@@ -117,6 +118,11 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     // 6. Python .venv внутри sources/modules/*
     if (rel.includes('/.venv/') || rel.endsWith('/.venv')) {
         return !opts.includeVenv;
+    }
+
+    // 7. Расширения витрины Маркетплейса WORK и серверный модуль хаба (помечены excludeFromDistro: true в дереве)
+    if (!opts.includeMarketplaceModules && hasExcludeFromDistroFlagSync(opts.rootDir || process.cwd(), rel)) {
+        return true;
     }
 
     return false;

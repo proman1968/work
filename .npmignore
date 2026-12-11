@@ -42,6 +42,22 @@
 /MODULES/Модели/Local/*/
 !/MODULES/Модели/Local/$provider/
 !/MODULES/Модели/Local/$provider/**
+
+# 3.1. Расширения Маркетплейса WORK и серверный модуль хаба (ставятся через Маркетплейс WORK)
+/MODULES/Маркетплейс WORK/
+/MODULES/Маркетплейс WORK/**
+/MODULES/Коннекторы/
+/MODULES/Коннекторы/**
+/MODULES/Маркетплейсы/
+/MODULES/Маркетплейсы/**
+/MODULES/Маркетинг/
+/MODULES/Маркетинг/**
+/MODULES/Данные/
+/MODULES/Данные/**
+/MODULES/Поиск/SearXNG/
+/MODULES/Поиск/SearXNG/**
+/MODULES/Поиск/Yandex/
+/MODULES/Поиск/Yandex/**
 **/#weights/
 **/#datasets/
 **/#adapters/

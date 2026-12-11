@@ -391,13 +391,15 @@ export default {
     get nodeTooltip() {
         if (this.isLink)
             return this.$item?.path;
+        const mp = this.$item?.DATA?.marketplace;
+        const saleNote = mp?.forSale === true ? ` · В продаже (${Number(mp.price) || 100} ₽)` : '';
         if (this.hasStatusDot && this.statusDotReason)
-            return `${this.label} — ${this.statusDotReason}`;
+            return `${this.label} — ${this.statusDotReason}${saleNote}`;
         if (this.$item?.type === '$user' && (this.$item?.DATA?.disabled === true || this.$item?.DATA?.enabled === false))
             return `${this.label} — учётная запись отключена`;
         if (this.showSelfBadge)
             return `Моё — ${this.label}`;
-        return this.label;
+        return `${this.label}${saleNote}`;
     },
     get isStructureLike() {
         const it = this.$item;

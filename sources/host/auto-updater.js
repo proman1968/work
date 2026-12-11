@@ -20,6 +20,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { needsTreeMigration, migrateTreeSync, rewriteWorkPaths } from './tree-migration.js';
+import { hasExcludeFromDistroFlagSync } from '../modules/marketplace/index.js';
 
 export const PACKAGE_NAME = 'odant-work';
 export const DEFAULT_NPM_REGISTRY = process.env.WORK_NPM_REGISTRY || 'https://registry.npmjs.org';
@@ -186,7 +187,7 @@ const TRACKED_ROOTS = [
     'PROJECTS/$domain',
 ];
 
-export function isExcludedFromPackageManifest(relPath) {
+export function isExcludedFromPackageManifest(relPath, absRoot = process.cwd()) {
     const segs = normalizeRelPath(relPath).split('/').filter(Boolean);
     if (!segs.length)
         return true;
@@ -196,6 +197,8 @@ export function isExcludedFromPackageManifest(relPath) {
         if (segs[2] === 'Local' && segs[3] && !segs[3].startsWith('$'))
             return true;
     }
+    if (hasExcludeFromDistroFlagSync(absRoot, relPath))
+        return true;
     return false;
 }
 
@@ -218,7 +221,7 @@ export function scanTrackedFiles(rootDir = '.') {
             || rel.startsWith('.git/')
             || rel.startsWith('.svn/')
             || rel.includes('/.venv/')
-            || isExcludedFromPackageManifest(rel)
+            || isExcludedFromPackageManifest(rel, absRoot)
             || isProtectedUserPath(rel)
         ) {
             return;
