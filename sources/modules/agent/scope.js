@@ -25,7 +25,7 @@ const ROOT_ONLY_TOOLS = new Set([
     'run_checks',
 ]);
 
-const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'git_', 'lsp_'];
+const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'git_', 'lsp_', 'dev_'];
 
 /** Инструменты, которые сами отвечают за диалог/эскалацию/перенос — их не перехватываем. */
 export const MOVE_EXEMPT_TOOLS = new Set([

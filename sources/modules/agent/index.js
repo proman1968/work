@@ -27,6 +27,7 @@ import { devPatchTools } from './tools/dev/patch.js';
 import { devGitTools } from './tools/dev/git.js';
 import { devCheckTools } from './tools/dev/checks.js';
 import { devLspTools } from './tools/dev/lsp.js';
+import { devGraphTools } from './tools/dev/graph.js';
 import { branchTools } from './tools/branch.js';
 import { pluginTools } from './tools/plugins.js';
 import { desktopTools, desktopBridgeAvailable } from './tools/desktop.js';
@@ -615,7 +616,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
          * restrict — ограничение call родителя, пережившее перезапуск (body.callRestrict дочерней задачи, R3/8.31).
          */
         async makeTools(def, depth = 0, parent = null, restrict = null) {
-            let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...branchTools, ...pluginTools, ...docTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
+            let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools, ...branchTools, ...pluginTools, ...docTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
             // не-администратор этих инструментов даже не видит
             if (await system())
                 all.push(...SYSTEM_TOOLS);

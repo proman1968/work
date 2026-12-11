@@ -1,0 +1,28 @@
+# Исключения для локального графа знаний кода WORK (graphify)
+# Сторонние и минифицированные библиотеки в oda/ (не код WORK)
+oda/components/editors/code-editor/src/
+oda/components/editors/markdown/markdown-viewer/lib/
+oda/components/editors/markdown/markdown-editor/lib/
+**/*.min.js
+**/*.min.css
+**/*.wasm
+
+# Ноутбуки и бинарные/медиа ресурсы
+**/*.ipynb
+
+# Локальные проекты, пользователи, федеративные узлы, веса и кэши
+PROJECTS/
+USERS/
+NODES/
+**/#*/
+**/.venv/
+**/venv/
+**/node_modules/
+torus/binnet/models/
+MODULES/Модели/odant/
+MODULES/Модели/Halogen/
+MODULES/Модели/Local/*/
+!MODULES/Модели/Local/$provider/
+.index/
+.data/
+graphify-out/

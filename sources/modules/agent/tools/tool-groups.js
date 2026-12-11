@@ -28,7 +28,7 @@ const GROUP_DESCRIPTIONS = {
     accounting: 'бухгалтерия и данные организации (describe_class, find_objects, register_operation, report)',
     classes: 'создание/изменение классов и таблиц (create_class, update_class, inspect_class_tree, move_class, delete_class, write_table)',
     work_extra: 'история/откат/назначения WORK (append, history, restore, send, assign, escalate)',
-    dev: 'разработка кода, поиск grep/glob, git, патчи, тесты и ветки (grep, glob, apply_patch, run_checks, git_*, lsp_*, branch)',
+    dev: 'разработка кода, граф связей, поиск grep/glob, git, патчи, тесты и ветки (dev_graph, grep, glob, apply_patch, run_checks, git_*, lsp_*, branch)',
     docs: 'таблицы/офисные документы/PDF/презентации (read_table, import_objects, render_doc, export_pdf, export_presentation, create_office_file)',
     calendar_mail: 'календарь и почта (calendar_*, mail_*)',
     twin: 'цифровой двойник и правила (twin_*)',
@@ -159,7 +159,7 @@ export function inferInitialGroups({ place, items } = {}) {
         .join('\n')
         .toLowerCase();
     if (userText) {
-        if (/(?<![а-яёa-z0-9_])(?:git|grep|glob|патч|исходник|репозитор|коммит|тест[ыа]?|линтер|sources\/)(?![а-яёa-z0-9_])/i.test(userText))
+        if (/(?<![а-яёa-z0-9_])(?:git|grep|glob|патч|исходник|репозитор|коммит|тест[ыа]?|линтер|sources\/|dev_graph|graphify|граф\s+(?:кода|зависимост|вызовов)|кто\s+вызывает|blast\s+radius)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('dev');
         if (/(?<![а-яёa-z0-9_])(?:почт|письм|писем|email|e-mail|календар|встреч|событи[еяй])(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('calendar_mail');

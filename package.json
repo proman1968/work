@@ -1,6 +1,6 @@
 {
   "name": "odant-work",
-  "version": "1.0.148",
+  "version": "1.0.149",
   "description": "ODANT-WORK — платформа цифровой организации (встроенная система учёта, документооборот, управление процессами и приватный мультимодальный ИИ)",
   "type": "module",
   "main": "sources/work.js",
@@ -19,6 +19,9 @@
     "mirror": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mirror-to-git.ps1",
     "test:ui": "node tests/ui/run.mjs",
     "eval": "node scripts/agent-eval.mjs",
+    "graph:build": "node scripts/graph-update.mjs --rebuild",
+    "graph:update": "node scripts/graph-update.mjs",
+    "graph:bench": "node scripts/graph-benchmark.mjs",
     "check:secrets": "node scripts/check-secrets.mjs && node scripts/check-ignored-code.mjs",
     "lint": "eslint .",
     "typecheck": "tsc -p jsconfig.json --noEmit"

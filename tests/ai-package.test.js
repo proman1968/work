@@ -32,6 +32,7 @@ import { devPatchTools } from '../sources/modules/agent/tools/dev/patch.js';
 import { devGitTools } from '../sources/modules/agent/tools/dev/git.js';
 import { devCheckTools } from '../sources/modules/agent/tools/dev/checks.js';
 import { devLspTools } from '../sources/modules/agent/tools/dev/lsp.js';
+import { devGraphTools } from '../sources/modules/agent/tools/dev/graph.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CLASS_AI = path.join(ROOT, '$server/$folder/$class/ai');
@@ -53,7 +54,7 @@ const REQUIRES = ['system', 'sandbox'];
 
 const TOOLS = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...docTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools,
     ...scheduleTools, ...osFileTools, ...osProcTools, ...netTools, ...sandboxTools, ...computerTools, ...browserTools,
-    ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools];
+    ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools];
 const BY_NAME = new Map(TOOLS.map(t => [t.name, t]));
 const dynamic = name => /^(svc|mcp)_/.test(name);
 const matches = (mask, name) => new RegExp('^' + mask.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$').test(name);
