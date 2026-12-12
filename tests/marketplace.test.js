@@ -170,7 +170,7 @@ test('4. Разработка в проекте-песочнице, публик
         });
         assert.equal(pub1.ok, true);
         assert.equal(pub1.targetPath, '/MODULES/Коннекторы/MyCRM');
-        assert.equal(pub1.version, '1.0.0');
+        assert.equal(pub1.version, 0);
 
         // В опубликованном оригинале нет #secret, #system, logs и локального baseUrl
         assert.equal(fs.existsSync(path.join(pub1.targetDir, '$module', '#secret')), false);
@@ -184,7 +184,7 @@ test('4. Разработка в проекте-песочнице, публик
         assert.ok(srcClassRaw.includes('/MODULES/Коннекторы/MyCRM'));
         assert.equal(fs.existsSync(path.join(projMeta, '#secret', 'class.js')), true);
 
-        // Повторная публикация с bumpVersion поднимает 1.0.0 -> 1.0.1
+        // Повторная публикация с bumpVersion поднимает единую версию класса 0 -> 1
         const pub2 = await publishProjectModuleToRoot({
             projectModuleDir: projModDir,
             modulesRootDir: rootModsDir,
@@ -193,7 +193,7 @@ test('4. Разработка в проекте-песочнице, публик
             targetId: 'MyCRM',
             bumpVersion: true,
         });
-        assert.equal(pub2.version, '1.0.1');
+        assert.equal(pub2.version, 1);
 
         // Сканер секретов блокирует случайно зашитый OpenAI/API-ключ в коде
         fs.writeFileSync(path.join(projMeta, 'leak.js'), 'const k = "sk-proj-1234567890abcdefghijklmnop";\n', 'utf-8');

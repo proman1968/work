@@ -19,6 +19,11 @@ import {
 import { serverKeys, sign as signNodeData, fingerprint as nodeKeyFingerprint } from '../nodes/identity.js';
 import { serverId } from '../../host/server-id.js';
 import { rootSystemDir } from '../../host/system-dir.js';
+import {
+    parseClassVersion,
+    nextClassVersion,
+    patchTopLevelVersion,
+} from '../../server/class/version.js';
 
 export const BUNDLE_FORMAT = 'work-module-bundle-v1';
 export const DEFAULT_MODULE_PRICE = 100;
@@ -123,11 +128,14 @@ export function serializeClassObject(obj) {
     return `export default ${JSON.stringify(obj, null, 2)};\n`;
 }
 
-/** Инкремент семантической версии `X.Y.Z`. */
-export function bumpSemver(version = '1.0.0', part = 'patch') {
+/** Инкремент версии класса/плагина (`0 → 1 → 2…`; для формата `X.Y.Z` поднимает указанную часть). */
+export function bumpSemver(version = 0, part = 'patch') {
+    const intVer = parseClassVersion(version);
+    if (intVer != null)
+        return String(intVer + 1);
     const m = String(version || '').trim().match(/^(\d+)\.(\d+)\.(\d+)/);
     if (!m)
-        return '1.0.1';
+        return '1';
     let major = Number(m[1]);
     let minor = Number(m[2]);
     let patch = Number(m[3]);
@@ -143,11 +151,16 @@ export function bumpSemver(version = '1.0.0', part = 'patch') {
     return `${major}.${minor}.${patch}`;
 }
 
-/** Сравнить две семантические версии: -1 (a < b), 0 (a == b), 1 (a > b). */
-export function compareSemver(a = '0.0.0', b = '0.0.0') {
-    const pa = String(a || '0.0.0').split('.').map(n => Number.parseInt(n, 10) || 0);
-    const pb = String(b || '0.0.0').split('.').map(n => Number.parseInt(n, 10) || 0);
-    for (let i = 0; i < 3; i++) {
+/** Сравнить две версии (поддерживает целые номера `0, 1, 2…` и формат `X.Y.Z`): -1 (a < b), 0 (a == b), 1 (a > b). */
+export function compareSemver(a = '0', b = '0') {
+    const ia = parseClassVersion(a);
+    const ib = parseClassVersion(b);
+    if (ia != null && ib != null)
+        return ia > ib ? 1 : (ia < ib ? -1 : 0);
+    const pa = String(a ?? '0').split('.').map(n => Number.parseInt(n, 10) || 0);
+    const pb = String(b ?? '0').split('.').map(n => Number.parseInt(n, 10) || 0);
+    const len = Math.max(3, pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
         if ((pa[i] || 0) > (pb[i] || 0)) return 1;
         if ((pa[i] || 0) < (pb[i] || 0)) return -1;
     }
@@ -166,10 +179,13 @@ export function normalizeMarketplaceMeta(raw = {}, fallback = {}) {
         price = 0;
 
     const moduleId = String(src.moduleId || fallback.moduleId || slugifyModuleId(fallback.relPath || fallback.id || '')).trim();
+    const rawVer = (src.version !== undefined && src.version !== null && src.version !== '')
+        ? src.version
+        : ((fallback.version !== undefined && fallback.version !== null && fallback.version !== '') ? fallback.version : 0);
     return {
         forSale: src.forSale === true,
         price,
-        version: String(src.version || fallback.version || '1.0.0').trim() || '1.0.0',
+        version: String(rawVer).trim(),
         summary: String(src.summary ?? fallback.summary ?? '').trim(),
         category: String(src.category || fallback.category || '').trim(),
         moduleId,
@@ -486,13 +502,18 @@ export async function publishProjectModuleToRoot({
     const rootPathNorm = '/' + String(modulesRootPath || '').replace(/^\/+|\/+$/g, '');
     const ancestorWorkPath = `${rootPathNorm}/${relTarget}`.replace(/\/+/g, '/');
 
-    // Читаем предыдущий оригинал (если обновляем публикацию)
+    // Читаем предыдущий оригинал (если обновляем публикацию); единая версия класса = целое число 0, 1, 2…
     const prevTargetClassFile = path.join(targetDir, metaDir, 'class.js');
-    const prevTargetObj = fs.existsSync(prevTargetClassFile) ? await readClassObject(prevTargetClassFile) : {};
-    const prevVersion = prevTargetObj?.marketplace?.version || srcObj?.marketplace?.version || '1.0.0';
-    const nextVersion = bumpVersion && fs.existsSync(prevTargetClassFile)
-        ? bumpSemver(prevVersion, versionPart)
-        : (marketplaceOverrides.version || prevVersion || '1.0.0');
+    const prevTargetExists = fs.existsSync(prevTargetClassFile);
+    const prevTargetObj = prevTargetExists ? await readClassObject(prevTargetClassFile) : {};
+    const prevVerNum = parseClassVersion(prevTargetObj?.version ?? prevTargetObj?.marketplace?.version);
+    const srcVerNum = parseClassVersion(srcObj?.version ?? srcObj?.marketplace?.version);
+    const baseVer = prevTargetExists
+        ? Math.max(prevVerNum ?? 0, srcVerNum ?? 0)
+        : (srcVerNum ?? 0);
+    const nextVersion = bumpVersion && prevTargetExists
+        ? nextClassVersion(baseVer)
+        : (parseClassVersion(marketplaceOverrides.version) ?? baseVer);
 
     // Копируем чистые файлы модуля (без #secret, #system, БД, логов)
     const { included, excluded } = collectModuleFiles(projectModuleDir);
@@ -525,7 +546,7 @@ export async function publishProjectModuleToRoot({
         ...(prevTargetObj.marketplace || {}),
         ...(srcObj.marketplace || {}),
         ...marketplaceOverrides,
-        version: nextVersion,
+        version: String(nextVersion),
         category: marketplaceOverrides.category || groupClean || prevTargetObj?.marketplace?.category || '',
         source: 'local',
         publishedAt: prevTargetObj?.marketplace?.publishedAt || Date.now(),
@@ -534,6 +555,7 @@ export async function publishProjectModuleToRoot({
         relPath: relTarget,
         id: folderId,
     });
+    targetObj.version = nextVersion;
     targetObj.marketplace = mergedMp;
 
     const srcRaw = fs.existsSync(srcClassFile) ? fs.readFileSync(srcClassFile, 'utf-8') : '';
@@ -541,11 +563,11 @@ export async function publishProjectModuleToRoot({
     fs.writeFileSync(prevTargetClassFile, srcImports + serializeClassObject(targetObj), 'utf-8');
 
     // Связываем проектный модуль с опубликованным оригиналом через ancestor (не трогая #secret и локальные поля!)
-    const updatedSrcObj = { ...srcObj, ancestor: ancestorWorkPath };
+    const updatedSrcObj = { ...srcObj, version: nextVersion, ancestor: ancestorWorkPath };
     updatedSrcObj.marketplace = {
         ...(srcObj.marketplace || {}),
         moduleId: mergedMp.moduleId,
-        version: mergedMp.version,
+        version: String(nextVersion),
         publishedPath: ancestorWorkPath,
     };
     fs.writeFileSync(srcClassFile, srcImports + serializeClassObject(updatedSrcObj), 'utf-8');
@@ -555,7 +577,7 @@ export async function publishProjectModuleToRoot({
         targetPath: ancestorWorkPath,
         targetDir,
         moduleId: mergedMp.moduleId,
-        version: mergedMp.version,
+        version: nextVersion,
         marketplace: mergedMp,
         copiedFiles: included.length,
         excludedCount: excluded.length,
@@ -654,8 +676,10 @@ export async function pushModuleToMarketplace({
 
     const parts = String(relPath || '').split('/').filter(Boolean);
     const defaultCategory = parts.length > 1 ? parts[0] : '';
+    const clsVersion = clsObj.version ?? clsObj.marketplace?.version ?? 0;
     const mp = normalizeMarketplaceMeta({
         ...(clsObj.marketplace || {}),
+        version: clsVersion,
         ...overrides,
         forSale: true,
     }, {
@@ -663,6 +687,7 @@ export async function pushModuleToMarketplace({
         id: path.basename(moduleDir),
         category: defaultCategory,
         summary: clsObj.description || '',
+        version: clsVersion,
     });
 
     const packed = packModuleBundle(moduleDir, {
@@ -819,8 +844,11 @@ export async function buyAndInstallModule({
                 let raw = fs.readFileSync(clsFile, 'utf-8');
                 if (safeCategory && !/\bcategory\s*:/.test(raw))
                     raw = raw.replace(/export\s+default\s*\{/, `export default {\n    category: ${JSON.stringify(safeCategory)},`);
-                if (!/\bversion\s*:/.test(raw))
-                    raw = raw.replace(/export\s+default\s*\{/, `export default {\n    version: ${JSON.stringify(meta.version || '1.0.0')},`);
+                const parsedV = parseClassVersion(meta.version);
+                if (parsedV != null)
+                    raw = patchTopLevelVersion(raw, parsedV);
+                else if (!/\bversion\s*:/.test(raw))
+                    raw = raw.replace(/export\s+default\s*\{/, `export default {\n    version: ${JSON.stringify(meta.version ?? 0)},`);
                 fs.writeFileSync(clsFile, raw, 'utf-8');
             }
         }
@@ -920,7 +948,7 @@ export async function listInstalledModules(modulesRootDir, { rootDir = process.c
                         marketplace: mpRaw,
                         forSale: mpRaw?.forSale === true,
                         price: mpRaw?.price ?? DEFAULT_MODULE_PRICE,
-                        version: clsObj?.version || mpRaw?.version || '1.0.0',
+                        version: clsObj?.version ?? mpRaw?.version ?? 0,
                         source: mpRaw?.source || 'local',
                         hasLicense,
                     });
@@ -1016,7 +1044,7 @@ export async function checkPluginsUpdates({
     const updates = [];
     for (const m of targets) {
         const remote = byId.get(m.moduleId);
-        const currentVersion = String(m.version || '1.0.0');
+        const currentVersion = String(m.version ?? 0);
         const latestVersion = remote?.version ? String(remote.version) : currentVersion;
         const hasUpdate = Boolean(remote && compareSemver(latestVersion, currentVersion) > 0);
         const entry = {

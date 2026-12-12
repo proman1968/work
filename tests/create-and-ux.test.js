@@ -286,15 +286,20 @@ describe('UX и универсальное создание «Создать <Т
         const kidsBefore = (await prov.items) || [];
         assert.equal(kidsBefore.length, 0, 'без явного пресета модели не скаффолдятся');
 
-        // METADATA.STATIC у $provider: apiKey и token имеют isSecret: true
+        // METADATA.STATIC у универсального $provider: только общие поля без GigaChat/Yandex OAuth, apiKey — isSecret: true
         await prov.init;
         const md = prov.METADATA;
+        const provFieldIds = new Set((md?.STATIC || []).map(f => f.id));
         const apiKeyField = (md?.STATIC || []).find(f => f.id === 'apiKey');
-        const tokenField = (md?.STATIC || []).find(f => f.id === 'token');
+        const versionField = (md?.STATIC || []).find(f => f.id === 'version');
         assert.equal(apiKeyField?.isSecret, true, '$provider.apiKey помечен isSecret: true');
-        assert.equal(tokenField?.isSecret, true, '$provider.token помечен isSecret: true');
+        assert.equal(versionField?.readonly, true, 'поле version только для чтения');
+        assert.equal(versionField?.type, 'Number', 'поле version числовое');
+        for (const foreignId of ['token', 'authUrl', 'scope', 'folderId'])
+            assert.ok(!provFieldIds.has(foreignId), `в универсальном $provider не должно быть специфичного поля ${foreignId}`);
+        assert.equal(prov.DATA?.version, 0, 'новый класс создаётся с version: 0');
 
-        // Сохранение через save() кладёт секрет в #system/class.js, а не в открытый class.js
+        // Сохранение через save() кладёт секрет в #system/class.js, а не в открытый class.js, и инкрементирует version
         const dummySecret = ['dummy', 'key', '1234'].join('-');
         await prov.save({
             post: JSON.stringify({
@@ -305,6 +310,13 @@ describe('UX и универсальное создание «Создать <Т
             }),
             ...as(BOSS),
         });
+        assert.equal(prov.DATA?.version, 1, 'после сохранения class.js версия инкрементировалась 0 → 1');
+        // Повторное сохранение ТОЛЬКО секрета в #system не инкрементирует версию класса
+        await prov.save({
+            post: JSON.stringify({ apiKey: dummySecret }),
+            ...as(BOSS),
+        });
+        assert.equal(prov.DATA?.version, 1, 'сохранение только секрета в #system не инкрементирует version');
         const openClass = fs.readFileSync(path.join(tmpDir, 'MODELS', 'DeepSeek', '$provider', 'class.js'), 'utf-8');
         assert.ok(!openClass.includes(dummySecret), 'секретный ключ не попал в открытый class.js');
         const sysClass = fs.readFileSync(path.join(tmpDir, 'MODELS', 'DeepSeek', '$provider', '#system', 'class.js'), 'utf-8');
@@ -320,16 +332,17 @@ describe('UX и универсальное создание «Создать <Т
         assert.ok(model && model.type === '$ai');
         await model.init;
         assert.equal(model.DATA?.model, 'deepseek-chat');
+        assert.equal(model.DATA?.version, 0, 'новая модель создаётся с version: 0');
 
-        // METADATA.STATIC у $ai: protocol, baseUrl, token опциональны, model обязателен
+        // METADATA.STATIC у универсального $ai: protocol, baseUrl опциональны, model обязателен, без GigaChat OAuth полей
         const aiMd = model.METADATA;
         const byId = Object.fromEntries((aiMd?.STATIC || []).map(f => [f.id, f]));
         assert.equal(byId.model?.required, true);
         assert.ok(!byId.protocol?.required, 'protocol на $ai опционален');
         assert.ok(!byId.baseUrl?.required, 'baseUrl на $ai опционален');
-        assert.ok(!byId.token?.required, 'token на $ai опционален');
         assert.equal(byId.apiKey?.isSecret, true);
-        assert.equal(byId.token?.isSecret, true);
+        for (const foreignId of ['token', 'authUrl', 'scope'])
+            assert.ok(!byId[foreignId], `в универсальном $ai не должно быть специфичного поля ${foreignId}`);
 
         // Активность провайдера и модели + чтение ключа моделью из #system/class.js провайдера
         const { evaluateAiNodeActivitySync, getProviderStatusSync } = await import('../sources/modules/trainer/providers.js');
@@ -421,6 +434,121 @@ describe('UX и универсальное создание «Создать <Т
         }
         finally {
             globalThis.ODA = prevOda;
+        }
+    });
+
+    it('10. Автоматический инкремент version класса (0 → 1 → 2) при правке определения, без инкремента на #system и .task', async () => {
+        const projA = await srv.get_item('/PROJECTS/ProjA');
+        await projA.create({ type: '$catalog', id: 'VersionedCat', label: 'Версионируемый', ...as(EMP) });
+        const cat = await srv.get_item('/PROJECTS/ProjA/VersionedCat');
+        await cat.init;
+        assert.equal(cat.DATA?.version, 0, 'созданный класс имеет version: 0');
+
+        // Сохранение мета-файла readme.md инкрементирует version
+        await cat.meta_folder.save_file({ filename: 'readme.md', post: '# Версия 1', ...as(BOSS) });
+        cat.reset();
+        await cat.init;
+        assert.equal(cat.DATA?.version, 1, 'правка readme.md в метапапке инкрементирует version → 1');
+
+        // Удаление мета-файла также инкрементирует version
+        const readmeItem = await cat.meta_folder.get_item('readme.md');
+        await readmeItem.delete(as(BOSS));
+        cat.reset();
+        await cat.init;
+        assert.equal(cat.DATA?.version, 2, 'удаление файла из метапапки инкрементирует version → 2');
+
+        // Запись в #system и ai/memory.md не инкрементирует version
+        await cat.save_secret({ filename: 'local.json', post: '{"k":"v"}', ...as(BOSS) });
+        cat.reset();
+        await cat.init;
+        assert.equal(cat.DATA?.version, 2, 'запись в #system не инкрементирует version');
+
+        // Проверка специфичных полей GigaChat и Yandex (вынесены из универсального $provider)
+        const gigaCls = (await import(`file:///${path.join(ROOT, 'MODELS/GigaChat/$provider/class.js').replace(/\\/g, '/')}`)).default;
+        const gigaIds = new Set((gigaCls?.METADATA?.STATIC || []).map(f => f.id));
+        assert.ok(gigaIds.has('token') && gigaIds.has('authUrl') && gigaIds.has('scope'), 'GigaChat хранит свои OAuth-поля в собственном METADATA.STATIC');
+        const yandexCls = (await import(`file:///${path.join(ROOT, 'MODELS/Yandex/$provider/class.js').replace(/\\/g, '/')}`)).default;
+        const yandexIds = new Set((yandexCls?.METADATA?.STATIC || []).map(f => f.id));
+        assert.ok(yandexIds.has('folderId'), 'Yandex хранит folderId в собственном METADATA.STATIC');
+    });
+
+    it('11. Наследование моделей провайдера (create_inherit_candidates для $ai) и мультивыбор без переименования', async () => {
+        const http = await import('node:http');
+        const mockApi = http.createServer((req, res) => {
+            if (req.url === '/v1/models') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    data: [
+                        { id: 'Qwen/Qwen3-32B', max_model_len: 131072 },
+                        { id: 'Qwen/Qwen3-TTS', capabilities: ['tts'] },
+                        { id: 'already-added-model' },
+                    ],
+                }));
+                return;
+            }
+            res.writeHead(404);
+            res.end();
+        });
+        await new Promise(resolve => mockApi.listen(0, '127.0.0.1', resolve));
+        const port = mockApi.address().port;
+        try {
+            const modelsRoot = await srv.get_item('/MODELS');
+            await modelsRoot.create({ type: '$provider', id: 'MockAPI', label: 'Mock API', ...as(BOSS) });
+            const prov = await srv.get_item('/MODELS/MockAPI');
+            await prov.save({
+                post: JSON.stringify({
+                    label: 'Mock API',
+                    protocol: 'openai',
+                    baseUrl: `http://127.0.0.1:${port}/v1/chat/completions`,
+                }),
+                ...as(BOSS),
+            });
+            // Добавляем одну из 3 моделей заранее
+            await prov.create({ type: '$ai', id: 'already-added-model', label: 'already-added-model', model: 'already-added-model', ...as(BOSS) });
+
+            // Запрашиваем кандидатов наследования для $ai: должны вернуться только 2 ещё не добавленные модели
+            const candsRes = await prov.create_inherit_candidates({ type: '$ai', ...as(BOSS) });
+            assert.equal(candsRes.registry, '');
+            assert.equal(candsRes.candidates.length, 2, 'вернулись только 2 не добавленные модели из 3');
+            const qwen32 = candsRes.candidates.find(c => c.model === 'Qwen/Qwen3-32B');
+            const qwenTts = candsRes.candidates.find(c => c.model === 'Qwen/Qwen3-TTS');
+            assert.ok(qwen32, 'кандидат Qwen/Qwen3-32B найден');
+            assert.equal(qwen32.id, 'Qwen3-32B', 'короткое санированное имя папки');
+            assert.equal(qwen32.maxTokens, 131072, 'подхвачен maxTokens из ответа API');
+            assert.equal(qwen32.providerModel, true);
+            assert.ok(qwenTts, 'кандидат Qwen/Qwen3-TTS найден');
+            assert.deepEqual(qwenTts.capabilities, ['tts'], 'подхвачены capabilities из ответа API');
+
+            // Создаём обе модели (как мультивыбор в диалоге создания)
+            for (const c of [qwen32, qwenTts]) {
+                await prov.create({
+                    type: '$ai',
+                    id: c.id,
+                    label: c.label,
+                    model: c.model,
+                    maxTokens: c.maxTokens,
+                    capabilities: c.capabilities,
+                    ...as(BOSS),
+                });
+            }
+            const created32 = await srv.get_item('/MODELS/MockAPI/Qwen3-32B');
+            await created32.init;
+            assert.equal(created32.DATA?.model, 'Qwen/Qwen3-32B');
+            assert.equal(created32.DATA?.maxTokens, 131072);
+            assert.ok(!created32.DATA?.ancestor, 'у модели из списка провайдера ancestor не ставится');
+
+            // После добавления всех 3 моделей список кандидатов пуст и allInstalled === true
+            const afterRes = await prov.create_inherit_candidates({ type: '$ai', ...as(BOSS) });
+            assert.equal(afterRes.candidates.length, 0);
+            assert.equal(afterRes.allInstalled, true);
+
+            // Диалог создания поддерживает мультивыбор без поля переименования в режиме наследования
+            const createSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/methods/create/$handler/class.js'), 'utf-8');
+            assert.ok(createSrc.includes('selectedCandidates'), 'мультивыбор кандидатов реализован');
+            assert.ok(!createSrc.includes('Имя создаваемого наследника'), 'поле переименования при наследовании удалено');
+        }
+        finally {
+            mockApi.close();
         }
     });
 });

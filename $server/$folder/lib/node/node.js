@@ -321,11 +321,17 @@ export default {
         const d = this.$item?.DATA;
         if (d?.ownData?.ancestor)
             return false;
-        return Boolean(d?.version || d?.marketplace?.version || d?.marketplace?.moduleId);
+        const hasVer = d?.version !== undefined && d?.version !== null && d?.version !== '';
+        const hasMpVer = d?.marketplace?.version !== undefined && d?.marketplace?.version !== null && d?.marketplace?.version !== '';
+        return Boolean(hasVer || hasMpVer || d?.marketplace?.moduleId);
     },
     get pluginCurrentVersion() {
         this.$item?.__version;
-        return String(this.$item?.DATA?.version || this.$item?.DATA?.marketplace?.version || '1.0.0');
+        const d = this.$item?.DATA;
+        const v = (d?.version !== undefined && d?.version !== null && d?.version !== '')
+            ? d.version
+            : (d?.marketplace?.version ?? 0);
+        return String(v);
     },
     get pluginUpdateInfo() {
         this.$item?.__version;

@@ -12,6 +12,7 @@ import * as LOGS from './logs.js';
 import * as REFS from './access/refs.js';
 import { markUpload } from './upload-mark.js';
 import { assertNotMemory } from './memory-mark.js';
+import { findOwningClassForMetaChange } from './class/version.js';
 
 const SHEET_EXTS = new Set(['xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'csv', 'tsv']);
 const NO_RAW_UTF8_EXTS = new Set(['pdf', 'doc', 'docx', 'xls', 'xlsx', 'xlsm', 'xlsb', 'ods', 'ppt', 'pptx', 'zip', '7z', 'rar', 'png', 'jpg', 'jpeg', 'gif', 'webp']);
@@ -342,11 +343,15 @@ export class $file extends $folder{
         // R2 (final 8.30): файл памяти не удаляется руками (даже админом) — только инструмент memory
         assertNotMemory(this.dir, params);
         await this.assertAccess(params, FS.$class.ACCESS_LEVEL.BOSS);
+        const ownerForBump = this.parent ? findOwningClassForMetaChange(this.parent, this.dir) : null;
+        const isOwnClassJs = Boolean(ownerForBump?.meta_folder?.real_dir && this.id === 'class.js' && this.parent === ownerForBump.meta_folder);
         await fsp.unlink(this.dir);
         await REFS.removeTarget(this.path).catch(() => {});
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent.reset();
         this.reset();
+        if (ownerForBump && !isOwnClassJs)
+            await ownerForBump.bumpClassVersion?.().catch(() => {});
         return 'removed: '+ this.path;
     }
     get size(){

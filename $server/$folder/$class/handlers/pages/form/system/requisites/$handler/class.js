@@ -202,6 +202,13 @@ export default {
         if (list.some(f => f?.id === 'label') && !String(ed.label || '').trim()) {
           ed.label = item.DATA?.label || item.label || item.id || '';
         }
+        if (list.some(f => f?.id === 'version')) {
+          const rawV = rawBody.version ?? item.DATA?.ownData?.version ?? item.DATA?.version;
+          const numV = typeof rawV === 'number' && Number.isFinite(rawV) && rawV >= 0
+            ? Math.trunc(rawV)
+            : (/^\d+$/.test(String(rawV ?? '').trim()) ? Number(rawV) : 0);
+          ed.version = numV;
+        }
         if (list.some(f => this._isSecretField(f)) && typeof item.fetch === 'function') {
           const secRes = await item.fetch('static_secrets_get').catch(() => null);
           if (seq !== this._syncSeq) return;
@@ -306,7 +313,7 @@ export default {
           const rawBody = rawBodies.get(this) || {};
           payload = Object.defineProperties({}, Object.getOwnPropertyDescriptors(rawBody));
           for (const f of fields) {
-            if (!f?.id) continue;
+            if (!f?.id || f.readonly === true) continue;
             const val = clonePlainValue(this.editing[f.id]);
             const existed = f.id in rawBody;
             const isEmpty = val === undefined || val === '' || (Array.isArray(val) && val.length === 0);
@@ -321,8 +328,11 @@ export default {
           this.$item.DATA.color = typeof this.editing.color === 'string' ? this.editing.color.trim() : '';
         this.$item.increaseVersion?.();
         const freshBody = await Promise.resolve(this.$item.body).catch(() => null);
-        if (freshBody && typeof freshBody === 'object')
+        if (freshBody && typeof freshBody === 'object') {
           rawBodies.set(this, freshBody);
+          if ('version' in freshBody)
+            this.editing = { ...this.editing, version: freshBody.version };
+        }
         this.$item.fire?.('changed');
         if (hasSecrets && typeof this.$item.fetch === 'function') {
           const secRes = await this.$item.fetch('static_secrets_get').catch(() => null);

@@ -104,12 +104,15 @@ export default {
             ? relFromRoot.split('/')[0]
             : (this.parent?.DATA?.label || this.parent?.id || '');
 
+        const classVersion = ownObj?.version ?? this.DATA?.version ?? ownObj?.marketplace?.version ?? 0;
         const meta = mpMod.normalizeMarketplaceMeta(ownObj?.marketplace || this.DATA?.marketplace || {}, {
             relPath: relFromRoot || this.id,
             id: this.id,
             category: defaultCategory,
             summary: ownObj?.description || this.DATA?.description || '',
+            version: classVersion,
         });
+        meta.version = String(classVersion);
 
         const groups = [];
         if (rootMods) {
@@ -137,6 +140,7 @@ export default {
             path: myPath,
             id: this.id,
             label: this.DATA?.label || this.id,
+            version: classVersion,
             isRootModule,
             isProjectModule,
             ancestor: ownObj?.ancestor || this.DATA?.ancestor || '',
@@ -201,11 +205,15 @@ export default {
             throw new Error('Купленный чужой модуль нельзя выставлять на продажу');
 
         const relFromRoot = isRootModule ? myPath.slice(rootPath.length + 1) : this.id;
+        const curNumVer = typeof ownObj?.version === 'number' && Number.isFinite(ownObj.version) && ownObj.version >= 0
+            ? Math.trunc(ownObj.version)
+            : (/^\d+$/.test(String(ownObj?.version ?? '').trim()) ? Number(ownObj.version) : null);
+        const nextVer = curNumVer != null ? curNumVer + 1 : 1;
         const nextMp = mpMod.normalizeMarketplaceMeta({
             ...(ownObj?.marketplace || {}),
             forSale: Boolean(payload.forSale),
             price: payload.price !== undefined ? Number(payload.price) : ownObj?.marketplace?.price,
-            version: payload.version || ownObj?.marketplace?.version || '1.0.0',
+            version: String(nextVer),
             summary: payload.summary !== undefined ? String(payload.summary) : (ownObj?.marketplace?.summary || ownObj?.description || ''),
             category: payload.category || ownObj?.marketplace?.category || (relFromRoot.includes('/') ? relFromRoot.split('/')[0] : ''),
             tags: Array.isArray(payload.tags) ? payload.tags : (ownObj?.marketplace?.tags || []),
@@ -214,9 +222,10 @@ export default {
             relPath: relFromRoot,
             id: this.id,
             allowFree: Boolean(ownObj?.marketplace?.official),
+            version: nextVer,
         });
 
-        const nextObj = { ...ownObj, marketplace: nextMp };
+        const nextObj = { ...ownObj, version: nextVer, marketplace: nextMp };
         if (nextMp.forSale === true) {
             nextObj.subIcon = 'carbon:currency';
             nextObj.subIconColor = '#d97706';
@@ -233,6 +242,7 @@ export default {
             filename: 'class.js',
             post,
             ignore_save_logs: true,
+            _skipVersionBump: true,
         });
         this.reset?.();
         this.DATA = await this.import();
@@ -282,8 +292,9 @@ export default {
         const rootMods = await findModulesRoot();
         const modulesRootDir = rootMods?.real_dir || `${rootDir}/PLUGINS`;
         const mp = this.DATA?.marketplace;
+        const curVer = this.DATA?.version ?? mp?.version ?? 0;
         if (!mp || !mp.moduleId || mp.source === 'authored')
-            return { ok: true, hasUpdate: false, version: this.DATA?.version || mp?.version || '', localOnly: true };
+            return { ok: true, hasUpdate: false, version: String(curVer), localOnly: true };
         const res = await mpMod.checkPluginsUpdates({
             modulesRootDir,
             rootDir,
@@ -294,8 +305,8 @@ export default {
         return {
             ok: true,
             moduleId: mp.moduleId,
-            currentVersion: entry?.currentVersion || this.DATA?.version || mp.version || '1.0.0',
-            latestVersion: entry?.latestVersion || this.DATA?.version || mp.version || '1.0.0',
+            currentVersion: String(entry?.currentVersion ?? curVer),
+            latestVersion: String(entry?.latestVersion ?? curVer),
             hasUpdate: Boolean(entry?.hasUpdate),
             hasLicense: entry?.hasLicense !== false,
         };

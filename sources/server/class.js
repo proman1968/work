@@ -12,7 +12,14 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import { FS } from './index.js';
-import { $folder } from './folder.js';
+import {
+    nextClassVersion,
+    inspectTopLevelVersion,
+    patchTopLevelVersion,
+    readClassVersionFromDiskSync,
+    bumpClassVersionFile,
+} from './class/version.js';
+import { $folder, resetMergeCaches } from './folder.js';
 import { assertClassId } from './assert-class-id.js';
 import { safeNodeName } from './safe-node-name.js';
 import * as POLICY from './access/policy.js';
@@ -413,10 +420,14 @@ export class $class extends $folder {
             if (upd && upd.hasUpdate)
                 out.pluginUpdate = upd;
         }
-        if (typeof this.DATA?.version === 'string' && this.DATA.version && out && typeof out === 'object')
-            out.version = this.DATA.version;
-        else if (typeof this.DATA?.marketplace?.version === 'string' && this.DATA.marketplace.version && out && typeof out === 'object')
-            out.version = this.DATA.marketplace.version;
+        const ownVer = this.DATA?.ownData?.version;
+        const effVer = (ownVer !== undefined && ownVer !== null && ownVer !== '')
+            ? ownVer
+            : ((this.DATA?.version !== undefined && this.DATA?.version !== null && this.DATA?.version !== '')
+                ? this.DATA.version
+                : this.DATA?.marketplace?.version);
+        if (effVer !== undefined && effVer !== null && effVer !== '' && out && typeof out === 'object')
+            out.version = effVer;
         if (typeof this.DATA?.category === 'string' && this.DATA.category && out && typeof out === 'object')
             out.category = this.DATA.category;
         if (this.DATA?.groupByCategory === true && out && typeof out === 'object')
@@ -644,7 +655,17 @@ export class $class extends $folder {
         if (inherit_data && typeof inherit_data === 'object' && '#security' in inherit_data)
             delete inherit_data['#security'];
 
-        const fileParams = Object.assign({ ignore_save_logs: true }, params, { filename: 'class.js' });
+        // Автоматическая версия класса: инкремент собственной версии при каждом сохранении определения
+        const ownClassJsPath = self_folder?.real_dir ? path.join(self_folder.real_dir, 'class.js') : '';
+        const prevOwnVersion = readClassVersionFromDiskSync(ownClassJsPath);
+        const nextVersion = nextClassVersion(prevOwnVersion);
+        if (self_to_save && typeof self_to_save === 'object') {
+            self_to_save.version = nextVersion;
+            if (self_to_save.marketplace && typeof self_to_save.marketplace === 'object')
+                self_to_save.marketplace = { ...self_to_save.marketplace, version: String(nextVersion) };
+        }
+
+        const fileParams = Object.assign({ ignore_save_logs: true, _skipVersionBump: true }, params, { filename: 'class.js' });
         const toDataScript = data => 'export default ' + this.constructor.toScript(data);
 
         const writes = [
@@ -674,6 +695,20 @@ export class $class extends $folder {
             LINKS.reset();
 
         return true;
+    }
+
+    /** Автоматически увеличить собственную версию класса в его `class.js` на +1. */
+    async bumpClassVersion() {
+        const metaDir = this.meta_folder?.real_dir;
+        if (!metaDir)
+            return null;
+        const nextVer = await bumpClassVersionFile(path.join(metaDir, 'class.js'));
+        if (nextVer != null) {
+            resetMergeCaches();
+            this.reset();
+            this.DATA = await this.import().catch(() => this.DATA);
+        }
+        return nextVer;
     }
 
     async save_file(params = {}) {
@@ -1238,6 +1273,18 @@ export class $class extends $folder {
                     lines.push(`    category: '${escJs(explicitCategory)}',`);
                 if (explicitModel)
                     lines.push(`    model: '${escJs(explicitModel)}',`);
+                if (Number.isFinite(Number(p.maxTokens)) && Number(p.maxTokens) > 0)
+                    lines.push(`    maxTokens: ${Math.trunc(Number(p.maxTokens))},`);
+                if (Number.isFinite(Number(p.maxOutput)) && Number(p.maxOutput) > 0)
+                    lines.push(`    maxOutput: ${Math.trunc(Number(p.maxOutput))},`);
+                if (Array.isArray(p.capabilities) && p.capabilities.length)
+                    lines.push(`    capabilities: ${JSON.stringify(p.capabilities.map(String))},`);
+                if (typeof p.functionCalling === 'boolean')
+                    lines.push(`    functionCalling: ${p.functionCalling},`);
+                if (Array.isArray(p.efforts) && p.efforts.length)
+                    lines.push(`    efforts: ${JSON.stringify(p.efforts.map(String))},`);
+                if (typeof p.modality === 'string' && p.modality.trim())
+                    lines.push(`    modality: '${escJs(p.modality.trim())}',`);
                 post = `export default {\n${lines.join('\n')}\n}`;
             }
         }
@@ -1405,11 +1452,17 @@ export class $class extends $folder {
             const nextSys = { ...prevSys, '#security': sysSecurity };
             fs.writeFileSync(sysFile, `export default ${JSON.stringify(nextSys, null, 2)};\n`, 'utf-8');
         }
+        if (typeof openPost === 'string') {
+            const verInfo = inspectTopLevelVersion(openPost);
+            if (verInfo && verInfo.version?.parsed == null)
+                openPost = patchTopLevelVersion(openPost, 0);
+        }
         const log = await meta.save_file({
             ...saveParams,
             filename: 'class.js',
             post: openPost,
             ignore_save_logs: true,
+            _skipVersionBump: true,
         });
         item.reset();
         this.reset();

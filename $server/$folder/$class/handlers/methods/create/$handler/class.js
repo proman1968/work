@@ -186,6 +186,24 @@ const dialogDefPromise = ODA({
                 border-color: var(--accent-color, #2563eb);
                 background: var(--accent-soft, rgba(37, 99, 235, 0.12));
             }
+            .cand-row[disabled] {
+                opacity: 0.6;
+                cursor: default;
+            }
+            .cand-row input[type="checkbox"] {
+                flex: none;
+                width: auto;
+                margin: 0;
+                cursor: pointer;
+            }
+            .select-bar {
+                @apply --horizontal;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                font-size: 12px;
+                color: var(--muted-color);
+            }
             .cand-body {
                 @apply --vertical;
                 @apply --flex;
@@ -437,30 +455,34 @@ const dialogDefPromise = ODA({
                 </div>
             </div>
 
-            <!-- Подрежим 2В: Наследование (ancestor) с вышестоящего уровня -->
+            <!-- Подрежим 2В: Наследование (ancestor) с вышестоящего уровня или модели провайдера -->
             <div class="section" ~if="!activeRegistry">
                 <fieldset>
-                    <legend>Поиск образца для наследования</legend>
-                    <input placeholder="Фильтр по названию или пути…" :value="searchQuery" @input="searchQuery = $event.target.value">
+                    <legend>{{createKind === 'ai' ? 'Поиск доступных моделей провайдера' : 'Поиск образца для наследования'}}</legend>
+                    <input placeholder="Фильтр по названию или ID…" :value="searchQuery" @input="searchQuery = $event.target.value">
                 </fieldset>
-                <div class="hint" ~if="candidatesLoading">Поиск доступных образцов на вышестоящих уровнях…</div>
+                <div class="hint" ~if="candidatesLoading">{{createKind === 'ai' ? 'Запрос списка моделей провайдера…' : 'Поиск доступных образцов на вышестоящих уровнях…'}}</div>
+                <div class="select-bar" ~if="!candidatesLoading && selectableCandidates.length">
+                    <label class="check-row" ~if="selectableCandidates.length > 1">
+                        <input type="checkbox" :checked="allSelectableChecked" @change="toggleAllCandidates()">
+                        <span>Выбрать все ({{selectableCandidates.length}})</span>
+                    </label>
+                    <span ~if="selectedCandidates.length">Выбрано: <b>{{selectedCandidates.length}}</b></span>
+                </div>
                 <div class="list-scroll" ~if="!candidatesLoading && filteredCandidates.length">
-                    <div ~for="filteredCandidates" class="cand-row" :active="selectedCandidate?.path === $for.item.path" @tap="_pickCandidate($for.item)">
+                    <div ~for="filteredCandidates" class="cand-row" :active="isCandidateSelected($for.item)" :disabled="$for.item.installed" @tap="toggleCandidate($for.item)">
+                        <input type="checkbox" :checked="isCandidateSelected($for.item)" :disabled="$for.item.installed" @tap.stop="toggleCandidate($for.item)">
                         <oda-icon :icon="$for.item.icon || typeIcon || 'icons:add'" icon-size="18"></oda-icon>
                         <div class="cand-body">
                             <div class="cand-title">{{$for.item.label || $for.item.id}}</div>
-                            <div class="cand-sub">{{$for.item.category ? ($for.item.category + ' · ') : ''}}{{$for.item.path}}</div>
+                            <div class="cand-sub">{{[$for.item.category, $for.item.providerModel ? $for.item.model : $for.item.path].filter(Boolean).join(' · ')}}</div>
                         </div>
                         <span class="badge ok" ~if="$for.item.installed">установлен</span>
                     </div>
                 </div>
                 <div class="hint" ~if="!candidatesLoading && !filteredCandidates.length">
-                    Нет совместимых образцов для наследования на вышестоящих уровнях.
+                    {{candidatesEmptyHint}}
                 </div>
-                <fieldset ~if="selectedCandidate" :invalid="_dirty && !cleanName">
-                    <legend>Имя создаваемого наследника</legend>
-                    <input :value="name" @input="_onNameInput($event)">
-                </fieldset>
             </div>
         </div>
 
@@ -529,7 +551,9 @@ const dialogDefPromise = ODA({
     // Наследование (режим 2)
     candidatesLoading: false,
     inheritCandidates: [],
-    selectedCandidate: null,
+    selectedCandidates: [],
+    candidatesRemoteError: '',
+    candidatesAllInstalled: false,
     activeRegistry: '',
 
     // Реестр поддержки (Маркетплейс / Сеть)
@@ -552,7 +576,24 @@ const dialogDefPromise = ODA({
         return sanitizeName(this.name);
     },
     get showSecondTab() {
-        return Boolean(this.activeRegistry || this.inheritCandidates.length > 0);
+        return Boolean(this.activeRegistry || this.inheritCandidates.length > 0 || (this.createKind === 'ai' && (this.candidatesLoading || this.candidatesAllInstalled || this.candidatesRemoteError)));
+    },
+    get selectableCandidates() {
+        return (this.filteredCandidates || []).filter(c => !c.installed);
+    },
+    get allSelectableChecked() {
+        const list = this.selectableCandidates;
+        return list.length > 0 && list.every(c => this.isCandidateSelected(c));
+    },
+    get candidatesEmptyHint() {
+        if (this.createKind === 'ai') {
+            if (this.candidatesAllInstalled)
+                return 'Все доступные модели этого провайдера уже добавлены.';
+            if (this.candidatesRemoteError)
+                return `Не удалось получить список моделей провайдера (${this.candidatesRemoteError}). Добавьте модель вручную во вкладке «С нуля».`;
+            return 'Нет не добавленных моделей в списке провайдера.';
+        }
+        return 'Нет совместимых образцов для наследования на вышестоящих уровнях.';
     },
     get showModeTabs() {
         return true;
@@ -585,6 +626,7 @@ const dialogDefPromise = ODA({
         return (this.inheritCandidates || []).filter(c =>
             String(c.label || '').toLowerCase().includes(q)
             || String(c.id || '').toLowerCase().includes(q)
+            || String(c.model || '').toLowerCase().includes(q)
             || String(c.category || '').toLowerCase().includes(q)
             || String(c.path || '').toLowerCase().includes(q)
         );
@@ -669,12 +711,41 @@ const dialogDefPromise = ODA({
         }
     },
 
-    _pickCandidate(cand) {
-        this.selectedCandidate = cand;
-        if (cand) {
-            this._dirty = true;
-            this.name = cand.id || '';
-            this.customLabel = cand.label || cand.id || '';
+    isCandidateSelected(cand) {
+        if (!cand?.path)
+            return false;
+        return (this.selectedCandidates || []).some(c => c.path === cand.path);
+    },
+
+    toggleCandidate(cand) {
+        if (!cand?.path || cand.installed)
+            return;
+        const cur = Array.isArray(this.selectedCandidates) ? this.selectedCandidates : [];
+        if (cur.some(c => c.path === cand.path))
+            this.selectedCandidates = cur.filter(c => c.path !== cand.path);
+        else
+            this.selectedCandidates = [...cur, cand];
+    },
+
+    toggleAllCandidates() {
+        const selectable = this.selectableCandidates;
+        if (!selectable.length)
+            return;
+        const cur = Array.isArray(this.selectedCandidates) ? this.selectedCandidates : [];
+        if (this.allSelectableChecked) {
+            const drop = new Set(selectable.map(c => c.path));
+            this.selectedCandidates = cur.filter(c => !drop.has(c.path));
+        }
+        else {
+            const seen = new Set(cur.map(c => c.path));
+            const next = [...cur];
+            for (const c of selectable) {
+                if (!seen.has(c.path)) {
+                    seen.add(c.path);
+                    next.push(c);
+                }
+            }
+            this.selectedCandidates = next;
         }
     },
 
@@ -806,11 +877,16 @@ const dialogDefPromise = ODA({
             try {
                 const res = await this.$item.fetch('create_inherit_candidates', { type: this.createType });
                 this.inheritCandidates = Array.isArray(res?.candidates) ? res.candidates : [];
+                this.candidatesRemoteError = String(res?.remoteError || '').trim();
+                this.candidatesAllInstalled = Boolean(res?.allInstalled);
                 this.activeRegistry = String(res?.registry || '').trim();
-                if (this.createKind === 'plugin' && !this.activeRegistry && this.inheritCandidates.length) {
-                    const firstFree = this.inheritCandidates.find(c => !c.installed) || this.inheritCandidates[0];
+                if (this.createKind === 'ai' && !this.activeRegistry && this.inheritCandidates.length) {
+                    this.mode = 'second';
+                }
+                else if (this.createKind === 'plugin' && !this.activeRegistry && this.inheritCandidates.length) {
+                    const firstFree = this.inheritCandidates.find(c => !c.installed);
                     if (firstFree)
-                        this._pickCandidate(firstFree);
+                        this.selectedCandidates = [firstFree];
                 }
             }
             catch {
@@ -900,20 +976,48 @@ const dialogDefPromise = ODA({
                 target?.reset?.();
                 return { result: pre, createdPath: pre?.added || '', parentPath: target?.path || '/' };
             }
-            // Наследование (ancestor)
-            if (!this.selectedCandidate?.path)
-                throw new Error('Выберите образец для наследования');
-            if (!this.cleanName)
-                throw new Error(EMPTY_NAME_ERROR);
-            const res = await this.$item.create({
-                type: this.createType,
-                id: this.cleanName,
-                label: this.customLabel || this.name,
-                ancestor: this.selectedCandidate.path,
-            });
+            // Наследование (ancestor) или модели из списка провайдера (поддерживается мультивыбор без переименования)
+            const picked = (this.selectedCandidates || []).filter(c => c && !c.installed);
+            if (!picked.length)
+                throw new Error('Выберите хотя бы один элемент');
+            const results = [];
+            const createdPaths = [];
+            for (const cand of picked) {
+                const candId = sanitizeName(cand.id || cand.label || cand.model || '');
+                if (!candId)
+                    continue;
+                const payload = cand.providerModel
+                    ? {
+                        type: this.createType,
+                        id: candId,
+                        label: cand.label || candId,
+                        model: cand.model || candId,
+                        ...(cand.icon ? { icon: cand.icon } : {}),
+                        ...(cand.maxTokens ? { maxTokens: cand.maxTokens } : {}),
+                        ...(cand.maxOutput ? { maxOutput: cand.maxOutput } : {}),
+                        ...(cand.capabilities ? { capabilities: cand.capabilities } : {}),
+                        ...(typeof cand.functionCalling === 'boolean' ? { functionCalling: cand.functionCalling } : {}),
+                        ...(cand.efforts ? { efforts: cand.efforts } : {}),
+                        ...(cand.modality ? { modality: cand.modality } : {}),
+                    }
+                    : {
+                        type: this.createType,
+                        id: candId,
+                        label: cand.label || candId,
+                        ancestor: cand.path,
+                    };
+                const res = await this.$item.create(payload);
+                results.push(res);
+                createdPaths.push(joinTarget(candId));
+            }
             target?.reset?.();
             this.$item?.reset?.();
-            return { result: res, createdPath: joinTarget(this.cleanName), parentPath: target?.path || '/' };
+            return {
+                result: results.length === 1 ? results[0] : results,
+                createdPath: createdPaths.length === 1 ? createdPaths[0] : '',
+                createdPaths,
+                parentPath: target?.path || '/',
+            };
         }
 
         // РЕЖИМ 1: С НУЛЯ
@@ -1042,6 +1146,8 @@ export default {
         const out = await el.submit();
         if (out?.createdPath)
             await openCreatedProperties(out.createdPath, out.parentPath).catch(() => {});
+        else if (out?.parentPath)
+            resetParentCaches(out.parentPath);
         return out?.result ?? out;
     },
 };

@@ -218,11 +218,14 @@ export default {
             <button type="button" class="btn" ~for="missingPresetModels" @tap="addPresetModel($for.item)">+ {{$for.item.label}}</button>
         </div>
 
-        <div ~if="remoteModels.length" style="margin-top:6px;">
-            <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Найдено на сервере API ({{remoteModels.length}}):</div>
+        <div ~if="missingRemoteModels.length" style="margin-top:6px;">
+            <div style="font-size:12px;font-weight:600;margin-bottom:4px;">Не добавленные модели на сервере API ({{missingRemoteModels.length}}):</div>
             <div class="toolbar">
-                <button type="button" class="btn" ~for="remoteModels" @tap="addRemoteModel($for.item)">+ {{$for.item}}</button>
+                <button type="button" class="btn" ~for="missingRemoteModels" @tap="addRemoteModel($for.item)">+ {{$for.item}}</button>
             </div>
+        </div>
+        <div class="hint" ~if="remoteModels.length && !missingRemoteModels.length" style="margin-top:6px;">
+            Все модели с сервера API ({{remoteModels.length}}) уже добавлены в дерево.
         </div>
     </div>
     `,
@@ -242,12 +245,24 @@ export default {
     notice: '',
     error: '',
     get missingPresetModels() {
-      const installed = new Set((this.state?.installedModels || []).map(m => m.model));
+      const installed = new Set((this.state?.installedModels || []).map(m => String(m.model || '').toLowerCase()));
       const direct = this.state?.presetModels || [];
       if (direct.length)
-        return direct.filter(m => !installed.has(m.model));
+        return direct.filter(m => !installed.has(String(m.model || '').toLowerCase()));
       const picked = (this.state?.presets || []).find(p => p.id === this.selectedPresetId);
-      return (picked?.models || []).filter(m => !installed.has(m.model));
+      return (picked?.models || []).filter(m => !installed.has(String(m.model || '').toLowerCase()));
+    },
+    get missingRemoteModels() {
+      const installed = new Set();
+      for (const m of (this.state?.installedModels || [])) {
+        if (m.model) installed.add(String(m.model).toLowerCase());
+        if (m.id) installed.add(String(m.id).toLowerCase());
+      }
+      return (this.remoteModels || []).filter(rawId => {
+        const low = String(rawId || '').trim().toLowerCase();
+        const shortLow = low.includes('/') ? low.split('/').filter(Boolean).pop() : low;
+        return low && !installed.has(low) && !installed.has(shortLow);
+      });
     },
     async attached() {
       await this.reload();

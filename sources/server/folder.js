@@ -13,6 +13,13 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync } from './class/scaffold.js';
+import {
+    nextClassVersion,
+    inspectTopLevelVersion,
+    patchTopLevelVersion,
+    readClassVersionFromDiskSync,
+    findOwningClassForMetaChange,
+} from './class/version.js';
 
 function readOwnAncestorSync(metaRealDir) {
     if (!metaRealDir)
@@ -59,7 +66,7 @@ function readOwnTypeRefsSync(metaRealDir) {
  * Живые инстансы обновляются через reset() в save_file; это — чтобы следующий
  * load/import/tilde собрал слои из новых файлов, а не из закэшированного merge.
  */
-function resetMergeCaches() {
+export function resetMergeCaches() {
     try {
         const S = globalThis.$server;
         if (S) {
@@ -442,9 +449,14 @@ export class $folder extends $item{
             return false;
         const delPath = this.path;
         const parentPath = this.parent?.path || '/';
+        const ownerForBump = (this.parent && !(this instanceof FS.$class) && !this.isMetaFolder)
+            ? findOwningClassForMetaChange(this.parent, this.dir)
+            : null;
         await fsp.rm(this.dir, {recursive: true});
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent?.reset();
+        if (ownerForBump)
+            await ownerForBump.bumpClassVersion?.().catch(() => {});
         import('../modules/agent/session.js').then(m => m.invalidateTasksUnder?.(delPath)).catch(() => {});
         import('../host/websocket.js').then(m => m.broadcastNodeDeleted?.(delPath, parentPath)).catch(() => {});
         return `removed: ${delPath}`;
@@ -2123,6 +2135,23 @@ export class $folder extends $item{
         assertNotMemory(path, params);
         // файл из формы загрузки — внешний источник: агент будет читать его как чужой текст (external-source.js)
         const fromUpload = !!params?.post?.path;
+        const directClassJsSave = !params._skipVersionBump
+            && this.isMetaFolder
+            && this.parent instanceof FS.$class
+            && !subfolders.length
+            && params.filename === 'class.js'
+            && typeof params.post === 'string';
+        let dataToWrite = params.post;
+        if (directClassJsSave) {
+            const verInfo = inspectTopLevelVersion(dataToWrite);
+            if (verInfo) {
+                const targetVer = fs.existsSync(path)
+                    ? nextClassVersion(readClassVersionFromDiskSync(path))
+                    : (verInfo.version?.parsed ?? 0);
+                dataToWrite = patchTopLevelVersion(dataToWrite, targetVer);
+                params.post = dataToWrite;
+            }
+        }
         if (params?.post?.path) {
             // путь на диске доверяем только настоящей загрузке из формы (upload-mark.js): объект из JSON-тела не принимается
             if (!isUpload(params.post))
@@ -2150,7 +2179,7 @@ export class $folder extends $item{
             }
         }
         else {
-            const data = params.post;
+            const data = dataToWrite;
             await fsp.writeFile(path, data, Buffer.isBuffer(data) ? undefined : params);
         }
 
@@ -2168,8 +2197,18 @@ export class $folder extends $item{
         }
         globalThis.WORK_RAG?.invalidate?.(path);
         // Правка слоя обязана менять поведение без рестарта: сносим кэши сборки class.js
-        if (params.filename === 'class.js')
+        if (params.filename === 'class.js') {
             resetMergeCaches();
+            if (directClassJsSave)
+                this.parent?.reset?.();
+        }
+        if (!params._skipVersionBump && !directClassJsSave) {
+            const ownerForBump = findOwningClassForMetaChange(holder, path);
+            if (ownerForBump) {
+                await ownerForBump.bumpClassVersion?.().catch(() => {});
+                resetMergeCaches();
+            }
+        }
         return await FS.$file.save_to_history.call(file, params);
     }
 

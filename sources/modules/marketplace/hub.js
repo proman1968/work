@@ -870,9 +870,10 @@ export function createMarketplaceHub({
                         const category = clsObj?.category || (rel.includes('/') ? rel.split('/')[0] : '');
                         const moduleId = slugifyModuleId(rel);
                         const mp = clsObj?.marketplace || {};
+                        const clsVer = String(clsObj?.version ?? mp.version ?? 0);
                         const packed = packModuleBundle(abs, {
                             moduleId,
-                            version: mp.version || '1.0.0',
+                            version: clsVer,
                             label: clsObj?.label || ent.name,
                             icon: clsObj?.icon || 'odant:module',
                             color: clsObj?.color || '',
@@ -886,7 +887,7 @@ export function createMarketplaceHub({
                         });
                         const res = publishModule({
                             moduleId,
-                            version: mp.version || '1.0.0',
+                            version: clsVer,
                             label: clsObj?.label || ent.name,
                             icon: clsObj?.icon || 'odant:module',
                             color: clsObj?.color || '',

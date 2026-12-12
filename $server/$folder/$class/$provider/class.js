@@ -22,8 +22,8 @@ export default {
             id: 'protocol',
             label: 'Протокол',
             type: 'String',
-            list: ['openai', 'anthropic', 'gigachat', 'yandex', 'ollama', 'local', 'halogen', 'custom'],
-            placeholder: 'openai | anthropic | gigachat | yandex | ollama | local',
+            list: ['openai', 'anthropic', 'ollama', 'local', 'custom'],
+            placeholder: 'openai | anthropic | ollama | local | custom',
             required: true,
         }, {
             id: 'baseUrl',
@@ -37,28 +37,6 @@ export default {
             type: 'Password',
             isSecret: true,
             placeholder: 'sk-...',
-        }, {
-            id: 'token',
-            label: 'Token (GigaChat OAuth)',
-            type: 'Password',
-            isSecret: true,
-            placeholder: 'Authorization key (GigaChat OAuth)',
-        }, {
-            id: 'authUrl',
-            label: 'URL авторизации (OAuth)',
-            type: 'Url',
-            placeholder: 'https://…/oauth',
-        }, {
-            id: 'scope',
-            label: 'Scope (GigaChat)',
-            type: 'String',
-            list: ['GIGACHAT_API_PERS', 'GIGACHAT_API_B2B', 'GIGACHAT_API_CORP'],
-            placeholder: 'GIGACHAT_API_PERS',
-        }, {
-            id: 'folderId',
-            label: 'Folder ID (Yandex Cloud)',
-            type: 'String',
-            placeholder: 'b1g...',
         }, {
             id: 'disabled',
             label: 'Отключён',
@@ -140,8 +118,15 @@ export default {
             try {
                 const data = await providerGetJson(url, headers, ai);
                 const models = normalizeProviderRemoteIds(data);
-                if (models.length)
-                    return { source: url, baseUrl: base, models };
+                if (models.length) {
+                    const modelDetails = extractProviderRemoteDetails(data);
+                    return {
+                        source: url,
+                        baseUrl: base,
+                        models,
+                        ...(Object.keys(modelDetails).length ? { modelDetails } : {}),
+                    };
+                }
             }
             catch (e) {
                 tried[tried.length - 1] = url + ' (' + String(e.message || e).slice(0, 80) + ')';
@@ -271,4 +256,25 @@ function normalizeProviderRemoteIds(data) {
     if (Array.isArray(data.data))
         return data.data.map(m => String(m?.id || m?.name || m).trim()).filter(Boolean);
     return [];
+}
+
+function extractProviderRemoteDetails(data) {
+    const out = {};
+    const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
+    for (const m of list) {
+        if (!m || typeof m !== 'object')
+            continue;
+        const id = String(m.id || m.name || m.model || '').trim();
+        if (!id)
+            continue;
+        const maxTokens = Number(m.max_model_len ?? m.context_length ?? m.max_context_length ?? m.maxTokens ?? 0);
+        const caps = Array.isArray(m.capabilities) ? m.capabilities.map(String).filter(Boolean) : null;
+        if ((Number.isFinite(maxTokens) && maxTokens > 0) || (caps && caps.length)) {
+            out[id] = {
+                ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens: Math.trunc(maxTokens) } : {}),
+                ...(caps && caps.length ? { capabilities: caps } : {}),
+            };
+        }
+    }
+    return out;
 }

@@ -278,8 +278,8 @@ export default {
             <input type="number" min="100" step="10" ::value="formPrice" />
           </div>
           <div class="mp-field">
-            <label>Версия (semver)</label>
-            <input type="text" ::value="formVersion" placeholder="1.0.0" />
+            <label>Версия класса (авто)</label>
+            <input type="text" :value="'v' + classVersion" readonly />
           </div>
           <div class="mp-field">
             <label>Категория на витрине</label>
@@ -342,13 +342,15 @@ export default {
     clearStaticValues: true,
     formForSale: false,
     formPrice: 100,
-    formVersion: '1.0.0',
     formCategory: '',
     formSummary: '',
+    get classVersion() {
+      const v = this.state?.version ?? this.state?.marketplace?.version ?? 0;
+      return String(v);
+    },
     get nextPatchVersion() {
-      const v = String(this.state?.marketplace?.version || '1.0.0');
-      const m = v.match(/^(\d+)\.(\d+)\.(\d+)/);
-      return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : '1.0.1';
+      const v = Number(this.classVersion);
+      return Number.isFinite(v) && v >= 0 ? `v${Math.trunc(v) + 1}` : 'v1';
     },
     async attached() {
       if (this.$item && !this.state)
@@ -365,7 +367,6 @@ export default {
         const mp = res?.marketplace || {};
         this.formForSale = mp.forSale === true;
         this.formPrice = Number(mp.price) || 100;
-        this.formVersion = mp.version || '1.0.0';
         this.formCategory = mp.category || '';
         this.formSummary = mp.summary || '';
         this.pubId = res?.id || '';
@@ -414,7 +415,6 @@ export default {
         const saveRes = await this.$item.fetch('marketplace_save_meta', {}, JSON.stringify({
           forSale: this.formForSale,
           price: Number(this.formPrice) || 100,
-          version: this.formVersion,
           category: this.formCategory,
           summary: this.formSummary,
         }));
