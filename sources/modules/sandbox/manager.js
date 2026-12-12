@@ -1049,7 +1049,7 @@ export async function ensureChromium(docker, id, { timeoutSec = 60, signal } = {
         }
         // Подгружаем корневой сертификат Минцифры РФ в NSS DB песочницы (для старых образов без пересборки)
         try {
-            const caFile = path.resolve(import.meta.dirname, '../../../#system/certs/russian_trusted_root_ca.pem');
+            const caFile = path.resolve(import.meta.dirname, '../../host/certs/russian_trusted_root_ca.pem');
             if (fs.existsSync(caFile)) {
                 const pem = fs.readFileSync(caFile);
                 const tar = buildSingleFileTar('russian_trusted_root_ca.crt', pem, { uid: 1000, gid: 1000 });

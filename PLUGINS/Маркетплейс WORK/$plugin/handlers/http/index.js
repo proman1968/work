@@ -10,9 +10,10 @@ async function getHub(targetItem) {
     if (cachedHub)
         return cachedHub;
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
-    const dataDir = path.join(rootDir, '#system', 'marketplace');
+    const rootMeta = globalThis.WORK?.meta_folder?.real_dir || path.join(rootDir, '$server');
+    const dataDir = path.join(rootMeta, '#system', 'marketplace');
     const secretFile = targetItem?.meta_folder?.real_dir
-        ? path.join(targetItem.meta_folder.real_dir, '#secret', 'class.js')
+        ? path.join(targetItem.meta_folder.real_dir, '#system', 'class.js')
         : '';
     const hubMod = await globalThis.WORK_MARKETPLACE_HUB();
     cachedHub = hubMod.createMarketplaceHub({

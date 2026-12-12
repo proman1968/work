@@ -47,7 +47,7 @@ if (!customElements.get('work-class-export-dialog')) {
             </label>
             <label class="opt">
                 <input type="checkbox" :checked="includeSecrets" @change="includeSecrets = $event.target.checked">
-                <span>Секреты (<code>#secret</code>, с шифрованием паролем)</span>
+                <span>Секреты (<code>#system</code>, с шифрованием паролем)</span>
             </label>
             <div class="pwd-box" ~if="includeSecrets">
                 <label>Пароль для шифрования секретов в архиве:</label>

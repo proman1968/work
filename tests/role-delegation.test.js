@@ -81,13 +81,17 @@ before(async () => {
         '$server/$folder/handlers/methods/help/$handler/class.js',
         '$server/$folder/handlers/methods/info/$handler/class.js',
         '$server/$folder/handlers/methods/create/$handler/class.js',
-        '$server/$folder/$class/$structure/handlers/methods/create/$handler/class.js',
+        '$server/$folder/$class/handlers/methods/create/$handler/class.js',
         '$server/$folder/$class/$structure/handlers/methods/archive/$handler/class.js',
         '$server/$folder/$class/$structure/handlers/methods/delegate/$handler/class.js',
-        '$server/$folder/$class/$structure/$user/handlers/methods/invite/$handler/class.js',
+        '$server/$folder/$class/$plugin/class.js',
+        '$server/$folder/$class/$data/$catalog/$virtual/class.js',
+        '$server/$folder/$class/$data/$struct/class.js',
+        '$server/$folder/$class/$data/$register/class.js',
+        '$server/$folder/$class/$data/$register/$account/class.js',
         'PROJECTS/$domain/class.js',
         'USERS/$user/class.js',
-        'MODULES/$domain/class.js',
+        'PLUGINS/$domain/class.js',
     ]) {
         if (fs.existsSync(path.join(ROOT, rel)))
             copyFromRepo(rel);
@@ -699,28 +703,34 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(clearRes.delegate, null);
     });
 
-    it('14. Атрибуты методов (isMenu/isAction), отключённый create на $structure, перенос invite в /USERS и Система → Действия', async () => {
+    it('14. Атрибуты методов (isMenu/isAction), динамические «Создать <Тип>» на классах и Система → Действия', async () => {
         const org = await WORK.get_item('/PROJECTS/Org');
         const usersRoot = await WORK.get_item('/USERS');
 
         const orgMethods = await org.handlers({ path: '/methods', ...as(PROJ_BOSS) });
         const mItems = (orgMethods?.items || []).filter(i => i.type === '$handler');
         const byId = Object.fromEntries(mItems.map(m => [m.id, m]));
+        const createGroup = (orgMethods?.items || []).find(i => i.id === 'create');
 
         assert.equal(byId.help?.isMenu, true, 'Справка помечена isMenu: true');
-        assert.equal(byId.create, undefined, 'метод create отключён на $structure');
-        assert.equal(byId.invite, undefined, 'метод invite убран со структур $project/$role');
+        assert.equal(createGroup?.type, '$folder', 'на $project с несколькими типами формируется подменю Создать');
+        assert.ok(createGroup.items.some(i => i.createType === '$role' && i.label === 'Создать роль' && i.isAction === true), 'в подменю есть «Создать роль»');
+        assert.ok(createGroup.items.some(i => i.createType === '$plugin' && i.label === 'Создать плагин' && i.createContainer === 'PLUGINS'), 'в подменю есть «Создать плагин» с перенаправлением в PLUGINS');
+        assert.ok(!createGroup.items.some(i => i.createType === '$domain'), '$domain не предлагается для создания');
+        assert.equal(byId.invite, undefined, 'отдельный метод invite убран');
         assert.equal(byId.archive?.isAction, true, 'Архивация помечена isAction: true');
         assert.equal(byId.delegate?.isAction, true, 'Делегирование помечено isAction: true');
         assert.equal(byId.info?.isAction, true, 'info помечен isAction: true');
 
-        // Вкладка Система → Действия доступна на проекте и скрыта на обычной роли без действий (при отсутствии прав)
+        // Вкладка Система → Действия доступна на проекте
         const orgSys = await org.handlers({ path: '//form/system', ...as(PROJ_BOSS) });
         assert.ok((orgSys?.items || []).some(i => i.id === 'actions'), 'в Системе у $project есть вкладка actions');
 
-        // На /USERS есть метод invite с isAction: true и вкладка actions
+        // На /USERS один допустимый тип → сразу прямой пункт «Создать пользователя» с isAction: true
         const usersMethods = await usersRoot.handlers({ path: '/methods', ...as(ADMIN) });
         const uById = Object.fromEntries(((usersMethods?.items || []).filter(i => i.type === '$handler')).map(m => [m.id, m]));
-        assert.equal(uById.invite?.isAction, true, 'invite перенесён на /USERS как действие');
+        assert.equal(uById.create_user?.isAction, true, 'на /USERS доступен прямой метод «Создать пользователя»');
+        assert.equal(uById.create_user?.label, 'Создать пользователя');
+        assert.equal(uById.create_user?.createType, '$user');
     });
 });

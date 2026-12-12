@@ -412,7 +412,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
                 </div>
             </div>
             <fieldset style="margin-top:4px;">
-                <legend>API Key / Token (опционально — сохранится в #secret):</legend>
+                <legend>API Key / Token (опционально — сохранится в #system):</legend>
                 <input type="password" :value="providerApiKey" placeholder="sk-... (можно ввести сейчас или позже)" @input="providerApiKey = $this.value">
             </fieldset>
             <fieldset ~if="selectedProviderPreset === 'Yandex'" style="margin-top:4px;">
@@ -438,7 +438,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
                 </div>
                 <label ~if="archivePreview.hasSecrets" class="horizontal" style="align-items:center;gap:6px;cursor:pointer;">
                     <input type="checkbox" :checked="archiveApplySecrets" @change="archiveApplySecrets = $event.target.checked">
-                    <span>Импортировать секреты (#secret)</span>
+                    <span>Импортировать секреты (#system)</span>
                 </label>
                 <input ~if="archivePreview.hasSecrets && archiveApplySecrets" type="password" placeholder="Пароль от секретов архива" ::value="archiveSecretPassword">
             </div>

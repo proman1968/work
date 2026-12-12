@@ -14,8 +14,8 @@ import { findNode } from '../nodes/registry.js';
 import { mailboxEnqueue } from '../nodes/outbox.js';
 import { serverId } from '../../host/server-id.js';
 import { DEV_MODE } from '../../host/config.js';
+import { rootSystemPath } from '../../host/system-dir.js';
 
-const DESK_DIR = '#system/support-desk';
 const DESK_FILE = 'tickets.json';
 const AI_CFG_FILE = 'ai-config.json';
 
@@ -25,7 +25,7 @@ function resolveRootDir(storage) {
 
 function deskPaths(storage) {
     const rootDir = resolveRootDir(storage);
-    const base = path.join(rootDir, DESK_DIR);
+    const base = rootSystemPath(rootDir, 'support-desk');
     return {
         rootDir,
         base,

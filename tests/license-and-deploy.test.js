@@ -2201,6 +2201,6 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.ok(report.removedLegacy.includes('$server/$folder/$class/$structure/handlers/pages/form/messengers'), 'упразднённый form/messengers удалён');
         assert.equal(fs.existsSync(path.join(workRoot, '$server/$folder/$class/$structure/handlers/pages/form/staff')), false);
         assert.equal(fs.existsSync(path.join(workRoot, '$server/$folder/$class/$structure/handlers/pages/form/messengers')), false);
-        assert.ok(fs.existsSync(path.join(workRoot, '#system/updates/removed-1.0.69/$server/$folder/$class/$structure/handlers/pages/form/staff/$handler/class.js')), 'бэкап удалённого legacy-хендлера сохранён в #system/updates/removed-1.0.69');
+        assert.ok(fs.existsSync(path.join(workRoot, '$server/#system/updates/removed-1.0.69/$server/$folder/$class/$structure/handlers/pages/form/staff/$handler/class.js')), 'бэкап удалённого legacy-хендлера сохранён в $server/#system/updates/removed-1.0.69');
     });
 });

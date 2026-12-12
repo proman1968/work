@@ -55,7 +55,7 @@ if (!customElements.get('work-class-update-dialog')) {
                 </label>
                 <label class="opt" ~if="preview.hasSecrets">
                     <input type="checkbox" :checked="applySecrets" @change="applySecrets = $event.target.checked">
-                    <span>Секреты (#secret)</span>
+                    <span>Секреты (#system)</span>
                 </label>
                 <div ~if="preview.hasSecrets && applySecrets" style="display:flex;flex-direction:column;gap:4px;">
                     <label>Пароль от секретов архива:</label>

@@ -2,5 +2,5 @@ export default {
     icon: 'odant:domain',
     label: 'Домен',
     container: true,
-    allowTypes: '$domain',
+    allowTypes: '$catalog $virtual $struct $operation $register $account',
 }

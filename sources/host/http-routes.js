@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getPublicOrigin } from './config.js';
+import { findRootSystemFile } from './system-dir.js';
 
-const REL_ROUTES_FILE = '#system/http-routes.json';
 const DEFAULT_HANDLER = 'handlers/http/index.js';
 const SAFE_HANDLER_RE = /^[A-Za-z0-9._/-]+\.(?:m?js)$/;
 const SUBDOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
@@ -28,7 +28,7 @@ export function getHttpRoutesConfigPath() {
         return path.resolve(customConfigPath);
     if (process.env.WORK_HTTP_ROUTES_FILE)
         return path.resolve(process.env.WORK_HTTP_ROUTES_FILE);
-    return path.resolve(REL_ROUTES_FILE);
+    return findRootSystemFile(process.cwd(), 'http-routes.json');
 }
 
 /** Переопределить путь файла конфигурации (для тестов). */

@@ -203,6 +203,8 @@ export default {
     },
     $listeners: {
         tap(e) {
+            if (this.$item?.isCategoryGroup)
+                return;
             // e.stopPropagation();
             let h = this;
             while (h && h.localName !== 'item-menu') {
@@ -226,6 +228,11 @@ export default {
             }
         },
         contextmenu(e) {
+            if (this.$item?.isCategoryGroup) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
             e.preventDefault();
             e.stopPropagation();
             WORK.showMenu({ $item: this.$item, mode: this.menuMode }, e);

@@ -13,6 +13,7 @@ import net from 'node:net';
 import http from 'node:http';
 import childProcess from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { rootSystemDir } from '../sources/host/system-dir.js';
 
 export const RESTART_EXIT_CODE = 75;
 const MAX_LOG_BYTES = 10 * 1024 * 1024;
@@ -54,7 +55,7 @@ export function resolveWorkPort(workRoot, env = process.env) {
 }
 
 export function pathsOf(workRoot) {
-    const sysDir = path.join(workRoot, '#system');
+    const sysDir = rootSystemDir(workRoot);
     return {
         sysDir,
         watchdogPid: path.join(sysDir, 'watchdog.pid'),

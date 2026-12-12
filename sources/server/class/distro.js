@@ -86,14 +86,9 @@ export function isExcludedFromDistro(relPath, opts = {}) {
         return true;
     if (/\.(db|db-wal|db-shm|sqlite|sqlite3|log|tgz|part)$/i.test(rel))
         return true;
-    if (rel === '#secret' || rel.startsWith('#secret/') || rel.includes('/#secret/'))
+    if (rel === '#secret' || rel.startsWith('#secret/') || rel.includes('/#secret/')
+        || rel === '#system' || rel.startsWith('#system/') || rel.includes('/#system/'))
         return true;
-
-    // 2. Локальные настройки и ключи внутри любых #system
-    if (rel.includes('/#system/')) {
-        if (rel.endsWith('/email.json') || rel.endsWith('/settings.json') || /\/work\.db/i.test(rel))
-            return true;
-    }
 
     // 3. Рабочие файлы, задачи, логи и история внутри точек
     if (rel.includes('/logs/') || rel.endsWith('/logs'))
@@ -105,8 +100,8 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     if (/\/\$[^/]+\/(DATA|ADMIN|USER|BOSS|work|task|call|xlsx|docx|pdf|pptx)(\/|$)/.test('/' + rel))
         return true;
 
-    // 4. Временные папки тренера ИИ
-    if (rel.includes('/#tmp/') || rel.endsWith('/#tmp') || rel.includes('/#downloads/') || rel.endsWith('/#downloads') || rel.includes('/#cache/') || rel.endsWith('/#cache'))
+    // 4. Временные папки и датасеты тренера ИИ
+    if (/(?:^|\/)(#tmp|#downloads|#cache|#datasets|#weights|#adapters|#runtime)(?:\/|$)/.test(rel))
         return true;
 
     // 5. Служебные/одноразовые скрипты разработки, журналы прогресса и миграции конкретных предприятий
@@ -284,18 +279,8 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
             addFile(full, fname);
     }
 
-    // 2. Безопасные файлы из корневого #system (сертификаты и sandbox.json)
-    for (const sub of ['#system/certs', '#system/sandbox.json']) {
-        const full = path.join(absRoot, sub);
-        if (!fs.existsSync(full))
-            continue;
-        if (fs.statSync(full).isDirectory())
-            walkRelDir(sub);
-        else
-            addFile(full, sub);
-    }
-
-    // 3. Ядро, UI, модули, сервисы и чистые метапапки доменов
+    // 2. Ядро, UI, модули, сервисы и чистые метапапки доменов
+    // (сертификаты ядра перенесены в sources/host/certs; #system полностью исключён из поставки)
     for (const dir of CORE_DIRS) {
         walkRelDir(dir);
     }

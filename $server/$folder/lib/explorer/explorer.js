@@ -79,7 +79,7 @@ export default {
     },
     get mainTreeExecute() {
         return this._mainTreeExec ??= (item) => {
-            if (!item || item.DATA?.transitOnly === true)
+            if (!item || item.isCategoryGroup || item.DATA?.transitOnly === true)
                 return;
             if (item.type !== '$handler' && isWorkFileItem(item)) {
                 openModalForm(item);

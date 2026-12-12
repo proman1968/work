@@ -775,8 +775,11 @@ export default {
         }
     },
     _refreshUserNodes({ reloadOrder = true, resetBoss = false } = {}) {
-        if (resetBoss)
+        if (resetBoss) {
             this._isRootBoss = undefined;
+            this._rootBossUid = undefined;
+            this._rootBossPromise = null;
+        }
         this._userListTick = (this._userListTick || 0) + 1;
         for (const node of this._mountedNodes || []) {
             if (!node?.isConnected)
@@ -789,7 +792,7 @@ export default {
                 node.invalidate?.(
                     'isListUser', 'isSelfUser', 'isPinnedUser', 'isUserDisabled', 'isUserOnline',
                     'isUserOffline', 'isToggleableUser', 'isCheckableClass', 'showCheckbox',
-                    'hasUserGroupDivider', 'moduleCheckboxTitle'
+                    'checkboxIcon', 'hasUserGroupDivider', 'moduleCheckboxTitle'
                 );
                 node.$?.('item-node')?.invalidate?.(
                     'isSelfUser', 'showSelfBadge', 'isUserDisabled', 'subIcon', 'subIconColor', 'nodeTooltip', 'online'
@@ -797,6 +800,40 @@ export default {
                 node.render?.();
             }
         }
+    },
+    async _resolveRootBossMeta(rootCandidate = null) {
+        if (this._rootBossPromise)
+            return this._rootBossPromise;
+        this._rootBossPromise = (async () => {
+            try {
+                let srv = rootCandidate && rootCandidate.type === '$server' ? rootCandidate : null;
+                if (!srv && this.$item?.type === '$server')
+                    srv = this.$item;
+                if (!srv && typeof globalThis.WORK?.get_item === 'function')
+                    srv = await globalThis.WORK.get_item('/').catch(() => null);
+                const bossUid = String(
+                    srv?.DATA?.roleUser?.uid
+                    || srv?.DATA?.roleIds?.USER?.[0]
+                    || srv?.DATA?.roleIds?.BOSS?.[0]
+                    || ''
+                ).trim();
+                const isRootBoss = Boolean(
+                    globalThis.WORK?.DEV_MODE
+                    || (bossUid && globalThis.WORK?.uid && bossUid === globalThis.WORK.uid)
+                    || (srv && await Promise.resolve(srv.isBoss).catch(() => false))
+                );
+                const changed = this._isRootBoss !== isRootBoss || this._rootBossUid !== bossUid;
+                this._isRootBoss = isRootBoss;
+                this._rootBossUid = bossUid;
+                if (changed)
+                    this._refreshUserNodes({ reloadOrder: false });
+                return { isRootBoss, rootBossUid: bossUid };
+            }
+            finally {
+                this._rootBossPromise = null;
+            }
+        })();
+        return this._rootBossPromise;
     },
     _onTreeScroll() {
         if (this._scrollRaf)
@@ -929,7 +966,7 @@ ODA({is: 'oda-tree-node',
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
-                    <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :expanded :auto-run="!isCategory && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
                         <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
                         <oda-icon ~if="showCategoryModeToggle" class="cat-mode-toggle" :icon="isGroupByCategory ? 'carbon:folders' : 'carbon:list'" :icon-size="14" :title="isGroupByCategory ? 'Режим: по категориям (переключить на список)' : 'Режим: списком (переключить на категории)'" @tap.stop="toggleCategoryMode($event)"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>
@@ -1132,9 +1169,14 @@ ODA({is: 'oda-tree-node',
         const it = this.$item;
         if (!it || isLinkNode(it) || it.type !== '$user' || it.DATA?.usersContainer === true)
             return false;
-        if (globalThis.WORK?.uid && it.id === globalThis.WORK.uid)
-            return false;
         const tree = this.$pdp?.tree;
+        if (tree && tree._isRootBoss === undefined && typeof tree._resolveRootBossMeta === 'function')
+            tree._resolveRootBossMeta();
+        const rootBossUid = String(tree?._rootBossUid || '').trim();
+        if (rootBossUid && it.id === rootBossUid)
+            return false;
+        if (!rootBossUid && globalThis.WORK?.uid && it.id === globalThis.WORK.uid)
+            return false;
         return Boolean(globalThis.WORK?.DEV_MODE || tree?._isRootBoss);
     },
     get isCheckableClass() {
@@ -1571,11 +1613,10 @@ ODA({is: 'oda-tree-node',
         return loadRaw().then(async raw => {
             let items = applyTreeFilters(raw, this.$pdp, this.$item);
             if (this.$item?.type === '$server') {
-                const isRootBoss = Boolean(WORK?.DEV_MODE || await Promise.resolve(this.$item.isBoss).catch(() => false));
-                if (this.$pdp?.tree && this.$pdp.tree._isRootBoss !== isRootBoss) {
-                    this.$pdp.tree._isRootBoss = isRootBoss;
-                    this.$pdp.tree._refreshUserNodes?.({ reloadOrder: false });
-                }
+                const meta = this.$pdp?.tree?._resolveRootBossMeta
+                    ? await this.$pdp.tree._resolveRootBossMeta(this.$item)
+                    : { isRootBoss: Boolean(WORK?.DEV_MODE || await Promise.resolve(this.$item.isBoss).catch(() => false)) };
+                const isRootBoss = Boolean(meta?.isRootBoss);
                 if (!isRootBoss) {
                     items = items.filter(f => f instanceof CORE.$class);
                 }
@@ -1585,11 +1626,10 @@ ODA({is: 'oda-tree-node',
             }
             if (this.$item?.DATA?.usersContainer === true && Array.isArray(items)) {
                 try {
-                    const isAdm = Boolean(WORK?.DEV_MODE || await Promise.resolve(globalThis.WORK?.isBoss).catch(() => false));
-                    if (this.$pdp?.tree && this.$pdp.tree._isRootBoss !== isAdm) {
-                        this.$pdp.tree._isRootBoss = isAdm;
-                        this.$pdp.tree._refreshUserNodes?.({ reloadOrder: false });
-                    }
+                    const meta = this.$pdp?.tree?._resolveRootBossMeta
+                        ? await this.$pdp.tree._resolveRootBossMeta()
+                        : { isRootBoss: Boolean(WORK?.DEV_MODE) };
+                    const isAdm = Boolean(meta?.isRootBoss);
                     if (this.$pdp?.cleanStructure) {
                         if (!isAdm && globalThis.WORK?.uid) {
                             const contacts = await globalThis.WORK.fetch('/', 'visible_contacts').catch(() => []);

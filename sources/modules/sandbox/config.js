@@ -31,6 +31,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { findRootSystemFile } from '../../host/system-dir.js';
 
 const DEFAULTS = {
     enabled: true,
@@ -62,7 +63,7 @@ const DEFAULTS = {
 export function loadSandboxConfig() {
     let raw = {};
     try {
-        raw = JSON.parse(fs.readFileSync(path.join(process.cwd(), '#system', 'sandbox.json'), 'utf-8'));
+        raw = JSON.parse(fs.readFileSync(findRootSystemFile(process.cwd(), 'sandbox.json'), 'utf-8'));
     }
     catch { /* нет файла — умолчания */ }
     const cfg = { ...DEFAULTS, ...(raw || {}) };

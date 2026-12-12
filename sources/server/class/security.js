@@ -1283,13 +1283,88 @@ export const classSecurityMethods = {
     _secretPath(filename) {
         if (!this.meta_folder || !filename)
             return null;
-        return this.meta_folder.dir + '/#secret/' + filename;
+        return this.meta_folder.dir + '/#system/' + filename;
     },
 
     _fallbackSecretPath(filename) {
         if (!this.meta_folder || !filename)
             return null;
-        return this.meta_folder.dir + '/#system/' + filename;
+        return this.meta_folder.dir + '/#secret/' + filename;
+    },
+
+    /** Прочитать закрытый слой составного class.js (`<meta>/#system/class.js`, с мягким fallback на `#secret/class.js`). */
+    async _loadSystemClassData() {
+        for (const p of [this._secretPath('class.js'), this._fallbackSecretPath('class.js')]) {
+            if (!p || !fs.existsSync(p))
+                continue;
+            try {
+                const raw = fs.readFileSync(p, { encoding: 'utf-8' });
+                if (!raw || !raw.trim())
+                    continue;
+                let obj = null;
+                const stripped = raw.trim().replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '');
+                try {
+                    obj = JSON.parse(stripped);
+                }
+                catch {
+                    if (typeof this.constructor?.importScript === 'function')
+                        obj = await this.constructor.importScript(raw, (this.path || '') + '/#system/class.js');
+                }
+                if (obj && typeof obj === 'object' && !Array.isArray(obj))
+                    return obj;
+            }
+            catch (e) {
+                console.warn('[WORK] _loadSystemClassData:', e.message);
+            }
+        }
+        return {};
+    },
+
+    /** Подмешать закрытый слой `#system/class.js` (`#security`) в серверный объект `DATA`. */
+    async _mergeSystemClassData(target) {
+        if (!target || typeof target !== 'object')
+            return target;
+        const sysData = await this._loadSystemClassData();
+        if (sysData && typeof sysData === 'object' && sysData['#security'] && typeof sysData['#security'] === 'object') {
+            target['#security'] = sysData['#security'];
+        }
+        return target;
+    },
+
+    /** Сохранить патч в закрытый слой составного class.js (`<meta>/#system/class.js`). */
+    async _saveSystemClassPatch(patch = {}, params = {}) {
+        if (!patch || typeof patch !== 'object')
+            return false;
+        const prev = await this._loadSystemClassData().catch(() => ({}));
+        const next = { ...(prev && typeof prev === 'object' ? prev : {}) };
+        for (const [k, v] of Object.entries(patch)) {
+            if (v === undefined)
+                delete next[k];
+            else
+                next[k] = v;
+        }
+        const post = `export default ${JSON.stringify(next, null, 2)};\n`;
+        if (this.meta_folder && typeof this.meta_folder._get_next_item === 'function') {
+            const sysFolder = await this.meta_folder._get_next_item('#system', FS.$folder);
+            if (sysFolder && typeof sysFolder.save_file === 'function') {
+                await sysFolder.save_file({
+                    ...params,
+                    session: undefined,
+                    sender: params?.session?.uid || params?.sender,
+                    ignore_save_logs: true,
+                    filename: 'class.js',
+                    post,
+                });
+                return true;
+            }
+        }
+        const dst = this._secretPath('class.js');
+        if (dst) {
+            fs.mkdirSync(dst.replace(/[\\/][^\\/]+$/, ''), { recursive: true });
+            fs.writeFileSync(dst, post, 'utf-8');
+            return true;
+        }
+        return false;
     },
 
     /** Область элемента внутри этой точки (access/policy.js). */
@@ -1672,7 +1747,7 @@ export const classSecurityMethods = {
         return this._isSystemPath(item);
     },
 
-    /** Прочитать секрет из #secret (fallback: #system). Требует BOSS. */
+    /** Прочитать секрет/конфиг из #system (fallback: прежний #secret). Требует BOSS. */
     async read_secret(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const filename = params.filename;
@@ -1700,7 +1775,7 @@ export const classSecurityMethods = {
         return {};
     },
 
-    /** Сохранить секрет в #secret через save_file. Требует BOSS. */
+    /** Сохранить секрет/конфиг в #system через save_file. Требует BOSS. */
     async save_secret(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         if (!params.filename)
@@ -1711,7 +1786,7 @@ export const classSecurityMethods = {
             throw new Error('Не указано тело файла');
         if (!this.meta_folder)
             throw new Error('Нет метапапки класса');
-        const secretFolder = await this.meta_folder._get_next_item('#secret', FS.$folder);
+        const secretFolder = await this.meta_folder._get_next_item('#system', FS.$folder);
         const body = (typeof params.post === 'object' && !Buffer.isBuffer(params.post) && !params.post?.path)
             ? (params.filename.endsWith('.js')
                 ? `export default ${JSON.stringify(params.post, null, 2)};\n`

@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import * as SB from '../../host/secret-box.js';
+import { rootSystemPath, resolveRootMetaDir } from '../../host/system-dir.js';
 import { roleMetaNameSync } from '../../server/class/scaffold.js';
 import * as WORKPLACES from '../../server/access/workplaces.js';
 import * as TG from './telegram.js';
@@ -97,18 +98,20 @@ export function normalizePointConfig(raw = {}) {
     };
 }
 
-/** Определить путь на диске к `#secret/messengers.json` для точки ($structure / $project / $server / $user). */
+/** Определить путь на диске к `#system/messengers.json` для точки ($structure / $project / $server / $user). */
 export function pointSecretPaths(point) {
     const root = process.cwd();
+    const rootMeta = resolveRootMetaDir(root);
+    const rootAlt = rootMeta ? path.join(rootMeta, '#secret', 'messengers.json') : path.join(root, '#system', 'messengers.json');
     if (!point)
-        return { secret: path.join(root, '$server', '#secret', 'messengers.json'), legacy: path.join(root, '#system', 'messengers.json'), aad: '/' };
+        return { secret: rootSystemPath(root, 'messengers.json'), legacy: rootAlt, aad: '/' };
 
     if (typeof point === 'object' && point.meta_folder?.dir) {
         const dir = point.meta_folder.dir;
         const p = point.path || '/';
         return {
-            secret: path.join(dir, '#secret', 'messengers.json'),
-            legacy: path.join(dir, '#system', 'messengers.json'),
+            secret: path.join(dir, '#system', 'messengers.json'),
+            legacy: path.join(dir, '#secret', 'messengers.json'),
             aad: p,
         };
     }
@@ -116,8 +119,8 @@ export function pointSecretPaths(point) {
     const rel = String(typeof point === 'string' ? point : (point.path || '')).replace(/^\/+/, '').replace(/\/+$/, '');
     if (!rel) {
         return {
-            secret: path.join(root, '$server', '#secret', 'messengers.json'),
-            legacy: path.join(root, '#system', 'messengers.json'),
+            secret: rootSystemPath(root, 'messengers.json'),
+            legacy: rootAlt,
             aad: '/',
         };
     }
@@ -143,8 +146,8 @@ export function pointSecretPaths(point) {
     }
 
     return {
-        secret: path.join(abs, metaName, '#secret', 'messengers.json'),
-        legacy: path.join(abs, metaName, '#system', 'messengers.json'),
+        secret: path.join(abs, metaName, '#system', 'messengers.json'),
+        legacy: path.join(abs, metaName, '#secret', 'messengers.json'),
         aad: '/' + rel,
     };
 }
@@ -203,13 +206,23 @@ function readDiskPointMeta(pointPath) {
     try {
         const metaDir = fs.readdirSync(absDir).find(f => f[0] === '$' && fs.statSync(path.join(absDir, f)).isDirectory());
         const clsFile = metaDir ? path.join(absDir, metaDir, 'class.js') : null;
+        const sysClsFile = metaDir ? path.join(absDir, metaDir, '#system', 'class.js') : null;
+        let label = rel.split('/').pop() || 'WORK';
+        let sec = null;
         if (clsFile && fs.existsSync(clsFile)) {
             const text = fs.readFileSync(clsFile, 'utf-8');
             const lm = text.match(/["']?label["']?\s*:\s*["']([^"']+)["']/);
-            return {
-                label: lm ? lm[1] : (rel.split('/').pop() || 'WORK'),
-                sec: extractSecurityFromClassJs(text),
-            };
+            if (lm)
+                label = lm[1];
+            sec = extractSecurityFromClassJs(text);
+        }
+        if (sysClsFile && fs.existsSync(sysClsFile)) {
+            const sysSec = extractSecurityFromClassJs(fs.readFileSync(sysClsFile, 'utf-8'));
+            if (sysSec)
+                sec = sysSec;
+        }
+        if ((clsFile && fs.existsSync(clsFile)) || sec) {
+            return { label, sec };
         }
     }
     catch { /* ignore */ }
@@ -631,7 +644,12 @@ export async function resolveBotForUser(uid, point = null) {
 function userSecretPath(uid) {
     if (!uid || !/^[\w.-]{1,64}$/.test(String(uid)) || String(uid).includes('..'))
         throw new Error('Недопустимый идентификатор пользователя');
-    return path.join(process.cwd(), 'USERS', String(uid), '$user', '#secret', 'messengers.json');
+    const userMeta = path.join(process.cwd(), 'USERS', String(uid), '$user');
+    const primary = path.join(userMeta, '#system', 'messengers.json');
+    if (fs.existsSync(primary))
+        return primary;
+    const alt = path.join(userMeta, '#secret', 'messengers.json');
+    return fs.existsSync(alt) ? alt : primary;
 }
 
 export async function readUserBindings(uid) {

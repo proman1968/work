@@ -39,6 +39,24 @@ const SKIP_SYSTEM_FILES = new Set([
     CLASS_ARCHIVE_MANIFEST, BASE_ARCHIVE_MANIFEST, SECRETS_ENC_FILE, DATA_SLICE_FILE,
 ]);
 
+const HOST_BOUND_SYSTEM_FILES = new Set([
+    'node-key.json', 'vapid_keys.json', 'license.json', 'owner-token.json',
+    'server.json', 'run.pid', 'watchdog.pid', 'work.stopped', 'restart-request.json',
+    'package-manifest.json', 'auto-update.json', 'push_subscriptions.json',
+    'telegram-poll-state.json', 'support-tickets.json',
+]);
+
+const HOST_BOUND_SYSTEM_DIRS = new Set(['updates', 'lan', 'certs', 'support-desk', 'marketplace']);
+
+function isHostBoundSystemEntry(name) {
+    if (!name) return true;
+    if (HOST_BOUND_SYSTEM_FILES.has(name) || HOST_BOUND_SYSTEM_DIRS.has(name))
+        return true;
+    if (/\.lic\.json$/i.test(name) || /^license-.*\.json$/i.test(name) || /\.tmp$/i.test(name))
+        return true;
+    return false;
+}
+
 function cleanStr(v) {
     return typeof v === 'string' ? v.trim() : '';
 }
@@ -166,21 +184,31 @@ function collectNodeFiles(rootDir, { includeChildren, includeMemoryLogs, include
             if (entry.isDirectory()) {
                 if (name === 'node_modules' || name === '.git' || name === '.svn' || name === '.RAG')
                     continue;
-                if (name === '#secret') {
-                    // Собираем секреты отдельно
-                    for (const sf of fs.readdirSync(full, { withFileTypes: true })) {
-                        if (sf.isFile())
-                            secretFiles.push({ relPath: `${rel}/${sf.name}`, fullPath: path.join(full, sf.name) });
-                    }
-                    continue;
-                }
-                if (name === '#system') {
-                    if (includeSystemDb) {
-                        for (const sy of fs.readdirSync(full, { withFileTypes: true })) {
-                            if (sy.isFile() && !SKIP_SYSTEM_FILES.has(sy.name))
-                                otherFiles.push({ relPath: `${rel}/${sy.name}`, fullPath: path.join(full, sy.name) });
+                if (name === '#secret' || name === '#system') {
+                    // В единой папке #system разделяем: work.db -> слой данных, машинный рантайм -> пропускаем, остальное -> слой секретов
+                    const walkSys = (subAbs, subRel) => {
+                        for (const sf of fs.readdirSync(subAbs, { withFileTypes: true })) {
+                            if (SKIP_SYSTEM_FILES.has(sf.name) || isHostBoundSystemEntry(sf.name))
+                                continue;
+                            const sFull = path.join(subAbs, sf.name);
+                            const sRel = `${subRel}/${sf.name}`;
+                            if (sf.isDirectory()) {
+                                walkSys(sFull, sRel);
+                            }
+                            else if (sf.isFile()) {
+                                if (sf.name === 'work.db') {
+                                    if (includeSystemDb)
+                                        otherFiles.push({ relPath: sRel, fullPath: sFull });
+                                }
+                                else {
+                                    // Нормализуем прежний #secret/ -> #system/ при упаковке
+                                    const normRel = sRel.replace(/(^|\/)#secret\//g, '$1#system/');
+                                    secretFiles.push({ relPath: normRel, fullPath: sFull });
+                                }
+                            }
                         }
-                    }
+                    };
+                    walkSys(full, rel);
                     continue;
                 }
                 if (name === 'logs' || name === 'history') {
@@ -633,9 +661,13 @@ export const classArchiveMethods = {
                 written++;
             }
 
-            // Перешифровка секретов локальным ключом целевого сервера
+            // Перешифровка секретов локальным ключом целевого сервера (прежний #secret/ -> #system/)
             if (decryptedSecrets && typeof decryptedSecrets === 'object') {
-                for (const [relP, plainVal] of Object.entries(decryptedSecrets)) {
+                for (const [rawRelP, plainVal] of Object.entries(decryptedSecrets)) {
+                    const relP = String(rawRelP || '').replace(/(^|\/)#secret\//g, '$1#system/');
+                    const baseName = path.basename(relP);
+                    if (isHostBoundSystemEntry(baseName))
+                        continue;
                     const dest = path.resolve(targetDir, relP);
                     if (!dest.startsWith(path.resolve(targetDir) + path.sep)) continue;
                     fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -734,7 +766,11 @@ export const classArchiveMethods = {
             }
 
             if (decryptedSecrets && typeof decryptedSecrets === 'object') {
-                for (const [relP, plainVal] of Object.entries(decryptedSecrets)) {
+                for (const [rawRelP, plainVal] of Object.entries(decryptedSecrets)) {
+                    const relP = String(rawRelP || '').replace(/(^|\/)#secret\//g, '$1#system/');
+                    const baseName = path.basename(relP);
+                    if (isHostBoundSystemEntry(baseName))
+                        continue;
                     const dest = path.resolve(targetDir, relP);
                     if (!dest.startsWith(targetDir + path.sep)) continue;
                     fs.mkdirSync(path.dirname(dest), { recursive: true });

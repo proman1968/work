@@ -239,14 +239,18 @@ function hasSecretFileSync(item, filename, rootDir) {
     if (!clean)
         return false;
     const dirs = [];
-    if (item?.meta_folder?.real_dir)
+    if (item?.meta_folder?.real_dir) {
+        dirs.push(path.join(item.meta_folder.real_dir, '#system'));
         dirs.push(path.join(item.meta_folder.real_dir, '#secret'));
-    // Наследование секрета от системного модуля в /MODULES (если модуль в проекте — и в корне уже настроен)
+    }
+    // Наследование секрета от системного плагина в /PLUGINS (если плагин в проекте — и в корне уже настроен)
     const sysEntry = resolveSystemModuleEntrySync(rootDir, item);
     if (sysEntry?.metaDir) {
-        const sysSec = path.join(sysEntry.metaDir, '#secret');
-        if (!dirs.includes(sysSec))
-            dirs.push(sysSec);
+        for (const sub of ['#system', '#secret']) {
+            const sysSec = path.join(sysEntry.metaDir, sub);
+            if (!dirs.includes(sysSec))
+                dirs.push(sysSec);
+        }
     }
     for (const secDir of dirs) {
         const candidates = clean.endsWith('.json') || clean.endsWith('.js')

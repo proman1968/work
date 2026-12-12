@@ -25,7 +25,7 @@ async function callBitrix(service, method, payload = {}) {
     if (!webhook) {
         return {
             notConfigured: true,
-            hint: 'Укажите URL входящего вебхука Битрикс24 (https://<портал>.bitrix24.ru/rest/<id>/<код>/) в #secret/bitrix24.json ({ "webhookUrl": "..." }) или в поле baseUrl модуля /MODULES/Bitrix24.',
+            hint: 'Укажите URL входящего вебхука Битрикс24 (https://<портал>.bitrix24.ru/rest/<id>/<код>/) в #secret/bitrix24.json ({ "webhookUrl": "..." }) или в поле baseUrl модуля /PLUGINS/Bitrix24.',
         };
     }
     const url = `${webhook}/${method}.json`;

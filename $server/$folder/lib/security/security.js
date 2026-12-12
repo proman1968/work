@@ -39,12 +39,18 @@ export default {
         const user = JSON.parse(data);
         return (user.type === '$user') ? user : null;
     },
-    /** Прочитать текущие назначения безопасности из body класса. */
+    /** Прочитать текущие назначения безопасности из закрытого слоя `#system/class.js` (fallback: body). */
     async getSecurity() {
+        try {
+            const sys = await this.$item.read_secret?.({ filename: 'class.js' });
+            if (sys && typeof sys === 'object' && sys['#security'])
+                return sys['#security'];
+        }
+        catch { /* не-BOSS или нет файла */ }
         const body = await this.$item.body;
         return body?.['#security'] || {};
     },
-    /** Сохранить назначения безопасности в body класса. */
+    /** Сохранить назначения безопасности (сервер положит `#security` в `#system/class.js`). */
     async saveSecurity(security) {
         const body = await this.$item.body;
         body['#security'] = security;

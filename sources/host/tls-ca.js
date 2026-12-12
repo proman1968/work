@@ -14,19 +14,21 @@ import * as fs from 'node:fs';
 import * as https from 'node:https';
 import * as path from 'node:path';
 import * as tls from 'node:tls';
+import { CORE_CERTS_DIR, rootSystemPath } from './system-dir.js';
 
-export const CERTS_DIR = path.resolve(import.meta.dirname, '../../#system/certs');
+export const CERTS_DIR = CORE_CERTS_DIR;
 export const DEFAULT_CA = { gigachat: 'russian_trusted_root_ca.pem' };
 
 const agents = new Map();
 let warned = false;
 
-/** Стандартные корни Node + PEM из каталога сертификатов (только имя файла, без путей). */
+/** Стандартные корни Node + PEM из каталога сертификатов (сначала пользовательский #system/certs/, затем встроенный sources/host/certs/). */
 export function caBundle(file, dir = CERTS_DIR) {
     const name = String(file || '').trim();
     if (!name || path.basename(name) !== name || !/\.(pem|crt|cer)$/i.test(name))
         throw new Error('TLS: недопустимое имя файла сертификата «' + name + '» (ожидается имя .pem/.crt в #system/certs/)');
-    const full = path.join(dir, name);
+    const custom = dir === CERTS_DIR ? rootSystemPath(process.cwd(), 'certs', name) : '';
+    const full = (custom && fs.existsSync(custom)) ? custom : path.join(dir, name);
     if (!fs.existsSync(full))
         throw new Error('TLS: нет файла сертификата ' + full);
     return [...tls.rootCertificates, fs.readFileSync(full, 'utf-8')];

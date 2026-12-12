@@ -3,12 +3,13 @@
  * вне дерева WORK), публичная карточка узла `/.well-known/work-node`.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import crypto from 'node:crypto';
 import { serverId } from '../../host/server-id.js';
 import { getPublicOrigin, LOCAL_ORIGIN } from '../../host/config.js';
+import { findRootSystemFile, rootSystemPath } from '../../host/system-dir.js';
 
 export const PROTOCOL = 'work-node/2';
-const KEY_PATH = './#system/node-key.json';
 
 let keys = null;
 
@@ -16,9 +17,10 @@ let keys = null;
 export function serverKeys() {
     if (keys)
         return keys;
+    const readPath = findRootSystemFile(process.cwd(), 'node-key.json');
     let data = null;
     try {
-        data = JSON.parse(fs.readFileSync(KEY_PATH, 'utf-8'));
+        data = JSON.parse(fs.readFileSync(readPath, 'utf-8'));
     }
     catch { /* нет ключа — создаём */ }
     if (!data?.privateKey || !data?.publicKey) {
@@ -28,10 +30,11 @@ export function serverKeys() {
             privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
             created: Date.now(),
         };
-        fs.mkdirSync('./#system', { recursive: true });
-        const tmp = KEY_PATH + '.' + process.pid + '.tmp';
+        const dst = rootSystemPath(process.cwd(), 'node-key.json');
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        const tmp = dst + '.' + process.pid + '.tmp';
         fs.writeFileSync(tmp, JSON.stringify(data), { mode: 0o600 });
-        fs.renameSync(tmp, KEY_PATH);
+        fs.renameSync(tmp, dst);
     }
     keys = {
         publicKey: data.publicKey,

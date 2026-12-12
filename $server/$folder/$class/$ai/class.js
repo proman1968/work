@@ -26,6 +26,10 @@ const _engineEnsurePromises = new Map();
 
 export default {
     icon: 'carbon:machine-learning-model',
+    label: 'Модель ИИ',
+    createLabel: 'модель ИИ',
+    createKind: 'ai',
+    createInheritable: false,
     form: 'system',
     isAi: true,
     mainTreeChildren: [],

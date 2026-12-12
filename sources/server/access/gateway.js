@@ -81,7 +81,7 @@ export const MEMBERS = Object.freeze({
     // запись (точное право — внутри метода)
     save_file: L.WRITE, save_files: L.WRITE, save_includes: L.WRITE, save_message: L.WRITE, office_save: L.WRITE,
     append_log_includes: L.WRITE, save: L.WRITE, edit: L.WRITE, edit_file: L.WRITE,
-    ensure_folder: L.WRITE, create: L.WRITE, write_to_stream: L.WRITE, close_write_stream: L.WRITE,
+    ensure_folder: L.WRITE, create: L.WRITE, create_inherit_candidates: L.READ, create_user: L.BOSS, write_to_stream: L.WRITE, close_write_stream: L.WRITE,
     restore_from_history: L.WRITE,
     // учётное ядро (sources/data/api.js): точное право — внутри метода
     ...Object.fromEntries(Object.entries(DATA_METHODS).map(([name, m]) => [name, m.level])),

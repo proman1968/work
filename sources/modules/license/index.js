@@ -21,6 +21,7 @@ import crypto from 'node:crypto';
 import { serverKeys, fingerprint } from '../nodes/identity.js';
 import { serverId } from '../../host/server-id.js';
 import { PUBLIC_ORIGIN, getPublicOrigin } from '../../host/config.js';
+import { rootSystemDir, rootSystemPath } from '../../host/system-dir.js';
 import {
     ensurePackageManifest,
     loadAutoUpdateState,
@@ -64,9 +65,8 @@ export function resolveTrustedAuthorityKeys(trustedPublicKeyB64 = '') {
     return keys.filter(Boolean);
 }
 
-const SYSTEM_DIR = './#system';
-const LICENSE_FILE = './#system/license.json';
-const OWNER_TOKEN_FILE = './#system/owner-token.json';
+const defaultSystemDir = () => rootSystemDir(process.cwd());
+const defaultLicenseFile = () => rootSystemPath(process.cwd(), 'license.json');
 
 /** Эталонная спецификация базового комплекса ODANT-WORK. */
 export const PAK_HARDWARE_SPEC = Object.freeze({
@@ -380,7 +380,7 @@ export function moduleLicenseFileName(moduleId = '') {
 }
 
 /** Сохранить проверенный файл лицензии модуля в `#system/license-module-<id>.lic.json`. */
-export function saveModuleLicenseFile(lic, { systemDir = SYSTEM_DIR, trustedPublicKey = '' } = {}) {
+export function saveModuleLicenseFile(lic, { systemDir = defaultSystemDir(), trustedPublicKey = '' } = {}) {
     if (!verifyModuleLicense(lic, trustedPublicKey)) {
         const err = new Error(`Лицензия модуля ${lic?.moduleId || '?'} отклонена: неверная подпись центра сертификации ODANT`);
         err.code = 'UNTRUSTED_MODULE_LICENSE';
@@ -396,7 +396,7 @@ export function saveModuleLicenseFile(lic, { systemDir = SYSTEM_DIR, trustedPubl
 }
 
 /** Загрузить все валидные лицензии купленных модулей из `#system`. */
-export function loadModuleLicenses({ systemDir = SYSTEM_DIR, trustedPublicKey = '' } = {}) {
+export function loadModuleLicenses({ systemDir = defaultSystemDir(), trustedPublicKey = '' } = {}) {
     const out = new Map();
     try {
         if (!fs.existsSync(systemDir))
@@ -426,7 +426,7 @@ export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir 
     const cleanId = String(moduleId || '').trim();
     if (!cleanId)
         return { valid: false, reason: 'Не указан идентификатор модуля' };
-    const dir = systemDir || (rootDir ? path.join(rootDir, '#system') : SYSTEM_DIR);
+    const dir = systemDir || (rootDir ? rootSystemDir(rootDir) : defaultSystemDir());
     const map = loadModuleLicenses({ systemDir: dir, trustedPublicKey });
     const lic = map.get(cleanId);
     if (!lic)
@@ -500,7 +500,7 @@ export function verifyOwnerAccessToken(tokenStr = '', trustedPublicKeyB64 = '') 
 /**
  * Сохранить привязанный токен владельца в #system/owner-token.json (с обязательной проверкой подписи центра ODANT).
  */
-export function saveOwnerTokenBinding(tokenStr, { systemDir = SYSTEM_DIR, canonicalHubUrl = '', trustedPublicKey = '' } = {}) {
+export function saveOwnerTokenBinding(tokenStr, { systemDir = defaultSystemDir(), canonicalHubUrl = '', trustedPublicKey = '' } = {}) {
     const parsed = parseOwnerAccessToken(tokenStr);
     if (!verifyOwnerAccessToken(tokenStr, trustedPublicKey)) {
         const err = new Error(
@@ -533,7 +533,7 @@ export function saveOwnerTokenBinding(tokenStr, { systemDir = SYSTEM_DIR, canoni
 /**
  * Прочитать привязанный токен владельца из #system/owner-token.json.
  */
-export function loadOwnerTokenBinding(systemDir = SYSTEM_DIR) {
+export function loadOwnerTokenBinding(systemDir = defaultSystemDir()) {
     try {
         const filePath = path.join(systemDir, 'owner-token.json');
         if (fs.existsSync(filePath)) {
@@ -549,7 +549,7 @@ export function loadOwnerTokenBinding(systemDir = SYSTEM_DIR) {
 /**
  * Сохранить отдельные файлы лицензий (.lic.json) в папку #system (только после проверки подписи ODANT).
  */
-export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = SYSTEM_DIR, { trustedPublicKey = '', replaceExisting = false } = {}) {
+export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = defaultSystemDir(), { trustedPublicKey = '', replaceExisting = false } = {}) {
     if (!Array.isArray(licenseFiles))
         return [];
     fs.mkdirSync(systemDir, { recursive: true });
@@ -563,7 +563,7 @@ export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = SYSTEM_D
             const err = new Error(
                 `Файл лицензии ${fileObj.fileId} отклонён: подпись не принадлежит официальному центру сертификации ODANT.`
             );
-            err.code = 'UNTRUSTED_LICENSE_FILE';
+            err.code = 'UNTRUSTED_defaultLicenseFile()';
             throw err;
         }
         const safeName = String(item?.fileName || `license-${fileObj.kind || 'base'}-${fileObj.fileId}.lic.json`)
@@ -591,7 +591,7 @@ export function saveLicenseFilesToSystem(licenseFiles = [], systemDir = SYSTEM_D
 /**
  * Прочитать все отдельные файлы лицензий (*.lic.json) из папки #system и проверить их подпись Ed25519.
  */
-export function loadLicenseFilesFromSystem(systemDir = SYSTEM_DIR, { trustedPublicKey = '' } = {}) {
+export function loadLicenseFilesFromSystem(systemDir = defaultSystemDir(), { trustedPublicKey = '' } = {}) {
     const result = [];
     try {
         if (!fs.existsSync(systemDir))
@@ -651,7 +651,7 @@ export function getHardwareIdentity() {
  * (baseActivated: false, 1 сессия для BOSS, агентская система отключена).
  */
 export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' } = {}) {
-    const resolvedSystemDir = systemDir || (customPath && customPath !== LICENSE_FILE ? path.dirname(customPath) : SYSTEM_DIR);
+    const resolvedSystemDir = systemDir || (customPath && customPath !== defaultLicenseFile() ? path.dirname(customPath) : defaultSystemDir());
     const resolvedCustomPath = customPath || path.join(resolvedSystemDir, 'license.json');
     let certFromJson = null;
     try {
@@ -776,7 +776,7 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
 /**
  * Сохранить лицензию в #system/license.json.
  */
-export function saveLocalLicense(lic, customPath = LICENSE_FILE) {
+export function saveLocalLicense(lic, customPath = defaultLicenseFile()) {
     const dir = path.dirname(customPath);
     fs.mkdirSync(dir, { recursive: true });
     const tmp = `${customPath}.${process.pid}.tmp`;
@@ -954,7 +954,7 @@ export function getActiveWorkplaces(sessionsMap = globalThis.$server?.sessions) 
 export function assertWorkplaceAvailableForLogin(uid, { sessions, currentSsid = '', license, isAdmin = false, systemDir } = {}) {
     if (!uid)
         return true;
-    const licState = evaluateLicenseState(license || loadLocalLicense(LICENSE_FILE, { systemDir }));
+    const licState = evaluateLicenseState(license || loadLocalLicense(defaultLicenseFile(), { systemDir }));
     const activeSessions = getActiveWorkplaces(sessions);
     if (currentSsid && activeSessions.some(s => s.ssid === currentSsid))
         return true;
@@ -1035,9 +1035,9 @@ export function getVolumeDiscountPercent(seats = 1) {
  * Полная сводка состояния ПАК, файлов лицензий в #system, привязанного токена и автообновления npm.
  */
 export function getFullLicenseStatus(options = {}) {
-    const sysDir = options.systemDir || (options.licensePath ? path.dirname(options.licensePath) : SYSTEM_DIR);
+    const sysDir = options.systemDir || (options.licensePath ? path.dirname(options.licensePath) : defaultSystemDir());
     const trustedPublicKey = options.trustedPublicKey || '';
-    const lic = options.license || loadLocalLicense(options.licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
+    const lic = options.license || loadLocalLicense(options.licensePath || defaultLicenseFile(), { systemDir: sysDir, trustedPublicKey });
     const state = evaluateLicenseState(lic, options.now, { trustedPublicKey });
     const hardware = getHardwareIdentity();
     const activeUsers = getActiveWorkplaces(options.sessions);
@@ -1147,12 +1147,12 @@ function resolveSelfServerName() {
 export async function discoverNetworkServers({
     query = '',
     hubUrl = '',
-    systemDir = SYSTEM_DIR,
-    licensePath = LICENSE_FILE,
+    systemDir = defaultSystemDir(),
+    licensePath = defaultLicenseFile(),
     trustedPublicKey = '',
     fetchImpl = globalThis.fetch,
 } = {}) {
-    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
     const tokenBinding = loadOwnerTokenBinding(sysDir);
     const lic = loadLocalLicense(licensePath || path.join(sysDir, 'license.json'), { systemDir: sysDir, trustedPublicKey });
     const hw = getHardwareIdentity();
@@ -1192,12 +1192,12 @@ export async function publishNetworkServer({
     publicOrigin = '',
     serverName = '',
     hubUrl = '',
-    systemDir = SYSTEM_DIR,
-    licensePath = LICENSE_FILE,
+    systemDir = defaultSystemDir(),
+    licensePath = defaultLicenseFile(),
     trustedPublicKey = '',
     fetchImpl = globalThis.fetch,
 } = {}) {
-    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
     const tokenBinding = loadOwnerTokenBinding(sysDir);
     const lic = loadLocalLicense(licensePath || path.join(sysDir, 'license.json'), { systemDir: sysDir, trustedPublicKey });
     const hw = getHardwareIdentity();
@@ -1237,7 +1237,7 @@ export async function publishNetworkServer({
  */
 export async function bindOwnerTokenAndSync({
     token,
-    systemDir = SYSTEM_DIR,
+    systemDir = defaultSystemDir(),
     licensePath,
     trustedPublicKey = '',
     fetchImpl = globalThis.fetch,
@@ -1303,7 +1303,7 @@ export async function bindOwnerTokenAndSync({
 /**
  * Отвязать токен владельца (owk1...) от локального WORK и удалить связанные файлы лицензий из #system.
  */
-export function unbindOwnerToken({ systemDir = SYSTEM_DIR, licensePath } = {}) {
+export function unbindOwnerToken({ systemDir = defaultSystemDir(), licensePath } = {}) {
     const tokenFile = path.join(systemDir, 'owner-token.json');
     const targetLicPath = licensePath || path.join(systemDir, 'license.json');
     try { if (fs.existsSync(tokenFile)) fs.unlinkSync(tokenFile); } catch { /* ignore */ }
@@ -1325,7 +1325,7 @@ export function unbindOwnerToken({ systemDir = SYSTEM_DIR, licensePath } = {}) {
  * Синхронизировать лицензию с сервером поддержки (по привязанному токену владельца или напрямую).
  */
 export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token, trustedPublicKey = '', fetchImpl = globalThis.fetch } = {}) {
-    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
     const tokenBinding = loadOwnerTokenBinding(sysDir);
     const activeToken = token || tokenBinding?.token || '';
 
@@ -1339,7 +1339,7 @@ export async function syncWithLicenseHub({ hubUrl, licensePath, systemDir, token
         });
     }
 
-    const lic = loadLocalLicense(licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
+    const lic = loadLocalLicense(licensePath || defaultLicenseFile(), { systemDir: sysDir, trustedPublicKey });
     const hw = getHardwareIdentity();
     const baseUrl = String(hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
     const res = await fetchImpl(`${baseUrl}/api/license/sync`, {
@@ -1402,8 +1402,8 @@ export async function sendLoginCodeViaLicenseHub({
     trustedPublicKey = '',
     fetchImpl = globalThis.fetch,
 } = {}) {
-    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
-    const lic = loadLocalLicense(licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
+    const lic = loadLocalLicense(licensePath || defaultLicenseFile(), { systemDir: sysDir, trustedPublicKey });
     if (lic.unlicensed) {
         throw new Error(
             phone
@@ -1463,8 +1463,8 @@ export async function sendSystemEmailViaLicenseHub({
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))
         throw new Error('Укажите корректный email получателя');
-    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : SYSTEM_DIR);
-    const lic = loadLocalLicense(licensePath || LICENSE_FILE, { systemDir: sysDir, trustedPublicKey });
+    const sysDir = systemDir || (licensePath ? path.dirname(licensePath) : defaultSystemDir());
+    const lic = loadLocalLicense(licensePath || defaultLicenseFile(), { systemDir: sysDir, trustedPublicKey });
     if (lic.unlicensed) {
         throw new Error('Локальная система не подключена к серверу поддержки и не имеет собственного SMTP');
     }
@@ -1505,8 +1505,8 @@ export async function sendSystemEmailViaLicenseHub({
  * Создать заказ (через ЮKassa или по договору/счёту для юрлиц) на сервере work.odant.org.
  */
 export async function createHubCheckoutOrder(params = {}) {
-    const sysDir = params.systemDir || (params.licensePath ? path.dirname(params.licensePath) : SYSTEM_DIR);
-    const lic = loadLocalLicense(params.licensePath || LICENSE_FILE, { systemDir: sysDir });
+    const sysDir = params.systemDir || (params.licensePath ? path.dirname(params.licensePath) : defaultSystemDir());
+    const lic = loadLocalLicense(params.licensePath || defaultLicenseFile(), { systemDir: sysDir });
     const tokenBinding = loadOwnerTokenBinding(sysDir);
     const hw = getHardwareIdentity();
     const baseUrl = String(params.hubUrl || tokenBinding?.hubUrl || lic.hubUrl || DEFAULT_LICENSE_HUB_URL).replace(/\/+$/, '');
@@ -1590,7 +1590,7 @@ export const LICENSE_METHODS = Object.freeze({
                 if (!verifyLicenseFile(cert)) {
                     throw new Error('Подпись файла лицензии не принадлежит официальному центру сертификации ODANT');
                 }
-                saveLicenseFilesToSystem([cert], SYSTEM_DIR);
+                saveLicenseFilesToSystem([cert], defaultSystemDir());
                 return getFullLicenseStatus();
             }
 

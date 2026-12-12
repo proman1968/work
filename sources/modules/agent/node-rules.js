@@ -257,19 +257,41 @@ export async function saveNodeSchedule(storage, params = {}) {
 }
 
 async function saveOwnClassFields(storage, params, patch) {
+    const restPatch = { ...(patch || {}) };
+    let secSaved = false;
+    if ('#security' in restPatch) {
+        const secVal = restPatch['#security'];
+        delete restPatch['#security'];
+        if (typeof storage._saveSystemClassPatch === 'function') {
+            await storage._saveSystemClassPatch({ '#security': secVal }, params);
+            secSaved = true;
+        }
+        else if (storage?.DATA) {
+            storage.DATA['#security'] = secVal;
+            secSaved = true;
+        }
+    }
+
     const own = await storage.meta_file;
     const text = own ? await own.load({ encoding: 'utf-8', session: params?.session }).catch(() => '') : '';
     const data = text ? (await FS.$class.importScript(String(text))) || {} : {};
-    const copy = { ...data, ...patch };
+    const hadInlineSecurity = '#security' in data;
+    const needOpenWrite = Object.keys(restPatch).length > 0 || (secSaved && hadInlineSecurity);
+    const copy = { ...data, ...restPatch };
+    if (secSaved && '#security' in copy)
+        delete copy['#security'];
+
     if (storage.meta_folder?.save_file) {
-        await storage.meta_folder.save_file({
-            ...params,
-            session: undefined,
-            sender: params?.session?.uid || params?.sender,
-            ignore_save_logs: true,
-            filename: 'class.js',
-            post: 'export default ' + FS.$class.toScript(copy),
-        });
+        if (needOpenWrite) {
+            await storage.meta_folder.save_file({
+                ...params,
+                session: undefined,
+                sender: params?.session?.uid || params?.sender,
+                ignore_save_logs: true,
+                filename: 'class.js',
+                post: 'export default ' + FS.$class.toScript(copy),
+            });
+        }
         storage.meta_folder?.reset?.();
         storage.reset?.();
         if (typeof storage.import === 'function')
@@ -279,7 +301,7 @@ async function saveOwnClassFields(storage, params, patch) {
     else if (storage?.DATA) {
         Object.assign(storage.DATA, patch);
     }
-    return copy;
+    return { ...copy, ...(secSaved ? { '#security': patch['#security'] } : {}) };
 }
 
 /**

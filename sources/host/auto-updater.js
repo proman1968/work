@@ -21,13 +21,14 @@ import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { needsTreeMigration, migrateTreeSync, rewriteWorkPaths } from './tree-migration.js';
 import { hasExcludeFromDistroFlagSync } from '../modules/marketplace/index.js';
+import { findRootSystemFile, rootSystemPath } from './system-dir.js';
 
 export const PACKAGE_NAME = 'odant-work';
 export const DEFAULT_NPM_REGISTRY = process.env.WORK_NPM_REGISTRY || 'https://registry.npmjs.org';
 export const DEFAULT_CHECK_INTERVAL_MS = 10 * 60_000; // каждые 10 минут
 
-const MANIFEST_REL_PATH = '#system/package-manifest.json';
-const STATE_REL_PATH = '#system/auto-update.json';
+const MANIFEST_FILE_NAME = 'package-manifest.json';
+const STATE_FILE_NAME = 'auto-update.json';
 const RUNNING_VERSIONS = new Map();
 
 /**
@@ -258,7 +259,7 @@ export function readLocalPackageVersion(rootDir = '.') {
     }
     catch { /* ignore */ }
     try {
-        const manifestPath = path.join(absRoot, MANIFEST_REL_PATH);
+        const manifestPath = findRootSystemFile(absRoot, MANIFEST_FILE_NAME);
         if (fs.existsSync(manifestPath)) {
             const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
             if (raw?.version)
@@ -283,10 +284,11 @@ export function readLocalPackageVersion(rootDir = '.') {
  */
 export function ensurePackageManifest(rootDir = '.') {
     const absRoot = path.resolve(rootDir);
-    const manifestPath = path.join(absRoot, MANIFEST_REL_PATH);
-    if (fs.existsSync(manifestPath)) {
+    const readPath = findRootSystemFile(absRoot, MANIFEST_FILE_NAME);
+    const manifestPath = rootSystemPath(absRoot, MANIFEST_FILE_NAME);
+    if (fs.existsSync(readPath)) {
         try {
-            const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+            const raw = JSON.parse(fs.readFileSync(readPath, 'utf8'));
             if (raw && typeof raw.files === 'object')
                 return raw;
         }
@@ -311,7 +313,7 @@ export function ensurePackageManifest(rootDir = '.') {
  * Прочитать или создать состояние автообновления (#system/auto-update.json).
  */
 export function loadAutoUpdateState(rootDir = '.') {
-    const statePath = path.join(path.resolve(rootDir), STATE_REL_PATH);
+    const statePath = findRootSystemFile(rootDir, STATE_FILE_NAME);
     const defaults = {
         enabled: true,
         packageName: PACKAGE_NAME,
@@ -341,7 +343,7 @@ export function loadAutoUpdateState(rootDir = '.') {
  */
 export function saveAutoUpdateState(patch = {}, rootDir = '.') {
     const absRoot = path.resolve(rootDir);
-    const statePath = path.join(absRoot, STATE_REL_PATH);
+    const statePath = rootSystemPath(absRoot, STATE_FILE_NAME);
     const current = loadAutoUpdateState(absRoot);
     const next = { ...current, ...patch };
     const json = JSON.stringify(next, null, 2);
@@ -619,8 +621,8 @@ export function applyUpdateFromDirectory({
     const newManifestFiles = {};
     const seenInSource = new Set();
     const seenInSourceLower = new Set();
-    const upstreamBackupRoot = path.join(absRoot, '#system', 'updates', `upstream-${targetVersion}`);
-    const removedBackupRoot = path.join(absRoot, '#system', 'updates', `removed-${targetVersion}`);
+    const upstreamBackupRoot = rootSystemPath(absRoot, 'updates', `upstream-${targetVersion}`);
+    const removedBackupRoot = rootSystemPath(absRoot, 'updates', `removed-${targetVersion}`);
 
     // Проверим, изменились ли dependencies в package.json
     let oldPkg = null;
@@ -816,7 +818,7 @@ export function applyUpdateFromDirectory({
         updatedAt: Date.now(),
         files: newManifestFiles,
     };
-    const manifestPath = path.join(absRoot, MANIFEST_REL_PATH);
+    const manifestPath = rootSystemPath(absRoot, MANIFEST_FILE_NAME);
     fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
     fs.writeFileSync(manifestPath, JSON.stringify(nextManifest, null, 2), 'utf8');
 

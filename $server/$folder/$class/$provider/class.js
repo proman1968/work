@@ -7,6 +7,10 @@
 export default {
     icon: 'carbon:api',
     label: 'Провайдер ИИ',
+    createLabel: 'провайдера ИИ',
+    createKind: 'provider',
+    createInheritable: false,
+    createBossOnly: true,
     form: 'system',
     mainTreeChildren: ['$ai'],
     allowTypes: '$ai',

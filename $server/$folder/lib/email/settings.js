@@ -5,14 +5,14 @@ export function secretPath(item, filename = 'email.json') {
     const dir = item.meta_folder?.dir;
     if (!dir)
         return null;
-    return dir + '/#secret/' + filename;
+    return dir + '/#system/' + filename;
 }
 
 function legacySecretPath(item, filename = 'email.json') {
     const dir = item.meta_folder?.dir;
     if (!dir)
         return null;
-    return dir + '/#system/' + filename;
+    return dir + '/#secret/' + filename;
 }
 
 export function normalizeEmailSettings(raw = {}) {

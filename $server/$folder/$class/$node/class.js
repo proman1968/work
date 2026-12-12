@@ -1,0 +1,11 @@
+export default {
+    abstract: false,
+    icon: 'carbon:network-3',
+    label: 'Узел сети',
+    createLabel: 'узел сети',
+    createKind: 'node',
+    createRegistry: 'network',
+    createInheritable: false,
+    allowTypes: '',
+    mainTreeChildren: [],
+};

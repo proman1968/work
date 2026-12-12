@@ -17,6 +17,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { findRootSystemFile } from '../../../../host/system-dir.js';
 import { run, isAdmin, audit } from '../../system.js';
 import { ctxRun } from '../sandbox.js';
 import { useSandbox, markSandboxTaint } from './search.js';
@@ -35,7 +36,7 @@ export async function listChecks() {
     }
     catch { /* нет package.json — только dev.json */ }
     try {
-        const dev = JSON.parse(fs.readFileSync(path.join(process.cwd(), '#system', 'dev.json'), 'utf-8'));
+        const dev = JSON.parse(fs.readFileSync(findRootSystemFile(process.cwd(), 'dev.json'), 'utf-8'));
         out.dev = Object.keys(dev.checks || {}).map(name => ({ name, cmd: String(dev.checks[name]) }));
     }
     catch { /* нет dev.json — только скрипты */ }

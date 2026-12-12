@@ -5,7 +5,9 @@ export default {
     iconSize: 'large',
     icon: './odant.png',
     mainTreeChildren: null,
-    allowTypes: '$domain',
+    createBossOnly: true,
+    aggregateChildCreateTypes: true,
+    allowTypes: '',
     METADATA: {
         STATIC: [
             {

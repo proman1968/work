@@ -40,7 +40,7 @@ function makeTmpTree() {
     w('PLUGINS/$domain/class.js', `export default { label: 'Плагины', allowTypes: '$plugin', groupByCategory: true }`);
     w('PLUGINS/DemoPlug/$plugin/class.js', `export default { label: 'Демо-плагин', category: 'Тест', version: '1.2.3' }`);
     w('PLUGINS/DemoPlug/$plugin/readme.md', '# DemoPlug v1');
-    w('PLUGINS/DemoPlug/$plugin/#secret/token.txt', 'SECRET-XYZ-123');
+    w('PLUGINS/DemoPlug/$plugin/#system/token.txt', 'SECRET-XYZ-123');
     w('PLUGINS/DemoPlug/$plugin/ai/memory.md', 'LOCAL-MEMORY-KEEP');
     w('PLUGINS/DemoPlug/$plugin/old-handler.txt', 'will-be-removed');
 
@@ -152,7 +152,7 @@ describe('Универсальный export / update / create_from_archive на 
             });
             assert.equal(res.ok, true);
             assert.equal(res.id, 'ClonedPlug');
-            assert.equal(fs.readFileSync(path.join(dir, 'PLUGINS/ClonedPlug/$plugin/#secret/token.txt'), 'utf-8'), 'SECRET-XYZ-123');
+            assert.equal(fs.readFileSync(path.join(dir, 'PLUGINS/ClonedPlug/$plugin/#system/token.txt'), 'utf-8'), 'SECRET-XYZ-123');
         }
         finally {
             process.chdir(prevCwd);
@@ -185,7 +185,7 @@ describe('Универсальный export / update / create_from_archive на 
             // Старый файл кода удалён
             assert.equal(fs.existsSync(path.join(dir, 'PLUGINS/DemoPlug/$plugin/old-handler.txt')), false);
             // Локальные секреты и память сохранены
-            assert.equal(fs.readFileSync(path.join(dir, 'PLUGINS/DemoPlug/$plugin/#secret/token.txt'), 'utf-8'), 'SECRET-XYZ-123');
+            assert.equal(fs.readFileSync(path.join(dir, 'PLUGINS/DemoPlug/$plugin/#system/token.txt'), 'utf-8'), 'SECRET-XYZ-123');
             assert.equal(fs.readFileSync(path.join(dir, 'PLUGINS/DemoPlug/$plugin/ai/memory.md'), 'utf-8'), 'LOCAL-MEMORY-KEEP');
 
             // Архив с handlers/ ниже корня босс проекта загрузить не может, а босс корня — может
@@ -204,6 +204,35 @@ describe('Универсальный export / update / create_from_archive на 
             );
             const rootRes = await localPlug.update_from_archive({ session: { uid: 'boss' }, post: handlerBuf });
             assert.equal(rootRes.ok, true);
+        }
+        finally {
+            process.chdir(prevCwd);
+            globalThis.WORK = prevWork;
+        }
+    });
+
+    it('составной class.js: #security сохраняется в #system/class.js, не попадает в открытый class.js и load()', async () => {
+        const dir = makeTmpTree();
+        const prevCwd = process.cwd();
+        const prevWork = globalThis.WORK;
+        process.chdir(dir);
+        const srv = new $server(dir);
+        globalThis.WORK = srv;
+        await srv.init;
+        try {
+            const proj = await srv.get_item('/PROJECTS/ProjA');
+            await proj.save({
+                session: { uid: 'boss' },
+                post: `{ label: 'Проект А (обновлён)', '#security': { USER: 'projBoss' } }`,
+            });
+            const openRaw = fs.readFileSync(path.join(dir, 'PROJECTS/ProjA/$project/class.js'), 'utf-8');
+            const sysRaw = fs.readFileSync(path.join(dir, 'PROJECTS/ProjA/$project/#system/class.js'), 'utf-8');
+            assert.ok(!openRaw.includes('#security'), 'в открытом class.js не должно быть #security');
+            assert.ok(sysRaw.includes('#security') && sysRaw.includes('projBoss'), 'в #system/class.js сохранён #security.USER');
+
+            const loaded = await proj.load({ session: { uid: 'boss' } });
+            assert.ok(!String(loaded).includes('#security'), 'load() отдаёт только открытый слой class.js');
+            assert.equal(proj.DATA?.['#security']?.USER, 'projBoss', 'серверный DATA подмешивает #security из #system/class.js');
         }
         finally {
             process.chdir(prevCwd);

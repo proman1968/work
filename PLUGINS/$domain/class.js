@@ -7,6 +7,7 @@ export default {
     modulesContainer: true,
     groupByCategory: true,
     rootBossOnly: true,
+    createBossOnly: true,
     allowTypes: '$plugin',
     mainTreeChildren: ['$domain', '$folder', '$plugin'],
     ACCESS: {
@@ -32,7 +33,7 @@ export default {
         return ext.getPromptMentionsCatalog(params.place || null);
     },
 
-    /** Полный каталог MCP-серверов, коннекторов /MODULES и пресетов. */
+    /** Полный каталог MCP-серверов, коннекторов /PLUGINS и пресетов. */
     async mcp_catalog() {
         const ext = await WORK_EXTENSIONS();
         return ext.listMcpCatalog();
@@ -66,7 +67,7 @@ export default {
         return ext.inspectMcpServer({ id: payload.id || params.id, place: payload.place || params.place }, { session: params.session });
     },
 
-    /** Список локально установленных модулей в `/MODULES`. */
+    /** Список локально установленных модулей в `/PLUGINS`. */
     async marketplace_installed() {
         const mp = await WORK_MARKETPLACE();
         const rootDir = globalThis.WORK?.real_dir || process.cwd();

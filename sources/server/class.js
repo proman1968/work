@@ -332,10 +332,13 @@ export class $class extends $folder {
         return $server.mergeFiles(files, params.reset);
     }
 
-    /** Импортировать class.js класса как ES-модуль. */
+    /** Импортировать class.js класса как ES-модуль (с подмешиванием закрытого слоя `#system/class.js` на сервере). */
     async import(params = {}) {
         const data = await this.load(params);
-        return this.constructor.importScript(data);
+        const obj = await this.constructor.importScript(data);
+        if (obj && typeof obj === 'object' && typeof this._mergeSystemClassData === 'function')
+            await this._mergeSystemClassData(obj);
+        return obj;
     }
 
     async info(p = { deep: 0, reset: false }) {
@@ -525,7 +528,7 @@ export class $class extends $folder {
         return this.constructor.importScript(script);
     }
 
-    /** Сохранить class.js этого класса (слои self/inherit) и секретные поля METADATA.STATIC (в #secret/). */
+    /** Сохранить составной class.js: открытую часть в метапапку (`self`/`inherit`), закрытую (`#security` и `isSecret`-поля) в `#system/`. */
     async save(params = {}) {
         const { post } = params;
         const incoming = await this.constructor.importScript('export default ' + post);
@@ -550,6 +553,11 @@ export class $class extends $folder {
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
         const staticFields = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
         let secretsSaved = false;
+        if (incoming && typeof incoming === 'object' && '#security' in incoming) {
+            await this._saveSystemClassPatch({ '#security': incoming['#security'] }, params);
+            delete incoming['#security'];
+            secretsSaved = true;
+        }
         if (incoming && typeof incoming === 'object' && staticFields.some(f => f?.secret || f?.isSecret)) {
             const byFile = new Map();
             for (const f of staticFields) {
@@ -605,6 +613,8 @@ export class $class extends $folder {
                 clearModuleConnectState(this.path);
             this.reset();
             this.DATA = await this.import();
+            if (await this._isStructure())
+                LINKS.reset();
             return true;
         }
 
@@ -620,6 +630,10 @@ export class $class extends $folder {
         const inherit_data = this.constructor.pruneMeta(inherit_raw, baseInherit);
 
         const self_to_save = this.constructor.getDifference(self_data, baseSelf);
+        if (self_to_save && typeof self_to_save === 'object' && '#security' in self_to_save)
+            delete self_to_save['#security'];
+        if (inherit_data && typeof inherit_data === 'object' && '#security' in inherit_data)
+            delete inherit_data['#security'];
 
         const fileParams = Object.assign({ ignore_save_logs: true }, params, { filename: 'class.js' });
         const toDataScript = data => 'export default ' + this.constructor.toScript(data);
@@ -1090,9 +1104,41 @@ export class $class extends $folder {
         });
     }
 
+    /** Кандидаты для наследования при создании подкласса (из вышестоящего уровня или реестра). */
+    async create_inherit_candidates(params = {}) {
+        const { getCreateInheritCandidates } = await import('./class/create-helpers.js');
+        return getCreateInheritCandidates(this, params);
+    }
+
+    /** Физическое создание пользователя (/USERS/<UID>) корневым руководителем. */
+    async create_user(params = {}) {
+        const { createPhysicalUser } = await import('./class/create-helpers.js');
+        return createPhysicalUser(this, params);
+    }
+
     /** Создать дочерний класс (только допустимого внутри родителя типа). */
     async create(p = {}) {
         await this.assertAccess(p, $class.ACCESS_LEVEL.WRITE);
+        await this.init?.catch?.(() => {});
+        if (this.DATA?.createBossOnly === true && p?.session) {
+            const { canCreateOnNode } = await import('./class/create-helpers.js');
+            if (!(await canCreateOnNode(this, p)))
+                throw new Error('Создание элементов в этом разделе доступно только руководителю WORK');
+        }
+        if (p.type && !p._noContainerRedirect) {
+            const { resolveCreateTargetNode } = await import('./class/create-helpers.js');
+            const relCont = this.DATA?.createContainers?.[p.type];
+            if (relCont && !String(relCont).startsWith('/') && (this.DATA?.isProject === true || this.DATA?.db === true)) {
+                ensureBaseModulesDomainSync(this.real_dir);
+                this.reset();
+            }
+            const target = await resolveCreateTargetNode(this, p.type);
+            if (target && target !== this) {
+                const res = await target.create({ ...p, _noContainerRedirect: true });
+                this.reset();
+                return res;
+            }
+        }
         const rawId = String(p.id ?? '').trim();
         const id = safeNodeName(rawId);
         if (!id)
@@ -1130,22 +1176,39 @@ export class $class extends $folder {
 
         const inProject = this.path === '/PROJECTS' || String(this.path || '').startsWith('/PROJECTS/');
         const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
+        const explicitAncestor = typeof p.ancestor === 'string' ? p.ancestor.trim() : '';
         let srcModEntry = null;
         if (isModuleType(type) && inProject) {
-            const pNorm = String(this.path || '');
-            const modIdx = pNorm.indexOf('/PLUGINS');
-            const relGroup = modIdx >= 0 ? pNorm.slice(modIdx + '/PLUGINS'.length).replace(/^\/+|\/+$/g, '') : '';
-            const allSys = scanModulesDirSync(modsRootAbs);
-            srcModEntry = (relGroup ? allSys.find(m => m.relPath === `${relGroup}/${id}`) : null)
-                || allSys.find(m => m.id === id)
-                || null;
+            if (explicitAncestor) {
+                const ancItem = await globalThis.WORK?.get_item?.(explicitAncestor).catch(() => null);
+                if (ancItem?.real_dir && ancItem.type) {
+                    srcModEntry = {
+                        id: ancItem.id,
+                        type: ancItem.type,
+                        absDir: ancItem.real_dir,
+                        metaDir: path.join(ancItem.real_dir, ancItem.type),
+                        workPath: ancItem.path || explicitAncestor,
+                    };
+                }
+            }
+            if (!srcModEntry) {
+                const pNorm = String(this.path || '');
+                const modIdx = pNorm.indexOf('/PLUGINS');
+                const relGroup = modIdx >= 0 ? pNorm.slice(modIdx + '/PLUGINS'.length).replace(/^\/+|\/+$/g, '') : '';
+                const allSys = scanModulesDirSync(modsRootAbs);
+                srcModEntry = (relGroup ? allSys.find(m => m.relPath === `${relGroup}/${id}`) : null)
+                    || allSys.find(m => m.id === id)
+                    || null;
+            }
         }
         const srcModDir = srcModEntry?.absDir || '';
-        const srcModAnc = srcModEntry?.workPath || '';
+        const srcModAnc = srcModEntry?.workPath || explicitAncestor || '';
         const srcModClassFile = srcModEntry?.metaDir ? path.join(srcModEntry.metaDir, 'class.js') : '';
 
         let post = p.post;
         const explicitIcon = typeof p.icon === 'string' ? p.icon.trim() : '';
+        const explicitCategory = typeof p.category === 'string' ? p.category.trim() : '';
+        const explicitModel = typeof p.model === 'string' ? p.model.trim() : '';
         const roleType = roleMetaNameSync(globalThis.WORK?.real_dir || process.cwd());
         const defaultIcon = explicitIcon || ((type === '$structure' || (roleType && type === roleType)) ? inferStructureIcon(p.label, id) : '');
         if (post == null) {
@@ -1156,9 +1219,17 @@ export class $class extends $folder {
                     post = ensureIconField(post, explicitIcon);
             }
             else {
-                const safeLbl = String(p.label || id).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                const iconLine = defaultIcon ? `\n    icon: '${defaultIcon.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',` : '';
-                post = `export default {\n    label: '${safeLbl}',${iconLine}\n}`;
+                const escJs = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                const lines = [`    label: '${escJs(p.label || id)}',`];
+                if (explicitAncestor)
+                    lines.push(`    ancestor: '${escJs(explicitAncestor)}',`);
+                if (defaultIcon)
+                    lines.push(`    icon: '${escJs(defaultIcon)}',`);
+                if (explicitCategory)
+                    lines.push(`    category: '${escJs(explicitCategory)}',`);
+                if (explicitModel)
+                    lines.push(`    model: '${escJs(explicitModel)}',`);
+                post = `export default {\n${lines.join('\n')}\n}`;
             }
         }
         else if (defaultIcon && !/\bicon\s*:/.test(String(post))) {
@@ -1166,15 +1237,18 @@ export class $class extends $folder {
         }
         const explicitUser = typeof p.user === 'string' ? p.user.trim() : '';
         if (explicitUser && p.post == null) {
-            const safeLbl = String(p.label || id).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            const iconLine = defaultIcon ? `\n    icon: '${defaultIcon.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}',` : '';
-            const safeUsr = explicitUser.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            post = `export default {\n    label: '${safeLbl}',${iconLine}\n    '#security': { USER: '${safeUsr}' },\n}`;
+            const escJs = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const lines = [`    label: '${escJs(p.label || id)}',`];
+            if (explicitAncestor)
+                lines.push(`    ancestor: '${escJs(explicitAncestor)}',`);
+            if (defaultIcon)
+                lines.push(`    icon: '${escJs(defaultIcon)}',`);
+            post = `export default {\n${lines.join('\n')}\n}`;
         }
-        if (type === '$ai' && rawId && rawId !== id) {
+        if (type === '$ai' && (explicitModel || (rawId && rawId !== id))) {
             const early = await parseCreateDevice(post, s => this.constructor.importScript(s));
             if (!early?.model)
-                post = ensureModelField(post, rawId);
+                post = ensureModelField(post, explicitModel || rawId);
         }
         try {
             const script = /export\s+default/.test(String(post)) ? String(post) : ('export default ' + String(post));
@@ -1229,6 +1303,13 @@ export class $class extends $folder {
                 this.reset();
             }
         }
+        if (p.post == null && explicitUser) {
+            const createdItem = await this._get_next_item(id, ctor).catch(() => null);
+            if (createdItem && typeof createdItem._saveSystemClassPatch === 'function') {
+                await createdItem._saveSystemClassPatch({ '#security': { USER: explicitUser } }, p).catch(() => {});
+                createdItem.reset?.();
+            }
+        }
         if (p.post == null && !explicitUser) {
             const createdItem = await this._get_next_item(id, ctor).catch(() => null);
             await createdItem?.init?.catch?.(() => {});
@@ -1237,22 +1318,9 @@ export class $class extends $folder {
                 const fallbackUid = (parentOwner?.uid && !WORKPLACES.isPseudoUser(parentOwner.uid) && !WORKPLACES.isNodeSubject(parentOwner.uid))
                     ? parentOwner.uid
                     : (this.constructor.resolveUid(p) || '');
-                if (fallbackUid) {
-                    const ownData = {
-                        label: p.label || id,
-                        ...(defaultIcon ? { icon: defaultIcon } : {}),
-                        '#security': { USER: fallbackUid },
-                    };
-                    const meta = await createdItem._get_next_item(type, FS.$folder).catch(() => null);
-                    if (meta) {
-                        await meta.save_file({
-                            ...p,
-                            filename: 'class.js',
-                            post: 'export default ' + this.constructor.toScript(ownData),
-                            ignore_save_logs: true,
-                        }).catch(() => {});
-                        createdItem.reset?.();
-                    }
+                if (fallbackUid && typeof createdItem._saveSystemClassPatch === 'function') {
+                    await createdItem._saveSystemClassPatch({ '#security': { USER: fallbackUid } }, p).catch(() => {});
+                    createdItem.reset?.();
                 }
             }
         }
@@ -1296,10 +1364,41 @@ export class $class extends $folder {
         const saveParams = this.DATA?.isRole === true
             ? { ...p, session: undefined, sender: p?.session?.uid || p?.sender }
             : p;
+        let openPost = post;
+        let sysSecurity = null;
+        if (typeof post === 'string' && post.includes('#security')) {
+            try {
+                const script = /export\s+default/.test(post) ? post : ('export default ' + post);
+                const parsed = await this.constructor.importScript(script);
+                if (parsed && typeof parsed === 'object' && '#security' in parsed) {
+                    sysSecurity = parsed['#security'];
+                    const clean = { ...parsed };
+                    delete clean['#security'];
+                    openPost = 'export default ' + this.constructor.toScript(clean);
+                }
+            }
+            catch { /* оставляем исходный post */ }
+        }
+        if (sysSecurity !== null) {
+            const sysDir = path.join(typeDir, '#system');
+            fs.mkdirSync(sysDir, { recursive: true });
+            const sysFile = path.join(sysDir, 'class.js');
+            let prevSys = {};
+            if (fs.existsSync(sysFile)) {
+                try {
+                    const parsed = await this.constructor.importScript(fs.readFileSync(sysFile, 'utf-8'));
+                    if (parsed && typeof parsed === 'object')
+                        prevSys = parsed;
+                }
+                catch { /* ignore */ }
+            }
+            const nextSys = { ...prevSys, '#security': sysSecurity };
+            fs.writeFileSync(sysFile, `export default ${JSON.stringify(nextSys, null, 2)};\n`, 'utf-8');
+        }
         const log = await meta.save_file({
             ...saveParams,
             filename: 'class.js',
-            post,
+            post: openPost,
             ignore_save_logs: true,
         });
         item.reset();

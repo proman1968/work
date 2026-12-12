@@ -18,6 +18,7 @@ import {
 } from '../license/index.js';
 import { serverKeys, sign as signNodeData, fingerprint as nodeKeyFingerprint } from '../nodes/identity.js';
 import { serverId } from '../../host/server-id.js';
+import { rootSystemDir } from '../../host/system-dir.js';
 
 export const BUNDLE_FORMAT = 'work-module-bundle-v1';
 export const DEFAULT_MODULE_PRICE = 100;
@@ -567,7 +568,7 @@ export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl 
         return String(overrideUrl).trim().replace(/\/+$/, '');
     if (process.env.WORK_MARKETPLACE_HUB_URL)
         return String(process.env.WORK_MARKETPLACE_HUB_URL).trim().replace(/\/+$/, '');
-    const sysDir = path.join(rootDir, '#system');
+    const sysDir = rootSystemDir(rootDir);
     const binding = loadOwnerTokenBinding(sysDir);
     if (binding?.hubUrl)
         return String(binding.hubUrl).trim().replace(/\/+$/, '');
@@ -576,7 +577,7 @@ export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl 
 
 /** Сформировать заголовки авторизации клиентского сервера WORK к хабу Маркетплейса. */
 export function buildMarketplaceAuthHeaders({ rootDir = process.cwd(), payload = '' } = {}) {
-    const sysDir = path.join(rootDir, '#system');
+    const sysDir = rootSystemDir(rootDir);
     const binding = loadOwnerTokenBinding(sysDir);
     const keys = serverKeys();
     const ts = String(Date.now());
@@ -767,7 +768,7 @@ export async function buyAndInstallModule({
     if (!res?.ok)
         throw new Error(res?.error || 'Не удалось купить модуль');
 
-    const sysDir = path.join(rootDir, '#system');
+    const sysDir = rootSystemDir(rootDir);
     let savedLic = null;
     if (res.license) {
         savedLic = saveModuleLicenseFile(res.license, {
@@ -884,7 +885,7 @@ export async function listInstalledModules(modulesRootDir, { rootDir = process.c
     const out = [];
     if (!modulesRootDir || !fs.existsSync(modulesRootDir))
         return out;
-    const licenses = loadModuleLicenses({ systemDir: path.join(rootDir, '#system'), trustedPublicKey });
+    const licenses = loadModuleLicenses({ systemDir: rootSystemDir(rootDir), trustedPublicKey });
 
     const walk = async (curDir, relPrefix, depth) => {
         if (depth > 4) return;

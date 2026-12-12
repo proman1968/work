@@ -14,6 +14,7 @@ import tls from 'node:tls';
 import http from 'node:http';
 import https from 'node:https';
 import crypto from 'node:crypto';
+import { findRootSystemFile, rootSystemPath } from '../../host/system-dir.js';
 
 export const DEFAULT_HF_ORIGIN = 'https://huggingface.co';
 export const HF_MIRROR_ORIGIN = 'https://hf-mirror.com';
@@ -163,7 +164,7 @@ export function describeSourceLabel(endpointUrl) {
  * Прочитать сетевые настройки загрузчика из `#system/trainer-network.json` + переменных окружения.
  */
 export function loadTrainerNetworkSettings(rootDir = process.cwd()) {
-    const filePath = path.join(path.resolve(rootDir), NETWORK_SETTINGS_REL);
+    const filePath = findRootSystemFile(rootDir, 'trainer-network.json');
     let saved = {};
     if (fs.existsSync(filePath)) {
         try {
@@ -258,7 +259,7 @@ export function sanitizeTrainerNetworkForClient(cfg) {
  * Сохранить сетевые настройки загрузчика в `#system/trainer-network.json`.
  */
 export function saveTrainerNetworkSettings(patch = {}, rootDir = process.cwd()) {
-    const filePath = path.join(path.resolve(rootDir), NETWORK_SETTINGS_REL);
+    const filePath = rootSystemPath(rootDir, 'trainer-network.json');
     let prevRaw = {};
     if (fs.existsSync(filePath)) {
         try {

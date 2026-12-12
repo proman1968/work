@@ -62,6 +62,11 @@ export class $user extends $class {
         const nextDisabled = params.disabled !== undefined
             ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
             : (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
+        const rootSec = globalThis.WORK?.DATA?.['#security'] || {};
+        const rootBossRaw = rootSec.USER ?? rootSec.BOSS;
+        const rootBossUid = Array.isArray(rootBossRaw) ? String(rootBossRaw[0] || '') : String(rootBossRaw || '');
+        if (nextDisabled && rootBossUid && this.id === rootBossUid)
+            throw new Error('Нельзя отключить корневого руководителя WORK');
         if (nextDisabled && params?.session?.uid && params.session.uid === this.id)
             throw new Error('Нельзя отключить собственную учётную запись');
         const res = await super.set_enabled({ ...params, role: $class.ROLES.BOSS, disabled: nextDisabled, enabled: !nextDisabled });

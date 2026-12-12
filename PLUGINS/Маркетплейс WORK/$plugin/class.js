@@ -14,9 +14,10 @@ const _hubInstances = new Map();
 
 async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
-    const dataDir = path.join(rootDir, '#system', 'marketplace');
+    const rootMeta = globalThis.WORK?.meta_folder?.real_dir || path.join(rootDir, '$server');
+    const dataDir = path.join(rootMeta, '#system', 'marketplace');
     const secretFile = modItem?.meta_folder?.real_dir
-        ? path.join(modItem.meta_folder.real_dir, '#secret', 'class.js')
+        ? path.join(modItem.meta_folder.real_dir, '#system', 'class.js')
         : '';
     const key = `${dataDir}|${secretFile}`;
     if (_hubInstances.has(key))

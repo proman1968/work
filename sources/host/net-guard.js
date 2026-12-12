@@ -24,7 +24,7 @@ function getHttpsCaBundle() {
     if (_extraCaBundle !== undefined)
         return _extraCaBundle;
     try {
-        const pemPath = path.resolve(import.meta.dirname, '../../#system/certs/russian_trusted_root_ca.pem');
+        const pemPath = path.resolve(import.meta.dirname, 'certs/russian_trusted_root_ca.pem');
         if (fs.existsSync(pemPath)) {
             _extraCaBundle = [...tls.rootCertificates, fs.readFileSync(pemPath, 'utf-8')];
             return _extraCaBundle;

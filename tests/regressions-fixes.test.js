@@ -313,7 +313,7 @@ describe('4. Коннектор 1С MCP и URL', () => {
     it('у /PLUGINS/1C определены 3 обязательных поля (url, login, password)', async () => {
         await WORK.init;
         const mod1c = await WORK.get_item('/PLUGINS/1C');
-        assert.equal(mod1c.type, '$mcp');
+        assert.equal(mod1c.type, '$plugin');
         const form = await mod1c.mcp_connection_get({ session: { $user: WORK } });
         assert.equal(form.hasForm, true);
         assert.deepEqual(
@@ -503,31 +503,26 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         }
     });
 
-    it('MODULES/Коннекторы и Маркетплейсы показывают $mcp (1C, 2GIS, Ozon, Wildberries, YandexMarket) в главном дереве', async () => {
+    it('PLUGINS показывает плоские $plugin (1C, 2GIS, Bitrix24, Ozon, Wildberries, YandexMarket) с category в главном дереве', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
         const prevWork = globalThis.WORK;
         globalThis.WORK = new $server();
         try {
             await WORK.init;
-            const conn = await WORK.get_item('/MODULES/Коннекторы');
-            const connInfo = await conn.info({ deep: 1, tree: 'main' });
-            const connIds = (connInfo.items || []).map(i => i.id);
-            assert.ok(connIds.includes('1C') && connIds.includes('2GIS') && connIds.includes('Bitrix24'),
-                `Коннекторы должны содержать 1C, 2GIS и Bitrix24 (получено: ${connIds.join(', ')})`);
-
-            const mkt = await WORK.get_item('/MODULES/Маркетплейсы');
-            const mktInfo = await mkt.info({ deep: 1, tree: 'main' });
-            const mktIds = (mktInfo.items || []).map(i => i.id);
-            assert.ok(mktIds.includes('Ozon') && mktIds.includes('Wildberries') && mktIds.includes('YandexMarket'),
-                `Маркетплейсы должны содержать Ozon, Wildberries, YandexMarket (получено: ${mktIds.join(', ')})`);
+            const plugs = await WORK.get_item('/PLUGINS');
+            const plugsInfo = await plugs.info({ deep: 1, tree: 'main' });
+            const ids = (plugsInfo.items || []).map(i => i.id);
+            for (const id of ['1C', '2GIS', 'Bitrix24', 'Ozon', 'Wildberries', 'YandexMarket']) {
+                assert.ok(ids.includes(id), `PLUGINS должен содержать ${id} (получено: ${ids.join(', ')})`);
+            }
         }
         finally {
             globalThis.WORK = prevWork;
         }
     });
 
-    it('installBaseModule, createBaseClass и tree-migration: плоские модули в проекте без категорий и с иконками', async () => {
+    it('installBaseModule, createBaseClass и tree-migration: плоские плагины в проекте без категорий и с иконками', async () => {
         const fs = await import('node:fs');
         const os = await import('node:os');
         const path = await import('node:path');
@@ -537,26 +532,22 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         const { rewriteWorkPaths, needsTreeMigration, migrateTreeSync } = await import('../sources/host/tree-migration.js');
         const { createDemoWorkRoot } = await import('./helpers/demo-org.js');
 
-        // 1. rewriteWorkPaths сохраняет категории в /MODULES/..., но делает плоскими /PROJECTS/*/MODULES/...
+        // 1. rewriteWorkPaths переводит старые пути /MODULES/... и /MODULES/Модели/... в /PLUGINS/... и /MODELS/...
         assert.equal(
-            rewriteWorkPaths("ancestor: '/PLUGINS/Register'"),
+            rewriteWorkPaths("ancestor: '/MODULES/Учёт и процессы/Register'"),
             "ancestor: '/PLUGINS/Register'"
         );
         assert.equal(
-            rewriteWorkPaths("ancestor: '/PLUGINS/1C'"),
-            "ancestor: '/PLUGINS/1C'"
+            rewriteWorkPaths("ancestor: '/MODULES/Модели/odant/Qwen3'"),
+            "ancestor: '/MODELS/odant/Qwen3'"
         );
         assert.equal(
-            rewriteWorkPaths("'/PROJECTS/Demo/PLUGINS/Register/CATALOGS/Клиенты'"),
-            "'/PROJECTS/Demo/MODULES/Register/CATALOGS/Клиенты'"
+            rewriteWorkPaths("'/PROJECTS/Demo/MODULES/Учёт и процессы/Register/CATALOGS/Клиенты'"),
+            "'/PROJECTS/Demo/PLUGINS/Register/CATALOGS/Клиенты'"
         );
         assert.equal(
             rewriteWorkPaths("'/PROJECTS/Demo/PLUGINS/1C'"),
-            "'/PROJECTS/Demo/MODULES/1C'"
-        );
-        assert.equal(
-            rewriteWorkPaths("'/PROJECTS/Бизнес Интер Софт/PLUGINS/Register/CATALOGS/Субъекты'"),
-            "'/PROJECTS/Бизнес Интер Софт/MODULES/Register/CATALOGS/Субъекты'"
+            "'/PROJECTS/Demo/PLUGINS/1C'"
         );
 
         const tmp = createDemoWorkRoot([{ id: 'FlatProj', bossUid: 'U1' }]);
@@ -569,39 +560,39 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
             const proj = await WORK.get_item('/PROJECTS/FlatProj');
             const asBoss = { session: { uid: 'U1', $user: { id: 'U1', path: '/USERS/U1' } } };
 
-            // 2. installBaseModule кладёт 1C плоско в /PROJECTS/FlatProj/MODULES/1C с иконкой и русским label
-            const inst = await installBaseModule(proj, { ...asBoss, post: JSON.stringify({ moduleId: 'Коннекторы/1C' }) });
+            // 2. installBaseModule кладёт 1C плоско в /PROJECTS/FlatProj/PLUGINS/1C с иконкой и русским label
+            const inst = await installBaseModule(proj, { ...asBoss, post: JSON.stringify({ moduleId: '1C' }) });
             assert.equal(inst.ok, true);
-            assert.equal(inst.path, '/PROJECTS/FlatProj/MODULES/1C');
-            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'FlatProj', 'MODULES', 'Коннекторы')), false);
-            const proj1c = await WORK.get_item('/PROJECTS/FlatProj/MODULES/1C');
-            assert.ok(proj1c, '1C установлен плоско в /PROJECTS/FlatProj/MODULES/1C');
+            assert.equal(inst.path, '/PROJECTS/FlatProj/PLUGINS/1C');
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'FlatProj', 'PLUGINS', 'Коннекторы')), false);
+            const proj1c = await WORK.get_item('/PROJECTS/FlatProj/PLUGINS/1C');
+            assert.ok(proj1c, '1C установлен плоско в /PROJECTS/FlatProj/PLUGINS/1C');
             const info1c = await proj1c.info({ deep: 0 });
             assert.equal(info1c.icon, 'carbon:data-share');
             assert.equal(info1c.label, '1С:Предприятие (MCP OData)');
 
-            // 3. getNodeStaffContext отмечает Коннекторы/1C как installed: true
+            // 3. getNodeStaffContext отмечает 1C как installed: true
             const ctx = await getNodeStaffContext(proj, asBoss);
-            const item1c = ctx.systemModules.find(m => m.id === 'Коннекторы/1C');
-            assert.ok(item1c, 'Коннекторы/1C есть в systemModules');
-            assert.equal(item1c.installed, true, 'установленный плоский модуль отмечен installed: true');
+            const item1c = ctx.systemModules.find(m => m.id === '1C');
+            assert.ok(item1c, '1C есть в systemModules');
+            assert.equal(item1c.installed, true, 'установленный плоский плагин отмечен installed: true');
 
-            // 4. createBaseClass создаёт свой модуль прямо в /PROJECTS/FlatProj/MODULES и справочник внутри него
-            const newMod = await createBaseClass(proj, { ...asBoss, post: JSON.stringify({ parentPath: '/PROJECTS/FlatProj/MODULES', id: 'CustomMod', label: 'Мой модуль', type: '$module' }) });
-            assert.equal(newMod.path, '/PROJECTS/FlatProj/MODULES/CustomMod');
-            const newCat = await createBaseClass(proj, { ...asBoss, post: JSON.stringify({ parentPath: '/PROJECTS/FlatProj/MODULES/CustomMod', id: 'Items', label: 'Элементы', type: '$catalog' }) });
-            assert.equal(newCat.path, '/PROJECTS/FlatProj/MODULES/CustomMod/Items');
+            // 4. createBaseClass создаёт свой плагин прямо в /PROJECTS/FlatProj/PLUGINS и справочник внутри него
+            const newMod = await createBaseClass(proj, { ...asBoss, post: JSON.stringify({ parentPath: '/PROJECTS/FlatProj/PLUGINS', id: 'CustomMod', label: 'Мой плагин', type: '$plugin' }) });
+            assert.equal(newMod.path, '/PROJECTS/FlatProj/PLUGINS/CustomMod');
+            const newCat = await createBaseClass(proj, { ...asBoss, post: JSON.stringify({ parentPath: '/PROJECTS/FlatProj/PLUGINS/CustomMod', id: 'Items', label: 'Элементы', type: '$catalog' }) });
+            assert.equal(newCat.path, '/PROJECTS/FlatProj/PLUGINS/CustomMod/Items');
 
-            // 5. migrateTreeSync переносит старую вложенную структуру проекта на плоскую
+            // 5. migrateTreeSync переносит старую вложенную структуру проекта на плоскую PLUGINS/$plugin
             const legDir = path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Учёт и процессы', 'Register', '$module');
             fs.mkdirSync(legDir, { recursive: true });
-            fs.writeFileSync(path.join(legDir, 'class.js'), "export default { ancestor: '/PLUGINS/Register' };\n", 'utf8');
+            fs.writeFileSync(path.join(legDir, 'class.js'), "export default { ancestor: '/MODULES/Учёт и процессы/Register' };\n", 'utf8');
             fs.mkdirSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project'), { recursive: true });
             fs.writeFileSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project', 'class.js'), "export default { label: 'Legacy' };\n", 'utf8');
             assert.equal(needsTreeMigration(tmp), true);
             migrateTreeSync(tmp);
-            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Register', '$module', 'class.js')), true);
-            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Учёт и процессы')), false);
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'PLUGINS', 'Register', '$plugin', 'class.js')), true);
+            assert.equal(fs.existsSync(path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES')), false);
             assert.equal(needsTreeMigration(tmp), false);
         }
         finally {

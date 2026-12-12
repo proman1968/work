@@ -16,6 +16,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import net from 'node:net';
 import { isPrivateAddress } from '../../host/net-guard.js';
+import { findRootSystemFile } from '../../host/system-dir.js';
 import * as SB from '../../host/secret-box.js';
 
 export const CATEGORIES = ['mail', 'calendar', 'drive', 'messenger', 'crm', 'code', 'custom'];
@@ -156,16 +157,16 @@ function root() {
     return process.cwd();
 }
 
-function userDir(uid) {
+function userDir(uid, sub = '#system') {
     if (!uid || !/^[\w-]+$/.test(String(uid)))
         throw new Error('подключения доступны после входа в систему');
-    return path.join(root(), 'USERS', String(uid), '$user', '#secret', 'connections');
+    return path.join(root(), 'USERS', String(uid), '$user', sub, 'connections');
 }
 
-function file(uid, name) {
+function file(uid, name, sub = '#system') {
     if (!NAME.test(String(name || '')))
         throw new Error('имя подключения: латиница, цифры, . _ - (например google)');
-    return path.join(userDir(uid), name + '.json');
+    return path.join(userDir(uid, sub), name + '.json');
 }
 
 /** Назначение ключа и владелец записи (AAD): файл нельзя подсунуть другому пользователю/имени. */
@@ -181,7 +182,12 @@ async function read(uid, name) {
         parsed = JSON.parse(await fs.promises.readFile(file(uid, name), 'utf-8'));
     }
     catch {
-        return null;
+        try {
+            parsed = JSON.parse(await fs.promises.readFile(file(uid, name, '#secret'), 'utf-8'));
+        }
+        catch {
+            return null;
+        }
     }
     if (!SB.isSealed(parsed)) {
         await write(uid, name, parsed).catch(() => { /* миграция отложится до следующего чтения */ });
@@ -209,7 +215,7 @@ async function write(uid, name, data) {
 /** OAuth-клиент системы для провайдера (админ): #system/oauth/<provider>.json { client_id, client_secret }. */
 function appClient(provider) {
     try {
-        return JSON.parse(fs.readFileSync(path.join(root(), '#system', 'oauth', provider + '.json'), 'utf-8'));
+        return JSON.parse(fs.readFileSync(findRootSystemFile(root(), 'oauth', provider + '.json'), 'utf-8'));
     }
     catch {
         return null;

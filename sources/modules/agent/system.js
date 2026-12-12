@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
+import { findRootSystemFile } from '../../host/system-dir.js';
 import { clip } from './util.js';
 
 export const IS_WIN = process.platform === 'win32';
@@ -43,7 +44,7 @@ export function workRoot() {
 
 export function loadConfig() {
     try {
-        const raw = JSON.parse(fs.readFileSync(path.join(workRoot(), '#system', 'os.json'), 'utf-8'));
+        const raw = JSON.parse(fs.readFileSync(findRootSystemFile(workRoot(), 'os.json'), 'utf-8'));
         return { ...DEFAULTS, ...raw };
     }
     catch {

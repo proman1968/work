@@ -34,9 +34,9 @@ describe('$class secrets', () => {
                 return {
                     dir: metaDir,
                     async _get_next_item(id, type) {
-                        assert.equal(id, '#secret');
+                        assert.equal(id, '#system');
                         assert.equal(type, CORE.$folder);
-                        const secretDir = path.join(metaDir, '#secret');
+                        const secretDir = path.join(metaDir, '#system');
                         return {
                             async save_file(p) {
                                 fs.mkdirSync(secretDir, { recursive: true });
@@ -74,10 +74,10 @@ describe('$class secrets', () => {
                 post: body,
                 encoding: 'utf-8',
             });
-            const secretFile = path.join(tmp, '$class', '#secret', 'testmodule.json');
-            assert.ok(fs.existsSync(secretFile), 'файл в #secret');
+            const secretFile = path.join(tmp, '$class', '#system', 'testmodule.json');
+            assert.ok(fs.existsSync(secretFile), 'файл в #system');
             assert.equal(JSON.parse(fs.readFileSync(secretFile, 'utf-8')).value, 42);
-            assert.ok(log?.path?.includes('#secret'), 'log.path указывает на #secret history');
+            assert.ok(log?.path?.includes('#system'), 'log.path указывает на #system history');
             assert.ok(log.path.includes('history'), 'есть history-снимок');
             const data = await item.read_secret({ filename: 'testmodule.json', session, role: 'BOSS' });
             assert.equal(data.value, 42);

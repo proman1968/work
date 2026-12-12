@@ -332,7 +332,7 @@ export default {
         if (res?.noToken) {
             return {
                 address,
-                hint: 'Для стандартизации адресов по ФИАС/ГАР укажите бесплатный API-ключ DaData.ru в поле apiKey модуля /MODULES/DaData.',
+                hint: 'Для стандартизации адресов по ФИАС/ГАР укажите бесплатный API-ключ DaData.ru в поле apiKey модуля /PLUGINS/DaData.',
             };
         }
         const s = res?.suggestions?.[0];

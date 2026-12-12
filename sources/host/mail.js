@@ -1,13 +1,24 @@
 import * as fs from 'node:fs';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
+import { rootSystemPath, resolveRootMetaDir } from './system-dir.js';
 
 const BOOT_DIR = path.resolve('.');
-const REL_CANDIDATES = [
-    '#system/mail.json',
-    '$server/#secret/email.json',
-    '#system/email.json',
-];
+
+function mailCandidatesForRoot(root) {
+    const out = [
+        rootSystemPath(root, 'mail.json'),
+        rootSystemPath(root, 'email.json'),
+    ];
+    const meta = resolveRootMetaDir(root);
+    if (meta)
+        out.push(path.join(meta, '#secret', 'email.json'));
+    const prevMail = path.join(root, '#system', 'mail.json');
+    const prevEmail = path.join(root, '#system', 'email.json');
+    if (!out.includes(prevMail)) out.push(prevMail);
+    if (!out.includes(prevEmail)) out.push(prevEmail);
+    return out;
+}
 
 let cachedKey = '';
 let cachedTransport = null;
@@ -57,8 +68,7 @@ export function getMailer() {
     const roots = cwd === BOOT_DIR ? [cwd] : [cwd, BOOT_DIR];
 
     for (const root of roots) {
-        for (const rel of REL_CANDIDATES) {
-            const filePath = path.join(root, rel);
+        for (const filePath of mailCandidatesForRoot(root)) {
             try {
                 if (!fs.existsSync(filePath))
                     continue;

@@ -473,7 +473,7 @@ export const authMethods = {
             patronymic: finalPatronymic,
             email: finalEmail,
             ...(finalPhone ? { phone: finalPhone, phoneVerified: Boolean(phone || prevData.phoneVerified !== false) } : {}),
-            label: ((finalSurname || '') + ' ' + (finalName || '') + ' ' + (finalPatronymic || '')).trim() || finalEmail || finalPhone,
+            label: ((finalSurname || '') + ' ' + (finalName || '') + ' ' + (finalPatronymic || '')).trim() || prevData.label || finalEmail || finalPhone,
         };
         credentials.keys = $user_item.keys || {};
         credentials.keys[time] = publicKey;

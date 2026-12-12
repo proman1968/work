@@ -192,7 +192,7 @@ export default {
     <div class="grid-2" ~if="state">
         <!-- Левая карточка: Ключ доступа и параметры API -->
         <div class="card">
-            <div class="section-title">1. Ключ доступа и подключение (#secret/{{state.secretFile}})</div>
+            <div class="section-title">1. Ключ доступа и подключение (#system/{{state.secretFile}})</div>
 
             <div class="field">
                 <label>{{state.keyLabel || 'API-ключ'}} <span ~if="state.hasKey" style="color:#16a34a;font-weight:700;">(сохранён: {{state.maskedKey}})</span></label>

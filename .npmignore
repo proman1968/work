@@ -5,33 +5,17 @@
 /license-server/
 /license-server/**
 
-# 2. Секреты, системные ключи, лицензии и локальные настройки узла
-# (эталонные файлы #system/certs/*, #system/sandbox.json, #system/package-manifest.json и *.example сохраняются в пакете)
-/#system/mail.json
-/#system/sms.json
-/#system/server.json
-/#system/vapid_keys.json
-/#system/node-key.json
-/#system/settings.json
-/#system/os.json
-/#system/run.pid
-/#system/watchdog.pid
-/#system/work.stopped
-/#system/restart-request.json
-/#system/auto-update.json
-/#system/updates/
-/#system/lan/
-/#system/oauth/
-/#system/trainer-network.json
-/#system/license*.json
-/#system/owner-token.json
-/#system/*.tmp
-*.tmp
-**/#system/email.json
-**/#system/work.db*
+# 2. Секреты, системные ключи, лицензии и локальные настройки узла (все #system и #secret полностью исключены)
+**/#system/
+**/#system/**
 **/#secret/
+**/#secret/**
+*.tmp
 .env
 .env.*
+/.opencode/
+/.opencode/**
+.graphifyrc
 
 # 3. Тяжёлые веса локальных моделей, датасеты и адаптеры LoRA
 # В чистой поставке /MODELS/Local пустой (только системная метапапка $provider), а внутренний контур разработчика /MODELS/odant исключён

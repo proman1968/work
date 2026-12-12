@@ -26,7 +26,7 @@ async function yaDiskFetch(service, endpoint, { method = 'GET', query = {}, body
     if (!token) {
         return {
             notConfigured: true,
-            hint: 'Укажите OAuth-токен Яндекс.Диска в #secret/yandex_disk.json ({ "token": "y0_..." }) или в поле apiKey модуля /MODULES/YandexDisk.',
+            hint: 'Укажите OAuth-токен Яндекс.Диска в #secret/yandex_disk.json ({ "token": "y0_..." }) или в поле apiKey модуля /PLUGINS/YandexDisk.',
         };
     }
     const base = String(service?.baseUrl || YADISK_API).replace(/\/+$/, '');

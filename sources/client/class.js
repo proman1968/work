@@ -11,13 +11,15 @@ export class $class extends $folder{
         return {
             icon:{
                 get(){
+                    if (this.DATA?.icon)
+                        return this.DATA.icon;
                     if (this.type === '$plugin' || this.type === '$module')
-                        return this.DATA?.icon || 'odant:module';
-                    if (this.DATA?.modulesContainer || (this.type === '$domain' && (this.id === 'PLUGINS' || this.id === 'MODULES')))
+                        return 'odant:module';
+                    if (this.DATA?.modulesContainer)
                         return 'odant:folder';
                     if (this.type === '$structure' || this.DATA?.isRole)
-                        return this.DATA?.icon || 'odant:structure';
-                    return this.DATA?.icon || 'bootstrap:database';
+                        return 'odant:structure';
+                    return 'bootstrap:database';
                 },
                 set(n){
                     this.update('icon', n);

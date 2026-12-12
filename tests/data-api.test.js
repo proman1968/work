@@ -311,32 +311,37 @@ describe('методы учётного ядра у классов', () => {
     });
 
     it('матрица вложенности типов (allowed_child_types): запрет абстрактного $class и чужих типов в контейнерах', async () => {
+        copy('PROJECTS/$domain/class.js');
         copy('PROJECTS/$domain/$folder/$class/$structure/$project/class.js');
         copy('PLUGINS/$domain/class.js');
         copy('PLUGINS/$domain/$folder/$class/$plugin/class.js');
+        if (globalThis.$server) {
+            globalThis.$server.merges = {};
+            globalThis.$server.__merge_pairs__?.clear?.();
+        }
+        globalThis.WORK.constructor.__script_cache__?.clear?.();
         globalThis.WORK.reset();
 
-        // 1. В корне $server разрешены только домены ($domain)
+        // 1. В корне $server $domain больше не создаётся напрямую; создание перенаправляется в корневые домены
         const sys = { session: { $user: globalThis.WORK } };
-        assert.deepEqual(await globalThis.WORK.allowed_child_types, ['$domain']);
+        assert.deepEqual(await globalThis.WORK.allowed_child_types, []);
         await assert.rejects(globalThis.WORK.create({ id: 'BAD_CLS', type: '$class', ...sys }), /абстрактный/);
         await assert.rejects(globalThis.WORK.create({ id: 'BAD_CAT', type: '$catalog', ...sys }), /нельзя создать тип \$catalog/);
-        await globalThis.WORK.create({ id: 'CUSTOM_DOM', type: '$domain', ...sys });
-        const customDom = await item('/CUSTOM_DOM');
-        assert.equal(customDom.type, '$domain');
+        await assert.rejects(globalThis.WORK.create({ id: 'BAD_DOM', type: '$domain', ...sys }), /нельзя создать тип \$domain/);
 
-        // 2. В домене /PROJECTS ($domain) разрешены $project (и группирующий $domain), но не $catalog/$module/$class
+        // 2. В домене /PROJECTS ($domain) разрешены только $project (без $domain/$catalog/$module/$class)
         const orgs = await item('/PROJECTS');
+        orgs.reset();
         assert.equal(orgs.type, '$domain');
-        assert.deepEqual(await orgs.allowed_child_types, ['$project', '$domain']);
+        assert.deepEqual(await orgs.allowed_child_types, ['$project']);
         await assert.rejects(orgs.create({ id: 'BAD_MOD', type: '$module', ...as(ADMIN) }), /нельзя создать тип \$module/);
         await assert.rejects(orgs.create({ id: 'BAD_CLS', type: '$class', ...as(ADMIN) }), /абстрактный/);
         await orgs.create({ id: 'ORG_C', ...as(ADMIN), post: `export default { label: 'Орг С', ${SEC} }` });
         const orgC = await item('/PROJECTS/ORG_C');
-        assert.equal(orgC.type, '$project', 'по умолчанию в ORGANIZATIONS создаётся $project');
+        assert.equal(orgC.type, '$project', 'по умолчанию в PROJECTS создаётся $project');
 
-        // 3. Внутри $project разрешены $role, $project, $domain, $plugin/$module и классы данных, но не $account, $virtual или $class
-        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$domain', '$module', '$operation', '$plugin', '$project', '$register', '$role', '$struct']);
+        // 3. Внутри $project разрешены $role, $project, $plugin и классы данных (без $domain/$module/$account/$class)
+        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$operation', '$plugin', '$project', '$register', '$role', '$struct', '$virtual']);
         await assert.rejects(orgC.create({ id: 'ACC', type: '$account', ...as(ADMIN) }), /нельзя создать тип \$account/);
         await assert.rejects(orgC.create({ id: 'DAT', type: '$data', ...as(ADMIN) }), /абстрактный тип/);
         await orgC.create({ id: 'SALES', type: '$role', ...as(ADMIN), post: `export default { label: 'Отдел продаж' }` });

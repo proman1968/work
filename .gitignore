@@ -1,28 +1,13 @@
 node_modules/
 
-# Secrets and local config
-/#system/mail.json
-/#system/sms.json
-/#system/server.json
-/#system/vapid_keys.json
-/#system/node-key.json
-/#system/settings.json
-/#system/os.json
-/#system/run.pid
-/#system/watchdog.pid
-/#system/work.stopped
-/#system/restart-request.json
-/#system/auto-update.json
-/#system/updates/
-/#system/license*.json
-/#system/owner-token.json
-/#system/*.tmp
-*.tmp
-/#system/lan/
-/#system/trainer-network.json
-.env
+# Secrets, instance state and local config (все #system и #secret полностью вне git)
+**/#system/
+**/#system/**
 **/#secret/
-**/#system/email.json
+**/#secret/**
+*.tmp
+.env
+.env.*
 
 # Local user profiles (runtime data)
 USERS/*/
@@ -62,31 +47,36 @@ torus/binnet/models/
 **/#datasets/
 **/#adapters/
 
-# Скачанные и загружаемые локальные модели в MODULES/Модели/Local (в Git хранится только $provider)
-/MODULES/Модели/Local/*/
-!/MODULES/Модели/Local/$provider/
-!/MODULES/Модели/Local/$provider/**
+# Скачанные и загружаемые локальные модели в MODELS/Local (в Git хранится только $provider)
+/MODELS/Local/*/
+!/MODELS/Local/$provider/
+!/MODELS/Local/$provider/**
 
-# Незавершённые загрузки моделей и временный рантайм внутри $provider
+# Незавершённые загрузки моделей, датасеты и временный рантайм внутри $provider
+**/#weights/
+**/#datasets/
+**/#adapters/
 **/#downloads/
 **/#cache/
 **/#runtime/
 **/#runtime/**
 **/#tmp/
-/MODULES/Модели/Local/$provider/#runtime/
-/MODULES/Модели/Local/$provider/#runtime/**
-
-!*.js
+/MODELS/Local/$provider/#runtime/
+/MODELS/Local/$provider/#runtime/**
+/MODELS/Local/$provider/#datasets/
+/MODELS/Local/$provider/#datasets/**
 
 .vscode/tasks.json
-/#system/oauth/
 
 # Пересборные индексы сервера (поиск по текстам, RAG)
 /.index/
 
 # Data organization DB (source of truth, backup separately)
 /.data/
-**/#system/work.db*
+**/#system/
+**/#system/**
+**/#secret/
+**/#secret/**
 
 # Локальные проекты ($project) — переносятся архивами и не хранятся в Git/SVN (кроме демо «Маслоторг»)
 PROJECTS/*/
@@ -122,5 +112,6 @@ PROJECTS/**/$*/pptx/
 opencode_session.json
 current_session.json
 
-# Локальный граф знаний Graphify
+# Локальный граф знаний Graphify и служебная папка OpenCode
 /graphify-out/
+/.opencode/

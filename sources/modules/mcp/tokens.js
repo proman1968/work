@@ -20,7 +20,7 @@ const INFO = 'work-mcp-tokens';
 const TOUCH_MS = 5 * 60_000;
 
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
-const fileOf = uid => path.join(process.cwd(), 'USERS', uid, '$user', '#secret', 'mcp-tokens.json');
+const fileOf = (uid, sub = '#system') => path.join(process.cwd(), 'USERS', uid, '$user', sub, 'mcp-tokens.json');
 const locks = new Map();
 
 /** Последовательное выполнение операций над файлом одного пользователя (без потери обновлений). */
@@ -37,7 +37,12 @@ async function load(uid) {
         parsed = JSON.parse(await fs.promises.readFile(fileOf(uid), 'utf-8'));
     }
     catch {
-        return { tokens: [] };
+        try {
+            parsed = JSON.parse(await fs.promises.readFile(fileOf(uid, '#secret'), 'utf-8'));
+        }
+        catch {
+            return { tokens: [] };
+        }
     }
     if (!SB.isSealed(parsed))
         return { tokens: Array.isArray(parsed?.tokens) ? parsed.tokens : [] };

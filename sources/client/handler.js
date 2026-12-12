@@ -87,8 +87,10 @@ export class $handler extends $class{
         return this.DATA?.allowUse;
     }
     _baseImportPath(item = this) {
-        const p = String(item?.path || '');
-        const s = String(item?.short || '');
+        if (item?.DATA?.handlerPath)
+            return String(item.DATA.handlerPath).replace(/::.*$/, '');
+        const p = String(item?.path || '').replace(/::.*$/, '');
+        const s = String(item?.short || '').replace(/::.*$/, '');
         const ctxShort = String(item?.$context?.short || '').replace(/\/+$/, '');
         // Если short схлопнул ведущие $-слои в /~/handlers/... (или ветку типа внутри родительского узла /X/~/handlers/...),
         // восстанавливаем слой через контекст экземпляра или полный путь от /$server/$folder/... .
@@ -170,8 +172,7 @@ export class $handler extends $class{
 
         const module = await this.getModule();
         if (module?.execute) {
-            module.execute.call(this, ...params);
-            return;
+            return await module.execute.call(this, ...params);
         }
 
         if (this.short.includes('form') && window.execute) {

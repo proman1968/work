@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspectWeightsDirectorySync } from './paths.js';
+import { findRootSystemFile } from '../../host/system-dir.js';
 
 export const AI_PROVIDER_PRESETS = Object.freeze([
     {
@@ -746,7 +747,7 @@ export function scaffoldProviderOnDiskSync({
     const cleanKey = String(apiKey || '').trim();
     const cleanFolder = String(folderId || '').trim();
     if (cleanKey || cleanFolder) {
-        const secretDir = path.join(providerDir, '$provider', '#secret');
+        const secretDir = path.join(providerDir, '$provider', '#system');
         fs.mkdirSync(secretDir, { recursive: true });
         const secretPayload = {};
         if ((protocol || preset?.protocol) === 'gigachat') {
@@ -809,8 +810,9 @@ function readSecretJsonSync(rootDir, relFolder, filename) {
     if (!filename)
         return null;
     const candidates = [
+        path.join(rootDir, relFolder, '#system', filename),
         path.join(rootDir, relFolder, '#secret', filename),
-        path.join(rootDir, '#system', filename),
+        findRootSystemFile(rootDir, filename),
     ];
     for (const p of candidates) {
         try {
@@ -1167,7 +1169,7 @@ export function saveProviderConfigSync({
     const classFile = path.join(provDir, 'class.js');
     const aiProtoFile = path.join(provDir, '$folder', '$class', '$ai', 'class.js');
     const secretFile = preset?.secretFile || `${id.toLowerCase().replace(/[^a-z0-9_-]/gi, '_')}.json`;
-    const secretDir = path.join(provDir, '#secret');
+    const secretDir = path.join(provDir, '#system');
     const secretPath = path.join(secretDir, secretFile);
 
     let existingSecret = {};

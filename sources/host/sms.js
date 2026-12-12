@@ -1,20 +1,23 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import path from 'node:path';
+import { findRootSystemFile, rootSystemPath } from './system-dir.js';
 
 const BOOT_DIR = path.resolve('.');
-const REL_SMS_FILE = '#system/sms.json';
 
 function smsFileCandidates() {
     const cwd = path.resolve('.');
-    const list = [path.join(cwd, REL_SMS_FILE)];
-    if (cwd !== BOOT_DIR)
-        list.push(path.join(BOOT_DIR, REL_SMS_FILE));
+    const list = [findRootSystemFile(cwd, 'sms.json')];
+    if (cwd !== BOOT_DIR) {
+        const bootFile = findRootSystemFile(BOOT_DIR, 'sms.json');
+        if (!list.includes(bootFile))
+            list.push(bootFile);
+    }
     return list;
 }
 
 export function getSmsConfigPath() {
-    return path.resolve(REL_SMS_FILE);
+    return rootSystemPath(process.cwd(), 'sms.json');
 }
 
 /**

@@ -12,7 +12,7 @@ import { decide } from '../sources/modules/agent/permissions.js';
 
 let tmp, prevCwd, tokenServer, tokenPort, lastForm, tokenHits = 0;
 const uid = 'U1';
-const connDir = u => path.join(tmp, 'USERS', u, '$user', '#secret', 'connections');
+const connDir = u => path.join(tmp, 'USERS', u, '$user', '#system', 'connections');
 
 before(async () => {
     prevCwd = process.cwd();
@@ -47,7 +47,7 @@ describe('подключения', () => {
         assert.ok(!JSON.stringify(list).includes('SECRET'));
         const a = await C.authHeaders(uid, 'crm');
         assert.equal(a.headers.Authorization, 'Bearer SECRET');
-        assert.ok(fs.existsSync(path.join(tmp, 'USERS', uid, '$user', '#secret', 'connections', 'crm.json')));
+        assert.ok(fs.existsSync(path.join(tmp, 'USERS', uid, '$user', '#system', 'connections', 'crm.json')));
     });
 
     it('на диске токены зашифрованы; открытый файл старого формата читается и сразу перешифровывается', async () => {

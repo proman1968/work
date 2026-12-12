@@ -23,10 +23,29 @@ function readVersion(file) {
 
 /**
  * Нужна ли установка зависимостей.
- * 1) Проверяем, разрешаются ли все dependencies из package.json через import.meta.resolve
- *    (учитывает как локальный node_modules, так и поднятый родительский node_modules при установке через npm/npx).
- * 2) Если рядом есть package-lock.json (репозиторий Git/SVN), дополнительно сверяем версии package.json и package-lock.json.
+ * Проверяем, разрешаются ли все dependencies из package.json через import.meta.resolve
+ * (учитывает как локальный node_modules, так и поднятый родительский node_modules при установке через npm/npx).
+ * Расхождение собственного поля `version` между package.json и package-lock.json само по себе переустановку не запускает.
  */
+function hasInstalledDep(dep) {
+    let dir = currentDirectory;
+    while (true) {
+        if (fs.existsSync(path.join(dir, 'node_modules', dep, 'package.json')))
+            return true;
+        const parent = path.dirname(dir);
+        if (parent === dir)
+            break;
+        dir = parent;
+    }
+    try {
+        import.meta.resolve(dep);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+
 function isPackageActual() {
     try {
         const pkgFile = path.join(currentDirectory, 'package.json');
@@ -35,17 +54,7 @@ function isPackageActual() {
         const pkg = JSON.parse(fs.readFileSync(pkgFile, 'utf8'));
         const deps = Object.keys(pkg.dependencies || {});
         for (const dep of deps) {
-            try {
-                import.meta.resolve(dep);
-            }
-            catch {
-                return false;
-            }
-        }
-        const lockFile = path.join(currentDirectory, 'package-lock.json');
-        if (fs.existsSync(lockFile)) {
-            const lockVersion = readVersion(lockFile);
-            if (pkg.version && lockVersion && pkg.version !== lockVersion)
+            if (!hasInstalledDep(dep))
                 return false;
         }
         return true;
@@ -58,7 +67,7 @@ function isPackageActual() {
 if (!isPackageActual()) {
     console.log('The installation process of node.js modules is started.');
     const npmInstall = new Promise((resolve , reject) => {
-        const npmProcess = childProcess.spawn('npm i --production', [], { cwd: currentDirectory, env: process.env, shell: true });
+        const npmProcess = childProcess.spawn('npm i --omit=dev --no-audit --no-fund', [], { cwd: currentDirectory, env: process.env, shell: true });
         npmProcess.on('close', (code) => {
             if (code !== 0) {
                 console.log(`npm install process exited with code ${code}`);
@@ -99,13 +108,46 @@ if (cliArgs.includes('--status')) {
     process.exit(0);
 }
 
+const { findRootSystemFile, rootSystemPath } = await import('./sources/host/system-dir.js');
+
+const setBossArg = cliArgs.find(a => a === '--set-boss' || a.startsWith('--set-boss='));
+if (setBossArg) {
+    const uid = setBossArg.includes('=')
+        ? setBossArg.split('=')[1].trim()
+        : String(cliArgs[cliArgs.indexOf(setBossArg) + 1] || '').trim();
+    if (!uid || !/^[A-Za-z0-9_-]{3,64}$/.test(uid)) {
+        console.error('[WORK] Укажите корректный UID пользователя: node run.mjs --set-boss=<UID>');
+        process.exit(1);
+    }
+    const sysClassPath = rootSystemPath(workRoot, 'class.js');
+    let prev = {};
+    if (fs.existsSync(sysClassPath)) {
+        try {
+            const raw = fs.readFileSync(sysClassPath, 'utf8').trim();
+            const stripped = raw.replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '');
+            const parsed = JSON.parse(stripped);
+            if (parsed && typeof parsed === 'object')
+                prev = parsed;
+        }
+        catch { /* ignore */ }
+    }
+    const nextSec = { ...(prev['#security'] && typeof prev['#security'] === 'object' ? prev['#security'] : {}) };
+    delete nextSec.BOSS;
+    nextSec.USER = uid;
+    const next = { ...prev, '#security': nextSec };
+    fs.mkdirSync(path.dirname(sysClassPath), { recursive: true });
+    fs.writeFileSync(sysClassPath, `export default ${JSON.stringify(next, null, 2)};\n`, 'utf8');
+    console.log(`[WORK] Владелец корня (BOSS / #security.USER) назначен: ${uid} -> ${sysClassPath}`);
+    process.exit(0);
+}
+
 /**
  * Если запуск выполнен через `npx odant-work` или из `node_modules/odant-work` в рабочей папке (например, D:\WORK),
  * автоматически разворачиваем или безопасно обновляем рабочую директорию из установленного пакета.
  */
 if (workRoot !== pkgRoot) {
     const pkgVersion = readVersion(path.join(pkgRoot, 'package.json'));
-    const manifestVersion = readVersion(path.join(workRoot, '#system', 'package-manifest.json'));
+    const manifestVersion = readVersion(findRootSystemFile(workRoot, 'package-manifest.json'));
     const hasServerTree = fs.existsSync(path.join(workRoot, '$server', '$folder'));
     if (!hasServerTree || (pkgVersion && manifestVersion !== pkgVersion)) {
         const { applyUpdateFromDirectory } = await import('./sources/host/auto-updater.js');
@@ -134,7 +176,7 @@ catch (e) {
  * аккуратно завершаем его перед стартом нового экземпляра.
  */
 async function releasePreviousInstance() {
-    const pidFile = path.join(workRoot, '#system', 'run.pid');
+    const pidFile = rootSystemPath(workRoot, 'run.pid');
     try {
         if (fs.existsSync(pidFile)) {
             const oldPid = Number(fs.readFileSync(pidFile, 'utf8').trim());

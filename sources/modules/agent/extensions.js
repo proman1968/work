@@ -1024,7 +1024,7 @@ export async function installMcpServers(input = {}, ctx = {}) {
         const leafId = rawSegs[rawSegs.length - 1];
         const fullRelId = leafId;
         const srvDir = path.join(modulesDir, leafId, MODULE_META);
-        const secretDir = path.join(srvDir, '#secret');
+        const secretDir = path.join(srvDir, '#system');
         await fsp.mkdir(srvDir, { recursive: true });
 
         // Если пользователь передал открытый токен/ключ в env или headers, автоматически прячем его в #secret/

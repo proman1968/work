@@ -81,9 +81,21 @@ const scheduleHeavyWarmup = () => {
 if (process.env.WORK_PREWARM !== '0') {
     import('./host/prewarm.js')
         .then(m => m.prewarm(WORK))
-        .then(r => {
+        .then(async r => {
             if (r.ms > 1000 || process.env.WORK_PREWARM_LOG)
                 console.log(`[boot] prewarm: ${r.classes} классов за ${r.ms}мс`);
+            try {
+                const { normalizeStructureUser } = await import('./server/access/workplaces.js');
+                const rootOwner = normalizeStructureUser(WORK?.DATA?.['#security'], { isRole: false });
+                if (!rootOwner && !process.env.WORK_TEST) {
+                    const $users = await WORK.$users?.catch?.(() => null);
+                    const users = $users ? (await $users.items?.catch?.(() => [])) : [];
+                    if (Array.isArray(users) && users.length > 0) {
+                        console.warn('[WORK] Внимание: у корня сервера не назначен владелец (#security.USER). Назначьте босса командой: node run.mjs --set-boss=<UID>');
+                    }
+                }
+            }
+            catch { /* ignore */ }
         })
         .catch(e => console.warn('[prewarm]', e.message))
         .finally(scheduleHeavyWarmup);

@@ -163,7 +163,7 @@ describe('Каналы уведомлений Telegram / MAX и привязка
         });
 
         // Секрет на диске зашифрован (secret-box v2) и сохраняет токен при повторном сохранении с маской
-        const rawDisk = JSON.parse(fs.readFileSync(path.join(tmpDir, '$server/#secret/messengers.json'), 'utf-8'));
+        const rawDisk = JSON.parse(fs.readFileSync(path.join(tmpDir, '$server/#system/messengers.json'), 'utf-8'));
         assert.equal(rawDisk.v, 2, 'конфиг бота должен шифроваться через secret-box');
 
         // 2. Пока у организации и подразделений нет своих ботов — они наследуют серверного бота

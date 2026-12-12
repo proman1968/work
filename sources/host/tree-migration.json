@@ -26,12 +26,14 @@
     "Данные",
     "Коннекторы",
     "Маркетплейсы",
+    "Marketplaces",
     "Учёт и процессы",
     "MCP"
   ],
   "roots": {
     "models": "MODELS",
     "modules": "MODULES",
+    "plugins": "PLUGINS",
     "orgs": "ORGANIZATIONS",
     "projects": "PROJECTS",
     "users": "USERS",
@@ -53,6 +55,7 @@
     "organization": "$organization",
     "project": "$project",
     "module": "$module",
+    "plugin": "$plugin",
     "provider": "$provider",
     "mcp": "$mcp",
     "ai": "$ai"

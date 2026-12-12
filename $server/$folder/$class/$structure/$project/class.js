@@ -5,9 +5,15 @@ export default {
     iconSize: 'large',
     treeOrder: 30,
     label: 'Проект',
+    createLabel: 'проект',
+    createKind: 'project',
+    createInheritable: true,
     db: true,
     mainTreeChildren: '$role $project',
-    allowTypes: '$role $project $domain $module $catalog $struct $operation $register',
+    allowTypes: '$project $role $plugin $catalog $virtual $struct $operation $register',
+    createContainers: {
+        $plugin: 'PLUGINS',
+    },
     METADATA: {
         STATIC: [
             { id: 'full_name', label: 'Полное наименование', type: 'string' },

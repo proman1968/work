@@ -1,9 +1,0 @@
-{
-  "host": "smtp.example.com",
-  "port": 465,
-  "secure": true,
-  "auth": {
-    "user": "your-email@example.com",
-    "pass": "your-app-password"
-  }
-}

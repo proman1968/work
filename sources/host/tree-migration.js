@@ -1,8 +1,10 @@
 /**
- * Безопасная идемпотентная миграция дерева WORK под актуальную архитектуру (v1.0.93+):
- *  - перенос старых корней и плоских модулей по группам;
- *  - бережное слияние локальных моделей без затирания актуального провайдера;
- *  - переписывание путей в текстовых файлах и SQLite work.db.
+ * Безопасная идемпотентная миграция дерева WORK под актуальную архитектуру (v1.0.155+):
+ *  - перенос MODULES/Модели -> /MODELS;
+ *  - перенос MODULES/[<категория>/]<модуль> -> /PLUGINS/<плагин> с простановкой category и $module/$mcp -> $plugin;
+ *  - перенос ORGANIZATIONS -> /PROJECTS, $organization -> $project, <Проект>/MODULES -> <Проект>/PLUGINS;
+ *  - объединение /#system -> $server/#system и всех вложенных #secret -> #system;
+ *  - переписывание прежних WORK-путей в текстовых файлах и SQLite work.db.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,39 +24,42 @@ const OBSOLETE_TYPIZER_DIRS = Array.isArray(CFG.obsoleteTypizerDirs) ? CFG.obsol
 const SKIP_TEXT_DIRS = new Set(['node_modules', '.git', '.svn', '#weights', '#runtime', '#datasets', '#cache', '#tmp', '.RAG', 'logs', 'history']);
 
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const STANDARD_GROUPS_RE = STANDARD_GROUPS.map(escapeRe).join('|');
+const PLUGIN_GROUPS_RE = STANDARD_GROUPS.filter(g => g !== G.models).map(escapeRe).join('|');
+
 const RE_ORG_PATH = new RegExp(`\\/${escapeRe(R.orgs)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
 const RE_ORG_TYPE = new RegExp(`(?<![A-Za-z0-9_])${escapeRe(T.organization)}(?![A-Za-z0-9_])`, 'g');
-const RE_MODELS_PATH = new RegExp(`\\/${escapeRe(R.models)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
-const RE_MP_PATH = new RegExp(`\\/${escapeRe(R.modules)}\\/${escapeRe(G.marketplacesOld)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
-const MODULE_REWRITE_RULES = Object.entries(MODULE_GROUP_MAP).map(([modId, group]) => ({
-    re: new RegExp(`(^|['"\`\\s(\\[{,:])(\\/${escapeRe(R.modules)}\\/)${escapeRe(modId)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g'),
-    replacement: `$1$2${group}/${modId}`,
-}));
-const STANDARD_GROUPS_RE = STANDARD_GROUPS.map(escapeRe).join('|');
-const RE_PROJECT_MODULE_GROUP = new RegExp(
+const RE_OLD_MODELS_PATH = new RegExp(`\\/${escapeRe(R.modules)}\\/${escapeRe(G.models)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
+const RE_PROJ_MOD_GROUP = new RegExp(
     `(\\/${escapeRe(R.projects)}\\/[^/'"\`\\r\\n]+\\/${escapeRe(R.modules)}\\/)(?:${STANDARD_GROUPS_RE})\\/(?=[^/$#])`,
     'g'
 );
+const RE_PROJ_MODULES = new RegExp(
+    `(\\/${escapeRe(R.projects)}\\/[^/'"\`\\r\\n]+\\/${escapeRe(R.modules)})(?=\\/|$|['"\`\\s),;\\]}])`,
+    'g'
+);
+const RE_ROOT_MOD_GROUP = new RegExp(
+    `(^|['"\`\\s(\\[{,:])\\/${escapeRe(R.modules)}\\/(?:${PLUGIN_GROUPS_RE})\\/(?=[^/$#])`,
+    'g'
+);
+const RE_ROOT_MODULES = new RegExp(
+    `(^|['"\`\\s(\\[{,:])\\/${escapeRe(R.modules)}(?=\\/|$|['"\`\\s),;\\]}])`,
+    'g'
+);
 
-/** Переписать прежние WORK-пути внутри текста. */
+/** Переписать прежние WORK-пути внутри текста в актуальную раскладку (`/MODELS`, `/PLUGINS`, `/PROJECTS`). */
 export function rewriteWorkPaths(text) {
     if (typeof text !== 'string' || !text)
         return text;
     let out = text;
     out = out.replace(RE_ORG_PATH, '/' + R.projects);
     out = out.replace(RE_ORG_TYPE, T.project);
-    out = out.replace(RE_MODELS_PATH, `/${R.modules}/${G.models}`);
-    out = out.replace(RE_MP_PATH, `/${R.modules}/${G.marketplacesNew}`);
-    for (const { re, replacement } of MODULE_REWRITE_RULES)
-        out = out.replace(re, replacement);
-    out = out.replace(RE_PROJECT_MODULE_GROUP, '$1');
+    out = out.replace(RE_OLD_MODELS_PATH, '/' + R.models);
+    out = out.replace(RE_PROJ_MOD_GROUP, '$1');
+    out = out.replace(RE_PROJ_MODULES, (m) => m.slice(0, -R.modules.length) + R.plugins);
+    out = out.replace(RE_ROOT_MOD_GROUP, `$1/${R.plugins}/`);
+    out = out.replace(RE_ROOT_MODULES, `$1/${R.plugins}`);
     return out;
-}
-
-function isDirEmptyOrMetaOnly(dir) {
-    if (!fs.existsSync(dir))
-        return true;
-    return fs.readdirSync(dir, { withFileTypes: true }).length === 0;
 }
 
 function removeIfEmpty(dir, dryRun) {
@@ -84,12 +89,11 @@ function mergeDirSafe(src, dst, dryRun, { overwrite = false, skipNames = null } 
             return true;
         }
         catch {
-            fs.cpSync(src, dst, { recursive: true });
-            fs.rmSync(src, { recursive: true, force: true });
-            return true;
+            // Падаем на пофайловый перенос (Windows EPERM при открытых файлах/подпапках)
         }
     }
 
+    fs.mkdirSync(dst, { recursive: true });
     let movedAny = false;
     for (const e of fs.readdirSync(src, { withFileTypes: true })) {
         if (skipNames && skipNames.has(e.name))
@@ -110,8 +114,11 @@ function mergeDirSafe(src, dst, dryRun, { overwrite = false, skipNames = null } 
                     fs.renameSync(s, d);
                 }
                 catch {
-                    fs.copyFileSync(s, d);
-                    fs.rmSync(s, { force: true });
+                    try {
+                        fs.copyFileSync(s, d);
+                        fs.rmSync(s, { force: true });
+                    }
+                    catch { /* файл занят процессом — пропустим без падения */ }
                 }
                 movedAny = true;
             }
@@ -153,17 +160,6 @@ function migrateLocalProviderDir(srcLocalDir, dstLocalDir, dryRun) {
                         mergeDirSafe(path.join(s, sub.name), path.join(d, sub.name), dryRun, { overwrite: false });
                     }
                 }
-                for (const sub of fs.readdirSync(s, { withFileTypes: true })) {
-                    if (!sub.isDirectory() && fs.existsSync(path.join(d, sub.name))) {
-                        fs.rmSync(path.join(s, sub.name), { force: true });
-                    }
-                    else if (sub.name === 'handlers' && fs.existsSync(path.join(d, 'handlers'))) {
-                        fs.rmSync(path.join(s, sub.name), { recursive: true, force: true });
-                    }
-                    else if (sub.name === T.folder && fs.existsSync(path.join(d, T.folder))) {
-                        fs.rmSync(path.join(s, sub.name), { recursive: true, force: true });
-                    }
-                }
                 removeIfEmpty(s, dryRun);
             }
             else {
@@ -177,8 +173,7 @@ function migrateLocalProviderDir(srcLocalDir, dstLocalDir, dryRun) {
                 changed = true;
         }
         else if (!fs.existsSync(d)) {
-            fs.renameSync(s, d);
-            changed = true;
+            try { fs.renameSync(s, d); changed = true; } catch { /* ignore */ }
         }
     }
     removeIfEmpty(srcLocalDir, dryRun);
@@ -190,7 +185,10 @@ function rewriteTextFilesInDir(dir, dryRun) {
         return 0;
     let changed = 0;
     const walk = (cur) => {
-        for (const e of fs.readdirSync(cur, { withFileTypes: true })) {
+        let entries;
+        try { entries = fs.readdirSync(cur, { withFileTypes: true }); }
+        catch { return; }
+        for (const e of entries) {
             if (SKIP_TEXT_DIRS.has(e.name))
                 continue;
             const full = path.join(cur, e.name);
@@ -298,43 +296,112 @@ export function migrateSqliteDb(dbPath, dryRun = false) {
     return updatedRows;
 }
 
-function isMcpModuleDir(modDir) {
-    const cls = path.join(modDir, T.module, 'class.js');
-    if (!fs.existsSync(cls))
-        return false;
+/** Привести метапапку плагина (`$module` / `$mcp` -> `$plugin`) и проставить `category` / `mcp: true`. */
+function normalizePluginDir(plugDir, categoryHint, dryRun) {
+    const oldMcp = path.join(plugDir, T.mcp);
+    const oldMod = path.join(plugDir, T.module);
+    const newPlug = path.join(plugDir, T.plugin);
+    let wasMcp = false;
+    if (fs.existsSync(oldMcp)) {
+        wasMcp = true;
+        mergeDirSafe(oldMcp, newPlug, dryRun, { overwrite: false });
+    }
+    if (fs.existsSync(oldMod)) {
+        mergeDirSafe(oldMod, newPlug, dryRun, { overwrite: false });
+    }
+    if (dryRun)
+        return;
+    const clsFile = path.join(newPlug, 'class.js');
+    if (!fs.existsSync(clsFile))
+        return;
     try {
-        return /\bmcp\s*:\s*\{/.test(fs.readFileSync(cls, 'utf8'));
+        let raw = fs.readFileSync(clsFile, 'utf8');
+        let changed = false;
+        if (categoryHint && !/\bcategory\s*:/.test(raw)) {
+            const safeCat = String(categoryHint).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            raw = raw.replace(/(export\s+default\s*\{)/, `$1\n    category: '${safeCat}',`);
+            changed = true;
+        }
+        if (wasMcp && !/\bmcp\s*:/.test(raw)) {
+            raw = raw.replace(/(export\s+default\s*\{)/, `$1\n    mcp: true,`);
+            changed = true;
+        }
+        if (changed)
+            fs.writeFileSync(clsFile, raw, 'utf8');
     }
-    catch {
-        return false;
-    }
+    catch { /* ignore */ }
 }
 
-/** Быстрая O(1) проверка — нужна ли миграция раскладки на диске. */
+/** Найти и перенести все вложенные папки `#secret` в `#system` внутри указанного поддерева. */
+function migrateSecretDirsInTree(dir, dryRun, report, depth = 0) {
+    if (!fs.existsSync(dir) || depth > 8)
+        return 0;
+    let moved = 0;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { return 0; }
+    for (const e of entries) {
+        if (!e.isDirectory())
+            continue;
+        if (SKIP_TEXT_DIRS.has(e.name))
+            continue;
+        const full = path.join(dir, e.name);
+        if (e.name === '#secret') {
+            const dst = path.join(dir, '#system');
+            if (mergeDirSafe(full, dst, dryRun, { overwrite: false })) {
+                moved++;
+                report?.movedSecrets?.push(path.relative(dir, full) || '#secret');
+            }
+            continue;
+        }
+        moved += migrateSecretDirsInTree(full, dryRun, report, depth + 1);
+    }
+    return moved;
+}
+
+/** Проверить наличие хотя бы одной папки `#secret` в дереве (ограниченная глубина). */
+function hasAnySecretDir(dir, depth = 0) {
+    if (!fs.existsSync(dir) || depth > 6)
+        return false;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+    catch { return false; }
+    for (const e of entries) {
+        if (!e.isDirectory() || SKIP_TEXT_DIRS.has(e.name))
+            continue;
+        if (e.name === '#secret')
+            return true;
+        if (hasAnySecretDir(path.join(dir, e.name), depth + 1))
+            return true;
+    }
+    return false;
+}
+
+/** Быстрая проверка — нужна ли миграция раскладки на диске. */
 export function needsTreeMigration(rootDir = '.') {
     const absRoot = path.resolve(rootDir);
-    if (fs.existsSync(path.join(absRoot, R.models)))
-        return true;
     if (fs.existsSync(path.join(absRoot, R.orgs)))
         return true;
+    if (fs.existsSync(path.join(absRoot, R.modules)))
+        return true;
+
+    // Корневая `#system` снаружи `$server` при наличии `$server/`
+    if (fs.existsSync(path.join(absRoot, R.server)) && fs.existsSync(path.join(absRoot, '#system'))) {
+        try {
+            if (fs.readdirSync(path.join(absRoot, '#system')).length > 0)
+                return true;
+        }
+        catch { /* ignore */ }
+    }
+
     for (const rel of OBSOLETE_TYPIZER_DIRS) {
         if (fs.existsSync(path.join(absRoot, rel)))
             return true;
     }
 
-    const modulesDir = path.join(absRoot, R.modules);
-    if (fs.existsSync(modulesDir)) {
-        if (fs.existsSync(path.join(modulesDir, G.marketplacesOld)) || fs.existsSync(path.join(modulesDir, G.halogen)))
+    for (const top of [R.server, R.models, R.plugins, R.projects, R.users]) {
+        if (hasAnySecretDir(path.join(absRoot, top)))
             return true;
-        if (fs.existsSync(path.join(modulesDir, G.models, G.halogen)))
-            return true;
-        try {
-            for (const e of fs.readdirSync(modulesDir, { withFileTypes: true })) {
-                if (e.isDirectory() && MODULE_GROUP_MAP[e.name])
-                    return true;
-            }
-        }
-        catch { /* ignore */ }
     }
 
     const projsDir = path.join(absRoot, R.projects);
@@ -346,13 +413,8 @@ export function needsTreeMigration(rootDir = '.') {
                 const pDir = path.join(projsDir, p.name);
                 if (fs.existsSync(path.join(pDir, T.organization)))
                     return true;
-                const pMods = path.join(pDir, R.modules);
-                if (fs.existsSync(pMods)) {
-                    for (const me of fs.readdirSync(pMods, { withFileTypes: true })) {
-                        if (me.isDirectory() && STANDARD_GROUPS.includes(me.name))
-                            return true;
-                    }
-                }
+                if (fs.existsSync(path.join(pDir, R.modules)))
+                    return true;
             }
         }
         catch { /* ignore */ }
@@ -361,7 +423,7 @@ export function needsTreeMigration(rootDir = '.') {
 }
 
 /**
- * Безопасная идемпотентная миграция дерева под архитектуру v1.0.93+.
+ * Безопасная идемпотентная миграция дерева под архитектуру v1.0.155+.
  * Не удаляет пользовательские папки, если они не опустели после переноса.
  */
 export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
@@ -371,18 +433,23 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         movedModules: [],
         movedModels: [],
         movedOrgs: [],
+        movedSystem: [],
+        movedSecrets: [],
         convertedMcp: [],
         rewrittenFiles: 0,
         updatedDbRows: 0,
     };
 
+    const serverMetaDir = path.join(absRoot, R.server);
     const modelsDir = path.join(absRoot, R.models);
     const modulesDir = path.join(absRoot, R.modules);
+    const pluginsDir = path.join(absRoot, R.plugins);
     const projsDir = path.join(absRoot, R.projects);
     const orgsDir = path.join(absRoot, R.orgs);
 
-    const orgTypeDir = path.join(absRoot, R.server, T.folder, T.class, T.structure, T.organization);
-    const projTypeDir = path.join(absRoot, R.server, T.folder, T.class, T.structure, T.project);
+    // 1. Очистка лишних папок типизатора
+    const orgTypeDir = path.join(serverMetaDir, T.folder, T.class, T.structure, T.organization);
+    const projTypeDir = path.join(serverMetaDir, T.folder, T.class, T.structure, T.project);
     if (fs.existsSync(orgTypeDir) && fs.existsSync(projTypeDir) && !dryRun) {
         fs.rmSync(orgTypeDir, { recursive: true, force: true });
     }
@@ -394,122 +461,88 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         }
     }
 
-    const modTypeDir = path.join(absRoot, R.server, T.folder, T.class, T.module);
-    const providerTypeDst = path.join(modTypeDir, T.provider);
-    const aiTypeDst = path.join(providerTypeDst, T.folder, T.class, T.ai);
-    const oldModelsAiTypeDir = path.join(modelsDir, T.ai);
-    if (fs.existsSync(oldModelsAiTypeDir)) {
-        const oldProviderType = path.join(oldModelsAiTypeDir, T.folder, T.class, T.provider);
-        const oldAiType = path.join(oldModelsAiTypeDir, T.folder, T.class, T.ai);
-        if (fs.existsSync(oldProviderType))
-            mergeDirSafe(oldProviderType, providerTypeDst, dryRun, { overwrite: false });
-        if (fs.existsSync(oldAiType))
-            mergeDirSafe(oldAiType, aiTypeDst, dryRun, { overwrite: false });
-        if (!dryRun && fs.existsSync(providerTypeDst))
-            fs.rmSync(oldModelsAiTypeDir, { recursive: true, force: true });
+    // 2. Перенос корневого `#system` внутрь метапапки корня
+    const rootSysSrc = path.join(absRoot, '#system');
+    if (fs.existsSync(serverMetaDir) && fs.existsSync(rootSysSrc)) {
+        const dstRootSys = path.join(serverMetaDir, '#system');
+        if (mergeDirSafe(rootSysSrc, dstRootSys, dryRun, { overwrite: false }))
+            report.movedSystem.push(`#system -> ${R.server}/#system`);
     }
 
-    if (fs.existsSync(modulesDir) || fs.existsSync(modelsDir)) {
-        if (!dryRun)
-            fs.mkdirSync(modulesDir, { recursive: true });
-        for (const g of STANDARD_GROUPS) {
-            const gDir = path.join(modulesDir, g);
-            if (!fs.existsSync(gDir) && !dryRun)
-                fs.mkdirSync(gDir, { recursive: true });
-        }
-
-        const oldMpDir = path.join(modulesDir, G.marketplacesOld);
-        if (fs.existsSync(oldMpDir)) {
-            for (const e of fs.readdirSync(oldMpDir, { withFileTypes: true })) {
-                if (!e.isDirectory() || e.name.startsWith('$'))
-                    continue;
-                if (mergeDirSafe(path.join(oldMpDir, e.name), path.join(modulesDir, G.marketplacesNew, e.name), dryRun))
-                    report.movedModules.push(`${G.marketplacesOld}/${e.name} -> ${G.marketplacesNew}/${e.name}`);
-            }
-            if (!dryRun && isDirEmptyOrMetaOnly(oldMpDir))
-                fs.rmSync(oldMpDir, { recursive: true, force: true });
-            else if (!dryRun) {
-                const rest = fs.readdirSync(oldMpDir).filter(n => !n.startsWith('$'));
-                if (rest.length === 0)
-                    fs.rmSync(oldMpDir, { recursive: true, force: true });
-            }
-        }
-
-        if (fs.existsSync(modulesDir)) {
-            for (const e of fs.readdirSync(modulesDir, { withFileTypes: true })) {
+    // 3. Миграция `MODULES/` -> `/MODELS/` и плоский `/PLUGINS/`
+    if (fs.existsSync(modulesDir)) {
+        // 3.1. MODULES/Модели/* -> MODELS/*
+        const oldModelsDir = path.join(modulesDir, G.models);
+        if (fs.existsSync(oldModelsDir)) {
+            if (!dryRun)
+                fs.mkdirSync(modelsDir, { recursive: true });
+            const dstLocal = path.join(modelsDir, G.local);
+            for (const e of fs.readdirSync(oldModelsDir, { withFileTypes: true })) {
                 if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#'))
                     continue;
-                if (STANDARD_GROUPS.includes(e.name))
+                const src = path.join(oldModelsDir, e.name);
+                if (e.name === G.local || e.name === G.halogen) {
+                    if (migrateLocalProviderDir(src, dstLocal, dryRun))
+                        report.movedModels.push(`${R.modules}/${G.models}/${e.name} -> ${R.models}/${G.local}`);
                     continue;
-                const src = path.join(modulesDir, e.name);
-                let group = MODULE_GROUP_MAP[e.name];
-                if (!group && (e.name.startsWith('plugin-') || isMcpModuleDir(src)))
-                    group = G.mcp;
-                if (!group)
-                    continue;
-                const dst = path.join(modulesDir, group, e.name);
-                if (mergeDirSafe(src, dst, dryRun))
-                    report.movedModules.push(`${e.name} -> ${group}/${e.name}`);
+                }
+                const dst = path.join(modelsDir, e.name);
+                if (mergeDirSafe(src, dst, dryRun, { overwrite: false }))
+                    report.movedModels.push(`${R.modules}/${G.models}/${e.name} -> ${R.models}/${e.name}`);
             }
+            removeIfEmpty(oldModelsDir, dryRun);
         }
 
-        const isLocalModelsProviderDir = (dir) => {
-            try {
-                for (const sub of fs.readdirSync(dir, { withFileTypes: true })) {
+        // 3.2. Остальные подпапки и категории в MODULES -> плоский PLUGINS/<плагин>
+        if (!dryRun)
+            fs.mkdirSync(pluginsDir, { recursive: true });
+        for (const e of fs.readdirSync(modulesDir, { withFileTypes: true })) {
+            if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#'))
+                continue;
+            if (e.name === G.models)
+                continue;
+            const entryPath = path.join(modulesDir, e.name);
+            if (e.name === G.halogen) {
+                const dstLocal = path.join(modelsDir, G.local);
+                if (migrateLocalProviderDir(entryPath, dstLocal, dryRun))
+                    report.movedModels.push(`${R.modules}/${G.halogen} -> ${R.models}/${G.local}`);
+                removeIfEmpty(entryPath, dryRun);
+                continue;
+            }
+            if (STANDARD_GROUPS.includes(e.name)) {
+                const catName = e.name === G.marketplacesOld ? G.marketplacesNew : e.name;
+                for (const sub of fs.readdirSync(entryPath, { withFileTypes: true })) {
                     if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
                         continue;
-                    const subDir = path.join(dir, sub.name);
-                    if (fs.existsSync(path.join(subDir, T.ai, '#weights')) || fs.existsSync(path.join(subDir, '#weights')))
-                        return true;
+                    const src = path.join(entryPath, sub.name);
+                    const dst = path.join(pluginsDir, sub.name);
+                    if (mergeDirSafe(src, dst, dryRun, { overwrite: false })) {
+                        normalizePluginDir(dst, catName, dryRun);
+                        report.movedModules.push(`${R.modules}/${e.name}/${sub.name} -> ${R.plugins}/${sub.name}`);
+                    }
                 }
+                removeIfEmpty(entryPath, dryRun);
             }
-            catch { /* ignore */ }
-            return false;
-        };
-        const dstLocal = path.join(modulesDir, G.models, G.local);
-        if (fs.existsSync(modelsDir)) {
-            for (const e of fs.readdirSync(modelsDir, { withFileTypes: true })) {
-                if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#'))
-                    continue;
-                const src = path.join(modelsDir, e.name);
-                if (e.name === G.local || e.name === G.halogen || isLocalModelsProviderDir(src)) {
-                    if (migrateLocalProviderDir(src, dstLocal, dryRun))
-                        report.movedModels.push(`${R.models}/${e.name} -> ${R.modules}/${G.models}/${G.local}`);
-                    continue;
+            else {
+                const dst = path.join(pluginsDir, e.name);
+                const catName = MODULE_GROUP_MAP[e.name] || '';
+                if (mergeDirSafe(entryPath, dst, dryRun, { overwrite: false })) {
+                    normalizePluginDir(dst, catName, dryRun);
+                    report.movedModules.push(`${R.modules}/${e.name} -> ${R.plugins}/${e.name}`);
                 }
-                const dst = path.join(modulesDir, G.models, e.name);
-                if (mergeDirSafe(src, dst, dryRun))
-                    report.movedModels.push(`${R.models}/${e.name} -> ${R.modules}/${G.models}/${e.name}`);
-            }
-            removeIfEmpty(modelsDir, dryRun);
-        }
-
-        for (const oldHal of [path.join(modulesDir, G.halogen), path.join(modulesDir, G.models, G.halogen)]) {
-            if (fs.existsSync(oldHal)) {
-                if (migrateLocalProviderDir(oldHal, dstLocal, dryRun))
-                    report.movedModels.push(`${path.relative(absRoot, oldHal)} -> ${R.modules}/${G.models}/${G.local}`);
-                removeIfEmpty(oldHal, dryRun);
             }
         }
-
-        for (const g of STANDARD_GROUPS) {
-            const gDir = path.join(modulesDir, g);
-            if (!fs.existsSync(gDir))
-                continue;
-            for (const e of fs.readdirSync(gDir, { withFileTypes: true })) {
-                if (!e.isDirectory() || e.name.startsWith('$'))
-                    continue;
-                const modDir = path.join(gDir, e.name);
-                if (isMcpModuleDir(modDir)) {
-                    const srcMeta = path.join(modDir, T.module);
-                    const dstMeta = path.join(modDir, T.mcp);
-                    if (mergeDirSafe(srcMeta, dstMeta, dryRun))
-                        report.convertedMcp.push(`${g}/${e.name}`);
-                }
+        // Удаляем MODULES, если кроме метапапки $domain ничего не осталось
+        if (!dryRun && fs.existsSync(modulesDir)) {
+            const rest = fs.readdirSync(modulesDir).filter(n => !n.startsWith('$'));
+            if (rest.length === 0) {
+                try { fs.rmSync(modulesDir, { recursive: true, force: true }); }
+                catch { /* ignore */ }
             }
         }
     }
 
+    // 4. Миграция `ORGANIZATIONS/` -> `PROJECTS/`
     if (fs.existsSync(orgsDir)) {
         if (!dryRun)
             fs.mkdirSync(projsDir, { recursive: true });
@@ -534,6 +567,7 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         removeIfEmpty(orgsDir, dryRun);
     }
 
+    // 5. Миграция внутри проектов (`$organization` -> `$project`, `MODULES/` -> плоский `PLUGINS/`)
     if (fs.existsSync(projsDir)) {
         for (const proj of fs.readdirSync(projsDir, { withFileTypes: true })) {
             if (!proj.isDirectory() || proj.name.startsWith('$') || proj.name.startsWith('#'))
@@ -545,28 +579,45 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
                 mergeDirSafe(oldMeta, newMeta, dryRun);
 
             const pMods = path.join(pDir, R.modules);
+            const pPlugs = path.join(pDir, R.plugins);
             if (fs.existsSync(pMods)) {
-                for (const gName of STANDARD_GROUPS) {
-                    const gDir = path.join(pMods, gName);
-                    if (!fs.existsSync(gDir))
+                if (!dryRun)
+                    fs.mkdirSync(pPlugs, { recursive: true });
+                for (const me of fs.readdirSync(pMods, { withFileTypes: true })) {
+                    if (me.name === T.domain) {
+                        const dstDom = path.join(pPlugs, T.domain);
+                        if (!fs.existsSync(dstDom))
+                            mergeDirSafe(path.join(pMods, me.name), dstDom, dryRun, { overwrite: false });
                         continue;
-                    for (const sub of fs.readdirSync(gDir, { withFileTypes: true })) {
-                        if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
-                            continue;
-                        if (mergeDirSafe(path.join(gDir, sub.name), path.join(pMods, sub.name), dryRun))
-                            report.movedModules.push(`${proj.name}/MODULES/${gName}/${sub.name} -> ${proj.name}/MODULES/${sub.name}`);
                     }
-                    if (!dryRun) {
-                        const rest = fs.readdirSync(gDir).filter(n => !n.startsWith('$'));
-                        if (rest.length === 0)
-                            fs.rmSync(gDir, { recursive: true, force: true });
+                    if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('#'))
+                        continue;
+                    const entryPath = path.join(pMods, me.name);
+                    if (STANDARD_GROUPS.includes(me.name)) {
+                        for (const sub of fs.readdirSync(entryPath, { withFileTypes: true })) {
+                            if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
+                                continue;
+                            const dst = path.join(pPlugs, sub.name);
+                            if (mergeDirSafe(path.join(entryPath, sub.name), dst, dryRun, { overwrite: false })) {
+                                normalizePluginDir(dst, me.name === G.marketplacesOld ? G.marketplacesNew : me.name, dryRun);
+                                report.movedModules.push(`${proj.name}/${R.modules}/${me.name}/${sub.name} -> ${proj.name}/${R.plugins}/${sub.name}`);
+                            }
+                        }
+                        removeIfEmpty(entryPath, dryRun);
+                    }
+                    else {
+                        const dst = path.join(pPlugs, me.name);
+                        if (mergeDirSafe(entryPath, dst, dryRun, { overwrite: false })) {
+                            normalizePluginDir(dst, MODULE_GROUP_MAP[me.name] || '', dryRun);
+                            report.movedModules.push(`${proj.name}/${R.modules}/${me.name} -> ${proj.name}/${R.plugins}/${me.name}`);
+                        }
                     }
                 }
-                const domCls = path.join(pMods, T.domain, 'class.js');
-                if (!dryRun && fs.existsSync(domCls)) {
-                    const orig = fs.readFileSync(domCls, 'utf8');
-                    if (!/\ballowTypes\b/.test(orig) || !/\bmainTreeChildren\b/.test(orig) || /icon\s*:\s*['"]odant:folder['"]/.test(orig) || !/\bcolor\s*:/.test(orig)) {
-                        fs.writeFileSync(domCls, `export default {\n    label: 'Модули',\n    icon: 'odant:module',\n    color: 'magenta',\n    allowTypes: '${T.module} ${T.mcp}',\n    mainTreeChildren: ['${T.module}', '${T.mcp}', '${T.provider}'],\n}\n`, 'utf8');
+                if (!dryRun && fs.existsSync(pMods)) {
+                    const rest = fs.readdirSync(pMods).filter(n => !n.startsWith('$'));
+                    if (rest.length === 0) {
+                        try { fs.rmSync(pMods, { recursive: true, force: true }); }
+                        catch { /* ignore */ }
                     }
                 }
             }
@@ -576,14 +627,19 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         }
     }
 
-    report.rewrittenFiles += rewriteTextFilesInDir(modulesDir, dryRun);
+    // 6. Объединение всех `**/#secret/` -> `**/#system/`
+    for (const top of [serverMetaDir, modelsDir, pluginsDir, projsDir, path.join(absRoot, R.users)]) {
+        migrateSecretDirsInTree(top, dryRun, report);
+    }
+
+    // 7. Переписывание прежних путей `/MODULES/...` -> `/PLUGINS/...` и `/MODELS/...`
+    report.rewrittenFiles += rewriteTextFilesInDir(pluginsDir, dryRun);
     report.rewrittenFiles += rewriteTextFilesInDir(projsDir, dryRun);
     if (!dryRun)
         report.repairedStubLabels = repairProjectModuleStubLabelsSync(absRoot);
     report.rewrittenFiles += rewriteTextFilesInDir(path.join(absRoot, R.users), dryRun);
-    report.rewrittenFiles += rewriteTextFilesInDir(providerTypeDst, dryRun);
 
-    const sysSettings = path.join(absRoot, '#system', 'settings.json');
+    const sysSettings = path.join(serverMetaDir, '#system', 'settings.json');
     if (fs.existsSync(sysSettings)) {
         const orig = fs.readFileSync(sysSettings, 'utf8');
         const next = rewriteWorkPaths(orig);

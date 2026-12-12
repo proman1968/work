@@ -4,9 +4,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { rootSystemPath } from '../../host/system-dir.js';
 
 function file() {
-    return path.join(process.cwd(), '#system', 'lan', 'candidates.json');
+    return rootSystemPath(process.cwd(), 'lan', 'candidates.json');
 }
 
 export function load() {

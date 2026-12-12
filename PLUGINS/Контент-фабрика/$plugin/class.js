@@ -5,7 +5,7 @@ export default {
     icon: 'carbon:blog',
     description: 'Универсальный конвейер производства и публикации контента: приём сырья (заметки, голосовые, события), редактура с анти-slop контролем, визуал и дистрибуция в каналы',
     enabled: true,
-    allowTypes: '$domain $module $catalog $struct $operation $register',
+    allowTypes: '$catalog $virtual $struct $operation $register $account',
     METADATA: {
         STATIC: [
             { id: 'brandVoice', label: 'Тон и стиль канала (Brand Voice)', type: 'text' },

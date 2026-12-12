@@ -24,7 +24,8 @@ import {
     getHardwareIdentity,
 } from '../license/index.js';
 
-const SYSTEM_DIR = './#system';
+import { rootSystemDir } from '../../host/system-dir.js';
+
 const SUPPORT_STORE_FILE = 'support-tickets.json';
 
 export const STATUS_LABELS = Object.freeze({
@@ -55,10 +56,10 @@ function resolveRootDir(storage) {
 }
 
 function resolveSystemDir(storage) {
-    return path.join(resolveRootDir(storage), '#system');
+    return rootSystemDir(resolveRootDir(storage));
 }
 
-function readLocalTicketsStore(systemDir = SYSTEM_DIR) {
+function readLocalTicketsStore(systemDir = rootSystemDir(process.cwd())) {
     const file = path.join(systemDir, SUPPORT_STORE_FILE);
     try {
         if (fs.existsSync(file)) {
@@ -361,7 +362,7 @@ export async function createSupportTicketFromWork(storage, params = {}, { fetchI
         throw new Error('Опишите проблему или приложите скриншот / видео');
 
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const hubUrl = resolveHubUrl(systemDir, body.hubUrl);
     const binding = loadOwnerTokenBinding(systemDir);
     const lic = loadLocalLicense(undefined, { systemDir });
@@ -633,7 +634,7 @@ async function applySyncedTicketsToLocal(rootDir, systemDir, syncedById) {
  */
 export async function syncSupportUpdatesFromNodes(storage, { timeoutMs = 4000 } = {}) {
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const store = readLocalTicketsStore(systemDir);
     const nodeRecs = store.tickets.filter(r => r && r.targetNodeId);
     if (!nodeRecs.length)
@@ -723,7 +724,7 @@ function triggerBackgroundSupportSync(storage, systemDir, byHub, fetchImpl) {
 export async function listSupportTicketsForWork(storage, params = {}, { fetchImpl = globalThis.fetch } = {}) {
     const { uid, isBoss } = await resolveUserContext(storage, params);
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const defaultHubUrl = resolveHubUrl(systemDir);
     const store = readLocalTicketsStore(systemDir);
 
@@ -814,7 +815,7 @@ export async function replySupportTicketFromWork(storage, params = {}, { fetchIm
         throw new Error('Введите сообщение или приложите файл');
 
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const { store, rec } = findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
     const now = Date.now();
     let updatedTicket = null;
@@ -917,7 +918,7 @@ export async function markSupportTicketRead(storage, params = {}) {
     const body = parseBody(params);
     const ticketId = String(body.ticketId || params.ticketId || '').trim();
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const store = readLocalTicketsStore(systemDir);
     const now = Date.now();
     let changed = false;
@@ -1040,7 +1041,7 @@ export async function receiveSupportNodePush(storage, params = {}, post) {
     if (!ticket?.ticketId)
         throw new Error('Не передан тикет');
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const map = new Map([[ticket.ticketId, ticket]]);
     await applySyncedTicketsToLocal(rootDir, systemDir, map);
     return { ok: true, ticketId: ticket.ticketId };
@@ -1052,7 +1053,7 @@ export async function receiveSupportNodePush(storage, params = {}, post) {
 export async function getSupportAnalytics(storage, params = {}) {
     const { uid, isBoss } = await resolveUserContext(storage, params);
     const rootDir = resolveRootDir(storage);
-    const systemDir = path.join(rootDir, '#system');
+    const systemDir = rootSystemDir(rootDir);
     const scopeAll = isBoss && params.scope === 'all';
     const statusFilter = String(params.status || '').trim();
     const categoryFilter = String(params.category || '').trim();

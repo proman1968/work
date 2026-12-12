@@ -20,6 +20,7 @@ import { DEV_MODE } from "../host/config.js";
 import { serverId } from "../host/server-id.js";
 import { guardedGet } from "../host/net-guard.js";
 import { tlsAgentFor } from "../host/tls-ca.js";
+import { rootSystemPath } from "../host/system-dir.js";
 import { serverDistroMethods } from "./class/distro.js";
 
 /**
@@ -809,7 +810,7 @@ export class $server extends $class {
         if (!DEV_MODE)
             throw new Error('Сервер уже работает в обычном режиме');
         if (process.env.WORK_WATCHDOG === '1') {
-            const reqFile = path.join(this.dir || process.cwd(), '#system', 'restart-request.json');
+            const reqFile = rootSystemPath(this.dir || process.cwd(), 'restart-request.json');
             fs.mkdirSync(path.dirname(reqFile), { recursive: true });
             fs.writeFileSync(reqFile, JSON.stringify({ env: { WORK_DEV: 'false' }, reason: 'restart_normal', time: Date.now() }), 'utf8');
             setTimeout(() => process.exit(75), 1000).unref?.();
@@ -936,7 +937,7 @@ export class $server extends $class {
     async _scheduleProcessRestart({ cwd = process.cwd(), entryArgs, delayMs: rawDelay } = {}) {
         const delayMs = Math.max(1500, Math.min(10000, Number(rawDelay) || 2500));
         if (process.env.WORK_WATCHDOG === '1') {
-            const reqFile = path.join(cwd, '#system', 'restart-request.json');
+            const reqFile = rootSystemPath(cwd, 'restart-request.json');
             fs.mkdirSync(path.dirname(reqFile), { recursive: true });
             fs.writeFileSync(reqFile, JSON.stringify({ reason: 'server_restart', time: Date.now() }), 'utf8');
             setTimeout(() => process.exit(75), delayMs).unref?.();

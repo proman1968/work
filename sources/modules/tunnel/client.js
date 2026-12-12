@@ -21,7 +21,7 @@ import {
     decodeFrame,
 } from './protocol.js';
 
-const REL_TUNNEL_CONFIG = '#system/tunnel.json';
+import { findRootSystemFile } from '../../host/system-dir.js';
 
 let customConfigPath = '';
 let activeClient = null;
@@ -31,7 +31,7 @@ export function getTunnelConfigPath() {
         return path.resolve(customConfigPath);
     if (process.env.WORK_TUNNEL_CONFIG)
         return path.resolve(process.env.WORK_TUNNEL_CONFIG);
-    return path.resolve(REL_TUNNEL_CONFIG);
+    return findRootSystemFile(process.cwd(), 'tunnel.json');
 }
 
 export function setTunnelConfigPath(p = '') {
@@ -93,7 +93,7 @@ function toWebSocketUrl(hubUrl) {
 
 function readOwnerTokenString() {
     try {
-        const raw = JSON.parse(fs.readFileSync('./#system/owner-token.json', 'utf8'));
+        const raw = JSON.parse(fs.readFileSync(findRootSystemFile(process.cwd(), 'owner-token.json'), 'utf8'));
         return String(raw?.token || '').trim();
     }
     catch {

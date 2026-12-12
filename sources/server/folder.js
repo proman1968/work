@@ -75,6 +75,7 @@ function resetMergeCaches() {
         FS.$file.__type_data__ = Object.create(null);
     }
     catch { /* кэши пересоберутся лениво */ }
+    import('./class/create-helpers.js').then(m => m.resetCreateHelpersCache?.()).catch(() => {});
     markClassesDirty();
 }
 
@@ -310,6 +311,8 @@ export class $folder extends $item{
                     this.DATA = script;
             }
             if (this instanceof FS.$class) {
+                if (typeof this._mergeSystemClassData === 'function')
+                    await this._mergeSystemClassData(this.DATA);
                 await this._liftMethods();
                 const cnt = await classObjectCount(this.path, this.type);
                 if (cnt > 0 && this.DATA)
@@ -531,6 +534,28 @@ export class $folder extends $item{
         };
         tree = deepCollapseTree(tree);
         tree = pruneHandlers(tree[0]);
+        if (tree && this instanceof FS.$class && (p.path === '' || p.path === '/methods')) {
+            const { expandCreateHandlers } = await import('./class/create-helpers.js');
+            const patchCreateNode = async (container) => {
+                if (!container || !Array.isArray(container.items))
+                    return;
+                for (let i = 0; i < container.items.length; i++) {
+                    const ch = container.items[i];
+                    if (ch?.id === 'create' && ch.type === '$handler') {
+                        const expanded = await expandCreateHandlers(this, ch, p);
+                        if (expanded)
+                            container.items[i] = expanded;
+                        else
+                            container.items.splice(i--, 1);
+                    }
+                    else if (ch?.id === 'methods' && Array.isArray(ch.items)) {
+                        await patchCreateNode(ch);
+                    }
+                }
+                container.hasItems = container.items.length > 0;
+            };
+            await patchCreateNode(tree);
+        }
         return tree;
     }
     get id(){

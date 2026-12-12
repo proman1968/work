@@ -987,24 +987,25 @@ ODA({
 
     /** Личный кабинет пользователя (/USERS/<uid>), куда пишутся личные логи и лента пользователя. */
     async _getPersonalCabinet() {
-        if (WORK.USER)
+        let uid = String(WORK.uid || '').trim();
+        if (!uid) {
+            try {
+                uid = String(WORK.credentials?.uid || ODA.LocalStorage.create('work-secure')?.getItem('credentials')?.uid || '').trim();
+            }
+            catch { /* ignore */ }
+        }
+        if (uid && WORK.USER && WORK.USER.id === uid && typeof WORK.USER.save_file === 'function')
             return WORK.USER;
-        if (WORK.uid) {
-            const u = await WORK.get_$user(WORK.uid);
-            if (u) {
-                WORK.USER = u;
+        if (uid) {
+            const u = await WORK.get_$user(uid).catch(() => null);
+            if (u && typeof u.save_file === 'function') {
+                if (uid === WORK.uid)
+                    WORK.USER = u;
                 return u;
             }
         }
-        try {
-            const credUid = WORK.credentials?.uid || ODA.LocalStorage.create('work-secure')?.getItem('credentials')?.uid;
-            if (credUid) {
-                const u = await WORK.get_$user(credUid);
-                if (u)
-                    return u;
-            }
-        }
-        catch { /* ignore */ }
+        if (WORK.USER && typeof WORK.USER.save_file === 'function' && (WORK.USER.DATA?.isUser === true || WORK.USER.type === '$user'))
+            return WORK.USER;
         return null;
     },
 
@@ -1123,16 +1124,25 @@ ODA({
             this.uiReady = true;
             await this._hydrateModel();
             const cabinet = await this._getPersonalCabinet();
+            if (!cabinet || !(cabinet.DATA?.isUser === true || cabinet.type === '$user'))
+                throw new Error('Войдите в систему, чтобы писать ИИ-консультанту (задачи сохраняются в личный кабинет)');
+            const cabinetPrefix = String(cabinet.path || '').replace(/\/+$/, '') + '/';
             const location = await _resolveClientLocation?.(200)?.catch?.(() => null);
             const attachments = [];
 
-            // Если в текущем диалоге уже есть открытая задача .task — сохраняем вложения в папку этого таска и отправляем реплику
+            // Задачи Консультанта живут строго в ЛК пользователя (/USERS/<uid>): если открытая задача из другого узла — начинаем новую в ЛК
+            if (this.taskItem && !String(this.taskItem.path || '').startsWith(cabinetPrefix)) {
+                this._unbindTask();
+                this.taskItem = null;
+            }
+
+            // Если в текущем диалоге уже есть открытая задача .task в ЛК — сохраняем вложения в папку этого таска и отправляем реплику
             if (this.taskItem) {
                 if (files.length && typeof this.taskItem.save_file === 'function') {
                     for (const file of files) {
                         if (!(file instanceof File))
                             continue;
-                        const up = await this.taskItem.save_file(file, { encoding: 'utf-8', ...(WORK.preferredRole ? { role: WORK.preferredRole } : {}), ignore_save_logs: true, mainContext: this.taskItem.path });
+                        const up = await this.taskItem.save_file(file, { encoding: 'utf-8', ignore_save_logs: true, mainContext: this.taskItem.path });
                         const p = up?.logFullPath || up?.path;
                         if (p)
                             attachments.push({ path: p.startsWith('/') ? p : '/' + p, name: file.name });
@@ -1153,7 +1163,7 @@ ODA({
                 return this.taskItem;
             }
 
-            // Иначе создаём новый .task в личном кабинете пользователя (попадает в личные логи и ленту пользователя)
+            // Иначе создаём новый .task строго в личном кабинете пользователя (попадает в личные логи и ленту ЛК)
             this.optimisticUser(text, attachments, voice);
             const rawTitle = title || text.split('\n')[0] || (files || []).map(f => f?.name).filter(Boolean).join(', ') || 'Консультация';
             const safeName = String(rawTitle).replace(/[<>:"/\\|?*\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'Консультация';
@@ -1163,6 +1173,7 @@ ODA({
                 prompt: text,
                 created: Date.now(),
                 items: [],
+                source: 'consultant',
                 ...(location ? { location, ...(location.tz ? { tz: location.tz } : {}) } : {}),
                 ...(voice ? { voice: true } : {}),
             };
@@ -1173,7 +1184,6 @@ ODA({
 
             const saveParams = {
                 encoding: 'utf-8',
-                ...(WORK.preferredRole ? { role: WORK.preferredRole } : {}),
                 sender: WORK.uid || cabinet?.id || '',
                 prompt: text,
                 ...(location ? { location: JSON.stringify(location), ...(location.tz ? { tz: location.tz } : {}) } : {}),
@@ -1197,7 +1207,7 @@ ODA({
                 for (const file of files) {
                     if (!(file instanceof File))
                         continue;
-                    const up = await targetHolder.save_file(file, { encoding: 'utf-8', role, ignore_save_logs: true, mainContext: path });
+                    const up = await targetHolder.save_file(file, { encoding: 'utf-8', ignore_save_logs: true, mainContext: path });
                     const p = up?.logFullPath || up?.path;
                     if (p)
                         attachments.push({ path: p.startsWith('/') ? p : '/' + p, name: file.name });
@@ -1210,6 +1220,7 @@ ODA({
             }
             if (createdTask)
                 this._bindTask(createdTask);
+            cabinet.fire?.('changed');
             return createdTask;
         }
         catch (err) {
@@ -1550,12 +1561,14 @@ ODA({
     },
 
     async openMcpAndSkills() {
-        const srv = await WORK.get_item('/MODULES').catch(() => null);
+        const rootInfo = await WORK.fetch('/', 'info', { deep: 1, tree: 'main' }).catch(() => null);
+        const modEntry = (rootInfo?.items || []).find(i => i?.modulesContainer === true);
+        const srv = modEntry?.path ? await WORK.get_item(modEntry.path).catch(() => null) : null;
         if (!srv)
             return;
         const exec = window.top?.execute || window.execute;
         if (typeof exec === 'function')
-            exec(srv, { view: 'mcp' });
+            exec(srv, { view: 'marketplace' });
     },
 
     async toggleHistory() {

@@ -23,22 +23,24 @@ const SECRET_ENV = 'WORK_FILL_SECRET';
 /** Первое включение секрета на домен — с подтверждением (память процесса). */
 const secretApprovals = new Map();
 
-function secretFile(uid, name) {
+function secretFile(uid, name, sub = '#system') {
     if (!SECRET_NAME.test(String(name || '')))
         throw new Error('имя секрета: латиница, цифры, . _ - (например github)');
     const u = String(uid || '');
     if (!/^[\w-]+$/.test(u))
         throw new Error('секреты доступны после входа в систему');
-    return path.join(process.cwd(), 'USERS', u, '$user', '#secret', SECRET_DIR, name + '.json');
+    return path.join(process.cwd(), 'USERS', u, '$user', sub, SECRET_DIR, name + '.json');
 }
 
 function readSecret(uid, name) {
     let data;
     try {
-        data = JSON.parse(fs.readFileSync(secretFile(uid, name), 'utf-8'));
+        const primary = secretFile(uid, name, '#system');
+        const target = fs.existsSync(primary) ? primary : secretFile(uid, name, '#secret');
+        data = JSON.parse(fs.readFileSync(target, 'utf-8'));
     }
     catch {
-        throw new Error('нет секрета «' + name + '» — создайте файл USERS/' + uid + '/$user/#secret/browser/' + name + '.json с {"value": "..."} (вручную, не через агента)');
+        throw new Error('нет секрета «' + name + '» — создайте файл USERS/' + uid + '/$user/#system/browser/' + name + '.json с {"value": "..."} (вручную, не через агента)');
     }
     const value = String(data?.value ?? '');
     if (!value)
@@ -47,13 +49,17 @@ function readSecret(uid, name) {
 }
 
 export function listSecrets(uid) {
-    try {
-        return fs.readdirSync(path.join(process.cwd(), 'USERS', String(uid), '$user', '#secret', SECRET_DIR))
-            .filter(f => f.endsWith('.json')).map(f => f.slice(0, -5));
+    const names = new Set();
+    for (const sub of ['#system', '#secret']) {
+        try {
+            for (const f of fs.readdirSync(path.join(process.cwd(), 'USERS', String(uid), '$user', sub, SECRET_DIR))) {
+                if (f.endsWith('.json'))
+                    names.add(f.slice(0, -5));
+            }
+        }
+        catch { /* ignore */ }
     }
-    catch {
-        return [];
-    }
+    return [...names];
 }
 
 async function useBrowser(args, ctx) {

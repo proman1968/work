@@ -443,7 +443,10 @@ function pollStatePath(service) {
     const metaDir = service.meta_folder?.real_dir;
     if (metaDir)
         return nodePath.join(metaDir, '#system', 'telegram-poll-state.json');
-    return nodePath.resolve('#system', 'telegram-poll-state.json');
+    const rootMeta = globalThis.WORK?.meta_folder?.real_dir;
+    return rootMeta
+        ? nodePath.join(rootMeta, '#system', 'telegram-poll-state.json')
+        : nodePath.resolve('$server', '#system', 'telegram-poll-state.json');
 }
 
 function readPollState(service) {

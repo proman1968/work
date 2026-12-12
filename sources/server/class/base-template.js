@@ -603,11 +603,17 @@ export function scaffoldBaseOrganizationSync({
                 const payload = {
                     ...(icon ? { icon } : {}),
                     label,
-                    '#security': {
-                        ...(links.length ? { LINKS: links } : {}),
-                    },
                 };
                 fs.writeFileSync(roleClassFile, `export default ${JSON.stringify(payload, null, 4)}\n`, 'utf-8');
+                if (links.length) {
+                    const sysDir = path.join(roleDir, roleMeta, '#system');
+                    fs.mkdirSync(sysDir, { recursive: true });
+                    fs.writeFileSync(
+                        path.join(sysDir, 'class.js'),
+                        `export default ${JSON.stringify({ '#security': { LINKS: links } }, null, 4)};\n`,
+                        'utf-8'
+                    );
+                }
             }
             for (const ch of children || []) {
                 writeRoleNode(roleDir, ch.id, ch.label || ch.id, ch.icon || icon, ch.LINKS || [], ch.ROLES || []);

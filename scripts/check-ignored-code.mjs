@@ -15,7 +15,7 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const CODE_ROOTS = ['$server', 'sources', 'oda', 'tests', 'scripts', 'rules', 'MODULES', 'NODES', 'license-server'];
 const CODE_EXT = /\.(js|mjs|ts)$/;
-const LOCAL_ENV = /(^|\/)(\.venv|venv|#runtime|node_modules|models)(\/|$)/; // не исходники репозитория
+const LOCAL_ENV = /(^|\/)(\.venv|venv|#runtime|#system|#secret|node_modules|models)(\/|$)/; // не исходники репозитория (включая закрытый #system/class.js)
 
 function walk(dir, out = []) {
     let entries;

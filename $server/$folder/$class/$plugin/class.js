@@ -25,6 +25,10 @@ function parsePostPayload(params = {}) {
 
 export default {
     label: 'Плагин',
+    createLabel: 'плагин',
+    createKind: 'plugin',
+    createRegistry: 'marketplace',
+    createInheritable: true,
     icon: 'odant:module',
     color: 'magenta',
     iconSize: 'medium',
@@ -32,7 +36,7 @@ export default {
     form: 'system',
     allowCheck: true,
     mainTreeChildren: [],
-    allowTypes: '$domain $plugin $catalog $struct $operation $register',
+    allowTypes: '$catalog $virtual $struct $operation $register $account',
 
     ACCESS: {
         mentions_catalog: 'read',
