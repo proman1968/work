@@ -345,6 +345,26 @@ async function importSubtreeDataSlice(targetNodePath, slice) {
     return count;
 }
 
+/**
+ * Сформировать информативное имя `.zip`-архива класса:
+ * `<type>-<name>[-v<version>]-<secrets|nosecrets>[-data].zip`
+ */
+export function buildArchiveFilename({
+    type = '$class',
+    id = 'export',
+    version = '',
+    hasSecrets = false,
+    hasData = false,
+} = {}) {
+    const filePrefix = String(type || '$class').replace(/[\\/:*?"<>|]+/g, '_');
+    const safeId = String(id || 'export').replace(/[\\/:*?"<>|]+/g, '_');
+    const cleanVer = String(version || '').trim().replace(/^v/i, '').replace(/[^0-9A-Za-z._-]+/g, '_');
+    const verPart = cleanVer ? `-v${cleanVer}` : '';
+    const secretsPart = hasSecrets ? 'secrets' : 'nosecrets';
+    const dataPart = hasData ? '-data' : '';
+    return `${filePrefix}-${safeId}${verPart}-${secretsPart}${dataPart}.zip`;
+}
+
 /** Прочитать архив из Buffer или multipart upload, проверить безопасность и извлечь манифест/содержимое. */
 function readAndInspectArchiveBuffer(buf, originalFilename = '') {
     if (!Buffer.isBuffer(buf) || buf.length === 0)
@@ -413,9 +433,15 @@ function readAndInspectArchiveBuffer(buf, originalFilename = '') {
     const rawZipName = cleanStr(originalFilename).replace(/^.*[/\\]/, '').replace(/\.zip$/i, '').replace(/\s*\(\d+\)$/, '');
     let suggestedName = cleanStr(manifest?.id) || cleanStr(folderFromZip);
     if (!suggestedName && rawZipName) {
-        suggestedName = rawZipName.startsWith(archiveType + '-')
+        let strippedName = rawZipName.startsWith(archiveType + '-')
             ? rawZipName.slice(archiveType.length + 1)
             : rawZipName;
+        // Срезаем информативные суффиксы состава и версии (-data, -secrets/-nosecrets, -v1.2.3)
+        strippedName = strippedName
+            .replace(/-data$/i, '')
+            .replace(/-(?:no)?secrets$/i, '')
+            .replace(/-v\d+(?:\.\d+)*(?:-[0-9A-Za-z._-]+)?$/i, '');
+        suggestedName = strippedName || rawZipName;
     }
 
     return {
@@ -526,27 +552,35 @@ export const classArchiveMethods = {
         for (const f of otherFiles)
             zip.addFile(f.relPath, fs.readFileSync(f.fullPath));
 
+        const hasExportedSecrets = Boolean(includeSecrets && exportedSecretsCount > 0);
+        const hasExportedData = Boolean(includeData && (isProjectFullDb || dataSliceCount > 0));
+        const classVersion = cleanStr(this.DATA?.version || '');
+
         const manifest = {
             format: 'work-class-archive',
             version: 1,
             type: this.type,
             id: this.id,
             label: this.DATA?.label || this.label || this.id,
-            classVersion: cleanStr(this.DATA?.version || ''),
+            classVersion,
             exportedAt: new Date().toISOString(),
             layers: {
                 code: true,
                 children: includeChildren,
-                data: includeData && (isProjectFullDb || dataSliceCount > 0),
-                secrets: includeSecrets && exportedSecretsCount > 0,
+                data: hasExportedData,
+                secrets: hasExportedSecrets,
                 memoryLogs: includeMemoryLogs,
             },
         };
         zip.addFile(CLASS_ARCHIVE_MANIFEST, Buffer.from(JSON.stringify(manifest, null, 2), 'utf-8'));
 
-        const filePrefix = String(this.type || '$class');
-        const safeId = String(this.id || 'export').replace(/[\\/:*?"<>|]+/g, '_');
-        params.filename = `${filePrefix}-${safeId}.zip`;
+        params.filename = buildArchiveFilename({
+            type: this.type,
+            id: this.id,
+            version: classVersion,
+            hasSecrets: hasExportedSecrets,
+            hasData: hasExportedData,
+        });
         return zip.toBuffer();
     },
 

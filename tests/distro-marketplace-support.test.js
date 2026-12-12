@@ -1,0 +1,267 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import crypto from 'node:crypto';
+
+import { collectDistroEntriesSync } from '../sources/server/class/distro.js';
+import { buildArchiveFilename } from '../sources/server/class/archive.js';
+import {
+    DEFAULT_MARKETPLACE_HUB_URL,
+    packModuleZip,
+    unpackModuleBundle,
+    isZipBuffer,
+    pushModuleToMarketplace,
+    buyAndInstallModule,
+} from '../sources/modules/marketplace/index.js';
+import { createMarketplaceHub } from '../sources/modules/marketplace/hub.js';
+import {
+    DEFAULT_LICENSE_HUB_URL,
+    DEFAULT_LANDING_URL,
+    saveOwnerTokenBinding,
+} from '../sources/modules/license/index.js';
+import { createWorkSupportHub } from '../PLUGINS/work-support/$plugin/lib/http-router.js';
+import { migrateLegacyLicenseStore, buildCatalogRecordsFromStore } from '../PLUGINS/work-support/$plugin/lib/work-db-sync.js';
+import { AUTONOMOUS_SUPPORT_ROLES } from '../PLUGINS/work-support/$plugin/lib/autonomy.js';
+
+function mkTempDir(prefix = 'work-dms-') {
+    return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function makeSignedOwnerToken(payload, privateKeyB64) {
+    const priv = crypto.createPrivateKey({
+        key: Buffer.from(privateKeyB64, 'base64'),
+        format: 'der',
+        type: 'pkcs8',
+    });
+    const payloadB64 = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url');
+    const sigB64 = crypto.sign(null, Buffer.from(`owk1.${payloadB64}`, 'utf-8'), priv).toString('base64url');
+    return `owk1.${payloadB64}.${sigB64}`;
+}
+
+test('1. Чистый дистрибутив содержит PLUGINS/$domain, но ноль дочерних $plugin, и актуальные URL по умолчанию', () => {
+    const entries = collectDistroEntriesSync(process.cwd(), {
+        includeNodeModules: false,
+        includeModels: false,
+    });
+    const paths = entries.map(e => e.relPath);
+    assert.ok(paths.some(p => p.startsWith('PLUGINS/$domain/')), 'В дистрибутиве должен остаться контейнер PLUGINS/$domain/');
+    const leakedPlugins = paths.filter(p => p.startsWith('PLUGINS/') && !p.startsWith('PLUGINS/$domain/'));
+    assert.deepEqual(leakedPlugins, [], `В клиентском дистрибутиве не должно быть дочерних плагинов, найдено: ${leakedPlugins.slice(0, 5).join(', ')}`);
+
+    assert.equal(DEFAULT_MARKETPLACE_HUB_URL, process.env.WORK_MARKETPLACE_HUB_URL || 'https://market.odant.org');
+    assert.equal(DEFAULT_LICENSE_HUB_URL, process.env.WORK_LICENSE_HUB_URL || 'https://support.odant.org');
+    assert.equal(DEFAULT_LANDING_URL, process.env.WORK_LANDING_URL || 'https://work.odant.org');
+});
+
+test('2. Информативное имя .zip (buildArchiveFilename) отражает тип, имя, версию, секреты и данные', () => {
+    assert.equal(
+        buildArchiveFilename({ type: '$plugin', id: 'work-market', version: '1.0.0', hasSecrets: false, hasData: false }),
+        '$plugin-work-market-v1.0.0-nosecrets.zip',
+    );
+    assert.equal(
+        buildArchiveFilename({ type: '$plugin', id: 'work-support', version: '2.3.1', hasSecrets: true, hasData: true }),
+        '$plugin-work-support-v2.3.1-secrets-data.zip',
+    );
+    assert.equal(
+        buildArchiveFilename({ type: '$project', id: 'ODANT', version: '', hasSecrets: false, hasData: true }),
+        '$project-ODANT-nosecrets-data.zip',
+    );
+});
+
+test('3. work-market: единый .zip, kind, премодерация сторонних, автопубликация доверенных, бесплатная установка по instanceId и showcase/index.html', async () => {
+    const tmp = mkTempDir('work-market-v2-');
+    const hubDir = path.join(tmp, 'hub');
+    const authorRoot = path.join(tmp, 'author');
+    const indieRoot = path.join(tmp, 'indie');
+    const clientRoot = path.join(tmp, 'client');
+    fs.mkdirSync(path.join(authorRoot, '#system'), { recursive: true });
+    fs.mkdirSync(path.join(indieRoot, '#system'), { recursive: true });
+    fs.mkdirSync(path.join(clientRoot, '#system'), { recursive: true });
+
+    const hub = createMarketplaceHub({
+        dataDir: hubDir,
+        allowAutoGenerateKey: true,
+        requireModeration: true,
+        trustedPublishers: ['ODANT'],
+    });
+    const keys = hub.getKeys();
+    const server = http.createServer((req, res) => {
+        hub.handleHttpRequest(req, res).catch(err => {
+            res.writeHead(500);
+            res.end(String(err?.message || err));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const hubUrl = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+        // 3.1. Проверка упаковки в единый .zip
+        const sampleDir = path.join(tmp, 'FreeHelper');
+        fs.mkdirSync(path.join(sampleDir, '$plugin'), { recursive: true });
+        fs.writeFileSync(path.join(sampleDir, '$plugin', 'class.js'), `export default { label: 'Бесплатный помощник', version: '1.1.0', category: 'Утилиты', marketplace: { price: 0, kind: 'plugin' } };\n`, 'utf-8');
+        fs.writeFileSync(path.join(sampleDir, '$plugin', 'readme.md'), '# FreeHelper\n', 'utf-8');
+        const packed = packModuleZip(sampleDir, { moduleId: 'free-helper', version: '1.1.0', price: 0, kind: 'plugin', folderName: 'FreeHelper' });
+        assert.ok(isZipBuffer(packed.zipBuffer), 'Пакет должен быть валидным ZIP');
+        assert.equal(packed.archiveFilename, '$plugin-FreeHelper-v1.1.0-nosecrets.zip');
+
+        // 3.2. Сторонний автор публикует -> попадает в премодерацию (status: 'pending')
+        const indieToken = makeSignedOwnerToken({ hubUrl, accountId: 'ACC-INDIE', email: 'indie@example.org', tokenId: 'T1' }, keys.privateKey);
+        saveOwnerTokenBinding(indieToken, { systemDir: path.join(indieRoot, '#system'), trustedPublicKey: keys.publicKey });
+
+        const pushed = await pushModuleToMarketplace({
+            moduleDir: sampleDir,
+            relPath: 'FreeHelper',
+            hubUrl,
+            rootDir: indieRoot,
+            overrides: { price: 0, version: '1.1.0', kind: 'plugin' },
+        });
+        assert.equal(pushed.ok, true);
+        assert.equal(pushed.module.status, 'pending', 'Сторонняя публикация должна попадать в премодерацию');
+        assert.equal(pushed.module.price, 0);
+        assert.equal(pushed.module.kind, 'plugin');
+
+        // Пока в премодерации — на публичной витрине не виден
+        const catBefore = hub.listCatalog({});
+        assert.equal(catBefore.items.length, 0);
+
+        // Админ одобряет публикацию
+        const modRes = hub.moderateModule({ moduleId: pushed.module.moduleId, approve: true, note: 'OK' });
+        assert.equal(modRes.module.status, 'active');
+
+        // 3.3. Клиент без токена owk1 (анонимный instanceId) устанавливает бесплатный плагин в один клик
+        const clientPluginsDir = path.join(clientRoot, 'PLUGINS');
+        const installed = await buyAndInstallModule({
+            moduleId: pushed.module.moduleId,
+            hubUrl,
+            rootDir: clientRoot,
+            modulesRootDir: clientPluginsDir,
+            freeOnly: true,
+        });
+        assert.equal(installed.ok, true);
+        assert.equal(installed.license, null, 'Для бесплатного плагина лицензия не требуется');
+        assert.ok(fs.existsSync(path.join(clientPluginsDir, 'FreeHelper', '$plugin', 'readme.md')));
+
+        // 3.4. Прямое скачивание .zip по ?format=zip для витрины showcase/index.html
+        const rawZipRes = await fetch(`${hubUrl}/api/marketplace/download/${encodeURIComponent(pushed.module.moduleId)}?format=zip`);
+        assert.equal(rawZipRes.status, 200);
+        assert.equal(rawZipRes.headers.get('content-type'), 'application/zip');
+        const rawBuf = Buffer.from(await rawZipRes.arrayBuffer());
+        assert.ok(isZipBuffer(rawBuf));
+
+        // 3.5. Проверка распаковки ZIP-архива напрямую
+        const unpackDir = path.join(tmp, 'unpacked');
+        const unp = unpackModuleBundle(rawBuf, unpackDir);
+        assert.ok(unp.writtenFiles.includes('$plugin/class.js'));
+
+        // 3.6. Публичная витрина showcase/index.html существует
+        assert.ok(fs.existsSync(path.resolve('PLUGINS/work-market/$plugin/handlers/pages/showcase/index.html')));
+    }
+    finally {
+        server.close();
+        hub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('4. work-support: лендинг, ЮKassa -> автозачисление work-wallet, миграция store.json и 4 автономные роли', async () => {
+    const tmp = mkTempDir('work-support-v1-');
+    const supportDataDir = path.join(tmp, 'support-data');
+    const marketDataDir = path.join(tmp, 'market-data');
+
+    const marketHub = createMarketplaceHub({ dataDir: marketDataDir, allowAutoGenerateKey: true });
+    const supportHub = createWorkSupportHub({
+        dataDir: supportDataDir,
+        publicOrigin: 'https://work.odant.org',
+        supportOrigin: 'https://support.odant.org',
+        onWalletTopupPaid: async ({ accountId, amount, orderId }) => {
+            return marketHub.creditWallet({ accountId, amount, title: `ЮKassa ${orderId}` });
+        },
+    });
+
+    const server = http.createServer((req, res) => {
+        supportHub.handleHttpRequest(req, res).catch(err => {
+            res.writeHead(500);
+            res.end(String(err?.message || err));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+    try {
+        // 4.1. Публичный лендинг отдаётся по GET / и существует как handlers/pages/landing/index.html
+        const homeRes = await fetch(`${baseUrl}/`);
+        assert.equal(homeRes.status, 200);
+        const homeHtml = await homeRes.text();
+        assert.match(homeHtml, /ODANT-WORK/);
+        assert.ok(fs.existsSync(path.resolve('PLUGINS/work-support/$plugin/handlers/pages/landing/index.html')));
+
+        // 4.2. Каталог отдаёт publicOrigin и supportOrigin
+        const catRes = await fetch(`${baseUrl}/api/catalog`);
+        const catJson = await catRes.json();
+        assert.equal(catJson.ok, true);
+        assert.equal(catJson.publicOrigin, 'https://work.odant.org');
+        assert.equal(catJson.supportOrigin, 'https://support.odant.org');
+
+        // 4.3. Сквозная связка: пополнение work-wallet через work-support (ЮKassa sandbox) -> зачисление в work-market
+        const topupRes = await fetch(`${baseUrl}/api/orders/wallet-topup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ accountId: 'ACC-CLIENT-1', amount: 1500, paymentMethod: 'yookassa' }),
+        });
+        const topupJson = await topupRes.json();
+        assert.equal(topupJson.ok, true);
+        const orderId = topupJson.order.orderId;
+
+        const whRes = await fetch(`${baseUrl}/api/payments/yookassa/webhook`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event: 'payment.succeeded', object: { id: 'yk_sandbox_1', metadata: { orderId } } }),
+        });
+        const whJson = await whRes.json();
+        assert.equal(whJson.ok, true);
+        assert.equal(marketHub.getWalletBalance('ACC-CLIENT-1'), 1500, 'Оплата ЮKassa в work-support должна автоматически зачисляться в work-wallet');
+
+        // 4.4. Разовая миграция из legacy store.json + authority-key.json с проверкой Ed25519
+        const legacyDir = path.join(tmp, 'legacy');
+        fs.mkdirSync(legacyDir, { recursive: true });
+        const pair = crypto.generateKeyPairSync('ed25519');
+        const privB64 = pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64');
+        const pubB64 = pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+        fs.writeFileSync(path.join(legacyDir, 'authority-key.json'), JSON.stringify({ privateKey: privB64, publicKey: pubB64 }), 'utf-8');
+        fs.writeFileSync(path.join(legacyDir, 'store.json'), JSON.stringify({
+            accounts: { 'ACC-1': { accountId: 'ACC-1', email: 'boss@acme.ru', organization: 'ООО Акме' } },
+            licenses: { 'LIC-1': { licenseId: 'LIC-1', ownerAccountId: 'ACC-1', sku: 'WORK-LIC-BASE-10', seats: 10, perpetual: true } },
+            orders: { 'ORD-1': { orderId: 'ORD-1', accountId: 'ACC-1', totalAmount: 4000000, status: 'paid' } },
+            tickets: { 'TKT-1': { ticketId: 'TKT-1', accountId: 'ACC-1', subject: 'Тест', status: 'open' } },
+        }), 'utf-8');
+
+        const migTarget = path.join(tmp, 'migrated-store');
+        const mig = migrateLegacyLicenseStore({ legacyDir, targetDataDir: migTarget });
+        assert.equal(mig.ok, true);
+        assert.equal(mig.migratedStore, true);
+        assert.equal(mig.migratedAuthorityKey, true);
+        assert.equal(mig.authorityKeyVerified, true);
+        assert.equal(mig.counts.licenses, 1);
+
+        const records = buildCatalogRecordsFromStore(JSON.parse(fs.readFileSync(path.join(migTarget, 'store.json'), 'utf-8')));
+        assert.equal(records['Клиенты'].length, 1);
+        assert.equal(records['Лицензии'].length, 1);
+        assert.equal(records['Заказы'].length, 1);
+        assert.equal(records['Обращения'].length, 1);
+
+        // 4.5. Автономный контур сервера поддержки описывает 4 роли с переключаемым шлюзом
+        assert.equal(AUTONOMOUS_SUPPORT_ROLES.length, 4);
+        assert.deepEqual(
+            AUTONOMOUS_SUPPORT_ROLES.map(r => r.id),
+            ['Маркетинг и контент', 'Продажи и биллинг', 'Поддержка и эксплуатация', 'Маркетплейс'],
+        );
+    }
+    finally {
+        server.close();
+        marketHub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});

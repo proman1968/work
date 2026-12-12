@@ -1,4 +1,6 @@
-# ODANT-WORK License Server (`work.odant.org`)
+# ODANT-WORK License Server (`work.odant.org`) — LEGACY
+
+> **Статус:** данный автономный сервер перенесён в хозяйский плагин WORK **`PLUGINS/work-support`** (см. `docs/distro-marketplace-support.md`). Каталог сохраняется временно до переключения продакшена и завершения разовой миграции через `scripts/migrate-license-store.mjs`, после чего будет удалён.
 
 Лицензионный сервер, платёжный шлюз ЮKassa, боты техподдержки (`MAX`, `Telegram`, `VK`), собственный ИИ-агент и витрина программно-аппаратного комплекса **ODANT-WORK** (`https://work.odant.org`).
 

@@ -35,6 +35,7 @@ function ensureConsultantUI() {
         import('/$server/$folder/lib/dot/dot.js'),
         import('/$server/$folder/lib/dot/dot-math.js').then(m => { _dotStateOfTask = m.dotStateOfTask; }),
         import('/$server/$folder/lib/prompt-bar/prompt-bar.js'),
+        import('/$server/$folder/lib/ai-empty-state/ai-empty-state.js'),
     ]).catch(e => console.warn('[consultant] load UI:', e));
 }
 
@@ -620,7 +621,7 @@ ODA({
             </div>
         </div>
 
-        <div class="bottom" no-flex>
+        <div class="bottom" no-flex ~if="!aiChecked || aiAvailable">
             <oda-button class="down" ~if="hasScrollBelow && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
             <oda-button class="down attn" ~if="(hasScrollBelow || !pinned) && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
             <microchat-voice ~if="voiceOn"></microchat-voice>
@@ -630,12 +631,18 @@ ODA({
                 @send="send" @stop="stop"></work-prompt-bar>
         </div>
 
+        <work-ai-empty-state ~if="aiChecked && !aiAvailable" compact :can-configure="canConfigureModels" :models-path="modelsPath" @recheck="_refreshAiStatus"></work-ai-empty-state>
+
         <div class="toast" ~if="toastText">{{toastText}}</div>
     `,
     label: 'ИИ',
     icon: 'bootstrap:robot',
     __microchatShell: true,
     uiReady: false,
+    aiChecked: false,
+    aiAvailable: true,
+    canConfigureModels: false,
+    modelsPath: '',
     $item: null,
     taskItem: null,
     data: null,
@@ -958,7 +965,27 @@ ODA({
         return null;
     },
 
+    async _refreshAiStatus() {
+        if (typeof WORK?.fetch !== 'function')
+            return;
+        try {
+            const st = await WORK.fetch('/', 'agent_ai_status').catch(() => null);
+            if (st && typeof st.available === 'boolean') {
+                this.aiAvailable = st.available;
+                this.canConfigureModels = Boolean(st.canConfigureModels);
+                this.modelsPath = st.modelsPath || '';
+                this.aiChecked = true;
+                if (st.available && !this.model && st.defaultModel)
+                    this.model = st.defaultModel;
+            }
+        }
+        catch { /* ignore */ }
+    },
+
     async _hydrateModel() {
+        await this._refreshAiStatus();
+        if (this.aiChecked && !this.aiAvailable)
+            return;
         try {
             const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
             const rawUserModel = localStorage.getItem(`work.user.ai:${uid}:model`)

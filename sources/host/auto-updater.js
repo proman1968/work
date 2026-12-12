@@ -124,8 +124,11 @@ export function isProtectedUserPath(relPath) {
     if (rel.startsWith('PROJECTS/') && !rel.startsWith('PROJECTS/$domain/') && rel !== 'PROJECTS/$domain')
         return true;
 
-    // 6. Примонтированные внешние узлы федерации (кроме системной метапапки NODES/$nodes)
-    if (rel.startsWith('NODES/') && !rel.startsWith('NODES/$nodes/') && rel !== 'NODES/$nodes')
+    // 6. Примонтированные внешние узлы федерации и установленные плагины (кроме их системных $-метапапок)
+    const relSegs = rel.split('/');
+    if (relSegs[0] === 'NODES' && relSegs[1] && !relSegs[1].startsWith('$'))
+        return true;
+    if (relSegs[0] === 'PLUGINS' && relSegs[1] && !relSegs[1].startsWith('$'))
         return true;
 
     // 7. Рабочие зоны классов, логи, история и задачи пользователей
@@ -182,6 +185,7 @@ const TRACKED_ROOTS = [
     'sources',
     'oda',
     '$server',
+    'PLUGINS',
     'MODULES',
     'NODES/$node',
     'USERS/$users',
@@ -191,6 +195,14 @@ const TRACKED_ROOTS = [
 export function isExcludedFromPackageManifest(relPath, absRoot = process.cwd()) {
     const segs = normalizeRelPath(relPath).split('/').filter(Boolean);
     if (!segs.length)
+        return true;
+    // Все дочерние плагины в PLUGINS/* не входят в базовый дистрибутив (остаётся только системная $-метапапка)
+    if (segs[0] === 'PLUGINS' && segs[1] && !segs[1].startsWith('$'))
+        return true;
+    // Внутренний провайдер разработчика и локально скачанные модели не входят в базовый манифест
+    if (segs[1] === 'odant' || segs[1] === 'Halogen')
+        return true;
+    if (segs[1] === 'Local' && segs[2] && !segs[2].startsWith('$'))
         return true;
     if (segs[0] === 'MODULES' && segs[1] === 'Модели') {
         if (segs[2] === 'odant' || segs[2] === 'Halogen')

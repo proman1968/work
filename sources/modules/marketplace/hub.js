@@ -14,21 +14,26 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import AdmZip from 'adm-zip';
 import { DatabaseSync } from 'node:sqlite';
 import {
     BUNDLE_FORMAT,
+    ZIP_BUNDLE_FORMAT,
     DEFAULT_MODULE_PRICE,
     MIN_AUTHOR_MODULE_PRICE,
     DEFAULT_COMMISSION_RATE,
     MIN_WITHDRAWAL_AMOUNT,
+    normalizeItemKind,
+    isZipBuffer,
     slugifyModuleId,
     findMetaDirName,
     readClassObject,
-    packModuleBundle,
+    packModuleZip,
     scanDirectoryForSecrets,
     hasExcludeFromDistroFlagSync,
     isExcludedRelativePath,
 } from './index.js';
+import { CLASS_ARCHIVE_MANIFEST, buildArchiveFilename } from '../../server/class/archive.js';
 import {
     parseOwnerAccessToken,
     verifyOwnerAccessToken,
@@ -112,12 +117,20 @@ export function createMarketplaceHub({
     secretFile = '',
     allowAutoGenerateKey = false,
     trustedOwnerPublicKey = '',
+    trustedPublishers = ['ODANT'],
+    requireModeration = false,
 } = {}) {
     if (!dataDir)
         throw new Error('Не указана директория хранения Маркетплейса (dataDir)');
     const absDataDir = path.resolve(dataDir);
     const bundlesDir = path.join(absDataDir, 'bundles');
     fs.mkdirSync(bundlesDir, { recursive: true });
+    const trustedSet = new Set(
+        (Array.isArray(trustedPublishers) ? trustedPublishers : String(trustedPublishers || '').split(','))
+            .map(s => String(s || '').trim())
+            .filter(Boolean)
+    );
+    const moderationEnabled = Boolean(requireModeration);
 
     const dbPath = path.join(absDataDir, 'marketplace.db');
     const db = new DatabaseSync(dbPath);
@@ -209,6 +222,15 @@ export function createMarketplaceHub({
             resolved_at INTEGER
         );
     `);
+
+    // Безопасная эволюция схемы для уже существующих БД (kind, archive_filename, moderation_note)
+    const modCols = new Set(db.prepare('PRAGMA table_info(modules)').all().map(c => c.name));
+    if (!modCols.has('kind'))
+        db.exec("ALTER TABLE modules ADD COLUMN kind TEXT NOT NULL DEFAULT 'plugin'");
+    if (!modCols.has('archive_filename'))
+        db.exec("ALTER TABLE modules ADD COLUMN archive_filename TEXT DEFAULT ''");
+    if (!modCols.has('moderation_note'))
+        db.exec("ALTER TABLE modules ADD COLUMN moderation_note TEXT DEFAULT ''");
 
     const keys = resolveHubAuthorityKeys({
         privateKey: authorityPrivateKey,
@@ -452,14 +474,57 @@ export function createMarketplaceHub({
         return { ok: true, accountId, balance, transactions, withdrawals };
     }
 
-    /** Валидация присланного gzip-бандла модуля (формат, SHA-256, отсутствие `#secret` и утечек). */
+    /** Валидация присланного пакета модуля (единый `.zip` `work-class-archive` или gzip-бандл). */
     function validateIncomingBundle(bundleBase64) {
-        const gzipBuf = Buffer.isBuffer(bundleBase64)
+        const rawBuf = Buffer.isBuffer(bundleBase64)
             ? bundleBase64
             : Buffer.from(String(bundleBase64 || ''), 'base64');
-        if (!gzipBuf.length || gzipBuf.length > 50 * 1024 * 1024)
+        if (!rawBuf.length || rawBuf.length > 50 * 1024 * 1024)
             throw new Error('Размер пакета модуля некорректен (допустимо до 50 МБ)');
-        const rawJson = zlib.gunzipSync(gzipBuf).toString('utf-8');
+
+        if (isZipBuffer(rawBuf)) {
+            const zip = new AdmZip(rawBuf);
+            const entries = zip.getEntries().filter(e => !e.isDirectory);
+            if (!entries.length)
+                throw new Error('ZIP-архив модуля пуст');
+            let manifest = null;
+            const mEnt = entries.find(e => e.entryName.replace(/\\/g, '/').replace(/^\/+/, '') === CLASS_ARCHIVE_MANIFEST);
+            if (mEnt) {
+                try { manifest = JSON.parse(mEnt.getData().toString('utf-8')); } catch { manifest = null; }
+            }
+            const fileShaMap = manifest?.marketplace?.filesSha256 || {};
+            const pairs = [];
+            for (const e of entries) {
+                const rel = String(e.entryName || '').replace(/\\/g, '/').replace(/^\/+/, '');
+                if (!rel || rel === CLASS_ARCHIVE_MANIFEST)
+                    continue;
+                if (rel.includes('..') || path.isAbsolute(rel))
+                    throw new Error(`Недопустимый путь в архиве: ${rel}`);
+                if (isExcludedRelativePath(rel))
+                    throw new Error(`Архив содержит запрещённый путь/файл: ${rel}`);
+                const buf = e.getData();
+                const sha = crypto.createHash('sha256').update(buf).digest('hex');
+                if (fileShaMap[rel] && fileShaMap[rel] !== sha)
+                    throw new Error(`Несовпадение контрольной суммы файла: ${rel}`);
+                pairs.push([rel, sha]);
+            }
+            if (!pairs.length)
+                throw new Error('ZIP-архив модуля не содержит файлов');
+            pairs.sort((a, b) => a[0].localeCompare(b[0]));
+            const expectedHash = crypto.createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
+            if (manifest?.marketplace?.bundleSha256 && Object.keys(fileShaMap).length === pairs.length && expectedHash !== manifest.marketplace.bundleSha256)
+                throw new Error('Не совпадает контрольная сумма архива (bundleSha256)');
+            return {
+                rawBuf,
+                gzipBuf: rawBuf,
+                isZip: true,
+                bundle: manifest || { format: ZIP_BUNDLE_FORMAT },
+                bundleSha256: expectedHash,
+                fileCount: pairs.length,
+            };
+        }
+
+        const rawJson = zlib.gunzipSync(rawBuf).toString('utf-8');
         const bundle = JSON.parse(rawJson);
         if (!bundle || bundle.format !== BUNDLE_FORMAT || !Array.isArray(bundle.files) || !bundle.files.length)
             throw new Error('Некорректный формат пакета модуля');
@@ -480,12 +545,13 @@ export function createMarketplaceHub({
             if (f.sha256 && sha !== f.sha256)
                 throw new Error(`Несовпадение контрольной суммы файла: ${rel}`);
         }
-        return { gzipBuf, bundle, bundleSha256: expectedHash, fileCount: bundle.files.length };
+        return { rawBuf, gzipBuf: rawBuf, isZip: false, bundle, bundleSha256: expectedHash, fileCount: bundle.files.length };
     }
 
     /** Опубликовать или обновить модуль на витрине Маркетплейса WORK. */
     function publishModule({
         moduleId,
+        kind = 'plugin',
         version = '1.0.0',
         label,
         icon = 'odant:module',
@@ -494,6 +560,7 @@ export function createMarketplaceHub({
         summary = '',
         tags = [],
         folderName = '',
+        archiveFilename = '',
         price = DEFAULT_MODULE_PRICE,
         bundleBase64,
         authorAccountId,
@@ -504,38 +571,60 @@ export function createMarketplaceHub({
         if (!authorAccountId)
             throw new Error('Требуется аккаунт автора (токен владельца owk1)');
         const cleanId = slugifyModuleId(moduleId || folderName || label);
+        const cleanKind = normalizeItemKind(kind);
         const existing = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(cleanId);
         if (existing && existing.author_account_id !== authorAccountId && !official)
             throw new Error(`Модуль «${cleanId}» уже опубликован другим автором`);
 
-        const parsedPrice = Math.round(Number(price));
-        let finalPrice = Number.isFinite(parsedPrice) ? parsedPrice : DEFAULT_MODULE_PRICE;
-        if (!official && finalPrice < MIN_AUTHOR_MODULE_PRICE)
+        let finalPrice;
+        if (price === undefined || price === null || price === '') {
             finalPrice = DEFAULT_MODULE_PRICE;
-        if (official && finalPrice < 0)
-            finalPrice = 0;
+        }
+        else {
+            const parsedPrice = Math.round(Number(price));
+            if (!Number.isFinite(parsedPrice) || parsedPrice < 0)
+                finalPrice = DEFAULT_MODULE_PRICE;
+            else if (parsedPrice === 0)
+                finalPrice = 0; // Бесплатный товар разрешён любому автору
+            else if (!official && parsedPrice < MIN_AUTHOR_MODULE_PRICE)
+                finalPrice = DEFAULT_MODULE_PRICE;
+            else
+                finalPrice = parsedPrice;
+        }
 
         const checked = validateIncomingBundle(bundleBase64);
         const modBundlesDir = path.join(bundlesDir, cleanId);
         fs.mkdirSync(modBundlesDir, { recursive: true });
         const safeVer = String(version || '1.0.0').replace(/[^a-zA-Z0-9._-]/g, '_');
-        const bundleFile = path.join(modBundlesDir, `${safeVer}.bundle.gz`);
-        fs.writeFileSync(bundleFile, checked.gzipBuf);
+        const ext = checked.isZip ? '.zip' : '.bundle.gz';
+        const bundleFile = path.join(modBundlesDir, `${safeVer}${ext}`);
+        fs.writeFileSync(bundleFile, checked.rawBuf);
+
+        const isTrusted = Boolean(official || trustedSet.has(authorAccountId));
+        const nextStatus = (moderationEnabled && !isTrusted) ? 'pending' : 'active';
+        const fName = String(folderName || cleanId).replace(/[\\/]+/g, '_');
+        const finalArchiveName = String(archiveFilename || buildArchiveFilename({
+            type: checked.bundle?.type || '$class',
+            id: fName,
+            version: String(version || '1.0.0'),
+            hasSecrets: false,
+            hasData: false,
+        }));
 
         const now = Date.now();
         const tagsJson = JSON.stringify(Array.isArray(tags) ? tags.map(String) : []);
-        const fName = String(folderName || cleanId).replace(/[\\/]+/g, '_');
 
         db.exec('BEGIN IMMEDIATE');
         try {
             if (existing) {
                 db.prepare(`
                     UPDATE modules
-                    SET label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
-                        folder_name = ?, author_name = ?, author_node_pubkey = ?, price = ?,
-                        version = ?, bundle_sha256 = ?, official = ?, status = 'active', updated_at = ?
+                    SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
+                        folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
+                        version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?
                     WHERE module_id = ?
                 `).run(
+                    cleanKind,
                     String(label || existing.label),
                     String(icon || existing.icon),
                     String(color || existing.color),
@@ -543,12 +632,14 @@ export function createMarketplaceHub({
                     String(summary || existing.summary),
                     tagsJson,
                     fName,
+                    finalArchiveName,
                     String(authorName || existing.author_name),
                     String(authorNodePubkey || existing.author_node_pubkey),
                     finalPrice,
                     String(version || '1.0.0'),
                     checked.bundleSha256,
                     official ? 1 : existing.official,
+                    nextStatus,
                     now,
                     cleanId,
                 );
@@ -556,12 +647,13 @@ export function createMarketplaceHub({
             else {
                 db.prepare(`
                     INSERT INTO modules (
-                        module_id, label, icon, color, category, summary, tags_json, folder_name,
+                        module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
                         author_account_id, author_name, author_node_pubkey, price, version,
                         bundle_sha256, official, status, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).run(
                     cleanId,
+                    cleanKind,
                     String(label || cleanId),
                     String(icon || 'odant:module'),
                     String(color || ''),
@@ -569,6 +661,7 @@ export function createMarketplaceHub({
                     String(summary || ''),
                     tagsJson,
                     fName,
+                    finalArchiveName,
                     authorAccountId,
                     String(authorName || ''),
                     String(authorNodePubkey || ''),
@@ -576,6 +669,7 @@ export function createMarketplaceHub({
                     String(version || '1.0.0'),
                     checked.bundleSha256,
                     official ? 1 : 0,
+                    nextStatus,
                     now,
                     now,
                 );
@@ -629,18 +723,33 @@ export function createMarketplaceHub({
                 throw new Error('Цена не может быть отрицательной');
             nextPrice = p;
         }
-        const nextStatus = (isAdmin && ['active', 'hidden', 'blocked'].includes(status)) ? status : row.status;
+        const nextStatus = (isAdmin && ['active', 'pending', 'hidden', 'blocked', 'rejected'].includes(status)) ? status : row.status;
         db.prepare('UPDATE modules SET price = ?, status = ?, updated_at = ? WHERE module_id = ?')
             .run(nextPrice, nextStatus, Date.now(), moduleId);
         return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
     }
 
+    /** Модерация публикации стороннего автора: одобрить (active) или отклонить (rejected). */
+    function moderateModule({ moduleId, approve = true, note = '' }) {
+        const row = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
+        if (!row)
+            throw new Error('Модуль не найден на витрине');
+        const nextStatus = approve ? 'active' : 'rejected';
+        db.prepare('UPDATE modules SET status = ?, moderation_note = ?, updated_at = ? WHERE module_id = ?')
+            .run(nextStatus, String(note || ''), Date.now(), moduleId);
+        return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
+    }
+
     /** Поиск и листинг витрины Маркетплейса WORK. */
-    function listCatalog({ query = '', category = '', includeHidden = false } = {}) {
+    function listCatalog({ query = '', category = '', kind = '', includeHidden = false } = {}) {
         const sql = includeHidden
             ? 'SELECT * FROM modules ORDER BY sales_count DESC, updated_at DESC'
             : "SELECT * FROM modules WHERE status = 'active' ORDER BY sales_count DESC, updated_at DESC";
         let rows = db.prepare(sql).all().map(formatModuleRow);
+        if (kind) {
+            const k = normalizeItemKind(kind);
+            rows = rows.filter(m => m.kind === k);
+        }
         if (category) {
             const c = String(category).trim().toLowerCase();
             rows = rows.filter(m => String(m.category || '').toLowerCase() === c);
@@ -798,8 +907,36 @@ export function createMarketplaceHub({
         };
     }
 
+    /** Бесплатная установка товара (`price === 0`) по анонимному `instanceId` без оплаты и лицензии. */
+    function installFreeModule({ moduleId, instanceId = '' }) {
+        const mod = db.prepare("SELECT * FROM modules WHERE module_id = ? AND status = 'active'").get(moduleId);
+        if (!mod)
+            throw new Error(`Модуль «${moduleId}» не найден на витрине`);
+        if (Number(mod.price || 0) > 0) {
+            const err = new Error('Этот товар платный — для покупки требуется привязанный аккаунт владельца (owk1)');
+            err.status = 402;
+            throw err;
+        }
+        const verRow = db.prepare('SELECT * FROM module_versions WHERE module_id = ? AND version = ?').get(moduleId, mod.version);
+        if (!verRow || !fs.existsSync(verRow.bundle_path))
+            throw new Error('Архив актуальной версии модуля отсутствует на сервере');
+        db.prepare('UPDATE modules SET sales_count = sales_count + 1, updated_at = ? WHERE module_id = ?')
+            .run(Date.now(), moduleId);
+        const updatedMod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
+        return {
+            ok: true,
+            free: true,
+            instanceId: String(instanceId || ''),
+            module: formatModuleRow(updatedMod),
+            license: null,
+            archiveFilename: updatedMod.archive_filename || path.basename(verRow.bundle_path),
+            bundleSha256: verRow.bundle_sha256,
+            bundleBase64: fs.readFileSync(verRow.bundle_path).toString('base64'),
+        };
+    }
+
     /** Скачать актуальный архив модуля (доступно купившему аккаунту, автору или для бесплатных модулей). */
-    function downloadModule({ moduleId, requesterAccountId = '' }) {
+    function downloadModule({ moduleId, requesterAccountId = '', rawBuffer = false }) {
         const mod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
         if (!mod)
             throw new Error(`Модуль «${moduleId}» не найден`);
@@ -812,12 +949,18 @@ export function createMarketplaceHub({
         const verRow = db.prepare('SELECT * FROM module_versions WHERE module_id = ? AND version = ?').get(moduleId, mod.version);
         if (!verRow || !fs.existsSync(verRow.bundle_path))
             throw new Error('Файл архива версии не найден');
+        const buf = fs.readFileSync(verRow.bundle_path);
+        const archiveFilename = mod.archive_filename || path.basename(verRow.bundle_path);
+        if (rawBuffer) {
+            return { ok: true, buffer: buf, isZip: isZipBuffer(buf), archiveFilename, module: formatModuleRow(mod) };
+        }
         return {
             ok: true,
             module: formatModuleRow(mod),
             version: mod.version,
+            archiveFilename,
             bundleSha256: verRow.bundle_sha256,
-            bundleBase64: fs.readFileSync(verRow.bundle_path).toString('base64'),
+            bundleBase64: buf.toString('base64'),
         };
     }
 
@@ -852,14 +995,8 @@ export function createMarketplaceHub({
                     const clsObj = await readClassObject(clsFile);
                     const isContainer = clsObj?.container === true || clsObj?.allowTypes === metaDir;
                     if (!isContainer) {
-                        if (clsObj?.marketplaceHub === true) {
-                            skipped.push({ rel, reason: 'Серверный модуль хаба' });
-                            continue;
-                        }
-                        const isExcluded = clsObj?.excludeFromDistro === true
-                            || hasExcludeFromDistroFlagSync(absRepoRoot, relFromRepo);
-                        if (!isExcluded) {
-                            skipped.push({ rel, reason: 'Входит в базовую поставку' });
+                        if (clsObj?.marketplaceHub === true || clsObj?.supportHub === true) {
+                            skipped.push({ rel, reason: 'Хозяйский плагин сервера поддержки' });
                             continue;
                         }
                         const findings = scanDirectoryForSecrets(abs);
@@ -871,15 +1008,18 @@ export function createMarketplaceHub({
                         const moduleId = slugifyModuleId(rel);
                         const mp = clsObj?.marketplace || {};
                         const clsVer = String(clsObj?.version ?? mp.version ?? 0);
-                        const packed = packModuleBundle(abs, {
+                        const kind = normalizeItemKind(mp.kind || 'plugin');
+                        const itemPrice = mp.price !== undefined ? mp.price : defaultPrice;
+                        const packed = packModuleZip(abs, {
                             moduleId,
+                            kind,
                             version: clsVer,
                             label: clsObj?.label || ent.name,
                             icon: clsObj?.icon || 'odant:module',
                             color: clsObj?.color || '',
                             category,
                             summary: mp.summary || clsObj?.description || `Официальный модуль ODANT (${category || 'WORK'})`,
-                            price: mp.price ?? defaultPrice,
+                            price: itemPrice,
                             authorAccountId: officialAccountId,
                             authorName: officialAuthorName,
                             official: true,
@@ -887,6 +1027,7 @@ export function createMarketplaceHub({
                         });
                         const res = publishModule({
                             moduleId,
+                            kind,
                             version: clsVer,
                             label: clsObj?.label || ent.name,
                             icon: clsObj?.icon || 'odant:module',
@@ -894,8 +1035,9 @@ export function createMarketplaceHub({
                             category,
                             summary: mp.summary || clsObj?.description || `Официальный модуль ODANT (${category || 'WORK'})`,
                             folderName: ent.name,
-                            price: mp.price ?? defaultPrice,
-                            bundleBase64: packed.gzipBase64,
+                            archiveFilename: packed.archiveFilename,
+                            price: itemPrice,
+                            bundleBase64: packed.zipBase64,
                             authorAccountId: officialAccountId,
                             authorName: officialAuthorName,
                             official: true,
@@ -953,6 +1095,7 @@ export function createMarketplaceHub({
             stats: {
                 totalModules: modules.length,
                 activeModules: modules.filter(m => m.status === 'active').length,
+                pendingModeration: modules.filter(m => m.status === 'pending').length,
                 totalSales: modules.reduce((s, m) => s + m.salesCount, 0),
                 grossRevenue: modules.reduce((s, m) => s + m.grossRevenue, 0),
                 platformCommission: getPlatformCommissionTotal(),
@@ -1038,6 +1181,7 @@ export function createMarketplaceHub({
                 return sendJson(200, listCatalog({
                     query: url.searchParams.get('q') || '',
                     category: url.searchParams.get('category') || '',
+                    kind: url.searchParams.get('kind') || '',
                 }));
             }
             if (method === 'POST' && pathname === '/api/marketplace/publish') {
@@ -1060,7 +1204,19 @@ export function createMarketplaceHub({
                 const auth = authenticateRequest(req.headers, '', { requireOwnerToken: true, allowDevHeaderAccount });
                 return sendJson(200, getAuthorStats(auth.accountId));
             }
+            if (method === 'POST' && pathname === '/api/marketplace/install') {
+                const instId = String(body.instanceId || req.headers['x-work-server-id'] || '').trim();
+                return sendJson(200, installFreeModule({
+                    moduleId: body.moduleId,
+                    instanceId: instId,
+                }));
+            }
             if (method === 'POST' && pathname === '/api/marketplace/buy') {
+                const modRow = db.prepare("SELECT price FROM modules WHERE module_id = ? AND status = 'active'").get(body.moduleId);
+                if (modRow && Number(modRow.price || 0) === 0 && !req.headers['x-work-owner-token']) {
+                    const instId = String(body.instanceId || req.headers['x-work-server-id'] || '').trim();
+                    return sendJson(200, installFreeModule({ moduleId: body.moduleId, instanceId: instId }));
+                }
                 const auth = authenticateRequest(req.headers, rawBody, { requireOwnerToken: true, allowDevHeaderAccount });
                 return sendJson(200, buyModule({
                     moduleId: body.moduleId,
@@ -1071,6 +1227,18 @@ export function createMarketplaceHub({
             if (method === 'GET' && pathname.startsWith('/api/marketplace/download/')) {
                 const auth = authenticateRequest(req.headers, '', { requireOwnerToken: false, allowDevHeaderAccount });
                 const modId = pathname.slice('/api/marketplace/download/'.length);
+                const wantRaw = url.searchParams.get('format') === 'zip' || url.searchParams.get('raw') === '1';
+                if (wantRaw) {
+                    const dl = downloadModule({ moduleId: modId, requesterAccountId: auth.accountId, rawBuffer: true });
+                    const safeName = encodeURIComponent(dl.archiveFilename || `${modId}.zip`);
+                    res.writeHead(200, {
+                        'Content-Type': dl.isZip ? 'application/zip' : 'application/gzip',
+                        'Content-Disposition': `attachment; filename*=UTF-8''${safeName}`,
+                        'Content-Length': String(dl.buffer.length),
+                    });
+                    res.end(dl.buffer);
+                    return;
+                }
                 return sendJson(200, downloadModule({
                     moduleId: modId,
                     requesterAccountId: auth.accountId,
@@ -1122,9 +1290,11 @@ export function createMarketplaceHub({
         publishModule,
         unpublishModule,
         updateModuleListing,
+        moderateModule,
         listCatalog,
         getAuthorStats,
         buyModule,
+        installFreeModule,
         downloadModule,
         seedOfficialCatalog,
         getAdminDashboard,
@@ -1140,6 +1310,7 @@ function formatModuleRow(r) {
     try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
     return {
         moduleId: r.module_id,
+        kind: normalizeItemKind(r.kind || 'plugin'),
         label: r.label,
         icon: r.icon || 'odant:module',
         color: r.color || '',
@@ -1147,6 +1318,8 @@ function formatModuleRow(r) {
         summary: r.summary || '',
         tags,
         folderName: r.folder_name,
+        archiveFilename: r.archive_filename || '',
+        moderationNote: r.moderation_note || '',
         authorAccountId: r.author_account_id,
         authorName: r.author_name || r.author_account_id,
         price: Number(r.price),

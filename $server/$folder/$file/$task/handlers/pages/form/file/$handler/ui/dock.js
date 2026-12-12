@@ -1025,12 +1025,16 @@ ODA({ is: 'microchat-review-dialog',
                         </select>
                     </div>
                 </div>
-                <div class="hint">Откроется новая сессия: агент сначала выдаст диагноз и план системных исправлений, а правки внесёт только после вашего подтверждения.</div>
+                <div class="notice" ~if="!modelList.length">
+                    <oda-icon icon="carbon:machine-learning-model" :icon-size="15"></oda-icon>
+                    <span>ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».</span>
+                </div>
+                <div class="hint" ~if="modelList.length">Откроется новая сессия: агент сначала выдаст диагноз и план системных исправлений, а правки внесёт только после вашего подтверждения.</div>
                 <div class="err" ~if="error">{{error}}</div>
             </div>
             <div class="foot">
                 <oda-button label="Отмена" :disabled="busy" @tap="close"></oda-button>
-                <oda-button accent-invert :icon="busy ? 'spinners:3-dots-scale' : 'carbon:play'" :icon-size="15" :label="busy ? 'Запускаю…' : 'Начать разбор'" :disabled="busy" @tap="start"></oda-button>
+                <oda-button accent-invert :icon="busy ? 'spinners:3-dots-scale' : 'carbon:play'" :icon-size="15" :label="busy ? 'Запускаю…' : 'Начать разбор'" :disabled="busy || !modelList.length" @tap="start"></oda-button>
             </div>
         </div>
     `,

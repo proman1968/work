@@ -87,7 +87,7 @@ async function firstChatLeaf(node) {
 }
 ODA({
   is: 'form-chat',
-  imports: '/oda//toggle.js, ~/lib//tree.js',
+  imports: '/oda//toggle.js, ~/lib//tree.js, /$server/$folder/lib/ai-empty-state/ai-empty-state.js',
   template: /* html */`
         <style>
             :host {
@@ -96,8 +96,28 @@ ODA({
                 position: relative;
             }
         </style>
-        <oda-chat id="chat" :$item ::model></oda-chat>
+        <work-ai-empty-state ~if="aiChecked && !aiAvailable" :can-configure="canConfigureModels" :models-path="modelsPath" @recheck="refreshAiStatus"></work-ai-empty-state>
+        <oda-chat ~if="!aiChecked || aiAvailable" id="chat" :$item ::model></oda-chat>
     `,
+  aiChecked: false,
+  aiAvailable: true,
+  canConfigureModels: false,
+  modelsPath: '',
+  async refreshAiStatus() {
+    if (typeof WORK?.fetch !== 'function')
+      return;
+    try {
+      const st = await WORK.fetch('/', 'agent_ai_status').catch(() => null);
+      if (st && typeof st.available === 'boolean') {
+        this.aiAvailable = st.available;
+        this.canConfigureModels = Boolean(st.canConfigureModels);
+        this.modelsPath = st.modelsPath || '';
+        this.aiChecked = true;
+        if (st.available && !this.model && st.defaultModel)
+          this.model = st.defaultModel;
+      }
+    } catch {/* ignore */}
+  },
   async attached() {
     if (typeof BroadcastChannel !== 'undefined' && !this._modelBc) {
       try {
@@ -180,6 +200,7 @@ ODA({
     const chatModels = typeof WORK?.fetch === 'function'
       ? await WORK.fetch('/', 'agent_chat_models').catch(() => null)
       : null;
+    await this.refreshAiStatus?.();
     const validPaths = Array.isArray(chatModels) ? new Set(chatModels.map(m => m?.path).filter(Boolean)) : null;
     let userModel = getUserPreferredModel();
     if (userModel) {

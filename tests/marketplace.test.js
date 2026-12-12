@@ -107,26 +107,31 @@ test('2. Поля METADATA.STATIC с isSecret: true направляются в 
     }
 });
 
-test('3. Минимальная начальная поставка: excludeFromDistro отсекает расширения Маркетплейса и хаб', () => {
+test('3. Чистый начальный дистрибутив: ни один дочерний $plugin не попадает в клиентскую поставку и манифест', () => {
     const repoRoot = process.cwd();
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/1C/$plugin/class.js'), true);
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Ozon/$plugin/class.js'), true);
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Geo/$plugin/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Контент-фабрика/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/content-factory/$plugin/class.js'), true);
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/SearXNG/$plugin/class.js'), true);
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Yandex/$plugin/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Маркетплейс WORK/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/work-market/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/work-support/$plugin/class.js'), true);
 
-    // Базовая поставка НЕ исключена
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Register/$plugin/class.js'), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Поддержка/$plugin/class.js'), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/DuckDuckGo/$plugin/class.js'), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODELS/GigaChat/$provider/class.js'), false);
-
+    // В клиентский дистрибутив и package-manifest не попадает ни один дочерний плагин в PLUGINS/*
+    assert.equal(isExcludedFromDistro('PLUGINS/work-market/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PLUGINS/work-support/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PLUGINS/DuckDuckGo/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PLUGINS/Register/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/1C/$plugin/class.js', repoRoot), true);
-    assert.equal(isExcludedFromPackageManifest('PLUGINS/Поддержка/$plugin/class.js', repoRoot), false);
-    assert.equal(isExcludedFromDistro('PLUGINS/Маркетплейс WORK/$plugin/class.js', { rootDir: repoRoot }), true);
-    assert.equal(isExcludedFromDistro('PLUGINS/DuckDuckGo/$plugin/class.js', { rootDir: repoRoot }), false);
+    assert.equal(isExcludedFromPackageManifest('PLUGINS/work-support/$plugin/class.js', repoRoot), true);
+    assert.equal(isExcludedFromPackageManifest('PLUGINS/DuckDuckGo/$plugin/class.js', repoRoot), true);
+
+    // Контейнер PLUGINS/$domain и шаблоны провайдеров /MODELS остаются в базовой поставке
+    assert.equal(isExcludedFromDistro('PLUGINS/$domain/class.js', { rootDir: repoRoot }), false);
+    assert.equal(isExcludedFromPackageManifest('PLUGINS/$domain/class.js', repoRoot), false);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODELS/GigaChat/$provider/class.js'), false);
+    assert.equal(isExcludedFromDistro('MODELS/GigaChat/$provider/class.js', { rootDir: repoRoot }), false);
 });
 
 test('4. Разработка в проекте-песочнице, публикация в /MODULES без секретов и выпуск новой версии', async () => {

@@ -1581,7 +1581,7 @@ for (const [name, m] of Object.entries(SUPPORT_METHODS)) {
         configurable: true,
     });
 }
-// методы рабочего места службы поддержки /PLUGINS/Поддержка (support_desk_*)
+// методы рабочего места службы поддержки /PLUGINS/work-support (support_desk_*)
 for (const [name, m] of Object.entries(SUPPORT_DESK_METHODS)) {
     Object.defineProperty($class.prototype, name, {
         value: function (params = {}, post) {

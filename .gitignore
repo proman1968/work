@@ -115,3 +115,5 @@ current_session.json
 # Локальный граф знаний Graphify и служебная папка OpenCode
 /graphify-out/
 /.opencode/
+# Собранные .zip архивы плагинов для переноса на сервер поддержки
+/dist-plugins/

@@ -1,162 +1,56 @@
-# Исключения при публикации пакета work в npm:
-# 1. Исключаем torus и отдельное приложение лицензионного сервера (оно публикуется своим пакетом из license-server/)
-/torus/
-/torus/**
-/license-server/
-/license-server/**
+# Клиентский npm-пакет odant-work не включает прикладные и хозяйские плагины:
+# оставляем только системный контейнер /PLUGINS/$domain/ с витриной маркетплейса.
+/PLUGINS/*/
+!/PLUGINS/$domain/
+!/PLUGINS/$domain/**
 
-# 2. Секреты, системные ключи, лицензии и локальные настройки узла (все #system и #secret полностью исключены)
-**/#system/
-**/#system/**
-**/#secret/
-**/#secret/**
-*.tmp
-.env
-.env.*
-/.opencode/
-/.opencode/**
-.graphifyrc
-
-# 3. Тяжёлые веса локальных моделей, датасеты и адаптеры LoRA
-# В чистой поставке /MODELS/Local пустой (только системная метапапка $provider), а внутренний контур разработчика /MODELS/odant исключён
+# Внутренний провайдер разработчика и веса локальных моделей
 /MODELS/odant/
-/MODELS/odant/**
-/MODELS/Halogen/
-/MODELS/Halogen/**
 /MODELS/Local/*/
 !/MODELS/Local/$provider/
 !/MODELS/Local/$provider/**
 
-# 3.1. Расширения Маркетплейса WORK и серверный модуль хаба (ставятся через Маркетплейс WORK)
-/PLUGINS/Маркетплейс WORK/
-/PLUGINS/Маркетплейс WORK/**
-/PLUGINS/1C/
-/PLUGINS/1C/**
-/PLUGINS/2GIS/
-/PLUGINS/2GIS/**
-/PLUGINS/Bitrix24/
-/PLUGINS/Bitrix24/**
-/PLUGINS/Telegram/
-/PLUGINS/Telegram/**
-/PLUGINS/YandexDisk/
-/PLUGINS/YandexDisk/**
-/PLUGINS/Ozon/
-/PLUGINS/Ozon/**
-/PLUGINS/Wildberries/
-/PLUGINS/Wildberries/**
-/PLUGINS/YandexMarket/
-/PLUGINS/YandexMarket/**
-/PLUGINS/Контент-фабрика/
-/PLUGINS/Контент-фабрика/**
-/PLUGINS/CBR/
-/PLUGINS/CBR/**
-/PLUGINS/DaData/
-/PLUGINS/DaData/**
-/PLUGINS/Geo/
-/PLUGINS/Geo/**
-/PLUGINS/KLADR/
-/PLUGINS/KLADR/**
-/PLUGINS/RuCalendar/
-/PLUGINS/RuCalendar/**
-/PLUGINS/Weather/
-/PLUGINS/Weather/**
-/PLUGINS/SearXNG/
-/PLUGINS/SearXNG/**
-/PLUGINS/Yandex/
-/PLUGINS/Yandex/**
-**/#weights/
-**/#datasets/
-**/#adapters/
-**/#runtime/
-**/#runtime/**
-/MODELS/Local/$provider/#runtime/
-/MODELS/Local/$provider/#runtime/**
-**/#cache/
-**/#tmp/
-**/*.safetensors
-**/*.gguf
-**/*.hgn
-**/*.hnpw
-**/*.part
-**/*.bin
-**/*.pt
-**/*.pth
-**/*.onnx
-model_start.json
-sources/modules/*/.venv/
-
-# 4. Локальные базы данных, индексы, логи, организации и сессии пользователей
-# ВАЖНО: только корневые /data/ и /.data/, чтобы НЕ зацепить исходники sources/data/!
+# Рабочие данные корня (только корневой /data/, чтобы не задевать sources/data/*)
 /data/
-/data/**
 /.data/
-/.data/**
-**/*.db
-**/*.db-wal
-**/*.db-shm
 /.index/
-**/.RAG/
-**/logs/
-**/history/
-**/$*/work/
-**/$*/task/
-**/$*/call/
-# В чистой поставке в /PROJECTS публикуется только системная метапапка $domain
+
+# Сервер лицензирования и собранные архивы плагинов
+/license-server/
+/dist-plugins/
+
+# Проекты, пользователи и узлы (только системные метапапки)
 /PROJECTS/*/
 !/PROJECTS/$domain/
 !/PROJECTS/$domain/**
+/USERS/*/
+!/USERS/$user/
+!/USERS/$user/**
 /NODES/*/
 !/NODES/$node/
 !/NODES/$node/**
-!/NODES/$nodes/
-!/NODES/$nodes/**
-/$server/task/
-/$server/xlsx/
-/$server/docx/
-/$server/pdf/
-/$server/pptx/
-**/ADMIN/task/
-**/ADMIN/image/
-**/ADMIN/text/
-**/ADMIN/xlsx/
-**/ADMIN/docx/
-**/USER/task/
-**/USER/call/
-**/USER/text/
-**/BOSS/task/
-progress.md
-.progress.md/
-/USERS/*/
-!/USERS/$user/
-test_tts.wav
 
-# 5. Разработка, тесты и служебные каталоги VCS
-/.git/
-/.svn/
-/.vscode/
-/graphify-out/
-/graphify-out/**
-/root/
-/root/**
-/ORGANIZATIONS/
-/ORGANIZATIONS/**
-/scripts/import-*.mjs
-/scripts/agent-run.mjs
-/scripts/dump-svn-chat.mjs
-/scripts/extract-chat-day.mjs
-/scripts/restore-chat.mjs
+# Тесты, граф, служебные инструменты разработки
 /tests/
-/docs/
-.DS_Store
-Thumbs.db
+/docs/archive/
+/graphify-out/
+/.opencode/
+/.github/
+/.vscode/
+.svn/
 *.log
-*.tgz
-config.json
-.cursorrules
-.cursor/
-publish.cmd
-opencode.json
-eslint.config.js
-jsconfig.json
-current_session.json
-opencode_session.json
+*.tmp
+**/#system/
+**/#secret/
+**/#weights/
+**/#datasets/
+**/#adapters/
+**/#downloads/
+**/#cache/
+**/#runtime/
+**/#tmp/
+**/.RAG/
+**/logs/
+**/history/
+sources/modules/*/.venv/
+torus/binnet/models/

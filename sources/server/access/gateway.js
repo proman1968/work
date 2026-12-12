@@ -73,7 +73,7 @@ export const MEMBERS = Object.freeze({
     types: L.READ, system_types: L.READ, allowed_child_types: L.READ,
     // вошедший
     proxy: L.AUTH, node_grants: L.AUTH, mcp_token_create: L.AUTH, mcp_token_list: L.AUTH, mcp_token_revoke: L.AUTH,
-    store_push_subscription: L.AUTH, remove_push_subscription: L.AUTH, agent_default_model: L.AUTH, agent_chat_models: L.AUTH,
+    store_push_subscription: L.AUTH, remove_push_subscription: L.AUTH, agent_default_model: L.AUTH, agent_chat_models: L.AUTH, agent_ai_status: L.AUTH,
     user_settings_get: L.AUTH, user_settings_save: L.AUTH,
     // сеть WORK
     network_graph: L.READ, remote: L.WRITE, node_add: L.BOSS, node_refresh: L.BOSS,

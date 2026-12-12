@@ -829,6 +829,11 @@ function start(s, session, file, licenseOpts = {}) {
                     picked = await tryResolveLlm(fallbackDef);
             }
             const model = picked?.path || rawModel;
+            if (!picked && !model) {
+                const err = new Error('ИИ-модель не подключена. Подключите модель в разделе «Модели».');
+                err.code = 'AI_MODEL_NOT_CONFIGURED';
+                throw err;
+            }
             body.model = model;
             const llm = picked ? picked.llm : await env.llmFor(model); // 9.1: с запасными моделями (fallbackModels)
             body.titleTurnChanged = false;

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import AdmZip from 'adm-zip';
 import {
     DEFAULT_LICENSE_HUB_URL,
     loadOwnerTokenBinding,
@@ -24,12 +25,27 @@ import {
     nextClassVersion,
     patchTopLevelVersion,
 } from '../../server/class/version.js';
+import {
+    CLASS_ARCHIVE_MANIFEST,
+    buildArchiveFilename,
+} from '../../server/class/archive.js';
 
 export const BUNDLE_FORMAT = 'work-module-bundle-v1';
+export const ZIP_BUNDLE_FORMAT = 'work-class-archive';
+export const MARKETPLACE_ITEM_KINDS = Object.freeze(['plugin', 'skill', 'template', 'other']);
 export const DEFAULT_MODULE_PRICE = 100;
 export const MIN_AUTHOR_MODULE_PRICE = 100;
 export const DEFAULT_COMMISSION_RATE = 0.20;
 export const MIN_WITHDRAWAL_AMOUNT = 1000;
+
+export function normalizeItemKind(kind) {
+    const k = String(kind || 'plugin').trim().toLowerCase();
+    return MARKETPLACE_ITEM_KINDS.includes(k) ? k : 'plugin';
+}
+
+export function isZipBuffer(buf) {
+    return Buffer.isBuffer(buf) && buf.length >= 4 && buf[0] === 0x50 && buf[1] === 0x4b && (buf[2] === 0x03 || buf[2] === 0x05) && (buf[3] === 0x04 || buf[3] === 0x06);
+}
 
 /** Папки, которые никогда не попадают в публикацию и пакет маркетплейса. */
 export const EXCLUDED_DIR_NAMES = Object.freeze(new Set([
@@ -340,45 +356,164 @@ export function packModuleBundle(moduleDir, meta = {}) {
     };
 }
 
-/** Проверить и распаковать gzip-бандл модуля (безопасно, без перезаписи `#secret` и `#system`). */
+/**
+ * Упаковать директорию модуля в единый канонический `.zip` (`work-class-archive`)
+ * с манифестом `.work-class-archive.json`, SHA-256 и информативным именем файла без секретов.
+ */
+export function packModuleZip(moduleDir, meta = {}) {
+    const { included, excluded } = collectModuleFiles(moduleDir);
+    if (!included.length)
+        throw new Error('Директория модуля пуста — нечего упаковывать');
+    const metaDir = findMetaDirName(moduleDir) || '';
+    const folderName = String(meta.folderName || path.basename(moduleDir));
+    const version = String(meta.version ?? '1.0.0');
+    const kind = normalizeItemKind(meta.kind);
+    const filesSha = included.map(f => [f.path, f.sha256]);
+    const bundleSha256 = crypto.createHash('sha256')
+        .update(JSON.stringify(filesSha))
+        .digest('hex');
+
+    const zip = new AdmZip();
+    for (const f of included)
+        zip.addFile(f.path, f.buffer);
+
+    const manifest = {
+        format: ZIP_BUNDLE_FORMAT,
+        version: 1,
+        type: metaDir || '$class',
+        id: folderName,
+        label: String(meta.label || folderName),
+        classVersion: version,
+        exportedAt: new Date().toISOString(),
+        layers: { code: true, children: true, data: false, secrets: false, memoryLogs: false },
+        marketplace: {
+            moduleId: String(meta.moduleId || slugifyModuleId(folderName)),
+            kind,
+            version,
+            category: String(meta.category || ''),
+            summary: String(meta.summary || ''),
+            price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            authorAccountId: String(meta.authorAccountId || ''),
+            authorName: String(meta.authorName || ''),
+            official: Boolean(meta.official),
+            folderName,
+            bundleSha256,
+            filesSha256: Object.fromEntries(filesSha),
+        },
+    };
+    zip.addFile(CLASS_ARCHIVE_MANIFEST, Buffer.from(JSON.stringify(manifest, null, 2), 'utf-8'));
+
+    const zipBuffer = zip.toBuffer();
+    const archiveFilename = buildArchiveFilename({
+        type: metaDir || '$class',
+        id: folderName,
+        version,
+        hasSecrets: false,
+        hasData: false,
+    });
+    return {
+        zipBuffer,
+        zipBase64: zipBuffer.toString('base64'),
+        gzipBuffer: zipBuffer,
+        gzipBase64: zipBuffer.toString('base64'),
+        archiveFilename,
+        bundleSha256,
+        fileCount: included.length,
+        sizeBytes: zipBuffer.length,
+        excluded,
+        manifest,
+    };
+}
+
+/** Проверить и распаковать пакет модуля — поддерживает единый `.zip` (`work-class-archive`) и gzip-бандл. */
 export function unpackModuleBundle(gzipInput, targetDir, {
     preserveSecrets = true,
     patchMarketplaceMeta = null,
 } = {}) {
-    const gzipBuf = Buffer.isBuffer(gzipInput)
+    const rawBuf = Buffer.isBuffer(gzipInput)
         ? gzipInput
         : Buffer.from(String(gzipInput || ''), 'base64');
-    const rawJson = zlib.gunzipSync(gzipBuf).toString('utf-8');
-    const bundle = JSON.parse(rawJson);
-    if (!bundle || bundle.format !== BUNDLE_FORMAT || !Array.isArray(bundle.files))
-        throw new Error('Некорректный формат пакета модуля Маркетплейса');
-
-    const expectedHash = crypto.createHash('sha256')
-        .update(JSON.stringify(bundle.files.map(f => [f.path, f.sha256])))
-        .digest('hex');
-    if (bundle.bundleSha256 && expectedHash !== bundle.bundleSha256)
-        throw new Error('Нарушена контрольная сумма пакета модуля (bundleSha256)');
 
     const absTarget = path.resolve(targetDir);
     fs.mkdirSync(absTarget, { recursive: true });
     const written = [];
+    let outModuleId = '';
+    let outVersion = '1.0.0';
+    let outMeta = {};
+    let outSha = '';
 
-    for (const f of bundle.files) {
-        const rel = String(f.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
-        if (!rel || rel.includes('..') || path.isAbsolute(rel))
-            throw new Error(`Небезопасный путь в пакете модуля: ${rel}`);
-        if (preserveSecrets && isExcludedRelativePath(rel))
-            continue;
-        const buf = Buffer.from(String(f.contentBase64 || ''), 'base64');
-        const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
-        if (f.sha256 && actualSha !== f.sha256)
-            throw new Error(`Повреждён файл пакета модуля: ${rel}`);
-        const dest = path.resolve(absTarget, rel);
-        if (!dest.startsWith(absTarget + path.sep) && dest !== absTarget)
-            throw new Error(`Выход за пределы каталога модуля: ${rel}`);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, buf);
-        written.push(rel);
+    if (isZipBuffer(rawBuf)) {
+        const zip = new AdmZip(rawBuf);
+        const entries = zip.getEntries().filter(e => !e.isDirectory);
+        let manifest = null;
+        const mEnt = entries.find(e => e.entryName.replace(/\\/g, '/').replace(/^\/+/, '') === CLASS_ARCHIVE_MANIFEST);
+        if (mEnt) {
+            try { manifest = JSON.parse(mEnt.getData().toString('utf-8')); } catch { manifest = null; }
+        }
+        const fileShaMap = manifest?.marketplace?.filesSha256 || {};
+        const computedPairs = [];
+        for (const e of entries) {
+            const rel = String(e.entryName || '').replace(/\\/g, '/').replace(/^\/+/, '');
+            if (!rel || rel === CLASS_ARCHIVE_MANIFEST)
+                continue;
+            if (rel.includes('..') || path.isAbsolute(rel))
+                throw new Error(`Небезопасный путь в архиве модуля: ${rel}`);
+            if (preserveSecrets && isExcludedRelativePath(rel))
+                continue;
+            const buf = e.getData();
+            const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
+            if (fileShaMap[rel] && fileShaMap[rel] !== actualSha)
+                throw new Error(`Повреждён файл архива модуля: ${rel}`);
+            computedPairs.push([rel, actualSha]);
+            const dest = path.resolve(absTarget, rel);
+            if (!dest.startsWith(absTarget + path.sep) && dest !== absTarget)
+                throw new Error(`Выход за пределы каталога модуля: ${rel}`);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, buf);
+            written.push(rel);
+        }
+        computedPairs.sort((a, b) => a[0].localeCompare(b[0]));
+        const expectedSha = crypto.createHash('sha256').update(JSON.stringify(computedPairs)).digest('hex');
+        if (manifest?.marketplace?.bundleSha256 && Object.keys(fileShaMap).length === computedPairs.length && expectedSha !== manifest.marketplace.bundleSha256)
+            throw new Error('Нарушена контрольная сумма архива модуля (bundleSha256)');
+        outModuleId = String(manifest?.marketplace?.moduleId || manifest?.id || '');
+        outVersion = String(manifest?.marketplace?.version || manifest?.classVersion || '1.0.0');
+        outMeta = manifest?.marketplace || {};
+        outSha = manifest?.marketplace?.bundleSha256 || expectedSha;
+    }
+    else {
+        const rawJson = zlib.gunzipSync(rawBuf).toString('utf-8');
+        const bundle = JSON.parse(rawJson);
+        if (!bundle || bundle.format !== BUNDLE_FORMAT || !Array.isArray(bundle.files))
+            throw new Error('Некорректный формат пакета модуля Маркетплейса');
+
+        const expectedHash = crypto.createHash('sha256')
+            .update(JSON.stringify(bundle.files.map(f => [f.path, f.sha256])))
+            .digest('hex');
+        if (bundle.bundleSha256 && expectedHash !== bundle.bundleSha256)
+            throw new Error('Нарушена контрольная сумма пакета модуля (bundleSha256)');
+
+        for (const f of bundle.files) {
+            const rel = String(f.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+            if (!rel || rel.includes('..') || path.isAbsolute(rel))
+                throw new Error(`Небезопасный путь в пакете модуля: ${rel}`);
+            if (preserveSecrets && isExcludedRelativePath(rel))
+                continue;
+            const buf = Buffer.from(String(f.contentBase64 || ''), 'base64');
+            const actualSha = crypto.createHash('sha256').update(buf).digest('hex');
+            if (f.sha256 && actualSha !== f.sha256)
+                throw new Error(`Повреждён файл пакета модуля: ${rel}`);
+            const dest = path.resolve(absTarget, rel);
+            if (!dest.startsWith(absTarget + path.sep) && dest !== absTarget)
+                throw new Error(`Выход за пределы каталога модуля: ${rel}`);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.writeFileSync(dest, buf);
+            written.push(rel);
+        }
+        outModuleId = String(bundle.moduleId || '');
+        outVersion = String(bundle.version || '1.0.0');
+        outMeta = bundle.meta || {};
+        outSha = expectedHash;
     }
 
     // При необходимости обновляем блок marketplace в корневом class.js установленного модуля
@@ -410,10 +545,10 @@ export function unpackModuleBundle(gzipInput, targetDir, {
     }
 
     return {
-        moduleId: bundle.moduleId,
-        version: bundle.version,
-        meta: bundle.meta || {},
-        bundleSha256: expectedHash,
+        moduleId: outModuleId,
+        version: outVersion,
+        meta: outMeta,
+        bundleSha256: outSha,
         writtenFiles: written,
         targetDir: absTarget,
     };
@@ -584,6 +719,8 @@ export async function publishProjectModuleToRoot({
     };
 }
 
+export const DEFAULT_MARKETPLACE_HUB_URL = process.env.WORK_MARKETPLACE_HUB_URL || 'https://market.odant.org';
+
 /** Вычислить URL центрального хаба Маркетплейса WORK. */
 export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl = '' } = {}) {
     if (overrideUrl)
@@ -592,9 +729,9 @@ export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl 
         return String(process.env.WORK_MARKETPLACE_HUB_URL).trim().replace(/\/+$/, '');
     const sysDir = rootSystemDir(rootDir);
     const binding = loadOwnerTokenBinding(sysDir);
-    if (binding?.hubUrl)
-        return String(binding.hubUrl).trim().replace(/\/+$/, '');
-    return String(DEFAULT_LICENSE_HUB_URL || 'https://work.odant.org').replace(/\/+$/, '');
+    if (binding?.marketplaceHubUrl)
+        return String(binding.marketplaceHubUrl).trim().replace(/\/+$/, '');
+    return String(DEFAULT_MARKETPLACE_HUB_URL || 'https://market.odant.org').replace(/\/+$/, '');
 }
 
 /** Сформировать заголовки авторизации клиентского сервера WORK к хабу Маркетплейса. */
@@ -643,11 +780,12 @@ async function hubJsonRequest(hubUrl, routePath, { method = 'GET', body = null, 
 }
 
 /** Получить витрину Маркетплейса WORK. */
-export async function fetchMarketplaceCatalog({ hubUrl = '', rootDir = process.cwd(), query = '', category = '' } = {}) {
+export async function fetchMarketplaceCatalog({ hubUrl = '', rootDir = process.cwd(), query = '', category = '', kind = '' } = {}) {
     const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
     const qs = new URLSearchParams();
     if (query) qs.set('q', query);
     if (category) qs.set('category', category);
+    if (kind) qs.set('kind', kind);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
     return hubJsonRequest(base, `/api/marketplace/catalog${suffix}`, { method: 'GET', rootDir });
 }
@@ -690,15 +828,20 @@ export async function pushModuleToMarketplace({
         version: clsVersion,
     });
 
-    const packed = packModuleBundle(moduleDir, {
+    const kind = normalizeItemKind(overrides.kind || clsObj.marketplace?.kind || 'plugin');
+    const explicitPrice = overrides.price !== undefined
+        ? overrides.price
+        : (clsObj.marketplace?.price !== undefined ? clsObj.marketplace.price : undefined);
+    const packed = packModuleZip(moduleDir, {
         moduleId: mp.moduleId,
+        kind,
         version: mp.version,
         label: clsObj.label || path.basename(moduleDir),
         icon: clsObj.icon || '',
         color: clsObj.color || '',
         category: mp.category,
         summary: mp.summary,
-        price: mp.price,
+        price: explicitPrice !== undefined ? Number(explicitPrice) : mp.price,
         authorAccountId: mp.authorAccountId,
         authorName: mp.authorName,
         official: mp.official,
@@ -711,17 +854,20 @@ export async function pushModuleToMarketplace({
         rootDir,
         body: {
             moduleId: mp.moduleId,
+            kind,
             version: mp.version,
             label: clsObj.label || path.basename(moduleDir),
             icon: clsObj.icon || '',
             color: clsObj.color || '',
             category: mp.category,
             summary: mp.summary,
-            price: mp.price,
+            price: explicitPrice !== undefined ? Number(explicitPrice) : mp.price,
             tags: mp.tags,
             folderName: path.basename(moduleDir),
+            archiveFilename: packed.archiveFilename,
+            bundleFormat: ZIP_BUNDLE_FORMAT,
             bundleSha256: packed.bundleSha256,
-            bundleBase64: packed.gzipBase64,
+            bundleBase64: packed.zipBase64,
         },
     });
 }
@@ -779,19 +925,21 @@ export async function buyAndInstallModule({
     rootDir = process.cwd(),
     modulesRootDir = '',
     trustedPublicKey = '',
+    freeOnly = false,
 } = {}) {
     if (!moduleId)
         throw new Error('Не указан идентификатор модуля');
     if (!modulesRootDir)
         throw new Error('Не указан каталог установки модулей');
     const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
-    const res = await hubJsonRequest(base, '/api/marketplace/buy', {
+    const endpoint = freeOnly ? '/api/marketplace/install' : '/api/marketplace/buy';
+    const res = await hubJsonRequest(base, endpoint, {
         method: 'POST',
         rootDir,
-        body: { moduleId },
+        body: { moduleId, instanceId: String(serverId || '') },
     });
     if (!res?.ok)
-        throw new Error(res?.error || 'Не удалось купить модуль');
+        throw new Error(res?.error || 'Не удалось установить модуль');
 
     const sysDir = rootSystemDir(rootDir);
     let savedLic = null;

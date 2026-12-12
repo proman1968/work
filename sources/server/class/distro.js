@@ -2,25 +2,19 @@
  * Создание (сохранение) полного автономного дистрибутива («функционального клона»)
  * прямо из работающей и настроенной системы WORK (`sources/server/class/distro.js`).
  *
- * Что входит в дистрибутив:
- *  - Ядро и UI (`sources`, `oda`, `$server`, `scripts`, `rules`, `run.mjs`, `package.json`),
- *    презентационные материалы и пользовательская документация (`docs`, `readme.md`, `whitepaper.*`);
- *  - Настроенные эталонные модули и коннекторы (`/MODULES/**`);
- *  - Чистые системные метапапки доменов (`/ORGANIZATIONS/$domain`, `/PROJECTS/$domain`,
- *    `/USERS/$user`, `/NODES/$node` / `/NODES/$nodes`) БЕЗ пользователей, организаций и проектов;
+ * Что входит в чистый клиентский дистрибутив:
+ *  - Ядро и UI (`sources`, `oda`, `$server`, `scripts`, `rules`, `docs`, `run.mjs`, `package.json`),
+ *    презентационные материалы и пользовательская документация (`readme.md`, `whitepaper.*`);
+ *  - Контейнер `/PLUGINS/$domain` с клиентской витриной Маркетплейса (`https://market.odant.org`) —
+ *    БЕЗ прикладных и хозяйских `$plugin` (пользователь ставит плагины из маркетплейса или `.zip`);
+ *  - Базовые шаблоны провайдеров `/MODELS` без API-ключей и без весов локальных моделей;
+ *  - Чистые системные метапапки доменов (`/PROJECTS/$domain`, `/USERS/$user`, `/NODES/$node`)
+ *    БЕЗ пользователей, проектов и секретов `#system`;
  *  - Опционально: `node_modules` (для 100% офлайн-запуска без `npm install`);
  *  - Опционально: локальные модели ИИ и веса (`/MODELS/Local/*`, `/MODELS/Halogen/*` с `#weights` и `#adapters`);
  *  - Опционально: локальный Python-рантайм (`.venv`);
  *  - Стартовые скрипты `start.cmd` (Windows) и `start.sh` (Linux/macOS) и чистый `$server/class.js`
  *    (чтобы на новой машине первый зарегистрированный пользователь автоматически стал BOSS).
- *
- * Особенности работы с тяжёлыми несжимаемыми весами моделей (`.safetensors`, `.gguf`, `.bin`, `.onnx`):
- *  - При сохранении в папку на диске (`mode: 'folder'`) для весов моделей используются жёсткие ссылки
- *    (`fs.linkSync` с автоматическим fallback на копирование между разными дисками) — клон с десятками ГБ
- *    моделей на том же томе создаётся за 1–2 секунды без дублирования места на диске.
- *  - При упаковке в `.zip` (`mode: 'zip'` или `mode: 'zip-file'`) используется потоковый генератор ZIP64,
- *    который пишет файлы весов методом `STORE` (0 — без сжатия и без загрузки в RAM), а исходный код
- *    сжимает методом `DEFLATE`.
  */
 import * as fs from 'node:fs';
 import { hasExcludeFromDistroFlagSync } from '../../modules/marketplace/index.js';
@@ -115,7 +109,15 @@ export function isExcludedFromDistro(relPath, opts = {}) {
         return !opts.includeVenv;
     }
 
-    // 7. Расширения витрины Маркетплейса WORK и серверный модуль хаба (помечены excludeFromDistro: true в дереве)
+    // 7. Начальный клиентский дистрибутив не содержит прикладных и хозяйских плагинов —
+    //    в поставке остаётся только системная метапапка контейнера PLUGINS/$* с клиентской витриной маркетплейса.
+    if (!opts.includePlugins) {
+        const segs = rel.split('/');
+        if (segs[0] === 'PLUGINS' && segs[1] && !segs[1].startsWith('$'))
+            return true;
+    }
+
+    // 8. Расширения витрины Маркетплейса WORK и серверные модули хаба (помечены excludeFromDistro: true в дереве)
     if (!opts.includeMarketplaceModules && hasExcludeFromDistroFlagSync(opts.rootDir || process.cwd(), rel)) {
         return true;
     }
@@ -207,6 +209,9 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
     const includeNodeModules = opts.includeNodeModules !== false;
     const includeModels = opts.includeModels !== false;
     const includeVenv = opts.includeVenv === true;
+    const includePlugins = opts.includePlugins === true;
+    const includeMarketplaceModules = opts.includeMarketplaceModules === true;
+    const filterOpts = { rootDir: absRoot, includeVenv, includePlugins, includeMarketplaceModules };
     const selectedModels = Array.isArray(opts.selectedModels) && opts.selectedModels.length
         ? new Set(opts.selectedModels.map(String))
         : null;
@@ -221,7 +226,7 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
         // $server/class.js генерируется отдельно без привязки к BOSS текущего сервера
         if (norm === '$server/class.js')
             return;
-        if (isExcludedFromDistro(norm, { includeVenv }))
+        if (isExcludedFromDistro(norm, filterOpts))
             return;
         let st;
         try {
@@ -260,7 +265,7 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
             for (const e of entries) {
                 const full = path.join(cur, e.name);
                 const rel = normRel(path.relative(absRoot, full));
-                if (isExcludedFromDistro(rel, { includeVenv }))
+                if (isExcludedFromDistro(rel, filterOpts))
                     continue;
                 if (e.isDirectory()) {
                     stack.push(full);
@@ -294,8 +299,19 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
         }
     }
 
-    // 4. Раздел /PLUGINS и раздел /MODELS (в MODELS пропускаем odant, а Local/Halogen — по выбору)
-    walkRelDir('PLUGINS');
+    // 4. Раздел /PLUGINS (в чистом дистрибутиве только метапапка контейнера) и раздел /MODELS
+    if (includePlugins) {
+        walkRelDir('PLUGINS');
+    }
+    else {
+        const pluginsAbs = path.join(absRoot, 'PLUGINS');
+        if (fs.existsSync(pluginsAbs)) {
+            for (const e of fs.readdirSync(pluginsAbs, { withFileTypes: true })) {
+                if (e.isDirectory() && e.name.startsWith('$'))
+                    walkRelDir(`PLUGINS/${e.name}`);
+            }
+        }
+    }
     const modelsRoot = path.join(absRoot, 'MODELS');
     if (fs.existsSync(modelsRoot)) {
         for (const p of fs.readdirSync(modelsRoot, { withFileTypes: true })) {

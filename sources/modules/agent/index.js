@@ -420,6 +420,38 @@ export async function findFirstAvailableChatModel() {
     const active = list.find(m => m.active);
     return active?.path || '';
 }
+
+/**
+ * Единая проверка доступности ИИ на сервере WORK:
+ * `available === true`, только если в разделе моделей есть хотя бы одна активная и не отключённая чат-модель.
+ */
+export async function getAiAvailability() {
+    const list = await listAvailableChatModels().catch(() => []);
+    const active = list.filter(m => m.active);
+    const defaultModel = active.length ? (await findFirstAvailableChatModel().catch(() => '')) : '';
+    let modelsPath = '';
+    try {
+        const kids = (await globalThis.WORK?.items) || [];
+        for (const k of kids) {
+            await k?.init?.catch?.(() => {});
+            if (k?.DATA?.modelsContainer === true) {
+                modelsPath = k.path || '';
+                break;
+            }
+        }
+    }
+    catch { /* ignore */ }
+    if (!modelsPath && active[0]?.path) {
+        const seg = String(active[0].path).split('/').filter(Boolean)[0];
+        if (seg) modelsPath = '/' + seg;
+    }
+    return {
+        available: active.length > 0,
+        modelsCount: active.length,
+        defaultModel: defaultModel || active[0]?.path || '',
+        modelsPath,
+    };
+}
 /** Найти активную локальную модель в /MODELS/Local по capabilities (или id). */
 async function findActiveLocalModel({ caps = [], ids = [], method = '' } = {}) {
     const local = await WORK.get_item('/MODELS/Local').catch(() => null);

@@ -634,6 +634,13 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
         };
     }
 
+    if (!runner) {
+        const { getAiAvailability } = await import('./index.js');
+        const ai = await getAiAvailability().catch(() => ({ available: false }));
+        if (!ai.available)
+            return { ok: true, skipped: true, reason: 'no_ai_model', nodePath };
+    }
+
     const label = nodeItem.DATA?.label || nodeItem.label || nodeItem.id || (nodePath === '/' ? 'WORK' : nodePath);
     const stamp = new Date(now).toLocaleString('ru-RU', cfg.tz ? { timeZone: cfg.tz } : undefined);
     const fullPrompt = `[Автономный аудит · «${label}» · ${stamp}]\n${cfg.prompt}`;
