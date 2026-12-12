@@ -4,7 +4,7 @@
  * - оценка совместимости каждой модели с реальным бюджетом памяти машины (`evaluateModelFit`);
  * - инспекция файлов репозитория (`inspectHuggingFaceRepo`: `.gguf`, `.safetensors`, `config.json`, квантизации и человекочитаемые размеры);
  * - потоковая загрузка моделей с поддержкой докачки (`Range`), отслеживанием прогресса и отменой (`startHuggingFaceDownload`);
- * - автоматическая регистрация скачанной модели как дочернего узла `$ai` в `/MODULES/Модели/Local/<Имя>` с её реальными `capabilities`.
+ * - автоматическая регистрация скачанной модели как дочернего узла `$ai` в `/MODELS/Local/<Имя>` с её реальными `capabilities`.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -1213,7 +1213,7 @@ export function selectFilesToDownload(repoMeta, { files = null, quant = '', moda
 }
 
 /**
- * Зарегистрировать локальную модель как дочерний узел `$ai` внутри `/MODULES/Модели/Local/<folderName>`
+ * Зарегистрировать локальную модель как дочерний узел `$ai` внутри `/MODELS/Local/<folderName>`
  * с учётом её реального типа (`modality`) и умений (`capabilities`).
  */
 export async function registerLocalModelNode({
@@ -1294,7 +1294,7 @@ export default ${JSON.stringify(meta, null, 4)};
     await fsp.writeFile(classFile, classJs, 'utf-8');
     return {
         folderName: safeName,
-        modelPath: `/MODULES/Модели/Local/${safeName}`,
+        modelPath: `/MODELS/Local/${safeName}`,
         classFile,
         meta,
     };
@@ -1657,7 +1657,7 @@ export async function startHuggingFaceDownload({
         retryError: '',
         startedAt: Date.now(),
         finishedAt: null,
-        modelPath: `/MODULES/Модели/${safeProvider}/${folderName}`,
+        modelPath: `/MODELS/${safeProvider}/${folderName}`,
         error: null,
     };
     const entryMeta = {
@@ -1899,9 +1899,9 @@ export async function startHuggingFaceDownload({
             job.status = 'completed';
             job.finishedAt = Date.now();
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -2055,7 +2055,7 @@ export function listHuggingFaceDownloads(rootDir = process.cwd()) {
                     stalled: false,
                     startedAt: state.updatedAt || Date.now(),
                     finishedAt: state.updatedAt || Date.now(),
-                    modelPath: `/MODULES/Модели/Local/${e.name}`,
+                    modelPath: `/MODELS/Local/${e.name}`,
                     error: state.error || null,
                     nodeMeta: state.nodeMeta || null,
                     canResume: true,
@@ -2654,7 +2654,7 @@ export async function repairLocalModelWeightsIfNeeded({
                 state.error = finalJob?.error ? String(finalJob.error) : '';
                 _weightsRepairCooldown.set(safeName, Date.now());
                 try {
-                    Promise.resolve(globalThis.WORK?.get_item?.(`/MODULES/Модели/${providerFolder}/${safeName}`))
+                    Promise.resolve(globalThis.WORK?.get_item?.(`/MODELS/${providerFolder}/${safeName}`))
                         .then(node => node?.reset?.())
                         .catch(() => {});
                 }
@@ -2663,7 +2663,7 @@ export async function repairLocalModelWeightsIfNeeded({
             if (waitForCompletion) {
                 finalize(job);
                 try {
-                    const localNode = await globalThis.WORK?.get_item?.(`/MODULES/Модели/${providerFolder}/${safeName}`);
+                    const localNode = await globalThis.WORK?.get_item?.(`/MODELS/${providerFolder}/${safeName}`);
                     localNode?.reset?.();
                 }
                 catch { /* ignore */ }

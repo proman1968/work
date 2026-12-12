@@ -1,5 +1,5 @@
 /**
- * Remote MCP-клиент WORK ($server/$folder/$class/$module, hardening 3.4): переиспользование Mcp-Session-Id на модуль
+ * Remote MCP-клиент WORK ($server/$folder/$class/$plugin, hardening 3.4): переиспользование Mcp-Session-Id на модуль
  * (один initialize на серию вызовов, сброс и один повтор при 404/400 «session»), roots/list → место задачи
  * (не -32601), честный отказ на чужие запросы сервера, секреты `secret:ФАЙЛ` в headers.
  * Настоящий HTTP-сервер (Streamable HTTP, JSON и SSE) и настоящий класс $module.
@@ -7,7 +7,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import $module from '../$server/$folder/$class/$module/$mcp/class.js';
+import $module from '../$server/$folder/$class/$plugin/class.js';
 
 let server, base;
 const state = {};

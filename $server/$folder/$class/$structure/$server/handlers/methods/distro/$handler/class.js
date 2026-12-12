@@ -195,7 +195,7 @@ ODA({
             </label>
             <label class="row" ~if="models?.length">
                 <input type="checkbox" :checked="includeModels" @change="includeModels = $event.target.checked">
-                <span>Локальные модели ИИ и веса (/MODULES/Модели/Local, /MODULES/Модели/Halogen)</span>
+                <span>Локальные модели ИИ и веса (/MODELS/Local, /MODELS/Halogen)</span>
                 <span class="badge">{{modelsSizeText}}</span>
             </label>
             <div class="models-sub" ~if="includeModels && models?.length">

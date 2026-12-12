@@ -34,37 +34,59 @@
 .env.*
 
 # 3. Тяжёлые веса локальных моделей, датасеты и адаптеры LoRA
-# В чистой поставке /MODULES/Модели/Local пустой (только системная метапапка $provider), а внутренний контур разработчика /MODULES/Модели/odant исключён
-/MODULES/Модели/odant/
-/MODULES/Модели/odant/**
-/MODULES/Модели/Halogen/
-/MODULES/Модели/Halogen/**
-/MODULES/Модели/Local/*/
-!/MODULES/Модели/Local/$provider/
-!/MODULES/Модели/Local/$provider/**
+# В чистой поставке /MODELS/Local пустой (только системная метапапка $provider), а внутренний контур разработчика /MODELS/odant исключён
+/MODELS/odant/
+/MODELS/odant/**
+/MODELS/Halogen/
+/MODELS/Halogen/**
+/MODELS/Local/*/
+!/MODELS/Local/$provider/
+!/MODELS/Local/$provider/**
 
 # 3.1. Расширения Маркетплейса WORK и серверный модуль хаба (ставятся через Маркетплейс WORK)
-/MODULES/Маркетплейс WORK/
-/MODULES/Маркетплейс WORK/**
-/MODULES/Коннекторы/
-/MODULES/Коннекторы/**
-/MODULES/Маркетплейсы/
-/MODULES/Маркетплейсы/**
-/MODULES/Маркетинг/
-/MODULES/Маркетинг/**
-/MODULES/Данные/
-/MODULES/Данные/**
-/MODULES/Поиск/SearXNG/
-/MODULES/Поиск/SearXNG/**
-/MODULES/Поиск/Yandex/
-/MODULES/Поиск/Yandex/**
+/PLUGINS/Маркетплейс WORK/
+/PLUGINS/Маркетплейс WORK/**
+/PLUGINS/1C/
+/PLUGINS/1C/**
+/PLUGINS/2GIS/
+/PLUGINS/2GIS/**
+/PLUGINS/Bitrix24/
+/PLUGINS/Bitrix24/**
+/PLUGINS/Telegram/
+/PLUGINS/Telegram/**
+/PLUGINS/YandexDisk/
+/PLUGINS/YandexDisk/**
+/PLUGINS/Ozon/
+/PLUGINS/Ozon/**
+/PLUGINS/Wildberries/
+/PLUGINS/Wildberries/**
+/PLUGINS/YandexMarket/
+/PLUGINS/YandexMarket/**
+/PLUGINS/Контент-фабрика/
+/PLUGINS/Контент-фабрика/**
+/PLUGINS/CBR/
+/PLUGINS/CBR/**
+/PLUGINS/DaData/
+/PLUGINS/DaData/**
+/PLUGINS/Geo/
+/PLUGINS/Geo/**
+/PLUGINS/KLADR/
+/PLUGINS/KLADR/**
+/PLUGINS/RuCalendar/
+/PLUGINS/RuCalendar/**
+/PLUGINS/Weather/
+/PLUGINS/Weather/**
+/PLUGINS/SearXNG/
+/PLUGINS/SearXNG/**
+/PLUGINS/Yandex/
+/PLUGINS/Yandex/**
 **/#weights/
 **/#datasets/
 **/#adapters/
 **/#runtime/
 **/#runtime/**
-/MODULES/Модели/Local/$provider/#runtime/
-/MODULES/Модели/Local/$provider/#runtime/**
+/MODELS/Local/$provider/#runtime/
+/MODELS/Local/$provider/#runtime/**
 **/#cache/
 **/#tmp/
 **/*.safetensors

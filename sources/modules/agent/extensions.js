@@ -21,7 +21,7 @@ import { ENGINE_AI, loadDocs } from './resources.js';
 
 export const SKILL_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SECRET_KEY_NAME = /(key|token|secret|auth|password|bearer|credential)/i;
-const MODULE_META = '$module';
+const MODULE_META = '$plugin';
 
 /** Пресеты популярных MCP-серверов для быстрой установки в /MODULES (с фокусом на РФ и локальную инфраструктуру). */
 export const MCP_PRESETS = [
@@ -894,14 +894,14 @@ export function parseMcpInstallInput(input = {}) {
     });
 }
 
-/** Список всех модулей-коннекторов и MCP-серверов в /MODULES (до 2 уровней вложенности) + каталог пресетов. */
+/** Список всех плагинов и MCP-коннекторов в /PLUGINS + каталог пресетов. */
 export async function listMcpCatalog() {
-    const modulesDir = path.join(process.cwd(), 'MODULES');
+    const modulesDir = path.join(process.cwd(), 'PLUGINS');
     const mcpServers = [];
     const connectors = [];
 
     const readServiceData = async (relId) => {
-        const workPath = '/MODULES/' + relId;
+        const workPath = '/PLUGINS/' + relId;
         let data = null;
         try {
             const item = await globalThis.WORK?.get_item?.(workPath);
@@ -911,7 +911,7 @@ export async function listMcpCatalog() {
         catch { /* fallback to reading class.js */ }
 
         const modDir = path.join(modulesDir, ...relId.split('/'));
-        const metaDirs = ['$mcp', MODULE_META];
+        const metaDirs = [MODULE_META, '$module', '$mcp'];
         if (!data) {
             const clsFile = metaDirs
                 .map(m => path.join(modDir, m, 'class.js'))
@@ -1009,22 +1009,21 @@ export async function listMcpCatalog() {
     };
 }
 
-/** Установить один или несколько MCP-серверов в `/MODULES/MCP/<id>/$mcp/class.js`. */
+/** Установить один или несколько MCP-серверов в `/PLUGINS/<id>/$plugin/class.js`. */
 export async function installMcpServers(input = {}, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
         throw new Error('Доступ запрещён: устанавливать MCP-серверы может только руководитель (BOSS)');
 
     const specs = parseMcpInstallInput(input);
-    const modulesDir = path.join(process.cwd(), 'MODULES');
+    const modulesDir = path.join(process.cwd(), 'PLUGINS');
     await fsp.mkdir(modulesDir, { recursive: true });
     const installed = [];
 
     for (const spec of specs) {
         const rawSegs = spec.id.split('/');
-        // Если группа не указана явно — устанавливаем в домен /MODULES/MCP/
-        const segs = rawSegs.length === 1 ? ['MCP', rawSegs[0]] : rawSegs;
-        const fullRelId = segs.join('/');
-        const srvDir = path.join(modulesDir, ...segs, '$mcp');
+        const leafId = rawSegs[rawSegs.length - 1];
+        const fullRelId = leafId;
+        const srvDir = path.join(modulesDir, leafId, MODULE_META);
         const secretDir = path.join(srvDir, '#secret');
         await fsp.mkdir(srvDir, { recursive: true });
 
@@ -1048,20 +1047,22 @@ export async function installMcpServers(input = {}, ctx = {}) {
             icon: spec.icon || 'carbon:plug',
             label: spec.label,
             description: spec.description,
+            category: spec.category || 'MCP',
+            mcp: true,
             ...(spec.enabled === false ? { disabled: true } : { enabled: true }),
         };
-        const code = `/** MCP-сервер ${spec.label} (/MODULES/${fullRelId}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
+        const code = `/** MCP-сервер ${spec.label} (/PLUGINS/${fullRelId}). */\nexport default ${JSON.stringify(classData, null, 4)};\n`;
         await fsp.writeFile(path.join(srvDir, 'class.js'), code, 'utf-8');
         const aiDir = path.join(srvDir, 'ai');
         await fsp.mkdir(aiDir, { recursive: true });
-        const srvKey = segs[segs.length - 1].toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'default';
+        const srvKey = leafId.toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'default';
         await fsp.writeFile(path.join(aiDir, 'mcp.json'), JSON.stringify({ mcpServers: { [srvKey]: spec.mcp } }, null, 4) + '\n', 'utf-8');
-        installed.push({ id: fullRelId, path: '/MODULES/' + fullRelId, label: spec.label, mcp: spec.mcp });
+        installed.push({ id: fullRelId, path: '/PLUGINS/' + fullRelId, label: spec.label, mcp: spec.mcp });
     }
 
     resetServiceRegistry();
     try {
-        const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
+        const modRoot = await globalThis.WORK?.get_item?.('/PLUGINS').catch(() => null);
         modRoot?.reset?.();
     }
     catch { /* ignore */ }
@@ -1071,9 +1072,9 @@ export async function installMcpServers(input = {}, ctx = {}) {
 
 function resolveExistingModuleRelId(rawId) {
     const cleanId = normalizeMcpServerId(rawId);
-    const modulesDir = path.join(process.cwd(), 'MODULES');
+    const modulesDir = path.join(process.cwd(), 'PLUGINS');
     const directDir = path.join(modulesDir, ...cleanId.split('/'));
-    for (const meta of ['$mcp', MODULE_META, '$provider']) {
+    for (const meta of [MODULE_META, '$module', '$mcp', '$provider']) {
         const f = path.join(directDir, meta, 'class.js');
         if (fs.existsSync(f))
             return { cleanId, clsFile: f, meta, targetDir: directDir };
@@ -1089,18 +1090,18 @@ function resolveExistingModuleRelId(rawId) {
             }
         }
     }
-    return { cleanId, clsFile: '', meta: '$mcp', targetDir: directDir };
+    return { cleanId, clsFile: '', meta: MODULE_META, targetDir: directDir };
 }
 
-/** Включить или выключить модуль-коннектор / MCP-сервер в `/MODULES/<группа>/<id>`. */
+/** Включить или выключить плагин / MCP-сервер в `/PLUGINS/<id>`. */
 export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
-        throw new Error('Доступ запрещён: управлять модулями и MCP может только руководитель (BOSS)');
+        throw new Error('Доступ запрещён: управлять плагинами и MCP может только руководитель (BOSS)');
     const { cleanId, clsFile } = resolveExistingModuleRelId(id);
     if (!clsFile)
-        throw new Error(`Модуль /MODULES/${cleanId} не найден`);
+        throw new Error(`Плагин /PLUGINS/${cleanId} не найден`);
 
-    const item = await globalThis.WORK?.get_item?.('/MODULES/' + cleanId).catch(() => null);
+    const item = await globalThis.WORK?.get_item?.('/PLUGINS/' + cleanId).catch(() => null);
     const current = (item && typeof item.import === 'function' ? await item.import().catch(() => null) : null) || {};
     const flag = Boolean(enabled);
 
@@ -1128,35 +1129,35 @@ export async function setMcpServerEnabled({ id, enabled }, ctx = {}) {
         ...(!flag ? { disabled: true } : {}),
         mcp: current.mcp || {},
     };
-    await fsp.writeFile(clsFile, `/** MCP-сервер ${updated.label} (/MODULES/${cleanId}). */\nexport default ${JSON.stringify(updated, null, 4)};\n`, 'utf-8');
+    await fsp.writeFile(clsFile, `/** MCP-сервер ${updated.label} (/PLUGINS/${cleanId}). */\nexport default ${JSON.stringify(updated, null, 4)};\n`, 'utf-8');
     resetServiceRegistry();
     item?.reset?.();
     return { id: cleanId, enabled: flag, disabled: !flag };
 }
 
-/** Удалить MCP-сервер `/MODULES/<группа>/<id>`. */
+/** Удалить плагин / MCP-сервер `/PLUGINS/<id>`. */
 export async function removeMcpServer({ id }, ctx = {}) {
     if (ctx?.session && !(await isAdmin(ctx.session)))
-        throw new Error('Доступ запрещён: удалять MCP-серверы может только руководитель (BOSS)');
+        throw new Error('Доступ запрещён: удалять плагины может только руководитель (BOSS)');
     const { cleanId, targetDir } = resolveExistingModuleRelId(id);
     if (!fs.existsSync(targetDir))
-        throw new Error(`MCP-сервер /MODULES/${cleanId} не найден`);
+        throw new Error(`Плагин /PLUGINS/${cleanId} не найден`);
     await fsp.rm(targetDir, { recursive: true, force: true });
     resetServiceRegistry();
     try {
-        const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
+        const modRoot = await globalThis.WORK?.get_item?.('/PLUGINS').catch(() => null);
         modRoot?.reset?.();
     }
     catch { /* ignore */ }
     return { id: cleanId, removed: true };
 }
 
-/** Проверить соединение с MCP-сервером `/MODULES/<группа>/<id>` и получить список его инструментов (`mcp_list_tools`). */
+/** Проверить соединение с MCP-сервером `/PLUGINS/<id>` и получить список его инструментов (`mcp_list_tools`). */
 export async function inspectMcpServer({ id, place }, ctx = {}) {
     const { cleanId } = resolveExistingModuleRelId(id);
-    const modRoot = await globalThis.WORK?.get_item?.('/MODULES').catch(() => null);
+    const modRoot = await globalThis.WORK?.get_item?.('/PLUGINS').catch(() => null);
     modRoot?.reset?.();
-    const workPath = '/MODULES/' + cleanId;
+    const workPath = '/PLUGINS/' + cleanId;
     const item = await globalThis.WORK?.get_item?.(workPath);
     if (!item || Array.isArray(item))
         throw new Error(`MCP-сервер ${workPath} не найден`);

@@ -1217,7 +1217,7 @@ export class $folder extends $item{
                     hNodes.unshift(hAnc);
                 }
                 // Если хендлер лежит внутри метапапки экземпляра (Local/$provider/handlers/pages/form)
-                // или внутри вложенного типа-ветки (MODULES/Модели/$ai/$folder/$class/$provider/handlers/pages/form),
+                // или внутри вложенного типа-ветки (MODELS/$ai/$folder/$class/$provider/handlers/pages/form),
                 // подбираем одноимённые хендлеры из слоёв владельца (включая базовый /$server/$folder/handlers/pages/form).
                 let cur = this;
                 const relSegs = [];

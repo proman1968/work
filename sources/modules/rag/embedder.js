@@ -45,10 +45,10 @@ function spawn() {
     worker.on('exit', code => code && fail('exit ' + code));
 }
 
-/** Найти активную локальную модель в /MODULES/Модели/Local по capability (`embeddings` | `rerank`). */
+/** Найти активную локальную модель в /MODELS/Local по capability (`embeddings` | `rerank`). */
 export async function resolveLocalRagModel(cap = 'embeddings') {
     try {
-        const local = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local').catch(() => null);
+        const local = await globalThis.WORK?.get_item?.('/MODELS/Local').catch(() => null);
         for (const m of (await local?.items) || []) {
             if (!m || Array.isArray(m))
                 continue;
@@ -80,7 +80,7 @@ export async function isEmbedderWarm() {
 
 /**
  * Эмбеддинги текстов (нормализованные, mean pooling).
- * Если в /MODULES/Модели/Local активна модель эмбеддингов (напр. BGE-M3), используем её,
+ * Если в /MODELS/Local активна модель эмбеддингов (напр. BGE-M3), используем её,
  * иначе встроенный ONNX-воркер (EmbeddingGemma 2).
  * @param {string[]} texts
  * @returns {Promise<Float32Array[]>}

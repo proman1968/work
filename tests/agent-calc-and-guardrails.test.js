@@ -411,7 +411,7 @@ describe('loop.js: микросжатие, screen vs document, детектор 
         // Проверим computeStats на телеметрии retries + clipped
         const stats = computeStats({
             title: 'Тест',
-            model: '/MODULES/Модели/Local/Qwen',
+            model: '/MODELS/Local/Qwen',
             items: [
                 { id: 'u', type: 'user', time: 1000, content: 'x' },
                 { id: 'a', type: 'assistant', time: 1010, durationMs: 200, usage: { prompt: 520, completion: 20, total: 540 }, tools: [{ id: 't', name: 'read_table', clipped: true }] },

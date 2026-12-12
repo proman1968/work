@@ -73,7 +73,7 @@ export function contextConeOf(ctxOrPath) {
     if (!orgId || orgId[0] === '$' || orgId[0] === '.' || orgId === '~')
         return null;
     const cone = [segs[0], orgId];
-    if (segs.length >= 3 && segs[2] !== 'MODULES') {
+    if (segs.length >= 3 && segs[2] !== 'PLUGINS' && segs[2] !== 'MODULES') {
         for (let i = 2; i < segs.length; i++) {
             const s = segs[i];
             if (!s || s[0] === '$' || s[0] === '.' || s === '~')
@@ -111,7 +111,7 @@ export function checkContextCone(targetPath, ctx) {
             reason: `Выход за рамки контекста «${cone[1]}» (${placePath}): обращение к «/${segs[0]}/${orgSeg}» запрещено. Движение возможно только вниз (дочерние элементы) или вверх (уровень WORK).`,
         };
     }
-    if (cone.length > 2 && segs.length >= 3 && segs[2] !== 'MODULES') {
+    if (cone.length > 2 && segs.length >= 3 && segs[2] !== 'PLUGINS' && segs[2] !== 'MODULES') {
         for (let i = 2; i < cone.length && i < segs.length; i++) {
             const s = segs[i];
             if (s[0] === '$' || s[0] === '.' || s === '~')
@@ -456,7 +456,7 @@ function isTaskArtifactTarget(parent, filename, folder, ctx) {
     if (!filename || filename === 'class.js' || filename === 'readme.md' || /^[$#.]/.test(filename))
         return false;
     const rootSeg = String(parent?.path || '').split('/').filter(Boolean)[0] || '';
-    if (['sources', 'oda', '$server', 'MODULES', 'tests', 'scripts'].includes(rootSeg)) {
+    if (['sources', 'oda', '$server', 'PLUGINS', 'MODELS', 'MODULES', 'tests', 'scripts'].includes(rootSeg)) {
         if (parent !== ctx?.place)
             return false;
     }

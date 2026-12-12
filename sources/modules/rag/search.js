@@ -182,7 +182,7 @@ export async function search(point, params = {}) {
         authorized.push({ r, chunk, meta });
     }
 
-    // Второй этап ранжирования через активный локальный реранкер (/MODULES/Модели/Local/BGE-Reranker-v2-M3 или Qwen3-Reranker-NPU)
+    // Второй этап ранжирования через активный локальный реранкер (/MODELS/Local/BGE-Reranker-v2-M3 или Qwen3-Reranker-NPU)
     if (!fastOnly && authorized.length > 1) {
         const reranker = await resolveLocalRagModel('rerank');
         if (reranker && typeof reranker.rerank === 'function') {

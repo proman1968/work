@@ -11,6 +11,7 @@ import * as WORKPLACES from '../access/workplaces.js';
 import { classObjectCount, dataStore, resolveBasePath } from '../../data/api.js';
 import { getClass } from '../../data/classes.js';
 import { FAMILY } from '../../data/schema.js';
+import { isModuleType } from './module-status.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
@@ -67,7 +68,7 @@ async function fastLinkNodeMeta(pathStr, item) {
         };
     }
     const basePath = resolveBasePath(pathStr);
-    if (basePath || String(pathStr).startsWith('/MODULES/')) {
+    if (basePath || String(pathStr).startsWith('/PLUGINS/') || String(pathStr).startsWith('/MODULES/')) {
         try {
             const db = await dataStore(basePath);
             const cls = getClass(db, pathStr);
@@ -1110,7 +1111,7 @@ export const classSecurityMethods = {
             let restPath = '';
             let isDirectModuleTarget = false;
             const idSegs = id.split('/').filter(Boolean);
-            const modIdx = idSegs.lastIndexOf('MODULES');
+            const modIdx = idSegs.lastIndexOf('PLUGINS') >= 0 ? idSegs.lastIndexOf('PLUGINS') : idSegs.lastIndexOf('MODULES');
             if (modIdx >= 0 && modIdx < idSegs.length - 1) {
                 const baseModPrefix = '/' + idSegs.slice(0, modIdx + 1).join('/');
                 const tailSegs = idSegs.slice(modIdx + 1);
@@ -1119,7 +1120,7 @@ export const classSecurityMethods = {
                     let candItem = await globalThis.WORK?.get_item(candPath).catch(() => null);
                     if (Array.isArray(candItem))
                         candItem = candItem.at(-1);
-                    if (candItem && (candItem.type === '$module' || candItem.type === '$provider' || candItem.type === '$mcp')) {
+                    if (candItem && isModuleType(candItem.type)) {
                         if (typeof candItem.isModuleBlocked === 'function' && await candItem.isModuleBlocked()) {
                             modPrefix = '__BLOCKED__';
                             break;
@@ -1372,10 +1373,12 @@ export const classSecurityMethods = {
         if (await LINKS.isStructureAncestor(this, item, params))
             return true;
         const roles = await this.roles(params);
-        const isModNode = this.type === '$module'
-            || item?.type === '$module'
-            || (this.type === '$domain' && this.id === 'MODULES')
-            || (item?.type === '$domain' && item?.id === 'MODULES');
+        const isModNode = isModuleType(this.type)
+            || isModuleType(item?.type)
+            || this.DATA?.modulesContainer === true
+            || item?.DATA?.modulesContainer === true
+            || (this.type === '$domain' && (this.id === 'PLUGINS' || this.id === 'MODULES'))
+            || (item?.type === '$domain' && (item?.id === 'PLUGINS' || item?.id === 'MODULES'));
         if (isModNode && !roles.includes(this.constructor.ROLES.BOSS) && !(uid && (await this.allBosses).some(u => u?.id === uid))) {
             const directAccess = this === item && this.hasAssignments() && this._readableByRoles(item, roles, uid);
             if (!directAccess)

@@ -22,4 +22,4 @@ REST-вход `prompt` и диалоговый чат (`form/chat`) объявл
 - `$server/$folder/$class/$structure/ai/` — оркестратор структуры, общие субагенты (`explore`, `general`, `secretary`, `auditor`, `analyst`, `reviewer`, `web`, `operator`, `negotiator`), структурные навыки и REST `prompt`.
 - `$server/$folder/$class/$structure/$project/ai/` — проектные субагенты (`org-architect`, `builder`, `schema-validator`) и навыки учёта/моделирования.
 - `$server/$folder/$class/$data/ai/` — базовый эксперт класса данных и навыки работы с данными (`import-table`, `data-quality`).
-- `MODULES/.../ai/` — собственные эксперты, навыки и `mcp.json` модулей (например, `MODULES/Коннекторы/1C`, `MODULES/Коннекторы/Telegram`).
+- `MODULES/.../ai/` — собственные эксперты, навыки и `mcp.json` модулей (например, `PLUGINS/1C`, `PLUGINS/Telegram`).

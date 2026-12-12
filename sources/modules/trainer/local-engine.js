@@ -1,5 +1,5 @@
 /**
- * Встроенный нейросетевой движок локальных моделей `/MODULES/Модели/Local/*` (`localStreamChat`).
+ * Встроенный нейросетевой движок локальных моделей `/MODELS/Local/*` (`localStreamChat`).
  *
  * Запускает реальный инференс по скачанным весам `.safetensors` через постоянный PyTorch-воркер
  * (`worker/local_infer_worker.py`, zero-copy `mmap` + `KV-Cache`) и токенизатор `@huggingface/transformers`.
@@ -174,8 +174,8 @@ function isValidRuntimeVenv(rootDir = process.cwd()) {
 
 function venvPythonCandidates(rootDir = process.cwd()) {
     const rel = os.platform() === 'win32'
-        ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODULES/Модели/Local/.venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe']
-        : ['.venv/bin/python', 'venv/bin/python', 'MODULES/Модели/Local/.venv/bin/python', 'MODELS/Local/.venv/bin/python'];
+        ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe']
+        : ['.venv/bin/python', 'venv/bin/python', 'MODELS/Local/.venv/bin/python', 'MODELS/Local/.venv/bin/python'];
     return [runtimeVenvPython(rootDir), ...rel.map(r => path.resolve(rootDir, r))];
 }
 
@@ -445,7 +445,7 @@ export function packagesForModality(modality = 'llm', weightsDir = '') {
 function makePythonMissingError(detail = '') {
     const isOffline = /fetch failed|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|network|Не удалось скачать uv/i.test(String(detail || ''));
     const msg = isOffline
-        ? 'Не удалось автоматически подготовить среду Python: нет доступа к сети для первичной загрузки изолированного рантайма (MODULES/Модели/Local/$provider/#runtime/). Подключите интернет один раз или перенесите готовую папку #runtime с другой машины.'
+        ? 'Не удалось автоматически подготовить среду Python: нет доступа к сети для первичной загрузки изолированного рантайма (MODELS/Local/$provider/#runtime/). Подключите интернет один раз или перенесите готовую папку #runtime с другой машины.'
         : ('Не удалось автоматически подготовить среду Python' + (detail ? `: ${detail}` : '.'));
     const err = new Error(msg);
     err.pythonMissing = true;
@@ -637,7 +637,7 @@ export function closeInferWorker() {
 }
 
 /**
- * Потоковая генерация ответа локальной модели (`streamChat` для `/MODULES/Модели/Local/*`).
+ * Потоковая генерация ответа локальной модели (`streamChat` для `/MODELS/Local/*`).
  */
 export async function* localStreamChat(ai, body = {}, options = {}) {
     touchLocalEngineActivity();
@@ -826,7 +826,7 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
     }
 
     if (wInsp.pendingDownload) {
-        throw new Error('Загрузка весов модели ещё не завершена (проверьте вкладку «Модели» в /MODULES/Модели/Local).');
+        throw new Error('Загрузка весов модели ещё не завершена (проверьте вкладку «Модели» в /MODELS/Local).');
     }
 
     if (wInsp.hasReadyWeights) {
@@ -836,7 +836,7 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
         throw new Error('Веса модели (.safetensors) скачаны, но в $ai/#weights отсутствует config.json или tokenizer.json.');
     }
 
-    throw new Error('Файлы весов модели ещё не скачаны в $ai/#weights (откройте /MODULES/Модели/Local для установки).');
+    throw new Error('Файлы весов модели ещё не скачаны в $ai/#weights (откройте /MODELS/Local для установки).');
 }
 
 async function runWorkerOpOnce(payload, timeoutMs = 120000) {
@@ -1645,7 +1645,7 @@ export async function installLocalPythonDeps(packages = [], { rootDir = process.
     const rawErr = (res.err || res.out || `Установка завершилась с кодом ${res.code}`).trim();
     const isOffline = /Failed to fetch|Temporary failure|ConnectionError|ConnectTimeout|ENOTFOUND|network/i.test(rawErr);
     const finalErr = isOffline
-        ? `Нет доступа к сети для автоматической установки пакетов (${clean.join(', ')}). Подключите интернет один раз или перенесите готовую папку MODULES/Модели/Local/$provider/#runtime/.`
+        ? `Нет доступа к сети для автоматической установки пакетов (${clean.join(', ')}). Подключите интернет один раз или перенесите готовую папку MODELS/Local/$provider/#runtime/.`
         : rawErr;
     _pythonProvisionState = { active: false, stage: '', packages: [], startedAt: 0, lastError: finalErr };
     return { ok: false, packages: clean, error: finalErr };

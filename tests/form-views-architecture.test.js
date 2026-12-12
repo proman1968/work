@@ -206,7 +206,7 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(modsSysIds.includes('mcp'), 'на /MODULES есть «Установка MCP»');
 
             // Local: form имеет component (фикс 1.0.92), system содержит «Установка моделей» и «Дообучение», без облачного ai
-            const localProv = await WORK.get_item('/MODULES/Модели/Local');
+            const localProv = await WORK.get_item('/MODELS/Local');
             const rawLocalForm = await localProv.get_item('/~/handlers/pages/form');
             const localFormH = Array.isArray(rawLocalForm) ? rawLocalForm.at(-1) : rawLocalForm;
             assert.ok(/component\s*:/.test(await localFormH.load()), 'form на Local собирает компонент work-form (фикс 1.0.92)');
@@ -217,29 +217,29 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(!localSysIds.includes('ai'), 'у Local облачная вкладка ai отключена (enabled: false)');
 
             // $provider (GigaChat): Провайдер и модели, статус gray (нет ключа)
-            const giga = await WORK.get_item('/MODULES/Модели/GigaChat');
+            const giga = await WORK.get_item('/MODELS/GigaChat');
             const gigaInfo = await giga.info({ deep: 0 });
             assert.equal(gigaInfo.moduleStatus, 'gray', 'ненастроенный GigaChat имеет статус gray');
             const gigaSysIds = ((await giga.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(gigaSysIds.includes('ai'), 'у облачного $provider есть вкладка ai');
 
             // $mcp (2GIS, 1C) vs обычный $module (DuckDuckGo)
-            const mod2gis = await WORK.get_item('/MODULES/Коннекторы/2GIS');
+            const mod2gis = await WORK.get_item('/PLUGINS/2GIS');
             assert.equal(mod2gis.type, '$mcp');
             const gisSysIds = ((await mod2gis.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(gisSysIds.includes('mcp'), 'у $mcp есть вкладка mcp (MCP и инструменты)');
-            const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
+            const mod1c = await WORK.get_item('/PLUGINS/1C');
             assert.equal(mod1c.type, '$mcp');
             const c1SysIds = ((await mod1c.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(c1SysIds.includes('mcp'), 'у $mcp (1C) есть вкладка mcp (настройка URL/Логин/Пароль и инструменты)');
             assert.equal((await mod1c.info({ deep: 0 })).moduleStatus, 'gray', 'ненастроенный 1C имеет статус gray');
-            const modDdg = await WORK.get_item('/MODULES/Поиск/DuckDuckGo');
+            const modDdg = await WORK.get_item('/PLUGINS/DuckDuckGo');
             const ddgSysIds = ((await modDdg.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(!ddgSysIds.includes('mcp'), 'у обычного $module (DuckDuckGo) нет чужой вкладки mcp');
 
             // 4-цветный статус: green -> red (ошибка коннекта) -> yellow (выключен вручную)
             const { evaluateModuleStatusSync, reportModuleConnect, clearModuleConnectState } = await import('../sources/server/class/module-status.js');
-            const ddg = await WORK.get_item('/MODULES/Поиск/DuckDuckGo');
+            const ddg = await WORK.get_item('/PLUGINS/DuckDuckGo');
             await ddg.init;
             clearModuleConnectState(ddg.path);
             assert.equal(evaluateModuleStatusSync(ddg, { localEnabled: true }).status, 'green', 'готовый DuckDuckGo = green');

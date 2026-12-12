@@ -15,7 +15,7 @@ import { getDocumentProxy } from 'unpdf';
 
 function shouldInvalidate(p) {
     const n = normalizeWorkPath(p) || '';
-    return n.startsWith('/$server') || n.startsWith('/MODULES') || /class\.js$/i.test(n);
+    return n.startsWith('/$server') || n.startsWith('/PLUGINS') || n.startsWith('/MODULES') || /class\.js$/i.test(n);
 }
 
 /** F30: файл долговременной памяти (system будущих задач) — правится только инструментом

@@ -122,7 +122,7 @@ export function normalizeModelPath(modelPath) {
         return '';
     if (/^\/?MODELS(?:\/|$)/i.test(s)) {
         const clean = s.startsWith('/') ? s : '/' + s;
-        const modelsBase = ['MODULES', 'Модели'].join('/');
+        const modelsBase = ['MODELS'].join('/');
         return '/' + modelsBase + clean.slice('/MODELS'.length);
     }
     return s;

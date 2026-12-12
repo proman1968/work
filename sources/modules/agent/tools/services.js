@@ -50,7 +50,7 @@ function ancestorChain(place) {
 function moduleScopeKey(relPath, data) {
     const anc = String(data?.ancestor || '').trim().replace(/\\/g, '/');
     const segs = anc.split('/').filter(Boolean);
-    const idx = segs.indexOf('MODULES');
+    const idx = segs.indexOf('PLUGINS') >= 0 ? segs.indexOf('PLUGINS') : segs.indexOf('MODULES');
     if (idx >= 0 && idx + 1 < segs.length)
         return segs.slice(idx + 1).join('/');
     return relPath;
@@ -79,7 +79,9 @@ export async function listScopeModules(place = null, force = false) {
     for (const scopeNode of chain) {
         let modRoot = null;
         try {
-            modRoot = await scopeNode.get_item?.('MODULES');
+            modRoot = await scopeNode.get_item?.('PLUGINS');
+            if (!modRoot || Array.isArray(modRoot))
+                modRoot = await scopeNode.get_item?.('MODULES');
         }
         catch (e) { log.debug('services.list', e); }
         if (!modRoot || Array.isArray(modRoot))
@@ -305,7 +307,7 @@ export const webTools = [
             const services = (await listServices(ctx?.place || null)).filter(s => s.data.SCHEMA?.search)
                 .sort((a, b) => Number(caps(b.data).includes('search')) - Number(caps(a.data).includes('search')));
             if (!services.length)
-                throw new Error('нет поисковых сервисов в MODULES');
+                throw new Error('нет поисковых сервисов в PLUGINS');
             const errors = [];
             for (const s of services) {
                 try {

@@ -28,7 +28,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
             fs.cpSync(src, dst, { recursive: true });
         }
     };
-    for (const dir of ['$server', 'MODULES', 'USERS', 'NODES', 'rules', 'sources', 'oda', 'docs', 'scripts']) {
+    for (const dir of ['$server', 'PLUGINS', 'MODELS', 'USERS', 'NODES', 'rules', 'sources', 'oda', 'docs', 'scripts']) {
         linkOrCopyDir(dir);
     }
     for (const file of ['package.json', 'AGENTS.md', 'readme.md']) {
@@ -63,7 +63,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
         scaffoldBaseOrganizationSync({
             targetDir,
             orgId,
-            modulesRoot: path.join(REPO_ROOT, 'MODULES'),
+            modulesRoot: path.join(REPO_ROOT, 'PLUGINS'),
             preset: 'standard',
         });
         for (const extra of spec.extraDepts || []) {
@@ -72,7 +72,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
             fs.writeFileSync(path.join(dDir, 'class.js'), `export default { label: ${JSON.stringify(extra)} };\n`, 'utf-8');
         }
         if (orgId === 'Маслоторг') {
-            const regRoot = path.join(targetDir, 'MODULES', 'Register');
+            const regRoot = path.join(targetDir, 'PLUGINS', 'Register');
             const writeReg = (relPath, content) => {
                 const full = path.join(regRoot, ...relPath.split('/'));
                 fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -80,7 +80,7 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
             };
             writeReg('CATALOGS/Номенклатура/$catalog/class.js', `export default {
     label: 'Номенклатура',
-    ancestor: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура',
+    ancestor: '/PLUGINS/Register/CATALOGS/Номенклатура',
     icon: 'carbon:box',
     METADATA: {
         FIELDS: [
@@ -92,49 +92,49 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
 `);
             writeReg('CATALOGS/Склады/$catalog/class.js', `export default {
     label: 'Склады и резервуары',
-    ancestor: '/MODULES/Учёт и процессы/Register/CATALOGS/Склады',
+    ancestor: '/PLUGINS/Register/CATALOGS/Склады',
     icon: 'carbon:store',
     METADATA: {
         FIELDS: [
             { id: 'kind', label: 'Вид', type: 'enum', values: ['Склад', 'Резервуар', 'Цистерна', 'Площадка'], required: true },
             { id: 'capacity', label: 'Ёмкость, л', type: 'number' },
-            { id: 'item', label: 'Продукт', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура' },
+            { id: 'item', label: 'Продукт', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура' },
         ],
     },
 };
 `);
             writeReg('CATALOGS/Транспорт/$catalog/class.js', `export default {
     label: 'Транспорт',
-    ancestor: '/MODULES/Учёт и процессы/Register/CATALOGS/Транспорт',
+    ancestor: '/PLUGINS/Register/CATALOGS/Транспорт',
     icon: 'carbon:delivery',
     METADATA: {
         FIELDS: [
             { id: 'kind', label: 'Вид', type: 'enum', values: ['Бензовоз', 'Фургон', 'Легковой'], required: true },
             { id: 'capacity', label: 'Грузоподъёмность, л', type: 'number' },
-            { id: 'fuel', label: 'Топливо', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура' },
+            { id: 'fuel', label: 'Топливо', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура' },
         ],
     },
 };
 `);
             writeReg('OPERATIONS/Поступление товара/$operation/class.js', `export default {
     label: 'Поступление товара',
-    ancestor: '/MODULES/Учёт и процессы/Register/OPERATIONS/Поступление товара',
+    ancestor: '/PLUGINS/Register/OPERATIONS/Поступление товара',
     icon: 'carbon:delivery-truck',
     METADATA: {
         FIELDS: [
-            { id: 'supplier', label: 'Поставщик', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Поставщики', required: true },
-            { id: 'contract', label: 'Договор', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Договоры' },
-            { id: 'storage', label: 'Склад', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Склады', required: true },
+            { id: 'supplier', label: 'Поставщик', type: 'link', target: '/PLUGINS/Register/CATALOGS/Поставщики', required: true },
+            { id: 'contract', label: 'Договор', type: 'link', target: '/PLUGINS/Register/CATALOGS/Договоры' },
+            { id: 'storage', label: 'Склад', type: 'link', target: '/PLUGINS/Register/CATALOGS/Склады', required: true },
             { id: 'doc_number', label: 'Номер документа', type: 'string' },
             { id: 'vat_sum', label: 'НДС', type: 'money' },
             {
                 id: 'lines', label: 'Товары', table: true, required: true,
                 FIELDS: [
-                    { id: 'item', label: 'Номенклатура', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', required: true },
+                    { id: 'item', label: 'Номенклатура', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура', required: true },
                     { id: 'unit', label: 'Единица', type: 'string', required: true },
                     { id: 'qty', label: 'Количество', type: 'number', required: true },
                     { id: 'price', label: 'Цена за единицу', type: 'money', required: true },
-                    { id: 'batch', label: 'Партия', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Партии' },
+                    { id: 'batch', label: 'Партия', type: 'link', target: '/PLUGINS/Register/CATALOGS/Партии' },
                     { id: 'density', label: 'Плотность, кг/л', type: 'number' },
                 ],
             },
@@ -143,13 +143,13 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
             {
                 id: 'lines', each: 'lines', amount: 'row.qty * row.price', qty: 'row.qty', unit: 'row.unit', item: 'row.item',
                 qty2: 'row.qty * coef(row.item, row.unit) * row.density',
-                debit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'row.item', storage: 'storage', batch: 'row.batch' } },
-                credit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/60', analytics: { counterparty: 'supplier', contract: 'contract' } },
+                debit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'row.item', storage: 'storage', batch: 'row.batch' } },
+                credit: { account: '/PLUGINS/Register/REGISTER/60', analytics: { counterparty: 'supplier', contract: 'contract' } },
             },
             {
                 id: 'vat', when: 'vat_sum > 0', amount: 'vat_sum',
-                debit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/19' },
-                credit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/60', analytics: { counterparty: 'supplier', contract: 'contract' } },
+                debit: { account: '/PLUGINS/Register/REGISTER/19' },
+                credit: { account: '/PLUGINS/Register/REGISTER/60', analytics: { counterparty: 'supplier', contract: 'contract' } },
             },
         ],
     },
@@ -160,18 +160,18 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
     icon: 'carbon:warning',
     METADATA: {
         FIELDS: [
-            { id: 'storage', label: 'Склад', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Склады', required: true },
-            { id: 'item', label: 'Номенклатура', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', required: true },
-            { id: 'batch', label: 'Партия', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Партии' },
+            { id: 'storage', label: 'Склад', type: 'link', target: '/PLUGINS/Register/CATALOGS/Склады', required: true },
+            { id: 'item', label: 'Номенклатура', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура', required: true },
+            { id: 'batch', label: 'Партия', type: 'link', target: '/PLUGINS/Register/CATALOGS/Партии' },
             { id: 'base', label: 'База расчёта, в базовых единицах', type: 'number', required: true },
             { id: 'cost', label: 'Учётная цена за базовую единицу (пусто — по средней)', type: 'money' },
         ],
         POSTINGS: [{
             id: 'loss',
-            amount: "round(base * norm('Норма естественной убыли', item) * if(cost, cost, unit_cost('/MODULES/Учёт и процессы/Register/REGISTER/41', item, storage, batch)), 2)",
+            amount: "round(base * norm('Норма естественной убыли', item) * if(cost, cost, unit_cost('/PLUGINS/Register/REGISTER/41', item, storage, batch)), 2)",
             qty: "round(base * norm('Норма естественной убыли', item), 3)",
-            debit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/94', analytics: { item: 'item', storage: 'storage' } },
-            credit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'item', storage: 'storage', batch: 'batch' } },
+            debit: { account: '/PLUGINS/Register/REGISTER/94', analytics: { item: 'item', storage: 'storage' } },
+            credit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'item', storage: 'storage', batch: 'batch' } },
         }],
     },
 };
@@ -181,17 +181,17 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
     icon: 'carbon:tool-box',
     METADATA: {
         FIELDS: [
-            { id: 'item', label: 'Продукт', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', required: true },
-            { id: 'batch', label: 'Партия', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Партии' },
-            { id: 'from_storage', label: 'Из резервуара', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Склады', required: true },
-            { id: 'to_storage', label: 'На склад', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Склады', required: true },
+            { id: 'item', label: 'Продукт', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура', required: true },
+            { id: 'batch', label: 'Партия', type: 'link', target: '/PLUGINS/Register/CATALOGS/Партии' },
+            { id: 'from_storage', label: 'Из резервуара', type: 'link', target: '/PLUGINS/Register/CATALOGS/Склады', required: true },
+            { id: 'to_storage', label: 'На склад', type: 'link', target: '/PLUGINS/Register/CATALOGS/Склады', required: true },
             { id: 'price', label: 'Учётная цена за базовую единицу (пусто — по средней)', type: 'money' },
             {
                 id: 'lines', label: 'Фасовано', table: true, required: true,
                 FIELDS: [
                     { id: 'unit', label: 'Тара (единица)', type: 'string', required: true },
                     { id: 'qty', label: 'Количество тары', type: 'number', required: true },
-                    { id: 'container', label: 'Тара', type: 'link', target: '/MODULES/Учёт и процессы/Register/CATALOGS/Номенклатура', required: true },
+                    { id: 'container', label: 'Тара', type: 'link', target: '/PLUGINS/Register/CATALOGS/Номенклатура', required: true },
                     { id: 'container_cost', label: 'Цена тары (пусто — по средней)', type: 'money' },
                 ],
             },
@@ -199,23 +199,23 @@ export function createDemoWorkRoot(orgs = ['Маслоторг']) {
         POSTINGS: [
             {
                 id: 'product', each: 'lines',
-                amount: "round(row.qty * coef(item, row.unit) * if(price, price, unit_cost('/MODULES/Учёт и процессы/Register/REGISTER/41', item, from_storage, batch)), 2)",
+                amount: "round(row.qty * coef(item, row.unit) * if(price, price, unit_cost('/PLUGINS/Register/REGISTER/41', item, from_storage, batch)), 2)",
                 qty: 'row.qty', unit: 'row.unit', item: 'item',
-                debit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'item', storage: 'to_storage', batch: 'batch' } },
-                credit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'item', storage: 'from_storage', batch: 'batch' } },
+                debit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'item', storage: 'to_storage', batch: 'batch' } },
+                credit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'item', storage: 'from_storage', batch: 'batch' } },
             },
             {
                 id: 'tare_in', each: 'lines',
-                amount: "row.qty * if(row.container_cost, row.container_cost, unit_cost('/MODULES/Учёт и процессы/Register/REGISTER/41', row.container, to_storage))",
+                amount: "row.qty * if(row.container_cost, row.container_cost, unit_cost('/PLUGINS/Register/REGISTER/41', row.container, to_storage))",
                 qty: 'row.qty',
-                debit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/20' },
-                credit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'row.container', storage: 'to_storage', batch: "''" } },
+                debit: { account: '/PLUGINS/Register/REGISTER/20' },
+                credit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'row.container', storage: 'to_storage', batch: "''" } },
             },
             {
                 id: 'tare_out', each: 'lines',
-                amount: "row.qty * if(row.container_cost, row.container_cost, unit_cost('/MODULES/Учёт и процессы/Register/REGISTER/41', row.container, to_storage))",
-                debit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/41', analytics: { item: 'item', storage: 'to_storage', batch: 'batch' } },
-                credit: { account: '/MODULES/Учёт и процессы/Register/REGISTER/20' },
+                amount: "row.qty * if(row.container_cost, row.container_cost, unit_cost('/PLUGINS/Register/REGISTER/41', row.container, to_storage))",
+                debit: { account: '/PLUGINS/Register/REGISTER/41', analytics: { item: 'item', storage: 'to_storage', batch: 'batch' } },
+                credit: { account: '/PLUGINS/Register/REGISTER/20' },
             },
         ],
     },

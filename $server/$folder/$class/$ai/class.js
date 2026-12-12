@@ -110,7 +110,7 @@ export default {
     },
 
     /**
-     * Модели на API провайдера (не дети /MODULES/Модели в WORK).
+     * Модели на API провайдера (не дети /MODELS в WORK).
      * Ollama: GET {origin}/api/tags; OpenAI-совместимый: GET {origin}/v1/models.
      */
     async list_remote(params = {}) {
@@ -224,7 +224,7 @@ export default {
             }
         }
 
-        const isLocalNode = ai.protocol === 'local' || String(ai.path || ai.short || '').startsWith('/MODULES/Модели/Local/');
+        const isLocalNode = ai.protocol === 'local' || String(ai.path || ai.short || '').startsWith('/MODELS/Local/');
         const isHalogenNode = isHalogenModel(ai);
         const primaryFile = String(ai.primaryFile || ai.DATA?.primaryFile || '');
         if ((ai.protocol === 'local' || (isLocalNode && (!ai.baseUrl || primaryFile.endsWith('.safetensors')))) && typeof WORK?.localStreamChat === 'function') {
@@ -605,7 +605,7 @@ export default {
             throw new Error('generateVideo: у модели нет capabilities video');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateVideo === 'function')
             return WORK.localEngine.generateVideo(ai, params);
-        throw new Error('generateVideo: поддерживается только локальными видео-моделями в /MODULES/Модели/Local');
+        throw new Error('generateVideo: поддерживается только локальными видео-моделями в /MODELS/Local');
     },
 
     /**
@@ -620,7 +620,7 @@ export default {
             throw new Error('generateMusic: у модели нет capabilities music');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateMusic === 'function')
             return WORK.localEngine.generateMusic(ai, params);
-        throw new Error('generateMusic: поддерживается только локальными музыкальными моделями в /MODULES/Модели/Local');
+        throw new Error('generateMusic: поддерживается только локальными музыкальными моделями в /MODELS/Local');
     },
 
     /**
@@ -889,15 +889,15 @@ function isHalogenModel(ai) {
     const p = String(ai?.path || ai?.short || '');
     const b = String(ai?.baseUrl || ai?.DATA?.baseUrl || '');
     return ai?.protocol === 'halogen'
-        || p.startsWith('/MODULES/Модели/Halogen/')
-        || (p.startsWith('/MODULES/Модели/Local/') && b.includes(':8731'));
+        || p.startsWith('/MODELS/Halogen/')
+        || (p.startsWith('/MODELS/Local/') && b.includes(':8731'));
 }
 
 function isLocalDirectModel(ai) {
     const p = String(ai?.path || ai?.short || '');
     const b = String(ai?.baseUrl || ai?.DATA?.baseUrl || '').trim();
     return ai?.protocol === 'local'
-        || (p.startsWith('/MODULES/Модели/Local/') && !b && ai?.protocol !== 'halogen');
+        || (p.startsWith('/MODELS/Local/') && !b && ai?.protocol !== 'halogen');
 }
 
 function speechOrigin(params, ai, who) {
@@ -1740,7 +1740,7 @@ async function getAuthHeaders(ai) {
             if (!key)
                 key = String(process.env.YANDEX_API_KEY || '').trim();
             if (!key)
-                throw new Error('Yandex AI: не задан API-ключ — откройте /MODULES/Модели/Yandex для настройки ключа или задайте YANDEX_API_KEY');
+                throw new Error('Yandex AI: не задан API-ключ — откройте /MODELS/Yandex для настройки ключа или задайте YANDEX_API_KEY');
             headers['Authorization'] = key.startsWith('t1.') ? ('Bearer ' + key) : ('Api-Key ' + key);
             const folderId = await resolveFolderId(ai);
             if (folderId)
@@ -2020,7 +2020,7 @@ export async function gigachatToken(ai) {
     }
     const fallback = String(process.env.GIGACHAT_KEY || '').trim();
     if (!fallback)
-        throw new Error('GigaChat: не задан ключ — положите {"token": "..."} в /MODULES/Модели/GigaChat/$provider/#secret/gigachat.json или задайте env GIGACHAT_KEY');
+        throw new Error('GigaChat: не задан ключ — положите {"token": "..."} в /MODELS/GigaChat/$provider/#secret/gigachat.json или задайте env GIGACHAT_KEY');
     return fallback;
 }
 

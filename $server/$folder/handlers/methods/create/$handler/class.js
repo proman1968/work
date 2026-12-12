@@ -14,7 +14,7 @@ export default {
     async execute(filter) {
         const $context = await this.$item.$context;
         const isProjectsRoot = $context?.path === '/PROJECTS';
-        const isModelsRoot = $context?.path === '/MODULES/Модели';
+        const isModelsRoot = $context?.path === '/MODELS';
         const props = {
             $item: $context,
             name: isProjectsRoot ? 'Мой проект' : (isModelsRoot ? 'OpenAI' : 'new'),
@@ -55,6 +55,27 @@ export default {
             // страховка: Enter в popover не учитывает disabled кнопки
             if (el.validity)
                 throw new Error(el.validity);
+            if (el.archiveFile && el.archivePreview) {
+                const targetUrl = encodeURI($context?.short || $context?.path || '/');
+                const qs = new URLSearchParams({
+                    name: el.cleanName,
+                    applySecrets: String(Boolean(el.archiveApplySecrets)),
+                });
+                if (el.archiveApplySecrets && el.archiveSecretPassword)
+                    qs.set('secretPassword', el.archiveSecretPassword);
+                const fd = new FormData();
+                fd.append('file', el.archiveFile, el.archiveFile.name);
+                const resp = await fetch(`${targetUrl}?create_from_archive&${qs.toString()}`, {
+                    method: 'POST',
+                    credentials: 'include',
+                    body: fd,
+                });
+                const res = await resp.json().catch(() => null);
+                if (!resp.ok || res?.error)
+                    throw new Error(res?.error || `Ошибка создания из архива (${resp.status})`);
+                $context?.reset?.();
+                return res;
+            }
             const type = el.type || '';
             const name = el.cleanName;
             if (type.startsWith('$') && type !== '$file' && type !== '$folder') {
@@ -374,7 +395,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
             </label>
         </fieldset>
         <fieldset ~if="showModulePicker" class="modules-box">
-            <legend>Доступные модули (/MODULES):</legend>
+            <legend>Доступные плагины (/PLUGINS):</legend>
             <div class="horizontal" style="flex-wrap:wrap;gap:6px;">
                 <div ~for="availableModules" class="mod-chip" @tap="_pickModule($for.item)">
                     <oda-icon icon="odant:module" fill="#e600ff" icon-size="16"></oda-icon>
@@ -407,6 +428,22 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
                 <span>Сразу создать типовой набор моделей этого провайдера</span>
             </label>
         </fieldset>
+        <fieldset class="modules-box" ~if="!filter">
+            <legend>Или загрузить из архива (<code>&lt;type&gt;-&lt;name&gt;.zip</code>):</legend>
+            <input type="file" accept=".zip" @change="_onArchivePicked($event)">
+            <div ~if="archivePreview" style="font-size:12px;display:flex;flex-direction:column;gap:4px;margin-top:4px;">
+                <div>Тип: <b>{{archivePreview.type}}</b>, файлов: {{archivePreview.filesCount}}</div>
+                <div ~if="!archivePreview.compatibleForCreate" style="color:#dc2626;">
+                    Тип {{archivePreview.type}} нельзя создать здесь (допустимы: {{(archivePreview.allowedChildTypes || []).join(', ') || 'нет'}})
+                </div>
+                <label ~if="archivePreview.hasSecrets" class="horizontal" style="align-items:center;gap:6px;cursor:pointer;">
+                    <input type="checkbox" :checked="archiveApplySecrets" @change="archiveApplySecrets = $event.target.checked">
+                    <span>Импортировать секреты (#secret)</span>
+                </label>
+                <input ~if="archivePreview.hasSecrets && archiveApplySecrets" type="password" placeholder="Пароль от секретов архива" ::value="archiveSecretPassword">
+            </div>
+            <div ~if="archiveError" style="color:#dc2626;font-size:12px;">{{archiveError}}</div>
+        </fieldset>
         <div ~if="_dirty && validity" ~text="validity" class="validity"></div>
     `,
     message: '',
@@ -424,13 +461,44 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
     providerProtocol: 'openai',
     providerIcon: 'ai:chatgpt',
     providerIncludeModels: true,
+    archiveFile: null,
+    archivePreview: null,
+    archiveApplySecrets: false,
+    archiveSecretPassword: '',
+    archiveError: '',
+    async _onArchivePicked(e) {
+        this.archiveError = '';
+        this.archivePreview = null;
+        this.archiveFile = null;
+        const file = e?.target?.files?.[0];
+        if (!file) return;
+        this.archiveFile = file;
+        const targetUrl = encodeURI(this.$item?.short || this.$item?.path || '/');
+        const fd = new FormData();
+        fd.append('file', file, file.name);
+        const resp = await fetch(`${targetUrl}?inspect_archive`, { method: 'POST', credentials: 'include', body: fd });
+        const res = await resp.json().catch(() => null);
+        if (!resp.ok || res?.error) {
+            this.archiveError = res?.error || `Ошибка чтения архива (${resp.status})`;
+            return;
+        }
+        this.archivePreview = res;
+        if (!res.compatibleForCreate) {
+            this.archiveError = `Тип ${res.type} не подходит для этого узла`;
+            return;
+        }
+        this._dirty = true;
+        this.type = res.type;
+        if (res.id) this.name = res.id;
+        if (res.label) this.moduleLabel = res.label;
+    },
     get isInProjects() {
         const p = String(this.$item?.path || '');
         return p === '/PROJECTS' || p.startsWith('/PROJECTS/');
     },
     get isInModels() {
         const p = String(this.$item?.path || '');
-        return p === '/MODULES/Модели' || p.startsWith('/MODULES/Модели/');
+        return p === '/MODELS' || p.startsWith('/MODELS/');
     },
     get showBasePreset() {
         return false;
@@ -439,7 +507,7 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
         return false;
     },
     get showModulePicker() {
-        return this.isInProjects && (this.type === '$module' || this.type === '$provider' || this.type === '$mcp') && this.availableModules?.length > 0;
+        return this.isInProjects && (this.type === '$plugin' || this.type === '$module' || this.type === '$provider') && this.availableModules?.length > 0;
     },
     get showProviderPicker() {
         return this.isInModels && this.type === '$provider' && this.providerPresets?.length > 0;
@@ -656,13 +724,14 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
         }
         if (this.isInProjects) {
             try {
-                const modsNode = await WORK.fetch(location.origin + '/MODULES', '', { deep: 2, items: itemsSelector });
+                const modsNode = await WORK.fetch(location.origin + '/PLUGINS', '', { deep: 2, items: itemsSelector });
                 const list = [];
                 const collect = (arr, grp = '') => {
                     for (const m of (arr || [])) {
                         if (!m?.id || m.id[0] === '$') continue;
-                        if (m.type === '$module' || m.type === '$provider' || m.type === '$mcp') {
-                            list.push({ id: m.id, group: grp, label: grp ? `${grp} / ${m.label || m.id}` : (m.label || m.id), icon: 'odant:module' });
+                        if (m.type === '$plugin' || m.type === '$module' || m.type === '$provider') {
+                            const cat = m.category || m.DATA?.category || grp || '';
+                            list.push({ id: m.id, group: cat, label: cat ? `${cat} / ${m.label || m.id}` : (m.label || m.id), icon: 'odant:module' });
                         }
                         else if (Array.isArray(m[itemsSelector])) {
                             collect(m[itemsSelector], grp ? `${grp}/${m.id}` : m.id);
@@ -672,14 +741,14 @@ ODA({is: 'input-name-type', imports: '/oda//icon.js, /oda//tree',
                 collect(modsNode?.[itemsSelector]);
                 if (list.length) {
                     this.availableModules = list;
-                    if ((this.type === '$module' || this.type === '$provider' || this.type === '$mcp') && this.name === 'new') {
+                    if ((this.type === '$plugin' || this.type === '$module' || this.type === '$provider') && this.name === 'new') {
                         const first = this.availableModules[0];
                         this.name = first.id;
                         this.moduleLabel = first.label;
                     }
                 }
             }
-            catch { /* /MODULES недоступен */ }
+            catch { /* /PLUGINS недоступен */ }
         }
         if (this.isInModels) {
             try {

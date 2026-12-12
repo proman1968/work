@@ -209,8 +209,8 @@ describe('вертикальный конус контекста: только �
         assert.equal(checkContextCone('/PROJECTS', orgCtx).ok, true);
         assert.equal(checkContextCone('/PROJECTS/$domain/readme.md', orgCtx).ok, true);
         assert.equal(checkContextCone('/', orgCtx).ok, true);
-        assert.equal(checkContextCone('/MODULES/Учёт и процессы/Register/OPERATIONS', orgCtx).ok, true);
-        assert.equal(inVerticalCone('/MODULES/Учёт и процессы/Register', orgCtx.place.path), true);
+        assert.equal(checkContextCone('/PLUGINS/Register/OPERATIONS', orgCtx).ok, true);
+        assert.equal(inVerticalCone('/PLUGINS/Register', orgCtx.place.path), true);
         // Влево-вправо (соседние организации «Деловая сфера» и «Маслоторг», включая обход через ..) — запрещено
         const cross1 = checkContextCone('/PROJECTS/Деловая сфера', orgCtx);
         assert.equal(cross1.ok, false);
@@ -272,7 +272,7 @@ describe('вертикальный конус контекста: только �
             /Выход за рамки контекста «Бизнес Интер Софт»/,
         );
         await assert.rejects(
-            () => findObjectsTool.run({ path: '/PROJECTS/Деловая сфера/MODULES/Учёт и процессы/Register/OPERATIONS', search: 'вода' }, orgCtx),
+            () => findObjectsTool.run({ path: '/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS', search: 'вода' }, orgCtx),
             /Выход за рамки контекста «Бизнес Интер Софт»/,
         );
 

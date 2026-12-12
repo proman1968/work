@@ -77,7 +77,7 @@ function rootsForBase(basePath) {
     if (!basePath)
         return DEFAULT_ROOTS;
     const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
-    const out = ['MODULES', 'DATA'];
+    const out = ['PLUGINS', 'MODULES', 'DATA'];
     const ancestors = ancestorDbRootsSync(basePath, rootDir);
     for (const anc of ancestors) {
         const rel = anc.replace(/^\/+/, '');
@@ -85,8 +85,10 @@ function rootsForBase(basePath) {
             continue;
         if (anc === basePath)
             out.push(rel);
-        else
+        else {
+            out.push(rel + '/PLUGINS');
             out.push(rel + '/MODULES');
+        }
     }
     const selfRel = basePath.replace(/^\/+/, '');
     if (selfRel && !out.includes(selfRel))
@@ -222,7 +224,7 @@ export async function classObjectCount(clsPath, clsType = '') {
     if (clsType && !COUNTABLE_DATA_TYPES.has(clsType))
         return 0;
     const p = String(clsPath ?? '').trim();
-    if (!p || p === '/' || p.startsWith('/MODULES/'))
+    if (!p || p === '/' || p.startsWith('/PLUGINS/') || p.startsWith('/MODULES/'))
         return 0;
     const basePath = resolveBasePath(p);
     const dbFile = baseDbFile(process.cwd(), basePath);

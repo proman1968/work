@@ -151,15 +151,16 @@ describe('флаги строки дерева', () => {
         write('MODULES/Telegram/$module/class.js', `export default { label: 'Telegram', mainTreeChildren: [] }`);
         write('MODULES/Telegram/note.txt', 'x');
 
-        write('MODULES/Модели/Local/$provider/class.js', `export default { label: 'Local', mainTreeChildren: ['$ai'] }`);
-        write('MODULES/Модели/Local/Qwen/$ai/class.js', `export default { label: 'Qwen', mainTreeChildren: [] }`);
-        write('MODULES/Модели/Local/Qwen/readme.md', '# модель');
+        write('MODELS/$domain/class.js', `export default { label: 'Модели', icon: 'carbon:machine-learning-model', mainTreeChildren: ['$provider'] }`);
+        write('MODELS/Local/$provider/class.js', `export default { label: 'Local', mainTreeChildren: ['$ai'] }`);
+        write('MODELS/Local/Qwen/$ai/class.js', `export default { label: 'Qwen', mainTreeChildren: [] }`);
+        write('MODELS/Local/Qwen/readme.md', '# модель');
 
         WORK.reset();
 
         const rootMain = await WORK.info({ deep: 3, branch: 'classes', tree: 'main' });
         const rootIds = (rootMain.items || []).map(i => i.id);
-        for (const sec of ['PROJECTS', 'USERS', 'NODES', 'MODULES'])
+        for (const sec of ['PROJECTS', 'USERS', 'NODES', 'MODULES', 'MODELS'])
             assert.ok(rootIds.includes(sec), `корень WORK в главном дереве содержит ${sec} (получено: ${rootIds.join(', ')})`);
 
         const orgInRoot = rootMain.items.find(i => i.id === 'PROJECTS')?.items?.find(i => i.id === 'OrgA');
@@ -177,12 +178,11 @@ describe('флаги строки дерева', () => {
         assert.ok(regInMain, 'сам $module виден в /MODULES');
         assert.equal(regInMain.hasItems, false, 'в главном дереве у $module нет вложенных классов (hasItems=false)');
         assert.deepEqual(regInMain.items, [], 'в главном дереве у $module дети не отдаются');
-        assert.ok(modRoot.items.some(i => i.id === 'Модели'), 'обычная папка-группа Модели видна в /MODULES');
 
         const regFull = await (await WORK.get_item('/MODULES/Reg')).info({ deep: 2 });
         assert.ok(regFull.items.some(i => i.id === 'CATALOGS'), 'без tree=main (для form/system) классы модуля видны');
 
-        const modelsRoot = await (await WORK.get_item('/MODULES/Модели')).info({ deep: 3, tree: 'main' });
+        const modelsRoot = await (await WORK.get_item('/MODELS')).info({ deep: 3, tree: 'main' });
         const localProv = modelsRoot.items.find(i => i.id === 'Local');
         assert.ok(localProv && localProv.hasItems === true, 'провайдер $provider раскрывается в главном дереве');
         const qwen = localProv.items.find(i => i.id === 'Qwen');
@@ -205,25 +205,30 @@ describe('флаги строки дерева', () => {
         const stub1001 = extractStubClassJsSync(path.join(tmp, 'MODULES/Reg2/REGISTER/10/01/$account/class.js'), '01', false, '/MODULES/Reg2/REGISTER/10/01');
         assert.match(stub1001, /label:\s*'10\.01 Сырьё и материалы'/);
 
-        // Эмулируем старый сломанный проект с затёртыми label === id и старой иконкой MODULES
+        // Эмулируем старый сломанный проект с затёртыми label === id и старой иконкой PLUGINS
         write('PROJECTS/OldOrg/$project/class.js', `export default { label: 'Старый проект' }`);
-        write('PROJECTS/OldOrg/MODULES/$domain/class.js', `export default { label: 'Модули', icon: 'odant:folder' }`);
-        write('PROJECTS/OldOrg/MODULES/Reg2/$module/class.js', `export default { label: 'Учётный регистр', ancestor: '/MODULES/Reg2' }`);
-        write('PROJECTS/OldOrg/MODULES/Reg2/REGISTER/$register/class.js', `export default { label: 'REGISTER', ancestor: '/MODULES/Reg2/REGISTER' }`);
-        write('PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/$account/class.js', `export default { label: '10', ancestor: '/MODULES/Reg2/REGISTER/10' }`);
-        write('PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '01', ancestor: '/MODULES/Reg2/REGISTER/10/01' }`);
+        write('PROJECTS/OldOrg/PLUGINS/$domain/class.js', `export default { label: 'Плагины', icon: 'odant:folder' }`);
+        write('PROJECTS/OldOrg/PLUGINS/Reg2/$plugin/class.js', `export default { label: 'Учётный регистр', ancestor: '/PLUGINS/Reg2' }`);
+        write('PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/$register/class.js', `export default { label: 'REGISTER', ancestor: '/PLUGINS/Reg2/REGISTER' }`);
+        write('PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/$account/class.js', `export default { label: '10', ancestor: '/PLUGINS/Reg2/REGISTER/10' }`);
+        write('PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '01', ancestor: '/PLUGINS/Reg2/REGISTER/10/01' }`);
+        write('PLUGINS/Reg2/$plugin/class.js', `export default { label: 'Учётный регистр', icon: 'odant:module' }`);
+        write('PLUGINS/Reg2/CATALOGS/$catalog/class.js', `export default { label: 'Справочники' }`);
+        write('PLUGINS/Reg2/REGISTER/$register/class.js', `export default { label: 'Журнал проводок' }`);
+        write('PLUGINS/Reg2/REGISTER/10/$account/class.js', `export default { label: '10 Материалы' }`);
+        write('PLUGINS/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '10.01 Сырьё и материалы' }`);
 
         const fixed = repairProjectModuleStubLabelsSync(tmp);
         assert.equal(fixed, 3, 'восстановлены label для REGISTER, 10 и 10/01');
-        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/$account/class.js'), 'utf-8'), /label:\s*'10 Материалы'/);
-        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/MODULES/Reg2/REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
-        const domTxt = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/MODULES/$domain/class.js'), 'utf-8');
+        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/$account/class.js'), 'utf-8'), /label:\s*'10 Материалы'/);
+        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
+        const domTxt = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/$domain/class.js'), 'utf-8');
         assert.match(domTxt, /icon:\s*'odant:module'/);
         assert.match(domTxt, /color:\s*'magenta'/);
 
         // И новый scaffoldModuleTreeSync сразу кладёт правильные названия
-        const dstMod = path.join(tmp, 'PROJECTS/OldOrg/MODULES/Reg2Fresh');
-        scaffoldModuleTreeSync(path.join(tmp, 'MODULES/Reg2'), dstMod, '/MODULES/Reg2');
+        const dstMod = path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/Reg2Fresh');
+        scaffoldModuleTreeSync(path.join(tmp, 'PLUGINS/Reg2'), dstMod, '/PLUGINS/Reg2');
         assert.match(fs.readFileSync(path.join(dstMod, 'CATALOGS/$catalog/class.js'), 'utf-8'), /label:\s*'Справочники'/);
         assert.match(fs.readFileSync(path.join(dstMod, 'REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
     });

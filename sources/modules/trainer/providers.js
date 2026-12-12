@@ -722,7 +722,7 @@ export function scaffoldProviderOnDiskSync({
 } = {}) {
     const preset = findProviderPreset(presetId || providerId);
     const id = String(providerId || preset?.id || 'Provider').trim();
-    const providerDir = path.join(rootDir, 'MODULES', 'Модели', id);
+    const providerDir = path.join(rootDir, 'MODELS', id);
     const secretFile = preset?.secretFile || `${id.toLowerCase().replace(/[^a-z0-9_-]/gi, '_')}.json`;
 
     const { providerScript, aiProtoScript } = buildProviderClassScripts(preset, {
@@ -770,12 +770,12 @@ export function scaffoldProviderOnDiskSync({
             const modelClassFile = path.join(providerDir, safeModelDir, '$ai', 'class.js');
             fs.mkdirSync(path.dirname(modelClassFile), { recursive: true });
             fs.writeFileSync(modelClassFile, buildModelClassScript(m), 'utf-8');
-            createdModels.push(`/MODULES/Модели/${id}/${safeModelDir}`);
+            createdModels.push(`/MODELS/${id}/${safeModelDir}`);
         }
     }
 
     return {
-        providerPath: `/MODULES/Модели/${id}`,
+        providerPath: `/MODELS/${id}`,
         createdModels,
     };
 }
@@ -830,13 +830,25 @@ function readSecretJsonSync(rootDir, relFolder, filename) {
 
 /**
  * Разобрать WORK-путь провайдера или модели ИИ.
- * Поддерживает `/MODULES/Модели/<Provider>[/<Model>]` и `/PROJECTS/<p>/MODULES/Модели/<Provider>[/<Model>]`.
+ * Поддерживает `/MODELS/<Provider>[/<Model>]` и `/PROJECTS/<p>/MODELS/<Provider>[/<Model>]`.
  */
 export function parseAiNodePath(itemPath = '') {
     const parts = String(itemPath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+    const modelsIdx = parts.lastIndexOf('MODELS');
+    if (modelsIdx >= 0 && parts[modelsIdx + 1]) {
+        const baseSegs = parts.slice(0, modelsIdx + 1); // ['MODELS'] или ['PROJECTS', p, 'MODELS']
+        return {
+            baseSegs,
+            baseRel: path.join(...baseSegs),
+            baseWorkPath: '/' + baseSegs.join('/'),
+            providerId: parts[modelsIdx + 1],
+            modelName: parts[modelsIdx + 2] || '',
+            isProvider: parts.length === modelsIdx + 2,
+        };
+    }
     const modIdx = parts.lastIndexOf('MODULES');
     if (modIdx >= 0 && parts[modIdx + 1] === 'Модели' && parts[modIdx + 2]) {
-        const baseSegs = parts.slice(0, modIdx + 2); // ['MODULES','Модели'] или ['PROJECTS',p,'MODULES','Модели']
+        const baseSegs = parts.slice(0, modIdx + 2);
         return {
             baseSegs,
             baseRel: path.join(...baseSegs),
@@ -850,7 +862,7 @@ export function parseAiNodePath(itemPath = '') {
 }
 
 /**
- * Проверить синхронно, активен ли узел `$provider` или `$ai` в дереве `/MODULES/Модели`.
+ * Проверить синхронно, активен ли узел `$provider` или `$ai` в дереве `/MODELS`.
  * Возвращает `{ active: boolean, reason: string, configured: boolean, configuredKey: boolean, disabledByCheckbox?: boolean }`.
  */
 export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
@@ -863,7 +875,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     const itemPath = String(item.path || item.short || '');
     const data = item.DATA || {};
     const parsed = parseAiNodePath(itemPath);
-    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
+    const baseRel = parsed?.baseRel || 'MODELS';
     const providerId = parsed?.providerId || (type === '$provider' ? item.id : '');
 
     let disabledByCheckbox = data.disabled === true || data.enabled === false || data.parentDisabled === true;
@@ -894,7 +906,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
         return { active: true, configured: true, configuredKey: true, disabledByCheckbox: false, reason: activeReason, ...extra };
     };
 
-    // 1. Локальный провайдер /MODULES/Модели/Local и его модели
+    // 1. Локальный провайдер /MODELS/Local и его модели
     if (providerId === 'Local' || data.protocol === 'local' || data.protocol === 'halogen') {
         const platform = os.platform();
 
@@ -924,7 +936,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
             );
         }
 
-        // Дочерняя модель в /MODULES/Модели/Local/<Model>
+        // Дочерняя модель в /MODELS/Local/<Model>
         const modelName = parsed?.modelName || item.id || '';
         const canonicalWeightsRel = path.join(baseRel, 'Local', modelName, '$ai', '#weights');
         const legacyWeightsRel = path.join(baseRel, 'Local', modelName, '#weights');
@@ -1007,7 +1019,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
         const secretFile = rawKey.slice(7).trim();
         const modelRel = itemPath.replace(/^\/+/, '');
         const provRel = providerId ? path.join(baseRel, providerId, '$provider') : modelRel;
-        const rootProvRel = providerId ? path.join('MODULES', 'Модели', providerId, '$provider') : '';
+        const rootProvRel = providerId ? path.join('MODELS', providerId, '$provider') : '';
         const secretObj = readSecretJsonSync(rootDir, path.join(modelRel, item.type || '$ai'), secretFile)
             || readSecretJsonSync(rootDir, provRel, secretFile)
             || (rootProvRel && rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null);
@@ -1031,13 +1043,13 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
 }
 
 /**
- * Прочитать состояние провайдера `/MODULES/Модели/<id>` (или в проекте) для формы настройки.
+ * Прочитать состояние провайдера `/MODELS/<id>` (или в проекте) для формы настройки.
  */
 export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
     const itemPath = String(providerItem?.path || providerItem?.short || '');
     const parsed = parseAiNodePath(itemPath);
-    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
-    const baseWorkPath = parsed?.baseWorkPath || '/MODULES/Модели';
+    const baseRel = parsed?.baseRel || 'MODELS';
+    const baseWorkPath = parsed?.baseWorkPath || '/MODELS';
     const providerId = parsed?.providerId || providerItem?.id || '';
     const preset = findProviderPreset(providerId);
     const data = providerItem?.DATA || {};
@@ -1056,7 +1068,7 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
         : (preset?.secretFile || `${providerId.toLowerCase()}.json`);
 
     const provRel = path.join(baseRel, providerId, '$provider');
-    const rootProvRel = path.join('MODULES', 'Модели', providerId, '$provider');
+    const rootProvRel = path.join('MODELS', providerId, '$provider');
     const secretObj = readSecretJsonSync(rootDir, provRel, secretFile)
         || (rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null)
         || {};
@@ -1149,7 +1161,7 @@ export function saveProviderConfigSync({
     const id = String(providerId || parsed?.providerId || '').trim();
     if (!id)
         throw new Error('Не указан идентификатор провайдера');
-    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
+    const baseRel = parsed?.baseRel || 'MODELS';
     const preset = findProviderPreset(id);
     const provDir = path.join(rootDir, baseRel, id, '$provider');
     const classFile = path.join(provDir, 'class.js');
@@ -1229,7 +1241,7 @@ export function saveProviderConfigSync({
 }
 
 /**
- * Добавить одну или несколько моделей (`$ai`) в провайдер `/MODULES/Модели/<providerId>`.
+ * Добавить одну или несколько моделей (`$ai`) в провайдер `/MODELS/<providerId>`.
  */
 export function addProviderModelsSync({
     rootDir = process.cwd(),
@@ -1241,8 +1253,8 @@ export function addProviderModelsSync({
     const id = String(providerId || parsed?.providerId || '').trim();
     if (!id)
         throw new Error('Не указан провайдер');
-    const baseRel = parsed?.baseRel || path.join('MODULES', 'Модели');
-    const baseWorkPath = parsed?.baseWorkPath || '/MODULES/Модели';
+    const baseRel = parsed?.baseRel || 'MODELS';
+    const baseWorkPath = parsed?.baseWorkPath || '/MODELS';
     const preset = findProviderPreset(id);
     const providerDir = path.join(rootDir, baseRel, id);
     const list = Array.isArray(models) ? models : [models];

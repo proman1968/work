@@ -36,7 +36,7 @@ before(async () => {
     for (const [uid, label] of [[ADMIN, 'Админ'], [USER1, 'Исполнитель']])
         write(`USERS/${uid}/$user/class.js`, `export default { label: '${label}' }`);
     write('DATA/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
-    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Учёт и процессы/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
+    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
     write('DATA/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${USER1}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true },
     ] } }`);

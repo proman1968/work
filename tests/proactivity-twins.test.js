@@ -44,7 +44,7 @@ describe('Проактивность Агентов $structure, when-преди�
         write('$server/$folder/$class/$structure/$project/class.js', `export default { label: 'База' }`);
         write('$server/$folder/$class/$structure/$user/class.js', `export default { isSystem: true }`);
         write('$server/$folder/$class/$operation/class.js', `export default { label: 'Операция' }`);
-        write('$server/$folder/$class/$module/class.js', `export default { label: 'Модуль' }`);
+        write('$server/$folder/$class/$plugin/class.js', `export default { label: 'Модуль' }`);
 
         write('USERS/$user/class.js', `export default { label: 'Люди', usersContainer: true, allowTypes: '$user' }`);
         write(`USERS/${BOSS_UID}/$user/class.js`, `export default { label: 'Босс' }`);
@@ -542,7 +542,7 @@ describe('Проактивность Агентов $structure, when-преди�
         // 7. Сохранение метаданных при preserveMeta, человекопонятные слои, навыки (свои/наследуемые) и MCP-серверы
         await sales.agent_system_save({
             ...as(BOSS_UID),
-            post: { name: 'sales-expert', model: '/MODULES/Модели/demo', effort: 'medium', maxTurns: 15, tools: 'readonly', text: 'Версия 1' },
+            post: { name: 'sales-expert', model: '/MODELS/demo', effort: 'medium', maxTurns: 15, tools: 'readonly', text: 'Версия 1' },
         });
         await sales.agent_system_save({
             ...as(BOSS_UID),
@@ -551,7 +551,7 @@ describe('Проактивность Агентов $structure, when-преди�
         const afterPreserve = await sales.agent_system_get(as(BOSS_UID));
         assert.equal(afterPreserve.text, 'Версия 2');
         assert.equal(afterPreserve.name, 'sales-expert');
-        assert.equal(afterPreserve.model, '/MODULES/Модели/demo');
+        assert.equal(afterPreserve.model, '/MODELS/demo');
         assert.equal(afterPreserve.effort, 'medium');
         assert.equal(afterPreserve.maxTurns, 15);
         assert.equal(afterPreserve.tools, 'readonly');

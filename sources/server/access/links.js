@@ -414,7 +414,7 @@ export async function grantsWrite(cls, params, requiredLevel = 'write') {
 export async function isStructureAncestor(cls, item, params = {}) {
     if (!cls || (!['$domain', '$project', '$structure'].includes(cls.type) && cls.DATA?.isStructure !== true))
         return false;
-    if (item?.type === '$module' || (item?.type === '$domain' && item?.id === 'MODULES'))
+    if (item?.type === '$plugin' || item?.type === '$module' || (item?.type === '$domain' && (item?.id === 'PLUGINS' || item?.id === 'MODULES')))
         return false;
     const area = cls.areaOf(item).kind;
     if (area !== POLICY.AREA.SYSTEM && area !== POLICY.AREA.NESTED)

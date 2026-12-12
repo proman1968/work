@@ -437,10 +437,13 @@ export function repairProjectModuleStubLabelsSync(rootDir = process.cwd()) {
                 if (!proj.isDirectory() || proj.name[0] === '$' || proj.name[0] === '.' || proj.name[0] === '#')
                     continue;
                 const projDir = path.join(topDir, proj.name);
-                const modsDir = path.join(projDir, 'MODULES');
+                const modsDir = fs.existsSync(path.join(projDir, 'PLUGINS'))
+                    ? path.join(projDir, 'PLUGINS')
+                    : path.join(projDir, 'MODULES');
                 if (!fs.existsSync(modsDir))
                     continue;
-                ensureBaseModulesDomainSync(projDir);
+                if (modsDir.endsWith(`${path.sep}PLUGINS`))
+                    ensureBaseModulesDomainSync(projDir);
                 for (const modEnt of fs.readdirSync(modsDir, { withFileTypes: true })) {
                     if (!modEnt.isDirectory() || modEnt.name[0] === '$' || modEnt.name[0] === '.' || modEnt.name[0] === '#')
                         continue;
@@ -453,15 +456,15 @@ export function repairProjectModuleStubLabelsSync(rootDir = process.cwd()) {
     return repaired;
 }
 
-/** Гарантировать наличие домена MODULES внутри организации ($project). */
+/** Гарантировать наличие домена PLUGINS внутри организации ($project). */
 export function ensureBaseModulesDomainSync(baseDir) {
     if (!baseDir)
         return;
-    const modsDir = path.join(baseDir, 'MODULES');
-    const domMeta = findFirstMetaDirNameSync(path.resolve('MODULES')) || ('$' + 'domain');
-    const [modMeta, provMeta, mcpMeta] = MODULE_META_NAMES;
+    const modsDir = path.join(baseDir, 'PLUGINS');
+    const domMeta = findFirstMetaDirNameSync(path.resolve('PLUGINS')) || ('$' + 'domain');
+    const [modMeta] = MODULE_META_NAMES;
     const domFile = path.join(modsDir, domMeta, 'class.js');
-    const domSrc = `export default {\n    label: 'Модули',\n    icon: 'odant:module',\n    color: 'magenta',\n    allowTypes: '${modMeta} ${mcpMeta}',\n    mainTreeChildren: ['${modMeta}', '${mcpMeta}', '${provMeta}'],\n}\n`;
+    const domSrc = `export default {\n    label: 'Плагины',\n    icon: 'odant:module',\n    color: 'magenta',\n    groupByCategory: true,\n    allowTypes: '${modMeta}',\n    mainTreeChildren: ['${modMeta}'],\n}\n`;
     if (!fs.existsSync(domFile)) {
         fs.mkdirSync(path.dirname(domFile), { recursive: true });
         fs.writeFileSync(domFile, domSrc, 'utf-8');
@@ -477,12 +480,7 @@ export function ensureBaseModulesDomainSync(baseDir) {
     const declFile = path.join(modsDir, domMeta, '$folder', '$class', modMeta, 'class.js');
     if (!fs.existsSync(declFile)) {
         fs.mkdirSync(path.dirname(declFile), { recursive: true });
-        fs.writeFileSync(declFile, `export default {\n    label: 'Модуль',\n    icon: 'odant:module',\n}\n`, 'utf-8');
-    }
-    const mcpDeclFile = path.join(modsDir, domMeta, '$folder', '$class', mcpMeta, 'class.js');
-    if (!fs.existsSync(mcpDeclFile)) {
-        fs.mkdirSync(path.dirname(mcpDeclFile), { recursive: true });
-        fs.writeFileSync(mcpDeclFile, `export default {\n    label: 'MCP-коннектор',\n    icon: 'carbon:plug',\n}\n`, 'utf-8');
+        fs.writeFileSync(declFile, `export default {\n    label: 'Плагин',\n    icon: 'odant:module',\n}\n`, 'utf-8');
     }
 }
 

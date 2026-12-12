@@ -10,8 +10,8 @@ import path from 'node:path';
 import { evaluateAiNodeActivitySync } from '../../modules/trainer/index.js';
 import { checkModuleLicenseSync } from '../../modules/license/index.js';
 
-export const MODULE_TYPES = Object.freeze(new Set(['$module', '$provider', '$mcp']));
-export const MODULE_META_NAMES = Object.freeze(['$module', '$provider', '$mcp']);
+export const MODULE_TYPES = Object.freeze(new Set(['$plugin', '$provider', '$module']));
+export const MODULE_META_NAMES = Object.freeze(['$plugin', '$provider', '$module']);
 
 export function isModuleType(type) {
     return MODULE_TYPES.has(type);
@@ -19,7 +19,7 @@ export function isModuleType(type) {
 
 /**
  * Кэш последнего известного результата проверки / коннекта модуля.
- * Ключ — нормализованный WORK-путь модуля (например '/MODULES/Коннекторы/1C').
+ * Ключ — нормализованный WORK-путь модуля (например '/PLUGINS/1C').
  */
 const _connectCache = new Map();
 
@@ -71,7 +71,7 @@ export function findModuleMetaDirSync(modDir) {
  * Рекурсивно найти все модули ($module | $provider | $mcp) под директорией MODULES.
  * Возвращает [{ relPath, group, id, type, absDir, workPath }].
  */
-export function scanModulesDirSync(modulesAbsDir, workPrefix = '/MODULES', maxDepth = 4) {
+export function scanModulesDirSync(modulesAbsDir, workPrefix = '/PLUGINS', maxDepth = 4) {
     const out = [];
     if (!modulesAbsDir || !fs.existsSync(modulesAbsDir))
         return out;
@@ -113,13 +113,13 @@ export function scanModulesDirSync(modulesAbsDir, workPrefix = '/MODULES', maxDe
 }
 
 /**
- * По WORK-пути копии модуля внутри проекта (например '/PROJECTS/Demo/MODULES/Коннекторы/1C'
+ * По WORK-пути копии модуля внутри проекта (например '/PROJECTS/Demo/PLUGINS/1C'
  * или '/PROJECTS/Demo/MODULES/1C') найти эталонный модуль в '/MODULES/...'.
  */
 export function resolveSystemModuleEntrySync(rootDir, mod) {
     if (!mod)
         return null;
-    const modsRoot = path.join(rootDir, 'MODULES');
+    const modsRoot = path.join(rootDir, 'PLUGINS');
     const p = normalizePath(mod.path || mod.short || '');
     // 1. По явному ancestor в собственном class.js
     const ownMeta = mod.meta_folder?.real_dir;
@@ -129,12 +129,12 @@ export function resolveSystemModuleEntrySync(rootDir, mod) {
             try {
                 const txt = fs.readFileSync(clsFile, 'utf-8');
                 const m = txt.match(/\bancestor\s*:\s*['"`]([^'"`]+)['"`]/);
-                if (m && m[1].startsWith('/MODULES/')) {
-                    const rel = m[1].slice('/MODULES/'.length);
+                if (m && (m[1].startsWith('/PLUGINS/') || m[1].startsWith('/MODULES/'))) {
+                    const rel = m[1].startsWith('/PLUGINS/') ? m[1].slice('/PLUGINS/'.length) : m[1].slice('/MODULES/'.length);
                     const abs = path.join(modsRoot, ...rel.split('/').filter(Boolean));
                     const metaInfo = findModuleMetaDirSync(abs);
                     if (metaInfo)
-                        return { relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: m[1] };
+                        return { relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: `/PLUGINS/${rel}` };
                 }
             }
             catch { /* ignore */ }
@@ -392,8 +392,8 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
         };
     }
 
-    // Обычные модули ($module) и MCP-коннекторы ($mcp)
-    if (type === '$module' || type === '$mcp') {
+    // Плагины ($plugin и временный $module)
+    if (type === '$plugin' || type === '$module') {
         const reqSecrets = detectRequiredSecretsSync(item, rootDir);
         const missing = reqSecrets.filter(f => !hasSecretFileSync(item, f, rootDir));
         const statics = Array.isArray(item.DATA?.METADATA?.STATIC) ? item.DATA.METADATA.STATIC : [];

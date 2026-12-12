@@ -26,7 +26,7 @@ function write(rel, content) {
 }
 
 function copy(rel) {
-    const srcRel = rel.replace(/^DATA\//, 'MODULES/Учёт и процессы/Register/');
+    const srcRel = rel.replace(/^DATA\//, 'PLUGINS/Register/');
     write(rel, fs.readFileSync(path.join(ROOT, srcRel), 'utf-8'));
 }
 

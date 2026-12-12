@@ -164,7 +164,7 @@ export default {
             }
             const aiProto = await WORK.get_item('/$server/$folder/$class/$ai').catch(() => null);
             aiProto?.reset?.();
-            const modelsRoot = await WORK.get_item('/MODULES/Модели').catch(() => null);
+            const modelsRoot = await WORK.get_item('/MODELS').catch(() => null);
             for (const prov of (await modelsRoot?.items) || []) {
                 for (const m of (await prov?.items) || []) {
                     m?.reset?.();

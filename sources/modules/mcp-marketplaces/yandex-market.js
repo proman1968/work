@@ -12,7 +12,7 @@ function getYmCreds() {
     if (!apiKey) {
         return {
             notConfigured: true,
-            hint: 'Укажите Api-Key партнёра Яндекс Маркета в секрете модуля /MODULES/Marketplaces/YandexMarket: #secret/yandex_market_api_key (и при желании #secret/yandex_market_campaign_id).',
+            hint: 'Укажите Api-Key партнёра Яндекс Маркета в секрете модуля /PLUGINS/YandexMarket: #secret/yandex_market_api_key (и при желании #secret/yandex_market_campaign_id).',
         };
     }
     return { apiKey, campaignId };

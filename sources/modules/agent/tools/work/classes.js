@@ -22,7 +22,7 @@ import {
 } from './common.js';
 
 const ROOT_PROTECTED_CLASSES = new Set([
-    '/', '/$server', '/$server/$folder', '/PROJECTS', '/MODULES', '/USERS', '/MODULES/Модели', '/NODES', '/DATA',
+    '/', '/$server', '/$server/$folder', '/PROJECTS', '/PLUGINS', '/MODULES', '/USERS', '/MODELS', '/NODES', '/DATA',
 ]);
 
 function isSystemTypifierPath(normPath) {
@@ -41,17 +41,17 @@ function assertClassScope(targetPath, ctx, actionLabel) {
             throw new Error(`${actionLabel}: системные классы /$server требуют роль BOSS`);
         return norm;
     }
-    if (cone && (norm === '/MODULES' || norm.startsWith('/MODULES/'))) {
+    if (cone && (norm === '/PLUGINS' || norm.startsWith('/PLUGINS/') || norm === '/MODULES' || norm.startsWith('/MODULES/'))) {
         throw new Error(
             `${actionLabel}: из контекста организации «${cone[1]}» запрещено менять общий шаблон ${norm}. `
-            + `Вноси правки в локальный слой /PROJECTS/${cone[1]}/MODULES/... или предложи изменение общего модуля в плане для запуска на уровне /MODULES`
+            + `Вноси правки в локальный слой /PROJECTS/${cone[1]}/PLUGINS/... или предложи изменение общего плагина в плане для запуска на уровне /PLUGINS`
         );
     }
     return norm;
 }
 
 function isGlobalModulePath(normPath) {
-    return normPath === '/MODULES' || normPath.startsWith('/MODULES/');
+    return normPath === '/PLUGINS' || normPath.startsWith('/PLUGINS/') || normPath === '/MODULES' || normPath.startsWith('/MODULES/');
 }
 
 function targetClassPath(args, ctx) {
@@ -1037,8 +1037,8 @@ export const deleteClass = {
         }
 
         if (args.mode === 'disable_module') {
-            if (itemType !== '$module')
-                throw new Error(`delete_class: режим disable_module применим только к модулю ($module), а ${p} имеет тип ${itemType}`);
+            if (itemType !== '$plugin' && itemType !== '$module')
+                throw new Error(`delete_class: режим disable_module применим только к плагину ($plugin), а ${p} имеет тип ${itemType}`);
             await callAs(item, 'set_disabled', { disabled: true, enabled: false }, ctx);
             markClassesDirty();
             return `модуль ${p} мягко отключён (disabled: true); данные и структура сохранены`;

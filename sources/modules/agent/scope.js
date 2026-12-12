@@ -6,7 +6,7 @@
  * - Из корня WORK (`/`) всё разрешено «вниз» — перенос не требуется.
  * - Из дочернего узла (`place !== '/'`):
  *   - Системные инструменты (os_*, net_*, shell, dev_git_*, dev_check_*, dev_lsp_*, restart_server,
- *     работа с /sources, /oda, /$server) и глобальные правки (/MODULES, /USERS, /MODULES/Модели, /SERVICES, /NODES)
+ *     работа с /sources, /oda, /$server) и глобальные правки (/MODULES, /USERS, /MODELS, /SERVICES, /NODES)
  *     требуют переноса в корень WORK (`/`) (или конкретный узел `/NODES/<name>`).
  *   - Обращение «влево-вправо» (соседнее подразделение / другая организация) требует переноса
  *     в целевой узел (или в общий `$base` при нескольких подразделениях одной организации, либо в `/`
@@ -111,7 +111,8 @@ export function isKernelOrTypifierPath(normPath) {
 
 export function isGlobalSystemBranch(normPath) {
     const low = String(normPath || '').toLowerCase();
-    return low === '/modules' || low.startsWith('/modules/')
+    return low === '/plugins' || low.startsWith('/plugins/')
+        || low === '/modules' || low.startsWith('/modules/')
         || low === '/users' || low.startsWith('/users/')
         || low === '/models' || low.startsWith('/models/')
         || low === '/services' || low.startsWith('/services/')
@@ -170,15 +171,16 @@ function isAllowedUpwardRead(normPath, tool, ctx) {
         return false;
     const low = normPath.toLowerCase();
     // Чтение общих модулей, моделей, сервисов, списка пользователей — разрешено из любого узла
-    if (low === '/modules' || low.startsWith('/modules/')
+    if (low === '/plugins' || low.startsWith('/plugins/')
+        || low === '/modules' || low.startsWith('/modules/')
         || low === '/models' || low.startsWith('/models/')
         || low === '/services' || low.startsWith('/services/')
         || low === '/users' || low.startsWith('/users/')) {
         return true;
     }
-    // Чтение учётных модулей своей организации: /PROJECTS/<org>/MODULES/...
+    // Чтение учётных плагинов своей организации: /PROJECTS/<org>/PLUGINS/...
     const cone = contextConeOf(ctx);
-    if (cone && low.startsWith(`/${cone[0].toLowerCase()}/${cone[1].toLowerCase()}/modules`))
+    if (cone && (low.startsWith(`/${cone[0].toLowerCase()}/${cone[1].toLowerCase()}/plugins`) || low.startsWith(`/${cone[0].toLowerCase()}/${cone[1].toLowerCase()}/modules`)))
         return true;
     // Чтение метаданных типизатора /$server при инспекции (если не dev_* / system инструмент)
     if ((low === '/$server' || low.startsWith('/$server/')) && !isSystemScopedTool(tool, {}, ctx))
@@ -281,7 +283,7 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
             };
         }
 
-        // 3. Общесистемные ветки верхнего уровня (/MODULES, /USERS, /MODULES/Модели, /SERVICES, /NODES)
+        // 3. Общесистемные ветки верхнего уровня (/MODULES, /USERS, /MODELS, /SERVICES, /NODES)
         if (isGlobalSystemBranch(p)) {
             if (isAllowedUpwardRead(p, tool, ctx))
                 continue;

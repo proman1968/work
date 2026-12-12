@@ -53,8 +53,8 @@ export const MEASURES = {
 
 /** Базис, известный ядру по имени (канон, п. 9). */
 export const BASIS = ['$folder', '$file', '$class', '$handler'];
-/** Папка модулей внутри структуры (канон, п. 4) и маркеры ролей (п. 4.1) — не корневые пути. */
-const NOT_ROOT_WHEN_BARE = ['MODULES', 'USERS'];
+/** Папка плагинов/модулей внутри структуры (канон, п. 4) и маркеры ролей (п. 4.1) — не корневые пути. */
+const NOT_ROOT_WHEN_BARE = ['MODULES', 'PLUGINS', 'USERS'];
 /** Роли, которые канон убирает из встроенных (п. 4.1, инвариант 10). USER — поле назначения на $role. */
 const EXTRA_ROLES = ['ADMIN', 'GUEST', 'CLIENT'];
 /** Дом единственной функции сборки слоёв (канон, п. 3.4). */
@@ -70,8 +70,8 @@ const PRESET_NAME = /^[A-Z][A-Z0-9_]*(PRESETS?|TEMPLATES?|CATALOG)$/;
 /** Сторонние библиотеки внутри oda/ — не код WORK. */
 const VENDOR = /\.min\.js$|^oda\/components\/editors\/(code-editor\/src|markdown\/[^/]+\/lib)\//;
 const PATH_METHODS = ['startsWith', 'endsWith', 'includes', 'indexOf', 'lastIndexOf', 'split'];
-/** Контейнеры, чьи дети — описания сущностей (модели, подключения, модули). */
-const ENTITY_ROOTS = ['MODELS', 'SERVICES', 'MODULES'];
+/** Контейнеры, чьи дети — описания сущностей (модели, подключения, плагины). */
+const ENTITY_ROOTS = ['MODELS', 'SERVICES', 'MODULES', 'PLUGINS'];
 const AST_SKIP = new Set(['loc', 'start', 'end', 'range', 'extra', 'comments', 'leadingComments', 'trailingComments', 'innerComments', 'tokens', 'errors']);
 
 const isJs = f => /\.(js|mjs)$/.test(f);

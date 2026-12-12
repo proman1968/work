@@ -186,7 +186,7 @@ describe('ключи моделей', () => {
     });
 
     it('в коде провайдера GigaChat нет зашитого ключа', async () => {
-        const { default: def } = await import('../MODULES/Модели/GigaChat/$provider/$folder/$class/$ai/class.js');
+        const { default: def } = await import('../MODELS/GigaChat/$provider/$folder/$class/$ai/class.js');
         assert.match(def.token, /^(secret|env):/);
     });
 

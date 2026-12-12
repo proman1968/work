@@ -83,7 +83,7 @@ before(async () => {
     ] } }`);
     // справочник учётного ядра — цель import_objects
     write('DATA/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
-    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Учёт и процессы/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
+    write('DATA/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', fs.readFileSync(path.join(ROOT, 'PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js'), 'utf-8'));
     write('DATA/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] } }`);
     write('DATA/CATALOGS/GOODS/$catalog/class.js', `export default { label: 'Товары', ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${IVAN}', '${PETR}'] }, METADATA: { FIELDS: [
         { id: 'name', required: true }, { id: 'code', label: 'Код', required: true },
@@ -542,7 +542,7 @@ describe('пакет ассистентов', () => {
         const env = await createEnv({ place: WORK, session: { uid: BOSS } });
         for (const a of ['analyst', 'secretary', 'auditor', 'negotiator', 'reviewer', 'explore', 'general'])
             assert.ok(env.agents.has(a), 'субагент ' + a);
-        assert.ok(!env.agents.has('integrator-1c'), 'integrator-1c стал экспертом /MODULES/Коннекторы/1C');
+        assert.ok(!env.agents.has('integrator-1c'), 'integrator-1c стал экспертом /PLUGINS/1C');
         assert.ok(!env.agents.has('builder'), 'builder на $project, не на $server');
         for (const s of ['summarize-feed', 'delegate-task', 'meeting-minutes',
             'doc-from-template', 'approval-flow', 'request-access', 'scheduled-report', 'restore-file'])

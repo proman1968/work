@@ -14,6 +14,7 @@ import { $server } from './server/server.js';
 import { createRequestHandler, startServers } from './host/http-server.js';
 import { attachWebSocket } from './host/websocket.js';
 import { migrateRoleMetasSync, repairProjectModuleStubLabelsSync } from './server/class/scaffold.js';
+import { startPluginUpdateBackgroundCheck } from './modules/marketplace/index.js';
 
 webPush.setVapidDetails(
     'https://odant.org',
@@ -37,6 +38,8 @@ globalThis.ssid = $server.genGUID();
 const requestHandler = createRequestHandler();
 const { httpServer, httpsServer } = startServers(requestHandler);
 attachWebSocket(httpServer, httpsServer);
+if (!process.env.WORK_TEST)
+    startPluginUpdateBackgroundCheck({ rootDir: process.cwd() });
 const listenMs = Date.now() - bootT0;
 
 await WORK.children;

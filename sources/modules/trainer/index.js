@@ -380,7 +380,7 @@ function stripInventoryFiles(inv) {
 }
 
 /**
- * Методы `trainer_*`, подключаемые к узлам `$class` (в `/MODULES/Модели/Local` и локальных `$ai`) и в шлюз `gateway.js`.
+ * Методы `trainer_*`, подключаемые к узлам `$class` (в `/MODELS/Local` и локальных `$ai`) и в шлюз `gateway.js`.
  */
 const _lastModelSpeed = new Map();
 
@@ -421,7 +421,7 @@ function formatSpeedSummary(m) {
 }
 
 /**
- * Единый паспорт «Способ запуска» для карточки модели $ai и списка /MODULES/Модели/Local.
+ * Единый паспорт «Способ запуска» для карточки модели $ai и списка /MODELS/Local.
  */
 export function buildLaunchPassport({
     id = '',
@@ -1248,9 +1248,9 @@ export const TRAINER_METHODS = Object.freeze({
             if (info.exists && !info.hasGguf && !info.hasSafetensors && !info.hasBuboManifest) {
                 const res = await deleteLocalModel({ modelId: cleanId });
                 try {
-                    const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                    const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                     localNode?.reset?.();
-                    const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
+                    const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
                     modelsRoot?.reset?.();
                 }
                 catch { /* ignore */ }
@@ -1267,7 +1267,7 @@ export const TRAINER_METHODS = Object.freeze({
             }
             try {
                 this?.reset?.();
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
             }
             catch { /* ignore */ }
@@ -1280,9 +1280,9 @@ export const TRAINER_METHODS = Object.freeze({
             const modelId = p.modelId || p.id || p.path || '';
             const res = await deleteLocalModel({ modelId });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -1342,9 +1342,9 @@ export const TRAINER_METHODS = Object.freeze({
                 totalMemoryGb: hw?.totalRamGb ?? null,
             });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -1371,7 +1371,7 @@ export const TRAINER_METHODS = Object.freeze({
             const itemPath = String(this?.path || this?.short || '');
             const parsedAi = parseAiNodePath(itemPath);
             const providerId = p.providerId || parsedAi?.providerId || this?.id || '';
-            const providerWorkPath = parsedAi ? `${parsedAi.baseWorkPath}/${providerId}` : `/MODULES/Модели/${providerId}`;
+            const providerWorkPath = parsedAi ? `${parsedAi.baseWorkPath}/${providerId}` : `/MODELS/${providerId}`;
             const res = saveProviderConfigSync({
                 providerId,
                 providerPath: providerWorkPath,
@@ -1396,7 +1396,7 @@ export const TRAINER_METHODS = Object.freeze({
                         }
                     }
                 }
-                const modelsRoot = await globalThis.WORK?.get_item?.(parsedAi?.baseWorkPath || '/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.(parsedAi?.baseWorkPath || '/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -1413,7 +1413,7 @@ export const TRAINER_METHODS = Object.freeze({
             const itemPath = String(this?.path || this?.short || '');
             const parsedAi = parseAiNodePath(itemPath);
             const providerId = p.providerId || parsedAi?.providerId || this?.id || '';
-            const providerWorkPath = parsedAi ? `${parsedAi.baseWorkPath}/${providerId}` : `/MODULES/Модели/${providerId}`;
+            const providerWorkPath = parsedAi ? `${parsedAi.baseWorkPath}/${providerId}` : `/MODELS/${providerId}`;
             let models = p.models || p.model || [];
             if (typeof models === 'string' && models.trim().startsWith('[')) {
                 try { models = JSON.parse(models); } catch { /* ignore */ }
@@ -1429,7 +1429,7 @@ export const TRAINER_METHODS = Object.freeze({
             try {
                 const provNode = await globalThis.WORK?.get_item?.(providerWorkPath);
                 provNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.(parsedAi?.baseWorkPath || '/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.(parsedAi?.baseWorkPath || '/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -1586,7 +1586,7 @@ export const TRAINER_METHODS = Object.freeze({
                 waitForCompletion: p.wait === true || p.wait === 'true',
             });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
             }
             catch { /* ignore */ }
@@ -1655,7 +1655,7 @@ export const TRAINER_METHODS = Object.freeze({
                 } : null,
             });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
             }
             catch { /* ignore */ }
@@ -1703,7 +1703,7 @@ export const TRAINER_METHODS = Object.freeze({
                 waitForCompletion: p.wait === true || p.wait === 'true',
             });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
             }
             catch { /* ignore */ }
@@ -1732,7 +1732,7 @@ export const TRAINER_METHODS = Object.freeze({
         fn: async function (p = {}) {
             const res = await publishTrainedAdapter(p.jobId ?? p.id, { label: p.label || '' });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
             }
             catch { /* ignore */ }
@@ -1813,9 +1813,9 @@ export const TRAINER_METHODS = Object.freeze({
                 waitForCompletion: parseBoolArg(args.wait, false),
             });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -1860,9 +1860,9 @@ export const TRAINER_METHODS = Object.freeze({
                 overwrite: parseBoolArg(p.overwrite, false),
             });
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
-                const modelsRoot = await globalThis.WORK?.get_item?.('/MODULES/Модели');
+                const modelsRoot = await globalThis.WORK?.get_item?.('/MODELS');
                 modelsRoot?.reset?.();
             }
             catch { /* ignore */ }
@@ -1946,7 +1946,7 @@ export const TRAINER_METHODS = Object.freeze({
         level: 'call',
         fn: async function () {
             const pythonDeps = await localEngine.checkDeps();
-            const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local').catch(() => null);
+            const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local').catch(() => null);
             const items = (await localNode?.items) || [];
             const results = [];
             for (const m of items) {
@@ -2006,7 +2006,7 @@ export const TRAINER_METHODS = Object.freeze({
                 throw new Error('Не указан идентификатор модели');
             const clsPath = path.join(process.cwd(), 'MODULES', 'Модели', 'Local', modelId, '$ai', 'class.js');
             if (!fs.existsSync(clsPath))
-                throw new Error(`Файл описания модели не найден: MODULES/Модели/Local/${modelId}/$ai/class.js`);
+                throw new Error(`Файл описания модели не найден: MODELS/Local/${modelId}/$ai/class.js`);
             const rawCls = fs.readFileSync(clsPath, 'utf-8');
             const mJson = rawCls.match(/export\s+default\s+(\{[\s\S]*\})\s*;?\s*$/);
             if (!mJson)
@@ -2033,7 +2033,7 @@ export const TRAINER_METHODS = Object.freeze({
             }
             this?.reset?.();
             try {
-                const localNode = await globalThis.WORK?.get_item?.('/MODULES/Модели/Local');
+                const localNode = await globalThis.WORK?.get_item?.('/MODELS/Local');
                 localNode?.reset?.();
             }
             catch { /* ignore */ }

@@ -50,7 +50,7 @@ function makeSignedOwnerToken(payload, privateKeyB64) {
     return `owk1.${payloadB64}.${sigB64}`;
 }
 
-test('1. Открытие форм /MODULES и /MODULES/Модели/Local: абсолютный импорт /~/lib/modal-form.js без ../', () => {
+test('1. Открытие форм /MODULES и /MODELS/Local: абсолютный импорт /~/lib/modal-form.js без ../', () => {
     const formCls = fs.readFileSync(
         path.resolve('$server/$folder/handlers/pages/form/$handler/class.js'),
         'utf-8',
@@ -109,24 +109,24 @@ test('2. Поля METADATA.STATIC с isSecret: true направляются в 
 
 test('3. Минимальная начальная поставка: excludeFromDistro отсекает расширения Маркетплейса и хаб', () => {
     const repoRoot = process.cwd();
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Коннекторы/1C/$mcp/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Маркетплейсы/Ozon/$mcp/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Данные/Geo/$module/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Маркетинг/Контент-фабрика/$module/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Поиск/SearXNG/$module/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Поиск/Yandex/$module/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Маркетплейс WORK/$module/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/1C/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Ozon/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Geo/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Контент-фабрика/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/SearXNG/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Yandex/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Маркетплейс WORK/$plugin/class.js'), true);
 
     // Базовая поставка НЕ исключена
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Учёт и процессы/Register/$module/class.js'), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Поддержка/$module/class.js'), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Поиск/DuckDuckGo/$module/class.js'), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODULES/Модели/GigaChat/$provider/class.js'), false);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Register/$plugin/class.js'), false);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Поддержка/$plugin/class.js'), false);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/DuckDuckGo/$plugin/class.js'), false);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODELS/GigaChat/$provider/class.js'), false);
 
-    assert.equal(isExcludedFromPackageManifest('MODULES/Коннекторы/1C/$mcp/class.js', repoRoot), true);
-    assert.equal(isExcludedFromPackageManifest('MODULES/Поддержка/$module/class.js', repoRoot), false);
-    assert.equal(isExcludedFromDistro('MODULES/Маркетплейс WORK/$module/class.js', { rootDir: repoRoot }), true);
-    assert.equal(isExcludedFromDistro('MODULES/Поиск/DuckDuckGo/$module/class.js', { rootDir: repoRoot }), false);
+    assert.equal(isExcludedFromPackageManifest('PLUGINS/1C/$plugin/class.js', repoRoot), true);
+    assert.equal(isExcludedFromPackageManifest('PLUGINS/Поддержка/$plugin/class.js', repoRoot), false);
+    assert.equal(isExcludedFromDistro('PLUGINS/Маркетплейс WORK/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PLUGINS/DuckDuckGo/$plugin/class.js', { rootDir: repoRoot }), false);
 });
 
 test('4. Разработка в проекте-песочнице, публикация в /MODULES без секретов и выпуск новой версии', async () => {
@@ -243,7 +243,7 @@ test('5. Сквозной цикл Маркетплейса WORK: seed ODANT, pu
     try {
         // 5.1. Загружаем официальный каталог ODANT прямо из репозитория WORK
         const seedRes = await hub.seedOfficialCatalog({
-            modulesRootDir: path.resolve('MODULES'),
+            modulesRootDir: path.resolve('PLUGINS'),
             absRepoRoot: process.cwd(),
             defaultPrice: DEFAULT_MODULE_PRICE,
         });

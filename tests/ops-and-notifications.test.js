@@ -219,10 +219,10 @@ describe('скрипты запуска, watchdog, автозапуск и push-
 
             const saved = await execItemMethod(globalThis.WORK, 'user_settings_save', {
                 session,
-                post: { chatSound: false, aiModel: '/MODULES/Модели/Local/Qwen3' },
+                post: { chatSound: false, aiModel: '/MODELS/Local/Qwen3' },
             }, req);
             assert.equal(saved.chatSound, false);
-            assert.equal(saved.aiModel, '/MODULES/Модели/Local/Qwen3');
+            assert.equal(saved.aiModel, '/MODELS/Local/Qwen3');
 
             const rawSaved = fs.readFileSync(path.join(tmp, 'USERS', 'U_TEST_1', '$user', 'class.js'), 'utf8');
             assert.match(rawSaved, /Тестов Иван/, 'основные поля профиля сохранились');
@@ -231,7 +231,7 @@ describe('скрипты запуска, watchdog, автозапуск и push-
 
             const reloaded = await execItemMethod(globalThis.WORK, 'user_settings_get', { session }, req);
             assert.equal(reloaded.chatSound, false);
-            assert.equal(reloaded.aiModel, '/MODULES/Модели/Local/Qwen3');
+            assert.equal(reloaded.aiModel, '/MODELS/Local/Qwen3');
         }
         finally {
             process.chdir(prevCwd);

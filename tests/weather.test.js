@@ -1,7 +1,7 @@
 /** Weather.get_weather: даты в ответе, выбор дня параметром date, без места — ошибка. */
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import def from '../MODULES/Данные/Weather/$module/class.js';
+import def from '../PLUGINS/Weather/$plugin/class.js';
 
 const wttr = {
     current_condition: [{ temp_C: '16', FeelsLikeC: '12', lang_ru: [{ value: 'Солнечно' }], humidity: '44', windspeedKmph: '10' }],

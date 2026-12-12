@@ -85,12 +85,12 @@ before(async () => {
     write('$server/$folder/class.js', `export default {}`);
     write('$server/$folder/$class/class.js', `export default {}`);
     write('$server/$folder/$class/ai/AGENT.md', 'СИСТЕМА-ДВИЖКА');
-    write('$server/$folder/$class/ai/config.js', `export default { model: '/MODULES/Модели/mock', ttsModel: '/MODULES/Модели/tts', sttModel: '/MODULES/Модели/stt', voice: { instructions: 'тихий голос' } }`);
-    write('MODULES/Модели/tts/$ai/class.js', `export default { model: 'tts-x', capabilities: ['tts'], speak(p) { return Buffer.from('RIFF' + JSON.stringify(p)); } }`);
-    write('MODULES/Модели/stt/$ai/class.js', `export default { model: 'stt-x', capabilities: ['stt'], list_remote() { return { models: ['other-model'] }; }, transcribe(p) { return { text: 'привет ' + p.audio.length }; } }`);
-    write('MODULES/Модели/stt2/$ai/class.js', `export default { model: 'stt-ok', capabilities: ['stt'], list_remote() { return { models: ['vllm-x/stt-ok'] }; }, transcribe(p) { return { text: 'ok' }; } }`);
+    write('$server/$folder/$class/ai/config.js', `export default { model: '/MODELS/mock', ttsModel: '/MODELS/tts', sttModel: '/MODELS/stt', voice: { instructions: 'тихий голос' } }`);
+    write('MODELS/tts/$ai/class.js', `export default { model: 'tts-x', capabilities: ['tts'], speak(p) { return Buffer.from('RIFF' + JSON.stringify(p)); } }`);
+    write('MODELS/stt/$ai/class.js', `export default { model: 'stt-x', capabilities: ['stt'], list_remote() { return { models: ['other-model'] }; }, transcribe(p) { return { text: 'привет ' + p.audio.length }; } }`);
+    write('MODELS/stt2/$ai/class.js', `export default { model: 'stt-ok', capabilities: ['stt'], list_remote() { return { models: ['vllm-x/stt-ok'] }; }, transcribe(p) { return { text: 'ok' }; } }`);
     write('OKSTT/$class/class.js', `export default { label: 'Со слухом' }`);
-    write('OKSTT/$class/ai/config.js', `export default { sttModel: '/MODULES/Модели/stt2', dot: { eyes: 'happy', accessory: 'glasses', color: 'red; x' } }`);
+    write('OKSTT/$class/ai/config.js', `export default { sttModel: '/MODELS/stt2', dot: { eyes: 'happy', accessory: 'glasses', color: 'red; x' } }`);
     write('$server/$folder/$class/ai/agents/explore.md', '---\nname: explore\ndescription: читать\ntools: readonly\n---\nТы исследователь.');
     write('$server/$folder/$class/ai/agents/general.md', '---\nname: general\ndescription: исполнитель\ntools: *\n---\nВыполни поручение.');
     write('$server/$folder/$class/ai/skills/hello/SKILL.md', '---\nname: hello\ndescription: поздороваться\n---\nСкажи привет.');
@@ -118,14 +118,14 @@ before(async () => {
     write('$server/$folder/$class/ai/skills/sysskill/SKILL.md', '---\nname: sysskill\ndescription: только админ\nrequires: system\n---\nТело.');
     // фейковые модули-сервисы для проверки порядка svc_* (методы объявлены не по алфавиту; дерево строится до старта WORK)
     write('$server/$folder/$class/$domain/class.js', `export default {}`);
-    write('$server/$folder/$class/$module/class.js', `export default {}`);
-    write('MODULES/$domain/class.js', `export default {}`);
-    write('MODULES/$domain/$folder/$class/$module/class.js', `export default {}`);
-    write('MODULES/zeta/$module/class.js', `export default { SCHEMA: { zrun: { description: 'z', readonly: true }, arun: { description: 'a', readonly: true } } }`);
-    write('MODULES/alpha/$module/class.js', `export default { SCHEMA: { zmid: { description: 'm', readonly: true }, abeg: { description: 'b', readonly: true } } }`);
+    write('$server/$folder/$class/$plugin/class.js', `export default {}`);
+    write('PLUGINS/$domain/class.js', `export default {}`);
+    write('PLUGINS/$domain/$folder/$class/$plugin/class.js', `export default {}`);
+    write('PLUGINS/zeta/$plugin/class.js', `export default { SCHEMA: { zrun: { description: 'z', readonly: true }, arun: { description: 'a', readonly: true } } }`);
+    write('PLUGINS/alpha/$plugin/class.js', `export default { SCHEMA: { zmid: { description: 'm', readonly: true }, abeg: { description: 'b', readonly: true } } }`);
     // фейковые сервисы для web_search / svc_* / mcp_* (покрытие C3): поиск с разным поведением,
     // SCHEMA-методы (readonly и нет), LAN-сервис, вложенный, выключенный, ломающийся при импорте, фейковый MCP
-    write('MODULES/plainfind/$module/class.js', `export default {
+    write('PLUGINS/plainfind/$plugin/class.js', `export default {
         label: 'PlainFind',
         SCHEMA: { search: { description: 'поиск без capability' } },
         async search({ query }) {
@@ -134,7 +134,7 @@ before(async () => {
             return { results: ['запасной: ' + query] };
         },
     }`);
-    write('MODULES/searchy/$module/class.js', `export default {
+    write('PLUGINS/searchy/$plugin/class.js', `export default {
         label: 'Searchy', capabilities: 'search',
         SCHEMA: { search: { description: 'поиск' }, broken: { description: 'ломается' } },
         async search({ query }) {
@@ -153,21 +153,21 @@ before(async () => {
         },
         async broken() { return { error: 'метод сломался' }; },
     }`);
-    write('MODULES/lanthing/$module/class.js', `export default {
+    write('PLUGINS/lanthing/$plugin/class.js', `export default {
         label: 'LAN-вещь', lanKind: true, ROLES: { WORKER: { label: 'Сотрудник' } }, '#security': { WORKER: ['${CHILD_UID}'] },
         SCHEMA: { weather: { description: 'погода' }, print: { description: 'печать' } },
         async weather() { return 'ясно'; },
         async print(args) { return 'напечатано ' + JSON.stringify(args || {}); },
     }`);
-    write('MODULES/outer/$domain/class.js', `export default {}`);
-    write('MODULES/outer/inner/$module/class.js', `export default {
+    write('PLUGINS/outer/$domain/class.js', `export default {}`);
+    write('PLUGINS/outer/inner/$plugin/class.js', `export default {
         label: 'Вложенный', SCHEMA: { doit: { description: 'действие' } },
         async doit(args) { return 'сделано ' + JSON.stringify(args || {}); },
     }`);
-    write('MODULES/off/$module/class.js', `export default { enabled: false, SCHEMA: { x: { description: 'выключен' } } }`);
-    write('MODULES/boom/$module/class.js', `throw new Error('класс не импортируется');
+    write('PLUGINS/off/$plugin/class.js', `export default { enabled: false, SCHEMA: { x: { description: 'выключен' } } }`);
+    write('PLUGINS/boom/$plugin/class.js', `throw new Error('класс не импортируется');
 export default {};`);
-    write('MODULES/fakemcp/$module/class.js', `export default {
+    write('PLUGINS/fakemcp/$plugin/class.js', `export default {
         label: 'FakeMCP', mcp: true,
         async mcp_list_tools() {
             return { tools: [
@@ -189,7 +189,7 @@ export default {};`);
             ] };
         },
     }`);
-    write('MODULES/badmcp/$module/class.js', `export default {
+    write('PLUGINS/badmcp/$plugin/class.js', `export default {
         label: 'BadMCP', mcp: true,
         async mcp_list_tools() { throw new Error('список инструментов не вышел'); },
     }`);
@@ -219,39 +219,39 @@ export default {};`);
     write('HOOKY/inner/$class/ai/hooks/stamp.js', `export function post_tool({ tool }) { if (tool === 'ls') return { append: 'клеймо inner' }; }`);
     write('HOOKY/bad/$class/class.js', `export default { label: 'Плохие хуки' }`);
     write('HOOKY/bad/$class/ai/config.js', `export default { hooks: { pre_tool: ['hooks/missing.js', '../evil.js', 'hooks/../../x.js', 'other/x.js', 42], boom: [] } }`);
-    write('MODULES/Модели/$class/class.js', `export default {}`);
-    write('MODULES/Модели/mock/$ai/class.js', `export default {
+    write('MODELS/$class/class.js', `export default {}`);
+    write('MODELS/mock/$ai/class.js', `export default {
         maxTokens: 50000,
         streamChat(req) { return globalThis.__MOCK_STREAM__(req); },
     }`);
     // 9.1: модели для проверки запасных (fallback): падает до токенов, в середине, с ключом; рабочая запасная
-    write('MODULES/Модели/mock-fail/$ai/class.js', `export default {
+    write('MODELS/mock-fail/$ai/class.js', `export default {
         maxTokens: 100000,
         async *streamChat() { throw new Error('провайдер упал (до токенов)'); },
     }`);
-    write('MODULES/Модели/mock-mid/$ai/class.js', `export default {
+    write('MODELS/mock-mid/$ai/class.js', `export default {
         maxTokens: 100000,
         async *streamChat() { yield 'часть ответа'; throw new Error('обрыв в середине потока'); },
     }`);
-    write('MODULES/Модели/mock-auth/$ai/class.js', `export default {
+    write('MODELS/mock-auth/$ai/class.js', `export default {
         maxTokens: 100000,
         async *streamChat() { throw new Error('401 unauthorized virtual key'); },
     }`);
-    write('MODULES/Модели/mock2/$ai/class.js', `export default {
+    write('MODELS/mock2/$ai/class.js', `export default {
         maxTokens: 50000,
         async *streamChat() { yield 'запасной ответ'; yield { type: 'usage', prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }; },
     }`);
     // 9.1: точка с запасными моделями в конфиге слоя
     write('BOX2/$class/class.js', `export default { label: 'С запасом' }`);
-    write('BOX2/$class/ai/config.js', `export default { fallbackModels: ['/MODULES/Модели/mock2'] }`);
+    write('BOX2/$class/ai/config.js', `export default { fallbackModels: ['/MODELS/mock2'] }`);
     // 9.2: модель с тарифами; точка с дешёвыми моделями для субагентов/сжатия
-    write('MODULES/Модели/mock-priced/$ai/class.js', `export default {
+    write('MODELS/mock-priced/$ai/class.js', `export default {
         maxTokens: 50000,
         pricing: { input: 1, output: 2 },
         async *streamChat() { yield 'ок'; yield { type: 'usage', prompt_tokens: 1000000, completion_tokens: 500000, total_tokens: 1500000 }; },
     }`);
     write('BOX3/$class/class.js', `export default { label: 'С дешёвыми' }`);
-    write('BOX3/$class/ai/config.js', `export default { subagentModel: '/MODULES/Модели/mock2', compactModel: '/MODULES/Модели/mock2' }`);
+    write('BOX3/$class/ai/config.js', `export default { subagentModel: '/MODELS/mock2', compactModel: '/MODELS/mock2' }`);
     // 9.6: приватное место — private: true в ai/config.js наследуемого слоя $folder/$class
     write('PRIV1/$class/class.js', `export default { label: 'Личное' }`);
     write('PRIV1/$class/$folder/$class/ai/config.js', `export default { private: true }`);
@@ -260,9 +260,9 @@ export default {};`);
     write('PRIV1/inner/$class/ai/config.js', `export default { private: false }`);
     // 9.6: приватное место с внешней запасной моделью (fallbackModels)
     write('PRIV1/ext/$class/class.js', `export default { label: 'С внешней запасной' }`);
-    write('PRIV1/ext/$class/ai/config.js', `export default { private: true, fallbackModels: ['/MODULES/Модели/mock-ext'] }`);
+    write('PRIV1/ext/$class/ai/config.js', `export default { private: true, fallbackModels: ['/MODELS/mock-ext'] }`);
     // 9.6: модель с внешним baseUrl (частный случай сервиса)
-    write('MODULES/Модели/mock-ext/$ai/class.js', `export default {
+    write('MODELS/mock-ext/$ai/class.js', `export default {
         maxTokens: 50000,
         baseUrl: 'https://api.example.com/v1',
         async *streamChat() { yield 'внешний ответ'; },
@@ -484,7 +484,7 @@ describe('permissions', () => {
             'объявленное ACCESS read не работает');
         // объявление $module: перечисление MCP-инструментов — чтение
         const { pathToFileURL } = await import('node:url');
-        const svc = await import(pathToFileURL(path.join(ROOT, '$server/$folder/$class/$module/$mcp/class.js')).href);
+        const svc = await import(pathToFileURL(path.join(ROOT, '$server/$folder/$class/$plugin/class.js')).href);
         assert.equal(svc.default.ACCESS?.mcp_list_tools, 'read', 'mcp_list_tools не объявлен чтением');
     });
 });
@@ -624,7 +624,7 @@ describe('окружение: слои ai/, system, навыки, субаген
         assert.match(sys, /hello: поздороваться/);
         const tools = await env.makeTools(env.agents.get('explore'), 1);
         assert.ok(tools.every(t => t.readonly || t.name === 'task'));
-        assert.equal(await env.defaultModel(), '/MODULES/Модели/mock');
+        assert.equal(await env.defaultModel(), '/MODELS/mock');
     });
 
     it('геопозиция в system: координаты → город; без координат — запрет выводить город из tz', async () => {
@@ -843,15 +843,15 @@ describe('голосовой режим: модели речи на сервер
 
     it('checkInterim: проактивное перебивание со стороны ИИ при несуществующем счёте и подхват на заминке', async () => {
         const { voice } = await import('../sources/modules/agent/index.js');
-        write('MODULES/Register/REGISTER/62/$account/class.js', `export default { label: '62 Расчёты с покупателями' }`);
+        write('PLUGINS/Register/REGISTER/62/$account/class.js', `export default { label: '62 Расчёты с покупателями' }`);
         const { markClassesDirty } = await import('../sources/data/api.js');
         markClassesDirty();
-        const fact = await voice.checkInterim({ path: '/MODULES/Учёт и процессы/Register' }, { text: 'Посмотри обороты по счёту 99', pauseMs: 100 });
+        const fact = await voice.checkInterim({ path: '/PLUGINS/Register' }, { text: 'Посмотри обороты по счёту 99', pauseMs: 100 });
         assert.equal(fact.interject, true);
         assert.equal(fact.kind, 'fact_check');
         assert.match(fact.text, /счёта 99 в плане счетов нет/);
 
-        const hes = await voice.checkInterim({ path: '/MODULES/Учёт и процессы/Register' }, { text: 'Открой мне ведомость по… эээ…', pauseMs: 420 });
+        const hes = await voice.checkInterim({ path: '/PLUGINS/Register' }, { text: 'Открой мне ведомость по… эээ…', pauseMs: 420 });
         assert.equal(hes.interject, true);
         assert.equal(hes.kind, 'hesitation');
         assert.equal(hes.submitEarly, true);
@@ -866,7 +866,7 @@ describe('сессия .task', () => {
         const actor = { uid: CHILD_UID, $user: user, principal: { kind: 'user', id: CHILD_UID }, send() {} };
         const env = await createEnv({ place: point, session: actor, host: mkHost() });
         const ctx = { task: parent, session: actor, place: point, env, depth: 0,
-            entry: {}, llm: { name: '/MODULES/Модели/mock' } };
+            entry: {}, llm: { name: '/MODELS/mock' } };
         globalThis.__MOCK_STREAM__ = scripted([{ text: 'Первый отчёт' }, { text: 'Второй отчёт' }]).stream;
         const start = metaTools.find(t => t.name === 'agent_start');
         const result = await start.run({ agent: 'general', prompt: 'Исследуй /BOX', description: 'Долгая работа' }, ctx);
@@ -902,7 +902,7 @@ describe('сессия .task', () => {
         const env = await createEnv({ place: point, session: actor, host: mkHost({ mode: 'ask' }) });
         const ctx = { task: parent, session: actor, place: point, env, depth: 0,
             host: mkHost({ mode: 'ask' }), // как в реальной петле: инструмент видит режим задачи
-            entry: {}, llm: { name: '/MODULES/Модели/mock' } };
+            entry: {}, llm: { name: '/MODELS/mock' } };
         globalThis.__MOCK_STREAM__ = scripted([{ text: 'Отчёт' }]).stream;
         const start = metaTools.find(t2 => t2.name === 'agent_start');
         await start.run({ agent: 'general', prompt: 'Работай', description: 'Режим и потолок' }, ctx);
@@ -1020,7 +1020,7 @@ describe('сессия .task', () => {
 
     it('автоматически продолжает безопасный ход с сохранённой задачей', async () => {
         const rel = 'RECOVERY/$class/USER/task/2026-10-01/1790800000004.EU00000000000001.task';
-        write(rel, JSON.stringify({ version: 2, status: 'running', model: '/MODULES/Модели/mock', items: [
+        write(rel, JSON.stringify({ version: 2, status: 'running', model: '/MODELS/mock', items: [
             { id: 'u1', type: 'user', content: 'продолжи' },
             { id: 'a1', type: 'assistant', content: '', tools: [{ id: 'read1', name: 'read', status: 'running', args: { path: '/BOX/doc/note.md' } }] },
         ] }));
@@ -1060,7 +1060,7 @@ describe('сессия .task', () => {
         assert.equal(body.version, 2);
         assert.equal(body.status, 'idle');
         assert.equal(body.items[1].content, 'Готово.');
-        assert.equal(body.model, '/MODULES/Модели/mock');
+        assert.equal(body.model, '/MODELS/mock');
         assert.equal(body.title, 'сделай');
     });
 
@@ -1224,7 +1224,7 @@ describe('сессия .task', () => {
         // родитель — аудитор: call только members (набор как у работающей задачи)
         const parentTools = await env.makeTools({ name: 'auditor', meta: { tools: ['call'], call: ['members'] } }, 0);
         const ctx = { task: parent, session: actor, role: 'USER', place: point, env, depth: 0, host: mkHost(),
-            tools: parentTools, entry: {}, llm: { name: '/MODULES/Модели/mock' } };
+            tools: parentTools, entry: {}, llm: { name: '/MODELS/mock' } };
         globalThis.__MOCK_STREAM__ = scripted([
             { calls: [{ name: 'call', args: { path: '/BOX', method: 'save_file', args: { filename: 'x.md', post: 'чужое' } } }] },
             { text: 'отказ получен, работаю только чтением' },
@@ -2011,8 +2011,8 @@ describe('внешние инструменты: web_search / svc_* / mcp_* (ser
         const { mcpTools, resetServiceRegistry } = await import('../sources/modules/agent/tools/services.js');
         resetServiceRegistry();
         // методы из class.js появляются на элементе после init — как в живом дереве
-        await (await WORK.get_item('/MODULES/fakemcp')).init;
-        await (await WORK.get_item('/MODULES/badmcp')).init;
+        await (await WORK.get_item('/PLUGINS/fakemcp')).init;
+        await (await WORK.get_item('/PLUGINS/badmcp')).init;
         const errors = [];
         const tools = await mcpTools({ onError: (s, e) => errors.push(s.id + ': ' + e.message) });
         assert.deepEqual(errors, ['badmcp: список инструментов не вышел'], 'ошибка списка — в onError');
@@ -2054,16 +2054,16 @@ describe('fallback: резервная модель при сбое до пер�
     it('основная падает до токенов — запасная отвечает; переключение — в журнал', async () => {
         const { llmWithFallback } = await import('../sources/modules/agent/index.js');
         const since = new Date().toISOString();
-        const llm = await llmWithFallback('/MODULES/Модели/mock-fail', ['/MODULES/Модели/mock2']);
+        const llm = await llmWithFallback('/MODELS/mock-fail', ['/MODELS/mock2']);
         assert.equal(await collect(llm), 'запасной ответ');
-        assert.equal(llm.used, '/MODULES/Модели/mock2', 'запасная не зафиксирована');
+        assert.equal(llm.used, '/MODELS/mock2', 'запасная не зафиксирована');
         const rows = (await readAudit()).filter(r => r.event === 'agent_fallback' && r.time >= since);
         assert.ok(rows.length === 1, 'переключение не в журнале: ' + JSON.stringify(rows));
-        assert.deepEqual([rows[0].from, rows[0].to, rows[0].ok], ['/MODULES/Модели/mock-fail', '/MODULES/Модели/mock2', true]);
+        assert.deepEqual([rows[0].from, rows[0].to, rows[0].ok], ['/MODELS/mock-fail', '/MODELS/mock2', true]);
     });
     it('ответ уже начался — не переключаемся; ошибка ключа — не переключаемся', async () => {
         const { llmWithFallback } = await import('../sources/modules/agent/index.js');
-        const mid = await llmWithFallback('/MODULES/Модели/mock-mid', ['/MODULES/Модели/mock2']);
+        const mid = await llmWithFallback('/MODELS/mock-mid', ['/MODELS/mock2']);
         let text = '';
         await assert.rejects(async () => {
             for await (const ch of mid.stream({ messages: [] })) {
@@ -2072,15 +2072,15 @@ describe('fallback: резервная модель при сбое до пер�
             }
         }, /обрыв в середине потока/, 'после начала ответа переключились на запасную');
         assert.equal(text, 'часть ответа', 'часть ответа потеряна');
-        const auth = await llmWithFallback('/MODULES/Модели/mock-auth', ['/MODULES/Модели/mock2']);
+        const auth = await llmWithFallback('/MODELS/mock-auth', ['/MODELS/mock2']);
         await assert.rejects(collect(auth), /401/, 'ошибка ключа переключена на запасную');
         assert.equal(auth.used, null, 'ошибка ключа не должна тратить запасную');
     });
     it('битый запасной путь — пропуск с предупреждением, не роняет запуск', async () => {
         const { llmWithFallback } = await import('../sources/modules/agent/index.js');
-        const llm = await llmWithFallback('/MODULES/Модели/mock-fail', ['/MODULES/Модели/нет-такой', '/MODULES/Модели/mock2']);
+        const llm = await llmWithFallback('/MODELS/mock-fail', ['/MODELS/нет-такой', '/MODELS/mock2']);
         assert.equal(await collect(llm), 'запасной ответ');
-        assert.equal(llm.used, '/MODULES/Модели/mock2', 'битый путь не пропущен или не дошёл до рабочей');
+        assert.equal(llm.used, '/MODELS/mock2', 'битый путь не пропущен или не дошёл до рабочей');
     });
     it('цикл: ход выполняется на запасной модели (runLoop + fallback)', async () => {
         const { llmWithFallback } = await import('../sources/modules/agent/index.js');
@@ -2089,15 +2089,15 @@ describe('fallback: резервная модель при сбое до пер�
             yield { type: 'usage', prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
         };
         const items = [{ id: 'u', type: 'user', content: 'работай' }];
-        const llm = await llmWithFallback('/MODULES/Модели/mock-fail', ['/MODULES/Модели/mock']);
+        const llm = await llmWithFallback('/MODELS/mock-fail', ['/MODELS/mock']);
         await runLoop({ llm, system: 'S', items, tools: workTools, host: mkHost() });
         assert.match(items.at(-1).content, /готово/, 'запасная модель не ответила');
-        assert.equal(llm.used, '/MODULES/Модели/mock');
+        assert.equal(llm.used, '/MODELS/mock');
     });
     it('конфиг: fallbackModels слоя виден в env; env.llmFor — с запасом', async () => {
         const env = await createEnv({ place: await WORK.get_item('/BOX2'), host: { mode: 'auto' } });
-        assert.deepEqual(await env.fallbackModels(), ['/MODULES/Модели/mock2']);
-        const llm = await env.llmFor('/MODULES/Модели/mock-fail');
+        assert.deepEqual(await env.fallbackModels(), ['/MODELS/mock2']);
+        const llm = await env.llmFor('/MODELS/mock-fail');
         assert.equal(await collect(llm), 'запасной ответ', 'env.llmFor не подставил запасную из конфига');
         const plain = await createEnv({ place: await WORK.get_item('/BOX'), host: { mode: 'auto' } });
         assert.deepEqual(await plain.fallbackModels(), [], 'без конфига запас должен быть пуст');
@@ -2121,7 +2121,7 @@ describe('стоимость и бюджеты (9.2)', () => {
 
     it('ход списывается: стоимость по тарифам в ленте + учёт в БД (токены и деньги)', async () => {
         const { usageTotals } = await import('../sources/modules/agent/cost.js');
-        const llm = await llmFor('/MODULES/Модели/mock-priced');
+        const llm = await llmFor('/MODELS/mock-priced');
         const items = [{ id: 'u', type: 'user', content: 'работай' }];
         await runLoop({ llm, system: 'S', items, tools: workTools, host: mkHost(),
             ctx: { session: { uid: UID_B }, place: await WORK.get_item('/BOX'), env: { config: {} } } });
@@ -2137,7 +2137,7 @@ describe('стоимость и бюджеты (9.2)', () => {
             { calls: [{ name: 'ls', args: { path: '/BOX' } }] },
             { text: 'этот ход не должен выполниться' },
         ]).stream;
-        const llm = await llmFor('/MODULES/Модели/mock');
+        const llm = await llmFor('/MODELS/mock');
         const items = [{ id: 'u', type: 'user', content: 'работай' }];
         // каждый ход scripted ≈ 15 токенов: лимит 20 — после двух ходов исчерпан
         const res = await runLoop({ llm, system: 'S', items, tools: workTools, host: mkHost(),
@@ -2150,7 +2150,7 @@ describe('стоимость и бюджеты (9.2)', () => {
     it('budget: задача (токены/деньги), дневной лимит, оценка следующего хода; all — только админу', async () => {
         const { setAdminCheck } = await import('../sources/modules/agent/system.js');
         const budget = metaTools.find(t => t.name === 'budget');
-        const llm = await llmFor('/MODULES/Модели/mock-priced');
+        const llm = await llmFor('/MODELS/mock-priced');
         const items = [{ id: 'u', type: 'user', content: 'работай' }];
         const ctx = {
             entry: {}, session: { uid: UID_M }, host: mkHost(), depth: 0,
@@ -2180,8 +2180,8 @@ describe('стоимость и бюджеты (9.2)', () => {
 
     it('subagentModel/compactModel: дешёвая модель субагентов и сжатия из конфига слоя', async () => {
         const env = await createEnv({ place: await WORK.get_item('/BOX3'), host: { mode: 'auto' } });
-        assert.equal(env.config.subagentModel, '/MODULES/Модели/mock2');
-        assert.equal(env.config.compactModel, '/MODULES/Модели/mock2');
+        assert.equal(env.config.subagentModel, '/MODELS/mock2');
+        assert.equal(env.config.compactModel, '/MODELS/mock2');
         // субагент без своей модели — работает на subagentModel
         globalThis.__MOCK_STREAM__ = scripted([
             { calls: [{ name: 'task', args: { agent: 'explore', description: 'осмотр', prompt: 'посмотри' } }] },
@@ -2305,7 +2305,7 @@ describe('панель наблюдаемости (9.3)', () => {
         const { recordUsage } = await import('../sources/modules/agent/cost.js');
         const { audit } = await import('../sources/server/access/audit.js');
         // свой расход сегодня + ждущая человека задача + запись журнала — панель обязана их показать
-        await recordUsage({ uid: 'P000000000000095', place: '/BOX', task: '/BOX/task/x.task', model: '/MODULES/Модели/mock', usage: { prompt: 100, completion: 50, cached: 0 }, cost: 0.001 });
+        await recordUsage({ uid: 'P000000000000095', place: '/BOX', task: '/BOX/task/x.task', model: '/MODELS/mock', usage: { prompt: 100, completion: 50, cached: 0 }, cost: 0.001 });
         audit('agent', { note: 'panel-test' });
         write('BASE/task/' + new Date().toISOString().slice(0, 10) + '/1.P000000000000095.task',
             JSON.stringify({ version: 2, status: 'waiting', items: [] }));
@@ -2411,7 +2411,7 @@ describe('самопроверка перед завершением (9.5)', () 
             { text: 'итог: отчёт написан' },
         ]).stream;
         const items = [{ id: 'u', type: 'user', content: 'сделай отчёт' }];
-        const res = await runLoop({ llm: await llmFor('/MODULES/Модели/mock'), system: 'S', items, tools: metaTools, host: mkHost(ts), maxTurns: 10 });
+        const res = await runLoop({ llm: await llmFor('/MODELS/mock'), system: 'S', items, tools: metaTools, host: mkHost(ts), maxTurns: 10 });
         assert.equal(res.status, 'done');
         const check = items.find(i => i.type === 'user' && String(i.content).includes(SELF_CHECK_NUDGE));
         assert.ok(check, 'реплика самопроверки не появилась при открытом пункте');
@@ -2425,7 +2425,7 @@ describe('самопроверка перед завершением (9.5)', () 
             { text: 'всё равно не могу: нет данных' },
         ]).stream;
         const items = [{ id: 'u', type: 'user', content: 'сделай отчёт' }];
-        const res = await runLoop({ llm: await llmFor('/MODULES/Модели/mock'), system: 'S', items, tools: metaTools, host: mkHost(ts), maxTurns: 10 });
+        const res = await runLoop({ llm: await llmFor('/MODELS/mock'), system: 'S', items, tools: metaTools, host: mkHost(ts), maxTurns: 10 });
         assert.equal(res.status, 'done', 'цикл не завершился после одной подсказки — зацикливание');
         assert.match(res.content, /не могу: нет данных/);
         const checks = items.filter(i => i.type === 'user' && String(i.content).includes('Самопроверка'));
@@ -2434,7 +2434,7 @@ describe('самопроверка перед завершением (9.5)', () 
     it('старый хост без getTodos — обычное done без подсказки', async () => {
         globalThis.__MOCK_STREAM__ = scripted([{ text: 'готово' }]).stream;
         const items = [{ id: 'u', type: 'user', content: 'работай' }];
-        const res = await runLoop({ llm: await llmFor('/MODULES/Модели/mock'), system: 'S', items, tools: metaTools, host: mkHost(), maxTurns: 5 });
+        const res = await runLoop({ llm: await llmFor('/MODELS/mock'), system: 'S', items, tools: metaTools, host: mkHost(), maxTurns: 5 });
         assert.equal(res.status, 'done');
         assert.ok(!items.some(i => String(i.content || '').includes('Самопроверка')), 'лишняя подсказка');
     });
@@ -2486,15 +2486,15 @@ describe('приватный режим места (9.6)', () => {
     });
     it('llmFor в приватном месте: внешняя модель — отказ; локальная — работает; запасная внешняя — тоже отказ', async () => {
         const env = await createEnv({ place: await WORK.get_item('/PRIV1'), host: { mode: 'auto' } });
-        await assert.rejects(env.llmFor('/MODULES/Модели/mock-ext'), /данные не покидают сервер.*api\.example\.com/, 'внешняя модель прошла в приватном месте');
-        const llm = await env.llmFor('/MODULES/Модели/mock');
-        assert.equal(llm.name, '/MODULES/Модели/mock');
+        await assert.rejects(env.llmFor('/MODELS/mock-ext'), /данные не покидают сервер.*api\.example\.com/, 'внешняя модель прошла в приватном месте');
+        const llm = await env.llmFor('/MODELS/mock');
+        assert.equal(llm.name, '/MODELS/mock');
         // запасная внешняя модель — отказ (контекст уйдёт ей при сбое основной)
         const envExt = await createEnv({ place: await WORK.get_item('/PRIV1/ext'), host: { mode: 'auto' } });
-        await assert.rejects(envExt.llmFor('/MODULES/Модели/mock'), /данные не покидают сервер.*api\.example\.com/, 'внешняя запасная модель прошла в приватном месте');
+        await assert.rejects(envExt.llmFor('/MODELS/mock'), /данные не покидают сервер.*api\.example\.com/, 'внешняя запасная модель прошла в приватном месте');
         // обычное место — внешняя модель работает как раньше
         const plain = await createEnv({ place: await WORK.get_item('/BOX'), host: { mode: 'auto' } });
-        assert.equal((await plain.llmFor('/MODULES/Модели/mock-ext')).name, '/MODULES/Модели/mock-ext', 'обычному месту отрезали внешнюю модель');
+        assert.equal((await plain.llmFor('/MODELS/mock-ext')).name, '/MODELS/mock-ext', 'обычному месту отрезали внешнюю модель');
     });
 });
 
@@ -2606,7 +2606,7 @@ describe('экосистема интеграций (9.9)', () => {
             assert.ok(skills.has('crm-deal'), 'навык плагина не подхвачен');
             assert.ok(agents.has('crm-helper'), 'субагент плагина не подхвачен');
             assert.ok(hooks.pre_tool.some(h => h.scope.includes('plugin:crm-pack')), 'хук плагина не подхвачен');
-            assert.ok(fs.existsSync(path.join(tmp, 'MODULES', 'MCP', 'plugin-crm-pack-hub', '$mcp', 'class.js')), 'MCP-сервис плагина не создан');
+            assert.ok(fs.existsSync(path.join(tmp, 'PLUGINS', 'plugin-crm-pack-hub', '$plugin', 'class.js')), 'MCP-сервис плагина не создан');
 
             // выключение плагина убирает его навыки, субагентов и хуки из окружения
             await pTool.run({ action: 'disable', scope: '/BOX', name: 'crm-pack' }, { session: { uid: 'admin' }, place: box });
@@ -2619,7 +2619,7 @@ describe('экосистема интеграций (9.9)', () => {
             assert.ok((await loadDocs(box, 'skills')).has('crm-deal'), 'включённый навык не вернулся');
             await pTool.run({ action: 'remove', scope: '/BOX', name: 'crm-pack' }, { session: { uid: 'admin' }, place: box });
             assert.ok(!(await loadDocs(box, 'skills')).has('crm-deal'), 'удалённый плагин остался');
-            assert.ok(!fs.existsSync(path.join(tmp, 'MODULES', 'MCP', 'plugin-crm-pack-hub')), 'MCP-сервис плагина не удалён');
+            assert.ok(!fs.existsSync(path.join(tmp, 'PLUGINS', 'plugin-crm-pack-hub')), 'MCP-сервис плагина не удалён');
         }
         finally {
             setAdminCheck(null);
@@ -2789,7 +2789,7 @@ describe('автоиспытания агента по 15 направления
             { name: 'c1', dimension: 1, failed: [], ms: 1200, tokens: { prompt: 10000, completion: 2000, cached: 5000 } },
             { name: 'c2', dimension: 1, failed: ['ошибка'], ms: 800, tokens: { prompt: 5000, completion: 1000, cached: 0 } },
             { name: 'c3', dimension: 13, failed: [], ms: 1000, tokens: { prompt: 5000, completion: 1000, cached: 5000 } },
-        ], { model: '/MODULES/Модели/test', pricing: { input: 1, output: 2 } }); // $1/Мток вход+кэш, $2/Мток выход
+        ], { model: '/MODELS/test', pricing: { input: 1, output: 2 } }); // $1/Мток вход+кэш, $2/Мток выход
 
         assert.equal(summary.passed, 2);
         assert.equal(summary.total, 3);

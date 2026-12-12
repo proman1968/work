@@ -310,9 +310,9 @@ describe('4. Коннектор 1С MCP и URL', () => {
         assert.equal(res.result.tools[0].name, '1c_status');
     });
 
-    it('у /MODULES/Коннекторы/1C определены 3 обязательных поля (url, login, password)', async () => {
+    it('у /PLUGINS/1C определены 3 обязательных поля (url, login, password)', async () => {
         await WORK.init;
-        const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
+        const mod1c = await WORK.get_item('/PLUGINS/1C');
         assert.equal(mod1c.type, '$mcp');
         const form = await mod1c.mcp_connection_get({ session: { $user: WORK } });
         assert.equal(form.hasForm, true);
@@ -539,23 +539,23 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
 
         // 1. rewriteWorkPaths сохраняет категории в /MODULES/..., но делает плоскими /PROJECTS/*/MODULES/...
         assert.equal(
-            rewriteWorkPaths("ancestor: '/MODULES/Учёт и процессы/Register'"),
-            "ancestor: '/MODULES/Учёт и процессы/Register'"
+            rewriteWorkPaths("ancestor: '/PLUGINS/Register'"),
+            "ancestor: '/PLUGINS/Register'"
         );
         assert.equal(
-            rewriteWorkPaths("ancestor: '/MODULES/Коннекторы/1C'"),
-            "ancestor: '/MODULES/Коннекторы/1C'"
+            rewriteWorkPaths("ancestor: '/PLUGINS/1C'"),
+            "ancestor: '/PLUGINS/1C'"
         );
         assert.equal(
-            rewriteWorkPaths("'/PROJECTS/Demo/MODULES/Учёт и процессы/Register/CATALOGS/Клиенты'"),
+            rewriteWorkPaths("'/PROJECTS/Demo/PLUGINS/Register/CATALOGS/Клиенты'"),
             "'/PROJECTS/Demo/MODULES/Register/CATALOGS/Клиенты'"
         );
         assert.equal(
-            rewriteWorkPaths("'/PROJECTS/Demo/MODULES/Коннекторы/1C'"),
+            rewriteWorkPaths("'/PROJECTS/Demo/PLUGINS/1C'"),
             "'/PROJECTS/Demo/MODULES/1C'"
         );
         assert.equal(
-            rewriteWorkPaths("'/PROJECTS/Бизнес Интер Софт/MODULES/Учёт и процессы/Register/CATALOGS/Субъекты'"),
+            rewriteWorkPaths("'/PROJECTS/Бизнес Интер Софт/PLUGINS/Register/CATALOGS/Субъекты'"),
             "'/PROJECTS/Бизнес Интер Софт/MODULES/Register/CATALOGS/Субъекты'"
         );
 
@@ -595,7 +595,7 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
             // 5. migrateTreeSync переносит старую вложенную структуру проекта на плоскую
             const legDir = path.join(tmp, 'PROJECTS', 'LegacyProj', 'MODULES', 'Учёт и процессы', 'Register', '$module');
             fs.mkdirSync(legDir, { recursive: true });
-            fs.writeFileSync(path.join(legDir, 'class.js'), "export default { ancestor: '/MODULES/Учёт и процессы/Register' };\n", 'utf8');
+            fs.writeFileSync(path.join(legDir, 'class.js'), "export default { ancestor: '/PLUGINS/Register' };\n", 'utf8');
             fs.mkdirSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project'), { recursive: true });
             fs.writeFileSync(path.join(tmp, 'PROJECTS', 'LegacyProj', '$project', 'class.js'), "export default { label: 'Legacy' };\n", 'utf8');
             assert.equal(needsTreeMigration(tmp), true);

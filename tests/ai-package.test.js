@@ -42,9 +42,9 @@ const SERVER_AI = path.join(ROOT, '$server/ai');
 const PROJECT_AI = path.join(ROOT, '$server/$folder/$class/$structure/$project/ai');
 const DATA_AI = path.join(ROOT, '$server/$folder/$class/$data/ai');
 const PLACE_SKILL_DIRS = [
-    path.join(ROOT, 'MODULES/Учёт и процессы/Register/REGISTER/$register/ai/skills'),
-    path.join(ROOT, 'MODULES/Коннекторы/Telegram/$module/ai/skills'),
-    path.join(ROOT, 'MODULES/Маркетинг/Контент-фабрика/$module/ai/skills'),
+    path.join(ROOT, 'PLUGINS/Register/REGISTER/$register/ai/skills'),
+    path.join(ROOT, 'PLUGINS/Telegram/$plugin/ai/skills'),
+    path.join(ROOT, 'PLUGINS/Контент-фабрика/$plugin/ai/skills'),
 ];
 
 const AGENT_LAYERS = [SERVER_AI, STRUCT_AI, PROJECT_AI];
@@ -110,9 +110,9 @@ describe('ai/: субагенты и раскладка по слоям', () => 
         assert.equal(fs.existsSync(path.join(CLASS_AI, 'agents')), false, 'на $class нет общей свалки субагентов');
         assert.deepEqual(agentDocs(path.join(SERVER_AI, 'agents')).map(a => a.file).sort(), ['developer.md', 'it-admin.md']);
         assert.deepEqual(agentDocs(path.join(PROJECT_AI, 'agents')).map(a => a.file).sort(), ['builder.md', 'org-architect.md', 'schema-validator.md']);
-        assert.ok(!agents.some(a => a.file === 'integrator-1c.md'), 'integrator-1c перенесён в эксперта /MODULES/Коннекторы/1C');
-        assert.ok(fs.existsSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/ai/AGENT.md')), 'эксперт 1С задан в модуле 1C');
-        assert.ok(fs.existsSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/ai/mcp.json')), 'mcp.json задан в модуле 1C');
+        assert.ok(!agents.some(a => a.file === 'integrator-1c.md'), 'integrator-1c перенесён в эксперта /PLUGINS/1C');
+        assert.ok(fs.existsSync(path.join(ROOT, 'PLUGINS/1C/$plugin/ai/AGENT.md')), 'эксперт 1С задан в плагине 1C');
+        assert.ok(fs.existsSync(path.join(ROOT, 'PLUGINS/1C/$plugin/ai/mcp.json')), 'mcp.json задан в плагине 1C');
     });
 
     it('фронтматтер субагентов: имя = файл, описание, допустимые поля', () => {
@@ -176,7 +176,7 @@ describe('ai/: навыки в стандарте <id>/SKILL.md', () => {
 });
 
 describe('ai/: рецепты сверены с инструментами ядра', () => {
-    const expert1cRaw = fs.readFileSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/ai/AGENT.md'), 'utf-8');
+    const expert1cRaw = fs.readFileSync(path.join(ROOT, 'PLUGINS/1C/$plugin/ai/AGENT.md'), 'utf-8');
     const expert1c = { file: '1C/AGENT.md', ...parseFrontmatter(expert1cRaw), text: expert1cRaw };
     const all = [...agents, ...skills, ...placeSkills, expert1c];
 
@@ -275,7 +275,7 @@ describe('ai/: AGENT.md, config.js, prompt и наследование ~', () =>
             w('$server/$folder/$class/$structure/$project/class.js', `export default { db: true }`);
             w('$server/$folder/$class/$data/class.js', `export default { abstract: true }`);
             w('$server/$folder/$class/$data/$register/class.js', `export default { objects: true }`);
-            w('$server/$folder/$class/$module/class.js', `export default {}`);
+            w('$server/$folder/$class/$plugin/class.js', `export default {}`);
 
             w('$server/$folder/$class/ai/AGENT.md', '---\nname: base\n---\nBASE-SYS');
             w('$server/$folder/$class/$structure/ai/AGENT.md', 'STRUCT-SYS');

@@ -8,7 +8,7 @@ description: Типовые сценарии работы в платформе 
 
 ## 1. Организация, подразделения и рабочие места (`BOSS`, `USER`, `USERS`, `GUESTS`)
 - **Дерево организаций:** `/PROJECTS/<Организация>` (`$project`, изолированная БД `<Организация>/$project/#system/work.db`).
-- **Модули внутри организации:** `/PROJECTS/<Организация>/MODULES/Register` (`CATALOGS`, `OPERATIONS`, `REGISTER`, `STRUCTS`) и `MODULES/Geo`.
+- **Модули внутри организации:** `/PROJECTS/<Организация>/PLUGINS/Register` (`CATALOGS`, `OPERATIONS`, `REGISTER`, `STRUCTS`) и `MODULES/Geo`.
 - **Подразделения (`$structure`):** лежат внутри `$project`. Настройка прав и рабочих мест — представление **«Роли и места» (`form/staff`)** или инструменты `access`, `assign`.
 - **Модель ролей:**
   - `BOSS` — руководитель и владелец точки и её поддерева (полный доступ к структуре, `class.js`, `#secret`, `editor`, `staff`, `database` и всей ленте логов открытой точки).
@@ -17,19 +17,19 @@ description: Типовые сценарии работы в платформе 
 - **Инструменты агента:** `ls path=/PROJECTS depth=2`, `access path=<путь>`, `assign path=<путь> role=BOSS`.
 
 ## 2. Справочники (`$catalog`, `$virtual`, `$struct`)
-- **Где лежат:** `/PROJECTS/<Организация>/MODULES/Register/CATALOGS`.
+- **Где лежат:** `/PROJECTS/<Организация>/PLUGINS/Register/CATALOGS`.
 - **Представления:** список объектов — `form/objects`, карточка объекта — `form/object`, виртуальный справочник — `form/virtual`.
 - **Виртуальные справочники (`$virtual`):** строятся автоматически от счёта по обороту (`turnover`) или ненулевому остатку на дату (`balance`) + собственные поля `OVERLAY` (например, `CATALOGS/Сотрудники/В отпуске`).
 - **Инструменты агента:** `describe_class path=<класс>`, `find_objects path=<класс>`, `save_object path=<класс>`, `import_objects path=<класс>` (навыки `import-table`, `data-quality`).
 
 ## 3. Хозяйственные операции, двойная запись и сторно (`$operation`)
-- **Где лежат:** `/PROJECTS/<Организация>/MODULES/Register/OPERATIONS`.
+- **Где лежат:** `/PROJECTS/<Организация>/PLUGINS/Register/OPERATIONS`.
 - **Как создаются в UI:** кнопка **`+ Новый`** в `form/objects` или кнопка **«Создать операцию…»** в чате подразделения (`form/chat`) через единый выборщик класса `item-class-picker`.
 - **Жизненный цикл:** `draft` (черновик) → `posted` (проведение создаёт парные записи Дебет/Кредит в `$account` и пишет карточку в SQLite-лог подразделения) → исправление проведённой операции только через **сторно** (`storno`).
 - **Инструменты агента:** `describe_class path=<класс_операции>`, `find_objects path=<класс_операции>`, `register_operation path=<класс_операции>`.
 
 ## 4. Финансовый и управленческий анализ счетов (4-шаговый стандарт ODANT)
-- **Где лежат:** `/PROJECTS/<Организация>/MODULES/Register/REGISTER` (`$register`) и вложенные счета (`$account`).
+- **Где лежат:** `/PROJECTS/<Организация>/PLUGINS/Register/REGISTER` (`$register`) и вложенные счета (`$account`).
 - **Цепочка представлений (с фильтром периода `oda-packets` сверху):**
   1. **«Ведомость» (`form/sheet`)** на `REGISTER` — сводная ОСВ по всем счетам.
   2. **«Обороты счёта» (`form/turnovers`)** на `$account` — корреспонденции и разворот по аналитикам (субконто) и субаналитикам.
@@ -45,4 +45,4 @@ description: Типовые сценарии работы в платформе 
 ## 6. Конструирование через ИИ, база данных и локальный ИИ
 - **Моделирование классов через ИИ (`update_class`, `create_class`, субагент `builder`) и дизайнер формы (`designMode` в `form/object`):** добавление полей/аналитик, настройка раскладки 12-колоночной сетки карточки объекта и `form/editor` для просмотра свойств класса.
 - **Инспектор БД (`form/database`):** просмотр и правка таблиц SQLite на `$server` и `$project`.
-- **Локальный ИИ и дообучение (`form/trainer` на `/MODULES/Модели/Local` и `/MODULES/Модели/Halogen`):** загрузка моделей с Hugging Face, сбор датасета `buildWorkDataset` и дообучение `LoRA / SFT / GRPO`.
+- **Локальный ИИ и дообучение (`form/trainer` на `/MODELS/Local` и `/MODELS/Halogen`):** загрузка моделей с Hugging Face, сбор датасета `buildWorkDataset` и дообучение `LoRA / SFT / GRPO`.

@@ -52,8 +52,8 @@ function collectWeightDirRawEntriesSync(dirPath) {
     return out;
 }
 
-export const MODELS_WORK_ROOT = '/MODULES/Модели';
-export const LOCAL_WORK_ROOT = '/MODULES/Модели/Local';
+export const MODELS_WORK_ROOT = '/MODELS';
+export const LOCAL_WORK_ROOT = '/MODELS/Local';
 
 export function modelsRootDir(rootDir = process.cwd()) {
     return path.join(rootDir, 'MODULES', 'Модели');

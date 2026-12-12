@@ -50,7 +50,7 @@ describe('Перенос/ответвление задач и границы к�
 
         writeFileSyncMk(path.join(root, 'USERS/BOSS000000000001/$user/class.js'), `export default { label: 'Супер Босс' }`);
         writeFileSyncMk(path.join(root, 'USERS/USER000000000001/$user/class.js'), `export default { label: 'Бухгалтер' }`);
-        writeFileSyncMk(path.join(root, 'MODULES/Модели/test/mock/$ai/class.js'), `export default { label: 'Mock AI', capabilities: ['chat'] }`);
+        writeFileSyncMk(path.join(root, 'MODELS/test/mock/$ai/class.js'), `export default { label: 'Mock AI', capabilities: ['chat'] }`);
 
         orgDir = path.join(root, 'PROJECTS/Маслоторг');
         accDir = path.join(orgDir, 'Бухгалтерия');

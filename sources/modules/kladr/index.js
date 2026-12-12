@@ -179,13 +179,13 @@ function resolveKladrDbPath(pointPath = '') {
     if (m) {
         return {
             basePath: m[1],
-            prefix: `${m[1]}/MODULES/KLADR`,
+            prefix: `${m[1]}/PLUGINS/KLADR`,
             dbFile: path.resolve('.' + m[1], '$project', '#system', 'work.db'),
         };
     }
     return {
         basePath: '',
-        prefix: '/MODULES/Данные/KLADR',
+        prefix: '/PLUGINS/KLADR',
         dbFile: path.resolve('.data', 'work.db'),
     };
 }

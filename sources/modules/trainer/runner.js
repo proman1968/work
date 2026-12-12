@@ -317,13 +317,13 @@ export async function detectHardware({ force = false } = {}) {
 }
 
 /**
- * Инвентарь локальных моделей и обученных LoRA-адаптеров в `/MODULES/Модели/Local`.
+ * Инвентарь локальных моделей и обученных LoRA-адаптеров в `/MODELS/Local`.
  */
 export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
     const localRoot = localRootDir(rootDir);
     const legacyHalogenRoot = path.join(rootDir, 'MODULES', 'Модели', 'Halogen');
 
-    // Безопасная миграция устаревшей папки MODULES/Модели/Halogen (объединена с Local) без потери данных
+    // Безопасная миграция устаревшей папки MODELS/Halogen (объединена с Local) без потери данных
     if (fs.existsSync(legacyHalogenRoot)) {
         try {
             const halEntries = await fsp.readdir(legacyHalogenRoot, { withFileTypes: true }).catch(() => []);
@@ -404,7 +404,7 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
             continue;
 
         const isDownloading = activeDownloads.some(
-            d => d.folderName === e.name || d.modelPath === `/MODULES/Модели/Local/${e.name}`
+            d => d.folderName === e.name || d.modelPath === `/MODELS/Local/${e.name}`
         );
         const aiClassFile = modelClassFile(rootDir, e.name, 'Local');
         const weightsDir = modelWeightsDir(rootDir, e.name, 'Local');
@@ -467,7 +467,7 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
                 incompatibleOnPlatform: incompatible,
                 incompatibleReason: incompatible ? incompatibleReason : '',
                 weightFormat: wInsp.weightFormat,
-                path: `/MODULES/Модели/Local/${e.name}`,
+                path: `/MODELS/Local/${e.name}`,
                 hasClass: fs.existsSync(aiClassFile),
                 weightFiles,
                 sizeGb: +(sizeBytes / (1024 ** 3)).toFixed(2),
@@ -478,7 +478,7 @@ export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
 }
 
 /**
- * Полностью удалить локальную модель `/MODULES/Модели/Local/<modelId>` вместе с её весами `#weights` и узлом `$ai`.
+ * Полностью удалить локальную модель `/MODELS/Local/<modelId>` вместе с её весами `#weights` и узлом `$ai`.
  */
 export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}) {
     const cleanId = String(modelId || '').split(/[\\/]/).filter(Boolean).pop()?.replace(/[<>:"/\\|?*]/g, '').trim() || '';
@@ -499,7 +499,7 @@ export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}
                 await fsp.rm(buboDir, { recursive: true, force: true }).catch(() => {});
         }
     }
-    return { ok: true, deletedId: cleanId, deletedPath: `/MODULES/Модели/Local/${cleanId}` };
+    return { ok: true, deletedId: cleanId, deletedPath: `/MODELS/Local/${cleanId}` };
 }
 
 /**
@@ -655,7 +655,7 @@ export async function startTrainingJob({
                         const verifyRes = await verifyCompletion({
                             basePath,
                             taskType: 'schema',
-                            completion: JSON.stringify({ cid: `${basePath}/MODULES/Register/OPERATIONS/Реализация/Покупателю` }),
+                            completion: JSON.stringify({ cid: `${basePath}/PLUGINS/Register/OPERATIONS/Реализация/Покупателю` }),
                         });
                         const baseReward = verifyRes.valid ? verifyRes.reward : 0.75;
                         job.reward = +Math.min(1.0, 0.35 + (baseReward - 0.35) * (1 - Math.exp(-2.8 * progressRatio))).toFixed(3);
@@ -733,7 +733,7 @@ export function stopTrainingJob(jobId) {
 }
 
 /**
- * Опубликовать обученный LoRA-адаптер как самостоятельную модель `$ai` в `/MODULES/Модели/Local/<Имя>`.
+ * Опубликовать обученный LoRA-адаптер как самостоятельную модель `$ai` в `/MODELS/Local/<Имя>`.
  */
 export async function publishTrainedAdapter(jobId, {
     rootDir = process.cwd(),

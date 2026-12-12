@@ -46,7 +46,7 @@ before(async () => {
     write('$server/$folder/$class/class.js', 'export default {}');
     write('$server/$folder/$class/$domain/class.js', 'export default {}');
     write('$server/$folder/$class/$domain/$folder/$class/$domain/class.js', 'export default {}');
-    write('$server/$folder/$class/$module/class.js', 'export default {}');
+    write('$server/$folder/$class/$plugin/class.js', 'export default {}');
     write('$server/$folder/$file/class.js', 'export default {}');
     write('MODULES/$domain/class.js', 'export default {}');
     write('MODULES/$domain/$folder/$class/$module/class.js', 'export default {}');

@@ -586,7 +586,7 @@ export default {
       return parts.length >= 2 ? parts[parts.length - 2] : 'Local';
     },
     get isLocalModel() {
-      return String(this.info?.path || this.$item?.path || '').startsWith('/MODULES/Модели/Local/');
+      return String(this.info?.path || this.$item?.path || '').startsWith('/MODELS/Local/');
     },
     get resolvedModelId() {
       return this.info?.model || this.info?.DATA?.model || this.info?.id || '';
@@ -685,7 +685,7 @@ export default {
         });
         this._refreshTree();
         await this.reload().catch(() => {});
-        this.notice = res?.mode === 'deleted_model' ? 'Несовместимая модель и её файлы удалены с диска. Откройте /MODULES/Модели/Local для установки Windows-версии.' : 'Несовместимые файлы (.hgn/.hnpw) удалены с диска.';
+        this.notice = res?.mode === 'deleted_model' ? 'Несовместимая модель и её файлы удалены с диска. Откройте /MODELS/Local для установки Windows-версии.' : 'Несовместимые файлы (.hgn/.hnpw) удалены с диска.';
       } catch (e) {
         this.error = String(e?.message || e);
       } finally {
@@ -723,7 +723,7 @@ export default {
           const wk = w?.WORK;
           if (!wk?.items) continue;
           for (const k of Object.keys(wk.items)) {
-            if (k === '/MODULES/Модели' || k.startsWith('/MODULES/Модели/')) {
+            if (k === '/MODELS' || k.startsWith('/MODELS/')) {
               const node = wk.items[k];
               if (node?.[w.R]?.cache) delete node[w.R].cache.items;
               node?.reset?.();

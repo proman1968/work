@@ -42,7 +42,7 @@ describe('task-experience: дайджест, точечные папки и оп
         write('$server/$folder/class.js', `export default {}`);
         write('$server/$folder/$class/class.js', `export default {}`);
         write('$server/$folder/$class/ai/AGENT.md', 'SYSTEM-BASE');
-        write('$server/$folder/$class/ai/config.js', `export default { model: '/MODULES/Модели/mock' }`);
+        write('$server/$folder/$class/ai/config.js', `export default { model: '/MODELS/mock' }`);
         write('$server/$folder/$class/ai/agents/explore.md', '---\nname: explore\ndescription: искать\ntools: readonly\n---\nИщи.');
         write('$server/$folder/$file/class.js', `export default {}`);
         write('$server/$folder/$file/$task/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$file/$task/class.js'), 'utf-8'));

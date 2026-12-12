@@ -75,6 +75,7 @@ import {
     scanModulesDirSync,
 } from './class/module-status.js';
 import * as LOGS from './logs.js';
+import { getCachedPluginUpdateInfo } from '../modules/marketplace/index.js';
 
 export { looksLikeFileId };
 
@@ -165,9 +166,9 @@ export class $class extends $folder {
     get $public() {
         return {
             get icon() {
-                if (this.type === '$module')
-                    return 'odant:module';
-                if (this.type === '$domain' && this.id === 'MODULES')
+                if (this.type === '$plugin' || this.type === '$module')
+                    return this.DATA?.icon || 'odant:module';
+                if (this.DATA?.modulesContainer || (this.type === '$domain' && (this.id === 'PLUGINS' || this.id === 'MODULES')))
                     return this.DATA?.icon || 'odant:module';
                 if (this.type === '$structure' || this.DATA?.isRole)
                     return this.DATA?.icon || 'odant:structure';
@@ -402,8 +403,23 @@ export class $class extends $folder {
             out.subIcon = this.DATA.subIcon;
         if (typeof this.DATA?.subIconColor === 'string' && this.DATA.subIconColor && out && typeof out === 'object')
             out.subIconColor = this.DATA.subIconColor;
-        if (this.DATA?.marketplace && typeof this.DATA.marketplace === 'object' && out && typeof out === 'object')
+        if (this.DATA?.marketplace && typeof this.DATA.marketplace === 'object' && out && typeof out === 'object') {
             out.marketplace = this.DATA.marketplace;
+            const mpId = this.DATA.marketplace.moduleId;
+            const upd = mpId && !this.DATA.ownData?.ancestor ? getCachedPluginUpdateInfo(mpId) : null;
+            if (upd && upd.hasUpdate)
+                out.pluginUpdate = upd;
+        }
+        if (typeof this.DATA?.version === 'string' && this.DATA.version && out && typeof out === 'object')
+            out.version = this.DATA.version;
+        else if (typeof this.DATA?.marketplace?.version === 'string' && this.DATA.marketplace.version && out && typeof out === 'object')
+            out.version = this.DATA.marketplace.version;
+        if (typeof this.DATA?.category === 'string' && this.DATA.category && out && typeof out === 'object')
+            out.category = this.DATA.category;
+        if (this.DATA?.groupByCategory === true && out && typeof out === 'object')
+            out.groupByCategory = true;
+        if (this.DATA?.modulesContainer === true && out && typeof out === 'object')
+            out.modulesContainer = true;
         if (this.DATA?.licenseMissing === true && out && typeof out === 'object')
             out.licenseMissing = true;
         if (typeof this.DATA?.treeOrder === 'number' && out && typeof out === 'object')
@@ -782,7 +798,7 @@ export class $class extends $folder {
         const mod = this._enclosingModule();
         if (!mod || !mod.id)
             return false;
-        if (String(mod.path || '').startsWith('/MODULES/'))
+        if (String(mod.path || '').startsWith('/PLUGINS/') || String(mod.path || '').startsWith('/MODULES/'))
             return false;
         const now = Date.now();
         if (mod._sysBlockedCache && now - mod._sysBlockedCache.ts < 1500)
@@ -910,15 +926,15 @@ export class $class extends $folder {
         this._clearDisabledCachesDeep();
         LINKS.reset();
         const modPath = String(this.path || '');
-        if (modPath.startsWith('/MODULES/')) {
-            const relModPath = modPath.slice('/MODULES/'.length);
+        if (modPath.startsWith('/PLUGINS/')) {
+            const relModPath = modPath.slice('/PLUGINS/'.length);
             try {
                 const dom = await globalThis.WORK?.get_item('/PROJECTS');
                 const nodes = (await dom?.children) || [];
                 for (const node of nodes) {
                     if (!node?.id || node.id[0] === '$')
                         continue;
-                    const peer = await globalThis.WORK?.get_item(`${node.path}/MODULES/${relModPath}`).catch(() => null);
+                    const peer = await globalThis.WORK?.get_item(`${node.path}/PLUGINS/${relModPath}`).catch(() => null);
                     if (peer) {
                         peer._clearDisabledCachesDeep?.();
                         peer.reset();
@@ -1113,12 +1129,12 @@ export class $class extends $folder {
             assertClassId(id);
 
         const inProject = this.path === '/PROJECTS' || String(this.path || '').startsWith('/PROJECTS/');
-        const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'MODULES');
+        const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
         let srcModEntry = null;
         if (isModuleType(type) && inProject) {
             const pNorm = String(this.path || '');
-            const modIdx = pNorm.indexOf('/MODULES');
-            const relGroup = modIdx >= 0 ? pNorm.slice(modIdx + '/MODULES'.length).replace(/^\/+|\/+$/g, '') : '';
+            const modIdx = pNorm.indexOf('/PLUGINS');
+            const relGroup = modIdx >= 0 ? pNorm.slice(modIdx + '/PLUGINS'.length).replace(/^\/+|\/+$/g, '') : '';
             const allSys = scanModulesDirSync(modsRootAbs);
             srcModEntry = (relGroup ? allSys.find(m => m.relPath === `${relGroup}/${id}`) : null)
                 || allSys.find(m => m.id === id)
@@ -1190,7 +1206,7 @@ export class $class extends $folder {
                 this.reset();
             }
             else if (type === '$project') {
-                // Пустой проект: создаём только метапапку $project и пустой домен MODULES/$domain
+                // Пустой проект: создаём только метапапку $project и пустой домен PLUGINS/$domain
                 ensureBaseModulesDomainSync(targetDir);
                 const allSys = scanModulesDirSync(modsRootAbs);
                 for (const modSpec of parseModuleList(p.modules, [])) {
@@ -1200,7 +1216,7 @@ export class $class extends $folder {
                     const modSrcClass = path.join(entry.metaDir, 'class.js');
                     if (!fs.existsSync(modSrcClass))
                         continue;
-                    const modDst = path.join(targetDir, 'MODULES', entry.id);
+                    const modDst = path.join(targetDir, 'PLUGINS', entry.id);
                     const modDstClass = path.join(modDst, entry.type, 'class.js');
                     if (!fs.existsSync(modDstClass)) {
                         fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
@@ -1240,7 +1256,7 @@ export class $class extends $folder {
                 }
             }
         }
-        const inModels = this.path === '/MODULES/Модели' || String(this.path || '').endsWith('/MODULES/Модели');
+        const inModels = this.path === '/MODELS' || this.path === '/MODELS' || String(this.path || '').endsWith('/MODELS');
         if (allowScaffold && inModels && type === '$provider' && p.post == null) {
             const preset = findProviderPreset(p.providerPreset || id);
             if (preset || p.baseUrl || p.protocol || p.apiKey) {
@@ -1403,7 +1419,7 @@ for (const [name, m] of Object.entries(SUPPORT_METHODS)) {
         configurable: true,
     });
 }
-// методы рабочего места службы поддержки /MODULES/Поддержка (support_desk_*)
+// методы рабочего места службы поддержки /PLUGINS/Поддержка (support_desk_*)
 for (const [name, m] of Object.entries(SUPPORT_DESK_METHODS)) {
     Object.defineProperty($class.prototype, name, {
         value: function (params = {}, post) {

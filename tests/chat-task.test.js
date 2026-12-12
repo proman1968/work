@@ -72,14 +72,14 @@ describe('chat-task: создание задачи (runCreateTask)', () => {
     it('порядок и параметры: сохранение задачи (агента запускает on_save-триггер, как раньше)', async () => {
         const deps = mkDeps();
         const stages = [];
-        const res = await runCreateTask({ text: 'Сделай отчёт: «итог»', files: [file('a.pdf')], params: { encoding: 'utf-8' }, settings: { model: '/MODULES/Модели/m', effort: '' }, deps, onStage: (s, i) => stages.push(s) });
+        const res = await runCreateTask({ text: 'Сделай отчёт: «итог»', files: [file('a.pdf')], params: { encoding: 'utf-8' }, settings: { model: '/MODELS/m', effort: '' }, deps, onStage: (s, i) => stages.push(s) });
         assert.deepEqual(deps.calls, ['upload:a.pdf', 'save']);
         assert.deepEqual(stages.filter((s, i) => stages.indexOf(s) === i), ['uploading', 'saving', 'saved']);
         assert.ok(!deps.saved.params.skip_file_handler, 'триггер не отключается — запуск через on_save');
         assert.equal(deps.saved.params.encoding, 'utf-8');
         assert.equal(deps.saved.params.includes, JSON.stringify(['/USERS/U1/up/a.pdf']));
         assert.equal(deps.saved.name, 'Сделай отчёт «итог»');
-        assert.equal(deps.saved.body.model, '/MODULES/Модели/m');
+        assert.equal(deps.saved.body.model, '/MODELS/m');
         assert.equal(deps.saved.body.effort, undefined, 'effort не хардкодится из UI — выбирается моделью по сложности');
         assert.deepEqual(deps.saved.body.items, []);
         assert.equal(res.path, '/BASE/$project/USER/task/2026-10-08/1791000000000.U1.task');

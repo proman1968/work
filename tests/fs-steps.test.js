@@ -79,7 +79,7 @@ describe('type_chain и правило цепочки типа 2.1 на реал
         write('$server/$folder/$class/$data/$catalog/$virtual/class.js');
         write('$server/$folder/$class/$structure/class.js');
         write('$server/$folder/$class/$structure/$project/class.js', `export default { db: true }`);
-        write('$server/$folder/$class/$module/class.js');
+        write('$server/$folder/$class/$plugin/class.js');
         write('USERS/ADM/$user/class.js', `export default { label: 'Админ' }`);
 
         // Первое объявление пользовательского типа $custom1 в предке Org1

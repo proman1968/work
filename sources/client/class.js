@@ -11,9 +11,9 @@ export class $class extends $folder{
         return {
             icon:{
                 get(){
-                    if (this.type === '$module')
+                    if (this.type === '$plugin' || this.type === '$module')
                         return this.DATA?.icon || 'odant:module';
-                    if (this.type === '$domain' && this.id === 'MODULES')
+                    if (this.DATA?.modulesContainer || (this.type === '$domain' && (this.id === 'PLUGINS' || this.id === 'MODULES')))
                         return 'odant:folder';
                     if (this.type === '$structure' || this.DATA?.isRole)
                         return this.DATA?.icon || 'odant:structure';

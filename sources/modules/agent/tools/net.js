@@ -40,6 +40,6 @@ export const netTools = [
         parameters: schema({ kind: { type: 'string' }, limit: { type: 'integer' } }),
         async run(args) { return Object.values(candidates.load()).filter(c => !args.kind || c.kind === args.kind).sort((a, b) => b.seen - a.seen).slice(0, Math.min(500, Math.max(1, Number(args.limit) || 100))); } },
     { name: 'net_register', permission: askScoped(a => 'Зарегистрировать LAN-сервис в WORK: ' + (a.name || a.id)),
-        description: 'Зарегистрировать найденное устройство в /MODULES/LAN. После назначения ролей доступны svc_* инструменты: IPP-печать, eSCL-сканирование, OData 1С.',
+        description: 'Зарегистрировать найденное устройство в /PLUGINS/LAN. После назначения ролей доступны svc_* инструменты: IPP-печать, eSCL-сканирование, OData 1С.',
         parameters: schema({ id: { type: 'string' }, name: { type: 'string' }, kind: { type: 'string', enum: ['printer', 'scanner', 'onec', 'web', 'share', 'sql'] }, endpoint: { type: 'string' } }, ['id']), run: register },
 ];

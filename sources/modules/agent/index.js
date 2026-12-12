@@ -76,7 +76,7 @@ export { runLoop } from './loop.js';
 export * as voice from './voice.js';
 export { resetServiceRegistry } from './tools/services.js';
 
-/** Запасная модель по умолчанию отсутствует: при отсутствии явной настройки выбирается активная модель из /MODULES/Модели. */
+/** Запасная модель по умолчанию отсутствует: при отсутствии явной настройки выбирается активная модель из /MODELS. */
 export const DEFAULT_MODEL = '';
 
 /** Инструменты, которых у субагентов нет: диалог с человеком, план, перенос, именование задачи, настройки подключений, плагинов и расписаний. */
@@ -155,14 +155,16 @@ function restrictCall(tool, methods) {
     };
 }
 
-const MODELS_ROOT = '/MODULES/Модели';
+const MODELS_ROOT = '/MODELS';
 
-/** Преобразовать прежний путь модели в актуальный. */
+/** Преобразовать прежний путь модели в актуальный (/MODULES/Модели/* -> /MODELS/*). */
 export function remapModelPath(modelPath) {
     const raw = String(modelPath || '').trim().replace(/\\/g, '/');
     if (!raw)
         return '';
     const norm = raw.startsWith('/') ? raw : '/' + raw;
+    if (/^\/MODULES\/Модели(?:\/|$)/i.test(norm))
+        return MODELS_ROOT + norm.slice('/MODULES/Модели'.length);
     if (/^\/MODELS(?:\/|$)/i.test(norm))
         return MODELS_ROOT + norm.slice('/MODELS'.length);
     return raw;
@@ -364,7 +366,7 @@ const CLASSIFIER_MODEL_RE = /(классификатор|classifier|rerank|0\.6b
 
 /** Список доступных чат-моделей (используется в настройках профиля и автовыборе по умолчанию). */
 export async function listAvailableChatModels() {
-    const root = await WORK.get_item('/MODULES/Модели').catch(() => null);
+    const root = await WORK.get_item('/MODELS').catch(() => null);
     const out = [];
     for (const provider of (await root?.items) || []) {
         await provider?.init?.catch?.(() => {});
@@ -400,7 +402,7 @@ export async function listAvailableChatModels() {
     return out;
 }
 
-/** Первая доступная чат-модель в /MODULES/Модели (приоритетно default:true, активная локальная и основная LLM, не классификатор и не Python-малютка). */
+/** Первая доступная чат-модель в /MODELS (приоритетно default:true, активная локальная и основная LLM, не классификатор и не Python-малютка). */
 export async function findFirstAvailableChatModel() {
     const list = await listAvailableChatModels();
     const def = list.find(m => m.active && m.default);
@@ -418,9 +420,9 @@ export async function findFirstAvailableChatModel() {
     const active = list.find(m => m.active);
     return active?.path || '';
 }
-/** Найти активную локальную модель в /MODULES/Модели/Local по capabilities (или id). */
+/** Найти активную локальную модель в /MODELS/Local по capabilities (или id). */
 async function findActiveLocalModel({ caps = [], ids = [], method = '' } = {}) {
-    const local = await WORK.get_item('/MODULES/Модели/Local').catch(() => null);
+    const local = await WORK.get_item('/MODELS/Local').catch(() => null);
     const items = (await local?.items) || [];
     const wantCaps = new Set(caps.map(s => String(s).toLowerCase()));
     const wantIds = new Set(ids.map(s => String(s).toLowerCase()));
@@ -455,7 +457,7 @@ async function findImageModel(config) {
     const localImg = await findActiveLocalModel({ caps: ['image'], ids: ['Z-Image-Turbo', 'Flux2-Klein-NPU'], method: 'generateImage' });
     if (localImg)
         return localImg;
-    const root = await WORK.get_item('/MODULES/Модели').catch(() => null);
+    const root = await WORK.get_item('/MODELS').catch(() => null);
     for (const provider of (await root?.items) || []) {
         for (const m of (await provider.items) || []) {
             await m.init;
@@ -593,7 +595,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             return llm;
         },
         /** Автовыбор рабочей модели: явные preferredPath / config.model проверяются строго (ошибка настройки не скрывается),
-         *  при их отсутствии выбирается первая готовая активная чат-модель из /MODULES/Модели. */
+         *  при их отсутствии выбирается первая готовая активная чат-модель из /MODELS. */
         resolveLlm: async (preferredPath) => {
             const explicit = [preferredPath, config.model].map(remapModelPath).filter(Boolean);
             if (explicit.length) {

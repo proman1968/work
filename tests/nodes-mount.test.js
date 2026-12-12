@@ -76,7 +76,7 @@ before(async () => {
                     leaf: true,
                     fields: [
                         { id: 'name', label: 'Наименование', type: 'string', required: true },
-                        { id: 'unit', label: 'Единица', type: 'link', target: '/PROJECTS/Партнёр/MODULES/Учёт и процессы/Register/CATALOGS/Единицы', targetPath: '/PROJECTS/Партнёр/MODULES/Учёт и процессы/Register/CATALOGS/Единицы' },
+                        { id: 'unit', label: 'Единица', type: 'link', target: '/PROJECTS/Партнёр/PLUGINS/Register/CATALOGS/Единицы', targetPath: '/PROJECTS/Партнёр/PLUGINS/Register/CATALOGS/Единицы' },
                     ],
                 },
                 errors: [],
@@ -253,7 +253,7 @@ describe('монтирование удалённых узлов федерац�
         assert.equal(schemaRes.schema.label, 'Товары партнёра');
         assert.equal(schemaRes.schema.path, '/NODES/Партнёр/PROJECTS/Партнёр/sales/Товары');
         const unitField = schemaRes.schema.fields.find(f => f.id === 'unit');
-        assert.equal(unitField.targetPath, '/NODES/Партнёр/PROJECTS/Партнёр/MODULES/Учёт и процессы/Register/CATALOGS/Единицы');
+        assert.equal(unitField.targetPath, '/NODES/Партнёр/PROJECTS/Партнёр/PLUGINS/Register/CATALOGS/Единицы');
 
         // 3. Проксирование db_query
         const queryRes = await catalog.db_query(as(REP_USER));

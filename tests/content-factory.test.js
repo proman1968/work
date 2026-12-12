@@ -2,8 +2,8 @@
  * Комплексные тесты:
  *  1) Режим «Солопренер» (1 сессия BOSS, ИИ-агенты открыты);
  *  2) Инструмент transcribe_audio (метаданные, права, private-режим, передача filename/mimeType);
- *  3) Расширение MODULES/Коннекторы/Telegram (send_message в канал без подписи, send_media photo/album, poll_messages + getFile + allowlist + offset);
- *  4) Универсальный модуль MODULES/Маркетинг/Контент-фабрика (4 класса данных, экспертиза ai/, установка в $project, развёртывание ролей $role с LINKS, сквозной цикл в work.db).
+ *  3) Расширение PLUGINS/Telegram (send_message в канал без подписи, send_media photo/album, poll_messages + getFile + allowlist + offset);
+ *  4) Универсальный модуль PLUGINS/Контент-фабрика (4 класса данных, экспертиза ai/, установка в $project, развёртывание ролей $role с LINKS, сквозной цикл в work.db).
  */
 import '../sources/reactor.js';
 import { describe, it, before, after } from 'node:test';
@@ -24,7 +24,7 @@ import { toolGroupOf } from '../sources/modules/agent/tools/tool-groups.js';
 import { classTools, workTools } from '../sources/modules/agent/tools/work.js';
 import { loadDocs, loadAgent } from '../sources/modules/agent/resources.js';
 import { evaluateLicenseState, assertAgentSystemLicensed } from '../sources/modules/license/index.js';
-import telegramModule from '../MODULES/Коннекторы/Telegram/$module/class.js';
+import telegramModule from '../PLUGINS/Telegram/$plugin/class.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const ADMIN = 'DA000000000001';
@@ -84,13 +84,13 @@ before(async () => {
         '$server/$folder/$file',
         '$server/$folder/$class/$domain',
         '$server/$folder/$class/$domain/$folder/$class/$domain',
-        '$server/$folder/$class/$module',
-        '$server/$folder/$class/$module/$folder/$class/$domain',
-        '$server/$folder/$class/$module/$folder/$class/$module',
-        '$server/$folder/$class/$module/$folder/$class/$data/$catalog',
-        '$server/$folder/$class/$module/$folder/$class/$data/$struct',
-        '$server/$folder/$class/$module/$folder/$class/$data/$operation',
-        '$server/$folder/$class/$module/$folder/$class/$data/$register',
+        '$server/$folder/$class/$plugin',
+        '$server/$folder/$class/$plugin/$folder/$class/$domain',
+        '$server/$folder/$class/$plugin/$folder/$class/$module',
+        '$server/$folder/$class/$plugin/$folder/$class/$data/$catalog',
+        '$server/$folder/$class/$plugin/$folder/$class/$data/$struct',
+        '$server/$folder/$class/$plugin/$folder/$class/$data/$operation',
+        '$server/$folder/$class/$plugin/$folder/$class/$data/$register',
         '$server/$folder/$class/$structure',
         '$server/$folder/$class/$structure/$folder/$class/$structure',
         '$server/$folder/$class/$structure/$role',
@@ -109,7 +109,7 @@ before(async () => {
     copyFileFromRepo('$server/$folder/$class/$data/$catalog/class.js');
     copyFileFromRepo('$server/$folder/$class/$structure/$role/class.js');
     copyFileFromRepo('$server/$folder/$class/$structure/$project/class.js');
-    copyFileFromRepo('$server/$folder/$class/$module/class.js');
+    copyFileFromRepo('$server/$folder/$class/$plugin/class.js');
     copyFileFromRepo('$server/$folder/$class/$handler/class.js');
     copyDirFromRepo('$server/$folder/$class/$structure/handlers');
     copyFileFromRepo('$server/$folder/$class/ai/AGENT.md');
@@ -118,24 +118,24 @@ before(async () => {
     write(`USERS/${ADMIN}/$user/class.js`, `export default { label: 'Роман' }`);
 
     cls('MODULES', '$domain', `{ label: 'Модули' }`);
-    copyDirFromRepo('MODULES/Маркетинг');
-    copyDirFromRepo('MODULES/Коннекторы/Telegram');
+    copyDirFromRepo('PLUGINS');
+    copyDirFromRepo('PLUGINS/Telegram');
 
     cls('PROJECTS', '$domain', `{ label: 'Проекты' }`);
     cls('PROJECTS/MediaSolo', '$project', `{ label: 'Соло-медиа', '#security': { USER: '${ADMIN}' } }`);
     cls('PROJECTS/MediaSolo/MODULES', '$domain', `{ label: 'Модули проекта' }`);
-    cls('PROJECTS/MediaSolo/MODULES/Маркетинг', '$domain', `{ label: 'Маркетинг', ancestor: '/MODULES/Маркетинг' }`);
-    cls('PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика', '$module', `{
+    cls('PROJECTS/MediaSolo/PLUGINS', '$domain', `{ label: 'Маркетинг', ancestor: '/PLUGINS' }`);
+    cls('PROJECTS/MediaSolo/PLUGINS/Контент-фабрика', '$module', `{
         label: 'Контент-фабрика',
-        ancestor: '/MODULES/Маркетинг/Контент-фабрика',
+        ancestor: '/PLUGINS/Контент-фабрика',
         brandVoice: 'Коротко, по делу, без канцелярита',
         defaultLanguage: 'ru',
         rawFilesFolder: '/PROJECTS/MediaSolo/intake',
     }`);
     for (const cat of ['Сырьё', 'Рубрики', 'Каналы', 'Публикации']) {
-        cls(`PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/${cat}`, '$catalog', `{
+        cls(`PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/${cat}`, '$catalog', `{
             label: '${cat}',
-            ancestor: '/MODULES/Маркетинг/Контент-фабрика/${cat}',
+            ancestor: '/PLUGINS/Контент-фабрика/${cat}',
         }`);
     }
 
@@ -207,7 +207,7 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
         const coverPath = savedCover?.path || '/PROJECTS/MediaSolo/cover.png';
         const slide2Path = savedSlide2?.path || '/PROJECTS/MediaSolo/slide2.png';
 
-        const tgDir = path.join(tmp, 'MODULES/Коннекторы/Telegram/$module');
+        const tgDir = path.join(tmp, 'PLUGINS/Telegram/$plugin');
         const calls = [];
         const prevFetch = globalThis.fetch;
 
@@ -340,7 +340,7 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
     });
 
     it('4. Модуль Контент-фабрика: классы данных, ai/ экспертиза, создание ролей $role с LINKS и цикл в work.db', async () => {
-        const modItem = await globalThis.WORK.get_item('/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика');
+        const modItem = await globalThis.WORK.get_item('/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика');
         assert.ok(modItem, 'модуль в проекте доступен');
 
         // 4.1 Проверяем загрузку ai/ (AGENT.md, 4 субагента, 4 навыка)
@@ -354,13 +354,13 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
         // 4.2 Проверяем схемы 4 классов данных и создаём реальные объекты в work.db
         const db = await dataStore('/PROJECTS/MediaSolo');
         for (const cat of ['Сырьё', 'Рубрики', 'Каналы', 'Публикации']) {
-            const catPath = `/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/${cat}`;
+            const catPath = `/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/${cat}`;
             const schema = await classSchema(db, catPath);
             assert.ok(schema.fields.length >= 5, `${cat}: поля загружены`);
         }
 
         const ch = createObject(db, {
-            cid: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Каналы',
+            cid: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Каналы',
             body: {
                 name: 'Один за всех TG',
                 platform: 'Telegram',
@@ -372,7 +372,7 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
             },
         });
         const rub = createObject(db, {
-            cid: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Рубрики',
+            cid: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Рубрики',
             body: {
                 name: 'Build in Public',
                 goal: 'Честный разбор шагов без сотрудников',
@@ -383,7 +383,7 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
             },
         });
         const raw = createObject(db, {
-            cid: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Сырьё',
+            cid: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Сырьё',
             body: {
                 title: 'Первый запуск контент-фабрики',
                 sourceType: 'Голос',
@@ -394,7 +394,7 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
             },
         });
         const pub = createObject(db, {
-            cid: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Публикации',
+            cid: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Публикации',
             body: {
                 title: 'Как работает Контент-фабрика внутри WORK',
                 channel: ch.id,
@@ -407,7 +407,7 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
             },
         });
         assert.ok(pub.id);
-        const list = queryObjects(db, { cid: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Публикации' });
+        const list = queryObjects(db, { cid: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Публикации' });
         assert.equal(list.items.length, 1);
 
         // 4.3 Проверяем сценарий setup-roles: создание ролей $role в $project и выдача LINKS
@@ -433,9 +433,9 @@ describe('Режим «Солопренер» + transcribe_audio + Telegram + К
         const assignRes = await assignTool.run({
             path: '/PROJECTS/MediaSolo/editor_in_chief',
             links: [
-                { id: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Сырьё', access: 'write' },
-                { id: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Публикации', access: 'write' },
-                { id: '/PROJECTS/MediaSolo/MODULES/Маркетинг/Контент-фабрика/Каналы', access: 'read' },
+                { id: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Сырьё', access: 'write' },
+                { id: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Публикации', access: 'write' },
+                { id: '/PROJECTS/MediaSolo/PLUGINS/Контент-фабрика/Каналы', access: 'read' },
             ],
         }, ctx);
         assert.match(assignRes, /ссылок=3/);

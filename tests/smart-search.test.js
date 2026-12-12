@@ -40,7 +40,7 @@ before(async () => {
         write(p + '/class.js', 'export default {}');
     for (const rel of [
         '$server/$folder/$class/$domain/class.js',
-        '$server/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$plugin/class.js',
         '$server/$folder/$class/$structure/class.js',
         '$server/$folder/$class/$structure/$server/class.js',
         '$server/$folder/$class/$structure/$project/class.js',

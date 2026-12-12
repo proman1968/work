@@ -60,7 +60,7 @@ describe('Страж чистоты дистрибутива (без локал�
         const findings = [];
         for (const e of entries) {
             const rel = e.relPath.replace(/\\/g, '/');
-            assert.equal(/^MODULES\/Модели\/odant(\/|$)/i.test(rel), false, 'odant-провайдер исключён: ' + rel);
+            assert.equal(/^MODELS\/odant(\/|$)/i.test(rel), false, 'odant-провайдер исключён: ' + rel);
             assert.equal(/^root(\/|$)/i.test(rel), false, 'root/ исключён: ' + rel);
             assert.equal(/^scripts\/(import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/i.test(rel), false, 'служебный скрипт исключён: ' + rel);
 
@@ -97,7 +97,7 @@ describe('Страж чистоты дистрибутива (без локал�
 
         const findings = [];
         for (const rel of packedFiles) {
-            assert.equal(/^MODULES\/Модели\/odant(\/|$)/i.test(rel), false, 'odant не должен попадать в npm pack: ' + rel);
+            assert.equal(/^MODELS\/odant(\/|$)/i.test(rel), false, 'odant не должен попадать в npm pack: ' + rel);
             assert.equal(/^root(\/|$)/i.test(rel), false, 'root не должен попадать в npm pack: ' + rel);
             assert.equal(/^ORGANIZATIONS(\/|$)/i.test(rel), false, 'ORGANIZATIONS не должен попадать в npm pack: ' + rel);
             assert.equal(/^scripts\/(import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/i.test(rel), false, 'внутренний скрипт не должен попадать в npm pack: ' + rel);
@@ -149,7 +149,7 @@ describe('Резолвинг моделей без зашитого провай
             '$server/$folder', '$server/$folder/$file', '$server/$folder/$class',
             '$server/$folder/$class/$domain', '$server/$folder/$class/$structure',
             '$server/$folder/$class/$structure/$project',
-            '$server/$folder/$class/$module', '$server/$folder/$class/$module/$mcp',
+            '$server/$folder/$class/$plugin', '$server/$folder/$class/$plugin',
             '$server/$folder/$class/$ai',
         ]) {
             const src = path.join(ROOT, p, 'class.js');
@@ -162,17 +162,17 @@ describe('Резолвинг моделей без зашитого провай
 
         // Модели: неактивный GigaChat (нет ключа) и, опционально, активная Local модель
         w('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        w('MODULES/Модели/$domain/class.js', `export default { label: 'Модели' }`);
-        w('MODULES/Модели/GigaChat/$provider/class.js', `export default { label: 'GigaChat', protocol: 'gigachat', token: 'secret:gigachat.json' }`);
-        w('MODULES/Модели/GigaChat/GigaChat 2 Lite/$ai/class.js', `export default {
+        w('MODELS/$domain/class.js', `export default { label: 'Модели' }`);
+        w('MODELS/GigaChat/$provider/class.js', `export default { label: 'GigaChat', protocol: 'gigachat', token: 'secret:gigachat.json' }`);
+        w('MODELS/GigaChat/GigaChat 2 Lite/$ai/class.js', `export default {
             label: 'GigaChat 2 Lite',
             capabilities: ['chat', 'stream'],
             aiActive: false,
             async *streamChat() { yield 'giga'; },
         }`);
         if (withLocal) {
-            w('MODULES/Модели/Local/$provider/class.js', `export default { label: 'Local', protocol: 'local' }`);
-            w('MODULES/Модели/Local/Qwen3.8-Flash-Next/$ai/class.js', `export default {
+            w('MODELS/Local/$provider/class.js', `export default { label: 'Local', protocol: 'local' }`);
+            w('MODELS/Local/Qwen3.8-Flash-Next/$ai/class.js', `export default {
                 label: 'Qwen3.8-Flash-Next',
                 capabilities: ['chat', 'stream', 'functions'],
                 protocol: 'halogen',
@@ -183,14 +183,14 @@ describe('Резолвинг моделей без зашитого провай
 
         // Модуль 1С без собственного ai/config.js и без model в AGENT.md
         w('MODULES/Коннекторы/$domain/class.js', `export default { label: 'Коннекторы' }`);
-        w('MODULES/Коннекторы/1C/$mcp/class.js', `export default { label: '1С', enabled: true }`);
-        w('MODULES/Коннекторы/1C/$mcp/ai/AGENT.md', `---\nname: 1c-expert\ndescription: Эксперт 1С\n---\nТы эксперт 1С.`);
-        w('MODULES/Коннекторы/1C/$mcp/ai/mcp.json', JSON.stringify({ mcpServers: {} }));
+        w('PLUGINS/1C/$plugin/class.js', `export default { label: '1С', enabled: true }`);
+        w('PLUGINS/1C/$plugin/ai/AGENT.md', `---\nname: 1c-expert\ndescription: Эксперт 1С\n---\nТы эксперт 1С.`);
+        w('PLUGINS/1C/$plugin/ai/mcp.json', JSON.stringify({ mcpServers: {} }));
 
         w('PROJECTS/$domain/class.js', `export default { label: 'Проекты' }`);
         w('PROJECTS/ClientOrg/$project/class.js', `export default { label: 'Клиент', '#security': { BOSS: ['${BOSS}'] } }`);
         if (brokenConfig) {
-            w('PROJECTS/ClientOrg/$project/ai/config.js', `export default { model: '/MODULES/Модели/nonexistent/Ghost' }`);
+            w('PROJECTS/ClientOrg/$project/ai/config.js', `export default { model: '/MODELS/nonexistent/Ghost' }`);
         }
 
         process.chdir(tmp);
@@ -221,24 +221,24 @@ describe('Резолвинг моделей без зашитого провай
     it('на чистом стенде с Local моделью и неактивным GigaChat автоподбор выбирает активную Local-модель', async () => {
         await makeTree(true, false);
         const picked = await findFirstAvailableChatModel();
-        assert.equal(picked, '/MODULES/Модели/Local/Qwen3.8-Flash-Next');
+        assert.equal(picked, '/MODELS/Local/Qwen3.8-Flash-Next');
 
         const org = await WORK.get_item('/PROJECTS/ClientOrg');
         const env = await createEnv({ place: org, session: { uid: BOSS } });
-        assert.equal(await env.defaultModel(), '/MODULES/Модели/Local/Qwen3.8-Flash-Next');
+        assert.equal(await env.defaultModel(), '/MODELS/Local/Qwen3.8-Flash-Next');
         const llm = await env.resolveLlm('');
-        assert.equal(llm.name, '/MODULES/Модели/Local/Qwen3.8-Flash-Next');
+        assert.equal(llm.name, '/MODELS/Local/Qwen3.8-Flash-Next');
     });
 
     it('askAgent к эксперту 1С без своей модели наследует callerModel (а без него — автоподбор), никогда не odant', async () => {
         await makeTree(true, false);
         const askRes = await askAgent({
             fromPath: '/PROJECTS/ClientOrg',
-            targetPath: '/MODULES/Коннекторы/1C',
+            targetPath: '/PLUGINS/1C',
             question: 'Какие справочники 1С доступны?',
             mode: 'ask',
             session: { uid: BOSS },
-            callerModel: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
+            callerModel: '/MODELS/Local/Qwen3.8-Flash-Next',
             runner: async ({ place, session }) => {
                 const targetEnv = await createEnv({ place, session });
                 const llm = await targetEnv.resolveLlm(targetEnv.agentMeta?.model || targetEnv.config?.model || session.callerModel || '');
@@ -246,16 +246,16 @@ describe('Резолвинг моделей без зашитого провай
             },
         });
         assert.equal(askRes.ok, true);
-        assert.equal(askRes.answer, 'model=/MODULES/Модели/Local/Qwen3.8-Flash-Next');
+        assert.equal(askRes.answer, 'model=/MODELS/Local/Qwen3.8-Flash-Next');
 
         // Полный путь без runner: askAgent сам резолвит LLM для эксперта 1С
         const realAsk = await askAgent({
             fromPath: '/PROJECTS/ClientOrg',
-            targetPath: '/MODULES/Коннекторы/1C',
+            targetPath: '/PLUGINS/1C',
             question: 'Проверь работу без runner',
             mode: 'ask',
             session: { uid: BOSS },
-            callerModel: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
+            callerModel: '/MODELS/Local/Qwen3.8-Flash-Next',
         });
         assert.equal(realAsk.ok, true);
         assert.match(realAsk.answer, /ответ от локальной модели/);

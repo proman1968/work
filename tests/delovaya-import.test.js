@@ -13,7 +13,7 @@ import { trialBalance, accountTurnovers, accountCard, virtualMembers, readEntry 
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORG_BASE = '/PROJECTS/Деловая сфера';
-const REG = `${ORG_BASE}/MODULES/Учёт и процессы/Register`;
+const REG = `${ORG_BASE}/PLUGINS/Register`;
 const DB_FILE = path.join(ROOT_DIR, 'PROJECTS', 'Деловая сфера', '$project', '#system', 'work.db');
 
 const HAS_DELOVAYA = fs.existsSync(path.join(ROOT_DIR, 'PROJECTS', 'Деловая сфера', '$project', 'class.js'));
@@ -157,7 +157,7 @@ describe('Миграция ООО МА «Деловая сфера» (ODANT -> W
 });
 
 const BIS_BASE = '/PROJECTS/Бизнес Интер Софт';
-const BIS_REG = `${BIS_BASE}/MODULES/Учёт и процессы/Register`;
+const BIS_REG = `${BIS_BASE}/PLUGINS/Register`;
 const BIS_DB_FILE = path.join(ROOT_DIR, 'PROJECTS', 'Бизнес Интер Софт', '$project', '#system', 'work.db');
 const HAS_BIS = fs.existsSync(path.join(ROOT_DIR, 'PROJECTS', 'Бизнес Интер Софт', '$project', 'class.js'));
 

@@ -498,7 +498,7 @@ async function listAvailableChatModelsForUi() {
     const WORK = globalThis.WORK;
     if (!WORK)
         return [];
-    const modelsPath = '/' + ['MODULES', 'Модели'].join('/');
+    const modelsPath = '/' + ['MODELS'].join('/');
     const root = await WORK.get_item(modelsPath).catch(() => null);
     if (!root)
         return [];
@@ -1492,7 +1492,7 @@ export async function listNodeAvailableClasses(storage, params = {}) {
             label: node.DATA?.label || node.label || node.id,
             type: t,
             icon: node.icon || node.DATA?.icon || (isLeafData ? 'odant:class' : 'odant:folder'),
-            selectable: isLeafData || t === '$module',
+            selectable: isLeafData || t === '$plugin' || t === '$module',
             shortPath: rawShort,
             children,
         };
@@ -1886,41 +1886,39 @@ export async function getNodeStaffContext(storage, params = {}) {
 export async function installBaseModule(storage, params = {}) {
     await assertBoss(storage, params);
     const post = (typeof params.post === 'string' ? JSON.parse(params.post) : params.post) || params;
-    const rawSpec = String(post.moduleId || post.id || '').trim().replace(/^\/MODULES\//, '').replace(/^\/+|\/+$/g, '');
+    const rawSpec = String(post.moduleId || post.id || '').trim().replace(/^\/(?:PLUGINS|MODULES)\//, '').replace(/^\/+|\/+$/g, '');
     if (!rawSpec || /[\\.$#]/.test(rawSpec))
-        throw new Error('Укажите корректный идентификатор модуля');
+        throw new Error('Укажите корректный идентификатор плагина');
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
     const baseMatch = /^(\/PROJECTS\/[^/]+)/.exec(selfPath);
     if (!baseMatch)
-        throw new Error('Подключение модулей выполняется в контексте проекта');
+        throw new Error('Подключение плагинов выполняется в контексте проекта');
     const baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
     if (!baseItem)
         throw new Error('Не найден корневой объект проекта');
     const { scanModulesDirSync } = await import('../../server/class/module-status.js');
-    const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'MODULES');
+    const modsRootAbs = path.resolve(globalThis.WORK?.real_dir || process.cwd(), 'PLUGINS');
     const allSys = scanModulesDirSync(modsRootAbs);
     const entry = allSys.find(m => m.relPath === rawSpec || m.id === rawSpec);
     if (!entry)
-        throw new Error(`Эталонный модуль «${rawSpec}» не найден в /MODULES`);
+        throw new Error(`Эталонный плагин «${rawSpec}» не найден в /PLUGINS`);
 
     const { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
-    let modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
+    let modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/PLUGINS`).catch(() => null);
     if (!modDomain && baseItem.real_dir) {
         ensureBaseModulesDomainSync(baseItem.real_dir);
         baseItem.reset?.();
-        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
+        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/PLUGINS`).catch(() => null);
     }
     if (!modDomain && typeof baseItem.create === 'function') {
-        await baseItem.create({ ...params, post: undefined, id: 'MODULES', type: '$domain', label: 'Модули', icon: 'odant:module' });
-        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/MODULES`).catch(() => null);
+        await baseItem.create({ ...params, post: undefined, id: 'PLUGINS', type: '$domain', label: 'Плагины', icon: 'odant:module' });
+        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/PLUGINS`).catch(() => null);
     }
     if (!modDomain)
-        throw new Error('Не найден домен MODULES');
+        throw new Error('Не найден домен PLUGINS');
 
-    const targetWorkPath = `${baseMatch[1]}/MODULES/${entry.id}`;
-    const groupedWorkPath = entry.group ? `${baseMatch[1]}/MODULES/${entry.relPath}` : '';
-    const exists = (await globalThis.WORK.get_item(targetWorkPath).catch(() => null))
-        || (groupedWorkPath ? await globalThis.WORK.get_item(groupedWorkPath).catch(() => null) : null);
+    const targetWorkPath = `${baseMatch[1]}/PLUGINS/${entry.id}`;
+    const exists = await globalThis.WORK.get_item(targetWorkPath).catch(() => null);
     if (exists)
         return { ok: true, alreadyInstalled: true, path: exists.path };
 
@@ -1953,10 +1951,10 @@ export async function createBaseClass(storage, params = {}) {
         throw new Error('Укажите название класса');
     const selfPath = String(storage?.path || '/').replace(/\/+$/, '') || '/';
     const baseMatch = /^(\/(?:PROJECTS)\/[^/]+)/.exec(selfPath);
-    const modMatch = /^(\/MODULES\/[^/]+)/.exec(selfPath);
+    const modMatch = /^(\/(?:PLUGINS|MODULES)\/[^/]+)/.exec(selfPath);
     const rootScope = baseMatch
-        ? `${baseMatch[1]}/MODULES`
-        : (storage?.type === '$module' ? selfPath : (modMatch ? modMatch[1] : ''));
+        ? `${baseMatch[1]}/PLUGINS`
+        : ((storage?.type === '$plugin' || storage?.type === '$module') ? selfPath : (modMatch ? modMatch[1] : ''));
     if (!rootScope)
         throw new Error('Создание класса выполняется в контексте организации, проекта или модуля');
     const targetParentPath = parentPath && (parentPath === rootScope || parentPath.startsWith(rootScope + '/'))

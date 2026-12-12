@@ -30,6 +30,7 @@ export const FAMILY = Object.freeze({
     $account: 'account', $register: 'account',
     ...Object.fromEntries(structureSubtypesSync().map(t => [t, 'structure'])),
     $structure: 'structure', $project: 'structure',
+    $plugin: 'module',
     $module: 'module',
 });
 

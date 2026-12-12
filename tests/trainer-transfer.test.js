@@ -26,7 +26,7 @@ import {
 } from '../sources/modules/trainer/index.js';
 import { encodeTarHeader } from '../sources/modules/trainer/tar-stream.js';
 import { MEMBERS } from '../sources/server/access/gateway.js';
-import trainerFormMod from '../MODULES/Модели/Local/$provider/handlers/pages/form/system/models/$handler/class.js';
+import trainerFormMod from '../MODELS/Local/$provider/handlers/pages/form/system/models/$handler/class.js';
 const trainerFormMeta = trainerFormMod.component;
 
 async function createSampleLocalRoot(rootDir) {
@@ -49,7 +49,7 @@ async function createSampleLocalRoot(rootDir) {
         protocol: 'local',
         modality: 'llm',
         hfRepo: 'Qwen/Qwen3-Demo',
-        weightsDir: 'OLD_MACHINE/MODULES/Модели/Local/Qwen3-Demo/$ai/#weights',
+        weightsDir: 'OLD_MACHINE/MODELS/Local/Qwen3-Demo/$ai/#weights',
         primaryFile: 'model.safetensors',
         capabilities: ['chat', 'stream', 'tools'],
     }, null, 4)};\n`, 'utf-8');
@@ -84,8 +84,8 @@ async function createSampleLocalRoot(rootDir) {
     return localRoot;
 }
 
-describe('Выгрузка и загрузка локальных моделей MODULES/Модели/Local на диск/флешку и через .tar', () => {
-    it('все методы trainer_transfer_* зарегистрированы в шлюзе gateway.js, а хендлер настроен на /MODULES/Модели/Local', () => {
+describe('Выгрузка и загрузка локальных моделей MODELS/Local на диск/флешку и через .tar', () => {
+    it('все методы trainer_transfer_* зарегистрированы в шлюзе gateway.js, а хендлер настроен на /MODELS/Local', () => {
         const expected = [
             'trainer_transfer_roots',
             'trainer_transfer_browse',
@@ -190,7 +190,7 @@ describe('Выгрузка и загрузка локальных моделей
             assert.equal(localList.models.length, 1);
             assert.equal(localList.adapters.length, 1);
             const classContent = await fsp.readFile(path.join(dstRoot, 'MODULES', 'Модели', 'Local', 'Qwen3-Demo', '$ai', 'class.js'), 'utf-8');
-            assert.ok(classContent.includes('"weightsDir": "MODULES/Модели/Local/Qwen3-Demo/$ai/#weights"'), 'путь weightsDir должен быть обновлён под новую машину');
+            assert.ok(classContent.includes('"weightsDir": "MODELS/Local/Qwen3-Demo/$ai/#weights"'), 'путь weightsDir должен быть обновлён под новую машину');
 
             // Повторный импорт без overwrite должен пропустить уже установленную модель
             const imp2 = await startImportFromDisk({
@@ -395,7 +395,7 @@ describe('Выгрузка и загрузка локальных моделей
 
             // 3. Единый список моделей unifiedModels не дублирует запись из downloads и halogenCatalog
             const trainerHost = Object.assign(Object.create(trainerFormMeta), {
-                localModels: [{ id: 'Qwen3-0.6B', label: 'Qwen3-0.6B', path: '/MODULES/Модели/Local/Qwen3-0.6B', enabled: true, active: true, sizeGb: 1.2 }],
+                localModels: [{ id: 'Qwen3-0.6B', label: 'Qwen3-0.6B', path: '/MODELS/Local/Qwen3-0.6B', enabled: true, active: true, sizeGb: 1.2 }],
                 downloads: [legacyDl],
                 halogenCatalog: [{ nodeName: 'Qwen3.8-Flash-Next', label: 'Qwen3.8-Flash-Next (180B MoE)', hfRepo: 'peonist-ai/halogen-qwen3.8-flash-next', modality: 'llm', ramGb: 62.1, device: 'iGPU', role: 'Основная' }],
                 hfModels: [{ id: 'Qwen/Qwen3-4B', modality: 'llm', ramRequiredGb: 3.5, fit: 'optimal', whatItDoes: 'Чат' }],

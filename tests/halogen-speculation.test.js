@@ -456,7 +456,7 @@ print(json.dumps({
         // Шаблоны ODA используют ~for="items" + $for.item (а не JS-синтаксис `p of items`)
         for (const rel of [
             '$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js',
-            'MODULES/Модели/Local/$provider/handlers/pages/form/system/ai/$handler/class.js',
+            'MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js',
         ]) {
             const src = await fsp.readFile(path.resolve(process.cwd(), rel), 'utf8');
             assert.ok(!/~for="[^"]+\b(of|in)\b/.test(src), `${rel} не должен содержать ~for="... of/in ..."`);
@@ -726,7 +726,7 @@ print(json.dumps({
         let boundCalled = 0;
         const rawDto = {
             id: 'Qwen3.8-Flash-Next',
-            path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
+            path: '/MODELS/Local/Qwen3.8-Flash-Next',
             weightFormat: 'gguf',
             sizeGb: 108.6,
             halogenOnline: true,
@@ -745,7 +745,7 @@ print(json.dumps({
             },
         };
         try {
-            const folder = new $folder({ id: 'Qwen3.8-Flash-Next', path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next', type: '$ai' });
+            const folder = new $folder({ id: 'Qwen3.8-Flash-Next', path: '/MODELS/Local/Qwen3.8-Flash-Next', type: '$ai' });
             const res = await folder.fetch('trainer_model_info');
             assert.equal(boundCalled, 0, 'trainer_* не должен прогоняться через WORK.__bind');
             assert.equal(res.weightFormat, 'gguf');
@@ -877,7 +877,7 @@ print(json.dumps({
             // 3. trainer_model_info автоматически чинит устаревшие chat/stream у musicgen-medium
             const infoRes = await TRAINER_METHODS.trainer_model_info.fn.call({
                 id: 'musicgen-medium',
-                path: '/MODULES/Модели/Local/musicgen-medium',
+                path: '/MODELS/Local/musicgen-medium',
                 DATA: {
                     protocol: 'local',
                     hfRepo: 'facebook/musicgen-medium',
@@ -979,7 +979,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
                 hfRepo: 'unsloth/LTX-2.5-GGUF',
                 modality: 'llm',
                 capabilities: ['chat', 'stream'],
-                weightsDir: 'MODULES/Модели/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
+                weightsDir: 'MODELS/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
                 primaryFile: 'ltx-2.5-22b-dev-Q8_0.gguf',
             }, null, 4)};\n`, 'utf8');
 
@@ -987,7 +987,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             const infoLtx = await TRAINER_METHODS.trainer_model_info.fn.call({
                 type: '$ai',
                 id: 'LTX-2.5-GGUF-Q8_0',
-                path: '/MODULES/Модели/Local/LTX-2.5-GGUF-Q8_0',
+                path: '/MODELS/Local/LTX-2.5-GGUF-Q8_0',
                 DATA: {
                     protocol: 'openai',
                     baseUrl: 'http://127.0.0.1:8731/v1/chat/completions',
@@ -995,7 +995,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
                     model: 'unsloth/LTX-2.5-GGUF',
                     modality: 'llm',
                     capabilities: ['chat', 'stream'],
-                    weightsDir: 'MODULES/Модели/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
+                    weightsDir: 'MODELS/Local/LTX-2.5-GGUF-Q8_0/$ai/#weights',
                     primaryFile: 'ltx-2.5-22b-dev-Q8_0.gguf',
                 },
             });
@@ -1033,7 +1033,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             const fluxAct = evaluateAiNodeActivitySync({
                 type: '$ai',
                 id: 'FLUX.2-klein-4b-fp8',
-                path: '/MODULES/Модели/Local/FLUX.2-klein-4b-fp8',
+                path: '/MODELS/Local/FLUX.2-klein-4b-fp8',
                 DATA: {
                     protocol: 'local',
                     hfRepo: 'black-forest-labs/FLUX.2-klein-4b-fp8',
@@ -1306,7 +1306,7 @@ print(json.dumps({
             // Мок WORK с двумя локальными TTS-моделями (Silero и Piper)
             const sileroItem = {
                 id: 'Silero-TTS-RU',
-                path: '/MODULES/Модели/Local/Silero-TTS-RU',
+                path: '/MODELS/Local/Silero-TTS-RU',
                 label: 'Silero TTS v5.6 RU',
                 capabilities: ['tts', 'voice'],
                 voice: 'baya',
@@ -1318,7 +1318,7 @@ print(json.dumps({
             };
             const piperItem = {
                 id: 'Piper-TTS-RU',
-                path: '/MODULES/Модели/Local/Piper-TTS-RU',
+                path: '/MODELS/Local/Piper-TTS-RU',
                 label: 'Piper TTS RU',
                 capabilities: ['tts', 'voice'],
                 DATA: { enabled: true, aiActive: true, protocol: 'local' },
@@ -1333,14 +1333,14 @@ print(json.dumps({
                 items: Promise.resolve([sileroItem, piperItem]),
             };
             const modelsRoot = {
-                id: 'MODULES/Модели',
+                id: 'MODELS',
                 items: Promise.resolve([localProv]),
             };
             const map = new Map([
-                ['/MODULES/Модели', modelsRoot],
-                ['/MODULES/Модели/Local', localProv],
-                ['/MODULES/Модели/Local/Silero-TTS-RU', sileroItem],
-                ['/MODULES/Модели/Local/Piper-TTS-RU', piperItem],
+                ['/MODELS', modelsRoot],
+                ['/MODELS/Local', localProv],
+                ['/MODELS/Local/Silero-TTS-RU', sileroItem],
+                ['/MODELS/Local/Piper-TTS-RU', piperItem],
             ]);
             globalThis.WORK = {
                 async get_item(p) {
@@ -1358,13 +1358,13 @@ print(json.dumps({
             // 2. Без персонального выбора берётся Silero с дефолтом модели ('baya')
             const cfg1 = await voice.voiceConfig(place, { uid: 'U1' });
             assert.equal(cfg1.tts, true);
-            assert.equal(cfg1.ttsModel, '/MODULES/Модели/Local/Silero-TTS-RU');
+            assert.equal(cfg1.ttsModel, '/MODELS/Local/Silero-TTS-RU');
             assert.equal(cfg1.ttsVoice, 'baya');
             assert.equal(cfg1.ttsModels.length, 2);
             assert.equal(cfg1.ttsModels[0].voices.length, 5);
 
             // 3. Пользователь U1 выбирает мужской голос 'aidar' — сохраняется в USERS/U1/$user/#system/voice-prefs.json
-            const saved = voice.setUserVoicePrefs({ uid: 'U1', ttsModel: '/MODULES/Модели/Local/Silero-TTS-RU', ttsVoice: 'aidar' });
+            const saved = voice.setUserVoicePrefs({ uid: 'U1', ttsModel: '/MODELS/Local/Silero-TTS-RU', ttsVoice: 'aidar' });
             assert.equal(saved.ok, true);
             assert.equal(saved.persisted, true);
             assert.ok(fs.existsSync(path.join(tmpRoot, 'USERS', 'U1', '$user', '#system', 'voice-prefs.json')));
@@ -1379,11 +1379,11 @@ print(json.dumps({
             assert.equal(speakCalls.at(-1).voice, 'eugene');
 
             // 5. Переключение на Piper с несовместимым для Piper голосом ('aidar') откатывает на голос Piper ('dmitri')
-            await voice.speak(place, { text: 'Проверка Пайпера.', ttsModel: '/MODULES/Модели/Local/Piper-TTS-RU', uid: 'U1' });
+            await voice.speak(place, { text: 'Проверка Пайпера.', ttsModel: '/MODELS/Local/Piper-TTS-RU', uid: 'U1' });
             assert.equal(speakCalls.at(-1).model, 'piper');
             assert.equal(speakCalls.at(-1).voice, 'dmitri');
 
-            // 6. Невалидный путь ttsModel вне /MODULES/Модели безопасно игнорируется (откат к дефолту)
+            // 6. Невалидный путь ttsModel вне /MODELS безопасно игнорируется (откат к дефолту)
             await voice.speak(place, { text: 'Проверка защиты.', ttsModel: '/PROJECTS/Secret', uid: 'U1' });
             assert.equal(speakCalls.at(-1).model, 'silero');
         }
@@ -1402,7 +1402,7 @@ print(json.dumps({
         // 1. Проверка паспорта «Способ запуска» для всех 4 классов моделей конечного набора
         const flashPass = buildLaunchPassport({
             id: 'Qwen3.8-Flash-Next',
-            path: '/MODULES/Модели/Local/Qwen3.8-Flash-Next',
+            path: '/MODELS/Local/Qwen3.8-Flash-Next',
             isLocal: true,
             protocol: 'halogen',
             modality: 'llm',
@@ -1419,7 +1419,7 @@ print(json.dumps({
 
         const zImgPass = buildLaunchPassport({
             id: 'Z-Image-Turbo',
-            path: '/MODULES/Модели/Local/Z-Image-Turbo',
+            path: '/MODELS/Local/Z-Image-Turbo',
             isLocal: true,
             protocol: 'local',
             modality: 'image',
@@ -1437,7 +1437,7 @@ print(json.dumps({
 
         const sileroPass = buildLaunchPassport({
             id: 'Silero-TTS-RU',
-            path: '/MODULES/Модели/Local/Silero-TTS-RU',
+            path: '/MODELS/Local/Silero-TTS-RU',
             isLocal: true,
             protocol: 'local',
             modality: 'audio',
@@ -1454,7 +1454,7 @@ print(json.dumps({
 
         const bgePass = buildLaunchPassport({
             id: 'bge-m3',
-            path: '/MODULES/Модели/Local/bge-m3',
+            path: '/MODELS/Local/bge-m3',
             isLocal: true,
             protocol: 'local',
             modality: 'embed',

@@ -90,7 +90,7 @@ else { New-CimInstance -ClassName Win32_PageFileSetting -Property @{Name='C:\pag
 
 ### На Windows 11 (нативный движок Halowin Bubo / Gufo без WSL2)
 
-1. В интерфейсе WORK откройте **`/MODULES/Модели/Local` → Система → «ИИ»** (`MODULES/Модели/Local/$provider/handlers/pages/form/system/ai/$handler/class.js`) и установите рантайм Bubo и комплект моделей Halo, либо выполните в PowerShell:
+1. В интерфейсе WORK откройте **`/MODULES/Модели/Local` → Система → «ИИ»** (`MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js`) и установите рантайм Bubo и комплект моделей Halo, либо выполните в PowerShell:
    ```powershell
    # 1. Установка официальных библиотек AMD ROCm 10.0.0 для gfx1151 (1.0 ГБ, без прав администратора и без Python)
    .\bubo.exe prepare runtime --yes

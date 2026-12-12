@@ -40,7 +40,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
             '$server/$folder', '$server/$folder/$file', '$server/$folder/$class',
             '$server/$folder/$class/$domain', '$server/$folder/$class/$structure',
             '$server/$folder/$class/$structure/$project', '$server/$folder/$class/$structure/$department',
-            '$server/$folder/$class/$module', '$server/$folder/$class/$module/$mcp',
+            '$server/$folder/$class/$plugin', '$server/$folder/$class/$plugin',
             '$server/$folder/$class/$data', '$server/$folder/$class/$data/$catalog', '$server/$folder/$class/$data/$operation',
         ]) {
             const src = path.join(ROOT, p, 'class.js');
@@ -60,32 +60,35 @@ describe('Местные эксперты узлов: инкапсуляция, 
         w(`USERS/${BOSS}/$user/class.js`, `export default { label: 'Босс' }`);
 
         // Модуль 1C со своим AGENT.md (инкапсулирует MCP) и фиктивным mcp_list_tools
-        w('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        w('MODULES/Коннекторы/$domain/class.js', `export default { label: 'Коннекторы' }`);
-        w('MODULES/Коннекторы/1C/$mcp/class.js', `export default {
+        w('PLUGINS/$domain/class.js', `export default { label: 'Плагины' }`);
+        w('PLUGINS/1C/$plugin/class.js', `export default {
             label: '1С Коннектор',
             description: 'Интеграция с 1С',
+            category: 'Коннекторы',
+            mcp: true,
             enabled: true,
             async mcp_list_tools() {
                 return { tools: [{ name: 'read_catalogs', description: 'Чтение справочников 1С', inputSchema: { type: 'object', properties: {} }, annotations: { readOnlyHint: true } }] };
             },
         }`);
-        w('MODULES/Коннекторы/1C/$mcp/ai/AGENT.md', `---\nname: 1c-expert\ndescription: Эксперт 1С: чтение и сверка с 1С\n---\nТы эксперт 1С.`);
-        w('MODULES/Коннекторы/1C/$mcp/ai/mcp.json', JSON.stringify({ mcpServers: { '1c': { command: 'node', args: ['fake.js'] } } }));
+        w('PLUGINS/1C/$plugin/ai/AGENT.md', `---\nname: 1c-expert\ndescription: Эксперт 1С: чтение и сверка с 1С\n---\nТы эксперт 1С.`);
+        w('PLUGINS/1C/$plugin/ai/mcp.json', JSON.stringify({ mcpServers: { '1c': { command: 'node', args: ['fake.js'] } } }));
 
         // Модуль без AGENT.md (инструменты пробрасываются оркестратору)
-        w('MODULES/Коннекторы/PlainMcp/$mcp/class.js', `export default {
+        w('PLUGINS/PlainMcp/$plugin/class.js', `export default {
             label: 'Обычный MCP',
+            category: 'Коннекторы',
+            mcp: true,
             enabled: true,
             async mcp_list_tools() {
                 return { tools: [{ name: 'ping', description: 'Пинг', inputSchema: { type: 'object', properties: {} } }] };
             },
         }`);
-        w('MODULES/Коннекторы/PlainMcp/$mcp/ai/mcp.json', JSON.stringify({ mcpServers: { plain: { command: 'node', args: ['p.js'] } } }));
+        w('PLUGINS/PlainMcp/$plugin/ai/mcp.json', JSON.stringify({ mcpServers: { plain: { command: 'node', args: ['p.js'] } } }));
 
         // Ненастроенный серый модуль (требует секрет, которого нет)
-        w('MODULES/Коннекторы/Unconfigured/$mcp/class.js', `export default { label: 'Не настроен', enabled: true }`);
-        w('MODULES/Коннекторы/Unconfigured/$mcp/ai/mcp.json', JSON.stringify({
+        w('PLUGINS/Unconfigured/$plugin/class.js', `export default { label: 'Не настроен', category: 'Коннекторы', mcp: true, enabled: true, async mcp_list_tools() { return { error: 'не настроен' }; } }`);
+        w('PLUGINS/Unconfigured/$plugin/ai/mcp.json', JSON.stringify({
             mcpServers: { u: { command: 'node', args: ['u.js'], env: { TOKEN: 'secret:missing.txt' } } },
         }));
 
@@ -97,9 +100,9 @@ describe('Местные эксперты узлов: инкапсуляция, 
         w('PROJECTS/OrgOne/PrivateDept/$department/ai/config.js', `export default { private: true }`);
 
         // Справочник и операция внутри проекта
-        w('PROJECTS/OrgOne/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        w('PROJECTS/OrgOne/MODULES/Reg/$module/class.js', `export default { label: 'Учёт' }`);
-        w('PROJECTS/OrgOne/MODULES/Reg/ITEMS/$catalog/class.js', `export default {
+        w('PROJECTS/OrgOne/PLUGINS/$domain/class.js', `export default { label: 'Плагины' }`);
+        w('PROJECTS/OrgOne/PLUGINS/Reg/$plugin/class.js', `export default { label: 'Учёт' }`);
+        w('PROJECTS/OrgOne/PLUGINS/Reg/ITEMS/$catalog/class.js', `export default {
             label: 'Номенклатура',
             objects: true,
             METADATA: { FIELDS: [{ id: 'title', label: 'Название', type: 'String', required: true }, { id: 'sku', label: 'Артикул', type: 'String' }] },
@@ -107,8 +110,8 @@ describe('Местные эксперты узлов: инкапсуляция, 
 
         // Проект OrgTwo, в котором 1С выключен чекбоксом (disabled: true)
         w('PROJECTS/OrgTwo/$project/class.js', `export default { label: 'Бета', '#security': { BOSS: ['${BOSS}'] } }`);
-        w('PROJECTS/OrgTwo/MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        w('PROJECTS/OrgTwo/MODULES/1C/$mcp/class.js', `export default { label: '1С (выкл)', ancestor: '/MODULES/Коннекторы/1C', disabled: true }`);
+        w('PROJECTS/OrgTwo/PLUGINS/$domain/class.js', `export default { label: 'Плагины' }`);
+        w('PROJECTS/OrgTwo/PLUGINS/1C/$plugin/class.js', `export default { label: '1С (выкл)', ancestor: '/PLUGINS/1C', disabled: true }`);
 
         process.chdir(tmp);
         process.env.WORK_DEV = '1';
@@ -118,7 +121,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
     });
 
     after(async () => {
-        clearModuleConnectState('/MODULES/Коннекторы/1C');
+        clearModuleConnectState('/PLUGINS/1C');
         resetServiceRegistry();
         await new Promise(r => setTimeout(r, 80));
         await closeDataDb();
@@ -137,7 +140,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
         const promptMethod = await dept.get_item('~/ai/prompt');
         assert.ok(promptMethod, 'ai/prompt есть на $structure/$department');
 
-        const cat = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/ITEMS');
+        const cat = await WORK.get_item('/PROJECTS/OrgOne/PLUGINS/Reg/ITEMS');
         const catPrompt = await cat.get_item('~/ai/prompt').catch(() => null);
         assert.equal(catPrompt, null, 'на $data нет ai/prompt (только на $structure)');
     });
@@ -153,11 +156,11 @@ describe('Местные эксперты узлов: инкапсуляция, 
 
         const { stable } = await deptEnv.makeSystemParts();
         assert.match(stable, /Местные эксперты \(обращайся через ask_agent\)/);
-        assert.match(stable, /\/MODULES\/Коннекторы\/1C/);
+        assert.match(stable, /\/PLUGINS\/1C/);
         assert.ok(!stable.includes('Unconfigured'), 'серый ненастроенный модуль скрыт из каталога экспертов');
 
         // Внутри самого модуля 1С его MCP-инструменты доступны напрямую
-        const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
+        const mod1c = await WORK.get_item('/PLUGINS/1C');
         const modEnv = await createEnv({ place: mod1c, session: { uid: BOSS } });
         const modTools = (await modEnv.makeTools()).map(t => t.name);
         assert.ok(modTools.includes('mcp_1C_read_catalogs'), 'эксперт 1C видит свои mcp_1C_* инструменты');
@@ -169,18 +172,18 @@ describe('Местные эксперты узлов: инкапсуляция, 
         const twoExperts = await listScopeExperts(orgTwo, { uid: BOSS });
         assert.ok(!twoExperts.some(e => e.label.includes('1С')), 'отключённая в OrgTwo копия 1С (yellow) перекрывает /MODULES и скрыта');
 
-        reportModuleConnect('/MODULES/Коннекторы/1C', false, 'ECONNREFUSED');
+        reportModuleConnect('/PLUGINS/1C', false, 'ECONNREFUSED');
         resetServiceRegistry();
         const orgOne = await WORK.get_item('/PROJECTS/OrgOne');
         const oneEnv = await createEnv({ place: orgOne, session: { uid: BOSS } });
         const { stable } = await oneEnv.makeSystemParts();
         assert.match(stable, /1С Коннектор.*\[статус: Нет связи: ECONNREFUSED\]/);
-        clearModuleConnectState('/MODULES/Коннекторы/1C');
+        clearModuleConnectState('/PLUGINS/1C');
         resetServiceRegistry();
     });
 
     it('эксперт класса данных $data получает базовый слой и автопаспорт схемы (FIELDS)', async () => {
-        const items = await WORK.get_item('/PROJECTS/OrgOne/MODULES/Reg/ITEMS');
+        const items = await WORK.get_item('/PROJECTS/OrgOne/PLUGINS/Reg/ITEMS');
         const env = await createEnv({ place: items, session: { uid: BOSS } });
         const { stable } = await env.makeSystemParts();
         assert.match(stable, /местный эксперт класса данных/i);
@@ -198,13 +201,13 @@ describe('Местные эксперты узлов: инкапсуляция, 
         // В режиме ask мутирующие инструменты вырезаны, липкий private передаётся эксперту
         const askRes = await askAgent({
             fromPath: '/PROJECTS/OrgOne/PrivateDept',
-            targetPath: '/MODULES/Коннекторы/1C',
+            targetPath: '/PLUGINS/1C',
             question: 'Какие справочники есть?',
             mode: 'ask',
             session: { uid: BOSS },
             callerEnv: privEnv,
             runner: async ({ place, session, mode }) => {
-                assert.equal(place.path, '/MODULES/Коннекторы/1C');
+                assert.equal(place.path, '/PLUGINS/1C');
                 assert.equal(mode, 'ask');
                 assert.equal(session.privateOverride, true, 'privateOverride липко передан');
                 const env = await createEnv({ place, session });
@@ -221,7 +224,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
         const dept = await WORK.get_item('/PROJECTS/OrgOne/Dept');
         const actRes = await askAgent({
             fromPath: '/PROJECTS/OrgOne/Dept',
-            targetPath: '/PROJECTS/OrgOne/MODULES/Reg/ITEMS',
+            targetPath: '/PROJECTS/OrgOne/PLUGINS/Reg/ITEMS',
             question: 'Запиши отчёт о сверке',
             mode: 'act',
             session: { uid: BOSS },
@@ -238,7 +241,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
     });
 
     it('save_skill сохраняет навык в <target>/ai/skills/<id>/SKILL.md', async () => {
-        const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
+        const mod1c = await WORK.get_item('/PLUGINS/1C');
         const dept = await WORK.get_item('/PROJECTS/OrgOne/Dept');
         const env = await createEnv({ place: dept, session: { uid: BOSS } });
         const saveSkill = metaTools.find(t => t.name === 'save_skill');
@@ -246,7 +249,7 @@ describe('Местные эксперты узлов: инкапсуляция, 
             name: 'sync-nomenclature',
             description: 'Сверка номенклатуры с 1С',
             content: '# Шаги\n1. Проверь коды.',
-            targetPath: '/MODULES/Коннекторы/1C',
+            targetPath: '/PLUGINS/1C',
         }, {
             env,
             session: { uid: BOSS },
@@ -258,8 +261,8 @@ describe('Местные эксперты узлов: инкапсуляция, 
     });
 
     it('METADATA.STATIC с secret: static_secrets_get и $class.save разделяют секреты в #secret/, не сливая в class.js', async () => {
-        const mod1c = await WORK.get_item('/MODULES/Коннекторы/1C');
-        const real1cSrc = fs.readFileSync(path.join(ROOT, 'MODULES/Коннекторы/1C/$mcp/class.js'), 'utf-8');
+        const mod1c = await WORK.get_item('/PLUGINS/1C');
+        const real1cSrc = fs.readFileSync(path.join(ROOT, 'PLUGINS/1C/$plugin/class.js'), 'utf-8');
         fs.writeFileSync(path.join(mod1c.meta_folder.real_dir, 'class.js'), real1cSrc, 'utf-8');
         const clsFile = await mod1c.meta_folder.get_item('class.js').catch(() => null);
         clsFile?.reset?.();

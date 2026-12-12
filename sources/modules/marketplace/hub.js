@@ -867,7 +867,7 @@ export function createMarketplaceHub({
                             skipped.push({ rel, reason: `Найден секрет в ${findings[0].file}:${findings[0].line}` });
                             continue;
                         }
-                        const category = rel.includes('/') ? rel.split('/')[0] : '';
+                        const category = clsObj?.category || (rel.includes('/') ? rel.split('/')[0] : '');
                         const moduleId = slugifyModuleId(rel);
                         const mp = clsObj?.marketplace || {};
                         const packed = packModuleBundle(abs, {

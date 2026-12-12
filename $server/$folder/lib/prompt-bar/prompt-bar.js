@@ -49,7 +49,7 @@ function normalizeModelPath(modelPath) {
         return '';
     if (/^\/?MODELS(?:\/|$)/i.test(s)) {
         const clean = s.startsWith('/') ? s : '/' + s;
-        const modelsBase = ['MODULES', 'Модели'].join('/');
+        const modelsBase = ['MODELS'].join('/');
         return '/' + modelsBase + clean.slice('/MODELS'.length);
     }
     return s;
@@ -474,7 +474,7 @@ ODA({ is: 'work-prompt-bar',
     get modelName() {
         return String(this.model || '').split('/').pop() || 'Модель';
     },
-    /** Иконка выбранной модели — её собственная (наследуется от провайдера), как в дереве /MODULES/Модели. */
+    /** Иконка выбранной модели — её собственная (наследуется от провайдера), как в дереве /MODELS. */
     get modelIcon() {
         const fallback = 'carbon:machine-learning-model';
         if (!this.model)
@@ -866,11 +866,11 @@ ODA({ is: 'work-prompt-bar',
             }
             return;
         }
-        const modelsRoot = await WORK.get_item('/MODULES/Модели');
+        const modelsRoot = await WORK.get_item('/MODELS');
         try {
             if (modelsRoot?.[R]?.cache)
                 delete modelsRoot[R].cache.items;
-            const localNode = WORK.items?.['/MODULES/Модели/Local'];
+            const localNode = WORK.items?.['/MODELS/Local'];
             if (localNode?.[R]?.cache)
                 delete localNode[R].cache.items;
         }

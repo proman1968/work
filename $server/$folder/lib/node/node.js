@@ -294,6 +294,10 @@ export default {
                 ~class="{ 'has-update': workVersionHasUpdate, clickable: workVersionClickable, busy: workVersionBusy }"
                 :title="workVersionTitle"
                 @tap.stop="onWorkVersionTap($event)">{{workVersionText}}</span>
+            <span class="work-ver" ~if="showPluginVersion"
+                ~class="{ 'has-update': pluginHasUpdate, clickable: pluginVersionClickable, busy: pluginVersionBusy }"
+                :title="pluginVersionTitle"
+                @tap.stop="onPluginVersionTap($event)">{{pluginVersionText}}</span>
             <span class="unread-badge" ~if="unreadCount > 0">{{unreadCount > 99 ? '99+' : unreadCount}}</span>
             <span class="obj-count" ~if="objectCount">{{objectCount}}</span>
             <span class="size" ~if="showSize && !($item instanceof CORE.$class)" ~show="$item?.size">{{$item?.size}}</span>
@@ -302,6 +306,88 @@ export default {
     `,
     showSize: false,
     treeUserMode: false,
+    _pluginUpdateState: null,
+    pluginVersionBusy: false,
+    get isPluginVersionNode() {
+        const it = this.$item;
+        if (!it || this.isLink)
+            return false;
+        return it.type === '$plugin' || it.type === '$module';
+    },
+    get showPluginVersion() {
+        if (!this.isPluginVersionNode)
+            return false;
+        this.$item?.__version;
+        const d = this.$item?.DATA;
+        if (d?.ownData?.ancestor)
+            return false;
+        return Boolean(d?.version || d?.marketplace?.version || d?.marketplace?.moduleId);
+    },
+    get pluginCurrentVersion() {
+        this.$item?.__version;
+        return String(this.$item?.DATA?.version || this.$item?.DATA?.marketplace?.version || '1.0.0');
+    },
+    get pluginUpdateInfo() {
+        this.$item?.__version;
+        return this._pluginUpdateState || this.$item?.DATA?.pluginUpdate || null;
+    },
+    get pluginHasUpdate() {
+        return Boolean(this.pluginUpdateInfo?.hasUpdate);
+    },
+    get pluginIsMarketplaceLinked() {
+        const mp = this.$item?.DATA?.marketplace;
+        return Boolean(mp && mp.moduleId && mp.source !== 'authored');
+    },
+    get pluginVersionClickable() {
+        return this.showPluginVersion && this.pluginIsMarketplaceLinked && !this.pluginVersionBusy;
+    },
+    get pluginVersionText() {
+        const cur = this.pluginCurrentVersion;
+        if (this.pluginHasUpdate && this.pluginUpdateInfo?.latestVersion)
+            return `v${cur} → ${this.pluginUpdateInfo.latestVersion}`;
+        return `v${cur}`;
+    },
+    get pluginVersionTitle() {
+        if (!this.pluginIsMarketplaceLinked)
+            return `Версия плагина: v${this.pluginCurrentVersion}`;
+        if (this.pluginHasUpdate)
+            return `Доступна новая версия v${this.pluginUpdateInfo?.latestVersion} в маркетплейсе — нажмите для обновления`;
+        return `Версия v${this.pluginCurrentVersion} — нажмите, чтобы проверить обновления в маркетплейсе`;
+    },
+    async onPluginVersionTap(e) {
+        e?.stopPropagation?.();
+        if (!this.pluginVersionClickable || !this.$item)
+            return;
+        this.pluginVersionBusy = true;
+        try {
+            if (!this.pluginHasUpdate) {
+                const res = await this.$item.fetch('marketplace_check_version');
+                if (res && typeof res === 'object') {
+                    this._pluginUpdateState = res;
+                }
+                return;
+            }
+            const isBoss = Boolean(globalThis.WORK?.DEV_MODE || await Promise.resolve(this.$item.isBoss).catch(() => false) || await Promise.resolve(globalThis.WORK?.isBoss).catch(() => false));
+            if (!isBoss) {
+                WORK.showAlert?.('Обновление плагина доступно только боссу.') || alert('Обновление плагина доступно только боссу.');
+                return;
+            }
+            const latest = this.pluginUpdateInfo?.latestVersion || '';
+            if (!confirm(`Обновить плагин «${this.label}» до версии v${latest} из маркетплейса?`))
+                return;
+            const upd = await this.$item.fetch('marketplace_self_update');
+            if (upd?.ok) {
+                this._pluginUpdateState = null;
+                this.$item.reset?.();
+            }
+        }
+        catch (err) {
+            alert(err?.message || String(err));
+        }
+        finally {
+            this.pluginVersionBusy = false;
+        }
+    },
     get showSelfBadge() {
         return Boolean(this.treeUserMode && this.isSelfUser);
     },
@@ -341,7 +427,7 @@ export default {
         if (!it || this.isLink)
             return false;
         const t = it.type;
-        return t === '$module' || t === '$provider' || t === '$mcp' || t === '$ai';
+        return t === '$plugin' || t === '$module' || t === '$provider' || t === '$ai';
     },
     get statusDotColor() {
         if (!this.hasStatusDot)

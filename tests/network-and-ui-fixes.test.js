@@ -122,10 +122,10 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             );
             const savedByBoss = await execItemMethod(globalThis.WORK, 'user_settings_save', {
                 session: { uid: 'U_BOSS', $user: bossNode, sockets: {}, csrf: 't' },
-                post: { uid: 'U_OTHER', chatSound: false, aiModel: '/MODULES/Модели/Local/Qwen3' },
+                post: { uid: 'U_OTHER', chatSound: false, aiModel: '/MODELS/Local/Qwen3' },
             }, req);
             assert.equal(savedByBoss.chatSound, false);
-            assert.equal(savedByBoss.aiModel, '/MODULES/Модели/Local/Qwen3');
+            assert.equal(savedByBoss.aiModel, '/MODELS/Local/Qwen3');
         }
         finally {
             process.chdir(prevCwd);

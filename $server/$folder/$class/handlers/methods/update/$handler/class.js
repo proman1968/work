@@ -1,0 +1,189 @@
+/**
+ * Универсальное обновление (Update) любого $class из .zip-архива (`<type>-<name>.zip`).
+ * Доступен только реальному боссу (USER структуры, без DELEGATE).
+ */
+if (!customElements.get('work-class-update-dialog')) {
+    ODA({
+        is: 'work-class-update-dialog',
+        template: /*html*/`
+            <style>
+                :host {
+                    display: flex; flex-direction: column; gap: 12px; padding: 14px 16px;
+                    min-width: 380px; max-width: 500px;
+                    font-family: var(--font-family, system-ui, sans-serif); font-size: 13px;
+                }
+                .info { font-size: 12px; color: var(--muted-color, #6b7280); }
+                .box {
+                    display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+                    border-radius: 8px; background: var(--subtle-background, rgba(128,128,128,0.06));
+                    border: 1px solid var(--border-color, rgba(128,128,128,0.2));
+                }
+                label.opt { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 2px 0; }
+                input[type="password"] {
+                    padding: 6px 9px; border-radius: 6px;
+                    border: 1px solid var(--border-color, #d1d5db); font: inherit;
+                }
+                .warn { color: #b45309; font-size: 12px; }
+                .err { color: #dc2626; font-size: 12px; }
+            </style>
+            <div class="info">
+                Обновление узла <b>{{targetPath}}</b> ({{targetType}})
+            </div>
+            <div>
+                <input type="file" accept=".zip" @change="onFilePicked($event)">
+            </div>
+            <div class="box" ~if="preview">
+                <div>Архив: <b>{{preview.type}}</b> — {{preview.label}} <span ~if="preview.version">(v{{preview.version}})</span></div>
+                <div class="info">Файлов в архиве: {{preview.filesCount}}</div>
+                <div class="warn" ~if="!preview.compatibleForUpdate">
+                    Несовместимый тип: ожидается {{targetType}}, в архиве {{preview.type}}.
+                </div>
+                <div class="warn" ~if="preview.hasHandlers && targetPath !== '/'">
+                    Архив содержит серверный код (handlers/) — применить на узлах ниже корня может только босс корня /.
+                </div>
+                <label class="opt">
+                    <input type="checkbox" :checked="applyCode" @change="applyCode = $event.target.checked">
+                    <span>Код и структура класса</span>
+                </label>
+                <label class="opt" ~if="preview.hasChildren">
+                    <input type="checkbox" :checked="applyChildren" @change="applyChildren = $event.target.checked">
+                    <span>Дочерние узлы</span>
+                </label>
+                <label class="opt" ~if="preview.hasData">
+                    <input type="checkbox" :checked="applyData" @change="applyData = $event.target.checked">
+                    <span>Данные (work.db)</span>
+                </label>
+                <label class="opt" ~if="preview.hasSecrets">
+                    <input type="checkbox" :checked="applySecrets" @change="applySecrets = $event.target.checked">
+                    <span>Секреты (#secret)</span>
+                </label>
+                <div ~if="preview.hasSecrets && applySecrets" style="display:flex;flex-direction:column;gap:4px;">
+                    <label>Пароль от секретов архива:</label>
+                    <input type="password" placeholder="Пароль" ::value="secretPassword">
+                </div>
+                <label class="opt" ~if="preview.hasMemoryLogs">
+                    <input type="checkbox" :checked="applyMemoryLogs" @change="applyMemoryLogs = $event.target.checked">
+                    <span>Память и логи</span>
+                </label>
+            </div>
+            <div class="err" ~if="error">{{error}}</div>
+        `,
+        $item: null,
+        file: null,
+        preview: null,
+        applyCode: true,
+        applyChildren: true,
+        applyData: false,
+        applySecrets: false,
+        applyMemoryLogs: false,
+        secretPassword: '',
+        error: '',
+        get targetPath() {
+            return this.$item?.short || this.$item?.path || '/';
+        },
+        get targetType() {
+            return this.$item?.type || '$class';
+        },
+        async onFilePicked(e) {
+            this.error = '';
+            this.preview = null;
+            const file = e?.target?.files?.[0];
+            if (!file)
+                return;
+            this.file = file;
+            const fd = new FormData();
+            fd.append('file', file, file.name);
+            const resp = await fetch(`${encodeURI(this.targetPath)}?inspect_archive`, {
+                method: 'POST',
+                credentials: 'include',
+                body: fd,
+            });
+            const res = await resp.json().catch(() => null);
+            if (!resp.ok || res?.error) {
+                this.error = res?.error || `Ошибка чтения архива (${resp.status})`;
+                return;
+            }
+            this.preview = res;
+            this.applyChildren = Boolean(res.hasChildren);
+            this.applyData = Boolean(res.hasData);
+            this.applySecrets = false;
+            this.applyMemoryLogs = false;
+        },
+        async runUpdate() {
+            this.error = '';
+            if (!this.file || !this.preview) {
+                this.error = 'Выберите .zip-архив';
+                return false;
+            }
+            if (!this.preview.compatibleForUpdate) {
+                this.error = `Несовместимый тип архива (${this.preview.type})`;
+                return false;
+            }
+            if (this.applySecrets && this.preview.hasSecrets && !String(this.secretPassword || '').trim()) {
+                this.error = 'Укажите пароль от секретов архива';
+                return false;
+            }
+            const qs = new URLSearchParams({
+                applyCode: String(Boolean(this.applyCode)),
+                applyChildren: String(Boolean(this.applyChildren)),
+                applyData: String(Boolean(this.applyData)),
+                applySecrets: String(Boolean(this.applySecrets)),
+                applyMemoryLogs: String(Boolean(this.applyMemoryLogs)),
+            });
+            if (this.applySecrets)
+                qs.set('secretPassword', this.secretPassword);
+            const fd = new FormData();
+            fd.append('file', this.file, this.file.name);
+            const resp = await fetch(`${encodeURI(this.targetPath)}?update_from_archive&${qs.toString()}`, {
+                method: 'POST',
+                credentials: 'include',
+                body: fd,
+            });
+            const res = await resp.json().catch(() => null);
+            if (!resp.ok || res?.error) {
+                this.error = res?.error || `Ошибка обновления (${resp.status})`;
+                return false;
+            }
+            this.$item?.reset?.();
+            return true;
+        },
+    });
+}
+
+export default {
+    icon: 'carbon:upload',
+    label: 'Обновить (Update)',
+    description: 'Обновить класс из ZIP-архива (<type>-<name>.zip)',
+    isAction: true,
+    roles: ['BOSS'],
+    order: 11,
+    allowUse($context) {
+        return Boolean($context && !$context.DATA?.isDelegate);
+    },
+    async execute() {
+        const target = await (this.$context || this.$item?.$context || this.$item);
+        if (!target)
+            return;
+        const el = ODA.createComponent('work-class-update-dialog', { $item: target });
+        try {
+            return await WORK.showDialog(el, {
+                allowClose: true,
+                TITLE: { label: `Обновление: ${target.DATA?.label || target.label || target.id || ''}`, icon: 'carbon:upload' },
+                OK: {
+                    label: 'Применить',
+                    icon: 'icons:check',
+                    tap: async (dlg) => {
+                        const ok = await el.runUpdate();
+                        if (ok)
+                            dlg?.close?.('ok');
+                    },
+                },
+                CANCEL: { label: 'Отмена', icon: 'icons:close' },
+            });
+        }
+        catch (err) {
+            if (!(err instanceof WORK.CancelError))
+                console.warn('[update]', err);
+        }
+    },
+};

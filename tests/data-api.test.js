@@ -31,8 +31,8 @@ function write(rel, content) {
 
 const copy = rel => {
     const src = rel === 'DATA/$domain/class.js'
-        ? 'MODULES/$domain/class.js'
-        : rel.startsWith('DATA/') ? 'MODULES/Учёт и процессы/Register/' + rel.slice(5) : rel;
+        ? 'PLUGINS/$domain/class.js'
+        : rel.startsWith('DATA/') ? 'PLUGINS/Register/' + rel.slice(5) : rel;
     write(rel, fs.readFileSync(path.join(ROOT, src), 'utf-8'));
 };
 const cls = (rel, type, body) => write(`${rel}/${type}/class.js`, `export default ${body}`);
@@ -46,12 +46,12 @@ before(async () => {
         write(p + '/class.js', 'export default {}');
     for (const rel of [
         '$server/$folder/$class/$domain/class.js',
-        '$server/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$plugin/class.js',
         '$server/$folder/$class/$structure/class.js',
         '$server/$folder/$class/$structure/$server/class.js',
         '$server/$folder/$class/$structure/$project/class.js',
         '$server/$folder/$class/$structure/$role/class.js',
-        '$server/$folder/$class/$structure/$project/$folder/$class/$module/class.js',
+        '$server/$folder/$class/$structure/$project/$folder/$class/$plugin/class.js',
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$catalog/class.js',
         '$server/$folder/$class/$data/$catalog/$virtual/class.js',
@@ -191,7 +191,7 @@ describe('методы учётного ядра у классов', () => {
             }) };
             return h;
         };
-        const REG = 'MODULES/Учёт и процессы/Register/REGISTER/$register';
+        const REG = 'PLUGINS/Register/REGISTER/$register';
         const j = await form(`${REG}/handlers/pages/form/journal/$handler/class.js`, '/DATA/REGISTER');
         await j.reload();
         assert.equal(j.error, '');
@@ -222,7 +222,7 @@ describe('методы учётного ядра у классов', () => {
 
         // форма состава регистрирует окно правки (ODA) при импорте — в node достаточно заглушки
         globalThis.ODA ??= def => def;
-        const v = await form('MODULES/Учёт и процессы/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js', '/DATA/CATALOGS/CLIENTS');
+        const v = await form('PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/virtual/$handler/class.js', '/DATA/CATALOGS/CLIENTS');
         await v.loadSlots();
         await v.reload();
         assert.equal(v.error, '');
@@ -312,8 +312,8 @@ describe('методы учётного ядра у классов', () => {
 
     it('матрица вложенности типов (allowed_child_types): запрет абстрактного $class и чужих типов в контейнерах', async () => {
         copy('PROJECTS/$domain/$folder/$class/$structure/$project/class.js');
-        copy('MODULES/$domain/class.js');
-        copy('MODULES/$domain/$folder/$class/$module/class.js');
+        copy('PLUGINS/$domain/class.js');
+        copy('PLUGINS/$domain/$folder/$class/$plugin/class.js');
         globalThis.WORK.reset();
 
         // 1. В корне $server разрешены только домены ($domain)
@@ -335,8 +335,8 @@ describe('методы учётного ядра у классов', () => {
         const orgC = await item('/PROJECTS/ORG_C');
         assert.equal(orgC.type, '$project', 'по умолчанию в ORGANIZATIONS создаётся $project');
 
-        // 3. Внутри $project разрешены $role, $project, $domain, $module и классы данных, но не $account, $virtual или $class
-        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$domain', '$module', '$operation', '$project', '$register', '$role', '$struct']);
+        // 3. Внутри $project разрешены $role, $project, $domain, $plugin/$module и классы данных, но не $account, $virtual или $class
+        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$domain', '$module', '$operation', '$plugin', '$project', '$register', '$role', '$struct']);
         await assert.rejects(orgC.create({ id: 'ACC', type: '$account', ...as(ADMIN) }), /нельзя создать тип \$account/);
         await assert.rejects(orgC.create({ id: 'DAT', type: '$data', ...as(ADMIN) }), /абстрактный тип/);
         await orgC.create({ id: 'SALES', type: '$role', ...as(ADMIN), post: `export default { label: 'Отдел продаж' }` });
@@ -354,28 +354,28 @@ describe('методы учётного ядра у классов', () => {
         assert.deepEqual(await clients.allowed_child_types, ['$virtual']);
         await assert.rejects(clients.create({ id: 'REAL_SUB', type: '$catalog', ...as(ADMIN) }), /нельзя создать/);
 
-        // 6. Создание новой организации ($project) с подключением модуля ($module) из /MODULES
-        write('MODULES/MiniReg/$module/class.js', `export default { label: 'Мини-учёт' }`);
-        write('MODULES/MiniReg/$module/$folder/$class/$data/$catalog/class.js', `export default { label: 'Справочник' }`);
-        write('MODULES/MiniReg/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', $public: { form: 'objects' } }`);
-        write('MODULES/MiniReg/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', `export default { label: 'Справочник' }`);
-        write('MODULES/MiniReg/CATALOGS/ITEMS/$catalog/class.js', `export default { label: 'Товары', ${SEC}, METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);
+        // 6. Создание новой организации ($project) с подключением плагина ($plugin) из /PLUGINS
+        write('PLUGINS/MiniReg/$plugin/class.js', `export default { label: 'Мини-учёт' }`);
+        write('PLUGINS/MiniReg/$plugin/$folder/$class/$data/$catalog/class.js', `export default { label: 'Справочник' }`);
+        write('PLUGINS/MiniReg/CATALOGS/$catalog/class.js', `export default { label: 'Справочники', $public: { form: 'objects' } }`);
+        write('PLUGINS/MiniReg/CATALOGS/$catalog/$folder/$class/$data/$catalog/class.js', `export default { label: 'Справочник' }`);
+        write('PLUGINS/MiniReg/CATALOGS/ITEMS/$catalog/class.js', `export default { label: 'Товары', ${SEC}, METADATA: { FIELDS: [{ id: 'name', required: true }] } }`);
         globalThis.WORK.reset();
 
         await orgs.create({ id: 'ORG_NEW', label: 'ООО «Ромашка»', modules: 'MiniReg', ...as(ADMIN), post: `export default { label: 'ООО «Ромашка»', ${SEC} }` });
-        const orgNewItems = await item('/PROJECTS/ORG_NEW/MODULES/MiniReg/CATALOGS/ITEMS');
-        assert.ok(orgNewItems, 'каркас классов модуля развёрнут внутри новой организации');
+        const orgNewItems = await item('/PROJECTS/ORG_NEW/PLUGINS/MiniReg/CATALOGS/ITEMS');
+        assert.ok(orgNewItems, 'каркас классов плагина развёрнут внутри новой организации');
         assert.equal(orgNewItems.type, '$catalog');
         const schemaNew = await orgNewItems.db_schema(as(ADMIN));
-        assert.equal(schemaNew.schema.ancestor, '/MODULES/MiniReg/CATALOGS/ITEMS');
+        assert.equal(schemaNew.schema.ancestor, '/PLUGINS/MiniReg/CATALOGS/ITEMS');
         assert.ok(schemaNew.schema.fields.some(f => f.id === 'name' && f.required));
         const createdItem = await orgNewItems.db_create({ post: { name: 'Товар Ромашки' }, ...as(ADMIN) });
         assert.equal(createdItem.title, 'Товар Ромашки');
         assert.ok(fs.existsSync(path.join(tmp, 'PROJECTS/ORG_NEW/$project/#system/work.db')));
 
-        // 7. Блокировка модуля ($module) чек-боксом внутри базы и на уровне всей системы WORK
-        const baseMod = await item('/PROJECTS/ORG_NEW/MODULES/MiniReg');
-        const sysMod = await item('/MODULES/MiniReg');
+        // 7. Блокировка плагина ($plugin) чек-боксом внутри базы и на уровне всей системы WORK
+        const baseMod = await item('/PROJECTS/ORG_NEW/PLUGINS/MiniReg');
+        const sysMod = await item('/PLUGINS/MiniReg');
         assert.equal((await baseMod.info()).icon, 'odant:module');
         assert.equal((await baseMod.info()).enabled, true);
 
@@ -385,16 +385,16 @@ describe('методы учётного ядра у классов', () => {
         assert.equal(disBase.localDisabled, true);
         assert.equal(disBase.localEnabled, false);
         assert.equal(disBase.systemBlocked, false);
-        const baseModClassJs = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/MODULES/MiniReg/$module/class.js'), 'utf-8');
+        const baseModClassJs = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/PLUGINS/MiniReg/$plugin/class.js'), 'utf-8');
         assert.match(baseModClassJs, /\bdisabled\s*:\s*true\b/, 'деактивация пишет disabled: true в class.js');
-        assert.equal((await orgNewItems.info()).parentDisabled, true, 'потомок внутри отключённого модуля получает parentDisabled: true');
-        assert.equal((await orgNewItems.info()).disabled, true, 'потомок внутри отключённого модуля получает disabled: true');
+        assert.equal((await orgNewItems.info()).parentDisabled, true, 'потомок внутри отключённого плагина получает parentDisabled: true');
+        assert.equal((await orgNewItems.info()).disabled, true, 'потомок внутри отключённого плагина получает disabled: true');
         await assert.rejects(invoke(orgNewItems, 'db_query', as(ADMIN)), /Модуль заблокирован/);
 
         const enBase = await invoke(baseMod, 'set_enabled', { enabled: true, ...as(ADMIN) });
         assert.equal(enBase.enabled, true);
         assert.equal(enBase.disabled, false);
-        const baseModClassJsAfter = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/MODULES/MiniReg/$module/class.js'), 'utf-8');
+        const baseModClassJsAfter = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/PLUGINS/MiniReg/$plugin/class.js'), 'utf-8');
         assert.doesNotMatch(baseModClassJsAfter, /\bdisabled\b/, 'активация убирает disabled из собственного class.js');
         assert.equal((await baseMod.info()).disabled, false, 'после повторного включения info() возвращает disabled: false');
         assert.equal((await baseMod.info()).enabled, true, 'после повторного включения info() возвращает enabled: true');

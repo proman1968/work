@@ -215,8 +215,8 @@ export const CONSULTANT_PROMPTS = Object.freeze([
         minTier: 'workBoss',
         scenario: 7,
         icon: 'carbon:machine-learning-model',
-        label: 'Модели ИИ и дообучение на данных организации (/MODULES/Модели)',
-        prompt: 'Какие модели ИИ сейчас подключены в /MODULES/Модели (включая /MODULES/Модели/Local и /MODULES/Модели/Halogen) и как собрать датасет организации для локального дообучения LoRA / SFT / GRPO?',
+        label: 'Модели ИИ и дообучение на данных организации (/MODELS)',
+        prompt: 'Какие модели ИИ сейчас подключены в /MODELS (включая /MODELS/Local и /MODELS/Halogen) и как собрать датасет организации для локального дообучения LoRA / SFT / GRPO?',
     },
     {
         id: 'sys-mcp-skills',
@@ -965,7 +965,7 @@ ODA({
                 || localStorage.getItem('work.user.ai:default:model')
                 || '';
             const trimmed = rawUserModel.trim();
-            const modelsBase = ['MODULES', 'Модели'].join('/');
+            const modelsBase = ['MODELS'].join('/');
             const userModel = /^\/?MODELS(?:\/|$)/i.test(trimmed)
                 ? '/' + modelsBase + (trimmed.startsWith('/') ? trimmed : '/' + trimmed).slice('/MODELS'.length)
                 : rawUserModel;

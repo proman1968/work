@@ -21,11 +21,11 @@ export const DATA_TYPES = Object.freeze(['$catalog', '$virtual', '$struct', '$op
 
 /** Типы классов орг-структуры (подразделения), проектов, доменов и модулей. */
 export const STRUCTURE_TYPES = Object.freeze([...new Set(['$structure', '$project', ...structureSubtypesSync()])]);
-export const MODULE_TYPES = Object.freeze(['$module', '$provider', '$mcp']);
+export const MODULE_TYPES = Object.freeze(['$plugin', '$provider', '$module']);
 export const DOMAIN_TYPES = Object.freeze(['$domain']);
 
 /** Корни дерева, которые сканируются по умолчанию. */
-export const DEFAULT_ROOTS = Object.freeze(['MODULES', 'PROJECTS', 'DATA', 'BASE']);
+export const DEFAULT_ROOTS = Object.freeze(['PLUGINS', 'MODELS', 'PROJECTS', 'DATA', 'BASE']);
 
 /** Папки, которые не бывают классами. */
 const SKIP = new Set(['node_modules', 'history', 'logs']);
@@ -223,7 +223,7 @@ export async function scanClasses(rootDir, roots = DEFAULT_ROOTS) {
     const isMainRepo = absRoot === path.resolve(process.cwd());
     const rootLists = await Promise.all(roots.map(async root => {
         const cacheKey = `${absRoot}::${root}`;
-        if (isMainRepo && root === 'MODULES') {
+        if (isMainRepo && (root === 'PLUGINS' || root === 'MODELS' || root === 'MODULES')) {
             const hit = rootScanCache.get(cacheKey);
             if (hit && now - hit.ts < 5000) {
                 const res = await hit.promise;

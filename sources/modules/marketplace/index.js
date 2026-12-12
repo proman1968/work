@@ -791,7 +791,7 @@ export async function buyAndInstallModule({
 
     const safeCategory = String(meta.category || 'Маркетплейс').trim().replace(/[\\/]+/g, ' ');
     const safeFolder = String(meta.folderName || moduleId).trim().replace(/[\\/]+/g, '_');
-    const targetDir = path.join(modulesRootDir, safeCategory, safeFolder);
+    const targetDir = path.join(modulesRootDir, safeFolder);
     const unpacked = unpackModuleBundle(bundleBase64, targetDir, {
         preserveSecrets: true,
         patchMarketplaceMeta: {
@@ -809,12 +809,29 @@ export async function buyAndInstallModule({
         },
     });
 
+    // Записываем category и version в корень class.js плоского плагина
+    try {
+        const metaDir = findMetaDirName(targetDir);
+        if (metaDir) {
+            const clsFile = path.join(targetDir, metaDir, 'class.js');
+            if (fs.existsSync(clsFile)) {
+                let raw = fs.readFileSync(clsFile, 'utf-8');
+                if (safeCategory && !/\bcategory\s*:/.test(raw))
+                    raw = raw.replace(/export\s+default\s*\{/, `export default {\n    category: ${JSON.stringify(safeCategory)},`);
+                if (!/\bversion\s*:/.test(raw))
+                    raw = raw.replace(/export\s+default\s*\{/, `export default {\n    version: ${JSON.stringify(meta.version || '1.0.0')},`);
+                fs.writeFileSync(clsFile, raw, 'utf-8');
+            }
+        }
+    }
+    catch { /* ignore */ }
+
     return {
         ok: true,
         moduleId,
         version: unpacked.version,
         targetDir: unpacked.targetDir,
-        relPath: `${safeCategory}/${safeFolder}`,
+        relPath: safeFolder,
         license: savedLic?.license || null,
         walletBalance: res.walletBalance,
         alreadyOwned: Boolean(res.alreadyOwned),
@@ -892,7 +909,7 @@ export async function listInstalledModules(modulesRootDir, { rootDir = process.c
                     out.push({
                         id: ent.name,
                         relPath: rel,
-                        category: relPrefix.split('/')[0] || '',
+                        category: clsObj?.category || mpRaw?.category || relPrefix.split('/')[0] || '',
                         label: clsObj?.label || ent.name,
                         icon: clsObj?.icon || 'odant:module',
                         color: clsObj?.color || '',
@@ -902,7 +919,7 @@ export async function listInstalledModules(modulesRootDir, { rootDir = process.c
                         marketplace: mpRaw,
                         forSale: mpRaw?.forSale === true,
                         price: mpRaw?.price ?? DEFAULT_MODULE_PRICE,
-                        version: mpRaw?.version || '1.0.0',
+                        version: clsObj?.version || mpRaw?.version || '1.0.0',
                         source: mpRaw?.source || 'local',
                         hasLicense,
                     });
@@ -957,5 +974,74 @@ export function hasExcludeFromDistroFlagSync(absRoot = process.cwd(), relPath = 
             return true;
     }
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// Фоновая и точечная проверка обновлений плагинов в маркетплейсе
+// ---------------------------------------------------------------------------
+
+const _pluginUpdatesCache = new Map();
+let _pluginUpdatesCheckedAt = 0;
+let _pluginUpdatesTimer = null;
+
+export function getCachedPluginUpdateInfo(moduleId) {
+    if (!moduleId)
+        return null;
+    return _pluginUpdatesCache.get(String(moduleId)) || null;
+}
+
+export async function checkPluginsUpdates({
+    modulesRootDir = path.join(process.cwd(), 'PLUGINS'),
+    rootDir = process.cwd(),
+    moduleId = '',
+    hubUrl = '',
+} = {}) {
+    const installed = await listInstalledModules(modulesRootDir, { rootDir });
+    const targets = installed.filter(m => {
+        if (moduleId && m.moduleId !== moduleId && m.id !== moduleId)
+            return false;
+        return m.marketplace && (m.marketplace.source === 'purchased' || (m.marketplace.moduleId && m.marketplace.source !== 'authored'));
+    });
+    if (!targets.length)
+        return { ok: true, updates: [], checkedAt: Date.now() };
+
+    const catalog = await fetchMarketplaceCatalog({ hubUrl, rootDir }).catch(() => null);
+    const byId = new Map();
+    for (const item of (catalog?.items || catalog?.modules || [])) {
+        if (item?.id || item?.moduleId)
+            byId.set(item.id || item.moduleId, item);
+    }
+
+    const updates = [];
+    for (const m of targets) {
+        const remote = byId.get(m.moduleId);
+        const currentVersion = String(m.version || '1.0.0');
+        const latestVersion = remote?.version ? String(remote.version) : currentVersion;
+        const hasUpdate = Boolean(remote && compareSemver(latestVersion, currentVersion) > 0);
+        const entry = {
+            moduleId: m.moduleId,
+            id: m.id,
+            currentVersion,
+            latestVersion,
+            hasUpdate,
+            hasLicense: m.hasLicense,
+            checkedAt: Date.now(),
+        };
+        _pluginUpdatesCache.set(m.moduleId, entry);
+        updates.push(entry);
+    }
+    _pluginUpdatesCheckedAt = Date.now();
+    return { ok: true, updates, checkedAt: _pluginUpdatesCheckedAt };
+}
+
+export function startPluginUpdateBackgroundCheck({ modulesRootDir, rootDir = process.cwd() } = {}) {
+    if (_pluginUpdatesTimer)
+        return;
+    const run = () => {
+        checkPluginsUpdates({ modulesRootDir, rootDir }).catch(() => {});
+    };
+    setTimeout(run, 15_000).unref?.();
+    _pluginUpdatesTimer = setInterval(run, 6 * 60 * 60 * 1000);
+    _pluginUpdatesTimer.unref?.();
 }
 

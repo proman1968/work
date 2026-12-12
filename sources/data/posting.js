@@ -88,7 +88,7 @@ function normsAccount(db) {
     if (hit && hit.gen === gen)
         return hit.acc;
     let list = classesOfType(db, '$account').filter(c => c.own?.NORMS || classSchema(db, c.cid)?.norms);
-    const nonModule = list.filter(c => !c.path.startsWith('/MODULES/'));
+    const nonModule = list.filter(c => !c.path.startsWith('/PLUGINS/') && !c.path.startsWith('/MODULES/'));
     if (nonModule.length)
         list = nonModule;
     // Внутри одного журнала ($register) счёт нормативов должен быть единственным

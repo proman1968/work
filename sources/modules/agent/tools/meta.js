@@ -652,7 +652,7 @@ export const metaTools = [
         async run(args, ctx) {
             const model = await ctx.env.imageModel();
             if (!model)
-                throw new Error('нет модели с capabilities image в /MODULES/Модели (или imageModel в ai/config.js)');
+                throw new Error('нет модели с capabilities image в /MODELS (или imageModel в ai/config.js)');
             const pic = await model.generateImage({ prompt: args.prompt });
             const path = /\.(png|jpe?g|webp)$/i.test(args.path) ? args.path : args.path + '.png';
             const real = await writeBinary(path, Buffer.from(pic.base64, 'base64'), ctx);

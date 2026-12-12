@@ -40,16 +40,16 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
             fs.writeFileSync(full, data);
         };
         write('$server/class.js', `export default { label: 'WORK', '#security': { BOSS: ['${BOSS}'] } }`);
-        for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$domain', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$server', '$server/$folder/$class/$module'])
+        for (const p of ['$server/$folder', '$server/$folder/$class', '$server/$folder/$file', '$server/$folder/$class/$domain', '$server/$folder/$class/$structure', '$server/$folder/$class/$structure/$server', '$server/$folder/$class/$plugin'])
             write(p + '/class.js', 'export default {}');
-        write('$server/$folder/$class/$module/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$module/class.js'), 'utf-8'));
+        write('$server/$folder/$class/$plugin/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$plugin/class.js'), 'utf-8'));
         write('$server/$folder/$class/handlers/pages/form/system/$handler/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/$handler/class.js'), 'utf-8'));
         write('$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/skills/grill-me/SKILL.md'), 'utf-8'));
         write('$server/$folder/$class/$structure/ai/agents/analyst.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/agents/analyst.md'), 'utf-8'));
         write('$server/$folder/$class/$structure/ai/agents/explore.md', fs.readFileSync(path.join(ROOT, '$server/$folder/$class/$structure/ai/agents/explore.md'), 'utf-8'));
-        write('MODULES/$domain/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/$domain/class.js'), 'utf-8'));
-        write('MODULES/$domain/$folder/$class/$module/class.js', 'export default {}\n');
-        write('MODULES/Данные/Weather/$module/class.js', fs.readFileSync(path.join(ROOT, 'MODULES/Данные/Weather/$module/class.js'), 'utf-8'));
+        write('PLUGINS/$domain/class.js', fs.readFileSync(path.join(ROOT, 'PLUGINS/$domain/class.js'), 'utf-8'));
+        write('PLUGINS/$domain/$folder/$class/$plugin/class.js', 'export default {}\n');
+        write('PLUGINS/Weather/$plugin/class.js', fs.readFileSync(path.join(ROOT, 'PLUGINS/Weather/$plugin/class.js'), 'utf-8'));
 
         process.chdir(tmp);
         globalThis.WORK = new $server();
@@ -128,9 +128,9 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
         assert.equal(parsed[0].id, 'memory-graph');
         assert.equal(parsed[1].id, 'remote-crm');
 
-        const servicesItem = await WORK.get_item('/MODULES');
+        const servicesItem = await WORK.get_item('/PLUGINS');
         await servicesItem.init;
-        assert.equal(servicesItem.DATA.form, 'system', 'представление по умолчанию для /MODULES — system');
+        assert.equal(servicesItem.DATA.form, 'marketplace', 'представление по умолчанию для /PLUGINS — marketplace');
 
         const installRes = await servicesItem.mcp_install({
             session: { uid: BOSS },
@@ -145,19 +145,19 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
             },
         });
         assert.equal(installRes.installed.length, 1);
-        assert.equal(installRes.installed[0].id, 'MCP/memory-graph');
+        assert.equal(installRes.installed[0].id, 'memory-graph');
         // Проверяем, что секрет не остался в открытом виде ни в class.js, ни в ai/mcp.json, а заменён на secret:api_token.txt
         assert.equal(installRes.installed[0].mcp.env.API_TOKEN, 'secret:api_token.txt');
-        const clsText = fs.readFileSync(path.join(tmp, 'MODULES/MCP/memory-graph/$mcp/class.js'), 'utf-8');
-        const mcpJsonText = fs.readFileSync(path.join(tmp, 'MODULES/MCP/memory-graph/$mcp/ai/mcp.json'), 'utf-8');
+        const clsText = fs.readFileSync(path.join(tmp, 'PLUGINS/memory-graph/$plugin/class.js'), 'utf-8');
+        const mcpJsonText = fs.readFileSync(path.join(tmp, 'PLUGINS/memory-graph/$plugin/ai/mcp.json'), 'utf-8');
         assert.ok(!clsText.includes('super-secret-123'), 'открытый токен не записан в class.js');
         assert.ok(!mcpJsonText.includes('super-secret-123'), 'открытый токен не записан в ai/mcp.json');
         assert.ok(mcpJsonText.includes('secret:api_token.txt'), 'в ai/mcp.json записана ссылка secret:api_token.txt');
 
         const cat = await servicesItem.mcp_catalog({ session: { uid: BOSS } });
         assert.equal(cat.mcpServers.length, 1);
-        assert.equal(cat.mcpServers[0].id, 'MCP/memory-graph');
-        assert.ok(cat.connectors.some(c => c.id === 'Данные/Weather'));
+        assert.equal(cat.mcpServers[0].id, 'memory-graph');
+        assert.ok(cat.connectors.some(c => c.id === 'Weather'));
         assert.ok(cat.presets.length >= 6);
         assert.equal(cat.skills, undefined, 'навыки — не часть MCP-каталога (они живут в ветке $structure)');
 
@@ -172,7 +172,7 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
     });
 
     it('быстрый доступ @ в work-prompt-bar: mentions_catalog, директивы @agent / @tool и шаблон .mention-popup', async () => {
-        const servicesItem = await WORK.get_item('/MODULES');
+        const servicesItem = await WORK.get_item('/PLUGINS');
         await servicesItem.init;
         const mentions = await servicesItem.mentions_catalog({});
         assert.ok(mentions.skills.some(s => s.id === 'grill-me'), 'в списке @ есть навык grill-me');
@@ -196,11 +196,11 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
         try {
             const { listMcpCatalog } = await import('../sources/modules/agent/extensions.js');
             const cat = await listMcpCatalog();
-            const mpIds = ['Маркетплейсы/Ozon', 'Маркетплейсы/Wildberries', 'Маркетплейсы/YandexMarket'];
+            const mpIds = ['Ozon', 'Wildberries', 'YandexMarket'];
             for (const id of mpIds) {
                 const srv = cat.mcpServers.find(s => s.id === id);
-                assert.ok(srv, `в каталоге /MODULES присутствует MCP ${id}`);
-                assert.equal(srv.path, `/MODULES/${id}`);
+                assert.ok(srv, `в каталоге /PLUGINS присутствует MCP ${id}`);
+                assert.equal(srv.path, `/PLUGINS/${id}`);
                 assert.equal(srv.transport, 'stdio');
             }
 

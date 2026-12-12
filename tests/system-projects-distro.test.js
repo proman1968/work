@@ -39,7 +39,7 @@ test('1. Чистый корень WORK и виртуальная системн
     assert.ok(rootIds.includes('SYSTEM'), 'Папка SYSTEM должна быть в корне WORK');
     assert.ok(rootIds.includes('readme.md'), 'readme.md должен оставаться снаружи в корне WORK');
     assert.ok(!rootIds.includes('ORGANIZATIONS'), 'ORGANIZATIONS больше нет в корне WORK');
-    assert.ok(!rootIds.includes('MODELS'), 'MODELS перенесены в /MODULES/Модели');
+    assert.ok(!rootIds.includes('MODELS'), 'MODELS перенесены в /MODELS');
 
     // PROJECTS идёт перед USERS
     const projIdx = rootIds.indexOf('PROJECTS');
@@ -198,7 +198,7 @@ test('3. Создание автономного дистрибутива (па�
         }
         const zipBuf = Buffer.concat(chunks);
         const zip = new AdmZip(zipBuf);
-        const weightEntry = zip.getEntry('MODULES/Модели/Local/Qwen3-0.6B/$ai/#weights/model.safetensors');
+        const weightEntry = zip.getEntry('MODELS/Local/Qwen3-0.6B/$ai/#weights/model.safetensors');
         assert.ok(weightEntry, 'Файл весов должен присутствовать в ZIP64-архиве');
         assert.equal(weightEntry.header.method, 0, 'Файл весов .safetensors должен быть записан методом STORE (0 — без сжатия)');
 
@@ -243,7 +243,7 @@ test('5. Предустановленный набор российских Се
     }
 
     // Проверка DaData.validate_requisites (контрольные разряды ИНН, ОГРН, БИК и расчётного счёта)
-    const dadata = (await import('../MODULES/Данные/DaData/$module/class.js')).default;
+    const dadata = (await import('../PLUGINS/DaData/$plugin/class.js')).default;
     const validCheck = await dadata.validate_requisites({
         inn: '7707083893',              // ПАО Сбербанк (валидный 10-значный ИНН)
         ogrn: '1027700132195',          // ПАО Сбербанк (валидный 13-значный ОГРН)
@@ -258,7 +258,7 @@ test('5. Предустановленный набор российских Се
     assert.equal(badInn.inn.valid, false, 'Битый ИНН должен отклоняться проверкой контрольной суммы');
 
     // Проверка Производственного календаря РФ (RuCalendar)
-    const ruCal = (await import('../MODULES/Данные/RuCalendar/$module/class.js')).default;
+    const ruCal = (await import('../PLUGINS/RuCalendar/$plugin/class.js')).default;
     const victoryDay = await ruCal.check_date({ date: '2026-05-09' });
     assert.equal(victoryDay.isHoliday, true);
     assert.equal(victoryDay.isWorking, false);

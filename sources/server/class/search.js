@@ -455,7 +455,7 @@ export const classSearchMethods = {
             }
             catch { /* ignore */ }
 
-            if (cur.type === '$module' && typeof cur.isModuleBlocked === 'function' && await cur.isModuleBlocked())
+            if ((cur.type === '$plugin' || cur.type === '$module') && typeof cur.isModuleBlocked === 'function' && await cur.isModuleBlocked())
                 return;
 
             if (cur !== this) {
@@ -466,7 +466,7 @@ export const classSearchMethods = {
                     nodes.push({
                         path: curPath,
                         label: label || id || curPath,
-                        icon: cur.type === '$module' ? 'odant:module' : (cur.DATA?.icon || cur.icon || ''),
+                        icon: (cur.type === '$plugin' || cur.type === '$module') ? (cur.DATA?.icon || 'odant:module') : (cur.DATA?.icon || cur.icon || ''),
                         type: cur.type || '',
                     });
                 }
@@ -510,7 +510,7 @@ export const classSearchMethods = {
                 try {
                     const visible = await owner.canSee(ch, params)
                         || (ch instanceof FS.$class && (await ch.data_access(params)) != null)
-                        || (ch.id === 'MODULES' && ch.type === '$domain');
+                        || ((ch.id === 'PLUGINS' || ch.id === 'MODULES') && ch.type === '$domain');
                     if (!visible)
                         continue;
                     await walk(ch, depth + 1);
@@ -555,7 +555,7 @@ export const classSearchMethods = {
         const isAdm = DEV_MODE || (await this.roles(params).catch(() => [])).includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
         const filteredNodes = isAdm
             ? nodes
-            : nodes.filter(n => n.type !== '$module' && !(n.type === '$domain' && n.path.endsWith('/MODULES')));
+            : nodes.filter(n => n.type !== '$plugin' && n.type !== '$module' && !(n.type === '$domain' && (n.path.endsWith('/PLUGINS') || n.path.endsWith('/MODULES'))));
 
         return {
             query: rawQ,

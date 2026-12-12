@@ -102,8 +102,8 @@ export const createClass = {
             const p = absPath(String(args?.parent || '') + '/' + String(args?.id || ''), ctx);
             if (p === '/$server' || p.startsWith('/$server/'))
                 return { verdict: 'ask', noAlways: true, reason: 'создание прикладного компонента в системном типизаторе ' + p };
-            if (p === '/MODULES' || p.startsWith('/MODULES/'))
-                return { verdict: 'ask', reason: 'изменение общего модуля ' + p + ' повлияет на организации' };
+            if (p === '/PLUGINS' || p.startsWith('/PLUGINS/') || p === '/MODULES' || p.startsWith('/MODULES/'))
+                return { verdict: 'ask', reason: 'изменение общего плагина ' + p + ' повлияет на организации' };
             return null;
         },
         async run(args, ctx) {
@@ -121,7 +121,7 @@ export const createClass = {
                 p.post = args.class_js;
             await callAs(parent, 'create', p, ctx);
             const path = parent.path + '/' + args.id;
-            if (path.startsWith('/$server/') || path.startsWith('/MODULES/')) {
+            if (path.startsWith('/$server/') || path.startsWith('/PLUGINS/') || path.startsWith('/MODULES/')) {
                 const { invalidateWorkCaches } = await import('../../../../host/watch.js');
                 await invalidateWorkCaches(path);
             }
@@ -278,7 +278,7 @@ export const describeClass = {
     parameters: {
         type: 'object',
         properties: {
-            path: { type: 'string', description: 'WORK-путь учётного класса текущей организации (например /PROJECTS/<Организация>/MODULES/Register/OPERATIONS/Реализация/Покупателю или /PROJECTS/<Организация>/MODULES/Register/REGISTER/62)' },
+            path: { type: 'string', description: 'WORK-путь учётного класса текущей организации (например /PROJECTS/<Организация>/PLUGINS/Register/OPERATIONS/Реализация/Покупателю или /PROJECTS/<Организация>/PLUGINS/Register/REGISTER/62)' },
         },
         required: ['path'],
     },

@@ -359,7 +359,7 @@ export default {
         if ($item && ($item.type === '$file' || $item.type === '$handler' || (globalThis.CORE?.$file && $item instanceof globalThis.CORE.$file)))
             return '';
         const clean = rawPath.replace(/\/~\/handlers\/.*$/, '').replace(/\/+$/, '');
-        const m = /^(.*?\/MODULES\/[^/]+\/[^/]+)(?:\/(.+))?$/.exec(clean);
+        const m = /^(.*?\/(?:PLUGINS|MODULES)\/[^/]+\/[^/]+)(?:\/(.+))?$/.exec(clean);
         if (m)
             return m[1];
         const m2 = /^(.*?\/(?:OPERATIONS|CATALOGS|REGISTER|STRUCTS))(?:\/(.+))?$/.exec(clean);

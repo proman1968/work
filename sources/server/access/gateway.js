@@ -107,7 +107,9 @@ export const MEMBERS = Object.freeze({
     // администрирование
     delete: L.BOSS, npm: L.BOSS, restart_normal: L.BOSS, restart_server: L.BOSS, read_secret: L.BOSS,
     save_secret: L.BOSS, clear_rag: L.BOSS, security_log: L.BOSS, agent_panel: L.BOSS,
-    set_enabled: L.BOSS, set_disabled: L.BOSS, export_archive: L.READ, import_archive: L.BOSS, delete_log_entry: L.WRITE,
+    set_enabled: L.BOSS, set_disabled: L.BOSS, export_archive: L.BOSS, import_archive: L.BOSS,
+    export_class: L.BOSS, inspect_archive: L.BOSS, update_from_archive: L.BOSS, create_from_archive: L.BOSS,
+    delete_log_entry: L.WRITE,
     distro_info: L.READ, export_distro: L.READ, version_status: L.READ, version_update_restart: L.BOSS,
     sms_settings_get: L.BOSS, sms_settings_save: L.BOSS, sms_settings_test: L.BOSS,
 });

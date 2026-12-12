@@ -198,7 +198,7 @@ describe('управление effort моделью и субагентами, 
         const env = {
             agents: new Map([['explore', { name: 'explore', meta: { tools: 'readonly', effort: 'low' }, body: 'Исследователь' }]]),
             skills: new Map(),
-            config: { subagentModel: '/MODULES/Модели/sub' },
+            config: { subagentModel: '/MODELS/sub' },
             loadImage: async () => null,
             llmFor: async () => subLlm,
             makeSystemParts: async () => ({ stable: 'SUB', volatile: '' }),

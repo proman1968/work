@@ -205,7 +205,7 @@ describe('review.js: права, точки запуска и старт сес�
         write('$server/$folder/class.js', `export default {}`);
         write('$server/$folder/$class/class.js', `export default {}`);
         write('$server/$folder/$class/ai/AGENT.md', 'SYSTEM');
-        write('$server/$folder/$class/ai/config.js', `export default { model: '/MODULES/Модели/Mock/Main' }`);
+        write('$server/$folder/$class/ai/config.js', `export default { model: '/MODELS/Mock/Main' }`);
         write('$server/$folder/$class/$structure/class.js', `export default { isStructure: true }`);
         write('$server/$folder/$class/$structure/$project/class.js', `export default { isProject: true, db: true }`);
         write('$server/$folder/$class/$structure/$role/class.js', `export default { isRole: true }`);
@@ -213,9 +213,9 @@ describe('review.js: права, точки запуска и старт сес�
         write('$server/$folder/$file/$task/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$file/$task/class.js'), 'utf-8'));
 
         write('MODULES/$domain/class.js', `export default { label: 'Модули' }`);
-        write('MODULES/Модели/$domain/class.js', `export default { label: 'Модели' }`);
-        write('MODULES/Модели/Mock/$provider/class.js', `export default { label: 'Mock' }`);
-        write('MODULES/Модели/Mock/Main/$ai/class.js', `export default {
+        write('MODELS/$domain/class.js', `export default { label: 'Модели' }`);
+        write('MODELS/Mock/$provider/class.js', `export default { label: 'Mock' }`);
+        write('MODELS/Mock/Main/$ai/class.js', `export default {
             label: 'Main LLM',
             capabilities: ['chat'],
             aiActive: true,
@@ -245,7 +245,7 @@ describe('review.js: права, точки запуска и старт сес�
             version: 2,
             title: 'Справка по ОСВ',
             status: 'error',
-            model: '/MODULES/Модели/Mock/Main',
+            model: '/MODELS/Mock/Main',
             owner: ROLE_USER,
             role: 'USER',
             contextPath: '/ORG/Бухгалтер',
@@ -285,7 +285,7 @@ describe('review.js: права, точки запуска и старт сес�
             body: {
                 title: 'ОСВ 1012',
                 status: 'running',
-                model: '/MODULES/Модели/Mock/Main',
+                model: '/MODELS/Mock/Main',
                 timing: { activeMs: 12000, runActiveMs: 5000, startedAt: 1000 },
                 items: [
                     { id: 'a1', type: 'assistant', durationMs: 4000, usage: { prompt: 500, completion: 100, total: 600 }, tools: [
@@ -334,7 +334,7 @@ describe('review.js: права, точки запуска и старт сес�
             session: sess(ROOT_BOSS),
             post: JSON.stringify({
                 targetPath: '/',
-                model: '/MODULES/Модели/Mock/Main',
+                model: '/MODELS/Mock/Main',
                 note: 'Упала аналитика в ОСВ',
             }),
         });

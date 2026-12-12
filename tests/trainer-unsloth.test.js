@@ -80,7 +80,7 @@ describe('Локальный ИИ-контур: адаптация под реа
         assert.ok(vidModels.items.some(m => m.id === 'Wan-AI/Wan2.1-T2V-1.3B' || m.id === 'Lightricks/LTX-Video'));
     });
 
-    it('поиск, инспекция и прямая потоковая загрузка модели с Hugging Face с авто-регистрацией в /MODULES/Модели/Local', async () => {
+    it('поиск, инспекция и прямая потоковая загрузка модели с Hugging Face с авто-регистрацией в /MODELS/Local', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-hf-'));
         try {
             const mockFetch = async (url) => {
@@ -179,8 +179,8 @@ describe('Локальный ИИ-контур: адаптация под реа
             assert.ok(list.some(d => d.name === 'test-work-sft'));
 
             // Удалим тестовые файлы датасета из рабочего дерева после проверки
-            await fsp.rm(path.join(process.cwd(), 'MODULES/Модели', 'Local', '$provider', '#datasets', 'test-work-sft.jsonl'), { force: true });
-            await fsp.rm(path.join(process.cwd(), 'MODULES/Модели', 'Local', '$provider', '#datasets', 'test-work-sft.meta.json'), { force: true });
+            await fsp.rm(path.join(process.cwd(), 'MODELS', 'Local', '$provider', '#datasets', 'test-work-sft.jsonl'), { force: true });
+            await fsp.rm(path.join(process.cwd(), 'MODELS', 'Local', '$provider', '#datasets', 'test-work-sft.meta.json'), { force: true });
         }
         finally {
             await fsp.rm(tmpRoot, { recursive: true, force: true });
@@ -195,7 +195,7 @@ describe('Локальный ИИ-контур: адаптация под реа
         const validSchema = await verifyCompletion({
             basePath: '/PROJECTS/Маслоторг',
             taskType: 'schema',
-            completion: '```json\n{"cid": "/PROJECTS/Маслоторг/MODULES/Учёт и процессы/Register/OPERATIONS/Реализация/Покупателю"}\n```',
+            completion: '```json\n{"cid": "/PROJECTS/Маслоторг/PLUGINS/Register/OPERATIONS/Реализация/Покупателю"}\n```',
         });
         assert.equal(validSchema.valid, true);
         assert.equal(validSchema.reward, 1.0);
@@ -220,36 +220,36 @@ describe('Локальный ИИ-контур: адаптация под реа
             assert.ok(job.history.length >= 8);
             assert.ok(job.loss < job.history[0].loss, 'Loss монотонно снижается в ходе обучения');
             assert.ok(job.reward > 0.5, 'GRPO Reward растёт по мере обучения');
-            assert.equal(job.publishedPath, '/MODULES/Модели/Local/Maslotorg-GRPO-Test');
+            assert.equal(job.publishedPath, '/MODELS/Local/Maslotorg-GRPO-Test');
 
             const inv = await listLocalModelsAndAdapters(tmpRoot);
             assert.equal(inv.adapters.length, 1);
             assert.equal(inv.adapters[0].r, 32);
             assert.equal(inv.models.length, 1);
-            assert.equal(inv.models[0].path, '/MODULES/Модели/Local/Maslotorg-GRPO-Test');
+            assert.equal(inv.models[0].path, '/MODELS/Local/Maslotorg-GRPO-Test');
         }
         finally {
             await fsp.rm(tmpRoot, { recursive: true, force: true });
         }
     });
 
-    it('представление form/trainer доступно на /MODULES/Модели/Local и скрыто на облачных провайдерах', async () => {
+    it('представление form/trainer доступно на /MODELS/Local и скрыто на облачных провайдерах', async () => {
         await import('../sources/reactor.js');
         const { $server } = await import('../sources/server/server.js');
         const prevWork = globalThis.WORK;
         globalThis.WORK = new $server();
         try {
-            const localProvider = await WORK.get_item('/MODULES/Модели/Local');
-            const gigaProvider = await WORK.get_item('/MODULES/Модели/GigaChat');
+            const localProvider = await WORK.get_item('/MODELS/Local');
+            const gigaProvider = await WORK.get_item('/MODELS/GigaChat');
 
             const localInfo = await localProvider.info({ deep: 1 });
             const qwenNode = (localInfo?.items || []).find(i => i.id === 'Qwen3-0.6B');
             if (qwenNode) {
-                assert.equal(qwenNode.type, '$ai', 'модель внутри /MODULES/Модели/Local имеет тип $ai, а не $folder');
+                assert.equal(qwenNode.type, '$ai', 'модель внутри /MODELS/Local имеет тип $ai, а не $folder');
                 assert.equal(qwenNode.icon, 'ai:qwen', 'у модели Qwen установлена фирменная иконка ai:qwen');
                 assert.ok(Array.isArray(qwenNode.capabilities) && qwenNode.capabilities.includes('chat'), 'capabilities передаются в info для выбора в prompt-bar');
 
-                const qwenItem = await WORK.get_item('/MODULES/Модели/Local/Qwen3-0.6B');
+                const qwenItem = await WORK.get_item('/MODELS/Local/Qwen3-0.6B');
                 let textOut = '';
                 let finished = false;
                 for await (const chunk of qwenItem.streamChat({
@@ -268,19 +268,19 @@ describe('Локальный ИИ-контур: адаптация под реа
 
             const localHandlers = await localProvider.handlers({ path: '//form', role: 'BOSS' });
             const localViews = (localHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(localViews.map(i => i.id), ['system'], 'на /MODULES/Модели/Local доступна единая вкладка system');
+            assert.deepEqual(localViews.map(i => i.id), ['system'], 'на /MODELS/Local доступна единая вкладка system');
             assert.equal(localProvider.form, 'system');
 
             const gigaHandlers = await gigaProvider.handlers({ path: '//form', role: 'BOSS' });
             const gigaViews = (gigaHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(gigaViews.map(i => i.id), ['system'], 'на /MODULES/Модели/GigaChat доступна единая вкладка system');
+            assert.deepEqual(gigaViews.map(i => i.id), ['system'], 'на /MODELS/GigaChat доступна единая вкладка system');
             assert.equal(gigaProvider.form, 'system');
 
             const gigaUserHandlers = await gigaProvider.handlers({ path: '//form', role: 'USER' });
             const gigaUserViews = (gigaUserHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
             assert.deepEqual(gigaUserViews, [], 'для USER системные настройки провайдеров скрыты');
 
-            const gigaLite = await WORK.get_item('/MODULES/Модели/GigaChat/GigaChat 2 Lite');
+            const gigaLite = await WORK.get_item('/MODELS/GigaChat/GigaChat 2 Lite');
             const modelHandlers = await gigaLite.handlers({ path: '//form', role: 'BOSS' });
             const modelViews = (modelHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
             assert.deepEqual(modelViews.map(i => i.id), ['system'], 'при клике на модель $ai открывается вкладка system');

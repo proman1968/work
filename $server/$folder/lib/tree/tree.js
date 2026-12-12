@@ -73,7 +73,7 @@ function computeUserDividerId(list) {
     return String(list[lastTopIdx]?.id || '');
 }
 
-const MAIN_TREE_LEAF_TYPES = new Set(['$module', '$mcp', '$user', '$ai']);
+const MAIN_TREE_LEAF_TYPES = new Set(['$plugin', '$module', '$user', '$ai']);
 
 function isRootSectionNode(it) {
     const p = String(it?.path || it?.short || '').replace(/\/+$/, '');
@@ -83,10 +83,12 @@ function isRootSectionNode(it) {
 function isModulesContainer(it) {
     if (!it)
         return false;
-    const p = String(it.path || it.short || '').replace(/\/+$/, '');
-    if (it.type === '$domain' && (it.id === 'MODULES' || /(?:^|\/)MODULES(?:\/|$)/.test(p)))
+    if (it.DATA?.modulesContainer === true)
         return true;
-    return it.type === '$folder' && /(?:^|\/)MODULES(?:\/|$)/.test(p);
+    const p = String(it.path || it.short || '').replace(/\/+$/, '');
+    if (it.type === '$domain' && (it.id === 'PLUGINS' || it.id === 'MODULES' || /(?:^|\/)(?:PLUGINS|MODULES)(?:\/|$)/.test(p)))
+        return true;
+    return it.type === '$folder' && /(?:^|\/)(?:PLUGINS|MODULES)(?:\/|$)/.test(p);
 }
 
 function parseMainTreeChildren(raw) {
@@ -123,7 +125,7 @@ function filterMainTreeItems(items, parent) {
         return items.filter(f => f && allow.has(f.type));
     }
     if (isModulesContainer(parent))
-        return items.filter(f => f && (f.type === '$domain' || f.type === '$folder' || f.type === '$module' || f.type === '$provider' || f.type === '$mcp'));
+        return items.filter(f => f && (f.type === '$domain' || f.type === '$folder' || f.type === '$plugin' || f.type === '$module' || f.type === '$provider'));
     if (parent.type === '$folder')
         return items;
     if (isRootSectionNode(parent))
@@ -173,7 +175,7 @@ function nodeStateKey(it) {
 function isChatModelNode(f) {
     if (!f)
         return false;
-    if (f.path === '/MODULES/Модели' || f.id === 'Модели')
+    if (f.path === '/MODELS' || f.id === 'Модели')
         return true;
     if (f.type === '$provider')
         return (f.aiActive ?? f.DATA?.aiActive) !== false;
@@ -929,6 +931,7 @@ ODA({is: 'oda-tree-node',
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
                     <item-node flex style="min-width: 0;" :expanded :auto-run="$pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
                         <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
+                        <oda-icon ~if="showCategoryModeToggle" class="cat-mode-toggle" :icon="isGroupByCategory ? 'carbon:folders' : 'carbon:list'" :icon-size="14" :title="isGroupByCategory ? 'Режим: по категориям (переключить на список)' : 'Режим: списком (переключить на категории)'" @tap.stop="toggleCategoryMode($event)"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>
                         <span class="access" ~if="isLinkRead">R</span>
                     </item-node>
@@ -947,6 +950,8 @@ ODA({is: 'oda-tree-node',
     indentLevel: 0,
     isStuck: false,
     _userListVersion: 0,
+    _categoryModeTick: 0,
+    _hasCategoryChildren: false,
     _watchedRawItem: null,
     _onWatchedChanged: null,
     attached() {
@@ -1069,7 +1074,7 @@ ODA({is: 'oda-tree-node',
     },
     get isModule() {
         const it = this.$item;
-        return Boolean(it && !isLinkNode(it) && (it.type === '$module' || it.type === '$provider' || it.type === '$mcp'));
+        return Boolean(it && !isLinkNode(it) && (it.type === '$plugin' || it.type === '$module' || it.type === '$provider'));
     },
     get isListUser() {
         const it = this.$item;
@@ -1230,6 +1235,10 @@ ODA({is: 'oda-tree-node',
         $list: ['tools', 'handlers', 'both']
     },
     onNodeRowTap(e) {
+        if (this.$item?.isCategoryGroup) {
+            this.expanded = !this.expanded;
+            return;
+        }
         if (this.isCategory)
             return;
         if (this.$item?.DATA?.transitOnly === true) {
@@ -1240,6 +1249,10 @@ ODA({is: 'oda-tree-node',
     },
     setItemFocus(e){
         e.stopPropagation();
+        if (this.$item?.isCategoryGroup) {
+            this.expanded = !this.expanded;
+            return;
+        }
         if (this.$item?.DATA?.transitOnly === true) {
             this.expanded = !this.expanded;
             return;
@@ -1258,7 +1271,34 @@ ODA({is: 'oda-tree-node',
     },
 
     get isCategory() {
-        return this.$pdp.allowCategories && this.hideRoots > 0 && this.$item?.type === '$folder'
+        return Boolean(this.$item?.isCategoryGroup) || (this.$pdp.allowCategories && this.hideRoots > 0 && this.$item?.type === '$folder');
+    },
+    get showCategoryModeToggle() {
+        if (this.isCategory || !this.$item || this.$item.isCategoryGroup)
+            return false;
+        return Boolean(this.$item.DATA?.groupByCategory || this._hasCategoryChildren);
+    },
+    get isGroupByCategory() {
+        void this._categoryModeTick;
+        if (!this.$item)
+            return false;
+        const key = 'work.treeGroupByCategory:' + nodeStateKey(this.$item);
+        const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+        if (saved === '1')
+            return true;
+        if (saved === '0')
+            return false;
+        return this.$item.DATA?.groupByCategory === true;
+    },
+    toggleCategoryMode(e) {
+        e?.stopPropagation?.();
+        if (!this.$item)
+            return;
+        const key = 'work.treeGroupByCategory:' + nodeStateKey(this.$item);
+        const next = !this.isGroupByCategory;
+        try { localStorage.setItem(key, next ? '1' : '0'); } catch {}
+        this._categoryModeTick = (this._categoryModeTick || 0) + 1;
+        this.expanded = true;
     },
     _onDragstart(/**@type {DragEvent}*/e) {
         e.stopPropagation();
@@ -1504,6 +1544,9 @@ ODA({is: 'oda-tree-node',
     },
     get items() {
         void this.$pdp?.hideSystem;
+        void this._categoryModeTick;
+        if (this.$item?.isCategoryGroup)
+            return Promise.resolve(this.$item.items || []);
         if (this.$pdp?.cleanStructure && isMainTreeLeaf(this.$item))
             return Promise.resolve([]);
         const sel = this.$pdp.itemsSelector;
@@ -1586,6 +1629,40 @@ ODA({is: 'oda-tree-node',
                 }
             }
             catch { /* без ссылок */ }
+            if (Array.isArray(items) && items.length) {
+                const hasCat = items.some(it => Boolean(String(it?.DATA?.category || it?.category || '').trim()));
+                if (this._hasCategoryChildren !== hasCat)
+                    this._hasCategoryChildren = hasCat;
+                if (hasCat && this.isGroupByCategory && !this.$pdp?.filter) {
+                    const groups = new Map();
+                    const rest = [];
+                    for (const it of items) {
+                        const cat = String(it?.DATA?.category || it?.category || '').trim();
+                        if (!cat) {
+                            rest.push(it);
+                            continue;
+                        }
+                        if (!groups.has(cat))
+                            groups.set(cat, []);
+                        groups.get(cat).push(it);
+                    }
+                    const baseShort = String(this.$item?.short || this.$item?.path || '');
+                    const groupNodes = [];
+                    for (const [cat, list] of groups.entries()) {
+                        groupNodes.push({
+                            id: '__cat__:' + cat,
+                            short: `${baseShort}#cat:${cat}`,
+                            path: `${baseShort}#cat:${cat}`,
+                            label: cat,
+                            isCategoryGroup: true,
+                            items: list,
+                            DATA: { label: cat, hasItems: true },
+                        });
+                    }
+                    groupNodes.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+                    items = [...groupNodes, ...rest];
+                }
+            }
             if (!this._boundChangedOnce && this.$item?.addEventListener) {
                 this._boundChangedOnce = true;
                 this._onceChangedTarget = this.$item;

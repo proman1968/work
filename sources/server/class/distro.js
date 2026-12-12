@@ -166,7 +166,7 @@ function calcDirStatsSync(absDir, filterFn = null) {
 }
 
 /**
- * Собрать список установленных локальных моделей ИИ (`/MODULES/Модели/Local/*` и `/MODULES/Модели/Halogen/*`).
+ * Собрать список установленных локальных моделей ИИ (`/MODELS/Local/*` и `/MODELS/Halogen/*`).
  */
 export function scanLocalModelsSync(rootDir = process.cwd()) {
     const models = [];
@@ -181,7 +181,7 @@ export function scanLocalModelsSync(rootDir = process.cwd()) {
                 id: `Local/${e.name}`,
                 name: e.name,
                 provider: 'Local',
-                relPath: `MODULES/Модели/Local/${e.name}`,
+                relPath: `MODELS/Local/${e.name}`,
                 bytes: st.bytes,
                 files: st.files,
             });
@@ -195,7 +195,7 @@ export function scanLocalModelsSync(rootDir = process.cwd()) {
                 id: 'Halogen',
                 name: 'Halogen (Ryzen AI Hybrid)',
                 provider: 'Halogen',
-                relPath: 'MODULES/Модели/Halogen',
+                relPath: 'MODELS/Halogen',
                 bytes: st.bytes,
                 files: st.files,
             });
@@ -309,45 +309,37 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
         }
     }
 
-    // 4. Раздел /MODULES (все группы кроме Модели — целиком; в Модели пропускаем odant, а Local/Halogen — по выбору)
-    const modulesRoot = path.join(absRoot, 'MODULES');
-    if (fs.existsSync(modulesRoot)) {
-        for (const e of fs.readdirSync(modulesRoot, { withFileTypes: true })) {
-            if (!e.isDirectory()) {
-                addFile(path.join(modulesRoot, e.name), `MODULES/${e.name}`);
+    // 4. Раздел /PLUGINS и раздел /MODELS (в MODELS пропускаем odant, а Local/Halogen — по выбору)
+    walkRelDir('PLUGINS');
+    const modelsRoot = path.join(absRoot, 'MODELS');
+    if (fs.existsSync(modelsRoot)) {
+        for (const p of fs.readdirSync(modelsRoot, { withFileTypes: true })) {
+            if (!p.isDirectory()) {
+                addFile(path.join(modelsRoot, p.name), `MODELS/${p.name}`);
                 continue;
             }
-            if (e.name !== 'Модели') {
-                walkRelDir(`MODULES/${e.name}`);
-                continue;
-            }
-            const modelsRoot = path.join(modulesRoot, 'Модели');
-            for (const p of fs.readdirSync(modelsRoot, { withFileTypes: true })) {
-                if (!p.isDirectory())
-                    continue;
-                if (p.name === 'odant')
-                    continue; // внутренний контур разработчика
-                if (p.name === 'Local') {
-                    walkRelDir('MODULES/Модели/Local/$provider');
-                    if (includeModels) {
-                        const localAbs = path.join(modelsRoot, 'Local');
-                        for (const me of fs.readdirSync(localAbs, { withFileTypes: true })) {
-                            if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('.'))
-                                continue;
-                            const modKey = `Local/${me.name}`;
-                            if (selectedModels && !selectedModels.has(modKey) && !selectedModels.has(me.name))
-                                continue;
-                            walkRelDir(`MODULES/Модели/Local/${me.name}`);
-                        }
+            if (p.name === 'odant')
+                continue; // внутренний контур разработчика
+            if (p.name === 'Local') {
+                walkRelDir('MODELS/Local/$provider');
+                if (includeModels) {
+                    const localAbs = path.join(modelsRoot, 'Local');
+                    for (const me of fs.readdirSync(localAbs, { withFileTypes: true })) {
+                        if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('.'))
+                            continue;
+                        const modKey = `Local/${me.name}`;
+                        if (selectedModels && !selectedModels.has(modKey) && !selectedModels.has(me.name))
+                            continue;
+                        walkRelDir(`MODELS/Local/${me.name}`);
                     }
                 }
-                else if (p.name === 'Halogen') {
-                    if (includeModels && (!selectedModels || selectedModels.has('Halogen')))
-                        walkRelDir('MODULES/Модели/Halogen');
-                }
-                else {
-                    walkRelDir(`MODULES/Модели/${p.name}`);
-                }
+            }
+            else if (p.name === 'Halogen') {
+                if (includeModels && (!selectedModels || selectedModels.has('Halogen')))
+                    walkRelDir('MODELS/Halogen');
+            }
+            else {
+                walkRelDir(`MODELS/${p.name}`);
             }
         }
     }
@@ -456,7 +448,7 @@ export function exportDistroToFolderSync(rootDir, targetDir, opts = {}) {
     }
 
     // Создаём пустые папки-контейнеры для быстрого старта
-    for (const emptyDir of ['PROJECTS', 'USERS', 'NODES', 'MODULES/Модели/Local', '#system']) {
+    for (const emptyDir of ['PROJECTS', 'USERS', 'NODES', 'MODELS/Local', '#system']) {
         fs.mkdirSync(path.join(absTarget, emptyDir), { recursive: true });
     }
 

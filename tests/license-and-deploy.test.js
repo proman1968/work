@@ -117,7 +117,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const models = inspectPreinstalledModels('.');
         assert.equal(models.length, 4);
         for (const m of models) {
-            assert.ok(m.path.startsWith('/MODULES/Модели/Local/'), `Целевой путь локальной модели ${m.id} ведёт в /MODULES/Модели/Local`);
+            assert.ok(m.path.startsWith('/MODELS/Local/'), `Целевой путь локальной модели ${m.id} ведёт в /MODELS/Local`);
         }
     });
 
@@ -563,7 +563,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 engineerName: 'Дежурный инженер ODANT',
-                text: 'Откройте /MODULES/Модели/Local/Flux-Image в представлении Обучение или вызовите из чата Консультанта.',
+                text: 'Откройте /MODELS/Local/Flux-Image в представлении Обучение или вызовите из чата Консультанта.',
             }),
         }).then(r => r.json());
         assert.equal(replyRes.status, 'answered');
@@ -1564,8 +1564,8 @@ describe('ПАК WORK: спецификация, лицензирование, �
         const orgsTestRoot = path.join(tmpDir, 'base-template-root');
         fs.mkdirSync(path.join(orgsTestRoot, 'PROJECTS', '$domain'), { recursive: true });
         fs.writeFileSync(path.join(orgsTestRoot, 'PROJECTS', '$domain', 'class.js'), 'export default { label: "Организации" };\n');
-        // Копируем эталонные модули Register и Geo
-        fs.cpSync(path.resolve('MODULES'), path.join(orgsTestRoot, 'MODULES'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
+        // Копируем эталонные плагины Register и Geo
+        fs.cpSync(path.resolve('PLUGINS'), path.join(orgsTestRoot, 'PLUGINS'), { recursive: true, filter: p => !/[\\/](#runtime|#weights|#datasets|#cache|#tmp|#secret)([\\/]|$)/.test(p) });
 
         // 1) Режим «empty» (1. Пустая)
         const emptyDir = path.join(orgsTestRoot, 'PROJECTS', 'ПустаяОрг');
@@ -1574,10 +1574,10 @@ describe('ПАК WORK: спецификация, лицензирование, �
         scaffoldBaseOrganizationSync({
             targetDir: emptyDir,
             orgId: 'ПустаяОрг',
-            modulesRoot: path.join(orgsTestRoot, 'MODULES'),
+            modulesRoot: path.join(orgsTestRoot, 'PLUGINS'),
             preset: 'empty',
         });
-        assert.ok(fs.existsSync(path.join(emptyDir, 'MODULES', '$domain', 'class.js')));
+        assert.ok(fs.existsSync(path.join(emptyDir, 'PLUGINS', '$domain', 'class.js')));
         assert.ok(!fs.existsSync(path.join(emptyDir, 'accounting')), 'В пустой организации нет предустановленных подразделений');
 
         // 2) Режим «standard» (2. С типовой конфигурацией)
@@ -1587,14 +1587,14 @@ describe('ПАК WORK: спецификация, лицензирование, �
         scaffoldBaseOrganizationSync({
             targetDir: stdDir,
             orgId: 'ТиповаяОрг',
-            modulesRoot: path.join(orgsTestRoot, 'MODULES'),
+            modulesRoot: path.join(orgsTestRoot, 'PLUGINS'),
             preset: 'standard',
         });
         for (const deptId of ['administration', 'accounting', 'sales', 'purchasing', 'warehouse', 'production', 'logistics', 'hr']) {
-            assert.ok(fs.existsSync(path.join(stdDir, deptId, '$department', 'class.js')), `Создано подразделение ${deptId}`);
+            assert.ok(fs.existsSync(path.join(stdDir, deptId, '$role', 'class.js')), `Создано подразделение ${deptId}`);
         }
-        assert.ok(fs.existsSync(path.join(stdDir, 'MODULES', 'Учёт и процессы', 'Register', 'REGISTER', '01', '$account', 'class.js')), 'Развёрнут полный план счетов (01..99)');
-        assert.ok(fs.existsSync(path.join(stdDir, 'MODULES', 'Учёт и процессы', 'Register', 'REGISTER', '50', '$account', 'class.js')), 'Развёрнут счёт 50 Касса');
+        assert.ok(fs.existsSync(path.join(stdDir, 'PLUGINS', 'Register', 'REGISTER', '01', '$account', 'class.js')), 'Развёрнут полный план счетов (01..99)');
+        assert.ok(fs.existsSync(path.join(stdDir, 'PLUGINS', 'Register', 'REGISTER', '50', '$account', 'class.js')), 'Развёрнут счёт 50 Касса');
 
         // 3) Режим «demo» (3. С демоданными — «Моё предприятие»)
         const demoId = 'Моё предприятие';
@@ -1604,7 +1604,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         scaffoldBaseOrganizationSync({
             targetDir: demoDir,
             orgId: demoId,
-            modulesRoot: path.join(orgsTestRoot, 'MODULES'),
+            modulesRoot: path.join(orgsTestRoot, 'PLUGINS'),
             preset: 'demo',
         });
         const seedRes = await seedBaseTemplateDemoData({ rootDir: orgsTestRoot, orgId: demoId });
@@ -1630,9 +1630,9 @@ describe('ПАК WORK: спецификация, лицензирование, �
                 };
                 checkLinks(cls.own?.['#security']?.ROLES);
             }
-            const items = queryObjects(db, { cid: `/PROJECTS/${demoId}/MODULES/Register/CATALOGS/Номенклатура` });
+            const items = queryObjects(db, { cid: `/PROJECTS/${demoId}/PLUGINS/Register/CATALOGS/Номенклатура` });
             assert.ok(items.total >= 4, 'Справочник Номенклатура заполнен демо-объектами');
-            const tb = trialBalance(db, { prefix: `/PROJECTS/${demoId}/MODULES/Register/REGISTER` });
+            const tb = trialBalance(db, { prefix: `/PROJECTS/${demoId}/PLUGINS/Register/REGISTER` });
             assert.ok(tb.rows.length >= 10, 'Оборотно-сальдовая ведомость «Моего предприятия» содержит проводки по счетам');
         }
         finally {
@@ -1707,39 +1707,39 @@ describe('ПАК WORK: спецификация, лицензирование, �
             scaffoldProviderOnDiskSync,
         } = await import('../sources/modules/trainer/index.js');
 
-        // 16.1. В рабочей копии нет дублирующей ветки MODULES/Модели/Halogen, а в MODULES/Модели/Local есть $provider
-        assert.equal(fs.existsSync('MODULES/Модели/Halogen'), false, 'Дублирующая ветка MODULES/Модели/Halogen удалена (объединена с MODULES/Модели/Local)');
-        assert.ok(fs.existsSync('MODULES/Модели/Local/$provider/class.js'), 'В MODULES/Модели/Local присутствует метапапка $provider');
+        // 16.1. В рабочей копии нет дублирующей ветки MODELS/Halogen, а в MODELS/Local есть $provider
+        assert.equal(fs.existsSync('MODELS/Halogen'), false, 'Дублирующая ветка MODELS/Halogen удалена (объединена с MODELS/Local)');
+        assert.ok(fs.existsSync('MODELS/Local/$provider/class.js'), 'В MODELS/Local присутствует метапапка $provider');
 
-        // 16.2. В .npmignore исключены /MODULES/Модели/odant/ и локальные модели /MODULES/Модели/Local/*/
+        // 16.2. В .npmignore исключены /MODELS/odant/ и локальные модели /MODELS/Local/*/
         const npmignore = fs.readFileSync('.npmignore', 'utf-8');
-        assert.match(npmignore, /^\/MODULES\/Модели\/odant\/$/m, '.npmignore исключает внутренний провайдер /MODULES/Модели/odant/');
-        assert.match(npmignore, /^\/MODULES\/Модели\/Local\/\*\/$/m, '.npmignore исключает скачанные локальные модели из /MODULES/Модели/Local/*/');
-        assert.match(npmignore, /^!\/MODULES\/Модели\/Local\/\$provider\/$/m, '.npmignore сохраняет метапапку /MODULES/Модели/Local/$provider/');
+        assert.match(npmignore, /^\/MODELS\/odant\/$/m, '.npmignore исключает внутренний провайдер /MODELS/odant/');
+        assert.match(npmignore, /^\/MODELS\/Local\/\*\/$/m, '.npmignore исключает скачанные локальные модели из /MODELS/Local/*/');
+        assert.match(npmignore, /^!\/MODELS\/Local\/\$provider\/$/m, '.npmignore сохраняет метапапку /MODELS/Local/$provider/');
 
         // 16.3. Российские провайдеры (GigaChat, Yandex, T-Bank, MTS-AI) предустановлены со всеми моделями и без зашитых токенов
         for (const provId of ['GigaChat', 'Yandex', 'T-Bank', 'MTS-AI']) {
-            assert.ok(fs.existsSync(path.join('MODULES/Модели', provId, '$provider', 'class.js')), `Провайдер /MODULES/Модели/${provId} предустановлен`);
-            const secretDir = path.join('MODULES/Модели', provId, '$provider', '#secret');
+            assert.ok(fs.existsSync(path.join('MODELS', provId, '$provider', 'class.js')), `Провайдер /MODELS/${provId} предустановлен`);
+            const secretDir = path.join('MODELS', provId, '$provider', '#secret');
             const secretFiles = fs.existsSync(secretDir) ? fs.readdirSync(secretDir) : [];
-            assert.equal(secretFiles.length, 0, `У провайдера /MODULES/Модели/${provId} нет зашитых секретных токенов в дистрибутиве`);
+            assert.equal(secretFiles.length, 0, `У провайдера /MODELS/${provId} нет зашитых секретных токенов в дистрибутиве`);
         }
 
         // Проверим полный состав моделей GigaChat и Yandex
-        const gigaDirs = fs.readdirSync('MODULES/Модели/GigaChat').filter(n => !n.startsWith('$'));
+        const gigaDirs = fs.readdirSync('MODELS/GigaChat').filter(n => !n.startsWith('$'));
         assert.ok(gigaDirs.includes('GigaChat 2 Lite') && gigaDirs.includes('GigaChat 2 Pro') && gigaDirs.includes('GigaChat 2 Max') && gigaDirs.includes('GigaChat Embeddings'));
-        const yandexDirs = fs.readdirSync('MODULES/Модели/Yandex').filter(n => !n.startsWith('$'));
+        const yandexDirs = fs.readdirSync('MODELS/Yandex').filter(n => !n.startsWith('$'));
         assert.ok(yandexDirs.includes('Alice AI (YandexGPT 5 Pro)') && yandexDirs.includes('YandexGPT 5 Lite') && yandexDirs.includes('YandexGPT Reasoning') && yandexDirs.includes('YandexART'));
 
         // 16.4. Проверка индикации активности (aiActive) и быстрого подключения провайдера на изолированном стенде
         const aiTmp = path.join(tmpDir, 'ai-test-root');
-        fs.mkdirSync(path.join(aiTmp, 'MODULES', 'Модели', 'Local', '$provider'), { recursive: true });
+        fs.mkdirSync(path.join(aiTmp, 'MODELS', 'Local', '$provider'), { recursive: true });
         scaffoldProviderOnDiskSync({ rootDir: aiTmp, providerId: 'GigaChat', presetId: 'GigaChat', includeDefaultModels: true });
         scaffoldProviderOnDiskSync({ rootDir: aiTmp, providerId: 'Yandex', presetId: 'Yandex', includeDefaultModels: true });
         scaffoldProviderOnDiskSync({ rootDir: aiTmp, providerId: 'OpenAI', presetId: 'OpenAI', includeDefaultModels: true });
 
         // Без ключа провайдер неактивен (aiActive === false)
-        const gigaMock = { id: 'GigaChat', type: '$provider', path: '/MODULES/Модели/GigaChat', DATA: { protocol: 'gigachat', token: 'secret:gigachat.json' } };
+        const gigaMock = { id: 'GigaChat', type: '$provider', path: '/MODELS/GigaChat', DATA: { protocol: 'gigachat', token: 'secret:gigachat.json' } };
         const actBefore = evaluateAiNodeActivitySync(gigaMock, aiTmp);
         assert.equal(actBefore.active, false, 'Без настроенного ключа GigaChat помечен как неактивный');
 
@@ -1755,7 +1755,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.ok(stGiga.installedModels.every(m => m.active === true), 'Все 4 модели GigaChat активны');
 
         // Отключаем одну модель через toggleAiNodeEnabledSync — она становится неактивной
-        toggleAiNodeEnabledSync({ rootDir: aiTmp, nodePath: '/MODULES/Модели/GigaChat/GigaChat 2 Lite', enabled: false });
+        toggleAiNodeEnabledSync({ rootDir: aiTmp, nodePath: '/MODELS/GigaChat/GigaChat 2 Lite', enabled: false });
         const stGigaAfterToggle = getProviderStatusSync(gigaMock, aiTmp);
         const liteModel = stGigaAfterToggle.installedModels.find(m => m.id === 'GigaChat 2 Lite');
         assert.equal(liteModel.enabled, false);
@@ -1767,7 +1767,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
             providerId: 'OpenAI',
             models: [{ id: 'GPT-4.5 Preview', label: 'GPT-4.5 Preview', model: 'gpt-4.5-preview' }],
         });
-        assert.ok(fs.existsSync(path.join(aiTmp, 'MODULES', 'Модели', 'OpenAI', 'GPT-4.5 Preview', '$ai', 'class.js')), 'Произвольная модель добавлена в провайдер');
+        assert.ok(fs.existsSync(path.join(aiTmp, 'MODELS', 'OpenAI', 'GPT-4.5 Preview', '$ai', 'class.js')), 'Произвольная модель добавлена в провайдер');
         assert.ok(AI_PROVIDER_PRESETS.length >= 10, 'Каталог шаблонов внешних провайдеров содержит основные мировые и российские облака');
     });
 

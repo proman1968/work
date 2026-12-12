@@ -21,7 +21,7 @@ function sanitizeUid(uid) {
     return s;
 }
 
-const MODELS_ROOT = '/MODULES/Модели';
+const MODELS_ROOT = '/MODELS';
 
 function sanitizeTtsModelPath(raw) {
     const s = String(raw || '').trim().replace(/\\/g, '/');
@@ -189,7 +189,7 @@ export function describeTtsModel(item) {
 
 function ttsPriorityScore(itemPath, item) {
     const hay = `${itemPath} ${item?.id || ''} ${item?.model || ''}`.toLowerCase();
-    const isLocal = itemPath.startsWith('/MODULES/Модели/Local/');
+    const isLocal = itemPath.startsWith('/MODELS/Local/');
     if (isLocal && hay.includes('silero'))
         return 100;
     if (isLocal && hay.includes('piper'))
@@ -258,11 +258,11 @@ async function configFor(file) {
     return loadConfig(place);
 }
 
-/** Найти активную локальную модель в /MODULES/Модели/Local с заданной возможностью (stt/tts).
+/** Найти активную локальную модель в /MODELS/Local с заданной возможностью (stt/tts).
  *  Для интерактивного TTS-голоса при наличии быстрой 0.6B CustomVoice отдаём ей приоритет перед тяжёлой 1.7B VoiceDesign. */
 async function localVoiceModel(cap) {
     try {
-        const local = await WORK.get_item('/MODULES/Модели/Local').catch(() => null);
+        const local = await WORK.get_item('/MODELS/Local').catch(() => null);
         const matches = [];
         for (const m of (await local?.items) || []) {
             if (!m || Array.isArray(m))
@@ -292,7 +292,7 @@ async function localVoiceModel(cap) {
     return null;
 }
 
-/** Найти активную модель по явному пути /MODULES/Модели/<Provider>/<Model> с нужной возможностью. */
+/** Найти активную модель по явному пути /MODELS/<Provider>/<Model> с нужной возможностью. */
 async function resolveExplicitModel(rawPath, cap) {
     const norm = sanitizeTtsModelPath(rawPath);
     if (!norm)
@@ -373,7 +373,7 @@ function resolveVoiceSelection(desc, { requestedVoice = '', requestedInstruction
 async function listedRemote(item) {
     const p = String(item?.path || item?.short || '');
     const proto = String(item?.protocol || item?.DATA?.protocol || '');
-    if (proto === 'local' || proto === 'halogen' || p.startsWith('/MODULES/Модели/Local/'))
+    if (proto === 'local' || proto === 'halogen' || p.startsWith('/MODELS/Local/'))
         return (item?.aiActive ?? item?.DATA?.aiActive) !== false;
     const key = item.path || item.id;
     const hit = probes.get(key);

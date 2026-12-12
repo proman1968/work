@@ -500,7 +500,7 @@ describe('F22: маскированные пути не обходят защи�
     it('decide: правка системного файла через маскированный путь — с вопроса человека (F22)', async () => {
         const write = workTools.find(t => t.name === 'write');
         const host = { mode: 'auto', allowed: new Set() };
-        for (const p of ['//sources/x.md', '/./oda/x.md', '/DATA/../MODULES/Модели/x.md', '\\NODES\\n.md']) {
+        for (const p of ['//sources/x.md', '/./oda/x.md', '/DATA/../MODELS/x.md', '\\NODES\\n.md']) {
             const v = await decide(write, { path: p, content: 'x' }, { host });
             assert.equal(v.verdict, 'ask', 'маскированный путь ' + JSON.stringify(p) + ' прошёл без вопроса');
         }
