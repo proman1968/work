@@ -15,6 +15,7 @@ export default {
     allowTypes: '$ai',
     ACCESS: {
         list_remote: 'read',
+        create_inherit_list: 'read',
         test_connection: 'boss',
     },
     METADATA: {
@@ -56,7 +57,7 @@ export default {
             res = { ok: true, message: 'Локальный движок готов' };
         }
         else {
-            const remote = await this.list_remote(params).catch(e => ({ error: String(e?.message || e) }));
+            const remote = await this.list_remote({ ...params, refresh: true }).catch(e => ({ error: String(e?.message || e) }));
             if (remote && !remote.error) {
                 const cnt = Array.isArray(remote.models) ? remote.models.length : 0;
                 res = {
@@ -66,9 +67,10 @@ export default {
                 };
             }
             else {
+                const detail = remote?.tried?.length ? ` (${remote.tried.join('; ')})` : '';
                 res = {
                     ok: false,
-                    error: remote?.error || 'Не удалось подключиться к API провайдера',
+                    error: (remote?.error || 'Не удалось подключиться к API провайдера') + detail,
                 };
             }
         }
@@ -105,6 +107,9 @@ export default {
         catch {
             return { error: 'list_remote: некорректный baseUrl: ' + base };
         }
+        const cacheStore = globalThis.__workProviderRemoteCache ??= new Map();
+        const cacheKey = `${where}|${base}`;
+        const forceRefresh = params.refresh === true || params.refresh === '1' || params.refresh === 'true' || params.refresh === 1;
         const headers = await resolveProviderAuthHeaders(ai);
         const tried = [];
         const isHalogen = ai.protocol === 'halogen' || String(ai.path || ai.short || '').startsWith('/MODELS/Halogen');
@@ -120,22 +125,156 @@ export default {
                 const models = normalizeProviderRemoteIds(data);
                 if (models.length) {
                     const modelDetails = extractProviderRemoteDetails(data);
-                    return {
+                    const result = {
                         source: url,
                         baseUrl: base,
                         models,
                         ...(Object.keys(modelDetails).length ? { modelDetails } : {}),
                     };
+                    cacheStore.set(cacheKey, { ...result, cachedAt: Date.now() });
+                    return result;
                 }
             }
             catch (e) {
                 tried[tried.length - 1] = url + ' (' + String(e.message || e).slice(0, 80) + ')';
             }
         }
+        if (!forceRefresh) {
+            const cached = cacheStore.get(cacheKey);
+            if (cached?.models?.length)
+                return { ...cached, fromCache: true };
+        }
         return {
             error: 'list_remote: не удалось получить список у ' + where,
             baseUrl: base,
             tried,
+        };
+    },
+
+    /**
+     * Элементы верхнего уровня для создания через «Наследованием» внутри провайдера:
+     * возвращает ещё не добавленные модели из списка провайдера (с фоллбэком на кэш и пресет).
+     */
+    async create_inherit_list(params = {}) {
+        const sanitizeModelNodeId = (rawId) => {
+            const s = String(rawId || '').trim();
+            const tail = s.includes('/') ? s.split('/').filter(Boolean).pop() : s;
+            const clean = String(tail || s)
+                .replace(/[<>:"/\\|?*]/g, '_')
+                .replace(/_+/g, '_')
+                .replace(/^_+|_+$/g, '');
+            return clean || s.replace(/[<>:"/\\|?*]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+        };
+
+        let preset = null;
+        try {
+            const { pathToFileURL } = await import('node:url');
+            const pathMod = await import('node:path');
+            const provMod = await import(pathToFileURL(pathMod.join(process.cwd(), 'sources/modules/trainer/providers.js')).href);
+            if (typeof provMod.findProviderPreset === 'function')
+                preset = provMod.findProviderPreset(this.DATA?.presetId || this.id);
+        }
+        catch { /* ignore */ }
+
+        const presetByModel = new Map();
+        for (const pm of (preset?.models || [])) {
+            if (pm?.model)
+                presetByModel.set(String(pm.model).trim().toLowerCase(), pm);
+        }
+
+        const existingIds = new Set(params.existingIds || []);
+        const existingModels = new Set();
+        const kids = Array.isArray(params.existingKids) ? params.existingKids : ((await this.children) || []);
+        for (const k of kids) {
+            if (!k || k.isMetaFolder || String(k.id || '').startsWith('$') || String(k.id || '').startsWith('#'))
+                continue;
+            if (k.id) {
+                existingIds.add(k.id);
+                existingModels.add(String(k.id).trim().toLowerCase());
+            }
+            await Promise.resolve(k.init).catch(() => {});
+            const m = String(k.DATA?.model || '').trim();
+            if (m)
+                existingModels.add(m.toLowerCase());
+        }
+
+        const candidates = [];
+        const seenModels = new Set();
+        const provIcon = String(this.DATA?.icon || '');
+        let totalAvailable = 0;
+
+        const pushModelCandidate = (remoteId, spec = null, detail = null) => {
+            const modelId = String(remoteId || spec?.model || '').trim();
+            if (!modelId)
+                return;
+            const low = modelId.toLowerCase();
+            if (seenModels.has(low))
+                return;
+            seenModels.add(low);
+            const nodeId = sanitizeModelNodeId(spec?.id || modelId);
+            if (!nodeId)
+                return;
+            totalAvailable++;
+            if (existingModels.has(low) || existingIds.has(nodeId) || existingModels.has(nodeId.toLowerCase()))
+                return;
+            const maxTokens = spec?.maxTokens || detail?.maxTokens || 0;
+            const capabilities = Array.isArray(spec?.capabilities) && spec.capabilities.length
+                ? spec.capabilities
+                : (Array.isArray(detail?.capabilities) && detail.capabilities.length ? detail.capabilities : null);
+            const createPayload = {
+                model: modelId,
+                ...(spec?.icon || provIcon ? { icon: spec?.icon || provIcon } : {}),
+                ...(maxTokens > 0 ? { maxTokens } : {}),
+                ...(spec?.maxOutput > 0 ? { maxOutput: spec.maxOutput } : {}),
+                ...(capabilities ? { capabilities } : {}),
+                ...(typeof spec?.functionCalling === 'boolean' ? { functionCalling: spec.functionCalling } : {}),
+                ...(Array.isArray(spec?.efforts) && spec.efforts.length ? { efforts: spec.efforts } : {}),
+                ...(spec?.modality ? { modality: spec.modality } : {}),
+            };
+            candidates.push({
+                id: nodeId,
+                path: `${this.path || ''}/${nodeId}`,
+                label: spec?.label || nodeId,
+                icon: spec?.icon || provIcon || 'carbon:machine-learning-model',
+                category: spec?.modality || '',
+                description: modelId,
+                createPayload,
+            });
+        };
+
+        let remoteError = '';
+        let remoteList = [];
+        let remoteDetails = {};
+        const remote = await this.list_remote(params).catch(e => ({ error: String(e?.message || e) }));
+        if (remote && !remote.error && Array.isArray(remote.models) && remote.models.length) {
+            remoteList = remote.models;
+            remoteDetails = (remote.modelDetails && typeof remote.modelDetails === 'object') ? remote.modelDetails : {};
+        }
+        else if (remote?.error) {
+            const triedStr = Array.isArray(remote.tried) && remote.tried.length ? ` (${remote.tried.join('; ')})` : '';
+            remoteError = String(remote.error) + triedStr;
+        }
+
+        if (remoteList.length) {
+            for (const mId of remoteList) {
+                const idStr = String(mId || '').trim();
+                if (!idStr)
+                    continue;
+                const spec = presetByModel.get(idStr.toLowerCase()) || null;
+                const detail = remoteDetails[idStr] || null;
+                pushModelCandidate(idStr, spec, detail);
+            }
+        }
+        else if (preset?.models?.length) {
+            for (const pm of preset.models)
+                pushModelCandidate(pm.model, pm, null);
+        }
+
+        return {
+            candidates,
+            allInstalled: Boolean(totalAvailable > 0 && candidates.length === 0),
+            refreshable: true,
+            ...(remoteError && !candidates.length && !totalAvailable ? { remoteError } : {}),
         };
     },
 };

@@ -345,19 +345,41 @@ export async function getCreateInheritCandidates(node, params = {}) {
             existingAncestors.add(anc);
     }
 
+    // Единый контракт: если целевой контейнер сам поставляет элементы верхнего уровня (например, провайдер — список моделей)
+    if (typeof targetNode.create_inherit_list === 'function') {
+        const custom = await safeAwait(targetNode.create_inherit_list({
+            ...params,
+            targetType,
+            existingIds,
+            existingKids,
+        }), null);
+        const customList = Array.isArray(custom?.candidates) ? custom.candidates.filter(c => c && !c.installed) : [];
+        customList.sort((a, b) => String(a.label || a.id || '').localeCompare(String(b.label || b.id || ''), 'ru'));
+        return {
+            candidates: customList,
+            registry: isAtRootContainer ? (meta.createRegistry || '') : '',
+            targetPath,
+            ...(custom?.refreshable ? { refreshable: true } : {}),
+            ...(custom?.remoteError ? { remoteError: String(custom.remoteError) } : {}),
+            ...(custom?.allInstalled ? { allInstalled: true } : {}),
+        };
+    }
+
     const candidates = [];
     const seenPaths = new Set();
-    let remoteError = '';
-    let allInstalled = false;
+    let totalFound = 0;
     const addCandidate = (c) => {
         if (!c || !c.path || seenPaths.has(c.path))
             return;
         if (c.path === targetPath || c.path.startsWith(targetPath + '/'))
             return;
         seenPaths.add(c.path);
+        totalFound++;
+        if (existingAncestors.has(c.path) || existingIds.has(c.id))
+            return;
         candidates.push({
             ...c,
-            installed: existingAncestors.has(c.path) || existingIds.has(c.id),
+            installed: false,
         });
     };
 
@@ -422,102 +444,6 @@ export async function getCreateInheritCandidates(node, params = {}) {
             }
         }
     }
-    else if (kind === 'ai') {
-        // Модели ИИ провайдера: запрашиваем доступные модели с API провайдера (с фоллбэком на пресет) и скрываем уже добавленные
-        const sanitizeModelNodeId = (rawId) => {
-            const s = String(rawId || '').trim();
-            const tail = s.includes('/') ? s.split('/').filter(Boolean).pop() : s;
-            const clean = String(tail || s)
-                .replace(/[<>:"/\\|?*]/g, '_')
-                .replace(/_+/g, '_')
-                .replace(/^_+|_+$/g, '');
-            return clean || s.replace(/[<>:"/\\|?*]/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
-        };
-        const { findProviderPreset } = await import('../../modules/trainer/providers.js').catch(() => ({}));
-        const preset = typeof findProviderPreset === 'function'
-            ? findProviderPreset(targetNode.DATA?.presetId || targetNode.id)
-            : null;
-        const presetByModel = new Map();
-        for (const pm of (preset?.models || [])) {
-            if (pm?.model)
-                presetByModel.set(String(pm.model).trim().toLowerCase(), pm);
-        }
-        const existingModels = new Set();
-        for (const k of existingKids) {
-            if (!k || !(k instanceof FS.$class))
-                continue;
-            const m = String(k.DATA?.model || '').trim();
-            if (m)
-                existingModels.add(m.toLowerCase());
-            if (k.id)
-                existingModels.add(String(k.id).trim().toLowerCase());
-        }
-        const seenModels = new Set();
-        const provIcon = String(targetNode.DATA?.icon || '');
-        const pushModelCandidate = (remoteId, spec = null, detail = null) => {
-            const modelId = String(remoteId || spec?.model || '').trim();
-            if (!modelId)
-                return;
-            const low = modelId.toLowerCase();
-            if (seenModels.has(low))
-                return;
-            seenModels.add(low);
-            const nodeId = sanitizeModelNodeId(spec?.id || modelId);
-            if (!nodeId)
-                return;
-            if (existingModels.has(low) || existingIds.has(nodeId) || existingModels.has(nodeId.toLowerCase()))
-                return;
-            const maxTokens = spec?.maxTokens || detail?.maxTokens || 0;
-            const capabilities = Array.isArray(spec?.capabilities) && spec.capabilities.length
-                ? spec.capabilities
-                : (Array.isArray(detail?.capabilities) && detail.capabilities.length ? detail.capabilities : null);
-            candidates.push({
-                id: nodeId,
-                path: `provider-model:${modelId}`,
-                model: modelId,
-                label: spec?.label || nodeId,
-                icon: spec?.icon || provIcon || 'carbon:machine-learning-model',
-                category: spec?.modality || '',
-                description: modelId,
-                providerModel: true,
-                installed: false,
-                ...(maxTokens > 0 ? { maxTokens } : {}),
-                ...(spec?.maxOutput > 0 ? { maxOutput: spec.maxOutput } : {}),
-                ...(capabilities ? { capabilities } : {}),
-                ...(typeof spec?.functionCalling === 'boolean' ? { functionCalling: spec.functionCalling } : {}),
-                ...(Array.isArray(spec?.efforts) && spec.efforts.length ? { efforts: spec.efforts } : {}),
-                ...(spec?.modality ? { modality: spec.modality } : {}),
-            });
-        };
-        let remoteList = [];
-        let remoteDetails = {};
-        if (typeof targetNode.list_remote === 'function') {
-            const remote = await safeAwait(targetNode.list_remote({}), null);
-            if (remote && !remote.error && Array.isArray(remote.models) && remote.models.length) {
-                remoteList = remote.models;
-                remoteDetails = (remote.modelDetails && typeof remote.modelDetails === 'object') ? remote.modelDetails : {};
-            }
-            else if (remote?.error) {
-                remoteError = String(remote.error);
-            }
-        }
-        if (remoteList.length) {
-            for (const mId of remoteList) {
-                const idStr = String(mId || '').trim();
-                if (!idStr)
-                    continue;
-                const spec = presetByModel.get(idStr.toLowerCase()) || null;
-                const detail = remoteDetails[idStr] || null;
-                pushModelCandidate(idStr, spec, detail);
-            }
-        }
-        else if (preset?.models?.length) {
-            for (const pm of preset.models)
-                pushModelCandidate(pm.model, pm, null);
-        }
-        if (remoteList.length && !candidates.length)
-            allInstalled = true;
-    }
 
     // Также возвращаем список корневых плагинов (если создаётся проект — для чекбоксов начальных плагинов)
     let availableModules = [];
@@ -540,12 +466,12 @@ export async function getCreateInheritCandidates(node, params = {}) {
         }
     }
 
-    candidates.sort((a, b) => Number(a.installed) - Number(b.installed) || a.label.localeCompare(b.label, 'ru'));
+    candidates.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+    const allInstalled = totalFound > 0 && candidates.length === 0;
     return {
         candidates,
         registry: isAtRootContainer ? (meta.createRegistry || '') : '',
         targetPath,
-        ...(remoteError ? { remoteError } : {}),
         ...(allInstalled ? { allInstalled: true } : {}),
         ...(availableModules.length ? { availableModules } : {}),
     };

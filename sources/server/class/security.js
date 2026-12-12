@@ -1761,10 +1761,15 @@ export const classSecurityMethods = {
             try {
                 const raw = fs.readFileSync(p, { encoding: 'utf-8' });
                 if (filename.endsWith('.js')) {
-                    if (typeof this.constructor?.importScript === 'function')
-                        return await this.constructor.importScript(raw) || {};
                     const stripped = raw.trim().replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '');
-                    return JSON.parse(stripped);
+                    try {
+                        return JSON.parse(stripped);
+                    }
+                    catch {
+                        if (typeof this.constructor?.importScript === 'function')
+                            return await this.constructor.importScript(raw) || {};
+                        throw new Error('Не удалось разобрать ' + filename);
+                    }
                 }
                 return JSON.parse(raw);
             }

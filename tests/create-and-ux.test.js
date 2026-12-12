@@ -223,6 +223,11 @@ describe('UX и универсальное создание «Создать <Т
         await instPlug.init;
         assert.equal(instPlug.DATA?.ancestor, '/PLUGINS/DemoPlug');
 
+        // После установки DemoPlug больше не показывается в списке доступных для наследования (только не установленные)
+        const projPlugAfter = await projA.create_inherit_candidates({ type: '$plugin', ...as(EMP) });
+        assert.equal(projPlugAfter.candidates.some(c => c.path === '/PLUGINS/DemoPlug'), false, 'установленный плагин скрыт из кандидатов наследования');
+        assert.equal(projPlugAfter.allInstalled, true, 'если все доступные плагины установлены — флаг allInstalled: true');
+
         // В проекте — наследование $catalog видит /PLUGINS/DemoPlug/Items
         const projCatCands = await projA.create_inherit_candidates({ type: '$catalog', ...as(EMP) });
         assert.ok(projCatCands.candidates.some(c => c.id === 'Items'));
@@ -506,28 +511,37 @@ describe('UX и универсальное создание «Создать <Т
             // Добавляем одну из 3 моделей заранее
             await prov.create({ type: '$ai', id: 'already-added-model', label: 'already-added-model', model: 'already-added-model', ...as(BOSS) });
 
-            // Запрашиваем кандидатов наследования для $ai: должны вернуться только 2 ещё не добавленные модели
+            // Проверяем test_connection (прогревает кэш списка моделей)
+            const tc = await prov.test_connection(as(BOSS));
+            assert.equal(tc.ok, true, 'test_connection успешно подключился к API провайдера');
+
+            // Запрашиваем кандидатов наследования для $ai через единый контракт create_inherit_list
             const candsRes = await prov.create_inherit_candidates({ type: '$ai', ...as(BOSS) });
             assert.equal(candsRes.registry, '');
+            assert.equal(candsRes.refreshable, true);
             assert.equal(candsRes.candidates.length, 2, 'вернулись только 2 не добавленные модели из 3');
-            const qwen32 = candsRes.candidates.find(c => c.model === 'Qwen/Qwen3-32B');
-            const qwenTts = candsRes.candidates.find(c => c.model === 'Qwen/Qwen3-TTS');
+            const qwen32 = candsRes.candidates.find(c => c.createPayload?.model === 'Qwen/Qwen3-32B');
+            const qwenTts = candsRes.candidates.find(c => c.createPayload?.model === 'Qwen/Qwen3-TTS');
             assert.ok(qwen32, 'кандидат Qwen/Qwen3-32B найден');
             assert.equal(qwen32.id, 'Qwen3-32B', 'короткое санированное имя папки');
-            assert.equal(qwen32.maxTokens, 131072, 'подхвачен maxTokens из ответа API');
-            assert.equal(qwen32.providerModel, true);
+            assert.equal(qwen32.createPayload?.maxTokens, 131072, 'подхвачен maxTokens из ответа API');
             assert.ok(qwenTts, 'кандидат Qwen/Qwen3-TTS найден');
-            assert.deepEqual(qwenTts.capabilities, ['tts'], 'подхвачены capabilities из ответа API');
+            assert.deepEqual(qwenTts.createPayload?.capabilities, ['tts'], 'подхвачены capabilities из ответа API');
 
-            // Создаём обе модели (как мультивыбор в диалоге создания)
+            // Если API временно недоступен, без refresh используется кэш последнего успешного ответа
+            await new Promise(resolve => mockApi.close(resolve));
+            const cachedRes = await prov.create_inherit_candidates({ type: '$ai', ...as(BOSS) });
+            assert.equal(cachedRes.candidates.length, 2, 'при временной недоступности API отдаётся кэшированный список');
+            const forcedErrRes = await prov.create_inherit_candidates({ type: '$ai', refresh: 1, ...as(BOSS) });
+            assert.ok(forcedErrRes.remoteError && forcedErrRes.remoteError.includes('/v1/models'), 'при refresh=1 и недоступном API возвращается диагностика tried');
+
+            // Создаём обе модели (как мультивыбор в диалоге создания через createPayload)
             for (const c of [qwen32, qwenTts]) {
                 await prov.create({
                     type: '$ai',
                     id: c.id,
                     label: c.label,
-                    model: c.model,
-                    maxTokens: c.maxTokens,
-                    capabilities: c.capabilities,
+                    ...c.createPayload,
                     ...as(BOSS),
                 });
             }
@@ -537,18 +551,20 @@ describe('UX и универсальное создание «Создать <Т
             assert.equal(created32.DATA?.maxTokens, 131072);
             assert.ok(!created32.DATA?.ancestor, 'у модели из списка провайдера ancestor не ставится');
 
-            // После добавления всех 3 моделей список кандидатов пуст и allInstalled === true
+            // После добавления всех 3 моделей список кандидатов пуст и allInstalled === true (из кэша)
             const afterRes = await prov.create_inherit_candidates({ type: '$ai', ...as(BOSS) });
             assert.equal(afterRes.candidates.length, 0);
             assert.equal(afterRes.allInstalled, true);
 
-            // Диалог создания поддерживает мультивыбор без поля переименования в режиме наследования
+            // Диалог создания универсален: без спец-веток createKind === 'ai' / providerModel, с мультивыбором и автопереключением на «Наследованием»
             const createSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/methods/create/$handler/class.js'), 'utf-8');
             assert.ok(createSrc.includes('selectedCandidates'), 'мультивыбор кандидатов реализован');
             assert.ok(!createSrc.includes('Имя создаваемого наследника'), 'поле переименования при наследовании удалено');
+            assert.ok(!createSrc.includes("createKind === 'ai'"), 'в диалоге create нет спец-ветвлений под createKind === ai');
+            assert.ok(!createSrc.includes('providerModel'), 'в диалоге create нет спец-флага providerModel');
         }
         finally {
-            mockApi.close();
+            try { mockApi.close(); } catch { /* already closed */ }
         }
     });
 });
