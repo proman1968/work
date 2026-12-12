@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 735,
+      "total": 733,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -330,7 +330,7 @@
         },
         "sources/modules/trainer/providers.js": {
           "$ai": 12,
-          "$provider": 14
+          "$provider": 12
         },
         "sources/modules/trainer/transfer.js": {
           "$ai": 6,
@@ -516,10 +516,10 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 330,
+      "total": 321,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
-          "/MODELS": 8
+          "/MODELS": 7
         },
         "$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js": {
           "/MODELS": 5
@@ -553,11 +553,6 @@
         },
         "$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js": {
           "/USERS": 1
-        },
-        "$server/$folder/handlers/methods/create/$handler/class.js": {
-          "/MODELS": 3,
-          "/PLUGINS": 1,
-          "/PROJECTS": 3
         },
         "$server/$folder/lib/chat-item/chat-item.js": {
           "/MODELS": 2
@@ -751,7 +746,7 @@
           "/USERS": 2
         },
         "sources/server/class.js": {
-          "/MODELS": 3,
+          "/MODELS": 2,
           "/PLUGINS": 5,
           "/PROJECTS": 3
         },

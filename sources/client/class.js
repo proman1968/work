@@ -168,16 +168,26 @@ export class $class extends $folder{
         return allowedCharacters.test(name);
     }
 
+    static _isNativeFunction(fn) {
+        return typeof fn === 'function' && /\{\s*\[native code\]\s*\}\s*$/.test(fn.toString());
+    }
+
     static _scriptSwitchValue(value, deep = 0, key){
         switch (value?.constructor?.name) {
             case 'AsyncFunction':
             case 'Function': {
                 const space = '    ';
                 const tab = space.repeat(deep);
-                value = value.toString().replaceAll('\n  ', '\n')
-                                        .replaceAll('\n', '\n' + tab);
-                return value;
-            }
+                const src = value.toString().replaceAll('\n  ', '\n')
+                                            .replaceAll('\n', '\n' + tab);
+                const isMethodShorthand = key
+                    && !/^\s*(?:async\s+)?function\b/.test(src)
+                    && /^\s*(?:async\s+)?(?:\*\s*)?[\p{L}_$][\p{L}\p{N}_$]*\s*\(/u.test(src)
+                    && !/^\s*(?:async\s+)?[\p{L}_$][\p{L}\p{N}_$]*\s*=>/u.test(src);
+                if (isMethodShorthand)
+                    return src;
+                value = src;
+            } break;
             case 'Object': {
                 value = this.toScript(value, deep + 1);
             } break;
@@ -202,6 +212,8 @@ export class $class extends $folder{
     }
 
     static toScript(json, deep = 1){
+        if (!json || typeof json !== 'object')
+            return String(json);
         const props = Object.getOwnPropertyDescriptors(json);
         const script = [];
         const space = '    ';
@@ -210,13 +222,13 @@ export class $class extends $folder{
         for (let key in props) {
             const prop = props[key];
             if (prop.get || prop.set) {
-                if (prop.get) {
+                if (prop.get && !this._isNativeFunction(prop.get)) {
                     const get = prop.get.toString().replaceAll('\n  ', '\n')
                                                    .replaceAll('  ', space)
                                                    .replaceAll('\n', '\n' + tab);
                     script.push(tab + get);
                 }
-                if (prop.set) {
+                if (prop.set && !this._isNativeFunction(prop.set)) {
                     const set = prop.set.toString().replaceAll('\n  ', '\n')
                                                    .replaceAll('  ', space)
                                                    .replaceAll('\n', '\n' + tab);
@@ -227,8 +239,10 @@ export class $class extends $folder{
                 // Значения данных читаем через сам объект (то же, что видит прокси Reactor),
                 // а не из дескриптора: дескриптор может хранить устаревшую копию.
                 // Функции берём из дескриптора: прокси отдаёт их как bind-обёртку, её текст не код.
-                const useProxy = 'value' in prop && typeof prop.value !== 'function';
-                const val = this._scriptSwitchValue(useProxy ? json[key] : prop.value, deep, key);
+                const isFn = 'value' in prop && typeof prop.value === 'function';
+                if (isFn && this._isNativeFunction(prop.value))
+                    continue;
+                const val = this._scriptSwitchValue(isFn ? prop.value : json[key], deep, key);
                 script.push(tab + val)
             }
         }

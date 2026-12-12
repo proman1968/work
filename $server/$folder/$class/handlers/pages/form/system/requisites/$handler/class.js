@@ -1,3 +1,19 @@
+const rawBodies = new WeakMap();
+
+function clonePlainValue(val) {
+  if (val == null || typeof val !== 'object')
+    return val;
+  if (Array.isArray(val))
+    return val.map(clonePlainValue);
+  const out = {};
+  for (const k of Object.keys(val)) {
+    const v = val[k];
+    if (typeof v !== 'function')
+      out[k] = clonePlainValue(v);
+  }
+  return out;
+}
+
 export default {
   label: 'Свойства',
   description: 'Название, статические свойства, секретные параметры и раскладка формы узла',
@@ -176,7 +192,13 @@ export default {
         if (!list.length) return;
         const body = await item.body;
         if (seq !== this._syncSeq) return;
-        const ed = body && typeof body === 'object' ? { ...body } : {};
+        const rawBody = body && typeof body === 'object' ? body : {};
+        rawBodies.set(this, rawBody);
+        const ed = {};
+        for (const f of list) {
+          if (f?.id && f.id in rawBody && typeof rawBody[f.id] !== 'function')
+            ed[f.id] = clonePlainValue(rawBody[f.id]);
+        }
         if (list.some(f => f?.id === 'label') && !String(ed.label || '').trim()) {
           ed.label = item.DATA?.label || item.label || item.id || '';
         }
@@ -272,12 +294,24 @@ export default {
       try {
         const hasSecrets = fields.some(f => this._isSecretField(f));
         const classChanged = this._nonSecretSnapOf(this.editing) !== this._initialClassSnap;
-        let payload = this.editing;
+        let payload;
         if (hasSecrets && !classChanged) {
           payload = {};
           for (const f of fields) {
             if (this._isSecretField(f) && f.id)
               payload[f.id] = this.editing[f.id] ?? '';
+          }
+        }
+        else {
+          const rawBody = rawBodies.get(this) || {};
+          payload = Object.defineProperties({}, Object.getOwnPropertyDescriptors(rawBody));
+          for (const f of fields) {
+            if (!f?.id) continue;
+            const val = clonePlainValue(this.editing[f.id]);
+            const existed = f.id in rawBody;
+            const isEmpty = val === undefined || val === '' || (Array.isArray(val) && val.length === 0);
+            if (this._isSecretField(f) || existed || !isEmpty)
+              payload[f.id] = val;
           }
         }
         await this.$item.save(payload);
@@ -286,6 +320,9 @@ export default {
         if (this.$item.DATA && 'color' in this.editing)
           this.$item.DATA.color = typeof this.editing.color === 'string' ? this.editing.color.trim() : '';
         this.$item.increaseVersion?.();
+        const freshBody = await Promise.resolve(this.$item.body).catch(() => null);
+        if (freshBody && typeof freshBody === 'object')
+          rawBodies.set(this, freshBody);
         this.$item.fire?.('changed');
         if (hasSecrets && typeof this.$item.fetch === 'function') {
           const secRes = await this.$item.fetch('static_secrets_get').catch(() => null);

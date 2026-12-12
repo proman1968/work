@@ -10,4 +10,13 @@ export default{
     allowCheck: true,
     allowTypes: '',
     mainTreeChildren: [],
+    METADATA: {
+        STATIC: [
+            { id: 'surname', label: 'Фамилия', type: 'String' },
+            { id: 'name', label: 'Имя', type: 'String' },
+            { id: 'patronymic', label: 'Отчество', type: 'String' },
+            { id: 'email', label: 'Email', type: 'Email', placeholder: 'user@example.com' },
+            { id: 'phone', label: 'Телефон', type: 'Tel', placeholder: '+79991234567' },
+        ],
+    },
 }

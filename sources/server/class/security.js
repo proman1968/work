@@ -1815,9 +1815,27 @@ export const classSecurityMethods = {
                 fileCache.set(spec.filename, data);
             }
             const sec = fileCache.get(spec.filename);
-            const rawVal = sec && typeof sec === 'object'
+            const hasKey = Boolean(sec && typeof sec === 'object' && Object.prototype.hasOwnProperty.call(sec, spec.key));
+            let rawVal = sec && typeof sec === 'object'
                 ? (sec[spec.key] ?? (f.alias ? sec[f.alias] : undefined) ?? '')
                 : (typeof sec === 'string' ? sec : '');
+            if (!hasKey && !rawVal && f.isSecret === true && typeof curData?.[f.id] === 'string' && /^secret:/i.test(curData[f.id].trim())) {
+                const refSpec = parseStaticSecretSpec(curData[f.id].trim(), f.id);
+                if (refSpec) {
+                    if (!fileCache.has(refSpec.filename)) {
+                        let refData = {};
+                        try {
+                            refData = await this.read_secret({ ...params, filename: refSpec.filename }) || {};
+                        }
+                        catch { refData = {}; }
+                        fileCache.set(refSpec.filename, refData);
+                    }
+                    const refSec = fileCache.get(refSpec.filename);
+                    rawVal = refSec && typeof refSec === 'object'
+                        ? (refSec[refSpec.key] ?? refSec.value ?? refSec.apiKey ?? refSec.token ?? refSec.key ?? '')
+                        : (typeof refSec === 'string' ? refSec : '');
+                }
+            }
             values[f.id] = rawVal == null ? '' : String(rawVal);
         }
         return {

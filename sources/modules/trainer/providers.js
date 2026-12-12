@@ -806,6 +806,45 @@ function inspectDirCandidatesSync(dirs = [], platform = os.platform()) {
     };
 }
 
+function readSystemClassSecretSync(rootDir, relFolder) {
+    if (!relFolder)
+        return null;
+    for (const sub of ['#system', '#secret']) {
+        const p = path.join(rootDir, relFolder, sub, 'class.js');
+        try {
+            if (!fs.existsSync(p))
+                continue;
+            const raw = fs.readFileSync(p, 'utf-8').trim();
+            if (!raw)
+                continue;
+            const stripped = raw.replace(/^export\s+default\s+/i, '').replace(/;\s*$/, '').trim();
+            const obj = JSON.parse(stripped);
+            if (obj && typeof obj === 'object' && !Array.isArray(obj))
+                return obj;
+        }
+        catch { /* ignore */ }
+    }
+    return null;
+}
+
+function readProviderPropsSync(provClassPath) {
+    const out = {};
+    try {
+        if (!provClassPath || !fs.existsSync(provClassPath))
+            return out;
+        const raw = fs.readFileSync(provClassPath, 'utf-8');
+        for (const k of ['protocol', 'baseUrl', 'authUrl', 'scope', 'folderId', 'apiKey', 'token']) {
+            const m = raw.match(new RegExp(`(?:^|[,{\\s])["']?${k}["']?\\s*:\\s*(['"\`])([^'"\`]*)\\1`));
+            if (m)
+                out[k] = m[2];
+        }
+        if (/\bdisabled\s*:\s*true\b/.test(raw) || /\benabled\s*:\s*false\b/.test(raw))
+            out.disabled = true;
+    }
+    catch { /* ignore */ }
+    return out;
+}
+
 function readSecretJsonSync(rootDir, relFolder, filename) {
     if (!filename)
         return null;
@@ -883,19 +922,14 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     let disabledByCheckbox = data.disabled === true || data.enabled === false || data.parentDisabled === true;
     let disabledReason = disabledByCheckbox ? 'Отключена в настройках' : '';
 
+    const provRel = providerId ? path.join(baseRel, providerId, '$provider') : '';
+    const provClassPath = provRel ? path.join(rootDir, provRel, 'class.js') : '';
+    const provProps = provClassPath ? readProviderPropsSync(provClassPath) : {};
+
     // Проверка отключения родительского провайдера у дочерней модели $ai
-    if (type === '$ai' && providerId) {
-        try {
-            const provClassPath = path.join(rootDir, baseRel, providerId, '$provider', 'class.js');
-            if (fs.existsSync(provClassPath)) {
-                const rawProv = fs.readFileSync(provClassPath, 'utf-8');
-                if (/\bdisabled\s*:\s*true\b/.test(rawProv) || /\benabled\s*:\s*false\b/.test(rawProv)) {
-                    disabledByCheckbox = true;
-                    disabledReason = `Провайдер ${providerId} отключён`;
-                }
-            }
-        }
-        catch { /* ignore */ }
+    if (type === '$ai' && providerId && provProps.disabled) {
+        disabledByCheckbox = true;
+        disabledReason = `Провайдер ${providerId} отключён`;
     }
 
     const finalize = (configured, activeReason, unconfiguredReason, extra = {}) => {
@@ -989,11 +1023,29 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     }
 
     // 2. Внешние и облачные провайдеры ($provider и их $ai)
-    const preset = findProviderPreset(providerId);
-    const protocol = String(data.protocol || preset?.protocol || 'openai').toLowerCase();
-    const baseUrl = String(data.baseUrl || preset?.baseUrl || '').trim();
+    const preset = findProviderPreset(data.presetId || provProps.presetId || providerId);
+    const protocol = String(data.protocol || provProps.protocol || preset?.protocol || 'openai').toLowerCase();
+    const baseUrl = String(data.baseUrl || provProps.baseUrl || preset?.baseUrl || '').trim();
+
+    const modelMetaRel = item.meta_folder?.real_dir ? path.relative(rootDir, item.meta_folder.real_dir) : '';
+    const sysClsSec = (modelMetaRel && readSystemClassSecretSync(rootDir, modelMetaRel))
+        || (provRel && readSystemClassSecretSync(rootDir, provRel))
+        || null;
+    const sysClsKey = String(sysClsSec?.apiKey ?? sysClsSec?.token ?? sysClsSec?.value ?? sysClsSec?.key ?? '').trim();
+    if (sysClsKey) {
+        if (protocol === 'yandex') {
+            const folderVal = String(sysClsSec?.folderId ?? data.folderId ?? provProps.folderId ?? process.env.YANDEX_FOLDER_ID ?? '').trim();
+            if (!folderVal || /^secret:/i.test(folderVal)) {
+                return finalize(false, '', 'Не указан Folder ID каталога Yandex Cloud');
+            }
+        }
+        return finalize(true, 'Активна (API-ключ настроен)', '');
+    }
+
     const rawKey = String(
-        (protocol === 'gigachat' ? (data.token || data.apiKey) : (data.apiKey || data.token))
+        (protocol === 'gigachat'
+            ? (data.token || provProps.token || data.apiKey || provProps.apiKey)
+            : (data.apiKey || provProps.apiKey || data.token || provProps.token))
         || (preset?.secretFile ? `secret:${preset.secretFile}` : '')
     ).trim();
 
@@ -1020,11 +1072,11 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     if (/^secret:/i.test(rawKey)) {
         const secretFile = rawKey.slice(7).trim();
         const modelRel = itemPath.replace(/^\/+/, '');
-        const provRel = providerId ? path.join(baseRel, providerId, '$provider') : modelRel;
-        const rootProvRel = providerId ? path.join('MODELS', providerId, '$provider') : '';
+        const curProvRel = provRel || modelRel;
+        const rootProvRel = providerId ? path.join('MODELS', providerId, path.basename(provRel)) : '';
         const secretObj = readSecretJsonSync(rootDir, path.join(modelRel, item.type || '$ai'), secretFile)
-            || readSecretJsonSync(rootDir, provRel, secretFile)
-            || (rootProvRel && rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null);
+            || readSecretJsonSync(rootDir, curProvRel, secretFile)
+            || (rootProvRel && rootProvRel !== curProvRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null);
         const keyVal = String(secretObj?.value ?? secretObj?.apiKey ?? secretObj?.token ?? secretObj?.key ?? '').trim();
         if (!keyVal) {
             if (String(data.token ?? '').trim() && !/^secret:/i.test(String(data.token ?? '').trim()))
@@ -1032,7 +1084,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
             return finalize(false, '', 'Не настроен API-ключ (откройте провайдер для ввода ключа)');
         }
         if (protocol === 'yandex') {
-            const folderVal = String(secretObj?.folderId ?? data.folderId ?? process.env.YANDEX_FOLDER_ID ?? '').trim();
+            const folderVal = String(secretObj?.folderId ?? data.folderId ?? provProps.folderId ?? process.env.YANDEX_FOLDER_ID ?? '').trim();
             if (!folderVal || /^secret:/i.test(folderVal)) {
                 return finalize(false, '', 'Не указан Folder ID каталога Yandex Cloud');
             }
@@ -1053,8 +1105,8 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
     const baseRel = parsed?.baseRel || 'MODELS';
     const baseWorkPath = parsed?.baseWorkPath || '/MODELS';
     const providerId = parsed?.providerId || providerItem?.id || '';
-    const preset = findProviderPreset(providerId);
     const data = providerItem?.DATA || {};
+    const preset = findProviderPreset(data.presetId || providerId);
     const protocol = String(data.protocol || preset?.protocol || 'openai');
     const baseUrl = String(data.baseUrl || preset?.baseUrl || '');
     const authUrl = String(data.authUrl || preset?.authUrl || '');
@@ -1071,11 +1123,19 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
 
     const provRel = path.join(baseRel, providerId, '$provider');
     const rootProvRel = path.join('MODELS', providerId, '$provider');
+    const sysClsSec = readSystemClassSecretSync(rootDir, provRel)
+        || (rootProvRel !== provRel ? readSystemClassSecretSync(rootDir, rootProvRel) : null)
+        || {};
     const secretObj = readSecretJsonSync(rootDir, provRel, secretFile)
         || (rootProvRel !== provRel ? readSecretJsonSync(rootDir, rootProvRel, secretFile) : null)
         || {};
-    const rawKey = String(secretObj.value ?? secretObj.apiKey ?? secretObj.token ?? secretObj.key ?? '').trim();
-    const folderId = String(secretObj.folderId ?? (!/^secret:/i.test(String(data.folderId || '')) ? (data.folderId || '') : '')).trim();
+    const rawKey = String(
+        sysClsSec.apiKey ?? sysClsSec.token ?? sysClsSec.value ?? sysClsSec.key
+        ?? secretObj.value ?? secretObj.apiKey ?? secretObj.token ?? secretObj.key ?? ''
+    ).trim();
+    const folderId = String(
+        sysClsSec.folderId ?? secretObj.folderId ?? (!/^secret:/i.test(String(data.folderId || '')) ? (data.folderId || '') : '')
+    ).trim();
     const maskedKey = rawKey
         ? (rawKey.length > 10 ? `${rawKey.slice(0, 4)}••••••${rawKey.slice(-4)}` : '••••••••')
         : '';
@@ -1141,16 +1201,30 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
         secretFile,
         installedModels,
         presetModels: preset?.models || [],
+        presets: AI_PROVIDER_PRESETS.map(p => ({
+            id: p.id,
+            label: p.label,
+            icon: p.icon,
+            protocol: p.protocol,
+            baseUrl: p.baseUrl,
+            authUrl: p.authUrl || '',
+            scope: p.scope || '',
+            needsFolderId: Boolean(p.needsFolderId),
+            models: p.models || [],
+        })),
     };
 }
 
 /**
- * Сохранить настройки провайдера (API-ключ / токен / Folder ID в `#secret` + `baseUrl` / `scope` / `enabled` в `class.js`).
+ * Сохранить настройки провайдера (API-ключ / токен в `#system/class.js` + `baseUrl` / `protocol` / `scope` / `enabled` в `class.js`).
  */
 export function saveProviderConfigSync({
     rootDir = process.cwd(),
     providerId,
     providerPath = '',
+    presetId = '',
+    label = '',
+    icon = '',
     apiKey,
     folderId,
     baseUrl,
@@ -1164,14 +1238,16 @@ export function saveProviderConfigSync({
     if (!id)
         throw new Error('Не указан идентификатор провайдера');
     const baseRel = parsed?.baseRel || 'MODELS';
-    const preset = findProviderPreset(id);
+    const preset = findProviderPreset(presetId || id);
     const provDir = path.join(rootDir, baseRel, id, '$provider');
     const classFile = path.join(provDir, 'class.js');
     const aiProtoFile = path.join(provDir, '$folder', '$class', '$ai', 'class.js');
     const secretFile = preset?.secretFile || `${id.toLowerCase().replace(/[^a-z0-9_-]/gi, '_')}.json`;
     const secretDir = path.join(provDir, '#system');
     const secretPath = path.join(secretDir, secretFile);
+    const sysClassPath = path.join(secretDir, 'class.js');
 
+    let existingSysClass = readSystemClassSecretSync(rootDir, path.relative(rootDir, provDir)) || {};
     let existingSecret = {};
     try {
         if (fs.existsSync(secretPath))
@@ -1183,12 +1259,18 @@ export function saveProviderConfigSync({
     if (apiKey !== undefined) {
         const cleanKey = String(apiKey || '').trim();
         if (cleanKey) {
-            if (resolvedProto === 'gigachat')
+            if (resolvedProto === 'gigachat') {
+                existingSysClass.token = cleanKey;
                 existingSecret.token = cleanKey;
-            else
+            }
+            else {
+                existingSysClass.apiKey = cleanKey;
                 existingSecret.apiKey = cleanKey;
+            }
         }
         else {
+            delete existingSysClass.token;
+            delete existingSysClass.apiKey;
             delete existingSecret.token;
             delete existingSecret.apiKey;
             delete existingSecret.value;
@@ -1197,28 +1279,39 @@ export function saveProviderConfigSync({
     }
     if (folderId !== undefined) {
         const cleanFolder = String(folderId || '').trim();
-        if (cleanFolder)
+        if (cleanFolder) {
+            existingSysClass.folderId = cleanFolder;
             existingSecret.folderId = cleanFolder;
-        else
+        }
+        else {
+            delete existingSysClass.folderId;
             delete existingSecret.folderId;
+        }
     }
     if (scope !== undefined && resolvedProto === 'gigachat') {
         existingSecret.scope = String(scope || 'GIGACHAT_API_PERS').trim();
     }
 
-    if (Object.keys(existingSecret).length > 0) {
+    if (Object.keys(existingSysClass).length > 0) {
         fs.mkdirSync(secretDir, { recursive: true });
-        fs.writeFileSync(secretPath, JSON.stringify(existingSecret, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
+        fs.writeFileSync(sysClassPath, `export default ${JSON.stringify(existingSysClass, null, 2)};\n`, { encoding: 'utf-8', mode: 0o600 });
     }
-    else if (fs.existsSync(secretPath)) {
-        fs.rmSync(secretPath, { force: true });
+    else if (fs.existsSync(sysClassPath)) {
+        fs.rmSync(sysClassPath, { force: true });
+    }
+
+    if (fs.existsSync(secretPath)) {
+        if (Object.keys(existingSecret).length > 0)
+            fs.writeFileSync(secretPath, JSON.stringify(existingSecret, null, 2) + '\n', { encoding: 'utf-8', mode: 0o600 });
+        else
+            fs.rmSync(secretPath, { force: true });
     }
 
     // Обновим class.js провайдера и прототипа $ai
     const { providerScript, aiProtoScript } = buildProviderClassScripts(preset, {
         id,
-        label: preset?.label || id,
-        icon: preset?.icon,
+        label: label || preset?.label || id,
+        icon: icon || preset?.icon,
         protocol: resolvedProto,
         baseUrl: baseUrl || preset?.baseUrl,
         authUrl: authUrl || preset?.authUrl,
@@ -1226,13 +1319,14 @@ export function saveProviderConfigSync({
         secretFile,
     });
 
-    let finalProviderScript = providerScript;
+    const provObj = JSON.parse(providerScript.replace(/^export\s+default\s+/, '').replace(/;\s*$/, ''));
+    if (presetId)
+        provObj.presetId = presetId;
     if (enabled === false) {
-        const obj = JSON.parse(providerScript.replace(/^export\s+default\s+/, '').replace(/;\s*$/, ''));
-        delete obj.enabled;
-        obj.disabled = true;
-        finalProviderScript = `export default ${JSON.stringify(obj, null, 4)};\n`;
+        delete provObj.enabled;
+        provObj.disabled = true;
     }
+    const finalProviderScript = `export default ${JSON.stringify(provObj, null, 4)};\n`;
 
     fs.mkdirSync(path.dirname(classFile), { recursive: true });
     fs.writeFileSync(classFile, finalProviderScript, 'utf-8');

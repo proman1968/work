@@ -5,10 +5,11 @@
  * в конкретные команды («Создать проект», «Создать роль», «Создать плагин», «Создать провайдера ИИ»,
  * «Создать модель ИИ», «Создать пользователя», «Создать узел сети», «Создать справочник» и т.д.).
  *
- * Единый диалог поддерживает 3 режима (неприменимые скрываются автоматически):
- *  1. С нуля (имя + параметры конкретного типа / физическое создание `$user` / подключение `$node` по URL);
- *  2. Наследованием (`ancestor`) с вышестоящего уровня ИЛИ Из реестра сервера поддержки (Маркетплейс / Сеть);
- *  3. Из сохранённого `.zip`-образа (`create_from_archive`).
+ * Диалог запрашивает только минимум, необходимый для физического создания узла:
+ *  - С нуля: только имя (для $user — email/телефон и приглашение, для $node — URL и отпечаток);
+ *  - Наследованием (ancestor) или из реестра центра поддержки (Маркетплейс / Сеть);
+ *  - Из сохранённого .zip-образа (create_from_archive).
+ * Сразу после физического создания открывается форма нового узла на вкладке «Система → Свойства».
  */
 
 const sanitizeName = (name = '') => String(name)
@@ -31,73 +32,41 @@ async function resolveTargetForCreate(contextItem, createContainer) {
     return dst || contextItem;
 }
 
-export default {
-    icon: 'icons:add',
-    label: 'Создать',
-    isAction: true,
-    access: 'c',
-    roles: ['BOSS', 'USER'],
-    async execute() {
-        const $context = await (this.$context || this.$item?.$context || this.$item);
-        if (!$context)
-            return;
-        const meta = this.DATA || {};
-        const createType = String(meta.createType || '').trim();
-        const createContainer = String(meta.createContainer || '').trim();
-        const createKind = String(meta.createKind || '').trim();
-        const createLabel = String(meta.createLabel || meta.createTypeLabel || createType || 'элемент').trim();
-        const createTypeLabel = String(meta.createTypeLabel || createLabel).trim();
-        const createRegistry = String(meta.createRegistry || '').trim();
-        const createInheritable = meta.createInheritable !== false;
-        const icon = meta.icon || 'icons:add';
-
-        const $target = await resolveTargetForCreate($context, createContainer);
-
-        const el = ODA.createElement('work-create-class-dialog', {
-            $item: $context,
-            $target,
-            createType,
-            createContainer,
-            createKind,
-            createLabel,
-            createTypeLabel,
-            createRegistry,
-            createInheritable,
-            typeIcon: icon,
-        });
-
-        const params = {
-            $item: this,
-            TITLE: { label: `Создать ${createLabel}`, icon },
-            OK: {
-                label: 'Создать',
-                icon: 'icons:check',
-                result: 'ok',
-                infoInvert: true,
-            },
-            CANCEL: {
-                label: 'Отмена',
-                icon: 'icons:close',
-            },
-        };
-
-        let result;
+function resetParentCaches(parentPath) {
+    const clean = String(parentPath || '/').replace(/\/+$/, '') || '/';
+    for (const w of [window, window.parent, window.top]) {
         try {
-            result = await WORK.showDialog(el, params);
+            const wk = w?.WORK;
+            if (!wk?.items)
+                continue;
+            const node = wk.items[clean];
+            if (node) {
+                if (node[w.R]?.cache) {
+                    delete node[w.R].cache.items;
+                    delete node[w.R].cache.info;
+                }
+                node.reset?.();
+            }
         }
-        catch (err) {
-            if (err instanceof WORK.CancelError)
-                return;
-            throw err;
-        }
-        if (result !== 'ok')
-            return result;
+        catch { /* ignore */ }
+    }
+}
 
-        return await el.submit();
-    },
-};
+async function openCreatedProperties(createdPath, parentPath) {
+    if (!createdPath)
+        return;
+    resetParentCaches(parentPath);
+    const topWin = (typeof window !== 'undefined' && window.top) ? window.top : window;
+    const loader = (topWin?.WORK && typeof topWin.WORK.get_item === 'function') ? topWin.WORK : WORK;
+    const createdItem = await loader.get_item(createdPath).catch(() => null);
+    if (!createdItem)
+        return;
+    const execFn = (typeof topWin?.execute === 'function') ? topWin.execute : window?.execute;
+    if (typeof execFn === 'function')
+        await execFn(createdItem, { view: 'system/requisites' });
+}
 
-ODA({
+const dialogDefPromise = ODA({
     is: 'work-create-class-dialog',
     imports: '/oda//icon.js, /oda//button.js',
     template: /* html */`
@@ -105,9 +74,9 @@ ODA({
             :host {
                 @apply --vertical;
                 gap: 10px;
-                padding: 10px 16px 14px;
-                min-width: min(500px, 86vw);
-                max-width: min(620px, 92vw);
+                padding: 12px 16px 14px;
+                min-width: min(460px, 86vw);
+                max-width: min(580px, 92vw);
                 box-sizing: border-box;
                 font-size: 13px;
             }
@@ -177,7 +146,7 @@ ODA({
                 padding: 0 5px;
                 color: var(--muted-color, inherit);
             }
-            input[type="text"], input[type="email"], input[type="tel"], input[type="password"], input[type="url"], input:not([type]), select {
+            input[type="text"], input[type="email"], input[type="tel"], input[type="password"], input[type="url"], input:not([type]) {
                 @apply --flex;
                 min-width: 0;
                 width: 100%;
@@ -192,36 +161,6 @@ ODA({
                 display: grid;
                 grid-template-columns: 1fr 1fr;
                 gap: 8px;
-            }
-            .grid-3 {
-                display: grid;
-                grid-template-columns: 1fr 1fr 1fr;
-                gap: 8px;
-            }
-            .chips {
-                display: flex;
-                flex-wrap: wrap;
-                gap: 6px;
-            }
-            .chip {
-                @apply --horizontal;
-                align-items: center;
-                gap: 5px;
-                padding: 4px 9px;
-                border-radius: 7px;
-                cursor: pointer;
-                border: 1px solid var(--subtle-border, var(--border-color));
-                font-size: 12px;
-                user-select: none;
-                transition: border-color .15s, background .15s;
-            }
-            .chip:hover {
-                background: var(--accent-soft, rgba(37, 99, 235, 0.08));
-            }
-            .chip[active] {
-                border-color: var(--accent-color, #2563eb);
-                background: var(--accent-soft, rgba(37, 99, 235, 0.12));
-                font-weight: 600;
             }
             .list-scroll {
                 @apply --vertical;
@@ -334,10 +273,6 @@ ODA({
                 background: rgba(239, 68, 68, 0.12);
                 color: light-dark(#b91c1c, #f87171);
             }
-            .notice.ok {
-                background: rgba(22, 163, 74, 0.12);
-                color: light-dark(#15803d, #86efac);
-            }
             .notice.info {
                 background: rgba(37, 99, 235, 0.1);
                 color: light-dark(#1d4ed8, #93c5fd);
@@ -349,8 +284,8 @@ ODA({
             }
         </style>
 
-        <!-- Переключатель 3 способов создания -->
-        <div class="mode-tabs">
+        <!-- Переключатель способов создания (скрывается, если доступен только 1 режим) -->
+        <div class="mode-tabs" ~if="showModeTabs">
             <button type="button" class="mode-tab" :active="mode === 'new'" @tap="setMode('new')">
                 <oda-icon icon="icons:add-circle-outline" icon-size="15"></oda-icon>
                 <span>{{createKind === 'node' ? 'По URL' : 'С нуля'}}</span>
@@ -368,33 +303,19 @@ ODA({
         <!-- РЕЖИМ 1: С НУЛЯ -->
         <div class="section" ~if="mode === 'new'">
 
-            <!-- Пользователь ($user): физическое создание учётной записи -->
+            <!-- Пользователь ($user): минимум для вычисления UID + приглашение; ФИО заполняется в «Свойствах» -->
             <div class="section" ~if="createKind === 'user'">
                 <div class="hint">
-                    Пользователь сразу создаётся физически в разделе пользователей — его можно назначить в проекты и роли ещё до первого входа.
+                    Укажите email или телефон для создания учётной записи; ФИО и остальные поля откроются на форме «Свойства».
                 </div>
                 <div class="grid-2">
                     <fieldset>
                         <legend>Email</legend>
-                        <input type="email" placeholder="user@example.com" :value="userEmail" @input="userEmail = $event.target.value; _recalcUserUid()">
+                        <input id="nameInput" type="email" placeholder="user@example.com" :value="userEmail" @input="userEmail = $event.target.value; _recalcUserUid()">
                     </fieldset>
                     <fieldset>
                         <legend>Телефон</legend>
                         <input type="tel" placeholder="+79991234567" :value="userPhone" @input="userPhone = $event.target.value; _recalcUserUid()">
-                    </fieldset>
-                </div>
-                <div class="grid-3">
-                    <fieldset>
-                        <legend>Фамилия</legend>
-                        <input placeholder="Иванов" :value="userSurname" @input="userSurname = $event.target.value">
-                    </fieldset>
-                    <fieldset>
-                        <legend>Имя</legend>
-                        <input placeholder="Иван" :value="userName" @input="userName = $event.target.value">
-                    </fieldset>
-                    <fieldset>
-                        <legend>Отчество</legend>
-                        <input placeholder="Иванович" :value="userPatronymic" @input="userPatronymic = $event.target.value">
                     </fieldset>
                 </div>
                 <div class="uid-preview" ~if="computedUserUid">
@@ -410,7 +331,7 @@ ODA({
                 </label>
             </div>
 
-            <!-- Узел сети ($node): подключение внешнего WORK-сервера по URL -->
+            <!-- Узел сети ($node): подключение внешнего WORK-сервера по URL и сверка отпечатка -->
             <div class="section" ~if="createKind === 'node'">
                 <div class="hint">
                     Укажите URL внешнего сервера WORK — система запросит его карточку <code>/.well-known/work-node</code> и отпечаток ключа.
@@ -418,7 +339,7 @@ ODA({
                 <div class="horizontal" style="gap: 8px; align-items: stretch;">
                     <fieldset class="flex">
                         <legend>URL внешнего WORK-сервера</legend>
-                        <input type="url" placeholder="https://work.example.org" :value="nodeOrigin" @input="nodeOrigin = $event.target.value; nodePreviewCard = null">
+                        <input id="nameInput" type="url" placeholder="https://work.example.org" :value="nodeOrigin" @input="nodeOrigin = $event.target.value; nodePreviewCard = null">
                     </fieldset>
                     <button type="button" class="btn-inline primary" :disabled="nodeBusy || !nodeOrigin.trim()" @tap="previewNodeUrl()">
                         {{nodeBusy ? 'Проверка…' : 'Проверить'}}
@@ -435,87 +356,15 @@ ODA({
                 </fieldset>
             </div>
 
-            <!-- Провайдер ИИ ($provider) -->
-            <div class="section" ~if="createKind === 'provider'">
-                <fieldset class="box" ~if="providerPresets.length">
-                    <legend>Шаблон провайдера</legend>
-                    <div class="chips">
-                        <div ~for="providerPresets" class="chip" :active="selectedProviderPreset === $for.item.id" @tap="_pickProviderPreset($for.item)">
-                            <oda-icon :icon="$for.item.icon || 'carbon:api'" icon-size="15"></oda-icon>
-                            <span>{{$for.item.label || $for.item.id}}</span>
-                        </div>
-                    </div>
-                </fieldset>
-                <div class="grid-2">
-                    <fieldset :invalid="_dirty && !cleanName">
-                        <legend>Имя провайдера</legend>
-                        <input id="nameInput" :value="name" @input="_onNameInput($event)">
-                    </fieldset>
-                    <fieldset>
-                        <legend>Протокол</legend>
-                        <select :value="providerProtocol" @change="providerProtocol = $event.target.value">
-                            <option value="openai">openai (OpenAI-совместимый)</option>
-                            <option value="anthropic">anthropic</option>
-                            <option value="gigachat">gigachat</option>
-                            <option value="ollama">ollama</option>
-                            <option value="local">local</option>
-                        </select>
-                    </fieldset>
-                </div>
-                <fieldset>
-                    <legend>Base URL</legend>
-                    <input :value="providerBaseUrl" placeholder="https://api.openai.com/v1/chat/completions" @input="providerBaseUrl = $event.target.value">
-                </fieldset>
-                <fieldset>
-                    <legend>API Key / Token (опционально — сохранится в #system)</legend>
-                    <input type="password" :value="providerApiKey" placeholder="sk-…" @input="providerApiKey = $event.target.value">
-                </fieldset>
-                <fieldset ~if="selectedProviderPreset === 'Yandex'">
-                    <legend>Folder ID (каталог Yandex Cloud)</legend>
-                    <input :value="providerFolderId" placeholder="b1g…" @input="providerFolderId = $event.target.value">
-                </fieldset>
-                <label class="check-row">
-                    <input type="checkbox" :checked="providerIncludeModels" @change="providerIncludeModels = $event.target.checked">
-                    <span>Сразу создать типовой набор моделей этого провайдера</span>
-                </label>
-            </div>
-
-            <!-- Модель ИИ ($ai) -->
-            <div class="section" ~if="createKind === 'ai'">
-                <fieldset :invalid="_dirty && !cleanName">
-                    <legend>Имя / ID модели</legend>
-                    <input id="nameInput" placeholder="gpt-4o / qwen3-32b" :value="name" @input="_onNameInput($event)">
-                </fieldset>
-                <fieldset>
-                    <legend>Идентификатор модели в API провайдера (если отличается от имени)</legend>
-                    <input placeholder="например: deepseek-reasoner или Qwen/Qwen3-32B" :value="aiModelId" @input="aiModelId = $event.target.value">
-                </fieldset>
-            </div>
-
-            <!-- Все остальные типы ($project, $role, $plugin, $catalog, $virtual, $struct, $operation, $register, $account) -->
-            <div class="section" ~if="!['user', 'node', 'provider', 'ai'].includes(createKind)">
+            <!-- Единый минимальный ввод названия для всех остальных классов -->
+            <div class="section" ~if="createKind !== 'user' && createKind !== 'node'">
                 <fieldset :invalid="_dirty && !cleanName">
                     <legend>Название</legend>
-                    <input id="nameInput" :placeholder="'Введите название (' + createTypeLabel + ')'" :value="name" @input="_onNameInput($event)">
+                    <input id="nameInput" autocomplete="off" :placeholder="'Введите название (' + createTypeLabel + ')'" :value="name" @input="_onNameInput($event)">
                 </fieldset>
-
-                <!-- Категория для плагина -->
-                <fieldset ~if="createKind === 'plugin'">
-                    <legend>Категория плагина (для группировки в дереве)</legend>
-                    <input placeholder="например: Учёт и процессы, Коннекторы, Данные" :value="pluginCategory" @input="pluginCategory = $event.target.value">
-                </fieldset>
-
-                <!-- Начальные плагины для нового проекта -->
-                <fieldset class="box" ~if="createKind === 'project' && projectAvailablePlugins.length">
-                    <legend>Сразу подключить плагины (опционально)</legend>
-                    <div class="chips">
-                        <label ~for="projectAvailablePlugins" class="chip" :active="selectedProjectPlugins.includes($for.item.id)">
-                            <input type="checkbox" :checked="selectedProjectPlugins.includes($for.item.id)" @change="_toggleProjectPlugin($for.item.id, $event)" style="width:auto;margin:0;">
-                            <oda-icon :icon="$for.item.icon || 'odant:module'" icon-size="14"></oda-icon>
-                            <span>{{$for.item.label || $for.item.id}}</span>
-                        </label>
-                    </div>
-                </fieldset>
+                <div class="hint">
+                    После создания откроется форма «Система → Свойства» для настройки параметров.
+                </div>
             </div>
         </div>
 
@@ -667,9 +516,6 @@ ODA({
     // Пользователь ($user)
     userEmail: '',
     userPhone: '',
-    userSurname: '',
-    userName: '',
-    userPatronymic: '',
     userCreateInvite: false,
     userSendInvite: false,
     computedUserUid: '',
@@ -679,26 +525,6 @@ ODA({
     nodeLabel: '',
     nodeBusy: false,
     nodePreviewCard: null,
-
-    // Провайдер ($provider)
-    providerPresets: [],
-    selectedProviderPreset: '',
-    providerBaseUrl: 'https://api.openai.com/v1/chat/completions',
-    providerProtocol: 'openai',
-    providerIcon: 'carbon:api',
-    providerApiKey: '',
-    providerFolderId: '',
-    providerIncludeModels: true,
-
-    // Модель ($ai)
-    aiModelId: '',
-
-    // Плагин ($plugin)
-    pluginCategory: '',
-
-    // Проект ($project)
-    projectAvailablePlugins: [],
-    selectedProjectPlugins: [],
 
     // Наследование (режим 2)
     candidatesLoading: false,
@@ -727,6 +553,9 @@ ODA({
     },
     get showSecondTab() {
         return Boolean(this.activeRegistry || this.inheritCandidates.length > 0);
+    },
+    get showModeTabs() {
+        return true;
     },
     get secondTabLabel() {
         if (this.activeRegistry === 'marketplace')
@@ -823,27 +652,6 @@ ODA({
         catch {
             this.computedUserUid = '';
         }
-    },
-
-    _pickProviderPreset(preset) {
-        if (!preset)
-            return;
-        this._dirty = true;
-        this.selectedProviderPreset = preset.id;
-        this.name = preset.id;
-        this.customLabel = preset.label || preset.id;
-        this.providerBaseUrl = preset.baseUrl || '';
-        this.providerProtocol = preset.protocol || 'openai';
-        this.providerIcon = preset.icon || 'carbon:api';
-    },
-
-    _toggleProjectPlugin(id, e) {
-        const set = new Set(this.selectedProjectPlugins || []);
-        if (e?.target?.checked)
-            set.add(id);
-        else
-            set.delete(id);
-        this.selectedProjectPlugins = [...set];
     },
 
     _pickCandidate(cand) {
@@ -978,16 +786,12 @@ ODA({
     },
 
     async attached() {
-        // 1. Загружаем кандидатов наследования / признак реестра поддержки
         if (this.$item && this.createType) {
             this.candidatesLoading = true;
             try {
                 const res = await this.$item.fetch('create_inherit_candidates', { type: this.createType });
                 this.inheritCandidates = Array.isArray(res?.candidates) ? res.candidates : [];
                 this.activeRegistry = String(res?.registry || '').trim();
-                if (Array.isArray(res?.availableModules))
-                    this.projectAvailablePlugins = res.availableModules;
-                // Для плагина в проекте по умолчанию удобно сразу открыть вкладку «Наследованием», если есть доступные плагины
                 if (this.createKind === 'plugin' && !this.activeRegistry && this.inheritCandidates.length) {
                     const firstFree = this.inheritCandidates.find(c => !c.installed) || this.inheritCandidates[0];
                     if (firstFree)
@@ -1003,30 +807,17 @@ ODA({
             }
         }
 
-        // 2. Шаблоны провайдеров ИИ
-        if (this.createKind === 'provider') {
-            try {
-                const target = this.$target || this.$item;
-                const res = await target?.fetch?.('provider_presets');
-                if (Array.isArray(res?.items) && res.items.length) {
-                    this.providerPresets = res.items;
-                    const def = res.items.find(p => p.id === 'OpenAI') || res.items[0];
-                    if (def)
-                        this._pickProviderPreset(def);
-                }
-            }
-            catch { /* ignore */ }
-        }
-
         this.async(() => {
             this.$('#nameInput')?.focus();
-        }, 200);
+        }, 120);
     },
 
     async submit() {
         this.submitError = '';
         this.insufficientFundsHint = false;
         const target = this.$target || this.$item;
+        const targetBase = (!target?.path || target.path === '/') ? '' : String(target.path).replace(/\/+$/, '');
+        const joinTarget = (id) => `${targetBase}/${id}`;
 
         // РЕЖИМ 3: ИЗ .ZIP ОБРАЗА
         if (this.mode === 'zip') {
@@ -1055,7 +846,7 @@ ODA({
                 throw new Error(res?.error || `Ошибка создания из архива (${resp.status})`);
             target?.reset?.();
             this.$item?.reset?.();
-            return res;
+            return { result: res, createdPath: res?.path || joinTarget(this.cleanName), parentPath: target?.path || '/' };
         }
 
         // РЕЖИМ 2: ИЗ РЕЕСТРА ПОДДЕРЖКИ ИЛИ НАСЛЕДОВАНИЕМ
@@ -1070,13 +861,13 @@ ODA({
                     throw new Error(res.error);
                 }
                 target?.reset?.();
-                return res;
+                const rel = String(res?.relPath || this.selectedRegistryItem.moduleId).replace(/^\/+/, '');
+                return { result: res, createdPath: joinTarget(rel), parentPath: target?.path || '/' };
             }
             if (this.activeRegistry === 'network') {
                 if (!this.selectedNetworkServer?.origin)
                     throw new Error('Выберите сервер из реестра');
                 const srv = this.selectedNetworkServer;
-                // Шаг 1: предпросмотр отпечатка + шаг 2: подтверждение
                 const pre = await target.fetch('node_add', {}, { origin: srv.origin });
                 if (pre?.error)
                     throw new Error(pre.error);
@@ -1089,10 +880,10 @@ ODA({
                     if (res?.error)
                         throw new Error(res.error);
                     target?.reset?.();
-                    return res;
+                    return { result: res, createdPath: res?.added || '', parentPath: target?.path || '/' };
                 }
                 target?.reset?.();
-                return pre;
+                return { result: pre, createdPath: pre?.added || '', parentPath: target?.path || '/' };
             }
             // Наследование (ancestor)
             if (!this.selectedCandidate?.path)
@@ -1107,7 +898,7 @@ ODA({
             });
             target?.reset?.();
             this.$item?.reset?.();
-            return res;
+            return { result: res, createdPath: joinTarget(this.cleanName), parentPath: target?.path || '/' };
         }
 
         // РЕЖИМ 1: С НУЛЯ
@@ -1117,9 +908,6 @@ ODA({
             const res = await target.fetch('create_user', {}, {
                 email: this.userEmail.trim(),
                 phone: this.userPhone.trim(),
-                surname: this.userSurname.trim(),
-                name: this.userName.trim(),
-                patronymic: this.userPatronymic.trim(),
                 createInvite: this.userCreateInvite,
                 sendInvite: this.userSendInvite,
             });
@@ -1129,7 +917,7 @@ ODA({
                 navigator.clipboard.writeText(res.invite.url).catch(() => {});
             }
             target?.reset?.();
-            return res;
+            return { result: res, createdPath: res?.path || '', parentPath: target?.path || '/' };
         }
 
         if (this.createKind === 'node') {
@@ -1143,7 +931,7 @@ ODA({
                     throw new Error(pre.error);
                 card = pre?.card || null;
                 if (!card)
-                    return pre;
+                    return { result: pre, createdPath: pre?.added || '', parentPath: target?.path || '/' };
             }
             const res = await target.fetch('node_add', {}, {
                 origin,
@@ -1153,49 +941,92 @@ ODA({
             if (res?.error)
                 throw new Error(res.error);
             target?.reset?.();
-            return res;
+            return { result: res, createdPath: res?.added || '', parentPath: target?.path || '/' };
         }
 
         this._dirty = true;
         if (!this.cleanName)
             throw new Error(EMPTY_NAME_ERROR);
 
-        const createParams = {
+        const res = await this.$item.create({
             type: this.createType,
             id: this.cleanName,
             label: this.customLabel || this.name,
-        };
-        if (this.createKind === 'project') {
-            if (Array.isArray(this.selectedProjectPlugins) && this.selectedProjectPlugins.length)
-                createParams.modules = this.selectedProjectPlugins.join(',');
-        }
-        else if (this.createKind === 'provider') {
-            if (this.selectedProviderPreset)
-                createParams.providerPreset = this.selectedProviderPreset;
-            if (this.providerBaseUrl)
-                createParams.baseUrl = this.providerBaseUrl;
-            if (this.providerProtocol)
-                createParams.protocol = this.providerProtocol;
-            if (this.providerIcon)
-                createParams.icon = this.providerIcon;
-            if (this.providerApiKey)
-                createParams.apiKey = this.providerApiKey;
-            if (this.providerFolderId)
-                createParams.folderId = this.providerFolderId;
-            createParams.includeDefaultModels = this.providerIncludeModels !== false;
-        }
-        else if (this.createKind === 'ai') {
-            if (this.aiModelId.trim())
-                createParams.model = this.aiModelId.trim();
-        }
-        else if (this.createKind === 'plugin') {
-            if (this.pluginCategory.trim())
-                createParams.category = this.pluginCategory.trim();
-        }
-
-        const res = await this.$item.create(createParams);
+        });
         target?.reset?.();
         this.$item?.reset?.();
-        return res;
+        return { result: res, createdPath: joinTarget(this.cleanName), parentPath: target?.path || '/' };
     },
 });
+
+export default {
+    icon: 'icons:add',
+    label: 'Создать',
+    isAction: true,
+    access: 'c',
+    roles: ['BOSS', 'USER'],
+    async execute() {
+        const $context = await (this.$context || this.$item?.$context || this.$item);
+        if (!$context)
+            return;
+        const meta = this.DATA || {};
+        const createType = String(meta.createType || '').trim();
+        const createContainer = String(meta.createContainer || '').trim();
+        const createKind = String(meta.createKind || '').trim();
+        const createLabel = String(meta.createLabel || meta.createTypeLabel || createType || 'элемент').trim();
+        const createTypeLabel = String(meta.createTypeLabel || createLabel).trim();
+        const createRegistry = String(meta.createRegistry || '').trim();
+        const createInheritable = meta.createInheritable !== false;
+        const icon = meta.icon || 'icons:add';
+
+        const $target = await resolveTargetForCreate($context, createContainer);
+
+        await dialogDefPromise;
+        await ODA.waitReg?.('work-create-class-dialog');
+
+        const el = ODA.createElement('work-create-class-dialog', {
+            $item: $context,
+            $target,
+            createType,
+            createContainer,
+            createKind,
+            createLabel,
+            createTypeLabel,
+            createRegistry,
+            createInheritable,
+            typeIcon: icon,
+        });
+
+        const params = {
+            allowClose: true,
+            TITLE: { label: `Создать ${createLabel}`, icon },
+            OK: {
+                label: 'Создать',
+                icon: 'icons:check',
+                result: 'ok',
+                infoInvert: true,
+            },
+            CANCEL: {
+                label: 'Отмена',
+                icon: 'icons:close',
+            },
+        };
+
+        let result;
+        try {
+            result = await WORK.showDialog(el, params);
+        }
+        catch (err) {
+            if (err instanceof WORK.CancelError)
+                return;
+            throw err;
+        }
+        if (result !== 'ok')
+            return result;
+
+        const out = await el.submit();
+        if (out?.createdPath)
+            await openCreatedProperties(out.createdPath, out.parentPath).catch(() => {});
+        return out?.result ?? out;
+    },
+};

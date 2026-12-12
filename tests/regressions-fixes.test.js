@@ -651,4 +651,85 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         assert.equal(comp._computeTabLabel(noDataLabel, { id: 'chat' }), 'Организация');
         assert.equal(onEmptyHits, 0);
     });
+
+    it('requisites / $class.save: toScript не ломается на bound-функциях, а save пишет только отличия (без дублирования $project)', async () => {
+        const { $class: ClientClass } = await import('../sources/client/class.js');
+        const { classScriptStatics } = await import('../sources/server/class/script.js');
+
+        // 1. ClientClass.toScript пропускает bound/native-функции (из ODA/Reactor Proxy) и сохраняет валидный JS для стрелочных/анонимных функций
+        const objWithFns = {
+            label: 'Проект 1',
+            boundMethod: (function demo() { return 1; }).bind({}),
+            arrowFn: (x) => x + 1,
+            anonFn: function (x) { return x * 2; },
+            shorthand(x) { return x - 1; },
+        };
+        const clientScript = ClientClass.toScript(objWithFns);
+        assert.ok(!clientScript.includes('[native code]'), 'bound/native функции не должны попадать в скрипт');
+        const parsed = await WORK.constructor.importScript('export default ' + clientScript);
+        assert.equal(parsed?.label, 'Проект 1');
+        assert.equal(parsed?.arrowFn?.(2), 3);
+        assert.equal(parsed?.anonFn?.(3), 6);
+        assert.equal(parsed?.shorthand?.(5), 4);
+
+        // 2. getDifference не падает при old=null/undefined/getter и не оставляет пустой METADATA: {}
+        const oldWithNullAndGetter = {
+            meta: null,
+            get status() { return undefined; },
+            METADATA: {
+                STATIC: [{ id: 'inn', label: 'ИНН', type: 'string' }],
+                STATIC_LAYOUT: [{ id: 'inn', kind: 'field', span: 3 }],
+            },
+        };
+        const nextVal = {
+            meta: { a: 1 },
+            status: { ok: true },
+            METADATA: {
+                STATIC: [{ id: 'inn', label: 'ИНН', type: 'string' }],
+                STATIC_LAYOUT: [{ id: 'inn', kind: 'field', span: 3 }],
+            },
+            label: 'Проект 1',
+        };
+        const pruned = classScriptStatics.pruneMeta(nextVal, oldWithNullAndGetter);
+        const diff = classScriptStatics.getDifference(pruned, oldWithNullAndGetter);
+        assert.deepEqual(diff.meta, { a: 1 });
+        assert.deepEqual(diff.status, { ok: true });
+        assert.equal(diff.label, 'Проект 1');
+        assert.equal('METADATA' in diff, false, 'неизменённая METADATA не должна попадать в diff как пустой объект');
+
+        // 3. $class.save() на проекте без собственного class.js (и без $distr_folder) пишет только изменённое поле
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-proj-save-'));
+        const prevCwd = process.cwd();
+        const prevWork = globalThis.WORK;
+        try {
+            fs.symlinkSync(path.join(prevCwd, '$server'), path.join(tmp, '$server'), 'junction');
+            fs.cpSync(path.join(prevCwd, 'PROJECTS', '$domain'), path.join(tmp, 'PROJECTS', '$domain'), { recursive: true });
+            fs.mkdirSync(path.join(tmp, 'PROJECTS', 'EmptyProj', '$project', '#system'), { recursive: true });
+            process.chdir(tmp);
+            const srv = new $server();
+            globalThis.WORK = srv;
+            await srv.init;
+            const proj = await srv.get_item('/PROJECTS/EmptyProj');
+            await proj.init;
+            const rawBody = await proj.constructor.importScript(await proj.load());
+            const payload = Object.defineProperties({}, Object.getOwnPropertyDescriptors(rawBody));
+            payload.label = 'Проект 1';
+            payload.inn = '7701234567';
+            const post = ClientClass.toScript(payload);
+            await proj.save({ post });
+            const savedFile = path.join(tmp, 'PROJECTS', 'EmptyProj', '$project', 'class.js');
+            assert.ok(fs.existsSync(savedFile), 'class.js должен создаться при сохранении реквизитов');
+            const savedText = fs.readFileSync(savedFile, 'utf8');
+            const savedObj = await proj.constructor.importScript(savedText);
+            assert.equal(savedObj.label, 'Проект 1');
+            assert.equal(savedObj.inn, '7701234567');
+            assert.equal('isProject' in savedObj, false, 'поля типа $project не должны дублироваться в class.js проекта');
+            assert.equal('METADATA' in savedObj, false, 'неизменённая METADATA типа $project не должна дублироваться');
+        }
+        finally {
+            process.chdir(prevCwd);
+            globalThis.WORK = prevWork;
+            try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+        }
+    });
 });

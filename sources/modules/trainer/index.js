@@ -1375,6 +1375,9 @@ export const TRAINER_METHODS = Object.freeze({
             const res = saveProviderConfigSync({
                 providerId,
                 providerPath: providerWorkPath,
+                presetId: p.presetId || '',
+                label: p.label || '',
+                icon: p.icon || '',
                 apiKey: p.apiKey,
                 folderId: p.folderId,
                 baseUrl: p.baseUrl,

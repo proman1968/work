@@ -519,10 +519,16 @@ export class $class extends $folder {
         });
     }
 
-    async loadMergedBaseline(tailSkip, files) {
+    async loadMergedBaseline(excludeSpec, files) {
         files ??= await this.get_item('~/class.js');
-        files = files.slice(0, -tailSkip);
-        if (!files.length)
+        if (typeof excludeSpec === 'number') {
+            files = (files || []).slice(0, -excludeSpec);
+        }
+        else if (Array.isArray(excludeSpec) && excludeSpec.length) {
+            const skip = new Set(excludeSpec.filter(Boolean).map(d => path.resolve(d, 'class.js')));
+            files = (files || []).filter(f => f?.real_dir && !skip.has(path.resolve(f.real_dir)));
+        }
+        if (!files?.length)
             return {};
         const script = await $server.mergeFiles(files);
         return this.constructor.importScript(script);
@@ -532,6 +538,8 @@ export class $class extends $folder {
     async save(params = {}) {
         const { post } = params;
         const incoming = await this.constructor.importScript('export default ' + post);
+        if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming))
+            throw new Error('Некорректный формат данных class.js');
         await this.init;
         let allowViaRole = false;
         if (this.DATA?.isRole === true) {
@@ -624,8 +632,9 @@ export class $class extends $folder {
         const [self_raw, inherit_raw] = this.constructor.separateInheritData(incoming);
 
         const dataJsFiles = await this.get_item('~/class.js');
-        const baseSelf = await this.loadMergedBaseline(2, dataJsFiles);
-        const baseInherit = await this.loadMergedBaseline(1, dataJsFiles);
+        const ownLayerDirs = [self_folder?.dir, distributed_folder?.dir].filter(Boolean);
+        const baseSelf = await this.loadMergedBaseline(ownLayerDirs, dataJsFiles);
+        const baseInherit = baseSelf;
         const self_data = this.constructor.pruneMeta(self_raw, baseSelf);
         const inherit_data = this.constructor.pruneMeta(inherit_raw, baseInherit);
 
@@ -1245,7 +1254,7 @@ export class $class extends $folder {
                 lines.push(`    icon: '${escJs(defaultIcon)}',`);
             post = `export default {\n${lines.join('\n')}\n}`;
         }
-        if (type === '$ai' && (explicitModel || (rawId && rawId !== id))) {
+        if (type === '$ai' && (explicitModel || rawId)) {
             const early = await parseCreateDevice(post, s => this.constructor.importScript(s));
             if (!early?.model)
                 post = ensureModelField(post, explicitModel || rawId);
@@ -1324,13 +1333,14 @@ export class $class extends $folder {
                 }
             }
         }
-        const inModels = this.path === '/MODELS' || this.path === '/MODELS' || String(this.path || '').endsWith('/MODELS');
+        const inModels = this.path === '/MODELS' || String(this.path || '').endsWith('/MODELS');
         if (allowScaffold && inModels && type === '$provider' && p.post == null) {
-            const preset = findProviderPreset(p.providerPreset || id);
+            const explicitPresetId = String(p.providerPreset || '').trim();
+            const preset = explicitPresetId ? findProviderPreset(explicitPresetId) : null;
             if (preset || p.baseUrl || p.protocol || p.apiKey) {
                 scaffoldProviderOnDiskSync({
                     providerId: id,
-                    presetId: p.providerPreset || id,
+                    presetId: explicitPresetId,
                     label: p.label || preset?.label || id,
                     baseUrl: p.baseUrl || preset?.baseUrl || '',
                     protocol: p.protocol || preset?.protocol || 'openai',

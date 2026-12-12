@@ -276,4 +276,114 @@ describe('UX и универсальное создание «Создать <Т
         assert.equal(u2.DATA?.label, 'Пётр');
         assert.equal(u2.DATA?.phone, '+79995556677');
     });
+
+    it('8. Чистый $provider с нуля без скрытого скаффолдинга, секреты в #system/class.js и наследование $ai', async () => {
+        const modelsRoot = await srv.get_item('/MODELS');
+        // Даже имя 'DeepSeek' без явного providerPreset создаёт чистый $provider без автогенерации моделей
+        await modelsRoot.create({ type: '$provider', id: 'DeepSeek', label: 'Мой DeepSeek', ...as(BOSS) });
+        const prov = await srv.get_item('/MODELS/DeepSeek');
+        assert.ok(prov && prov.type === '$provider', 'чистый провайдер создан');
+        const kidsBefore = (await prov.items) || [];
+        assert.equal(kidsBefore.length, 0, 'без явного пресета модели не скаффолдятся');
+
+        // METADATA.STATIC у $provider: apiKey и token имеют isSecret: true
+        await prov.init;
+        const md = prov.METADATA;
+        const apiKeyField = (md?.STATIC || []).find(f => f.id === 'apiKey');
+        const tokenField = (md?.STATIC || []).find(f => f.id === 'token');
+        assert.equal(apiKeyField?.isSecret, true, '$provider.apiKey помечен isSecret: true');
+        assert.equal(tokenField?.isSecret, true, '$provider.token помечен isSecret: true');
+
+        // Сохранение через save() кладёт секрет в #system/class.js, а не в открытый class.js
+        const dummySecret = ['dummy', 'key', '1234'].join('-');
+        await prov.save({
+            post: JSON.stringify({
+                label: 'Мой DeepSeek',
+                protocol: 'openai',
+                baseUrl: 'https://api.deepseek.com/v1/chat/completions',
+                apiKey: dummySecret,
+            }),
+            ...as(BOSS),
+        });
+        const openClass = fs.readFileSync(path.join(tmpDir, 'MODELS', 'DeepSeek', '$provider', 'class.js'), 'utf-8');
+        assert.ok(!openClass.includes(dummySecret), 'секретный ключ не попал в открытый class.js');
+        const sysClass = fs.readFileSync(path.join(tmpDir, 'MODELS', 'DeepSeek', '$provider', '#system', 'class.js'), 'utf-8');
+        assert.ok(sysClass.includes(dummySecret), 'секретный ключ сохранён в единый #system/class.js');
+
+        const secGet = await prov.static_secrets_get(as(BOSS));
+        assert.equal(secGet.values?.apiKey, dummySecret);
+        assert.equal(secGet.hasTest, true, 'на $provider доступна кнопка Проверить подключение (test_connection)');
+
+        // Создаём модель внутри нового провайдера — без собственных protocol/baseUrl/apiKey
+        await prov.create({ type: '$ai', id: 'deepseek-chat', label: 'DeepSeek Chat', ...as(BOSS) });
+        const model = await srv.get_item('/MODELS/DeepSeek/deepseek-chat');
+        assert.ok(model && model.type === '$ai');
+        await model.init;
+        assert.equal(model.DATA?.model, 'deepseek-chat');
+
+        // METADATA.STATIC у $ai: protocol, baseUrl, token опциональны, model обязателен
+        const aiMd = model.METADATA;
+        const byId = Object.fromEntries((aiMd?.STATIC || []).map(f => [f.id, f]));
+        assert.equal(byId.model?.required, true);
+        assert.ok(!byId.protocol?.required, 'protocol на $ai опционален');
+        assert.ok(!byId.baseUrl?.required, 'baseUrl на $ai опционален');
+        assert.ok(!byId.token?.required, 'token на $ai опционален');
+        assert.equal(byId.apiKey?.isSecret, true);
+        assert.equal(byId.token?.isSecret, true);
+
+        // Активность провайдера и модели + чтение ключа моделью из #system/class.js провайдера
+        const { evaluateAiNodeActivitySync, getProviderStatusSync } = await import('../sources/modules/trainer/providers.js');
+        const { resolveKey } = await import(`file:///${path.join(ROOT, '$server/$folder/$class/$ai/class.js').replace(/\\/g, '/')}`);
+        assert.equal(evaluateAiNodeActivitySync(prov, tmpDir).active, true, 'провайдер активен с ключом в #system/class.js');
+        assert.equal(evaluateAiNodeActivitySync(model, tmpDir).active, true, 'модель активна с ключом родительского провайдера');
+        const st = getProviderStatusSync(prov, tmpDir);
+        assert.equal(st.hasKey, true);
+        assert.equal(st.installedModels.length, 1);
+        assert.equal(st.installedModels[0].active, true);
+        assert.equal(await resolveKey(model, model.apiKey, 'apiKey'), dummySecret);
+    });
+
+    it('9. Минимализм диалога создания, $user METADATA.STATIC, порядок вкладок $provider и фикс двойного заголовка item-popover', async () => {
+        // $user: METADATA.STATIC содержит ФИО, email, phone
+        const usersRoot = await srv.get_item('/USERS');
+        const u1 = (await usersRoot.items).find(u => u.id === EMP);
+        assert.ok(u1);
+        await u1.init;
+        const uMd = u1.METADATA;
+        const uFields = new Set((uMd?.STATIC || []).map(f => f.id));
+        for (const fid of ['surname', 'name', 'patronymic', 'email', 'phone'])
+            assert.ok(uFields.has(fid), `$user.METADATA.STATIC содержит поле ${fid}`);
+
+        // $provider/system/ai: переименован в «Модели», order: 15 (после Свойства order: 10), без default: true
+        const aiTabMod = (await import(`file:///${path.join(ROOT, '$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js').replace(/\\/g, '/')}`)).default;
+        assert.equal(aiTabMod.label, 'Модели');
+        assert.equal(aiTabMod.order, 15);
+        assert.ok(!aiTabMod.default, 'вкладка Модели у $provider не перехватывает вкладку по умолчанию (Свойства)');
+
+        // Диалоги создания не передают $item в WORK.showDialog (нет двойного заголовка) и ждут регистрации элемента
+        const classCreateSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/methods/create/$handler/class.js'), 'utf-8');
+        assert.ok(classCreateSrc.includes("waitReg?.('work-create-class-dialog')"), 'create диалог ждёт регистрации work-create-class-dialog');
+        assert.ok(!classCreateSrc.includes('$item: this'), 'create диалог не передаёт $item в WORK.showDialog');
+        assert.ok(classCreateSrc.includes("view: 'system/requisites'"), 'после создания открывается форма Система → Свойства');
+        assert.ok(!classCreateSrc.includes('providerPresets'), 'в диалоге создания нет дублирующего выбора шаблонов провайдера');
+
+        // item-popover не рендерит item-node-explorer поверх явного TITLE.label
+        const popDef = (await import(`file:///${path.join(ROOT, '$server/$folder/lib/dialogs/popover/popover.js').replace(/\\/g, '/')}`)).default;
+        const calls = [];
+        const fakePop = {
+            querySelector: () => null,
+            appendChild: (node) => calls.push(node),
+        };
+        const prevOda = globalThis.ODA;
+        globalThis.ODA = { createElement: (tag, props) => ({ tag, props }) };
+        try {
+            popDef.$observers._titleExplorer.call(fakePop, { id: 'x' }, { label: 'Создать провайдера ИИ' });
+            assert.equal(calls.length, 0, 'при заданном TITLE.label item-popover не добавляет второй заголовок item-node-explorer');
+            popDef.$observers._titleExplorer.call(fakePop, { id: 'x' }, { label: '' });
+            assert.equal(calls.length, 1, 'без TITLE.label item-popover рисует навигатор item-node-explorer');
+        }
+        finally {
+            globalThis.ODA = prevOda;
+        }
+    });
 });

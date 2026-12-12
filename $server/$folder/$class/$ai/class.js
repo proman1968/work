@@ -45,61 +45,74 @@ export default {
     },
     METADATA: {
         STATIC: [{
-            id: 'protocol',
+            id: 'model',
+            label: 'ID модели на API',
             type: 'String',
-            list: ['openai', 'anthropic', 'gigachat', 'yandex', 'ollama', 'local', 'custom'],
-            placeholder: 'openai | anthropic | gigachat | custom',
+            placeholder: 'gpt-4o / qwen3-32b / GigaChat-Pro',
             required: true,
+        }, {
+            id: 'protocol',
+            label: 'Протокол (если отличается от провайдера)',
+            type: 'String',
+            list: ['openai', 'anthropic', 'gigachat', 'yandex', 'ollama', 'local', 'halogen', 'custom'],
+            placeholder: 'openai | anthropic | gigachat | yandex | ollama',
         }, {
             id: 'baseUrl',
-            type: 'String',
-            placeholder: 'https://ngw.devices.gigachat-api.ru/api/v2/chat/completions',
-            required: true,
+            label: 'Адрес API (если отличается от провайдера)',
+            type: 'Url',
+            placeholder: 'https://…/v1/chat/completions',
         }, {
             id: 'apiKey',
-            type: 'String',
+            label: 'API-ключ (переопределяет ключ провайдера)',
+            type: 'Password',
+            isSecret: true,
             placeholder: 'sk-...',
         }, {
             id: 'token',
-            type: 'String',
+            label: 'Token (GigaChat OAuth)',
+            type: 'Password',
+            isSecret: true,
             placeholder: 'Authorization key (GigaChat OAuth)',
-            required: true,
         }, {
             id: 'authUrl',
-            type: 'String',
-            placeholder: 'https://ngw.devices.gigachat-api.ru/api/v2/oauth',
+            label: 'URL авторизации (OAuth)',
+            type: 'Url',
+            placeholder: 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth',
         }, {
             id: 'scope',
+            label: 'Scope (GigaChat)',
             type: 'String',
+            list: ['GIGACHAT_API_PERS', 'GIGACHAT_API_B2B', 'GIGACHAT_API_CORP'],
             placeholder: 'GIGACHAT_API_PERS',
         }, {
-            id: 'model',
-            type: 'String',
-            placeholder: 'GigaChat-Pro',
-            required: true,
-        }, {
             id: 'maxTokens',
+            label: 'Макс. контекст (токены)',
             type: 'Number',
             placeholder: '4096',
         }, {
             id: 'capabilities',
+            label: 'Возможности',
             type: 'String',
             placeholder: 'chat, stream, effort',
         }, {
             id: 'efforts',
+            label: 'Уровни рассуждений',
             type: 'String',
             placeholder: 'low, medium, high',
         }, {
             id: 'effort',
+            label: 'Уровень рассуждений по умолчанию',
             type: 'String',
             list: ['off', 'low', 'medium', 'high', 'xhigh'],
             placeholder: 'off | low | medium | high | xhigh',
         }, {
             id: 'functionCalling',
+            label: 'Вызов инструментов (Function Calling)',
             type: 'Boolean',
             placeholder: 'false',
         }, {
             id: 'trustLevel',
+            label: 'Уровень доверия',
             type: 'Number',
             placeholder: '0',
         }],
@@ -118,7 +131,7 @@ export default {
      * Ollama: GET {origin}/api/tags; OpenAI-совместимый: GET {origin}/v1/models.
      */
     async list_remote(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         const base = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim();
         const where = ai.short || ai.path || ai.id || '?';
         if (!base)
@@ -164,7 +177,7 @@ export default {
      * @returns {AsyncGenerator}
      */
     streamChat(params = {}, post) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         return (async function* () {
         const options = typeof post === 'string'
             ? JSON.parse(post)
@@ -543,7 +556,7 @@ export default {
      * @returns {Promise<{ mime: string, base64: string, model: string }>}
      */
     async generateImage(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (!hasCap(ai, 'image'))
             throw new Error('generateImage: у модели нет capabilities image');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateImage === 'function')
@@ -604,7 +617,7 @@ export default {
      * @returns {Promise<{ mime: string, base64: string, frames?: number, fps?: number, model?: string }>}
      */
     async generateVideo(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (!hasCap(ai, 'video'))
             throw new Error('generateVideo: у модели нет capabilities video');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateVideo === 'function')
@@ -619,7 +632,7 @@ export default {
      * @returns {Promise<{ mime: string, audioBase64: string, sampleRate?: number, model?: string }>}
      */
     async generateMusic(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (!hasCap(ai, 'music'))
             throw new Error('generateMusic: у модели нет capabilities music');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateMusic === 'function')
@@ -639,7 +652,7 @@ export default {
      * @returns {Promise<Buffer>} WAV 24 кГц, 16 бит, моно
      */
     async speak(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (!hasCap(ai, 'tts'))
             throw new Error('speak: у модели нет capabilities tts');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.speak === 'function')
@@ -723,7 +736,7 @@ export default {
      * @returns {Promise<{ text: string, model: string }>}
      */
     async transcribe(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (!hasCap(ai, 'stt'))
             throw new Error('transcribe: у модели нет capabilities stt');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.transcribe === 'function')
@@ -789,7 +802,7 @@ export default {
      * Векторные эмбеддинги (`POST {origin}/v1/embeddings`, например `qwen3-embedding-0.6b` или `embeddinggemma-2` на NPU).
      */
     async embed(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.embed === 'function')
             return WORK.localEngine.embed(ai, params);
         const tag = String(params.model || ai.model || 'qwen3-embedding-0.6b').trim();
@@ -824,7 +837,7 @@ export default {
      * Семантический реранкинг документов (`POST {origin}/v1/rerank`, например `qwen3-reranker-0.6b` на NPU).
      */
     async rerank(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.rerank === 'function')
             return WORK.localEngine.rerank(ai, params);
         const tag = String(params.model || ai.model || 'qwen3-reranker-0.6b').trim();
@@ -861,7 +874,7 @@ export default {
      * Быстрые однопроходные решения System One (`POST {origin}/v1/systemone`, `decider-0.8b` / `d3-lite` на NPU).
      */
     async decide(params = {}) {
-        const ai = params.$ai || this;
+        const ai = withChannelDefaults(params.$ai || this);
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.decide === 'function')
             return WORK.localEngine.decide(ai, params);
         const tag = String(params.model || ai.model || 'decider-0.8b').trim();
@@ -1716,6 +1729,31 @@ async function* anthropicStream(res, model) {
     yield* parser.end();
 }
 
+const CHANNEL_INHERIT_KEYS = new Set([
+    'protocol', 'baseUrl', 'authUrl', 'scope', 'folderId', 'apiKey', 'token', 'anthropicBeta',
+]);
+
+function withChannelDefaults(rawAi) {
+    if (!rawAi || typeof rawAi !== 'object')
+        return rawAi;
+    const parent = rawAi.$parent;
+    if (!parent || parent === rawAi)
+        return rawAi;
+    return new Proxy(rawAi, {
+        get(target, prop) {
+            const val = Reflect.get(target, prop);
+            if (typeof val === 'function')
+                return val.bind(target);
+            if (CHANNEL_INHERIT_KEYS.has(prop) && (val === undefined || val === null || val === ''))
+                return parent[prop] ?? parent.DATA?.[prop];
+            return val;
+        },
+        set(target, prop, value) {
+            return Reflect.set(target, prop, value);
+        },
+    });
+}
+
 async function getAuthHeaders(ai) {
     const headers = { 'Content-Type': 'application/json' };
     switch (ai.protocol) {
@@ -1726,7 +1764,7 @@ async function getAuthHeaders(ai) {
             break;
         }
         case 'anthropic': {
-            headers['x-api-key'] = await resolveKey(ai, ai.apiKey);
+            headers['x-api-key'] = await resolveKey(ai, ai.apiKey, 'apiKey');
             headers['anthropic-version'] = ANTHROPIC_VERSION;
             if (ai.anthropicBeta)
                 headers['anthropic-beta'] = String(ai.anthropicBeta);
@@ -1735,7 +1773,7 @@ async function getAuthHeaders(ai) {
         case 'yandex': {
             let key = '';
             try {
-                key = await resolveKey(ai, ai.apiKey || 'secret:yandex.json');
+                key = await resolveKey(ai, ai.apiKey || 'secret:yandex.json', 'apiKey');
             }
             catch (e) {
                 if (!process.env.YANDEX_API_KEY)
@@ -1753,16 +1791,9 @@ async function getAuthHeaders(ai) {
         }
         case 'openai':
         default: {
-            let key;
-            try {
-                key = await resolveKey(ai, ai.apiKey);
-            }
-            catch (e) {
-                if (ai.token)
-                    key = await resolveKey(ai, ai.token);
-                else
-                    throw e;
-            }
+            let key = await resolveKey(ai, ai.apiKey, 'apiKey');
+            if (!key && ai.token)
+                key = await resolveKey(ai, ai.token, 'token');
             if (key)
                 headers['Authorization'] = 'Bearer ' + key;
         }
@@ -1781,6 +1812,12 @@ async function resolveFolderId(ai) {
     for (let i = 0; i < 6 && cur; i++) {
         if (typeof cur.read_secret === 'function') {
             try {
+                const clsSec = await cur.read_secret({ filename: 'class.js' });
+                if (clsSec?.folderId)
+                    return String(clsSec.folderId).trim();
+            }
+            catch { /* выше по дереву */ }
+            try {
                 const data = await cur.read_secret({ filename });
                 if (data?.folderId)
                     return String(data.folderId).trim();
@@ -1793,28 +1830,56 @@ async function resolveFolderId(ai) {
 }
 
 /**
- * Значение ключа: литерал | `env:ИМЯ` (process.env) | `secret:ФАЙЛ` (#secret модели,
- * затем вверх по родителям — провайдер, MODELS). В файле секрета — value|apiKey|token|key.
+ * Значение ключа: литерал | `env:ИМЯ` (process.env) | `secret:ФАЙЛ` или `#system/class.js`
+ * (у модели, затем вверх по родителям — провайдер, корень). В файле — value|apiKey|token|key.
  * @param {object} ai модель
  * @param {string} raw значение поля
+ * @param {string} [fieldHint] предпочтительное имя поля в `#system/class.js`
  * @returns {Promise<string>}
  */
-export async function resolveKey(ai, raw) {
+export async function resolveKey(ai, raw, fieldHint = '') {
     const s = String(raw ?? '').trim();
-    if (!s)
-        return '';
     if (/^env:/i.test(s))
         return String(process.env[s.slice(4).trim()] || '');
-    if (!/^secret:/i.test(s))
+    if (s && !/^secret:/i.test(s))
         return s;
-    const filename = s.slice(7).trim();
+
+    const extract = (data) => {
+        if (typeof data === 'string')
+            return data;
+        if (!data || typeof data !== 'object')
+            return '';
+        if (fieldHint && data[fieldHint])
+            return data[fieldHint];
+        return data.value ?? data.apiKey ?? data.token ?? data.key ?? '';
+    };
+
+    // 1. Сначала единый #system/class.js (сохранение через «Система → Свойства»)
     let cur = ai;
     for (let i = 0; i < 6 && cur; i++) {
         if (typeof cur.read_secret === 'function') {
             try {
+                const clsSec = await cur.read_secret({ filename: 'class.js' });
+                const v = extract(clsSec);
+                if (v)
+                    return String(v);
+            }
+            catch { /* выше по дереву */ }
+        }
+        cur = cur.$parent ?? cur.parent;
+    }
+
+    if (!s)
+        return '';
+
+    // 2. Fallback: явный файл secret:<filename>
+    const filename = s.slice(7).trim();
+    cur = ai;
+    for (let i = 0; i < 6 && cur; i++) {
+        if (typeof cur.read_secret === 'function') {
+            try {
                 const data = await cur.read_secret({ filename });
-                const v = typeof data === 'string' ? data
-                    : data?.value ?? data?.apiKey ?? data?.token ?? data?.key;
+                const v = extract(data);
                 if (v)
                     return String(v);
             }
@@ -2014,7 +2079,7 @@ function normalizeRemoteModelIds(data) {
 /** Authorization key GigaChat: поле token модели (литерал | env: | secret:), запасной — env GIGACHAT_KEY. */
 export async function gigachatToken(ai) {
     try {
-        const token = await resolveKey(ai, ai.token);
+        const token = await resolveKey(ai, ai.token, 'token');
         if (token)
             return token;
     }
@@ -2024,7 +2089,7 @@ export async function gigachatToken(ai) {
     }
     const fallback = String(process.env.GIGACHAT_KEY || '').trim();
     if (!fallback)
-        throw new Error('GigaChat: не задан ключ — положите {"token": "..."} в /MODELS/GigaChat/$provider/#secret/gigachat.json или задайте env GIGACHAT_KEY');
+        throw new Error('GigaChat: не задан ключ — настройте токен в свойствах провайдера или задайте env GIGACHAT_KEY');
     return fallback;
 }
 
@@ -2077,7 +2142,7 @@ async function gigachatAuth(ai) {
             });
         });
         req.on('error', reject);
-        req.write('scope=' + ai.scope);
+        req.write('scope=' + (ai.scope || 'GIGACHAT_API_PERS'));
         req.end();
     });
 }

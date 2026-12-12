@@ -12,16 +12,26 @@ export const classScriptStatics = {
         return allowedCharacters.test(name);
     },
 
+    _isNativeFunction(fn) {
+        return typeof fn === 'function' && /\{\s*\[native code\]\s*\}\s*$/.test(fn.toString());
+    },
+
     _scriptSwitchValue(value, deep = 0, key) {
         switch (value?.constructor?.name) {
             case 'AsyncFunction':
             case 'Function': {
                 const space = '    ';
                 const tab = space.repeat(deep);
-                value = value.toString().replaceAll('\n  ', '\n')
+                const src = value.toString().replaceAll('\n  ', '\n')
                     .replaceAll('\n', '\n' + tab);
-                return value;
-            }
+                const isMethodShorthand = key
+                    && !/^\s*(?:async\s+)?function\b/.test(src)
+                    && /^\s*(?:async\s+)?(?:\*\s*)?[\p{L}_$][\p{L}\p{N}_$]*\s*\(/u.test(src)
+                    && !/^\s*(?:async\s+)?[\p{L}_$][\p{L}\p{N}_$]*\s*=>/u.test(src);
+                if (isMethodShorthand)
+                    return src;
+                value = src;
+            } break;
             case 'Object': {
                 value = this.toScript(value, deep + 1);
             } break;
@@ -44,6 +54,8 @@ export const classScriptStatics = {
     },
 
     toScript(json, deep = 1) {
+        if (!json || typeof json !== 'object')
+            return String(json);
         const props = Object.getOwnPropertyDescriptors(json);
         const script = [];
         const space = '    ';
@@ -52,13 +64,13 @@ export const classScriptStatics = {
         for (let key in props) {
             const prop = props[key];
             if (prop.get || prop.set) {
-                if (prop.get) {
+                if (prop.get && !this._isNativeFunction(prop.get)) {
                     const get = prop.get.toString().replaceAll('\n  ', '\n')
                         .replaceAll('  ', space)
                         .replaceAll('\n', '\n' + tab);
                     script.push(tab + get);
                 }
-                if (prop.set) {
+                if (prop.set && !this._isNativeFunction(prop.set)) {
                     const set = prop.set.toString().replaceAll('\n  ', '\n')
                         .replaceAll('  ', space)
                         .replaceAll('\n', '\n' + tab);
@@ -66,8 +78,10 @@ export const classScriptStatics = {
                 }
             }
             else {
-                const useProxy = 'value' in prop && typeof prop.value !== 'function';
-                const val = this._scriptSwitchValue(useProxy ? json[key] : prop.value, deep, key);
+                const isFn = 'value' in prop && typeof prop.value === 'function';
+                if (isFn && this._isNativeFunction(prop.value))
+                    continue;
+                const val = this._scriptSwitchValue(isFn ? prop.value : json[key], deep, key);
                 script.push(tab + val);
             }
         }
@@ -159,16 +173,27 @@ export const classScriptStatics = {
             return data;
         const baseMeta = base?.METADATA || {};
         const nextMeta = { ...meta };
-        for (const key of ['FIELDS', 'STATIC'])
-            if (key in nextMeta)
-                nextMeta[key] = this.pruneFields(nextMeta[key], baseMeta[key]);
+        for (const key of ['FIELDS', 'STATIC']) {
+            if (key in nextMeta) {
+                const pruned = this.pruneFields(nextMeta[key], baseMeta[key]);
+                if (Array.isArray(pruned) && pruned.length === 0)
+                    delete nextMeta[key];
+                else
+                    nextMeta[key] = pruned;
+            }
+        }
         const out = Object.defineProperties({}, Object.getOwnPropertyDescriptors(data));
-        out.METADATA = nextMeta;
+        if (Object.keys(nextMeta).length > 0)
+            out.METADATA = nextMeta;
+        else
+            delete out.METADATA;
         return out;
     },
 
     getDifference(value, old = {}) {
-        if (!old)
+        if (!value || typeof value !== 'object')
+            return {};
+        if (!old || typeof old !== 'object')
             return value;
         const myprops = Object.getOwnPropertyDescriptors(value);
         const oldprops = Object.getOwnPropertyDescriptors(old);
@@ -180,9 +205,17 @@ export const classScriptStatics = {
                 Object.defineProperty(result, key, myprop);
             }
             else if ('value' in myprop) {
-                if ((myprop.value?.constructor.name === 'Object') || (myprop.value?.constructor.name === 'Array')) {
-                    if (this._trimFunc(this.toScript(myprop.value)) !== this._trimFunc(this.toScript(oldprop.value)))
-                        result[key] = this._differenceSwitchValue(myprop.value, oldprop.value);
+                if ((myprop.value?.constructor?.name === 'Object') || (myprop.value?.constructor?.name === 'Array')) {
+                    const oldVal = 'value' in oldprop ? oldprop.value : undefined;
+                    if (!oldVal || typeof oldVal !== 'object'
+                        || this._trimFunc(this.toScript(myprop.value)) !== this._trimFunc(this.toScript(oldVal))) {
+                        const diff = this._differenceSwitchValue(myprop.value, oldVal);
+                        const wasEmpty = Array.isArray(myprop.value)
+                            ? myprop.value.length === 0
+                            : Object.keys(myprop.value).length === 0;
+                        if (this._isNonemptyDiff(diff) || wasEmpty)
+                            result[key] = diff;
+                    }
                 }
                 else if (this._trimFunc(myprop.value?.toString()) !== this._trimFunc(oldprop.value?.toString())) {
                     result[key] = this._differenceSwitchValue(myprop.value, oldprop.value);

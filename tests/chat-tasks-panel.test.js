@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { openDataDb } from '../sources/data/db.js';
+import { openDataDb, closeBaseDb } from '../sources/data/db.js';
 import { dbForThreadStorage } from '../sources/server/chat-threads.js';
 import { generateAutoTaskTitle, isConversationalFillerTitle, needsTaskTitleBackfill, cleanTaskTitle, resolveTaskDisplayTitle, setTaskTitle } from '../sources/modules/agent/session.js';
 import { getChatTasksPanel, toggleChatTaskPin, syncTaskPinTitle } from '../sources/modules/agent/node-rules.js';
@@ -62,6 +62,8 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
             }],
         ]);
         globalThis.WORK = {
+            dir: tmpDir,
+            real_dir: tmpDir,
             get_item: async (p) => fakeTasks.get(p) || null,
             roles: async () => ['BOSS'],
         };
@@ -110,6 +112,7 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
         }
         finally {
             if (schedId) await cancelSchedule({ uid: 'U1', id: schedId });
+            await closeBaseDb('/PROJECTS/PinOrg', tmpDir).catch(() => {});
             globalThis.WORK = prevWork;
             if (prevDir !== undefined && globalThis.WORK)
                 globalThis.WORK.dir = prevDir;
@@ -185,6 +188,8 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
             constructor: { resolveUid: () => 'U1' },
         };
         globalThis.WORK = {
+            dir: tmpDir,
+            real_dir: tmpDir,
             get_item: async (p) => {
                 if (p === '/PROJECTS/PinSyncOrg') return orgStorage;
                 if (p === fakeTaskPath) {
@@ -251,6 +256,7 @@ describe('chat-tasks-panel: закрепления (task_pins), расписан
             assert.equal(fixedRow?.title, 'скачай базу 1С');
         }
         finally {
+            await closeBaseDb('/PROJECTS/PinSyncOrg', tmpDir).catch(() => {});
             globalThis.WORK = prevWork;
         }
     });
