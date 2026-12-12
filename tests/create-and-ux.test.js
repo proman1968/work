@@ -367,6 +367,43 @@ describe('UX и универсальное создание «Создать <Т
         assert.ok(classCreateSrc.includes("view: 'system/requisites'"), 'после создания открывается форма Система → Свойства');
         assert.ok(!classCreateSrc.includes('providerPresets'), 'в диалоге создания нет дублирующего выбора шаблонов провайдера');
 
+        // Проверка компиляции всех ODA-директив/событий/биндингов шаблонов создания и вкладки Модели (без ';' в @event)
+        const { parseHTML, DOMParser } = await import('linkedom');
+        globalThis.DOMParser ??= DOMParser;
+        const { compileDirective, compileBinding, compileTwoWay, compileEvent, compileAttrBinding, compileText, textTemplateToExpr } = await import('../oda/core/compiler.js');
+        for (const rel of [
+            '$server/$folder/$class/handlers/methods/create/$handler/class.js',
+            '$server/$folder/handlers/methods/create/$handler/class.js',
+            '$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js',
+        ]) {
+            const src = fs.readFileSync(path.join(ROOT, rel), 'utf-8');
+            for (const m of src.matchAll(/template\s*:\s*(?:\/\*[\s\S]*?\*\/\s*)?`([\s\S]*?)`/g)) {
+                const html = m[1].replace(/<style[\s\S]*?<\/style>/g, '');
+                const { document } = parseHTML(`<div>${html}</div>`);
+                const walk = (node) => {
+                    if (node.nodeType === 3) {
+                        const val = node.nodeValue || '';
+                        if (val.includes('{{') && val.includes('}}'))
+                            compileText(textTemplateToExpr(val));
+                        return;
+                    }
+                    if (node.nodeType === 1) {
+                        for (const attr of [...(node.attributes || [])]) {
+                            const n = attr.name;
+                            const v = attr.value;
+                            if (n[0] === '~') compileDirective(v, n.slice(1));
+                            else if (n.startsWith('::')) compileTwoWay(v, n.slice(2));
+                            else if (n[0] === ':') compileBinding(v, n.slice(1));
+                            else if (n[0] === '@') compileEvent(v, n.slice(1));
+                            else if (v.startsWith('{{') && v.endsWith('}}')) compileAttrBinding(v.slice(2, -2));
+                        }
+                    }
+                    for (const ch of [...(node.childNodes || [])]) walk(ch);
+                };
+                walk(document);
+            }
+        }
+
         // item-popover не рендерит item-node-explorer поверх явного TITLE.label
         const popDef = (await import(`file:///${path.join(ROOT, '$server/$folder/lib/dialogs/popover/popover.js').replace(/\\/g, '/')}`)).default;
         const calls = [];

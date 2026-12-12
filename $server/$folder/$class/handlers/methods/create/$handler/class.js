@@ -311,11 +311,11 @@ const dialogDefPromise = ODA({
                 <div class="grid-2">
                     <fieldset>
                         <legend>Email</legend>
-                        <input id="nameInput" type="email" placeholder="user@example.com" :value="userEmail" @input="userEmail = $event.target.value; _recalcUserUid()">
+                        <input id="nameInput" type="email" placeholder="user@example.com" :value="userEmail" @input="_onUserEmailInput($event)">
                     </fieldset>
                     <fieldset>
                         <legend>Телефон</legend>
-                        <input type="tel" placeholder="+79991234567" :value="userPhone" @input="userPhone = $event.target.value; _recalcUserUid()">
+                        <input type="tel" placeholder="+79991234567" :value="userPhone" @input="_onUserPhoneInput($event)">
                     </fieldset>
                 </div>
                 <div class="uid-preview" ~if="computedUserUid">
@@ -339,7 +339,7 @@ const dialogDefPromise = ODA({
                 <div class="horizontal" style="gap: 8px; align-items: stretch;">
                     <fieldset class="flex">
                         <legend>URL внешнего WORK-сервера</legend>
-                        <input id="nameInput" type="url" placeholder="https://work.example.org" :value="nodeOrigin" @input="nodeOrigin = $event.target.value; nodePreviewCard = null">
+                        <input id="nameInput" type="url" placeholder="https://work.example.org" :value="nodeOrigin" @input="_onNodeOriginInput($event)">
                     </fieldset>
                     <button type="button" class="btn-inline primary" :disabled="nodeBusy || !nodeOrigin.trim()" @tap="previewNodeUrl()">
                         {{nodeBusy ? 'Проверка…' : 'Проверить'}}
@@ -627,6 +627,21 @@ const dialogDefPromise = ODA({
         this._dirty = true;
         this.name = e.target.value;
         this.customLabel = '';
+    },
+
+    _onUserEmailInput(e) {
+        this.userEmail = e.target.value;
+        this._recalcUserUid();
+    },
+
+    _onUserPhoneInput(e) {
+        this.userPhone = e.target.value;
+        this._recalcUserUid();
+    },
+
+    _onNodeOriginInput(e) {
+        this.nodeOrigin = e.target.value;
+        this.nodePreviewCard = null;
     },
 
     async _recalcUserUid() {
