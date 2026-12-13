@@ -256,6 +256,38 @@ export default {
             </div>
         </div>
 
+        <!-- 1в. Приём эскалаций и самоисправление -->
+        <div class="card">
+            <div class="card-head">
+                <oda-icon icon="icons:build" icon-size="20"></oda-icon>
+                <span>Приём эскалаций и самоисправление</span>
+                <div class="row" style="margin-left:auto;gap:10px;">
+                    <label class="row" style="gap:5px;cursor:pointer;font-weight:400;font-size:12.5px;">
+                        <input type="checkbox" :checked="escalationAutoHandle" @change="saveEscalationSettings({ autoHandle: $event.target.checked })">
+                        <span>Авто-обработка агентом</span>
+                    </label>
+                </div>
+            </div>
+            <div class="row">
+                <div class="field-col" style="max-width:170px;">
+                    <span class="field-label">Дедупликация (часов)</span>
+                    <input type="number" min="1" max="168" :value="escalationCooldownHours" @change="saveEscalationSettings({ cooldownHours: Number($event.target.value) || 24 })">
+                </div>
+                <div class="field-col" style="max-width:170px;">
+                    <span class="field-label">Макс. глубина цепочки</span>
+                    <input type="number" min="1" max="5" :value="escalationMaxHops" @change="saveEscalationSettings({ maxHops: Number($event.target.value) || 2 })">
+                </div>
+                <div class="field-col">
+                    <span class="field-label">Модель обработки эскалаций</span>
+                    <select :value="escalationModel" @change="saveEscalationSettings({ model: $event.target.value })">
+                        <option value="">Основная модель узла</option>
+                        <option ~for="availableModels" :value="$for.item.path">{{$for.item.label}}</option>
+                    </select>
+                </div>
+            </div>
+            <div class="muted">При поступлении эскалации агент работает в изолированном контуре: безопасные авто-исправления (<code>AUTO_FIX</code>) выполняет сам, а системные и бизнес-решения выносит на подтверждение человеку.</div>
+        </div>
+
         <!-- 2. Автоматические реакции на события -->
         <div class="card">
             <div class="card-head">
@@ -500,6 +532,12 @@ export default {
         lastStatus: '',
         lastTask: '',
         lastSummary: '',
+      },
+      escalation: {
+        autoHandle: true,
+        cooldownHours: 24,
+        maxHops: 2,
+        model: '',
       }
     },
     get auditEnabled() { return this.proactivity?.audit?.enabled !== false; },
@@ -507,6 +545,10 @@ export default {
     get auditWindowEnd() { return this.proactivity?.audit?.windowEnd || '07:00'; },
     get auditIntervalHours() { return Number(this.proactivity?.audit?.intervalHours) || 24; },
     get auditModel() { return this.proactivity?.audit?.model || ''; },
+    get escalationAutoHandle() { return this.proactivity?.escalation?.autoHandle !== false; },
+    get escalationCooldownHours() { return Number(this.proactivity?.escalation?.cooldownHours) || 24; },
+    get escalationMaxHops() { return Number(this.proactivity?.escalation?.maxHops) || 2; },
+    get escalationModel() { return this.proactivity?.escalation?.model || ''; },
     get auditLastTask() { return this.proactivity?.audit?.lastTask || ''; },
     get auditLastText() {
       const a = this.proactivity?.audit;
@@ -606,6 +648,10 @@ export default {
           audit: {
             ...(this.proactivity?.audit || {}),
             ...(rulesRes.proactivity.audit || {})
+          },
+          escalation: {
+            ...(this.proactivity?.escalation || {}),
+            ...(rulesRes.proactivity.escalation || {})
           }
         };
         if (sysRes) {
@@ -645,6 +691,10 @@ export default {
           audit: {
             ...(this.proactivity?.audit || {}),
             ...(res.proactivity.audit || {})
+          },
+          escalation: {
+            ...(this.proactivity?.escalation || {}),
+            ...(res.proactivity.escalation || {})
           }
         };
       } catch (e) {
@@ -668,6 +718,37 @@ export default {
           audit: {
             ...(this.proactivity?.audit || {}),
             ...(res.proactivity.audit || {})
+          },
+          escalation: {
+            ...(this.proactivity?.escalation || {}),
+            ...(res.proactivity.escalation || {})
+          }
+        };
+      } catch (e) {
+        this.error = String(e?.message || e);
+      }
+    },
+    async saveEscalationSettings(patch) {
+      if (!this.$item?.fetch) return;
+      this.error = '';
+      try {
+        const nextEsc = {
+          ...(this.proactivity?.escalation || {}),
+          ...patch
+        };
+        const res = await this.$item.fetch('agent_proactivity_save', {}, JSON.stringify({
+          escalation: nextEsc
+        }));
+        if (res?.proactivity) this.proactivity = {
+          ...this.proactivity,
+          ...res.proactivity,
+          audit: {
+            ...(this.proactivity?.audit || {}),
+            ...(res.proactivity.audit || {})
+          },
+          escalation: {
+            ...(this.proactivity?.escalation || {}),
+            ...(res.proactivity.escalation || {})
           }
         };
       } catch (e) {

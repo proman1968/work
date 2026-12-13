@@ -26,7 +26,7 @@ import {
 } from '../sources/modules/agent/escalations.js';
 import { reportModuleConnect } from '../sources/server/class/module-status.js';
 import { webTools } from '../sources/modules/agent/tools/services.js';
-import { runNodeAutonomousAudit } from '../sources/modules/agent/node-rules.js';
+import { runNodeAutonomousAudit, listNodeRules, saveNodeProactivity } from '../sources/modules/agent/node-rules.js';
 import { closeBaseDb } from '../sources/data/db.js';
 import { closeIndexDb } from '../sources/host/index-db.js';
 
@@ -131,6 +131,10 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         writeMk(path.join(root, 'PROJECTS/Alpha/Ops/SubOps/$role/class.js'), `export default { label: 'Подотдел', isRole: true }`);
         writeMk(path.join(root, 'PROJECTS/Alpha/PublicRole/$role/class.js'), `export default { label: 'Общий отдел', isRole: true, '#security': { USER: 'USERS' } }`);
         writeMk(path.join(root, 'PROJECTS/Alpha/LinkedRole/$role/class.js'), `export default { label: 'Смежный отдел', isRole: true, '#security': { USER: '/PROJECTS/Alpha/Ops' } }`);
+        writeMk(path.join(root, 'PROJECTS/Beta/$project/class.js'), `export default { label: 'Проект Бета', isProject: true, db: true, '#security': { USER: '${PROJ_BOSS}' } }`);
+        writeMk(path.join(root, 'PROJECTS/Beta/BrokenLinkRole/$role/class.js'), `export default { label: 'Битая ссылка', isRole: true, '#security': { USER: '/PROJECTS/Beta/NonExistent' } }`);
+        writeMk(path.join(root, 'PROJECTS/Beta/PLUGINS/$domain/class.js'), `export default { label: 'Плагины проекта', modulesContainer: true }`);
+        writeMk(path.join(root, 'PROJECTS/Beta/PLUGINS/BadProjPlug/$plugin/class.js'), `export default { label: 'Битый проектный плагин', isPlugin: true, baseUrl: 'https://proj.example.test' }`);
         writeMk(path.join(root, 'PLUGINS/$domain/class.js'), `export default { label: 'Плагины', modulesContainer: true }`);
         writeMk(path.join(root, 'PLUGINS/NonStruct/$plugin/class.js'), `export default { label: 'NonStruct', isPlugin: true, '#security': { BOSS: ['${PROJ_BOSS}'] } }`);
         writeMk(path.join(root, 'PLUGINS/RedPlugin/$plugin/class.js'), `export default { label: 'Красный плагин', isPlugin: true, baseUrl: 'https://api.example.test' }`);
@@ -661,5 +665,56 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         }, mkCtx(EMP1_UID, '/PROJECTS/Alpha/LinkedRole'));
         assert.match(rLinked, new RegExp(ROLE_HEAD));
         await idleEscalations();
+    });
+
+    it('Регрессия №3: восстановление дедупликации с диска после очистки indexDb, $project.diagnose() и сохранение proactivity.escalation', async () => {
+        setEscalationRunner(async () => ({ status: 'done', autoResolved: false, content: 'Оставлено на проверку человеку.' }));
+
+        // 1. Дедупликация переживает полную очистку indexDb (скан .task с диска)
+        const rFirst = await tool('escalate').run({
+            path: '/PROJECTS/Beta',
+            kind: 'anomaly',
+            code: 'disk_rebuild_dedup',
+            reason: 'Отклонение бюджета проекта Бета.',
+        }, mkCtx(EMP1_UID, '/PROJECTS/Beta'));
+        await idleEscalations();
+        assert.match(rFirst, /\.task/);
+
+        await resetEscalationStateForTests();
+
+        const rSecond = await tool('escalate').run({
+            path: '/PROJECTS/Beta',
+            kind: 'anomaly',
+            code: 'disk_rebuild_dedup',
+            reason: 'Повторное обнаружение после очистки индекса.',
+        }, mkCtx(EMP2_UID, '/PROJECTS/Beta'));
+        await idleEscalations();
+        assert.match(rSecond, /наблюдатели|watchers/i, 'должен восстановить открытую .task с диска и дедуплицировать');
+
+        // 2. $project.diagnose() находит битую ссылку роли и красный проектный плагин
+        const beta = await globalThis.WORK.get_item('/PROJECTS/Beta');
+        await beta.init;
+        reportModuleConnect('/PROJECTS/Beta/PLUGINS/BadProjPlug', false, 'ECONNREFUSED');
+        const diagBeta = await beta.diagnose();
+        const codes = diagBeta.findings.map(f => f.code);
+        assert.ok(codes.some(c => c.startsWith('broken_role_link_')), 'должна найтись битая ссылка роли: ' + JSON.stringify(codes));
+        assert.ok(codes.some(c => c.startsWith('project_plugin_error_')), 'должен найтись красный проектный плагин: ' + JSON.stringify(codes));
+
+        // 3. listNodeRules и saveNodeProactivity читают и сохраняют proactivity.escalation
+        const bossSession = { uid: PROJ_BOSS, principal: Object.freeze({ kind: 'user', id: PROJ_BOSS }) };
+        const saved = await saveNodeProactivity(beta, {
+            session: bossSession,
+            post: { escalation: { autoHandle: false, cooldownHours: 48, maxHops: 3, model: '/MODELS/odant/QwenFull' } },
+        });
+        assert.equal(saved.ok, true);
+        assert.equal(saved.proactivity.escalation.autoHandle, false);
+        assert.equal(saved.proactivity.escalation.cooldownHours, 48);
+        assert.equal(saved.proactivity.escalation.maxHops, 3);
+
+        const listed = await listNodeRules(beta, { session: bossSession });
+        assert.equal(listed.proactivity.escalation.autoHandle, false);
+        assert.equal(listed.proactivity.escalation.cooldownHours, 48);
+        assert.equal(listed.proactivity.escalation.maxHops, 3);
+        assert.equal(listed.proactivity.escalation.model, '/MODELS/odant/QwenFull');
     });
 });

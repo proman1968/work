@@ -14,6 +14,78 @@ export default {
     createContainers: {
         $plugin: 'PLUGINS',
     },
+    ACCESS: {
+        diagnose: 'read',
+    },
+
+    /**
+     * Диагностика проекта: проверяет включённые проектные плагины в статусе «красный»
+     * и битые динамические ссылки ролей (`#security.USER` → несуществующий узел).
+     */
+    async diagnose() {
+        const nodePath = this.path || '/';
+        if (this.DATA?.disabled === true)
+            return { ok: true, path: nodePath, findings: [] };
+        const findings = [];
+        const walkRoles = async (parent, depth = 0) => {
+            if (depth > 6)
+                return;
+            const kids = (await Promise.resolve(parent?.children).catch(() => [])) || [];
+            for (const kid of kids) {
+                if (!kid)
+                    continue;
+                await Promise.resolve(kid.init).catch(() => {});
+                if (kid.DATA?.disabled === true)
+                    continue;
+                if (kid.DATA?.isRole === true) {
+                    const rawUser = kid.DATA?.['#security']?.USER;
+                    const ref = typeof rawUser === 'string' ? rawUser.trim() : '';
+                    if (ref.startsWith('/')) {
+                        const target = await globalThis.WORK?.get_item?.(ref).catch(() => null);
+                        if (!target || (Array.isArray(target) && !target.length)) {
+                            const label = String(kid.DATA?.label || kid.label || kid.id);
+                            findings.push({
+                                code: 'broken_role_link_' + String(kid.id || 'role').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+                                kind: 'defect',
+                                severity: 'normal',
+                                path: kid.path || nodePath,
+                                message: `У роли «${label}» назначена ссылка на несуществующий узел «${ref}».`,
+                            });
+                        }
+                    }
+                    await walkRoles(kid, depth + 1);
+                }
+            }
+        };
+        try {
+            await walkRoles(this, 0);
+            const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
+            const pluginsBox = kids.find(c => c?.id === 'PLUGINS' || c?.DATA?.modulesContainer === true);
+            if (pluginsBox) {
+                const plugs = (await Promise.resolve(pluginsBox.children).catch(() => [])) || [];
+                for (const p of plugs) {
+                    if (!p)
+                        continue;
+                    await Promise.resolve(p.init).catch(() => {});
+                    if (p.DATA?.disabled === true)
+                        continue;
+                    if (p.moduleStatus === 'red') {
+                        const label = String(p.DATA?.label || p.label || p.id);
+                        const reason = String(p.moduleStatusReason || '').trim();
+                        findings.push({
+                            code: 'project_plugin_error_' + String(p.id || 'plugin').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+                            kind: 'defect',
+                            severity: 'critical',
+                            path: p.path || nodePath,
+                            message: `Проектный плагин «${label}» включён, но нет связи или ошибка подключения${reason ? ': ' + reason : ''}.`,
+                        });
+                    }
+                }
+            }
+        }
+        catch { /* ignore */ }
+        return { ok: true, path: nodePath, findings };
+    },
     METADATA: {
         STATIC: [
             { id: 'full_name', label: 'Полное наименование', type: 'string' },

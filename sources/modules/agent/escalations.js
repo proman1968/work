@@ -9,6 +9,9 @@
  *  - автоматический возврат итога всем подписчикам (`watchers`) при закрытии.
  */
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import pathMod from 'node:path';
 import { FS } from '../../server/index.js';
 import * as WORKPLACES from '../../server/access/workplaces.js';
 import { indexDb, registerSchema } from '../../host/index-db.js';
@@ -677,6 +680,90 @@ function enqueueEscalationJob(job) {
 }
 
 /**
+ * Пересобрать запись кэша дедупликации с диска (если `.index/work.db` был очищен или пересоздан):
+ * сканирует до 60 последних `.task` файлов в хранилище задач `targetStructure` (или ближайшего
+ * проекта-хранилища) и находит `.task` с `source: 'escalation'` и совпадающим `dedupKey`.
+ */
+async function findExistingEscalationTaskOnDisk(targetStructure, dedupKey) {
+    const WORK = globalThis.WORK;
+    if (!WORK || !targetStructure || !dedupKey)
+        return null;
+    // Задачи ролей физически лежат в ближайшем проекте вверх с `db: true` / `isProject: true`
+    let storageNode = targetStructure;
+    if (storageNode.DATA?.isRole === true) {
+        for (let p = storageNode.$parent; p && p !== WORK; p = p.$parent) {
+            await Promise.resolve(p.init).catch(() => {});
+            if (p.DATA?.isProject === true || p.DATA?.db === true) {
+                storageNode = p;
+                break;
+            }
+        }
+    }
+    const meta = storageNode.meta_folder;
+    const roots = [];
+    if (meta?.dir)
+        roots.push({ dir: pathMod.join(meta.dir, 'task'), workBase: (meta.path || '') + '/task' });
+    if (storageNode.dir)
+        roots.push({ dir: pathMod.join(storageNode.dir, 'task'), workBase: (storageNode.path || '') + '/task' });
+
+    const candidates = [];
+    const walk = async (fsDir, workPrefix, depth) => {
+        if (depth > 3 || !fsDir || !fs.existsSync(fsDir))
+            return;
+        const ents = await fsp.readdir(fsDir, { withFileTypes: true }).catch(() => []);
+        for (const ent of ents) {
+            if (!ent.name || ent.name.startsWith('.'))
+                continue;
+            const fullFs = pathMod.join(fsDir, ent.name);
+            const fullWork = (workPrefix.replace(/\/+$/, '') + '/' + ent.name).replace(/\/+/g, '/');
+            if (ent.isDirectory()) {
+                await walk(fullFs, fullWork, depth + 1);
+            }
+            else if (ent.isFile() && ent.name.endsWith('.task')) {
+                const st = await fsp.stat(fullFs).catch(() => null);
+                if (st)
+                    candidates.push({ fullFs, fullWork, mtimeMs: st.mtimeMs });
+            }
+        }
+    };
+    for (const r of roots)
+        await walk(r.dir, r.workBase, 0);
+
+    candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const cand of candidates.slice(0, 60)) {
+        try {
+            const raw = await fsp.readFile(cand.fullFs, 'utf-8');
+            if (!raw.includes('"escalation"') || !raw.includes(dedupKey))
+                continue;
+            const body = JSON.parse(raw);
+            if (body?.source !== 'escalation' || body?.escalation?.dedupKey !== dedupKey)
+                continue;
+            const esc = body.escalation;
+            const rec = {
+                dedup_key: dedupKey,
+                task_path: cand.fullWork,
+                target_structure: targetStructure.path || '/',
+                target_path: String(esc.targetPath || '/'),
+                kind: String(esc.kind || 'defect'),
+                severity: String(esc.severity || 'normal'),
+                code: String(esc.code || ''),
+                status: String(esc.status || 'open'),
+                watchers_json: JSON.stringify(Array.isArray(esc.watchers) ? esc.watchers : []),
+                hop_depth: Number(esc.hopDepth || 1),
+                created_at: Number(body.created || cand.mtimeMs || Date.now()),
+                updated_at: Number(body.updated || cand.mtimeMs || Date.now()),
+                resolved_at: Number(esc.resolvedAt || 0),
+                summary: String(esc.summary || '').slice(0, 1000),
+            };
+            await upsertRecord(rec);
+            return rec;
+        }
+        catch { /* ignore malformed task */ }
+    }
+    return null;
+}
+
+/**
  * Создать новую эскалацию (`.task` в целевой структуре ответственного) или прикрепиться
  * наблюдателем (`watchers`) к существующей открытой / находящейся в cooldown задаче.
  */
@@ -709,7 +796,9 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
     const originTaskPath = String(ctx?.task?.path || '').trim();
     const now = Date.now();
     const cooldownMs = cfg.cooldownHours * 3600_000;
-    const existing = await readRecordByDedupKey(dedupKey);
+    let existing = await readRecordByDedupKey(dedupKey);
+    if (!existing)
+        existing = await findExistingEscalationTaskOnDisk(targetStructure, dedupKey);
 
     if (existing) {
         const primaryRecipSession = { uid: recipients[0], principal: Object.freeze({ kind: 'user', id: recipients[0] }) };
