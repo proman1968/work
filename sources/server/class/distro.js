@@ -3,8 +3,8 @@
  * прямо из работающей и настроенной системы WORK (`sources/server/class/distro.js`).
  *
  * Что входит в чистый клиентский дистрибутив:
- *  - Ядро и UI (`sources`, `oda`, `$server`, `scripts`, `rules`, `docs`, `run.mjs`, `package.json`),
- *    презентационные материалы и пользовательская документация (`readme.md`, `whitepaper.*`);
+ *  - Ядро и UI (`sources`, `oda`, `$server`, `scripts`, `rules`, `docs` без архивов, коммерческих предложений, инвест-материалов и презентаций, `run.mjs`, `package.json`),
+ *    пользовательская документация (`readme.md`, `whitepaper.*`);
  *  - Контейнер `/PLUGINS/$domain` с клиентской витриной Маркетплейса (`https://market.odant.org`) —
  *    БЕЗ прикладных и хозяйских `$plugin` (пользователь ставит плагины из маркетплейса или `.zip`);
  *  - Базовые шаблоны провайдеров `/MODELS` без API-ключей и без весов локальных моделей;
@@ -102,6 +102,12 @@ export function isExcludedFromDistro(relPath, opts = {}) {
     if (rel === 'progress.md' || rel.endsWith('/progress.md'))
         return true;
     if (/^scripts\/(?:import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/.test(rel))
+        return true;
+
+    // 5.1. Внутренние коммерческие, инвестиционные, презентационные документы и архив разработки
+    if (rel === 'docs/archive' || rel.startsWith('docs/archive/'))
+        return true;
+    if (/^docs\/(?:KP-.*|ODANT-invest.*|ODANT-WORK-.*-presentation.*|WORK-presentation.*|work-scorecard\.pdf|generate-investor-pdf\.mjs)$/i.test(rel))
         return true;
 
     // 6. Python .venv внутри sources/modules/*

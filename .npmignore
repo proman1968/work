@@ -58,6 +58,12 @@
 # Тесты, граф, служебные инструменты разработки
 /tests/
 /docs/archive/
+/docs/KP-*
+/docs/ODANT-invest*
+/docs/ODANT-WORK-*-presentation*
+/docs/WORK-presentation*
+/docs/work-scorecard.pdf
+/docs/generate-investor-pdf.mjs
 /graphify-out/
 /.opencode/
 /.githooks/

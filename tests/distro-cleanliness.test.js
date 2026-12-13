@@ -29,6 +29,8 @@ const ALLOW_ODANT_PROVIDER_CHECK = new Set([
 // Файлы, где допустимы исторические или нейтральные упоминания (docs/ прогресс/лицензии), не относящиеся к моделям/стенду
 const SKIP_SCAN_PREFIXES = ['docs/', 'tests/', 'node_modules/', '.git/', '.svn/', 'license-server/', 'torus/'];
 
+const INTERNAL_DOC_RE = /^(?:docs\/archive(?:\/|$)|docs\/(?:KP-|ODANT-invest|ODANT-WORK-.*-presentation|WORK-presentation|work-scorecard\.pdf|generate-investor-pdf\.mjs))/i;
+
 const FORBIDDEN_PATTERNS = [
     { id: 'odant-model-path', re: /\/MOD(?:ULES\/Модели|ELS)\/odant(?:\/|$)/i },
     { id: 'odant-models-host', re: /models\.odant\.org/i },
@@ -63,6 +65,7 @@ describe('Страж чистоты дистрибутива (без локал�
             assert.equal(/^MODELS\/odant(\/|$)/i.test(rel), false, 'odant-провайдер исключён: ' + rel);
             assert.equal(/^root(\/|$)/i.test(rel), false, 'root/ исключён: ' + rel);
             assert.equal(/^scripts\/(import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/i.test(rel), false, 'служебный скрипт исключён: ' + rel);
+            assert.equal(INTERNAL_DOC_RE.test(rel), false, 'внутренний документ исключён: ' + rel);
 
             if (SKIP_SCAN_PREFIXES.some(p => rel.startsWith(p)))
                 continue;
@@ -80,6 +83,9 @@ describe('Страж чистоты дистрибутива (без локал�
             }
         }
         assert.deepEqual(findings, [], 'в поставляемых файлах distro найдены утечки: ' + findings.join(', '));
+        const entryPaths = new Set(entries.map(e => e.relPath.replace(/\\/g, '/')));
+        assert.ok(entryPaths.has('docs/architecture.md'), 'канон docs/architecture.md остаётся в distro');
+        assert.ok(entryPaths.has('docs/use-cases.md'), 'справочник docs/use-cases.md остаётся в distro');
     });
 
     it('3. Состав npm pack --dry-run --json не содержит исключённых путей и утечек', () => {
@@ -101,6 +107,7 @@ describe('Страж чистоты дистрибутива (без локал�
             assert.equal(/^root(\/|$)/i.test(rel), false, 'root не должен попадать в npm pack: ' + rel);
             assert.equal(/^ORGANIZATIONS(\/|$)/i.test(rel), false, 'ORGANIZATIONS не должен попадать в npm pack: ' + rel);
             assert.equal(/^scripts\/(import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/i.test(rel), false, 'внутренний скрипт не должен попадать в npm pack: ' + rel);
+            assert.equal(INTERNAL_DOC_RE.test(rel), false, 'внутренний документ не должен попадать в npm pack: ' + rel);
 
             if (SKIP_SCAN_PREFIXES.some(p => rel.startsWith(p)))
                 continue;
@@ -120,6 +127,9 @@ describe('Страж чистоты дистрибутива (без локал�
             }
         }
         assert.deepEqual(findings, [], 'в npm-пакете найдены утечки: ' + findings.join(', '));
+        const packedSet = new Set(packedFiles);
+        assert.ok(packedSet.has('docs/architecture.md'), 'канон docs/architecture.md остаётся в npm pack');
+        assert.ok(packedSet.has('docs/use-cases.md'), 'справочник docs/use-cases.md остаётся в npm pack');
     });
 });
 
