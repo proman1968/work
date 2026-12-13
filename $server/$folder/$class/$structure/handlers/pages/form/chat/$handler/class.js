@@ -103,6 +103,8 @@ ODA({
   aiAvailable: true,
   canConfigureModels: false,
   modelsPath: '',
+  /** Обобщённый декларативный фильтр канала ленты (пусто = обычная лента без канальных задач). */
+  channel: '',
   async refreshAiStatus() {
     if (typeof WORK?.fetch !== 'function')
       return;
@@ -766,16 +768,6 @@ ODA({
             }
         </style>
         <div class="back"></div>
-        <div ~if="isOwnCabinetChat" style="position:relative;z-index:2;display:flex;align-items:center;gap:6px;padding:6px 12px;background:color-mix(in srgb,var(--content-background,#fff) 86%,transparent);border-bottom:1px solid var(--subtle-border,#e2e8f0);backdrop-filter:blur(6px)">
-            <button type="button" style="border:1px solid var(--subtle-border,#cbd5e1);border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
-                :style="!supportChannelMode ? 'background:var(--accent-color,#4f46e5);color:#fff;border-color:var(--accent-color,#4f46e5)' : 'background:var(--content-background,#fff);color:inherit'"
-                @tap="setSupportChannelMode(false)">💬 Личный чат</button>
-            <button type="button" style="border:1px solid var(--subtle-border,#cbd5e1);border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
-                :style="supportChannelMode ? 'background:var(--accent-color,#4f46e5);color:#fff;border-color:var(--accent-color,#4f46e5)' : 'background:var(--content-background,#fff);color:inherit'"
-                @tap="setSupportChannelMode(true)">🛠 Служба поддержки ODANT-WORK</button>
-            <button type="button" style="margin-left:auto;border:1px solid var(--subtle-border,#cbd5e1);background:var(--subtle-background,#f8fafc);color:inherit;border-radius:999px;padding:4px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer"
-                @tap="openNewSupportModal()">+ Новое обращение</button>
-        </div>
         <div class="chat-workspace" horizontal flex>
             <div class="chat-main" flex vertical>
                 <button type="button" class="tasks-toggle-btn" ~if="!hasExpandedCard && !tasksPanelOpen" :title="tasksToggleTitle" @tap="toggleTasksPanel($event)">
@@ -1056,38 +1048,12 @@ ODA({
     this.showScrollDown = false;
     rib.scrollTo({ top: 0, behavior: 'smooth' });
   },
-  get isOwnCabinetChat() {
-    return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id === WORK.uid);
-  },
-  get supportChannelMode() {
-    return Boolean(this.$pdp?.supportChannelMode);
-  },
-  setSupportChannelMode(on) {
-    if (!this.$pdp) return;
-    this.$pdp.supportChannelMode = Boolean(on);
-    this.$('#ribbon')?.refreshFeed?.();
-  },
-  openNewSupportModal() {
-    const exp = document.querySelector('item-explorer') || window.top?.document?.querySelector('item-explorer');
-    if (exp?.openSupportPanel) {
-      exp.openSupportPanel();
-      return;
-    }
-    const existing = document.querySelector('work-support-panel');
-    if (existing) { existing.minimized = false; return; }
-    import('/$server/$folder/lib/support/support.js').then(() => {
-      const p = document.createElement('work-support-panel');
-      document.body.appendChild(p);
-    }).catch(() => {});
-  },
   get isForeignPrivate() {
     return Boolean(this.$pdp?.isPrivate && this.$pdp?.$item?.id && WORK?.uid && this.$pdp.$item.id !== WORK.uid);
   },
   get placeholder() {
     if (this.editingTarget)
       return 'Редактировать сообщение ...';
-    if (this.supportChannelMode)
-      return 'Ответить в Службу поддержки (или нажмите «+ Новое обращение»)...';
     if (this.isForeignPrivate) {
       const lbl = this.$pdp.$item?.DATA?.label || this.$pdp.$item?.label || 'пользователя';
       return 'Сообщение для ' + lbl + ' ...';
@@ -1095,7 +1061,6 @@ ODA({
     return 'Новая задача для ИИ ...';
   },
   get isAIMode() {
-    if (this.supportChannelMode) return false;
     return !this.isForeignPrivate;
   },
   get operationClasses() {
@@ -1444,8 +1409,6 @@ ODA({
       const ribId = this.$('#ribbon')?._threadId;
       if (ribId && d.threadId)
         return d.threadId === ribId;
-      if (this.supportChannelMode && (d.peerId === '$support' || String(d.threadId || '').startsWith('dm:$support|')))
-        return true;
       if (d.threadId && String(d.threadId).startsWith('dm:')) {
         const parts = String(d.threadId).slice(3).split('|');
         if (parts.length === 2) {
@@ -1961,11 +1924,10 @@ ODA({
               }
               const chatTarget = this.$pdp.$item || target;
               if (chatTarget?.fetch && (text || uploadedPaths.length)) {
-                const isSupportPeer = Boolean(this.supportChannelMode);
                 const chatPayload = {
                   kind: isPrivate ? 'dm' : 'twin',
                   ...(isPrivate ? {
-                    peerId: isSupportPeer ? '$support' : (this.$pdp.$item?.id || WORK.uid)
+                    peerId: this.$pdp.$item?.id || WORK.uid
                   } : {}),
                   message: text,
                   ...(replyTo ? { replyTo } : {}),
@@ -2538,9 +2500,6 @@ ODA({
   get isPrivateFeed() {
     return Boolean(this.$pdp?.isPrivate || this.$item?.DATA?.isUser);
   },
-  get isSupportChannel() {
-    return Boolean(this.$pdp?.supportChannelMode && this.isPrivateFeed);
-  },
   get isForeignUser() {
     return Boolean(this.$pdp?.isPrivate && this.$item?.id && WORK?.uid && this.$item.id !== WORK.uid);
   },
@@ -2815,8 +2774,10 @@ ODA({
     }
   },
   _feedLogBaseParams() {
+    const channel = String(this.$pdp?.channel || '').trim();
     return {
       ...(this.isLocalFeed ? { local: 1, feedMode: 'local' } : { feedMode: 'dialog' }),
+      ...(channel ? { channel } : {}),
       role: this.activeRole,
       uid: WORK.uid || '',
     };
@@ -2863,7 +2824,7 @@ ODA({
     source.invalidate?.('logs_dates');
     const baseLogParams = this._feedLogBaseParams();
     const isDm = Boolean(this.isPrivateFeed);
-    const skipLogs = this.isForeignUser || this.isSupportChannel;
+    const skipLogs = this.isForeignUser;
     const feedPromise = skipLogs ? Promise.resolve({ rows: [], hasMore: false }) : source.fetch('logs', {
       mode: 'feed',
       limit: 60,
@@ -2871,7 +2832,7 @@ ODA({
     }).catch(() => null);
     const threadPromise = this.isDialogFeed && typeof this.$item.fetch === 'function' ? this.$item.fetch('chat_messages_list', {
       kind: isDm ? 'dm' : 'twin',
-      ...(isDm ? { peerId: this.isSupportChannel ? '$support' : this.$item.id } : {}),
+      ...(isDm ? { peerId: this.$item.id } : {}),
       limit: 60,
     }).catch(() => null) : Promise.resolve(null);
     const [feedRes, threadRes] = await Promise.all([feedPromise, threadPromise]);
@@ -3017,7 +2978,7 @@ ODA({
         const isDm = Boolean(this.isPrivateFeed);
         const res = await this.$item.fetch('chat_messages_list', {
           kind: isDm ? 'dm' : 'twin',
-          ...(isDm ? { peerId: this.isSupportChannel ? '$support' : this.$item.id } : {}),
+          ...(isDm ? { peerId: this.$item.id } : {}),
           ...(rm.msgsMaxId > 0 ? { afterId: rm.msgsMaxId, limit: 60 } : { limit: 60 }),
         }).catch(() => null);
         const msgs = Array.isArray(res?.messages) ? res.messages : [];
@@ -3051,7 +3012,7 @@ ODA({
       const msgsReq = (this.isDialogFeed && rm.msgsHasMore && rm.msgsCursorId > 0 && typeof this.$item.fetch === 'function')
         ? this.$item.fetch('chat_messages_list', {
             kind: isDm ? 'dm' : 'twin',
-            ...(isDm ? { peerId: this.isSupportChannel ? '$support' : this.$item.id } : {}),
+            ...(isDm ? { peerId: this.$item.id } : {}),
             beforeId: rm.msgsCursorId,
             limit: 60,
           }).catch(() => null)
@@ -3562,6 +3523,9 @@ ODA({
     };
     const hasVisibleRowPayload = r => {
       if (!r || r.mainContext) return false;
+      const wantCh = String(this.$pdp?.$pdp?.channel || this.$pdp?.channel || '').trim();
+      const rowCh = String(r.channel || r.meta?.channel || '').trim();
+      if (wantCh ? rowCh !== wantCh : Boolean(rowCh)) return false;
       if (!this.$pdp?.isLocalFeed && isDialogMetaRow(r)) return false;
       if (r.path || r.ext || r.chatMessage?.kind === 'approval') return true;
       if (String(r.content || '').trim()) return true;
@@ -3720,6 +3684,9 @@ ODA({
     };
     const hasVisibleRowPayload = r => {
       if (!r) return false;
+      const wantCh = String(this.$pdp?.$pdp?.channel || this.$pdp?.channel || '').trim();
+      const rowCh = String(r.channel || r.meta?.channel || '').trim();
+      if (wantCh ? rowCh !== wantCh : Boolean(rowCh)) return false;
       if (!this.$pdp?.isLocalFeed && isDialogMetaRow(r)) return false;
       if (r.path || r.ext || r.chatMessage?.kind === 'approval') return true;
       if (String(r.content || '').trim()) return true;

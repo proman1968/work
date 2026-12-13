@@ -84,6 +84,8 @@ export function collectTaskExamples(rootDir = process.cwd()) {
         try {
             const raw = fs.readFileSync(file, 'utf-8');
             const data = JSON.parse(raw);
+            if (data?.channel)
+                continue;
             const feed = Array.isArray(data?.feed) ? data.feed : Array.isArray(data?.messages) ? data.messages : [];
             if (!feed.length)
                 continue;

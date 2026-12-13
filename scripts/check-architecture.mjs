@@ -29,11 +29,11 @@ export const INVARIANTS = {
     4: 'Всё наследуемое собирается одной функцией через `~`.',
     5: 'Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.',
     6: 'Чат (`form/chat`), REST `prompt` и `ai/memory.md` есть только у структур; пакеты `ai/` соответствуют стандарту.',
-    7: 'Представления и вкладки — файлы типа; ветвлений по типу в формах нет.',
+    7: 'Представления и вкладки — файлы типа; ветвлений по типу, видам и спец-каналам в формах и UI-библиотеках нет.',
     8: 'У сущности одно описание: списков в коде, дублирующих папки дерева, нет.',
     9: 'Прослоек совместимости и устаревших псевдонимов нет.',
     10: 'Назначение в структурах едино — `USER` (права владельца вычисляются сверху вниз; встроенных ролей `ADMIN`, `GUEST`, `CLIENT` нет).',
-    11: 'Выжимка канона совпадает с каноном; каждый путь, упомянутый в документах, существует.',
+    11: 'Выжимка канона совпадает с каноном; пути в документах существуют, а живая документация и пакеты `ai/` не содержат отменённых понятий.',
 };
 
 /** Что именно считает сканер по каждому инварианту (пишется в реестр рядом с цифрами). */
@@ -43,12 +43,12 @@ export const MEASURES = {
     3: 'Ядро и системный типизатор (кроме форм): массивы, объекты и switch, перечисляющие типы.',
     4: 'Ядро вне sources/server/folder.js: обращения к послойным примитивам и собственным сборщикам слоёв.',
     5: 'Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.',
-    6: 'Дерево: memory.md/prompt/chat вне $structure, устаревший system.md или плоские skills/*.md.',
-    7: 'Формы (handlers/pages): имена типов в кавычках — сравнения и списки.',
+    6: 'Дерево: memory.md/prompt/chat вне $structure, устаревший system.md, плоские skills/*.md или невалидный frontmatter ai/.',
+    7: 'Формы (handlers/pages) и UI-библиотеки ($server/$folder/lib): ветвления по типу, видам, расширениям, DOM и спец-каналам.',
     8: 'Ядро без oda/: списки с именами узлов /MODELS, /SERVICES, /MODULES и константы *_PRESETS, *_TEMPLATES, *_CATALOG.',
     9: 'Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».',
     10: 'Ядро и системный типизатор: роли ADMIN, GUEST, CLIENT как строки и ключи.',
-    11: 'Документы: пути в обратных кавычках, которых нет в репозитории.',
+    11: 'Документы и пакеты ai/: битые пути в обратных кавычках и отменённые понятия канона в живой прозе.',
 };
 
 /** Базис, известный ядру по имени (канон, п. 9). */
@@ -61,8 +61,30 @@ const EXTRA_ROLES = ['ADMIN', 'GUEST', 'CLIENT'];
 const LAYER_HOME = 'sources/server/folder.js';
 /** Универсальный контейнер форм (канон, п. 7). */
 const FORM_CONTAINER = '$server/$folder/handlers/pages/form/$handler/class.js';
-const FORM_FORBIDDEN_DOM = /\b(form-chat|oda-chat|microchat-[a-z-]+)\b/;
+const FORM_FORBIDDEN_DOM = /\b(form-chat|oda-chat|chat-item|microchat-[a-z-]+)\b/;
+const LIB_FORBIDDEN_DOM = /\b(form-chat|oda-chat|chat-item|item-consultant|microchat-[a-z-]+)\b/;
 const FORM_EXT_LITERAL = /^\.[a-z0-9]{2,8}$/i;
+/** Хардкод спец-каналов/модалок поддержки, запрещённый в общих формах и UI-библиотеках вне самой поддержки. */
+const SPECIAL_UI_IDS = new Set(['supportChannelMode', 'isOwnCabinetChat', 'openSupportPanel']);
+const SPECIAL_UI_STRINGS = new Set(['$support', 'dm:$support|', 'work-support-panel']);
+const UI_FORBIDDEN_EXTS = new Set(['task', 'call', 'logs', 'operation']);
+const UI_FORBIDDEN_SUFFIXES = new Set(['.task', '.call', '.logs']);
+const VIEW_BRANCH_PROPS = new Set(['id', 'view', 'viewId', 'ext']);
+const VIEW_BRANCH_BARE_IDS = new Set(['view', 'viewId', 'ext']);
+/** Запрещённые отменённые понятия канона в живой прозе (инвариант 11). */
+const FORBIDDEN_PROSE_RULES = [
+    { key: 'устаревшее #security.ROLES', re: /#security\.ROLES\b/g },
+    { key: 'устаревший тип $organization', re: /\$organization\b/g },
+    { key: 'устаревший путь /ORGANIZATIONS', re: /\/ORGANIZATIONS\b/g },
+    { key: 'устаревший путь /MODULES/', re: /\/MODULES\//g },
+    { key: 'устаревший признак external: true', re: /\bexternal\s*:\s*true\b/g },
+    { key: 'устаревший #secret', re: /#secret(?![a-z0-9_-])/gi },
+    { key: 'устаревший ai/system.md', re: /\bai\/system\.md\b/g },
+    { key: 'устаревший ALLOWED_CHILD_TYPES', re: /\bALLOWED_CHILD_TYPES\b/g },
+    { key: 'устаревший form/builder', re: /\bform\/builder\b/g, allowAfter: /^[^.,;]{0,30}(?:удалён|удален|заменён|заменен)/i },
+];
+const PROSE_NEGATION_BEFORE = /(?:^|[\s(])(?:без|нет|не\s+использует(?:ся)?|упразднён|упразднен|удалён|удален|вместо)\s+`?[^.,;()]{0,16}$/i;
+const PROSE_NEGATION_AFTER = /^`?\s*(?:—|-)?\s*(?:упразднён|упразднен|удалён|удален|не\s+использует(?:ся)?)(?![а-яёa-z0-9_])/i;
 /** Послойные примитивы и собственные сборщики слоёв: вне LAYER_HOME всё наследуемое берётся через `~`. */
 const LAYER_PRIMITIVES = ['_tilde_layers', 'inherit_ancestor', 'type_chain', 'aiDirs'];
 const COMPAT_WORDS = /legacy|deprecated|backward|устаревш|для совместимости|обратн[а-яё]+ совместим/gi;
@@ -78,7 +100,24 @@ const isJs = f => /\.(js|mjs)$/.test(f);
 export const isCore = f => isJs(f) && !VENDOR.test(f) && (/^(sources|oda)\//.test(f) || f === 'run.mjs');
 export const isTypizer = f => isJs(f) && f.startsWith('$server/$folder/');
 export const isForm = f => isJs(f) && f.includes('/handlers/pages/') && !/^(organizations|users)\//i.test(f);
+export const isUiLib = f => isJs(f) && f.startsWith('$server/$folder/lib/');
+const isSupportOwnFile = f => /\/(support|support-desk)\//.test(f);
 const isDoc = f => f === 'AGENTS.md' || f === 'readme.md' || f === DIGEST || /^docs\/[^/]+\.md$/.test(f);
+const isLiveProse = f => (
+    !f.startsWith('docs/archive/')
+    && !f.startsWith('tests/')
+    && !f.includes('/.progress.md/')
+    && !/(?:^|\/)progress\.md$/i.test(f)
+    && (
+        f === 'AGENTS.md'
+        || f === 'readme.md'
+        || f === 'rules/rules.md'
+        || f === 'rules/threats.md'
+        || (/^docs\/[^/]+\.md$/.test(f) && f !== CANON)
+        || /(?:^|\/)ai\/.+\.md$/i.test(f)
+        || (/^(?:sources\/|PLUGINS\/|MODELS\/|PROJECTS\/\$domain\/|\$server\/\$folder\/\$class\/).*readme\.md$/i.test(f))
+    )
+);
 
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9а-яё]/g, '');
@@ -330,8 +369,8 @@ export function scanCode(file, code, facts, scope, result = {}) {
                     add(result, 5, file, clip('.' + node.callee.property.name + '(' + text + ')'));
             }
         }
-        // 7. ветвления по типу в формах (и по конкретным видам/расширениям/DOM-компонентам в контейнере work-form)
-        if (scope.form) {
+        // 7. ветвления по типу в формах и UI-библиотеках (включая виды, расширения, DOM и спец-каналы)
+        if (scope.form || scope.uiLib) {
             if (node.type === 'StringLiteral' && facts.nonBasis.has(node.value))
                 add(result, 7, file, node.value);
             if (node.type === 'TemplateLiteral') {
@@ -347,11 +386,46 @@ export function scanCode(file, code, facts, scope, result = {}) {
                     const str = node.left?.type === 'StringLiteral' ? node.left : (node.right?.type === 'StringLiteral' ? node.right : null);
                     const other = str === node.left ? node.right : node.left;
                     const propName = other?.type === 'MemberExpression' && !other.computed ? other.property?.name : (other?.type === 'Identifier' ? other.name : '');
-                    if (str && str.value && ['id', 'view', 'viewId', 'ext'].includes(propName))
+                    if (str && str.value && VIEW_BRANCH_PROPS.has(propName))
                         add(result, 7, file, `ветвление по ${propName}=${JSON.stringify(str.value)}`);
+                }
+                if (node.type === 'SwitchStatement') {
+                    const disc = node.discriminant;
+                    const propName = disc?.type === 'MemberExpression' && !disc.computed ? disc.property?.name : (disc?.type === 'Identifier' ? disc.name : '');
+                    if (VIEW_BRANCH_PROPS.has(propName) && node.cases.some(c => c.test?.type === 'StringLiteral'))
+                        add(result, 7, file, `switch по ${propName}`);
+                }
+                if (node.type === 'CallExpression' && node.callee?.type === 'MemberExpression' && !node.callee.computed && ['includes', 'has'].includes(node.callee.property?.name)) {
+                    const arg = node.arguments[0];
+                    const propName = arg?.type === 'MemberExpression' && !arg.computed ? arg.property?.name : (arg?.type === 'Identifier' && VIEW_BRANCH_BARE_IDS.has(arg.name) ? arg.name : '');
+                    if (VIEW_BRANCH_PROPS.has(propName))
+                        add(result, 7, file, `${node.callee.property.name}(${propName})`);
                 }
                 if (node.type === 'StringLiteral' && (FORM_EXT_LITERAL.test(node.value) || FORM_FORBIDDEN_DOM.test(node.value)))
                     add(result, 7, file, node.value);
+            }
+            // Запрещённый хардкод спец-каналов/модалок поддержки в общих формах и UI-библиотеках
+            if (!isSupportOwnFile(file)) {
+                if (node.type === 'Identifier' && SPECIAL_UI_IDS.has(node.name))
+                    add(result, 7, file, 'спец-канал UI: ' + node.name);
+                if (node.type === 'StringLiteral' && SPECIAL_UI_STRINGS.has(node.value))
+                    add(result, 7, file, 'спец-канал UI: ' + node.value);
+            }
+            // Ветвления по localName чужих UI-компонентов (DOM-привязка)
+            if (node.type === 'BinaryExpression' && ['===', '!==', '==', '!='].includes(node.operator)) {
+                const str = node.left?.type === 'StringLiteral' ? node.left : (node.right?.type === 'StringLiteral' ? node.right : null);
+                const other = str === node.left ? node.right : node.left;
+                const propName = other?.type === 'MemberExpression' && !other.computed ? other.property?.name : (other?.type === 'Identifier' ? other.name : '');
+                if (str && propName === 'localName' && LIB_FORBIDDEN_DOM.test(str.value))
+                    add(result, 7, file, `DOM-ветвление localName=${JSON.stringify(str.value)}`);
+                if (file !== FORM_CONTAINER && str && propName === 'ext' && UI_FORBIDDEN_EXTS.has(str.value))
+                    add(result, 7, file, `ветвление по ext=${JSON.stringify(str.value)}`);
+            }
+            // Проверки .endsWith('.task'|'.logs'|'.call') в формах и UI-библиотеках
+            if (file !== FORM_CONTAINER && node.type === 'CallExpression' && node.callee?.type?.endsWith('MemberExpression') && node.callee.property?.name === 'endsWith') {
+                const arg = node.arguments[0];
+                if (arg?.type === 'StringLiteral' && UI_FORBIDDEN_SUFFIXES.has(arg.value))
+                    add(result, 7, file, `ветвление по расширению ${JSON.stringify(arg.value)}`);
             }
         }
         // 8. списки, дублирующие дерево (oda/ — библиотека интерфейса, узлов дерева не описывает)
@@ -379,8 +453,8 @@ export function scanCode(file, code, facts, scope, result = {}) {
     return result;
 }
 
-/** 6. Чат/prompt/memory.md вне $structure и неформатные файлы ai/ (system.md, плоские skills/*.md). */
-export function scanAiFolders(files, facts, result = {}) {
+/** 6. Чат/prompt/memory.md вне $structure, неформатные файлы ai/ и валидность frontmatter. */
+export function scanAiFolders(files, facts, result = {}, read = null) {
     const seen = new Set();
     for (const f of files) {
         const segs = f.split('/');
@@ -420,6 +494,14 @@ export function scanAiFolders(files, facts, result = {}) {
             if (sub === 'skills' && segs.length === i + 3 && /\.md$/i.test(segs[i + 2]) && !/^readme\.md$/i.test(segs[i + 2])) {
                 add(result, 6, f, 'плоский навык (нужен <id>/SKILL.md)');
             }
+            // 5. frontmatter для skills/<id>/SKILL.md и agents/<id>.md
+            if (read && ((sub === 'skills' && segs.length === i + 4 && segs[i + 3] === 'SKILL.md')
+                || (sub === 'agents' && segs.length === i + 3 && /\.md$/i.test(segs[i + 2]) && !/^readme\.md$/i.test(segs[i + 2])))) {
+                const txt = String(read(f) || '').replace(/\r\n/g, '\n');
+                const fm = txt.match(/^---\n([\s\S]*?)\n---\n/);
+                if (!fm || !/^name:\s*\S+/m.test(fm[1]) || !/^description:\s*\S+/m.test(fm[1]))
+                    add(result, 6, f, 'невалидный frontmatter (нужны name и description)');
+            }
         }
     }
     return result;
@@ -457,7 +539,7 @@ export function docPaths(text) {
     return [...out];
 }
 
-/** 11. Пути документов, которых нет в репозитории. Проверяются пути от корня и от /PROJECTS (или /ORGANIZATIONS в тестах). */
+/** 11. Пути документов, которых нет в репозитории, и отменённые понятия канона в живой прозе. */
 export function scanDocs(files, facts, read, result = {}) {
     const has = p => facts.paths.has(p.toLowerCase());
     for (const doc of files.filter(isDoc)) {
@@ -466,6 +548,22 @@ export function scanDocs(files, facts, read, result = {}) {
             const base = has(first) ? '' : has('projects/' + first) ? 'projects/' : has('organizations/' + first) ? 'organizations/' : null;
             if (base !== null && !has(base + p))
                 add(result, 11, doc, p);
+        }
+    }
+    for (const doc of files.filter(isLiveProse)) {
+        const plain = String(read(doc) || '').replace(/\r\n/g, '\n').replace(/```[\s\S]*?```/g, '');
+        for (const line of plain.split('\n')) {
+            for (const rule of FORBIDDEN_PROSE_RULES) {
+                for (const m of line.matchAll(rule.re)) {
+                    const before = line.slice(Math.max(0, m.index - 45), m.index);
+                    const after = line.slice(m.index + m[0].length, m.index + m[0].length + 45);
+                    if (rule.allowAfter && rule.allowAfter.test(after))
+                        continue;
+                    if (PROSE_NEGATION_BEFORE.test(before) || PROSE_NEGATION_AFTER.test(after))
+                        continue;
+                    add(result, 11, doc, rule.key);
+                }
+            }
         }
     }
     return result;
@@ -480,11 +578,11 @@ export function scanAll(root = ROOT) {
     const read = f => fs.readFileSync(path.join(root, f), 'utf-8');
     const result = {};
     for (const f of files) {
-        const scope = { core: isCore(f), typizer: isTypizer(f), form: isForm(f) };
-        if (scope.core || scope.typizer || scope.form)
+        const scope = { core: isCore(f), typizer: isTypizer(f), form: isForm(f), uiLib: isUiLib(f) };
+        if (scope.core || scope.typizer || scope.form || scope.uiLib)
             scanCode(f, read(f), facts, scope, result);
     }
-    scanAiFolders(files, facts, result);
+    scanAiFolders(files, facts, result, read);
     scanDocs(files, facts, read, result);
     return result;
 }

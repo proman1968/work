@@ -982,15 +982,106 @@
     },
     "6": {
       "invariant": "Чат (`form/chat`), REST `prompt` и `ai/memory.md` есть только у структур; пакеты `ai/` соответствуют стандарту.",
-      "measure": "Дерево: memory.md/prompt/chat вне $structure, устаревший system.md или плоские skills/*.md.",
+      "measure": "Дерево: memory.md/prompt/chat вне $structure, устаревший system.md, плоские skills/*.md или невалидный frontmatter ai/.",
       "total": 0,
       "files": {}
     },
     "7": {
-      "invariant": "Представления и вкладки — файлы типа; ветвлений по типу в формах нет.",
-      "measure": "Формы (handlers/pages): имена типов в кавычках — сравнения и списки.",
-      "total": 0,
-      "files": {}
+      "invariant": "Представления и вкладки — файлы типа; ветвлений по типу, видам и спец-каналам в формах и UI-библиотеках нет.",
+      "measure": "Формы (handlers/pages) и UI-библиотеки ($server/$folder/lib): ветвления по типу, видам, расширениям, DOM и спец-каналам.",
+      "total": 124,
+      "files": {
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
+          "ветвление по расширению \".task\"": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
+          "ветвление по ext=\"call\"": 1,
+          "ветвление по ext=\"operation\"": 1,
+          "ветвление по ext=\"task\"": 1,
+          "ветвление по расширению \".call\"": 1,
+          "ветвление по расширению \".task\"": 1
+        },
+        "$server/$folder/$class/$structure/handlers/pages/form/system/agent/rules/$handler/class.js": {
+          "ветвление по расширению \".task\"": 1
+        },
+        "$server/$folder/$file/$task/handlers/pages/form/file/$handler/class.js": {
+          "DOM-ветвление localName=\"chat-item\"": 1,
+          "DOM-ветвление localName=\"form-chat\"": 1,
+          "DOM-ветвление localName=\"oda-chat\"": 1
+        },
+        "$server/$folder/lib/chat-item/chat-item.js": {
+          "$user": 1,
+          "ветвление по ext=\"call\"": 1,
+          "ветвление по ext=\"logs\"": 1,
+          "ветвление по ext=\"operation\"": 2,
+          "ветвление по ext=\"task\"": 4,
+          "ветвление по расширению \".call\"": 1,
+          "ветвление по расширению \".logs\"": 3,
+          "ветвление по расширению \".task\"": 5
+        },
+        "$server/$folder/lib/class-picker/class-picker.js": {
+          "$catalog": 1,
+          "$virtual": 1
+        },
+        "$server/$folder/lib/consultant/consultant.js": {
+          "$account": 1,
+          "$ai": 1,
+          "$catalog": 1,
+          "$operation": 1,
+          "$project": 1,
+          "$provider": 1,
+          "$register": 1,
+          "$server": 1,
+          "$structure": 1,
+          "$user": 3,
+          "$virtual": 1
+        },
+        "$server/$folder/lib/explorer/explorer.js": {
+          "$account": 1,
+          "$server": 1
+        },
+        "$server/$folder/lib/icon/icon.js": {
+          "$ai": 1,
+          "$project": 1,
+          "$provider": 1,
+          "$server": 1,
+          "$structure": 1,
+          "$user": 1,
+          "$virtual": 2
+        },
+        "$server/$folder/lib/node/node.js": {
+          "$ai": 1,
+          "$module": 2,
+          "$plugin": 2,
+          "$provider": 1,
+          "$server": 1,
+          "$user": 2,
+          "$virtual": 1
+        },
+        "$server/$folder/lib/prompt-bar/prompt-bar.js": {
+          "$ai": 1,
+          "$operation": 1
+        },
+        "$server/$folder/lib/security/security.js": {
+          "$user": 1
+        },
+        "$server/$folder/lib/site-loc/site-loc.js": {
+          "$project": 2,
+          "$structure": 2
+        },
+        "$server/$folder/lib/tree/tree.js": {
+          "$ai": 3,
+          "$domain": 2,
+          "$module": 3,
+          "$node": 2,
+          "$plugin": 3,
+          "$project": 6,
+          "$provider": 4,
+          "$server": 14,
+          "$structure": 6,
+          "$user": 11
+        }
+      }
     },
     "8": {
       "invariant": "У сущности одно описание: списков в коде, дублирующих папки дерева, нет.",
@@ -1124,8 +1215,8 @@
       "files": {}
     },
     "11": {
-      "invariant": "Выжимка канона совпадает с каноном; каждый путь, упомянутый в документах, существует.",
-      "measure": "Документы: пути в обратных кавычках, которых нет в репозитории.",
+      "invariant": "Выжимка канона совпадает с каноном; пути в документах существуют, а живая документация и пакеты `ai/` не содержат отменённых понятий.",
+      "measure": "Документы и пакеты ai/: битые пути в обратных кавычках и отменённые понятия канона в живой прозе.",
       "total": 0,
       "files": {}
     }

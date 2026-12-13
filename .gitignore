@@ -112,8 +112,9 @@ PROJECTS/**/$*/pptx/
 opencode_session.json
 current_session.json
 
-# Локальный граф знаний Graphify и служебная папка OpenCode
+# Локальный граф знаний Graphify и служебная папка OpenCode (кроме версионируемых агентов)
 /graphify-out/
-/.opencode/
+/.opencode/*
+!/.opencode/agents/
 # Собранные .zip архивы плагинов для переноса на сервер поддержки
 /dist-plugins/

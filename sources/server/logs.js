@@ -108,6 +108,7 @@ export function normalizeQuery(params = {}) {
         : null;
     if (params.exts)
         params.exts = params.exts.map(e => String(e).replace(/^\./, '').toLowerCase());
+    params.channel = typeof params.channel === 'string' ? params.channel.trim() : '';
     return params;
 }
 
@@ -141,6 +142,14 @@ export function isSystemMetaLogRow(row) {
 export function matchesFilter(row, params) {
     if (params.feedMode === 'dialog' && isSystemMetaLogRow(row))
         return false;
+    const rowChannel = String(row?.channel || row?.meta?.channel || '').trim();
+    if (params.channel) {
+        if (rowChannel !== params.channel)
+            return false;
+    }
+    else if (rowChannel) {
+        return false;
+    }
     if (!params.exts?.length)
         return true;
     return params.exts.includes(logExt(row));
@@ -198,20 +207,20 @@ function isVisibleChatRootRow(row, ownOnly = null) {
  * Даты, за которые есть логи (по убыванию).
  * По умолчанию сегодня всегда в списке; при `nonEmpty: true` — только дни, где есть хотя бы одна видимая корневая запись (без `mainContext`).
  */
-export async function datesList(storage, { nonEmpty = false, ownOnly = null, feedMode = '' } = {}) {
+export async function datesList(storage, { nonEmpty = false, ownOnly = null, feedMode = '', channel = '' } = {}) {
     const dateSet = new Set(nonEmpty ? [] : [today()]);
-    const skipSys = feedMode === 'dialog';
+    const filterParams = normalizeQuery({ feedMode, channel });
     try {
         const db = await dbForStorage(storage);
         const fp = feedPathOf(storage);
-        if (nonEmpty) {
+        if (nonEmpty || filterParams.channel) {
             const rows = db.prepare('SELECT day, body FROM logs WHERE feed_path = ?').all(fp);
             for (const r of rows) {
                 if (!r?.day || !/^\d{4}-\d{2}-\d{2}$/.test(r.day) || dateSet.has(r.day))
                     continue;
                 try {
                     const row = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
-                    if (isVisibleChatRootRow(row, ownOnly) && (!skipSys || !isSystemMetaLogRow(row)))
+                    if (isVisibleChatRootRow(row, ownOnly) && matchesFilter(row, filterParams))
                         dateSet.add(r.day);
                 }
                 catch { /* skip broken json */ }
@@ -234,7 +243,7 @@ export async function datesList(storage, { nonEmpty = false, ownOnly = null, fee
             for (const entry of fs.readdirSync(diskDir, { withFileTypes: true })) {
                 if (!entry.isDirectory() || !/^\d{4}-\d{2}-\d{2}$/.test(entry.name) || dateSet.has(entry.name))
                     continue;
-                if (!nonEmpty) {
+                if (!nonEmpty && !filterParams.channel) {
                     dateSet.add(entry.name);
                     continue;
                 }
@@ -242,7 +251,7 @@ export async function datesList(storage, { nonEmpty = false, ownOnly = null, fee
                 for (const fname of fs.readdirSync(dayPath).filter(n => n.endsWith('.logs'))) {
                     try {
                         const row = JSON.parse(fs.readFileSync(path.join(dayPath, fname), 'utf-8'));
-                        if (isVisibleChatRootRow(row, ownOnly) && (!skipSys || !isSystemMetaLogRow(row))) {
+                        if (isVisibleChatRootRow(row, ownOnly) && matchesFilter(row, filterParams)) {
                             dateSet.add(entry.name);
                             break;
                         }

@@ -402,8 +402,11 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
             assert.equal(res.tickets.length, 1);
             assert.equal(res.unreadTotal, 1);
             assert.ok(took < 500, `sync=background должен отвечать мгновенно (занял ${took}мс)`);
+            assert.equal(fs.existsSync(path.join(dir, '#system', 'support-tickets.json')), false, 'после миграции в SQLite устаревший support-tickets.json удаляется');
         }
         finally {
+            const { closeBaseDb } = await import('../sources/data/db.js');
+            await closeBaseDb('', dir).catch(() => {});
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });

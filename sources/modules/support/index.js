@@ -1,10 +1,10 @@
 /**
  * Серверный модуль службы поддержки и встроенного Remote Desktop в WORK (sources/modules/support/index.js).
  *
- * Связывает локальный WORK с узлом поддержки (ODANT или франчайзера) по федерации `/NODES` (`work-node/2`),
- * с fallback-совместимостью с HTTP API `work.odant.org`, локальным архивом в SQLite `support_tickets`,
- * очередью отложенной доставки (`node_outbox`), NAT Relay Mailbox, пушем статусов в чат пользователя
- * («Служба поддержки ODANT-WORK») и аналитикой/ИИ-разбором в личном кабинете пользователя.
+ * Связывает локальный WORK с узлом поддержки (ODANT или франчайзера) по федерации `/NODES` (`work-node/2`)
+ * или HTTP API `work.odant.org`, хранит обращения в канонических `.task` личного кабинета пользователя
+ * (с обобщённым атрибутом `channel: 'support'`) и индексе SQLite `support_tickets`, использует очередь
+ * отложенной доставки (`node_outbox`) и NAT Relay Mailbox, и рассылает обновления по WebSocket (`support:update`).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,29 +59,174 @@ function resolveSystemDir(storage) {
     return rootSystemDir(resolveRootDir(storage));
 }
 
-function readLocalTicketsStore(systemDir = rootSystemDir(process.cwd())) {
+function resolveRootFromSystemDir(systemDir) {
+    const dir = path.resolve(systemDir || rootSystemDir(process.cwd()));
+    // <root>/$server/#system → <root>
+    const parent = path.dirname(dir);
+    return path.basename(parent).startsWith('$') ? path.dirname(parent) : parent;
+}
+
+function sqlRowToStoreRecord(r) {
+    const msgs = parseJsonSafe(r.messages, []);
+    const aiSummary = parseJsonSafe(r.ai_summary, {});
+    const techContext = parseJsonSafe(r.tech_context, {});
+    const remote = parseJsonSafe(r.remote_state, {});
+    const cached = {
+        ticketId: r.ticket_id,
+        status: r.status || 'open',
+        userId: r.owner_uid || '',
+        userName: r.owner_name || '',
+        userEmail: r.owner_email || '',
+        aiSummary: aiSummary && Object.keys(aiSummary).length ? aiSummary : undefined,
+        techContext: techContext && Object.keys(techContext).length ? techContext : undefined,
+        messages: Array.isArray(msgs) ? msgs : [],
+        remote: remote && Object.keys(remote).length ? remote : undefined,
+        createdAt: Number(r.created_at || 0),
+        updatedAt: Number(r.updated_at || 0),
+    };
+    const lastReadByUid = {};
+    if (r.owner_uid && Number(r.last_read_at || 0) > 0)
+        lastReadByUid[r.owner_uid] = Number(r.last_read_at);
+    return {
+        ticketId: r.ticket_id,
+        ticketAccessKey: r.access_key || '',
+        targetNodeId: r.target_node_id || '',
+        targetOrigin: r.target_origin || '',
+        hubUrl: r.hub_url || '',
+        createdByUid: r.owner_uid || '',
+        createdByName: r.owner_name || '',
+        createdByEmail: r.owner_email || '',
+        createdAt: Number(r.created_at || 0),
+        lastReadByUid,
+        cached,
+    };
+}
+
+/** Разовая миграция прежнего support-tickets.json в единый индекс SQLite + .task (после миграции файл удаляется). */
+async function migrateJsonTicketsIfPresent(systemDir, rootDir) {
     const file = path.join(systemDir, SUPPORT_STORE_FILE);
+    if (!fs.existsSync(file))
+        return;
     try {
-        if (fs.existsSync(file)) {
-            const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-            if (raw && Array.isArray(raw.tickets))
-                return raw;
+        const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const list = Array.isArray(raw?.tickets) ? raw.tickets : [];
+        const db = await dataDb('', rootDir);
+        for (const rec of list) {
+            if (!rec?.ticketId) continue;
+            const t = rec.cached || { ticketId: rec.ticketId, status: 'open', messages: [] };
+            const ownerUid = String(rec.createdByUid || t.userId || '');
+            const lastRead = Number(rec.lastReadByUid?.[ownerUid] || 0);
+            const now = Date.now();
+            db.prepare(`
+                INSERT OR IGNORE INTO support_tickets (
+                    ticket_id, owner_uid, owner_name, owner_email, target_node_id, target_origin,
+                    hub_url, access_key, status, category, severity, ai_summary, tech_context,
+                    messages, remote_state, unread_count, last_read_at, created_at, updated_at, synced_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `).run(
+                rec.ticketId,
+                ownerUid,
+                String(rec.createdByName || t.userName || ''),
+                String(rec.createdByEmail || t.userEmail || ''),
+                String(rec.targetNodeId || ''),
+                String(rec.targetOrigin || ''),
+                String(rec.hubUrl || ''),
+                String(rec.ticketAccessKey || ''),
+                String(t.status || 'open'),
+                String(t.aiSummary?.category || ''),
+                String(t.aiSummary?.severity || ''),
+                JSON.stringify(t.aiSummary || {}),
+                JSON.stringify(t.techContext || {}),
+                JSON.stringify(Array.isArray(t.messages) ? t.messages : []),
+                JSON.stringify(t.remote || {}),
+                0,
+                lastRead,
+                Number(rec.createdAt || t.createdAt || now),
+                Number(t.updatedAt || now),
+                now
+            );
+            syncSupportTicketTaskSync(rootDir, ownerUid, t);
         }
+        fs.unlinkSync(file);
     }
     catch { /* ignore */ }
-    return { tickets: [] };
 }
 
-function writeLocalTicketsStore(systemDir = SYSTEM_DIR, storeObj = { tickets: [] }) {
-    fs.mkdirSync(systemDir, { recursive: true });
-    const file = path.join(systemDir, SUPPORT_STORE_FILE);
-    const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(storeObj, null, 2), 'utf8');
-    fs.renameSync(tmp, file);
-    return storeObj;
+/**
+ * Каноническая `.task`-запись обращения в личном кабинете пользователя с обобщённым полем `channel: 'support'`.
+ * Использует формат `items` (`{ type, content }`), совместимый с `session.js`; корневой путь берётся из `WORK.DATA.users`.
+ */
+function syncSupportTicketTaskSync(rootDir, uid, ticket) {
+    if (!uid || !ticket?.ticketId)
+        return '';
+    const cleanUid = String(uid).trim();
+    if (!/^[A-Za-z0-9_-]{2,64}$/.test(cleanUid))
+        return '';
+    const usersRel = String(globalThis.WORK?.DATA?.users || '').replace(/^\/+/, '').trim();
+    if (!usersRel)
+        return '';
+    try {
+        const userDir = path.join(rootDir, usersRel, cleanUid);
+        if (!fs.existsSync(userDir))
+            return '';
+        const metaEntry = fs.readdirSync(userDir, { withFileTypes: true }).find(e => e.isDirectory() && e.name.startsWith('$'));
+        if (!metaEntry)
+            return '';
+        const createdMs = Number(ticket.createdAt || Date.now());
+        const day = new Date(createdMs).toISOString().slice(0, 10);
+        const taskDir = path.join(userDir, metaEntry.name, 'task', day);
+        fs.mkdirSync(taskDir, { recursive: true });
+        const fileName = `${createdMs}.${cleanUid}.task`;
+        const fullPath = path.join(taskDir, fileName);
+        const firstMsg = Array.isArray(ticket.messages) && ticket.messages[0]?.text ? String(ticket.messages[0].text) : '';
+        const title = `Обращение ${ticket.ticketId}` + (firstMsg ? `: ${firstMsg.replace(/\s+/g, ' ').trim().slice(0, 72)}` : '');
+        const taskBody = {
+            type: 'task',
+            version: 2,
+            channel: 'support',
+            ticketId: ticket.ticketId,
+            name: title,
+            prompt: firstMsg,
+            owner: cleanUid,
+            created: createdMs,
+            updated: Number(ticket.updatedAt || Date.now()),
+            status: String(ticket.status || 'open'),
+            category: String(ticket.aiSummary?.category || ''),
+            severity: String(ticket.aiSummary?.severity || ''),
+            remote: ticket.remote || null,
+            messages: Array.isArray(ticket.messages) ? ticket.messages : [],
+            items: (Array.isArray(ticket.messages) ? ticket.messages : []).map(m => ({
+                type: (m.from === 'support' || m.role === 'engineer' || m.isAi) ? 'assistant' : 'user',
+                author: m.author || '',
+                content: String(m.text || ''),
+                time: Number(m.time || createdMs),
+                attachments: Array.isArray(m.attachments) ? m.attachments : [],
+            })),
+        };
+        const tmp = `${fullPath}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(taskBody, null, 2), 'utf8');
+        fs.renameSync(tmp, fullPath);
+        return fullPath;
+    }
+    catch {
+        return '';
+    }
 }
 
-function resolveHubUrl(systemDir = SYSTEM_DIR, override = '') {
+async function readLocalTicketsStore(systemDir = rootSystemDir(process.cwd())) {
+    const rootDir = resolveRootFromSystemDir(systemDir);
+    await migrateJsonTicketsIfPresent(systemDir, rootDir);
+    try {
+        const db = await dataDb('', rootDir);
+        const rows = db.prepare('SELECT * FROM support_tickets ORDER BY created_at DESC, updated_at DESC').all();
+        return { tickets: rows.map(sqlRowToStoreRecord) };
+    }
+    catch {
+        return { tickets: [] };
+    }
+}
+
+function resolveHubUrl(systemDir = rootSystemDir(process.cwd()), override = '') {
     if (override)
         return String(override).replace(/\/+$/, '');
     if (process.env.WORK_SUPPORT_HUB_URL)
@@ -235,39 +380,18 @@ async function upsertSupportTicketSql(rootDir, {
         Number(ticket.updatedAt || now),
         now
     );
+    syncSupportTicketTaskSync(rootDir, effOwnerUid, ticket);
 }
 
 /**
- * Опубликовать событие тикета (создание, смену статуса, ответ ИИ/инженера) в диалог «Служба поддержки ODANT-WORK»
- * и разослать в открытые браузерные вкладки по WebSocket.
+ * Разослать обновление тикета поддержки в открытые браузерные вкладки по WebSocket (`support:update`).
+ * Спец-тред `dm:$support|` больше не используется (общение ведётся через штатный вид `form/support`).
  */
 async function emitSupportChatUpdate(uid, {
     ticketId = '',
     status = 'open',
-    author = 'Служба поддержки ODANT-WORK',
-    text = '',
-    eventKind = 'status',
-    aiSummary = null,
-    remote = null,
 } = {}) {
-    if (!uid || !text) return;
-    try {
-        const { postSupportChatEvent } = await import('../../server/chat-threads.js');
-        await postSupportChatEvent(uid, {
-            author,
-            text,
-            kind: 'support',
-            meta: {
-                ticketId,
-                status,
-                statusLabel: STATUS_LABELS[status] || status,
-                eventKind,
-                ...(aiSummary ? { aiCategory: aiSummary.category, aiSeverity: aiSummary.severity } : {}),
-                ...(remote?.state === 'requested' ? { remoteRequested: true } : {}),
-            },
-        });
-    }
-    catch { /* chat db unavailable in isolated unit tests */ }
+    if (!uid) return;
     try {
         const { broadcastChatEvent } = await import('../../host/websocket.js');
         broadcastChatEvent([uid], {
@@ -481,22 +605,6 @@ export async function createSupportTicketFromWork(storage, params = {}, { fetchI
     // Сохраняем локальную копию вложений для быстрого офлайн-доступа в кабинете пользователя
     saveLocalTicketMedia(systemDir, sanitized.ticketId, attachments);
 
-    const store = readLocalTicketsStore(systemDir);
-    store.tickets.unshift({
-        ticketId: sanitized.ticketId,
-        ticketAccessKey: accessKey,
-        targetNodeId: supportNode?.host_id || '',
-        targetOrigin: supportNode?.origin || '',
-        hubUrl,
-        createdByUid: uid,
-        createdByName: payload.userName,
-        createdByEmail: payload.userEmail,
-        createdAt: sanitized.createdAt || now,
-        lastReadByUid: { [uid]: now },
-        cached: sanitized,
-    });
-    writeLocalTicketsStore(systemDir, store);
-
     await upsertSupportTicketSql(rootDir, {
         ticket: sanitized,
         ownerUid: uid,
@@ -557,15 +665,14 @@ async function syncSupportHubs(systemDir, byHub, fetchImpl, timeoutMs = 4000) {
         }
     }));
     if (syncedById.size) {
-        await applySyncedTicketsToLocal(path.dirname(systemDir), systemDir, syncedById);
+        await applySyncedTicketsToLocal(resolveRootFromSystemDir(systemDir), systemDir, syncedById);
     }
     return { syncedById, syncError };
 }
 
 async function applySyncedTicketsToLocal(rootDir, systemDir, syncedById) {
     if (!syncedById.size) return;
-    const latestStore = readLocalTicketsStore(systemDir);
-    let changed = false;
+    const latestStore = await readLocalTicketsStore(systemDir);
     const chatEvents = [];
 
     for (const rec of latestStore.tickets) {
@@ -609,7 +716,6 @@ async function applySyncedTicketsToLocal(rootDir, systemDir, syncedById) {
         }
 
         rec.cached = fresh;
-        changed = true;
         await upsertSupportTicketSql(rootDir, {
             ticket: fresh,
             ownerUid: uid,
@@ -622,8 +728,6 @@ async function applySyncedTicketsToLocal(rootDir, systemDir, syncedById) {
             lastReadAt: Number(rec.lastReadByUid?.[uid] || 0),
         });
     }
-    if (changed)
-        writeLocalTicketsStore(systemDir, latestStore);
 
     for (const ev of chatEvents)
         await emitSupportChatUpdate(ev.uid, ev);
@@ -635,7 +739,7 @@ async function applySyncedTicketsToLocal(rootDir, systemDir, syncedById) {
 export async function syncSupportUpdatesFromNodes(storage, { timeoutMs = 4000 } = {}) {
     const rootDir = resolveRootDir(storage);
     const systemDir = rootSystemDir(rootDir);
-    const store = readLocalTicketsStore(systemDir);
+    const store = await readLocalTicketsStore(systemDir);
     const nodeRecs = store.tickets.filter(r => r && r.targetNodeId);
     if (!nodeRecs.length)
         return { ok: true, updated: 0 };
@@ -726,7 +830,7 @@ export async function listSupportTicketsForWork(storage, params = {}, { fetchImp
     const rootDir = resolveRootDir(storage);
     const systemDir = rootSystemDir(rootDir);
     const defaultHubUrl = resolveHubUrl(systemDir);
-    const store = readLocalTicketsStore(systemDir);
+    const store = await readLocalTicketsStore(systemDir);
 
     const visibleRecs = store.tickets.filter(rec => rec && (isBoss || rec.createdByUid === uid));
     if (!visibleRecs.length) {
@@ -756,7 +860,7 @@ export async function listSupportTicketsForWork(storage, params = {}, { fetchImp
         syncError = hubRes.syncError || '';
     }
 
-    const refreshedStore = readLocalTicketsStore(systemDir);
+    const refreshedStore = await readLocalTicketsStore(systemDir);
     const refreshedVisible = refreshedStore.tickets.filter(rec => rec && (isBoss || rec.createdByUid === uid));
     let unreadTotal = 0;
     let remoteRequests = 0;
@@ -793,8 +897,8 @@ export async function listSupportTicketsForWork(storage, params = {}, { fetchImp
     };
 }
 
-function findAuthorizedRecord(systemDir, ticketId, uid, isBoss) {
-    const store = readLocalTicketsStore(systemDir);
+async function findAuthorizedRecord(systemDir, ticketId, uid, isBoss) {
+    const store = await readLocalTicketsStore(systemDir);
     const rec = store.tickets.find(r => r?.ticketId === ticketId);
     if (!rec)
         throw new Error('Обращение не найдено на этом сервере');
@@ -816,7 +920,7 @@ export async function replySupportTicketFromWork(storage, params = {}, { fetchIm
 
     const rootDir = resolveRootDir(storage);
     const systemDir = rootSystemDir(rootDir);
-    const { store, rec } = findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
+    const { store, rec } = await findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
     const now = Date.now();
     let updatedTicket = null;
 
@@ -887,7 +991,6 @@ export async function replySupportTicketFromWork(storage, params = {}, { fetchIm
     rec.cached = updatedTicket;
     rec.lastReadByUid ??= {};
     rec.lastReadByUid[uid] = now;
-    writeLocalTicketsStore(systemDir, store);
     await upsertSupportTicketSql(rootDir, {
         ticket: updatedTicket,
         ownerUid: rec.createdByUid,
@@ -919,20 +1022,8 @@ export async function markSupportTicketRead(storage, params = {}) {
     const ticketId = String(body.ticketId || params.ticketId || '').trim();
     const rootDir = resolveRootDir(storage);
     const systemDir = rootSystemDir(rootDir);
-    const store = readLocalTicketsStore(systemDir);
+    await migrateJsonTicketsIfPresent(systemDir, rootDir);
     const now = Date.now();
-    let changed = false;
-    for (const rec of store.tickets) {
-        if (!rec) continue;
-        if (!isBoss && rec.createdByUid !== uid) continue;
-        if (!ticketId || rec.ticketId === ticketId) {
-            rec.lastReadByUid ??= {};
-            rec.lastReadByUid[uid] = now;
-            changed = true;
-        }
-    }
-    if (changed)
-        writeLocalTicketsStore(systemDir, store);
 
     const db = await dataDb('', rootDir).catch(() => null);
     if (db) {
@@ -953,7 +1044,7 @@ export async function fetchSupportMediaFromWork(storage, params = {}, { fetchImp
     if (!ticketId || !file)
         throw new Error('Не указаны параметры медиафайла');
     const systemDir = resolveSystemDir(storage);
-    const { rec } = findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
+    const { rec } = await findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
 
     // 1. Локальный кэш
     const local = readLocalTicketMedia(systemDir, ticketId, file);
@@ -993,7 +1084,7 @@ export async function relaySupportRemoteFromWork(storage, params = {}, { fetchIm
     if (!ticketId)
         throw new Error('Не указан номер обращения');
     const systemDir = resolveSystemDir(storage);
-    const { rec } = findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
+    const { rec } = await findAuthorizedRecord(systemDir, ticketId, uid, isBoss);
 
     if (rec.targetNodeId) {
         const node = await findNode(rec.targetNodeId).catch(() => null);

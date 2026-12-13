@@ -500,7 +500,7 @@ export const classFeedMethods = {
         switch (params.mode || 'folder') {
             case 'dates': {
                 const nonEmpty = params.nonEmpty === true || params.nonEmpty === '1' || params.nonEmpty === 'true';
-                return LOGS.datesList(this, { nonEmpty, ownOnly, feedMode: params.feedMode || '' });
+                return LOGS.datesList(this, { nonEmpty, ownOnly, feedMode: params.feedMode || '', channel: params.channel || '' });
             }
             case 'feed':
                 return LOGS.loadFeedWindow(this, { ...params, ownOnly });

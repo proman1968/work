@@ -35,6 +35,7 @@
 /docs/archive/
 /graphify-out/
 /.opencode/
+/.githooks/
 /.github/
 /.vscode/
 .svn/

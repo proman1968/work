@@ -65,7 +65,7 @@ describe('канон: выжимка WORK-CANON', () => {
     const digest = parseFrontmatter(read(DIGEST)).body.trim();
     const map = section('\n' + digest, 'Технологическая карта');
 
-    it('AGENTS.md и ai/system.md содержат один и тот же блок', () => {
+    it('AGENTS.md и ai/AGENT.md содержат один и тот же блок', () => {
         const m = read('AGENTS.md').match(/<!-- WORK-CANON:START -->\n([\s\S]*?)\n<!-- WORK-CANON:END -->/);
         assert.ok(m, 'в AGENTS.md нет маркеров WORK-CANON');
         assert.equal(m[1].trim(), digest);
@@ -157,16 +157,26 @@ describe('канон: сканер находит то, что должен', ()
             '$server/$folder/$class/ai/system.md',
             'MODULES/Register/Товары/$catalog/ai/memory.md',
         ]);
+        const fm = scanAiFolders(['$server/$folder/$class/$structure/ai/skills/bad/SKILL.md'], facts, {}, () => '# без frontmatter');
+        assert.deepEqual(fm[6], { '$server/$folder/$class/$structure/ai/skills/bad/SKILL.md': { 'невалидный frontmatter (нужны name и description)': 1 } });
     });
 
-    it('7: тип в кавычках в коде и в шаблоне формы; ветвления по виду/расширению/DOM в work-form', () => {
+    it('7: тип в кавычках в коде и в шаблоне формы; ветвления по виду/расширению/DOM/спец-каналам в формах и lib/', () => {
         const r = form("const t = x.type === '$base'; const h = `<div ~if=\"$item.type === '$module'\"></div>`;");
         assert.equal(total(r[7]), 2);
         assert.equal(r[3], undefined, 'формы считаются инвариантом 7, а не 3');
         const wf = scanCode('$server/$folder/handlers/pages/form/$handler/class.js',
-            "if (v.id === 'chat' || it.ext === 'task' || s.endsWith('.task')) { this.$('form-chat'); }",
+            "if (v.id === 'chat' || it.ext === 'task' || s.endsWith('.task') || ['a'].includes(v.id)) { this.$('form-chat'); } switch (v.id) { case 'chat': break; }",
             facts, { typizer: true, form: true });
-        assert.ok(total(wf[7]) >= 4, 'контейнер work-form не должен ветвиться по id вида, ext, .task и чужим DOM-компонентам');
+        assert.ok(total(wf[7]) >= 6, 'контейнер work-form не должен ветвиться по id вида (включая switch/includes), ext, .task и чужим DOM-компонентам');
+        const chatSpecial = scanCode('$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js',
+            "if (this.isOwnCabinetChat && this.supportChannelMode) { this.openSupportPanel(); const p = '$support'; }",
+            facts, { typizer: true, form: true });
+        assert.ok(total(chatSpecial[7]) >= 4, 'общий form/chat не должен содержать спец-каналы поддержки');
+        const expSpecial = scanCode('$server/$folder/lib/explorer/explorer.js',
+            "if (el.localName === 'item-consultant') this.openSupportPanel('work-support-panel');",
+            facts, { typizer: true, uiLib: true });
+        assert.ok(total(expSpecial[7]) >= 3, 'lib/explorer не должен хардкодить модалку поддержки и DOM-ветвления по localName');
     });
 
     it('8: список с именами узлов дерева и константа-набор шаблонов', () => {
@@ -183,11 +193,24 @@ describe('канон: сканер находит то, что должен', ()
         assert.deepEqual(r[10], { 'sources/x.js': { CLIENT: 1, ADMIN: 1 } });
     });
 
-    it('11: пути документов — от корня и от /ORGANIZATIONS; относительные и служебные не проверяются', () => {
+    it('11: пути документов — от корня и от /ORGANIZATIONS; запрещённые понятия в живой прозе', () => {
         const text = 'См. `sources/none.js:10-20`, `sources/server/folder.js`, `ai/skills/`, `/X/~/class.js`, `Маслоторг/$organization/x`, `Маслоторг/$base/#system/work.db`.\n```\n`sources/in-code-block.js`\n```';
         assert.deepEqual(docPaths(text).sort(), ['ai/skills', 'sources/none.js', 'sources/server/folder.js', 'Маслоторг/$base', 'Маслоторг/$organization']);
         const r = scanDocs(['docs/architecture.md'], facts, () => text);
         assert.deepEqual(r[11], { 'docs/architecture.md': { 'sources/none.js': 1, 'Маслоторг/$organization': 1 } });
+        const prose = scanDocs(['docs/use-cases.md'], facts, () => [
+            'Должности в `#security.ROLES` и `$organization`.',
+            'Без `#security.ROLES` — допустимо.',
+            '`form/builder` удалён.',
+            'Если нет `#system/mail.json`, используйте `$server/#secret/email.json`.',
+        ].join('\n'));
+        assert.deepEqual(prose[11], {
+            'docs/use-cases.md': {
+                'устаревшее #security.ROLES': 1,
+                'устаревший тип $organization': 1,
+                'устаревший #secret': 1,
+            },
+        });
     });
 
     it('сверка: новое отклонение и устаревшая запись', () => {

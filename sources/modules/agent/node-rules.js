@@ -2049,7 +2049,7 @@ export async function listNodeTasks(storage, params = {}) {
                 try {
                     const raw = await fs.promises.readFile(full, 'utf-8');
                     const parsed = JSON.parse(raw);
-                    if (!parsed || parsed.source === 'boss-setting')
+                    if (!parsed || parsed.source === 'boss-setting' || parsed.channel)
                         continue;
                     if (filterRolePath && !taskMatchesRole(parsed, filterRolePath))
                         continue;

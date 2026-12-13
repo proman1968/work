@@ -21,7 +21,7 @@
 - `read_log_entry()` — одна запись лога по stub `.logs` или связанному `row.path`
 - `append_log_includes()` — добавить пути в includes записи лога
 - `save_message({ message, includes })` — чистая лог-запись (сообщение без файла)
-- `read_secret()` / `save_secret()` — секреты модулей в `#secret/`
+- `read_secret()` / `save_secret()` — секреты плагинов и классов в `#system/`
 
 ## Метапапка
 

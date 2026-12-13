@@ -920,7 +920,7 @@ ODA({
                     <oda-icon icon="icons:help" icon-size="20" style="flex-shrink:0"></oda-icon>
                     <span class="head-title">Служба поддержки ODANT-WORK</span>
                 </div>
-                <div class="tabs">
+                <div class="tabs" ~if="!composerOnly">
                     <button type="button" class="tab-btn" :class="{ active: activeTab === 'new' }" @tap="activeTab = 'new'">Новое обращение</button>
                     <button type="button" class="tab-btn" :class="{ active: activeTab === 'list' }" @tap="openListTab()">
                         Обращения ({{tickets.length}})<span ~if="unreadTotal > 0"> · +{{unreadTotal}}</span>
@@ -1167,12 +1167,15 @@ ODA({
     get selectedTicket() {
         return (this.tickets || []).find(t => t.ticketId === this.selectedTicketId) || this.tickets?.[0] || null;
     },
+    composerOnly: false,
     attached() {
-        this.refreshTickets();
-        this._pollTimer = setInterval(() => {
-            if (this.activeTab === 'list')
-                this.refreshTickets();
-        }, 8000);
+        if (!this.composerOnly) {
+            this.refreshTickets();
+            this._pollTimer = setInterval(() => {
+                if (this.activeTab === 'list')
+                    this.refreshTickets();
+            }, 8000);
+        }
     },
     detached() {
         if (this._pollTimer) clearInterval(this._pollTimer);
@@ -1189,7 +1192,8 @@ ODA({
     },
     closePanel() {
         this.dispatchEvent(new CustomEvent('support-closed', { detail: { unreadTotal: this.unreadTotal }, bubbles: true, composed: true }));
-        this.remove();
+        if (!this.composerOnly)
+            this.remove();
     },
     async openListTab() {
         this.activeTab = 'list';
@@ -1922,6 +1926,11 @@ ODA({
             this.problemText = '';
             this.removeScreenshot();
             this.removeVideo();
+            this.dispatchEvent(new CustomEvent('support-created', { detail: { ticket: res?.ticket || null }, bubbles: true, composed: true }));
+            if (this.composerOnly) {
+                this.closePanel();
+                return;
+            }
             await this.refreshTickets();
             if (res?.ticket?.ticketId)
                 this.selectedTicketId = res.ticket.ticketId;

@@ -1,8 +1,6 @@
 # CI (hardening 4.5): линтер, типы, тесты и сканеры секретов на каждый push и PR.
 #
-# ubuntu-latest: пути с `# CI (hardening 4.5): линтер, типы, тесты и сканеры секретов на каждый push и PR.
-#
- в именах ($server/$class) и русские имена файлов — норма для git/Linux,
+# ubuntu-latest: пути с `$` в именах ($server/$class) и русские имена файлов — норма для git/Linux,
 # тесты платформо-нейтральны (Windows-ветка junction в system-os на Linux — обычная dir-ссылка).
 #
 # test:ci = npm test (final 8.1): красных долгов нет — accounting-forms и ai-package починены,
@@ -25,6 +23,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - run: npm run check:arch
       - run: npm run test:ci
       - run: npm run check:secrets # секреты + «файлы кода не игнорируются»
 

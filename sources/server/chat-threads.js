@@ -592,7 +592,7 @@ export async function unreadSummary(storage, params = {}) {
             rows = [];
         }
         for (const r of rows) {
-            if (seenThreads.has(r.id))
+            if (seenThreads.has(r.id) || String(r.id || '').startsWith('dm:$support|'))
                 continue;
             seenThreads.add(r.id);
             const cnt = Number(r.unread) || 0;

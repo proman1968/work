@@ -855,16 +855,18 @@ await test('Проводник: порядок вкладок [контекст,
         expEl.left_drawer.closed = false;
         const helpBtnDom = expEl.left_drawer?.$('app-tabs')?.$$('.tab-action-btn')?.find(b => b.icon === 'icons:help');
         assert(helpBtnDom, 'кнопка ? найдена в DOM');
-        const prevOpenSupport = expEl.openSupportPanel;
-        expEl.openSupportPanel = () => {};
+        const prevExecute = window.execute;
+        let openedSupportView = '';
+        window.execute = (_node, nav) => { openedSupportView = nav?.view || ''; };
         helpBtnDom.click();
         await new Promise(r => setTimeout(r, 30));
+        eq(openedSupportView, 'support', 'клик по кнопке ? открывает штатный view=support');
         eq(expEl.left_drawer.closed, false, 'клик по кнопке ? не сворачивает открытую панель дерева');
         expEl.left_drawer.closed = true;
         helpBtnDom.click();
         await new Promise(r => setTimeout(r, 30));
         eq(expEl.left_drawer.closed, true, 'клик по кнопке ? не раскрывает закрытую панель дерева');
-        expEl.openSupportPanel = prevOpenSupport;
+        window.execute = prevExecute;
 
         assert(!expEl.left_buttons.some(b => b.icon === 'icons:apps'), 'кнопка Главная удалена из left_buttons');
 

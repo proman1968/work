@@ -2,7 +2,7 @@ import { openModalForm, isWorkFileItem } from '../modal-form.js';
 
 export default {
     icon: 'odant:structure',
-    imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//support.js',
+    imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js',
     extends: 'oda-app-layout',
     template: /*html*/`
         <style>
@@ -180,12 +180,17 @@ export default {
                 default: '',
                 title: supPending > 0
                     ? `Служба поддержки (${supPending} уведомл.)`
-                    : 'Служба поддержки (скриншот, видео, удалённый экран)',
+                    : 'Поддержка — персональный чат и обращения',
                 rainbow: Boolean(this._supportRemotePending > 0 || this._supportUnread > 0),
                 errorInvert: false,
                 style: '',
-                click: () => {
-                    this.openSupportPanel?.();
+                click: async () => {
+                    const userNode = WORK.USER || await WORK.get_$user?.(WORK.uid).catch(() => null);
+                    if (userNode) {
+                        this._autoOpenedLogin = false;
+                        this.visibleMode = 'main';
+                        window.execute?.(userNode, { view: 'support' });
+                    }
                 },
             });
         }
@@ -242,26 +247,6 @@ export default {
     },
     _supportUnread: 0,
     _supportRemotePending: 0,
-    async openSupportPanel() {
-        if (typeof document === 'undefined') return;
-        const existing = document.querySelector('work-support-panel');
-        if (existing) {
-            existing.minimized = false;
-            return;
-        }
-        await ODA.waitReg?.('work-support-panel').catch(() => {});
-        const panel = document.createElement('work-support-panel');
-        if (this._supportUnread > 0 || this._supportRemotePending > 0)
-            panel.activeTab = 'list';
-        panel.addEventListener('support-closed', (e) => {
-            if (typeof e?.detail?.unreadTotal === 'number') {
-                this._supportUnread = e.detail.unreadTotal;
-                this._refreshLeftButtons();
-            }
-            this._refreshSupportBadge();
-        });
-        document.body.appendChild(panel);
-    },
     async _refreshSupportBadge() {
         if (!WORK?.uid || typeof WORK?.fetch !== 'function') return;
         try {
@@ -946,13 +931,11 @@ export default {
         }
         if (!this._onSupportWsUpdate && WORK.chatEvents) {
             this._onSupportWsUpdate = (ev) => {
-                const d = ev?.detail;
-                if (ev?.type === 'support:update' || d?.peerId === '$support' || String(d?.threadId || '').startsWith('dm:$support|')) {
+                if (ev?.type === 'support:update') {
                     this._refreshSupportBadge();
                 }
             };
             WORK.chatEvents.addEventListener('support:update', this._onSupportWsUpdate);
-            WORK.chatEvents.addEventListener('chat:message', this._onSupportWsUpdate);
         }
         window.execute = async ($item, nav) => {
             if (!$item)

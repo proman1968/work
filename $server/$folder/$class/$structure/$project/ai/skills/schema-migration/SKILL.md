@@ -8,8 +8,8 @@ description: Безопасное изменение, перенос и удал
    - Запусти `inspect_class_tree` на целевом классе (и при изменении/удалении поля или переносе передай `simulate`: `{ remove_field }`, `{ rename_field: { from, to } }`, `{ change_type: { field, to } }`, `{ move_to }` или `{ delete: true }`).
    - Зафиксируй:
      - число объектов в `work.db` (особенно `registered` операций и записей проводок `entries`);
-     - все входящие ссылки (`Link`, `Struct`, `POSTINGS`, `SOURCE`, `types`, `#security.ROLES[].LINKS`);
-     - конфликты 3-осевого наследования (`Types → Ancestor → Parent → Self`).
+     - все входящие ссылки (`Link`, `Struct`, `POSTINGS`, `SOURCE`, `types`, `#security.LINKS` ролей `$role`);
+     - конфликты наследования по слоям (`~`, `ancestor`, `types`).
 2. **Блокирующие правила (тихая ломка запрещена):**
    - Нельзя удалять или несовместимо менять тип поля (`String` → `Link`, `Number` → `Date`), если в `work.db` есть непустые значения без плана миграции.
    - Нельзя молча удалять класс с объектами, проводками или входящими ссылками (`delete_class` с `dry_run=true` покажет блокеры).
@@ -20,4 +20,4 @@ description: Безопасное изменение, перенос и удал
    - Шаг 3: проверка `inspect_class_tree` + `find_objects` после переноса.
    - Шаг 4: скрытие/удаление старого поля (`{ id, removed: true }` или `{ id, delete_own: true }`) либо `delete_class` после подтверждения чистоты.
 4. **Контрольная проверка после миграции:**
-   - Вызови `inspect_class_tree` на родительском узле (дерево, наследование, `checkSchema`, `work.db`, `ROLES`) и убедись в отсутствии ошибок.
+   - Вызови `inspect_class_tree` на родительском узле (дерево, наследование, `checkSchema`, `work.db`, `LINKS` ролей) и убедись в отсутствии ошибок.

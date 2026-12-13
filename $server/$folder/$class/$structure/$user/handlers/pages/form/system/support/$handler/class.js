@@ -182,7 +182,7 @@ export default {
           <option value="all">Все по серверу</option>
         </select>
         <input type="search" class="inp" style="flex:1 1 180px" placeholder="Поиск по номеру, тексту, причине…" ::value="query" @input="loadAnalytics()">
-        <button type="button" class="btn primary" @tap="openNewTicket()">+ Новое обращение</button>
+        <button type="button" class="btn primary" @tap="openSupportChat()">Открыть чат поддержки</button>
         <button type="button" class="btn" :disabled="analyzing" @tap="runAiAnalysis()">{{analyzing ? 'Анализ…' : '🤖 Проанализировать с ИИ'}}</button>
         <button type="button" class="btn" @tap="exportFile('csv')">⬇ CSV</button>
         <button type="button" class="btn" @tap="exportFile('json')">⬇ JSON</button>
@@ -238,11 +238,6 @@ export default {
               <div class="muted" style="margin-bottom:2px"><b>{{$for.item.author}}</b> · {{formatTime($for.item.time)}}</div>
               <div style="white-space:pre-wrap">{{$for.item.text}}</div>
             </div>
-          </div>
-
-          <div ~if="selectedTicket.status !== 'closed'" style="display:flex;gap:8px;align-items:center">
-            <input type="text" class="inp" style="flex:1 1 auto" placeholder="Написать ответ по обращению…" ::value="replyText" @keydown.enter="sendReply()">
-            <button type="button" class="btn primary" :disabled="sending" @tap="sendReply()">Отправить</button>
           </div>
         </div>
       </div>
@@ -316,37 +311,10 @@ export default {
     selectTicket(id) {
       this.selectedId = id;
     },
-    openNewTicket() {
-      const exp = document.querySelector('item-explorer') || window.top?.document?.querySelector('item-explorer');
-      if (exp?.openSupportPanel) {
-        exp.openSupportPanel();
-        return;
-      }
-      import('/$server/$folder/lib/support/support.js').then(() => {
-        const p = document.createElement('work-support-panel');
-        p.addEventListener('support-closed', () => this.loadAnalytics());
-        document.body.appendChild(p);
-      }).catch(() => {});
-    },
-    async sendReply() {
-      const text = String(this.replyText || '').trim();
-      if (!text || !this.selectedTicket) return;
-      this.sending = true;
-      this.error = '';
-      try {
-        await WORK.fetch('/', 'support_reply', {}, JSON.stringify({
-          ticketId: this.selectedTicket.ticketId,
-          text,
-        }));
-        this.replyText = '';
-        await this.loadAnalytics();
-      }
-      catch (err) {
-        this.error = String(err?.message || err);
-      }
-      finally {
-        this.sending = false;
-      }
+    async openSupportChat() {
+      const target = WORK?.USER || (WORK?.uid ? await WORK.get_$user?.(WORK.uid).catch(() => null) : null) || this.$item;
+      if (target)
+        window.execute?.(target, { view: 'support' });
     },
     async runAiAnalysis() {
       this.analyzing = true;
