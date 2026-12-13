@@ -30,6 +30,31 @@
 !/NODES/$node/
 !/NODES/$node/**
 
+# Рабочие файлы корня сервера WORK (личные задачи и офисные документы разработчика)
+/$server/task/
+/$server/xlsx/
+/$server/docx/
+/$server/pdf/
+/$server/pptx/
+/root/
+
+# Локальные конфиги, служебные файлы IDE, журналы разработки и внутренние скрипты
+/config.json
+/opencode_session.json
+/current_session.json
+**/progress.md
+**/.progress.md/
+/publish.cmd
+/.cursorrules
+/.cursor/
+/opencode.json
+/test_tts.wav
+/scripts/import-*.mjs
+/scripts/agent-run.mjs
+/scripts/dump-svn-chat.mjs
+/scripts/extract-chat-day.mjs
+/scripts/restore-chat.mjs
+
 # Тесты, граф, служебные инструменты разработки
 /tests/
 /docs/archive/
@@ -55,3 +80,4 @@
 **/history/
 sources/modules/*/.venv/
 torus/binnet/models/
+torus/binnet/node_modules/
