@@ -14,6 +14,7 @@
  * тогда всегда спрашивает человека, не предлагая «разрешить всегда».
  */
 import { isOutbound } from './taint.js';
+import { isReadOnlyAction } from './tools/work/common.js';
 
 /** Зоны самоизменения системы: правки только с подтверждением. */
 export const PROTECTED_PREFIXES = ['/$server', '/sources', '/oda', '/PLUGINS', '/MODELS', '/NODES', '/torus'];
@@ -222,6 +223,8 @@ function allowedMatches(host, toolName, scope) {
  */
 export async function decide(tool, args, ctx) {
     if (tool.readonly)
+        return { verdict: 'allow' };
+    if (await isReadOnlyAction(tool, args, ctx))
         return { verdict: 'allow' };
     const host = ctx.host || /** @type {Host} */ ({});
     const mode = host.mode || 'auto';

@@ -1,28 +1,39 @@
 // @ts-check
 /**
- * Политика границ контекста и маршрутизация переноса ИИ-задачи в надлежащий узел.
+ * Политика границ контекста агентов и маршрутизация переноса ИИ-задачи в корень WORK (`/`).
  *
  * Правила:
  * - Из корня WORK (`/`) всё разрешено «вниз» — перенос не требуется.
- * - Из дочернего узла (`place !== '/'`):
- *   - Системные инструменты (os_*, net_*, shell, dev_git_*, dev_check_*, dev_lsp_*, restart_server,
- *     работа с /sources, /oda, /$server) и глобальные правки (/MODULES, /USERS, /MODELS, /SERVICES, /NODES)
- *     требуют переноса в корень WORK (`/`) (или конкретный узел `/NODES/<name>`).
- *   - Обращение «влево-вправо» (соседнее подразделение / другая организация) требует переноса
- *     в целевой узел (или в общий `$base` при нескольких подразделениях одной организации, либо в `/`
- *     при разных организациях).
- *   - Чтение «вверх» (учётные модули своей организации и общие данные WORK) остаётся на месте.
- *   - Перед предложением переноса проверяются реальные права пользователя в целевом узле.
+ * - Перенос задачи (`action: 'move'`) выполняется ТОЛЬКО в корень WORK (`/`) и ТОЛЬКО для действий
+ *   супер-администратора сервера (фактический USER корня `/`, без DELEGATE):
+ *   - серверные инструменты (ОС, сеть, терминал, разработка, перезапуск сервера, слой движка);
+ *   - изменение ядра, канона (`docs/architecture.md`) и корневого типизатора.
+ * - Просмотр и безопасные READ-вызовы (в т. ч. `call` методов с уровнем `GATEWAY.LEVEL.READ`)
+ *   никогда не требуют переноса задачи.
+ * - Личный кабинет (Консультант, `isUser: true`): конус не применяется — чтение и изменения
+ *   в доступных пользователю узлах выполняются на месте по серверным правам и подтверждениям;
+ *   перенос в `/` — только для супер-админских задач.
+ * - Прикладная структура (проект / роль): вертикальный конус —
+ *   - вниз по своей ветке и свой ЛК: чтение и запись по правам;
+ *   - вверх (предки, общие ветки, метаданные): только чтение и READ-вызовы; запись вверх отклоняется без переноса;
+ *   - вбок (соседние проекты и роли): отклоняется без переноса (в т. ч. чтение).
  */
-import { isAdmin } from './system.js';
+import { isRootUser } from './system.js';
 import { normalizeWorkPath } from './permissions.js';
-import { absPath, checkContextCone, contextConeOf } from './tools/work/common.js';
-import { FS } from '../../server/index.js';
+import {
+    absPath,
+    checkContextCone,
+    contextConeOf,
+    isOwnCabinetPath,
+    isPersonalCabinetPlace,
+    isReadOnlyAction,
+} from './tools/work/common.js';
 
-/** Инструменты, всегда привязанные к корневому WORK (`/`). */
+export { isReadOnlyAction };
+
+/** Инструменты, всегда привязанные к супер-админской зоне корня WORK (`/`). */
 const ROOT_ONLY_TOOLS = new Set([
-    'shell', 'restart_server', 'agent_panel', 'plugin',
-    'run_checks',
+    'shell', 'restart_server', 'install_package', 'run_checks',
 ]);
 
 const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'git_', 'lsp_', 'dev_'];
@@ -31,6 +42,13 @@ const ROOT_ONLY_PREFIXES = ['os_', 'net_', 'git_', 'lsp_', 'dev_'];
 export const MOVE_EXEMPT_TOOLS = new Set([
     'move_task', 'ask_user', 'escalate', 'todo_write', 'set_task_title', 'skill',
     'memory', 'connections', 'connect_service', 'disconnect_service',
+]);
+
+const DESTRUCTIVE_OR_MOVE_TOOLS = new Set(['delete_class', 'move_class', 'delete']);
+
+const SCHEMA_OR_FILE_WRITE_TOOLS = new Set([
+    'create_class', 'update_class', 'move_class', 'delete_class',
+    'write', 'edit', 'append', 'delete', 'apply_patch', 'assign',
 ]);
 
 /** Извлечь WORK-пути из текста apply_patch (`*** Add/Update/Delete/Move File: ...`). */
@@ -84,15 +102,44 @@ export function extractToolWorkPaths(tool, args = {}, ctx = {}) {
     return out;
 }
 
-/** Проверить, является ли инструмент системным (требует корня WORK `/`). */
+/** Проверить, относится ли путь к ядру, канону или корневому типизатору WORK. */
+export function isKernelOrTypifierPath(normPath) {
+    const segs = String(normPath || '').split('/').filter(Boolean);
+    if (!segs.length)
+        return false;
+    const first = segs[0].toLowerCase();
+    // Корневая метапапка типизатора (начинается с '$' на верхнем уровне)
+    if (first[0] === '$')
+        return true;
+    if (first === 'sources' || first === 'oda' || first === 'torus')
+        return true;
+    if (first === 'docs' && String(segs[1] || '').toLowerCase() === 'architecture.md')
+        return true;
+    return false;
+}
+
+/** Проверить, является ли инструмент системным (требует супер-админской зоны корня WORK `/`). */
 export function isSystemScopedTool(tool, args = {}, ctx = {}) {
     const name = String(tool?.name || '');
     if (tool?.system)
         return true;
+    // Инструменты с поддержкой арены sandbox (git_*, lsp_*, run_checks) в контейнере пользователя не требуют корня `/`
+    const isSandboxArena = args?.where === 'sandbox';
+    if (isSandboxArena && (name === 'run_checks' || name.startsWith('git_') || name.startsWith('lsp_')))
+        return false;
     if (ROOT_ONLY_TOOLS.has(name))
         return true;
     if (ROOT_ONLY_PREFIXES.some(pre => name.startsWith(pre)))
         return true;
+    if (name === 'plugin') {
+        if (args?.action === 'list')
+            return false;
+        const scope = String(args?.scope || '').trim();
+        if (!scope || scope === 'engine')
+            return true;
+        const normScope = normalizeWorkPath(absPath(scope, ctx));
+        return Boolean(normScope && isKernelOrTypifierPath(normScope));
+    }
     if (name === 'dev_write' || name === 'dev_edit' || name === 'apply_patch') {
         const paths = extractToolWorkPaths(tool, args, ctx);
         if (paths.some(p => isKernelOrTypifierPath(p)))
@@ -101,355 +148,195 @@ export function isSystemScopedTool(tool, args = {}, ctx = {}) {
     return false;
 }
 
-export function isKernelOrTypifierPath(normPath) {
-    const low = String(normPath || '').toLowerCase();
-    return low === '/$server' || low.startsWith('/$server/')
-        || low === '/sources' || low.startsWith('/sources/')
-        || low === '/oda' || low.startsWith('/oda/')
-        || low === '/torus' || low.startsWith('/torus/');
-}
-
-export function isGlobalSystemBranch(normPath) {
-    const low = String(normPath || '').toLowerCase();
-    return low === '/plugins' || low.startsWith('/plugins/')
-        || low === '/modules' || low.startsWith('/modules/')
-        || low === '/users' || low.startsWith('/users/')
-        || low === '/models' || low.startsWith('/models/')
-        || low === '/services' || low.startsWith('/services/')
-        || low === '/nodes' || low.startsWith('/nodes/');
-}
-
-/** Вычислить ближайший осмысленный целевой узел дерева по WORK-пути. */
-export async function resolveTargetPlace(targetPath) {
-    const norm = normalizeWorkPath(targetPath) || '/';
-    if (norm === '/') {
-        const root = globalThis.WORK || null;
-        return { path: '/', node: root, label: root?.DATA?.label || 'WORK' };
-    }
-    const segs = norm.split('/').filter(Boolean);
-    const STRUCT_TYPES = new Set(['$server', '$base', '$project', '$structure', '$node']);
-
-    for (let len = segs.length; len >= 1; len--) {
-        const candidate = '/' + segs.slice(0, len).join('/');
-        // не проваливаемся в метапапки $*/~
-        const last = segs[len - 1];
-        if (!last || last[0] === '$' || last === '~' || last[0] === '#')
-            continue;
-        try {
-            let item = await globalThis.WORK?.get_item?.(candidate);
-            if (Array.isArray(item))
-                item = item[item.length - 1] || null;
-            if (item && (item instanceof FS.$class || item.type)) {
-                await item.init?.catch?.(() => {});
-                if (STRUCT_TYPES.has(item.type) || item.DATA?.isStructure === true) {
-                    return {
-                        path: item.path || candidate,
-                        node: item,
-                        label: item.DATA?.label || item.label || item.id || candidate,
-                    };
+/**
+ * Является ли путь областью прикладных плагинов ближайшего объемлющего проекта (включая вложенные подпроекты).
+ * Используется для делегированных роли операций с данными плагинов своего проекта.
+ */
+async function isOwnProjectPluginPath(normPath, ctx, cone) {
+    const segs = String(normPath || '').split('/').filter(Boolean);
+    const place = ctx?.place;
+    if (place && typeof place === 'object') {
+        for (let cur = place.$parent || place.parent; cur && cur !== globalThis.WORK; cur = cur.$parent || cur.parent) {
+            await cur.init?.catch?.(() => {});
+            if (cur.DATA?.isProject === true || cur.DATA?.db === true) {
+                const projSegs = String(cur.path || '').split('/').filter(Boolean);
+                const containers = Object.values(cur.DATA?.createContainers || {}).filter(Boolean);
+                const pluginDir = containers[0] || 'PLUGINS';
+                if (projSegs.length
+                    && segs.length > projSegs.length
+                    && projSegs.every((s, i) => segs[i] === s)
+                    && segs[projSegs.length] === pluginDir) {
+                    return true;
                 }
+                break;
             }
         }
-        catch { /* try parent */ }
     }
+    if (!cone || cone.length < 2)
+        return false;
+    return segs.length >= 3
+        && segs[0] === cone[0]
+        && segs[1] === cone[1]
+        && segs[2] === 'PLUGINS';
+}
+
+/**
+ * Вернуть корневой узел WORK (`/`) — единственную допустимую цель переноса задачи.
+ */
+export async function resolveTargetPlace() {
     const root = globalThis.WORK || null;
     return { path: '/', node: root, label: root?.DATA?.label || 'WORK' };
 }
 
-/** Является ли путь личным кабинетом текущего пользователя (`/USERS/<uid>`). */
-function isOwnCabinetPath(normPath, session) {
-    const uid = String(session?.uid || '').trim();
-    if (!uid)
-        return false;
-    const prefix = '/USERS/' + uid;
-    return normPath === prefix || normPath.startsWith(prefix + '/');
-}
-
-/** Является ли путь разрешённым чтением вверх (справочники своей организации и общие данные WORK). */
-function isAllowedUpwardRead(normPath, tool, ctx) {
-    if (!tool?.readonly)
-        return false;
-    const low = normPath.toLowerCase();
-    // Чтение общих модулей, моделей, сервисов, списка пользователей — разрешено из любого узла
-    if (low === '/plugins' || low.startsWith('/plugins/')
-        || low === '/modules' || low.startsWith('/modules/')
-        || low === '/models' || low.startsWith('/models/')
-        || low === '/services' || low.startsWith('/services/')
-        || low === '/users' || low.startsWith('/users/')) {
-        return true;
-    }
-    // Чтение учётных плагинов своей организации: /PROJECTS/<org>/PLUGINS/...
-    const cone = contextConeOf(ctx);
-    if (cone && (low.startsWith(`/${cone[0].toLowerCase()}/${cone[1].toLowerCase()}/plugins`) || low.startsWith(`/${cone[0].toLowerCase()}/${cone[1].toLowerCase()}/modules`)))
-        return true;
-    // Чтение метаданных типизатора /$server при инспекции (если не dev_* / system инструмент)
-    if ((low === '/$server' || low.startsWith('/$server/')) && !isSystemScopedTool(tool, {}, ctx))
-        return true;
-    return false;
-}
-
-function parentPathOf(normPath) {
-    const segs = String(normPath || '').split('/').filter(Boolean);
-    return segs.length > 1 ? '/' + segs.slice(0, -1).join('/') : '/';
-}
-
-const DESTRUCTIVE_OR_MOVE_TOOLS = new Set(['delete_class', 'move_class', 'delete']);
-
 /**
- * Классифицировать выход за границы текущего места задачи.
- * @returns {Promise<{ targetPath: string, reason: string, needAdmin?: boolean, needBoss?: boolean } | null>}
+ * Классифицировать выход за границы текущего места задачи:
+ * - `{ action: 'move', targetPath: '/', reason, needAdmin: true, needBoss: true }` —
+ *   супер-админское действие (перенос в корень `/`);
+ * - `{ action: 'deny', reason }` — нарушение границ конуса/контекста прикладной структуры (отказ без переноса);
+ * - `null` — действие выполняется на месте (дальше действуют права сервера и permissions.js).
+ *
+ * @returns {Promise<{ action: 'move' | 'deny', targetPath?: string, reason: string, needAdmin?: boolean, needBoss?: boolean } | null>}
  */
 export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
     if (!tool || MOVE_EXEMPT_TOOLS.has(tool.name))
         return null;
-    const placePath = normalizeWorkPath(ctx?.contextPath || ctx?.place?.path || '/') || '/';
+    const placePath = normalizeWorkPath(ctx?.place?.path || ctx?.contextPath || '/') || '/';
     if (placePath === '/')
         return null;
 
-    // 1. Системные инструменты (ОС, сеть, shell, dev_git, dev_check, dev_lsp, restart_server, patch ядра)
+    // 1. Супер-админские инструменты (ОС, сеть, терминал, разработка, перезапуск сервера, слой движка)
     if (isSystemScopedTool(tool, args, ctx)) {
         return {
+            action: 'move',
             targetPath: '/',
-            reason: `Действие «${tool.label || tool.name}» относится к системной зоне (сервер, ОС, локальная сеть или ядро WORK), доступной только из корня WORK.`,
+            reason: `Действие «${tool.label || tool.name}» относится к системной зоне сервера (ОС, сеть, терминал или ядро WORK) и доступно только из корневого узла WORK.`,
             needAdmin: true,
             needBoss: true,
         };
-    }
-
-    // 1б. Создание класса: дочерние элементы создаются внутри текущего контекста (включая филиалы $project в $project),
-    // а создание в вышестоящем родителе/домене переносится в ближайшую вышестоящую структуру.
-    if (tool.name === 'create_class') {
-        const parentNorm = normalizeWorkPath(absPath(args?.parent || '', ctx));
-        if (parentNorm
-            && !isOwnCabinetPath(parentNorm, ctx?.session)
-            && !isKernelOrTypifierPath(parentNorm)
-            && !isGlobalSystemBranch(parentNorm)
-            && parentNorm !== placePath
-            && !parentNorm.startsWith(placePath + '/')) {
-            if (placePath.startsWith(parentNorm + '/') || parentNorm === '/') {
-                const resolvedParent = await resolveTargetPlace(parentNorm);
-                const targetPath = resolvedParent?.path || '/';
-                return {
-                    targetPath,
-                    reason: `Создание структуры внутри «${parentNorm}» должно выполняться из вышестоящего узла («${targetPath}»).`,
-                    needAdmin: targetPath === '/',
-                    needBoss: true,
-                };
-            }
-        }
     }
 
     const paths = extractToolWorkPaths(tool, args, ctx);
     if (!paths.length)
         return null;
 
+    const readOnly = await isReadOnlyAction(tool, args, ctx);
     const isDryRunClassOp = (tool.name === 'delete_class' || tool.name === 'move_class') && args?.dry_run === true;
-    if (DESTRUCTIVE_OR_MOVE_TOOLS.has(tool.name) && !isDryRunClassOp) {
+
+    // 2. Изменение ядра, канона или системного типизатора — перенос в `/` (просмотр разрешён на месте)
+    if (!readOnly && !isDryRunClassOp) {
         for (const p of paths) {
-            if (isOwnCabinetPath(p, ctx?.session) || isKernelOrTypifierPath(p))
-                continue;
-            if (p === placePath || (p !== '/' && placePath.startsWith(p + '/'))) {
-                const up = parentPathOf(p);
-                const resolvedUp = await resolveTargetPlace(up);
-                const targetPath = resolvedUp?.path || '/';
+            if (isKernelOrTypifierPath(p)) {
                 return {
-                    targetPath,
-                    reason: p === placePath
-                        ? `Удаление или перенос самого текущего узла «${p}» невозможны изнутри него — действие должно выполняться из вышестоящей структуры.`
-                        : `Удаление или перенос вышестоящего узла «${p}» невозможны из дочернего контекста «${placePath}».`,
-                    needAdmin: targetPath === '/',
+                    action: 'move',
+                    targetPath: '/',
+                    reason: `Изменение ядра, канона или системного типизатора «${p}» требует прав супер-администратора и выполняется из корневого узла WORK.`,
+                    needAdmin: true,
                     needBoss: true,
                 };
             }
         }
     }
 
-    const placeCone = contextConeOf(placePath);
-    const crossTargets = [];
+    // 3. Личный кабинет пользователя (Консультант): конус не применяется —
+    //    чтение и изменения в доступных пользователю узлах выполняются на месте по серверным правам.
+    if (isPersonalCabinetPlace(ctx))
+        return null;
+
+    // 4. Прикладная структура (проект / роль): строгий вертикальный конус и запись только вниз
+    const placeCone = contextConeOf(ctx);
 
     for (const p of paths) {
         if (isOwnCabinetPath(p, ctx?.session))
             continue;
+        if (isKernelOrTypifierPath(p))
+            continue;
 
-        // 2. Ядро и системный типизатор (/$server, /sources, /oda, /torus)
-        if (isKernelOrTypifierPath(p)) {
-            if (isAllowedUpwardRead(p, tool, ctx))
-                continue;
-            return {
-                targetPath: '/',
-                reason: `Изменение системного раздела «${p}» разрешено только из корневого узла WORK.`,
-                needAdmin: true,
-                needBoss: true,
-            };
-        }
-
-        // 3. Общесистемные ветки верхнего уровня (/MODULES, /USERS, /MODELS, /SERVICES, /NODES)
-        if (isGlobalSystemBranch(p)) {
-            if (isAllowedUpwardRead(p, tool, ctx))
-                continue;
-            const segs = p.split('/').filter(Boolean);
-            if (segs[0].toUpperCase() === 'NODES' && segs[1] && segs[1][0] !== '$') {
-                const nodeRoot = '/' + segs.slice(0, 2).join('/');
-                if (placePath !== nodeRoot && !placePath.startsWith(nodeRoot + '/')) {
-                    return {
-                        targetPath: nodeRoot,
-                        reason: `Работа с узлом сети «${segs[1]}» (${p}) должна выполняться в контексте этого узла.`,
-                        needBoss: !tool.readonly,
-                    };
-                }
-                continue;
-            }
-            return {
-                targetPath: '/',
-                reason: `Работа с общесистемным разделом «${p}» должна выполняться из корневого узла WORK.`,
-                needAdmin: true,
-                needBoss: true,
-            };
-        }
-
-        // 4. Проверка конуса контекста («влево-вправо» в соседнее подразделение/организацию)
+        // 4а. Проверка конуса («влево-вправо» в соседний проект или соседнюю роль) — запрещено без переноса
         const coneRes = checkContextCone(p, ctx);
         if (!coneRes.ok) {
-            crossTargets.push(p);
-            continue;
-        }
-
-        // 5. Правка структуры уровня всей организации ($base) из дочернего подразделения ($structure)
-        if (!tool.readonly && placeCone && placeCone.length > 2) {
-            const pCone = contextConeOf(p);
-            const segs = p.split('/').filter(Boolean);
-            const isClassTool = ['create_class', 'update_class', 'move_class', 'delete_class'].includes(tool.name);
-            if (isClassTool && pCone && pCone.length === 2 && pCone[0] === placeCone[0] && pCone[1] === placeCone[1]) {
-                return {
-                    targetPath: `/${pCone[0]}/${pCone[1]}`,
-                    reason: `Изменение структуры уровня организации «${pCone[1]}» (${p}) должно выполняться в чате самой организации.`,
-                    needBoss: true,
-                };
-            }
-            if (segs[0] === placeCone[0] && segs[1] === placeCone[1] && segs[2] === '$base') {
-                return {
-                    targetPath: `/${placeCone[0]}/${placeCone[1]}`,
-                    reason: `Изменение объектов/настроек уровня организации (${p}) должно выполняться в чате организации.`,
-                    needBoss: true,
-                };
-            }
-        }
-
-        // 6. Изменение строго вышестоящего предка (кроме чтения вверх и редактирования самого текущего узла)
-        if (!tool.readonly && !isDryRunClassOp && p !== placePath && p !== '/' && placePath.startsWith(p + '/')) {
             return {
-                targetPath: p,
-                reason: `Изменение вышестоящего узла «${p}» должно выполняться в его собственном контексте.`,
-                needBoss: ['create_class', 'update_class', 'move_class', 'delete_class', 'assign'].includes(tool.name),
+                action: 'deny',
+                reason: `${coneRes.reason} Перенос задачи в другие проекты и роли не выполняется — используйте ask_agent или откройте чат нужного узла.`,
+            };
+        }
+
+        // 4б. Безопасное чтение вверх (общие ветки, метаданные, предки) — свободно на месте
+        if (readOnly || isDryRunClassOp)
+            continue;
+
+        // 4в. Удаление или перенос самого текущего узла либо узла за пределами своего поддерева
+        if (DESTRUCTIVE_OR_MOVE_TOOLS.has(tool.name) && (p === placePath || !p.startsWith(placePath + '/'))) {
+            return {
+                action: 'deny',
+                reason: p === placePath
+                    ? `Удаление или перенос самого текущего узла «${p}» невозможны изнутри него — выполните действие из родительского узла, Консультанта или корневого узла WORK.`
+                    : `Удаление или перенос узла «${p}» за пределами текущего контекста («${placePath}») запрещены из этого чата — выполните действие из родительского узла, Консультанта или корневого узла WORK.`,
+            };
+        }
+
+        // 4г. Запись/создание/правка выше или вне текущего узла (кроме делегированных данных плагинов своего проекта)
+        if (p !== placePath && !p.startsWith(placePath + '/')) {
+            const isDelegatedProjectPluginData = Boolean(
+                placeCone && placeCone.length > 2
+                && !SCHEMA_OR_FILE_WRITE_TOOLS.has(tool.name)
+                && await isOwnProjectPluginPath(p, ctx, placeCone)
+            );
+            if (isDelegatedProjectPluginData)
+                continue;
+            return {
+                action: 'deny',
+                reason: `Изменение узла «${p}» выше границ текущего контекста («${placePath}») запрещено из этого чата — выполните действие из родительского узла, Консультанта или корневого узла WORK.`,
             };
         }
     }
 
-    if (!crossTargets.length)
-        return null;
-
-    // Несколько чужих путей: общий родитель ($base одной организации или `/` для разных организаций)
-    const cones = crossTargets.map(p => contextConeOf(p)).filter(Boolean);
-    const orgKeys = new Set(cones.map(c => `${c[0]}/${c[1]}`));
-    let targetPath = '/';
-    if (orgKeys.size === 1) {
-        const firstCone = cones[0];
-        const unitKeys = new Set(cones.map(c => '/' + c.join('/')));
-        targetPath = unitKeys.size === 1 ? '/' + firstCone.join('/') : `/${firstCone[0]}/${firstCone[1]}`;
-    }
-    return {
-        targetPath,
-        reason: `Запрос обращается к узлу «${crossTargets[0]}», который находится за границами текущего подразделения (${placePath}).`,
-        needBoss: ['create_class', 'update_class', 'move_class', 'delete_class', 'assign'].includes(tool.name),
-    };
+    return null;
 }
 
 /**
- * Проверить права пользователя на выполнение задачи в целевом узле.
+ * Проверить права пользователя на перенос задачи в корень WORK (`/`).
+ * По канону п. 4.1 доступно только фактическому `USER` корня `/` (без временного `DELEGATE`).
  * @returns {Promise<{ allowed: boolean, targetRole: string|null, reason?: string }>}
  */
-export async function checkTargetMoveAccess(targetNode, session, opts = {}) {
+export async function checkTargetMoveAccess(targetNode, session) {
     if (!targetNode)
-        return { allowed: false, targetRole: null, reason: 'Целевой узел не найден.' };
+        return { allowed: false, targetRole: null, reason: 'Корневой узел WORK не найден.' };
 
-    const targetPath = targetNode.path || '/';
-    const needAdmin = !!opts.needAdmin || targetPath === '/' && !!opts.needBoss;
-    const needBoss = !!opts.needBoss;
-
-    if (targetPath === '/' || targetNode === globalThis.WORK) {
-        const adminOk = await isAdmin(session).catch(() => false);
-        let roles = [];
-        try {
-            roles = await targetNode.roles?.({ session }) || [];
-        }
-        catch { roles = []; }
-        if (adminOk || roles.includes('BOSS'))
-            return { allowed: true, targetRole: 'BOSS' };
-        if (needAdmin || needBoss) {
-            return {
-                allowed: false,
-                targetRole: null,
-                reason: 'Действие относится к системной зоне WORK и требует прав руководителя (BOSS) корня WORK.',
-            };
-        }
-        const appRoles = roles.filter(r => r && r !== 'BOSS');
-        if (appRoles.length)
-            return { allowed: true, targetRole: appRoles[0] };
-        return {
-            allowed: false,
-            targetRole: null,
-            reason: 'У вас нет прав доступа в корневом узле WORK.',
-        };
-    }
-
-    let roles = [];
-    try {
-        roles = await targetNode.roles?.({ session }) || [];
-    }
-    catch { roles = []; }
-
-    if (roles.includes('BOSS'))
-        return { allowed: true, targetRole: 'BOSS' };
-    if (needBoss) {
-        return {
-            allowed: false,
-            targetRole: null,
-            reason: `Действие в узле «${targetPath}» требует прав руководителя (BOSS) этого узла.`,
-        };
-    }
-    const appRoles = roles.filter(r => r && r !== 'BOSS');
-    if (appRoles.length)
-        return { allowed: true, targetRole: appRoles[0] };
-
-    // В тестах/DEV_MODE админ WORK имеет доступ
-    if (await isAdmin(session).catch(() => false))
+    const ok = await isRootUser(session).catch(() => false);
+    if (ok)
         return { allowed: true, targetRole: 'BOSS' };
 
     return {
         allowed: false,
         targetRole: null,
-        reason: `У вас нет прав доступа к узлу «${targetPath}».`,
+        reason: 'Действие относится к системной зоне сервера WORK и требует прав фактического владельца (USER) корня WORK.',
     };
 }
 
 /**
- * Полная проверка для перехватчика loop.js / move_task:
- * нужно ли переносить задачу и есть ли у пользователя права в целевом узле.
+ * Полная проверка для перехватчика loop.js:
+ * нужно ли перенести задачу в `/` (супер-админская зона) или отклонить выход за границы контекста.
  */
 export async function checkOutOfScopeForMove(tool, args = {}, ctx = {}) {
     const scope = await classifyOutOfScope(tool, args, ctx);
     if (!scope)
         return null;
-    const resolved = await resolveTargetPlace(scope.targetPath);
-    const placeNorm = normalizeWorkPath(ctx?.contextPath || ctx?.place?.path || '/') || '/';
+    if (scope.action === 'deny') {
+        return {
+            action: 'deny',
+            reason: scope.reason,
+            allowed: false,
+            denyReason: scope.reason,
+        };
+    }
+    const resolved = await resolveTargetPlace();
+    const placeNorm = normalizeWorkPath(ctx?.place?.path || ctx?.contextPath || '/') || '/';
     if (resolved.path === placeNorm)
         return null;
-    const access = await checkTargetMoveAccess(resolved.node, ctx?.session, {
-        needAdmin: scope.needAdmin,
-        needBoss: scope.needBoss,
-    });
+    const access = await checkTargetMoveAccess(resolved.node, ctx?.session);
     return {
         ...scope,
+        action: 'move',
         targetPath: resolved.path,
         targetNode: resolved.node,
         targetLabel: resolved.label,

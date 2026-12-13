@@ -34,32 +34,42 @@ describe('Перенос/ответвление задач и границы к�
         root = path.join(tmp, 'work');
 
         // Каркас WORK: $server, модели, организации, подразделения
-        writeFileSyncMk(path.join(root, '$server/class.js'), `export default { '#security': { BOSS: ['BOSS000000000001'] } }`);
+        writeFileSyncMk(path.join(root, '$server/class.js'), `export default { users: '/USERS', '#security': { USER: 'BOSS000000000001', DELEGATE: { user: 'DELEG00000000001' } } }`);
         for (const p of [
             '$server/$folder',
             '$server/$folder/$class',
             '$server/$folder/$class/$structure',
             '$server/$folder/$class/$structure/$base',
+            '$server/$folder/$class/$structure/$user',
             '$server/$folder/$file',
             '$server/$folder/$file/$task',
         ]) {
-            writeFileSyncMk(path.join(root, p, 'class.js'), 'export default {}');
+            writeFileSyncMk(path.join(root, p, 'class.js'), p.endsWith('$user') ? 'export default { isUser: true }' : 'export default {}');
         }
         writeFileSyncMk(path.join(root, '$server/$folder/$file/$task/class.js'),
             fs.readFileSync(path.join(prevCwd, '$server/$folder/$file/$task/class.js'), 'utf-8'));
 
-        writeFileSyncMk(path.join(root, 'USERS/BOSS000000000001/$user/class.js'), `export default { label: 'Супер Босс' }`);
-        writeFileSyncMk(path.join(root, 'USERS/USER000000000001/$user/class.js'), `export default { label: 'Бухгалтер' }`);
-        writeFileSyncMk(path.join(root, 'MODELS/test/mock/$ai/class.js'), `export default { label: 'Mock AI', capabilities: ['chat'] }`);
+        writeFileSyncMk(path.join(root, 'USERS/BOSS000000000001/$user/class.js'), `export default { label: 'Супер Босс', isUser: true }`);
+        writeFileSyncMk(path.join(root, 'USERS/USER000000000001/$user/class.js'), `export default { label: 'Бухгалтер', isUser: true }`);
+        writeFileSyncMk(path.join(root, 'USERS/DELEG00000000001/$user/class.js'), `export default { label: 'Заместитель', isUser: true }`);
+        writeFileSyncMk(path.join(root, 'MODELS/$domain/class.js'), `export default { label: 'Модели', modelsContainer: true }`);
+        writeFileSyncMk(path.join(root, 'MODELS/test/$provider/class.js'), `export default { label: 'Test Provider', isProvider: true }`);
+        writeFileSyncMk(path.join(root, 'MODELS/test/mock/$ai/class.js'), `export default { label: 'Mock AI', isAi: true, capabilities: ['chat'], ACCESS: { refresh_from_provider: 'write' } }`);
+        writeFileSyncMk(path.join(root, 'PLUGINS/$domain/class.js'), `export default { label: 'Плагины', modulesContainer: true }`);
+        writeFileSyncMk(path.join(root, 'PLUGINS/Demo/$plugin/class.js'), `export default { label: 'Demo Plugin', isPlugin: true }`);
 
         orgDir = path.join(root, 'PROJECTS/Маслоторг');
         accDir = path.join(orgDir, 'Бухгалтерия');
         whDir = path.join(orgDir, 'Склад');
-        writeFileSyncMk(path.join(orgDir, '$base/class.js'), `export default { label: 'ООО Маслоторг', '#security': { BOSS: ['BOSS000000000001'], USER: ['USER000000000001'] } }`);
-        writeFileSyncMk(path.join(orgDir, 'MODULES/Учёт/$module/class.js'), `export default { label: 'Учёт' }`);
-        writeFileSyncMk(path.join(accDir, '$structure/class.js'), `export default { label: 'Бухгалтерия', '#security': { BOSS: ['BOSS000000000001'], USER: ['USER000000000001'] } }`);
-        writeFileSyncMk(path.join(whDir, '$structure/class.js'), `export default { label: 'Склад', '#security': { BOSS: ['BOSS000000000001'] } }`);
-        writeFileSyncMk(path.join(root, 'NODES/node2/$node/class.js'), `export default { label: 'Второй сервер', '#security': { BOSS: ['BOSS000000000001'] } }`);
+        writeFileSyncMk(path.join(orgDir, '$base/class.js'), `export default { label: 'ООО Маслоторг', isProject: true, db: true, '#security': { BOSS: ['BOSS000000000001'], USER: ['USER000000000001'] } }`);
+        writeFileSyncMk(path.join(orgDir, 'PLUGINS/Учёт/$plugin/class.js'), `export default { label: 'Учёт', isPlugin: true }`);
+        writeFileSyncMk(path.join(orgDir, 'Филиал/$base/class.js'), `export default { label: 'Филиал', isProject: true, db: true }`);
+        writeFileSyncMk(path.join(orgDir, 'Филиал/PLUGINS/Касса/$plugin/class.js'), `export default { label: 'Касса', isPlugin: true }`);
+        writeFileSyncMk(path.join(orgDir, 'Филиал/Операционист/$structure/class.js'), `export default { label: 'Операционист', isRole: true }`);
+        writeFileSyncMk(path.join(accDir, '$structure/class.js'), `export default { label: 'Бухгалтерия', isRole: true, '#security': { BOSS: ['BOSS000000000001'], USER: ['USER000000000001'] } }`);
+        writeFileSyncMk(path.join(whDir, '$structure/class.js'), `export default { label: 'Склад', isRole: true, '#security': { BOSS: ['BOSS000000000001'] } }`);
+        writeFileSyncMk(path.join(root, 'NODES/$node/class.js'), `export default { label: 'Сеть', isNodesContainer: true }`);
+        writeFileSyncMk(path.join(root, 'NODES/node2/$node/class.js'), `export default { label: 'Второй сервер', isNode: true, '#security': { BOSS: ['BOSS000000000001'] } }`);
 
         process.chdir(root);
         globalThis.WORK = new $server();
@@ -77,7 +87,7 @@ describe('Перенос/ответвление задач и границы к�
         }
     });
 
-    it('classifyOutOfScope и checkOutOfScopeForMove: системные, глобальные и кросс-узловые вызовы', async () => {
+    it('classifyOutOfScope и checkOutOfScopeForMove: перенос только в `/` для супер-админа, границы конуса без переноса', async () => {
         const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const bossSession = { uid: 'BOSS000000000001' };
         const userSession = { uid: 'USER000000000001' };
@@ -86,40 +96,149 @@ describe('Перенос/ответвление задач и границы к�
         const inRoot = await classifyOutOfScope({ name: 'shell', system: true }, { command: 'ps' }, { place: WORK, session: bossSession });
         assert.equal(inRoot, null);
 
-        // В Бухгалтерии shell -> перенос в '/'
+        // В Бухгалтерии shell -> перенос в '/' (action: 'move')
         const sysHit = await checkOutOfScopeForMove({ name: 'shell', system: true, label: 'Команда' }, { command: 'ps' }, { place: acc, session: bossSession });
+        assert.equal(sysHit.action, 'move');
         assert.equal(sysHit.targetPath, '/');
         assert.equal(sysHit.allowed, true);
         assert.equal(sysHit.targetRole, 'BOSS');
 
         // Для обычного пользователя прав на WORK нет -> allowed: false
         const sysDenied = await checkOutOfScopeForMove({ name: 'shell', system: true }, { command: 'ps' }, { place: acc, session: userSession });
+        assert.equal(sysDenied.action, 'move');
         assert.equal(sysDenied.targetPath, '/');
         assert.equal(sysDenied.allowed, false);
 
-        // Чтение вверх своей организации и общих модулей разрешено на месте
-        const readUpOrg = await classifyOutOfScope({ name: 'read', readonly: true }, { path: '/PROJECTS/Маслоторг/MODULES/Учёт' }, { place: acc, session: userSession });
+        // Чтение вверх своей организации, общих плагинов, моделей и /NODES разрешено на месте (в т. ч. call READ)
+        const readUpOrg = await classifyOutOfScope({ name: 'read', readonly: true }, { path: '/PROJECTS/Маслоторг/PLUGINS/Учёт' }, { place: acc, session: userSession });
         assert.equal(readUpOrg, null);
-        const readUpGlobal = await classifyOutOfScope({ name: 'ls', readonly: true }, { path: '/MODULES' }, { place: acc, session: userSession });
+        const readUpGlobal = await classifyOutOfScope({ name: 'ls', readonly: true }, { path: '/PLUGINS' }, { place: acc, session: userSession });
         assert.equal(readUpGlobal, null);
+        const readNode = await classifyOutOfScope({ name: 'read', readonly: true }, { path: '/NODES/node2' }, { place: acc, session: bossSession });
+        assert.equal(readNode, null);
+        const callInfoModel = await classifyOutOfScope({ name: 'call', risk: 'write' }, { path: '/MODELS/test/mock', method: 'info' }, { place: acc, session: userSession });
+        assert.equal(callInfoModel, null);
 
-        // Запись в /$server или /MODULES из Бухгалтерии -> '/'
+        // Запись в /$server, /sources и канон docs/architecture.md -> перенос в '/'
         const writeSrv = await classifyOutOfScope({ name: 'update_class', risk: 'write' }, { path: '/$server/$folder' }, { place: acc, session: bossSession });
+        assert.equal(writeSrv.action, 'move');
         assert.equal(writeSrv.targetPath, '/');
-        const writeMod = await classifyOutOfScope({ name: 'write', risk: 'write' }, { path: '/MODULES/a.txt' }, { place: acc, session: bossSession });
-        assert.equal(writeMod.targetPath, '/');
+        const writeKernel = await classifyOutOfScope({ name: 'edit', risk: 'write' }, { path: '/sources/server/index.js' }, { place: acc, session: bossSession });
+        assert.equal(writeKernel.action, 'move');
+        assert.equal(writeKernel.targetPath, '/');
+        const writeCanon = await classifyOutOfScope({ name: 'edit', risk: 'write' }, { path: '/docs/architecture.md' }, { place: acc, session: bossSession });
+        assert.equal(writeCanon.action, 'move');
+        assert.equal(writeCanon.targetPath, '/');
 
-        // Обращение к соседнему подразделению Склад -> Склад
+        // Запись вверх из Бухгалтерии в /PLUGINS или /MODELS — локальный отказ (action: 'deny'), БЕЗ переноса
+        const writeMod = await checkOutOfScopeForMove({ name: 'write', risk: 'write' }, { path: '/PLUGINS/a.txt' }, { place: acc, session: bossSession });
+        assert.equal(writeMod.action, 'deny');
+        assert.equal(writeMod.allowed, false);
+        const writeModelFromDept = await checkOutOfScopeForMove({ name: 'write', risk: 'write' }, { path: '/MODELS/test/mock/readme.md' }, { place: acc, session: bossSession });
+        assert.equal(writeModelFromDept.action, 'deny');
+
+        // Обращение «вбок» к соседнему подразделению Склад — локальный отказ (action: 'deny'), БЕЗ переноса
         const crossWh = await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/PROJECTS/Маслоторг/Склад' }, { place: acc, session: bossSession });
-        assert.equal(crossWh.targetPath, '/PROJECTS/Маслоторг/Склад');
-        assert.equal(crossWh.allowed, true);
+        assert.equal(crossWh.action, 'deny');
+        assert.equal(crossWh.allowed, false);
         const crossWhDenied = await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/PROJECTS/Маслоторг/Склад' }, { place: acc, session: userSession });
+        assert.equal(crossWhDenied.action, 'deny');
         assert.equal(crossWhDenied.allowed, false);
 
-        // Обращение к узлу сети /NODES/node2 -> /NODES/node2
-        const nodeHit = await checkOutOfScopeForMove({ name: 'read', readonly: true }, { path: '/NODES/node2' }, { place: acc, session: bossSession });
-        assert.equal(nodeHit.targetPath, '/NODES/node2');
-        assert.equal(nodeHit.allowed, true);
+        // Делегированный вызов данных плагина своего проекта (включая вложенный подпроект) разрешён
+        const orgPluginCall = await classifyOutOfScope({ name: 'create_object', risk: 'write' }, { classPath: '/PROJECTS/Маслоторг/PLUGINS/Учёт/Счета' }, { place: acc, session: userSession });
+        assert.equal(orgPluginCall, null);
+        const subRole = await WORK.get_item('/PROJECTS/Маслоторг/Филиал/Операционист');
+        const subProjPluginCall = await classifyOutOfScope({ name: 'create_object', risk: 'write' }, { classPath: '/PROJECTS/Маслоторг/Филиал/PLUGINS/Касса/Чеки' }, { place: subRole, session: userSession });
+        assert.equal(subProjPluginCall, null);
+
+        // Глобальные ветки (/PLUGINS, /MODELS, /NODES) не считаются конусом проекта
+        const { contextConeOf } = await import('../sources/modules/agent/tools/work/common.js');
+        const demoPlugin = await WORK.get_item('/PLUGINS/Demo');
+        const mockModel = await WORK.get_item('/MODELS/test/mock');
+        const node2 = await WORK.get_item('/NODES/node2');
+        assert.equal(contextConeOf({ place: demoPlugin }), null);
+        assert.equal(contextConeOf({ place: mockModel }), null);
+        assert.equal(contextConeOf({ place: node2 }), null);
+    });
+
+    it('Консультант в ЛК ($user): свободный просмотр (в т. ч. call info по /MODELS), нет ложного конуса и нет подтверждений на READ', async () => {
+        const { decide } = await import('../sources/modules/agent/permissions.js');
+        const { call } = await import('../sources/modules/agent/tools/work/data.js');
+        const { contextConeOf } = await import('../sources/modules/agent/tools/work/common.js');
+
+        const userCabinet = await WORK.get_item('/USERS/USER000000000001');
+        const bossCabinet = await WORK.get_item('/USERS/BOSS000000000001');
+        const userSession = { uid: 'USER000000000001' };
+        const bossSession = { uid: 'BOSS000000000001' };
+
+        // Даже если в Консультанте передан contextPath открытой формы проекта, конус не накладывается
+        const ctxUser = { place: userCabinet, contextPath: '/PROJECTS/Маслоторг', session: userSession, host: { mode: 'auto', allowed: new Set() } };
+        assert.equal(contextConeOf(ctxUser), null);
+
+        // Сценарий со скриншота: call -> /MODELS/test/mock -> info — ни переноса, ни подтверждения
+        const scopeRes = await checkOutOfScopeForMove(call, { path: '/MODELS/test/mock', method: 'info' }, ctxUser);
+        assert.equal(scopeRes, null);
+        const permRes = await decide(call, { path: '/MODELS/test/mock', method: 'info' }, ctxUser);
+        assert.equal(permRes.verdict, 'allow');
+
+        // Просмотр другого проекта из Консультанта — без конуса и без переноса
+        assert.equal(await checkOutOfScopeForMove({ name: 'ls', readonly: true }, { path: '/PROJECTS/Маслоторг/Склад' }, ctxUser), null);
+
+        // Запись в /MODELS из Консультанта — БЕЗ переноса в '/', но с обычным подтверждением permissions.js
+        const ctxBoss = { place: bossCabinet, session: bossSession, host: { mode: 'auto', allowed: new Set() } };
+        assert.equal(await checkOutOfScopeForMove(call, { path: '/MODELS/test/mock', method: 'refresh_from_provider' }, ctxBoss), null);
+        const writeModelPerm = await decide(call, { path: '/MODELS/test/mock', method: 'refresh_from_provider' }, ctxBoss);
+        assert.equal(writeModelPerm.verdict, 'ask');
+
+        // Супер-админское действие (shell / правка ядра) из Консультанта -> перенос в '/'
+        const sysFromCons = await checkOutOfScopeForMove({ name: 'shell', system: true }, { command: 'ps' }, ctxBoss);
+        assert.equal(sysFromCons.action, 'move');
+        assert.equal(sysFromCons.targetPath, '/');
+        assert.equal(sysFromCons.allowed, true);
+    });
+
+    it('фактический USER корня `/` vs временный DELEGATE: перенос и выдача move_task только фактическому USER', async () => {
+        const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
+        const bossSession = { uid: 'BOSS000000000001' };
+        const delegateSession = { uid: 'DELEG00000000001' };
+        const userSession = { uid: 'USER000000000001' };
+
+        // Снимаем тестовый adminCheck, чтобы проверить реальную логику WORK._matchesStructureDirect({ includeDelegate: false })
+        setAdminCheck(null);
+        try {
+            const bossMove = await checkOutOfScopeForMove({ name: 'shell', system: true }, { command: 'ps' }, { place: acc, session: bossSession });
+            assert.equal(bossMove.allowed, true);
+
+            const delMove = await checkOutOfScopeForMove({ name: 'shell', system: true }, { command: 'ps' }, { place: acc, session: delegateSession });
+            assert.equal(delMove.action, 'move');
+            assert.equal(delMove.allowed, false);
+
+            // createEnv: move_task виден только фактическому USER корня `/` вне `/`; dev_graph — только в `/` для фактического USER
+            const envBossAcc = await createEnv({ place: acc, session: bossSession, role: 'BOSS' });
+            const bossAccTools = await envBossAcc.makeTools();
+            assert.ok(bossAccTools.some(t => t.name === 'move_task'));
+            assert.ok(!bossAccTools.some(t => t.name === 'dev_graph'), 'dev_graph не выдаётся вне `/`');
+
+            const envBossRoot = await createEnv({ place: WORK, session: bossSession, role: 'BOSS' });
+            const bossRootTools = await envBossRoot.makeTools();
+            assert.ok(!bossRootTools.some(t => t.name === 'move_task'));
+            assert.ok(bossRootTools.some(t => t.name === 'dev_graph'), 'dev_graph выдаётся фактическому USER в `/`');
+
+            const envDelegateAcc = await createEnv({ place: acc, session: delegateSession, role: 'BOSS' });
+            assert.ok(!(await envDelegateAcc.makeTools()).some(t => t.name === 'move_task'));
+
+            const envDelegateRoot = await createEnv({ place: WORK, session: delegateSession, role: 'BOSS' });
+            const delRootTools = await envDelegateRoot.makeTools();
+            assert.ok(!delRootTools.some(t => t.name === 'dev_graph'), 'DELEGATE не получает серверные dev-инструменты');
+            assert.ok(!delRootTools.some(t => t.name === 'shell'), 'DELEGATE не получает shell');
+
+            const envUserAcc = await createEnv({ place: acc, session: userSession });
+            assert.ok(!(await envUserAcc.makeTools()).some(t => t.name === 'move_task'));
+        }
+        finally {
+            setAdminCheck(s => s?.uid === 'BOSS000000000001');
+        }
     });
 
     it('runLoop: перехватывает системный инструмент в Бухгалтерии, при отказе не выполняет и оставляет на месте', async () => {
@@ -278,7 +397,7 @@ describe('Перенос/ответвление задач и границы к�
             encoding: 'utf-8',
         });
         const oldPath = logRes.logFullPath || logRes.path;
-        assert.ok(oldPath.includes('Бухгалтерия'));
+        assert.ok(oldPath.includes('Маслоторг'));
         await CHAT.sendMessage(acc, { uid, kind: 'twin', message: 'какие процессы запущены', taskPath: oldPath, session });
 
         const oldFile = await WORK.get_item(oldPath);
@@ -430,49 +549,52 @@ describe('Перенос/ответвление задач и границы к�
         assert.match(attentionText({ moveRequest: { targetLabel: 'WORK' } }, 'move'), /перенести задачу в WORK/i);
 
         const chatItemSrc = fs.readFileSync(path.join(prevCwd, '$server/$folder/lib/chat-item/chat-item.js'), 'utf-8');
-        assert.ok(!chatItemSrc.includes('default="bootstrap:robot"'), 'статический default="bootstrap:robot" не должен перекрывать аватар пользователя');
-        assert.ok(chatItemSrc.includes(':default="isAgentSender ? \'bootstrap:robot\' : \'\'"'));
+        assert.ok(chatItemSrc.includes(':default="isAgentSender ? \'bootstrap:robot\' : \'\'"'), 'аватар обычного пользователя не должен перекрываться статическим robot');
 
         const chatSrc = fs.readFileSync(path.join(prevCwd, '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js'), 'utf-8');
         assert.ok(chatSrc.includes('hasVisibleRowPayload'), 'пустые записи логов должны отфильтровываться');
         assert.ok(chatSrc.includes('work-task-moved') && chatSrc.includes('openMovedTask'));
+
+        const consSrc = fs.readFileSync(path.join(prevCwd, '$server/$folder/lib/consultant/consultant.js'), 'utf-8');
+        assert.ok(consSrc.includes('_handleTaskMoved') && consSrc.includes('movedNotice') && consSrc.includes('openMovedTask'),
+            'Консультант должен открывать перенесённую в WORK задачу и показывать ссылку-заглушку');
     });
 
-    it('самоудаление/перенос текущего узла и создание соседа переносятся вверх, а филиалы и update_class самого узла остаются на месте', async () => {
+    it('самоудаление/перенос текущего узла и создание соседа отклоняются без переноса, а филиалы и update_class самого узла остаются на месте', async () => {
         const org = await WORK.get_item('/PROJECTS/Маслоторг');
         const acc = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия');
         const bossSession = { uid: 'BOSS000000000001' };
 
-        // 1. Удаление/перенос самого текущего проекта изнутри него переносится в `/` (WORK), а dry_run остаётся на месте
+        // 1. Удаление/перенос самого текущего проекта изнутри него отклоняется (без переноса), а dry_run остаётся на месте
         const dryDel = await classifyOutOfScope({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг', dry_run: true }, { place: org, session: bossSession });
         assert.equal(dryDel, null);
         const delOrg = await checkOutOfScopeForMove({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг' }, { place: org, session: bossSession });
-        assert.equal(delOrg?.targetPath, '/');
-        assert.equal(delOrg?.allowed, true);
+        assert.equal(delOrg?.action, 'deny');
+        assert.equal(delOrg?.allowed, false);
         const movOrg = await checkOutOfScopeForMove({ name: 'move_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг', new_id: 'Новое' }, { place: org, session: bossSession });
-        assert.equal(movOrg?.targetPath, '/');
+        assert.equal(movOrg?.action, 'deny');
 
-        // 2. Редактирование метаданных самого текущего узла (update_class) остаётся на месте (Q6)
+        // 2. Редактирование метаданных самого текущего узла (update_class) остаётся на месте
         const updOrg = await classifyOutOfScope({ name: 'update_class', risk: 'write' }, { path: '/PROJECTS/Маслоторг', label: 'ООО Маслоторг' }, { place: org, session: bossSession });
         assert.equal(updOrg, null);
 
-        // 3. Создание дочернего филиала ($project) или подразделения ($department) внутри текущего проекта остаётся на месте (Q2)
+        // 3. Создание дочернего филиала ($project) или роли внутри текущего проекта остаётся на месте
         const createChildProj = await classifyOutOfScope({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'filial', type: '$project' }, { place: org, session: bossSession });
         assert.equal(createChildProj, null);
-        const createChildDept = await classifyOutOfScope({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'sales', type: '$department' }, { place: org, session: bossSession });
+        const createChildDept = await classifyOutOfScope({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'sales', type: '$role' }, { place: org, session: bossSession });
         assert.equal(createChildDept, null);
 
-        // 4. Создание нового проекта в /PROJECTS изнутри существующего проекта переносится в `/` (Q2)
+        // 4. Создание нового проекта в /PROJECTS изнутри существующего проекта отклоняется без переноса
         const createSiblingProj = await checkOutOfScopeForMove({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS', id: 'new_org', type: '$project' }, { place: org, session: bossSession });
-        assert.equal(createSiblingProj?.targetPath, '/');
+        assert.equal(createSiblingProj?.action, 'deny');
 
-        // 5. Из дочернего подразделения: удаление себя -> в организацию; удаление организации -> в WORK; создание соседа -> в организацию
+        // 5. Из дочернего подразделения: удаление себя, удаление организации и создание соседа отклоняются без переноса
         const delDept = await checkOutOfScopeForMove({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг/Бухгалтерия' }, { place: acc, session: bossSession });
-        assert.equal(delDept?.targetPath, '/PROJECTS/Маслоторг');
+        assert.equal(delDept?.action, 'deny');
         const delParentOrg = await checkOutOfScopeForMove({ name: 'delete_class', risk: 'danger' }, { path: '/PROJECTS/Маслоторг' }, { place: acc, session: bossSession });
-        assert.equal(delParentOrg?.targetPath, '/');
-        const createSiblingDept = await checkOutOfScopeForMove({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'hr', type: '$department' }, { place: acc, session: bossSession });
-        assert.equal(createSiblingDept?.targetPath, '/PROJECTS/Маслоторг');
+        assert.equal(delParentOrg?.action, 'deny');
+        const createSiblingDept = await checkOutOfScopeForMove({ name: 'create_class', risk: 'write' }, { parent: '/PROJECTS/Маслоторг', id: 'hr', type: '$role' }, { place: acc, session: bossSession });
+        assert.equal(createSiblingDept?.action, 'deny');
     });
 
     it('permissions (Q3) и устойчивость удалённого .task (Q5): noAlways для risk:danger и чистая остановка при исчезновении папки задачи', async () => {

@@ -55,20 +55,156 @@ function canonicalSegs(raw) {
     return out;
 }
 
+/** Путь контейнера пользователей из свойства корня `users` (канон п. 9). */
+export function usersRootPath() {
+    const raw = String(globalThis.WORK?.DATA?.users || '').trim();
+    if (!raw)
+        return '';
+    const segs = canonicalSegs(raw);
+    return segs.length ? '/' + segs.join('/') : '';
+}
+
+/** Является ли путь личным кабинетом текущего пользователя. */
+export function isOwnCabinetPath(normPath, session) {
+    const segs = canonicalSegs(normPath);
+    const p = '/' + segs.join('/');
+    const uid = String(session?.uid || '').trim();
+    const uRoot = usersRootPath();
+    if (!uid || !uRoot)
+        return false;
+    const prefix = uRoot + '/' + uid;
+    return p === prefix || p.startsWith(prefix + '/');
+}
+
 /**
- * Вертикальный конус контекста задачи для узлов внутри /PROJECTS/<Орг>[/<Подразделение>...]:
- * возвращает массив сегментов [orgId, ...deptSegs] либо null (если задача
- * запущена на уровне всего WORK `/`, `/PROJECTS`, `/MODULES` и т.д., откуда доступны все организации).
+ * Является ли место задачи личным кабинетом пользователя ($user / Консультант).
+ * В ЛК вертикальный конус проектов не применяется: пользователь работает по всей
+ * доступной ему зоне WORK, а `contextPath` служит лишь подсказкой открытой формы.
+ */
+export function isPersonalCabinetPlace(ctxOrPlace) {
+    const place = (ctxOrPlace && typeof ctxOrPlace === 'object' && 'place' in ctxOrPlace)
+        ? ctxOrPlace.place
+        : ctxOrPlace;
+    if (!place || typeof place !== 'object')
+        return false;
+    if (place.DATA?.isUser === true)
+        return true;
+    const uRoot = usersRootPath();
+    const p = place.path ? '/' + canonicalSegs(place.path).join('/') : '';
+    if (uRoot && p.startsWith(uRoot + '/')) {
+        const rest = p.slice(uRoot.length + 1).split('/').filter(Boolean);
+        if (rest.length === 1 && rest[0][0] !== '$')
+            return true;
+    }
+    return false;
+}
+
+function isGlobalContainerData(data) {
+    if (!data || typeof data !== 'object')
+        return false;
+    return Boolean(
+        data.isUser === true
+        || data.usersContainer === true
+        || data.modulesContainer === true
+        || data.modelsContainer === true
+        || data.isNodesContainer === true
+        || data.isNode === true
+        || data.isPlugin === true
+        || data.isProvider === true
+        || data.isAi === true
+    );
+}
+
+function isProjectOrRoleData(data) {
+    if (!data || typeof data !== 'object')
+        return false;
+    return Boolean(data.isProject === true || data.db === true || data.isRole === true);
+}
+
+/**
+ * Единый критерий безопасного чтения («просто посмотреть») для scope.js и permissions.js:
+ * - инструмент с `readonly: true`, либо
+ * - вызов `call` метода, для которого серверный шлюз GATEWAY определяет уровень `READ`
+ *   (включая штатные геттеры и методы с `ACCESS: { method: 'read' }`, например `info`).
+ * При наличии живого WORK проверка fail-closed (S4/R11): переопределённый без ACCESS: read метод не пройдёт.
+ */
+export async function isReadOnlyAction(tool, args = {}, ctx = {}) {
+    if (!tool)
+        return false;
+    if (tool.readonly === true)
+        return true;
+    if (tool.name !== 'call')
+        return false;
+    const method = String(args?.method || '').trim();
+    if (!method || method[0] === '_' || method[0] === '#')
+        return false;
+    const work = globalThis.WORK;
+    if (work?.get_item) {
+        try {
+            const targetPath = absPath(args?.path, ctx);
+            let item = await work.get_item(targetPath === '/' ? '' : targetPath);
+            if (Array.isArray(item)) {
+                if (item.length !== 1)
+                    return false;
+                item = item[0];
+            }
+            if (!item)
+                return false;
+            await item.init;
+            const member = GATEWAY.resolveMember(item, method);
+            return member?.level === GATEWAY.LEVEL.READ;
+        }
+        catch {
+            return false;
+        }
+    }
+    return GATEWAY.MEMBERS[method] === GATEWAY.LEVEL.READ;
+}
+
+/**
+ * Вертикальный конус контекста задачи для прикладных структур (проект / роль):
+ * возвращает массив сегментов [domainSeg, projectSeg, ...roleSegs] либо null
+ * (для корня `/`, верхнеуровневых контейнеров, глобальных веток плагинов/моделей/узлов и ЛК).
  */
 export function contextConeOf(ctxOrPath) {
+    if (ctxOrPath && typeof ctxOrPath === 'object' && isPersonalCabinetPlace(ctxOrPath))
+        return null;
+    const place = (ctxOrPath && typeof ctxOrPath === 'object')
+        ? ('place' in ctxOrPath ? ctxOrPath.place : ctxOrPath)
+        : null;
+    let hasProjectAncestor = false;
+    if (place && typeof place === 'object' && (place.DATA || place.$parent || place.parent)) {
+        for (let cur = place; cur && cur !== globalThis.WORK; cur = cur.$parent || cur.parent) {
+            if (isProjectOrRoleData(cur.DATA)) {
+                hasProjectAncestor = true;
+                break;
+            }
+        }
+        if (!hasProjectAncestor) {
+            for (let cur = place; cur && cur !== globalThis.WORK; cur = cur.$parent || cur.parent) {
+                if (isGlobalContainerData(cur.DATA))
+                    return null;
+            }
+        }
+    }
     const raw = typeof ctxOrPath === 'string'
         ? ctxOrPath
-        : (ctxOrPath?.contextPath || ctxOrPath?.place?.path || '');
+        : (ctxOrPath?.place?.path || ctxOrPath?.path || ctxOrPath?.contextPath || '');
     if (!raw || raw === '/')
         return null;
     const segs = canonicalSegs(raw);
-    if ((segs[0] !== 'PROJECTS') || segs.length < 2)
+    if (segs.length < 2)
         return null;
+    if (!segs[0] || segs[0][0] === '$' || segs[0][0] === '.' || segs[0] === '~')
+        return null;
+    if (!hasProjectAncestor) {
+        const top = globalThis.WORK?.__items__?.[segs[0]];
+        if (top?.DATA && isGlobalContainerData(top.DATA))
+            return null;
+        const uRoot = usersRootPath();
+        if (uRoot && ('/' + segs[0]) === uRoot)
+            return null;
+    }
     const orgId = segs[1];
     if (!orgId || orgId[0] === '$' || orgId[0] === '.' || orgId === '~')
         return null;
@@ -86,10 +222,10 @@ export function contextConeOf(ctxOrPath) {
 
 /**
  * Проверка правила вертикального контекста:
- * от точки задачи (организации или подразделения) разрешено движение только «вниз»
+ * от точки задачи (проекта или роли) разрешено движение только «вниз»
  * (дочерние элементы) или «вверх» (цепочка предков, учётные модули своей организации
  * и общие ветки уровня WORK), но запрещено движение «влево-вправо» (в соседние
- * организации или соседние подразделения).
+ * проекты или соседние роли). В корне `/` и в личном кабинете (Консультант) конус не применяется.
  */
 export function checkContextCone(targetPath, ctx) {
     const cone = contextConeOf(ctx);
@@ -99,22 +235,22 @@ export function checkContextCone(targetPath, ctx) {
         ? absPath(targetPath, { place: { path: ctx } })
         : absPath(targetPath, ctx);
     const segs = canonicalSegs(p);
-    if ((segs[0] !== 'PROJECTS') || segs.length < 2)
+    if (segs.length < 2 || segs[0] !== cone[0])
         return { ok: true };
     const orgSeg = segs[1];
     if (orgSeg[0] === '$' || orgSeg[0] === '.' || orgSeg === '~')
         return { ok: true };
     const placePath = typeof ctx === 'string' ? ctx : (ctx?.place?.path || '/' + cone.join('/'));
-    if (segs[0] !== cone[0] || orgSeg !== cone[1]) {
+    if (orgSeg !== cone[1]) {
         return {
             ok: false,
             reason: `Выход за рамки контекста «${cone[1]}» (${placePath}): обращение к «/${segs[0]}/${orgSeg}» запрещено. Движение возможно только вниз (дочерние элементы) или вверх (уровень WORK).`,
         };
     }
-    if (cone.length > 2 && segs.length >= 3 && segs[2] !== 'PLUGINS' && segs[2] !== 'MODULES') {
+    if (cone.length > 2 && segs.length >= 3) {
         for (let i = 2; i < cone.length && i < segs.length; i++) {
             const s = segs[i];
-            if (s[0] === '$' || s[0] === '.' || s === '~')
+            if (s[0] === '$' || s[0] === '.' || s === '~' || s === 'PLUGINS' || s === 'MODULES')
                 return { ok: true };
             if (s !== cone[i]) {
                 return {

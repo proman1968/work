@@ -37,7 +37,7 @@ const RUNS = new Map();
 const MODES = ['auto', 'ask', 'plan'];
 
 function stateOf(file) {
-    const key = file.dir || file.path;
+    const key = file.real_dir || file.dir || file.path;
     let s = RUNS.get(key);
     if (!s)
         RUNS.set(key, s = { key, body: null, controller: null, waiters: new Map(), running: null, writing: null, again: false });
@@ -209,7 +209,7 @@ async function save(s, session) {
                 checkpointActiveSegment(s.body);
             s.body.updated = Date.now();
             const text = JSON.stringify(s.body, null, 2);
-            const dir = s.file.dir;
+            const dir = s.file.real_dir || s.file.dir;
             if (!dir || !fs.existsSync(path.dirname(dir))) {
                 s.missingOnDisk = true;
                 return;
@@ -890,7 +890,7 @@ function start(s, session, file, licenseOpts = {}) {
                 restart = rest.length > 0 && !aborted && body.status !== 'error';
                 s.running = null;
                 await save(s, session).catch(e => log.debug('task.finalSave', e));
-                globalThis.WORK_RAG?.invalidate?.(s.file.dir || s.file.path);
+                globalThis.WORK_RAG?.invalidate?.(s.file.real_dir || s.file.dir || s.file.path);
             }
         }
         if (movedAway)
@@ -1262,13 +1262,10 @@ async function copyTaskAttachments(attachments, targetTaskItem, newTaskPath, ses
  * Выполнить перенос (1-й шаг) или ответвление (2-й+ шаг) задачи в целевой узел и продолжить её там.
  */
 export async function performTaskMove({ file, s, body, session, waiting }) {
-    const resolved = await resolveTargetPlace(waiting?.targetPath || '/');
-    const access = await checkTargetMoveAccess(resolved.node, session, {
-        needAdmin: resolved.path === '/',
-        needBoss: waiting?.targetRole === 'BOSS',
-    });
+    const resolved = await resolveTargetPlace();
+    const access = await checkTargetMoveAccess(resolved.node, session);
     if (!access.allowed)
-        throw new Error(access.reason || 'Недостаточно прав для переноса в целевой узел');
+        throw new Error(access.reason || 'Перенос в корень WORK доступен только фактическому владельцу (USER) корня WORK');
 
     const targetPlace = resolved.node;
     const targetRole = access.targetRole || '';
@@ -1432,6 +1429,7 @@ export async function performTaskMove({ file, s, body, session, waiting }) {
             content: `Запрос перенесён в новую задачу в «${resolved.label}»: ${newPath}`,
         });
         body.status = 'idle';
+        s.body = body;
         await save(s, session);
     }
 
@@ -1461,7 +1459,8 @@ export async function approve(file, params = {}) {
     await assertTaskOwner(file, params);
     const s = stateOf(file);
     const p = argsOf(params);
-    if (file?.dir && !fs.existsSync(file.dir)) {
+    const fileDir = file?.real_dir || file?.dir;
+    if (fileDir && !fs.existsSync(fileDir)) {
         for (const resolve of s.waiters.values()) {
             try { resolve({ accept: false, content: 'Задача или её узел уже удалены' }); } catch { /* ignore */ }
         }

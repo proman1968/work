@@ -526,6 +526,21 @@ ODA({
                 box-shadow: 0 2px 8px var(--shadow-color);
                 text-align: center;
             }
+            .moved-banner {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                margin: 8px 12px 0;
+                padding: 8px 10px;
+                border-radius: 10px;
+                font-size: 12px;
+                background: color-mix(in srgb, var(--accent-color) 10%, var(--content-background));
+                border: 1px solid color-mix(in srgb, var(--accent-color) 28%, transparent);
+            }
+            .moved-banner span {
+                flex: 1;
+                min-width: 0;
+            }
         </style>
 
         <div class="cons-header" no-flex>
@@ -621,6 +636,13 @@ ODA({
             </div>
         </div>
 
+        <div class="moved-banner" no-flex ~if="movedNotice">
+            <oda-icon icon="carbon:move" :icon-size="15"></oda-icon>
+            <span>Задача перенесена в «{{movedNotice.targetLabel}}»</span>
+            <oda-button hide-icon accent-invert label="Открыть" @tap="openMovedTask()"></oda-button>
+            <oda-button icon="carbon:close" :icon-size="14" title="Скрыть" @tap="movedNotice = null"></oda-button>
+        </div>
+
         <div class="bottom" no-flex ~if="!aiChecked || aiAvailable">
             <oda-button class="down" ~if="hasScrollBelow && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
             <oda-button class="down attn" ~if="(hasScrollBelow || !pinned) && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
@@ -663,6 +685,7 @@ ODA({
     activeFormSummary: null,
     userScope: null,
     hasScrollBelow: false,
+    movedNotice: null,
     _sending: false,
     voiceOn: {
         $def: false,
@@ -1061,6 +1084,7 @@ ODA({
         this.groupOpen = {};
         this.showHistory = false;
         this.showPrompts = false;
+        this.movedNotice = null;
         this.refreshFormContext();
         this.async(() => this.$('work-prompt-bar')?.focusInput?.(), 50);
     },
@@ -1150,6 +1174,7 @@ ODA({
         if (this._sending && !this.taskItem)
             return null;
         this._sending = true;
+        this.movedNotice = null;
         try {
             await ensureConsultantUI();
             this.uiReady = true;
@@ -1333,6 +1358,7 @@ ODA({
         globalThis.WORK?._subscribeWsPath?.(task.short || task.path);
         this._taskHandlers = {
             'changed': () => { this._lastWsEvent = Date.now(); this._reloadTask(); },
+            'task.moved': e => this._handleTaskMoved(e.detail?.value || e.detail),
             'task.delta': e => {
                 this._lastWsEvent = Date.now();
                 this._hasActiveRun = true;
@@ -1521,14 +1547,50 @@ ODA({
 
     async reply(callId, payload = {}) {
         const res = await this.taskItem?.fetch('approve', {}, JSON.stringify({ call: callId, ...payload }));
-        if (res && res.ok === false)
+        if (res && res.ok === false) {
             this.toast(res.error || 'Не удалось отправить ответ');
-        else if (this.taskItem?.path && navigator.serviceWorker?.controller) {
+            return;
+        }
+        if (res?.moved?.newPath) {
+            await this._handleTaskMoved(res.moved);
+            return;
+        }
+        if (this.taskItem?.path && navigator.serviceWorker?.controller) {
             try {
                 navigator.serviceWorker.controller.postMessage({ type: 'work:task-visible', path: this.taskItem.path });
             }
             catch { /* ignore */ }
         }
+    },
+    async _handleTaskMoved(moved) {
+        if (!moved?.newPath || this._movedHandledPath === moved.newPath)
+            return;
+        this._movedHandledPath = moved.newPath;
+        const notice = {
+            newPath: moved.newPath,
+            targetPath: moved.targetNodePath || '/',
+            targetLabel: moved.targetLabel || 'WORK',
+            mode: moved.mode || 'move',
+        };
+        this.movedNotice = notice;
+        if (notice.mode === 'move') {
+            this._unbindTask();
+            this.taskItem = null;
+            this.data = null;
+            this.streams = {};
+            this.optimistic = null;
+            this.status = 'idle';
+            this.groupOpen = {};
+        }
+        else {
+            await this._reloadTask();
+        }
+        await this.openMovedTask(notice);
+    },
+    async openMovedTask(info = this.movedNotice) {
+        if (!info?.newPath)
+            return;
+        await this.openWorkPath(info.targetPath || '/', { view: 'chat', openTaskPath: info.newPath });
     },
     async explainCall(callId) {
         return this.taskItem?.fetch('explain_call', {}, JSON.stringify({ call: callId }));
@@ -1554,7 +1616,7 @@ ODA({
             return;
         const m = raw.match(/^(.*)\/\.([^/]+)\/history\/[^/]+\/[^/]+$/);
         const targetPath = m ? m[1] + '/' + m[2] : raw;
-        let item = await WORK.get_item(targetPath);
+        let item = targetPath === '/' ? WORK : await WORK.get_item(targetPath);
         if (Array.isArray(item))
             item = item.at(-1) || null;
         if (!item && targetPath !== raw) {

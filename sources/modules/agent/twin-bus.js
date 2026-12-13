@@ -10,7 +10,7 @@ import { DEV_MODE } from '../../host/config.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
 import { genId } from './util.js';
-import { contextConeOf } from './tools/work/common.js';
+import { contextConeOf, isPersonalCabinetPlace } from './tools/work/common.js';
 import { listScopeModules } from './tools/services.js';
 
 export const MAX_AGENT_DEPTH = 3;
@@ -22,15 +22,15 @@ function normPath(p) {
     return s.startsWith('/') ? s : '/' + s;
 }
 
-function sameProjectCone(fromPath, targetPath) {
+function sameProjectCone(fromPath, targetPath, fromItem = null, targetItem = null) {
     const a = normPath(fromPath);
     const b = normPath(targetPath);
     if (b === '/')
         return true;
-    const coneA = contextConeOf(a);
-    const coneB = contextConeOf(b);
+    const coneA = contextConeOf(fromItem ? { place: fromItem } : a);
+    const coneB = contextConeOf(targetItem ? { place: targetItem } : b);
     if (coneA && coneB)
-        return coneA[1] === coneB[1];
+        return coneA[0] === coneB[0] && coneA[1] === coneB[1];
     if (!coneA && !coneB)
         return true;
     return a === '/';
@@ -111,10 +111,11 @@ export async function askAgent({
             throw new Error(`ask_agent: прямой переход «вбок» к соседней роли запрещён (${from} → ${target}); обращайся через общую родительскую роль`);
     }
 
-    // Проверяем конус видимости: свой проект, корень, либо активный модуль области видимости (и классы внутри него)
+    // Проверяем конус видимости: личный кабинет (Консультант), свой проект, корень или активный модуль области видимости
     const isWorkBoss = DEV_MODE || !session || session.$user === WORK
         || await WORK._isWorkBoss?.({ session }).catch(() => false);
-    if (!isWorkBoss && !sameProjectCone(from, target)) {
+    const isCabinetCaller = Boolean(fromItem && isPersonalCabinetPlace(fromItem));
+    if (!isWorkBoss && !isCabinetCaller && !sameProjectCone(from, target, fromItem, targetItem)) {
         const scopeMods = fromItem ? await listScopeModules(fromItem).catch(() => []) : [];
         const inScopeModule = scopeMods.some(m => {
             if (m.status === 'yellow')

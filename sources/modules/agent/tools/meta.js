@@ -216,14 +216,13 @@ export const metaTools = [
         name: 'move_task',
         planSafe: true,
         permission: () => ({ verdict: 'allow' }),
-        description: 'Предложить пользователю перенести текущую задачу в надлежащий узел (например, в корень WORK «/» для системных/серверных/сетевых задач, правок ядра, /$server, /MODULES, /USERS, /NODES, или в другое подразделение/организацию) и продолжить выполнение там. Перед переносом проверяет права пользователя в целевом узле.',
+        description: 'Предложить фактическому владельцу (USER) корня WORK перенести текущую задачу в корневой узел WORK («/») и продолжить выполнение там. Используется ТОЛЬКО для задач супер-администратора сервера (код ядра, каноны, системный типизатор, ОС, локальная сеть, терминал, перезапуск сервера). Для просмотра, консультаций и работы с прикладными узлами не используется.',
         parameters: {
             type: 'object',
             properties: {
-                target_path: { type: 'string', description: 'Целевой WORK-путь («/» для корня WORK или путь подразделения/организации/узла)' },
-                reason: { type: 'string', description: 'Коротко и по-человечески, почему задачу нужно перенести туда' },
+                reason: { type: 'string', description: 'Коротко и по-человечески, какая именно серверная/системная операция требует прав супер-администратора в корне WORK' },
             },
-            required: ['target_path', 'reason'],
+            required: ['reason'],
         },
         async run(args, ctx) {
             const { host, entry, turn } = ctx;
@@ -232,17 +231,19 @@ export const metaTools = [
             const { resolveTargetPlace, checkTargetMoveAccess } = await import('../scope.js');
             const { normalizeWorkPath } = await import('../permissions.js');
             const { MovedError } = await import('../loop.js');
-            const placePath = normalizeWorkPath(ctx.contextPath || ctx.place?.path || '/') || '/';
-            const resolved = await resolveTargetPlace(args.target_path || '/');
+            if (args?.target_path && normalizeWorkPath(args.target_path) !== '/') {
+                return { error: 'Перенос задачи доступен только в корневой узел WORK («/») для серверных/системных задач. Для работы с другими проектами или ролями используйте ask_agent или откройте чат нужного узла.' };
+            }
+            const placePath = normalizeWorkPath(ctx.place?.path || ctx.contextPath || '/') || '/';
+            const resolved = await resolveTargetPlace();
             if (placePath === resolved.path)
-                return `Задача уже находится в узле ${resolved.path} («${resolved.label}»).`;
-            const needAdmin = resolved.path === '/';
-            const access = await checkTargetMoveAccess(resolved.node, ctx.session, { needAdmin });
+                return `Задача уже находится в корневом узле ${resolved.path} («${resolved.label}»).`;
+            const access = await checkTargetMoveAccess(resolved.node, ctx.session);
             if (!access.allowed)
-                return { error: (access.reason || 'У вас нет прав доступа к целевому узлу.') + ' Используй escalate, чтобы запросить права у руководителя (BOSS).' };
+                return { error: (access.reason || 'Перенос в корень WORK доступен только фактическому владельцу (USER) корня WORK.') + ' Используй escalate, чтобы запросить права у руководителя (USER корня WORK).' };
             if (typeof host.wait !== 'function')
                 return { error: 'В автономном запуске перенос задачи недоступен.' };
-            const reason = String(args.reason || '').trim() || `Требуется контекст узла ${resolved.path}`;
+            const reason = String(args.reason || '').trim() || 'Требуются права супер-администратора в корневом узле WORK («/»)';
             entry.status = 'waiting';
             entry.moveRequest = {
                 targetPath: resolved.path,

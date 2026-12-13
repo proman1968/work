@@ -19,6 +19,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { findRootSystemFile } from '../../host/system-dir.js';
+import * as WORKPLACES from '../../server/access/workplaces.js';
 import { clip } from './util.js';
 
 export const IS_WIN = process.platform === 'win32';
@@ -58,8 +59,8 @@ export function setAdminCheck(fn) {
     adminCheck = fn;
 }
 
-/** Пользователь сессии — руководитель корневого WORK (BOSS в корне дерева). */
-export async function isAdmin(session) {
+/** Пользователь сессии — фактический руководитель корневого WORK (USER корня `/`, без временного DELEGATE). */
+export async function isRootUser(session) {
     if (session?.principal?.kind === 'node')
         return false;
     if (adminCheck)
@@ -67,13 +68,24 @@ export async function isAdmin(session) {
     if (!session?.uid)
         return false;
     try {
-        const roles = await globalThis.WORK?.roles?.({ session });
+        const work = globalThis.WORK;
+        if (!work)
+            return false;
+        if (typeof work._matchesStructureDirect === 'function') {
+            const subject = WORKPLACES.buildSubject(session.uid, { session });
+            const res = await work._matchesStructureDirect(subject, { includeDelegate: false });
+            return Boolean(res?.matched);
+        }
+        const roles = await work.roles?.({ session });
         return Array.isArray(roles) && roles.includes('BOSS');
     }
     catch {
         return false;
     }
 }
+
+/** Администратор сервера — фактический USER корня WORK. */
+export const isAdmin = isRootUser;
 
 /** Доступ к ОС/сети открыт этому пользователю. */
 export async function systemAllowed(session) {

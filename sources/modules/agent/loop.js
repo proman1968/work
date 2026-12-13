@@ -984,10 +984,17 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         if (pre.verdict === 'ask' && !preapproved)
             hookAsk = pre;
     }
-    // Проверка границ контекста (Q2, Q3, Q6, Q9): системные и неместные действия перехватываются ДО выполнения
+    // Проверка границ контекста и супер-админской зоны: перехватываются ДО выполнения
     if (!MOVE_EXEMPT_TOOLS.has(tool.name) && ctx.place) {
         const scopeHit = await checkOutOfScopeForMove(tool, entry.args || {}, ctx);
         if (scopeHit) {
+            if (scopeHit.action === 'deny') {
+                entry.status = 'denied';
+                entry.error = scopeHit.reason;
+                await host.save();
+                await noteAudit(tool, entry, ctx, 'deny', 'scope_boundary', { reason: clip(entry.error, 300) });
+                return;
+            }
             if (ctx.depth > 0) {
                 entry.status = 'denied';
                 entry.error = `${scopeHit.reason} Субагент не может переносить родительскую задачу — верни это ограничение в отчёт.`;
@@ -997,7 +1004,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             }
             if (!scopeHit.allowed) {
                 entry.status = 'denied';
-                entry.error = (scopeHit.denyReason || scopeHit.reason) + ' Используй escalate, чтобы запросить права у руководителя (BOSS).';
+                entry.error = (scopeHit.denyReason || scopeHit.reason) + ' Используй escalate, чтобы запросить права у руководителя (USER корня WORK).';
                 await host.save();
                 await noteAudit(tool, entry, ctx, 'deny', 'scope_access', { reason: clip(entry.error, 300) });
                 return;

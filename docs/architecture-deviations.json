@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 733,
+      "total": 723,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -140,7 +140,7 @@
         },
         "sources/modules/agent/index.js": {
           "$project": 1,
-          "$server": 5,
+          "$server": 4,
           "$structure": 1,
           "$user": 1,
           "$user (идентификатор)": 1
@@ -179,12 +179,6 @@
         "sources/modules/agent/scheduler.js": {
           "$user (идентификатор)": 1
         },
-        "sources/modules/agent/scope.js": {
-          "$node": 1,
-          "$project": 1,
-          "$server": 5,
-          "$structure": 1
-        },
         "sources/modules/agent/session.js": {
           "$user": 2,
           "$user (идентификатор)": 1
@@ -194,9 +188,6 @@
         },
         "sources/modules/agent/tools/docs.js": {
           "$virtual": 1
-        },
-        "sources/modules/agent/tools/meta.js": {
-          "$server": 1
         },
         "sources/modules/agent/tools/os-proc.js": {
           "$server": 5
@@ -516,7 +507,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 319,
+      "total": 309,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 7
@@ -617,9 +608,7 @@
         },
         "sources/modules/agent/index.js": {
           "/MODELS": 6,
-          "/NODES": 1,
-          "/PROJECTS": 2,
-          "/USERS": 2
+          "/USERS": 1
         },
         "sources/modules/agent/node-rules.js": {
           "/MODELS": 1,
@@ -633,14 +622,9 @@
           "/NODES": 1,
           "/PLUGINS": 1
         },
-        "sources/modules/agent/scope.js": {
-          "/NODES": 1,
-          "/USERS": 1
-        },
         "sources/modules/agent/tools/meta.js": {
           "/MODELS": 1,
-          "/NODES": 1,
-          "/USERS": 2
+          "/USERS": 1
         },
         "sources/modules/agent/tools/net.js": {
           "/PLUGINS": 1
@@ -656,8 +640,7 @@
           "/USERS": 1
         },
         "sources/modules/agent/tools/work/common.js": {
-          "/MODELS": 1,
-          "/PROJECTS": 2
+          "/MODELS": 1
         },
         "sources/modules/agent/tools/work/data.js": {
           "/PLUGINS": 5,
@@ -782,7 +765,7 @@
     "3": {
       "invariant": "Поведение определяется свойствами и файлами типа; списков типов нет.",
       "measure": "Ядро и системный типизатор (кроме форм): массивы, объекты и switch, перечисляющие типы.",
-      "total": 28,
+      "total": 27,
       "files": {
         "$server/$folder/lib/site-loc/site-loc.js": {
           "$project $structure": 2
@@ -810,9 +793,6 @@
           "$domain $folder $structure": 1,
           "$domain $project $structure": 1,
           "$project $structure": 3
-        },
-        "sources/modules/agent/scope.js": {
-          "$node $project $server $structure": 1
         },
         "sources/modules/agent/triggers.js": {
           "$project $server $structure": 1
@@ -882,7 +862,7 @@
     "5": {
       "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
       "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
-      "total": 56,
+      "total": 54,
       "files": {
         "sources/data/api.js": {
           ".startsWith(/PLUGINS/)": 1
@@ -915,9 +895,6 @@
         },
         "sources/modules/agent/node-rules.js": {
           "/^(\\/PROJECTS\\/[^/]+)/": 2
-        },
-        "sources/modules/agent/scope.js": {
-          ".startsWith(/$server/)": 2
         },
         "sources/modules/agent/tools/os-proc.js": {
           ".includes(/$server/)": 1

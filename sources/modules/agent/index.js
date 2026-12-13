@@ -8,7 +8,7 @@
  */
 import { log } from './log.js';
 import { runLoop, pickAllowedEffort } from './loop.js';
-import { workTools, accountingTools, classTools, contextConeOf } from './tools/work.js';
+import { workTools, accountingTools, classTools, contextConeOf, isPersonalCabinetPlace } from './tools/work.js';
 import { twinTools } from './twin-bus.js';
 import { calendarMailTools } from './tools/calendar-mail.js';
 import { webTools, serviceTools, mcpTools, listScopeExperts } from './tools/services.js';
@@ -36,7 +36,7 @@ import { chromeTools, chromeBridgeAvailable } from './tools/chrome.js';
 import { browserTools } from './tools/browser.js';
 import { computerTools } from './tools/computer.js';
 import { inferInitialGroups } from './tools/tool-groups.js';
-import { guarded, systemAllowed } from './system.js';
+import { guarded, systemAllowed, isRootUser } from './system.js';
 import { normalizeWorkPath } from './permissions.js';
 import { findSimilarPastTasksBlock } from './past-tasks.js';
 
@@ -577,10 +577,12 @@ export const VOICE_NOTE = `# Голосовой режим
  * @returns {Promise<any>} env: { place, session, config, hooks, agents, skills, role, … }
  */
 export async function createEnv({ place, contextPath, session, host, tz, location, role, voice } = {}) {
-    const envPlacePath = normalizeWorkPath(contextPath || place?.path || '/') || '/';
+    const envPlacePath = normalizeWorkPath(place?.path || contextPath || '/') || '/';
     const isRootPlace = envPlacePath === '/';
-    // ОС и сеть — руководителю WORK (BOSS) строго в корне WORK (`/`); внутри проектов и ролей не выдаются
+    // ОС и сеть — фактическому USER корня WORK (`/`) строго в корне WORK (`/`): внутри проектов, ролей и ЛК не выдаются
     const system = async () => isRootPlace && (!role || role === 'BOSS') && await systemAllowed(session);
+    // Перенос задачи в `/` (`move_task`) доступен только фактическому USER корня `/` вне корня `/`
+    const canMoveToRoot = async () => !isRootPlace && (!role || role === 'BOSS') && await isRootUser(session);
     const [config, hooks, allAgents, allSkills, agentDoc, caps, ownPrivate] = await Promise.all([
         loadConfig(place),
         loadHooks(place),
@@ -692,14 +694,21 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
          * restrict — ограничение call родителя, пережившее перезапуск (body.callRestrict дочерней задачи, R3/8.31).
          */
         async makeTools(def, depth = 0, parent = null, restrict = null) {
-            let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools, ...branchTools, ...pluginTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
-            // не-администратор этих инструментов даже не видит
-            if (await system())
-                all.push(...SYSTEM_TOOLS);
+            let all = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...devSearchTools, ...devPatchTools, ...branchTools, ...pluginTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools, ...scheduleTools, ...await env.extTools()];
+            const hasSystem = await system();
+            // Инструменты уровня сервера (ОС, сеть, shell, dev_graph, git/checks/lsp для ядра) — только фактическому USER корня `/` в `/`
+            if (hasSystem)
+                all.push(...SYSTEM_TOOLS, ...devGraphTools, ...devGitTools, ...devCheckTools, ...devLspTools);
+            // move_task выдаётся только фактическому USER корня `/` в задачах вне `/`
+            if (!await canMoveToRoot())
+                all = all.filter(t => t.name !== 'move_task');
             // персональный компьютер (Docker-песочница): всем, но только когда Docker отвечает
             try {
-                if (await sandboxAvailable())
+                if (await sandboxAvailable()) {
                     all.push(...sandboxTools, ...computerTools, ...browserTools);
+                    if (!hasSystem)
+                        all.push(...devGitTools, ...devCheckTools, ...devLspTools);
+                }
             }
             catch (e) { log.debug('env.tools', e); /* Docker недоступен — без песочницы */ }
             // 9.12: агент-«мост» на настоящем компьютере пользователя: desktop_status всегда, остальные — когда мост подключён
@@ -800,7 +809,7 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                         + 'Инструментов os_*/net_*/shell у тебя нет в списке: не ищи их в дереве и не поручай такую работу субагенту — сразу объясни ограничение.'));
             if (await system())
                 parts.push('ОС и сеть: os_* работают с файловой системой сервера вне дерева WORK; net_* — с локальной сетью. Файлы и классы WORK (в т.ч. /$server) меняй только WORK-инструментами (shell для работы с деревом WORK запрещён). После правки ядра sources/ используй restart_server (правки в /$server применяются без рестарта через авто-сброс кэша).');
-            parts.push(await placeBlock(place, session, location, contextPath));
+            parts.push(await placeBlock(place, session, location, contextPath, { canMoveToRoot: await canMoveToRoot() }));
             tail.push(nowLine(tz));
             tail.push(MODE_NOTE[host?.mode] || MODE_NOTE.auto);
             if (voice && !def)
@@ -974,7 +983,7 @@ async function resolvePlace(lat, lon) {
 }
 
 /** Блок «Контекст» — только то, что постоянно в задаче (субъект, место, собеседник, роли, местоположение); время — nowLine. */
-async function placeBlock(place, session, location, contextPath) {
+async function placeBlock(place, session, location, contextPath, opts = {}) {
     const lines = ['# Контекст'];
     if (place) {
         try {
@@ -982,7 +991,8 @@ async function placeBlock(place, session, location, contextPath) {
         }
         catch (e) { log.debug('place.init', e); /* без DATA */ }
         const label = place.DATA?.label || place.label || place.id || place.path || 'WORK';
-        const cone = contextConeOf(contextPath || place.path);
+        const isCabinet = isPersonalCabinetPlace(place);
+        const cone = isCabinet ? null : contextConeOf(place || contextPath);
         const pt = place.type;
         if (place.DATA?.isRole || pt === '$structure') {
             const orgName = cone?.[1] || '';
@@ -994,20 +1004,23 @@ async function placeBlock(place, session, location, contextPath) {
         else if (pt === '$server') {
             lines.push(`- Твоя идентичность (субъект): ты — цифровой двойник системы WORK (корневой узел /). Отвечай и действуй от первого лица системы WORK.`);
         }
-        else if (pt === '$user') {
+        else if (isCabinet || pt === '$user') {
             lines.push(`- Твоя идентичность (субъект): ты — личный цифровой двойник пользователя «${label}» (${place.path}).`);
         }
         lines.push('- Место задачи (текущий узел/класс): ' + place.path + (place.DATA?.label ? ' «' + place.DATA.label + '»' : '') + (place.type ? ' [' + place.type + ']' : ''));
         if (contextPath && contextPath !== place.path)
-            lines.push('- Открытая форма (контекст вопроса): ' + contextPath);
-        if (cone) {
+            lines.push('- Открытая форма (фокус вопроса): ' + contextPath);
+        if (isCabinet) {
+            lines.push('- Границы контекста: личный кабинет (Консультант). Просматривай любые узлы WORK, доступные собеседнику (включая модели, плагины, проекты и роли), и выполняй действия по его правам на месте — без переноса задачи.');
+        }
+        else if (cone) {
             const scopeDesc = cone.length > 2
                 ? `подразделение «/${cone.join('/')}» организации «${cone[1]}»`
-                : `организация «${cone[1]}» (/PROJECTS/${cone[1]})`;
-            lines.push(`- Границы контекста: ${scopeDesc}. Движение разрешено только «вниз» (дочерние элементы точки) или «вверх» (учётные модули своей организации /PROJECTS/${cone[1]}/MODULES и общие данные уровня WORK). Выход «влево-вправо» в другие организации или соседние подразделения запрещён; если данных в этом контексте нет — сообщи, что в данной организации/подразделении их нет.`);
+                : `организация «${cone[1]}» (/${cone[0]}/${cone[1]})`;
+            lines.push(`- Границы контекста: ${scopeDesc}. Вниз по своей ветке — чтение и запись по правам; вверх (предки, плагины своей организации и общие данные WORK) — только чтение; запись вверх и выход «влево-вправо» в соседние проекты или роли запрещены (используй ask_agent или попроси открыть чат нужного узла).`);
         }
-        if ((place.path || '/') !== '/') {
-            lines.push('- Перенос задачи: переносить задачу в корень WORK (`/`) через `move_task` допустимо ТОЛЬКО если пользователь поставил задачу системного уровня (управление WORK в целом, компьютером/ОС сервера, локальной сетью, ядром `/sources`, `/$server`, `/MODULES`, `/USERS`, `/NODES`). Никогда не переноси в `/` локальные задачи проекта или роли (в т.ч. ради конвертации/чтения локального файла через ОС — если формат файла не поддерживается штатными инструментами WORK, сразу сообщи пользователю и попроси пересохранить файл). Для работы в другом подразделении/организации переноси в его путь.');
+        if (opts.canMoveToRoot) {
+            lines.push('- Перенос задачи: переносить задачу в корень WORK (`/`) через `move_task` допустимо ТОЛЬКО если пользователь поставил задачу супер-администратора сервера (код ядра `/sources`, канон `docs/architecture.md`, системный типизатор, ОС сервера, локальная сеть, терминал, перезапуск сервера). Никогда не переноси в `/` ради просмотра, консультации, работы с моделями/плагинами/проектами или конвертации локальных файлов.');
         }
     }
     const user = session?.$user;
