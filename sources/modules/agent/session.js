@@ -904,6 +904,10 @@ function start(s, session, file, licenseOpts = {}) {
         if (!aborted && body.status === 'idle') {
             scheduleRefineTaskTitle(s, session, file);
             await publishTaskResults(file, session).catch(e => console.warn('[task publish]', e?.message || e));
+            if (body.source === 'escalation' && body.escalation?.status === 'open') {
+                const { onEscalationTaskCompleted } = await import('./escalations.js');
+                await onEscalationTaskCompleted(file, body, session).catch(e => log.debug('task.escalationNotify', e));
+            }
         }
         if (!aborted && body.status === 'error')
             pushNotify(s, session, 'error', [...body.items].reverse().find(i => i.type === 'error' || i.error)?.content);

@@ -162,6 +162,80 @@ export async function isReadOnlyAction(tool, args = {}, ctx = {}) {
 }
 
 /**
+ * Проверка, является ли вызов `call` декларативным безопасным авто-исправлением (`AUTO_FIX: { method: true }`):
+ * - метод объявлен в `class.js` и помечен `AUTO_FIX: { [method]: true }` (через `GATEWAY.resolveMember`);
+ * - метод не в `DANGER_METHODS`/`BLOCKED_METHODS`;
+ * - цель не относится к ядру, системному типизатору, коду или секретам (`/$*`, `/sources`, `/oda`, `/torus`, `#system`, `#security`, `*.js`);
+ * - проверяются фактические серверные права `ctx.session` на целевом элементе (без обхода прав).
+ *
+ * @returns {Promise<{ safe: boolean, allowed?: boolean, path?: string, method?: string }>}
+ */
+export async function checkSafeAutoFixAction(tool, args = {}, ctx = {}) {
+    if (!tool || tool.name !== 'call')
+        return { safe: false };
+    const method = String(args?.method || '').trim();
+    if (!method || method[0] === '_' || method[0] === '#' || DANGER_METHODS.has(method) || BLOCKED_METHODS.has(method))
+        return { safe: false };
+    const rawTarget = absPath(args?.path, ctx);
+    const segs = canonicalSegs(rawTarget);
+    const norm = '/' + segs.join('/');
+    const first = String(segs[0] || '').toLowerCase();
+    // Ядро, корневая метапапка типизатора, код и закрытая зона никогда не обходятся через autoFix
+    if (first.startsWith('$') || first === 'sources' || first === 'oda' || first === 'torus')
+        return { safe: false };
+    if (/(^|\/)(#security|#system)(\/|$)/i.test(norm) || /\.(m?js|cjs|ts)$/i.test(norm))
+        return { safe: false };
+    const work = globalThis.WORK;
+    if (!work?.get_item)
+        return { safe: false };
+    try {
+        let item = await work.get_item(norm === '/' ? '' : norm);
+        if (Array.isArray(item)) {
+            if (item.length !== 1)
+                return { safe: false };
+            item = item[0];
+        }
+        if (!item)
+            return { safe: false };
+        await item.init;
+        const member = GATEWAY.resolveMember(item, method);
+        if (!member || member.kind !== 'method' || member.autoFix !== true)
+            return { safe: false };
+        // Fail-closed проверка фактических серверных прав на вызов метода
+        let allowed = false;
+        if (member.level === GATEWAY.LEVEL.PUBLIC) {
+            allowed = true;
+        }
+        else if (ctx?.session && typeof item.assertAccess === 'function') {
+            const requiredLevel = member.level === GATEWAY.LEVEL.BOSS
+                ? FS.$class.ACCESS_LEVEL.BOSS
+                : ((member.level === GATEWAY.LEVEL.WRITE || member.level === GATEWAY.LEVEL.CALL)
+                    ? FS.$class.ACCESS_LEVEL.WRITE
+                    : (member.level === GATEWAY.LEVEL.READ ? FS.$class.ACCESS_LEVEL.READ : null));
+            if (requiredLevel != null) {
+                const roles = await roleOrder(item, ctx.session, ctx);
+                for (const role of roles) {
+                    const p = { session: ctx.session, ...(role ? { role } : {}) };
+                    try {
+                        await item.assertAccess(p, requiredLevel);
+                        allowed = true;
+                        break;
+                    }
+                    catch (e) {
+                        if (!isAccessDenied(e))
+                            break;
+                    }
+                }
+            }
+        }
+        return { safe: true, allowed, path: norm, method };
+    }
+    catch {
+        return { safe: false };
+    }
+}
+
+/**
  * Вертикальный конус контекста задачи для прикладных структур (проект / роль):
  * возвращает массив сегментов [domainSeg, projectSeg, ...roleSegs] либо null
  * (для корня `/`, верхнеуровневых контейнеров, глобальных веток плагинов/моделей/узлов и ЛК).
@@ -517,6 +591,27 @@ export async function describeClass(item, ctx) {
             lines.push('\n## readme (собранный по ~, ближайший слой ' + rm.path + ')\n' + clip(rm.text, 12000));
     }
     catch (e) { log.debug('schema.readme', e); /* нет readme */ }
+    try {
+        if (typeof item.diagnose === 'function') {
+            const diag = await item.diagnose({ session: ctx?.session });
+            const findings = Array.isArray(diag?.findings) ? diag.findings.filter(Boolean) : [];
+            if (findings.length) {
+                lines.push('\n## Диагностика (diagnose)');
+                for (const f of findings.slice(0, 20)) {
+                    const kind = String(f.kind || 'defect');
+                    const sev = String(f.severity || 'normal');
+                    const code = String(f.code || 'issue');
+                    const msg = String(f.message || '').trim();
+                    const fixPath = f.path || item.path;
+                    const fixHint = f.fix?.method
+                        ? ` → ${f.fix.safe ? 'безопасное авто-исправление [autoFix]' : 'действие'}: call(path="${fixPath}", method="${f.fix.method}")`
+                        : '';
+                    lines.push(`- [${kind}/${sev}] ${code}: ${msg}${fixHint}`);
+                }
+            }
+        }
+    }
+    catch (e) { log.debug('schema.diagnose', e); /* диагностика не обязательна */ }
     return lines.join('\n');
 }
 

@@ -990,7 +990,9 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         if (scopeHit) {
             if (scopeHit.action === 'deny') {
                 entry.status = 'denied';
-                entry.error = scopeHit.reason;
+                entry.error = scopeHit.reason.includes('escalate')
+                    ? scopeHit.reason
+                    : scopeHit.reason + ' Используй escalate, чтобы автоматически передать задачу ответственному выше по иерархии.';
                 await host.save();
                 await noteAudit(tool, entry, ctx, 'deny', 'scope_boundary', { reason: clip(entry.error, 300) });
                 return;
@@ -1062,6 +1064,8 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         if (decision.scopeLabel)
             entry.scopeLabel = decision.scopeLabel;
     }
+    if (decision.verdict === 'allow' && decision.autoFix)
+        entry.autoFix = true;
     if (decision.verdict === 'ask' && typeof host.wait !== 'function') {
         entry.status = 'denied';
         entry.error = 'нужно подтверждение человека (' + (decision.reason || 'политика') + '), а запуск автономный — предложи действие в ответе';

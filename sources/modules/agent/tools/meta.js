@@ -363,8 +363,18 @@ export const metaTools = [
                     depth,
                     taintedFrom: ctx.tainted || [],
                     hooks: ctx.hooks, // правила организации действуют и на субагента: иначе их обходило бы делегирование
-                    // субагент работает в той же роли задачи (и тех же правах), что и основной агент
-                    ctx: { session: ctx.session, place: ctx.place, contextPath: ctx.contextPath, env, role: ctx.role, task: ctx.task, tz: ctx.tz },
+                    // субагент работает в той же роли задачи и наследует защитные контуры (escalationGuard / auditSafeOnly)
+                    ctx: {
+                        session: ctx.session,
+                        place: ctx.place,
+                        contextPath: ctx.contextPath,
+                        env,
+                        role: ctx.role,
+                        task: ctx.task,
+                        tz: ctx.tz,
+                        ...(ctx.escalationGuard ? { escalationGuard: ctx.escalationGuard } : {}),
+                        ...(ctx.auditSafeOnly ? { auditSafeOnly: true } : {}),
+                    },
                     loadImage: env.loadImage,
                     effort,
                     maxTurns: Number(def.meta.maxTurns) || SUBAGENT_MAX_TURNS,

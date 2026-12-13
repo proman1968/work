@@ -10,6 +10,7 @@ import { parseFrontmatter, stringifyFrontmatter } from './util.js';
 import { resetTriggerCache } from './triggers.js';
 import { createSchedule, listSchedules, toggleSchedule, cancelSchedule } from './scheduler.js';
 import { getLiveRunsSnapshot, needsTaskTitleBackfill, backfillTaskTitle, resolveTaskDisplayTitle } from './session.js';
+import { resolveEscalationConfig } from './escalations.js';
 import { log } from './log.js';
 import { DEV_MODE, LOCAL_ORIGIN, getPublicOrigin } from '../../host/config.js';
 import { getMailer } from '../../host/mail.js';
@@ -142,6 +143,7 @@ export async function listNodeRules(storage, params = {}) {
     const schedules = await listSchedules({ nodePath }).catch(() => []);
     const auditCfg = await resolveAuditConfig(storage);
     const auditState = await readAuditState(nodePath);
+    const escalationCfg = await resolveEscalationConfig(storage);
     const availableModels = await listAvailableChatModelsForUi().catch(() => []);
     const proactivity = {
         autoReply: storage?.DATA?.proactivity?.autoReply !== false,
@@ -153,6 +155,7 @@ export async function listNodeRules(storage, params = {}) {
             lastTask: auditState?.last_task || '',
             lastSummary: auditState?.last_summary || '',
         },
+        escalation: escalationCfg,
     };
     return { triggers, schedules, proactivity, availableModels };
 }
@@ -330,6 +333,17 @@ export async function saveNodeProactivity(storage, params = {}) {
             ...(a.tz !== undefined ? { tz: String(a.tz || '').trim() } : {}),
         };
     }
+    if (post.escalation && typeof post.escalation === 'object') {
+        const prevEsc = prev.escalation && typeof prev.escalation === 'object' ? prev.escalation : {};
+        const e = post.escalation;
+        next.escalation = {
+            ...prevEsc,
+            ...(typeof e.autoHandle === 'boolean' ? { autoHandle: e.autoHandle } : {}),
+            ...(e.cooldownHours !== undefined ? { cooldownHours: Math.max(1, Math.min(168, Number(e.cooldownHours) || 24)) } : {}),
+            ...(e.maxHops !== undefined ? { maxHops: Math.max(1, Math.min(5, Number(e.maxHops) || 2)) } : {}),
+            ...(e.model !== undefined ? { model: String(e.model || '').trim() } : {}),
+        };
+    }
     await saveOwnClassFields(storage, params, { proactivity: next });
     await recordBossSettingTask(storage, params, {
         title: 'Изменено поведение агента узла',
@@ -458,7 +472,7 @@ export async function runQuietDigests({ now = Date.now(), nodes = null } = {}) {
     return sent;
 }
 
-const DEFAULT_AUDIT_PROMPT = 'Проведи регулярный аудит узла в режиме чтения: проверь состояние, ошибки, регламент (readme.md) и возможные улучшения. Ничего не меняй — только диагностика и конкретные предложения для BOSS. Если новых проблем и предложений нет — ответь ровно `[OK]`.';
+const DEFAULT_AUDIT_PROMPT = 'Проведи регулярный аудит узла: проверь диагностику (diagnose), состояние, ошибки, регламент (readme.md), процессы, финансы и возможные улучшения. Безопасные обратимые авто-исправления (autoFix) выполни сам с отчётом; проблемы вне прав/зоны узла эскалируй вверх через escalate (defect/access/anomaly/idea); остальные аномалии, идеи и рискованные правки вынеси в конкретные предложения для владельца узла. Если новых проблем и предложений нет — ответь ровно `[OK]`.';
 
 function parseClockMinutes(hhmm, fallback) {
     const m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || '').trim());
@@ -580,9 +594,10 @@ function isQuietAuditOk(text) {
 }
 
 /**
- * Выполнить автономный аудит для одного узла структуры в read-only режиме (mode: 'plan').
+ * Выполнить автономный аудит для одного узла структуры в безопасном контуре (`mode: 'auto', auditSafeOnly: true`):
+ * чтение, `diagnose()`, безопасные обратимые `autoFix` и `escalate` разрешены; прочие изменения запрещены.
  * При `[OK]` молчит в чате (фиксирует только фоновую `.task` и запись в `agent_audit_state`);
- * при наличии проблем/идей отправляет сводку BOSS со ссылкой на `.task`.
+ * при наличии проблем/идей отправляет сводку владельцу узла со ссылкой на `.task`.
  */
 export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force = false, session = null, runner = null } = {}) {
     if (!nodeItem)
@@ -643,7 +658,20 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
 
     const label = nodeItem.DATA?.label || nodeItem.label || nodeItem.id || (nodePath === '/' ? 'WORK' : nodePath);
     const stamp = new Date(now).toLocaleString('ru-RU', cfg.tz ? { timeZone: cfg.tz } : undefined);
-    const fullPrompt = `[Автономный аудит · «${label}» · ${stamp}]\n${cfg.prompt}`;
+    let diagBlock = '';
+    try {
+        if (typeof nodeItem.diagnose === 'function') {
+            const diag = await nodeItem.diagnose({ session: effectiveSession });
+            const findings = Array.isArray(diag?.findings) ? diag.findings.filter(Boolean) : [];
+            if (findings.length) {
+                diagBlock = '\n\nНаходки diagnose():\n' + findings.slice(0, 20).map(f =>
+                    `- [${f.kind || 'defect'}/${f.severity || 'normal'}] ${f.code || 'issue'}: ${f.message || ''}${f.fix?.method ? ` (fix: ${f.fix.method}${f.fix.safe ? ', autoFix' : ''})` : ''}`
+                ).join('\n');
+            }
+        }
+    }
+    catch { /* ignore */ }
+    const fullPrompt = `[Автономный аудит · «${label}» · ${stamp}]\n${cfg.prompt}${diagBlock}`;
 
     const exec = runner || (async o => (await import('./index.js')).runOnce(o));
     let res;
@@ -653,7 +681,8 @@ export async function runNodeAutonomousAudit(nodeItem, { now = Date.now(), force
             session: effectiveSession,
             prompt: fullPrompt,
             model: cfg.model || undefined,
-            mode: 'plan',
+            mode: 'auto',
+            auditSafeOnly: true,
             signal: AbortSignal.timeout(10 * 60_000),
         });
     }

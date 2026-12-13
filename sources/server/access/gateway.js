@@ -164,7 +164,8 @@ export function resolveMember(item, name) {
             return null;
         const declared = item?.DATA?.ACCESS?.[name];
         const level = Object.values(LEVEL).includes(declared) ? declared : L.CALL;
-        return { kind: 'method', level, call: (params, post) => value.call(item, params, post) };
+        const autoFix = item?.DATA?.AUTO_FIX?.[name] === true;
+        return { kind: 'method', level, autoFix, call: (params, post) => value.call(item, params, post) };
     }
     const own = owner === item;
     let level = MEMBERS[name];
@@ -188,8 +189,10 @@ export function resolveMember(item, name) {
         else
             return null;
     }
-    if (typeof desc.value === 'function')
-        return { kind: 'method', level, call: (params, post) => desc.value.call(item, params, post) };
+    if (typeof desc.value === 'function') {
+        const autoFix = Boolean((own || !isCoreProto(owner)) && item?.DATA?.AUTO_FIX?.[name] === true);
+        return { kind: 'method', level, autoFix, call: (params, post) => desc.value.call(item, params, post) };
+    }
     if (desc.get)
         return { kind: 'getter', level, call: () => desc.get.call(item) };
     if ('value' in desc && own && MEMBERS[name])

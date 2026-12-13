@@ -3,7 +3,7 @@
  *
  * Плагин может поставлять классы данных, прикладные методы (`SCHEMA`), навыки (`ai/skills/`),
  * агента (`ai/AGENT.md`), MCP-подключение (`mcp: true` / `ai/mcp.json`) и настройки.
- * Секреты хранятся только в `#secret/`.
+ * Секреты хранятся только в `#system/`.
  */
 async function findModulesRoot() {
     const kids = (await globalThis.WORK?.children) || [];
@@ -39,6 +39,7 @@ export default {
     allowTypes: '$catalog $virtual $struct $operation $register $account',
 
     ACCESS: {
+        diagnose: 'read',
         mentions_catalog: 'read',
         mcp_list_tools: 'read',
         mcp_call_tool: 'write',
@@ -49,6 +50,29 @@ export default {
         marketplace_publish_local: 'admin',
         marketplace_save_meta: 'admin',
         marketplace_sync_hub: 'admin',
+    },
+
+    /** Диагностика плагина: сообщает о включённых плагинах со статусом «красный» (нет связи / ошибка). */
+    async diagnose() {
+        const nodePath = this.path || '/';
+        if (this.DATA?.disabled === true)
+            return { ok: true, path: nodePath, findings: [] };
+        const findings = [];
+        try {
+            if (this.moduleStatus === 'red') {
+                const label = String(this.DATA?.label || this.label || this.id || nodePath);
+                const reason = String(this.moduleStatusReason || '').trim();
+                findings.push({
+                    code: 'plugin_connection_error',
+                    kind: 'defect',
+                    severity: 'critical',
+                    path: nodePath,
+                    message: `Плагин «${label}» включён, но нет связи или произошла ошибка подключения${reason ? ': ' + reason : ''}.`,
+                });
+            }
+        }
+        catch { /* ignore */ }
+        return { ok: true, path: nodePath, findings };
     },
 
     /** Быстрый каталог @-упоминаний для work-prompt-bar. */

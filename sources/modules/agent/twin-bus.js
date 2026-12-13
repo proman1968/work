@@ -71,13 +71,17 @@ export async function askAgent({
     entry = null,
     role = null,
     runner = null,
+    taintedFrom = [],
+    escalationGuard = null,
+    auditSafeOnly = false,
 } = {}) {
     const WORK = globalThis.WORK;
     if (!WORK)
         throw new Error('WORK не инициализирован');
     const from = normPath(fromPath);
     const target = normPath(targetPath);
-    const effMode = mode === 'act' ? 'act' : 'ask';
+    // В изолированных защитных контурах (escalationGuard / auditSafeOnly) ask_agent не может повышать режим до act
+    const effMode = (escalationGuard || auditSafeOnly) ? 'ask' : (mode === 'act' ? 'act' : 'ask');
     const q = String(question || '').trim();
     if (!q)
         throw new Error('ask_agent: пустой вопрос');
@@ -212,7 +216,15 @@ export async function askAgent({
             hooks: env.hooks,
             host: activeHost,
             depth: nextDepth,
-            ctx: { session: childSession, place: targetItem, env, role },
+            taintedFrom: Array.isArray(taintedFrom) ? taintedFrom : [],
+            ctx: {
+                session: childSession,
+                place: targetItem,
+                env,
+                role,
+                ...(escalationGuard ? { escalationGuard } : {}),
+                ...(auditSafeOnly ? { auditSafeOnly: true } : {}),
+            },
             loadImage: env.loadImage,
             maxTurns: Number(env.agentMeta?.maxTurns) || Number(env.config?.maxTurns) || 25,
         });
@@ -255,8 +267,8 @@ export const askAgentTool = {
         const prev = ctx.session.twinCall || {};
         const depth = Number(prev.depth) || 0;
         const visited = Array.isArray(prev.visited) ? prev.visited : [fromPath];
-        // В режиме ask (или если вызвано внутри ask-цепочки) не разрешаем повышать режим до act
-        const effMode = prev.mode === 'ask' ? 'ask' : (mode === 'act' ? 'act' : 'ask');
+        // В режиме ask (или в защитных контурах escalationGuard/auditSafeOnly) не разрешаем повышать режим до act
+        const effMode = (prev.mode === 'ask' || ctx.escalationGuard || ctx.auditSafeOnly) ? 'ask' : (mode === 'act' ? 'act' : 'ask');
         return askAgent({
             fromPath,
             targetPath: target,
@@ -270,6 +282,9 @@ export const askAgentTool = {
             host: ctx.host,
             entry: ctx.entry,
             role: ctx.role,
+            taintedFrom: ctx.tainted || [],
+            escalationGuard: ctx.escalationGuard || null,
+            auditSafeOnly: Boolean(ctx.auditSafeOnly),
         });
     },
 };

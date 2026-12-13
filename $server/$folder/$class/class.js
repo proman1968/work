@@ -9,10 +9,20 @@ export default {
         ],
     },
     ACCESS: {
+        diagnose: 'read',
         ai_layers: 'read',
         skills_catalog: 'read',
         skill_install: 'write',
         skill_remove: 'write',
+    },
+
+    /**
+     * Единый наследуемый контракт диагностики узла: возвращает структурированные находки
+     * `{ ok, path, findings: [{ code, kind, severity, message, path?, fix? }] }`.
+     * Потомки переопределяют метод для системных или прикладных проверок.
+     */
+    async diagnose() {
+        return { ok: true, path: this.path || '/', findings: [] };
     },
 
     /** Слои папки ai/ текущего узла по цепочке ~ (от базового слоя к локальному). */

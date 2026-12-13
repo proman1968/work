@@ -4,6 +4,7 @@
  */
 import { absPath, mustItem, classOf, callAs, resolvePeople } from './common.js';
 import { isAccessDenied } from '../../util.js';
+import { createOrAttachEscalation } from '../../escalations.js';
 import { FS } from '../../../../server/index.js';
 import { isOpenToGuests } from '../../../../server/access/workplaces.js';
 
@@ -192,67 +193,42 @@ export const assign = {
 export const escalate = {
         name: 'escalate',
         risk: 'write',
-        description: 'Запросить у ответственного то, на что не хватает прав (доступ к точке/файлу, назначение роли, решение): находит руководителя точки (BOSS), выше по дереву — вышестоящего, иначе администратора, и отправляет ему поручение из кабинета пользователя. Используй после «Доступ запрещён», вместо попыток обойти отказ.',
+        description: 'Автоматически эскалировать проблему, нехватку прав, бизнес-аномалию или идею ближайшему ответственному вверх по иерархии (с учётом DELEGATE). Создаёт (или дедуплицирует по path+code с подпиской watchers) задачу .task в целевой структуре ответственного, запускает его агента в изолированном контуре (для defect/access/anomaly) и возвращает итог подписчикам. Используй сразу при «Доступ запрещён» или обнаружении дефекта/аномалии вне своих прав.',
         parameters: {
             type: 'object',
             properties: {
-                path: { type: 'string', description: 'К чему нужен доступ (WORK-путь)' },
-                need: { type: 'string', description: 'Что нужно: read | write | role:<РОЛЬ> | decision' },
-                reason: { type: 'string', description: 'Зачем — по-человечески, для ответственного' },
+                path: { type: 'string', description: 'Проблемный или целевой WORK-путь' },
+                kind: { type: 'string', enum: ['defect', 'access', 'anomaly', 'idea'], description: 'Категория: defect (сбой/настройка), access (права), anomaly (процессы/финансы/отчёты), idea (предложение)' },
+                severity: { type: 'string', enum: ['critical', 'normal', 'low'], description: 'Приоритет (по умолчанию normal)' },
+                code: { type: 'string', description: 'Код находки из diagnose() для точной дедупликации (необязательно)' },
+                need: { type: 'string', description: 'Что нужно: fix | read | write | role:<РОЛЬ> | decision' },
+                reason: { type: 'string', description: 'Суть проблемы/находки и контекст — по-человечески, без секретов' },
             },
             required: ['path', 'reason'],
         },
         async run(args, ctx) {
-            const uid = ctx?.session?.uid;
-            if (!uid || ctx.session.principal?.kind === 'node')
-                throw new Error('escalate: только пользователь сервера');
-            const p = absPath(args.path, ctx);
-            // ближайший класс по пути (сам элемент может быть недоступен — идём по сегментам)
-            const segs = p.split('/').filter(Boolean);
-            let point = null;
-            while (segs.length && !point) {
-                const it = await WORK.get_item('/' + segs.join('/')).catch(() => null);
-                const cls = Array.isArray(it) ? null : (it instanceof FS.$class ? it : it?.$class);
-                if (cls && cls !== WORK)
-                    point = cls;
-                segs.pop();
+            const res = await createOrAttachEscalation({
+                path: args.path,
+                kind: args.kind,
+                severity: args.severity,
+                code: args.code,
+                need: args.need,
+                reason: args.reason,
+                ctx,
+            });
+            if (res.blocked)
+                return res.reason;
+            const who = `${res.whom}: ${res.recipients.join(', ')}`;
+            if (res.deduplicated) {
+                const stateNote = res.status === 'resolved'
+                    ? `уже решена недавно${res.summary ? ' (' + res.summary.slice(0, 200) + ')' : ''}`
+                    : 'уже открыта';
+                return `эскалация ${stateNote} (${who}), вы добавлены в наблюдатели (watchers). Задача: ${res.taskPath}. Итог придёт в уведомление.`;
             }
-            point ??= WORK;
-            await point.init;
-            const pick = async list => (await list || []).map(u => u.id).filter(id => id && id !== uid);
-            const addDel = (node, arr) => {
-                const d = node?._activeDelegateSync?.();
-                if (d?.user && d.user !== uid && !arr.includes(d.user))
-                    arr.push(d.user);
-            };
-            let to = await pick(point.bosses), whom = 'ответственный ' + (point.path || '/');
-            addDel(point, to);
-            if (!to.length) {
-                for (let p = point.$parent; p && p !== WORK && !to.length; p = p.$parent) {
-                    if (p instanceof FS.$class) {
-                        to = await pick(p.bosses);
-                        addDel(p, to);
-                    }
-                }
-                whom = 'вышестоящий ответственный';
-            }
-            if (!to.length) {
-                to = await pick(WORK.bosses);
-                addDel(WORK, to);
-                whom = 'ответственный WORK';
-            }
-            if (!to.length)
-                throw new Error('escalate: не найден ответственный за ' + (point.path || '/'));
-            let cab = await (await WORK.$users).get_item('//' + uid);
-            if (Array.isArray(cab))
-                cab = cab[0];
-            const need = String(args.need || 'read');
-            const row = await callAs(cab, 'save_message', {
-                kind: 'order',
-                receivers: to.slice(0, 5),
-                message: 'Запрос: ' + need + ' — ' + p + '\nПричина: ' + String(args.reason).slice(0, 1500)
-                    + '\n(Ответ: done — выполнено, reject — отказ.)',
-            }, ctx);
-            return 'запрос отправлен (' + whom + ': ' + to.slice(0, 5).join(', ') + '), id ' + row.id + '. Ответ придёт в ленту кабинета.';
+            const autoNote = res.autoScheduled
+                ? ' Агент ответственного подключён в изолированном контуре; при закрытии итог придёт автоматически.'
+                : ' Задача поставлена ответственному; при закрытии итог придёт автоматически.';
+            const idPart = res.inboxId ? `, id ${res.inboxId}` : '';
+            return `эскалация отправлена (${who})${idPart}, задача: ${res.taskPath || res.targetStructure}.${autoNote}`;
         },
     };

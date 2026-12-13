@@ -14,7 +14,7 @@
  * тогда всегда спрашивает человека, не предлагая «разрешить всегда».
  */
 import { isOutbound } from './taint.js';
-import { isReadOnlyAction } from './tools/work/common.js';
+import { isReadOnlyAction, checkSafeAutoFixAction } from './tools/work/common.js';
 
 /** Зоны самоизменения системы: правки только с подтверждением. */
 export const PROTECTED_PREFIXES = ['/$server', '/sources', '/oda', '/PLUGINS', '/MODELS', '/NODES', '/torus'];
@@ -230,6 +230,59 @@ export async function decide(tool, args, ctx) {
     const mode = host.mode || 'auto';
     if (mode === 'plan' && !tool.planSafe)
         return { verdict: 'deny', reason: 'режим «План»: изменения запрещены — предложи план и уточни у пользователя, какие пункты выполнять' };
+    const autoFixInfo = tool.name === 'call' ? await checkSafeAutoFixAction(tool, args, ctx) : { safe: false };
+    if (autoFixInfo.safe && !autoFixInfo.allowed) {
+        return {
+            verdict: 'deny',
+            reason: 'Недостаточно прав для авто-исправления ' + autoFixInfo.method + ' на ' + autoFixInfo.path + ' — вызови escalate.',
+        };
+    }
+    // Изолированный защитный контур обработки входящей эскалации (tainted):
+    // без подтверждения человека разрешён только безопасный autoFix строго по целевому path для defect,
+    // локальные не-untrusted/не-outbound planSafe и escalate (глубина цепочки ограничена maxHops).
+    if (ctx.escalationGuard) {
+        if ((ctx.tainted?.length && isOutbound(tool, args, ctx)) || tool.untrusted) {
+            return {
+                verdict: 'ask',
+                noAlways: true,
+                reason: 'изолированный контур эскалации: внешние запросы и действия наружу запрещены без подтверждения человека',
+            };
+        }
+        if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !isOutbound(tool, args, ctx)))
+            return { verdict: 'allow' };
+        const guardTarget = normalizeWorkPath(ctx.escalationGuard.targetPath || '');
+        if (
+            autoFixInfo.safe
+            && autoFixInfo.allowed
+            && ctx.escalationGuard.kind === 'defect'
+            && guardTarget
+            && autoFixInfo.path === guardTarget
+        ) {
+            return { verdict: 'allow', autoFix: true };
+        }
+        return {
+            verdict: 'ask',
+            noAlways: true,
+            reason: 'изолированный контур эскалации: без подтверждения человека разрешён только безопасный autoFix по целевому узлу (' + (guardTarget || '?') + ')',
+        };
+    }
+    // Безопасный контур ночного автономного аудита: только чтение, локальные planSafe, безопасный autoFix и escalate
+    if (ctx.auditSafeOnly) {
+        if ((ctx.tainted?.length && isOutbound(tool, args, ctx)) || tool.untrusted) {
+            return {
+                verdict: 'deny',
+                reason: 'автономный аудит: внешние запросы и действия наружу запрещены в автономном режиме',
+            };
+        }
+        if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !isOutbound(tool, args, ctx)))
+            return { verdict: 'allow' };
+        if (autoFixInfo.safe && autoFixInfo.allowed && !ctx.tainted?.length)
+            return { verdict: 'allow', autoFix: true };
+        return {
+            verdict: 'deny',
+            reason: 'автономный аудит: без подтверждения разрешены только чтение, безопасный autoFix и escalate — остальные предложения вынеси в отчёт',
+        };
+    }
     // в контексте внешнее содержимое (taint.js): действия «наружу» — только с подтверждением, даже в auto и без «разрешить всегда»
     if (ctx.tainted?.length && isOutbound(tool, args, ctx)) {
         let own = null;
@@ -247,6 +300,9 @@ export async function decide(tool, args, ctx) {
     }
     if (tool.planSafe)
         return { verdict: 'allow' };
+    // Декларативный безопасный autoFix (AUTO_FIX в class.js): в режиме auto без tainted проходит без подтверждения
+    if (mode === 'auto' && !ctx.tainted?.length && autoFixInfo.safe && autoFixInfo.allowed)
+        return { verdict: 'allow', autoFix: true };
     const target = typeof tool.target === 'function' ? tool.target(args, ctx) : null;
     const targets = (Array.isArray(target) ? target : [target]).filter(Boolean);
     const hit = targets.find(isProtectedPath);

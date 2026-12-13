@@ -44,7 +44,56 @@ export default {
         effort: '',
     },
     ACCESS: {
+        diagnose: 'read',
         refresh_from_provider: 'admin',
+    },
+    /** Декларативный перечень безопасных обратимых методов авто-обслуживания (permissions.js). */
+    AUTO_FIX: {
+        refresh_from_provider: true,
+    },
+
+    /** Диагностика карточки модели ИИ: незаполненные синхронизируемые параметры из API провайдера. */
+    async diagnose() {
+        const nodePath = this.path || '/';
+        if (this.DATA?.disabled === true)
+            return { ok: true, path: nodePath, findings: [] };
+        const findings = [];
+        const label = String(this.DATA?.label || this.label || this.id || nodePath);
+        const modelId = String(this.model || this.DATA?.model || '').trim();
+        if (!modelId) {
+            findings.push({
+                code: 'missing_model_id',
+                kind: 'defect',
+                severity: 'critical',
+                path: nodePath,
+                message: `У модели «${label}» не задан идентификатор модели на API провайдера.`,
+            });
+            return { ok: true, path: nodePath, findings };
+        }
+        const maxTokens = Number(this.maxTokens || this.DATA?.maxTokens || 0);
+        const maxOutput = Number(this.maxOutput || this.DATA?.maxOutput || 0);
+        const rawCaps = this.capabilities ?? this.DATA?.capabilities;
+        const hasCaps = Array.isArray(rawCaps)
+            ? rawCaps.some(c => String(c || '').trim())
+            : Boolean(String(rawCaps || '').trim());
+        const missing = [];
+        if (!(maxTokens > 0))
+            missing.push('макс. контекст');
+        if (!(maxOutput > 0))
+            missing.push('макс. ответ');
+        if (!hasCaps)
+            missing.push('возможности');
+        if (!(maxTokens > 0) || !hasCaps) {
+            findings.push({
+                code: 'missing_model_metadata',
+                kind: 'defect',
+                severity: 'normal',
+                path: nodePath,
+                message: `У модели «${label}» не заполнены параметры из API провайдера (${missing.join(', ')}).`,
+                fix: { method: 'refresh_from_provider', args: {}, safe: true },
+            });
+        }
+        return { ok: true, path: nodePath, findings };
     },
     METADATA: {
         STATIC: [{

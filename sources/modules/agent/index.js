@@ -1079,7 +1079,7 @@ export function stableToolOrder(tools) {
  * @param {RunOnceParams} [p]
  * @returns {Promise<RunResult & { items: any[] }>}
  */
-export async function runOnce({ place, session, prompt, model, agent, mode = 'auto', signal, role, enforceLicense, license, systemDir } = {}) {
+export async function runOnce({ place, session, prompt, model, agent, mode = 'auto', signal, role, enforceLicense, license, systemDir, taintedFrom, escalationGuard, auditSafeOnly } = {}) {
     if (shouldEnforceAgentLicense({ enforceLicense })) {
         assertAgentSystemLicensed({ license, systemDir });
     }
@@ -1107,7 +1107,15 @@ export async function runOnce({ place, session, prompt, model, agent, mode = 'au
         initialToolGroups,
         hooks: env.hooks,
         host,
-        ctx: { session, place, env, role },
+        taintedFrom,
+        ctx: {
+            session,
+            place,
+            env,
+            role,
+            ...(escalationGuard ? { escalationGuard } : {}),
+            ...(auditSafeOnly ? { auditSafeOnly: true } : {}),
+        },
         loadImage: env.loadImage,
         maxTurns: Number(env.config.maxTurns) || 30,
     });

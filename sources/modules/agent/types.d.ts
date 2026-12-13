@@ -52,6 +52,10 @@ interface ToolCtx {
     tools?: Tool[];
     /** источники внешнего содержимого в контексте (taint.js) */
     tainted?: string[] | null;
+    /** изолированный защитный контур обработки входящей эскалации */
+    escalationGuard?: { targetPath: string, kind: string } | null;
+    /** безопасный контур ночного автономного аудита (только чтение, безопасный autoFix и escalate) */
+    auditSafeOnly?: boolean;
     [key: string]: any;
 }
 
@@ -181,4 +185,7 @@ interface RunOnceParams {
     mode?: 'auto' | 'ask' | 'plan';
     signal?: AbortSignal;
     role?: string;
+    taintedFrom?: string[];
+    escalationGuard?: { targetPath: string, kind: string } | null;
+    auditSafeOnly?: boolean;
 }

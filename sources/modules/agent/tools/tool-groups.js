@@ -27,7 +27,7 @@ export const TOOL_GROUP_NAMES = Object.freeze([
 const GROUP_DESCRIPTIONS = {
     accounting: 'бухгалтерия и данные организации (describe_class, find_objects, register_operation, report)',
     classes: 'создание/изменение классов и таблиц (create_class, update_class, inspect_class_tree, move_class, delete_class, write_table)',
-    work_extra: 'история/откат/назначения WORK (append, history, restore, send, assign, escalate)',
+    work_extra: 'история/откат/назначения WORK (append, history, restore, send, assign)',
     dev: 'разработка кода, граф связей, поиск grep/glob, git, патчи, тесты и ветки (dev_graph, grep, glob, apply_patch, run_checks, git_*, lsp_*, branch)',
     docs: 'таблицы/офисные документы/PDF/презентации (read_table, import_objects, render_doc, export_pdf, export_presentation, create_office_file)',
     calendar_mail: 'календарь и почта (calendar_*, mail_*)',
@@ -61,7 +61,6 @@ const EXACT_GROUP = new Map([
     ['restore', 'work_extra'],
     ['send', 'work_extra'],
     ['assign', 'work_extra'],
-    ['escalate', 'work_extra'],
     // dev
     ['grep', 'dev'],
     ['glob', 'dev'],
