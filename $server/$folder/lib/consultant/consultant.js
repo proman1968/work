@@ -1111,6 +1111,10 @@ ODA({
         this.startNewChat();
         this.activeFormContext = ctx;
         this.activeFormSummary = ctx;
+        if (!this.aiChecked || !this.aiAvailable)
+            await this._refreshAiStatus();
+        if (this.aiChecked && !this.aiAvailable)
+            return null;
         return this._submitQuestion({ text: prompt, title, contextPath: ctx.path || '' });
     },
 
@@ -1150,6 +1154,8 @@ ODA({
             await ensureConsultantUI();
             this.uiReady = true;
             await this._hydrateModel();
+            if (this.aiChecked && !this.aiAvailable)
+                return null;
             const cabinet = await this._getPersonalCabinet();
             if (!cabinet || !(cabinet.DATA?.isUser === true || cabinet.type === '$user'))
                 throw new Error('Войдите в систему, чтобы писать ИИ-консультанту (задачи сохраняются в личный кабинет)');

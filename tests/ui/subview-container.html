@@ -522,6 +522,135 @@ await test('дизайнер формы (без боковых панелей, �
     eq(tbl.navigateCell(r2Cells[2], 1), false, 'на последней редактируемой ячейке B2 Tab выходит наружу');
     tbl.remove();
 });
+
+await test('Режим дизайна формы: геометрия 1-в-1, синхронный drop-to 2px/allow и поповер oda-property-grid + oda-menu-list без «Готово»', async () => {
+    await import('/oda/components/layouts/editor-form/editor-form.js');
+    await ODA.waitReg('oda-editor-form');
+    await ODA.waitReg('oda-editor-form-design-popover');
+    await ODA.waitReg('oda-property-grid');
+    await ODA.waitReg('oda-menu-list');
+
+    const ef = ODA.createComponent('oda-editor-form', {
+        metadata: {
+            FIELDS: [
+                { id: 'name', label: 'Название', type: 'String', required: true },
+                { id: 'inn', label: 'ИНН', type: 'String' },
+                { id: 'kpp', label: 'КПП', type: 'String' },
+            ],
+        },
+        data: { name: 'Проект 1', inn: '7701', kpp: '770101001' },
+        designMode: false,
+    });
+    ef.style.cssText = 'width:1000px;height:500px;display:flex;';
+    document.body.appendChild(ef);
+    await tick(200);
+
+    const nodesBefore = ef.$$('oda-editor-form-node');
+    eq(nodesBefore.length, 3, 'в рабочем режиме 3 поля');
+    const rectsBefore = nodesBefore.map(n => {
+        const r = n.getBoundingClientRect();
+        return { left: Math.round(r.left), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+    });
+
+    // Переключаем в режим дизайна — геометрия не должна сдвинуться ни на пиксель!
+    ef.designMode = true;
+    await tick(200);
+    const nodesAfter = ef.$$('oda-editor-form-node');
+    eq(nodesAfter.length, 3, 'в режиме дизайна те же 3 поля');
+    for (let i = 0; i < 3; i++) {
+        const r = nodesAfter[i].getBoundingClientRect();
+        eq(Math.round(r.left), rectsBefore[i].left, `поле ${i}: left не сдвинулся в designMode`);
+        eq(Math.round(r.top), rectsBefore[i].top, `поле ${i}: top не сдвинулся в designMode`);
+        eq(Math.round(r.width), rectsBefore[i].width, `поле ${i}: width не изменился в designMode`);
+        eq(Math.round(r.height), rectsBefore[i].height, `поле ${i}: height не изменился в designMode`);
+    }
+
+    // Старт драга: мгновенно подсвечивается allow на других полях слоя, а при hover — drop-to="left"/"right"/"top"/"bottom"
+    const [n0, n1, n2] = nodesAfter;
+    ef.beginDragNode(ef.rootNode.items[0]);
+    assert(!n0.hasAttribute('allow'), 'перетаскиваемое поле само не помечено allow');
+    assert(n1.hasAttribute('allow') && n2.hasAttribute('allow'), 'допустимые поля своего слоя сразу помечены allow при старте драга');
+
+    const r1 = n1.getBoundingClientRect();
+    ef.hoverDragNode(ef.rootNode.items[1], n1, { clientX: r1.left + 10, clientY: r1.top + r1.height / 2, preventDefault() {}, stopPropagation() {} });
+    eq(n1.getAttribute('drop-to'), 'left', 'подъезд к левому краю синхронно ставит drop-to="left"');
+    ef.hoverDragNode(ef.rootNode.items[1], n1, { clientX: r1.right - 10, clientY: r1.top + r1.height / 2, preventDefault() {}, stopPropagation() {} });
+    eq(n1.getAttribute('drop-to'), 'right', 'подъезд к правому краю синхронно ставит drop-to="right"');
+    ef.hoverDragNode(ef.rootNode.items[1], n1, { clientX: r1.left + r1.width / 2, clientY: r1.top + 3, preventDefault() {}, stopPropagation() {} });
+    eq(n1.getAttribute('drop-to'), 'top', 'подъезд к верхнему краю синхронно ставит drop-to="top"');
+    ef.hoverDragNode(ef.rootNode.items[1], n1, { clientX: r1.left + r1.width / 2, clientY: r1.bottom - 3, preventDefault() {}, stopPropagation() {} });
+    eq(n1.getAttribute('drop-to'), 'bottom', 'подъезд к нижнему краю синхронно ставит drop-to="bottom"');
+    ef.endDragNode();
+    assert(!n1.hasAttribute('allow') && !n1.hasAttribute('drop-to'), 'после endDragNode allow и drop-to сняты');
+
+    // Поповер ПКМ: oda-property-grid + oda-menu-list (группа Действия) и никакой кнопки «Готово»
+    ef.openDesignMenu(ef.rootNode.items[1], { clientX: 200, clientY: 200, target: n1 });
+    await tick(350);
+    const pop = document.body.querySelector('oda-editor-form-design-popover');
+    assert(!!pop, 'поповер oda-editor-form-design-popover открыт');
+    const pg = pop.$('oda-property-grid');
+    const ml = pop.$('oda-menu-list');
+    assert(!!pg, 'внутри поповера штатный oda-property-grid');
+    assert(!!ml, 'внутри поповера штатный oda-menu-list');
+    const pgFields = pg.fields || [];
+    const pgIds = pgFields.map(f => f.id);
+    assert(pgIds.includes('label') && pgIds.includes('widthMode') && pgIds.includes('labelPosition') && pgIds.includes('hidden'), 'property-grid содержит настроечные свойства поля');
+    assert(!pgIds.includes('minWidthPx'), 'minWidthPx скрыт, пока Ширина = Авто');
+    eq(pgFields.find(f => f.id === 'label')?.label, 'Подпись', 'property-grid использует русские $label');
+
+    // Переключаем Ширина → custom через реальный <select> внутри oda-property-grid: должны сразу появиться minWidthPx и maxWidthPx
+    const pgRows = pg.$$('oda-form-field');
+    assert(pgRows.length >= 6, 'oda-property-grid реально отрендерил строки oda-form-field');
+    const widthRow = pgRows.find(r => r.field?.id === 'widthMode');
+    assert(!!widthRow, 'строка Ширина найдена в oda-property-grid');
+    const widthCtrl = widthRow.$('.control');
+    const widthSel = widthCtrl?.$('select');
+    assert(!!widthSel, 'в строке Ширина рендерится нативный select');
+    widthCtrl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    widthSel.selectedIndex = 2; // 'custom'
+    widthSel.dispatchEvent(new Event('change', { bubbles: true }));
+    await tick(150);
+    eq(pop.inspector.widthMode, 'custom', 'клик по select Ширина реально обновил inspector.widthMode');
+    const pgIdsCustom = (pg.fields || []).map(f => f.id);
+    assert(pgIdsCustom.includes('minWidthPx') && pgIdsCustom.includes('maxWidthPx'), 'при Ширина = Своя в property-grid появляются Мин./Макс. ширина');
+
+    // Редактируем Подпись через реальный текстовый контрол в oda-property-grid
+    const labelRow = pg.$$('oda-form-field').find(r => r.field?.id === 'label');
+    const labelCtrl = labelRow?.$('.control');
+    const labelInput = labelCtrl?.$('input');
+    assert(!!labelInput, 'в строке Подпись рендерится input');
+    labelCtrl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    labelInput.focus();
+    labelInput.value = 'ИНН организации';
+    labelInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick(150);
+    eq(ef.rootNode.items[1].label, 'ИНН организации', 'ввод в oda-property-grid на лету переименовал поле');
+
+    // В меню действий есть группа «Действия» и нет кнопки «Готово»
+    const menuLabels = (ml.items || []).map(i => i.label);
+    assert((ml.items || []).some(i => i.group === 'Действия'), 'в меню есть группа «Действия»');
+    assert(!menuLabels.some(l => /Готово|Завершить/i.test(String(l))), 'в меню нет кнопки «Готово»');
+    assert(menuLabels.includes('Сбросить дизайн'), 'в меню есть «Сбросить дизайн»');
+    const renderedMenuItems = [...ml.$$('.item')];
+    assert(renderedMenuItems.length === menuLabels.length, `отрендерены все пункты меню (${renderedMenuItems.length} из ${menuLabels.length})`);
+    const firstItemRect = renderedMenuItems[0]?.getBoundingClientRect();
+    assert(firstItemRect && firstItemRect.height >= 20 && firstItemRect.width >= 80, `первый пункт меню реально виден: ${JSON.stringify(firstItemRect)}`);
+    assert(renderedMenuItems[0].textContent.trim().length > 0, `первый пункт меню содержит текст: ${renderedMenuItems[0].textContent}`);
+
+    // Скрываем поле через реальный клик по чекбоксу в oda-property-grid — оно исчезает из сетки и в designMode (геометрия 1-в-1)
+    const hideRow = pg.$$('oda-form-field').find(r => r.field?.id === 'hidden');
+    const hideCtrl = hideRow?.$('.control');
+    const hideBox = hideCtrl?.$('input[type="checkbox"]');
+    assert(!!hideBox, 'в строке Скрыть рендерится checkbox');
+    hideCtrl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    hideBox.click();
+    await tick(150);
+    eq(ef.$$('oda-editor-form-node').length, 2, 'скрытое поле не остаётся в потоке в designMode');
+
+    pop.parentElement?.close?.();
+    await tick(50);
+    ef.remove();
+});
 window.__done = true;
 </script>
 </body>

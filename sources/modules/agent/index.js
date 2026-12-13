@@ -229,8 +229,8 @@ async function probeHalogenContextLimit(baseUrlStr, modelId) {
  */
 export async function llmFor(modelPath) {
     const path = remapModelPath(modelPath);
-    if (!path)
-        throw new Error('модель не задана (ai/config.js model или выбор в задаче)');
+    if (!path || path === 'null' || path === 'undefined')
+        throw new Error('ИИ-модель не подключена — подключите провайдера или локальную модель в разделе «Модели»');
     const item = await WORK.get_item(path);
     if (!item || typeof item.streamChat !== 'function') {
         await item?.init;
@@ -377,13 +377,17 @@ export async function listAvailableChatModels() {
             await m.init?.catch?.(() => {});
             if (m?.DATA?.disabled === true || m?.DATA?.enabled === false)
                 continue;
-            const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
-            if (!caps.includes('chat') || typeof m.streamChat !== 'function')
+            const rawCaps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
+            const caps = rawCaps.map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
+            const mod = String(m.modality || m.DATA?.modality || '').trim().toLowerCase();
+            const isNonChatMod = ['tts', 'stt', 'asr', 'voice', 'image', 'video', 'music', 'embed', 'embedding', 'rerank'].includes(mod);
+            const isChatCapable = caps.length > 0 ? caps.includes('chat') : !isNonChatMod;
+            if (!isChatCapable || typeof m.streamChat !== 'function')
                 continue;
             const active = (m.aiActive ?? m.DATA?.aiActive) !== false;
             const name = String(m.id || m.DATA?.label || m.label || m.path || '');
             const label = String(m.DATA?.label || m.label || m.id || m.path || '');
-            const proto = String(m.protocol || m.DATA?.protocol || '').toLowerCase();
+            const proto = String(provider.DATA?.protocol || provider.protocol || m.protocol || m.DATA?.protocol || '').toLowerCase();
             const wfmt = String(m.weightFormat || m.DATA?.weightFormat || '').toLowerCase();
             const isCompactOrPythonLocal = /(?:^|[-_\s])(4b|2b|1\.7b|0\.6b)(?:$|[-_\s])/i.test(name)
                 || (String(provider.id || '').toLowerCase() === 'local' && proto !== 'halogen' && wfmt !== 'gguf' && !/flash-next/i.test(name));

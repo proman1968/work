@@ -59,13 +59,11 @@ ODA({
     `,
     items: [],
     /** значение выбранного пункта (отмечается галочкой) */
-    value: {
-        $def: undefined
-    },
+    value: null,
     iconSize: 20,
     isSelected(item) {
         // сравнение по строке: значение могло прийти атрибутом
-        return this.value !== undefined && String(item.value ?? item) === String(this.value);
+        return this.value !== undefined && this.value !== null && String(item.value ?? item) === String(this.value);
     },
     pick(item) {
         item.execute?.(item);

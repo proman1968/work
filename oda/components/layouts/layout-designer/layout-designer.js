@@ -40,14 +40,21 @@ export function fieldMinWidthPx(node, isRowStart = false) {
         return 260;
     const t = node.itemType;
     if (t === 'group' || t === 'tabs' || t === 'tab' || t === 'header' || t === 'divider')
-        return 280;
+        return 0;
+    if (node.fullWidth === true)
+        return 0;
+    const customMin = parseInt(node.minWidth || '', 10);
+    if (Number.isFinite(customMin) && customMin > 0)
+        return customMin;
     if (t === 'block') {
         const kids = (node.items || []).filter(k => !k.hidden);
         if (!kids.length)
             return 220;
+        if (kids.some(k => isFullWidthNode(k)))
+            return 0;
         if (node.align === 'top' || node.align === 'bottom')
             return Math.max(...kids.map((k, idx) => fieldMinWidthPx(k, idx === 0)));
-        return Math.max(220, Math.min(...kids.map(k => fieldMinWidthPx(k, true))));
+        return Math.max(220, Math.min(...kids.map(k => fieldMinWidthPx(k, false))));
     }
     const f = node.field || {};
     const type = String(f.type || 'String');
@@ -55,14 +62,13 @@ export function fieldMinWidthPx(node, isRowStart = false) {
     const span = Number(node.span) || inferFieldSpan(f);
     if (type === 'Table' || type === 'Text' || type === 'Struct' || Boolean(f.children?.length) || FULL_WIDTH_FIELD_RE.test(id) || span >= 12)
         return 0;
-    const labelReserve = isRowStart ? 165 : 105;
     if (type === 'Boolean')
-        return labelReserve + 48;
+        return 210;
     if (type === 'Date' || type === 'DateTime')
-        return labelReserve + 125;
-    if (type === 'Number' || COMPACT_FIELD_RE.test(id) || span <= 4)
-        return labelReserve + 110;
-    return labelReserve + 150;
+        return 260;
+    if (type === 'Number' || type === 'Color' || COMPACT_FIELD_RE.test(id) || span <= 4)
+        return 240;
+    return isRowStart ? 300 : 300;
 }
 
 export function isFullWidthNode(node) {
@@ -71,8 +77,14 @@ export function isFullWidthNode(node) {
     const t = node.itemType;
     if (t === 'group' || t === 'tabs' || t === 'tab' || t === 'header' || t === 'divider')
         return true;
-    if (t === 'block')
+    if (node.fullWidth === true)
         return true;
+    if (node.minWidth || node.maxWidth)
+        return false;
+    if (t === 'block') {
+        const kids = (node.items || []).filter(k => !k.hidden);
+        return kids.some(k => isFullWidthNode(k));
+    }
     const f = node.field;
     if (!f)
         return false;
@@ -338,6 +350,53 @@ export class LayoutNode {
         this._setState('span', Math.max(1, Math.min(12, Math.round(n))));
     }
 
+    get fullWidth() {
+        return this._state?.fullWidth === true;
+    }
+    set fullWidth(v) {
+        this._setState('fullWidth', v ? true : undefined);
+    }
+
+    get minWidth() {
+        const v = this._state?.minWidth;
+        return v !== undefined && v !== null ? String(v).trim() : '';
+    }
+    set minWidth(v) {
+        if (v === undefined || v === null || String(v).trim() === '') {
+            this._setState('minWidth', undefined);
+            return;
+        }
+        const num = parseInt(String(v).trim(), 10);
+        if (Number.isFinite(num) && num > 0) {
+            const clamped = Math.max(60, Math.min(1200, num));
+            this._setState('minWidth', `${clamped}px`);
+        }
+    }
+
+    get maxWidth() {
+        const v = this._state?.maxWidth;
+        return v !== undefined && v !== null ? String(v).trim() : '';
+    }
+    set maxWidth(v) {
+        if (v === undefined || v === null || String(v).trim() === '') {
+            this._setState('maxWidth', undefined);
+            return;
+        }
+        const num = parseInt(String(v).trim(), 10);
+        if (Number.isFinite(num) && num > 0) {
+            const clamped = Math.max(80, Math.min(1600, num));
+            this._setState('maxWidth', `${clamped}px`);
+        }
+    }
+
+    get widthMode() {
+        if (this.fullWidth)
+            return 'full';
+        if (this.minWidth || this.maxWidth)
+            return 'custom';
+        return 'auto';
+    }
+
     get align() {
         return this._state?.align || this._baseAlign || 'left';
     }
@@ -453,60 +512,13 @@ export class LayoutTreeModel {
             root: this.root,
         });
         if (Array.isArray(f.children) && f.children.length) {
-            const subNodes = this._packIntoRows(f.children.map(c => this._buildFieldNode(c)));
+            const subNodes = f.children.map(c => this._buildFieldNode(c));
             for (const sub of subNodes) {
                 sub._owner = node;
                 node._items.push(sub);
             }
         }
         return node;
-    }
-
-    _packIntoRows(nodes) {
-        const out = [];
-        let row = [];
-        let rowSum = 0;
-        const flush = () => {
-            if (!row.length)
-                return;
-            if (row.length === 1) {
-                out.push(row[0]);
-            } else {
-                const blk = new LayoutNode({
-                    name: this._nextName('block'),
-                    itemType: 'block',
-                    label: 'Строка',
-                    align: 'left',
-                    span: 12,
-                    root: this.root,
-                });
-                for (const item of row) {
-                    item._owner = blk;
-                    blk._items.push(item);
-                }
-                out.push(blk);
-            }
-            row = [];
-            rowSum = 0;
-        };
-
-        for (const node of nodes) {
-            const full = isFullWidthNode(node);
-            const span = Math.max(1, Math.min(12, Number(node.span) || 6));
-            if (full || span >= 12) {
-                flush();
-                out.push(node);
-                continue;
-            }
-            if (rowSum + span > 12 && row.length)
-                flush();
-            row.push(node);
-            rowSum += span;
-            if (rowSum >= 12)
-                flush();
-        }
-        flush();
-        return out;
     }
 
     _buildInitialTree() {
@@ -540,8 +552,7 @@ export class LayoutTreeModel {
                         root: this.root,
                     });
                     const children = buildFromLayoutSpec(Array.isArray(item.items) ? item.items : []);
-                    const packed = kind === 'block' ? children : this._packIntoRows(children);
-                    for (const c of packed) {
+                    for (const c of children) {
                         c._owner = node;
                         node._items.push(c);
                     }
@@ -584,8 +595,7 @@ export class LayoutTreeModel {
             }
         }
 
-        const packed = this._packIntoRows(initialNodes);
-        for (const node of packed) {
+        for (const node of initialNodes) {
             node._owner = this.root;
             this.root._items.push(node);
         }
@@ -1092,15 +1102,14 @@ export function detectDropAlign(el, e) {
     const y = e.clientY - rect.top;
     const w = rect.width;
     const h = rect.height;
-    const min = Math.min(w, h) / 2;
-    if (w > h) {
-        if (x < min) return 'left';
-        if (x > w - min) return 'right';
-        if (y < min) return 'top';
-        return 'bottom';
+    if (h > w * 1.5) {
+        const vertZone = Math.min(72, Math.max(24, h * 0.22), h * 0.4);
+        if (y < vertZone) return 'top';
+        if (y > h - vertZone) return 'bottom';
+        return x < w / 2 ? 'left' : 'right';
     }
-    if (y < min) return 'top';
-    if (y > h - min) return 'bottom';
-    if (x < min) return 'left';
-    return 'right';
+    const sideZone = Math.min(90, Math.max(28, w * 0.22), w * 0.4);
+    if (x < sideZone) return 'left';
+    if (x > w - sideZone) return 'right';
+    return y < h / 2 ? 'top' : 'bottom';
 }

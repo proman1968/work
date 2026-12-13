@@ -17,6 +17,5 @@ export default {
     temperature: 0.2,
     topP: 0.6,
     topK: 20,
-    instructions: 'Gender: Female. Age: 30 years old, adult woman. Pitch: Medium-low, warm contralto, steady and consistent pitch. Speed: Moderate, calm conversational pace. Emotion: Calm, confident, friendly business assistant. Studio quality microphone, single consistent speaker, no child voice, no male voice.',
-    trustLevel: 0
+    instructions: 'Gender: Female. Age: 30 years old, adult woman. Pitch: Medium-low, warm contralto, steady and consistent pitch. Speed: Moderate, calm conversational pace. Emotion: Calm, confident, friendly business assistant. Studio quality microphone, single consistent speaker, no child voice, no male voice.'
 }

@@ -84,7 +84,7 @@ ODA({
         return this.otherAllowed && (this.isOther || this.otherMode && this.isEmpty);
     },
     get showEmpty() {
-        return !this.multiple && (!this.isRequired || this.isEmpty || !this.current);
+        return !this.multiple && this.field?.allowEmpty !== false && (!this.isRequired || this.isEmpty || !this.current);
     },
     get listSize() {
         return this.multiple ? Math.min(Math.max(this.options.length, 2), 8) : 0;

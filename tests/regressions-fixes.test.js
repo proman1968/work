@@ -446,61 +446,31 @@ describe('5. WebSocket publicUrl, /sw.js доступ, кэш support_list и к
         assert.equal(delta.rows[0].content, 'msg-10');
     });
 
-    it('form/system/modules: reload() не вызывает reset() (иначе цикл WS changed -> reload -> ?reset)', async () => {
-        const { default: modHandler } = await import('../$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js');
-        const comp = modHandler.component;
+    it('form/system/structure: reload() не вызывает reset() (иначе цикл WS changed -> reload -> ?reset)', async () => {
+        const { default: structHandler } = await import('../$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js');
+        const comp = structHandler.component;
         let resetCalls = 0;
-        const prevWork = globalThis.WORK;
-        const modRoot = {
-            path: '/PROJECTS/Восток/MODULES',
-            reset() { resetCalls++; },
-            listen() {},
-            unlisten() {},
+        const ctx = {
+            $item: {
+                path: '/PROJECTS/Восток',
+                reset() { resetCalls++; },
+                fetch: async (m) => (m === 'structure_tree' ? { root: { path: '/PROJECTS/Восток', label: 'Восток', children: [] }, allUsers: [], rolesInScope: [] } : null),
+            },
+            rootNode: null,
+            selectableStructures: null,
+            allUsers: [],
+            rolesInScope: [],
+            roleAccess: null,
+            canInstallPlugin: false,
+            systemModules: [],
+            treeVersion: 0,
+            loading: false,
+            error: '',
         };
-        globalThis.WORK = {
-            get_item: async (p) => (p === modRoot.path ? modRoot : null),
-        };
-        try {
-            const ctx = {
-                $item: {
-                    path: '/PROJECTS/Восток',
-                    reset() { resetCalls++; },
-                    fetch: async (m) => (m === 'agent_staff_context' ? { systemModules: [], modRootPath: modRoot.path } : null),
-                },
-                $handler: {},
-                get isModuleItem() { return false; },
-                modulesRoot: null,
-                systemModules: [],
-                modRootPath: '',
-                loading: false,
-                error: '',
-            };
-            await comp.reload.call(ctx);
-            assert.equal(resetCalls, 0, 'reload() для $project не должен вызывать reset() на MODULES или $item');
-            assert.equal(ctx.modulesRoot, modRoot);
-            assert.equal(ctx.loading, false);
-
-            const modCtx = {
-                $item: {
-                    path: '/PROJECTS/Восток/MODULES/Учёт/Register',
-                    reset() { resetCalls++; },
-                },
-                $handler: { isModuleSelf: true },
-                get isModuleItem() { return true; },
-                modulesRoot: null,
-                systemModules: [],
-                modRootPath: '',
-                loading: false,
-                error: '',
-            };
-            await comp.reload.call(modCtx);
-            assert.equal(resetCalls, 0, 'reload() для $module не должен вызывать reset() на $item');
-            assert.equal(modCtx.modulesRoot, modCtx.$item);
-            assert.equal(modCtx.loading, false);
-        }
-        finally {
-            globalThis.WORK = prevWork;
-        }
+        await comp.reload.call(ctx);
+        assert.equal(resetCalls, 0, 'reload() в Структура не должен вызывать reset() на $item');
+        assert.equal(ctx.rootNode?.path, '/PROJECTS/Восток');
+        assert.equal(ctx.loading, false);
     });
 
     it('PLUGINS показывает плоские $plugin (1C, 2GIS, Bitrix24, Ozon, Wildberries, YandexMarket) с category в главном дереве', async () => {

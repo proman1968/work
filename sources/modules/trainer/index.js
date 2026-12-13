@@ -119,6 +119,7 @@ import {
     scaffoldProviderOnDiskSync,
     evaluateAiNodeActivitySync,
     parseAiNodePath,
+    readProviderPropsForNodeSync,
     getProviderStatusSync,
     saveProviderConfigSync,
     addProviderModelsSync,
@@ -1059,10 +1060,15 @@ export const TRAINER_METHODS = Object.freeze({
             }
             // Автоисправление устаревших метаданных для известных не-LLM моделей
             // (например, если ранняя версия зарегистрировала musicgen-medium или LTX-2.5-GGUF с `['chat', 'stream']` / `openai`).
+            const provProps = isLocal ? {} : readProviderPropsForNodeSync(itemPath, process.cwd());
             let effModality = d.modality || 'llm';
-            let effCaps = Array.isArray(d.capabilities) ? d.capabilities : (d.$public?.capabilities || ['chat', 'stream']);
-            let resolvedProtocol = d.protocol || (isLocal ? 'local' : 'openai');
-            let rawBaseUrl = (d.baseUrl && d.baseUrl !== 'null') ? String(d.baseUrl) : '';
+            let effCaps = Array.isArray(d.capabilities)
+                ? d.capabilities
+                : (Array.isArray(d.$public?.capabilities) ? d.$public.capabilities : []);
+            let resolvedProtocol = provProps.protocol || d.protocol || (isLocal ? 'local' : 'openai');
+            const rawProvUrl = (provProps.baseUrl && provProps.baseUrl !== 'null') ? String(provProps.baseUrl) : '';
+            const rawModelUrl = (d.baseUrl && d.baseUrl !== 'null') ? String(d.baseUrl) : '';
+            let rawBaseUrl = rawProvUrl || rawModelUrl;
             let effIcon = d.icon || this?.icon || 'carbon:machine-learning-model';
             let effFnCalling = d.functionCalling;
             if (isLocal) {
@@ -1183,8 +1189,8 @@ export const TRAINER_METHODS = Object.freeze({
                 model: d.model || this?.id || '',
                 baseUrl: cleanBaseUrl,
                 modality: effModality,
-                maxTokens: Number(d.maxTokens || d.$public?.maxTokens) || 32768,
-                maxOutput: Number(d.maxOutput || d.$public?.maxOutput) || 8192,
+                maxTokens: Number(d.maxTokens || d.$public?.maxTokens) || 0,
+                maxOutput: Number(d.maxOutput || d.$public?.maxOutput) || 0,
                 capabilities: effCaps,
                 efforts: Array.isArray(d.efforts) ? d.efforts : [],
                 voice: String(d.voice || ''),

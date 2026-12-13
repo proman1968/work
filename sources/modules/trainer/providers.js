@@ -609,7 +609,7 @@ export const AI_PROVIDER_PRESETS = Object.freeze([
         category: 'custom',
         icon: 'carbon:api',
         protocol: 'openai',
-        baseUrl: 'https://api.example.com/v1/chat/completions',
+        baseUrl: '',
         secretFile: 'custom.json',
         secretField: 'apiKey',
         keyLabel: 'API Key',
@@ -635,7 +635,9 @@ export function buildProviderClassScripts(preset, overrides = {}) {
     const label = overrides.label || preset?.label || overrides.id || 'Provider';
     const icon = overrides.icon || preset?.icon || 'carbon:api';
     const protocol = overrides.protocol || preset?.protocol || 'openai';
-    const baseUrl = overrides.baseUrl || preset?.baseUrl || 'https://api.openai.com/v1/chat/completions';
+    const baseUrl = overrides.baseUrl !== undefined
+        ? String(overrides.baseUrl || '').trim()
+        : String(preset?.baseUrl || '').trim();
     const secretFile = overrides.secretFile || preset?.secretFile || `${String(overrides.id || preset?.id || 'provider').toLowerCase()}.json`;
 
     const providerObj = {
@@ -658,25 +660,12 @@ export function buildProviderClassScripts(preset, overrides = {}) {
         providerObj.apiKey = `secret:${secretFile}`;
     }
 
+    // Канал $provider/$folder/$class/$ai задаёт только оформление моделей провайдера.
+    // Настройки подключения (protocol, baseUrl, apiKey и т.д.) хранятся строго на $provider.
     const aiProtoObj = {
         icon,
         description: `Модель провайдера ${label}`,
-        protocol,
-        baseUrl,
-        functionCalling: true,
     };
-    if (protocol === 'gigachat') {
-        aiProtoObj.authUrl = providerObj.authUrl;
-        aiProtoObj.token = providerObj.token;
-        aiProtoObj.scope = providerObj.scope;
-    }
-    else if (protocol === 'yandex') {
-        aiProtoObj.apiKey = providerObj.apiKey;
-        aiProtoObj.folderId = providerObj.folderId;
-    }
-    else {
-        aiProtoObj.apiKey = providerObj.apiKey;
-    }
 
     return {
         providerScript: `export default ${JSON.stringify(providerObj, null, 4)};\n`,
@@ -691,17 +680,21 @@ export function buildModelClassScript(modelSpec = {}) {
     const obj = {
         label: modelSpec.label || modelSpec.id || modelSpec.model,
         model: modelSpec.model || modelSpec.id,
-        icon: modelSpec.icon || undefined,
-        modality: modelSpec.modality || 'llm',
-        maxTokens: Number(modelSpec.maxTokens) || 32768,
-        maxOutput: Number(modelSpec.maxOutput) || 8192,
-        functionCalling: modelSpec.functionCalling !== false,
-        capabilities: Array.isArray(modelSpec.capabilities) ? modelSpec.capabilities : ['chat', 'stream'],
     };
+    if (modelSpec.icon)
+        obj.icon = modelSpec.icon;
+    if (modelSpec.modality)
+        obj.modality = modelSpec.modality;
+    const maxTokens = Number(modelSpec.maxTokens);
+    if (Number.isFinite(maxTokens) && maxTokens > 0)
+        obj.maxTokens = Math.trunc(maxTokens);
+    const maxOutput = Number(modelSpec.maxOutput);
+    if (Number.isFinite(maxOutput) && maxOutput > 0)
+        obj.maxOutput = Math.trunc(maxOutput);
+    if (Array.isArray(modelSpec.capabilities) && modelSpec.capabilities.length)
+        obj.capabilities = modelSpec.capabilities;
     if (Array.isArray(modelSpec.efforts) && modelSpec.efforts.length)
         obj.efforts = modelSpec.efforts;
-    if (!obj.icon)
-        delete obj.icon;
     return `export default ${JSON.stringify(obj, null, 4)};\n`;
 }
 
@@ -827,7 +820,7 @@ function readSystemClassSecretSync(rootDir, relFolder) {
     return null;
 }
 
-function readProviderPropsSync(provClassPath) {
+export function readProviderPropsSync(provClassPath) {
     const out = {};
     try {
         if (!provClassPath || !fs.existsSync(provClassPath))
@@ -902,6 +895,22 @@ export function parseAiNodePath(itemPath = '') {
     return null;
 }
 
+function providerMetaRel(baseRel, providerId) {
+    return providerId ? path.join(baseRel, providerId, '$provider') : '';
+}
+
+/**
+ * Прочитать собственные свойства провайдера (`protocol`, `baseUrl`, `apiKey` и т.д.)
+ * по пути его дочерней модели или самого провайдера.
+ */
+export function readProviderPropsForNodeSync(itemPath, rootDir = process.cwd()) {
+    const parsed = parseAiNodePath(itemPath);
+    if (!parsed?.providerId || parsed.providerId === 'Local')
+        return {};
+    const provClassPath = path.join(rootDir, providerMetaRel(parsed.baseRel, parsed.providerId), 'class.js');
+    return readProviderPropsSync(provClassPath);
+}
+
 /**
  * Проверить синхронно, активен ли узел `$provider` или `$ai` в дереве `/MODELS`.
  * Возвращает `{ active: boolean, reason: string, configured: boolean, configuredKey: boolean, disabledByCheckbox?: boolean }`.
@@ -922,7 +931,7 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     let disabledByCheckbox = data.disabled === true || data.enabled === false || data.parentDisabled === true;
     let disabledReason = disabledByCheckbox ? 'Отключена в настройках' : '';
 
-    const provRel = providerId ? path.join(baseRel, providerId, '$provider') : '';
+    const provRel = providerMetaRel(baseRel, providerId);
     const provClassPath = provRel ? path.join(rootDir, provRel, 'class.js') : '';
     const provProps = provClassPath ? readProviderPropsSync(provClassPath) : {};
 
@@ -1023,18 +1032,22 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     }
 
     // 2. Внешние и облачные провайдеры ($provider и их $ai)
-    const preset = findProviderPreset(data.presetId || provProps.presetId || providerId);
-    const protocol = String(data.protocol || provProps.protocol || preset?.protocol || 'openai').toLowerCase();
-    const baseUrl = String(data.baseUrl || provProps.baseUrl || preset?.baseUrl || '').trim();
+    // Единый источник правды по подключению — родительский $provider (provProps и его #system/class.js);
+    // собственные поля модели используются только как fallback для старых автономных узлов.
+    const preset = findProviderPreset(provProps.presetId || data.presetId || providerId);
+    const protocol = String(provProps.protocol || data.protocol || preset?.protocol || 'openai').toLowerCase();
+    const baseUrl = String(provProps.baseUrl || data.baseUrl || preset?.baseUrl || '').trim();
 
     const modelMetaRel = item.meta_folder?.real_dir ? path.relative(rootDir, item.meta_folder.real_dir) : '';
-    const sysClsSec = (modelMetaRel && readSystemClassSecretSync(rootDir, modelMetaRel))
-        || (provRel && readSystemClassSecretSync(rootDir, provRel))
-        || null;
+    const provSysSec = provRel ? readSystemClassSecretSync(rootDir, provRel) : null;
+    const modelSysSec = modelMetaRel && modelMetaRel !== provRel ? readSystemClassSecretSync(rootDir, modelMetaRel) : null;
+    const sysClsSec = (provSysSec && (provSysSec.apiKey || provSysSec.token || provSysSec.value || provSysSec.key))
+        ? provSysSec
+        : (modelSysSec || provSysSec || null);
     const sysClsKey = String(sysClsSec?.apiKey ?? sysClsSec?.token ?? sysClsSec?.value ?? sysClsSec?.key ?? '').trim();
     if (sysClsKey) {
         if (protocol === 'yandex') {
-            const folderVal = String(sysClsSec?.folderId ?? data.folderId ?? provProps.folderId ?? process.env.YANDEX_FOLDER_ID ?? '').trim();
+            const folderVal = String(sysClsSec?.folderId ?? provProps.folderId ?? data.folderId ?? process.env.YANDEX_FOLDER_ID ?? '').trim();
             if (!folderVal || /^secret:/i.test(folderVal)) {
                 return finalize(false, '', 'Не указан Folder ID каталога Yandex Cloud');
             }
@@ -1044,8 +1057,8 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
 
     const rawKey = String(
         (protocol === 'gigachat'
-            ? (data.token || provProps.token || data.apiKey || provProps.apiKey)
-            : (data.apiKey || provProps.apiKey || data.token || provProps.token))
+            ? (provProps.token || provProps.apiKey || data.token || data.apiKey)
+            : (provProps.apiKey || provProps.token || data.apiKey || data.token))
         || (preset?.secretFile ? `secret:${preset.secretFile}` : '')
     ).trim();
 

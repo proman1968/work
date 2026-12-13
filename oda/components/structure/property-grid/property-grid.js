@@ -20,26 +20,41 @@ import '/oda/components/structure/controls.js';
 import { CONTROLS } from '/oda/components/structure/controls-map.js';
 import { Reactor } from '../../../../sources/reactor.js';
 
-const typeOf = p => p.$list ? 'select'
-    : { Boolean: 'boolean', Number: 'number', Date: 'date' }[p.$type?.name]
-    ?? (/^(icon|\w+Icon)$/.test(p.name) ? 'icon' : undefined);
+const evalOpt = (val, obj) => typeof val === 'function' ? val(obj) : val;
+
+const typeOf = (p, obj) => {
+    if (p.$control)
+        return undefined;
+    const explicitType = evalOpt(p.$fieldType ?? p.type, obj);
+    if (typeof explicitType === 'string' && explicitType)
+        return explicitType;
+    if (evalOpt(p.$list, obj))
+        return 'select';
+    if (/color/i.test(p.name))
+        return 'color';
+    return { Boolean: 'boolean', Number: 'number', Date: 'date' }[p.$type?.name]
+        ?? (/^(icon|\w+Icon)$/.test(p.name) ? 'icon' : undefined);
+};
 
 /** только чтение: явная метка важнее умолчания */
-const isReadonly = p => p.$readonly !== undefined
-    ? !!p.$readonly
-    : !!(p.get?.getter && !p.set?.setter);
+const isReadonly = (p, obj) => {
+    const explicit = evalOpt(p.$readonly, obj);
+    if (explicit !== undefined)
+        return !!explicit;
+    return !!(p.get?.getter && !p.set?.setter);
+};
 
-/** варианты выбора: массив — как есть (без подписи — подпись из id); объект — пары {id, label} */
-const itemsOf = p => {
-    const list = p.$list;
+/** варианты выбора: массив — как есть (без подписи — подпись из id); объект — пары {value, label} */
+const itemsOf = (p, obj) => {
+    const list = evalOpt(p.$list, obj);
     if (!list)
         return undefined;
     if (Array.isArray(list))
         return list.map(i => (i && typeof i === 'object' && i.label === undefined
-            ? { ...i, label: String(i.id ?? i.value ?? '') }
+            ? { ...i, label: String(i.value ?? i.id ?? '') }
             : i));
     if (typeof list === 'object')
-        return Object.entries(list).map(([id, label]) => ({ id, label }));
+        return Object.entries(list).map(([value, label]) => ({ value, label }));
 };
 
 ODA({
@@ -49,8 +64,10 @@ ODA({
         <style>
             :host {
                 overflow: auto;
-                padding: var(--space-s);
-                --form-label-width: 45%;
+                padding: 0;
+                --form-label-width: 44%;
+                border-bottom: 1px solid var(--subtle-border);
+                font-size: var(--font-size-s, 12.5px);
             }
             .title {
                 font-weight: 600;
@@ -58,6 +75,7 @@ ODA({
             }
         </style>
     `,
+    _rev: 0,
     $public: {
         /** инспектируемый объект (ODA-компонент или Reactor-сущность) */
         inspected: {
@@ -65,19 +83,15 @@ ODA({
             set(n) {
                 this._unwatch?.();
                 this._unwatch = null;
-                // внешняя правка источника истины (у сущностей `update()` пишет в DATA мимо Reactor.set):
-                // значение свойства устарело — сбросить кэш и перерисовать форму
+                this._rev++;
                 if (n?.addEventListener) {
-                    // внешняя правка источника истины (у сущностей `update()` пишет в DATA мимо Reactor.set):
-                    // значение поля устарело — сбросить его кэш и перерисовать поля формы
-                    const onChanged = () => {
-                        for (const field of this.$$('oda-form-field')) {
-                            Reactor.invalidate(field, 'value');
-                            field.render?.();
-                        }
-                    };
+                    const onChanged = () => this.refresh();
                     n.addEventListener('changed', onChanged);
-                    this._unwatch = () => n.removeEventListener('changed', onChanged);
+                    n.addEventListener('fields-changed', onChanged);
+                    this._unwatch = () => {
+                        n.removeEventListener('changed', onChanged);
+                        n.removeEventListener('fields-changed', onChanged);
+                    };
                 }
             }
         },
@@ -87,6 +101,21 @@ ODA({
         }
     },
     controls: CONTROLS,
+    detached() {
+        this._unwatch?.();
+        this._unwatch = null;
+    },
+    refresh() {
+        this._rev++;
+        for (const field of this.$$('oda-form-field')) {
+            Reactor.invalidate(field, 'value');
+            field.render?.();
+        }
+    },
+    changed(field, value, data) {
+        this._rev++;
+        this.fire('field-changed', { field, value, data });
+    },
     get label() {
         return this.inspected?.localName || this.inspected?.label || 'properties';
     },
@@ -107,27 +136,38 @@ ODA({
         return own;
     },
     get fields() {
-        const props = Object.values(this.inspected?.[R]?.props ?? {}).filter(p => p.$public && typeof p.$def?.() !== 'function');
+        void this._rev;
+        const obj = this.inspected;
+        const props = Object.values(obj?.[R]?.props ?? {})
+            .filter(p => p.$public && typeof p.$def?.() !== 'function' && !evalOpt(p.$hidden, obj))
+            .sort((a, b) => (a.$order ?? 1000) - (b.$order ?? 1000));
         const groups = {};
         for (const p of props) {
             const cat = p.$cat || p.$category || 'main';
-            (groups[cat] ??= []).push({
+            const f = {
                 id: p.name,
-                label: p.name,
-                type: typeOf(p),
-                items: itemsOf(p),
-                readonly: isReadonly(p),
+                label: evalOpt(p.$label ?? p.label, obj) || p.name,
+                type: typeOf(p, obj),
+                items: itemsOf(p, obj),
+                readonly: isReadonly(p, obj),
                 required: p.required === true,
-                description: p.description,
-                placeholder: p.placeholder,
+                description: evalOpt(p.$description ?? p.description, obj),
+                placeholder: evalOpt(p.$placeholder ?? p.placeholder, obj),
                 pattern: p.pattern,
                 min: p.min,
                 max: p.max,
                 step: p.step,
-                icon: p.icon
-            });
+                icon: p.icon,
+            };
+            if (p.$control)
+                f.control = p.$control;
+            if (p.allowEmpty !== undefined)
+                f.allowEmpty = p.allowEmpty;
+            (groups[cat] ??= []).push(f);
         }
         const cats = Object.entries(groups);
+        if (!cats.length)
+            return [];
         return cats.length === 1 ? cats[0][1] : cats.map(([id, fields]) => ({ id, label: id, fields }));
     },
     /** данные группы — тот же источник */

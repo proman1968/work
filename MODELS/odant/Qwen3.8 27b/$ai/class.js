@@ -6,6 +6,5 @@ export default {
     capabilities: ['chat', 'stream', 'functions', 'vision', 'effort'],
     efforts: ['low', 'medium', 'xhigh'],
     effort: 'low',
-    functionCalling: true,
-    trustLevel: 0
+    functionCalling: true
 }

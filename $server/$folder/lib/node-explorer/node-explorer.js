@@ -17,15 +17,15 @@ export default {
                 opacity: 1;
             }
             oda-icon{
-                scale(0.8);
-                transition: scale, opacity .3s ;
+                scale: 0.8;
+                transition: scale .3s, opacity .3s;
                 cursor: pointer;
                 display: block;
                 align-self: center;
                 opacity: .5;
             }
             oda-icon:hover{
-                scale(1.3);
+                scale: 1.3;
                 opacity: .9;
             }
             ::slotted(*){
@@ -58,9 +58,10 @@ export default {
         <item-role no-flex ~if="showRole" :$item></item-role>
         <slot no-flex></slot>        
     `,
-    async get_icon(item){
-        let last_item = (await this.levels).last
-        return this.nextIcon + (last_item !== item?':180':'');
+    get_icon(item) {
+        const list = Array.isArray(this.levels) ? this.levels : null;
+        const last_item = (list && (list.last ?? list[list.length - 1])) ?? this.expandedItem ?? this.$item;
+        return this.nextIcon + (last_item !== item ? ':180' : '');
     },
     iconSize: 24,
     nextIcon: 'icons:chevron-right',
@@ -69,6 +70,12 @@ export default {
         $def: null,
         set(n) {
             this.expandedItem = n;
+            if (n && this.deep > 0) {
+                this.async(() => {
+                    if (this.$item === n)
+                        this.expand(n, this.deep);
+                }, 200);
+            }
         }
     },
     showRole: {
@@ -79,15 +86,18 @@ export default {
         $type: Array,
         async get() {
             let item = this.$item;
+            const target = this.expandedItem || item;
+            if (!item)
+                return [];
             const result = [item];
-            while (item && item !== this.expandedItem) {
-                if(item instanceof CORE.$handler)
-                    item = await item.$context;
-                else
-                    item = await item.parent;
-                if (item ) {
-                    result.push(item);
-                }
+            while (item && item !== target) {
+                const next = (item instanceof CORE.$handler)
+                    ? ((await item.$context) || (await item.parent))
+                    : await item.parent;
+                if (!next || next === item || result.includes(next))
+                    break;
+                item = next;
+                result.push(item);
             }
             return result;
         }
@@ -99,20 +109,27 @@ export default {
         $def: 0,
         $attr: true,
     },
-    get expandedItem() {
-        this.async(()=>{
-            return this.expand(this.$item, this.deep);
-        }, 200)
-        return this.$item;
-    },
+    expandedItem: null,
     async expand(item, deep = 100) {
-        if(item === this.expandedItem){
-            let type = item.type;
-            while (deep > 0 &&item && item?.type === type){
-                item = await item.parent;           
-                deep--;
-            }      
+        if (!item)
+            return;
+        const current = this.expandedItem || this.$item;
+        if (item === current) {
+            const type = item.type;
+            let cur = item;
+            let steps = deep;
+            while (steps > 0 && cur && cur?.type === type) {
+                const next = (cur instanceof CORE.$handler)
+                    ? ((await cur.$context) || (await cur.parent))
+                    : await cur.parent;
+                if (!next || next === cur)
+                    break;
+                cur = next;
+                steps--;
+            }
+            item = cur;
         }
         this.expandedItem = item;
+        this.$render?.();
     }
 }

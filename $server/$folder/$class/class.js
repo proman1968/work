@@ -6,7 +6,6 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'string', required: true },
-            { id: 'version', label: 'Версия', type: 'Number', readonly: true },
         ],
     },
     ACCESS: {

@@ -342,7 +342,8 @@ export class VNode{
             else {
                 element = document.createElement(tag);
             }
-            if (!tag.startsWith('for-') && !this.isSvg && tag !== 'slot' && !this.isStyle && element.nodeType === 1) {
+            const isDisplayContents = /\bdisplay\s*:\s*contents\b/i.test(this.#attributes.style || '');
+            if (!tag.startsWith('for-') && !isDisplayContents && !this.isSvg && tag !== 'slot' && !this.isStyle && element.nodeType === 1) {
                 element.__odaIO = true;
                 ODA.intersectionObserver.observe(element);
             }

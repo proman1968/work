@@ -258,7 +258,12 @@ export default {
 
     <div class="grid-2" ~if="info">
         <div class="card">
-            <div class="section-title">Параметры модели</div>
+            <div class="horizontal" style="align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+                <div class="section-title" style="margin:0;">Параметры модели</div>
+                <button type="button" class="btn" ~if="!isLocalModel" :disabled="busyAction" @tap="refreshFromProvider()" title="Запросить актуальные параметры модели с API провайдера">
+                    {{busyAction ? 'Обновляю…' : 'Обновить с провайдера'}}
+                </button>
+            </div>
             <div class="kv-row">
                 <span class="kv-label">Идентификатор модели (API):</span>
                 <span class="kv-val"><code>{{resolvedModelId}}</code></span>
@@ -285,11 +290,11 @@ export default {
             </div>
             <div class="kv-row">
                 <span class="kv-label">Размер контекста (maxTokens):</span>
-                <span class="kv-val">{{info.maxTokens || info.DATA?.maxTokens || 32768}} токенов</span>
+                <span class="kv-val">{{resolvedMaxTokens ? (resolvedMaxTokens + ' токенов') : '—'}}</span>
             </div>
             <div class="kv-row">
                 <span class="kv-label">Макс. длина ответа (maxOutput):</span>
-                <span class="kv-val">{{info.maxOutput || info.DATA?.maxOutput || 8192}} токенов</span>
+                <span class="kv-val">{{resolvedMaxOutput ? (resolvedMaxOutput + ' токенов') : '—'}}</span>
             </div>
             <div class="kv-row" ~if="resolvedBaseUrl">
                 <span class="kv-label">Адрес API (Base URL):</span>
@@ -299,6 +304,7 @@ export default {
                 <span class="kv-label">Возможности:</span>
                 <div class="toolbar" style="justify-content:flex-end;">
                     <span class="pill" ~for="capabilities">{{$for.item}}</span>
+                    <span ~if="!capabilities.length" style="opacity:0.65;">—</span>
                 </div>
             </div>
         </div>
@@ -600,9 +606,17 @@ export default {
       if (!raw || raw === 'null' || raw === 'undefined') return '';
       return String(raw);
     },
+    get resolvedMaxTokens() {
+      const n = Number(this.info?.maxTokens ?? this.info?.DATA?.maxTokens ?? 0);
+      return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+    },
+    get resolvedMaxOutput() {
+      const n = Number(this.info?.maxOutput ?? this.info?.DATA?.maxOutput ?? 0);
+      return Number.isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+    },
     get capabilities() {
-      const c = this.info?.capabilities || this.info?.DATA?.capabilities || ['chat', 'stream'];
-      return Array.isArray(c) ? c : String(c).split(/[\s,]+/).filter(Boolean);
+      const c = this.info?.capabilities ?? this.info?.DATA?.capabilities ?? [];
+      return Array.isArray(c) ? c.filter(Boolean) : String(c || '').split(/[\s,]+/).filter(Boolean);
     },
     get halogenServerLine() {
       const setup = this.info?.engineSetup;
@@ -672,6 +686,31 @@ export default {
         }
       } catch (e) {
         this.error = String(e?.message || e);
+      }
+    },
+    async refreshFromProvider() {
+      if (!this.$item || this.isLocalModel || this.busyAction) return;
+      this.busyAction = true;
+      this.error = '';
+      this.notice = '';
+      try {
+        const res = await this.$item.fetch('refresh_from_provider');
+        if (res?.error) {
+          this.error = String(res.error);
+          return;
+        }
+        const keys = res?.updated && typeof res.updated === 'object' ? Object.keys(res.updated) : [];
+        if (keys.length) {
+          this.notice = `Параметры модели обновлены с провайдера: ${keys.join(', ')}.`;
+          this._refreshTree();
+          await this.reload().catch(() => {});
+        } else {
+          this.notice = res?.note || 'API провайдера не вернул дополнительных параметров для этой модели.';
+        }
+      } catch (e) {
+        this.error = String(e?.message || e);
+      } finally {
+        this.busyAction = false;
       }
     },
     async deleteIncompatible() {

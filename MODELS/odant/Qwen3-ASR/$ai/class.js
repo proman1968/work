@@ -10,6 +10,5 @@ export default {
     model: 'vllm-qwen-asr-1.7b/Qwen/Qwen3-ASR-1.7B',
     maxTokens: 2048,
     capabilities: ['stt'],
-    language: 'ru',
-    trustLevel: 0
+    language: 'ru'
 }

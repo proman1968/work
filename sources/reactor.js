@@ -607,7 +607,7 @@ export class Reactor extends EventTarget {
                 }
             }
             if (value === undefined && '$def' in prop) {
-                value = prop.$def();
+                value = typeof prop.$def === 'function' ? prop.$def() : prop.$def;
             }
             if (value !== undefined) {
                 if (typeof value?.then === 'function') {

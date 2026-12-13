@@ -192,13 +192,15 @@ describe('oda-editor-form и UI ask_user (проверка кода)', () => {
         assert.equal(model.root.findNode(grp.name), null);
     });
 
-    it('editor-form.js содержит подсветку allow/denied/drag-over и меню формы с labelWidth и сбросом', () => {
+    it('editor-form.js содержит подсветку allow/denied/drag-over и поповер свойств формы на oda-property-grid + oda-menu-list', () => {
         const src = fs.readFileSync(path.join(ROOT, 'oda/components/layouts/editor-form/editor-form.js'), 'utf-8');
         assert.match(src, /:host\(\[allow\]\)/);
         assert.match(src, /:host\(\[denied\]\)/);
         assert.match(src, /:host\(\[drop-to="inside"\]\)/);
         assert.match(src, /dropEffect\s*=\s*'none'/);
-        assert.match(src, /Вернуть дизайн по умолчанию/);
-        assert.match(src, /_openLabelWidthMenu/);
+        assert.match(src, /Сбросить дизайн/);
+        assert.match(src, /oda-property-grid/);
+        assert.match(src, /oda-menu-list/);
+        assert.match(src, /oda-editor-form-design-popover/);
     });
 });

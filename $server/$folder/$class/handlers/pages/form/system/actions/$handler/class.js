@@ -22,7 +22,7 @@ export default {
     label: 'Действия',
     description: 'Системные действия и операции обслуживания над текущим узлом',
     icon: 'icons:build',
-    order: 25,
+    order: 30,
     roles: ['BOSS', 'USER'],
     async allowUse($context, params) {
         if (!$context || typeof $context.handlers !== 'function')

@@ -296,10 +296,8 @@ describe('UX и универсальное создание «Создать <Т
         const md = prov.METADATA;
         const provFieldIds = new Set((md?.STATIC || []).map(f => f.id));
         const apiKeyField = (md?.STATIC || []).find(f => f.id === 'apiKey');
-        const versionField = (md?.STATIC || []).find(f => f.id === 'version');
         assert.equal(apiKeyField?.isSecret, true, '$provider.apiKey помечен isSecret: true');
-        assert.equal(versionField?.readonly, true, 'поле version только для чтения');
-        assert.equal(versionField?.type, 'Number', 'поле version числовое');
+        assert.equal(provFieldIds.has('version'), false, 'служебное поле version не засоряет форму Свойства');
         for (const foreignId of ['token', 'authUrl', 'scope', 'folderId'])
             assert.ok(!provFieldIds.has(foreignId), `в универсальном $provider не должно быть специфичного поля ${foreignId}`);
         assert.equal(prov.DATA?.version, 0, 'новый класс создаётся с version: 0');
@@ -339,13 +337,13 @@ describe('UX и универсальное создание «Создать <Т
         assert.equal(model.DATA?.model, 'deepseek-chat');
         assert.equal(model.DATA?.version, 0, 'новая модель создаётся с version: 0');
 
-        // METADATA.STATIC у универсального $ai: protocol, baseUrl опциональны, model обязателен, без GigaChat OAuth полей
+        // METADATA.STATIC у универсального $ai: только параметры модели (подключение живёт на $provider)
         const aiMd = model.METADATA;
         const byId = Object.fromEntries((aiMd?.STATIC || []).map(f => [f.id, f]));
         assert.equal(byId.model?.required, true);
-        assert.ok(!byId.protocol?.required, 'protocol на $ai опционален');
-        assert.ok(!byId.baseUrl?.required, 'baseUrl на $ai опционален');
-        assert.equal(byId.apiKey?.isSecret, true);
+        assert.equal(byId.protocol, undefined, 'protocol задаётся только на $provider');
+        assert.equal(byId.baseUrl, undefined, 'baseUrl задаётся только на $provider');
+        assert.equal(byId.apiKey, undefined, 'apiKey задаётся только на $provider');
         for (const foreignId of ['token', 'authUrl', 'scope'])
             assert.ok(!byId[foreignId], `в универсальном $ai не должно быть специфичного поля ${foreignId}`);
 

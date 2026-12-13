@@ -22,6 +22,9 @@ ODA({
             :host([dense]) oda-form-field {
                 border-bottom: 1px solid var(--subtle-border);
             }
+            :host([dense]) oda-form-field:last-child {
+                border-bottom: none;
+            }
         </style>
         <oda-form-field ~for="nodes" :field="$for.item" :data :dense></oda-form-field>
     `,
@@ -128,23 +131,68 @@ ODA({
                 transform: rotate(90deg);
             }
             :host([dense]) .row, :host([dense]) summary {
-                min-height: calc(var(--control-height) * .9);
+                min-height: 28px;
+            }
+            :host([dense]) .row {
+                gap: 0;
+                align-items: stretch;
+                transition: background 0.1s ease;
+            }
+            :host([dense]) .row:hover {
+                background: color-mix(in oklch, var(--accent-soft) 45%, transparent);
+            }
+            :host([dense]) .row:focus-within {
+                background: color-mix(in oklch, var(--accent-soft) 75%, transparent);
+            }
+            :host([dense]) .row > .label {
+                justify-content: center;
+                padding: 3px 8px;
+                box-sizing: border-box;
+                border-right: 1px solid var(--subtle-border);
+                background: color-mix(in oklch, var(--subtle-background) 55%, transparent);
+                font-size: var(--font-size-s, 12.5px);
+                color: color-mix(in oklch, var(--content-color) 84%, transparent);
+            }
+            :host([dense]) .row > .control {
+                display: flex;
+                align-items: center;
+                padding: 1px 6px;
+                box-sizing: border-box;
+                font-size: var(--font-size-s, 12.5px);
+            }
+            :host([dense]) details {
+                border: none;
+                padding: 0;
+            }
+            :host([dense]) summary {
+                padding: 2px 6px;
+                gap: var(--space-xs);
+                background: var(--subtle-background);
+                border-bottom: 1px solid var(--subtle-border);
+                font-size: var(--font-size-xs, 11.5px);
+            }
+            :host([dense]) .nested {
+                gap: 0;
+                padding-left: 0;
+                border-left: none;
             }
         </style>
         <div ~if="!hasChildren && !isBlock" class="row">
-            <div class="label" :title="field.description || ''">
-                <div horizontal ~class="{required: isRequired}" style="align-items: center; gap: var(--space-xs);">
+            <div class="label" :title="field.description || label">
+                <div horizontal ~class="{required: isRequired}" style="align-items: center; gap: var(--space-xs); min-width: 0; max-width: 100%;">
                     <oda-icon ~if="field.icon" :icon="field.icon" :icon-size="16"></oda-icon>
-                    <span>{{label}}</span>
+                    <span style="overflow: hidden; text-overflow: ellipsis;">{{label}}</span>
                 </div>
                 <span ~if="field.description" class="hint">{{field.description}}</span>
             </div>
             <div ~is="control" class="control" :field :value :readonly="isReadonly" :borderless="dense" :dense
+                @pointerdown.capture="armUserEdit()" @keydown.capture="armUserEdit()"
                 @focusin="focusIn()" @focusout="focusOut()"
                 @value-changed="set($event.detail.value)"></div>
         </div>
         <div ~if="!hasChildren && isBlock" ~is="control" class="block" :field :value :readonly="isReadonly"
             :borderless="dense" :dense
+            @pointerdown.capture="armUserEdit()" @keydown.capture="armUserEdit()"
             @focusin="focusIn()" @focusout="focusOut()"
             @value-changed="set($event.detail.value)"></div>
         <details ~if="hasChildren" :open="expanded" @toggle="expanded = $this.open">
@@ -155,7 +203,8 @@ ODA({
                     <span>{{label}}</span>
                 </div>
                 <div ~if="control" ~is="control" class="control" :field :value :readonly="isReadonly" :borderless="dense" :dense
-                    @tap.stop @focusin="focusIn()" @focusout="focusOut()"
+                    @tap.stop @pointerdown.capture="armUserEdit()" @keydown.capture="armUserEdit()"
+                    @focusin="focusIn()" @focusout="focusOut()"
                     @value-changed="set($event.detail.value)"></div>
             </summary>
             <div ~if="expanded" class="nested">
@@ -262,9 +311,16 @@ ODA({
         this.invalidate('value');
         this.$pdp.changed(this.field, value, this.data);
     },
+    /** явное взаимодействие пользователя (клик по checkbox/select/color до focusin) */
+    armUserEdit() {
+        this.editing = true;
+        this._armed = true;
+        clearTimeout(this._focusTimer);
+    },
     /** фокус в контроле: правки принимаем */
     focusIn() {
         this.editing = true;
+        this._armed = true;
         clearTimeout(this._focusTimer);
     },
     /** уход фокуса: сброс отложен — коммит по blur (число) приходит сразу после и должен дойти */

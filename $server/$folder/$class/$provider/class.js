@@ -218,18 +218,22 @@ export default {
             if (existingModels.has(low) || existingIds.has(nodeId) || existingModels.has(nodeId.toLowerCase()))
                 return;
             const maxTokens = spec?.maxTokens || detail?.maxTokens || 0;
+            const maxOutput = spec?.maxOutput || detail?.maxOutput || 0;
             const capabilities = Array.isArray(spec?.capabilities) && spec.capabilities.length
                 ? spec.capabilities
                 : (Array.isArray(detail?.capabilities) && detail.capabilities.length ? detail.capabilities : null);
+            const efforts = Array.isArray(spec?.efforts) && spec.efforts.length
+                ? spec.efforts
+                : (Array.isArray(detail?.efforts) && detail.efforts.length ? detail.efforts : null);
+            const modality = spec?.modality || detail?.modality || '';
             const createPayload = {
                 model: modelId,
                 ...(spec?.icon || provIcon ? { icon: spec?.icon || provIcon } : {}),
                 ...(maxTokens > 0 ? { maxTokens } : {}),
-                ...(spec?.maxOutput > 0 ? { maxOutput: spec.maxOutput } : {}),
+                ...(maxOutput > 0 ? { maxOutput } : {}),
                 ...(capabilities ? { capabilities } : {}),
-                ...(typeof spec?.functionCalling === 'boolean' ? { functionCalling: spec.functionCalling } : {}),
-                ...(Array.isArray(spec?.efforts) && spec.efforts.length ? { efforts: spec.efforts } : {}),
-                ...(spec?.modality ? { modality: spec.modality } : {}),
+                ...(efforts ? { efforts } : {}),
+                ...(modality ? { modality } : {}),
             };
             candidates.push({
                 id: nodeId,
@@ -406,12 +410,68 @@ function extractProviderRemoteDetails(data) {
         const id = String(m.id || m.name || m.model || '').trim();
         if (!id)
             continue;
-        const maxTokens = Number(m.max_model_len ?? m.context_length ?? m.max_context_length ?? m.maxTokens ?? 0);
-        const caps = Array.isArray(m.capabilities) ? m.capabilities.map(String).filter(Boolean) : null;
-        if ((Number.isFinite(maxTokens) && maxTokens > 0) || (caps && caps.length)) {
+        const maxTokens = Number(
+            m.max_model_len ?? m.context_length ?? m.max_context_length ?? m.context_window
+            ?? m.input_token_limit ?? m.maxTokens ?? m.meta?.max_model_len ?? m.metadata?.context_length ?? 0
+        );
+        const maxOutput = Number(
+            m.max_output_tokens ?? m.max_completion_tokens ?? m.output_token_limit ?? m.maxOutput
+            ?? m.top_provider?.max_completion_tokens ?? m.meta?.max_output_tokens ?? 0
+        );
+        const capSet = new Set();
+        const addCap = (c) => {
+            const s = String(c || '').trim().toLowerCase();
+            if (s) capSet.add(s);
+        };
+        if (Array.isArray(m.capabilities)) {
+            for (const c of m.capabilities) addCap(c);
+        }
+        else if (m.capabilities && typeof m.capabilities === 'object') {
+            for (const [k, v] of Object.entries(m.capabilities)) {
+                if (v === true) {
+                    if (k === 'function_calling' || k === 'tool_use' || k === 'tools') addCap('functions');
+                    else if (k === 'reasoning' || k === 'thinking') addCap('effort');
+                    else addCap(k);
+                }
+            }
+        }
+        if (Array.isArray(m.supported_parameters)) {
+            const sp = m.supported_parameters.map(s => String(s || '').toLowerCase());
+            if (sp.includes('tools') || sp.includes('tool_choice')) addCap('functions');
+            if (sp.includes('reasoning') || sp.includes('reasoning_effort')) addCap('effort');
+        }
+        if (m.supports_tools === true || m.function_calling === true || m.tool_use === true)
+            addCap('functions');
+        if (m.supports_reasoning === true || m.reasoning === true || m.thinking === true)
+            addCap('effort');
+        if (m.supports_vision === true || m.vision === true)
+            addCap('vision');
+        const archInputs = Array.isArray(m.architecture?.input_modalities) ? m.architecture.input_modalities
+            : (Array.isArray(m.input_modalities) ? m.input_modalities : []);
+        if (archInputs.some(x => String(x || '').toLowerCase() === 'image'))
+            addCap('vision');
+        if (archInputs.some(x => String(x || '').toLowerCase() === 'audio'))
+            addCap('audio');
+        const rawEfforts = m.efforts ?? m.reasoning_efforts ?? m.supported_efforts ?? m.capabilities?.efforts;
+        const efforts = Array.isArray(rawEfforts)
+            ? rawEfforts.map(s => String(s || '').trim()).filter(Boolean)
+            : [];
+        if (efforts.length)
+            addCap('effort');
+        const rawMod = String(m.modality || m.task || '').trim().toLowerCase();
+        const modality = (rawMod && rawMod !== 'model' && rawMod !== 'object') ? rawMod : '';
+        const caps = [...capSet];
+        if ((Number.isFinite(maxTokens) && maxTokens > 0)
+            || (Number.isFinite(maxOutput) && maxOutput > 0)
+            || caps.length
+            || efforts.length
+            || modality) {
             out[id] = {
                 ...(Number.isFinite(maxTokens) && maxTokens > 0 ? { maxTokens: Math.trunc(maxTokens) } : {}),
-                ...(caps && caps.length ? { capabilities: caps } : {}),
+                ...(Number.isFinite(maxOutput) && maxOutput > 0 ? { maxOutput: Math.trunc(maxOutput) } : {}),
+                ...(caps.length ? { capabilities: caps } : {}),
+                ...(efforts.length ? { efforts } : {}),
+                ...(modality ? { modality } : {}),
             };
         }
     }

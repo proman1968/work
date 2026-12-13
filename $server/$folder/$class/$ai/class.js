@@ -37,68 +37,125 @@ export default {
     /** карточка модели для клиента: попадает в info, читается баром и usage-панелью */
     $public: {
         isAi: true,
-        maxTokens: 4096,   // лимит контекста (usage / info)
-        maxOutput: 4096,   // лимит ответа: не путать с maxTokens — иначе Qwen 262k уезжает в max_tokens и думает минутами
-        capabilities: ['chat', 'stream'],
+        maxTokens: 0,      // лимит контекста (usage / info) — заполняется параметрами модели
+        maxOutput: 0,      // лимит ответа
+        capabilities: [],
         efforts: [],       // допустимые уровни рассуждений конкретной модели (например ['low', 'medium', 'xhigh'])
         effort: '',
+    },
+    ACCESS: {
+        refresh_from_provider: 'write',
     },
     METADATA: {
         STATIC: [{
             id: 'model',
             label: 'ID модели на API',
             type: 'String',
-            placeholder: 'gpt-4o / qwen3-32b',
             required: true,
-        }, {
-            id: 'protocol',
-            label: 'Протокол (если отличается от провайдера)',
-            type: 'String',
-            list: ['openai', 'anthropic', 'ollama', 'local', 'custom'],
-            placeholder: 'openai | anthropic | ollama | local | custom',
-        }, {
-            id: 'baseUrl',
-            label: 'Адрес API (если отличается от провайдера)',
-            type: 'Url',
-            placeholder: 'https://…/v1/chat/completions',
-        }, {
-            id: 'apiKey',
-            label: 'API-ключ (переопределяет ключ провайдера)',
-            type: 'Password',
-            isSecret: true,
-            placeholder: 'sk-...',
         }, {
             id: 'maxTokens',
             label: 'Макс. контекст (токены)',
             type: 'Number',
-            placeholder: '4096',
         }, {
             id: 'capabilities',
             label: 'Возможности',
             type: 'String',
-            placeholder: 'chat, stream, effort',
         }, {
             id: 'efforts',
             label: 'Уровни рассуждений',
             type: 'String',
-            placeholder: 'low, medium, high',
         }, {
             id: 'effort',
             label: 'Уровень рассуждений по умолчанию',
             type: 'String',
             list: ['off', 'low', 'medium', 'high', 'xhigh'],
-            placeholder: 'off | low | medium | high | xhigh',
-        }, {
-            id: 'functionCalling',
-            label: 'Вызов инструментов (Function Calling)',
-            type: 'Boolean',
-            placeholder: 'false',
-        }, {
-            id: 'trustLevel',
-            label: 'Уровень доверия',
-            type: 'Number',
-            placeholder: '0',
         }],
+    },
+
+    /**
+     * Обновить параметры текущей модели (`maxTokens`, `maxOutput`, `capabilities`, `efforts`, `modality`)
+     * из ответа API родительского провайдера (`/v1/models`).
+     */
+    async refresh_from_provider() {
+        const provider = this.$parent ?? await this.parent;
+        if (!provider || typeof provider.list_remote !== 'function')
+            return { ok: false, error: 'У модели нет родительского провайдера с методом list_remote' };
+        const modelId = String(this.model || this.DATA?.model || this.id || '').trim();
+        if (!modelId)
+            return { ok: false, error: 'У модели не задан идентификатор на API (model)' };
+        const remote = await provider.list_remote({ refresh: true });
+        if (remote?.error)
+            return { ok: false, error: String(remote.error) };
+        const detailsMap = (remote?.modelDetails && typeof remote.modelDetails === 'object') ? remote.modelDetails : {};
+        const low = modelId.toLowerCase();
+        let detail = detailsMap[modelId] || null;
+        if (!detail) {
+            for (const [k, v] of Object.entries(detailsMap)) {
+                if (String(k || '').trim().toLowerCase() === low) {
+                    detail = v;
+                    break;
+                }
+            }
+        }
+        const foundInList = Array.isArray(remote?.models)
+            && remote.models.some(m => String(m || '').trim().toLowerCase() === low);
+        if (!detail) {
+            return {
+                ok: true,
+                updated: {},
+                foundInList,
+                note: foundInList
+                    ? 'Модель найдена на API провайдера, но сервер не вернул дополнительных параметров.'
+                    : 'Модель не найдена в списке /v1/models провайдера.',
+            };
+        }
+        const patch = {};
+        if (Number.isFinite(detail.maxTokens) && detail.maxTokens > 0)
+            patch.maxTokens = Math.trunc(detail.maxTokens);
+        if (Number.isFinite(detail.maxOutput) && detail.maxOutput > 0)
+            patch.maxOutput = Math.trunc(detail.maxOutput);
+        if (Array.isArray(detail.capabilities) && detail.capabilities.length)
+            patch.capabilities = detail.capabilities;
+        if (Array.isArray(detail.efforts) && detail.efforts.length)
+            patch.efforts = detail.efforts;
+        if (detail.modality)
+            patch.modality = detail.modality;
+        if (!Object.keys(patch).length) {
+            return {
+                ok: true,
+                updated: {},
+                foundInList: true,
+                note: 'API провайдера не вернул обновляемых параметров модели.',
+            };
+        }
+        const { pathToFileURL } = await import('node:url');
+        const pathMod = await import('node:path');
+        const fsMod = await import('node:fs');
+        const realDir = this.meta_folder?.real_dir;
+        if (!realDir)
+            return { ok: false, error: 'Не найден каталог класса модели на диске' };
+        const classFile = pathMod.join(realDir, 'class.js');
+        let own = {};
+        try {
+            const ownBody = typeof this.get_body === 'function' ? await this.get_body() : null;
+            if (ownBody && typeof ownBody === 'object')
+                own = { ...ownBody };
+        }
+        catch { /* ignore */ }
+        if (!Object.keys(own).length && fsMod.existsSync(classFile)) {
+            try {
+                const mod = await import(pathToFileURL(classFile).href + '?t=' + Date.now());
+                if (mod?.default && typeof mod.default === 'object')
+                    own = { ...mod.default };
+            }
+            catch { /* ignore */ }
+        }
+        const merged = { ...own, ...patch };
+        fsMod.writeFileSync(classFile, `export default ${JSON.stringify(merged, null, 4)};\n`, 'utf-8');
+        if (this.DATA && typeof this.DATA === 'object')
+            Object.assign(this.DATA, patch);
+        Object.assign(this, patch);
+        return { ok: true, updated: patch, foundInList: true };
     },
 
     /** Кэш access token для протоколов с OAuth */
@@ -167,9 +224,9 @@ export default {
             : (post && typeof post === 'object' && Object.keys(post).length ? post : params);
         const isGigachat = ai.protocol === 'gigachat';
         // Нативные инструменты: options.tools (OpenAI-формат) — решает вызывающий;
-        // options.functions — только при ai.functionCalling === true.
+        // options.functions — при поддержке functions/tools в capabilities (или ai.functionCalling === true).
         let tools = Array.isArray(options.tools) && options.tools.length ? options.tools : null;
-        if (!tools && Array.isArray(options.functions) && options.functions.length && ai.functionCalling === true)
+        if (!tools && Array.isArray(options.functions) && options.functions.length && supportsFunctionCalling(ai))
             tools = toOpenAiTools(options.functions);
         // protocol 'anthropic' — нативный Messages API (свой формат запроса и потока); остальные — OpenAI-совместимый чат
         const isAnthropic = ai.protocol === 'anthropic';
@@ -1716,14 +1773,33 @@ const CHANNEL_INHERIT_KEYS = new Set([
     'protocol', 'baseUrl', 'authUrl', 'scope', 'folderId', 'apiKey', 'token', 'anthropicBeta',
 ]);
 
+function supportsFunctionCalling(ai) {
+    if (!ai)
+        return false;
+    if (ai.functionCalling === true || ai.DATA?.functionCalling === true)
+        return true;
+    const rawCaps = ai.capabilities ?? ai.DATA?.capabilities;
+    const caps = (Array.isArray(rawCaps) ? rawCaps : String(rawCaps || '').split(/[\s,]+/))
+        .map(c => String(c || '').trim().toLowerCase())
+        .filter(Boolean);
+    return caps.includes('functions') || caps.includes('tools');
+}
+
 function withChannelDefaults(rawAi) {
     if (!rawAi || typeof rawAi !== 'object')
         return rawAi;
     const parent = rawAi.$parent;
     if (!parent || parent === rawAi)
         return rawAi;
+    const parentIsProvider = parent.type === '$provider'
+        || Boolean(parent.DATA?.baseUrl || parent.baseUrl || parent.DATA?.protocol || parent.protocol);
     return new Proxy(rawAi, {
         get(target, prop) {
+            if (CHANNEL_INHERIT_KEYS.has(prop) && parentIsProvider) {
+                const pVal = parent[prop] ?? parent.DATA?.[prop];
+                if (pVal !== undefined && pVal !== null && pVal !== '')
+                    return pVal;
+            }
             const val = Reflect.get(target, prop);
             if (typeof val === 'function')
                 return val.bind(target);
@@ -1837,19 +1913,36 @@ export async function resolveKey(ai, raw, fieldHint = '') {
         return data.value ?? data.apiKey ?? data.token ?? data.key ?? '';
     };
 
-    // 1. Сначала единый #system/class.js (сохранение через «Система → Свойства»)
-    let cur = ai;
-    for (let i = 0; i < 6 && cur; i++) {
-        if (typeof cur.read_secret === 'function') {
+    // 1. Сначала единый #system/class.js (сохранение через «Система → Свойства») —
+    // для модели внутри $provider приоритетно читаем #system/class.js самого провайдера.
+    const parent = ai?.$parent ?? ai?.parent;
+    const chain = [];
+    if (parent && parent !== ai && parent.type === '$provider') {
+        chain.push(parent);
+        let up = parent.$parent ?? parent.parent;
+        for (let i = 0; i < 5 && up; i++) {
+            chain.push(up);
+            up = up.$parent ?? up.parent;
+        }
+        chain.push(ai);
+    }
+    else {
+        let cur = ai;
+        for (let i = 0; i < 6 && cur; i++) {
+            chain.push(cur);
+            cur = cur.$parent ?? cur.parent;
+        }
+    }
+    for (const node of chain) {
+        if (typeof node?.read_secret === 'function') {
             try {
-                const clsSec = await cur.read_secret({ filename: 'class.js' });
+                const clsSec = await node.read_secret({ filename: 'class.js' });
                 const v = extract(clsSec);
                 if (v)
                     return String(v);
             }
             catch { /* выше по дереву */ }
         }
-        cur = cur.$parent ?? cur.parent;
     }
 
     if (!s)
@@ -1857,18 +1950,16 @@ export async function resolveKey(ai, raw, fieldHint = '') {
 
     // 2. Fallback: явный файл secret:<filename>
     const filename = s.slice(7).trim();
-    cur = ai;
-    for (let i = 0; i < 6 && cur; i++) {
-        if (typeof cur.read_secret === 'function') {
+    for (const node of chain) {
+        if (typeof node?.read_secret === 'function') {
             try {
-                const data = await cur.read_secret({ filename });
+                const data = await node.read_secret({ filename });
                 const v = extract(data);
                 if (v)
                     return String(v);
             }
             catch { /* выше по дереву */ }
         }
-        cur = cur.$parent ?? cur.parent;
     }
     throw new Error('ключ модели: нет секрета ' + filename + ' (#secret/' + filename + ' у модели или провайдера)');
 }

@@ -3,6 +3,5 @@ export default {
     modality: "image",
     maxTokens: 131072,
     capabilities: ["image", "text-to-image"],
-    functionCalling: false,
-    trustLevel: 0
+    functionCalling: false
 }

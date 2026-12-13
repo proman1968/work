@@ -116,59 +116,60 @@ await test('Система → Действия (form/system/actions) ренде
     actEl.remove();
 });
 
-await test('Система → Пользователи (form/system/staff): единый дропдаун USER, наследование, ссылки на структуры, замещение и +', async () => {
-    const staffMod = (await import('/$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js')).default;
-    if (!customElements.get('test-system-staff')) {
-        await WORK(Object.defineProperties({ is: 'test-system-staff' }, Object.getOwnPropertyDescriptors(staffMod.component)));
+await test('Система → Структура (form/system/structure): единое дерево, USER для структур, доступ классов/плагинов, замещение и +', async () => {
+    const structMod = (await import('/$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js')).default;
+    if (!customElements.get('test-system-structure')) {
+        await WORK(Object.defineProperties({ is: 'test-system-structure' }, Object.getOwnPropertyDescriptors(structMod.component)));
     }
-    await ODA.telemetry['test-system-staff'];
-    await ODA.waitReg('test-system-staff');
-    const stEl = ODA.createComponent('test-system-staff', {
+    await ODA.telemetry['test-system-structure'];
+    await ODA.waitReg('test-system-structure');
+    const stEl = ODA.createComponent('test-system-structure', {
         $item: {
-        path: '/PROJECTS/Org',
-        listen() {}, unlisten() {},
-        fetch: async (m) => {
-            if (m !== 'staff_tree') return null;
-            return {
-                allUsers: [
-                    { id: 'U1', label: 'Иванов Иван' },
-                    { id: 'U2', label: 'Петров Пётр' },
-                ],
-                selectableStructures: {
-                    path: '/PROJECTS/Org', label: 'Организация', isProject: true,
-                    effectiveUser: { uid: 'U1' },
-                    children: [
-                        { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, effectiveUser: { uid: 'U1' }, children: [] },
+            path: '/PROJECTS/Org',
+            listen() {}, unlisten() {},
+            fetch: async (m) => {
+                if (m !== 'structure_tree') return null;
+                return {
+                    allUsers: [
+                        { id: 'U1', label: 'Иванов Иван' },
+                        { id: 'U2', label: 'Петров Пётр' },
                     ],
-                },
-                root: {
-                    path: '/PROJECTS/Org', label: 'Организация', isProject: true,
-                    canManage: true, canManageDelegate: true, canCreateChild: true,
-                    childKinds: [{ type: '$role', label: 'Роль', requireHuman: false }],
-                    user: 'U1',
-                    effectiveUser: { uid: 'U1', inherited: false },
-                    delegate: { user: 'U2', to: '2026-12-31', active: true },
-                    children: [
-                        {
-                            path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true,
-                            canManage: true, canCreateChild: true,
-                            childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
-                            user: null,
-                            effectiveUser: { uid: 'U1', inherited: true, inheritedFromLabel: 'Организация' },
-                            children: [],
-                        },
-                        {
-                            path: '/PROJECTS/Org/linked', label: 'Контроль', isRole: true,
-                            canManage: true, canCreateChild: true,
-                            childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
-                            user: '/PROJECTS/Org/buh',
-                            effectiveUser: { uid: 'U1', viaStructure: '/PROJECTS/Org/buh', viaStructureLabel: 'Бухгалтерия' },
-                            children: [],
-                        },
+                    rolesInScope: [
+                        { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', depth: 0, canManage: true, ownLinks: [{ id: '/PROJECTS/Org/MODULES/Учёт', access: 'write' }], effectiveLinks: [{ id: '/PROJECTS/Org/MODULES/Учёт', access: 'write' }] },
                     ],
-                },
-            };
-        },
+                    selectableStructures: {
+                        path: '/PROJECTS/Org', label: 'Организация', isProject: true, isStructure: true,
+                        effectiveUser: { uid: 'U1' },
+                        children: [
+                            { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true, effectiveUser: { uid: 'U1' }, children: [] },
+                        ],
+                    },
+                    root: {
+                        path: '/PROJECTS/Org', label: 'Организация', isProject: true, isStructure: true,
+                        canManage: true, canManageDelegate: true, canCreateChild: true,
+                        childKinds: [{ type: '$role', label: 'Роль', requireHuman: false }],
+                        user: 'U1',
+                        effectiveUser: { uid: 'U1', inherited: false },
+                        delegate: { user: 'U2', to: '2026-12-31', active: true },
+                        children: [
+                            {
+                                path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true,
+                                canManage: true, canCreateChild: true,
+                                childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
+                                user: null,
+                                effectiveUser: { uid: 'U1', inherited: true, inheritedFromLabel: 'Организация' },
+                                children: [],
+                            },
+                            {
+                                path: '/PROJECTS/Org/MODULES/Учёт', label: 'Учёт', isStructure: false, isPlugin: true, isAccessTarget: true,
+                                canToggleEnabled: true, disabled: false, canCreateChild: true,
+                                childKinds: [{ type: '$catalog', label: 'Справочник', requireHuman: false }],
+                                children: [],
+                            },
+                        ],
+                    },
+                };
+            },
         },
     });
     stEl.style.cssText = 'display:flex;width:800px;height:500px;';
@@ -176,7 +177,7 @@ await test('Система → Пользователи (form/system/staff): е�
     const collectRows = (host) => {
         const out = [];
         const walk = (el) => {
-            for (const r of el.$$?.('staff-tree-row') || []) {
+            for (const r of el.$$?.('struct-tree-row') || []) {
                 out.push(r);
                 walk(r);
             }
@@ -189,18 +190,18 @@ await test('Система → Пользователи (form/system/staff): е�
         const all = collectRows(stEl);
         all.forEach(r => r.render?.(true));
         return all.length === 3;
-    }, () => `Система -> Пользователи: count=${collectRows(stEl).length}`);
+    }, () => `Система -> Структура: count=${collectRows(stEl).length}`);
     const rows = collectRows(stEl);
     const orgRow = rows[0];
     const buhRow = rows[1];
-    const linkedRow = rows[2];
-    eq(Boolean(orgRow.$('.kind-tag')), false, 'бейдж BOSS удалён');
-    eq(Boolean(orgRow.$('.chip')), false, 'плашки-чипсы удалены');
-    eq(orgRow.$('.user-select .sel-text').textContent.trim(), 'Иванов Иван', 'в дропдауне проекта выбран Иванов Иван');
-    assert(orgRow.$('.del-pill').textContent.includes('замещает: Петров Пётр до 2026-12-31'), 'видна плашка активного замещения');
-    eq(buhRow.$('.user-select .sel-text').textContent.trim(), 'Наследуется от Организация (Иванов Иван)', 'для пустого USER роли внутри дропдауна показано наследование');
-    eq(linkedRow.$('.user-select .sel-text').textContent.trim(), 'Бухгалтерия (Иванов Иван)', 'для ссылки на структуру показано Имя структуры (Фактический человек)');
-    eq(Boolean(orgRow.$('.act-btn')), true, 'справа есть кнопка + для создания дочерних структур');
+    const modRow = rows[2];
+    eq(orgRow.$('.user-btn .user-txt').textContent.trim(), 'Иванов Иван', 'в строке проекта выбран USER Иванов Иван');
+    assert(orgRow.$('.del-badge').textContent.includes('Замещает: Петров Пётр'), 'видна плашка активного замещения');
+    eq(buhRow.$('.user-btn .user-txt').textContent.trim(), 'Наследуется (Иванов Иван)', 'для пустого USER роли показано наследование');
+    assert(!modRow.$('.user-btn'), 'у плагина нет кнопки USER');
+    assert(modRow.$$('.pill-btn').some(b => b.textContent.includes('Доступ (1)')), 'у плагина видна кнопка Доступ (1)');
+    eq(Boolean(orgRow.$('.add-btn')), true, 'справа есть кнопка + для создания дочерних');
+    eq(Boolean(modRow.$('.add-btn')), true, 'у плагина справа также есть кнопка +');
     stEl.remove();
 });
 

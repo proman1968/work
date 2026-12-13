@@ -1374,7 +1374,7 @@ describe('архитектура представлений формы (VIEW п�
             }
             const salesSys = await sales.handlers({ path: '//form/system', role: 'BOSS' });
             const salesSysIds = (salesSys?.items || []).map(i => i.id);
-            assert.ok(salesSysIds.includes('staff'), 'в Системе есть вкладка Пользователи (staff)');
+            assert.ok(salesSysIds.includes('structure'), 'в Системе есть единая вкладка Структура (structure)');
             assert.ok(salesSysIds.includes('actions'), 'в Системе есть вкладка Действия (actions) при наличии доступных действий');
         }
         finally {

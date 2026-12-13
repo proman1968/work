@@ -236,6 +236,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     const fakeCabinet = {
         id: 'CA4E097FF6C1D387',
         path: '/USERS/CA4E097FF6C1D387',
+        type: '$user',
         save_file: async (file, params) => {
             savedFile = file;
             savedParams = params;
@@ -275,6 +276,9 @@ await test('Консультант ИИ: переключатель ИИ в пр
     assert(!consEl.$('.bottom .down'), 'после клика по кнопке докрутки вниз она скрывается');
     consEl.remove();
 
+    consEl.aiChecked = true;
+    consEl.aiAvailable = true;
+    consEl._refreshAiStatus = async () => { consEl.aiChecked = true; consEl.aiAvailable = true; };
     consEl._getPersonalCabinet = async () => fakeCabinet;
     consEl._hydrateModel = async () => { consEl.model = '/MODULES/Модели/Local/Qwen3.8-Flash-Next'; };
     try {
@@ -1358,96 +1362,71 @@ await test('Проводник: порядок вкладок [контекст,
     assert(receivedEvt && receivedCurrentTarget === hdrBtn, 'onHeaderAction передаёт $event с currentTarget в onClick');
     subViewCont.remove();
 
-    const sysModsMod = (await import('/$server/$folder/$class/$structure/$project/handlers/pages/form/system/modules/$handler/class.js')).default.component;
-    if (!customElements.get('test-system-modules')) {
-        const proto = Object.defineProperties({ is: 'test-system-modules' }, Object.getOwnPropertyDescriptors(sysModsMod));
+    const sysStructMod = (await import('/$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js')).default.component;
+    if (!customElements.get('test-system-structure-hdr')) {
+        const proto = Object.defineProperties({ is: 'test-system-structure-hdr' }, Object.getOwnPropertyDescriptors(sysStructMod));
         ODA(proto);
     }
-    await ODA.waitReg('test-system-modules');
-    const smEl = document.createElement('test-system-modules');
+    await ODA.waitReg('test-system-structure-hdr');
+    const smEl = document.createElement('test-system-structure-hdr');
+    smEl.canInstallPlugin = true;
+    smEl.rootNode = {
+        path: '/PROJECTS/Demo',
+        label: 'Demo',
+        canCreateChild: true,
+        createTargetPath: '/PROJECTS/Demo',
+        childKinds: [{ type: '$role', label: 'Роль', requireHuman: false }],
+    };
+    smEl.treeVersion++;
     const smActs = smEl.headerActions || [];
-    assert(!smActs.some(a => a.id === 'open' || a.label === 'Открыть'), 'лишняя кнопка Открыть удалена из Модули и классы');
-    assert(smActs.some(a => a.id === 'install') && smActs.some(a => a.id === 'create'), 'оставлены кнопки Подключить модуль и Создать класс');
+    assert(!smActs.some(a => a.id === 'open' || a.label === 'Открыть'), 'лишняя кнопка Открыть отсутствует в Структура');
+    assert(smActs.some(a => a.id === 'install-plugin') && smActs.some(a => a.id === 'create-child'), 'в headerActions Структура есть Подключить плагин и Создать');
 
     const prevShowDropdown = WORK.showDropdown;
     const prevShowDialog = WORK.showDialog;
-    const prevGetItem = WORK.get_item;
     const prevPrompt = window.prompt;
-    let initCalls = 0;
     let dropdownAnchor = null;
     let dialogUsed = false;
     let promptUsed = false;
     let createdPayload = null;
     try {
         const fakeBtn = document.createElement('button');
-        const modsRoot = {
-            path: '/PROJECTS/Demo/MODULES',
-            items: [],
-            reset() {},
-            listen() {},
-            unlisten() {},
-            async fetch(m) {
-                if (m === 'allowed_child_types') return ['$domain', '$module', '$mcp'];
-                return null;
-            },
-        };
-        const typeModule = {
-            id: '$module',
-            DATA: null,
-            async init() { initCalls++; throw new Error('400 @init запрещён'); },
-            async fetch(m) { return m === 'info' ? { label: 'Модуль', icon: 'odant:module' } : null; },
-        };
-        const typeDomain = {
-            id: '$domain',
-            DATA: { label: 'Домен', icon: 'odant:domain', container: true },
-        };
-        const typesRoot = { children: [typeDomain, typeModule] };
-        smEl.modRootPath = '/PROJECTS/Demo/MODULES';
         smEl.systemModules = [{ id: 'Коннекторы/1C', label: '1С', icon: 'carbon:data-share', iconFill: '#e600ff', installed: false }];
         smEl.$item = {
             path: '/PROJECTS/Demo',
             listen() {},
             unlisten() {},
-            async fetch(m, p, body) {
-                if (m === 'agent_staff_context') return { systemModules: smEl.systemModules, modRootPath: '/PROJECTS/Demo/MODULES' };
-                if (m === 'agent_base_class_create') { createdPayload = JSON.parse(body); return { ok: true, path: '/PROJECTS/Demo/MODULES/MyMod' }; }
+            reset() {},
+            increaseVersion() {},
+            fire() {},
+            async fetch(m, p) {
+                if (m === 'structure_tree') return { root: smEl.rootNode, canInstallPlugin: true, systemModules: smEl.systemModules, allUsers: [], rolesInScope: [] };
+                if (m === 'create') { createdPayload = p; return { ok: true }; }
                 return null;
             },
         };
-        WORK.get_item = async (p) => {
-            if (p === '/PROJECTS/Demo/MODULES') return modsRoot;
-            if (p === '/$server/$folder/$class') return typesRoot;
-            return null;
-        };
         WORK.showDropdown = async (el, opts, anchor) => {
             dropdownAnchor = anchor;
-            if (opts?.TITLE?.label === 'Подключить модуль') throw new WORK.CancelError();
-            return el.items.find(i => i.id === '$module') || el.items[0];
+            throw new WORK.CancelError();
         };
-        WORK.showDialog = async (el) => {
+        WORK.showDialog = async () => {
             dialogUsed = true;
-            const inp = el.querySelector('input');
-            if (inp) inp.value = 'MyMod';
-            return 'ok';
+            return { name: 'Бухгалтерия', type: '$role', kindLabel: 'Роль', user: '' };
         };
         window.prompt = () => { promptUsed = true; return 'x'; };
 
-        await smEl.openInstallModule({ currentTarget: fakeBtn });
-        eq(dropdownAnchor, fakeBtn, 'openInstallModule передаёт кнопку-якорь в WORK.showDropdown');
+        await smEl.openInstallPlugin({ currentTarget: fakeBtn });
+        eq(dropdownAnchor, fakeBtn, 'openInstallPlugin передаёт кнопку-якорь в WORK.showDropdown');
 
-        dropdownAnchor = null;
-        await smEl.openCreateClass({ currentTarget: fakeBtn });
-        eq(dropdownAnchor, fakeBtn, 'openCreateClass передаёт кнопку-якорь в WORK.showDropdown');
-        eq(initCalls, 0, 'openCreateClass НЕ вызывает meta.init (/@init)');
-        eq(dialogUsed, true, 'openCreateClass использует WORK.showDialog');
-        eq(promptUsed, false, 'openCreateClass НЕ использует window.prompt');
-        eq(createdPayload?.type, '$module', 'на корне MODULES выбран $module без $domain');
-        eq(createdPayload?.label, 'MyMod', 'класс создан с введённым названием');
+        await smEl.createChild(smEl.rootNode, fakeBtn);
+        eq(dialogUsed, true, 'createChild использует WORK.showDialog');
+        eq(promptUsed, false, 'createChild НЕ использует window.prompt');
+        eq(createdPayload?.type, '$role', 'создан выбранный тип элемента');
+        eq(createdPayload?.label, 'Бухгалтерия', 'элемент создан с введённым названием');
     }
     finally {
         WORK.showDropdown = prevShowDropdown;
         WORK.showDialog = prevShowDialog;
-        WORK.get_item = prevGetItem;
         window.prompt = prevPrompt;
         smEl.remove();
     }

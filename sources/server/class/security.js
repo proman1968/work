@@ -1092,6 +1092,256 @@ export const classSecurityMethods = {
         return { root, selectableStructures, allUsers };
     },
 
+    /**
+     * Полное дерево структуры класса для единой вкладки «Система → Структура» (`form/system/structure`):
+     * включает все дочерние классы узла по правилам вложенности, выбор USER для всех `$structure`,
+     * настройки доступа (`LINKS` и доступ ролей) для классов и плагинов и допустимые типы для кнопки `+`.
+     */
+    async structure_tree(params = {}) {
+        await this.init;
+        await this.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
+        const isSys = this._isSysSession(params);
+        const isWorkBoss = isSys || await this._isWorkBoss(params).catch(() => false);
+        const rootRoles = await this.roles(params).catch(() => []);
+        const isRootBoss = isSys || isWorkBoss || rootRoles.includes('BOSS');
+        const seen = new Set();
+        const typeMetaCache = new Map();
+
+        const getTypeMeta = async (typeId) => {
+            if (!typeId)
+                return {};
+            if (typeMetaCache.has(typeId))
+                return typeMetaCache.get(typeId);
+            const tf = await globalThis.WORK?.$folder?.find_item?.(typeId, item => item.id?.[0] === '$').catch(() => null);
+            await tf?.init?.catch?.(() => {});
+            const td = tf?.DATA || {};
+            const info = {
+                type: typeId,
+                label: td.label || typeId,
+                icon: td.icon || 'odant:class',
+                isProject: td.isProject === true,
+                isRole: td.isRole === true,
+                isStructure: td.isStructure === true || td.isProject === true || td.isRole === true,
+                isPlugin: td.category !== undefined || td.mcp === true || td.isModule === true,
+            };
+            typeMetaCache.set(typeId, info);
+            return info;
+        };
+
+        const buildNode = async (node, depth = 0) => {
+            if (!node || depth > 12)
+                return null;
+            await node.init?.catch?.(() => {});
+            const nodePath = node.path || '/';
+            if (seen.has(nodePath))
+                return null;
+            seen.add(nodePath);
+
+            const isServer = node === globalThis.WORK || nodePath === '/';
+            const isRole = node.DATA?.isRole === true;
+            const isProject = !isServer && !isRole && node.DATA?.isProject === true;
+            const isStructure = Boolean(isServer || isRole || isProject || node.DATA?.isStructure === true);
+            const isContainer = Boolean(node.DATA?.container === true || node.DATA?.modulesContainer === true || node.DATA?.usersContainer === true);
+            const isPlugin = Boolean(!isStructure && !isContainer && (node.DATA?.category !== undefined || node.DATA?.mcp === true || node.DATA?.isModule === true));
+            const isAccessTarget = Boolean(!isStructure && !node.DATA?.usersContainer && !node.DATA?.container);
+            const disabled = Boolean(node.DATA?.disabled === true || node.DATA?.enabled === false);
+
+            const nodeRoles = await node.roles(params).catch(() => []);
+            const isNodeBoss = isSys || isWorkBoss || nodeRoles.includes('BOSS');
+            const canManage = isStructure ? await node.canManageUser(params).catch(() => false) : false;
+            const canManageDelegate = isStructure ? await node.canManageDelegate(params).catch(() => false) : false;
+            const canCreatePerm = isSys || isNodeBoss || (isRole && nodeRoles.includes('USER'));
+            const canToggleEnabled = Boolean(!isStructure && !isContainer && isNodeBoss && typeof node.set_disabled === 'function');
+
+            let directUser = null;
+            let effectiveUser = null;
+            let delegate = null;
+            if (isStructure) {
+                const sec = WORKPLACES.normalizeSecurity(node.DATA?.['#security']);
+                directUser = WORKPLACES.normalizeStructureUser(node.DATA?.['#security'], { isRole });
+                effectiveUser = await node.effectiveOwner().catch(() => null);
+                const rawDel = sec.delegate;
+                if (rawDel) {
+                    delegate = {
+                        user: rawDel.user,
+                        from: rawDel.from || '',
+                        to: rawDel.to || '',
+                        by: rawDel.by || '',
+                        active: WORKPLACES.isDelegateActive(rawDel),
+                    };
+                }
+            }
+
+            const childKinds = [];
+            if (canCreatePerm && typeof node.allowed_child_types !== 'undefined') {
+                const allowed = await Promise.resolve(node.allowed_child_types).catch(() => []) || [];
+                for (const t of allowed) {
+                    const meta = await getTypeMeta(t);
+                    childKinds.push({
+                        type: t,
+                        label: meta.isProject ? (isServer ? 'Проект' : 'Подпроект')
+                            : (meta.isRole ? (isRole ? 'Подроль' : 'Роль') : meta.label),
+                        icon: meta.icon,
+                        requireHuman: meta.isProject,
+                        isStructure: meta.isStructure,
+                        isPlugin: meta.isPlugin,
+                    });
+                }
+                childKinds.sort((a, b) => {
+                    const ra = a.isStructure ? 0 : (a.isPlugin ? 1 : 2);
+                    const rb = b.isStructure ? 0 : (b.isPlugin ? 1 : 2);
+                    if (ra !== rb)
+                        return ra - rb;
+                    return String(a.label).localeCompare(String(b.label), 'ru');
+                });
+            }
+
+            const rawChildren = [];
+            const kids = (await node.items) || [];
+            for (const c of kids) {
+                if (!(c instanceof FS.$class) || c instanceof FS.$handler)
+                    continue;
+                if (!c.id || c.id[0] === '$' || c.id[0] === '#' || c.id[0] === '.')
+                    continue;
+                await c.init?.catch?.(() => {});
+                if (c.DATA?.usersContainer && !isServer)
+                    continue;
+                const visible = isSys || await c.canSee(c, params).catch(() => false);
+                if (!visible)
+                    continue;
+                rawChildren.push(c);
+            }
+
+            const sortRank = (c) => {
+                if (c.DATA?.isRole === true) return 0;
+                if (c.DATA?.isProject === true || c.DATA?.isStructure === true) return 1;
+                if (c.DATA?.modulesContainer === true) return 2;
+                if (c.DATA?.container === true) return 3;
+                if (c.DATA?.category !== undefined || c.DATA?.mcp === true || c.DATA?.isModule === true) return 4;
+                return 5;
+            };
+            rawChildren.sort((a, b) => {
+                const ra = sortRank(a);
+                const rb = sortRank(b);
+                if (ra !== rb)
+                    return ra - rb;
+                return String(a.DATA?.label || a.label || a.id || '').localeCompare(
+                    String(b.DATA?.label || b.label || b.id || ''),
+                    'ru'
+                );
+            });
+
+            const children = [];
+            for (const c of rawChildren) {
+                const childOut = await buildNode(c, depth + 1);
+                if (childOut)
+                    children.push(childOut);
+            }
+
+            return {
+                path: nodePath,
+                id: node.id || '',
+                label: node.DATA?.label || node.label || node.id || (isServer ? 'WORK' : ''),
+                icon: node.DATA?.icon || (isServer ? '/logo.png' : (isRole ? 'icons:supervisor-account' : (isStructure ? 'social:domain' : 'odant:class'))),
+                color: node.DATA?.color || '',
+                type: node.type || '',
+                isServer,
+                isProject,
+                isRole,
+                isStructure,
+                isContainer,
+                isPlugin,
+                isAccessTarget,
+                disabled,
+                canManage,
+                canManageDelegate,
+                canToggleEnabled,
+                canCreateChild: Boolean(canCreatePerm && childKinds.length > 0),
+                createTargetPath: nodePath,
+                childKinds,
+                user: directUser,
+                effectiveUser,
+                delegate,
+                children,
+            };
+        };
+
+        const root = await buildNode(this, 0);
+
+        // Роли текущего проекта (для настройки доступа к классам/плагинам со стороны владельца)
+        const rolesInScope = [];
+        const collectRoles = async (ownerNode, depth = 0) => {
+            if (!ownerNode || depth > 8)
+                return;
+            const sub = (await ownerNode.items) || [];
+            for (const c of sub) {
+                if (!(c instanceof FS.$class) || c instanceof FS.$handler)
+                    continue;
+                await c.init?.catch?.(() => {});
+                if (c.DATA?.isRole === true) {
+                    const sec = WORKPLACES.normalizeSecurity(c.DATA?.['#security']);
+                    const chain = await LINKS.roleLinksChain(c).catch(() => []);
+                    const effLinks = WORKPLACES.effectiveLinksForChain(chain);
+                    const canM = await c.canManageUser(params).catch(() => false);
+                    rolesInScope.push({
+                        path: c.path || '',
+                        label: c.DATA?.label || c.label || c.id || '',
+                        icon: c.DATA?.icon || 'icons:supervisor-account',
+                        color: c.DATA?.color || '',
+                        depth,
+                        ownLinks: sec.links || [],
+                        effectiveLinks: effLinks || [],
+                        canManage: canM,
+                    });
+                    await collectRoles(c, depth + 1);
+                }
+            }
+        };
+        let roleScopeRoot = null;
+        for (let cur = this; cur instanceof FS.$class; cur = cur.$parent) {
+            await cur.init?.catch?.(() => {});
+            if (cur.DATA?.isProject === true) {
+                roleScopeRoot = cur;
+                break;
+            }
+        }
+        if (!roleScopeRoot && this === globalThis.WORK)
+            roleScopeRoot = this;
+        if (roleScopeRoot && !this.DATA?.isRole)
+            await collectRoles(roleScopeRoot, 0);
+
+        const roleAccess = this.DATA?.isRole === true
+            ? await this.role_access_info(params).catch(() => null)
+            : null;
+
+        let staffAux = { selectableStructures: null, allUsers: [] };
+        if (root?.isStructure || roleScopeRoot) {
+            staffAux = await this.staff_tree(params).catch(() => ({ selectableStructures: null, allUsers: [] }));
+        }
+
+        let canInstallPlugin = false;
+        let systemModules = [];
+        if (isRootBoss && !this.DATA?.isRole && (this.DATA?.isProject === true || this === globalThis.WORK || this.DATA?.modulesContainer === true)) {
+            const staffCtx = typeof this.agent_staff_context === 'function'
+                ? await this.agent_staff_context(params).catch(() => null)
+                : null;
+            if (Array.isArray(staffCtx?.systemModules) && staffCtx.systemModules.length) {
+                canInstallPlugin = true;
+                systemModules = staffCtx.systemModules;
+            }
+        }
+
+        return {
+            root,
+            selectableStructures: staffAux.selectableStructures || null,
+            allUsers: staffAux.allUsers || [],
+            rolesInScope,
+            roleAccess,
+            canInstallPlugin,
+            systemModules,
+        };
+    },
+
     /** Собрать цепочки ссылок от корней типов (включая модули и всё дочернее поддерево прилинкованного класса, с учётом переопределений RWCD и `none`). */
     async _linkTrie(eff) {
         const rank = WORKPLACES.ACCESS_RANK;

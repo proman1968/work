@@ -75,8 +75,8 @@ before(async () => {
         '$server/$folder/$class/$data/$catalog/class.js',
         '$server/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/handlers/pages/form/system/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js',
         '$server/$folder/$class/handlers/pages/form/system/actions/$handler/class.js',
-        '$server/$folder/$class/$structure/handlers/pages/form/system/staff/$handler/class.js',
         '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js',
         '$server/$folder/handlers/methods/help/$handler/class.js',
         '$server/$folder/handlers/methods/info/$handler/class.js',
@@ -722,9 +722,20 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(byId.delegate?.isAction, true, 'Делегирование помечено isAction: true');
         assert.equal(byId.info?.isAction, true, 'info помечен isAction: true');
 
-        // Вкладка Система → Действия доступна на проекте
+        // Вкладки Системы на проекте: единый порядок Свойства/Реквизиты (10) → Структура (20) → Действия (30)
         const orgSys = await org.handlers({ path: '//form/system', ...as(PROJ_BOSS) });
-        assert.ok((orgSys?.items || []).some(i => i.id === 'actions'), 'в Системе у $project есть вкладка actions');
+        const sysIds = (orgSys?.items || []).map(i => i.id);
+        assert.ok(sysIds.includes('structure'), 'в Системе у $project есть единая вкладка structure');
+        assert.ok(sysIds.includes('actions'), 'в Системе у $project есть вкладка actions');
+        assert.equal(sysIds.includes('staff'), false, 'устаревшая вкладка staff заменена на structure');
+        assert.equal(sysIds.includes('modules'), false, 'устаревшая вкладка modules заменена на structure');
+
+        // structure_tree отдаёт полное дерево дочерних элементов, роли в области видимости и childKinds
+        const stTree = await org.structure_tree(as(PROJ_BOSS));
+        assert.equal(stTree?.root?.isStructure, true);
+        assert.equal(stTree?.root?.isProject, true);
+        assert.ok(Array.isArray(stTree?.root?.childKinds) && stTree.root.childKinds.length > 0, 'у проекта есть допустимые типы для кнопки +');
+        assert.ok((stTree?.rolesInScope || []).some(r => r.path.endsWith('/accounting')), 'в rolesInScope видна роль accounting');
 
         // На /USERS один допустимый тип → сразу прямой пункт «Создать пользователя» с isAction: true
         const usersMethods = await usersRoot.handlers({ path: '/methods', ...as(ADMIN) });

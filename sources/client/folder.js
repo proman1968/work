@@ -194,6 +194,20 @@ export class $folder extends $item {
     get users() {
         return this.get_item('/@users');
     }
+    /**
+     * Родительский элемент дерева (ленивый запрос `/@parent`, кэшируется до `reset()`).
+     * Для корня (`/`) возвращает `Promise.resolve(null)` без сетевого запроса.
+     */
+    get parent() {
+        const p = String(this.path || '');
+        const s = String(this.short || '');
+        if ((!p || p === '/') && (!s || s === '/'))
+            return Promise.resolve(null);
+        const origin = globalThis.location?.origin || '';
+        return this._parentPromise ??= WORK.fetch(origin + (s || p) + '/@parent')
+            .then(r => (r ? WORK.__bind(r) : null))
+            .catch(() => null);
+    }
     get bosses() {
         return null;
     }
@@ -203,6 +217,7 @@ export class $folder extends $item {
     reset() {
         this._myRoles = undefined;
         this._roleOrder = undefined;
+        this._parentPromise = undefined;
         if (this.path)
             this.fetch('reset');
         else {
@@ -282,6 +297,7 @@ export class $folder extends $item {
                 || method.startsWith('distro_')
                 || method.startsWith('agent_')
                 || method === 'security_update'
+                || method === 'structure_tree'
                 || method === 'set_enabled'
                 || method === 'set_disabled'
                 || method === 'export_distro'
