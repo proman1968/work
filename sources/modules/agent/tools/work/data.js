@@ -152,8 +152,15 @@ export const schema = {
             for (const m of s.methods || []) {
                 if (!m?.name || m.name[0] === '_')
                     continue;
-                const params = m.parameters?.properties
-                    ? Object.entries(m.parameters.properties).map(([k, v]) => k + ((m.parameters.required || []).includes(k) ? '' : '?') + ': ' + (v.type || '')).join(', ')
+                const rawParams = m.params && typeof m.params === 'object' && Object.keys(m.params).length
+                    ? m.params
+                    : (m.parameters?.properties && typeof m.parameters.properties === 'object' ? m.parameters.properties : null);
+                const reqList = Array.isArray(m.parameters?.required) ? m.parameters.required : null;
+                const params = rawParams
+                    ? Object.entries(rawParams).map(([k, v]) => {
+                        const req = reqList ? reqList.includes(k) : Boolean(v?.required);
+                        return k + (req ? '' : '?') + ': ' + (v?.type || 'any');
+                    }).join(', ')
                     : '';
                 lines.push('- ' + m.name + '(' + params + ')' + (m.description ? ' — ' + String(m.description).split('\n')[0] : ''));
             }
@@ -183,6 +190,19 @@ export const call = {
         // Остальное решает decide (риск write: защищённая цель — вопрос; ask-режим — вопрос).
         async permission(args, ctx) {
             const m = String(args?.method || '');
+            if (ctx?.session?.twinCall?.mode === 'ask') {
+                try {
+                    const item = await mustItem(args?.path, ctx);
+                    if (!Array.isArray(item)) {
+                        await item.init;
+                        const member = GATEWAY.resolveMember(item, m);
+                        if (member?.level === GATEWAY.LEVEL.READ)
+                            return { verdict: 'allow' };
+                        return { verdict: 'deny', reason: 'метод ' + m + ' недоступен в режиме чтения ask_agent(mode: ask)' };
+                    }
+                }
+                catch { /* проверка повторится в run */ }
+            }
             const level = GATEWAY.MEMBERS[m];
             if (DANGER_METHODS.has(m))
                 return { verdict: 'ask', reason: 'метод ' + m + ' — опасная операция' };
@@ -219,6 +239,8 @@ export const call = {
             const member = GATEWAY.resolveMember(item, m);
             if (!member || member.level === GATEWAY.LEVEL.PUBLIC)
                 throw new Error('метод ' + m + ' недоступен агенту');
+            if (ctx?.session?.twinCall?.mode === 'ask' && member.level !== GATEWAY.LEVEL.READ)
+                throw new Error('метод ' + m + ' недоступен в режиме чтения ask_agent(mode: ask) — разрешены только READ-методы');
             const a = args.args && typeof args.args === 'object' ? args.args : {};
             forceTaskContext(m, a, ctx);
             // место задачи для MCP-клиентов ($module: roots/list): с сервера, не из аргументов модели

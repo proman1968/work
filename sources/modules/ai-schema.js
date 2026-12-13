@@ -146,7 +146,7 @@ function parseSourceFile(proto) {
         return result;
 
     let filePath;
-    let sources = [];
+    const sources = [];
     try {
         filePath = fileURLToPath(sourceUrl);
         sources.push(fs.readFileSync(filePath, 'utf-8'));
@@ -163,18 +163,30 @@ function parseSourceFile(proto) {
         return result;
     }
 
-    const regex = /(\/\*\*[\s\S]*?\*\/)\s*((?:static\s+)?(?:async\s+)?(?:get\s+|set\s+)?(\w+)\s*\()/g;
-    for (const source of sources) {
-        let match;
-        while ((match = regex.exec(source)) !== null) {
-            const docBlock = match[1];
-            const name = match[3];
-            const parsed = parseJSDocBlock(docBlock);
-            if (parsed)
-                result[name] = parsed;
-        }
-    }
+    for (const source of sources)
+        Object.assign(result, parseJSDocFromSource(source));
 
+    return result;
+}
+
+/**
+ * Извлечь карту JSDoc-описаний методов/геттеров из текста JS-исходника.
+ * @param {string} source — JS-код класса или объекта class.js
+ * @returns {object} — {methodName: {description, params, returns, schemaReady}}
+ */
+export function parseJSDocFromSource(source) {
+    const result = {};
+    if (!source || typeof source !== 'string')
+        return result;
+    const regex = /(\/\*\*(?:(?!\*\/)[\s\S])*\*\/)\s*((?:static\s+)?(?:async\s+)?(?:get\s+|set\s+)?(\w+)\s*\()/g;
+    let match;
+    while ((match = regex.exec(source)) !== null) {
+        const docBlock = match[1];
+        const name = match[3];
+        const parsed = parseJSDocBlock(docBlock);
+        if (parsed)
+            result[name] = parsed;
+    }
     return result;
 }
 

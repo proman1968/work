@@ -60,11 +60,13 @@ export default {
     },
 
     ACCESS: {
-        test_connection: 'boss',
+        test_connection: 'admin',
     },
 
     /** Проверить подключение к базе 1С (OData + MCP tools/list). */
     async test_connection(params = {}) {
+        if (typeof this.assertAccess === 'function')
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL?.BOSS);
         const { pathToFileURL } = await import('node:url');
         const pathMod = await import('node:path');
         let sec = {};

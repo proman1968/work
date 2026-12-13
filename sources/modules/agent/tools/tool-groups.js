@@ -176,6 +176,8 @@ export function inferInitialGroups({ place, items } = {}) {
             groups.add('classes');
             groups.add('accounting');
         }
+        if (/(?<![а-яёa-z0-9_])(?:свойств[ао]?|параметр[аыов]?|лимит[аыов]?|характеристик[иау]?|настро[ийе][тьй]?|установ[иь][ть]?)(?![а-яёa-z0-9_])/i.test(userText))
+            groups.add('classes');
         if (/(?<![а-яёa-z0-9_])(?:mcp|1с|сервис|подключен|интеграц|http_request|api)(?![а-яёa-z0-9_])/i.test(userText)) {
             groups.add('services');
             groups.add('connect');

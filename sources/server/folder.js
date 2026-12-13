@@ -5,7 +5,7 @@ import { $item } from '../core.js';
 import * as mime from "mime-types";
 import { DOMParser } from 'linkedom';
 import { FS } from './index.js';
-import { buildAiSchema } from '../modules/ai-schema.js';
+import { buildAiSchema, parseJSDocFromSource } from '../modules/ai-schema.js';
 import { safeNodeName, safeRelPath, isPlainName, assertInside } from './safe-node-name.js';
 import { isUpload } from './upload-mark.js';
 import { DEV_MODE } from '../host/config.js';
@@ -941,14 +941,38 @@ export class $folder extends $item{
         // Копия: buildAiSchema кэширует массив на конструктор — пуш методов экземпляра портил кэш
         const methods = buildAiSchema(this.constructor.prototype).map(m => ({ ...m }));
         const seen = new Set(methods.map(m => m.name));
-        for (const name of Object.getOwnPropertyNames(this)) {
-            if (seen.has(name) || name[0] === '_' || name[0] === '#')
-                continue;
+        const ownNames = Object.getOwnPropertyNames(this).filter(name => !seen.has(name) && name[0] !== '_' && name[0] !== '#');
+        let classDocs = null;
+        if (ownNames.length && this instanceof FS.$class && typeof this.load === 'function') {
+            try {
+                const src = await this.load(params);
+                if (typeof src === 'string' && src)
+                    classDocs = parseJSDocFromSource(src);
+            }
+            catch { /* ignore */ }
+        }
+        let liftedMethods = null;
+        if (ownNames.length && !(this instanceof FS.$handler)) {
+            try {
+                liftedMethods = await this._methods;
+            }
+            catch { /* ignore */ }
+        }
+        for (const name of ownNames) {
             const desc = Object.getOwnPropertyDescriptor(this, name);
             if (typeof desc?.value !== 'function')
                 continue;
             seen.add(name);
-            const row = { name, description: '' };
+            const doc = classDocs?.[name];
+            const handler = liftedMethods?.[name];
+            const hData = handler?.DATA || handler || null;
+            const row = {
+                name,
+                description: doc?.description || (typeof hData?.description === 'string' ? hData.description : ''),
+                ...(doc?.params && Object.keys(doc.params).length ? { params: doc.params }
+                    : (hData?.params && typeof hData.params === 'object' ? { params: hData.params } : {})),
+                ...(doc?.returns ? { returns: doc.returns } : {}),
+            };
             if (withBody)
                 row.body = desc.value.toString();
             methods.push(row);

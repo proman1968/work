@@ -15,8 +15,9 @@ export default {
     allowTypes: '$ai',
     ACCESS: {
         list_remote: 'read',
+        get_remote_model: 'read',
         create_inherit_list: 'read',
-        test_connection: 'boss',
+        test_connection: 'admin',
     },
     METADATA: {
         STATIC: [{
@@ -47,8 +48,11 @@ export default {
 
     /** Проверить подключение к API провайдера (штатная кнопка в «Система → Свойства»). */
     async test_connection(params = {}) {
-        const ai = params.$provider || params.$ai || this;
-        const base = String(params.baseUrl || ai.baseUrl || ai.DATA?.baseUrl || '').trim();
+        if (typeof this.assertAccess === 'function')
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL?.BOSS);
+        const ai = this;
+        const savedBase = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim();
+        const base = String(params.baseUrl || savedBase).trim();
         const protocol = String(params.protocol || ai.protocol || ai.DATA?.protocol || 'openai').trim().toLowerCase();
         if (!base && protocol !== 'local')
             return { ok: false, error: 'Не указан Base URL провайдера' };
@@ -57,7 +61,19 @@ export default {
             res = { ok: true, message: 'Локальный движок готов' };
         }
         else {
-            const remote = await this.list_remote({ ...params, refresh: true }).catch(e => ({ error: String(e?.message || e) }));
+            // Сохранённые секреты #system/ отправляем только на origin, совпадающий с уже сохранённым baseUrl
+            let sendAuth = false;
+            if (savedBase) {
+                try {
+                    sendAuth = new URL(savedBase).origin === new URL(base).origin;
+                }
+                catch { sendAuth = false; }
+            }
+            const remote = await fetchProviderRemoteList(ai, {
+                base,
+                refresh: true,
+                sendAuth,
+            }).catch(e => ({ error: String(e?.message || e) }));
             if (remote && !remote.error) {
                 const cnt = Array.isArray(remote.models) ? remote.models.length : 0;
                 res = {
@@ -87,13 +103,40 @@ export default {
     /**
      * Модели на API (не дети WORK). baseUrl — из tilde / канала $ai.
      * Ollama: GET {origin}/api/tags; OpenAI-совместимый: GET {origin}/v1/models.
+     * @param {object} [params]
+     * @param {boolean} [params.refresh] — принудительно обновить кэш провайдера
+     * @returns {Promise<object>} { source, baseUrl, models, modelDetails? }
      */
     async list_remote(params = {}) {
-        const ai = params.$provider || params.$ai || this;
-        const base = String(params.baseUrl || ai.baseUrl || ai.DATA?.baseUrl || '').trim();
+        const ai = this;
+        // Внешние params.baseUrl / params.$provider не принимаются — только сохранённый baseUrl провайдера (защита секретов #system и от SSRF)
+        const base = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim();
+        const forceRefresh = params.refresh === true || params.refresh === '1' || params.refresh === 'true' || params.refresh === 1;
+        return fetchProviderRemoteList(ai, { base, refresh: forceRefresh, sendAuth: true });
+    },
+
+    /**
+     * Запросить детали конкретной модели на API провайдера (GET /v1/models/{id}) с авторизацией провайдера.
+     * @param {object} params
+     * @param {string} params.model — ID модели на API провайдера
+     * @returns {Promise<object>} { ok, source?, model, detail?, tried? }
+     */
+    async get_remote_model(params = {}) {
+        const ai = this;
+        const modelId = String(params.model || params.id || '').trim();
+        if (!modelId)
+            return { ok: false, error: 'get_remote_model: не указан model' };
+        // Запрещаем path traversal, query/fragment и управляющие символы в ID модели
+        if (/[?#\\]|\s|[\x00-\x1f]/.test(modelId))
+            return { ok: false, model: modelId, error: 'get_remote_model: некорректный идентификатор модели' };
+        const segments = modelId.split('/');
+        if (segments.some(seg => !seg || seg === '.' || seg === '..'))
+            return { ok: false, model: modelId, error: 'get_remote_model: недопустимый сегмент пути в идентификаторе модели' };
+        // Только сохранённый baseUrl провайдера — внешний params.baseUrl не принимается (защита секретов #system и от SSRF)
+        const base = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim();
         const where = ai.short || ai.path || ai.id || '?';
         if (!base)
-            return { error: 'list_remote: нет baseUrl у ' + where };
+            return { ok: false, error: 'get_remote_model: нет baseUrl у ' + where };
         let origin;
         let basePrefix = '';
         try {
@@ -105,50 +148,49 @@ export default {
                 .replace(/\/v1$/i, '');
         }
         catch {
-            return { error: 'list_remote: некорректный baseUrl: ' + base };
+            return { ok: false, error: 'get_remote_model: некорректный baseUrl: ' + base };
         }
-        const cacheStore = globalThis.__workProviderRemoteCache ??= new Map();
-        const cacheKey = `${where}|${base}`;
-        const forceRefresh = params.refresh === true || params.refresh === '1' || params.refresh === 'true' || params.refresh === 1;
         const headers = await resolveProviderAuthHeaders(ai);
-        const tried = [];
-        const isHalogen = ai.protocol === 'halogen' || String(ai.path || ai.short || '').startsWith('/MODELS/Halogen');
         const rootPrefix = basePrefix ? (origin + basePrefix) : origin;
-        const rawUrls = isHalogen
-            ? [rootPrefix + '/v1/models', origin + '/v1/models', origin + '/api/tags']
-            : [rootPrefix + '/v1/models', origin + '/api/tags', origin + '/v1/models'];
-        const urls = [...new Set(rawUrls)];
+        const encoded = encodeURIComponent(modelId);
+        const safePath = segments.map(encodeURIComponent).join('/');
+        const variants = [rootPrefix + '/v1/models/' + encoded];
+        if (segments.length > 1)
+            variants.push(rootPrefix + '/v1/models/' + safePath);
+        if (origin !== rootPrefix) {
+            variants.push(origin + '/v1/models/' + encoded);
+            if (segments.length > 1)
+                variants.push(origin + '/v1/models/' + safePath);
+        }
+        const urls = [...new Set(variants)];
+        const tried = [];
         for (const url of urls) {
             tried.push(url);
             try {
                 const data = await providerGetJson(url, headers, ai);
-                const models = normalizeProviderRemoteIds(data);
-                if (models.length) {
-                    const modelDetails = extractProviderRemoteDetails(data);
-                    const result = {
-                        source: url,
-                        baseUrl: base,
-                        models,
-                        ...(Object.keys(modelDetails).length ? { modelDetails } : {}),
-                    };
-                    cacheStore.set(cacheKey, { ...result, cachedAt: Date.now() });
-                    return result;
+                const detailsMap = extractProviderRemoteDetails(data);
+                const low = modelId.toLowerCase();
+                let detail = detailsMap[modelId] || null;
+                if (!detail) {
+                    for (const [k, v] of Object.entries(detailsMap)) {
+                        if (String(k || '').trim().toLowerCase() === low) {
+                            detail = v;
+                            break;
+                        }
+                    }
                 }
+                if (!detail) {
+                    const values = Object.values(detailsMap);
+                    if (values.length === 1)
+                        detail = values[0];
+                }
+                return { ok: true, source: url, model: modelId, ...(detail ? { detail } : {}) };
             }
             catch (e) {
                 tried[tried.length - 1] = url + ' (' + String(e.message || e).slice(0, 80) + ')';
             }
         }
-        if (!forceRefresh) {
-            const cached = cacheStore.get(cacheKey);
-            if (cached?.models?.length)
-                return { ...cached, fromCache: true };
-        }
-        return {
-            error: 'list_remote: не удалось получить список у ' + where,
-            baseUrl: base,
-            tried,
-        };
+        return { ok: false, model: modelId, error: 'get_remote_model: детали модели недоступны', tried };
     },
 
     /**
@@ -353,6 +395,8 @@ async function resolveProviderAuthHeaders(ai) {
     return headers;
 }
 
+const PROVIDER_JSON_MAX = 16 * 1024 * 1024;
+
 function providerGetJson(urlStr, headers, ai) {
     const url = new URL(urlStr);
     const transport = url.protocol === 'http:' ? WORK.http : WORK.https;
@@ -367,8 +411,22 @@ function providerGetJson(urlStr, headers, ai) {
             timeout: 15000,
         }, (res) => {
             const chunks = [];
-            res.on('data', c => chunks.push(c));
+            let size = 0;
+            let overflow = false;
+            res.on('data', c => {
+                if (overflow) return;
+                size += c.length;
+                if (size > PROVIDER_JSON_MAX) {
+                    overflow = true;
+                    chunks.length = 0;
+                    req.destroy();
+                    reject(new Error('ответ API превысил 16 МБ'));
+                    return;
+                }
+                chunks.push(c);
+            });
             res.on('end', () => {
+                if (overflow) return;
                 const body = Buffer.concat(chunks).toString('utf-8');
                 if (res.statusCode < 200 || res.statusCode >= 300) {
                     reject(new Error('HTTP ' + res.statusCode + ': ' + body.slice(0, 120)));
@@ -391,6 +449,66 @@ function providerGetJson(urlStr, headers, ai) {
     });
 }
 
+async function fetchProviderRemoteList(ai, { base = '', refresh = false, sendAuth = false } = {}) {
+    const where = ai.short || ai.path || ai.id || '?';
+    if (!base)
+        return { error: 'list_remote: нет baseUrl у ' + where };
+    let origin;
+    let basePrefix = '';
+    try {
+        const u = new URL(base);
+        origin = u.origin;
+        basePrefix = u.pathname
+            .replace(/\/+$/, '')
+            .replace(/\/v1\/(?:chat\/completions|models|responses)$/i, '')
+            .replace(/\/v1$/i, '');
+    }
+    catch {
+        return { error: 'list_remote: некорректный baseUrl: ' + base };
+    }
+    const cacheStore = globalThis.__workProviderRemoteCache ??= new Map();
+    const cacheKey = `${where}|${base}`;
+    const headers = sendAuth ? await resolveProviderAuthHeaders(ai) : {};
+    const tried = [];
+    const isHalogen = ai.protocol === 'halogen' || String(ai.path || ai.short || '').startsWith('/MODELS/Halogen');
+    const rootPrefix = basePrefix ? (origin + basePrefix) : origin;
+    const rawUrls = isHalogen
+        ? [rootPrefix + '/v1/models', origin + '/v1/models', origin + '/api/tags']
+        : [rootPrefix + '/v1/models', origin + '/api/tags', origin + '/v1/models'];
+    const urls = [...new Set(rawUrls)];
+    for (const url of urls) {
+        tried.push(url);
+        try {
+            const data = await providerGetJson(url, headers, ai);
+            const models = normalizeProviderRemoteIds(data);
+            if (models.length) {
+                const modelDetails = extractProviderRemoteDetails(data);
+                const result = {
+                    source: url,
+                    baseUrl: base,
+                    models,
+                    ...(Object.keys(modelDetails).length ? { modelDetails } : {}),
+                };
+                cacheStore.set(cacheKey, { ...result, cachedAt: Date.now() });
+                return result;
+            }
+        }
+        catch (e) {
+            tried[tried.length - 1] = url + ' (' + String(e.message || e).slice(0, 80) + ')';
+        }
+    }
+    if (!refresh) {
+        const cached = cacheStore.get(cacheKey);
+        if (cached?.models?.length)
+            return { ...cached, fromCache: true };
+    }
+    return {
+        error: 'list_remote: не удалось получить список у ' + where,
+        baseUrl: base,
+        tried,
+    };
+}
+
 function normalizeProviderRemoteIds(data) {
     if (!data || typeof data !== 'object')
         return [];
@@ -403,7 +521,11 @@ function normalizeProviderRemoteIds(data) {
 
 function extractProviderRemoteDetails(data) {
     const out = {};
-    const list = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
+    const list = Array.isArray(data?.data)
+        ? data.data
+        : (Array.isArray(data?.models)
+            ? data.models
+            : (data && typeof data === 'object' && (data.id || data.name || data.model) ? [data] : []));
     for (const m of list) {
         if (!m || typeof m !== 'object')
             continue;

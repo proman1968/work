@@ -1,4 +1,3 @@
-import { $folder } from './folder.js';
 import { $class } from './class.js';
 
 export class $user extends $class{
@@ -24,4 +23,4 @@ export class $user extends $class{
     }
 }
 
-$user.LISTS = [...$folder.LISTS, 'online'];
+$user.LISTS = [...$class.LISTS, 'online'];

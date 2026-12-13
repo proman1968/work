@@ -44,7 +44,7 @@ export default {
         effort: '',
     },
     ACCESS: {
-        refresh_from_provider: 'write',
+        refresh_from_provider: 'admin',
     },
     METADATA: {
         STATIC: [{
@@ -55,6 +55,10 @@ export default {
         }, {
             id: 'maxTokens',
             label: 'Макс. контекст (токены)',
+            type: 'Number',
+        }, {
+            id: 'maxOutput',
+            label: 'Макс. ответ (токены)',
             type: 'Number',
         }, {
             id: 'capabilities',
@@ -74,16 +78,19 @@ export default {
 
     /**
      * Обновить параметры текущей модели (`maxTokens`, `maxOutput`, `capabilities`, `efforts`, `modality`)
-     * из ответа API родительского провайдера (`/v1/models`).
+     * из ответа API родительского провайдера (`/v1/models` и fallback `/v1/models/{id}`).
+     * @returns {Promise<object>} { ok, updated, foundInList, note? }
      */
-    async refresh_from_provider() {
+    async refresh_from_provider(params = {}) {
+        if (typeof this.assertAccess === 'function')
+            await this.assertAccess(params, this.constructor.ACCESS_LEVEL?.BOSS);
         const provider = this.$parent ?? await this.parent;
         if (!provider || typeof provider.list_remote !== 'function')
             return { ok: false, error: 'У модели нет родительского провайдера с методом list_remote' };
         const modelId = String(this.model || this.DATA?.model || this.id || '').trim();
         if (!modelId)
             return { ok: false, error: 'У модели не задан идентификатор на API (model)' };
-        const remote = await provider.list_remote({ refresh: true });
+        const remote = await provider.list_remote({ refresh: true, session: params?.session });
         if (remote?.error)
             return { ok: false, error: String(remote.error) };
         const detailsMap = (remote?.modelDetails && typeof remote.modelDetails === 'object') ? remote.modelDetails : {};
@@ -99,6 +106,11 @@ export default {
         }
         const foundInList = Array.isArray(remote?.models)
             && remote.models.some(m => String(m || '').trim().toLowerCase() === low);
+        if (!detail && typeof provider.get_remote_model === 'function') {
+            const single = await provider.get_remote_model({ model: modelId, session: params?.session }).catch(() => null);
+            if (single?.ok && single.detail && typeof single.detail === 'object')
+                detail = single.detail;
+        }
         if (!detail) {
             return {
                 ok: true,
@@ -128,33 +140,29 @@ export default {
                 note: 'API провайдера не вернул обновляемых параметров модели.',
             };
         }
-        const { pathToFileURL } = await import('node:url');
-        const pathMod = await import('node:path');
-        const fsMod = await import('node:fs');
-        const realDir = this.meta_folder?.real_dir;
-        if (!realDir)
-            return { ok: false, error: 'Не найден каталог класса модели на диске' };
-        const classFile = pathMod.join(realDir, 'class.js');
         let own = {};
         try {
-            const ownBody = typeof this.get_body === 'function' ? await this.get_body() : null;
-            if (ownBody && typeof ownBody === 'object')
-                own = { ...ownBody };
+            const ownFile = await this.meta_file;
+            if (ownFile && typeof ownFile.load === 'function') {
+                const src = await ownFile.load({ encoding: 'utf-8', session: params?.session });
+                const imported = await this.constructor.importScript(src);
+                if (imported && typeof imported === 'object' && !Array.isArray(imported))
+                    own = { ...imported };
+            }
         }
         catch { /* ignore */ }
-        if (!Object.keys(own).length && fsMod.existsSync(classFile)) {
+        if (!Object.keys(own).length) {
             try {
-                const mod = await import(pathToFileURL(classFile).href + '?t=' + Date.now());
-                if (mod?.default && typeof mod.default === 'object')
-                    own = { ...mod.default };
+                const ownBody = typeof this.get_body === 'function' ? await this.get_body() : null;
+                if (ownBody && typeof ownBody === 'object')
+                    own = { ...ownBody };
             }
             catch { /* ignore */ }
         }
         const merged = { ...own, ...patch };
-        fsMod.writeFileSync(classFile, `export default ${JSON.stringify(merged, null, 4)};\n`, 'utf-8');
-        if (this.DATA && typeof this.DATA === 'object')
-            Object.assign(this.DATA, patch);
-        Object.assign(this, patch);
+        const post = this.constructor.toScript(merged);
+        // Сохраняем строго через штатный $class.save(): права BOSS, version++, resetMergeCaches(), обновление DATA и WS reset()
+        await this.save({ ...params, post });
         return { ok: true, updated: patch, foundInList: true };
     },
 
@@ -169,9 +177,10 @@ export default {
     /**
      * Модели на API провайдера (не дети /MODELS в WORK).
      * Ollama: GET {origin}/api/tags; OpenAI-совместимый: GET {origin}/v1/models.
+     * @returns {Promise<object>} { source, baseUrl, models }
      */
     async list_remote(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         const base = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim();
         const where = ai.short || ai.path || ai.id || '?';
         if (!base)
@@ -217,11 +226,23 @@ export default {
      * @returns {AsyncGenerator}
      */
     streamChat(params = {}, post) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         return (async function* () {
-        const options = typeof post === 'string'
+        const rawOptions = typeof post === 'string'
             ? JSON.parse(post)
             : (post && typeof post === 'object' && Object.keys(post).length ? post : params);
+        const options = { ...(rawOptions || {}) };
+        if (!Array.isArray(options.messages) || !options.messages.length) {
+            const single = options.prompt ?? options.message ?? options.text;
+            if (typeof single === 'string' && single.trim()) {
+                options.messages = [
+                    ...(typeof options.system === 'string' && options.system.trim() ? [{ role: 'system', content: options.system.trim() }] : []),
+                    { role: 'user', content: single },
+                ];
+            }
+        }
+        if (!Array.isArray(options.messages) || !options.messages.length)
+            throw new Error('streamChat/chat: не переданы сообщения — укажите messages ([{ role, content }]) или prompt/message');
         const isGigachat = ai.protocol === 'gigachat';
         // Нативные инструменты: options.tools (OpenAI-формат) — решает вызывающий;
         // options.functions — при поддержке functions/tools в capabilities (или ai.functionCalling === true).
@@ -596,7 +617,7 @@ export default {
      * @returns {Promise<{ mime: string, base64: string, model: string }>}
      */
     async generateImage(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (!hasCap(ai, 'image'))
             throw new Error('generateImage: у модели нет capabilities image');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateImage === 'function')
@@ -657,7 +678,7 @@ export default {
      * @returns {Promise<{ mime: string, base64: string, frames?: number, fps?: number, model?: string }>}
      */
     async generateVideo(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (!hasCap(ai, 'video'))
             throw new Error('generateVideo: у модели нет capabilities video');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateVideo === 'function')
@@ -672,7 +693,7 @@ export default {
      * @returns {Promise<{ mime: string, audioBase64: string, sampleRate?: number, model?: string }>}
      */
     async generateMusic(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (!hasCap(ai, 'music'))
             throw new Error('generateMusic: у модели нет capabilities music');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.generateMusic === 'function')
@@ -692,7 +713,7 @@ export default {
      * @returns {Promise<Buffer>} WAV 24 кГц, 16 бит, моно
      */
     async speak(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (!hasCap(ai, 'tts'))
             throw new Error('speak: у модели нет capabilities tts');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.speak === 'function')
@@ -776,7 +797,7 @@ export default {
      * @returns {Promise<{ text: string, model: string }>}
      */
     async transcribe(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (!hasCap(ai, 'stt'))
             throw new Error('transcribe: у модели нет capabilities stt');
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.transcribe === 'function')
@@ -842,7 +863,7 @@ export default {
      * Векторные эмбеддинги (`POST {origin}/v1/embeddings`, например `qwen3-embedding-0.6b` или `embeddinggemma-2` на NPU).
      */
     async embed(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.embed === 'function')
             return WORK.localEngine.embed(ai, params);
         const tag = String(params.model || ai.model || 'qwen3-embedding-0.6b').trim();
@@ -877,7 +898,7 @@ export default {
      * Семантический реранкинг документов (`POST {origin}/v1/rerank`, например `qwen3-reranker-0.6b` на NPU).
      */
     async rerank(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.rerank === 'function')
             return WORK.localEngine.rerank(ai, params);
         const tag = String(params.model || ai.model || 'qwen3-reranker-0.6b').trim();
@@ -914,7 +935,7 @@ export default {
      * Быстрые однопроходные решения System One (`POST {origin}/v1/systemone`, `decider-0.8b` / `d3-lite` на NPU).
      */
     async decide(params = {}) {
-        const ai = withChannelDefaults(params.$ai || this);
+        const ai = withChannelDefaults(this);
         if (isLocalDirectModel(ai) && typeof WORK?.localEngine?.decide === 'function')
             return WORK.localEngine.decide(ai, params);
         const tag = String(params.model || ai.model || 'decider-0.8b').trim();

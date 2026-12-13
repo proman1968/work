@@ -320,6 +320,8 @@ $class.DataAccessNode = class {
     }
 };
 
+$class.LISTS = [...$folder.LISTS, 'body', 'metadata'];
+
 $class.DataAccessRoot = class extends $class.DataAccessNode {
     #dataRoot;
     #fieldGroups;

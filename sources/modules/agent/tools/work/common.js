@@ -292,6 +292,15 @@ export async function mustItem(path, ctx) {
             const alt = '/$server' + p.slice('/server'.length);
             throw new Error('не найдено: ' + p + ' — системный типизатор находится в ' + alt + ' (проверь путь через ls /)');
         }
+        // Частая ошибка: попытка прочитать <класс>/class.js вместо <класс>/$<тип>/class.js или <класс> через read/update_class
+        if (/\/class\.js$/i.test(p)) {
+            const parentPath = p.slice(0, -'/class.js'.length) || '/';
+            const parent = await getItem(parentPath, ctx).catch(() => null);
+            if (parent && !Array.isArray(parent) && parent instanceof FS.$class && parent.type) {
+                const metaClass = parentPath.replace(/\/+$/, '') + '/' + parent.type + '/class.js';
+                throw new Error('не найдено: ' + p + ' — class.js класса хранится в его метапапке: ' + metaClass + ' (читать класс целиком — read("' + parentPath + '"), менять статические свойства — update_class({ path: "' + parentPath + '", values: {...} }))');
+            }
+        }
         throw new Error('не найдено: ' + p + ' — проверь путь через ls');
     }
     return item;
@@ -484,6 +493,16 @@ export async function describeClass(item, ctx) {
         }
     }
     catch (e) { log.debug('schema.meta', e); /* нет метапапки */ }
+    try {
+        const rawStatic = item.DATA?.METADATA?.STATIC;
+        const staticFields = Array.isArray(rawStatic) ? rawStatic : (Array.isArray(rawStatic?.fields) ? rawStatic.fields : []);
+        const editable = staticFields
+            .filter(f => f?.id && !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password' && f.readonly !== true)
+            .map(f => f.id);
+        if (editable.length)
+            lines.push('статические свойства (правка через update_class({ path, values }), группа classes): ' + editable.join(', '));
+    }
+    catch (e) { log.debug('schema.static', e); /* нет STATIC */ }
     try {
         const own = await item.meta_file;
         if (own) {

@@ -1,4 +1,14 @@
 export default {
+    description: 'Отправить запрос модели ИИ и получить полный текстовый ответ (принимает messages или prompt/message).',
+    params: {
+        messages: { type: 'array', description: 'Массив сообщений OpenAI-формата [{ role, content }]', required: false },
+        prompt: { type: 'string', description: 'Текст запроса (упрощённая альтернатива messages)', required: false },
+        message: { type: 'string', description: 'Синоним prompt', required: false },
+        system: { type: 'string', description: 'Опциональный системный промпт (при вызове с prompt/message)', required: false },
+        maxOutput: { type: 'number', description: 'Максимум токенов в ответе', required: false },
+        temperature: { type: 'number', description: 'Температура генерации', required: false },
+        metrics: { type: 'boolean', description: 'Вернуть объект { text, durationMs, ttftMs, tokPerSec, usage }', required: false },
+    },
     async execute(params = {}, post) {
         const t0 = Date.now();
         const gen = this.$context.streamChat(params, post);

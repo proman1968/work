@@ -470,7 +470,7 @@ export const updateClass = {
     name: 'update_class',
     risk: 'write',
     target: targetClassPath,
-    description: 'Декларативно обновить метаданные класса (label, icon, types, поля, проводки, LAYOUT), сохраняя JS-методы class.js.',
+    description: 'Декларативно обновить метаданные и значения статических свойств (METADATA.STATIC) класса (label, icon, types, values, поля, проводки, LAYOUT), сохраняя JS-методы class.js.',
     parameters: {
         type: 'object',
         properties: {
@@ -478,6 +478,7 @@ export const updateClass = {
             label: { type: 'string', description: 'Новое название' },
             icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
             description: { type: 'string', description: 'Описание' },
+            values: { type: 'object', description: 'Значения объявленных статических свойств из METADATA.STATIC класса (ключ = id поля, например { maxTokens: 262144, capabilities: ["vision", "functions", "effort"] }; секретные поля через values запрещены)' },
             types: { type: 'array', items: { type: 'string' }, description: 'Пути миксинов (Types)' },
             allowed_child_types: { type: 'array', items: { type: 'string' }, description: 'Дочерние $-типы (без $class)' },
             auto_register: { type: 'boolean', description: 'Автопроведение операции' },
@@ -610,6 +611,76 @@ export const updateClass = {
             else {
                 throw new Error('update_class: layout должен быть массивом, объектом слоёв { ROOT: [...] } или false');
             }
+        }
+        if (args.values && typeof args.values === 'object' && !Array.isArray(args.values)) {
+            const mergedData = (await item.import?.().catch(() => null)) || item.DATA || {};
+            const staticMap = new Map();
+            const collectStatic = (raw) => {
+                const list = Array.isArray(raw) ? raw : (Array.isArray(raw?.fields) ? raw.fields : []);
+                for (const f of list) {
+                    if (f?.id)
+                        staticMap.set(String(f.id), f);
+                }
+            };
+            collectStatic(mergedData?.METADATA?.STATIC);
+            collectStatic(nextObj.METADATA?.STATIC);
+            const allowedKeys = [...staticMap.values()]
+                .filter(f => !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password' && f.readonly !== true)
+                .map(f => f.id);
+            const updatedKeys = [];
+            for (const [k, rawVal] of Object.entries(args.values)) {
+                if (k === '#security')
+                    throw new Error('update_class: поле #security нельзя менять через values');
+                const field = staticMap.get(k);
+                if (!field) {
+                    const hint = allowedKeys.length
+                        ? `доступные свойства METADATA.STATIC: ${allowedKeys.join(', ')}`
+                        : 'у этого класса не объявлены свойства METADATA.STATIC';
+                    throw new Error(`update_class: неизвестное статическое свойство «${k}» (${hint})`);
+                }
+                if (field.secret || field.isSecret || String(field.type || '').toLowerCase() === 'password')
+                    throw new Error(`update_class: секретное поле «${k}» нельзя задавать через инструмент — используйте #system/ или карточку подключения`);
+                if (field.readonly === true)
+                    throw new Error(`update_class: поле «${k}» доступно только для чтения`);
+                if (rawVal === null || rawVal === undefined) {
+                    delete nextObj[k];
+                    updatedKeys.push(k);
+                    continue;
+                }
+                const fType = String(field.type || '').toLowerCase();
+                let val = rawVal;
+                if (fType === 'number' || fType === 'integer') {
+                    const num = Number(rawVal);
+                    if (!Number.isFinite(num))
+                        throw new Error(`update_class: свойство «${k}» ожидает число, получено «${rawVal}»`);
+                    val = fType === 'integer' ? Math.trunc(num) : num;
+                }
+                else if (fType === 'boolean') {
+                    if (typeof rawVal === 'boolean')
+                        val = rawVal;
+                    else if (rawVal === 'true' || rawVal === '1' || rawVal === 1)
+                        val = true;
+                    else if (rawVal === 'false' || rawVal === '0' || rawVal === 0)
+                        val = false;
+                    else
+                        throw new Error(`update_class: свойство «${k}» ожидает boolean, получено «${rawVal}»`);
+                }
+                else if (Array.isArray(rawVal)) {
+                    val = structuredClone(rawVal);
+                }
+                else if (typeof rawVal === 'object') {
+                    val = structuredClone(rawVal);
+                }
+                else {
+                    val = String(rawVal);
+                }
+                if (Array.isArray(field.list) && field.list.length && typeof val === 'string' && val !== '' && !field.list.includes(val))
+                    throw new Error(`update_class: недопустимое значение «${val}» для «${k}» (допустимо: ${field.list.join(', ')})`);
+                nextObj[k] = val;
+                updatedKeys.push(k);
+            }
+            if (updatedKeys.length)
+                changes.push(`values (${updatedKeys.join(', ')})`);
         }
 
         if (!changes.length)

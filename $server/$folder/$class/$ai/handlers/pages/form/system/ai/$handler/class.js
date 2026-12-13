@@ -415,8 +415,14 @@ export default {
     `,
     $item: {
       $def: null,
-      set(n) {
-        if (n) this.reload();
+      set(n, o) {
+        if (o && this._onChanged)
+          o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this._handleExternalChanged();
+          n.listen?.('changed', this._onChanged);
+          this.reload();
+        }
       }
     },
     info: null,
@@ -650,7 +656,31 @@ export default {
       return 'Отключена';
     },
     async attached() {
+      if (this.$item) {
+        this._onChanged ??= () => this._handleExternalChanged();
+        this.$item.unlisten?.('changed', this._onChanged);
+        this.$item.listen?.('changed', this._onChanged);
+      }
       await this.reload();
+    },
+    detached() {
+      if (this._externalReloadTimer) {
+        clearTimeout(this._externalReloadTimer);
+        this._externalReloadTimer = null;
+      }
+      if (this.$item && this._onChanged)
+        this.$item.unlisten?.('changed', this._onChanged);
+    },
+    _handleExternalChanged() {
+      if (this.busyAction || this.testing || !this.$item)
+        return;
+      if (this._externalReloadTimer)
+        clearTimeout(this._externalReloadTimer);
+      this._externalReloadTimer = setTimeout(() => {
+        this._externalReloadTimer = null;
+        if (!this.busyAction && !this.testing && this.$item)
+          this.reload().catch(() => {});
+      }, 80);
     },
     async reload() {
       if (!this.$item) return;

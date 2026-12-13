@@ -733,13 +733,21 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
                 ]);
                 const TWIN_ASK_DENY = new Set([
                     ...TWIN_ACT_DENY,
+                    'memory',
                     'delete', 'register_operation', 'import_objects', 'write_table',
                     'mail_send', 'mail_draft', 'mail_refresh',
                     'write', 'append', 'edit', 'apply_patch',
                     'git_commit', 'git_branch', 'git_checkout', 'lsp_rename', 'run_checks',
                 ]);
-                const deny = session.twinCall.mode === 'act' ? TWIN_ACT_DENY : TWIN_ASK_DENY;
-                all = all.filter(t => !t.system && !deny.has(t.name));
+                if (session.twinCall.mode === 'act') {
+                    all = all.filter(t => !t.system && !TWIN_ACT_DENY.has(t.name));
+                }
+                else {
+                    // Режим ask строго read-only: декларативно оставляем только readonly-инструменты + узкий белый список безопасных служебных
+                    // (без planSafe-интерактивных connect_service/ask_user/move_task/set_task_title; call дополнительно ограничен READ-методами в data.js)
+                    const ASK_ALLOW_SAFE = new Set(['web_fetch', 'call', 'ask_agent', 'skill', 'tools_enable', 'todo_write']);
+                    all = all.filter(t => !t.system && !TWIN_ASK_DENY.has(t.name) && (t.readonly === true || ASK_ALLOW_SAFE.has(t.name)));
+                }
             }
             if (!def && agentMeta?.tools) {
                 const spec = agentMeta.tools;

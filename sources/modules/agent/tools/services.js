@@ -233,9 +233,18 @@ export async function listScopeExperts(place, session) {
     return experts;
 }
 
+const SEARCH_COOLDOWN_MS = 5 * 60 * 1000;
+const SEARCH_COOLDOWN_RE = /\b(challenge|captcha|anomaly|429|403|202|rate\s*limit|too\s*many\s*requests|blocked)\b/i;
+const searchCooldown = new Map();
+
+export function resetSearchCooldown() {
+    searchCooldown.clear();
+}
+
 export function resetServiceRegistry() {
     scopeCache.clear();
     mcpCache.clear();
+    searchCooldown.clear();
 }
 
 function toolId(...parts) {
@@ -309,24 +318,50 @@ export const webTools = [
             if (!services.length)
                 throw new Error('нет поисковых сервисов в PLUGINS');
             const errors = [];
+            const now = Date.now();
+            let anyBlocked = false;
             for (const s of services) {
+                const key = s.path || s.id;
+                const cd = searchCooldown.get(key);
+                if (cd && cd.until > now) {
+                    const secs = Math.max(1, Math.ceil((cd.until - now) / 1000));
+                    errors.push(s.id + ': временно пропущен (cooldown ' + secs + ' с после «' + cd.reason + '»)');
+                    anyBlocked = true;
+                    continue;
+                }
+                if (cd)
+                    searchCooldown.delete(key);
                 try {
                     const res = await callAs(s.item, 'search', { query: args.query }, ctx);
                     if (res?.error) {
-                        errors.push(s.id + ': ' + res.error);
+                        const msg = String(res.error);
+                        if (SEARCH_COOLDOWN_RE.test(msg)) {
+                            searchCooldown.set(key, { until: Date.now() + SEARCH_COOLDOWN_MS, reason: msg.slice(0, 100) });
+                            anyBlocked = true;
+                        }
+                        errors.push(s.id + ': ' + msg);
                         continue;
                     }
                     if (!res?.abstract && !(res?.results || []).length) {
                         errors.push(s.id + ': пусто');
                         continue;
                     }
+                    searchCooldown.delete(key);
                     return formatSearch({ source: s.id, ...res });
                 }
                 catch (e) {
-                    errors.push(s.id + ': ' + String(e.message || e));
+                    const msg = String(e.message || e);
+                    if (SEARCH_COOLDOWN_RE.test(msg)) {
+                        searchCooldown.set(key, { until: Date.now() + SEARCH_COOLDOWN_MS, reason: msg.slice(0, 100) });
+                        anyBlocked = true;
+                    }
+                    errors.push(s.id + ': ' + msg);
                 }
             }
-            return { error: 'поиск не дал результатов: ' + errors.join('; ') };
+            const hint = anyBlocked
+                ? ' — поисковый провайдер временно заблокирован (cooldown), не повторяй тот же web_search; при известном URL используй web_fetch напрямую или сообщи пользователю о недоступности поиска'
+                : '';
+            return { error: 'поиск не дал результатов: ' + errors.join('; ') + hint };
         },
     },
     {

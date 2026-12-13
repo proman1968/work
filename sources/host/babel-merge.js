@@ -3,12 +3,105 @@ import traverse from '@babel/traverse';
 import generate from '@babel/generator';
 import * as t from '@babel/types';
 
+/**
+ * @babel/parser прикрепляет один и тот же объект комментария одновременно к trailingComments
+ * предыдущего узла и к leadingComments следующего. При раздельном t.cloneNode() это порождает
+ * независимые копии, и на каждом слое наследования комментарии удваиваются (2^N).
+ * Оставляем каждый комментарий ровно на одном узле:
+ * - на той же строке, что конец узла → trailingComments (inline-комментарий);
+ * - на новой строке (в т. ч. JSDoc /** ... *\/) → leadingComments следующего узла.
+ */
+function dedupeAstComments(ast) {
+    if (!ast?.program)
+        return;
+    const leadingOwners = new Map();
+    const trailingOwners = new Map();
+    const visit = (node) => {
+        if (!node || typeof node !== 'object')
+            return;
+        if (Array.isArray(node)) {
+            for (const item of node) visit(item);
+            return;
+        }
+        if (Array.isArray(node.leadingComments)) {
+            for (const c of node.leadingComments) {
+                if (c && !leadingOwners.has(c))
+                    leadingOwners.set(c, node);
+            }
+        }
+        if (Array.isArray(node.trailingComments)) {
+            for (const c of node.trailingComments) {
+                if (c && !trailingOwners.has(c))
+                    trailingOwners.set(c, node);
+            }
+        }
+        for (const key of Object.keys(node)) {
+            if (key === 'loc' || key === 'start' || key === 'end' || key === 'tokens' || key === 'comments'
+                || key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments')
+                continue;
+            const val = node[key];
+            if (val && typeof val === 'object')
+                visit(val);
+        }
+    };
+    visit(ast.program);
+
+    const keep = new Map();
+    for (const [c, leadNode] of leadingOwners.entries()) {
+        const trailNode = trailingOwners.get(c);
+        if (trailNode && c.loc?.start?.line != null && trailNode.loc?.end?.line === c.loc.start.line)
+            keep.set(c, { node: trailNode, slot: 'trailing' });
+        else
+            keep.set(c, { node: leadNode, slot: 'leading' });
+    }
+    for (const [c, trailNode] of trailingOwners.entries()) {
+        if (!keep.has(c))
+            keep.set(c, { node: trailNode, slot: 'trailing' });
+    }
+
+    const prune = (node) => {
+        if (!node || typeof node !== 'object')
+            return;
+        if (Array.isArray(node)) {
+            for (const item of node) prune(item);
+            return;
+        }
+        if (Array.isArray(node.leadingComments)) {
+            node.leadingComments = node.leadingComments.filter(c => {
+                const k = keep.get(c);
+                return !k || (k.node === node && k.slot === 'leading');
+            });
+            if (!node.leadingComments.length)
+                delete node.leadingComments;
+        }
+        if (Array.isArray(node.trailingComments)) {
+            node.trailingComments = node.trailingComments.filter(c => {
+                const k = keep.get(c);
+                return !k || (k.node === node && k.slot === 'trailing');
+            });
+            if (!node.trailingComments.length)
+                delete node.trailingComments;
+        }
+        for (const key of Object.keys(node)) {
+            if (key === 'loc' || key === 'start' || key === 'end' || key === 'tokens' || key === 'comments'
+                || key === 'leadingComments' || key === 'trailingComments' || key === 'innerComments')
+                continue;
+            const val = node[key];
+            if (val && typeof val === 'object')
+                prune(val);
+        }
+    };
+    prune(ast.program);
+}
+
 export const MERGE =
 {
     mergeScripts(code1, code2) {
         try {
             const ast1 = parser.parse(code1, { sourceType: 'module' });
             const ast2 = parser.parse(code2, { sourceType: 'module' });
+            dedupeAstComments(ast1);
+            dedupeAstComments(ast2);
 
             let exportDefault1 = null;
             let exportDefault2 = null;

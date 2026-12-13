@@ -1419,7 +1419,7 @@ function usageBaseline(items) {
     let summaryAt = 0;
     for (const i of items)
         if (i.type === 'summary')
-            summaryAt = Math.max(summaryAt, Number(i.time) || 0);
+            summaryAt = Math.max(summaryAt, Number(i.compactedAt || i.time) || 0);
     for (let k = items.length - 1; k >= 0; k--) {
         const it = items[k];
         if (it.type !== 'assistant' || it.compacted || it.error)
@@ -1535,53 +1535,97 @@ export async function maybeCompact({ llm, fallbackLlm = null, items, host, syste
     if (!force && est.tokens < limit * COMPACT_AT)
         return false;
     const live = items.filter(i => !i.compacted);
-    // граница — последний user-элемент, чтобы не резать пары вызов/результат
+    const hasNonSummary = arr => arr.some(it => it && it.type !== 'summary');
+    // 1. Классическая граница — последний user-элемент, если до него есть реальные элементы (а не один лишь прежний summary)
     let cut = -1;
-    for (let k = live.length - 1; k > 0; k--) {
-        if (live[k].type === 'user' && k <= live.length - 2) {
-            cut = k;
+    let lastUserIdx = -1;
+    for (let k = live.length - 1; k >= 0; k--) {
+        if (live[k].type === 'user') {
+            lastUserIdx = k;
+            if (k > 0 && k <= live.length - 2 && hasNonSummary(live.slice(0, k)))
+                cut = k;
             break;
         }
     }
-    if (cut <= 0) {
-        // одна длинная реплика: сжимаем всё, кроме последних 2 ходов
-        cut = Math.max(0, live.length - 2);
-        while (cut > 0 && live[cut].type !== 'assistant')
-            cut--;
+    let old = [];
+    let insertBeforeItem = null;
+    if (cut > 0) {
+        old = live.slice(0, cut);
+        insertBeforeItem = live[cut];
     }
-    if (cut <= 0) {
-        // Нечего отрезать по границе user/assistant, но ход распух — сжимаем тяжёлые результаты внутри хода
-        if (emergencyShrink(items, force)) {
+    else {
+        // Текущий ход сам раздулся (или одна длинная реплика): сохраняем последнее user-сообщение и 2 свежих assistant-хода,
+        // а более ранние шаги текущего хода (вместе с прежней сводкой) сворачиваем в новую сводку
+        let splitAt = Math.max(0, live.length - 2);
+        while (splitAt > 0 && live[splitAt].type !== 'assistant')
+            splitAt--;
+        const candidate = splitAt > 0
+            ? live.slice(0, splitAt).filter((_, i) => i !== lastUserIdx)
+            : [];
+        if (candidate.length && hasNonSummary(candidate)) {
+            old = candidate;
+            insertBeforeItem = live[splitAt];
+        }
+    }
+    if (!old.length || !hasNonSummary(old)) {
+        // Нечего отрезать без потери последних шагов либо в old один прежний summary —
+        // не пересжимаем summary по кругу впустую, а ужимаем тяжёлые результаты на месте
+        if (emergencyShrink(items, true)) {
             await host.save();
             return true;
         }
         return false;
     }
-    const old = live.slice(0, cut);
-    const transcript = toMessages('', old)
+    // Если сжимаем середину текущего хода (lastUser остался живым), даём сводчику цель из lastUser для связности
+    const transcriptSource = (lastUserIdx >= 0 && !old.includes(live[lastUserIdx]))
+        ? [live[lastUserIdx], ...old]
+        : old;
+    const transcript = toMessages('', transcriptSource)
         .map(m => m.role.toUpperCase() + ': ' + (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))
             + (m.tool_calls ? '\n' + m.tool_calls.map(c => '→ ' + c.function.name + ' ' + c.function.arguments).join('\n') : ''))
         .join('\n\n');
     const summarizers = [llm, fallbackLlm].filter((m, idx, arr) => m && typeof m.stream === 'function' && arr.indexOf(m) === idx);
     let summary = '';
+    const runSummaryStream = async (model, maxChars, maxOut) => {
+        let text = '';
+        let finishReason = '';
+        for await (const ch of model.stream({
+            messages: [
+                { role: 'system', content: 'Ты сжимаешь историю работы агента. Сохрани: цель пользователя, принятые решения, точные факты и пути (WORK-пути, метапапки, файлы, классы, значения полей), что уже сделано, что осталось, открытые вопросы. Кратко, по-русски, списками — без обрыва.' },
+                { role: 'user', content: clip(transcript, maxChars) },
+            ],
+            signal: host.signal,
+            effort: 'off',
+            maxOutput: maxOut,
+        })) {
+            if (typeof ch === 'string')
+                text += ch;
+            else if (ch?.type === 'finish' && ch.reason)
+                finishReason = String(ch.reason);
+        }
+        return { text: stripThink(text).trim(), finishReason };
+    };
     for (const model of summarizers) {
         const modelLimit = Number(model.contextTokens) || limit;
         const maxChars = Math.max(4000, Math.floor(Math.min(limit, modelLimit) * 1.8));
+        const modelMaxOut = Number(model.maxOutput) || 0;
+        const baseMaxOut = modelMaxOut > 0 ? Math.min(4096, modelMaxOut) : 4096;
         try {
-            let text = '';
-            for await (const ch of model.stream({
-                messages: [
-                    { role: 'system', content: 'Ты сжимаешь историю работы агента. Сохрани: цель пользователя, принятые решения, факты и пути (WORK-пути, файлы, классы), что уже сделано, что осталось, открытые вопросы. Кратко, по-русски, списками.' },
-                    { role: 'user', content: clip(transcript, maxChars) },
-                ],
-                signal: host.signal,
-                effort: 'off',
-                maxOutput: Math.min(2048, Number(model.maxOutput) || 2048),
-            })) {
-                if (typeof ch === 'string')
-                    text += ch;
+            let res = await runSummaryStream(model, maxChars, baseMaxOut);
+            // Если сводка оборвалась по потолку токенов (например, модель с включённым thinking по умолчанию съела бюджет),
+            // пробуем один раз с расширенным потолком — оборванную на полуслове сводку не сохраняем
+            if (res.finishReason === 'length') {
+                const expandedMaxOut = modelMaxOut > baseMaxOut ? Math.min(8192, modelMaxOut) : (modelMaxOut === 0 ? 8192 : 0);
+                if (expandedMaxOut > baseMaxOut) {
+                    log.warn('maybeCompact (' + (model.name || 'llm') + '): сводка оборвана по length при maxOutput=' + baseMaxOut + ', повторяю с ' + expandedMaxOut);
+                    res = await runSummaryStream(model, maxChars, expandedMaxOut);
+                }
             }
-            summary = stripThink(text).trim();
+            if (res.finishReason === 'length') {
+                log.warn('maybeCompact (' + (model.name || 'llm') + '): сводка снова оборвана по length — отбрасываю неполную сводку');
+                continue;
+            }
+            summary = res.text;
             if (summary)
                 break;
         }
@@ -1591,15 +1635,20 @@ export async function maybeCompact({ llm, fallbackLlm = null, items, host, syste
             log.warn('maybeCompact (' + (model.name || 'llm') + '): не удалось сжать контекст: ' + String(e?.message || e).slice(0, 120));
         }
     }
+    const now = Date.now();
+    // Для корректного хронологического порядка в UI (segmentsOf сортирует по time) ставим time перед insertBeforeItem,
+    // а момент сжатия фиксируем в compactedAt (для usageBaseline)
+    const beforeTime = Number(insertBeforeItem?.time) || 0;
+    const summaryTime = beforeTime > 1 && beforeTime <= now ? (beforeTime - 1) : now;
     if (!summary) {
-        // Обе модели не смогли сгенерировать сводку — не оставляем задачу в стене: делаем аварийное сжатие
+        // Обе модели не смогли сгенерировать целую сводку — не оставляем задачу в стене: делаем аварийное сжатие
         const shrank = emergencyShrink(items, true);
         if (force && old.length >= 2) {
             for (const it of old)
                 it.compacted = true;
-            const idx = items.indexOf(live[cut]);
-            items.splice(idx, 0, {
-                id: genId(), type: 'summary', time: Date.now(),
+            const idx = items.indexOf(insertBeforeItem);
+            items.splice(idx >= 0 ? idx : items.length, 0, {
+                id: genId(), type: 'summary', time: summaryTime, compactedAt: now,
                 content: 'Ранняя часть истории (' + old.length + ' элементов) сжата автоматически из-за превышения окна контекста. Опирайся на актуальные файлы и последние шаги.',
             });
             await host.save();
@@ -1614,16 +1663,16 @@ export async function maybeCompact({ llm, fallbackLlm = null, items, host, syste
     for (const it of old)
         it.compacted = true;
     const wasUntrusted = untrustedNames(old).size > 0 || old.some(it => it.type === 'summary' && it.untrusted);
-    const idx = items.indexOf(live[cut]);
+    const idx = items.indexOf(insertBeforeItem);
     const note = {
-        id: genId(), type: 'summary', time: Date.now(), content: summary,
+        id: genId(), type: 'summary', time: summaryTime, compactedAt: now, content: summary,
         ...(wasUntrusted ? { untrusted: true, nonce: newNonce() } : {}),
     };
     // on_compact: хук может дописать к сводке то, что обязано пережить сжатие (правила, ссылки)
     const extra = await runAppend(hooks, 'on_compact', { summary: clip(summary, 4000), compacted: old.length, task: task?.path || null }, { task });
     if (extra)
         note.content += '\n\n' + extra;
-    items.splice(idx, 0, note);
+    items.splice(idx >= 0 ? idx : items.length, 0, note);
     await host.save();
     return true;
 }

@@ -91,8 +91,14 @@ export default {
     reqStatus: '',
     $item: {
       $def: null,
-      set(n) {
-        if (n) this._syncRequisites(n);
+      set(n, o) {
+        if (o && this._onChanged)
+          o.unlisten?.('changed', this._onChanged);
+        if (n) {
+          this._onChanged ??= () => this._handleExternalChanged();
+          n.listen?.('changed', this._onChanged);
+          this._syncRequisites(n);
+        }
       }
     },
     get tabTitle() {
@@ -168,30 +174,71 @@ export default {
       this.$subviewHost?.refreshHeader?.();
     },
     async attached() {
-      if (this.$item && this._syncedFor !== this.$item)
-        await this._syncRequisites(this.$item);
+      if (this.$item) {
+        this._onChanged ??= () => this._handleExternalChanged();
+        this.$item.unlisten?.('changed', this._onChanged);
+        this.$item.listen?.('changed', this._onChanged);
+        if (this._syncedFor !== this.$item)
+          await this._syncRequisites(this.$item);
+      }
     },
-    async _syncRequisites(item) {
+    detached() {
+      if (this._externalRefreshTimer) {
+        clearTimeout(this._externalRefreshTimer);
+        this._externalRefreshTimer = null;
+      }
+      if (this.$item && this._onChanged)
+        this.$item.unlisten?.('changed', this._onChanged);
+    },
+    _handleExternalChanged() {
+      if (this._saving || this.testing || !this.$item)
+        return;
+      if (this._externalRefreshTimer)
+        clearTimeout(this._externalRefreshTimer);
+      this._externalRefreshTimer = setTimeout(() => {
+        this._externalRefreshTimer = null;
+        if (this._saving || this.testing || !this.$item)
+          return;
+        if (this.isDirty()) {
+          this.noticeError = false;
+          this.noticeText = 'Свойства обновлены на сервере. Сохраните свои правки или перезагрузите вкладку.';
+          this._notifyForm();
+          return;
+        }
+        this._syncRequisites(this.$item, { preserveUi: true });
+      }, 80);
+    },
+    async _syncRequisites(item, { preserveUi = false } = {}) {
       this._syncedFor = item;
       const seq = (this._syncSeq = (this._syncSeq || 0) + 1);
-      this.reqStatus = '';
-      this.noticeText = '';
-      this.noticeError = false;
-      this.schema = null;
-      this.editing = null;
-      this.hasConnectionTest = false;
-      this._dirty = false;
-      this._initialSnap = '';
-      this._initialClassSnap = '';
-      this._notifyForm();
+      if (!preserveUi) {
+        this.reqStatus = '';
+        this.noticeText = '';
+        this.noticeError = false;
+        this.schema = null;
+        this.editing = null;
+        this.hasConnectionTest = false;
+        this._dirty = false;
+        this._initialSnap = '';
+        this._initialClassSnap = '';
+        this._notifyForm();
+      }
       try {
         const md = await item.metadata;
         if (seq !== this._syncSeq) return;
         const raw = md?.STATIC?.length ? md.STATIC : md?.FIELDS;
         const list = Array.isArray(raw) ? raw : Array.isArray(raw?.fields) ? raw.fields : [];
-        if (!list.length) return;
+        if (!list.length) {
+          if (preserveUi) {
+            this.schema = null;
+            this.editing = null;
+            this._notifyForm();
+          }
+          return;
+        }
         const body = await item.body;
         if (seq !== this._syncSeq) return;
+        if (preserveUi && this.isDirty()) return;
         const rawBody = body && typeof body === 'object' ? body : {};
         rawBodies.set(this, rawBody);
         const ed = {};
@@ -212,6 +259,7 @@ export default {
         if (list.some(f => this._isSecretField(f)) && typeof item.fetch === 'function') {
           const secRes = await item.fetch('static_secrets_get').catch(() => null);
           if (seq !== this._syncSeq) return;
+          if (preserveUi && this.isDirty()) return;
           if (secRes?.values && typeof secRes.values === 'object') {
             for (const [k, v] of Object.entries(secRes.values))
               ed[k] = v;
@@ -233,13 +281,16 @@ export default {
           LAYOUT: md?.STATIC_LAYOUT || md?.LAYOUT || null,
         };
         this.editing = ed;
+        this._dirty = false;
         this._initialSnap = this._snapOf(ed);
         this._initialClassSnap = this._nonSecretSnapOf(ed);
         this._notifyForm();
       } catch (e) {
-        this.reqStatus = String(e?.message || e || 'Ошибка загрузки свойств');
-        this.schema = null;
-        this.editing = null;
+        if (!preserveUi) {
+          this.reqStatus = String(e?.message || e || 'Ошибка загрузки свойств');
+          this.schema = null;
+          this.editing = null;
+        }
       }
     },
     onFormInput() {
@@ -297,6 +348,7 @@ export default {
       this.reqStatus = 'Сохранение…';
       this.noticeText = '';
       this.noticeError = false;
+      this._saving = true;
       this._notifyForm();
       try {
         const hasSecrets = fields.some(f => this._isSecretField(f));
@@ -356,6 +408,8 @@ export default {
         this.noticeText = this.reqStatus;
         this._notifyForm();
         throw e;
+      } finally {
+        this._saving = false;
       }
     }
   }

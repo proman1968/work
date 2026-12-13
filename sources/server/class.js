@@ -630,10 +630,12 @@ export class $class extends $folder {
         if (!hasNonSecretProps && secretsSaved) {
             if (isModuleType(this.type))
                 clearModuleConnectState(this.path);
-            this.reset();
+            resetMergeCaches();
+            this.reset(undefined, { localOnly: true });
             this.DATA = await this.import();
             if (await this._isStructure())
                 LINKS.reset();
+            this.reset();
             return true;
         }
 
@@ -689,10 +691,13 @@ export class $class extends $folder {
 
         if (isModuleType(this.type))
             clearModuleConnectState(this.path);
-        this.reset();
+        resetMergeCaches();
+        this.reset(undefined, { localOnly: true });
         this.DATA = await this.import();
         if (await this._isStructure())
             LINKS.reset();
+        // Рассылаем WS-уведомление уже после обновления кэшей и DATA, чтобы клиентский reload сразу получил свежие свойства
+        this.reset();
 
         return true;
     }
@@ -705,8 +710,9 @@ export class $class extends $folder {
         const nextVer = await bumpClassVersionFile(path.join(metaDir, 'class.js'));
         if (nextVer != null) {
             resetMergeCaches();
-            this.reset();
+            this.reset(undefined, { localOnly: true });
             this.DATA = await this.import().catch(() => this.DATA);
+            this.reset();
         }
         return nextVer;
     }
