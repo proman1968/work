@@ -502,7 +502,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 282,
+      "total": 281,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 3
@@ -524,9 +524,6 @@
         },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js": {
           "/USERS": 2
-        },
-        "$server/$folder/$class/$structure/handlers/pages/form/system/messengers/$handler/class.js": {
-          "/USERS": 1
         },
         "$server/$folder/$file/$task/class.js": {
           "/MODELS": 1

@@ -13,7 +13,7 @@ import { dotStateOfTask } from '/$server/$folder/lib/dot/dot-math.js';
  * Заголовок не рисуем — его показывает карточка (chat-item / item-node).
  */
 const STATE = {
-    running: { label: 'Работает', icon: 'spinners:3-dots-scale', kind: 'run' },
+    running: { label: 'Работает', icon: 'spinners:3-dots-bounce', kind: 'run' },
     waiting: { label: 'Ждёт вас', icon: 'carbon:help', kind: 'wait' },
     needs_review: { label: 'Нужна проверка', icon: 'carbon:warning', kind: 'bad' },
     stopped: { label: 'Остановлено', icon: 'carbon:pause', kind: 'idle' },

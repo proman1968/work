@@ -222,7 +222,7 @@ export default {
     <div class="msg err" ~if="error">{{error}}</div>
     <div class="msg info" ~if="provisionBanner">
         <span class="toolbar" style="gap:8px;">
-            <oda-icon icon="spinners:3-dots-scale" :icon-size="18"></oda-icon>
+            <oda-icon icon="spinners:3-dots-bounce" :icon-size="18"></oda-icon>
             <span>{{provisionBanner}}</span>
         </span>
     </div>

@@ -793,12 +793,12 @@ export default {
                 <input class="search-input" type="search" placeholder="Поиск писем…" :value="searchQuery" @input="onSearchInput($event)">
                 <button type="button" class="icon-btn" ~class="{ active: unreadOnly }" @tap="toggleUnreadOnly()" title="Только непрочитанные">●</button>
                 <button type="button" class="icon-btn" @tap="fetchRefresh()" :disabled="refreshing" title="Проверить почту с сервера">
-                    <oda-icon :icon="refreshing ? 'spinners:8-dots-rotate' : 'icons:refresh'" icon-size="15"></oda-icon>
+                    <oda-icon :icon="refreshing ? 'spinners:3-dots-bounce' : 'icons:refresh'" icon-size="15"></oda-icon>
                 </button>
             </div>
 
             <div class="msg-scroll">
-                <div ~if="loading && !messages.length" class="empty-pane">Загрузка писем…</div>
+                <div ~if="loading && !messages.length" class="empty-pane"><oda-icon icon="spinners:3-dots-bounce" icon-size="18"></oda-icon> Загрузка писем…</div>
                 <div ~if="!loading && !messages.length" class="empty-pane">
                     <span>В папке «{{activeBoxLabel}}» писем нет</span>
                 </div>

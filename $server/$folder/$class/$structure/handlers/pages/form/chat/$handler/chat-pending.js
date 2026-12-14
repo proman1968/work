@@ -52,7 +52,7 @@ ODA({ is: 'chat-task-pending',
                 <span ~for="pending.files"><oda-icon icon="carbon:attachment" :icon-size="12"></oda-icon>{{$for.item}}</span>
             </div>
             <div class="work" ~if="!isError">
-                <oda-icon icon="spinners:3-dots-scale" :icon-size="16"></oda-icon><span>{{stageLabel}}</span>
+                <oda-icon icon="spinners:3-dots-bounce" :icon-size="16"></oda-icon><span>{{stageLabel}}</span>
             </div>
             <div class="err" ~if="isError">
                 <b>{{errorTitle}}</b>

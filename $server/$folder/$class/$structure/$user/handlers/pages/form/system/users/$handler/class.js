@@ -8,7 +8,7 @@ export default {
     return Boolean($context?.DATA?.usersContainer);
   },
   component: {
-    imports: 'oda//icon, oda//button',
+    imports: 'oda//icon, oda//button, ~/lib//node',
     template: /* html */`
       <style>
         :host {
@@ -127,15 +127,11 @@ export default {
           <oda-icon icon="social:person-add" icon-size="16"></oda-icon>Пригласить
         </button>
       </div>
-      <div ~if="loading" class="count">Загрузка пользователей…</div>
+      <div ~if="loading" class="count"><oda-icon icon="spinners:3-dots-bounce" :icon-size="16"></oda-icon> Загрузка пользователей…</div>
       <div ~if="!loading && !filtered.length" class="count">Пользователи не найдены</div>
       <div ~if="!loading && filtered.length" class="list">
         <div ~for="filtered" class="row" :disabled-user="!$for.item.enabled" @tap="openUser($for.item)">
-          <oda-icon round :icon="$for.item.icon || 'icons:account-circle'" :icon-color="$for.item.iconColor" icon-size="32"></oda-icon>
-          <div class="meta">
-            <span class="title">{{$for.item.label}}</span>
-            <span class="sub">{{$for.item.email ? ($for.item.email + ' · ') : ''}}{{$for.item.id}}</span>
-          </div>
+          <item-node compact :interactive="false" :$item="$for.item.item" :icon-size="32" :subtitle="($for.item.email ? ($for.item.email + ' · ') : '') + $for.item.id" flex style="min-width:0;"></item-node>
           <span ~if="!$for.item.enabled" class="badge off">Отключён</span>
           <span ~if="$for.item.enabled" class="badge">Активен</span>
           <button ~if="canToggle && $for.item.id !== selfUid" type="button" class="toggle-btn" @tap.stop="toggleEnabled($for.item)">

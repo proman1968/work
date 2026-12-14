@@ -43,7 +43,7 @@ function extIcon(snapshot) {
 
 const STATUS = {
     idle: { label: 'Готово', icon: 'carbon:checkmark' },
-    running: { label: 'Работает', icon: 'spinners:3-dots-scale' },
+    running: { label: 'Работает', icon: 'spinners:3-dots-bounce' },
     waiting: { label: 'Ждёт вас', icon: 'carbon:help' },
     needs_review: { label: 'Нужна проверка', icon: 'carbon:warning' },
     stopped: { label: 'Остановлено', icon: 'carbon:pause' },
@@ -1034,7 +1034,7 @@ ODA({ is: 'microchat-review-dialog',
             </div>
             <div class="foot">
                 <oda-button label="Отмена" :disabled="busy" @tap="close"></oda-button>
-                <oda-button accent-invert :icon="busy ? 'spinners:3-dots-scale' : 'carbon:play'" :icon-size="15" :label="busy ? 'Запускаю…' : 'Начать разбор'" :disabled="busy || !modelList.length" @tap="start"></oda-button>
+                <oda-button accent-invert :icon="busy ? 'spinners:3-dots-bounce' : 'carbon:play'" :icon-size="15" :label="busy ? 'Запускаю…' : 'Начать разбор'" :disabled="busy || !modelList.length" @tap="start"></oda-button>
             </div>
         </div>
     `,

@@ -196,7 +196,7 @@ ODA({ is: 'microchat-assistant',
         </style>
         <div class="reasoning" ~if="reasoning">
             <div class="head" @tap="showReasoning = !showReasoning">
-                <oda-icon :icon="thinkingNow ? 'spinners:3-dots-scale' : 'carbon:idea'" :icon-size="14"></oda-icon>
+                <oda-icon :icon="thinkingNow ? 'spinners:3-dots-bounce' : 'carbon:idea'" :icon-size="14"></oda-icon>
                 <span>{{thinkingNow ? 'Рассуждаю…' : 'Рассуждение'}}</span>
                 <oda-icon :icon="reasoningOpen ? 'carbon:chevron-down' : 'carbon:chevron-right'" :icon-size="12"></oda-icon>
             </div>
@@ -252,7 +252,7 @@ ODA({ is: 'microchat-steps',
             .list { @apply --vertical; gap: 4px; }
         </style>
         <div class="head" ~if="collapsible" @tap="toggle">
-            <oda-icon :icon="active ? 'spinners:3-dots-scale' : 'carbon:task'" :icon-size="14"></oda-icon>
+            <oda-icon :icon="active ? 'spinners:3-dots-bounce' : 'carbon:task'" :icon-size="14"></oda-icon>
             <span>{{summary}}</span>
             <span class="icons"><oda-icon ~for="icons" :icon="$for.item" :icon-size="12"></oda-icon></span>
             <span class="bad" ~if="errors">· ошибок: {{errors}}</span>
@@ -304,7 +304,7 @@ ODA({ is: 'microchat-think',
             span { white-space: pre-wrap; word-break: break-word; min-width: 0; user-select: text; }
             span[clip] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         </style>
-        <oda-icon no-flex :icon="live ? 'spinners:3-dots-scale' : 'carbon:idea'" :icon-size="14" @tap="open = !open"></oda-icon>
+        <oda-icon no-flex :icon="live ? 'spinners:3-dots-bounce' : 'carbon:idea'" :icon-size="14" @tap="open = !open"></oda-icon>
         <span flex :clip="!open && !live" @tap="open = !open">{{text}}</span>
     `,
     data: null,

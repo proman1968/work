@@ -371,7 +371,7 @@ export const CLASS_PICKER_DEF = {
             <span class="indent-guide" ~for="$for.item.guides"></span>
             <span class="expander" ~if="$for.item.node.children?.length" @tap.stop="toggleNode($for.item.node)">{{$for.item.node.expanded ? '−' : '+'}}</span>
             <span class="expander-spacer" ~if="!$for.item.node.children?.length"></span>
-            <oda-icon class="node-icon" :icon="$for.item.node.icon || 'carbon:catalog'" icon-size="20"></oda-icon>
+            <item-icon class="node-icon" :$item="$for.item.node" :interactive="false" :icon-size="20"></item-icon>
             <span class="node-label">{{$for.item.node.label}}</span>
             <span class="node-count" ~if="$for.item.node.leaf && $for.item.node.count > 0">({{fmtCount($for.item.node.count)}})</span>
         </div>
@@ -451,7 +451,13 @@ export function ensureClassPickerDefined() {
     if (typeof customElements !== 'undefined' && customElements.get?.('item-class-picker'))
         return;
     const copy = Object.defineProperties({}, Object.getOwnPropertyDescriptors(CLASS_PICKER_DEF));
-    globalThis.ODA(copy);
+    if (typeof globalThis.WORK === 'function') {
+        copy.imports = '/oda/components/button/button.js, /oda/components/icon/icon.js, ~/lib//icon';
+        globalThis.WORK(copy);
+    }
+    else {
+        globalThis.ODA(copy);
+    }
 }
 
 ensureClassPickerDefined();

@@ -6,7 +6,7 @@ export default {
   group: 'infra',
   allowSave: true,
   component: {
-    imports: 'oda//icon, oda//button',
+    imports: 'oda//icon, oda//button, ~/lib//node',
     template: /*html*/`
         <style>
             :host {
@@ -271,8 +271,8 @@ export default {
                 <span style="font-weight: 700; font-size: 14px;">3. Участники подразделения (из «Роли и места») и их каналы получения:</span>
                 <div class="row">
                     <div ~for="members" :class="($for.item.telegram || $for.item.max) ? 'chip' : 'chip unlinked'">
-                        <oda-icon icon="icons:person" icon-size="14"></oda-icon>
-                        <span>{{memberLabel($for.item.uid)}}</span>
+                        <item-node ~if="userItemMap[$for.item.uid]" compact :interactive="false" :$item="userItemMap[$for.item.uid]" :icon-size="16"></item-node>
+                        <span ~if="!userItemMap[$for.item.uid]">{{memberLabel($for.item.uid)}}</span>
                         <span ~if="$for.item.telegram">[TG]</span>
                         <span ~if="$for.item.max">[MAX]</span>
                         <span ~if="!$for.item.telegram && !$for.item.max">[Web-Push]</span>
@@ -300,6 +300,7 @@ export default {
     members: [],
     currentUser: null,
     userMap: {},
+    userItemMap: {},
     canEdit: false,
     editOwnBot: false,
     draftBotKind: 'telegram',
@@ -391,14 +392,18 @@ export default {
     },
     async loadUsers() {
       try {
-        const uRoot = (await WORK.get_item('/USERS')) || (await WORK.get_item('/users'));
+        const rootKids = (await WORK.items) || [];
+        const uRoot = rootKids.find(c => c?.DATA?.usersContainer === true);
         const items = (await uRoot?.items) || [];
         const map = {};
+        const itemMap = {};
         for (const u of items) {
           if (!u?.id || u.id[0] === '$') continue;
           map[u.id] = u.label || u.DATA?.label || u.id;
+          itemMap[u.id] = u;
         }
         this.userMap = map;
+        this.userItemMap = itemMap;
       } catch {/* ignore */}
     },
     async reload() {

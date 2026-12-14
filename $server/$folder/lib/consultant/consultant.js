@@ -41,7 +41,7 @@ function ensureConsultantUI() {
 
 const STATUS_LABELS = {
     idle: { label: 'Готов', icon: 'carbon:checkmark' },
-    running: { label: 'Думает…', icon: 'spinners:3-dots-scale' },
+    running: { label: 'Думает…', icon: 'spinners:3-dots-bounce' },
     waiting: { label: 'Ждёт ответа', icon: 'carbon:help' },
     needs_review: { label: 'Проверка', icon: 'carbon:warning' },
     stopped: { label: 'Остановлен', icon: 'carbon:pause' },
@@ -274,7 +274,7 @@ ODA({
                 <microchat-feed ~if="uiReady && hasMessages" :items="feedItems"></microchat-feed>
 
                 <div class="working" ~if="activity">
-                    <oda-icon icon="spinners:3-dots-scale" :icon-size="15"></oda-icon>
+                    <oda-icon icon="spinners:3-dots-bounce" :icon-size="15"></oda-icon>
                     <span>{{activity.text}}</span>
                 </div>
             </div>

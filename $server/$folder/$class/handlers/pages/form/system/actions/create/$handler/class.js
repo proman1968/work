@@ -64,9 +64,10 @@ async function openCreatedProperties(createdPath, parentPath) {
         await execFn(createdItem, { view: 'system/requisites' });
 }
 
-const dialogDefPromise = typeof ODA === 'function' ? ODA({
+const _regCreateDialog = typeof WORK === 'function' ? WORK : (typeof ODA === 'function' ? ODA : null);
+const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
     is: 'work-create-class-dialog',
-    imports: '/oda//icon.js, /oda//button.js',
+    imports: typeof WORK === 'function' ? '/oda//icon.js, /oda//button.js, ~/lib//node' : '/oda//icon.js, /oda//button.js',
     template: /* html */`
         <style>
             :host {
@@ -337,7 +338,7 @@ const dialogDefPromise = typeof ODA === 'function' ? ODA({
                         <legend>Поиск в маркетплейсе</legend>
                         <input type="text" :value="searchQuery" placeholder="Название, категория или описание…" @input="searchQuery = $event.target.value" @keydown.stop>
                     </fieldset>
-                    <div class="hint" ~if="registryLoading">Загрузка каталога…</div>
+                    <div class="hint" ~if="registryLoading"><oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon> Загрузка каталога…</div>
                     <div class="err-box" ~if="registryError">{{registryError}}</div>
                     <div class="list-scroll" ~if="!registryLoading && filteredMarketplaceItems.length">
                         <div class="cand-row" ~for="filteredMarketplaceItems" :active="selectedRegistryItem?.moduleId === $for.item.moduleId" @tap="selectedRegistryItem = $for.item">
@@ -357,7 +358,7 @@ const dialogDefPromise = typeof ODA === 'function' ? ODA({
                         <legend>Поиск в реестре серверов</legend>
                         <input type="text" :value="searchQuery" placeholder="Название, адрес или ID сервера…" @input="searchQuery = $event.target.value" @keydown.stop>
                     </fieldset>
-                    <div class="hint" ~if="registryLoading">Поиск серверов…</div>
+                    <div class="hint" ~if="registryLoading"><oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon> Поиск серверов…</div>
                     <div class="err-box" ~if="registryError">{{registryError}}</div>
                     <div class="list-scroll" ~if="!registryLoading && filteredNetworkServers.length">
                         <div class="cand-row" ~for="filteredNetworkServers" :active="selectedNetworkServer?.origin === $for.item.origin" @tap="selectedNetworkServer = $for.item">
@@ -375,7 +376,7 @@ const dialogDefPromise = typeof ODA === 'function' ? ODA({
                         <legend>Поиск</legend>
                         <input type="text" :value="searchQuery" placeholder="Фильтр по названию или пути…" @input="searchQuery = $event.target.value" @keydown.stop>
                     </fieldset>
-                    <div class="hint" ~if="candidatesLoading">Загрузка списка…</div>
+                    <div class="hint" ~if="candidatesLoading"><oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon> Загрузка списка…</div>
                     <div class="err-box" ~if="candidatesRemoteError">{{candidatesRemoteError}}</div>
                     <div class="hint" ~if="!candidatesLoading && !filteredCandidates.length">{{candidatesEmptyHint}}</div>
                     <div class="select-bar" ~if="!candidatesLoading && selectableCandidates.length > 1">
@@ -388,11 +389,7 @@ const dialogDefPromise = typeof ODA === 'function' ? ODA({
                     <div class="list-scroll" ~if="!candidatesLoading && filteredCandidates.length">
                         <div class="cand-row" ~for="filteredCandidates" :active="isCandidateSelected($for.item)" :disabled="Boolean($for.item.installed)" @tap="toggleCandidate($for.item)">
                             <input type="checkbox" :checked="isCandidateSelected($for.item)" :disabled="Boolean($for.item.installed)" @tap.stop="toggleCandidate($for.item)">
-                            <oda-icon :icon="$for.item.icon || typeIcon || 'odant:class'" icon-size="18"></oda-icon>
-                            <div class="cand-body">
-                                <div class="cand-title">{{$for.item.label || $for.item.id}}</div>
-                                <div class="cand-sub">{{$for.item.description || $for.item.path}}</div>
-                            </div>
+                            <item-node compact :interactive="false" :$item="$for.item.item || $for.item" :icon-size="20" :subtitle="$for.item.description || $for.item.path" flex style="min-width:0;"></item-node>
                             <span class="badge ok" ~if="$for.item.installed">Подключён</span>
                         </div>
                     </div>
@@ -807,10 +804,22 @@ const dialogDefPromise = typeof ODA === 'function' ? ODA({
         this.candidatesRemoteError = '';
         try {
             const res = await this.$item.fetch('create_inherit_candidates', { type: this.createType });
-            this.inheritCandidates = Array.isArray(res?.candidates) ? res.candidates : [];
+            const rawCands = Array.isArray(res?.candidates) ? res.candidates : [];
+            this.inheritCandidates = rawCands;
             this.candidatesRemoteError = String(res?.remoteError || '').trim();
             this.candidatesAllInstalled = Boolean(res?.allInstalled);
             this.activeRegistry = String(res?.registry || '').trim();
+            if (rawCands.length && typeof WORK?.get_item === 'function') {
+                Promise.all(rawCands.map(async (c) => {
+                    if (!c?.path || c.item)
+                        return;
+                    try {
+                        const it = await WORK.get_item(c.path);
+                        c.item = Array.isArray(it) ? it.at(-1) : it;
+                    }
+                    catch { /* ignore */ }
+                })).then(() => { this.inheritCandidates = [...rawCands]; });
+            }
         }
         catch (err) {
             this.inheritCandidates = [];

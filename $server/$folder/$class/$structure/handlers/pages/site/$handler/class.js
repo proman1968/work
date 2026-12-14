@@ -136,7 +136,7 @@ export default {
             <h2>Рабочие ссылки</h2>
             <div class="grid">
                 <div class="card" ~for="links" @tap="openLink($for.item)" :title="$for.item.path">
-                    <oda-icon :icon="$for.item.icon || 'bootstrap:database'" :icon-size="28"></oda-icon>
+                    <item-icon :$item="$for.item.item || $for.item" :interactive="false" :icon-size="28"></item-icon>
                     <div class="name">{{$for.item.label}}</div>
                     <span class="chip">{{$for.item.access === 'delete' ? 'удаление' : $for.item.access === 'create' ? 'создание' : $for.item.access === 'write' ? 'правка' : 'чтение'}}</span>
                 </div>
@@ -176,7 +176,7 @@ export default {
     /** Ссылки рабочего места (LINKS), доступные пользователю: листья link_tree (сырой JSON, без __bind). */
     get links() {
       if (!this.$item) return [];
-      return Promise.resolve(WORK.fetch(this.$item.short || '/', 'link_tree', {})).then(tree => {
+      return Promise.resolve(WORK.fetch(this.$item.short || '/', 'link_tree', {})).then(async tree => {
         const out = [];
         const walk = nodes => {
           for (const n of nodes || []) {
@@ -184,6 +184,13 @@ export default {
           }
         };
         walk(Array.isArray(tree) ? tree : []);
+        await Promise.all(out.map(async n => {
+          try {
+            const it = await WORK.get_item(n.path);
+            n.item = Array.isArray(it) ? it.at(-1) : it;
+          }
+          catch { /* ignore */ }
+        }));
         return out;
       }).catch(() => []);
     },

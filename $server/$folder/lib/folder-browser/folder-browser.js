@@ -9,7 +9,7 @@ const TEXT_PREVIEW_NAMES = new Set(['dockerfile', 'makefile', 'license', 'readme
 const MAX_TEXT_PREVIEW_CHARS = 512 * 1024;
 
 export const FOLDER_BROWSER_COMPONENT = {
-    imports: '~/lib//tree.js, oda//splitter, oda//button, oda//icon',
+    imports: '~/lib//tree.js, ~/lib//icon, ~/lib//node, oda//splitter, oda//button, oda//icon',
     template: /* html */`
         <style>
             :host {
@@ -298,11 +298,7 @@ export const FOLDER_BROWSER_COMPONENT = {
             <oda-splitter ~if="showPreviewPane && !isMobile" left ::width="previewWidth" :min="240" :size="4"></oda-splitter>
             <div ~if="showPreviewPane" class="preview-pane" :style="previewPaneStyle">
                 <div class="preview-head" ~if="previewTarget">
-                    <oda-icon :icon="previewTarget.icon || (isPreviewFile ? 'files:document' : 'fontawesome:r-folder')" :icon-size="18"></oda-icon>
-                    <div class="preview-title-wrap" flex>
-                        <div class="preview-title" :title="previewTitle">{{previewTitle}}</div>
-                        <div class="preview-sub" ~if="previewRelPath" :title="previewRelPath">{{previewRelPath}}</div>
-                    </div>
+                    <item-node compact :interactive="false" :$item="previewTarget" :icon-size="18" :subtitle="previewRelPath" flex style="min-width: 0;"></item-node>
                     <span class="preview-size" ~if="previewSizeText">{{previewSizeText}}</span>
                     <oda-button ~if="canOpenPreviewTarget" icon="icons:open-in-new" :icon-size="15" label="Открыть" title="Открыть в отдельной вкладке" @tap="openPreviewTarget()"></oda-button>
                     <oda-button ~if="isPreviewFile" icon="icons:file-download" :icon-size="15" label="Скачать" title="Скачать файл" @tap="downloadPreviewTarget()"></oda-button>
@@ -310,18 +306,18 @@ export const FOLDER_BROWSER_COMPONENT = {
                 </div>
                 <div class="preview-stage">
                     <div ~if="!previewTarget" class="preview-empty">
-                        <oda-icon icon="fontawesome:r-folder-open" :icon-size="40" style="opacity: 0.35;"></oda-icon>
+                        <item-icon ~if="storage" :$item="storage" :interactive="false" :icon-size="40" style="opacity: 0.45;"></item-icon>
                         <div class="empty-title">{{storageTitle}}</div>
                         <div class="empty-hint">{{effectiveEmptyHint}}</div>
                     </div>
                     <div ~if="previewTarget && !isPreviewFile" class="preview-empty">
-                        <oda-icon :icon="previewTarget.icon || 'fontawesome:r-folder'" :icon-size="40" style="opacity: 0.45;"></oda-icon>
+                        <item-icon :$item="previewTarget" :interactive="false" :icon-size="40" style="opacity: 0.55;"></item-icon>
                         <div class="empty-title">{{previewTitle}}</div>
                         <div class="empty-sub" ~if="previewSizeText">Размер: {{previewSizeText}}</div>
                         <div class="empty-hint">Это папка. Выберите файл внутри для предпросмотра или откройте двойным кликом.</div>
                     </div>
                     <div ~if="isPreviewFile && previewMode === 'loading'" class="preview-empty">
-                        <oda-icon icon="spinners:8-dots-rotate" :icon-size="28"></oda-icon>
+                        <oda-icon icon="spinners:3-dots-bounce" :icon-size="28"></oda-icon>
                         <div class="empty-hint">Загрузка предпросмотра…</div>
                     </div>
                     <div ~if="isPreviewFile && previewMode === 'component' && previewTag" class="preview-comp-wrap">
@@ -338,7 +334,7 @@ export const FOLDER_BROWSER_COMPONENT = {
                         <div class="empty-hint">{{previewError}}</div>
                     </div>
                     <div ~if="isPreviewFile && previewMode === 'binary'" class="preview-empty">
-                        <oda-icon :icon="previewTarget.icon || 'files:document'" :icon-size="40" style="opacity: 0.45;"></oda-icon>
+                        <item-icon :$item="previewTarget" :interactive="false" :icon-size="40" style="opacity: 0.55;"></item-icon>
                         <div class="empty-title">{{previewTitle}}</div>
                         <div class="empty-sub" ~if="previewExt">Формат: .{{previewExt}}<span ~if="previewSizeText"> · {{previewSizeText}}</span></div>
                         <div class="empty-hint">Предпросмотр для этого типа файлов недоступен. Используйте кнопки «Открыть» или «Скачать» выше.</div>

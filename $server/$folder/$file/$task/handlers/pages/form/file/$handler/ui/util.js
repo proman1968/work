@@ -143,8 +143,8 @@ export function toolTarget(t) {
 }
 
 export const STATUS_META = {
-    pending: { icon: 'spinners:3-dots-scale', label: 'в очереди' },
-    running: { icon: 'spinners:3-dots-scale', label: 'выполняется' },
+    pending: { icon: 'spinners:3-dots-bounce', label: 'в очереди' },
+    running: { icon: 'spinners:3-dots-bounce', label: 'выполняется' },
     approval: { icon: 'carbon:locked', label: 'ждёт разрешения' },
     waiting: { icon: 'carbon:help', label: 'ждёт ответа' },
     approved: { icon: 'carbon:unlocked', label: 'разрешено' },

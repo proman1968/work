@@ -58,7 +58,7 @@ export default {
             </div>
         </div>
         <div ~if="showHandlers && !handlersRoot && _loadingHandlers" class="menu-loading">
-            <oda-icon icon="spinners:3-dots-scale" icon-size="16"></oda-icon>
+            <oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon>
             <span>Загрузка…</span>
         </div>
         <item-tree ~if="showHandlers" handler-menu hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" expand-all :$item="handlersRoot" :allow-categories></item-tree>

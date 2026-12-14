@@ -110,7 +110,7 @@ export default {
   order: 4.5,
   allowExternal: false,
   component: {
-    imports: 'oda//icon, oda//button, oda//tabs',
+    imports: 'oda//icon, oda//button, oda//tabs, ~/lib//icon',
     template: /*html*/`
         <style>
             :host {
@@ -553,7 +553,7 @@ export default {
         <div class="shell">
             <div class="search-header">
                 <div class="search-where">
-                    <oda-icon :icon="$item?.icon || 'odant:structure'" icon-size="20"></oda-icon>
+                    <item-icon :$item :interactive="false" :icon-size="20"></item-icon>
                     <span>Поиск: <b>{{activeScopeLabel}}</b></span>
                 </div>
                 <div class="scope-switch" ~if="canSwitchScope">

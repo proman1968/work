@@ -15,6 +15,28 @@ import { isModuleType } from './module-status.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
 
+/**
+ * Краткоживущий per-request кэш проверок безопасности (roles / _isWorkBoss / allowAccess).
+ * Инвалидируется немедленно при любом изменении прав (`bumpSecurityCacheEpoch`) и по TTL (2с),
+ * поэтому безопасен даже если вызывающий код переиспользует один и тот же объект `params`.
+ */
+let _secCacheEpoch = 1;
+const _REQ_SEC_CACHE = new WeakMap();
+export function bumpSecurityCacheEpoch() {
+    _secCacheEpoch++;
+}
+function getReqSecCache(params) {
+    if (!params || typeof params !== 'object')
+        return null;
+    const now = Date.now();
+    let entry = _REQ_SEC_CACHE.get(params);
+    if (!entry || entry.epoch !== _secCacheEpoch || (now - entry.at) > 2000) {
+        entry = { epoch: _secCacheEpoch, at: now, isWorkBoss: undefined, roles: new Map(), allowAccess: new Map() };
+        _REQ_SEC_CACHE.set(params, entry);
+    }
+    return entry;
+}
+
 /** Разобрать спецификацию секрета поля METADATA.STATIC (`'1c.json#url'` | `'1c.json'` | `true`). */
 export function parseStaticSecretSpec(secretProp, fieldId) {
     if (!secretProp)
@@ -511,16 +533,26 @@ export const classSecurityMethods = {
     async roles(params = {}) {
         await this.init;
         const twinFrom = params?.session?.twinCall?.fromPath || '';
+        const twinOnly = Boolean(params?.session?.twinRoleOnly);
+        const reqCache = getReqSecCache(params);
+        const cacheKey = reqCache ? `${this.path || this.id || ''}|${twinOnly ? '1' : '0'}|${twinFrom}` : '';
+        if (reqCache && reqCache.roles.has(cacheKey))
+            return [...reqCache.roles.get(cacheKey)];
         const isRole = this.DATA?.isRole === true;
         const isStruct = this._isStructNodeSync();
-        if (params?.session?.twinRoleOnly && twinFrom) {
+        const finish = (list) => {
+            if (reqCache)
+                reqCache.roles.set(cacheKey, list);
+            return [...list];
+        };
+        if (twinOnly && twinFrom) {
             const same = WORKPLACES.normNodePath(twinFrom) === WORKPLACES.normNodePath(this.path || '');
             if (same && isRole)
-                return ['USER'];
+                return finish(['USER']);
             const u = WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole });
             if (WORKPLACES.matchesUser(u, { nodePath: twinFrom, nodeOnly: true }))
-                return ['USER'];
-            return [];
+                return finish(['USER']);
+            return finish([]);
         }
         const uid = this.constructor.resolveUid(params);
         const subject = WORKPLACES.buildSubject(uid, params);
@@ -532,7 +564,7 @@ export const classSecurityMethods = {
                 if (WORKPLACES.matchesUser(u, null))
                     guestRoles.push('USER');
             }
-            return guestRoles;
+            return finish(guestRoles);
         }
         const roles = [];
         // 1. Встроенная роль владельца (BOSS): локально (USER или активный DELEGATE на не-$role) или унаследована от предка ($project / $server)
@@ -607,10 +639,10 @@ export const classSecurityMethods = {
         const principal = params.session?.principal;
         if (principal?.kind === 'node') {
             const claimed = principal.roles?.length ? new Set(principal.roles) : null;
-            return POLICY.orderRoles(roles.filter(r =>
-                (r === 'USER' || (declared[r]?.principals || []).includes('node')) && (!claimed || claimed.has(r))), declared);
+            return finish(POLICY.orderRoles(roles.filter(r =>
+                (r === 'USER' || (declared[r]?.principals || []).includes('node')) && (!claimed || claimed.has(r))), declared));
         }
-        return POLICY.orderRoles(roles, declared);
+        return finish(POLICY.orderRoles(roles, declared));
     },
 
     /**
@@ -1112,9 +1144,26 @@ export const classSecurityMethods = {
         const seen = new Set();
         const typeMetaCache = new Map();
         const lazyNodePath = typeof params.nodePath === 'string' ? params.nodePath.trim() : '';
+        const metaOnly = params.metaOnly === true || params.metaOnly === '1' || params.metaOnly === 'true';
+        let batchPaths = null;
+        if (params.nodePaths) {
+            if (Array.isArray(params.nodePaths))
+                batchPaths = params.nodePaths.map(p => String(p || '').trim()).filter(Boolean);
+            else if (typeof params.nodePaths === 'string') {
+                const raw = params.nodePaths.trim();
+                try {
+                    const parsed = raw.startsWith('[') ? JSON.parse(raw) : raw.split(',');
+                    if (Array.isArray(parsed))
+                        batchPaths = parsed.map(p => String(p || '').trim()).filter(Boolean);
+                }
+                catch {
+                    batchPaths = raw.split(',').map(p => p.trim()).filter(Boolean);
+                }
+            }
+        }
         const maxDepth = Number.isFinite(Number(params.depth))
-            ? Math.max(1, Math.min(12, Math.trunc(Number(params.depth))))
-            : (lazyNodePath ? 1 : 2);
+            ? Math.max(0, Math.min(12, Math.trunc(Number(params.depth))))
+            : (lazyNodePath ? 1 : (metaOnly ? 0 : 2));
 
         const { canCreateOnNode } = await import('./create-helpers.js');
 
@@ -1262,9 +1311,10 @@ export const classSecurityMethods = {
                 });
             }
 
-            const rawChildren = await listVisibleClassChildren(node, isServer);
+            const skipChildren = Boolean(metaOnly || (batchPaths && batchPaths.length > 0));
+            const rawChildren = skipChildren ? [] : await listVisibleClassChildren(node, isServer);
             const children = [];
-            const expandDeep = depth < limitDepth;
+            const expandDeep = !skipChildren && depth < limitDepth;
             if (expandDeep) {
                 for (const c of rawChildren) {
                     const childOut = await buildNode(c, depth + 1, limitDepth);
@@ -1303,8 +1353,29 @@ export const classSecurityMethods = {
             };
         };
 
+        if (batchPaths && batchPaths.length) {
+            const meta = {};
+            for (const p of batchPaths.slice(0, 200)) {
+                let target = p === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(p).catch(() => null);
+                if (Array.isArray(target))
+                    target = target.at(-1);
+                if (!target || !(target instanceof FS.$class))
+                    continue;
+                const canRead = isSys || await target.canSee?.(target, params).catch(() => false);
+                if (!canRead)
+                    continue;
+                seen.delete(target.path || p);
+                const built = await buildNode(target, 0, 0);
+                if (built)
+                    meta[built.path || p] = built;
+            }
+            return { meta };
+        }
+
         if (lazyNodePath) {
-            const subNode = lazyNodePath === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(lazyNodePath).catch(() => null);
+            let subNode = lazyNodePath === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(lazyNodePath).catch(() => null);
+            if (Array.isArray(subNode))
+                subNode = subNode.at(-1);
             if (!subNode || !(subNode instanceof FS.$class))
                 return { root: null, children: [] };
             await subNode.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
@@ -1361,7 +1432,32 @@ export const classSecurityMethods = {
             : null;
 
         let staffAux = { selectableStructures: null, allUsers: [] };
-        if (root?.isStructure || roleScopeRoot) {
+        if (metaOnly) {
+            // Быстрый режим для UI на <item-tree>: список пользователей из корневого контейнера без обхода всех проектов
+            try {
+                const usersRoot = await globalThis.WORK?.$users;
+                const uKids = usersRoot ? ((await usersRoot.items) || []) : [];
+                const allUsers = [];
+                for (const u of uKids) {
+                    if (!u || !u.id || u.id[0] === '$')
+                        continue;
+                    await u.init?.catch?.(() => {});
+                    if (u.DATA?.disabled === true || u.DATA?.enabled === false || u.DATA?.blocked === true)
+                        continue;
+                    allUsers.push({
+                        id: u.id,
+                        path: u.path || '',
+                        label: u.DATA?.label || u.label || u.id,
+                        email: u.DATA?.email || '',
+                        icon: u.DATA?.icon || '',
+                    });
+                }
+                allUsers.sort((a, b) => String(a.label).localeCompare(String(b.label), 'ru'));
+                staffAux = { selectableStructures: null, allUsers };
+            }
+            catch { /* ignore */ }
+        }
+        else if (root?.isStructure || roleScopeRoot) {
             staffAux = await this.staff_tree(params).catch(() => ({ selectableStructures: null, allUsers: [] }));
         }
 
@@ -1651,6 +1747,7 @@ export const classSecurityMethods = {
                     filename: 'class.js',
                     post,
                 });
+                bumpSecurityCacheEpoch();
                 return true;
             }
         }
@@ -1658,6 +1755,7 @@ export const classSecurityMethods = {
         if (dst) {
             fs.mkdirSync(dst.replace(/[\\/][^\\/]+$/, ''), { recursive: true });
             fs.writeFileSync(dst, post, 'utf-8');
+            bumpSecurityCacheEpoch();
             return true;
         }
         return false;
@@ -1965,68 +2063,103 @@ export const classSecurityMethods = {
         return false;
     },
 
-    async _hasAccessibleChild(node, params, depth = 0) {
-        if (!node || depth > 5)
+    async _hasAccessibleChild(node, params, depth = 0, visited = new Set(), skipSelfVisited = false) {
+        if (!node || depth > 12)
             return false;
+        const nodeKey = node.path || node.real_dir || node.id || '';
+        if (!skipSelfVisited && nodeKey && visited.has(nodeKey))
+            return false;
+        if (nodeKey)
+            visited.add(nodeKey);
         const items = await Promise.resolve(node.items).catch(() => []);
         for (const i of items || []) {
-            if (!i || i.isMetaFolder || i.id?.[0] === '$')
+            if (!i || i.isMetaFolder || i instanceof FS.$handler)
+                continue;
+            const id = String(i.id || '');
+            if (!id || id[0] === '$' || id[0] === '#' || id[0] === '.')
                 continue;
             if (i instanceof FS.$class) {
-                if (await i.allowAccess(params))
+                if (await i.allowAccess(params, visited, depth + 1))
                     return true;
             }
-            else if (depth < 5 && await this._hasAccessibleChild(i, params, depth + 1)) {
+            else if (!(i instanceof FS.$file) && depth < 2 && await this._hasAccessibleChild(i, params, depth + 1, visited)) {
                 return true;
             }
         }
         return false;
     },
 
-    async allowAccess(params) {
+    async allowAccess(params, _visited = null, _depth = 0) {
         const isSysSession = this._isSysSession(params);
         await this.init;
         if (this.DATA?.usersContainer === true) {
             return this._canAccessUsersContainer(params);
         }
+        if (_depth > 16)
+            return false;
+        const reqCache = getReqSecCache(params);
+        const cacheKey = this.path || this.real_dir || this.id || '';
+        if (reqCache && cacheKey && reqCache.allowAccess.has(cacheKey))
+            return reqCache.allowAccess.get(cacheKey);
+        const visited = _visited || new Set();
+        if (cacheKey && visited.has(cacheKey))
+            return false;
+        if (cacheKey)
+            visited.add(cacheKey);
+        const remember = (val) => {
+            if (reqCache && cacheKey && _depth === 0)
+                reqCache.allowAccess.set(cacheKey, Boolean(val));
+            return Boolean(val);
+        };
         if (this._hasRootBossOnlyAncestor(this)) {
             if (isSysSession)
-                return true;
+                return remember(true);
             if (params?.session?.principal?.kind === 'node')
-                return false;
+                return remember(false);
             if (await this._isWorkBoss(params))
-                return true;
+                return remember(true);
             // Корневой модуль может быть делегирован роли через LINKS
-            return LINKS.grants(this, this, params);
+            return remember(await LINKS.grants(this, this, params));
         }
         if (this.DATA?.container === true && !this.hasAssignments()) {
             if (isSysSession)
-                return true;
+                return remember(true);
             if (params?.session?.principal?.kind === 'node')
-                return false;
+                return remember(false);
             const uid = this.constructor.resolveUid(params);
             if (uid && (await this.allBosses).some(u => u?.id === uid))
-                return true;
-            return this._hasAccessibleChild(this, params);
+                return remember(true);
+            return remember(await this._hasAccessibleChild(this, params, _depth, visited, true));
         }
         let result = await this.canSee(this, params);
-        if (!result) {
-            const items = await this.items;
-            for (const i of items) {
-                if (i instanceof FS.$class && await i.allowAccess(params)) {
+        if (!result && _depth < 16) {
+            const items = await Promise.resolve(this.items).catch(() => []);
+            for (const i of items || []) {
+                if (!i || i.isMetaFolder || i instanceof FS.$handler)
+                    continue;
+                const id = String(i.id || '');
+                if (!id || id[0] === '$' || id[0] === '#' || id[0] === '.')
+                    continue;
+                if (i instanceof FS.$class && await i.allowAccess(params, visited, _depth + 1)) {
                     result = true;
                     break;
                 }
             }
         }
-        return result;
+        return remember(result);
     },
 
     /** Проверка BOSS на корневом WORK. */
     async _isWorkBoss(params = {}) {
         if (params?.session?.twinRoleOnly) return false;
         if (!globalThis.WORK) return false;
-        return globalThis.WORK.roles?.(params).then(r => r.includes(this.constructor.ROLES.BOSS));
+        const reqCache = getReqSecCache(params);
+        if (reqCache && reqCache.isWorkBoss !== undefined)
+            return reqCache.isWorkBoss;
+        const res = await globalThis.WORK.roles?.(params).then(r => r.includes(this.constructor.ROLES.BOSS));
+        if (reqCache)
+            reqCache.isWorkBoss = Boolean(res);
+        return Boolean(res);
     },
 
     /** Системный путь ($server, sources, oda, корень WORK). */

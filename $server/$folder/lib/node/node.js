@@ -114,11 +114,30 @@ export default {
                 @apply --flex;
                 padding: 2px;
             }
+            :host([compact]){
+                padding: 0;
+                align-items: center;
+            }
+            :host([compact]) label{
+                padding: 0 4px;
+            }
+            :host([compact]) .icon{
+                scale: 1;
+            }
+            .node-subtitle{
+                font-size: 11px;
+                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                padding: 0 4px;
+                line-height: 1.2;
+            }
             label{
                 text-overflow: ellipsis;
                 overflow: hidden;
                 white-space: nowrap !important;
-                cursor: pointer;
+                cursor: inherit;
                 padding: 2px 4px;
             }
             label.link{
@@ -284,26 +303,38 @@ export default {
             <div vertical flex style="min-width: 0;">
                 <div horizontal flex style="min-width: 0; align-items: center;">
                     <span class="self-badge" ~if="showSelfBadge" title="Текущий пользователь">Моё</span>
-                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{label}}</label>
-                    <span class="status-dot" ~if="hasStatusDot" ~class="statusDotColor" :title="statusDotReason"></span>
-                    <span class="virt-badge" ~if="isVirtual" title="Виртуальный справочник">вирт.</span>
-                    <span class="history-time" ~if="historyTime" ~show="!hideLabel">{{historyTime}}</span>
+                    <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink && !compact" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{labelText}}</label>
+                    <span class="status-dot" ~if="hasStatusDot && !compact" ~class="statusDotColor" :title="statusDotReason"></span>
+                    <span class="virt-badge" ~if="isVirtual && !compact" title="Виртуальный справочник">вирт.</span>
+                    <span class="history-time" ~if="historyTime && !compact" ~show="!hideLabel">{{historyTime}}</span>
                 </div>
+                <span class="node-subtitle" ~if="subtitle && !hideLabel" :title="subtitle">{{subtitle}}</span>
             </div>
-            <span class="work-ver" ~if="showWorkVersion"
+            <span class="work-ver" ~if="showWorkVersion && !compact"
                 ~class="{ 'has-update': workVersionHasUpdate, clickable: workVersionClickable, busy: workVersionBusy }"
                 :title="workVersionTitle"
                 @tap.stop="onWorkVersionTap($event)">{{workVersionText}}</span>
-            <span class="work-ver" ~if="showPluginVersion"
+            <span class="work-ver" ~if="showPluginVersion && !compact"
                 ~class="{ 'has-update': pluginHasUpdate, clickable: pluginVersionClickable, busy: pluginVersionBusy }"
                 :title="pluginVersionTitle"
                 @tap.stop="onPluginVersionTap($event)">{{pluginVersionText}}</span>
-            <span class="unread-badge" ~if="unreadCount > 0">{{unreadCount > 99 ? '99+' : unreadCount}}</span>
-            <span class="obj-count" ~if="objectCount">{{objectCount}}</span>
-            <span class="size" ~if="showSize && !($item instanceof CORE.$class)" ~show="$item?.size">{{$item?.size}}</span>
+            <span class="unread-badge" ~if="unreadCount > 0 && !compact">{{unreadCount > 99 ? '99+' : unreadCount}}</span>
+            <span class="obj-count" ~if="objectCount && !compact">{{objectCount}}</span>
+            <span class="size" ~if="showSize && !compact && !($item instanceof CORE.$class)" ~show="$item?.size">{{$item?.size}}</span>
             <slot></slot>
         </div>
     `,
+    compact: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
+    subtitle: '',
+    labelPrefix: '',
+    get labelText() {
+        const base = this.label || '';
+        return this.labelPrefix ? `${this.labelPrefix}${base}` : base;
+    },
     showSize: false,
     treeUserMode: false,
     _pluginUpdateState: null,
@@ -381,7 +412,7 @@ export default {
             const latest = this.pluginUpdateInfo?.latestVersion || '';
             if (!confirm(`Обновить плагин «${this.label}» до версии v${latest} из маркетплейса?`))
                 return;
-            const upd = await this.$item.fetch('marketplace_self_update');
+            const upd = await this.$item.fetch('marketplace_self_update', { timeoutMs: 0 });
             if (upd?.ok) {
                 this._pluginUpdateState = null;
                 this.$item.reset?.();
@@ -556,7 +587,13 @@ export default {
             this.$item.expanded = n;
         }
     },
-    get iconSize(){
+    _customIconSize: null,
+    get iconSize() {
+        const custom = Number(this._customIconSize);
+        if (Number.isFinite(custom) && custom > 0)
+            return custom;
+        if (this.compact)
+            return 20;
         if (this.isLink)
             return 24;
         const sz = this.$item?.DATA?.iconSize;
@@ -569,6 +606,10 @@ export default {
         if (this.isUser || this.isStructureLike)
             return 48;
         return 24;
+    },
+    set iconSize(v) {
+        const n = Number(v);
+        this._customIconSize = (Number.isFinite(n) && n > 0) ? n : null;
     },
     showStatus: false,
     isExplorer: false,

@@ -768,5 +768,17 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(uById.create?.label, 'Создать');
         const usersSpecs = await usersRoot.create_specs(as(ADMIN));
         assert.deepEqual(usersSpecs.specs.map(s => s.type), ['$user']);
+
+        // Транзитивная видимость контейнера /PROJECTS (allowAccess) для пользователя, назначенного только на $role
+        const projectsCont = await WORK.get_item('/PROJECTS');
+        assert.equal(await projectsCont.allowAccess(as(CASHIER_USER)), true, 'пользователь с ролью внутри проекта видит контейнер /PROJECTS через allowAccess');
+        assert.equal(await projectsCont.allowAccess(as('RN999999999999')), false, 'посторонний пользователь без ролей не видит контейнер /PROJECTS');
+
+        // Режим structure_tree metaOnly и batch nodePaths
+        const metaRes = await org.structure_tree({ metaOnly: 1, ...as(PROJ_BOSS) });
+        assert.equal(metaRes?.root?.path, org.path);
+        const batchRes = await org.structure_tree({ nodePaths: JSON.stringify([org.path, `${org.path}/accounting`]), ...as(PROJ_BOSS) });
+        assert.equal(batchRes?.meta?.[org.path]?.isProject, true);
+        assert.equal(batchRes?.meta?.[`${org.path}/accounting`]?.isRole, true);
     });
 });

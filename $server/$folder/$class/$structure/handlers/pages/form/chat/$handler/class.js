@@ -981,7 +981,7 @@ ODA({
       await exec(this.$item, { view: 'system/agent/rules' });
   },
   _taskStatusIcon(status) {
-    if (status === 'running') return 'spinners:3-dots-scale';
+    if (status === 'running') return 'spinners:3-dots-bounce';
     if (status === 'waiting') return 'carbon:help';
     if (status === 'needs_review' || status === 'error' || status === 'limit') return 'carbon:warning';
     if (status === 'stopped' || status === 'interrupted') return 'carbon:pause';

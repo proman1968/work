@@ -1,9 +1,10 @@
 /**
  * Единая вкладка «Система → Структура» (`form/system/structure`) на базовом `$class`:
- * - показывает полное дерево дочерних классов элемента по правилам вложенности;
- * - напротив всех `$structure` — выбор ответственного `USER` (и временного замещения);
+ * - целиком построена на стандартных компонентах WORK (`item-tree`, `item-node`, `item-icon`);
+ * - корневой узел всегда видим и раскрыт (`pin-root`), без стрелки сворачивания;
+ * - напротив всех `$structure` — выбор ответственного `USER` (и временного замещения) с отрисовкой реальных `$user`/`$structure` через `<item-node>`;
  * - для классов и плагинов — переключение активности и настройка доступа ролей (`LINKS`: `— / R / W / C / D`);
- * - на роли — также сужаемая матрица делегированных `LINKS` от родителя;
+ * - на роли — также сужаемая матрица делегированных `LINKS` от родителя на базе `<item-tree>`;
  * - самая правая кнопка в каждой строке (где разрешены дочерние) — `+` создание дочернего элемента.
  */
 
@@ -41,109 +42,103 @@ function resolveLinkInList(links, clsPath) {
     return best;
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-picker-node')) {
-    ODA({
-        is: 'struct-picker-node',
-        imports: 'oda//icon',
+function isExcludedRootBranchItem(c) {
+    const d = c?.DATA || {};
+    return Boolean(
+        d.usersContainer
+        || d.modulesContainer
+        || d.modelsContainer
+        || d.isNodesContainer
+        || d.isRegistry
+        || d.isNodeRoot
+        || d.isMountedRemote
+    );
+}
+
+function structureSortRank(c) {
+    const d = c?.DATA || {};
+    if (d.isRole === true) return 0;
+    if (d.isProject === true || d.isStructure === true) return 1;
+    if (d.modulesContainer === true) return 2;
+    if (d.container === true) return 3;
+    if (d.category !== undefined || d.mcp === true || d.isModule === true) return 4;
+    return 5;
+}
+
+function collectTreePathsAndMeta(nodes, outMap) {
+    for (const n of Array.isArray(nodes) ? nodes : []) {
+        if (!n?.path)
+            continue;
+        const p = normPath(n.path);
+        outMap.set(p, n);
+        if (Array.isArray(n.children) && n.children.length)
+            collectTreePathsAndMeta(n.children, outMap);
+    }
+}
+
+const regComp = typeof WORK === 'function' ? WORK : (typeof ODA === 'function' ? ODA : null);
+
+/** Суффикс строки выбора структуры в пикере `USER` (внутри `<item-tree>`). */
+if (regComp && !customElements.get('struct-picker-suffix')) {
+    regComp({
+        is: 'struct-picker-suffix',
         template: /* html */`
             <style>
-                :host { display: block; }
-                .srow {
+                :host {
                     @apply --horizontal;
                     align-items: center;
                     gap: 6px;
-                    padding: 5px 8px;
-                    border-radius: 6px;
-                    cursor: pointer;
+                    margin-left: auto;
+                    flex: none;
                 }
-                .srow:hover:not(.disabled) { background: var(--subtle-background); }
-                .srow.selected {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 12%, transparent);
+                .tag {
+                    font-size: 11px;
+                    padding: 1px 6px;
+                    border-radius: 999px;
+                    color: var(--muted-color);
+                    background: var(--subtle-background);
+                }
+                .tag.sel {
+                    background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
                     color: var(--accent-color, #2563eb);
                     font-weight: 600;
                 }
-                .srow.disabled { opacity: 0.45; cursor: not-allowed; }
-                .exp {
-                    width: 16px;
-                    display: inline-flex;
-                    justify-content: center;
-                    flex: none;
-                    opacity: 0.72;
-                }
-                .exp.empty { opacity: 0; pointer-events: none; }
-                .sname {
-                    @apply --flex;
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                .seff {
-                    font-size: 11.5px;
-                    color: var(--muted-color);
-                    max-width: 150px;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
+                .tag.forbid {
+                    opacity: 0.55;
                 }
             </style>
-            <div class="srow" ~class="{ selected: isSelected, disabled: isForbidden }" :style="indentStyle" @tap.stop="onPick()">
-                <span class="exp" ~class="{ empty: !hasChildren }" @tap.stop="expanded = !expanded">
-                    <oda-icon ~if="hasChildren" :icon="expanded ? 'icons:chevron-right:90' : 'icons:chevron-right'" icon-size="14"></oda-icon>
-                </span>
-                <oda-icon :icon="node?.icon || 'odant:structure'" :fill="node?.color || ''" icon-size="16"></oda-icon>
-                <span class="sname">{{node?.label || node?.path}}</span>
-                <span class="seff" ~if="effHint">{{effHint}}</span>
-            </div>
-            <div ~if="hasChildren && expanded">
-                <struct-picker-node ~for="node.children" :node="$for.item" :depth="depth + 1" :selected-path :forbidden-path :picker></struct-picker-node>
-            </div>
+            <span class="tag sel" ~if="isSelected">выбрано</span>
+            <span class="tag forbid" ~if="isForbidden">недоступно</span>
         `,
-        node: null,
-        depth: 0,
-        selectedPath: '',
-        forbiddenPath: '',
-        picker: null,
-        expanded: true,
-        get hasChildren() {
-            return Array.isArray(this.node?.children) && this.node.children.length > 0;
-        },
-        get indentStyle() {
-            return `padding-left: ${8 + (Number(this.depth) || 0) * 16}px;`;
-        },
+        $item: null,
+        context: null,
+        get itemPath() { return normPath(this.$item?.short || this.$item?.path || ''); },
         get isSelected() {
-            return Boolean(this.selectedPath && this.node?.path === this.selectedPath);
+            const sel = this.context?.currentValue;
+            return Boolean(sel && normPath(sel) === this.itemPath);
         },
         get isForbidden() {
-            if (!this.forbiddenPath || !this.node?.path)
+            const fp = this.context?.forbiddenPath;
+            if (!fp)
                 return false;
-            return this.node.path === this.forbiddenPath || this.node.path.startsWith(this.forbiddenPath + '/');
-        },
-        get effHint() {
-            const eff = this.node?.effectiveUser;
-            if (!eff?.uid)
-                return '';
-            return this.picker?.userLabel?.(eff.uid) || eff.uid;
-        },
-        onPick() {
-            if (this.isForbidden || !this.node?.path)
-                return;
-            this.picker?.pick?.(this.node.path);
+            const nfp = normPath(fp);
+            return this.itemPath === nfp || this.itemPath.startsWith(nfp + '/');
         },
     });
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-user-picker')) {
-    ODA({
+/** Попап выбора ответственного `USER` (пользователи и дерево структур на `<item-node>` / `<item-tree>`). */
+if (regComp && !customElements.get('struct-user-picker')) {
+    regComp({
         is: 'struct-user-picker',
-        imports: 'oda//icon',
+        imports: 'oda//icon, ~/lib//node, ~/lib//tree',
         template: /* html */`
             <style>
                 :host {
                     @apply --vertical;
-                    width: 340px;
-                    max-width: 90vw;
-                    max-height: 440px;
+                    width: 360px;
+                    max-width: 92vw;
+                    max-height: 460px;
                     padding: 8px;
                     gap: 6px;
                     box-sizing: border-box;
@@ -180,7 +175,7 @@ if (typeof ODA === 'function' && !customElements.get('struct-user-picker')) {
                     @apply --horizontal;
                     align-items: center;
                     gap: 8px;
-                    padding: 6px 8px;
+                    padding: 5px 8px;
                     border-radius: 6px;
                     cursor: pointer;
                 }
@@ -193,63 +188,137 @@ if (typeof ODA === 'function' && !customElements.get('struct-user-picker')) {
                 .opt-main { @apply --vertical; @apply --flex; min-width: 0; }
                 .opt-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
                 .opt-sub { font-size: 11px; color: var(--muted-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+                .struct-tree-box {
+                    border: 1px solid var(--subtle-border);
+                    border-radius: 8px;
+                    padding: 4px;
+                    max-height: 220px;
+                    overflow: auto;
+                }
                 .empty { padding: 12px 8px; text-align: center; color: var(--muted-color); font-size: 12px; }
+                .busy-row { @apply --horizontal; align-items: center; justify-content: center; gap: 6px; padding: 12px; color: var(--muted-color); font-size: 12px; }
             </style>
             <input class="search" type="search" placeholder="Поиск пользователя…" :value="query" @input="query = $event.target.value" @keydown.stop>
             <div class="list">
                 <div class="opt" ~if="allowInherit && !query.trim()" ~class="{ selected: !currentValue }" @tap="pick('')">
-                    <oda-icon icon="icons:subdirectory-arrow-right" icon-size="16"></oda-icon>
-                    <div class="opt-main">
+                    <item-node ~if="inheritUserItem" compact :interactive="false" :inherit="true" :$item="inheritUserItem" :icon-size="22" label-prefix="Наследуется: " subtitle="Убрать собственное назначение" flex></item-node>
+                    <div class="opt-main" ~if="!inheritUserItem">
                         <span class="opt-name">{{inheritOptionText}}</span>
                         <span class="opt-sub">Убрать собственное назначение</span>
                     </div>
                 </div>
-                <div class="sec-label" ~if="filteredUsers.length">Пользователи</div>
-                <div class="opt" ~for="filteredUsers" ~class="{ selected: currentValue === $for.item.id }" @tap="pick($for.item.id)">
-                    <oda-icon :icon="$for.item.icon || 'icons:account-circle'" icon-size="18"></oda-icon>
-                    <div class="opt-main">
-                        <span class="opt-name">{{$for.item.label}}</span>
-                        <span class="opt-sub" ~if="$for.item.email && $for.item.email !== $for.item.label">{{$for.item.email}}</span>
+                <div class="sec-label" ~if="filteredUserItems.length || showSpecialGroups">Пользователи</div>
+                <div class="busy-row" ~if="loadingUsers">
+                    <oda-icon icon="spinners:3-dots-bounce" :icon-size="18"></oda-icon>
+                    <span>Загрузка пользователей…</span>
+                </div>
+                <div class="opt" ~for="filteredUserItems" ~class="{ selected: currentValue === $for.item.id }" @tap="pick($for.item.id)">
+                    <item-node compact :interactive="false" :$item="$for.item" :icon-size="22" :subtitle="userSubtitle($for.item)" flex></item-node>
+                </div>
+                <div class="opt" ~if="showUsersGroup" ~class="{ selected: currentValue === 'USERS' }" @tap="pick('USERS')">
+                    <item-node ~if="usersContainerItem" compact :interactive="false" :$item="usersContainerItem" :icon-size="22" subtitle="Все пользователи (USERS)" flex></item-node>
+                    <div class="opt-main" ~if="!usersContainerItem">
+                        <span class="opt-name">Все пользователи (USERS)</span>
                     </div>
                 </div>
-                <div class="empty" ~if="!filteredUsers.length && !showStructures">Никого не найдено</div>
+                <div class="opt" ~if="showGuestsGroup" ~class="{ selected: currentValue === 'GUESTS' }" @tap="pick('GUESTS')">
+                    <oda-icon icon="icons:language" icon-size="18"></oda-icon>
+                    <div class="opt-main">
+                        <span class="opt-name">Гости (GUESTS)</span>
+                    </div>
+                </div>
+                <div class="empty" ~if="!loadingUsers && !filteredUserItems.length && !showSpecialGroups && !showStructures">Никого не найдено</div>
                 <div class="sec-label" ~if="showStructures">Структуры (ссылка)</div>
-                <struct-picker-node ~if="showStructures" :node="structuresRoot" :depth="0" :selected-path="currentValue" :forbidden-path :picker="selfPicker"></struct-picker-node>
+                <div class="struct-tree-box" ~if="showStructures">
+                    <item-tree
+                        :$item="structuresRootItem"
+                        pin-root
+                        compact-rows
+                        clean-structure
+                        :expand-depth="2"
+                        :only-classes="true"
+                        :hide-files="true"
+                        :auto-run="true"
+                        :restore-state="false"
+                        :item-filter="pickerStructFilter"
+                        :node-context="selfPicker"
+                        row-suffix-template="struct-picker-suffix"
+                        :execute="onPickStructureItem">
+                    </item-tree>
+                </div>
             </div>
         `,
-        users: [],
+        userItems: [],
+        usersContainerItem: null,
+        inheritUserItem: null,
+        loadingUsers: false,
         allowInherit: false,
         inheritOptionText: 'Наследуется',
         allowStructures: false,
-        structuresRoot: null,
+        structuresRootItem: null,
         forbiddenPath: '',
         currentValue: '',
         query: '',
         get selfPicker() { return this; },
-        get showStructures() {
-            return Boolean(this.allowStructures && this.structuresRoot && !this.query.trim());
+        get pickerStructFilter() {
+            return (items, parent) => {
+                const isRoot = !parent || parent.path === '/' || parent.DATA?.isServer === true;
+                return (items || []).filter(c => {
+                    if (!c || !(c instanceof CORE.$class))
+                        return false;
+                    if (isRoot && isExcludedRootBranchItem(c))
+                        return false;
+                    const d = c.DATA || {};
+                    return Boolean(d.isStructure || d.isProject || d.isRole || d.container);
+                });
+            };
         },
-        get filteredUsers() {
+        get onPickStructureItem() {
+            return (item) => {
+                const p = normPath(item?.short || item?.path || '');
+                if (!p)
+                    return;
+                const fp = this.forbiddenPath ? normPath(this.forbiddenPath) : '';
+                if (fp && (p === fp || p.startsWith(fp + '/')))
+                    return;
+                if (item?.DATA?.container && !item?.DATA?.isStructure)
+                    return;
+                this.pick(p);
+            };
+        },
+        get showStructures() {
+            return Boolean(this.allowStructures && this.structuresRootItem && !this.query.trim());
+        },
+        get filteredUserItems() {
             const q = String(this.query || '').trim().toLowerCase();
-            const base = Array.isArray(this.users) ? this.users : [];
-            const extras = this.allowInherit
-                ? [
-                    { id: 'USERS', label: 'Все пользователи (USERS)', email: '', icon: 'icons:supervisor-account' },
-                    { id: 'GUESTS', label: 'Гости (GUESTS)', email: '', icon: 'icons:language' },
-                ]
-                : [];
-            const all = [...base, ...extras];
+            const base = Array.isArray(this.userItems) ? this.userItems : [];
             if (!q)
-                return all;
-            return all.filter(u =>
-                String(u.label || '').toLowerCase().includes(q)
-                || String(u.id || '').toLowerCase().includes(q)
-                || String(u.email || '').toLowerCase().includes(q)
+                return base;
+            return base.filter(u =>
+                String(u?.label || u?.DATA?.label || '').toLowerCase().includes(q)
+                || String(u?.id || '').toLowerCase().includes(q)
+                || String(u?.DATA?.email || '').toLowerCase().includes(q)
             );
         },
-        userLabel(uid) {
-            const found = (this.users || []).find(u => u.id === uid);
-            return found?.label || uid;
+        get showUsersGroup() {
+            if (!this.allowInherit)
+                return false;
+            const q = String(this.query || '').trim().toLowerCase();
+            return !q || 'все пользователи users'.includes(q);
+        },
+        get showGuestsGroup() {
+            if (!this.allowInherit)
+                return false;
+            const q = String(this.query || '').trim().toLowerCase();
+            return !q || 'гости guests'.includes(q);
+        },
+        get showSpecialGroups() {
+            return this.showUsersGroup || this.showGuestsGroup;
+        },
+        userSubtitle(u) {
+            const email = String(u?.DATA?.email || '').trim();
+            const lbl = String(u?.label || u?.DATA?.label || '').trim();
+            return email && email !== lbl ? email : '';
         },
         pick(val) {
             this.parentElement?.close?.(val);
@@ -257,17 +326,18 @@ if (typeof ODA === 'function' && !customElements.get('struct-user-picker')) {
     });
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-plugin-picker')) {
-    ODA({
+/** Попап подключения системного плагина (отрисовка через `<item-node>`). */
+if (regComp && !customElements.get('struct-plugin-picker')) {
+    regComp({
         is: 'struct-plugin-picker',
-        imports: 'oda//icon',
+        imports: 'oda//icon, ~/lib//node',
         template: /* html */`
             <style>
                 :host {
                     @apply --vertical;
                     padding: 6px;
-                    min-width: 260px;
-                    max-width: 380px;
+                    min-width: 280px;
+                    max-width: 400px;
                     max-height: 360px;
                     overflow-y: auto;
                     font-size: 13px;
@@ -276,39 +346,40 @@ if (typeof ODA === 'function' && !customElements.get('struct-plugin-picker')) {
                     @apply --horizontal;
                     align-items: center;
                     gap: 8px;
-                    padding: 7px 10px;
+                    padding: 6px 10px;
                     border-radius: 6px;
                     cursor: pointer;
                 }
                 .row:hover { background: var(--accent-soft, rgba(37, 99, 235, 0.1)); }
                 .row[disabled] { opacity: .5; cursor: default; }
-                .hint { margin-left: auto; font-size: 11px; color: var(--muted-color); }
+                .hint { margin-left: auto; font-size: 11px; color: var(--muted-color); flex: none; }
             </style>
-            <div class="row" ~for="items" :disabled="$for.item.installed" @tap="pick($for.item)">
-                <oda-icon :icon="$for.item.icon || 'odant:module'" :fill="$for.item.iconFill || ''" icon-size="18"></oda-icon>
-                <span>{{$for.item.label}}</span>
+            <div class="row" ~for="entries" :disabled="$for.item.installed" @tap="pick($for.item)">
+                <item-node ~if="$for.item.item" compact :interactive="false" :$item="$for.item.item" :icon-size="20" flex></item-node>
+                <span ~if="!$for.item.item">{{$for.item.label}}</span>
                 <span class="hint" ~if="$for.item.installed">подключён</span>
                 <span class="hint" ~if="!$for.item.installed && $for.item.group">{{$for.item.group}}</span>
             </div>
         `,
-        items: [],
-        pick(item) {
-            if (item?.installed)
+        entries: [],
+        pick(entry) {
+            if (entry?.installed)
                 return;
-            this.parentElement?.close?.(item);
+            this.parentElement?.close?.(entry);
         },
     });
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-role-access-popover')) {
-    ODA({
+/** Попап настройки доступа ролей (LINKS) к конкретному классу/плагину — роли рендерятся через `<item-node>`. */
+if (regComp && !customElements.get('struct-role-access-popover')) {
+    regComp({
         is: 'struct-role-access-popover',
-        imports: 'oda//icon',
+        imports: 'oda//icon, ~/lib//node',
         template: /* html */`
             <style>
                 :host {
                     @apply --vertical;
-                    width: 380px;
+                    width: 400px;
                     max-width: 92vw;
                     max-height: 420px;
                     padding: 8px;
@@ -336,17 +407,10 @@ if (typeof ODA === 'function' && !customElements.get('struct-role-access-popover
                     @apply --horizontal;
                     align-items: center;
                     gap: 6px;
-                    padding: 5px 8px;
+                    padding: 4px 8px;
                     border-radius: 6px;
                 }
                 .rrow:hover { background: var(--subtle-background); }
-                .rlbl {
-                    @apply --flex;
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
                 .rwcd {
                     @apply --horizontal;
                     flex: none;
@@ -396,8 +460,8 @@ if (typeof ODA === 'function' && !customElements.get('struct-role-access-popover
             </div>
             <div class="list" ~if="roles.length">
                 <div class="rrow" ~for="roles" :style="roleIndent($for.item)">
-                    <oda-icon :icon="$for.item.icon || 'icons:supervisor-account'" :fill="$for.item.color || ''" icon-size="16"></oda-icon>
-                    <span class="rlbl" :title="$for.item.path">{{$for.item.label}}</span>
+                    <item-node ~if="roleItemOf($for.item)" compact :interactive="false" :$item="roleItemOf($for.item)" :icon-size="18" flex style="min-width:0;"></item-node>
+                    <span ~if="!roleItemOf($for.item)" flex>{{$for.item.label || $for.item.path}}</span>
                     <div class="rwcd">
                         <button type="button" ~for="levels"
                             ~class="btnClass($for.$for.item, $for.item)"
@@ -418,6 +482,11 @@ if (typeof ODA === 'function' && !customElements.get('struct-role-access-popover
         levelTitle(lvl) { return ACCESS_TITLE[lvl] || lvl; },
         roleIndent(role) {
             return `padding-left: ${8 + (Number(role?.depth) || 0) * 14}px;`;
+        },
+        roleItemOf(role) {
+            void this.tick;
+            void this.controller?.itemCacheVersion;
+            return this.controller?.getCachedItem?.(role?.path) || null;
         },
         _stateOf(role) {
             void this.tick;
@@ -447,50 +516,26 @@ if (typeof ODA === 'function' && !customElements.get('struct-role-access-popover
     });
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-link-row')) {
-    ODA({
-        is: 'struct-link-row',
-        imports: 'oda//icon',
+/** Суффикс строки в дереве LINKS для `$role` (внутри стандартного `<item-tree>` → `<item-node>`). */
+if (regComp && !customElements.get('struct-link-controls')) {
+    regComp({
+        is: 'struct-link-controls',
         template: /* html */`
             <style>
-                :host { @apply --vertical; display: block; }
-                .line {
+                :host {
                     @apply --horizontal;
                     align-items: center;
                     gap: 6px;
-                    padding: 5px 10px;
-                    border-bottom: 1px solid color-mix(in srgb, var(--subtle-border) 55%, transparent);
-                    min-height: 34px;
-                    box-sizing: border-box;
-                }
-                .line:hover { background: color-mix(in srgb, var(--subtle-background) 65%, transparent); }
-                .exp {
-                    width: 18px;
-                    display: inline-flex;
-                    justify-content: center;
-                    cursor: pointer;
-                    opacity: 0.7;
+                    margin-left: auto;
                     flex: none;
                 }
-                .exp.empty { cursor: default; opacity: 0; pointer-events: none; }
-                .lbl {
-                    @apply --flex;
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    font-size: 13px;
-                }
-                .lbl.explicit { font-weight: 600; }
-                .cap-badge {
-                    flex: none;
+                .cap {
                     font-size: 11px;
+                    color: light-dark(#b45309, #fbbf24);
+                    background: light-dark(#fef3c7, rgba(245, 158, 11, 0.18));
                     padding: 1px 6px;
                     border-radius: 999px;
-                    background: rgba(245, 158, 11, 0.16);
-                    color: light-dark(#b45309, #fbbf24);
-                    border: 1px solid rgba(245, 158, 11, 0.35);
-                    white-space: nowrap;
+                    flex: none;
                 }
                 .rwcd {
                     @apply --horizontal;
@@ -509,7 +554,7 @@ if (typeof ODA === 'function' && !customElements.get('struct-link-row')) {
                     border-radius: 4px;
                     background: transparent;
                     color: var(--muted-color);
-                    font-size: 11.5px;
+                    font-size: 11px;
                     font-weight: 600;
                     cursor: pointer;
                 }
@@ -517,7 +562,10 @@ if (typeof ODA === 'function' && !customElements.get('struct-link-row')) {
                     background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
                     color: var(--content-color);
                 }
-                .rwcd button.active { background: var(--accent-color, #2563eb); color: #fff; }
+                .rwcd button.active {
+                    background: var(--accent-color, #2563eb);
+                    color: #fff;
+                }
                 .rwcd button.active.lvl-none {
                     background: color-mix(in srgb, var(--muted-color) 35%, transparent);
                     color: var(--content-color);
@@ -528,62 +576,36 @@ if (typeof ODA === 'function' && !customElements.get('struct-link-row')) {
                 }
                 .rwcd button:disabled { opacity: 0.28; cursor: not-allowed; }
             </style>
-            <div class="line" :style="indentStyle">
-                <span class="exp" ~class="{ empty: !hasChildren }" @tap.stop="expanded = !expanded">
-                    <oda-icon ~if="hasChildren" :icon="expanded ? 'icons:chevron-right:90' : 'icons:chevron-right'" icon-size="16"></oda-icon>
-                </span>
-                <oda-icon :icon="node?.icon || 'odant:class'" :fill="node?.color || ''" icon-size="18"></oda-icon>
-                <span class="lbl" ~class="{ explicit: isExplicit }" :style="labelStyle" :title="node?.path">{{node?.label || node?.path}}</span>
-                <span class="cap-badge" ~if="cappedHint" :title="cappedHint">{{cappedText}}</span>
-                <div class="rwcd">
-                    <button type="button" ~for="levels"
-                        ~class="btnClass($for.item)"
-                        :disabled="isBtnDisabled($for.item)"
-                        :title="btnTitle($for.item)"
-                        @tap.stop="selectLevel($for.item)">{{shortLabel($for.item)}}</button>
-                </div>
-            </div>
-            <div ~if="hasChildren && expanded">
-                <struct-link-row ~for="node.children" :node="$for.item" :depth="depth + 1" :controller :version></struct-link-row>
+            <span class="cap" ~if="cappedByParent" :title="cappedHint">{{cappedText}}</span>
+            <div class="rwcd" @tap.stop>
+                <button type="button" ~for="levels"
+                    ~class="btnClass($for.item)"
+                    :disabled="isBtnDisabled($for.item)"
+                    :title="btnTitle($for.item)"
+                    @tap.stop="selectLevel($for.item)">{{shortLabel($for.item)}}</button>
             </div>
         `,
-        node: null,
-        depth: 0,
-        controller: null,
-        version: 0,
-        expanded: false,
-        attached() {
-            if (this.depth < 1)
-                this.expanded = true;
+        $item: null,
+        context: null,
+        get itemPath() { return normPath(this.$item?.short || this.$item?.path || ''); },
+        get linkMeta() {
+            void this.context?.treeVersion;
+            return this.context?.roleParentMetaMap?.get?.(this.itemPath) || { path: this.itemPath, parentMaxAccess: 'delete' };
         },
-        get hasChildren() { return Array.isArray(this.node?.children) && this.node.children.length > 0; },
-        get indentStyle() { return `padding-left: ${10 + (Number(this.depth) || 0) * 18}px;`; },
-        get labelStyle() { return this.node?.color ? `color: ${this.node.color};` : ''; },
         get levels() { return ACCESS_ORDER; },
         get state() {
-            void this.version;
-            return this.controller?.linkStateOf?.(this.node) || {
-                ownAccess: null, effectiveAccess: 'none', parentMax: 'delete', cappedByParent: false, isExplicit: false,
-            };
+            void this.context?.treeVersion;
+            return this.context?.linkStateOf?.(this.linkMeta) || { ownAccess: null, effectiveAccess: 'none', parentMax: 'delete', cappedByParent: false, isExplicit: false };
         },
-        get isExplicit() { return this.state.isExplicit; },
         get cappedByParent() { return this.state.cappedByParent; },
-        get cappedText() { return this.cappedByParent ? `огр. родителем: ${ACCESS_SHORT[this.state.effectiveAccess] || '—'}` : ''; },
-        get cappedHint() {
-            if (!this.cappedByParent)
-                return '';
-            return `Локально задано «${ACCESS_SHORT[this.state.ownAccess] || this.state.ownAccess}», но родительская роль ограничивает до «${ACCESS_SHORT[this.state.effectiveAccess] || '—'}».`;
-        },
+        get cappedText() { return `огр. родителем (${ACCESS_SHORT[this.state.parentMax] || '—'})`; },
+        get cappedHint() { return `У родительской роли доступ ограничен уровнем ${ACCESS_SHORT[this.state.parentMax] || '—'}`; },
         shortLabel(lvl) { return ACCESS_SHORT[lvl] || lvl; },
-        isOverParentMax(lvl) {
-            return lvl !== 'none' && (ACCESS_RANK[lvl] || 0) > (ACCESS_RANK[this.state.parentMax] || 0);
-        },
-        isBtnDisabled(lvl) {
-            return !this.controller?.roleCanManage || this.isOverParentMax(lvl);
-        },
+        isOverParentMax(lvl) { return (ACCESS_RANK[lvl] || 0) > (ACCESS_RANK[this.state.parentMax] || 0); },
+        isBtnDisabled(lvl) { return !this.context?.roleCanManage || this.isOverParentMax(lvl); },
         btnTitle(lvl) {
             if (this.isOverParentMax(lvl))
-                return `${ACCESS_TITLE[lvl]} (ограничено родителем до ${ACCESS_SHORT[this.state.parentMax] || '—'})`;
+                return `Недоступно: у родителя максимум ${ACCESS_SHORT[this.state.parentMax] || '—'}`;
             return ACCESS_TITLE[lvl] || lvl;
         },
         btnClass(lvl) {
@@ -595,96 +617,73 @@ if (typeof ODA === 'function' && !customElements.get('struct-link-row')) {
             return '';
         },
         selectLevel(lvl) {
-            if (!this.isBtnDisabled(lvl))
-                this.controller?.setSelfRoleLinkAccess?.(this.node.path, lvl);
+            if (this.isBtnDisabled(lvl))
+                return;
+            this.context?.setSelfRoleLinkAccess?.(this.itemPath, lvl);
         },
     });
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-tree-row')) {
-    ODA({
-        is: 'struct-tree-row',
-        imports: 'oda//icon',
+/**
+ * Правый блок управления в строке основного дерева «Структура» (внутри штатного `<item-tree>` → `<item-node>`):
+ * бейдж замещения, пилюля `USER` (через `<item-node>`), `Вкл./Откл.`, `Доступ (N)` и `+`.
+ */
+if (regComp && !customElements.get('struct-row-controls')) {
+    regComp({
+        is: 'struct-row-controls',
+        imports: 'oda//icon, ~/lib//node',
         template: /* html */`
             <style>
-                :host { @apply --vertical; display: block; }
-                .line {
+                :host {
                     @apply --horizontal;
                     align-items: center;
                     gap: 6px;
-                    padding: 6px 10px;
-                    border-bottom: 1px solid color-mix(in srgb, var(--subtle-border) 55%, transparent);
-                    min-height: 38px;
-                    box-sizing: border-box;
-                }
-                .line:hover { background: color-mix(in srgb, var(--subtle-background) 65%, transparent); }
-                .line.is-root { background: color-mix(in srgb, var(--accent-color, #2563eb) 4%, transparent); }
-                .line.is-disabled .lbl { opacity: 0.55; }
-                .exp {
-                    width: 18px;
-                    display: inline-flex;
-                    justify-content: center;
-                    cursor: pointer;
-                    opacity: 0.72;
+                    margin-left: auto;
                     flex: none;
                 }
-                .exp.empty { cursor: default; opacity: 0; pointer-events: none; }
-                .lbl {
-                    @apply --flex;
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                    font-size: 13px;
-                    cursor: pointer;
-                }
-                .lbl:hover { text-decoration: underline; }
-                .lbl.root-lbl { font-weight: 700; }
                 .del-badge {
                     @apply --horizontal;
                     align-items: center;
                     gap: 4px;
-                    flex: none;
-                    padding: 2px 7px;
+                    padding: 2px 8px;
                     border-radius: 999px;
                     font-size: 11px;
-                    background: rgba(245, 158, 11, 0.16);
-                    color: light-dark(#b45309, #fbbf24);
-                    border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--subtle-border));
-                    white-space: nowrap;
+                    background: light-dark(#fef3c7, rgba(245, 158, 11, 0.2));
+                    color: light-dark(#92400e, #fcd34d);
                     cursor: pointer;
+                    flex: none;
+                    max-width: 200px;
                 }
+                .del-badge:hover { filter: brightness(0.95); }
                 .pill-btn {
                     @apply --horizontal;
                     align-items: center;
                     gap: 5px;
-                    flex: none;
-                    padding: 4px 9px;
+                    padding: 3px 9px;
                     border-radius: 7px;
                     border: 1px solid var(--subtle-border);
                     background: var(--content-background);
                     color: var(--content-color);
                     font-size: 12px;
                     cursor: pointer;
-                    white-space: nowrap;
+                    flex: none;
                 }
-                .pill-btn:hover:not(:disabled) {
+                .pill-btn:hover {
                     border-color: var(--accent-color, #2563eb);
                     background: var(--subtle-background);
                 }
-                .pill-btn:disabled { opacity: 0.6; cursor: default; }
                 .pill-btn.off {
                     color: var(--muted-color);
-                    background: var(--subtle-background);
+                    border-style: dashed;
                 }
                 .user-btn {
                     @apply --horizontal;
                     align-items: center;
-                    gap: 6px;
+                    gap: 5px;
                     flex: none;
-                    min-width: 170px;
-                    max-width: 240px;
-                    padding: 4px 9px;
+                    min-width: 180px;
+                    max-width: 260px;
+                    padding: 2px 8px;
                     border-radius: 7px;
                     border: 1px solid var(--subtle-border);
                     background: var(--content-background);
@@ -710,8 +709,8 @@ if (typeof ODA === 'function' && !customElements.get('struct-tree-row')) {
                     @apply --horizontal;
                     align-items: center;
                     justify-content: center;
-                    width: 28px;
-                    height: 28px;
+                    width: 26px;
+                    height: 26px;
                     flex: none;
                     border-radius: 7px;
                     border: 1px solid var(--subtle-border);
@@ -725,151 +724,155 @@ if (typeof ODA === 'function' && !customElements.get('struct-tree-row')) {
                     background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
                 }
                 .add-placeholder {
-                    width: 28px;
+                    width: 26px;
                     flex: none;
                 }
             </style>
-            <div class="line" ~class="{ 'is-root': depth === 0, 'is-disabled': Boolean(node?.disabled) }" :style="indentStyle">
-                <span class="exp" ~class="{ empty: !hasChildren }" @tap.stop="toggleExpand()">
-                    <oda-icon ~if="hasChildren" :icon="loadingChildren ? 'spinners:3-dots-scale' : (expanded ? 'icons:chevron-right:90' : 'icons:chevron-right')" icon-size="16"></oda-icon>
-                </span>
-                <oda-icon :icon="node?.icon || 'odant:class'" :fill="node?.color || ''" icon-size="18"></oda-icon>
-                <span class="lbl" ~class="{ 'root-lbl': depth === 0 }" :style="labelStyle" :title="node?.path" @tap.stop="openSelf()">{{node?.label || node?.path}}</span>
 
-                <!-- Для $structure: бейдж замещения и выбор USER -->
-                <span class="del-badge" ~if="delegateText" :title="delegateHint" @tap.stop="onDelegate()">
-                    <oda-icon icon="icons:swap-horiz" icon-size="13"></oda-icon>
-                    <span>{{delegateText}}</span>
-                </span>
-                <button type="button" class="user-btn" ~if="node?.isStructure" ~class="{ inherited: isInherited }" :disabled="!node?.canManage" :title="userTitle" @tap.stop="onPickUser($event)">
-                    <oda-icon :icon="userIcon" icon-size="15"></oda-icon>
-                    <span class="user-txt">{{userDisplay}}</span>
-                    <oda-icon ~if="node?.canManage" icon="icons:expand-more" icon-size="14" style="opacity:.65;"></oda-icon>
-                </button>
+            <!-- Для $structure: бейдж замещения и выбор USER -->
+            <span class="del-badge" ~if="hasDelegate" :title="delegateHint" @tap.stop="onDelegate()">
+                <oda-icon icon="icons:swap-horiz" icon-size="13"></oda-icon>
+                <item-node ~if="delegateUserItem" compact :interactive="false" :$item="delegateUserItem" :icon-size="16" :label-prefix="delegatePrefix" style="min-width:0;"></item-node>
+                <span ~if="!delegateUserItem">{{delegateFallbackText}}</span>
+            </span>
 
-                <!-- Для классов и плагинов: активность и доступ ролей -->
-                <button type="button" class="pill-btn" ~if="node?.canToggleEnabled" ~class="{ off: Boolean(node?.disabled) }" :title="node?.disabled ? 'Включить' : 'Отключить'" @tap.stop="onToggleEnabled()">
-                    <oda-icon :icon="node?.disabled ? 'icons:check-box-outline-blank' : 'icons:check-box'" icon-size="14"></oda-icon>
-                    <span>{{node?.disabled ? 'Откл.' : 'Вкл.'}}</span>
-                </button>
-                <button type="button" class="pill-btn" ~if="showRoleAccessBtn" title="Настройка доступа ролей к этому классу/плагину" @tap.stop="onOpenRoleAccess($event)">
-                    <oda-icon icon="icons:security" icon-size="14"></oda-icon>
-                    <span>{{roleAccessLabel}}</span>
-                </button>
+            <button type="button" class="user-btn" ~if="meta?.isStructure" ~class="{ inherited: isInherited }" :disabled="!meta?.canManage" :title="userTitle" @tap.stop="onPickUser($event)">
+                <item-node ~if="assignedTargetItem" compact :interactive="false" :$item="assignedTargetItem" :icon-size="18" flex style="min-width:0;"></item-node>
+                <item-node ~if="!assignedTargetItem && inheritedTargetItem" compact :interactive="false" :inherit="true" :$item="inheritedTargetItem" :icon-size="18" label-prefix="Наследуется: " flex style="min-width:0;"></item-node>
+                <span class="user-txt" ~if="!assignedTargetItem && !inheritedTargetItem">{{userFallbackText}}</span>
+                <oda-icon ~if="meta?.canManage" icon="icons:expand-more" icon-size="14" style="opacity:.65;flex:none;"></oda-icon>
+            </button>
 
-                <!-- Самая правая кнопка — создание дочернего элемента -->
-                <button type="button" class="add-btn" ~if="node?.canCreateChild" title="Создать дочерний элемент" @tap.stop="onCreateChild($event)">
-                    <oda-icon icon="icons:add" icon-size="16"></oda-icon>
-                </button>
-                <span class="add-placeholder" ~if="!node?.canCreateChild"></span>
-            </div>
-            <div ~if="hasChildren && expanded">
-                <struct-tree-row ~for="node.children" :node="$for.item" :depth="depth + 1" :controller :version></struct-tree-row>
-            </div>
+            <!-- Для классов и плагинов: активность и доступ ролей -->
+            <button type="button" class="pill-btn" ~if="meta?.canToggleEnabled" ~class="{ off: Boolean(meta?.disabled) }" :title="meta?.disabled ? 'Включить' : 'Отключить'" @tap.stop="onToggleEnabled()">
+                <oda-icon :icon="meta?.disabled ? 'icons:check-box-outline-blank' : 'icons:check-box'" icon-size="14"></oda-icon>
+                <span>{{meta?.disabled ? 'Откл.' : 'Вкл.'}}</span>
+            </button>
+            <button type="button" class="pill-btn" ~if="showRoleAccessBtn" title="Настройка доступа ролей к этому классу/плагину" @tap.stop="onOpenRoleAccess($event)">
+                <oda-icon icon="icons:security" icon-size="14"></oda-icon>
+                <span>{{roleAccessLabel}}</span>
+            </button>
+
+            <!-- Самая правая кнопка — создание дочернего элемента -->
+            <button type="button" class="add-btn" ~if="meta?.canCreateChild" title="Создать дочерний элемент" @tap.stop="onCreateChild($event)">
+                <oda-icon icon="icons:add" icon-size="16"></oda-icon>
+            </button>
+            <span class="add-placeholder" ~if="meta && !meta.canCreateChild"></span>
         `,
-        node: null,
-        depth: 0,
-        controller: null,
-        version: 0,
-        expanded: false,
-        loadingChildren: false,
-        attached() {
-            if (this.depth < 2)
-                this.expanded = true;
+        $item: null,
+        context: null,
+        get itemPath() {
+            return normPath(this.$item?.short || this.$item?.path || '');
         },
-        get hasChildren() { return Boolean(this.node?.hasChildren || (Array.isArray(this.node?.children) && this.node.children.length > 0)); },
-        async toggleExpand() {
-            if (!this.hasChildren)
-                return;
-            if (!this.expanded && this.node && !this.node.childrenLoaded && (!Array.isArray(this.node.children) || !this.node.children.length)) {
-                this.loadingChildren = true;
-                try {
-                    await this.controller?.loadChildren?.(this.node);
-                }
-                finally {
-                    this.loadingChildren = false;
-                }
-            }
-            this.expanded = !this.expanded;
+        get meta() {
+            void this.context?.treeVersion;
+            const p = this.itemPath;
+            if (!p || !this.context)
+                return null;
+            if (!this.context.hasMeta?.(p))
+                this.context.requestMeta?.(p);
+            return this.context.getMeta?.(p) || null;
         },
-        get indentStyle() { return `padding-left: ${10 + (Number(this.depth) || 0) * 18}px;`; },
-        get labelStyle() { return this.node?.color ? `color: ${this.node.color};` : ''; },
-        get isInherited() { return Boolean(this.node?.isRole && !this.node?.user); },
-        get userIcon() {
-            const u = this.node?.user;
+        get isInherited() {
+            return Boolean(this.meta?.isRole && !this.meta?.user);
+        },
+        get assignedTargetItem() {
+            void this.context?.itemCacheVersion;
+            const u = this.meta?.user;
             if (!u)
-                return 'icons:subdirectory-arrow-right';
+                return null;
+            if (u === 'USERS')
+                return this.context?.getSpecialItem?.('USERS') || null;
+            if (u === 'GUESTS')
+                return null;
             if (String(u).startsWith('/'))
-                return this.controller?.structureIcon?.(u) || 'odant:structure';
-            return 'icons:account-circle';
+                return this.context?.getCachedItem?.(u) || null;
+            return this.context?.getUserItem?.(u) || null;
         },
-        get userDisplay() {
-            void this.version;
-            const n = this.node;
-            if (!n)
+        get inheritedTargetItem() {
+            void this.context?.itemCacheVersion;
+            if (this.meta?.user)
+                return null;
+            const uid = this.meta?.effectiveUser?.uid;
+            if (!uid)
+                return null;
+            return this.context?.getUserItem?.(uid) || null;
+        },
+        get userFallbackText() {
+            void this.context?.treeVersion;
+            const m = this.meta;
+            if (!m)
                 return '—';
-            if (n.user) {
-                if (String(n.user).startsWith('/'))
-                    return this.controller?.structureLabel?.(n.user) || n.user;
-                return this.controller?.userLabel?.(n.user) || n.user;
-            }
-            const eff = n.effectiveUser;
-            if (eff?.uid) {
-                const who = this.controller?.userLabel?.(eff.uid) || eff.uid;
-                return `Наследуется (${who})`;
-            }
-            return n.isRole ? 'Наследуется' : 'Не назначен';
+            if (m.user === 'USERS')
+                return 'Все пользователи (USERS)';
+            if (m.user === 'GUESTS')
+                return 'Гости (GUESTS)';
+            if (m.user)
+                return String(m.user).startsWith('/') ? (this.context?.structureLabel?.(m.user) || m.user) : (this.context?.userLabel?.(m.user) || m.user);
+            if (m.effectiveUser?.uid)
+                return `Наследуется: ${this.context?.userLabel?.(m.effectiveUser.uid) || m.effectiveUser.uid}`;
+            return m.isRole ? 'Наследуется' : 'Не назначен';
         },
         get userTitle() {
-            const n = this.node;
-            if (!n)
+            const m = this.meta;
+            if (!m)
                 return '';
-            if (n.user && String(n.user).startsWith('/'))
-                return `Ссылка на структуру: ${n.user}`;
-            return n.canManage ? 'Нажмите, чтобы изменить USER' : 'Только просмотр';
+            if (m.user && String(m.user).startsWith('/'))
+                return `Ссылка на структуру: ${m.user}`;
+            return m.canManage ? 'Нажмите, чтобы изменить USER' : 'Только просмотр';
         },
-        get delegateText() {
-            const d = this.node?.delegate;
+        get hasDelegate() {
+            return Boolean(this.meta?.delegate?.user);
+        },
+        get delegatePrefix() {
+            return this.meta?.delegate?.active ? 'Замещает: ' : 'Замещение (неактивно): ';
+        },
+        get delegateUserItem() {
+            void this.context?.itemCacheVersion;
+            const uid = this.meta?.delegate?.user;
+            return uid ? (this.context?.getUserItem?.(uid) || null) : null;
+        },
+        get delegateFallbackText() {
+            const d = this.meta?.delegate;
             if (!d?.user)
                 return '';
-            const who = this.controller?.userLabel?.(d.user) || d.user;
-            return d.active ? `Замещает: ${who}` : `Замещение (неактивно): ${who}`;
+            const who = this.context?.userLabel?.(d.user) || d.user;
+            return `${this.delegatePrefix}${who}`;
         },
         get delegateHint() {
-            const d = this.node?.delegate;
+            const d = this.meta?.delegate;
             if (!d?.user)
                 return '';
             const period = [d.from ? `с ${d.from}` : '', d.to ? `по ${d.to}` : ''].filter(Boolean).join(' ');
             return `Временное замещение (${period || 'бессрочно'})`;
         },
         get showRoleAccessBtn() {
-            void this.version;
-            return Boolean(this.node?.isAccessTarget && (this.controller?.rolesInScope?.length || 0) > 0);
+            void this.context?.treeVersion;
+            return Boolean(this.meta?.isAccessTarget && (this.context?.rolesInScope?.length || 0) > 0);
         },
         get roleAccessLabel() {
-            void this.version;
-            const n = this.controller?.countRolesWithAccess?.(this.node?.path) || 0;
+            void this.context?.treeVersion;
+            const n = this.context?.countRolesWithAccess?.(this.itemPath) || 0;
             return n > 0 ? `Доступ (${n})` : 'Доступ';
         },
-        openSelf() { this.controller?.openNode?.(this.node); },
         onPickUser(e) {
-            if (this.node?.canManage)
-                this.controller?.pickUser?.(this.node, e?.currentTarget);
+            if (this.meta?.canManage)
+                this.context?.pickUser?.(this.meta, e?.currentTarget);
         },
         onDelegate() {
-            if (this.node?.canManageDelegate)
-                this.controller?.openDelegate?.(this.node);
+            if (this.meta?.canManageDelegate)
+                this.context?.openDelegate?.(this.meta);
         },
         onToggleEnabled() {
-            if (this.node?.canToggleEnabled)
-                this.controller?.toggleNodeEnabled?.(this.node);
+            if (this.meta?.canToggleEnabled)
+                this.context?.toggleNodeEnabled?.(this.meta);
         },
         onOpenRoleAccess(e) {
-            this.controller?.openRoleAccessPopover?.(this.node, e?.currentTarget);
+            this.context?.openRoleAccessPopover?.(this.meta, e?.currentTarget);
         },
         onCreateChild(e) {
-            if (this.node?.canCreateChild)
-                this.controller?.createChild?.(this.node, e?.currentTarget);
+            if (this.meta?.canCreateChild)
+                this.context?.createChild?.(this.meta, e?.currentTarget);
         },
     });
 }
@@ -877,29 +880,30 @@ if (typeof ODA === 'function' && !customElements.get('struct-tree-row')) {
 export default {
     label: 'Структура',
     description: 'Дерево дочерних элементов, назначение ответственных (USER), доступ к классам и плагинам и создание дочерних',
-    icon: 'odant:structure',
+    icon: 'carbon:network-3',
     order: 20,
-    default: true,
+    group: 'main',
     roles: ['BOSS', 'USER'],
-    consultantHint: 'Поясни структуру элемента, текущие назначения USER, доступ ролей к классам и плагинам и правила создания дочерних элементов.',
-    async allowUse($context) {
-        if (!$context)
+    allowUse(item) {
+        if (!item)
             return false;
-        await $context.init?.catch?.(() => {});
-        if ($context.DATA?.usersContainer === true)
+        if (item.DATA?.usersContainer === true)
             return false;
-        if ($context.DATA?.isRole === true)
+        if (item.DATA?.isRole === true)
             return true;
-        const allowed = typeof $context.allowed_child_types !== 'undefined'
-            ? (await Promise.resolve($context.allowed_child_types).catch(() => []) || [])
-            : [];
-        if (Array.isArray(allowed) && allowed.length > 0)
-            return true;
-        const kids = (await $context.items?.catch?.(() => [])) || (await Promise.resolve($context.items).catch(() => [])) || [];
-        return kids.some(c => c && c.id && c.id[0] !== '$' && c.id[0] !== '#' && c.id[0] !== '.' && c.type !== '$file' && c.type !== '$handler');
+        return Boolean(
+            item.DATA?.isServer === true
+            || item.DATA?.isStructure === true
+            || item.DATA?.isProject === true
+            || item.DATA?.container === true
+            || item.DATA?.modulesContainer === true
+            || item.DATA?.category !== undefined
+            || item.DATA?.mcp === true
+            || item.DATA?.isModule === true
+        );
     },
     component: {
-        imports: 'oda//icon, oda//button',
+        imports: 'oda//icon, oda//button, ~/lib//tree, ~/lib//node',
         template: /* html */`
             <style>
                 :host {
@@ -923,7 +927,7 @@ export default {
                 }
                 .card.grow {
                     @apply --flex;
-                    min-height: 160px;
+                    min-height: 180px;
                 }
                 .card-head {
                     @apply --horizontal;
@@ -951,6 +955,7 @@ export default {
                     @apply --vertical;
                     @apply --flex;
                     overflow-y: auto;
+                    padding: 6px 8px;
                 }
                 .notice {
                     padding: 8px 12px;
@@ -964,26 +969,42 @@ export default {
                     background: rgba(239, 68, 68, 0.12);
                     color: light-dark(#b91c1c, #f87171);
                 }
-                .empty {
-                    padding: 20px;
-                    text-align: center;
+                .sync-bar {
+                    @apply --horizontal;
+                    align-items: center;
+                    gap: 6px;
+                    font-size: 12px;
                     color: var(--muted-color);
-                    font-size: 12.5px;
                 }
             </style>
 
             <div class="notice err" ~if="error">{{error}}</div>
             <div class="notice" ~if="notice && !error">{{notice}}</div>
-            <div class="empty" ~if="loading">Загрузка структуры…</div>
-
-            <div class="card" ~class="{ grow: !hasRoleLinks }" ~if="!loading">
-                <div class="tree-wrap" ~if="rootNode">
-                    <struct-tree-row :node="rootNode" :depth="0" :controller="selfController" :version="treeVersion"></struct-tree-row>
-                </div>
-                <div class="empty" ~if="!rootNode">Нет доступных дочерних элементов.</div>
+            <div class="sync-bar" ~if="loading || saving">
+                <oda-icon icon="spinners:3-dots-bounce" :icon-size="16"></oda-icon>
+                <span>{{saving ? 'Сохранение…' : 'Обновление прав…'}}</span>
             </div>
 
-            <div class="card grow" ~if="!loading && hasRoleLinks">
+            <div class="card" ~class="{ grow: !hasRoleLinks }" ~if="$item">
+                <div class="tree-wrap">
+                    <item-tree flex
+                        :$item
+                        pin-root
+                        compact-rows
+                        :expand-depth="2"
+                        :only-classes="true"
+                        :hide-files="true"
+                        :auto-run="false"
+                        :restore-state="false"
+                        :item-filter="structureItemFilter"
+                        :node-context="selfController"
+                        row-suffix-template="struct-row-controls"
+                        :execute="openNodeItem">
+                    </item-tree>
+                </div>
+            </div>
+
+            <div class="card grow" ~if="hasRoleLinks && roleScopeRootItems.length">
                 <div class="card-head">
                     <span>Доступ к плагинам и классам (LINKS)</span>
                     <div class="legend">
@@ -995,7 +1016,19 @@ export default {
                     </div>
                 </div>
                 <div class="tree-wrap">
-                    <struct-link-row ~for="roleParentTree" :node="$for.item" :depth="0" :controller="selfController" :version="treeVersion"></struct-link-row>
+                    <item-tree flex ~for="roleScopeRootItems"
+                        :$item="$for.item"
+                        pin-root
+                        compact-rows
+                        :expand-depth="2"
+                        :only-classes="true"
+                        :hide-files="true"
+                        :auto-run="false"
+                        :restore-state="false"
+                        :item-filter="roleLinksItemFilter"
+                        :node-context="selfController"
+                        row-suffix-template="struct-link-controls">
+                    </item-tree>
                 </div>
             </div>
         `,
@@ -1004,6 +1037,8 @@ export default {
             set(n, o) {
                 if (o && this._onChanged)
                     o.unlisten?.('changed', this._onChanged);
+                this._metaByPath = Object.create(null);
+                this._pendingMetaPaths = new Set();
                 if (n) {
                     this._onChanged ??= () => this.debounce?.('struct-reload', () => this.reload(), 200) ?? this.reload();
                     n.listen?.('changed', this._onChanged);
@@ -1019,18 +1054,76 @@ export default {
         error: '',
         notice: '',
         rootNode: null,
-        selectableStructures: null,
         allUsers: [],
         rolesInScope: [],
         roleAccess: null,
+        roleScopeRootItems: [],
         canInstallPlugin: false,
         systemModules: [],
         treeVersion: 0,
+        itemCacheVersion: 0,
 
         get selfController() { return this; },
         get roleCanManage() { return Boolean(this.roleAccess?.canManage); },
         get roleParentTree() { return Array.isArray(this.roleAccess?.parentTree) ? this.roleAccess.parentTree : []; },
+        get roleParentMetaMap() {
+            void this.treeVersion;
+            const m = new Map();
+            collectTreePathsAndMeta(this.roleParentTree, m);
+            return m;
+        },
         get hasRoleLinks() { return Boolean(this.roleAccess?.isRole && this.roleParentTree.length > 0); },
+
+        get structureItemFilter() {
+            return (items, parent) => {
+                const isSrv = !parent || parent.path === '/' || parent.DATA?.isServer === true;
+                const filtered = (items || []).filter(c => {
+                    if (!c || !(c instanceof CORE.$class))
+                        return false;
+                    const id = String(c.id || '');
+                    if (!id || id[0] === '$' || id[0] === '#' || id[0] === '.')
+                        return false;
+                    if (c.DATA?.usersContainer && !isSrv)
+                        return false;
+                    if (isSrv && isExcludedRootBranchItem(c))
+                        return false;
+                    if (c.DATA?.isNodeRoot || c.DATA?.isMountedRemote)
+                        return false;
+                    return true;
+                });
+                filtered.sort((a, b) => {
+                    const ra = structureSortRank(a);
+                    const rb = structureSortRank(b);
+                    if (ra !== rb)
+                        return ra - rb;
+                    return String(a.DATA?.label || a.label || a.id || '').localeCompare(
+                        String(b.DATA?.label || b.label || b.id || ''),
+                        'ru'
+                    );
+                });
+                return filtered;
+            };
+        },
+        get roleLinksItemFilter() {
+            return (items) => {
+                const allowed = this.roleParentMetaMap;
+                if (!allowed.size)
+                    return [];
+                return (items || []).filter(c => {
+                    if (!c || !(c instanceof CORE.$class))
+                        return false;
+                    return allowed.has(normPath(c.short || c.path || ''));
+                });
+            };
+        },
+        get openNodeItem() {
+            return (item) => {
+                if (!item)
+                    return;
+                const exec = top?.execute || window.execute;
+                exec?.(item);
+            };
+        },
 
         get headerActions() {
             void this.treeVersion;
@@ -1061,6 +1154,193 @@ export default {
         detached() {
             if (this.$item && this._onChanged)
                 this.$item.unlisten?.('changed', this._onChanged);
+            if (this._metaBatchTimer) {
+                clearTimeout(this._metaBatchTimer);
+                this._metaBatchTimer = null;
+            }
+        },
+
+        hasMeta(p) {
+            const key = normPath(p);
+            return Boolean(this._metaByPath && Object.prototype.hasOwnProperty.call(this._metaByPath, key));
+        },
+        getMeta(p) {
+            const key = normPath(p);
+            return this._metaByPath?.[key] || null;
+        },
+        requestMeta(p) {
+            const key = normPath(p);
+            if (!key || this.hasMeta(key) || this._inflightMetaPaths?.has(key))
+                return;
+            this._pendingMetaPaths ??= new Set();
+            this._pendingMetaPaths.add(key);
+            this._scheduleMetaBatch();
+        },
+        onItemsLoaded(items) {
+            if (!Array.isArray(items) || !items.length)
+                return;
+            this._pendingMetaPaths ??= new Set();
+            let added = false;
+            for (const it of items) {
+                const key = normPath(it?.short || it?.path || '');
+                if (key && !this.hasMeta(key) && !this._inflightMetaPaths?.has(key)) {
+                    this._pendingMetaPaths.add(key);
+                    added = true;
+                }
+            }
+            if (added)
+                this._scheduleMetaBatch();
+        },
+        _scheduleMetaBatch() {
+            if (this._metaBatchTimer)
+                return;
+            this._metaBatchTimer = setTimeout(() => {
+                this._metaBatchTimer = null;
+                this._flushMetaBatch();
+            }, 25);
+        },
+        async _flushMetaBatch() {
+            const item = this.$item;
+            if (!item || !this._pendingMetaPaths?.size)
+                return;
+            const paths = [...this._pendingMetaPaths];
+            this._pendingMetaPaths.clear();
+            this._inflightMetaPaths ??= new Set();
+            paths.forEach(p => this._inflightMetaPaths.add(p));
+            try {
+                const res = await item.fetch('structure_tree', { nodePaths: JSON.stringify(paths) }).catch(() => null);
+                if (this.$item !== item)
+                    return;
+                const map = res?.meta || {};
+                this._metaByPath ??= Object.create(null);
+                const userIdsToPrefetch = new Set();
+                const structPathsToPrefetch = new Set();
+                // Отрицательное кэширование: каждый запрошенный путь фиксируем (null если сервер не вернул),
+                // чтобы исключить бесконечный цикл повторных батчей
+                for (const p of paths)
+                    this._metaByPath[normPath(p)] = null;
+                for (const [k, v] of Object.entries(map)) {
+                    const nk = normPath(k);
+                    this._metaByPath[nk] = v;
+                    if (v?.user) {
+                        if (String(v.user).startsWith('/'))
+                            structPathsToPrefetch.add(normPath(v.user));
+                        else if (v.user !== 'USERS' && v.user !== 'GUESTS')
+                            userIdsToPrefetch.add(v.user);
+                    }
+                    if (v?.effectiveUser?.uid)
+                        userIdsToPrefetch.add(v.effectiveUser.uid);
+                    if (v?.delegate?.user)
+                        userIdsToPrefetch.add(v.delegate.user);
+                }
+                this.treeVersion++;
+                if (userIdsToPrefetch.size)
+                    this._prefetchUsers([...userIdsToPrefetch]);
+                if (structPathsToPrefetch.size)
+                    this._prefetchItems([...structPathsToPrefetch]);
+            }
+            finally {
+                paths.forEach(p => this._inflightMetaPaths?.delete(p));
+            }
+        },
+
+        getUserItem(uid) {
+            const id = String(uid || '').trim();
+            if (!id)
+                return null;
+            if (this._userItemsMap?.has(id))
+                return this._userItemsMap.get(id) || null;
+            if (!this._userFetchStarted?.has(id))
+                this._prefetchUsers([id]);
+            return null;
+        },
+        getSpecialItem(kind) {
+            if (kind === 'USERS') {
+                if (this._usersContainerItem)
+                    return this._usersContainerItem;
+                if (!this._usersContainerLoading) {
+                    this._usersContainerLoading = true;
+                    this._resolveUsersContainer().finally(() => { this._usersContainerLoading = false; });
+                }
+                return null;
+            }
+            return null;
+        },
+        async _resolveUsersContainer() {
+            if (this._usersContainerItem)
+                return this._usersContainerItem;
+            try {
+                const kids = (await globalThis.WORK?.items) || [];
+                const found = kids.find(c => c?.DATA?.usersContainer === true) || null;
+                if (found) {
+                    this._usersContainerItem = found;
+                    this.itemCacheVersion++;
+                }
+                return found;
+            }
+            catch {
+                return null;
+            }
+        },
+        getCachedItem(p) {
+            const key = normPath(p);
+            if (!key)
+                return null;
+            if (this._itemCache?.has(key))
+                return this._itemCache.get(key) || null;
+            if (!this._itemFetchStarted?.has(key))
+                this._prefetchItems([key]);
+            return null;
+        },
+        async _prefetchUsers(uids) {
+            const ids = (uids || []).map(x => String(x || '').trim()).filter(Boolean);
+            if (!ids.length || typeof WORK?.usersByIds !== 'function')
+                return;
+            this._userItemsMap ??= new Map();
+            this._userFetchStarted ??= new Set();
+            const missing = ids.filter(id => !this._userItemsMap.has(id) && !this._userFetchStarted.has(id));
+            if (!missing.length)
+                return;
+            missing.forEach(id => this._userFetchStarted.add(id));
+            try {
+                const list = await WORK.usersByIds(missing).catch(() => []);
+                let changed = false;
+                for (const id of missing)
+                    this._userItemsMap.set(id, null);
+                for (const u of Array.isArray(list) ? list : []) {
+                    if (u?.id) {
+                        this._userItemsMap.set(u.id, u);
+                        changed = true;
+                    }
+                }
+                if (changed)
+                    this.itemCacheVersion++;
+            }
+            finally {
+                missing.forEach(id => this._userFetchStarted.delete(id));
+            }
+        },
+        async _prefetchItems(paths) {
+            this._itemCache ??= new Map();
+            this._itemFetchStarted ??= new Set();
+            const missing = (paths || []).map(normPath).filter(p => p && !this._itemCache.has(p) && !this._itemFetchStarted.has(p));
+            if (!missing.length)
+                return;
+            missing.forEach(p => this._itemFetchStarted.add(p));
+            try {
+                const results = await Promise.all(missing.map(p => this._resolveItem(p).then(it => [p, it]).catch(() => [p, null])));
+                let changed = false;
+                for (const [p, it] of results) {
+                    this._itemCache.set(p, it || null);
+                    if (it)
+                        changed = true;
+                }
+                if (changed)
+                    this.itemCacheVersion++;
+            }
+            finally {
+                missing.forEach(p => this._itemFetchStarted.delete(p));
+            }
         },
 
         async reload() {
@@ -1071,20 +1351,57 @@ export default {
             this.loading = true;
             this.error = '';
             try {
-                const res = await item.fetch('structure_tree', { depth: 2 }).catch(err => {
+                const res = await item.fetch('structure_tree', { metaOnly: 1 }).catch(err => {
                     this.error = String(err?.message || err);
                     return null;
                 });
                 if (seq !== this._reloadSeq || this.$item !== item)
                     return;
-                this.rootNode = res?.root || null;
-                this.selectableStructures = res?.selectableStructures || res?.root || null;
+                const prevPaths = Object.keys(this._metaByPath || {});
+                this._metaByPath = Object.create(null);
+                const root = res?.root || null;
+                this.rootNode = root;
+                if (root?.path)
+                    this._metaByPath[normPath(root.path)] = root;
                 this.allUsers = Array.isArray(res?.allUsers) ? res.allUsers : [];
                 this.rolesInScope = Array.isArray(res?.rolesInScope) ? res.rolesInScope : [];
                 this.roleAccess = res?.roleAccess || null;
                 this.canInstallPlugin = Boolean(res?.canInstallPlugin);
                 this.systemModules = Array.isArray(res?.systemModules) ? res.systemModules : [];
                 this.treeVersion++;
+
+                // Предзагрузить $user для allUsers и делегированных/назначенных, плюс узлы ролей
+                const uids = new Set(this.allUsers.map(u => u.id).filter(Boolean));
+                if (root?.user && !String(root.user).startsWith('/') && root.user !== 'USERS' && root.user !== 'GUESTS')
+                    uids.add(root.user);
+                if (root?.effectiveUser?.uid)
+                    uids.add(root.effectiveUser.uid);
+                if (root?.delegate?.user)
+                    uids.add(root.delegate.user);
+                if (uids.size)
+                    this._prefetchUsers([...uids]);
+                const rolePaths = this.rolesInScope.map(r => r.path).filter(Boolean);
+                if (rolePaths.length)
+                    this._prefetchItems(rolePaths);
+                if (root?.user && String(root.user).startsWith('/'))
+                    this._prefetchItems([root.user]);
+
+                // Если это $role с LINKS — загрузить ВСЕ корневые $item из parentTree
+                if (this.hasRoleLinks) {
+                    const rootPaths = this.roleParentTree.map(r => r?.path).filter(Boolean);
+                    const resolvedRoots = (await Promise.all(rootPaths.map(p => this._resolveItem(p).catch(() => null)))).filter(Boolean);
+                    if (seq === this._reloadSeq)
+                        this.roleScopeRootItems = resolvedRoots;
+                }
+                else {
+                    this.roleScopeRootItems = [];
+                }
+
+                // Обновить метаданные для уже раскрытых ранее строк (без пересоздания <item-tree>)
+                const refreshPaths = prevPaths.filter(p => p && p !== normPath(root?.path || ''));
+                if (refreshPaths.length) {
+                    refreshPaths.forEach(p => this.requestMeta(p));
+                }
             }
             catch (err) {
                 if (seq === this._reloadSeq)
@@ -1096,25 +1413,9 @@ export default {
             }
         },
 
-        _findStructInTree(node, targetPath) {
-            if (!node)
-                return null;
-            if (node.path === targetPath)
-                return node;
-            for (const ch of node.children || []) {
-                const found = this._findStructInTree(ch, targetPath);
-                if (found)
-                    return found;
-            }
-            return null;
-        },
         structureLabel(p) {
-            const found = this._findStructInTree(this.selectableStructures || this.rootNode, p);
-            return found?.label || p;
-        },
-        structureIcon(p) {
-            const found = this._findStructInTree(this.selectableStructures || this.rootNode, p);
-            return found?.icon || 'odant:structure';
+            const cached = this._itemCache?.get(normPath(p));
+            return cached?.label || cached?.DATA?.label || p;
         },
         userLabel(uid) {
             const id = String(uid || '').trim();
@@ -1124,6 +1425,9 @@ export default {
                 return 'Все пользователи (USERS)';
             if (id === 'GUESTS')
                 return 'Гости (GUESTS)';
+            const cached = this._userItemsMap?.get(id);
+            if (cached?.label || cached?.DATA?.label)
+                return cached.label || cached.DATA.label;
             const found = (this.allUsers || []).find(u => u.id === id);
             return found?.label || id;
         },
@@ -1140,7 +1444,7 @@ export default {
 
         linkStateOf(node) {
             const p = normPath(node?.path);
-            const parentMax = node?.parentMaxAccess || 'delete';
+            const parentMax = node?.parentMaxAccess || node?.access || 'delete';
             const ownLinks = this.roleAccess?.ownLinks || [];
             const effLinks = this.roleAccess?.effectiveLinks || [];
             const ownExact = ownLinks.find(l => normPath(l.id) === p) || null;
@@ -1184,11 +1488,11 @@ export default {
             else {
                 cur.push({ id: p, access: level });
             }
-            await this._saveLinksOnItem(this.$item, cur, `Права доступа для ${p}: ${ACCESS_SHORT[level] || level}`);
+            await this._saveLinksOnItem(this.$item, cur, `Обновлён доступ (LINKS) роли ${this.$item.label || this.$item.id}`);
         },
 
         async setRoleLinkAccess(role, clsPath, level) {
-            if (!role?.path || !role.canManage)
+            if (!role?.canManage || !role?.path)
                 return;
             const target = await this._resolveItem(role.path);
             if (!target)
@@ -1215,14 +1519,14 @@ export default {
             await this._saveLinksOnItem(target, cur, `Доступ роли «${role.label}» к ${p}: ${ACCESS_SHORT[level] || level}`);
         },
 
-        async _saveLinksOnItem(target, links, summary) {
+        async _saveLinksOnItem(target, nextLinks, summary) {
             this.saving = true;
             this.error = '';
             this.notice = '';
             try {
                 const origin = typeof window !== 'undefined' ? window.location.origin : '';
                 await target.fetch('security_update', {
-                    post: JSON.stringify({ security: { LINKS: links }, summary, origin }),
+                    post: JSON.stringify({ security: { LINKS: nextLinks }, summary, origin }),
                 });
                 target.reset?.();
                 target.increaseVersion?.();
@@ -1241,18 +1545,12 @@ export default {
         async _resolveItem(nodePath) {
             if (!nodePath)
                 return null;
-            if (nodePath === this.$item?.path)
+            if (normPath(nodePath) === normPath(this.$item?.short || this.$item?.path || ''))
                 return this.$item;
+            if (normPath(nodePath) === '/')
+                return globalThis.WORK || null;
             const target = await WORK.get_item(nodePath).catch(() => null);
             return Array.isArray(target) ? target.at(-1) : target;
-        },
-
-        async openNode(node) {
-            const item = await this._resolveItem(node?.path);
-            if (!item)
-                return;
-            const exec = top?.execute || window.execute;
-            exec?.(item);
         },
 
         async openDelegate(node) {
@@ -1274,6 +1572,7 @@ export default {
                 return;
             const isRole = Boolean(node.isRole);
             let inheritOptionText = 'Наследуется';
+            let inheritUserItem = null;
             if (isRole) {
                 const eff = node.effectiveUser;
                 const parentHint = eff?.inheritedFromLabel || eff?.fromLabel || '';
@@ -1281,13 +1580,21 @@ export default {
                 inheritOptionText = parentHint && effWho
                     ? `Наследуется от ${parentHint} (${effWho})`
                     : (effWho ? `Наследуется (${effWho})` : 'Наследуется (не назначен)');
+                if (eff?.uid)
+                    inheritUserItem = this.getUserItem(eff.uid);
             }
+            const ids = (this.allUsers || []).map(u => u.id).filter(Boolean);
+            await this._prefetchUsers(ids);
+            const userItems = ids.map(id => this._userItemsMap?.get(id)).filter(Boolean);
+            const usersContainerItem = isRole ? await this._resolveUsersContainer().catch(() => null) : null;
             const el = ODA.createComponent('struct-user-picker', {
-                users: this.allUsers,
+                userItems,
+                usersContainerItem,
+                inheritUserItem,
                 allowInherit: isRole,
                 inheritOptionText,
                 allowStructures: isRole,
-                structuresRoot: isRole ? this.selectableStructures : null,
+                structuresRootItem: isRole ? (globalThis.WORK || null) : null,
                 forbiddenPath: node.path || '',
                 currentValue: node.user || '',
             });
@@ -1365,6 +1672,7 @@ export default {
         async openRoleAccessPopover(node, anchor) {
             if (!node?.path)
                 return;
+            await this._prefetchItems((this.rolesInScope || []).map(r => r.path).filter(Boolean));
             const el = ODA.createComponent('struct-role-access-popover', {
                 targetPath: node.path,
                 roles: [...(this.rolesInScope || [])],
@@ -1391,9 +1699,13 @@ export default {
                 this.error = 'В каталоге нет доступных плагинов для подключения.';
                 return;
             }
+            const entries = await Promise.all(mods.map(async (m) => {
+                const it = m?.path ? await this._resolveItem(m.path).catch(() => null) : null;
+                return { ...m, item: it };
+            }));
             let picked = null;
             try {
-                const el = ODA.createComponent('struct-plugin-picker', { items: mods });
+                const el = ODA.createComponent('struct-plugin-picker', { entries });
                 picked = await WORK.showDropdown(el, {
                     TITLE: { label: 'Подключить плагин' },
                     placement: 'bottom',
@@ -1423,21 +1735,6 @@ export default {
             }
         },
 
-        async loadChildren(node) {
-            if (!node?.path || !this.$item)
-                return;
-            const res = await this.$item.fetch('structure_tree', { nodePath: node.path, depth: 1 }).catch(err => {
-                this.error = String(err?.message || err);
-                return null;
-            });
-            if (res && Array.isArray(res.children)) {
-                node.children = res.children;
-                node.childrenLoaded = true;
-                node.hasChildren = res.children.length > 0;
-                this.treeVersion++;
-            }
-        },
-
         async createChild(node, anchor) {
             if (!node?.canCreateChild)
                 return;
@@ -1447,25 +1744,16 @@ export default {
                 const target = await this._resolveItem(node.createTargetPath || node.path);
                 if (!target)
                     throw new Error(`Узел ${node.path} не найден`);
-                let res;
-                const h = typeof target.get_item === 'function'
-                    ? await target.get_item('~/handlers/pages/form/system/actions/create').catch(() => null)
-                    : null;
-                if (h && typeof h.execute === 'function') {
-                    res = await h.execute({ anchor, skipAutoOpen: true });
-                }
-                else {
-                    const mod = await import('/$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js');
-                    const handler = mod?.default;
-                    if (typeof handler?.execute !== 'function')
-                        throw new Error('Хендлер создания не найден');
-                    res = await handler.execute.call({
-                        $item: { $context: target },
-                        $context: target,
-                        anchor,
-                        skipAutoOpen: true,
-                    });
-                }
+                const mod = await import('/$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js');
+                const handler = mod?.default;
+                if (typeof handler?.execute !== 'function')
+                    throw new Error('Хендлер создания не найден');
+                const res = await handler.execute.call({
+                    $item: { $context: target },
+                    $context: target,
+                    anchor,
+                    skipAutoOpen: true,
+                });
                 if (!res)
                     return;
                 target.reset?.();

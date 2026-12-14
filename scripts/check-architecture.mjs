@@ -427,6 +427,21 @@ export function scanCode(file, code, facts, scope, result = {}) {
                 if (arg?.type === 'StringLiteral' && UI_FORBIDDEN_SUFFIXES.has(arg.value))
                     add(result, 7, file, `ветвление по расширению ${JSON.stringify(arg.value)}`);
             }
+            // Запрет ручной отрисовки пользователей через <oda-icon ... icons:account-circle|icons:person> в формах и UI-библиотеках (должны использоваться item-icon/item-node)
+            if (node.type === 'TemplateLiteral' && (scope.form || scope.uiLib)
+                && !file.startsWith('$server/$folder/lib/icon/')
+                && !file.startsWith('$server/$folder/lib/site-user/')
+                && !file.startsWith('$server/$folder/lib/explorer/')) {
+                for (const q of lits) {
+                    if (/<oda-icon\b[^>]*icons:(account-circle|person)\b/.test(q.text))
+                        add(result, 7, file, 'ручной рендер пользователя через <oda-icon> вместо <item-icon>/<item-node>');
+                }
+            }
+        }
+        // Глобальный перекрывающий прелоадер work-loader запрещён везде
+        if (scope.core || scope.typizer) {
+            if (node.type === 'StringLiteral' && node.value === 'work-loader')
+                add(result, 7, file, 'глобальный оверлей work-loader запрещён');
         }
         // 8. списки, дублирующие дерево (oda/ — библиотека интерфейса, узлов дерева не описывает)
         if (scope.core && !file.startsWith('oda/')) {

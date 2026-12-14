@@ -2,10 +2,11 @@
  * Временное делегирование прав текущего узла ($server, $project, $role)
  * другому пользователю на период (отпуск, болезнь) без утери собственных прав.
  */
-if (typeof ODA === 'function' && !customElements.get('work-delegate-dialog')) {
-    ODA({
+const regDelegateComp = typeof WORK === 'function' ? WORK : (typeof ODA === 'function' ? ODA : null);
+if (regDelegateComp && !customElements.get('work-delegate-dialog')) {
+    regDelegateComp({
         is: 'work-delegate-dialog',
-        imports: 'oda//icon, oda//button',
+        imports: 'oda//icon, oda//button, ~/lib//node',
         template: /* html */`
             <style>
                 :host {
@@ -159,9 +160,9 @@ if (typeof ODA === 'function' && !customElements.get('work-delegate-dialog')) {
                 <input type="text" placeholder="Поиск по имени, email или uid…" ::value="query">
                 <div class="user-list">
                     <div class="user-row" ~for="filteredUsers" ~class="{ selected: selectedUser === $for.item.id }" @tap="selectedUser = $for.item.id">
-                        <oda-icon :icon="$for.item.icon || 'icons:person'" icon-size="18"></oda-icon>
-                        <span class="user-name">{{$for.item.label}}</span>
-                        <span class="user-uid">{{$for.item.id}}</span>
+                        <item-node ~if="$for.item.item" compact :interactive="false" :$item="$for.item.item" :icon-size="22" :subtitle="$for.item.id" flex style="min-width:0;"></item-node>
+                        <span class="user-name" ~if="!$for.item.item">{{$for.item.label}}</span>
+                        <span class="user-uid" ~if="!$for.item.item">{{$for.item.id}}</span>
                         <oda-icon ~if="selectedUser === $for.item.id" icon="icons:check" icon-size="16"></oda-icon>
                     </div>
                     <div class="empty" ~if="!filteredUsers.length">Пользователи не найдены</div>
@@ -228,8 +229,14 @@ if (typeof ODA === 'function' && !customElements.get('work-delegate-dialog')) {
                     this.$item.fetch('role_access_info').catch(() => null),
                     this.$item.fetch('staff_tree').catch(() => null),
                 ]);
-                if (Array.isArray(treeRes?.allUsers))
-                    this.allUsers = treeRes.allUsers;
+                if (Array.isArray(treeRes?.allUsers)) {
+                    const ids = treeRes.allUsers.map(u => u.id).filter(Boolean);
+                    const resolved = typeof WORK?.usersByIds === 'function' && ids.length
+                        ? await WORK.usersByIds(ids).catch(() => [])
+                        : [];
+                    const byId = new Map((Array.isArray(resolved) ? resolved : []).filter(u => u?.id).map(u => [u.id, u]));
+                    this.allUsers = treeRes.allUsers.map(u => ({ ...u, item: byId.get(u.id) || null }));
+                }
                 this.currentDelegate = info?.delegate || null;
                 if (this.currentDelegate) {
                     this.selectedUser = this.currentDelegate.user || '';

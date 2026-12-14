@@ -417,7 +417,10 @@ export const classFeedMethods = {
     /** Сохранить права/роли подразделения (#security) с фиксацией таски босса (только BOSS). */
     async security_update(params = {}) {
         const { saveNodeSecurity } = await import('../../modules/agent/node-rules.js');
-        return saveNodeSecurity(this, params);
+        const { bumpSecurityCacheEpoch } = await import('./security.js');
+        const res = await saveNodeSecurity(this, params);
+        bumpSecurityCacheEpoch();
+        return res;
     },
 
     /** Публичный список настроенных почтовых ящиков узла (без паролей и секретов). */

@@ -121,93 +121,255 @@ await test('Система → Действия (work-subview-container layout="
     actEl.remove();
 });
 
-await test('Система → Структура (form/system/structure): единое дерево, USER для структур, доступ классов/плагинов, замещение и +', async () => {
+await test('Система → Структура (form/system/structure): стандартный <item-tree pin-root> + <item-node>, USER, замещение, доступ и +', async () => {
     const structMod = (await import('/$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js')).default;
     if (!customElements.get('test-system-structure')) {
         await WORK(Object.defineProperties({ is: 'test-system-structure' }, Object.getOwnPropertyDescriptors(structMod.component)));
     }
     await ODA.telemetry['test-system-structure'];
     await ODA.waitReg('test-system-structure');
-    const stEl = ODA.createComponent('test-system-structure', {
-        $item: {
-            path: '/PROJECTS/Org',
-            listen() {}, unlisten() {},
-            fetch: async (m) => {
-                if (m !== 'structure_tree') return null;
-                return {
-                    allUsers: [
-                        { id: 'U1', label: 'Иванов Иван' },
-                        { id: 'U2', label: 'Петров Пётр' },
-                    ],
-                    rolesInScope: [
-                        { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', depth: 0, canManage: true, ownLinks: [{ id: '/PROJECTS/Org/MODULES/Учёт', access: 'write' }], effectiveLinks: [{ id: '/PROJECTS/Org/MODULES/Учёт', access: 'write' }] },
-                    ],
-                    selectableStructures: {
-                        path: '/PROJECTS/Org', label: 'Организация', isProject: true, isStructure: true,
-                        effectiveUser: { uid: 'U1' },
-                        children: [
-                            { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true, effectiveUser: { uid: 'U1' }, children: [] },
-                        ],
-                    },
-                    root: {
-                        path: '/PROJECTS/Org', label: 'Организация', isProject: true, isStructure: true,
-                        canManage: true, canManageDelegate: true, canCreateChild: true,
-                        childKinds: [{ type: '$role', label: 'Роль', requireHuman: false }],
-                        user: 'U1',
-                        effectiveUser: { uid: 'U1', inherited: false },
-                        delegate: { user: 'U2', to: '2026-12-31', active: true },
-                        children: [
-                            {
-                                path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true,
-                                canManage: true, canCreateChild: true,
-                                childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
-                                user: null,
-                                effectiveUser: { uid: 'U1', inherited: true, inheritedFromLabel: 'Организация' },
-                                children: [],
-                            },
-                            {
-                                path: '/PROJECTS/Org/MODULES/Учёт', label: 'Учёт', isStructure: false, isPlugin: true, isAccessTarget: true,
-                                canToggleEnabled: true, disabled: false, canCreateChild: true,
-                                childKinds: [{ type: '$catalog', label: 'Справочник', requireHuman: false }],
-                                children: [],
-                            },
-                        ],
-                    },
-                };
-            },
-        },
+
+    const makeClassNode = (cfg) => {
+        const node = Reactor.activate(new CORE.$class({
+            id: cfg.id,
+            path: cfg.path,
+            label: cfg.label,
+            type: cfg.type || '$class',
+            ...(cfg.DATA || {}),
+        }));
+        node.items = cfg.children || [];
+        return node;
+    };
+
+    const makeUserNode = (id, label) => Reactor.activate(new CORE.$user({
+        id,
+        path: `/USERS/${id}`,
+        label,
+        type: '$user',
+        isUser: true,
+    }));
+    const u1 = makeUserNode('U1', 'Иванов Иван');
+    const u2 = makeUserNode('U2', 'Петров Пётр');
+    const prevUsersByIds = WORK.usersByIds;
+    WORK.usersByIds = async (ids) => (ids || []).map(id => (id === 'U1' ? u1 : (id === 'U2' ? u2 : null))).filter(Boolean);
+
+    const buhItem = makeClassNode({ id: 'buh', path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', type: '$role', DATA: { isRole: true, isStructure: true, hasItems: false } });
+    const modItem = makeClassNode({ id: 'Учёт', path: '/PROJECTS/Org/MODULES/Учёт', label: 'Учёт', type: '$plugin', DATA: { isModule: true, hasItems: false } });
+    const orgItem = makeClassNode({
+        id: 'Org', path: '/PROJECTS/Org', label: 'Организация', type: '$project',
+        DATA: { isProject: true, isStructure: true, hasItems: true },
+        children: [buhItem, modItem],
     });
+    const metaByPath = {
+        '/PROJECTS/Org': {
+            path: '/PROJECTS/Org', label: 'Организация', isProject: true, isStructure: true,
+            canManage: true, canManageDelegate: true, canCreateChild: true,
+            childKinds: [{ type: '$role', label: 'Роль', requireHuman: false }],
+            user: 'U1',
+            effectiveUser: { uid: 'U1', inherited: false },
+            delegate: { user: 'U2', to: '2026-12-31', active: true },
+        },
+        '/PROJECTS/Org/buh': {
+            path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true,
+            canManage: true, canCreateChild: true,
+            childKinds: [{ type: '$role', label: 'Подроль', requireHuman: false }],
+            user: null,
+            effectiveUser: { uid: 'U1', inherited: true, inheritedFromLabel: 'Организация' },
+        },
+        '/PROJECTS/Org/MODULES/Учёт': {
+            path: '/PROJECTS/Org/MODULES/Учёт', label: 'Учёт', isStructure: false, isPlugin: true, isAccessTarget: true,
+            canToggleEnabled: true, disabled: false, canCreateChild: true,
+            childKinds: [{ type: '$catalog', label: 'Справочник', requireHuman: false }],
+        },
+    };
+    orgItem.fetch = async (m, params = {}) => {
+        if (m !== 'structure_tree') return null;
+        if (params.nodePaths) {
+            const paths = JSON.parse(params.nodePaths);
+            const meta = {};
+            for (const p of paths) if (metaByPath[p]) meta[p] = metaByPath[p];
+            return { meta };
+        }
+        return {
+            allUsers: [
+                { id: 'U1', label: 'Иванов Иван' },
+                { id: 'U2', label: 'Петров Пётр' },
+            ],
+            rolesInScope: [
+                { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', depth: 0, canManage: true, ownLinks: [{ id: '/PROJECTS/Org/MODULES/Учёт', access: 'write' }], effectiveLinks: [{ id: '/PROJECTS/Org/MODULES/Учёт', access: 'write' }] },
+            ],
+            root: metaByPath['/PROJECTS/Org'],
+        };
+    };
+
+    const stEl = ODA.createComponent('test-system-structure', { $item: orgItem });
     stEl.style.cssText = 'display:flex;width:800px;height:500px;';
     document.body.appendChild(stEl);
-    const collectRows = (host) => {
+    const collectNodes = (host) => {
         const out = [];
         const walk = (el) => {
-            for (const r of el.$$?.('struct-tree-row') || []) {
-                out.push(r);
-                walk(r);
+            if (!el) return;
+            for (const t of el.$$?.('item-tree') || []) walk(t);
+            for (const n of el.$$?.('oda-tree-node') || []) {
+                out.push(n);
+                walk(n);
             }
         };
         walk(host);
         return out;
     };
-    await waitVerFor(() => {
-        stEl.render?.(true);
-        const all = collectRows(stEl);
-        all.forEach(r => r.render?.(true));
-        return all.length === 3;
-    }, () => `Система -> Структура: count=${collectRows(stEl).length}`);
-    const rows = collectRows(stEl);
-    const orgRow = rows[0];
-    const buhRow = rows[1];
-    const modRow = rows[2];
-    eq(orgRow.$('.user-btn .user-txt').textContent.trim(), 'Иванов Иван', 'в строке проекта выбран USER Иванов Иван');
-    assert(orgRow.$('.del-badge').textContent.includes('Замещает: Петров Пётр'), 'видна плашка активного замещения');
-    eq(buhRow.$('.user-btn .user-txt').textContent.trim(), 'Наследуется (Иванов Иван)', 'для пустого USER роли показано наследование');
-    assert(!modRow.$('.user-btn'), 'у плагина нет кнопки USER');
-    assert(modRow.$$('.pill-btn').some(b => b.textContent.includes('Доступ (1)')), 'у плагина видна кнопка Доступ (1)');
-    eq(Boolean(orgRow.$('.add-btn')), true, 'справа есть кнопка + для создания дочерних');
-    eq(Boolean(modRow.$('.add-btn')), true, 'у плагина справа также есть кнопка +');
-    stEl.remove();
+    const controlsOf = (treeNode) => treeNode?.$('struct-row-controls');
+    try {
+        await waitVerFor(() => {
+            stEl.render?.(true);
+            const t = stEl.$('item-tree');
+            t?.render?.(true);
+            const all = collectNodes(stEl);
+            all.forEach(n => { n.render?.(true); controlsOf(n)?.render?.(true); });
+            return all.length === 3 && all.every(n => controlsOf(n)?.meta);
+        }, () => {
+            const t = stEl.$('item-tree');
+            const all = collectNodes(stEl);
+            return `Система -> Структура: nodes=${all.length}, hasTree=${Boolean(t)}, treeItems=${t?.items?.length}, metas=${all.map(n => Boolean(controlsOf(n)?.meta)).join(',')}`;
+        });
+        const nodes = collectNodes(stEl);
+        const orgNode = nodes[0];
+        const buhNode = nodes[1];
+        const modNode = nodes[2];
+        // Корень pin-root: всегда раскрыт и без стрелки сворачивания
+        eq(orgNode.isPinnedRoot, true, 'корневой узел в режиме pin-root');
+        eq(orgNode.showExpander, false, 'у корневого узла нет стрелки сворачивания');
+        eq(orgNode.expanded, true, 'корневой узел всегда раскрыт');
+
+        const orgCtl = controlsOf(orgNode);
+        const buhCtl = controlsOf(buhNode);
+        const modCtl = controlsOf(modNode);
+        await waitVerFor(() => {
+            orgCtl.render?.(true);
+            buhCtl.render?.(true);
+            const n1 = orgCtl.$('.user-btn item-node');
+            const n2 = buhCtl.$('.user-btn item-node');
+            n1?.render?.(true);
+            n2?.render?.(true);
+            return Boolean(n1 && n2);
+        }, 'кнопка USER рендерит штатный <item-node>');
+        const orgUserLabel = orgCtl.$('.user-btn item-node')?.$('label')?.textContent?.trim() || '';
+        const buhUserLabel = buhCtl.$('.user-btn item-node')?.$('label')?.textContent?.trim() || '';
+        const delNode = orgCtl.$('.del-badge item-node');
+        delNode?.render?.(true);
+        const delLabel = delNode?.$('label')?.textContent?.trim() || '';
+        eq(orgUserLabel, 'Иванов Иван', 'в строке проекта выбран USER Иванов Иван через <item-node>');
+        assert(delLabel.includes('Замещает: Петров Пётр'), 'видна плашка активного замещения через <item-node>');
+        eq(buhUserLabel, 'Наследуется: Иванов Иван', 'для пустого USER роли показано наследование через <item-node>');
+        assert(!modCtl.$('.user-btn'), 'у плагина нет кнопки USER');
+        assert(modCtl.$$('.pill-btn').some(b => b.textContent.includes('Доступ (1)')), 'у плагина видна кнопка Доступ (1)');
+        eq(Boolean(orgCtl.$('.add-btn')), true, 'справа есть кнопка + для создания дочерних');
+        eq(Boolean(modCtl.$('.add-btn')), true, 'у плагина справа также есть кнопка +');
+    }
+    finally {
+        WORK.usersByIds = prevUsersByIds;
+        stEl.remove();
+    }
+});
+
+await test('Система → Структура для $role: все корни LINKS, ограничение access от родителя и отрицательное кэширование меты', async () => {
+    const structMod = (await import('/$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js')).default;
+    if (!customElements.get('test-system-structure')) {
+        await WORK(Object.defineProperties({ is: 'test-system-structure' }, Object.getOwnPropertyDescriptors(structMod.component)));
+    }
+    await ODA.telemetry['test-system-structure'];
+    await ODA.waitReg('test-system-structure');
+
+    const makeClassNode = (cfg) => {
+        const node = Reactor.activate(new CORE.$class({
+            id: cfg.id,
+            path: cfg.path,
+            label: cfg.label,
+            type: cfg.type || '$class',
+            ...(cfg.DATA || {}),
+        }));
+        node.items = cfg.children || [];
+        return node;
+    };
+
+    const catRoot = makeClassNode({ id: 'CATALOGS', path: '/PROJECTS/Org/CATALOGS', label: 'Справочники', DATA: { hasItems: false } });
+    const opsRoot = makeClassNode({ id: 'OPERATIONS', path: '/PROJECTS/Org/OPERATIONS', label: 'Операции', DATA: { hasItems: false } });
+    const hiddenChild = makeClassNode({ id: 'secret_sub', path: '/PROJECTS/Org/buh/secret_sub', label: 'Скрытая', DATA: { hasItems: false } });
+    const roleItem = makeClassNode({
+        id: 'buh', path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', type: '$role',
+        DATA: { isRole: true, isStructure: true, hasItems: true },
+        children: [hiddenChild],
+    });
+    let batchCalls = 0;
+    roleItem.fetch = async (m, params = {}) => {
+        if (m !== 'structure_tree') return null;
+        if (params.nodePaths) {
+            batchCalls++;
+            // Специально не возвращаем secret_sub — проверяем, что повторных бесконечных запросов нет
+            return { meta: {} };
+        }
+        return {
+            allUsers: [],
+            rolesInScope: [],
+            root: { path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true, canManage: true },
+            roleAccess: {
+                isRole: true,
+                canManage: true,
+                ownLinks: [{ id: '/PROJECTS/Org/CATALOGS', access: 'read' }],
+                effectiveLinks: [{ id: '/PROJECTS/Org/CATALOGS', access: 'read' }],
+                parentTree: [
+                    { path: '/PROJECTS/Org/CATALOGS', label: 'Справочники', access: 'read', children: [] },
+                    { path: '/PROJECTS/Org/OPERATIONS', label: 'Операции', access: 'write', children: [] },
+                ],
+            },
+        };
+    };
+
+    const prevGetItem = WORK.get_item;
+    WORK.get_item = async (p) => {
+        if (p === '/PROJECTS/Org/CATALOGS') return catRoot;
+        if (p === '/PROJECTS/Org/OPERATIONS') return opsRoot;
+        return null;
+    };
+
+    const stEl = ODA.createComponent('test-system-structure', { $item: roleItem });
+    stEl.style.cssText = 'display:flex;width:800px;height:500px;';
+    document.body.appendChild(stEl);
+    try {
+        await waitVerFor(() => {
+            stEl.render?.(true);
+            return (stEl.roleScopeRootItems?.length || 0) === 2 && stEl.$$('item-tree').length >= 3;
+        }, () => `LINKS trees=${stEl.$$('item-tree').length}, roots=${stEl.roleScopeRootItems?.length}`);
+        const linkTrees = stEl.$$('item-tree').slice(1);
+        eq(linkTrees.length, 2, 'для $role отрендерены оба корня parentTree (CATALOGS и OPERATIONS)');
+        await waitVerFor(() => {
+            linkTrees.forEach(t => {
+                t.render?.(true);
+                for (const n of t.$$('oda-tree-node')) {
+                    n.render?.(true);
+                    n.$('struct-link-controls')?.render?.(true);
+                }
+            });
+            const firstCtl = linkTrees[0].$$('oda-tree-node')[0]?.$('struct-link-controls');
+            return Boolean(firstCtl && firstCtl.$$('.rwcd button').length === 5);
+        }, 'контролы LINKS отрендерились');
+        const catCtl = linkTrees[0].$$('oda-tree-node')[0].$('struct-link-controls');
+        const catBtns = catCtl.$$('.rwcd button');
+        // CATALOGS имеет access: 'read' → — и R активны, W/C/D заблокированы
+        eq(catBtns[1].disabled, false, 'кнопка R доступна при parent access=read');
+        eq(catBtns[2].disabled, true, 'кнопка W заблокирована при parent access=read');
+        eq(catBtns[4].disabled, true, 'кнопка D заблокирована при parent access=read');
+
+        // Ждём 120мс и убеждаемся, что нет бесконечного цикла batch-запросов для пропущенной меты
+        await new Promise(r => setTimeout(r, 120));
+        const callsAfterFirst = batchCalls;
+        await new Promise(r => setTimeout(r, 120));
+        assert(batchCalls === callsAfterFirst && batchCalls <= 2, `нет цикла запросов при отсутствующей мете (calls=${batchCalls})`);
+    }
+    finally {
+        WORK.get_item = prevGetItem;
+        stEl.remove();
+    }
 });
 
 window.__done = true;

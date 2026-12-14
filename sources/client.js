@@ -68,85 +68,74 @@ WORK.get_item = function (path = '/', method = 'info', params = {}){
     });
 }
 let fetches = {};
-const SILENT_LOADER_METHODS = new Set([
-    'state',
-    'trainer_provision_status',
-    'trainer_hf_downloads',
-    'trainer_transfer_jobs',
-    'trainer_jobs',
-]);
-function getTopLoaderState() {
-    try {
-        return top.__workLoaderState ??= { activeCount: 0, timerId: undefined };
-    }
-    catch {
-        return (globalThis.__workLoaderState ??= { activeCount: 0, timerId: undefined });
-    }
-}
-function ensureTopLoaderElement() {
-    try {
-        if (!top.loader || top.loader.ownerDocument !== top.document) {
-            const creator = top.ODA?.createElement ? top.ODA : ODA;
-            top.loader = creator.createElement('work-loader');
-        }
-        return top.loader;
-    }
-    catch {
-        return (globalThis.loader ??= ODA.createElement('work-loader'));
-    }
-}
+const DEFAULT_GET_TIMEOUT_MS = 30_000;
+const DEFAULT_POST_TIMEOUT_MS = 120_000;
+
 WORK.fetch = function (url, method = '', params = {}, postObject) {
-    const rawMethod = String(method || '').split('&')[0];
-    const trackInLoader = !SILENT_LOADER_METHODS.has(rawMethod);
-    let {contentType} = params;
+    const rawParams = (params && typeof params === 'object') ? params : {};
+    let { contentType, timeoutMs, signal: externalSignal, ...queryParams } = rawParams;
     url = encodeURI(url + (method ? '?' + method : ''));
-    url += Object.keys(params).reduce((res, p) => {
-        let val = params[p];
+    url += Object.keys(queryParams).reduce((res, p) => {
+        let val = queryParams[p];
         if (val !== undefined && val !== null && val !== '')
             res += ((res || method) ? '&' : '?') + encodeURIComponent(p) + '=' + encodeURIComponent(val);
         return res;
     }, '');
-    let options = {method: 'GET'};
+    let options = { method: 'GET' };
     options.headers = {
         'X-WORK-WSID': WORK.wsid
-    }
-    if(postObject){
-        if(!contentType && !(postObject instanceof FormData)){
-            if(postObject instanceof ArrayBuffer)
+    };
+    const isBinaryUpload = Boolean(postObject && ((typeof FormData !== 'undefined' && postObject instanceof FormData) || postObject instanceof ArrayBuffer));
+    if (postObject) {
+        if (!contentType && !(typeof FormData !== 'undefined' && postObject instanceof FormData)) {
+            if (postObject instanceof ArrayBuffer)
                 contentType = 'application/octet-stream';
-            else if(typeof postObject === 'object'){
+            else if (typeof postObject === 'object') {
                 postObject = JSON.stringify(postObject);
-                contentType = 'application/json'
+                contentType = 'application/json';
             }
-            else if(typeof postObject === 'string')
-                contentType = 'text/plain'
+            else if (typeof postObject === 'string')
+                contentType = 'text/plain';
         }
-        else if(postObject instanceof FormData)
+        else if (typeof FormData !== 'undefined' && postObject instanceof FormData)
             contentType = '';
         options.method = 'POST';
         options.body = postObject;
 
-        if(contentType)
+        if (contentType)
             options.headers['Content-Type'] = contentType;
-
     }
 
+    const effectiveTimeout = timeoutMs !== undefined
+        ? Number(timeoutMs)
+        : (isBinaryUpload ? 0 : (postObject ? DEFAULT_POST_TIMEOUT_MS : DEFAULT_GET_TIMEOUT_MS));
+
+    const bypassDedup = Boolean(postObject || externalSignal || timeoutMs !== undefined);
     const runFetch = () => new Promise((resolve, reject) => {
-        queueMicrotask(async ()=>{
-            const loaderState = getTopLoaderState();
-            if (trackInLoader) {
-                loaderState.activeCount++;
-                loaderState.timerId ??= setTimeout(() => {
-                    loaderState.timerId = undefined;
-                    const el = ensureTopLoaderElement();
-                    if (loaderState.activeCount > 0 && el && !top.document.body.contains(el)) {
-                        top.document.body.appendChild(el);
-                        el.render?.();
-                    }
-                }, 500);
+        queueMicrotask(async () => {
+            let controller = null;
+            let timerId = null;
+            let timedOut = false;
+            const onExternalAbort = () => {
+                try { controller?.abort(); } catch { /* ignore */ }
+            };
+            if (typeof AbortController !== 'undefined' && ((Number.isFinite(effectiveTimeout) && effectiveTimeout > 0) || externalSignal)) {
+                controller = new AbortController();
+                options = { ...options, signal: controller.signal };
+                if (externalSignal) {
+                    if (externalSignal.aborted)
+                        controller.abort();
+                    else
+                        externalSignal.addEventListener?.('abort', onExternalAbort, { once: true });
+                }
+                if (Number.isFinite(effectiveTimeout) && effectiveTimeout > 0) {
+                    timerId = setTimeout(() => {
+                        timedOut = true;
+                        try { controller.abort(); } catch { /* ignore */ }
+                    }, effectiveTimeout);
+                }
             }
             try {
-
                 let response = await fetch(url, options);
                 switch (response.status) {
                     case 204: {
@@ -185,7 +174,7 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                         }
                     } break;
                     default: {
-                        let text = await response.text()
+                        let text = await response.text();
                         const err = new WORK_ServerError(text);
                         const rawErrors = response.headers?.get?.('X-Work-Errors');
                         if (rawErrors) {
@@ -196,76 +185,27 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                 }
             }
             catch (e) {
-                reject(e);
+                if (timedOut)
+                    reject(new Error('Превышено время ожидания ответа сервера'));
+                else
+                    reject(e);
             }
-            finally{
-                if (!postObject) {
+            finally {
+                if (timerId)
+                    clearTimeout(timerId);
+                if (externalSignal)
+                    externalSignal.removeEventListener?.('abort', onExternalAbort);
+                if (!bypassDedup) {
                     fetches[url] = undefined;
                     delete fetches[url];
                 }
-                if (trackInLoader) {
-                    loaderState.activeCount = Math.max(0, loaderState.activeCount - 1);
-                    setTimeout(() => {
-                        if (loaderState.activeCount <= 0) {
-                            if (loaderState.timerId) {
-                                clearTimeout(loaderState.timerId);
-                                loaderState.timerId = undefined;
-                            }
-                            try { top.loader?.remove?.(); } catch { /* ignore */ }
-                        }
-                    }, 100);
-                }
             }
-        })
+        });
     });
-    if (postObject)
+    if (bypassDedup)
         return runFetch();
     return fetches[url] ??= runFetch();
-}
-ODA({is: 'work-loader',
-    template: /*html*/`
-        <style>
-            :host{
-                @apply --rainbow;
-                position: fixed !important;
-                top: 50% !important;
-                left: 50% !important;
-                z-index: 10000 !important;
-                transform: translate3d(-50%, -50%, 0) !important;
-                pointer-events: none !important;
-                filter: drop-shadow(2px 2px 5px rgba(0,0,0,0.5));
-                border-radius: 50%;
-                overflow: hidden;
-                align-self: center;
-                width: 64px;
-                height: 64px;
-                aspect-ratio: 1/1;
-                @apply --vertical;
-                background-color: transparent;
-            }
-            img{
-                background-color: transparent;
-                padding: 8px;
-                border-radius: 50%;
-                width: 48px;
-                height: 48px;
-                box-sizing: content-box;
-                animation: spin 1.6s linear infinite !important;
-            }
-            @keyframes spin {
-                0% { transform: rotate(0deg) scale(1); }
-                50% { transform: rotate(180deg) scale(.92); }
-                100% { transform: rotate(360deg) scale(1); }
-            }
-        </style>
-        <img flex src="/sources/odant.png"></img>
-    `,
-    attached(){
-        this.style.cssText = 'position:fixed !important;top:50% !important;left:50% !important;transform:translate3d(-50%,-50%,0) !important;z-index:10000 !important;width:64px;height:64px;pointer-events:none;border-radius:50%;overflow:hidden;';
-        this.render();
-    }
-});
-ensureTopLoaderElement();
+};
 
 WORK.__bind = function (data, path = '') {
     if (typeof data === 'object' && data !== null) {

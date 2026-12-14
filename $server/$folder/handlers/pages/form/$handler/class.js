@@ -1262,7 +1262,7 @@ ODA({is: 'work-form',
                             <div id="error_tooltip" popover="manual">{{saveError}}</div>
                             <oda-button
                                 class="save-btn"
-                                :icon="saving ? 'spinners:8-dots-rotate' : 'icons:save'"
+                                :icon="saving ? 'spinners:3-dots-bounce' : 'icons:save'"
                                 icon-size="32"
                                 :disabled="saving || !allowSave || !isViewChanged"
                                 :rainbow="saving"
@@ -3062,8 +3062,10 @@ ODA({is: 'work-form',
     }
 });
 
-ODA({
+const _regCallUsersList = typeof WORK === 'function' ? WORK : ODA;
+_regCallUsersList({
     is: 'call-users-list',
+    imports: typeof WORK === 'function' ? '~/lib//node' : '',
     template: /*html*/`
     <style>
         :host {
@@ -3214,19 +3216,12 @@ ODA({
         </div>
         <div ~if="users?.length" class="users-box">
             <div class="user-row" ~for="filteredUsers" @tap="select_user($for.item)" :selected="isSelected($for.item)">
-                <div class="avatar-wrap">
-                    <oda-icon round :icon="$for.item.icon || 'icons:account-circle'" :icon-size="36" :style="'background:' + ($for.item.iconColor || 'transparent') + ';color:white;fill:white;'"></oda-icon>
-                    <span ~if="$for.item.online" class="online-dot" title="В сети"></span>
-                </div>
-                <div class="user-info">
-                    <span class="user-name">{{$for.item.label || $for.item.DATA?.label || $for.item.id}}</span>
-                    <span ~if="$for.item.email || $for.item.DATA?.email" class="user-sub">{{$for.item.email || $for.item.DATA?.email}}</span>
-                </div>
+                <item-node compact :interactive="false" :$item="$for.item" :icon-size="36" :subtitle="$for.item.email || $for.item.DATA?.email || ''" flex style="min-width:0;"></item-node>
                 <oda-icon class="check-ic" :icon="isSelected($for.item) ? 'icons:check-box' : 'icons:check-box-outline-blank'" :icon-size="20"></oda-icon>
             </div>
             <div ~if="filteredUsers.length === 0" class="empty-msg">Никого не найдено</div>
         </div>
-        <div ~if="!users" class="empty-msg">Загрузка списка…</div>
+        <div ~if="!users" class="empty-msg"><oda-icon icon="spinners:3-dots-bounce" :icon-size="18"></oda-icon> Загрузка списка…</div>
         <div ~if="users?.length === 0" class="empty-msg">Нет доступных собеседников</div>
     </div>
     `,

@@ -23,6 +23,9 @@ export default {
             :host {
                 cursor: pointer;
             }
+            :host([interactive="false"]) {
+                cursor: inherit;
+            }
             :host([is-inherit]), :host([is-inherit]) .icon {
                 opacity: .7;
             }
@@ -30,8 +33,15 @@ export default {
                 opacity: .42;
                 filter: grayscale(.65);
             }
+            @keyframes work-icon-wave {
+                0%, 100% { transform: translateY(0) scale(1); opacity: 1; }
+                50% { transform: translateY(-2px) scale(0.94); opacity: 0.55; }
+            }
+            :host([busy]) .icon {
+                animation: work-icon-wave 1.05s ease-in-out infinite;
+            }
             .icon {
-                cursor: pointer;
+                cursor: inherit;
                 border-radius: {{isUser ? '50%' : '4px'}};
             }
             :host([is-user]) .icon {
@@ -42,6 +52,20 @@ export default {
             }
         </style>
     `,
+    busy: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
+    interactive: {
+        $def: true,
+        $attr: true,
+        $type: Boolean,
+    },
+    inherit: {
+        $def: false,
+        $type: Boolean,
+    },
     online: {
         $def: false,
         $attr: true,
@@ -173,7 +197,7 @@ export default {
         $attr: true,
         $type: Boolean,
         get() {
-            return this.$item?.isInherit;
+            return Boolean(this.inherit || this.$item?.isInherit);
         }
 
     },
@@ -191,7 +215,8 @@ export default {
         $attr: true,
         $def: false,
         get() {
-            return this.$item instanceof CORE.$user;
+            const it = this.$item;
+            return Boolean(it && (it instanceof CORE.$user || it.DATA?.isUser === true) && it.DATA?.usersContainer !== true);
         }
     },
     isClass: {
@@ -203,6 +228,8 @@ export default {
     },
     $listeners: {
         tap(e) {
+            if (!this.interactive)
+                return;
             if (this.$item?.isCategoryGroup)
                 return;
             // e.stopPropagation();
@@ -228,6 +255,8 @@ export default {
             }
         },
         contextmenu(e) {
+            if (!this.interactive)
+                return;
             if (this.$item?.isCategoryGroup) {
                 e.preventDefault();
                 e.stopPropagation();

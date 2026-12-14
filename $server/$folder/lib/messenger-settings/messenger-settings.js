@@ -9,7 +9,7 @@
 
 export const MESSENGER_SETTINGS_DEF = {
     is: 'oda-messenger-settings',
-    imports: 'oda//icon, oda//button',
+    imports: typeof WORK === 'function' ? 'oda//icon, oda//button, ~/lib//node' : 'oda//icon, oda//button',
     template: /*html*/`
         <style>
             :host {
@@ -265,8 +265,8 @@ export const MESSENGER_SETTINGS_DEF = {
                 <span style="font-weight: 600;">Получатели сообщений подразделения (по настройкам безопасности точки):</span>
                 <div class="row">
                     <div ~for="members" :class="($for.item.telegram || $for.item.max) ? 'chip' : 'chip unlinked'">
-                        <oda-icon icon="icons:person" icon-size="14"></oda-icon>
-                        <span>{{memberLabel($for.item.uid)}}</span>
+                        <item-node ~if="userItemMap[$for.item.uid]" compact :interactive="false" :$item="userItemMap[$for.item.uid]" :icon-size="16"></item-node>
+                        <span ~if="!userItemMap[$for.item.uid]">{{memberLabel($for.item.uid)}}</span>
                         <span ~if="$for.item.telegram">[TG]</span>
                         <span ~if="$for.item.max">[MAX]</span>
                         <span ~if="!$for.item.telegram && !$for.item.max">[Web-Push]</span>
@@ -350,11 +350,21 @@ export const MESSENGER_SETTINGS_DEF = {
     memberLabel(uid) {
         return this.userMap?.[uid] ? `${this.userMap[uid]} (${uid})` : uid;
     },
+    userItemMap: {},
     applyStatus(st = {}) {
         this.pointLabel = st.pointLabel || this.$item?.label || this.$item?.id || 'WORK';
         this.ownBot = st.ownBot || null;
         this.effectiveBot = st.effectiveBot || null;
         this.members = Array.isArray(st.members) ? st.members : [];
+        if (this.members.length && typeof WORK?.usersByIds === 'function') {
+            const ids = this.members.map(m => m?.uid).filter(Boolean);
+            WORK.usersByIds(ids).then(list => {
+                const map = { ...(this.userItemMap || {}) };
+                for (const u of Array.isArray(list) ? list : [])
+                    if (u?.id) map[u.id] = u;
+                this.userItemMap = map;
+            }).catch(() => {});
+        }
         this.currentUser = st.currentUser || null;
         if (this.ownBot) {
             this.draftBotKind = this.ownBot.kind || 'telegram';
@@ -508,16 +518,17 @@ export const MESSENGER_SETTINGS_DEF = {
     },
 };
 
-if (typeof ODA === 'function' && !customElements?.get?.('oda-messenger-settings')) {
-    ODA(MESSENGER_SETTINGS_DEF);
+const _regMessengerSettings = typeof WORK === 'function' ? WORK : (typeof ODA === 'function' ? ODA : null);
+if (_regMessengerSettings && !customElements?.get?.('oda-messenger-settings')) {
+    _regMessengerSettings(MESSENGER_SETTINGS_DEF);
 }
 
 export async function openMessengerSettingsDialog($item) {
     const targetItem = $item?.$context || $item;
     if (!targetItem)
         return null;
-    if (typeof ODA === 'function' && !customElements?.get?.('oda-messenger-settings'))
-        ODA(MESSENGER_SETTINGS_DEF);
+    if (_regMessengerSettings && !customElements?.get?.('oda-messenger-settings'))
+        _regMessengerSettings(MESSENGER_SETTINGS_DEF);
     const canEdit = Boolean(globalThis.WORK?.DEV_MODE || await targetItem.isBoss);
     const el = ODA.createElement('oda-messenger-settings', {
         $item: targetItem,

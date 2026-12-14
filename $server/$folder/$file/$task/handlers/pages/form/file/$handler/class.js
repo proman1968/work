@@ -74,7 +74,7 @@ export default {
                     <microchat-feed :items="feedItems"></microchat-feed>
                     <div class="missing" ~if="missing">Задача или её узел удалены.</div>
                     <div class="working" ~if="activity && !missing">
-                        <oda-icon icon="spinners:3-dots-scale" :icon-size="16"></oda-icon><span>{{activity.text}}</span>
+                        <oda-icon icon="spinners:3-dots-bounce" :icon-size="16"></oda-icon><span>{{activity.text}}</span>
                     </div>
                 </div>
             </div>
