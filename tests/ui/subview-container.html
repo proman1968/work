@@ -57,7 +57,7 @@ await test('work-subview-container: сразу монтирует первую �
     };
     const item = {
         id: 'test-node',
-        short: '/MODULES/Модели/Local/test',
+        short: '/MODELS/Local/test',
         async fetch() { return { items: [t1, t2, t3] }; },
     };
 
@@ -116,7 +116,7 @@ await test('work-subview-container: корректная работа через
     };
     const item = {
         id: 'test-node-2',
-        short: '/MODULES/Модели/Local/test2',
+        short: '/MODELS/Local/test2',
         async fetch() {
             await tick(40);
             return { items: [t1, t2] };
@@ -172,8 +172,8 @@ await test('work-form + work-subview-container: открытие сразу на
     const item = {
         id: 'qwen3-asr',
         label: 'Qwen3-ASR 1.7B',
-        short: '/MODULES/Модели/Local/Qwen3-ASR',
-        path: '/MODULES/Модели/Local/Qwen3-ASR',
+        short: '/MODELS/Local/Qwen3-ASR',
+        path: '/MODELS/Local/Qwen3-ASR',
         type: '$ai',
         DATA: { label: 'Qwen3-ASR 1.7B', objects: false },
         async ensureRole() {},
@@ -246,8 +246,8 @@ await test('work-form + work-subview-container: переключение с др
     const item = {
         id: 'qwen3-asr-2',
         label: 'Qwen3-ASR 1.7B',
-        short: '/MODULES/Модели/Local/Qwen3-ASR-2',
-        path: '/MODULES/Модели/Local/Qwen3-ASR-2',
+        short: '/MODELS/Local/Qwen3-ASR-2',
+        path: '/MODELS/Local/Qwen3-ASR-2',
         type: '$ai',
         DATA: { label: 'Qwen3-ASR 1.7B', objects: false },
         async ensureRole() {},

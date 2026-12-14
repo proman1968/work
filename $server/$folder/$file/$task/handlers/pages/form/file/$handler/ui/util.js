@@ -599,7 +599,8 @@ export function resultMarkdown(t) {
     if (t?.status === 'error')
         return '```\n' + String(t.error || '') + '\n```';
     if (t?.status === 'denied')
-        return '_Отклонено_' + (t.answer ? ': ' + t.answer : '') + (t.error ? '\n\n' + t.error : '');
+        return (t.policyDenied || t.hookDenied ? '_Запрещено политикой_' : '_Отклонено_')
+            + (t.answer ? ': ' + t.answer : '') + (t.error ? '\n\n' + t.error : '');
     const r = String(t?.result ?? '');
     if (!r)
         return '';

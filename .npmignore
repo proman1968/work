@@ -4,8 +4,11 @@
 !/PLUGINS/$domain/
 !/PLUGINS/$domain/**
 
-# Внутренний провайдер разработчика и веса локальных моделей
-/MODELS/odant/
+# Провайдеры и локальные веса моделей (в клиентском пакете остаётся только /MODELS/$domain/ и /MODELS/Local/$provider/)
+/MODELS/*/
+!/MODELS/$domain/
+!/MODELS/$domain/**
+!/MODELS/Local/
 /MODELS/Local/*/
 !/MODELS/Local/$provider/
 !/MODELS/Local/$provider/**

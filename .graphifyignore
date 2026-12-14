@@ -19,10 +19,10 @@ NODES/
 **/venv/
 **/node_modules/
 torus/binnet/models/
-MODULES/Модели/odant/
-MODULES/Модели/Halogen/
-MODULES/Модели/Local/*/
-!MODULES/Модели/Local/$provider/
+MODELS/odant/
+MODELS/Halogen/
+MODELS/Local/*/
+!MODELS/Local/$provider/
 .index/
 .data/
 graphify-out/

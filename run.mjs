@@ -142,6 +142,90 @@ if (setBossArg) {
 }
 
 /**
+ * Если предыдущий экземпляр `run.mjs` остался висеть в фоне и держит порт 8001 / STUN 3478,
+ * аккуратно завершаем его перед обновлением, миграцией дерева и стартом нового экземпляра.
+ */
+async function releasePortListenersWin32(port) {
+    if (process.platform !== 'win32' || !port)
+        return;
+    const isPortBusy = () => new Promise((resolve) => {
+        const sock = net.createConnection({ host: '127.0.0.1', port });
+        sock.once('connect', () => { sock.destroy(); resolve(true); });
+        sock.once('error', () => { sock.destroy(); resolve(false); });
+    });
+    if (!(await isPortBusy()))
+        return;
+    try {
+        const out = childProcess.execSync(`netstat -ano | findstr :${port}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+        for (const line of out.split(/\r?\n/)) {
+            const m = line.trim().match(/LISTENING\s+(\d+)$/i);
+            const pid = m ? Number(m[1]) : 0;
+            if (pid && pid !== process.pid) {
+                try { process.kill(pid); } catch { /* ignore */ }
+            }
+        }
+        for (let i = 0; i < 15; i++) {
+            await new Promise(r => setTimeout(r, 100));
+            if (!(await isPortBusy()))
+                break;
+        }
+    }
+    catch { /* ignore */ }
+}
+
+async function releasePreviousInstance() {
+    const pidFile = rootSystemPath(workRoot, 'run.pid');
+    try {
+        if (fs.existsSync(pidFile)) {
+            const oldPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+            if (Number.isInteger(oldPid) && oldPid > 0 && oldPid !== process.pid) {
+                try {
+                    process.kill(oldPid);
+                    for (let i = 0; i < 15; i++) {
+                        await new Promise(r => setTimeout(r, 100));
+                        try { process.kill(oldPid, 0); }
+                        catch { break; }
+                    }
+                }
+                catch { /* процесс уже завершён */ }
+            }
+        }
+    }
+    catch { /* ignore */ }
+
+    const port = Number(process.env.WORK_PORT || 8001);
+    await releasePortListenersWin32(port);
+
+    // Если предстоит перенос старого рантайма из MODULES/Модели, освобождаем локальный инференс-порт (:8731),
+    // чтобы bubo.exe отпустил дескрипторы #runtime и #weights до fs.renameSync.
+    const oldModModelsDir = path.join(workRoot, 'MODULES', 'Модели');
+    const hasOldHalogenRuntime = ['Local', 'Halogen'].some(name => {
+        const base = path.join(oldModModelsDir, name);
+        if (fs.existsSync(path.join(base, '#runtime')))
+            return true;
+        try {
+            return fs.existsSync(base) && fs.readdirSync(base, { withFileTypes: true })
+                .some(e => e.isDirectory() && e.name.startsWith('$') && fs.existsSync(path.join(base, e.name, '#runtime')));
+        }
+        catch {
+            return false;
+        }
+    });
+    if (hasOldHalogenRuntime) {
+        const haloPort = Number(process.env.HALOGEN_API_PORT || 8731);
+        await releasePortListenersWin32(haloPort);
+    }
+
+    try {
+        fs.mkdirSync(path.dirname(pidFile), { recursive: true });
+        fs.writeFileSync(pidFile, String(process.pid), 'utf8');
+    }
+    catch { /* ignore */ }
+}
+
+await releasePreviousInstance();
+
+/**
  * Если запуск выполнен через `npx odant-work` или из `node_modules/odant-work` в рабочей папке (например, D:\WORK),
  * автоматически разворачиваем или безопасно обновляем рабочую директорию из установленного пакета.
  */
@@ -170,64 +254,5 @@ try {
 catch (e) {
     console.warn('[WORK] Автомиграция дерева пропущена:', e?.message || e);
 }
-
-/**
- * Если предыдущий экземпляр `run.mjs` остался висеть в фоне и держит порт 8001 / STUN 3478,
- * аккуратно завершаем его перед стартом нового экземпляра.
- */
-async function releasePreviousInstance() {
-    const pidFile = rootSystemPath(workRoot, 'run.pid');
-    try {
-        if (fs.existsSync(pidFile)) {
-            const oldPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
-            if (Number.isInteger(oldPid) && oldPid > 0 && oldPid !== process.pid) {
-                try {
-                    process.kill(oldPid);
-                    for (let i = 0; i < 15; i++) {
-                        await new Promise(r => setTimeout(r, 100));
-                        try { process.kill(oldPid, 0); }
-                        catch { break; }
-                    }
-                }
-                catch { /* процесс уже завершён */ }
-            }
-        }
-    }
-    catch { /* ignore */ }
-
-    const port = Number(process.env.WORK_PORT || 8001);
-    const isPortBusy = () => new Promise((resolve) => {
-        const sock = net.createConnection({ host: '127.0.0.1', port });
-        sock.once('connect', () => { sock.destroy(); resolve(true); });
-        sock.once('error', () => { sock.destroy(); resolve(false); });
-    });
-
-    if (await isPortBusy() && process.platform === 'win32') {
-        try {
-            const out = childProcess.execSync(`netstat -ano | findstr :${port}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-            for (const line of out.split(/\r?\n/)) {
-                const m = line.trim().match(/LISTENING\s+(\d+)$/i);
-                const pid = m ? Number(m[1]) : 0;
-                if (pid && pid !== process.pid) {
-                    try { process.kill(pid); } catch { /* ignore */ }
-                }
-            }
-            for (let i = 0; i < 15; i++) {
-                await new Promise(r => setTimeout(r, 100));
-                if (!(await isPortBusy()))
-                    break;
-            }
-        }
-        catch { /* ignore */ }
-    }
-
-    try {
-        fs.mkdirSync(path.dirname(pidFile), { recursive: true });
-        fs.writeFileSync(pidFile, String(process.pid), 'utf8');
-    }
-    catch { /* ignore */ }
-}
-
-await releasePreviousInstance();
 
 await import('./sources/work.js');

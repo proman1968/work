@@ -83,6 +83,7 @@
     "$server/$folder/$class/$data/$register/$folder",
     "$server/$folder/$class/$data/$register/$account/$folder",
     "$server/$folder/$class/$data/$operation/$folder",
-    "$server/$folder/$class/$data/$struct/$folder"
+    "$server/$folder/$class/$data/$struct/$folder",
+    "$server/$folder/$class/$module/$provider"
   ]
 }

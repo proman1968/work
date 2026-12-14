@@ -30,7 +30,7 @@ import trainerFormMod from '../MODELS/Local/$provider/handlers/pages/form/system
 const trainerFormMeta = trainerFormMod.component;
 
 async function createSampleLocalRoot(rootDir) {
-    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
+    const localRoot = path.join(rootDir, 'MODELS', 'Local');
 
     // 1. Модель Qwen3-Demo (в канонической структуре: всё внутри $ai)
     const m1Ai = path.join(localRoot, 'Qwen3-Demo', '$ai');
@@ -189,7 +189,7 @@ describe('Выгрузка и загрузка локальных моделей
             const localList = await listLocalModelsAndAdapters(dstRoot);
             assert.equal(localList.models.length, 1);
             assert.equal(localList.adapters.length, 1);
-            const classContent = await fsp.readFile(path.join(dstRoot, 'MODULES', 'Модели', 'Local', 'Qwen3-Demo', '$ai', 'class.js'), 'utf-8');
+            const classContent = await fsp.readFile(path.join(dstRoot, 'MODELS', 'Local', 'Qwen3-Demo', '$ai', 'class.js'), 'utf-8');
             assert.ok(classContent.includes('"weightsDir": "MODELS/Local/Qwen3-Demo/$ai/#weights"'), 'путь weightsDir должен быть обновлён под новую машину');
 
             // Повторный импорт без overwrite должен пропустить уже установленную модель
@@ -378,10 +378,10 @@ describe('Выгрузка и загрузка локальных моделей
             });
             assert.equal(job.status, 'completed');
             assert.equal(rangeHeaderSeen, 'bytes=6-', 'повторная попытка должна докачивать через Range');
-            assert.equal(fs.readFileSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', job.folderName, '$ai', '#weights', 'RetryTest-Q8_0.gguf'), 'utf-8'), '0123456789AB');
+            assert.equal(fs.readFileSync(path.join(tmpRoot, 'MODELS', 'Local', job.folderName, '$ai', '#weights', 'RetryTest-Q8_0.gguf'), 'utf-8'), '0123456789AB');
 
             // 2. Автомиграция и подхват незавершённого .part из старой #downloads в $ai/#weights
-            const legacyPartDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '#downloads', 'Qwen3.8-Flash-Next');
+            const legacyPartDir = path.join(tmpRoot, 'MODELS', 'Local', '#downloads', 'Qwen3.8-Flash-Next');
             await fsp.mkdir(legacyPartDir, { recursive: true });
             await fsp.writeFile(path.join(legacyPartDir, 'qwen38-flash-next-ht43.hgn.part'), Buffer.from('ABCDEF'));
 
@@ -391,7 +391,7 @@ describe('Выгрузка и загрузка локальных моделей
             assert.equal(legacyDl.status, 'paused');
             assert.equal(legacyDl.downloadedBytes, 6);
             assert.equal(fs.existsSync(legacyPartDir), false, 'старая папка #downloads должна быть очищена после миграции');
-            assert.ok(fs.existsSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights', 'qwen38-flash-next-ht43.hgn.part')), 'файл .part перенесён внутрь $ai/#weights');
+            assert.ok(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights', 'qwen38-flash-next-ht43.hgn.part')), 'файл .part перенесён внутрь $ai/#weights');
 
             // 3. Единый список моделей unifiedModels не дублирует запись из downloads и halogenCatalog
             const trainerHost = Object.assign(Object.create(trainerFormMeta), {
@@ -411,7 +411,7 @@ describe('Выгрузка и загрузка локальных моделей
 
             // Сброс недокачанной папки очищает её из $ai/#weights
             await discardHuggingFaceDownload({ folderName: 'Qwen3.8-Flash-Next', rootDir: tmpRoot });
-            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next')), false);
+            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next')), false);
             void resumeHuggingFaceDownload;
         }
         finally {

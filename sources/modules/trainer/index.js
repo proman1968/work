@@ -154,6 +154,8 @@ import {
 import {
     inspectWeightsDirectorySync,
     modelWeightsDir,
+    modelClassFile,
+    resolveModelWeightsDirSync,
     migrateLocalModelsLayoutSync,
     LINUX_ONLY_HALOGEN_EXT_RE,
 } from './paths.js';
@@ -1025,11 +1027,8 @@ export const TRAINER_METHODS = Object.freeze({
             let resolvedPrimaryFile = d.primaryFile || '';
 
             if (isLocal) {
-                const canonicalWeightsRel = path.join('MODULES', 'Модели', 'Local', this?.id || '', '$ai', '#weights');
-                const canonicalWeightsAbs = path.resolve(process.cwd(), canonicalWeightsRel);
-                const configuredAbs = d.weightsDir ? path.resolve(process.cwd(), d.weightsDir) : '';
-                const wDirAbs = fs.existsSync(canonicalWeightsAbs) ? canonicalWeightsAbs : (configuredAbs || canonicalWeightsAbs);
-                resolvedWeightsRel = path.relative(process.cwd(), wDirAbs).replace(/\\/g, '/');
+                const wDirAbs = resolveModelWeightsDirSync(process.cwd(), this?.id || '', d.weightsDir || '');
+                resolvedWeightsRel = wDirAbs ? path.relative(process.cwd(), wDirAbs).replace(/\\/g, '/') : '';
                 try { weightInfo = inspectWeightsDirectorySync(wDirAbs, os.platform()); }
                 catch { weightInfo = null; }
                 if (resolvedPrimaryFile === 'bubo-package.json' || (!resolvedPrimaryFile && weightInfo?.hasGguf)) {
@@ -1090,7 +1089,7 @@ export const TRAINER_METHODS = Object.freeze({
                     effFnCalling = false;
                     effIcon = resolveModelIcon({ repoId: lookupKey, modality: effModality, capabilities: effCaps });
                     try {
-                        const clsPath = path.join(process.cwd(), 'MODULES', 'Модели', 'Local', this?.id || '', '$ai', 'class.js');
+                        const clsPath = modelClassFile(process.cwd(), this?.id || '', 'Local');
                         if (fs.existsSync(clsPath)) {
                             const rawCls = fs.readFileSync(clsPath, 'utf-8');
                             const mJson = rawCls.match(/export\s+default\s+(\{[\s\S]*\})\s*;?\s*$/);
@@ -1144,10 +1143,13 @@ export const TRAINER_METHODS = Object.freeze({
             // целостность `$ai/#weights` и в фоне докачивает недостающее (подпапки Diffusers,
             // speech_tokenizer, индексы шардов, внешние данные ONNX).
             const modelFolder = String(this?.id || '').trim();
+            const wDirForPassport = resolvedWeightsRel
+                ? path.resolve(process.cwd(), resolvedWeightsRel)
+                : (isLocal ? resolveModelWeightsDirSync(process.cwd(), modelFolder, d.weightsDir || '') : '');
             let weightsRepair = null;
             if (isLocal && modelFolder) {
                 try {
-                    const layout = detectBrokenWeightsLayout(modelWeightsDir(process.cwd(), modelFolder, 'Local'));
+                    const layout = detectBrokenWeightsLayout(wDirForPassport || modelWeightsDir(process.cwd(), modelFolder, 'Local'));
                     if (layout.broken && process.env.WORK_DISABLE_AUTO_REPAIR !== '1')
                         repairLocalModelWeightsIfNeeded({ rootDir: process.cwd(), folderName: modelFolder }).catch(() => {});
                     weightsRepair = { broken: layout.broken, reasons: layout.reasons, ...(getWeightsRepairState(modelFolder) || {}) };
@@ -1158,9 +1160,6 @@ export const TRAINER_METHODS = Object.freeze({
             const loadedStatus = isLocal ? await getLoadedLocalModelsStatus().catch(() => null) : null;
             const rocmReady = isLocal ? hasRocmGfx1151InVenvSync() : false;
             const isHaloHost = isLocal ? isStrixHaloGfx1151Host() : false;
-            const wDirForPassport = resolvedWeightsRel
-                ? path.resolve(process.cwd(), resolvedWeightsRel)
-                : (isLocal ? modelWeightsDir(process.cwd(), modelFolder, 'Local') : '');
             const launchPassport = buildLaunchPassport({
                 id: this?.id || '',
                 path: itemPath,
@@ -2013,7 +2012,7 @@ export const TRAINER_METHODS = Object.freeze({
             const modelId = String(args.modelId || this?.id || '').trim();
             if (!modelId)
                 throw new Error('Не указан идентификатор модели');
-            const clsPath = path.join(process.cwd(), 'MODULES', 'Модели', 'Local', modelId, '$ai', 'class.js');
+            const clsPath = modelClassFile(process.cwd(), modelId, 'Local');
             if (!fs.existsSync(clsPath))
                 throw new Error(`Файл описания модели не найден: MODELS/Local/${modelId}/$ai/class.js`);
             const rawCls = fs.readFileSync(clsPath, 'utf-8');

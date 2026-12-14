@@ -15,6 +15,7 @@
  */
 import { isOutbound } from './taint.js';
 import { isReadOnlyAction, checkSafeAutoFixAction } from './tools/work/common.js';
+import { isRootUser } from './system.js';
 
 /** Зоны самоизменения системы: правки только с подтверждением. */
 export const PROTECTED_PREFIXES = ['/$server', '/sources', '/oda', '/PLUGINS', '/MODELS', '/NODES', '/torus'];
@@ -232,9 +233,12 @@ export async function decide(tool, args, ctx) {
         return { verdict: 'deny', reason: 'режим «План»: изменения запрещены — предложи план и уточни у пользователя, какие пункты выполнять' };
     const autoFixInfo = tool.name === 'call' ? await checkSafeAutoFixAction(tool, args, ctx) : { safe: false };
     if (autoFixInfo.safe && !autoFixInfo.allowed) {
+        const isRootOwner = (!ctx.role || ctx.role === 'BOSS') && await isRootUser(ctx.session).catch(() => false);
         return {
             verdict: 'deny',
-            reason: 'Недостаточно прав для авто-исправления ' + autoFixInfo.method + ' на ' + autoFixInfo.path + ' — вызови escalate.',
+            reason: isRootOwner
+                ? 'Недостаточно прав для авто-исправления ' + autoFixInfo.method + ' на ' + autoFixInfo.path + '; выполни вручную или проверь права доступа.'
+                : 'Недостаточно прав для авто-исправления ' + autoFixInfo.method + ' на ' + autoFixInfo.path + ' — вызови escalate.',
         };
     }
     // Изолированный защитный контур обработки входящей эскалации (tainted):

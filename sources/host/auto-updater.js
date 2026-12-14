@@ -22,6 +22,9 @@ import { spawn } from 'node:child_process';
 import { needsTreeMigration, migrateTreeSync, rewriteWorkPaths } from './tree-migration.js';
 import { hasExcludeFromDistroFlagSync } from '../modules/marketplace/index.js';
 import { findRootSystemFile, rootSystemPath } from './system-dir.js';
+import { MODELS_WORK_ROOT } from '../modules/trainer/paths.js';
+
+const MODELS_DIR = MODELS_WORK_ROOT.slice(1);
 
 export const PACKAGE_NAME = 'odant-work';
 export const DEFAULT_NPM_REGISTRY = process.env.WORK_NPM_REGISTRY || 'https://registry.npmjs.org';
@@ -167,6 +170,9 @@ export function isCoreEnginePath(relPath) {
     // Системные UI-хендлеры и базовые прототипы ИИ обновляются вместе с движком
     if (rel.startsWith('$server/$folder/handlers/') || rel.startsWith('$server/$folder/$class/handlers/') || rel.startsWith('$server/$folder/$class/$module/') || rel.startsWith('$server/$folder/$file/') || rel.startsWith('$server/$folder/lib/'))
         return true;
+    const parts = rel.split('/');
+    if (parts[0] === '$server' && parts[1] === '$folder' && parts[2] === '$class' && parts.includes('handlers'))
+        return true;
     return false;
 }
 
@@ -199,11 +205,14 @@ export function isExcludedFromPackageManifest(relPath, absRoot = process.cwd()) 
     // Все дочерние плагины в PLUGINS/* не входят в базовый дистрибутив (остаётся только системная $-метапапка)
     if (segs[0] === 'PLUGINS' && segs[1] && !segs[1].startsWith('$'))
         return true;
-    // Внутренний провайдер разработчика и локально скачанные модели не входят в базовый манифест
-    if (segs[1] === 'odant' || segs[1] === 'Halogen')
-        return true;
-    if (segs[1] === 'Local' && segs[2] && !segs[2].startsWith('$'))
-        return true;
+    // В /MODELS/ базовый манифест содержит только метапапку $domain и провайдер Local/$provider
+    // (без прочих провайдеров, скачанных весов и локального рантайма)
+    if (segs[0] === MODELS_DIR && segs[1] && !segs[1].startsWith('$')) {
+        if (segs[1] !== 'Local')
+            return true;
+        if (segs[2] && !segs[2].startsWith('$'))
+            return true;
+    }
     if (segs[0] === 'MODULES' && segs[1] === 'Модели') {
         if (segs[2] === 'odant' || segs[2] === 'Halogen')
             return true;
@@ -550,7 +559,6 @@ const LEGACY_REMOVED_SYSTEM_PATHS = [
     '$server/$folder/$class/$structure/handlers/pages/form/search',
     '$server/$folder/$class/$structure/handlers/pages/form/staff',
     '$server/$folder/$class/$structure/$project/handlers/methods/archive',
-    '$server/$folder/$class/$structure/$project/handlers/methods/archive',
     '$server/$folder/$class/$structure/$server/handlers/methods/npm',
     'ORGANIZATIONS/$domain/handlers/methods/restore',
     'PROJECTS/$domain/handlers/methods/restore',
@@ -615,7 +623,7 @@ export function applyUpdateFromDirectory({
     // мигрируем старое дерево на диске и ключи oldManifest.files, чтобы пользовательские
     // изменения в старых путях сохранились и корректно сверились с эталоном.
     try {
-        const sourceHasGroupedLayout = fs.existsSync(path.join(absSource, 'MODULES', 'Модели'));
+        const sourceHasGroupedLayout = fs.existsSync(path.join(absSource, MODELS_DIR)) || fs.existsSync(path.join(absSource, 'MODULES', 'Модели'));
         if (sourceHasGroupedLayout && needsTreeMigration(absRoot)) {
             report.treeMigration = migrateTreeSync(absRoot);
             if (oldManifest?.files && typeof oldManifest.files === 'object') {

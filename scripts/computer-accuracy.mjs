@@ -1,6 +1,6 @@
 /**
  * Проверка точности управления экраном живой моделью (тратит вызовы модели!).
- *   node scripts/computer-accuracy.mjs [model=/MODULES/Модели/Local/Qwen3.8-Flash-Next]
+ *   node scripts/computer-accuracy.mjs [model=/MODELS/Local/Qwen3.8-Flash-Next]
  * Сценарий: на свежем work-computer открыт терминал; модель должна набрать
  * `echo hello-123`, нажать Enter и подтвердить результат скриншотом.
  * Успех оценивает человек по скриншотам (сохраняются в accuracy-*.png).
@@ -15,7 +15,7 @@ globalThis.WORK = new $server();
 await WORK.children;
 const modelPath = process.argv[2] || await findFirstAvailableChatModel();
 if (!modelPath)
-    throw new Error('Не указана модель и нет активной чат-модели в /MODULES/Модели');
+    throw new Error('Не указана модель и нет активной чат-модели в /MODELS');
 
 const session = { uid: 'eval' };
 const place = await WORK.get_item('/USERS').catch(() => WORK);

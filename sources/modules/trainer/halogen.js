@@ -38,9 +38,15 @@ import AdmZip from 'adm-zip';
 import { startHuggingFaceDownload, listHuggingFaceDownloads, registerLocalModelNode } from './huggingface.js';
 import { loadTrainerNetworkSettings, createNetworkFetch, downloadFileMultipart } from './downloader.js';
 import {
+    LOCAL_WORK_ROOT,
+    localRootDir,
+    prevModelsLocalRootDir,
     localRuntimeDir,
+    localRuntimeSearchDirs,
     localCacheDir,
     modelWeightsDir,
+    modelWeightsDirOf,
+    resolveModelWeightsDirSync,
     modelClassFile,
     migrateLocalModelsLayoutSync,
     inspectWeightsDirectorySync,
@@ -786,26 +792,27 @@ export function computeHalogenMemoryPlan({
     ].join('\n');
 
     // Нативная подготовка движка Halowin Bubo (AMD ROCm 10.0.0 gfx1151) и запуск нейросети из её метапапки `$ai/#weights`
+    const localWinRel = LOCAL_WORK_ROOT.slice(1).replace(/\//g, '\\');
     const windowsPrepareCommand = [
-        `.\\bubo.exe prepare runtime --runtime-dir "MODULES\\Модели\\Local\\$provider\\#runtime\\bubo\\runtime\\rocm-10.0.0-gfx1151" --yes`,
+        `.\\bubo.exe prepare runtime --runtime-dir "${localWinRel}\\$provider\\#runtime\\bubo\\runtime\\rocm-10.0.0-gfx1151" --yes`,
     ].join('\n');
 
     const windowsCommand = [
         `bubo.exe serve llm ^`,
         `  --host 127.0.0.1 --port ${HALOGEN_DEFAULT_PORT} ^`,
-        `  --model "MODULES\\Модели\\Local\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" ^`,
+        `  --model "${localWinRel}\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" ^`,
         `  --served-model-name halogen-qwen3.8-flash-next ^`,
         `  --profile ${kvSlots > 1 ? 'subagents' : 'default'} --context ${contextTokens} ^`,
         `  --npu-prefill on`,
     ].join('\n');
 
     const windowsGufoServicesCommand = [
-        `gufo.exe serve --host 127.0.0.1 --port ${HALOGEN_DEFAULT_PORT} llm --model "MODULES\\Модели\\Local\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" --served-model-name halogen-qwen3.8-flash-next --speculative mtp`,
-        `gufo.exe serve asr --model "MODULES\\Модели\\Local\\Qwen3-ASR-NPU\\$ai\\#weights"`,
-        `gufo.exe serve tts --model "MODULES\\Модели\\Local\\Qwen3-TTS-NPU\\$ai\\#weights"`,
-        `gufo.exe serve embedding --model "MODULES\\Модели\\Local\\Qwen3-Embedding-NPU\\$ai\\#weights"`,
-        `gufo.exe serve image --model "MODULES\\Модели\\Local\\Flux2-Klein-NPU\\$ai\\#weights"`,
-        `gufo.exe serve decision --model "MODULES\\Модели\\Local\\Decider-NPU\\$ai\\#weights"`,
+        `gufo.exe serve --host 127.0.0.1 --port ${HALOGEN_DEFAULT_PORT} llm --model "${localWinRel}\\Qwen3.8-Flash-Next\\$ai\\#weights\\Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf" --served-model-name halogen-qwen3.8-flash-next --speculative mtp`,
+        `gufo.exe serve asr --model "${localWinRel}\\Qwen3-ASR-NPU\\$ai\\#weights"`,
+        `gufo.exe serve tts --model "${localWinRel}\\Qwen3-TTS-NPU\\$ai\\#weights"`,
+        `gufo.exe serve embedding --model "${localWinRel}\\Qwen3-Embedding-NPU\\$ai\\#weights"`,
+        `gufo.exe serve image --model "${localWinRel}\\Flux2-Klein-NPU\\$ai\\#weights"`,
+        `gufo.exe serve decision --model "${localWinRel}\\Decider-NPU\\$ai\\#weights"`,
     ].join('\n');
 
     const windowsStrataCommand = `strata launch --family qwen --model iq3_s --port ${HALOGEN_DEFAULT_PORT}`;
@@ -860,9 +867,11 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
     const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
     const systemRoot = process.env.SystemRoot || 'C:\\Windows';
     const rtBase = localRuntimeDir(rootDir);
+    const rtDirs = localRuntimeSearchDirs(rootDir);
 
     const nestedBuboCandidates = [];
-    for (const parentDir of [path.join(rtBase, 'bubo'), path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo')]) {
+    for (const rtDir of rtDirs) {
+        const parentDir = path.join(rtDir, 'bubo');
         try {
             if (fs.existsSync(parentDir)) {
                 for (const sub of fs.readdirSync(parentDir, { withFileTypes: true })) {
@@ -877,13 +886,8 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
     }
 
     const buboCandidates = [
-        path.join(rtBase, 'bubo', 'bin', 'bubo.exe'),
-        path.join(rtBase, 'bubo', 'bubo.exe'),
+        ...rtDirs.flatMap(d => [path.join(d, 'bubo', 'bin', 'bubo.exe'), path.join(d, 'bubo', 'bubo.exe')]),
         ...nestedBuboCandidates,
-        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'bin', 'bubo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'bubo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'bin', 'bubo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'bubo.exe'),
         path.join(localAppData, 'Bubo', 'bin', 'bubo.exe'),
         path.join(localAppData, 'Programs', 'Bubo', 'bin', 'bubo.exe'),
     ];
@@ -896,24 +900,17 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
 
     const rocmCandidates = [
         process.env.BUBO_RUNTIME_DIR || '',
-        path.join(rtBase, 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
+        ...rtDirs.map(d => path.join(d, 'bubo', 'runtime', 'rocm-10.0.0-gfx1151')),
         path.join(localAppData, 'Bubo', 'runtime', 'rocm-10.0.0-gfx1151'),
     ].filter(Boolean);
     const rocmRuntimeDir = rocmCandidates.find(p => fs.existsSync(p)) || null;
 
-    const flashWeightsDir = modelWeightsDir(rootDir, 'Qwen3.8-Flash-Next', 'Local');
+    const flashWeightsDir = resolveModelWeightsDirSync(rootDir, 'Qwen3.8-Flash-Next');
     const flashResolved = resolveBuboModelFiles(flashWeightsDir);
     const anyLocalGguf = flashResolved.mainModel || findLocalGgufModel(rootDir);
 
     const gufoCandidates = [
-        path.join(rtBase, 'gufo', 'gufo.exe'),
-        path.join(rtBase, 'bubo', 'bin', 'gufo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'gufo', 'gufo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'bubo', 'bin', 'gufo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'gufo', 'gufo.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'bubo', 'bin', 'gufo.exe'),
+        ...rtDirs.flatMap(d => [path.join(d, 'gufo', 'gufo.exe'), path.join(d, 'bubo', 'bin', 'gufo.exe')]),
         path.join(localAppData, 'Gufo', 'gufo.exe'),
     ];
     const gufoExePath = gufoCandidates.find(p => fs.existsSync(p)) || null;
@@ -921,9 +918,7 @@ export function inspectWindowsHalogenEnvironment({ rootDir = process.cwd() } = {
     const strataCandidates = [
         path.join(localAppData, 'Programs', 'Strata', 'strata.exe'),
         path.join(localAppData, 'Strata', 'strata.exe'),
-        path.join(rtBase, 'strata', 'strata.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Local', '#runtime', 'strata', 'strata.exe'),
-        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime', 'strata', 'strata.exe'),
+        ...rtDirs.map(d => path.join(d, 'strata', 'strata.exe')),
     ];
     const strataExePath = strataCandidates.find(p => fs.existsSync(p)) || null;
 
@@ -1301,28 +1296,29 @@ function isNonLlmModelDir(modelDir, folderName = '', mainFile = '') {
  * Пропускает диффузионные и аудио-модели (LTX, Flux, Wan и т.д.), которые не запускаются через LLM-движок `bubo.exe`.
  */
 function findLocalGgufModel(rootDir = process.cwd()) {
-    const preferred = resolveBuboModelFiles(modelWeightsDir(rootDir, 'Qwen3.8-Flash-Next', 'Local'));
+    const preferred = resolveBuboModelFiles(resolveModelWeightsDirSync(rootDir, 'Qwen3.8-Flash-Next'));
     if (preferred.mainModel)
         return preferred.mainModel;
 
-    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
-    if (!fs.existsSync(localRoot))
-        return null;
-    try {
-        for (const entry of fs.readdirSync(localRoot, { withFileTypes: true })) {
-            if (!entry.isDirectory() || entry.name.startsWith('$') || entry.name.startsWith('#') || entry.name === 'models')
-                continue;
-            const modelDir = path.join(localRoot, entry.name);
-            if (isNonLlmModelDir(modelDir, entry.name))
-                continue;
-            for (const dir of [modelWeightsDir(rootDir, entry.name, 'Local'), path.join(modelDir, '#weights')]) {
-                const resolved = resolveBuboModelFiles(dir);
-                if (resolved.mainModel && !isNonLlmModelDir(modelDir, entry.name, resolved.mainModel))
-                    return resolved.mainModel;
+    for (const localRoot of [localRootDir(rootDir), prevModelsLocalRootDir(rootDir)]) {
+        if (!fs.existsSync(localRoot))
+            continue;
+        try {
+            for (const entry of fs.readdirSync(localRoot, { withFileTypes: true })) {
+                if (!entry.isDirectory() || entry.name.startsWith('$') || entry.name.startsWith('#') || entry.name === 'models')
+                    continue;
+                const modelDir = path.join(localRoot, entry.name);
+                if (isNonLlmModelDir(modelDir, entry.name))
+                    continue;
+                for (const dir of [modelWeightsDirOf(modelDir), path.join(modelDir, '#weights')]) {
+                    const resolved = resolveBuboModelFiles(dir);
+                    if (resolved.mainModel && !isNonLlmModelDir(modelDir, entry.name, resolved.mainModel))
+                        return resolved.mainModel;
+                }
             }
         }
+        catch { /* ignore */ }
     }
-    catch { /* ignore */ }
     return null;
 }
 
@@ -1942,11 +1938,15 @@ export async function describeEngineSetup({
     else if (!cfg.npuPrefill) {
         npuStatusText = 'Отключён в настройках движка (npuPrefill: false)';
     }
+    else if (!winEnv.buboInstalled) {
+        npuStatusText = `Не включён: сначала подготовьте встроенный движок Halowin Bubo (${LOCAL_WORK_ROOT} → «Движок и настройка»)`;
+    }
     else if (!winEnv.npuDriverInstalled) {
         npuStatusText = 'Не включён: не найден драйвер AMD XRT NPU (C:\\Windows\\System32\\AMD\\xrt-smi.exe)';
     }
     else if (!winEnv.npuKernelsPresent) {
-        npuStatusText = 'Не включён: отсутствует AIE-ядро *.xclbin в папке bubo\\tools\\npu';
+        const npuDirRel = winEnv.buboRootDir ? path.relative(rootDir, path.join(winEnv.buboRootDir, 'tools', 'npu')) : 'bubo\\tools\\npu';
+        npuStatusText = `Не включён: отсутствует AIE-ядро *.xclbin в папке ${npuDirRel}`;
     }
     else if (['exact', 'stock', 'vanilla'].includes(String(_managedInfo?.profile || cfg.profile || ''))) {
         npuStatusText = `Отключён профилем ${_managedInfo?.profile || cfg.profile} (переключите на default)`;
@@ -2232,13 +2232,19 @@ export async function startHalogenBackend({
         catch { /* fallback to embedded */ }
     }
 
+    const winFallbackNote = !winEnv.buboInstalled
+        ? `Нативный движок Halowin Bubo (bubo.exe) не подготовлен. Откройте провайдер ${LOCAL_WORK_ROOT} → вкладка «Движок и настройка» и нажмите «Подготовить Windows Runtime»; пока работает автономный контур WORK.`
+        : (!(ggufPath && fs.existsSync(ggufPath))
+            ? `Файлы весов GGUF не найдены в #weights. Скачайте или восстановите модель на вкладке «Установка моделей» провайдера ${LOCAL_WORK_ROOT}; пока работает автономный контур WORK.`
+            : `Не удалось запустить нативный движок Halowin Bubo (bubo.exe). Проверьте настройки во вкладке «Движок и настройка» провайдера ${LOCAL_WORK_ROOT}; пока работает автономный контур WORK.`);
+
     return {
         started: true,
         mode: 'work-embedded-fallback',
         port,
         windowsEnv: winEnv,
         note: os.platform() === 'win32'
-            ? 'Нативный движок Halowin Bubo (bubo.exe) или модель ещё не подготовлены. Нажмите «Подготовить Windows Runtime» во вкладке «Движок и настройка»; пока работает автономный контур WORK.'
+            ? winFallbackNote
             : 'Контейнер halogen-flash-server не запущен; активирован автономный контур WORK.',
     };
 }
@@ -2277,9 +2283,8 @@ export async function ensureHalogenBackendRunning({
     catch { /* default */ }
 
     const modelFolderName = String(ai?.id || ai?.path || '').split('/').filter(Boolean).pop() || '';
-    const candidateWeightsDir = ai?.weightsDir
-        ? path.resolve(rootDir, ai.weightsDir)
-        : (modelFolderName ? modelWeightsDir(rootDir, modelFolderName, 'Local') : '');
+    const configuredWeights = ai?.weightsDir || ai?.DATA?.weightsDir || '';
+    const candidateWeightsDir = resolveModelWeightsDirSync(rootDir, modelFolderName, configuredWeights);
     const wInsp = candidateWeightsDir ? inspectWeightsDirectorySync(candidateWeightsDir, platform) : null;
     let winEnv = inspectWindowsHalogenEnvironment({ rootDir });
 
@@ -2688,12 +2693,7 @@ export function inspectHalogenCatalogWithStatus(rootDir = process.cwd(), { platf
     const catalog = getHalogenCatalogForPlatform(platform);
 
     return catalog.map(spec => {
-        const localWeightsDir = modelWeightsDir(rootDir, spec.nodeName, 'Local');
-        const legacyLocalDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', spec.nodeName, '#weights');
-        const legacyHalogenDir = path.join(rootDir, 'MODULES', 'Модели', 'Halogen', spec.nodeName, '#weights');
-        const weightsDir = fs.existsSync(localWeightsDir) ? localWeightsDir
-            : (fs.existsSync(legacyLocalDir) ? legacyLocalDir
-            : (fs.existsSync(legacyHalogenDir) ? legacyHalogenDir : localWeightsDir));
+        const weightsDir = resolveModelWeightsDirSync(rootDir, spec.nodeName);
 
         const wInsp = inspectWeightsDirectorySync(weightsDir, platform);
 

@@ -17,7 +17,7 @@ import { roleMetaNameSync } from '../../server/class/scaffold.js';
 import { classSchema } from '../../data/schema.js';
 import { trialBalance } from '../../data/reports.js';
 import { ensureHalogenBackendRunning, recordHalogenSessionHandle, stopHalogenBackend } from './halogen.js';
-import { inspectWeightsDirectorySync, modelWeightsDir } from './paths.js';
+import { inspectWeightsDirectorySync, modelWeightsDir, resolveModelWeightsDirSync, localRuntimeSearchDirs, localRootDir, localRuntimeDir } from './paths.js';
 import { loadTrainerNetworkSettings, createNetworkFetch } from './downloader.js';
 
 const money = v => Number(v || 0).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -106,23 +106,8 @@ export function releaseLocalEngineMemory() {
 
 function resolveWeightsDir(ai, rootDir = process.cwd()) {
     const modelId = String(ai?.id || ai?.label || ai?.model || 'Local-Model').split('/').pop();
-    const primary = ai?.weightsDir || ai?.DATA?.weightsDir
-        ? path.resolve(rootDir, ai.weightsDir || ai.DATA.weightsDir)
-        : modelWeightsDir(rootDir, modelId, 'Local');
-    if (fs.existsSync(primary))
-        return primary;
-    const canonical = modelWeightsDir(rootDir, modelId, 'Local');
-    if (fs.existsSync(canonical))
-        return canonical;
-    for (const rel of [
-        path.join(path.dirname(path.dirname(canonical)), '#weights'),
-        `MODELS/Local/${modelId}/#weights`,
-    ]) {
-        const candidate = path.resolve(rootDir, rel);
-        if (fs.existsSync(candidate))
-            return candidate;
-    }
-    return primary;
+    const configured = ai?.weightsDir || ai?.DATA?.weightsDir || '';
+    return resolveModelWeightsDirSync(rootDir, modelId, configured);
 }
 
 function hasSafetensorsAndTokenizer(weightsDir) {
@@ -155,7 +140,7 @@ async function getTokenizer(weightsDir) {
 }
 
 function runtimeRoot(rootDir = process.cwd()) {
-    return path.resolve(rootDir, 'MODULES', 'Модели', 'Local', '$provider', '#runtime');
+    return path.resolve(localRuntimeDir(rootDir));
 }
 
 function runtimeVenvPython(rootDir = process.cwd()) {
@@ -173,10 +158,12 @@ function isValidRuntimeVenv(rootDir = process.cwd()) {
 }
 
 function venvPythonCandidates(rootDir = process.cwd()) {
+    const sub = os.platform() === 'win32' ? path.join('venv', 'Scripts', 'python.exe') : path.join('venv', 'bin', 'python');
+    const rtVenvs = localRuntimeSearchDirs(rootDir).map(d => path.join(d, sub));
     const rel = os.platform() === 'win32'
-        ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe']
-        : ['.venv/bin/python', 'venv/bin/python', 'MODELS/Local/.venv/bin/python', 'MODELS/Local/.venv/bin/python'];
-    return [runtimeVenvPython(rootDir), ...rel.map(r => path.resolve(rootDir, r))];
+        ? ['.venv/Scripts/python.exe', 'venv/Scripts/python.exe', 'MODELS/Local/.venv/Scripts/python.exe', 'MODULES/Модели/Local/.venv/Scripts/python.exe']
+        : ['.venv/bin/python', 'venv/bin/python', 'MODELS/Local/.venv/bin/python', 'MODULES/Модели/Local/.venv/bin/python'];
+    return [...new Set([runtimeVenvPython(rootDir), ...rtVenvs, ...rel.map(r => path.resolve(rootDir, r))])];
 }
 
 function execText(cmd, args = [], timeoutMs = 4000) {
@@ -1448,7 +1435,7 @@ function summarizeInstallActivityLine(line = '') {
  */
 export function collectPackagesForAllInstalledModelsSync(rootDir = process.cwd()) {
     const out = new Set();
-    const localDir = path.join(rootDir, 'MODULES', 'Модели', 'Local');
+    const localDir = localRootDir(rootDir);
     if (!fs.existsSync(localDir))
         return [];
     try {
@@ -1740,7 +1727,7 @@ export async function getLoadedLocalModelsStatus(rootDir = process.cwd()) {
 }
 
 function detectInstalledHotModelsForWarmup(rootDir = process.cwd()) {
-    const localDir = path.join(rootDir, 'MODULES', 'Модели', 'Local');
+    const localDir = localRootDir(rootDir);
     if (!fs.existsSync(localDir))
         return { hasFlash: false, hot: [] };
     let hasFlash = false;

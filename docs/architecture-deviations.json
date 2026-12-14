@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 723,
+      "total": 717,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -107,9 +107,9 @@
           "$domain": 7,
           "$module": 1,
           "$node": 1,
-          "$project": 2,
+          "$project": 1,
           "$server": 18,
-          "$structure": 10
+          "$structure": 9
         },
         "sources/host/http-server.js": {
           "$server": 1,
@@ -308,12 +308,12 @@
           "$ai": 2
         },
         "sources/modules/trainer/index.js": {
-          "$ai": 4
+          "$ai": 1
         },
         "sources/modules/trainer/local-engine.js": {
           "$ai": 5,
           "$project": 1,
-          "$provider": 3
+          "$provider": 2
         },
         "sources/modules/trainer/paths.js": {
           "$ai": 1,
@@ -507,13 +507,13 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 309,
+      "total": 300,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 7
         },
         "$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js": {
-          "/MODELS": 5
+          "/MODELS": 3
         },
         "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
           "/PROJECTS": 1
@@ -650,7 +650,7 @@
           "/PLUGINS": 1
         },
         "sources/modules/agent/voice.js": {
-          "/MODELS": 6,
+          "/MODELS": 4,
           "/PROJECTS": 1
         },
         "sources/modules/kladr/index.js": {
@@ -705,7 +705,7 @@
           "/PROJECTS": 2
         },
         "sources/modules/trainer/local-engine.js": {
-          "/MODELS": 7
+          "/MODELS": 4
         },
         "sources/modules/trainer/paths.js": {
           "/MODELS": 2
@@ -737,7 +737,7 @@
           "/PROJECTS": 4
         },
         "sources/server/class/distro.js": {
-          "/MODELS": 9,
+          "/MODELS": 7,
           "/NODES": 2,
           "/PROJECTS": 2
         },
@@ -862,7 +862,7 @@
     "5": {
       "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
       "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
-      "total": 54,
+      "total": 52,
       "files": {
         "sources/data/api.js": {
           ".startsWith(/PLUGINS/)": 1
@@ -912,9 +912,7 @@
           ".startsWith(/PLUGINS)": 1
         },
         "sources/modules/agent/voice.js": {
-          ".startsWith(/MODELS/Local/)": 2,
-          "/^\\/(?:PROJECTS\\/[^/]+\\/)?MODULES\\/Модели\\/[^/]+\\/[^/]+$/": 1,
-          "/^\\/MODELS(?:\\/|$)/": 1
+          ".startsWith(/MODELS/Local/)": 2
         },
         "sources/modules/kladr/index.js": {
           "/^(\\/PROJECTS\\/[^/]+)/": 1
@@ -1063,7 +1061,7 @@
     "8": {
       "invariant": "У сущности одно описание: списков в коде, дублирующих папки дерева, нет.",
       "measure": "Ядро без oda/: списки с именами узлов /MODELS, /SERVICES, /MODULES и константы *_PRESETS, *_TEMPLATES, *_CATALOG.",
-      "total": 12,
+      "total": 11,
       "files": {
         "sources/modules/agent/connections.js": {
           "PROVIDERS: bitrix24 telegram yandex": 1
@@ -1082,8 +1080,7 @@
           "HALOGEN_MODELS_CATALOG": 1
         },
         "sources/modules/trainer/providers.js": {
-          "AI_PROVIDER_PRESETS": 1,
-          "AI_PROVIDER_PRESETS: gigachat mtsai tbank yandex": 1
+          "AI_PROVIDER_PRESETS": 1
         },
         "sources/server/class/base-template.js": {
           "BASE_TEMPLATE_PRESETS": 1,
@@ -1095,7 +1092,7 @@
     "9": {
       "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
       "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
-      "total": 102,
+      "total": 96,
       "files": {
         "$server/$folder/$file/$ics/handlers/preview/$handler/preview.js": {
           "legacy": 3
@@ -1146,9 +1143,6 @@
         },
         "sources/modules/notify/index.js": {
           "legacy": 5
-        },
-        "sources/modules/trainer/halogen.js": {
-          "legacy": 6
         },
         "sources/modules/trainer/huggingface.js": {
           "legacy": 4,

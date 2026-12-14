@@ -185,9 +185,13 @@ describe('ключи моделей', () => {
         }
     });
 
-    it('в коде провайдера GigaChat нет зашитого ключа', async () => {
-        const { default: def } = await import('../MODELS/GigaChat/$provider/$folder/$class/$ai/class.js');
-        assert.match(def.token, /^(secret|env):/);
+    it('в коде шаблона GigaChat и Local нет зашитого ключа', async () => {
+        const { AI_PROVIDER_PRESETS, buildProviderClassScripts } = await import('../sources/modules/trainer/index.js');
+        const preset = AI_PROVIDER_PRESETS.find(p => p.id === 'GigaChat');
+        const giga = buildProviderClassScripts(preset);
+        assert.match(giga.providerScript, /secret:gigachat\.json/);
+        const { default: localDef } = await import('../MODELS/Local/$provider/$folder/$class/$ai/class.js');
+        assert.equal(localDef.protocol, 'local');
     });
 
     it('GigaChat: tool_calls → function_call, tool → function', () => {

@@ -579,10 +579,12 @@ export const VOICE_NOTE = `# Голосовой режим
 export async function createEnv({ place, contextPath, session, host, tz, location, role, voice } = {}) {
     const envPlacePath = normalizeWorkPath(place?.path || contextPath || '/') || '/';
     const isRootPlace = envPlacePath === '/';
+    // Фактический USER корня `/` без суженной роли (супер-администратор)
+    const rootUserOwner = async () => (!role || role === 'BOSS') && await isRootUser(session);
     // ОС и сеть — фактическому USER корня WORK (`/`) строго в корне WORK (`/`): внутри проектов, ролей и ЛК не выдаются
     const system = async () => isRootPlace && (!role || role === 'BOSS') && await systemAllowed(session);
     // Перенос задачи в `/` (`move_task`) доступен только фактическому USER корня `/` вне корня `/`
-    const canMoveToRoot = async () => !isRootPlace && (!role || role === 'BOSS') && await isRootUser(session);
+    const canMoveToRoot = async () => !isRootPlace && await rootUserOwner();
     const [config, hooks, allAgents, allSkills, agentDoc, caps, ownPrivate] = await Promise.all([
         loadConfig(place),
         loadHooks(place),
@@ -702,6 +704,9 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             // move_task выдаётся только фактическому USER корня `/` в задачах вне `/`
             if (!await canMoveToRoot())
                 all = all.filter(t => t.name !== 'move_task');
+            // Фактическому USER корня `/` без суженной роли эскалировать некуда — выше никого нет
+            if (await rootUserOwner())
+                all = all.filter(t => t.name !== 'escalate');
             // персональный компьютер (Docker-песочница): всем, но только когда Docker отвечает
             try {
                 if (await sandboxAvailable()) {

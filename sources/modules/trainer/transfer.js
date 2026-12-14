@@ -1081,7 +1081,7 @@ export async function startImportFromDisk({
     waitForCompletion = false,
 } = {}) {
     const srcInfo = await inspectTransferSource(sourceDir, rootDir);
-    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
+    const localRoot = localRootDir(rootDir);
     await fsp.mkdir(localRoot, { recursive: true });
 
     const wantedModels = Array.isArray(modelIds) ? new Set(modelIds) : null;
@@ -1402,7 +1402,7 @@ export async function importTarFromStream({
     if (!readable)
         throw new Error('Отсутствует входной поток .tar');
 
-    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
+    const localRoot = localRootDir(rootDir);
     await fsp.mkdir(localRoot, { recursive: true });
 
     const jobId = 'tar_imp_' + crypto.randomUUID().slice(0, 8);

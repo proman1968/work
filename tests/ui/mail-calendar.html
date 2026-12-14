@@ -370,7 +370,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
     assert(agentSrc.includes('Повторять задачу'), 'можно выбрать готовую задачу в расписание');
     el.remove();
 
-    // 5. Проверка адаптации вкладок form/system через реальный ~ для $module (в т.ч. с SCHEMA/mcp), /MODULES, /MODULES/Модели и класса данных ($catalog)
+    // 5. Проверка адаптации вкладок form/system через реальный ~ для $module (в т.ч. с SCHEMA/mcp), /MODULES, /MODELS и класса данных ($catalog)
     const prevDevMode = WORK.DEV_MODE;
     WORK.DEV_MODE = true;
     try {
@@ -398,8 +398,8 @@ await test('Система: левое боковое меню .sys-sidebar бе
         const modIds = (modSys?.items || []).map(i => i.id);
         assert(modIds.includes('modules') && modIds.includes('agent') && !modIds.includes('files') && !modIds.includes('staff'), 'у $module в system есть Классы и Агент без Файлов и Пользователей: ' + modIds.join(', '));
 
-        const provTabs = await tabsOf('/MODULES/Модели/Local');
-        assert(provTabs.activeId === 'models' && provTabs.tabLabels.includes('Установка моделей') && provTabs.tabLabels.includes('Агент') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODULES/Модели/Local открывается Установка моделей и Агент (без Агент и правила): ' + provTabs.tabLabels.join(', '));
+        const provTabs = await tabsOf('/MODELS/Local');
+        assert(provTabs.activeId === 'models' && provTabs.tabLabels.includes('Установка моделей') && provTabs.tabLabels.includes('Агент') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODELS/Local открывается Установка моделей и Агент (без Агент и правила): ' + provTabs.tabLabels.join(', '));
 
         const srvItem = await WORK.get_item('/MODULES/Коннекторы/2GIS');
         const srvSys = await srvItem.fetch('handlers', { path: '//form/system' });
@@ -423,8 +423,8 @@ await test('form/system: карточка модели — Модели ИИ, С
     const prevDevMode = WORK.DEV_MODE;
     WORK.DEV_MODE = true;
     try {
-        const modelItem = await WORK.get_item('/MODULES/Модели/Yandex/YandexGPT 5 Lite');
-        assert(modelItem, 'найдена модель /MODULES/Модели/Yandex/YandexGPT 5 Lite');
+        const modelItem = await WORK.get_item('/MODELS/odant/Qwen3.8 27b');
+        assert(modelItem, 'найдена модель /MODELS/odant/Qwen3.8 27b');
         const node = document.createElement('work-subview-container');
         node.$handler = { id: 'system', layout: 'sidebar', path: '/handlers/pages/form/system' };
         node.style.cssText = 'width:800px;height:500px;display:flex;';
@@ -440,7 +440,7 @@ await test('form/system: карточка модели — Модели ИИ, С
         assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && labels.includes('Файлы') && labels.includes('Агент') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование, Свойства, Файлы и Агент: ' + labels.join(', '));
         const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована карточка модели');
         await waitFor(() => card.info, 'карточка модели получила данные узла');
-        assert(card.info.id === 'YandexGPT 5 Lite', 'в карточке данные открытой модели');
+        assert(card.info.id === 'Qwen3.8 27b', 'в карточке данные открытой модели');
         node.remove();
     }
     finally {

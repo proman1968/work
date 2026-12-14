@@ -591,14 +591,14 @@ export default {
       return map[this.testModality] || 'Проверить';
     },
     get providerName() {
-      const parts = String(this.info?.path || this.$item?.path || '').split('/').filter(Boolean);
-      const mIdx = parts.indexOf('Модели');
-      if (mIdx >= 0 && parts[mIdx + 1]) return parts[mIdx + 1];
-      if (parts.length >= 2 && parts[0].toUpperCase() === 'MODELS') return parts[1];
+      const p = String(this.info?.path || this.$item?.path || '');
+      const parts = p.split('/').filter(Boolean);
       return parts.length >= 2 ? parts[parts.length - 2] : 'Local';
     },
     get isLocalModel() {
-      return String(this.info?.path || this.$item?.path || '').startsWith('/MODELS/Local/');
+      if (this.info?.isLocal === true || this.info?.DATA?.isLocal === true) return true;
+      const proto = String(this.info?.protocol || this.info?.DATA?.protocol || '').toLowerCase();
+      return proto === 'local' || proto === 'halogen';
     },
     get resolvedModelId() {
       return this.info?.model || this.info?.DATA?.model || this.info?.id || '';

@@ -7,7 +7,7 @@
  *    пользовательская документация (`readme.md`, `whitepaper.*`);
  *  - Контейнер `/PLUGINS/$domain` с клиентской витриной Маркетплейса (`https://market.odant.org`) —
  *    БЕЗ прикладных и хозяйских `$plugin` (пользователь ставит плагины из маркетплейса или `.zip`);
- *  - Базовые шаблоны провайдеров `/MODELS` без API-ключей и без весов локальных моделей;
+ *  - Базовый провайдер `/MODELS/Local/$provider` и метапапка `/MODELS/$domain` (без весов и без предустановленных облачных провайдеров — облака подключаются по пресетам кнопкой «+»);
  *  - Чистые системные метапапки доменов (`/PROJECTS/$domain`, `/USERS/$user`, `/NODES/$node`)
  *    БЕЗ пользователей, проектов и секретов `#system`;
  *  - Опционально: `node_modules` (для 100% офлайн-запуска без `npm install`);
@@ -18,7 +18,10 @@
  */
 import * as fs from 'node:fs';
 import { hasExcludeFromDistroFlagSync } from '../../modules/marketplace/index.js';
+import { MODELS_WORK_ROOT } from '../../modules/trainer/paths.js';
 import path from 'node:path';
+
+const MODELS_DIR = MODELS_WORK_ROOT.slice(1);
 import zlib from 'node:zlib';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -123,6 +126,18 @@ export function isExcludedFromDistro(relPath, opts = {}) {
             return true;
     }
 
+    // 7.1. В /MODELS/ базовый дистрибутив включает только метапапку контейнера ($*) и провайдер Local
+    //      (без прочих предустановленных провайдеров; локальные веса включаются отдельно через includeModels).
+    {
+        const segs = rel.split('/');
+        if (segs[0] === MODELS_DIR && segs[1] && !segs[1].startsWith('$')) {
+            if (segs[1] !== 'Local' && segs[1] !== 'Halogen')
+                return true;
+            if (segs[1] === 'Halogen' && !opts.includeModels)
+                return true;
+        }
+    }
+
     // 8. Расширения витрины Маркетплейса WORK и серверные модули хаба (помечены excludeFromDistro: true в дереве)
     if (!opts.includeMarketplaceModules && hasExcludeFromDistroFlagSync(opts.rootDir || process.cwd(), rel)) {
         return true;
@@ -173,35 +188,46 @@ function calcDirStatsSync(absDir, filterFn = null) {
  */
 export function scanLocalModelsSync(rootDir = process.cwd()) {
     const models = [];
-    const localDir = path.join(rootDir, 'MODULES', 'Модели', 'Local');
-    if (fs.existsSync(localDir)) {
+    const seenIds = new Set();
+    const scanLocalRoot = (localDir) => {
+        if (!fs.existsSync(localDir))
+            return;
         for (const e of fs.readdirSync(localDir, { withFileTypes: true })) {
             if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('.') || e.name.startsWith('#'))
                 continue;
+            const id = `Local/${e.name}`;
+            if (seenIds.has(id))
+                continue;
+            seenIds.add(id);
             const modAbs = path.join(localDir, e.name);
             const st = calcDirStatsSync(modAbs, (full) => !/\.(part|log)$/i.test(full) && !full.includes('#tmp') && !full.includes('#downloads'));
             models.push({
-                id: `Local/${e.name}`,
+                id,
                 name: e.name,
                 provider: 'Local',
-                relPath: `MODELS/Local/${e.name}`,
+                relPath: `${MODELS_DIR}/Local/${e.name}`,
                 bytes: st.bytes,
                 files: st.files,
             });
         }
-    }
-    const halogenDir = path.join(rootDir, 'MODULES', 'Модели', 'Halogen');
-    if (fs.existsSync(halogenDir)) {
+    };
+    scanLocalRoot(path.join(rootDir, MODELS_DIR, 'Local'));
+    scanLocalRoot(path.join(rootDir, 'MODULES', 'Модели', 'Local'));
+
+    for (const halogenDir of [path.join(rootDir, MODELS_DIR, 'Halogen'), path.join(rootDir, 'MODULES', 'Модели', 'Halogen')]) {
+        if (!fs.existsSync(halogenDir))
+            continue;
         const st = calcDirStatsSync(halogenDir, (full) => !/\.(part|log)$/i.test(full) && !full.includes('#tmp') && !full.includes('#downloads'));
         if (st.files > 0) {
             models.push({
                 id: 'Halogen',
                 name: 'Halogen (Ryzen AI Hybrid)',
                 provider: 'Halogen',
-                relPath: 'MODELS/Halogen',
+                relPath: `${MODELS_DIR}/Halogen`,
                 bytes: st.bytes,
                 files: st.files,
             });
+            break;
         }
     }
     return models;
@@ -325,8 +351,10 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
                 addFile(path.join(modelsRoot, p.name), `MODELS/${p.name}`);
                 continue;
             }
-            if (p.name === 'odant')
-                continue; // внутренний контур разработчика
+            if (p.name.startsWith('$')) {
+                walkRelDir(`MODELS/${p.name}`);
+                continue;
+            }
             if (p.name === 'Local') {
                 walkRelDir('MODELS/Local/$provider');
                 if (includeModels) {
@@ -345,9 +373,7 @@ export function collectDistroEntriesSync(rootDir = process.cwd(), opts = {}) {
                 if (includeModels && (!selectedModels || selectedModels.has('Halogen')))
                     walkRelDir('MODELS/Halogen');
             }
-            else {
-                walkRelDir(`MODELS/${p.name}`);
-            }
+            // Все прочие провайдеры в /MODELS/ (odant, пользовательские или облачные) в базовый дистрибутив не входят
         }
     }
 

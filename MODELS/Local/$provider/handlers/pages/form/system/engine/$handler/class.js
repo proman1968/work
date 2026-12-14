@@ -259,11 +259,10 @@ export default {
         </div>
     `,
     $form: null,
-    allowSave: true,
     $item: {
       $def: null,
       set(n) {
-        if (n) this.reload(false);
+        if (n && !this._reloading) this.reload(false);
       }
     },
     status: null,
@@ -324,12 +323,14 @@ export default {
       this.$form?.syncFromView?.(this);
     },
     async attached() {
-      if (this.$item) await this.reload(false);
+      if (this.$item && !this._reloading && !this.status) await this.reload(false);
     },
     async _target() {
       return this.$item || await WORK.get_item('/MODELS/Local');
     },
     async reload(refreshCaps = false) {
+      if (this._reloading) return;
+      this._reloading = true;
       this.error = '';
       try {
         const target = await this._target();
@@ -349,6 +350,8 @@ export default {
         this._notifyForm();
       } catch (e) {
         this.error = String(e?.message || e);
+      } finally {
+        this._reloading = false;
       }
     },
     async save() {

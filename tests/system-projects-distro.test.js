@@ -161,7 +161,7 @@ test('3. Создание автономного дистрибутива (па�
         fs.writeFileSync(path.join(srcRoot, '#system', 'sandbox.json'), '{"enabled":false}');
 
         // Локальная модель ИИ с файлом весов .safetensors
-        const weightsDir = path.join(srcRoot, 'MODULES', 'Модели', 'Local', 'Qwen3-0.6B', '$ai', '#weights');
+        const weightsDir = path.join(srcRoot, 'MODELS', 'Local', 'Qwen3-0.6B', '$ai', '#weights');
         fs.mkdirSync(weightsDir, { recursive: true });
         const fakeWeightBuf = Buffer.alloc(64 * 1024, 0x42);
         const weightFile = path.join(weightsDir, 'model.safetensors');
@@ -179,7 +179,7 @@ test('3. Создание автономного дистрибутива (па�
         assert.ok(fs.existsSync(path.join(dstFolder, 'start.cmd')), 'start.cmd должен быть создан');
         assert.ok(fs.existsSync(path.join(dstFolder, 'start.sh')), 'start.sh должен быть создан');
         assert.ok(fs.existsSync(path.join(dstFolder, 'MODULES', 'Register', '$module', 'class.js')), 'Эталонный модуль должен войти в дистрибутив');
-        assert.ok(fs.existsSync(path.join(dstFolder, 'MODULES', 'Модели', 'Local', 'Qwen3-0.6B', '$ai', '#weights', 'model.safetensors')), 'Веса локальной модели ИИ должны войти в дистрибутив');
+        assert.ok(fs.existsSync(path.join(dstFolder, 'MODELS', 'Local', 'Qwen3-0.6B', '$ai', '#weights', 'model.safetensors')), 'Веса локальной модели ИИ должны войти в дистрибутив');
         assert.ok(fs.existsSync(path.join(dstFolder, 'PROJECTS', '$domain', 'class.js')), 'Метапапка PROJECTS/$domain должна сохраниться');
         assert.ok(fs.existsSync(path.join(dstFolder, 'PROJECTS', '$domain', 'class.js')), 'Метапапка PROJECTS/$domain должна сохраниться');
 

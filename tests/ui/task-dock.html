@@ -391,12 +391,12 @@ await test('кнопка «ИИ разбор» видна только при al
                 return {
                     allowed: true,
                     points: [
-                        { path: '/', label: 'WORK', kind: 'root', defaultModel: '/MODULES/Модели/OpenAI/GPT-5' },
-                        { path: '/ORG', label: 'Пробная', kind: 'project', defaultModel: '/MODULES/Модели/Local/Qwen' },
+                        { path: '/', label: 'WORK', kind: 'root', defaultModel: '/MODELS/OpenAI/GPT-5' },
+                        { path: '/ORG', label: 'Пробная', kind: 'project', defaultModel: '/MODELS/Local/Qwen' },
                     ],
                     models: [
-                        { path: '/MODULES/Модели/OpenAI/GPT-5', label: 'GPT-5 (OpenAI)' },
-                        { path: '/MODULES/Модели/Local/Qwen', label: 'Qwen (Local)' },
+                        { path: '/MODELS/OpenAI/GPT-5', label: 'GPT-5 (OpenAI)' },
+                        { path: '/MODELS/Local/Qwen', label: 'Qwen (Local)' },
                     ],
                 };
             }
@@ -412,7 +412,7 @@ await test('кнопка «ИИ разбор» видна только при al
 
         const dlg = await waitFor(() => document.querySelector('microchat-review-dialog'), 'попап ИИ разбор открылся');
         eq(dlg.selectedPoint, '/', 'по умолчанию выбрана верхняя точка /');
-        eq(dlg.selectedModel, '/MODULES/Модели/OpenAI/GPT-5', 'по умолчанию модель выбранной точки');
+        eq(dlg.selectedModel, '/MODELS/OpenAI/GPT-5', 'по умолчанию модель выбранной точки');
 
         dlg.note = 'Неверная сумма в мае';
         const prevOpen = window.open;

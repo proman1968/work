@@ -13,6 +13,8 @@ import path from 'node:path';
 import { inspectWeightsDirectorySync } from './paths.js';
 import { findRootSystemFile } from '../../host/system-dir.js';
 
+const MODELS_SEGMENT = 'MODELS';
+
 export const AI_PROVIDER_PRESETS = Object.freeze([
     {
         id: 'GigaChat',
@@ -868,7 +870,7 @@ function readSecretJsonSync(rootDir, relFolder, filename) {
  */
 export function parseAiNodePath(itemPath = '') {
     const parts = String(itemPath || '').replace(/\\/g, '/').split('/').filter(Boolean);
-    const modelsIdx = parts.lastIndexOf('MODELS');
+    const modelsIdx = parts.lastIndexOf(MODELS_SEGMENT);
     if (modelsIdx >= 0 && parts[modelsIdx + 1]) {
         const baseSegs = parts.slice(0, modelsIdx + 1); // ['MODELS'] или ['PROJECTS', p, 'MODELS']
         return {
@@ -890,6 +892,17 @@ export function parseAiNodePath(itemPath = '') {
             providerId: parts[modIdx + 2],
             modelName: parts[modIdx + 3] || '',
             isProvider: parts.length === modIdx + 3,
+        };
+    }
+    if (parts.length >= 2 && parts[0].toUpperCase() === MODELS_SEGMENT) {
+        const baseSegs = [parts[0]];
+        return {
+            baseSegs,
+            baseRel: parts[0],
+            baseWorkPath: '/' + parts[0],
+            providerId: parts[1],
+            modelName: parts[2] || '',
+            isProvider: parts.length === 2,
         };
     }
     return null;

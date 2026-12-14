@@ -95,7 +95,8 @@ async function ownedChild(path, ctx) {
     await callAs(child, 'assertAccess', {}, ctx, ctx.role);
     const core = await import('../session.js');
     const body = await core.getBody(child);
-    if (body.parentTask !== ctx.task.path || body.ownerUid !== ctx.session.uid || (ctx.role && core.taskRole(child) !== ctx.role))
+    const childRole = body.role || core.taskRole(child);
+    if (body.parentTask !== ctx.task.path || body.ownerUid !== ctx.session.uid || (ctx.role && childRole !== ctx.role))
         throw new Error('задача не принадлежит этому агенту и роли');
     return { child, body, core };
 }
@@ -421,8 +422,8 @@ export const metaTools = [
             },
         }, required: ['agent', 'prompt'] },
         async run(args, ctx) {
-            if (!ctx.task?.path || !ctx.session?.uid || !ctx.role)
-                throw new Error('agent_start: нужна задача в зоне выбранной роли пользователя');
+            if (!ctx.task?.path || !ctx.session?.uid)
+                throw new Error('agent_start: нужна задача пользователя');
             const depth = (ctx.depth || 0) + 1;
             if (depth > MAX_DEPTH)
                 throw new Error('превышена глубина делегирования');
@@ -443,7 +444,7 @@ export const metaTools = [
             const parentMode = ['ask', 'plan'].includes(String(ctx.host?.mode || '')) ? ctx.host.mode : 'auto';
             // F31: потолок дочерних задач в зоне роли (живое чтение — настроить можно без рестарта)
             const max = Number(process.env.WORK_AGENT_START_MAX) || MAX_CHILD_TASKS;
-            const existing = await countChildTasks(point, ctx.role);
+            const existing = await countChildTasks(point, ctx.role || undefined);
             if (existing >= max)
                 throw new Error('agent_start: в зоне роли уже ' + existing + ' дочерних задач (потолок ' + max
                     + ') — останови ненужные (agent_stop) или используй разовых субагентов (task)');
@@ -453,14 +454,15 @@ export const metaTools = [
                 : (def.meta.effort ? String(def.meta.effort) : undefined);
             const body = { name, title: name, created: Date.now(), items: [], version: 2, status: 'idle', mode: parentMode,
                 parentTask: ctx.task.path, ownerUid: ctx.session.uid, childAgent: def.name, childDepth: depth,
-                model: def.meta.model || ctx.llm.name, role: ctx.role,
+                model: def.meta.model || ctx.llm.name,
+                ...(ctx.role ? { role: ctx.role } : {}),
                 ...(effort ? { effort } : {}),
                 ...(pcall ? { callRestrict: [...pcall.restrictedMethods] } : {}) };
             // skip_file_handler: не запускать триггер одновременно с явным prompt ниже.
             const log = await callAs(point, 'save_file', {
                 filename: name.replace(/[<>:"/\\|?*\r\n]/g, ' ').trim() + '.task',
                 post: JSON.stringify(body), skip_file_handler: true,
-            }, ctx, ctx.role);
+            }, ctx, ctx.role || undefined);
             const path = log?.logFullPath || log?.path;
             if (!path)
                 throw new Error('сохранение дочерней задачи не вернуло путь');

@@ -69,7 +69,7 @@ function fakeChatItem(calls, saveImpl) {
 
 ODA({ is: 'x-chat-host', template: '<oda-chat :$item></oda-chat>', $item: null, receivers: [],
     get isPrivate() { return Boolean(this.$item?.type === '$user' || this.$item?.DATA?.isUser); },
-    last: 0, model: '/MODULES/Модели/m', efforts: {}, effort: '', _savePath: 'x', get formChat() { return this; }, async _hydrateModel() {} });
+    last: 0, model: '/MODELS/m', efforts: {}, effort: '', _savePath: 'x', get formChat() { return this; }, async _hydrateModel() {} });
 await ODA.waitReg('x-chat-host');
 
 async function mountChat({ saveImpl, calls = [] } = {}) {

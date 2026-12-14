@@ -1696,7 +1696,7 @@ describe('ПАК WORK: спецификация, лицензирование, �
         }
     });
 
-    it('16. Контур /MODELS: чистота дистрибутива (нет odant/Halogen, пустой Local), российские провайдеры (GigaChat, Yandex, T-Bank, MTS-AI), быстрое подключение внешних провайдеров и флаг aiActive', async () => {
+    it('16. Контур /MODELS: чистота дистрибутива (только Local без весов, без odant/Halogen и без предустановленных облаков), быстрое подключение провайдеров из пресетов и флаг aiActive', async () => {
         const {
             AI_PROVIDER_PRESETS,
             evaluateAiNodeActivitySync,
@@ -1711,25 +1711,19 @@ describe('ПАК WORK: спецификация, лицензирование, �
         assert.equal(fs.existsSync('MODELS/Halogen'), false, 'Дублирующая ветка MODELS/Halogen удалена (объединена с MODELS/Local)');
         assert.ok(fs.existsSync('MODELS/Local/$provider/class.js'), 'В MODELS/Local присутствует метапапка $provider');
 
-        // 16.2. В .npmignore исключены /MODELS/odant/ и локальные модели /MODELS/Local/*/
+        // 16.2. В .npmignore исключены все провайдеры кроме Local/$provider (и $domain)
         const npmignore = fs.readFileSync('.npmignore', 'utf-8');
-        assert.match(npmignore, /^\/MODELS\/odant\/$/m, '.npmignore исключает внутренний провайдер /MODELS/odant/');
+        assert.match(npmignore, /^\/MODELS\/\*\/$/m, '.npmignore исключает все дочерние каталоги /MODELS/*/');
+        assert.match(npmignore, /^!\/MODELS\/\$domain\/$/m, '.npmignore сохраняет /MODELS/$domain/');
         assert.match(npmignore, /^\/MODELS\/Local\/\*\/$/m, '.npmignore исключает скачанные локальные модели из /MODELS/Local/*/');
         assert.match(npmignore, /^!\/MODELS\/Local\/\$provider\/$/m, '.npmignore сохраняет метапапку /MODELS/Local/$provider/');
 
-        // 16.3. Российские провайдеры (GigaChat, Yandex, T-Bank, MTS-AI) предустановлены со всеми моделями и без зашитых токенов
+        // 16.3. В репозитории и дистрибутиве предустановлен только провайдер Local (без облачных провайдеров);
+        // облачные провайдеры (GigaChat, Yandex, T-Bank, MTS-AI и др.) доступны в каталоге пресетов и разворачиваются по кнопке «+»
         for (const provId of ['GigaChat', 'Yandex', 'T-Bank', 'MTS-AI']) {
-            assert.ok(fs.existsSync(path.join('MODELS', provId, '$provider', 'class.js')), `Провайдер /MODELS/${provId} предустановлен`);
-            const secretDir = path.join('MODELS', provId, '$provider', '#secret');
-            const secretFiles = fs.existsSync(secretDir) ? fs.readdirSync(secretDir) : [];
-            assert.equal(secretFiles.length, 0, `У провайдера /MODELS/${provId} нет зашитых секретных токенов в дистрибутиве`);
+            assert.equal(fs.existsSync(path.join('MODELS', provId)), false, `Облачный провайдер /MODELS/${provId} убран из предустановки`);
+            assert.ok(AI_PROVIDER_PRESETS.some(p => p.id === provId), `Пресет ${provId} сохранён в каталоге шаблонов`);
         }
-
-        // Проверим полный состав моделей GigaChat и Yandex
-        const gigaDirs = fs.readdirSync('MODELS/GigaChat').filter(n => !n.startsWith('$'));
-        assert.ok(gigaDirs.includes('GigaChat 2 Lite') && gigaDirs.includes('GigaChat 2 Pro') && gigaDirs.includes('GigaChat 2 Max') && gigaDirs.includes('GigaChat Embeddings'));
-        const yandexDirs = fs.readdirSync('MODELS/Yandex').filter(n => !n.startsWith('$'));
-        assert.ok(yandexDirs.includes('Alice AI (YandexGPT 5 Pro)') && yandexDirs.includes('YandexGPT 5 Lite') && yandexDirs.includes('YandexGPT Reasoning') && yandexDirs.includes('YandexART'));
 
         // 16.4. Проверка индикации активности (aiActive) и быстрого подключения провайдера на изолированном стенде
         const aiTmp = path.join(tmpDir, 'ai-test-root');

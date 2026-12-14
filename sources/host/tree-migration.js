@@ -89,49 +89,76 @@ function mergeDirSafe(src, dst, dryRun, { overwrite = false, skipNames = null } 
             return true;
         }
         catch {
-            // Падаем на пофайловый перенос (Windows EPERM при открытых файлах/подпапках)
+            // Занятый процесс (EBUSY/EPERM на Windows, например запущенный bubo.exe) или другой том (EXDEV):
+            // не копируем разом десятки гигабайт и не роняем миграцию, а переходим к пофайловому переносу.
+            try {
+                fs.mkdirSync(dst, { recursive: true });
+            }
+            catch {
+                return false;
+            }
         }
     }
 
     fs.mkdirSync(dst, { recursive: true });
     let movedAny = false;
-    for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    let entries = [];
+    try {
+        entries = fs.readdirSync(src, { withFileTypes: true });
+    }
+    catch {
+        return false;
+    }
+    for (const e of entries) {
         if (skipNames && skipNames.has(e.name))
             continue;
         const s = path.join(src, e.name);
         const d = path.join(dst, e.name);
-        if (e.isDirectory()) {
-            if (mergeDirSafe(s, d, dryRun, { overwrite }))
-                movedAny = true;
-            removeIfEmpty(s, dryRun);
-        }
-        else {
-            if (!fs.existsSync(d) || overwrite) {
-                fs.mkdirSync(path.dirname(d), { recursive: true });
-                try {
-                    if (fs.existsSync(d))
-                        fs.rmSync(d, { force: true });
-                    fs.renameSync(s, d);
-                }
-                catch {
-                    try {
-                        fs.copyFileSync(s, d);
-                        fs.rmSync(s, { force: true });
-                    }
-                    catch { /* файл занят процессом — пропустим без падения */ }
-                }
-                movedAny = true;
+        try {
+            if (e.isDirectory()) {
+                if (mergeDirSafe(s, d, dryRun, { overwrite }))
+                    movedAny = true;
+                removeIfEmpty(s, dryRun);
             }
             else {
-                try {
-                    const sb = fs.readFileSync(s);
-                    const db = fs.readFileSync(d);
-                    if (sb.equals(db))
-                        fs.rmSync(s, { force: true });
+                if (!fs.existsSync(d) || overwrite) {
+                    fs.mkdirSync(path.dirname(d), { recursive: true });
+                    try {
+                        if (fs.existsSync(d))
+                            fs.rmSync(d, { force: true });
+                        fs.renameSync(s, d);
+                        movedAny = true;
+                    }
+                    catch {
+                        try {
+                            fs.copyFileSync(s, d);
+                            try { fs.rmSync(s, { force: true }); } catch { /* файл занят процессом — останется до следующего прохода */ }
+                            movedAny = true;
+                        }
+                        catch { /* занятый файл другого процесса — пропустим, не прерывая миграцию */ }
+                    }
                 }
-                catch { /* оставляем на месте */ }
+                else {
+                    try {
+                        const sStat = fs.statSync(s);
+                        const dStat = fs.statSync(d);
+                        if (sStat.size === dStat.size) {
+                            if (sStat.size <= 4 * 1024 * 1024) {
+                                const sb = fs.readFileSync(s);
+                                const db = fs.readFileSync(d);
+                                if (sb.equals(db))
+                                    fs.rmSync(s, { force: true });
+                            }
+                            else {
+                                fs.rmSync(s, { force: true });
+                            }
+                        }
+                    }
+                    catch { /* оставляем на месте */ }
+                }
             }
         }
+        catch { /* занятый элемент не должен прерывать перенос остальных файлов */ }
     }
     removeIfEmpty(src, dryRun);
     return movedAny;
@@ -467,6 +494,24 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         const dstRootSys = path.join(serverMetaDir, '#system');
         if (mergeDirSafe(rootSysSrc, dstRootSys, dryRun, { overwrite: false }))
             report.movedSystem.push(`#system -> ${R.server}/#system`);
+    }
+
+    // 2.1. Старые типизаторы моделей, оставшиеся в корне `MODELS/$ai`, переносим в `$server/$folder/$class`.
+    const providerTypeDst = path.join(serverMetaDir, T.folder, T.class, T.provider);
+    const aiTypeDst = path.join(serverMetaDir, T.folder, T.class, T.ai);
+    const oldModelsAiTypeDir = path.join(modelsDir, T.ai);
+    if (fs.existsSync(oldModelsAiTypeDir)) {
+        const oldProviderType = path.join(oldModelsAiTypeDir, T.folder, T.class, T.provider);
+        const oldAiType = path.join(oldModelsAiTypeDir, T.folder, T.class, T.ai);
+        if (fs.existsSync(oldProviderType))
+            mergeDirSafe(oldProviderType, providerTypeDst, dryRun, { overwrite: false });
+        if (fs.existsSync(oldAiType))
+            mergeDirSafe(oldAiType, aiTypeDst, dryRun, { overwrite: false });
+        removeIfEmpty(oldProviderType, dryRun);
+        removeIfEmpty(oldAiType, dryRun);
+        removeIfEmpty(path.join(oldModelsAiTypeDir, T.folder, T.class), dryRun);
+        removeIfEmpty(path.join(oldModelsAiTypeDir, T.folder), dryRun);
+        removeIfEmpty(oldModelsAiTypeDir, dryRun);
     }
 
     // 3. Миграция `MODULES/` -> `/MODELS/` и плоский `/PLUGINS/`

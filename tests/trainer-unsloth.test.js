@@ -144,10 +144,10 @@ describe('Локальный ИИ-контур: адаптация под реа
             assert.equal(dlJob.progress, 100);
             assert.equal(dlJob.downloadedBytes, 12);
 
-            const weightFile = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', dlJob.folderName, '$ai', '#weights', 'Qwen3-14B-Q8_0.gguf');
+            const weightFile = path.join(tmpRoot, 'MODELS', 'Local', dlJob.folderName, '$ai', '#weights', 'Qwen3-14B-Q8_0.gguf');
             assert.equal(fs.readFileSync(weightFile, 'utf-8'), 'GGUF_WEIGHTS');
 
-            const aiClassFile = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', dlJob.folderName, '$ai', 'class.js');
+            const aiClassFile = path.join(tmpRoot, 'MODELS', 'Local', dlJob.folderName, '$ai', 'class.js');
             assert.ok(fs.existsSync(aiClassFile), 'создан дочерний узел $ai для скачанной модели');
             const aiClassText = fs.readFileSync(aiClassFile, 'utf-8');
             assert.ok(aiClassText.includes('unsloth/Qwen3-14B-GGUF'));
@@ -240,7 +240,7 @@ describe('Локальный ИИ-контур: адаптация под реа
         globalThis.WORK = new $server();
         try {
             const localProvider = await WORK.get_item('/MODELS/Local');
-            const gigaProvider = await WORK.get_item('/MODELS/GigaChat');
+            const cloudProvider = await WORK.get_item('/MODELS/odant');
 
             const localInfo = await localProvider.info({ deep: 1 });
             const qwenNode = (localInfo?.items || []).find(i => i.id === 'Qwen3-0.6B');
@@ -271,20 +271,20 @@ describe('Локальный ИИ-контур: адаптация под реа
             assert.deepEqual(localViews.map(i => i.id), ['system'], 'на /MODELS/Local доступна единая вкладка system');
             assert.equal(localProvider.form, 'system');
 
-            const gigaHandlers = await gigaProvider.handlers({ path: '//form', role: 'BOSS' });
-            const gigaViews = (gigaHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(gigaViews.map(i => i.id), ['system'], 'на /MODELS/GigaChat доступна единая вкладка system');
-            assert.equal(gigaProvider.form, 'system');
+            const cloudHandlers = await cloudProvider.handlers({ path: '//form', role: 'BOSS' });
+            const cloudViews = (cloudHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
+            assert.deepEqual(cloudViews.map(i => i.id), ['system'], 'на облачном провайдере доступна единая вкладка system');
+            assert.equal(cloudProvider.form, 'system');
 
-            const gigaUserHandlers = await gigaProvider.handlers({ path: '//form', role: 'USER' });
-            const gigaUserViews = (gigaUserHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(gigaUserViews, [], 'для USER системные настройки провайдеров скрыты');
+            const cloudUserHandlers = await cloudProvider.handlers({ path: '//form', role: 'USER' });
+            const cloudUserViews = (cloudUserHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
+            assert.deepEqual(cloudUserViews, [], 'для USER системные настройки провайдеров скрыты');
 
-            const gigaLite = await WORK.get_item('/MODELS/GigaChat/GigaChat 2 Lite');
-            const modelHandlers = await gigaLite.handlers({ path: '//form', role: 'BOSS' });
+            const cloudModel = await WORK.get_item('/MODELS/odant/Qwen3.8 27b');
+            const modelHandlers = await cloudModel.handlers({ path: '//form', role: 'BOSS' });
             const modelViews = (modelHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
             assert.deepEqual(modelViews.map(i => i.id), ['system'], 'при клике на модель $ai открывается вкладка system');
-            assert.equal(gigaLite.form, 'system');
+            assert.equal(cloudModel.form, 'system');
         }
         finally {
             globalThis.WORK = prevWork;
@@ -314,7 +314,7 @@ describe('Локальный ИИ-контур: адаптация под реа
 
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-del-model-'));
         try {
-            const wDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Test-Model', '$ai', '#weights');
+            const wDir = path.join(tmpRoot, 'MODELS', 'Local', 'Test-Model', '$ai', '#weights');
             await fsp.mkdir(wDir, { recursive: true });
             await fsp.writeFile(path.join(wDir, 'model.gguf'), Buffer.alloc(1024, 1));
             await registerLocalModelNode({
@@ -333,7 +333,7 @@ describe('Локальный ИИ-контур: адаптация под реа
 
             const delRes = await deleteLocalModel({ rootDir: tmpRoot, modelId: 'Test-Model' });
             assert.equal(delRes.ok, true);
-            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Test-Model')), false, 'папка модели и веса полностью удалены с диска');
+            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', 'Test-Model')), false, 'папка модели и веса полностью удалены с диска');
 
             const after = await listLocalModelsAndAdapters(tmpRoot);
             assert.equal(after.models.length, 0);

@@ -127,11 +127,13 @@ test('3. Чистый начальный дистрибутив: ни один �
     assert.equal(isExcludedFromPackageManifest('PLUGINS/work-support/$plugin/class.js', repoRoot), true);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/DuckDuckGo/$plugin/class.js', repoRoot), true);
 
-    // Контейнер PLUGINS/$domain и шаблоны провайдеров /MODELS остаются в базовой поставке
+    // Контейнер PLUGINS/$domain и провайдер Local/$provider остаются в базовой поставке, а сторонние/облачные провайдеры исключены
     assert.equal(isExcludedFromDistro('PLUGINS/$domain/class.js', { rootDir: repoRoot }), false);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/$domain/class.js', repoRoot), false);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODELS/GigaChat/$provider/class.js'), false);
-    assert.equal(isExcludedFromDistro('MODELS/GigaChat/$provider/class.js', { rootDir: repoRoot }), false);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'MODELS/Local/$provider/class.js'), false);
+    assert.equal(isExcludedFromDistro('MODELS/Local/$provider/class.js', { rootDir: repoRoot }), false);
+    assert.equal(isExcludedFromDistro('MODELS/GigaChat/$provider/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromPackageManifest('MODELS/GigaChat/$provider/class.js', repoRoot), true);
 });
 
 test('4. Разработка в проекте-песочнице, публикация в /MODULES без секретов и выпуск новой версии', async () => {

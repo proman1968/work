@@ -732,8 +732,13 @@ export function taskRole(file) {
             return area.role;
         if (file?._taskRole)
             return file._taskRole;
-        if (area?.kind === 'files')
+        if (area?.kind === 'files') {
+            // Задачи в ЛК ($user / Консультант), на корневой структуре (/) и в $project
+            // работают с фактическими правами пользователя, не сужая их до роли 'USER'.
+            if (point?.DATA?.isUser === true || point === globalThis.WORK || point?.DATA?.isServer === true || point?.DATA?.isProject === true)
+                return null;
             return 'USER';
+        }
         return null;
     }
     catch {

@@ -12,7 +12,7 @@ globalThis.WORK = new $server();
 await WORK.children;
 const modelPath = process.argv[2] || await findFirstAvailableChatModel();
 if (!modelPath)
-    throw new Error('Не указана модель и нет активной чат-модели в /MODULES/Модели');
+    throw new Error('Не указана модель и нет активной чат-модели в /MODELS');
 const session = { uid: 'eval' };
 const place = await WORK.get_item('/USERS').catch(() => WORK);
 const env = await createEnv({ place, session, host: { mode: 'auto' } });

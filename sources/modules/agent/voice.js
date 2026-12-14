@@ -22,17 +22,21 @@ function sanitizeUid(uid) {
 }
 
 const MODELS_ROOT = '/MODELS';
+const MODELS_SEGMENT = MODELS_ROOT.slice(1);
 
 function sanitizeTtsModelPath(raw) {
     const s = String(raw || '').trim().replace(/\\/g, '/');
     if (!s || s.length > 240 || s.includes('..'))
         return '';
-    let norm = s.startsWith('/') ? s : '/' + s;
-    if (/^\/MODELS(?:\/|$)/i.test(norm))
-        norm = MODELS_ROOT + norm.slice('/MODELS'.length);
-    if (!/^\/(?:PROJECTS\/[^/]+\/)?MODULES\/Модели\/[^/]+\/[^/]+$/i.test(norm))
+    const parts = (s.startsWith('/') ? s : '/' + s).split('/').filter(Boolean);
+    // В проекте допустим префикс `/PROJECTS/<p>` перед корнем моделей.
+    const base = parts[0]?.toUpperCase() === 'PROJECTS' ? 2 : 0;
+    // Прежняя раскладка `/MODULES/Модели/<Провайдер>/<Модель>` приводится к канону.
+    if (parts[base]?.toUpperCase() === 'MODULES' && parts[base + 1] === 'Модели')
+        parts.splice(base, 2, MODELS_SEGMENT);
+    if (parts[base]?.toUpperCase() !== MODELS_SEGMENT || parts.length !== base + 3)
         return '';
-    return norm;
+    return '/' + parts.join('/');
 }
 
 function userVoicePrefsFile(uid, rootDir = process.cwd()) {

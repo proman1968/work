@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
-const CODE_ROOTS = ['$server', 'sources', 'oda', 'tests', 'scripts', 'rules', 'MODULES', 'NODES', 'license-server'];
+const CODE_ROOTS = ['$server', 'sources', 'oda', 'tests', 'scripts', 'rules', 'MODULES', 'MODELS', 'NODES', 'license-server'];
 const CODE_EXT = /\.(js|mjs|ts)$/;
 const LOCAL_ENV = /(^|\/)(\.venv|venv|#runtime|#system|#secret|node_modules|models)(\/|$)/; // не исходники репозитория (включая закрытый #system/class.js)
 
@@ -53,8 +53,8 @@ if (!candidates.length) {
     process.exit(1);
 }
 
-const NPM_INTENTIONAL_EXCLUDE = /^MODULES\/(?:Маркетплейс WORK|Коннекторы|Маркетплейсы|Маркетинг|Данные)\/|^MODULES\/Поиск\/(?:SearXNG|Yandex)\/|^MODULES\/Модели\/(?:odant|Halogen)\/|^MODULES\/Модели\/Local\/(?!\$provider\/)|^NODES\/(?!\$node\/|\$nodes\/)|^scripts\/(?:import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$|^eslint\.config\.js$/;
-const gitCandidates = candidates.filter(f => !/^MODULES\/Модели\/Local\/(?!\$provider\/)/.test(f));
+const NPM_INTENTIONAL_EXCLUDE = /^MODULES\/(?:Маркетплейс WORK|Коннекторы|Маркетплейсы|Маркетинг|Данные)\/|^MODULES\/Поиск\/(?:SearXNG|Yandex)\/|^MODELS\/(?!\$domain\/|Local\/\$provider\/)|^NODES\/(?!\$node\/|\$nodes\/)|^scripts\/(?:import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$|^eslint\.config\.js$/;
+const gitCandidates = candidates.filter(f => !/^MODELS\/Local\/(?!\$provider\/)/.test(f));
 
 // git check-ignore --stdin печатает только игнорируемые пути; код 1 — «ни один» (это норма)
 const res = spawnSync('git', ['check-ignore', '--no-index', '--stdin'], { cwd: ROOT, input: gitCandidates.join('\n') + '\n', encoding: 'utf-8' });
@@ -71,7 +71,7 @@ if (ignored.length) {
 }
 
 // Проверяем также .npmignore через npm pack --dry-run --json (кроме tests и license-server)
-const NPM_CODE_ROOTS = new Set(['$server', 'sources', 'oda', 'scripts', 'rules', 'MODULES', 'NODES']);
+const NPM_CODE_ROOTS = new Set(['$server', 'sources', 'oda', 'scripts', 'rules', 'MODULES', 'MODELS', 'NODES']);
 const npmCandidates = candidates.filter(f => {
     if (NPM_INTENTIONAL_EXCLUDE.test(f))
         return false;

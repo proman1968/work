@@ -442,11 +442,11 @@ describe('роль задачи', () => {
         assert.match(adm, /\/\$user\/text\//);
         // действия администратора в роли WORKER — отказ с объяснением
         await assert.rejects(tool('assign').run({ path: '/ORG', role: 'WORKER', add: [IVAN] }, ctx), /роли WORKER/);
-        // роль задачи — в едином хранилище
+        // роль задачи в ЛК ($user / Консультант): не сужается искусственно до 'USER' (сохраняет права пользователя)
         const cabinet = await WORK.get_item('/USERS/' + ADMIN);
         const zone = await cabinet.work_zone({ role: 'WORKER' });
         const taskFile = FS.$file.build('x.task', await zone._get_next_item('task', FS.$folder));
-        assert.equal(taskRole(taskFile), 'USER');
+        assert.equal(taskRole(taskFile), null);
         // инструменты ОС/сети — только в роли BOSS
         const asWorker = await createEnv({ place: WORK, session: { uid: ADMIN }, role: 'WORKER' });
         assert.ok(!(await asWorker.makeTools()).some(t => t.system));

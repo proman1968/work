@@ -137,7 +137,7 @@ describe('Спекулятивное декодирование Halowin Bubo v0.
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-engine-settings-'));
         try {
             // Имитируем старый engine.json от 1.0.42 без profileExplicit
-            const rtDir = path.join(root, 'MODULES', 'Модели', 'Local', '$provider', '#runtime');
+            const rtDir = path.join(root, 'MODELS', 'Local', '$provider', '#runtime');
             await fsp.mkdir(rtDir, { recursive: true });
             await fsp.writeFile(path.join(rtDir, 'engine.json'), JSON.stringify({ profile: 'subagents', speculation: 'auto' }), 'utf8');
             assert.equal(readEngineSettings(root).profile, 'default', 'неявный старый subagents автоматически обновляется до default');
@@ -155,9 +155,9 @@ describe('Спекулятивное декодирование Halowin Bubo v0.
     it('7. startHalogenBackend запускает bubo.exe с --profile default, --mtp-draft-vocab auto, env GUFO_* и НЕ отключает MTP тихо при выходе', async () => {
         const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-spec-'));
         try {
-            const binDir = path.join(root, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
-            const rocmDir = path.join(root, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
-            const weightsDir = path.join(root, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const binDir = path.join(root, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            const rocmDir = path.join(root, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
+            const weightsDir = path.join(root, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(binDir, { recursive: true });
             await fsp.mkdir(rocmDir, { recursive: true });
             for (const sub of ['mtp', 'mmproj', 'twin', 'draft_head'])
@@ -478,7 +478,7 @@ print(json.dumps({
         const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-rocm-venv-'));
         try {
             assert.equal(hasRocmGfx1151InVenvSync(tmp), false);
-            const venvDir = path.join(tmp, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'venv');
+            const venvDir = path.join(tmp, 'MODELS', 'Local', '$provider', '#runtime', 'venv');
             await fsp.mkdir(venvDir, { recursive: true });
             await fsp.writeFile(path.join(venvDir, '.rocm-gfx1151-ok'), ROCM_GFX1151_TORCH_VERSION);
             assert.equal(hasRocmGfx1151InVenvSync(tmp), true);
@@ -533,7 +533,7 @@ print(json.dumps({
                 ['Qwen3-ASR-1.7B', 'stt'],
                 ['Z-Image-Turbo', 'image'],
             ]) {
-                const aiDir = path.join(tmp, 'MODULES', 'Модели', 'Local', name, '$ai');
+                const aiDir = path.join(tmp, 'MODELS', 'Local', name, '$ai');
                 const wDir = path.join(aiDir, '#weights');
                 await fsp.mkdir(wDir, { recursive: true });
                 await fsp.writeFile(path.join(aiDir, 'class.js'), `export default { capabilities: ["${cap}"] };\n`);
@@ -965,11 +965,11 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             assert.equal(reg.meta.icon, 'av:videocam');
 
             // 3. Уже зарегистрированный по-старому LTX-2.5-GGUF (openai + chat,stream) чинится в trainer_model_info
-            const ltxWeights = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', '#weights');
+            const ltxWeights = path.join(tmpRoot, 'MODELS', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', '#weights');
             await fsp.mkdir(ltxWeights, { recursive: true });
             await fsp.writeFile(path.join(ltxWeights, 'ltx-2.5-22b-dev-Q8_0.gguf'), Buffer.alloc(64, 7));
 
-            const ltxCls = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', 'class.js');
+            const ltxCls = path.join(tmpRoot, 'MODELS', 'Local', 'LTX-2.5-GGUF-Q8_0', '$ai', 'class.js');
             await fsp.writeFile(ltxCls, `export default ${JSON.stringify({
                 label: 'LTX-2.5-GGUF (Q8_0)',
                 icon: 'ai:ollama',
@@ -1026,7 +1026,7 @@ print(json.dumps({'musicEvicted': ('music', '/tmp/musicgen') not in mod_cache, '
             assert.match(chatErr, /не предназначена для текстового чата/i);
 
             // 5. FLUX.2-klein-4b-fp8 без model_index.json: неактивна + честная ошибка при generateImage
-            const fluxWeights = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'FLUX.2-klein-4b-fp8', '$ai', '#weights');
+            const fluxWeights = path.join(tmpRoot, 'MODELS', 'Local', 'FLUX.2-klein-4b-fp8', '$ai', '#weights');
             await fsp.mkdir(fluxWeights, { recursive: true });
             await fsp.writeFile(path.join(fluxWeights, 'flux-2-klein-4b-fp8.safetensors'), Buffer.alloc(64, 5));
 
@@ -1281,9 +1281,9 @@ print(json.dumps({
         try {
             process.chdir(tmpRoot);
             await fsp.mkdir(path.join(tmpRoot, 'USERS', 'U1', '$user'), { recursive: true });
-            await fsp.mkdir(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Silero-TTS-RU', '$ai'), { recursive: true });
+            await fsp.mkdir(path.join(tmpRoot, 'MODELS', 'Local', 'Silero-TTS-RU', '$ai'), { recursive: true });
             await fsp.writeFile(
-                path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'),
+                path.join(tmpRoot, 'MODELS', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'),
                 `export default ${JSON.stringify({
                     label: 'Silero TTS v5.6 RU',
                     modality: 'audio',
@@ -1300,7 +1300,7 @@ print(json.dumps({
             );
             assert.equal(defRes.ok, true);
             assert.equal(defRes.voice, 'baya');
-            const clsSaved = fs.readFileSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'), 'utf8');
+            const clsSaved = fs.readFileSync(path.join(tmpRoot, 'MODELS', 'Local', 'Silero-TTS-RU', '$ai', 'class.js'), 'utf8');
             assert.match(clsSaved, /"voice":\s*"baya"/);
 
             // Мок WORK с двумя локальными TTS-моделями (Silero и Piper)

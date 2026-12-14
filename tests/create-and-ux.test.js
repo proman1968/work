@@ -466,13 +466,14 @@ describe('UX и универсальное создание «Создать <Т
         await cat.init;
         assert.equal(cat.DATA?.version, 2, 'запись в #system не инкрементирует version');
 
-        // Проверка специфичных полей GigaChat и Yandex (вынесены из универсального $provider)
-        const gigaCls = (await import(`file:///${path.join(ROOT, 'MODELS/GigaChat/$provider/class.js').replace(/\\/g, '/')}`)).default;
-        const gigaIds = new Set((gigaCls?.METADATA?.STATIC || []).map(f => f.id));
-        assert.ok(gigaIds.has('token') && gigaIds.has('authUrl') && gigaIds.has('scope'), 'GigaChat хранит свои OAuth-поля в собственном METADATA.STATIC');
-        const yandexCls = (await import(`file:///${path.join(ROOT, 'MODELS/Yandex/$provider/class.js').replace(/\\/g, '/')}`)).default;
-        const yandexIds = new Set((yandexCls?.METADATA?.STATIC || []).map(f => f.id));
-        assert.ok(yandexIds.has('folderId'), 'Yandex хранит folderId в собственном METADATA.STATIC');
+        // Проверка специфичных полей GigaChat и Yandex в шаблонах пресетов (вынесены из универсального $provider)
+        const { AI_PROVIDER_PRESETS, buildProviderClassScripts } = await import('../sources/modules/trainer/index.js');
+        const gigaBuilt = buildProviderClassScripts(AI_PROVIDER_PRESETS.find(p => p.id === 'GigaChat'));
+        assert.match(gigaBuilt.providerScript, /token/, 'шаблон GigaChat хранит свои OAuth-поля в собственном METADATA.STATIC');
+        assert.match(gigaBuilt.providerScript, /authUrl/);
+        assert.match(gigaBuilt.providerScript, /scope/);
+        const yandexBuilt = buildProviderClassScripts(AI_PROVIDER_PRESETS.find(p => p.id === 'Yandex'));
+        assert.match(yandexBuilt.providerScript, /folderId/, 'шаблон Yandex хранит folderId в собственном METADATA.STATIC');
     });
 
     it('11. Наследование моделей провайдера (create_inherit_candidates для $ai) и мультивыбор без переименования', async () => {

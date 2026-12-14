@@ -257,7 +257,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             const registered = await ensureHalogenModelNodes(tmpCheck, { onlyWithWeights: false });
             assert.equal(registered.length, 8, 'все 8 моделей Halo регистрируются в /MODELS/Local');
             for (const spec of HALOGEN_MODELS_CATALOG) {
-                assert.ok(fs.existsSync(path.join(tmpCheck, 'MODULES', 'Модели', 'Local', spec.nodeName, '$ai', 'class.js')), `создан $ai/class.js для ${spec.nodeName}`);
+                assert.ok(fs.existsSync(path.join(tmpCheck, 'MODELS', 'Local', spec.nodeName, '$ai', 'class.js')), `создан $ai/class.js для ${spec.nodeName}`);
                 const modelNode = await WORK.get_item(spec.path);
                 await modelNode.init;
                 assert.equal(modelNode.type, '$ai');
@@ -631,13 +631,13 @@ describe('Единый локальный контур /MODELS/Local для ма
             for (const item of statusCatalog) {
                 assert.equal(item.weightsDownloaded, true, `веса модели ${item.nodeName} скачаны в ${item.weightsDir}`);
                 assert.ok(item.downloadedFiles.length >= 2, `в папке ${item.nodeName}/$ai/#weights лежат файлы весов и конфига`);
-                const weightPath = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', item.nodeName, '$ai', '#weights');
+                const weightPath = path.join(tmpRoot, 'MODELS', 'Local', item.nodeName, '$ai', '#weights');
                 assert.ok(fs.existsSync(path.join(weightPath, 'hf-manifest.json')));
             }
 
             // Проверим, что пустые/недокачанные папки (только с config.json без файла весов) не попадают в установленные модели и очищаются
             const { listLocalModelsAndAdapters } = await import('../sources/modules/trainer/runner.js');
-            const ghostDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Ghost-Incomplete');
+            const ghostDir = path.join(tmpRoot, 'MODELS', 'Local', 'Ghost-Incomplete');
             await fsp.mkdir(path.join(ghostDir, '$ai', '#weights'), { recursive: true });
             await fsp.writeFile(path.join(ghostDir, '$ai', 'class.js'), 'export default {"label":"Ghost"};');
             await fsp.writeFile(path.join(ghostDir, '$ai', '#weights', 'config.json'), '{"ok":true}');
@@ -655,9 +655,9 @@ describe('Единый локальный контур /MODELS/Local для ма
     it('7. Нативный стек Windows 11 (Halowin Bubo / Gufo ROCm 10.0.0 gfx1151): диагностика окружения, подготовка рантайма и запуск bubo.exe serve llm', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halogen-bubo-'));
         try {
-            const buboBinDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
-            const rocmDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
-            const weightsDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const buboBinDir = path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            const rocmDir = path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
+            const weightsDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(buboBinDir, { recursive: true });
             await fsp.mkdir(rocmDir, { recursive: true });
             await fsp.mkdir(path.join(weightsDir, 'mtp'), { recursive: true });
@@ -861,12 +861,12 @@ describe('Единый локальный контур /MODELS/Local для ма
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halogen-diag-'));
         const origCwd = process.cwd();
         try {
-            const wDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const wDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(wDir, { recursive: true });
             await fsp.writeFile(path.join(wDir, 'qwen38-flash-next-v2.hgn'), Buffer.from('FAKE_HGN_BYTES'));
             await fsp.writeFile(path.join(wDir, 'tokenizer.json'), '{}');
             await fsp.writeFile(
-                path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', 'class.js'),
+                path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', 'class.js'),
                 'export default {"label":"Qwen3.8-Flash-Next (180B MoE)","protocol":"halogen","model":"halogen-qwen3.8-flash-next","baseUrl":"http://127.0.0.1:59995/v1/chat/completions"};'
             );
 
@@ -965,12 +965,12 @@ describe('Единый локальный контур /MODELS/Local для ма
             const canonicalWeights = modelWeightsDir(tmpRoot, 'Qwen3.8-Flash-Next', 'Local');
             assert.ok(fs.existsSync(path.join(canonicalWeights, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf')));
             assert.ok(fs.existsSync(path.join(canonicalWeights, 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf')));
-            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'models')), false, 'папка MODELS/Local/models не создаётся');
+            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', 'models')), false, 'папка MODELS/Local/models не создаётся');
 
             // Проверка авто-миграции из MODELS/Local/models/qwen38-* и авто-починки class.js
             const tmpMigr = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-migr-'));
             try {
-                const legacyPkg = path.join(tmpMigr, 'MODULES', 'Модели', 'Local', 'models', 'qwen38-flash-next-base-ud-q4-k-xl-v1');
+                const legacyPkg = path.join(tmpMigr, 'MODELS', 'Local', 'models', 'qwen38-flash-next-base-ud-q4-k-xl-v1');
                 await fsp.mkdir(path.join(legacyPkg, 'mtp'), { recursive: true });
                 await fsp.writeFile(path.join(legacyPkg, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf'), 'GGUF_MAIN_123456');
                 await fsp.writeFile(path.join(legacyPkg, 'mtp', 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf'), 'GGUF_MTP_123456');
@@ -987,7 +987,7 @@ describe('Единый локальный контур /MODELS/Local для ма
                 const newW = modelWeightsDir(tmpMigr, 'Qwen3.8-Flash-Next', 'Local');
                 assert.ok(fs.existsSync(path.join(newW, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf')));
                 assert.ok(fs.existsSync(path.join(newW, 'mtp', 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf')));
-                assert.equal(fs.existsSync(path.join(tmpMigr, 'MODULES', 'Модели', 'Local', 'models')), false);
+                assert.equal(fs.existsSync(path.join(tmpMigr, 'MODELS', 'Local', 'models')), false);
 
                 const rawClass = await fsp.readFile(aiFile, 'utf-8');
                 assert.ok(rawClass.includes('MODELS/Local/Qwen3.8-Flash-Next/$ai/#weights'));
@@ -1012,8 +1012,8 @@ describe('Единый локальный контур /MODELS/Local для ма
     it('11. Перехват stderr при падении bubo.exe (PROCESS_EXITED) и отказ от повторного круга в localStreamChat для halogen', async () => {
         const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-bubo-err-'));
         try {
-            const buboBinDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
-            const weightsDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            const buboBinDir = path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            const weightsDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
             await fsp.mkdir(buboBinDir, { recursive: true });
             await fsp.mkdir(weightsDir, { recursive: true });
             await fsp.writeFile(path.join(buboBinDir, 'bubo.exe'), 'MZ_FAKE_BUBO');
@@ -1140,5 +1140,117 @@ describe('Единый локальный контур /MODELS/Local для ма
         });
         assert.equal(readyProbe.online, true);
         assert.equal(readyProbe.loading, false);
+    });
+
+    it('12. Устойчивость после обновления: находит bubo.exe и GGUF в прежней папке MODULES/Модели/Local даже при пустой канонической папке, и чисто мигрирует дерево', async () => {
+        const { resolveModelWeightsDirSync, migrateLocalModelsLayoutSync } = await import('../sources/modules/trainer/paths.js');
+        const { parseAiNodePath } = await import('../sources/modules/trainer/providers.js');
+        const { migrateTreeSync } = await import('../sources/host/tree-migration.js');
+        const { isCoreEnginePath } = await import('../sources/host/auto-updater.js');
+
+        const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halo-update-fix-'));
+        try {
+            // Создаём состояние после прерванной миграции: пустая каноническая папка в MODELS/Local,
+            // реальные веса и bubo.exe остались в прежней MODULES/Модели/Local,
+            // и на диске лежит старая перекрывающая папка $module/$provider
+            const emptyCanonicalWeights = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            await fsp.mkdir(emptyCanonicalWeights, { recursive: true });
+
+            const prevWeights = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            await fsp.mkdir(prevWeights, { recursive: true });
+            const mainGguf = path.join(prevWeights, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf');
+            await fsp.writeFile(mainGguf, Buffer.from('GGUF-TEST-DATA'));
+            await fsp.writeFile(path.join(prevWeights, 'mtp-Qwen3.8-Flash-Next-shared-Q8_0.gguf'), Buffer.from('MTP-DATA'));
+
+            const prevBuboBin = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'bin');
+            await fsp.mkdir(prevBuboBin, { recursive: true });
+            const prevBuboExe = path.join(prevBuboBin, 'bubo.exe');
+            await fsp.writeFile(prevBuboExe, Buffer.from('MZ'));
+            const prevRocm = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', '$provider', '#runtime', 'bubo', 'runtime', 'rocm-10.0.0-gfx1151');
+            await fsp.mkdir(prevRocm, { recursive: true });
+
+            // 1. resolveModelWeightsDirSync выбирает непустой каталог с реальным GGUF, а не пустую каноническую папку
+            const resolvedDir = resolveModelWeightsDirSync(tmpRoot, 'Qwen3.8-Flash-Next', 'MODULES/Модели/Local/Qwen3.8-Flash-Next/$ai/#weights');
+            assert.equal(path.resolve(resolvedDir), path.resolve(prevWeights));
+
+            // 2. inspectWindowsHalogenEnvironment находит bubo.exe, ROCm и GGUF в MODULES/Модели/Local
+            const winEnv = inspectWindowsHalogenEnvironment({ rootDir: tmpRoot });
+            assert.equal(winEnv.buboInstalled, true);
+            assert.equal(path.resolve(winEnv.buboExePath), path.resolve(prevBuboExe));
+            assert.equal(winEnv.rocmRuntimePrepared, true);
+            assert.equal(winEnv.buboModelPrepared, true);
+
+            // 3. ensureHalogenBackendRunning читает ai.DATA.weightsDir и запускает bubo.exe (не падает в work-embedded-fallback)
+            let spawnedExe = '';
+            let spawnedArgs = [];
+            const mockServer = http.createServer((req, res) => {
+                res.setHeader('Content-Type', 'application/json');
+                if (req.url === '/health' || req.url === '/ready') {
+                    res.end(JSON.stringify({ status: 'ok', ready: true }));
+                    return;
+                }
+                res.end(JSON.stringify({ data: [{ id: 'halogen-qwen3.8-flash-next' }] }));
+            });
+            await new Promise(resolve => mockServer.listen(0, '127.0.0.1', resolve));
+            const mockPort = mockServer.address().port;
+            try {
+                const startRes = await ensureHalogenBackendRunning({
+                    rootDir: tmpRoot,
+                    baseUrl: `http://127.0.0.1:${mockPort + 1}/v1/chat/completions`,
+                    ai: { id: 'Qwen3.8-Flash-Next', DATA: { weightsDir: 'MODULES/Модели/Local/Qwen3.8-Flash-Next/$ai/#weights' } },
+                    waitTimeoutMs: 2000,
+                    platform: 'win32',
+                    spawnImpl: (exe, args) => {
+                        spawnedExe = exe;
+                        spawnedArgs = args;
+                        const proc = {
+                            pid: 424242,
+                            killed: false,
+                            stdout: { on: () => {} },
+                            stderr: { on: () => {} },
+                            on: () => {},
+                            unref: () => {},
+                            kill: () => { proc.killed = true; },
+                        };
+                        return proc;
+                    },
+                });
+                assert.equal(path.resolve(spawnedExe), path.resolve(prevBuboExe), 'должен запускаться найденный bubo.exe');
+                assert.ok(spawnedArgs.includes(mainGguf), 'в аргументах --model передан найденный GGUF');
+                assert.notEqual(startRes.code, 'RUNTIME_MISSING');
+                assert.notEqual(startRes.code, 'MODEL_MISSING');
+            }
+            finally {
+                stopHalogenBackend();
+                await new Promise(resolve => mockServer.close(resolve));
+            }
+
+            // 4. parseAiNodePath и isCoreEnginePath для $ai-хендлеров
+            const parsed = parseAiNodePath('/MODELS/Local/Qwen3.8-Flash-Next');
+            assert.equal(parsed?.providerId, 'Local');
+            assert.equal(parsed?.modelName, 'Qwen3.8-Flash-Next');
+            assert.equal(isCoreEnginePath('$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js'), true);
+
+            // 5. migrateTreeSync переносит MODULES/Модели/Local в MODELS/Local и чистит перекрывающую папку $module/$provider
+            const badShadowAi = path.join(tmpRoot, '$server', '$folder', '$class', '$module', '$provider');
+            await fsp.mkdir(badShadowAi, { recursive: true });
+            await fsp.writeFile(path.join(badShadowAi, 'class.js'), 'export default {};');
+
+            migrateTreeSync(tmpRoot);
+            assert.equal(fs.existsSync(badShadowAi), false, 'перекрывающая папка $module/$provider удалена');
+            assert.equal(fs.existsSync(path.join(emptyCanonicalWeights, 'Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf')), true);
+            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', '$provider', '#runtime', 'bubo', 'bin', 'bubo.exe')), true);
+
+            // 6. migrateLocalModelsLayoutSync также безопасно допереносит остатки из MODULES/Модели/Local
+            const leftoverDir = path.join(tmpRoot, 'MODULES', 'Модели', 'Local', 'ExtraModel', '$ai', '#weights');
+            await fsp.mkdir(leftoverDir, { recursive: true });
+            await fsp.writeFile(path.join(leftoverDir, 'model.gguf'), Buffer.from('GGUF'));
+            migrateLocalModelsLayoutSync(tmpRoot);
+            assert.equal(fs.existsSync(path.join(tmpRoot, 'MODELS', 'Local', 'ExtraModel', '$ai', '#weights', 'model.gguf')), true);
+        }
+        finally {
+            stopHalogenBackend();
+            await fsp.rm(tmpRoot, { recursive: true, force: true });
+        }
     });
 });

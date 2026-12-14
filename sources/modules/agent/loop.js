@@ -988,9 +988,11 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
     if (!MOVE_EXEMPT_TOOLS.has(tool.name) && ctx.place) {
         const scopeHit = await checkOutOfScopeForMove(tool, entry.args || {}, ctx);
         if (scopeHit) {
+            const canEscalate = !opts.tools || opts.tools.some(t => t.name === 'escalate');
             if (scopeHit.action === 'deny') {
                 entry.status = 'denied';
-                entry.error = scopeHit.reason.includes('escalate')
+                entry.policyDenied = true;
+                entry.error = (!canEscalate || scopeHit.reason.includes('escalate'))
                     ? scopeHit.reason
                     : scopeHit.reason + ' Используй escalate, чтобы автоматически передать задачу ответственному выше по иерархии.';
                 await host.save();
@@ -999,6 +1001,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             }
             if (ctx.depth > 0) {
                 entry.status = 'denied';
+                entry.policyDenied = true;
                 entry.error = `${scopeHit.reason} Субагент не может переносить родительскую задачу — верни это ограничение в отчёт.`;
                 await host.save();
                 await noteAudit(tool, entry, ctx, 'deny', 'scope_subagent', { reason: clip(entry.error, 300) });
@@ -1006,13 +1009,16 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             }
             if (!scopeHit.allowed) {
                 entry.status = 'denied';
-                entry.error = (scopeHit.denyReason || scopeHit.reason) + ' Используй escalate, чтобы запросить права у руководителя (USER корня WORK).';
+                entry.policyDenied = true;
+                entry.error = (scopeHit.denyReason || scopeHit.reason)
+                    + (canEscalate ? ' Используй escalate, чтобы запросить права у руководителя (USER корня WORK).' : '');
                 await host.save();
                 await noteAudit(tool, entry, ctx, 'deny', 'scope_access', { reason: clip(entry.error, 300) });
                 return;
             }
             if (typeof host.wait !== 'function') {
                 entry.status = 'denied';
+                entry.policyDenied = true;
                 entry.error = `${scopeHit.reason} В автономном запуске перенос недоступен — выполни действие из узла ${scopeHit.targetPath}.`;
                 await host.save();
                 await noteAudit(tool, entry, ctx, 'deny', 'scope_headless', { reason: clip(entry.error, 300) });
@@ -1054,6 +1060,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         decision = { verdict: 'ask', noAlways: true, reason: 'правило организации (' + hookAsk.scope + '): ' + hookAsk.reason };
     if (decision.verdict === 'deny') {
         entry.status = 'denied';
+        entry.policyDenied = true;
         entry.error = decision.reason || 'запрещено политикой';
         await host.save();
         await noteAudit(tool, entry, ctx, 'deny', 'policy', { reason: clip(entry.error, 300) });
@@ -1068,6 +1075,7 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         entry.autoFix = true;
     if (decision.verdict === 'ask' && typeof host.wait !== 'function') {
         entry.status = 'denied';
+        entry.policyDenied = true;
         entry.error = 'нужно подтверждение человека (' + (decision.reason || 'политика') + '), а запуск автономный — предложи действие в ответе';
         await host.save();
         await noteAudit(tool, entry, ctx, 'ask', 'denied', { reason: clip(decision.reason || 'политика', 300), headless: true });
@@ -1286,6 +1294,8 @@ export function toolContent(t, old = false) {
         case 'denied':
             if (t.hookDenied)
                 return 'Вызов запрещён правилом организации: ' + (t.error || '');
+            if (t.policyDenied)
+                return 'Вызов запрещён политикой: ' + (t.error || 'недостаточно прав или ограничение режима');
             return 'Пользователь отклонил вызов.' + (t.answer ? ' Комментарий: ' + t.answer : '') + (t.error ? ' ' + t.error : '');
         default:
             return 'Вызов прерван (стоп или перезапуск) — результата нет.';

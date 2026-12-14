@@ -342,14 +342,14 @@ export async function resolveEscalationTarget(targetPath, callerUid) {
         targetStructure = WORK;
         whom = 'ответственный WORK';
     }
-    if (!to.length)
-        throw new Error('escalate: не найден ответственный за ' + (point.path || '/'));
+    const allRootOwners = !to.length ? await resolveStructureOwners(WORK, null) : [];
 
     return {
         point,
         targetStructure,
         recipients: to.slice(0, 5),
         whom,
+        selfOnly: !to.length && Boolean(callerUid && allRootOwners.includes(callerUid)),
     };
 }
 
@@ -780,7 +780,17 @@ export async function createOrAttachEscalation({ path: rawPath, kind: rawKind, s
     if (!cleanReason)
         throw new Error('escalate: укажи причину (reason)');
 
-    const { targetStructure, recipients, whom } = await resolveEscalationTarget(normPath, uid);
+    const { targetStructure, recipients, whom, selfOnly, point } = await resolveEscalationTarget(normPath, uid);
+    if (!recipients.length) {
+        return {
+            blocked: true,
+            reason: selfOnly
+                ? `Вы сами являетесь единственным ответственным (владельцем корня /) за ${normPath} — эскалировать некому; решение и выполнение за вами.`
+                : `Не найден ответственный выше за ${(point?.path || normPath)} — эскалировать некому.`,
+            recipients: [],
+            whom: '',
+        };
+    }
     const cfg = await resolveEscalationConfig(targetStructure);
     const hopDepth = Number(ctx?.session?.escalationHop || 0) + 1;
     if (hopDepth > cfg.maxHops) {

@@ -24,6 +24,7 @@ import {
 } from './downloader.js';
 import {
     localRootDir,
+    prevModelsLocalRootDir,
     modelDir as getModelDir,
     modelWeightsDir as getModelWeightsDir,
     migrateLocalModelsLayoutSync,
@@ -1236,7 +1237,7 @@ export async function registerLocalModelNode({
     baseUrl = 'http://127.0.0.1:8731/v1/chat/completions',
 } = {}) {
     const safeName = String(folderName || safeModelFolderName(repoId || label || 'Local-Model')).replace(/[<>:"/\\|?*]/g, '-');
-    const aiDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', safeName, '$ai');
+    const aiDir = path.join(localRootDir(rootDir), safeName, '$ai');
     await fsp.mkdir(aiDir, { recursive: true });
 
     const inferred = inferModalityAndCapabilities({ id: repoId || safeName });
@@ -1518,7 +1519,7 @@ export async function startHuggingFaceDownload({
         await fsp.mkdir(filesRootDir, { recursive: true });
 
     // Если осталась недокачанная старая папка в #downloads/<folderName>, аккуратно перенесём её в $ai/#weights
-    const legacyStaging = path.join(rootDir, 'MODULES', 'Модели', safeProvider, '#downloads', folderName);
+    const legacyStaging = path.join(localRootDir(rootDir), safeProvider, '#downloads', folderName);
     if (fs.existsSync(legacyStaging))
         migrateLocalModelsLayoutSync(rootDir);
 
@@ -2124,8 +2125,10 @@ export async function discardHuggingFaceDownload({ jobId = '', folderName = '', 
             if (!hasReadyWeightFilesSync(weightsDir))
                 await fsp.rm(getModelDir(rootDir, targetFolder, 'Local'), { recursive: true, force: true }).catch(() => {});
         }
-        const legacyDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', '#downloads', targetFolder);
-        await fsp.rm(legacyDir, { recursive: true, force: true }).catch(() => {});
+        for (const root of [localRootDir(rootDir), prevModelsLocalRootDir(rootDir)]) {
+            const legacyDir = path.join(root, '#downloads', targetFolder);
+            await fsp.rm(legacyDir, { recursive: true, force: true }).catch(() => {});
+        }
     }
     return { ok: true, discarded: targetFolder || key };
 }
@@ -2309,7 +2312,7 @@ export function readLocalModelMetaSync(rootDir = process.cwd(), folderName = '',
     const safeName = String(folderName || '').trim();
     if (!safeName)
         return null;
-    const aiDir = path.join(rootDir, 'MODULES', 'Модели', String(providerFolder || 'Local'), safeName, '$ai');
+    const aiDir = path.join(getModelDir(rootDir, safeName, providerFolder), '$ai');
     const classFile = path.join(aiDir, 'class.js');
     if (!fs.existsSync(classFile))
         return null;

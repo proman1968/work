@@ -717,4 +717,82 @@ describe('Самоисправление, diagnose(), AUTO_FIX и авто-эс�
         assert.equal(listed.proactivity.escalation.maxHops, 3);
         assert.equal(listed.proactivity.escalation.model, '/MODELS/odant/QwenFull');
     });
+
+    it('Супер-админ (USER корня /), Консультант ($user) и честный отказ политики (policyDenied)', async () => {
+        const { createEnv } = await import('../sources/modules/agent/index.js');
+        const { toolContent, runLoop } = await import('../sources/modules/agent/loop.js');
+        const { taskRole } = await import('../sources/modules/agent/session.js');
+        const { FS } = await import('../sources/server/index.js');
+
+        // 1. В ЛК ($user / Консультант) taskRole возвращает null (не понижает до 'USER'), поэтому ROOT_UID сохраняет права BOSS и проходит autoFix
+        const rootCab = await globalThis.WORK.get_item('/USERS/' + ROOT_UID);
+        const cabZone = await rootCab.work_zone();
+        const cabTaskDir = await cabZone._get_next_item('task', FS.$folder);
+        const cabTask = FS.$file.build('consult.task', cabTaskDir);
+        assert.equal(taskRole(cabTask), null, 'задача в $user не должна принудительно сужаться до роли USER');
+
+        // 2. Фактический USER корня `/` (без суженной роли) НЕ получает инструмент escalate — эскалировать некуда
+        const envRoot = await createEnv({ place: rootCab, session: { uid: ROOT_UID, principal: { kind: 'user', id: ROOT_UID } } });
+        const rootTools = await envRoot.makeTools();
+        assert.equal(rootTools.some(t => t.name === 'escalate'), false, 'супер-админу без суженной роли escalate не выдаётся');
+
+        // Обычный сотрудник (EMP1) получает escalate
+        const empCab = await globalThis.WORK.get_item('/USERS/' + EMP1_UID);
+        const envEmp = await createEnv({ place: empCab, session: { uid: EMP1_UID, principal: { kind: 'user', id: EMP1_UID } } });
+        assert.equal((await envEmp.makeTools()).some(t => t.name === 'escalate'), true, 'обычному пользователю escalate выдаётся');
+
+        // 3. Прямой вызов escalate от единственного супер-админа (USER корня /) возвращает понятный blocked-ответ, а не падает throw
+        const selfEsc = await tool('escalate').run({
+            path: '/MODELS/odant/QwenEmpty',
+            kind: 'defect',
+            code: 'missing_model_metadata',
+            reason: 'Проверка эскалации на самого себя',
+        }, mkCtx(ROOT_UID, '/USERS/' + ROOT_UID));
+        assert.match(selfEsc, /единственным ответственным|эскалировать некому/i);
+
+        // 4. toolContent для policyDenied не обманывает модель фразой «Пользователь отклонил вызов.»
+        assert.match(
+            toolContent({ status: 'denied', policyDenied: true, error: 'запрещено политикой' }),
+            /^Вызов запрещён политикой:/
+        );
+        assert.match(
+            toolContent({ status: 'denied', answer: 'не надо' }),
+            /^Пользователь отклонил вызов\./
+        );
+
+        // 5. Отказ политики в runLoop (безопасный autoFix без прав у EMP1) проставляет entry.policyDenied = true без host.wait
+        const callTool = tool('call');
+        const items = [{ id: 'u1', type: 'user', content: 'почини карточку модели' }];
+        let waited = false;
+        const logMsgs = [];
+        await runLoop({
+            llm: {
+                async *stream({ messages }) {
+                    logMsgs.push(messages);
+                    if (logMsgs.length === 1)
+                        yield { type: 'tool_calls', calls: [{ id: 'c1', name: 'call', arguments: { path: '/MODELS/odant/QwenEmpty', method: 'refresh_from_provider' } }] };
+                    else
+                        yield 'Недостаточно прав, эскалирую.';
+                },
+            },
+            system: 'S',
+            items,
+            tools: [callTool],
+            ctx: mkCtx(EMP1_UID, '/USERS/' + EMP1_UID, { mode: 'auto' }),
+            host: {
+                mode: 'auto',
+                allowed: new Set(),
+                async save() {},
+                emit() {},
+                async wait() { waited = true; return { accept: true }; },
+            },
+        });
+        assert.equal(waited, false, 'при отказе политики человек не спрашивается');
+        const deniedEntry = items.find(i => i.tools)?.tools[0];
+        assert.equal(deniedEntry.status, 'denied');
+        assert.equal(deniedEntry.policyDenied, true);
+        const toolMsg = logMsgs[1]?.find(m => m.role === 'tool');
+        assert.match(toolMsg?.content || '', /^Вызов запрещён политикой:/);
+        assert.doesNotMatch(toolMsg?.content || '', /Пользователь отклонил вызов/);
+    });
 });

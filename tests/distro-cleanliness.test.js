@@ -63,6 +63,8 @@ describe('Страж чистоты дистрибутива (без локал�
         for (const e of entries) {
             const rel = e.relPath.replace(/\\/g, '/');
             assert.equal(/^MODELS\/odant(\/|$)/i.test(rel), false, 'odant-провайдер исключён: ' + rel);
+            assert.equal(/^MODELS\/(GigaChat|Yandex|T-Bank|MTS-AI)(\/|$)/i.test(rel), false, 'предустановленный облачный провайдер исключён: ' + rel);
+            assert.equal(/^MODELS\/(?!\$domain\/|Local\/\$provider\/)/i.test(rel), false, 'в /MODELS/ поставки допустимы только $domain и Local/$provider: ' + rel);
             assert.equal(/^root(\/|$)/i.test(rel), false, 'root/ исключён: ' + rel);
             assert.equal(/^scripts\/(import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/i.test(rel), false, 'служебный скрипт исключён: ' + rel);
             assert.equal(INTERNAL_DOC_RE.test(rel), false, 'внутренний документ исключён: ' + rel);
@@ -104,6 +106,8 @@ describe('Страж чистоты дистрибутива (без локал�
         const findings = [];
         for (const rel of packedFiles) {
             assert.equal(/^MODELS\/odant(\/|$)/i.test(rel), false, 'odant не должен попадать в npm pack: ' + rel);
+            assert.equal(/^MODELS\/(GigaChat|Yandex|T-Bank|MTS-AI)(\/|$)/i.test(rel), false, 'облачный провайдер не должен попадать в npm pack: ' + rel);
+            assert.equal(/^MODELS\/(?!\$domain\/|Local\/\$provider\/)/i.test(rel), false, 'в npm pack /MODELS/ допустимы только $domain и Local/$provider: ' + rel);
             assert.equal(/^root(\/|$)/i.test(rel), false, 'root не должен попадать в npm pack: ' + rel);
             assert.equal(/^ORGANIZATIONS(\/|$)/i.test(rel), false, 'ORGANIZATIONS не должен попадать в npm pack: ' + rel);
             assert.equal(/^scripts\/(import-.*\.mjs|agent-run\.mjs|dump-svn-chat\.mjs|extract-chat-day\.mjs|restore-chat\.mjs)$/i.test(rel), false, 'внутренний скрипт не должен попадать в npm pack: ' + rel);

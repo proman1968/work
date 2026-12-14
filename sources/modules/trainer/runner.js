@@ -322,7 +322,6 @@ export async function detectHardware({ force = false } = {}) {
 export async function listLocalModelsAndAdapters(rootDir = process.cwd()) {
     const localRoot = localRootDir(rootDir);
     const legacyHalogenRoot = path.join(rootDir, 'MODULES', 'Модели', 'Halogen');
-
     // Безопасная миграция устаревшей папки MODELS/Halogen (объединена с Local) без потери данных
     if (fs.existsSync(legacyHalogenRoot)) {
         try {
@@ -484,8 +483,8 @@ export async function deleteLocalModel({ rootDir = process.cwd(), modelId } = {}
     const cleanId = String(modelId || '').split(/[\\/]/).filter(Boolean).pop()?.replace(/[<>:"/\\|?*]/g, '').trim() || '';
     if (!cleanId || cleanId.startsWith('$') || cleanId.startsWith('.'))
         throw new Error('Некорректное имя удаляемой модели: ' + modelId);
-    const targetDir = path.join(rootDir, 'MODULES', 'Модели', 'Local', cleanId);
-    const localRoot = path.join(rootDir, 'MODULES', 'Модели', 'Local');
+    const localRoot = localRootDir(rootDir);
+    const targetDir = path.join(localRoot, cleanId);
     const rel = path.relative(localRoot, targetDir);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel))
         throw new Error('Запрещённый путь удаления: ' + targetDir);

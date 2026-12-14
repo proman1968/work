@@ -280,7 +280,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     consEl.aiAvailable = true;
     consEl._refreshAiStatus = async () => { consEl.aiChecked = true; consEl.aiAvailable = true; };
     consEl._getPersonalCabinet = async () => fakeCabinet;
-    consEl._hydrateModel = async () => { consEl.model = '/MODULES/Модели/Local/Qwen3.8-Flash-Next'; };
+    consEl._hydrateModel = async () => { consEl.model = '/MODELS/Local/Qwen3.8-Flash-Next'; };
     try {
         const created = await consEl.askAboutContext(ctx);
         assert(!!created, 'задача создана');
@@ -360,8 +360,8 @@ await test('Проводник: порядок вкладок [контекст,
     const orgNode = WORK.__bind({ path: '/PROJECTS/O1', id: 'O1', type: '$project', hasItems: true });
     const projNode = WORK.__bind({ path: '/PROJECTS/P1', id: 'P1', type: '$project', hasItems: true });
     const modNode = WORK.__bind({ path: '/MODULES/Учёт и процессы/Register', id: 'Register', type: '$module', hasItems: true });
-    const provNode = WORK.__bind({ path: '/MODULES/Модели/Local', id: 'Local', type: '$provider', hasItems: true, mainTreeChildren: ['$ai'] });
-    const aiNode = WORK.__bind({ path: '/MODULES/Модели/Local/Qwen3', id: 'Qwen3', type: '$ai', hasItems: true });
+    const provNode = WORK.__bind({ path: '/MODELS/Local', id: 'Local', type: '$provider', hasItems: true, mainTreeChildren: ['$ai'] });
+    const aiNode = WORK.__bind({ path: '/MODELS/Local/Qwen3', id: 'Qwen3', type: '$ai', hasItems: true });
     const srvNode = WORK.__bind({ path: '/MODULES/Коннекторы/Telegram', id: 'Telegram', type: '$module', hasItems: true });
     eq(knownHasItems(projNode, { itemsSelector: 'items', cleanStructure: true }), undefined, 'в cleanStructure у $project стрелка определяется по дочерним $structure');
     eq(knownHasItems(modNode, { itemsSelector: 'items', cleanStructure: true }), false, 'в cleanStructure у $module нет стрелки раскрытия');
@@ -462,9 +462,9 @@ await test('Проводник: порядок вкладок [контекст,
                     { path: '/MODULES', id: 'MODULES', label: 'Модули', type: '$domain', hasItems: true, items: [
                         { path: '/MODULES/Учёт и процессы/Register', id: 'Register', label: 'Учёт', type: '$module', hasItems: false, mainTreeChildren: [], items: [] },
                     ] },
-                    { path: '/MODULES/Модели', id: 'MODULES/Модели', label: 'Модели', type: '$ai', hasItems: true, items: [
-                        { path: '/MODULES/Модели/Local', id: 'Local', label: 'Local', type: '$provider', hasItems: true, mainTreeChildren: ['$ai'], items: [
-                            { path: '/MODULES/Модели/Local/Qwen', id: 'Qwen', label: 'Qwen', type: '$ai', hasItems: false, mainTreeChildren: [] },
+                    { path: '/MODELS', id: 'MODULES/Модели', label: 'Модели', type: '$ai', hasItems: true, items: [
+                        { path: '/MODELS/Local', id: 'Local', label: 'Local', type: '$provider', hasItems: true, mainTreeChildren: ['$ai'], items: [
+                            { path: '/MODELS/Local/Qwen', id: 'Qwen', label: 'Qwen', type: '$ai', hasItems: false, mainTreeChildren: [] },
                         ] },
                     ] },
                 ],
@@ -535,8 +535,8 @@ await test('Проводник: порядок вкладок [контекст,
     eq(isChatModel({ type: '$ai', id: 'Qwen3-TTS', DATA: { capabilities: ['tts'] } }), false, 'Qwen3-TTS скрыта из выбора в чате');
     eq(isChatModel({ type: '$ai', id: 'Z-Image-Turbo', DATA: { modality: 'image', capabilities: ['image'] } }), false, 'Z-Image-Turbo скрыта из выбора в чате');
 
-    setUserPreferredModel('/MODULES/Модели/Local/Qwen3-14B');
-    eq(getUserPreferredModel(), '/MODULES/Модели/Local/Qwen3-14B', 'предпочитаемая модель сохраняется для пользователя независимо от подразделения');
+    setUserPreferredModel('/MODELS/Local/Qwen3-14B');
+    eq(getUserPreferredModel(), '/MODELS/Local/Qwen3-14B', 'предпочитаемая модель сохраняется для пользователя независимо от подразделения');
 
     await import('/$server/$folder/lib/chat-item/chat-item.js');
     await ODA.waitReg('chat-item');

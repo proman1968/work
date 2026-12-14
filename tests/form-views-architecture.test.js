@@ -216,10 +216,14 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(localSysIds.includes('training'), 'Local/system содержит training (Дообучение)');
             assert.ok(!localSysIds.includes('ai'), 'у Local облачная вкладка ai отключена (enabled: false)');
 
-            // $provider (GigaChat): Провайдер и модели, статус gray (нет ключа)
+            // Облачный $provider (разворачивается из пресета): Провайдер и модели, статус gray (нет ключа)
+            const { scaffoldProviderOnDiskSync } = await import('../sources/modules/trainer/index.js');
+            scaffoldProviderOnDiskSync({ rootDir: tmpRoot, providerId: 'GigaChat', presetId: 'GigaChat', includeDefaultModels: true });
+            const modelsDom = await WORK.get_item('/MODELS');
+            modelsDom.reset();
             const giga = await WORK.get_item('/MODELS/GigaChat');
             const gigaInfo = await giga.info({ deep: 0 });
-            assert.equal(gigaInfo.moduleStatus, 'gray', 'ненастроенный GigaChat имеет статус gray');
+            assert.equal(gigaInfo.moduleStatus, 'gray', 'ненастроенный облачный провайдер имеет статус gray');
             const gigaSysIds = ((await giga.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
             assert.ok(gigaSysIds.includes('ai'), 'у облачного $provider есть вкладка ai');
 

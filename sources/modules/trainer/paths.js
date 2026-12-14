@@ -54,17 +54,28 @@ function collectWeightDirRawEntriesSync(dirPath) {
 
 export const MODELS_WORK_ROOT = '/MODELS';
 export const LOCAL_WORK_ROOT = '/MODELS/Local';
+const MODELS_DIR_NAME = MODELS_WORK_ROOT.slice(1);
+const PROVIDER_META_DIR = '$provider';
+const AI_META_DIR = '$ai';
 
 export function modelsRootDir(rootDir = process.cwd()) {
-    return path.join(rootDir, 'MODULES', 'Модели');
+    return path.join(rootDir, MODELS_DIR_NAME);
 }
 
 export function localRootDir(rootDir = process.cwd()) {
+    return path.join(rootDir, MODELS_DIR_NAME, 'Local');
+}
+
+/**
+ * Прежняя раскладка `MODULES/Модели` (до выноса `/MODELS`, v1.0.153 и раньше).
+ * Канон — `/MODELS`; оттуда остатки допереносит `migrateLocalModelsLayoutSync`.
+ */
+export function prevModelsLocalRootDir(rootDir = process.cwd()) {
     return path.join(rootDir, 'MODULES', 'Модели', 'Local');
 }
 
 export function localProviderMetaDir(rootDir = process.cwd()) {
-    return path.join(localRootDir(rootDir), '$provider');
+    return path.join(localRootDir(rootDir), PROVIDER_META_DIR);
 }
 
 export function localDatasetsDir(rootDir = process.cwd()) {
@@ -79,6 +90,18 @@ export function localRuntimeDir(rootDir = process.cwd()) {
     return path.join(localProviderMetaDir(rootDir), '#runtime');
 }
 
+export function localRuntimeSearchDirs(rootDir = process.cwd()) {
+    const prevLocal = prevModelsLocalRootDir(rootDir);
+    return [...new Set([
+        localRuntimeDir(rootDir),
+        path.join(localRootDir(rootDir), '#runtime'),
+        path.join(modelsRootDir(rootDir), 'Halogen', '#runtime'),
+        path.join(prevLocal, PROVIDER_META_DIR, '#runtime'),
+        path.join(prevLocal, '#runtime'),
+        path.join(rootDir, 'MODULES', 'Модели', 'Halogen', '#runtime'),
+    ])];
+}
+
 export function localCacheDir(rootDir = process.cwd()) {
     return path.join(localProviderMetaDir(rootDir), '#cache');
 }
@@ -88,11 +111,15 @@ export function localTempDir(rootDir = process.cwd()) {
 }
 
 export function modelDir(rootDir = process.cwd(), folderName, providerFolder = 'Local') {
-    return path.join(rootDir, 'MODULES', 'Модели', String(providerFolder || 'Local'), String(folderName || ''));
+    return path.join(rootDir, MODELS_DIR_NAME, String(providerFolder || 'Local'), String(folderName || ''));
 }
 
 export function modelMetaDir(rootDir = process.cwd(), folderName, providerFolder = 'Local') {
-    return path.join(modelDir(rootDir, folderName, providerFolder), '$ai');
+    return path.join(modelDir(rootDir, folderName, providerFolder), AI_META_DIR);
+}
+
+export function modelWeightsDirOf(absModelDir) {
+    return path.join(absModelDir, AI_META_DIR, '#weights');
 }
 
 export function modelWeightsDir(rootDir = process.cwd(), folderName, providerFolder = 'Local') {
@@ -101,6 +128,34 @@ export function modelWeightsDir(rootDir = process.cwd(), folderName, providerFol
 
 export function modelClassFile(rootDir = process.cwd(), folderName, providerFolder = 'Local') {
     return path.join(modelMetaDir(rootDir, folderName, providerFolder), 'class.js');
+}
+
+/**
+ * Найти фактический каталог весов модели: приоритет у каталога с готовыми весами,
+ * чтобы пустая папка в каноническом пути не затмевала веса в `configuredWeightsDir` или немигрированном `MODELS/Local`.
+ */
+export function resolveModelWeightsDirSync(rootDir = process.cwd(), folderName = '', configuredWeightsDir = '') {
+    const cleanName = String(folderName || '').trim();
+    const canonical = cleanName ? modelWeightsDir(rootDir, cleanName, 'Local') : '';
+    const configured = configuredWeightsDir ? path.resolve(rootDir, String(configuredWeightsDir)) : '';
+    const prevLocal = prevModelsLocalRootDir(rootDir);
+    const candidates = [...new Set([
+        canonical,
+        configured,
+        cleanName ? path.join(localRootDir(rootDir), cleanName, '#weights') : '',
+        cleanName ? modelWeightsDirOf(path.join(prevLocal, cleanName)) : '',
+        cleanName ? path.join(prevLocal, cleanName, '#weights') : '',
+    ].filter(Boolean))];
+
+    for (const dir of candidates) {
+        if (hasReadyWeightFilesSync(dir))
+            return dir;
+    }
+    for (const dir of candidates) {
+        if (fs.existsSync(dir))
+            return dir;
+    }
+    return canonical || configured || '';
 }
 
 /**
@@ -331,10 +386,37 @@ export function mergeMoveDirSync(srcDir, destDir) {
  */
 export function migrateLocalModelsLayoutSync(rootDir = process.cwd(), { skipModels = null } = {}) {
     const localRoot = localRootDir(rootDir);
+    const prevLocalRoot = prevModelsLocalRootDir(rootDir);
+    const providerMeta = localProviderMetaDir(rootDir);
+
+    // 0. Если после прерванного переноса (например, из-за EBUSY на Windows) осталась старая папка
+    // MODULES/Модели/Local, бережно допереносим её служебные каталоги и модели в MODELS/Local
+    // через EBUSY-безопасный mergeMoveDirSync.
+    if (fs.existsSync(prevLocalRoot)) {
+        try {
+            fs.mkdirSync(providerMeta, { recursive: true });
+            const prevProvMeta = path.join(prevLocalRoot, PROVIDER_META_DIR);
+            for (const dirName of ['#datasets', '#adapters', '#runtime', '#cache', '#tmp']) {
+                const fromProv = path.join(prevProvMeta, dirName);
+                if (fs.existsSync(fromProv))
+                    mergeMoveDirSync(fromProv, path.join(providerMeta, dirName));
+                const fromFlat = path.join(prevLocalRoot, dirName);
+                if (fs.existsSync(fromFlat))
+                    mergeMoveDirSync(fromFlat, path.join(providerMeta, dirName));
+            }
+            for (const e of fs.readdirSync(prevLocalRoot, { withFileTypes: true })) {
+                if (!e.isDirectory() || e.name.startsWith('$') || e.name.startsWith('#') || e.name === 'models')
+                    continue;
+                if (skipModels && skipModels.has(e.name))
+                    continue;
+                mergeMoveDirSync(path.join(prevLocalRoot, e.name), path.join(localRoot, e.name));
+            }
+        }
+        catch { /* занятые файлы другого процесса оставим до следующего прохода */ }
+    }
+
     if (!fs.existsSync(localRoot))
         return;
-
-    const providerMeta = localProviderMetaDir(rootDir);
 
     // 1. Служебные папки провайдера Local переносим в $provider/
     for (const dirName of ['#datasets', '#adapters', '#runtime', '#cache']) {

@@ -46,9 +46,10 @@ describe('сканер секретов', () => {
         assert.ok(!ignores.some(re => re.test('sources/modules/agent/loop.js')), 'ядерный код исключён по ошибке');
     });
 
-    it('провайдер GigaChat в репозитории: секретов нет (ключ в #secret вне git)', () => {
-        const f = 'MODELS/GigaChat/$provider/$folder/$class/$ai/class.js';
-        const found = scanText(fs.readFileSync(path.resolve(import.meta.dirname, '..', f), 'utf-8'));
-        assert.deepEqual(found, []);
+    it('провайдер Local в репозитории: секретов нет', () => {
+        for (const f of ['MODELS/Local/$provider/class.js', 'MODELS/Local/$provider/$folder/$class/$ai/class.js']) {
+            const found = scanText(fs.readFileSync(path.resolve(import.meta.dirname, '..', f), 'utf-8'));
+            assert.deepEqual(found, []);
+        }
     });
 });
