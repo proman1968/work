@@ -629,12 +629,12 @@ export function closeInferWorker() {
 export async function* localStreamChat(ai, body = {}, options = {}) {
     touchLocalEngineActivity();
     const weightsDir = resolveWeightsDir(ai);
-    const messages = Array.isArray(body?.messages) ? body.messages : [];
-    const turns = extractConversationTurns(messages);
-    const lastQuestion = turns.filter(t => t.role === 'user').at(-1)?.content || '';
-    const grounding = await buildCompactGrounding(lastQuestion, options?.basePath || body?.basePath || '');
 
     if (hasSafetensorsAndTokenizer(weightsDir)) {
+        const messages = Array.isArray(body?.messages) ? body.messages : [];
+        const turns = extractConversationTurns(messages);
+        const lastQuestion = turns.filter(t => t.role === 'user').at(-1)?.content || '';
+        const grounding = await buildCompactGrounding(lastQuestion, options?.basePath || body?.basePath || '');
         const tokenizer = await getTokenizer(weightsDir);
         const enableThinking = Boolean(options?.effort && options.effort !== 'off');
         const promptText = buildChatMlPrompt(turns.length ? turns : [{ role: 'user', content: 'Привет!' }], grounding, enableThinking);
@@ -809,7 +809,29 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
         if (!backend.ready) {
             throw new Error(backend.reason || 'Сервер локального ИИ (:8731) не запущен.');
         }
-        throw new Error('Встроенный движок :8731 запущен — повторите запрос для подключения по HTTP.');
+        const rawBase = String(ai?.baseUrl || ai?.DATA?.baseUrl || '').trim();
+        const targetUrl = /^https?:\/\//i.test(rawBase)
+            ? rawBase
+            : `${backend.origin || 'http://127.0.0.1:8731'}/v1/chat/completions`;
+        const streamHttp = options?.streamHttp
+            || (typeof ai?.streamChat === 'function' ? (h, p) => ai.streamChat.call(h, p, {}) : null)
+            || globalThis.WORK?.streamAiHttpChat;
+        if (typeof streamHttp !== 'function') {
+            throw new Error('HTTP-транспорт модели ИИ не инициализирован; повторите запрос через карточку модели.');
+        }
+        const httpAi = {
+            ...(ai?.DATA && typeof ai.DATA === 'object' ? ai.DATA : {}),
+            ...(ai && typeof ai === 'object' ? ai : {}),
+            protocol: 'halogen',
+            baseUrl: targetUrl,
+            $parent: null,
+        };
+        const mergedParams = {
+            ...(body && typeof body === 'object' ? body : {}),
+            ...(options && typeof options === 'object' ? options : {}),
+        };
+        yield* streamHttp(httpAi, mergedParams);
+        return;
     }
 
     if (wInsp.pendingDownload) {

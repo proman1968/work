@@ -1253,4 +1253,248 @@ describe('Единый локальный контур /MODELS/Local для ма
             await fsp.rm(tmpRoot, { recursive: true, force: true });
         }
     });
+
+    it('13. Регрессия withChannelDefaults и localStreamChat: $provider /MODELS/Local (perModelChannel) сохраняет каналы дочерних моделей, а localStreamChat делегирует в единый HTTP SSE', async () => {
+        const { default: aiProto } = await import('../$server/$folder/$class/$ai/class.js');
+        const { default: localProviderDef } = await import('../MODELS/Local/$provider/class.js');
+        const { default: localAiDef } = await import('../MODELS/Local/$provider/$folder/$class/$ai/class.js');
+        const { $server } = await import('../sources/server/server.js');
+        if (!globalThis.WORK)
+            globalThis.WORK = new $server();
+        const W = globalThis.WORK;
+
+        assert.equal(localProviderDef.perModelChannel, true);
+        assert.equal(localProviderDef.baseUrl, undefined);
+        assert.equal(localAiDef.baseUrl, undefined);
+
+        const seenPaths = [];
+        const srv = http.createServer(async (req, res) => {
+            const chunks = [];
+            for await (const c of req)
+                chunks.push(c);
+            seenPaths.push({ method: req.method, url: req.url, body: chunks.length ? Buffer.concat(chunks).toString('utf-8') : '' });
+            if (req.url === '/health' || req.url === '/ready') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ status: 'ok', ready: true }));
+                return;
+            }
+            if (req.url === '/v1/models') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ data: [{ id: 'halogen-qwen3.8-flash-next' }] }));
+                return;
+            }
+            if (req.url === '/v1/audio/speech') {
+                const wav = Buffer.alloc(68);
+                wav.write('RIFF', 0, 'ascii');
+                wav.write('WAVE', 8, 'ascii');
+                res.writeHead(200, { 'Content-Type': 'audio/wav' });
+                res.end(wav);
+                return;
+            }
+            if (req.url === '/v1/embeddings') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ data: [{ embedding: [0.1, 0.2] }] }));
+                return;
+            }
+            if (req.url === '/v1/rerank') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ results: [{ index: 0, relevance_score: 0.99 }] }));
+                return;
+            }
+            if (req.url === '/v1/systemone') {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ answers: { route: 'ok' } }));
+                return;
+            }
+            if (req.url === '/v1/chat/completions') {
+                res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+                res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'Привет с GPU!' } }] })}\n\n`);
+                res.write(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'tc1', function: { name: 'ls', arguments: '{"path":"/"}' } }] } }] })}\n\n`);
+                res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'tool_calls' }], timings: { predicted_per_second: 71.5, prompt_per_second: 1400 }, usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } })}\n\n`);
+                res.end('data: [DONE]\n\n');
+                return;
+            }
+            res.writeHead(404);
+            res.end();
+        });
+        await new Promise(r => srv.listen(0, '127.0.0.1', r));
+        const srvPort = srv.address().port;
+
+        const origLocalStream = W.localStreamChat;
+        const origLocalEngine = W.localEngine;
+        let localStreamCalls = 0;
+        let localSpeakCalls = 0;
+        W.localStreamChat = async function* () {
+            localStreamCalls += 1;
+            yield 'fallback-should-not-run';
+        };
+        W.localEngine = {
+            ...(origLocalEngine || {}),
+            async speak() {
+                localSpeakCalls += 1;
+                return Buffer.from('RIFF' + '0'.repeat(64));
+            },
+        };
+
+        const tmpRoot = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-halo-parent-'));
+        try {
+            const localProvider = {
+                id: 'Local',
+                type: '$provider',
+                path: '/MODELS/Local',
+                short: '/MODELS/Local',
+                ...localProviderDef,
+                DATA: { ...localProviderDef },
+            };
+
+            // 1. Qwen3.8-Flash-Next с настоящим $parent = /MODELS/Local и унаследованным localAiDef: streamChat и list_remote идут по HTTP
+            const flashNode = Object.assign(Object.create(aiProto), localAiDef, {
+                id: 'Qwen3.8-Flash-Next',
+                type: '$ai',
+                path: '/MODELS/Local/Qwen3.8-Flash-Next',
+                short: '/MODELS/Local/Qwen3.8-Flash-Next',
+                protocol: 'halogen',
+                model: 'halogen-qwen3.8-flash-next',
+                baseUrl: `http://127.0.0.1:${srvPort}/v1/chat/completions`,
+                capabilities: ['chat', 'stream', 'tools', 'effort'],
+                efforts: ['off', 'low', 'medium', 'high'],
+                $parent: localProvider,
+            });
+            flashNode.DATA = { ...localAiDef, ...flashNode };
+
+            let out = '';
+            for await (const ch of flashNode.streamChat({ messages: [{ role: 'user', content: 'Тест' }] })) {
+                if (typeof ch === 'string') out += ch;
+            }
+            assert.equal(out, 'Привет с GPU!');
+            assert.equal(localStreamCalls, 0, 'protocol: halogen не должен перетираться на local родительским $provider');
+            assert.ok(seenPaths.some(x => x.url === '/v1/chat/completions'), 'HTTP POST отправлен на /v1/chat/completions');
+            const flashList = await flashNode.list_remote();
+            assert.deepEqual(flashList.models, ['halogen-qwen3.8-flash-next']);
+
+            // 2. NPU-модели внутри /MODELS/Local (speak, embed, rerank, decide) сохраняют собственные HTTP-маршруты
+            const mkNpu = (id, basePath, cap) => {
+                const n = Object.assign(Object.create(aiProto), localAiDef, {
+                    id,
+                    type: '$ai',
+                    path: `/MODELS/Local/${id}`,
+                    short: `/MODELS/Local/${id}`,
+                    protocol: 'halogen',
+                    model: id.toLowerCase(),
+                    baseUrl: `http://127.0.0.1:${srvPort}${basePath}`,
+                    capabilities: cap,
+                    $parent: localProvider,
+                });
+                n.DATA = { ...localAiDef, ...n };
+                return n;
+            };
+            const wavBuf = await mkNpu('Qwen3-TTS-NPU', '/v1/audio/speech', ['tts', 'voice']).speak({ text: 'Проверка звука' });
+            assert.equal(wavBuf.toString('latin1', 0, 4), 'RIFF');
+            assert.equal(localSpeakCalls, 0, 'halogen TTS внутри /MODELS/Local не уходит в PyTorch localEngine.speak');
+            await mkNpu('Qwen3-Embedding-NPU', '/v1/embeddings', ['embeddings']).embed({ input: 'abc' });
+            await mkNpu('Qwen3-Reranker-NPU', '/v1/rerank', ['rerank']).rerank({ query: 'q', documents: ['a'] });
+            await mkNpu('Decider-NPU', '/v1/systemone', ['decide']).decide({ state: 's', questions: { q: 'y/n' } });
+            for (const p of ['/v1/audio/speech', '/v1/embeddings', '/v1/rerank', '/v1/systemone'])
+                assert.ok(seenPaths.some(x => x.url === p), `HTTP POST отправлен на ${p}`);
+
+            // 3. Обычная local-модель (Silero-TTS-RU, без baseUrl) идёт в localEngine.speak и не имеет baseUrl в list_remote
+            const sileroNode = Object.assign(Object.create(aiProto), localAiDef, {
+                id: 'Silero-TTS-RU',
+                type: '$ai',
+                path: '/MODELS/Local/Silero-TTS-RU',
+                short: '/MODELS/Local/Silero-TTS-RU',
+                protocol: 'local',
+                model: 'snakers4/silero-models',
+                baseUrl: '',
+                capabilities: ['tts', 'voice'],
+                $parent: localProvider,
+            });
+            sileroNode.DATA = { ...localAiDef, ...sileroNode };
+            await sileroNode.speak({ text: 'Тест Silero' });
+            assert.equal(localSpeakCalls, 1, 'local-модель с пустым baseUrl продолжает работать через localEngine.speak');
+            const sileroRemote = await sileroNode.list_remote();
+            assert.match(sileroRemote.error || '', /нет baseUrl/i);
+
+            // 4. Облачный $provider (без perModelChannel) единообразно задаёт канал и на ai, и на ai.DATA
+            let cloudUrlHit = '';
+            const origHttps = W.https;
+            W.https = {
+                request(opts, cb) {
+                    cloudUrlHit = `${opts.hostname}${opts.path}`;
+                    async function* gen() {
+                        yield Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: 'cloud-ok' } }] })}\n\ndata: [DONE]\n\n`);
+                    }
+                    queueMicrotask(() => cb(Object.assign(gen(), { statusCode: 200 })));
+                    return { on() {}, setTimeout() {}, destroy() {}, write() {}, end() {} };
+                },
+            };
+            try {
+                const cloudProv = {
+                    id: 'odant',
+                    type: '$provider',
+                    path: '/MODELS/odant',
+                    protocol: 'openai',
+                    baseUrl: 'https://cloud.odant.example/v1/chat/completions',
+                };
+                const cloudModel = Object.assign(Object.create(aiProto), {
+                    id: 'Qwen3',
+                    type: '$ai',
+                    path: '/MODELS/odant/Qwen3',
+                    protocol: 'halogen',
+                    baseUrl: 'https://api.example.com/v1/chat/completions',
+                    model: 'vllm/Qwen3',
+                    $parent: cloudProv,
+                });
+                cloudModel.DATA = { ...cloudModel };
+                let cloudOut = '';
+                for await (const ch of cloudModel.streamChat({ messages: [{ role: 'user', content: 'hi' }] })) {
+                    if (typeof ch === 'string') cloudOut += ch;
+                }
+                assert.equal(cloudOut, 'cloud-ok');
+                assert.equal(cloudUrlHit, 'cloud.odant.example/v1/chat/completions');
+            }
+            finally {
+                W.https = origHttps;
+            }
+
+            // 5. Прямой вызов localStreamChat на GGUF/halogen-модели делегирует в единый HTTP SSE ($ai/class.js) и пробрасывает effort/tool_calls
+            const ggufWeightsDir = path.join(tmpRoot, 'MODELS', 'Local', 'Qwen3.8-Flash-Next', '$ai', '#weights');
+            await fsp.mkdir(ggufWeightsDir, { recursive: true });
+            await fsp.writeFile(path.join(ggufWeightsDir, 'model.gguf'), Buffer.from('GGUF'));
+            let directOut = '';
+            let directUsage = null;
+            let directToolCalls = null;
+            let sawToolProgress = false;
+            for await (const ev of localStreamChat(
+                {
+                    id: 'Qwen3.8-Flash-Next',
+                    protocol: 'local',
+                    baseUrl: `http://127.0.0.1:${srvPort}/v1/chat/completions`,
+                    model: 'halogen-qwen3.8-flash-next',
+                    capabilities: ['chat', 'stream', 'tools', 'effort'],
+                    efforts: ['off', 'low', 'medium', 'high'],
+                    weightsDir: ggufWeightsDir,
+                },
+                { messages: [{ role: 'user', content: 'Привет' }] },
+                { effort: 'off' },
+            )) {
+                if (typeof ev === 'string') directOut += ev;
+                else if (ev?.type === 'usage') directUsage = ev;
+                else if (ev?.type === 'tool_progress') sawToolProgress = true;
+                else if (ev?.type === 'tool_calls') directToolCalls = ev.calls;
+            }
+            assert.equal(directOut, 'Привет с GPU!');
+            assert.equal(directUsage?.tokPerSec, 71.5);
+            assert.equal(sawToolProgress, true);
+            assert.equal(directToolCalls?.[0]?.name, 'ls');
+            const lastChatReq = seenPaths.filter(x => x.url === '/v1/chat/completions').at(-1);
+            assert.equal(JSON.parse(lastChatReq.body).enable_thinking, false);
+        }
+        finally {
+            W.localStreamChat = origLocalStream;
+            W.localEngine = origLocalEngine;
+            await new Promise(r => srv.close(r));
+            await fsp.rm(tmpRoot, { recursive: true, force: true });
+        }
+    });
 });

@@ -276,6 +276,9 @@ export default {
      */
     streamChat(params = {}, post) {
         const ai = withChannelDefaults(this);
+        const streamSelf = this.streamChat;
+        if (typeof WORK === 'object' && WORK && typeof WORK.streamAiHttpChat !== 'function' && typeof streamSelf === 'function')
+            WORK.streamAiHttpChat = (httpAi, mergedParams) => streamSelf.call(httpAi, mergedParams, {});
         return (async function* () {
         const rawOptions = typeof post === 'string'
             ? JSON.parse(post)
@@ -351,11 +354,15 @@ export default {
             }
         }
 
-        const isLocalNode = ai.protocol === 'local' || String(ai.path || ai.short || '').startsWith('/MODELS/Local/');
         const isHalogenNode = isHalogenModel(ai);
-        const primaryFile = String(ai.primaryFile || ai.DATA?.primaryFile || '');
-        if ((ai.protocol === 'local' || (isLocalNode && (!ai.baseUrl || primaryFile.endsWith('.safetensors')))) && typeof WORK?.localStreamChat === 'function') {
-            yield* WORK.localStreamChat(ai, body, options);
+        const primaryFile = String(ai.primaryFile || ai.DATA?.primaryFile || '').toLowerCase();
+        const isGgufOrBubo = primaryFile.endsWith('.gguf') || primaryFile === 'bubo-package.json';
+        const isLocalNode = isLocalDirectModel(ai);
+        if (!isHalogenNode && !isGgufOrBubo && isLocalNode && typeof WORK?.localStreamChat === 'function') {
+            const localOpts = typeof streamSelf === 'function'
+                ? { ...options, streamHttp: (httpAi, mergedParams) => streamSelf.call(httpAi, mergedParams, {}) }
+                : options;
+            yield* WORK.localStreamChat(ai, body, localOpts);
             return;
         }
 
@@ -366,16 +373,18 @@ export default {
             headers['X-Halogen-From'] = String(options.halogenFrom || options.sessionFrom);
         if (options.halogenGuard)
             headers['X-Halogen-Guard'] = typeof options.halogenGuard === 'string' ? options.halogenGuard : 'watch';
-        const url = new URL(isAnthropic ? anthropicUrl(ai.baseUrl) : ai.baseUrl);
+        const effectiveBaseUrl = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim()
+            || ((isHalogenNode || isGgufOrBubo) ? 'http://127.0.0.1:8731/v1/chat/completions' : '');
+        const url = new URL(isAnthropic ? anthropicUrl(effectiveBaseUrl) : effectiveBaseUrl);
         const transport = transportFor(url);
         // Перед первым обращением к локальному движку сверяем сигнатуру запуска:
         // старый bubo.exe (профиль subagents / latin-словарь) иначе тихо тормозит кириллицу.
         const ensureKey = url.origin + '::' + String(ai?.model || '');
         if (isHalogenNode && typeof WORK?.ensureHalogenBackendRunning === 'function'
-            && /^(https?:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(String(ai.baseUrl || ''))) {
+            && /^(https?:\/\/)?(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i.test(effectiveBaseUrl)) {
             if (!_engineEnsurePromises.has(ensureKey)) {
                 _engineEnsurePromises.set(ensureKey, Promise.resolve()
-                    .then(() => WORK.ensureHalogenBackendRunning({ baseUrl: ai.baseUrl, ai, waitTimeoutMs: 240000 }))
+                    .then(() => WORK.ensureHalogenBackendRunning({ baseUrl: effectiveBaseUrl, ai, waitTimeoutMs: 240000 }))
                     .catch(() => null));
             }
             const ensured = await _engineEnsurePromises.get(ensureKey);
@@ -455,7 +464,7 @@ export default {
         let res = await doRequest();
         if (res?.__localFallback && typeof WORK?.ensureHalogenBackendRunning === 'function') {
             _engineEnsurePromises.delete(ensureKey);
-            const backend = await WORK.ensureHalogenBackendRunning({ baseUrl: ai.baseUrl, ai, waitTimeoutMs: 240000 });
+            const backend = await WORK.ensureHalogenBackendRunning({ baseUrl: effectiveBaseUrl, ai, waitTimeoutMs: 240000 });
             if (backend?.ready) {
                 res = await doRequest();
             }
@@ -464,7 +473,11 @@ export default {
             }
         }
 
-        if (res?.__localFallback && typeof WORK?.localStreamChat === 'function') {
+        if (res?.__localFallback) {
+            if (isHalogenNode || typeof WORK?.localStreamChat !== 'function') {
+                const errDetail = res.err?.message || res.err?.code || 'соединение отклонено';
+                throw new Error(`Не удалось подключиться к встроенному движку ${url.origin} по HTTP (${errDetail}).`);
+            }
             yield* WORK.localStreamChat(ai, body, options);
             return;
         }
@@ -1013,18 +1026,25 @@ export default {
 };
 
 function isHalogenModel(ai) {
-    const p = String(ai?.path || ai?.short || '');
-    const b = String(ai?.baseUrl || ai?.DATA?.baseUrl || '');
-    return ai?.protocol === 'halogen'
-        || p.startsWith('/MODELS/Halogen/')
-        || (p.startsWith('/MODELS/Local/') && b.includes(':8731'));
+    const proto = String(ai?.protocol ?? ai?.DATA?.protocol ?? '').toLowerCase();
+    const b = String(ai?.baseUrl ?? ai?.DATA?.baseUrl ?? '');
+    const pf = String(ai?.primaryFile ?? ai?.DATA?.primaryFile ?? '').toLowerCase();
+    const mod = String(ai?.modality ?? ai?.DATA?.modality ?? '').toLowerCase();
+    const isGgufLlm = (pf.endsWith('.gguf') || pf === 'bubo-package.json')
+        && !['image', 'video', 'music', 'tts', 'stt', 'embed', 'rerank'].includes(mod);
+    if (proto === 'local' && !isGgufLlm)
+        return false;
+    return proto === 'halogen'
+        || isGgufLlm
+        || (b.includes(':8731') && !pf.endsWith('.safetensors'));
 }
 
 function isLocalDirectModel(ai) {
-    const p = String(ai?.path || ai?.short || '');
-    const b = String(ai?.baseUrl || ai?.DATA?.baseUrl || '').trim();
-    return ai?.protocol === 'local'
-        || (p.startsWith('/MODELS/Local/') && !b && ai?.protocol !== 'halogen');
+    const proto = String(ai?.protocol ?? ai?.DATA?.protocol ?? '').toLowerCase();
+    const b = String(ai?.baseUrl ?? ai?.DATA?.baseUrl ?? '').trim();
+    const isLoc = Boolean(ai?.isLocal ?? ai?.DATA?.isLocal);
+    return proto === 'local'
+        || (isLoc && !b && proto !== 'halogen' && !isHalogenModel(ai));
 }
 
 function speechOrigin(params, ai, who) {
@@ -1861,20 +1881,40 @@ function withChannelDefaults(rawAi) {
     const parent = rawAi.$parent;
     if (!parent || parent === rawAi)
         return rawAi;
+    const perModelChannel = Boolean(parent.perModelChannel ?? parent.DATA?.perModelChannel);
     const parentIsProvider = parent.type === '$provider'
         || Boolean(parent.DATA?.baseUrl || parent.baseUrl || parent.DATA?.protocol || parent.protocol);
+    const resolveChannelValue = (target, prop) => {
+        const val = Reflect.get(target, prop);
+        if (perModelChannel || !parentIsProvider) {
+            if (val !== undefined && val !== null && val !== '')
+                return val;
+            return parent[prop] ?? parent.DATA?.[prop];
+        }
+        const pVal = parent[prop] ?? parent.DATA?.[prop];
+        if (pVal !== undefined && pVal !== null && pVal !== '')
+            return pVal;
+        return val;
+    };
     return new Proxy(rawAi, {
         get(target, prop) {
-            if (CHANNEL_INHERIT_KEYS.has(prop) && parentIsProvider) {
-                const pVal = parent[prop] ?? parent.DATA?.[prop];
-                if (pVal !== undefined && pVal !== null && pVal !== '')
-                    return pVal;
+            if (prop === 'DATA') {
+                const rawData = Reflect.get(target, 'DATA');
+                if (!rawData || typeof rawData !== 'object')
+                    return rawData;
+                return new Proxy(rawData, {
+                    get(dataTarget, dataProp) {
+                        if (CHANNEL_INHERIT_KEYS.has(dataProp))
+                            return resolveChannelValue(dataTarget, dataProp);
+                        return Reflect.get(dataTarget, dataProp);
+                    },
+                });
             }
+            if (CHANNEL_INHERIT_KEYS.has(prop))
+                return resolveChannelValue(target, prop);
             const val = Reflect.get(target, prop);
             if (typeof val === 'function')
                 return val.bind(target);
-            if (CHANNEL_INHERIT_KEYS.has(prop) && (val === undefined || val === null || val === ''))
-                return parent[prop] ?? parent.DATA?.[prop];
             return val;
         },
         set(target, prop, value) {

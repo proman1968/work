@@ -791,7 +791,11 @@ async function runSingleModelSmokeTest(ai, p = {}) {
                 content: `Бенчмарк длинного контекста #${nonce} (~4000 токенов):\n${rows.join('\n')}\n\nСколько товарных строк перечислено выше и какая контрольная сумма по первой строке? Ответь одной короткой строкой без пояснений.`,
             }];
         }
-        const isHalo = ai?.protocol === 'halogen' || ai?.DATA?.protocol === 'halogen';
+        const primaryFileLow = String(ai?.primaryFile || ai?.DATA?.primaryFile || '').toLowerCase();
+        const isHalo = ai?.protocol === 'halogen'
+            || ai?.DATA?.protocol === 'halogen'
+            || primaryFileLow.endsWith('.gguf')
+            || primaryFileLow === 'bubo-package.json';
         const haloUrl = ai?.baseUrl || ai?.DATA?.baseUrl || HALOGEN_DEFAULT_BASE_URL;
         // Холодный запуск bubo.exe (загрузка 116 ГБ весов) не должен выглядеть как медленная генерация:
         // поднимаем движок заранее и замеряем это отдельно.

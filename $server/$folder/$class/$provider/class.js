@@ -470,7 +470,7 @@ async function fetchProviderRemoteList(ai, { base = '', refresh = false, sendAut
     const cacheKey = `${where}|${base}`;
     const headers = sendAuth ? await resolveProviderAuthHeaders(ai) : {};
     const tried = [];
-    const isHalogen = ai.protocol === 'halogen' || String(ai.path || ai.short || '').startsWith('/MODELS/Halogen');
+    const isHalogen = ai.protocol === 'halogen';
     const rootPrefix = basePrefix ? (origin + basePrefix) : origin;
     const rawUrls = isHalogen
         ? [rootPrefix + '/v1/models', origin + '/v1/models', origin + '/api/tags']
