@@ -41,8 +41,7 @@ export default {
             : 'Закрепить';
     },
     description: 'Закрепить или открепить пользователя вверху списка',
-    isMenu: true,
-    order: 10,
+    order: 20,
     allowUse($context, params) {
         if (!$context || $context.DATA?.usersContainer === true || $context.DATA?.isUser !== true)
             return false;

@@ -49,187 +49,6 @@ const STATUS_LABELS = {
     limit: { label: 'Лимит шагов', icon: 'carbon:warning' },
 };
 
-const TIER_RANK = Object.freeze({
-    onboarding: 0,
-    member: 1,
-    unitBoss: 2,
-    workBoss: 3,
-});
-
-export const CONSULTANT_PROMPT_CATEGORIES = Object.freeze([
-    { id: 'all', label: 'Все', icon: 'carbon:apps', minTier: 'member' },
-    { id: 'accounting', label: 'Учёт и отчёты', icon: 'carbon:data-table', minTier: 'member' },
-    { id: 'org', label: 'Оргструктура и права', icon: 'odant:structure', minTier: 'unitBoss' },
-    { id: 'docs', label: 'Документы и задачи', icon: 'enterprise:calendar', minTier: 'member' },
-    { id: 'system', label: 'Конструктор и ИИ', icon: 'carbon:tools', minTier: 'unitBoss' },
-]);
-
-export const CONSULTANT_PROMPTS = Object.freeze([
-    // Стартовый онбординг для нового неназначенного пользователя
-    {
-        id: 'onb-what-is-work',
-        category: 'docs',
-        minTier: 'onboarding',
-        maxTier: 'onboarding',
-        scenario: 0,
-        icon: 'icons:help-outline',
-        label: 'Как устроена система WORK и с чего начать?',
-        prompt: 'Объясни простыми словами, как устроена система WORK (проекты, подразделения, роли и личный кабинет) и с чего начать новому пользователю.',
-    },
-    {
-        id: 'onb-my-access',
-        category: 'docs',
-        minTier: 'onboarding',
-        maxTier: 'onboarding',
-        scenario: 0,
-        icon: 'icons:supervisor-account',
-        label: 'Какие у меня сейчас права и почему нет проектов?',
-        prompt: 'Объясни, почему у меня пока не видны проекты и отделы, и как руководитель назначает сотрудника в подразделение.',
-    },
-    {
-        id: 'onb-profile',
-        category: 'docs',
-        minTier: 'onboarding',
-        maxTier: 'onboarding',
-        scenario: 0,
-        icon: 'icons:account-circle',
-        label: 'Как заполнить профиль и настроить уведомления?',
-        prompt: 'Подскажи, как заполнить личный профиль, аватар, часовой пояс и настроить уведомления в моей учётной записи.',
-    },
-    // Сценарий 1: Оргструктура и роли ($project, $role, USER, LINKS, DELEGATE)
-    {
-        id: 'org-overview',
-        category: 'org',
-        minTier: 'unitBoss',
-        scenario: 1,
-        icon: 'odant:structure',
-        label: 'Какие организации, подразделения и модули доступны в системе?',
-        prompt: 'Покажи доступную структуру организаций (/PROJECTS) и их подразделений в системе.',
-    },
-    {
-        id: 'org-audit-access',
-        category: 'org',
-        minTier: 'unitBoss',
-        scenario: 1,
-        icon: 'icons:supervisor-account',
-        label: 'Аудит назначений USER, ролей и замещений',
-        prompt: 'Проведи аудит настроек безопасности по доступным проектам и ролям: кто назначен ответственным (USER), какие дочерние роли ($role) созданы, где есть ссылки на структуры или временные замещения (DELEGATE), где назначены USERS/GUESTS и какие ссылки LINKS им выданы.',
-    },
-    {
-        id: 'org-setup-unit',
-        category: 'org',
-        minTier: 'unitBoss',
-        scenario: 1,
-        icon: 'icons:add',
-        label: 'Развернуть подразделение и настроить роли',
-        prompt: 'Помоги создать новую роль или подпроект, назначить ответственного (USER) и привязать ссылки LINKS на справочники, операции и счета.',
-    },
-    // Сценарий 2: Справочники, импорт и качество данных
-    {
-        id: 'cat-summary',
-        category: 'accounting',
-        minTier: 'member',
-        scenario: 2,
-        icon: 'carbon:data-table',
-        label: 'Сводка по справочникам и операциям учёта',
-        prompt: 'Покажи сводку по основным справочникам и последним операциям в учёте.',
-    },
-    {
-        id: 'cat-quality',
-        category: 'accounting',
-        minTier: 'member',
-        scenario: 2,
-        icon: 'carbon:checkmark-outline',
-        label: 'Проверить справочники на дубликаты и пустые реквизиты',
-        prompt: 'Проверь основные справочники организации (Контрагенты, Номенклатура, Сотрудники, Договоры) на дубликаты, пустые обязательные поля и ошибки заполнения.',
-    },
-    // Сценарий 3: Хозяйственные операции, проведение и сторно
-    {
-        id: 'op-register',
-        category: 'accounting',
-        minTier: 'member',
-        scenario: 3,
-        icon: 'carbon:task-complete',
-        label: 'Зарегистрировать и провести хозяйственную операцию',
-        prompt: 'Помоги зарегистрировать новую хозяйственную операцию: покажи доступные классы операций в OPERATIONS, их обязательные поля и аналитики.',
-    },
-    // Сценарий 4: 4-шаговый анализ по счетам (Ведомость -> Обороты -> Анализ -> Проводки)
-    {
-        id: 'acc-sheet-balance',
-        category: 'accounting',
-        minTier: 'member',
-        scenario: 4,
-        icon: 'carbon:report',
-        label: 'Оборотно-сальдовая ведомость и проверка баланса',
-        prompt: 'Сформируй оборотно-сальдовую ведомость (report kind=sheet) по регистру учёта за активный период, покажи остатки и обороты по счетам и проверь сходимость баланса.',
-    },
-    {
-        id: 'acc-turnovers',
-        category: 'accounting',
-        minTier: 'member',
-        scenario: 4,
-        icon: 'carbon:analytics',
-        label: 'Анализ оборотов и задолженности по субконто (60, 62, 51, 41)',
-        prompt: 'Проанализируй обороты и конечное сальдо по ключевым счетам (51 Расчётные счета, 60 Поставщики, 62 Покупатели, 41 Товары) в разрезе аналитик.',
-    },
-    // Сценарий 5: Коллаборация, поручения и офисные документы
-    {
-        id: 'docs-feed-summary',
-        category: 'docs',
-        minTier: 'member',
-        scenario: 5,
-        icon: 'icons:question-answer',
-        label: 'Сводка событий, сообщений и задач в ленте',
-        prompt: 'Сделай сводку последних событий, сообщений, файлов и проведённых операций по ленте за последние дни.',
-    },
-    {
-        id: 'docs-office-export',
-        category: 'docs',
-        minTier: 'member',
-        scenario: 5,
-        icon: 'files-color:s-xlsx',
-        label: 'Сформировать отчёт в Excel (.xlsx) или Word (.docx)',
-        prompt: 'Сформируй управленческий отчёт или выгрузку в таблицу Excel (.xlsx) либо документ Word (.docx) по данным учёта организации.',
-    },
-    {
-        id: 'docs-delegate-task',
-        category: 'docs',
-        minTier: 'member',
-        scenario: 5,
-        icon: 'carbon:send-alt',
-        label: 'Поставить поручение сотруднику со сроком исполнения',
-        prompt: 'Помоги оформить и отправить поручение сотруднику через ленту подразделения с указанием получателя и срока исполнения (deadline).',
-    },
-    // Сценарий 6 и 7: Конструктор классов, БД, локальный ИИ и федерация
-    {
-        id: 'sys-builder-guide',
-        category: 'system',
-        minTier: 'unitBoss',
-        scenario: 6,
-        icon: 'carbon:tools',
-        label: 'Как добавить поле/аналитику в класс и настроить форму объекта?',
-        prompt: 'Объясни и покажи на примере текущей конфигурации, как добавить новое поле или аналитику в класс (METADATA.FIELDS / ANALYTICS) и настроить раскладку карточки объекта в 12-колоночной сетке.',
-    },
-    {
-        id: 'sys-local-ai',
-        category: 'system',
-        minTier: 'workBoss',
-        scenario: 7,
-        icon: 'carbon:machine-learning-model',
-        label: 'Модели ИИ и дообучение на данных организации (/MODELS)',
-        prompt: 'Какие модели ИИ сейчас подключены в /MODELS (включая /MODELS/Local и /MODELS/Halogen) и как собрать датасет организации для локального дообучения LoRA / SFT / GRPO?',
-    },
-    {
-        id: 'sys-mcp-skills',
-        category: 'system',
-        minTier: 'workBoss',
-        scenario: 7,
-        icon: 'carbon:plug',
-        label: 'Прожарка архитектуры (@grill-me), внешние навыки и MCP (/MODULES)',
-        prompt: '@grill-me Давай проведём архитектурное интервью по нашей задаче и проверим подключённые MCP-серверы в /MODULES и навыки ИИ.',
-    },
-]);
-
 export default {
     imports: 'oda//button, oda//icon, ~/lib//prompt-bar.js',
 };
@@ -325,54 +144,6 @@ ODA({
                 width: 16px;
                 height: 16px;
             }
-            .history-panel {
-                @apply --vertical;
-                gap: 4px;
-                padding: 8px 10px;
-                border-bottom: 1px solid var(--subtle-border);
-                background: var(--subtle-background);
-                max-height: 220px;
-                overflow-y: auto;
-            }
-            .history-head {
-                @apply --horizontal;
-                align-items: center;
-                justify-content: space-between;
-                font-size: 11px;
-                font-weight: 700;
-                text-transform: uppercase;
-                letter-spacing: .04em;
-                color: var(--muted-color);
-                margin-bottom: 2px;
-            }
-            .history-row {
-                @apply --horizontal;
-                align-items: center;
-                gap: 6px;
-                padding: 5px 8px;
-                border-radius: 6px;
-                background: var(--content-background);
-                border: 1px solid var(--subtle-border);
-                cursor: pointer;
-                font-size: 12px;
-                min-width: 0;
-            }
-            .history-row:hover, .history-row[active] {
-                border-color: var(--accent-color);
-                background: var(--accent-soft);
-            }
-            .history-row-title {
-                @apply --flex;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font-weight: 500;
-            }
-            .history-row-time {
-                @apply --no-flex;
-                font-size: 10px;
-                color: var(--muted-color);
-            }
             .scroller {
                 @apply --vertical;
                 @apply --flex;
@@ -390,85 +161,21 @@ ODA({
                 min-height: min-content;
                 box-sizing: border-box;
             }
-            .welcome {
-                @apply --vertical;
-                gap: 10px;
-                padding: 14px 12px;
-                border-radius: 10px;
-                background: var(--subtle-background);
-                border: 1px solid var(--subtle-border);
-                margin: 0;
-            }
-            .welcome-title {
-                @apply --horizontal;
-                align-items: center;
-                gap: 8px;
-                font-weight: 700;
-                font-size: 15px;
-            }
-            .welcome-text {
-                font-size: 13px;
-                line-height: 1.45;
-                color: var(--muted-color);
-            }
-            .quick-chips {
-                @apply --vertical;
-                gap: 6px;
-            }
-            .quick-chip {
+            .ctx-pill {
                 @apply --horizontal;
                 align-items: center;
                 gap: 6px;
-                padding: 6px 10px;
+                padding: 5px 10px;
                 border-radius: 8px;
-                border: 1px solid var(--subtle-border);
-                background: var(--content-background);
-                color: var(--content-color);
                 font-size: 12px;
-                text-align: left;
-                cursor: pointer;
-            }
-            .quick-chip:hover {
-                border-color: var(--accent-color);
-                background: var(--accent-soft);
-            }
-            .prompt-cats {
-                @apply --horizontal;
-                flex-wrap: wrap;
-                gap: 4px;
-                margin-bottom: 2px;
-            }
-            .prompt-cat-pill {
-                @apply --horizontal;
-                align-items: center;
-                gap: 4px;
-                padding: 3px 8px;
-                border-radius: 999px;
-                font-size: 11px;
-                font-weight: 600;
-                border: 1px solid var(--subtle-border);
-                background: var(--content-background);
                 color: var(--muted-color);
-                cursor: pointer;
-                white-space: nowrap;
-            }
-            .prompt-cat-pill:hover {
-                border-color: var(--accent-color);
-                color: var(--content-color);
-            }
-            .prompt-cat-pill[active] {
-                border-color: var(--accent-color);
-                background: var(--accent-soft);
-                color: var(--accent-color);
-            }
-            .prompts-panel {
-                @apply --vertical;
-                gap: 6px;
-                padding: 8px 10px;
-                border-bottom: 1px solid var(--subtle-border);
                 background: var(--subtle-background);
-                max-height: 280px;
-                overflow-y: auto;
+                border: 1px solid var(--subtle-border);
+                align-self: flex-start;
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
             }
             .working {
                 @apply --horizontal;
@@ -553,78 +260,15 @@ ODA({
             <button class="dialog-btn" no-flex ~if="uiReady && canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить живой голосовой диалог' : 'Живой голосовой диалог (с взаимным перебиванием)'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice()">
                 <work-voice-bars :on="voiceOn"></work-voice-bars>
             </button>
-            <oda-button no-flex ~if="isWorkBoss" icon="carbon:plug" :icon-size="16" title="Центр расширений ИИ: MCP-серверы (/MODULES) и Навыки (Skills)" @tap="openMcpAndSkills"></oda-button>
-            <oda-button no-flex icon="carbon:idea" :icon-size="16" title="Типовые сценарии и промпты" @tap="togglePrompts"></oda-button>
-            <oda-button no-flex icon="carbon:recently-viewed" :icon-size="16" title="Мои консультации (из личных логов)" @tap="toggleHistory"></oda-button>
-            <oda-button no-flex icon="carbon:chat" :icon-size="16" title="Открыть ленту пользователя" @tap="openUserFeed"></oda-button>
-            <oda-button no-flex ~if="taskItem" icon="box:i-expand" :icon-size="15" title="Открыть задачу полностью" @tap="openFullTask"></oda-button>
-            <oda-button no-flex icon="carbon:add" :icon-size="18" title="Новый вопрос (новая задача)" @tap="startNewChat"></oda-button>
-        </div>
-
-        <div class="prompts-panel" no-flex ~if="showPrompts && hasMessages">
-            <div class="history-head">
-                <span>Типовые сценарии и промпты</span>
-                <oda-button icon="carbon:close" :icon-size="14" @tap="showPrompts = false"></oda-button>
-            </div>
-            <div class="prompt-cats" ~if="showCategoryPills">
-                <button class="prompt-cat-pill" ~for="promptCategories" :active="promptCategory === $for.item.id" @tap="promptCategory = $for.item.id">
-                    <oda-icon no-flex :icon="$for.item.icon" :icon-size="12"></oda-icon>
-                    <span>{{$for.item.label}}</span>
-                </button>
-            </div>
-            <div class="quick-chips">
-                <button class="quick-chip" ~for="filteredPrompts" @tap="sendQuickQuestion($for.item.prompt)">
-                    <oda-icon no-flex :icon="$for.item.icon" :icon-size="15"></oda-icon>
-                    <span>{{$for.item.label}}</span>
-                </button>
-            </div>
-        </div>
-
-        <div class="history-panel" no-flex ~if="showHistory">
-            <div class="history-head">
-                <span>Личные консультации ({{recentTasks.length}})</span>
-                <oda-button icon="carbon:close" :icon-size="14" @tap="showHistory = false"></oda-button>
-            </div>
-            <div ~if="!recentTasks.length" style="font-size: 12px; color: var(--muted-color); padding: 4px 0;">Консультаций в личных логах пока нет.</div>
-            <div class="history-row" ~for="recentTasks" :active="taskItem?.path === $for.item.path" @tap="selectHistoryTask($for.item)">
-                <oda-icon no-flex icon="bootstrap:robot" :icon-size="14"></oda-icon>
-                <span class="history-row-title" :title="$for.item.title">{{$for.item.title}}</span>
-                <span class="history-row-time">{{$for.item.timeText}}</span>
-            </div>
+            <oda-button no-flex icon="carbon:chat" :icon-size="16" :title="taskItem ? 'Показать задачу в своём чате' : 'Открыть свой чат'" @tap="openTaskInChat"></oda-button>
+            <oda-button no-flex icon="carbon:add" :icon-size="18" title="Новый сеанс" @tap="startNewChat"></oda-button>
         </div>
 
         <div class="scroller" flex @scroll="onScroll">
             <div class="col">
-                <div class="welcome" ~if="!hasMessages">
-                    <div class="welcome-title">
-                        <oda-icon icon="bootstrap:robot" :icon-size="22"></oda-icon>
-                        <span>ИИ-чат «Консультант»</span>
-                    </div>
-                    <div class="welcome-text">
-                        Задайте вопрос по работе в системе, структуре данных или учёту, выберите один из типовых сценариев ниже либо нажмите кнопку <b>«?»</b> в шапке открытой формы. Все диалоги сохраняются как задачи в ваших личных логах.
-                    </div>
-                    <div class="quick-chips" ~if="activeFormSummary && !isUnassignedUser">
-                        <button class="quick-chip" @tap="askCurrentForm">
-                            <oda-icon no-flex icon="icons:dashboard" :icon-size="15"></oda-icon>
-                            <span>Что сейчас открыто в форме «{{activeFormSummary.label}}»?</span>
-                        </button>
-                        <button class="quick-chip" ~if="contextSecondaryPrompt" @tap="sendQuickQuestion(contextSecondaryPrompt.prompt)">
-                            <oda-icon no-flex :icon="contextSecondaryPrompt.icon" :icon-size="15"></oda-icon>
-                            <span>{{contextSecondaryPrompt.label}}</span>
-                        </button>
-                    </div>
-                    <div class="prompt-cats" ~if="showCategoryPills">
-                        <button class="prompt-cat-pill" ~for="promptCategories" :active="promptCategory === $for.item.id" @tap="promptCategory = $for.item.id">
-                            <oda-icon no-flex :icon="$for.item.icon" :icon-size="12"></oda-icon>
-                            <span>{{$for.item.label}}</span>
-                        </button>
-                    </div>
-                    <div class="quick-chips">
-                        <button class="quick-chip" ~for="filteredPrompts" @tap="sendQuickQuestion($for.item.prompt)">
-                            <oda-icon no-flex :icon="$for.item.icon" :icon-size="15"></oda-icon>
-                            <span>{{$for.item.label}}</span>
-                        </button>
-                    </div>
+                <div class="ctx-pill" ~if="!hasMessages && activeFormSummary?.label" :title="activeFormSummary.path || ''">
+                    <oda-icon no-flex icon="icons:dashboard" :icon-size="14"></oda-icon>
+                    <span>{{activeFormSummary.label}}</span>
                 </div>
 
                 <microchat-feed ~if="uiReady && hasMessages" :items="feedItems"></microchat-feed>
@@ -677,10 +321,6 @@ ODA({
     files: [],
     model: { $def: '', $save: true },
     toastText: '',
-    showHistory: false,
-    showPrompts: false,
-    promptCategory: 'all',
-    recentTasks: [],
     activeFormContext: null,
     activeFormSummary: null,
     userScope: null,
@@ -694,87 +334,11 @@ ODA({
         },
     },
 
-    get accessTier() {
+    get isUnassignedUser() {
         const s = this.userScope;
         if (!s)
-            return globalThis.WORK?.DEV_MODE ? 'workBoss' : 'onboarding';
-        if (s.isWorkBoss)
-            return 'workBoss';
-        if (s.isUnitBoss)
-            return 'unitBoss';
-        if (s.hasAnyRole)
-            return 'member';
-        return 'onboarding';
-    },
-    get isUnassignedUser() {
-        return this.accessTier === 'onboarding';
-    },
-    get isWorkBoss() {
-        return this.accessTier === 'workBoss';
-    },
-    get showCategoryPills() {
-        return this.promptCategories.length > 1;
-    },
-    get promptCategories() {
-        const rank = TIER_RANK[this.accessTier] ?? 0;
-        return CONSULTANT_PROMPT_CATEGORIES.filter(c => rank >= (TIER_RANK[c.minTier] ?? 0));
-    },
-    get filteredPrompts() {
-        const rank = TIER_RANK[this.accessTier] ?? 0;
-        const allowed = CONSULTANT_PROMPTS.filter(p => {
-            const minR = TIER_RANK[p.minTier] ?? 0;
-            const maxR = p.maxTier != null ? (TIER_RANK[p.maxTier] ?? 99) : 99;
-            return rank >= minR && rank <= maxR;
-        });
-        const cat = this.promptCategory || 'all';
-        if (cat === 'all' || this.isUnassignedUser)
-            return allowed;
-        return allowed.filter(p => p.category === cat);
-    },
-    get contextSecondaryPrompt() {
-        if (this.isUnassignedUser)
-            return null;
-        const ctx = this.activeFormSummary;
-        if (!ctx?.path)
-            return null;
-        const t = ctx.type || '';
-        const lbl = ctx.label || ctx.path;
-        if (t === '$account' || t === '$register') {
-            return {
-                icon: 'carbon:analytics',
-                label: `Проанализировать обороты и сальдо «${lbl}»`,
-                prompt: `Проанализируй обороты, аналитики и конечное сальдо по «${lbl}» (${ctx.path}) за активный период.`,
-            };
-        }
-        if (t === '$catalog' || t === '$virtual') {
-            return {
-                icon: 'carbon:checkmark-outline',
-                label: `Проверить качество данных в «${lbl}»`,
-                prompt: `Проверь справочник «${lbl}» (${ctx.path}) на дубликаты, пустые обязательные поля и покажи статистику объектов.`,
-            };
-        }
-        if (t === '$operation') {
-            return {
-                icon: 'carbon:task-complete',
-                label: `Помочь создать или проверить операцию «${lbl}»`,
-                prompt: `Покажи схему операции «${lbl}» (${ctx.path}), её проводки и последние зарегистрированные документы.`,
-            };
-        }
-        if ((ctx.DATA?.isStructure && !ctx.DATA?.isUser && t !== '$user') || t === '$structure' || t === '$project' || t === '$server') {
-            return {
-                icon: 'icons:supervisor-account',
-                label: `Проверить назначения USER, роли и ленту «${lbl}»`,
-                prompt: `Покажи настройки безопасности (USER, временные замещения, дочерние роли, привязанные ссылки LINKS) и последние события в «${lbl}» (${ctx.path}).`,
-            };
-        }
-        if (t === '$ai' || t === '$provider') {
-            return {
-                icon: 'carbon:machine-learning-model',
-                label: `Параметры модели и локальное дообучение «${lbl}»`,
-                prompt: `Опиши возможности модели/провайдера «${lbl}» (${ctx.path}) и параметры локального инференса и дообучения.`,
-            };
-        }
-        return null;
+            return !globalThis.WORK?.DEV_MODE;
+        return !s.isWorkBoss && !s.isUnitBoss && !s.hasAnyRole;
     },
     get canVoice() {
         return !!(navigator.mediaDevices?.getUserMedia || window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -938,9 +502,6 @@ ODA({
         const res = await globalThis.WORK.fetch('/', 'my_scope').catch(() => null);
         if (res) {
             this.userScope = res;
-            const cats = this.promptCategories;
-            if (this.promptCategory !== 'all' && !cats.some(c => c.id === this.promptCategory))
-                this.promptCategory = 'all';
         }
     },
 
@@ -1082,64 +643,31 @@ ODA({
         this.optimistic = null;
         this.status = 'idle';
         this.groupOpen = {};
-        this.showHistory = false;
-        this.showPrompts = false;
         this.movedNotice = null;
         this.refreshFormContext();
         this.async(() => this.$('work-prompt-bar')?.focusInput?.(), 50);
     },
 
-    togglePrompts() {
-        if (!this.hasMessages) {
-            this.showHistory = false;
-            return;
-        }
-        this.showPrompts = !this.showPrompts;
-        if (this.showPrompts)
-            this.showHistory = false;
-    },
-
-    async sendQuickQuestion(text) {
-        this.showPrompts = false;
-        this.value = text;
-        await this.send();
-    },
-
-    async askCurrentForm() {
-        this.refreshFormContext();
-        const ctx = this.activeFormSummary;
-        if (ctx)
-            await this.askAboutContext(ctx);
-    },
-
     /**
-     * Автоматически задать Консультанту вопрос касательно того, что сейчас открыто в форме.
-     * Создаёт новую задачу `.task` в личных логах пользователя и отображает её в панели Консультанта.
+     * Открыть Консультанта с привязанным контекстом текущей формы (без авто-отправки заготовленного вопроса).
      */
     async askAboutContext(ctx = {}) {
         await ensureConsultantUI();
         this.uiReady = true;
         if (typeof ctx === 'string')
             ctx = { prompt: ctx, title: ctx };
-        this.activeFormContext = ctx;
-        const prompt = String(ctx.prompt || '').trim()
-            || `Проконсультируй по открытой форме «${ctx.label || ctx.path || ''}» (${ctx.path || '/'}). Объясни назначение, какие данные здесь представлены и какие действия доступны; если обнаружишь дефект настройки или аномалию — выполни безопасное авто-исправление (autoFix) или автоматически эскалируй ответственному при нехватке прав и сообщи результат.`;
-        const title = String(ctx.title || ('Консультация: ' + (ctx.label || ctx.path || 'Форма'))).trim();
-
-        // Если уже открыта задача ровно по этому же запросу и она ещё выполняется — не дублируем
         const nextKey = (ctx.path || '') + ':' + (ctx.viewId || '') + ':' + (ctx.focusSubject || '');
-        if (this.taskItem && this.busy && this._lastContextKey && this._lastContextKey === nextKey) {
-            return this.taskItem;
-        }
+        if (this.taskItem && this._lastContextKey !== nextKey)
+            this.startNewChat();
         this._lastContextKey = nextKey;
-        this.startNewChat();
         this.activeFormContext = ctx;
         this.activeFormSummary = ctx;
         if (!this.aiChecked || !this.aiAvailable)
             await this._refreshAiStatus();
         if (this.aiChecked && !this.aiAvailable)
             return null;
-        return this._submitQuestion({ text: prompt, title, contextPath: ctx.path || '' });
+        this.async(() => this.$('work-prompt-bar')?.focusInput?.(), 60);
+        return this.taskItem;
     },
 
     async send() {
@@ -1159,7 +687,8 @@ ODA({
             spokenText = this._voice.speaker.spokenText;
             this._voice.speaker.cancel('barge');
         }
-        await this._submitQuestion({ text, files, voice: !!this.voiceOn, interrupt: true, spokenText });
+        const ctxPath = !this.taskItem ? (this.activeFormContext?.path || this.activeFormSummary?.path || '') : '';
+        await this._submitQuestion({ text, files, contextPath: ctxPath, voice: !!this.voiceOn, interrupt: true, spokenText });
         this.async(() => bar?.focusInput?.(), 50);
     },
 
@@ -1167,7 +696,8 @@ ODA({
         text = String(text ?? '').trim();
         if (!text)
             return null;
-        return this._submitQuestion({ text, voice, interrupt, spokenText });
+        const ctxPath = !this.taskItem ? (this.activeFormContext?.path || this.activeFormSummary?.path || '') : '';
+        return this._submitQuestion({ text, contextPath: ctxPath, voice, interrupt, spokenText });
     },
 
     async _submitQuestion({ text, title = '', files = [], contextPath = '', voice = false, interrupt = false, spokenText } = {}) {
@@ -1638,92 +1168,20 @@ ODA({
             this.openWorkPath(doc.path);
     },
 
-    openFullTask() {
-        if (!this.taskItem)
-            return;
+    async openTaskInChat() {
         const exec = window.top?.execute || window.execute;
-        if (typeof exec === 'function')
-            exec(this.taskItem);
-    },
-
-    async openUserFeed() {
+        if (typeof exec !== 'function')
+            return;
         const cabinet = await this._getPersonalCabinet();
-        if (!cabinet)
+        if (cabinet) {
+            exec(cabinet, {
+                view: 'chat',
+                ...(this.taskItem?.path ? { openTaskPath: this.taskItem.path } : {}),
+            });
             return;
-        const exec = window.top?.execute || window.execute;
-        if (typeof exec === 'function')
-            exec(cabinet, { view: 'chat' });
-    },
-
-    async openMcpAndSkills() {
-        const rootInfo = await WORK.fetch('/', 'info', { deep: 1, tree: 'main' }).catch(() => null);
-        const modEntry = (rootInfo?.items || []).find(i => i?.modulesContainer === true);
-        const srv = modEntry?.path ? await WORK.get_item(modEntry.path).catch(() => null) : null;
-        if (!srv)
-            return;
-        const exec = window.top?.execute || window.execute;
-        if (typeof exec === 'function')
-            exec(srv, { view: 'marketplace' });
-    },
-
-    async toggleHistory() {
-        this.showHistory = !this.showHistory;
-        if (this.showHistory) {
-            this.showPrompts = false;
-            await this.loadRecentTasks();
         }
-    },
-
-    async loadRecentTasks() {
-        try {
-            const cabinet = await this._getPersonalCabinet();
-            if (!cabinet)
-                return;
-            const rows = await cabinet.fetch('logs', { mode: 'bodies', ext: 'task' });
-            const list = [];
-            const seen = new Set();
-            for (const row of (Array.isArray(rows) ? rows : [])) {
-                const p = row?.path;
-                if (!p || seen.has(p))
-                    continue;
-                seen.add(p);
-                let title = '';
-                if (row.content) {
-                    try {
-                        const parsed = typeof row.content === 'string' ? JSON.parse(row.content) : row.content;
-                        title = parsed?.title || parsed?.name || '';
-                    }
-                    catch { /* ignore */ }
-                }
-                if (!title)
-                    title = p.split('/').pop()?.replace(/\.task$/, '') || 'Задача';
-                const timeText = row.time
-                    ? new Date(row.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-                    : '';
-                list.push({ path: p, title, time: row.time || 0, timeText });
-                if (list.length >= 20)
-                    break;
-            }
-            this.recentTasks = list;
-        }
-        catch (err) {
-            console.warn('[consultant] loadRecentTasks:', err);
-            this.recentTasks = [];
-        }
-    },
-
-    async selectHistoryTask(entry) {
-        if (!entry?.path)
-            return;
-        await ensureConsultantUI();
-        this.uiReady = true;
-        const item = await WORK.get_item(entry.path);
-        if (item) {
-            this.showHistory = false;
-            this.optimistic = null;
-            this.streams = {};
-            this._bindTask(item);
-        }
+        if (this.taskItem)
+            exec(this.taskItem);
     },
 
     onScroll(e) {

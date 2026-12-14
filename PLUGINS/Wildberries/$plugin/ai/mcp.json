@@ -3,7 +3,7 @@
         "wildberries": {
             "command": "node",
             "args": [
-                "sources/modules/mcp-marketplaces/wildberries.js"
+                "lib/mcp-server.js"
             ],
             "env": {
                 "WB_API_TOKEN": "secret?:wb_api_token"

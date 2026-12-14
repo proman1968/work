@@ -59,7 +59,7 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
         assert.match(formSrc, /openView\(e\)[\s\S]*?this\.currentItem[\s\S]*?\/~\/handlers\/pages\/form/, 'openView открывает форму в текущем контексте');
         assert.ok(!/window\.open\(this\.view\.short/.test(formSrc), 'openView больше не открывает /~$server/... без контекста');
 
-        const tokSrc = fs.readFileSync(path.join(root, 'sources/modules/user-profile/user-tokens.js'), 'utf8');
+        const tokSrc = fs.readFileSync(path.join(root, '$server/$folder/lib/user-profile/user-tokens.js'), 'utf8');
         assert.ok(!tokSrc.includes('Список токенов…'), 'нет отдельной кнопки-раскрывашки списка токенов');
         assert.match(tokSrc, /loadTokens\(\)/, 'токены грузятся сразу при открытии');
     });

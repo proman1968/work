@@ -56,7 +56,7 @@ claude mcp add --transport http work http://localhost:8001/mcp --header "Authori
 | `server.js` | `/mcp`: проверки адреса/Origin/токена, JSON-RPC, сессии, `tools/list`, `tools/call` (хуки → политика → подтверждение → инструмент → аудит), elicitation по SSE |
 | `tokens.js` | выпуск, проверка, отзыв токенов (хеш, шифрование, лимиты) |
 
-Методы выпуска — `mcp_token_create/list/revoke` в `host/auth-methods.js` (уровень `USER` в шлюзе доступа); кнопки — `modules/user-profile`.
+Методы выпуска — `mcp_token_create/list/revoke` в `host/auth-methods.js` (уровень `USER` в шлюзе доступа); кнопки — `$server/$folder/lib/user-profile/`.
 
 ## Состояние
 

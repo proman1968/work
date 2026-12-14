@@ -102,6 +102,30 @@ async function roleCatalog() {
     return roles;
 }
 
+/** Найти путь установленного плагина службы поддержки (`supportHub: true`), не хардкодя имена корневых веток. */
+async function resolveLocalSupportPluginPath() {
+    const WORK = globalThis.WORK;
+    if (!WORK)
+        return '';
+    try {
+        const roots = (await WORK.children) || [];
+        for (const r of roots) {
+            if (!r || r.isMetaFolder || String(r.id || '').startsWith('$') || String(r.id || '').startsWith('#'))
+                continue;
+            const kids = (await r.children) || [];
+            for (const k of kids) {
+                if (!k || k.isMetaFolder)
+                    continue;
+                await k.init?.catch?.(() => {});
+                if (k.DATA?.supportHub === true && k.path)
+                    return String(k.path);
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
+
 /** Публичная карточка узла. */
 export async function wellKnown() {
     const WORK = globalThis.WORK;
@@ -113,6 +137,7 @@ export async function wellKnown() {
             .map(n => ({ id: n.host_id, label: n.label, origin: n.origin, fingerprint: n.fingerprint }));
     }
     catch { /* реестр пуст */ }
+    const supportPath = await resolveLocalSupportPluginPath();
     return {
         protocol: PROTOCOL,
         id: serverId,
@@ -121,6 +146,7 @@ export async function wellKnown() {
         publicKey,
         fingerprint: fingerprint(publicKey),
         roles: await roleCatalog(),
+        ...(supportPath ? { supportPath } : {}),
         peers,
     };
 }

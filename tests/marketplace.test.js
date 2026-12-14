@@ -33,7 +33,7 @@ import {
     fetchWalletSummary,
     requestWalletWithdrawal,
 } from '../sources/modules/marketplace/index.js';
-import { createMarketplaceHub } from '../sources/modules/marketplace/hub.js';
+import { createMarketplaceHub } from '../PLUGINS/work-market/$plugin/lib/hub.js';
 
 function mkTempDir(prefix = 'work-mp-test-') {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));

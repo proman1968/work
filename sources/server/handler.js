@@ -20,6 +20,65 @@ export class $handler extends $class {
      * @param {string} [params.role] Роль (если передана явно)
      * @returns {Promise<boolean>} Виден ли хендлер
      */
+    /**
+     * Проверка ограничений (`enabled`, `roles`, `allowUse`) родительских составных
+     * `$handler`-контейнеров вдоль пути внутри `handlers/pages/form/...`.
+     * Закрывает обход ограничений контейнера (например `form/system` на `$class`)
+     * при прямом обращении к дочернему суб-представлению (`form/system/folder`).
+     */
+    async _ancestorHandlersAllowed(ctx, params = {}) {
+        if (params?._skipAncestorHandlersCheck || !(ctx instanceof FS.$folder) || typeof ctx.get_item !== 'function')
+            return true;
+        const p = String(this.path || '');
+        const m = p.match(/\/handlers\/pages\/form\/(.+?)(?:\/\$handler)?$/);
+        if (!m || !m[1])
+            return true;
+        const segs = m[1].split('/').filter(s => s && s[0] !== '$');
+        if (segs.length < 2)
+            return true;
+        const subParams = { ...params, $context: ctx, _skipAncestorHandlersCheck: true };
+        for (let i = 1; i < segs.length; i++) {
+            const prefix = segs.slice(0, i).join('/');
+            let layers = await ctx.get_item('~/handlers/pages/form/' + prefix).catch(() => null);
+            if (!layers)
+                continue;
+            if (!Array.isArray(layers))
+                layers = [layers];
+            const handlers = layers.filter(el => el instanceof $handler);
+            if (!handlers.length)
+                continue;
+            // Собираем эффективные ограничения слоёв (ближе к узлу — сильнее)
+            let effEnabled = true;
+            let effRoles = null;
+            let allowUseOwner = null;
+            for (const h of handlers) {
+                await h.init;
+                if (h.DATA?.enabled !== undefined)
+                    effEnabled = h.DATA.enabled !== false;
+                if (Array.isArray(h.DATA?.roles) && h.DATA.roles.length)
+                    effRoles = h.DATA.roles;
+                if (Object.getOwnPropertyDescriptor(h.DATA || {}, 'allowUse'))
+                    allowUseOwner = h;
+            }
+            if (!effEnabled)
+                return false;
+            if (effRoles && !DEV_MODE) {
+                if (params.role) {
+                    if (!effRoles.includes(params.role))
+                        return false;
+                }
+                else if (typeof ctx.roles === 'function' && params.session) {
+                    const myRoles = await ctx.roles(params).catch(() => []);
+                    const selfMatch = Boolean(ctx.id && ctx.id === $class.resolveUid(params));
+                    if (!myRoles.some(r => effRoles.includes(r)) && !selfMatch)
+                        return false;
+                }
+            }
+            if (allowUseOwner && !(await allowUseOwner._usable(ctx, subParams)))
+                return false;
+        }
+        return true;
+    }
     async _roleAllowed(params = {}) {
         await this.init;
         const allowed = this.DATA?.roles;
@@ -33,6 +92,9 @@ export class $handler extends $class {
                     return false;
             }
         }
+
+        if (!(await this._ancestorHandlersAllowed(ctx, params)))
+            return false;
 
         if (!Array.isArray(allowed) || !allowed.length)
             return true;
@@ -144,10 +206,8 @@ export class $handler extends $class {
             data.service = true;
         if (this.DATA?.isButton)
             data.isButton = true;
-        if (this.DATA?.isMenu != null)
-            data.isMenu = Boolean(this.DATA.isMenu);
-        if (this.DATA?.isAction != null)
-            data.isAction = Boolean(this.DATA.isAction);
+        if (typeof this.DATA?.execute === 'function' && !this.DATA?.component)
+            data.hasExecute = true;
         if (this.DATA?.allowList)
             data.allowList = true;
         if (this.DATA?.allowSave != null)

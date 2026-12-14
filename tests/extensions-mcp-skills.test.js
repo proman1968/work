@@ -208,9 +208,9 @@ describe('внешние навыки (SKILL.md / @skill) и управлени�
             const pool = await import('../sources/modules/agent/mcp-pool.js');
             try {
                 for (const [script, sampleTool] of [
-                    ['sources/modules/mcp-marketplaces/ozon.js', 'products_list'],
-                    ['sources/modules/mcp-marketplaces/wildberries.js', 'cards_list'],
-                    ['sources/modules/mcp-marketplaces/yandex-market.js', 'campaigns_list'],
+                    ['PLUGINS/Ozon/$plugin/lib/mcp-server.js', 'products_list'],
+                    ['PLUGINS/Wildberries/$plugin/lib/mcp-server.js', 'cards_list'],
+                    ['PLUGINS/YandexMarket/$plugin/lib/mcp-server.js', 'campaigns_list'],
                 ]) {
                     const cfg = { command: 'node', args: [path.join(ROOT, script)], env: {} };
                     const listed = await pool.rpc(cfg, 'tools/list', {}, 15000, { owner: 'test-mp' });

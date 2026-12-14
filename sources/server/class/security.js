@@ -1013,7 +1013,7 @@ export const classSecurityMethods = {
                             await c.init?.catch?.(() => {});
                             if (c.DATA?.isProject === true)
                                 raw.push(c);
-                            else if (!c.DATA?.usersContainer && !c.DATA?.isStructure) {
+                            else if (!c.DATA?.usersContainer && !c.DATA?.modulesContainer && !c.DATA?.modelsContainer && !c.DATA?.isNodesContainer && !c.DATA?.isRegistry && !c.DATA?.isStructure) {
                                 const sub = (await c.items) || [];
                                 for (const sc of sub) {
                                     if (sc instanceof FS.$class) {
@@ -1097,6 +1097,11 @@ export const classSecurityMethods = {
      * включает все дочерние классы узла по правилам вложенности, выбор USER для всех `$structure`,
      * настройки доступа (`LINKS` и доступ ролей) для классов и плагинов и допустимые типы для кнопки `+`.
      */
+    async is_real_boss(params = {}) {
+        const { assertRealBoss } = await import('./archive.js');
+        return assertRealBoss(this, params).then(() => true).catch(() => false);
+    },
+
     async structure_tree(params = {}) {
         await this.init;
         await this.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
@@ -1106,6 +1111,12 @@ export const classSecurityMethods = {
         const isRootBoss = isSys || isWorkBoss || rootRoles.includes('BOSS');
         const seen = new Set();
         const typeMetaCache = new Map();
+        const lazyNodePath = typeof params.nodePath === 'string' ? params.nodePath.trim() : '';
+        const maxDepth = Number.isFinite(Number(params.depth))
+            ? Math.max(1, Math.min(12, Math.trunc(Number(params.depth))))
+            : (lazyNodePath ? 1 : 2);
+
+        const { canCreateOnNode } = await import('./create-helpers.js');
 
         const getTypeMeta = async (typeId) => {
             if (!typeId)
@@ -1119,6 +1130,7 @@ export const classSecurityMethods = {
                 type: typeId,
                 label: td.label || typeId,
                 icon: td.icon || 'odant:class',
+                abstract: td.abstract === true,
                 isProject: td.isProject === true,
                 isRole: td.isRole === true,
                 isStructure: td.isStructure === true || td.isProject === true || td.isRole === true,
@@ -1128,7 +1140,59 @@ export const classSecurityMethods = {
             return info;
         };
 
-        const buildNode = async (node, depth = 0) => {
+        const isExcludedRootBranch = (c) => Boolean(
+            c.DATA?.usersContainer
+            || c.DATA?.modulesContainer
+            || c.DATA?.modelsContainer
+            || c.DATA?.isNodesContainer
+            || c.DATA?.isRegistry
+            || c.DATA?.isNodeRoot
+            || c.DATA?.isMountedRemote
+        );
+
+        const listVisibleClassChildren = async (node, isSrvNode) => {
+            const rawChildren = [];
+            const kids = (await node.items) || [];
+            for (const c of kids) {
+                if (!(c instanceof FS.$class) || c instanceof FS.$handler)
+                    continue;
+                if (!c.id || c.id[0] === '$' || c.id[0] === '#' || c.id[0] === '.')
+                    continue;
+                await c.init?.catch?.(() => {});
+                if (c.DATA?.usersContainer && !isSrvNode)
+                    continue;
+                if (isSrvNode && isExcludedRootBranch(c))
+                    continue;
+                if (c.DATA?.isNodeRoot || c.DATA?.isMountedRemote)
+                    continue;
+                const visible = isSys || await c.canSee(c, params).catch(() => false);
+                if (!visible)
+                    continue;
+                rawChildren.push(c);
+            }
+
+            const sortRank = (c) => {
+                if (c.DATA?.isRole === true) return 0;
+                if (c.DATA?.isProject === true || c.DATA?.isStructure === true) return 1;
+                if (c.DATA?.modulesContainer === true) return 2;
+                if (c.DATA?.container === true) return 3;
+                if (c.DATA?.category !== undefined || c.DATA?.mcp === true || c.DATA?.isModule === true) return 4;
+                return 5;
+            };
+            rawChildren.sort((a, b) => {
+                const ra = sortRank(a);
+                const rb = sortRank(b);
+                if (ra !== rb)
+                    return ra - rb;
+                return String(a.DATA?.label || a.label || a.id || '').localeCompare(
+                    String(b.DATA?.label || b.label || b.id || ''),
+                    'ru'
+                );
+            });
+            return rawChildren;
+        };
+
+        const buildNode = async (node, depth = 0, limitDepth = maxDepth) => {
             if (!node || depth > 12)
                 return null;
             await node.init?.catch?.(() => {});
@@ -1150,7 +1214,7 @@ export const classSecurityMethods = {
             const isNodeBoss = isSys || isWorkBoss || nodeRoles.includes('BOSS');
             const canManage = isStructure ? await node.canManageUser(params).catch(() => false) : false;
             const canManageDelegate = isStructure ? await node.canManageDelegate(params).catch(() => false) : false;
-            const canCreatePerm = isSys || isNodeBoss || (isRole && nodeRoles.includes('USER'));
+            const canCreatePerm = isSys || await canCreateOnNode(node, params).catch(() => false);
             const canToggleEnabled = Boolean(!isStructure && !isContainer && isNodeBoss && typeof node.set_disabled === 'function');
 
             let directUser = null;
@@ -1177,6 +1241,8 @@ export const classSecurityMethods = {
                 const allowed = await Promise.resolve(node.allowed_child_types).catch(() => []) || [];
                 for (const t of allowed) {
                     const meta = await getTypeMeta(t);
+                    if (meta.abstract)
+                        continue;
                     childKinds.push({
                         type: t,
                         label: meta.isProject ? (isServer ? 'Проект' : 'Подпроект')
@@ -1196,46 +1262,15 @@ export const classSecurityMethods = {
                 });
             }
 
-            const rawChildren = [];
-            const kids = (await node.items) || [];
-            for (const c of kids) {
-                if (!(c instanceof FS.$class) || c instanceof FS.$handler)
-                    continue;
-                if (!c.id || c.id[0] === '$' || c.id[0] === '#' || c.id[0] === '.')
-                    continue;
-                await c.init?.catch?.(() => {});
-                if (c.DATA?.usersContainer && !isServer)
-                    continue;
-                const visible = isSys || await c.canSee(c, params).catch(() => false);
-                if (!visible)
-                    continue;
-                rawChildren.push(c);
-            }
-
-            const sortRank = (c) => {
-                if (c.DATA?.isRole === true) return 0;
-                if (c.DATA?.isProject === true || c.DATA?.isStructure === true) return 1;
-                if (c.DATA?.modulesContainer === true) return 2;
-                if (c.DATA?.container === true) return 3;
-                if (c.DATA?.category !== undefined || c.DATA?.mcp === true || c.DATA?.isModule === true) return 4;
-                return 5;
-            };
-            rawChildren.sort((a, b) => {
-                const ra = sortRank(a);
-                const rb = sortRank(b);
-                if (ra !== rb)
-                    return ra - rb;
-                return String(a.DATA?.label || a.label || a.id || '').localeCompare(
-                    String(b.DATA?.label || b.label || b.id || ''),
-                    'ru'
-                );
-            });
-
+            const rawChildren = await listVisibleClassChildren(node, isServer);
             const children = [];
-            for (const c of rawChildren) {
-                const childOut = await buildNode(c, depth + 1);
-                if (childOut)
-                    children.push(childOut);
+            const expandDeep = depth < limitDepth;
+            if (expandDeep) {
+                for (const c of rawChildren) {
+                    const childOut = await buildNode(c, depth + 1, limitDepth);
+                    if (childOut)
+                        children.push(childOut);
+                }
             }
 
             return {
@@ -1262,11 +1297,22 @@ export const classSecurityMethods = {
                 user: directUser,
                 effectiveUser,
                 delegate,
+                hasChildren: rawChildren.length > 0,
+                childrenLoaded: expandDeep,
                 children,
             };
         };
 
-        const root = await buildNode(this, 0);
+        if (lazyNodePath) {
+            const subNode = lazyNodePath === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(lazyNodePath).catch(() => null);
+            if (!subNode || !(subNode instanceof FS.$class))
+                return { root: null, children: [] };
+            await subNode.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
+            const built = await buildNode(subNode, 0, 1);
+            return { root: built, children: built?.children || [] };
+        }
+
+        const root = await buildNode(this, 0, maxDepth);
 
         // Роли текущего проекта (для настройки доступа к классам/плагинам со стороны владельца)
         const rolesInScope = [];

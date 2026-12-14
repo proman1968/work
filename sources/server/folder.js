@@ -544,30 +544,65 @@ export class $folder extends $item{
             }
             return node;
         };
+        const orderOf = (n) => {
+            const v = n?.order ?? n?.DATA?.order;
+            return typeof v === 'number' && Number.isFinite(v) ? v : 99;
+        };
+        const labelOf = (n) => String(n?.label || n?.DATA?.label || n?.id || '');
+        const groupOf = (n) => String(n?.group || n?.DATA?.group || 'main');
+        const sortHandlerItems = (list) => {
+            if (!Array.isArray(list) || list.length <= 1)
+                return list;
+            const byOrderLabel = (a, b) => {
+                const oa = orderOf(a);
+                const ob = orderOf(b);
+                if (oa !== ob)
+                    return oa - ob;
+                return labelOf(a).localeCompare(labelOf(b), 'ru');
+            };
+            const groups = new Map();
+            for (const item of list) {
+                const g = groupOf(item);
+                if (!groups.has(g))
+                    groups.set(g, []);
+                groups.get(g).push(item);
+            }
+            for (const arr of groups.values())
+                arr.sort(byOrderLabel);
+            const orderedGroupKeys = [...groups.keys()].sort((ga, gb) => {
+                if (ga === gb) return 0;
+                if (ga === 'main') return -1;
+                if (gb === 'main') return 1;
+                const minA = Math.min(...groups.get(ga).map(orderOf));
+                const minB = Math.min(...groups.get(gb).map(orderOf));
+                if (minA !== minB)
+                    return minA - minB;
+                return ga.localeCompare(gb, 'ru');
+            });
+            const out = [];
+            for (const g of orderedGroupKeys)
+                out.push(...groups.get(g));
+            return out;
+        };
+        const pruneEmptyAndSort = (node, isRoot = false) => {
+            if (!node) return null;
+            if (Array.isArray(node.items)) {
+                node.items = node.items.map(ch => pruneEmptyAndSort(ch, false)).filter(Boolean);
+                node.items = sortHandlerItems(node.items);
+                node.hasItems = node.items.length > 0;
+            }
+            if (!isRoot) {
+                const isLayoutContainer = Boolean(node.layout && !node.hasExecute);
+                if (isLayoutContainer && (!Array.isArray(node.items) || !node.items.length))
+                    return null;
+                if (node.type !== '$handler' && (!Array.isArray(node.items) || !node.items.length))
+                    return null;
+            }
+            return node;
+        };
         tree = deepCollapseTree(tree);
         tree = pruneHandlers(tree[0]);
-        if (tree && this instanceof FS.$class && (p.path === '' || p.path === '/methods')) {
-            const { expandCreateHandlers } = await import('./class/create-helpers.js');
-            const patchCreateNode = async (container) => {
-                if (!container || !Array.isArray(container.items))
-                    return;
-                for (let i = 0; i < container.items.length; i++) {
-                    const ch = container.items[i];
-                    if (ch?.id === 'create' && ch.type === '$handler') {
-                        const expanded = await expandCreateHandlers(this, ch, p);
-                        if (expanded)
-                            container.items[i] = expanded;
-                        else
-                            container.items.splice(i--, 1);
-                    }
-                    else if (ch?.id === 'methods' && Array.isArray(ch.items)) {
-                        await patchCreateNode(ch);
-                    }
-                }
-                container.hasItems = container.items.length > 0;
-            };
-            await patchCreateNode(tree);
-        }
+        tree = pruneEmptyAndSort(tree, true);
         return tree;
     }
     get id(){

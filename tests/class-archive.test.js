@@ -84,13 +84,13 @@ describe('Универсальный export / update / create_from_archive на 
             const projParams = { session: { uid: 'projBoss' } };
             const projBuf = await projPlug.export_class(projParams);
             assert.ok(Buffer.isBuffer(projBuf));
-            assert.equal(projParams.filename, '$plugin-LocalPlug-nosecrets.zip');
+            assert.equal(projParams.filename, 'LocalPlug-nosecrets.$plugin');
 
             // Босс корня экспортирует /PLUGINS/DemoPlug с секретами под паролем (и версией в имени)
             const demoPlug = await srv.get_item('/PLUGINS/DemoPlug');
             const rootParams = { session: { uid: 'boss' }, includeSecrets: true, secretPassword: 'mypassword' };
             const demoBuf = await demoPlug.export_class(rootParams);
-            assert.equal(rootParams.filename, '$plugin-DemoPlug-v1.2.3-secrets.zip');
+            assert.equal(rootParams.filename, 'DemoPlug-v1.2.3-secrets.$plugin');
 
             const zip = new AdmZip(demoBuf);
             const names = zip.getEntries().map(e => e.entryName);

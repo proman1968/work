@@ -813,7 +813,6 @@ ODA({
                 <div class="tasks-dock-head">
                     <span>Задачи чата</span>
                     <div horizontal style="align-items:center; gap:4px;">
-                        <oda-button icon="icons:refresh" :icon-size="16" title="Обновить список" @tap="_refreshTasksPanel()"></oda-button>
                         <oda-button icon="icons:close" :icon-size="16" title="Закрыть панель" @tap="tasksPanelOpen = false"></oda-button>
                     </div>
                 </div>

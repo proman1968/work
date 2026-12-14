@@ -268,7 +268,7 @@ export default {
       }
       return null;
     },
-    /** Монтирует действия вида («Обновить», «+ Новое обращение») в штатный слот `tool-right` контейнера `work-form`. */
+    /** Монтирует действия вида («+ Новое обращение») в штатный слот `tool-right` контейнера `work-form`. */
     mountToolbarSlots(formHost = this._findFormHost()) {
       if (!formHost || typeof document === 'undefined') return;
       const container = formHost.$?.('.toolbar-zone.right') || formHost;
@@ -279,17 +279,11 @@ export default {
         wrap.setAttribute('data-toolbar-widget', '1');
         wrap.setAttribute('data-support-toolbar', '1');
         wrap.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
-        const refreshBtn = document.createElement('button');
-        refreshBtn.type = 'button';
-        refreshBtn.textContent = 'Обновить';
-        refreshBtn.style.cssText = 'border:1px solid var(--subtle-border,#cbd5e1);background:var(--content-background,#fff);color:inherit;border-radius:6px;padding:3px 10px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;';
-        refreshBtn.addEventListener('click', () => this.refreshTickets());
         const createBtn = document.createElement('button');
         createBtn.type = 'button';
         createBtn.textContent = '+ Новое обращение';
         createBtn.style.cssText = 'border:1px solid var(--accent-color,#4f46e5);background:var(--accent-color,#4f46e5);color:#fff;border-radius:6px;padding:3px 11px;font:inherit;font-size:12px;font-weight:600;cursor:pointer;';
         createBtn.addEventListener('click', () => this.openComposer());
-        wrap.appendChild(refreshBtn);
         wrap.appendChild(createBtn);
         formHost.appendChild(wrap);
         formHost._checkToolbarSlots?.();

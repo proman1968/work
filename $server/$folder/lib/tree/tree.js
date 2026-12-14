@@ -240,6 +240,7 @@ export default {
     expandAll: false,
     $public: {
         allowCategories: false,
+        handlerMenu: false,
         maxDeep: 2,
         hideTops: 0,
         hideRoots: 0,
@@ -749,12 +750,24 @@ export default {
             window.execute(target, { view: 'search', q });
     },
     _userListTick: 0,
+    _lastTreeUid: undefined,
     attached() {
+        this._lastTreeUid = globalThis.WORK?.uid || '';
         if (!this._onUserTreeAuthEvt && globalThis.WORK?.authEvents) {
             this._onUserTreeAuthEvt = (ev) => {
                 const type = ev?.type;
-                if (type === 'auth')
+                const nextUid = globalThis.WORK?.uid || '';
+                if (type === 'auth') {
                     this._pendingResetBoss = true;
+                    if (this._lastTreeUid !== nextUid) {
+                        this._lastTreeUid = nextUid;
+                        this.debounce('user-tree-refresh', () => {
+                            this._pendingResetBoss = false;
+                            this.refreshTree();
+                        }, 30);
+                        return;
+                    }
+                }
                 this.debounce('user-tree-refresh', () => {
                     const resetBoss = Boolean(this._pendingResetBoss);
                     this._pendingResetBoss = false;
@@ -764,6 +777,36 @@ export default {
             globalThis.WORK.authEvents.addEventListener('user-settings', this._onUserTreeAuthEvt);
             globalThis.WORK.authEvents.addEventListener('user-online', this._onUserTreeAuthEvt);
             globalThis.WORK.authEvents.addEventListener('auth', this._onUserTreeAuthEvt);
+        }
+    },
+    refreshTree() {
+        this._isRootBoss = undefined;
+        this._rootBossUid = undefined;
+        this._rootBossPromise = null;
+        this._userListTick = (this._userListTick || 0) + 1;
+        if (this.$item) {
+            if (this.$item[R]?.cache)
+                this.$item[R].cache = {};
+            delete this.$item.items;
+            this.$item.reset?.();
+            this.$item.invalidate?.('items', 'isBoss', 'DATA');
+        }
+        for (const node of this._mountedNodes || []) {
+            if (!node?.isConnected)
+                continue;
+            if (node.$item && node.$item[R]?.cache)
+                node.$item[R].cache = {};
+            delete node.$item?.items;
+            node.$item?.reset?.();
+            node.invalidate?.('items', 'expanderIcon', 'knownHasItems', 'hasSecurity');
+        }
+        const root = this.$item;
+        this.items = [];
+        if (root) {
+            this.async(() => {
+                if (this.$item === root)
+                    this.items = [root];
+            });
         }
     },
     detached() {
@@ -907,6 +950,11 @@ ODA({is: 'oda-tree-node',
             .node.user-group-divider {
                 border-bottom: 1px solid var(--border-color, var(--subtle-border));
             }
+            .node.handler-group-divider {
+                border-top: 1px solid var(--border-color, var(--subtle-border));
+                padding-top: 4px;
+                margin-top: 4px;
+            }
             .pin-indicator {
                 @apply --no-flex;
                 color: var(--muted-color, light-dark(#64748b, #94a3b8));
@@ -961,12 +1009,12 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'user-group-divider': hasUserGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'user-group-divider': hasUserGroupDivider, 'handler-group-divider': hasHandlerGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1" ~show="showExpander" :disabled="!expanderIcon" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
-                    <item-node flex style="min-width: 0;" :expanded :auto-run="!isCategory && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
                         <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
                         <oda-icon ~if="showCategoryModeToggle" class="cat-mode-toggle" :icon="isGroupByCategory ? 'carbon:folders' : 'carbon:list'" :icon-size="14" :title="isGroupByCategory ? 'Режим: по категориям (переключить на список)' : 'Режим: списком (переключить на категории)'" @tap.stop="toggleCategoryMode($event)"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>
@@ -1164,6 +1212,28 @@ ODA({is: 'oda-tree-node',
         const dividerId = computeUserDividerId(visible);
         return Boolean(dividerId && this.$item?.id === dividerId);
     },
+    get isHandlerGroupFolder() {
+        const it = this.$item;
+        if (!this.$pdp?.handlerMenu || !it || it.type === '$handler' || this.isCategory)
+            return false;
+        return Boolean(it.isHandlerGroup || it.DATA?.isHandlerGroup || Array.isArray(it.items));
+    },
+    get hasHandlerGroupDivider() {
+        const it = this.$item;
+        if (!this.$pdp?.handlerMenu || !it || this.isCategory)
+            return false;
+        const parentNode = this.host || this.getRootNode?.()?.host;
+        const siblings = parentNode?.$item?.items;
+        if (!Array.isArray(siblings) || siblings.length < 2)
+            return false;
+        const idx = siblings.findIndex(s => s === it || (s?.id && s.id === it.id && s.path === it.path));
+        if (idx <= 0)
+            return false;
+        const prev = siblings[idx - 1];
+        const prevGroup = String(prev?.DATA?.group || prev?.group || 'main');
+        const curGroup = String(it.DATA?.group || it.group || 'main');
+        return prevGroup !== curGroup;
+    },
     get isToggleableUser() {
         void this.$pdp?.tree?._userListTick;
         const it = this.$item;
@@ -1277,7 +1347,7 @@ ODA({is: 'oda-tree-node',
         $list: ['tools', 'handlers', 'both']
     },
     onNodeRowTap(e) {
-        if (this.$item?.isCategoryGroup) {
+        if (this.$item?.isCategoryGroup || this.isHandlerGroupFolder) {
             this.expanded = !this.expanded;
             return;
         }
@@ -1291,7 +1361,7 @@ ODA({is: 'oda-tree-node',
     },
     setItemFocus(e){
         e.stopPropagation();
-        if (this.$item?.isCategoryGroup) {
+        if (this.$item?.isCategoryGroup || this.isHandlerGroupFolder) {
             this.expanded = !this.expanded;
             return;
         }

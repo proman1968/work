@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 717,
+      "total": 693,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -104,12 +104,10 @@
           "$user (идентификатор)": 2
         },
         "sources/host/auto-updater.js": {
-          "$domain": 7,
+          "$domain": 5,
           "$module": 1,
           "$node": 1,
-          "$project": 1,
-          "$server": 18,
-          "$structure": 9
+          "$server": 7
         },
         "sources/host/http-server.js": {
           "$server": 1,
@@ -240,9 +238,6 @@
         },
         "sources/modules/call/call.js": {
           "$user (идентификатор)": 4
-        },
-        "sources/modules/kladr/index.js": {
-          "$project": 1
         },
         "sources/modules/lan/register.js": {
           "$domain": 1,
@@ -507,7 +502,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 295,
+      "total": 282,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 3
@@ -522,9 +517,6 @@
           "/PROJECTS": 1
         },
         "$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js": {
-          "/MODELS": 2
-        },
-        "$server/$folder/$class/$structure/$server/handlers/methods/distro/$handler/class.js": {
           "/MODELS": 2
         },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
@@ -546,8 +538,7 @@
           "/MODELS": 2
         },
         "$server/$folder/lib/consultant/consultant.js": {
-          "/MODELS": 6,
-          "/PROJECTS": 1
+          "/MODELS": 2
         },
         "$server/$folder/lib/local-models-transfer/local-models-transfer.js": {
           "/MODELS": 9
@@ -592,7 +583,7 @@
         },
         "sources/host/auto-updater.js": {
           "/NODES": 2,
-          "/PROJECTS": 5
+          "/PROJECTS": 4
         },
         "sources/host/watch.js": {
           "/MODELS": 2,
@@ -650,21 +641,8 @@
           "/MODELS": 4,
           "/PROJECTS": 1
         },
-        "sources/modules/kladr/index.js": {
-          "/PLUGINS": 1,
-          "/PROJECTS": 1
-        },
         "sources/modules/license/index.js": {
           "/MODELS": 4
-        },
-        "sources/modules/mcp-marketplaces/ozon.js": {
-          "/PLUGINS": 1
-        },
-        "sources/modules/mcp-marketplaces/wildberries.js": {
-          "/PLUGINS": 1
-        },
-        "sources/modules/mcp-marketplaces/yandex-market.js": {
-          "/PLUGINS": 1
         },
         "sources/modules/nodes/registry.js": {
           "/NODES": 1
@@ -859,7 +837,7 @@
     "5": {
       "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
       "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
-      "total": 52,
+      "total": 51,
       "files": {
         "sources/data/api.js": {
           ".startsWith(/PLUGINS/)": 1
@@ -911,9 +889,6 @@
         "sources/modules/agent/voice.js": {
           ".startsWith(/MODELS/Local/)": 2
         },
-        "sources/modules/kladr/index.js": {
-          "/^(\\/PROJECTS\\/[^/]+)/": 1
-        },
         "sources/modules/notify/index.js": {
           ".startsWith(USERS/)": 1,
           "/^PROJECTS\\/[^/]+$/": 1,
@@ -961,7 +936,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу, видам и спец-каналам в формах и UI-библиотеках нет.",
       "measure": "Формы (handlers/pages) и UI-библиотеки ($server/$folder/lib): ветвления по типу, видам, расширениям, DOM и спец-каналам.",
-      "total": 124,
+      "total": 113,
       "files": {
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "ветвление по расширению \".task\"": 1
@@ -996,17 +971,7 @@
           "$virtual": 1
         },
         "$server/$folder/lib/consultant/consultant.js": {
-          "$account": 1,
-          "$ai": 1,
-          "$catalog": 1,
-          "$operation": 1,
-          "$project": 1,
-          "$provider": 1,
-          "$register": 1,
-          "$server": 1,
-          "$structure": 1,
-          "$user": 3,
-          "$virtual": 1
+          "$user": 2
         },
         "$server/$folder/lib/explorer/explorer.js": {
           "$account": 1,
@@ -1089,7 +1054,7 @@
     "9": {
       "invariant": "Прослоек совместимости и устаревших псевдонимов нет.",
       "measure": "Ядро и системный типизатор: слова legacy, deprecated, backward, «устаревш», «для совместимости».",
-      "total": 96,
+      "total": 91,
       "files": {
         "$server/$folder/$file/$ics/handlers/preview/$handler/preview.js": {
           "legacy": 3
@@ -1123,8 +1088,8 @@
           "устаревш": 1
         },
         "sources/host/auto-updater.js": {
-          "legacy": 11,
-          "устаревш": 2
+          "legacy": 7,
+          "устаревш": 1
         },
         "sources/host/http-server.js": {
           "legacy": 1

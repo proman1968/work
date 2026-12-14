@@ -59,6 +59,7 @@ const CORE_DIRS = [
     'scripts',
     'rules',
     'docs',
+    'extras',
     'PROJECTS/$domain',
 ];
 

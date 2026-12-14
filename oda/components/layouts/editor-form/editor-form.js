@@ -338,6 +338,7 @@ ODA({
         },
     },
     layoutKey: '',
+    deferLayoutSave: false,
     layoutVersion: 0,
     dragTick: 0,
     selectedNodes: [],
@@ -388,18 +389,37 @@ ODA({
         const fields = this.fields;
         const key = this.effectiveLayoutKey;
         const def = this.defaultLayoutSpec;
-        if (!this._treeModel || this._treeModelFields !== fields || this._treeModelKey !== key || this._treeModelDef !== def) {
+        const defer = Boolean(this.deferLayoutSave);
+        if (!this._treeModel || this._treeModelFields !== fields || this._treeModelKey !== key || this._treeModelDef !== def || this._treeModelDefer !== defer) {
             this._treeModelFields = fields;
             this._treeModelKey = key;
             this._treeModelDef = def;
+            this._treeModelDefer = defer;
             this._treeModel = new LayoutTreeModel({
                 fields,
                 defaultLayout: def,
                 layoutKey: key,
-                onChange: () => { this.layoutVersion++; },
+                deferPersist: defer,
+                onChange: () => {
+                    this.layoutVersion++;
+                    if (defer)
+                        this.fire('layout-changed', { dirty: Boolean(this._treeModel?.isDirty) });
+                },
             });
         }
         return this._treeModel;
+    },
+    get isLayoutDirty() {
+        void this.layoutVersion;
+        return Boolean(this._treeModel?.isDirty);
+    },
+    exportLayout() {
+        return this._treeModel?.exportLayout?.() || null;
+    },
+    commitLayout() {
+        const res = this._treeModel?.commitLayout?.() || null;
+        this.layoutVersion++;
+        return res;
     },
     get rootNode() {
         void this.layoutVersion;

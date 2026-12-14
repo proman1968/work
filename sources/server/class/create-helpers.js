@@ -50,6 +50,7 @@ export async function resolveTypizerMeta(contextItem, typeName) {
             createKind: String(data.createKind || '').trim(),
             createRegistry: String(data.createRegistry || '').trim(),
             createInheritable: data.createInheritable !== false,
+            requireHuman: data.isProject === true,
             abstract: data.abstract === true,
         };
         typizerCache.set(typeName, meta);
@@ -96,9 +97,8 @@ export async function canCreateOnNode(node, params = {}) {
 }
 
 /**
- * Собрать эффективные пары `{ type, container }` для создания подклассов на узле `node`.
- * Если у узла `aggregateChildCreateTypes: true` (например, корень WORK), собирает
- * допустимые типы из его прямых дочерних контейнеров с перенаправлением в их `path`.
+ * Собрать допустимые пары `{ type, container }` для создания подклассов на узле `node`
+ * строго из `allowed_child_types` и `createContainers` самого узла.
  */
 export async function collectCreateSpecs(node) {
     await safeAwait(node.init);
@@ -119,90 +119,7 @@ export async function collectCreateSpecs(node) {
         : {};
     for (const t of ownAllowed)
         pushSpec(t, containers[t] || '');
-
-    if (node.DATA?.aggregateChildCreateTypes === true) {
-        const kids = (await safeAwait(node.children, [])) || [];
-        for (const ch of kids) {
-            if (!ch || !(ch instanceof FS.$class) || ch.isMetaFolder || String(ch.id || '').startsWith('$') || String(ch.id || '').startsWith('#'))
-                continue;
-            await safeAwait(ch.init);
-            if (ch.DATA?.createBossOnly !== true)
-                continue;
-            const chAllowed = (await safeAwait(ch.allowed_child_types, [])) || [];
-            for (const t of chAllowed)
-                pushSpec(t, ch.path || '');
-        }
-    }
     return specs;
-}
-
-/**
- * Развернуть хендлер `create` в `handlers({ path: '/methods' })` в конкретные команды «Создать <Тип>»:
- *  - 0 допустимых типов или нет прав → скрыть;
- *  - 1 допустимый тип → прямой пункт «Создать <Тип>»;
- *  - 2+ типов → подменю «Создать» с пунктами «Создать <Тип>» (каждый с `isAction: true`).
- */
-export async function expandCreateHandlers(node, createNode, params = {}) {
-    if (!node || !(node instanceof FS.$class) || !createNode)
-        return null;
-    if (!(await canCreateOnNode(node, params)))
-        return null;
-    const specs = await collectCreateSpecs(node);
-    const nodePath = !node.path || node.path === '/' ? '' : node.path.replace(/\/+$/, '');
-    const nodeShort = !node.short || node.short === '/' ? '' : node.short.replace(/\/+$/, '');
-    const handlerPath = createNode.path || createNode.short || '';
-
-    const entries = [];
-    for (let i = 0; i < specs.length; i++) {
-        const { type: t, container } = specs[i];
-        const meta = await resolveTypizerMeta(node, t);
-        if (!meta || meta.abstract)
-            continue;
-        const typeLabel = meta.label || t;
-        const accLabel = meta.createLabel || typeLabel.toLowerCase();
-        const label = 'Создать ' + accLabel;
-        entries.push({
-            ...createNode,
-            id: 'create_' + t.slice(1),
-            type: '$handler',
-            path: `${nodePath}/~/handlers/methods/create::${t}`,
-            short: `${nodeShort}/~/handlers/methods/create::${t}`,
-            handlerPath,
-            label,
-            icon: meta.icon || 'icons:add',
-            description: `Создать новый элемент типа «${typeLabel}»`,
-            isAction: true,
-            order: 2 + i * 0.01,
-            createType: t,
-            createContainer: container,
-            createKind: meta.createKind || '',
-            createLabel: accLabel,
-            createTypeLabel: typeLabel,
-            createRegistry: meta.createRegistry || '',
-            createInheritable: meta.createInheritable !== false,
-            enabled: true,
-            usable: true,
-            hasItems: false,
-            items: [],
-        });
-    }
-
-    if (!entries.length)
-        return null;
-    if (entries.length === 1)
-        return { ...entries[0], order: 2 };
-
-    return {
-        id: 'create',
-        type: '$folder',
-        path: `${nodePath}/~/handlers/methods/create`,
-        short: `${nodeShort}/~/handlers/methods/create`,
-        label: 'Создать',
-        icon: 'icons:add',
-        order: 2,
-        hasItems: true,
-        items: entries,
-    };
 }
 
 /** Найти ближайший контейнер-цель, куда реально ляжет создаваемый элемент `targetType`. */

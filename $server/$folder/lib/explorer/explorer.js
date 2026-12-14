@@ -2,7 +2,7 @@ import { openModalForm, isWorkFileItem } from '../modal-form.js';
 
 export default {
     icon: 'odant:structure',
-    imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js',
+    imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//user-profile/user-profile.js',
     extends: 'oda-app-layout',
     template: /*html*/`
         <style>
@@ -848,6 +848,7 @@ export default {
         catch { /* ignore */ }
     },
     attached() {
+        this._lastAuthUid = WORK.uid || '';
         this.async(async ()=>{
             await this._handleInviteQuery();
             if(!WORK.uid && !WORK.DEV_MODE){
@@ -892,6 +893,10 @@ export default {
         }
         if (!this._onExplorerAuth && WORK.authEvents) {
             this._onExplorerAuth = () => {
+                const prevUid = this._lastAuthUid || '';
+                const curUid = WORK.uid || '';
+                const uidTransitioned = prevUid !== curUid;
+                this._lastAuthUid = curUid;
                 this._resolvedUserIcon = '';
                 this.user_icon = undefined;
                 if (!WORK.uid && !WORK.DEV_MODE) {
@@ -903,11 +908,22 @@ export default {
                     if (this.left_drawer)
                         this.left_drawer.closed = true;
                 }
-                else if (WORK.uid && this._autoOpenedLogin && this.visibleMode === 'user') {
+                else if (WORK.uid && (this._autoOpenedLogin || uidTransitioned) && this.visibleMode === 'user') {
                     this._autoOpenedLogin = false;
                     this.visibleMode = 'main';
-                    if (this.left_drawer)
+                    if (this.left_drawer && !this.mobile)
                         this.left_drawer.closed = false;
+                }
+                if (uidTransitioned && (WORK.uid || WORK.DEV_MODE)) {
+                    if (this.$item) {
+                        if (this.$item[R]?.cache)
+                            this.$item[R].cache = {};
+                        delete this.$item.items;
+                        this.$item.reset?.();
+                        this.$item.invalidate?.('items', 'isBoss', 'DATA');
+                    }
+                    for (const t of this.$$?.('item-tree') || [])
+                        t.refreshTree?.();
                 }
                 this._refreshLeftButtons(true);
                 this._initTopLicenseBanner();
@@ -916,8 +932,14 @@ export default {
                 this.invalidate?.('available');
                 this.$('#consultant')?._refreshUserScope?.();
                 if (WORK.uid || WORK.DEV_MODE) {
-                    if (!this.bookmarks?.length)
-                        this._restoreBookmarksState();
+                    if (uidTransitioned && this.pages?.length) {
+                        for (const f of this.$$?.('iframe') || []) {
+                            try { f.contentWindow?.location?.reload?.(); }
+                            catch { f.src = f.src; }
+                        }
+                    }
+                    if (!this.bookmarks?.length && !this.focusedPage)
+                        this._restoreInitialRoute?.();
                     else
                         this._verifyBookmarksAlive();
                 }
@@ -1058,6 +1080,13 @@ export default {
             this.load_page();
             return;
         }
+        if (WORK.uid || WORK.DEV_MODE) {
+            this._restoreInitialRoute();
+        }
+    },
+    _restoreInitialRoute() {
+        if (!WORK.uid && !WORK.DEV_MODE)
+            return;
         const restored = this._restoreBookmarksState();
         const hasInitialHash = Boolean(window.location.hash && window.location.hash !== '#');
         if (!hasInitialHash && restored?.activeUrl) {

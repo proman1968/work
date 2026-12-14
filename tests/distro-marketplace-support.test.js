@@ -16,7 +16,7 @@ import {
     pushModuleToMarketplace,
     buyAndInstallModule,
 } from '../sources/modules/marketplace/index.js';
-import { createMarketplaceHub } from '../sources/modules/marketplace/hub.js';
+import { createMarketplaceHub } from '../PLUGINS/work-market/$plugin/lib/hub.js';
 import {
     DEFAULT_LICENSE_HUB_URL,
     DEFAULT_LANDING_URL,
@@ -56,18 +56,18 @@ test('1. Чистый дистрибутив содержит PLUGINS/$domain, �
     assert.equal(DEFAULT_LANDING_URL, process.env.WORK_LANDING_URL || 'https://work.odant.org');
 });
 
-test('2. Информативное имя .zip (buildArchiveFilename) отражает тип, имя, версию, секреты и данные', () => {
+test('2. Информативное имя архива (buildArchiveFilename) отражает имя, версию, секреты, данные и расширение по типу', () => {
     assert.equal(
         buildArchiveFilename({ type: '$plugin', id: 'work-market', version: '1.0.0', hasSecrets: false, hasData: false }),
-        '$plugin-work-market-v1.0.0-nosecrets.zip',
+        'work-market-v1.0.0-nosecrets.$plugin',
     );
     assert.equal(
         buildArchiveFilename({ type: '$plugin', id: 'work-support', version: '2.3.1', hasSecrets: true, hasData: true }),
-        '$plugin-work-support-v2.3.1-secrets-data.zip',
+        'work-support-v2.3.1-secrets-data.$plugin',
     );
     assert.equal(
         buildArchiveFilename({ type: '$project', id: 'ODANT', version: '', hasSecrets: false, hasData: true }),
-        '$project-ODANT-nosecrets-data.zip',
+        'ODANT-nosecrets-data.$project',
     );
 });
 
@@ -105,7 +105,7 @@ test('3. work-market: единый .zip, kind, премодерация стор
         fs.writeFileSync(path.join(sampleDir, '$plugin', 'readme.md'), '# FreeHelper\n', 'utf-8');
         const packed = packModuleZip(sampleDir, { moduleId: 'free-helper', version: '1.1.0', price: 0, kind: 'plugin', folderName: 'FreeHelper' });
         assert.ok(isZipBuffer(packed.zipBuffer), 'Пакет должен быть валидным ZIP');
-        assert.equal(packed.archiveFilename, '$plugin-FreeHelper-v1.1.0-nosecrets.zip');
+        assert.equal(packed.archiveFilename, 'FreeHelper-v1.1.0-nosecrets.$plugin');
 
         // 3.2. Сторонний автор публикует -> попадает в премодерацию (status: 'pending')
         const indieToken = makeSignedOwnerToken({ hubUrl, accountId: 'ACC-INDIE', email: 'indie@example.org', tokenId: 'T1' }, keys.privateKey);

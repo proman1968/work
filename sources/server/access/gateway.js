@@ -20,11 +20,9 @@ import { DATA_METHODS } from '../../data/api.js';
 import { TRAINER_METHODS } from '../../modules/trainer/index.js';
 import { LICENSE_METHODS } from '../../modules/license/index.js';
 import { SUPPORT_METHODS } from '../../modules/support/index.js';
-import { SUPPORT_DESK_METHODS } from '../../modules/support/desk.js';
 import { NODE_FEDERATION_METHODS } from '../../modules/nodes/outbox.js';
 import { NOTIFY_METHODS } from '../../modules/notify/index.js';
 import { INVITE_METHODS } from './invites.js';
-import { KLADR_METHODS } from '../../modules/kladr/index.js';
 import { HTTP_ROUTE_METHODS } from '../../host/http-routes.js';
 import { TUNNEL_METHODS } from '../../modules/tunnel/client.js';
 
@@ -57,7 +55,7 @@ export const MEMBERS = Object.freeze({
     agent_rules_list: L.READ, agent_rule_save: L.WRITE, agent_schedule_save: L.WRITE, agent_proactivity_save: L.WRITE, agent_audit_run: L.WRITE,
     agent_system_get: L.READ, agent_system_save: L.WRITE, agent_mcp_get: L.READ, agent_mcp_save: L.WRITE, agent_mcp_inspect: L.READ, agent_docs_list: L.READ, agent_doc_save: L.WRITE, agent_doc_toggle: L.WRITE, agent_doc_remove: L.WRITE, static_secrets_get: L.BOSS, agent_available_classes: L.READ, agent_structures_list: L.READ, agent_network_nodes: L.READ, agent_staff_context: L.READ, agent_base_module_install: L.BOSS, agent_base_class_create: L.BOSS, agent_tasks_list: L.READ,
     security_update: L.WRITE, delegate_update: L.WRITE,
-    roles: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
+    roles: L.READ, is_real_boss: L.READ, members: L.READ, is_data_type: L.READ, reset: L.READ,
     work_zone: L.READ, role_access_info: L.READ, staff_tree: L.READ, structure_tree: L.READ,
     data_access: L.READ, link_tree: L.READ, search_tree: L.AUTH, smart_search: L.AUTH, ai_overview: L.AUTH,
     voice_config: L.READ, dot_look: L.READ, voice_speak: L.CALL, voice_transcribe: L.CALL, voice_interim: L.CALL, voice_set_prefs: L.AUTH,
@@ -81,7 +79,7 @@ export const MEMBERS = Object.freeze({
     // запись (точное право — внутри метода)
     save_file: L.WRITE, save_files: L.WRITE, save_includes: L.WRITE, save_message: L.WRITE, office_save: L.WRITE,
     append_log_includes: L.WRITE, save: L.WRITE, edit: L.WRITE, edit_file: L.WRITE,
-    ensure_folder: L.WRITE, create: L.WRITE, create_inherit_candidates: L.READ, create_user: L.BOSS, write_to_stream: L.WRITE, close_write_stream: L.WRITE,
+    ensure_folder: L.WRITE, create: L.WRITE, create_specs: L.READ, create_inherit_candidates: L.READ, create_user: L.BOSS, write_to_stream: L.WRITE, close_write_stream: L.WRITE,
     restore_from_history: L.WRITE,
     // учётное ядро (sources/data/api.js): точное право — внутри метода
     ...Object.fromEntries(Object.entries(DATA_METHODS).map(([name, m]) => [name, m.level])),
@@ -89,16 +87,13 @@ export const MEMBERS = Object.freeze({
     ...Object.fromEntries(Object.entries(TRAINER_METHODS).map(([name, m]) => [name, m.level])),
     // лицензирование ПАК WORK (sources/modules/license/index.js)
     ...Object.fromEntries(Object.entries(LICENSE_METHODS).map(([name, m]) => [name, m.level])),
-    // служба поддержки и Remote Desktop (sources/modules/support/index.js, desk.js) и федерация /NODES (outbox.js)
+    // служба поддержки и Remote Desktop (sources/modules/support/index.js) и федерация /NODES (outbox.js)
     ...Object.fromEntries(Object.entries(SUPPORT_METHODS).map(([name, m]) => [name, m.level])),
-    ...Object.fromEntries(Object.entries(SUPPORT_DESK_METHODS).map(([name, m]) => [name, m.level])),
     ...Object.fromEntries(Object.entries(NODE_FEDERATION_METHODS).map(([name, m]) => [name, m.level])),
     // каналы уведомлений Telegram / MAX (sources/modules/notify/index.js)
     ...Object.fromEntries(Object.entries(NOTIFY_METHODS).map(([name, m]) => [name, m.level])),
     // одноразовые приглашения пользователей на рабочие места (sources/server/access/invites.js)
     ...Object.fromEntries(Object.entries(INVITE_METHODS).map(([name, m]) => [name, m.level])),
-    // адресный классификатор РФ и подразделения МВД (sources/modules/kladr/index.js)
-    ...Object.fromEntries(Object.entries(KLADR_METHODS).map(([name, m]) => [name, m.level])),
     // виртуальные хосты и HTTP/WS-точки модулей (sources/host/http-routes.js)
     ...Object.fromEntries(Object.entries(HTTP_ROUTE_METHODS).map(([name, m]) => [name, m.level])),
     // исходящий wss:// туннель (sources/modules/tunnel/client.js)

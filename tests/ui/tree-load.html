@@ -251,13 +251,6 @@ await test('Консультант ИИ: переключатель ИИ в пр
         load: async () => JSON.stringify({ name: ctx.title, prompt: ctx.prompt, status: 'running', items: [{ id: '1', type: 'user', content: ctx.prompt, time: Date.now() }] }),
     });
     consEl.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: true, isWorkBoss: true };
-    assert(Array.isArray(consEl.promptCategories) && consEl.promptCategories.length === 5, 'рубрики типовых сценариев Консультанта');
-    assert(Array.isArray(consEl.filteredPrompts) && consEl.filteredPrompts.length >= 12, 'все типовые промпты Консультанта');
-    consEl.promptCategory = 'accounting';
-    assert(consEl.filteredPrompts.every(p => p.category === 'accounting'), 'фильтрация типовых промптов по рубрике Учёт и отчёты');
-    consEl.promptCategory = 'all';
-    consEl.activeFormSummary = { path: '/PROJECTS/Маслоторг/MODULES/Register/REGISTER/51', label: '51 Расчётные счета', type: '$account' };
-    assert(consEl.contextSecondaryPrompt?.label.includes('51 Расчётные счета'), 'контекстный промпт по счёту');
     consEl.style.cssText = 'position: fixed; top: 0; left: 0; width: 340px; height: 500px;';
     document.body.appendChild(consEl);
     await new Promise(r => setTimeout(r, 150));
@@ -267,13 +260,9 @@ await test('Консультант ИИ: переключатель ИИ в пр
     const bottomRect = bottomEl.getBoundingClientRect();
     assert(bottomRect.height > 30, 'панель промпта имеет ненулевую высоту: ' + bottomRect.height);
     assert(bottomRect.bottom <= hostRect.bottom + 2, 'панель промпта прижата к низу и не вытеснена за пределы экрана (' + bottomRect.bottom + ' <= ' + hostRect.bottom + ')');
-    for (let i = 0; i < 25 && !consEl.$('.bottom .down'); i++)
-        await new Promise(r => setTimeout(r, 40));
-    assert(!!consEl.$('.bottom .down'), 'на длинном стартовом экране Консультанта видна кнопка докрутки вниз');
-    consEl.$('.bottom .down').click();
-    for (let i = 0; i < 25 && consEl.$('.bottom .down'); i++)
-        await new Promise(r => setTimeout(r, 40));
-    assert(!consEl.$('.bottom .down'), 'после клика по кнопке докрутки вниз она скрывается');
+    const headerBtns = [...(consEl.$$('.cons-header oda-button') || [])];
+    eq(headerBtns.length, 2, 'в шапке Консультанта справа оставлены только 2 кнопки (показать задачу в своём чате и новый сеанс)');
+    assert(!consEl.$('.welcome') && !consEl.$('.quick-chip') && !consEl.$('.prompts-panel'), 'в минималистичном Консультанте нет пресетов и карточек приветствия');
     consEl.remove();
 
     consEl.aiChecked = true;
@@ -282,9 +271,12 @@ await test('Консультант ИИ: переключатель ИИ в пр
     consEl._getPersonalCabinet = async () => fakeCabinet;
     consEl._hydrateModel = async () => { consEl.model = '/MODELS/Local/Qwen3.8-Flash-Next'; };
     try {
-        const created = await consEl.askAboutContext(ctx);
-        assert(!!created, 'задача создана');
-        assert(savedFile && savedFile.name.endsWith('.task'), 'сохранён .task файл: ' + savedFile?.name);
+        await consEl.askAboutContext(ctx);
+        eq(savedFile, null, 'askAboutContext прикрепляет контекст формы без автоотправки заготовленного промпта');
+        eq(consEl.activeFormSummary?.path, ctx.path, 'контекст формы привязан к Консультанту');
+        consEl.value = ctx.prompt;
+        await consEl.send();
+        assert(savedFile && savedFile.name.endsWith('.task'), 'после send() сохранён .task файл: ' + savedFile?.name);
         eq(savedParams.role, undefined, 'без принудительного role сохраняется в личный кабинет');
         eq(savedParams.prompt, ctx.prompt, 'вопрос по форме передан в prompt');
     }
@@ -435,8 +427,8 @@ await test('Проводник: порядок вкладок [контекст,
         window.execute = prevExec;
     }
 
-    const folderProto = (await import('/$server/$folder/handlers/pages/form/folder/$handler/class.js')).default.component;
-    assert(folderProto.template.includes('Показать системные'), 'form/folder содержит чекбокс «Показать системные» для BOSS');
+    const folderProto = (await import('/$server/$folder/handlers/pages/form/system/folder/$handler/class.js')).default.component;
+    assert(folderProto.template.includes('Показать системные'), 'form/system/folder содержит чекбокс «Показать системные» для BOSS');
 
     // Проверка реального рендера <item-tree clean-structure> без ошибки fn(...).then и с видимыми разделами среды
     const rootTree = document.createElement('item-tree');
@@ -705,8 +697,8 @@ await test('Проводник: порядок вкладок [контекст,
         WORK.fetch = prevFetch;
     }
 
-    // 14. form/folder: скрытие файлов корня метапапки (class.js и др.) и системных папок, чекбокс «Показать системные» для BOSS
-    const folderMod = (await import('/$server/$folder/handlers/pages/form/folder/$handler/class.js')).default.component;
+    // 14. form/system/folder: скрытие файлов корня метапапки (class.js и др.) и системных папок, чекбокс «Показать системные» для BOSS
+    const folderMod = (await import('/$server/$folder/handlers/pages/form/system/folder/$handler/class.js')).default.component;
     if (!customElements.get('test-form-folder')) {
         const proto = Object.defineProperties({ is: 'test-form-folder' }, Object.getOwnPropertyDescriptors(folderMod));
         ODA(proto);
@@ -752,7 +744,7 @@ await test('Проводник: порядок вкладок [контекст,
             walk(rootTree);
             return out;
         };
-        await waitVerFor(() => ff.$('item-tree') && collectNodeIds(ff.$('item-tree')).includes('task'), 'form/folder отрендерил дерево');
+        await waitVerFor(() => ff.$('item-tree') && collectNodeIds(ff.$('item-tree')).includes('task'), 'form/system/folder отрендерил дерево');
         await new Promise(r => setTimeout(r, 120));
         eq(Boolean(ff.$('.folder-bar[accent-invert]')), true, 'верхний бар accent-invert с поиском присутствует');
         eq(Boolean(ff.$('.folder-bar .search-input')), true, 'строка поиска находится в верхнем баре');
@@ -899,20 +891,14 @@ await test('Проводник: порядок вкладок [контекст,
         window.explorer = prevTopExplorer;
     }
 
-    // 17. Фильтрация пресетов и элементов ИИ «Консультант» для неназначенного пользователя и BOSS
+    // 17. Минимализм ИИ «Консультант»: без пресетов и с 2 кнопками шапки
     await import('/$server/$folder/lib/consultant/consultant.js');
     await ODA.waitReg('item-consultant');
     const cons = document.createElement('item-consultant');
     cons.userScope = { isUnassigned: true, hasAnyRole: false, isUnitBoss: false, isWorkBoss: false };
-    eq(cons.accessTier, 'onboarding', 'неназначенный пользователь получает уровень onboarding');
-    eq(cons.showCategoryPills, false, 'категории пресетов скрыты от неназначенного');
-    assert(cons.filteredPrompts.length >= 3 && cons.filteredPrompts.every(p => p.minTier === 'onboarding'), 'неназначенный видит только онбординг-пресеты');
-    cons.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: false, isWorkBoss: false };
-    eq(cons.accessTier, 'member', 'сотрудник получает уровень member');
-    assert(!cons.filteredPrompts.some(p => p.id === 'org-audit-access' || p.id === 'sys-local-ai' || p.id === 'onb-my-access'), 'сотрудник не видит админских и онбординг-пресетов');
+    eq(cons.isUnassignedUser, true, 'неназначенный пользователь определяется через isUnassignedUser');
     cons.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: true, isWorkBoss: true };
-    eq(cons.accessTier, 'workBoss', 'BOSS WORK получает полный уровень workBoss');
-    assert(cons.filteredPrompts.some(p => p.id === 'sys-local-ai' && p.category === 'system'), 'BOSS WORK видит все пресеты включая /MODULES');
+    eq(cons.isUnassignedUser, false, 'назначенный BOSS не является неназначенным');
     cons.remove();
 
     // 18. Контекстная кнопка звонка и новый диалог выбора собеседников (call-users-list)
@@ -1401,8 +1387,10 @@ await test('Проводник: порядок вкладок [контекст,
             reset() {},
             increaseVersion() {},
             fire() {},
+            create: async (p) => { createdPayload = p; return { ok: true }; },
             async fetch(m, p) {
                 if (m === 'structure_tree') return { root: smEl.rootNode, canInstallPlugin: true, systemModules: smEl.systemModules, allUsers: [], rolesInScope: [] };
+                if (m === 'create_specs') return { canCreate: true, specs: [{ type: '$role', label: 'Роль', createLabel: 'роль', createInheritable: false }] };
                 if (m === 'create') { createdPayload = p; return { ok: true }; }
                 return null;
             },
@@ -1411,9 +1399,11 @@ await test('Проводник: порядок вкладок [контекст,
             dropdownAnchor = anchor;
             throw new WORK.CancelError();
         };
-        WORK.showDialog = async () => {
+        WORK.showDialog = async (el) => {
             dialogUsed = true;
-            return { name: 'Бухгалтерия', type: '$role', kindLabel: 'Роль', user: '' };
+            await el.pickMode('new');
+            el.name = 'Бухгалтерия';
+            return await el.submit();
         };
         window.prompt = () => { promptUsed = true; return 'x'; };
 
@@ -1421,7 +1411,7 @@ await test('Проводник: порядок вкладок [контекст,
         eq(dropdownAnchor, fakeBtn, 'openInstallPlugin передаёт кнопку-якорь в WORK.showDropdown');
 
         await smEl.createChild(smEl.rootNode, fakeBtn);
-        eq(dialogUsed, true, 'createChild использует WORK.showDialog');
+        eq(dialogUsed, true, 'createChild использует WORK.showDialog (единый визард create)');
         eq(promptUsed, false, 'createChild НЕ использует window.prompt');
         eq(createdPayload?.type, '$role', 'создан выбранный тип элемента');
         eq(createdPayload?.label, 'Бухгалтерия', 'элемент создан с введённым названием');

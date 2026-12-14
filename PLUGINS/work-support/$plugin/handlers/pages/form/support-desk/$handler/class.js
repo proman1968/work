@@ -343,7 +343,7 @@ export default {
     async refresh() {
       if (typeof WORK?.fetch !== 'function') return;
       try {
-        const res = await WORK.fetch('/', 'support_desk_list', { status: this.statusFilter, q: this.query });
+        const res = await this.$item.fetch('support_desk_list', { status: this.statusFilter, q: this.query });
         this.tickets = Array.isArray(res?.tickets) ? res.tickets : [];
         this.stats = res?.stats || {};
         if (!this.selectedId && this.tickets.length)
@@ -368,7 +368,7 @@ export default {
         for (const a of m?.attachments || []) {
           if (!a?.id || this._mediaCache[a.id]) continue;
           try {
-            const res = await WORK.fetch('/', 'support_desk_media', { ticketId: t.ticketId, file: a.id });
+            const res = await this.$item.fetch('support_desk_media', { ticketId: t.ticketId, file: a.id });
             if (res?.dataUrl)
               this._mediaCache = { ...this._mediaCache, [a.id]: res.dataUrl };
           }
@@ -383,14 +383,14 @@ export default {
     async toggleSettings() {
       this.showSettings = !this.showSettings;
       if (this.showSettings) {
-        const res = await WORK.fetch('/', 'support_desk_ai_config_get').catch(() => null);
+        const res = await this.$item.fetch('support_desk_ai_config_get').catch(() => null);
         if (res?.config) this.aiCfg = { ...this.aiCfg, ...res.config };
       }
     },
     async saveSettings() {
       this.error = '';
       try {
-        const res = await WORK.fetch('/', 'support_desk_ai_config_save', {}, JSON.stringify(this.aiCfg));
+        const res = await this.$item.fetch('support_desk_ai_config_save', {}, JSON.stringify(this.aiCfg));
         if (res?.config) this.aiCfg = { ...this.aiCfg, ...res.config };
         this.showSettings = false;
       }
@@ -399,11 +399,11 @@ export default {
       }
     },
     async takeInWork(ticketId) {
-      await WORK.fetch('/', 'support_desk_take', {}, JSON.stringify({ ticketId }));
+      await this.$item.fetch('support_desk_take', {}, JSON.stringify({ ticketId }));
       await this.refresh();
     },
     async rerunAi(ticketId) {
-      await WORK.fetch('/', 'support_desk_ai_analyze', {}, JSON.stringify({ ticketId }));
+      await this.$item.fetch('support_desk_ai_analyze', {}, JSON.stringify({ ticketId }));
       await this.refresh();
     },
     async sendReply() {
@@ -411,7 +411,7 @@ export default {
       if (!text || !this.selectedTicket) return;
       this.sending = true;
       try {
-        await WORK.fetch('/', 'support_desk_reply', {}, JSON.stringify({ ticketId: this.selectedTicket.ticketId, text }));
+        await this.$item.fetch('support_desk_reply', {}, JSON.stringify({ ticketId: this.selectedTicket.ticketId, text }));
         this.replyText = '';
         await this.refresh();
       }
@@ -424,7 +424,7 @@ export default {
     },
     async escalate(ticketId) {
       try {
-        await WORK.fetch('/', 'support_desk_escalate', {}, JSON.stringify({ ticketId }));
+        await this.$item.fetch('support_desk_escalate', {}, JSON.stringify({ ticketId }));
         await this.refresh();
       }
       catch (err) {
@@ -432,7 +432,7 @@ export default {
       }
     },
     async closeTicket(ticketId) {
-      await WORK.fetch('/', 'support_desk_close', {}, JSON.stringify({ ticketId }));
+      await this.$item.fetch('support_desk_close', {}, JSON.stringify({ ticketId }));
       await this.refresh();
     },
     async openRemote(ticketId) {
@@ -455,15 +455,15 @@ export default {
         };
         pc.onicecandidate = (e) => {
           if (e.candidate && this.remoteTicketId) {
-            WORK.fetch('/', 'support_desk_remote', {}, JSON.stringify({
+            this.$item.fetch('support_desk_remote', {}, JSON.stringify({
               ticketId: this.remoteTicketId, action: 'ice', candidate: e.candidate.toJSON ? e.candidate.toJSON() : e.candidate,
             })).catch(() => {});
           }
         };
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        await WORK.fetch('/', 'support_desk_remote', {}, JSON.stringify({ ticketId, action: 'request' }));
-        await WORK.fetch('/', 'support_desk_remote', {}, JSON.stringify({ ticketId, action: 'offer', offer: { type: offer.type, sdp: offer.sdp } }));
+        await this.$item.fetch('support_desk_remote', {}, JSON.stringify({ ticketId, action: 'request' }));
+        await this.$item.fetch('support_desk_remote', {}, JSON.stringify({ ticketId, action: 'offer', offer: { type: offer.type, sdp: offer.sdp } }));
       }
       catch { /* fallback frames */ }
 
@@ -473,9 +473,9 @@ export default {
         try {
           if (this._remoteEvents.length) {
             const evs = this._remoteEvents.splice(0, 50);
-            await WORK.fetch('/', 'support_desk_remote', {}, JSON.stringify({ ticketId: this.remoteTicketId, action: 'control', events: evs })).catch(() => {});
+            await this.$item.fetch('support_desk_remote', {}, JSON.stringify({ ticketId: this.remoteTicketId, action: 'control', events: evs })).catch(() => {});
           }
-          const res = await WORK.fetch('/', 'support_desk_remote', {}, JSON.stringify({ ticketId: this.remoteTicketId, action: 'poll' }));
+          const res = await this.$item.fetch('support_desk_remote', {}, JSON.stringify({ ticketId: this.remoteTicketId, action: 'poll' }));
           const r = res?.remote;
           if (!r) return;
           this.remoteState = r.state || 'requested';
@@ -529,7 +529,7 @@ export default {
       try { this._remotePc?.close(); } catch { /* ignore */ }
       this._remotePc = null;
       if (notify && tid) {
-        await WORK.fetch('/', 'support_desk_remote', {}, JSON.stringify({ ticketId: tid, action: 'end' })).catch(() => {});
+        await this.$item.fetch('support_desk_remote', {}, JSON.stringify({ ticketId: tid, action: 'end' })).catch(() => {});
       }
     },
   },

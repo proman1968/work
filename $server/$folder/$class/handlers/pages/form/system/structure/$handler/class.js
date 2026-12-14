@@ -257,132 +257,6 @@ if (typeof ODA === 'function' && !customElements.get('struct-user-picker')) {
     });
 }
 
-if (typeof ODA === 'function' && !customElements.get('struct-create-dialog')) {
-    ODA({
-        is: 'struct-create-dialog',
-        imports: 'oda//icon',
-        template: /* html */`
-            <style>
-                :host {
-                    @apply --vertical;
-                    width: min(440px, 88vw);
-                    padding: 14px 18px;
-                    gap: 12px;
-                    box-sizing: border-box;
-                    font-size: 13px;
-                    color: var(--content-color);
-                }
-                .field { @apply --vertical; gap: 5px; }
-                .flabel { font-size: 12px; font-weight: 600; color: var(--muted-color); }
-                .kinds { @apply --horizontal; gap: 6px; flex-wrap: wrap; max-height: 140px; overflow-y: auto; }
-                .kbtn {
-                    @apply --horizontal;
-                    align-items: center;
-                    gap: 6px;
-                    padding: 6px 10px;
-                    border: 1px solid var(--subtle-border);
-                    border-radius: 7px;
-                    background: var(--content-background);
-                    color: var(--content-color);
-                    font-size: 12.5px;
-                    cursor: pointer;
-                }
-                .kbtn.active {
-                    border-color: var(--accent-color, #2563eb);
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
-                    color: var(--accent-color, #2563eb);
-                    font-weight: 600;
-                }
-                .inp, .sel {
-                    padding: 7px 10px;
-                    border: 1px solid var(--subtle-border);
-                    border-radius: 7px;
-                    background: var(--content-background);
-                    color: var(--content-color);
-                    font: inherit;
-                    font-size: 13px;
-                    outline: none;
-                }
-                .inp:focus, .sel:focus { border-color: var(--accent-color, #2563eb); }
-                .err { color: var(--error-color, #dc2626); font-size: 12px; }
-            </style>
-            <div class="field" ~if="kinds.length > 1">
-                <span class="flabel">Тип элемента</span>
-                <div class="kinds">
-                    <button type="button" class="kbtn" ~for="kinds" ~class="{ active: selectedType === $for.item.type }" @tap="selectedType = $for.item.type">
-                        <oda-icon :icon="$for.item.icon || 'odant:class'" icon-size="16"></oda-icon>
-                        <span>{{$for.item.label}}</span>
-                    </button>
-                </div>
-            </div>
-            <div class="field">
-                <span class="flabel">Название</span>
-                <input class="inp" type="text" :value="name" placeholder="Введите название" @input="onNameInput($event)" @keydown.stop>
-            </div>
-            <div class="field" ~if="requireHuman">
-                <span class="flabel">Ответственный (USER)</span>
-                <select class="sel" :value="selectedUser" @change="onUserChange($event)">
-                    <option value="">— Выберите человека —</option>
-                    <option ~for="users" :value="$for.item.id">{{$for.item.label}}</option>
-                </select>
-            </div>
-            <div class="err" ~if="error">{{error}}</div>
-        `,
-        ownerNode: null,
-        kinds: [],
-        users: [],
-        selectedType: '',
-        name: '',
-        selectedUser: '',
-        error: '',
-        onNameInput(e) {
-            this.name = e?.target?.value ?? '';
-            this.error = '';
-        },
-        onUserChange(e) {
-            this.selectedUser = e?.target?.value ?? '';
-            this.error = '';
-        },
-        attached() {
-            if (!this.selectedType && Array.isArray(this.kinds) && this.kinds.length)
-                this.selectedType = this.kinds[0].type;
-            if (!this.selectedUser && Array.isArray(this.users) && this.users.length) {
-                const me = globalThis.WORK?.USER?.id;
-                this.selectedUser = (me && this.users.some(u => u.id === me)) ? me : this.users[0].id;
-            }
-            queueMicrotask(() => this.$('input.inp')?.focus?.());
-        },
-        get selectedKind() {
-            return (this.kinds || []).find(k => k.type === this.selectedType) || this.kinds?.[0] || null;
-        },
-        get requireHuman() {
-            return Boolean(this.selectedKind?.requireHuman);
-        },
-        validate() {
-            const name = String(this.name || '').trim();
-            if (!name) {
-                this.error = 'Укажите название элемента';
-                return null;
-            }
-            const kind = this.selectedKind;
-            if (!kind?.type) {
-                this.error = 'Выберите тип элемента';
-                return null;
-            }
-            if (kind.requireHuman && !String(this.selectedUser || '').trim()) {
-                this.error = 'Выберите ответственного человека (USER)';
-                return null;
-            }
-            return {
-                name,
-                type: kind.type,
-                kindLabel: kind.label,
-                user: kind.requireHuman ? String(this.selectedUser).trim() : '',
-            };
-        },
-    });
-}
-
 if (typeof ODA === 'function' && !customElements.get('struct-plugin-picker')) {
     ODA({
         is: 'struct-plugin-picker',
@@ -856,8 +730,8 @@ if (typeof ODA === 'function' && !customElements.get('struct-tree-row')) {
                 }
             </style>
             <div class="line" ~class="{ 'is-root': depth === 0, 'is-disabled': Boolean(node?.disabled) }" :style="indentStyle">
-                <span class="exp" ~class="{ empty: !hasChildren }" @tap.stop="expanded = !expanded">
-                    <oda-icon ~if="hasChildren" :icon="expanded ? 'icons:chevron-right:90' : 'icons:chevron-right'" icon-size="16"></oda-icon>
+                <span class="exp" ~class="{ empty: !hasChildren }" @tap.stop="toggleExpand()">
+                    <oda-icon ~if="hasChildren" :icon="loadingChildren ? 'spinners:3-dots-scale' : (expanded ? 'icons:chevron-right:90' : 'icons:chevron-right')" icon-size="16"></oda-icon>
                 </span>
                 <oda-icon :icon="node?.icon || 'odant:class'" :fill="node?.color || ''" icon-size="18"></oda-icon>
                 <span class="lbl" ~class="{ 'root-lbl': depth === 0 }" :style="labelStyle" :title="node?.path" @tap.stop="openSelf()">{{node?.label || node?.path}}</span>
@@ -898,11 +772,26 @@ if (typeof ODA === 'function' && !customElements.get('struct-tree-row')) {
         controller: null,
         version: 0,
         expanded: false,
+        loadingChildren: false,
         attached() {
             if (this.depth < 2)
                 this.expanded = true;
         },
-        get hasChildren() { return Array.isArray(this.node?.children) && this.node.children.length > 0; },
+        get hasChildren() { return Boolean(this.node?.hasChildren || (Array.isArray(this.node?.children) && this.node.children.length > 0)); },
+        async toggleExpand() {
+            if (!this.hasChildren)
+                return;
+            if (!this.expanded && this.node && !this.node.childrenLoaded && (!Array.isArray(this.node.children) || !this.node.children.length)) {
+                this.loadingChildren = true;
+                try {
+                    await this.controller?.loadChildren?.(this.node);
+                }
+                finally {
+                    this.loadingChildren = false;
+                }
+            }
+            this.expanded = !this.expanded;
+        },
         get indentStyle() { return `padding-left: ${10 + (Number(this.depth) || 0) * 18}px;`; },
         get labelStyle() { return this.node?.color ? `color: ${this.node.color};` : ''; },
         get isInherited() { return Boolean(this.node?.isRole && !this.node?.user); },
@@ -990,6 +879,7 @@ export default {
     description: 'Дерево дочерних элементов, назначение ответственных (USER), доступ к классам и плагинам и создание дочерних',
     icon: 'odant:structure',
     order: 20,
+    default: true,
     roles: ['BOSS', 'USER'],
     consultantHint: 'Поясни структуру элемента, текущие назначения USER, доступ ролей к классам и плагинам и правила создания дочерних элементов.',
     async allowUse($context) {
@@ -1181,7 +1071,7 @@ export default {
             this.loading = true;
             this.error = '';
             try {
-                const res = await item.fetch('structure_tree').catch(err => {
+                const res = await item.fetch('structure_tree', { depth: 2 }).catch(err => {
                     this.error = String(err?.message || err);
                     return null;
                 });
@@ -1371,7 +1261,7 @@ export default {
             const item = await this._resolveItem(node.path);
             if (!item)
                 return;
-            const mod = await import('/$server/$folder/$class/$structure/handlers/methods/delegate/$handler/class.js');
+            const mod = await import('/$server/$folder/$class/$structure/handlers/pages/form/system/actions/delegate/$handler/class.js');
             const handler = mod?.default;
             if (handler?.execute) {
                 await handler.execute.call({ $context: item, $item: item });
@@ -1533,43 +1423,51 @@ export default {
             }
         },
 
-        async createChild(node, anchor) {
-            if (!node?.canCreateChild || !Array.isArray(node.childKinds) || !node.childKinds.length)
+        async loadChildren(node) {
+            if (!node?.path || !this.$item)
                 return;
-            const dlg = ODA.createComponent('struct-create-dialog', {
-                ownerNode: node,
-                kinds: node.childKinds,
-                users: this.allUsers,
+            const res = await this.$item.fetch('structure_tree', { nodePath: node.path, depth: 1 }).catch(err => {
+                this.error = String(err?.message || err);
+                return null;
             });
+            if (res && Array.isArray(res.children)) {
+                node.children = res.children;
+                node.childrenLoaded = true;
+                node.hasChildren = res.children.length > 0;
+                this.treeVersion++;
+            }
+        },
+
+        async createChild(node, anchor) {
+            if (!node?.canCreateChild)
+                return;
             try {
-                const res = await WORK.showDialog(dlg, {
-                    allowClose: true,
-                    TITLE: { label: `Новый элемент в «${node.label || node.path}»`, icon: 'icons:add' },
-                    OK: {
-                        label: 'Создать',
-                        icon: 'icons:check',
-                        tap: async (d) => {
-                            const payload = dlg.validate();
-                            if (payload)
-                                d?.close?.(payload);
-                        },
-                    },
-                    CANCEL: { label: 'Отмена', icon: 'icons:close' },
-                }, anchor);
-                if (!res || typeof res !== 'object')
-                    return;
-                this.saving = true;
                 this.error = '';
                 this.notice = '';
                 const target = await this._resolveItem(node.createTargetPath || node.path);
                 if (!target)
                     throw new Error(`Узел ${node.path} не найден`);
-                await target.fetch('create', {
-                    id: res.name,
-                    label: res.name,
-                    type: res.type,
-                    ...(res.user ? { user: res.user } : {}),
-                });
+                let res;
+                const h = typeof target.get_item === 'function'
+                    ? await target.get_item('~/handlers/pages/form/system/actions/create').catch(() => null)
+                    : null;
+                if (h && typeof h.execute === 'function') {
+                    res = await h.execute({ anchor, skipAutoOpen: true });
+                }
+                else {
+                    const mod = await import('/$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js');
+                    const handler = mod?.default;
+                    if (typeof handler?.execute !== 'function')
+                        throw new Error('Хендлер создания не найден');
+                    res = await handler.execute.call({
+                        $item: { $context: target },
+                        $context: target,
+                        anchor,
+                        skipAutoOpen: true,
+                    });
+                }
+                if (!res)
+                    return;
                 target.reset?.();
                 target.increaseVersion?.();
                 target.fire?.('changed');
@@ -1578,15 +1476,12 @@ export default {
                     this.$item?.increaseVersion?.();
                     this.$item?.fire?.('changed');
                 }
-                this.notice = `Создан элемент «${res.name}» (${res.kindLabel})`;
+                this.notice = `Создан элемент «${res.label || res.id || ''}»`;
                 await this.reload();
             }
             catch (err) {
                 if (!(err instanceof WORK.CancelError))
                     this.error = String(err?.message || err);
-            }
-            finally {
-                this.saving = false;
             }
         },
     },

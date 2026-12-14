@@ -476,15 +476,28 @@ export class LayoutNode {
  * накатывает лог actions + states и сохраняет изменения.
  */
 export class LayoutTreeModel {
-    constructor({ fields = [], defaultLayout = null, layoutKey = '', onChange = null }) {
+    constructor({ fields = [], defaultLayout = null, layoutKey = '', deferPersist = false, onChange = null }) {
         this.fields = Array.isArray(fields) ? fields : [];
         this.defaultLayout = defaultLayout;
         this.layoutKey = String(layoutKey || '');
+        this.deferPersist = Boolean(deferPersist);
         this.onChange = typeof onChange === 'function' ? onChange : null;
-        this._settings = readDesignSettings(this.layoutKey);
+        this._settings = this.deferPersist
+            ? {
+                actions: [],
+                states: (defaultLayout && typeof defaultLayout === 'object' && !Array.isArray(defaultLayout) && defaultLayout.states && typeof defaultLayout.states === 'object')
+                    ? JSON.parse(JSON.stringify(defaultLayout.states))
+                    : {},
+            }
+            : readDesignSettings(this.layoutKey);
+        this._dirty = false;
         this._seq = 0;
         this.root = null;
         this.rebuild();
+    }
+
+    get isDirty() {
+        return Boolean(this._dirty);
     }
 
     _nextName(prefix) {
@@ -495,8 +508,60 @@ export class LayoutTreeModel {
     }
 
     _persist() {
-        writeDesignSettings(this.layoutKey, this._settings);
+        this._dirty = true;
+        if (!this.deferPersist)
+            writeDesignSettings(this.layoutKey, this._settings);
         this.onChange?.();
+    }
+
+    exportLayout() {
+        const serialize = (nodes) => (nodes || []).map(n => {
+            if (!n)
+                return null;
+            if (n.itemType === 'group' || n.itemType === 'block' || n.itemType === 'tabs' || n.itemType === 'tab') {
+                return {
+                    kind: n.itemType,
+                    name: n.name,
+                    ...(n._baseLabel ? { label: n._baseLabel } : {}),
+                    ...(n._baseSpan && n._baseSpan !== 12 ? { span: n._baseSpan } : {}),
+                    ...(n._baseAlign ? { align: n._baseAlign } : {}),
+                    items: serialize(n._items),
+                };
+            }
+            if (n.itemType === 'header' || n.itemType === 'divider' || n.itemType === 'spacer') {
+                return {
+                    kind: n.itemType,
+                    name: n.name,
+                    ...(n._baseLabel ? { label: n._baseLabel } : {}),
+                    ...(n._baseSpan ? { span: n._baseSpan } : {}),
+                };
+            }
+            return {
+                id: n.field?.id || n.name,
+                ...(n._baseSpan ? { span: n._baseSpan } : {}),
+            };
+        }).filter(Boolean);
+        const items = serialize(this.root?._items || []);
+        const states = this._settings?.states && Object.keys(this._settings.states).length
+            ? JSON.parse(JSON.stringify(this._settings.states))
+            : undefined;
+        return states ? { items, states } : items;
+    }
+
+    commitLayout() {
+        const exported = this.exportLayout();
+        this.defaultLayout = exported;
+        this._settings = {
+            actions: [],
+            states: (exported && !Array.isArray(exported) && exported.states)
+                ? JSON.parse(JSON.stringify(exported.states))
+                : {},
+        };
+        this._dirty = false;
+        if (this.layoutKey)
+            writeDesignSettings(this.layoutKey, null);
+        this.rebuild();
+        return exported;
     }
 
     _buildFieldNode(f, spanOverride) {

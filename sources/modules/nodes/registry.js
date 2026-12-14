@@ -47,6 +47,7 @@ export async function listNodes() {
                 fingerprint: d.fingerprint || (d.publicKey ? fingerprint(d.publicKey) : ''),
                 status: d.status || (d.publicKey ? 'active' : 'pending'),
                 announce: !!d.announce,
+                supportPath: d.supportPath || '',
             });
         }
     }
@@ -71,7 +72,13 @@ export function sanitizeCard(card) {
     const peers = (Array.isArray(card?.peers) ? card.peers : [])
         .filter(p => typeof p === 'string')
         .map(p => p.slice(0, 300));
-    return { ...card, label: str(card?.label).slice(0, 200), roles, peers };
+    return {
+        ...card,
+        label: str(card?.label).slice(0, 200),
+        ...(card?.supportPath ? { supportPath: str(card.supportPath).slice(0, 200) } : {}),
+        roles,
+        peers,
+    };
 }
 
 /**
@@ -145,6 +152,7 @@ export async function ensureNodeInRegistry(card = {}, {
     label = '',
     announce = false,
     supportRole = '',
+    supportPath = '',
     autoEnrolled = false,
     forceUpdateOrigin = true,
 } = {}) {
@@ -162,6 +170,7 @@ export async function ensureNodeInRegistry(card = {}, {
     const cleanOrigin = card.origin ? (() => {
         try { return new URL(String(card.origin)).origin; } catch { return ''; }
     })() : '';
+    const cleanSupportPath = String(supportPath || card.supportPath || '').trim();
     const existing = await findNode(hostId);
     if (existing) {
         await existing.item.init;
@@ -176,6 +185,7 @@ export async function ensureNodeInRegistry(card = {}, {
         }
         const needUpdate = (forceUpdateOrigin && cleanOrigin && d.origin !== cleanOrigin)
             || (supportRole && d.supportRole !== supportRole)
+            || (cleanSupportPath && d.supportPath !== cleanSupportPath)
             || (label && d.label !== label);
         if (needUpdate) {
             const next = {
@@ -183,6 +193,7 @@ export async function ensureNodeInRegistry(card = {}, {
                 ...(cleanOrigin ? { origin: cleanOrigin } : {}),
                 ...(label ? { label } : {}),
                 ...(supportRole ? { supportRole } : {}),
+                ...(cleanSupportPath ? { supportPath: cleanSupportPath } : {}),
                 status: d.status || 'active',
             };
             delete next.id;
@@ -210,6 +221,7 @@ export async function ensureNodeInRegistry(card = {}, {
         announce: Boolean(announce),
         autoEnrolled: Boolean(autoEnrolled),
         ...(supportRole ? { supportRole } : {}),
+        ...(cleanSupportPath ? { supportPath: cleanSupportPath } : {}),
         added: Date.now(),
         remote: { label: card.label || label || id, roles: card.roles || [], peers: card.peers || [], at: Date.now() },
         ROLES: rolesFrom(card),

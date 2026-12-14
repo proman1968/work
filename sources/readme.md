@@ -66,7 +66,6 @@ WORK построен вокруг `$item`.
 
 - `embeddings/` — embeddings/RAG support (локальный движок `sources/modules/office/` и эмбеддинги).
 - `call/` — WebRTC call support.
-- `user-profile/` — клиентский UI профиля пользователя.
 - `ai-schema.js` — построение схемы методов элемента для ИИ-агента (см. ниже).
 
 В `modules/` не должны попадать базовые helpers ядра.

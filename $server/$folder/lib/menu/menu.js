@@ -61,7 +61,7 @@ export default {
             <oda-icon icon="spinners:3-dots-scale" icon-size="16"></oda-icon>
             <span>Загрузка…</span>
         </div>
-        <item-tree ~if="showHandlers" hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" expand-all :$item="handlersRoot" :allow-categories></item-tree>
+        <item-tree ~if="showHandlers" handler-menu hide-files @resize :hide-tops :hide-roots :prefetch-deep="0" expander-order="1" expand-all :$item="handlersRoot" :allow-categories></item-tree>
     `,
     get $context(){
         return this.$item
@@ -100,11 +100,12 @@ export default {
         }
         const seq = (this._handlersSeq = (this._handlersSeq || 0) + 1);
         this._loadingHandlers = true;
-        const stampContext = (node, inMethods = false) => {
+        const stampContext = (node, depth = 0) => {
             if (!node || typeof node !== 'object')
                 return node;
             node.$context = $item;
-            const nodeInMethods = inMethods || node.id === 'methods';
+            if (depth >= 2 && node.type !== '$handler' && Array.isArray(node.items) && node.items.length)
+                node.isHandlerGroup = true;
             if (Array.isArray(node.items)) {
                 node.items = node.items
                     .filter(ch => {
@@ -112,11 +113,9 @@ export default {
                             return false;
                         if (ch.DATA?.hidden === true || (ch.type === '$handler' && ch.hidden === true))
                             return false;
-                        if (nodeInMethods && ch.type === '$handler')
-                            return Boolean(ch.isMenu ?? ch.DATA?.isMenu);
                         return true;
                     })
-                    .map(ch => stampContext(ch, nodeInMethods))
+                    .map(ch => stampContext(ch, depth + 1))
                     .filter(ch => !(ch.type !== '$handler' && (!Array.isArray(ch.items) || !ch.items.length)));
             }
             return node;

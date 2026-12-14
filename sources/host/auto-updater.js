@@ -549,20 +549,27 @@ export function extractTgzBufferToDir(tgzBuffer, targetDir) {
     }
 }
 
-const LEGACY_REMOVED_SYSTEM_PATHS = [
-    '$server/$folder/$class/handlers/pages/form/builder',
-    '$server/$folder/$class/$structure/handlers/pages/form/data',
-    '$server/$folder/$class/$structure/handlers/pages/form/database',
-    '$server/$folder/$class/$structure/handlers/pages/form/gantt',
-    '$server/$folder/$class/$structure/handlers/pages/form/messengers',
-    '$server/$folder/$class/$structure/handlers/pages/form/scheduler',
-    '$server/$folder/$class/$structure/handlers/pages/form/search',
-    '$server/$folder/$class/$structure/handlers/pages/form/staff',
-    '$server/$folder/$class/$structure/$project/handlers/methods/archive',
-    '$server/$folder/$class/$structure/$server/handlers/methods/npm',
-    'ORGANIZATIONS/$domain/handlers/methods/restore',
-    'PROJECTS/$domain/handlers/methods/restore',
-];
+/**
+ * Прочитать декларативный список упразднённых системных путей из `removed-paths.json`
+ * в корневой метапапке релиза (без зашитых имён типов в ядре).
+ */
+function readRemovedSystemPaths(absSource, absRoot) {
+    for (const base of [absSource, absRoot]) {
+        if (!base || !fs.existsSync(base))
+            continue;
+        try {
+            const metaDir = fs.readdirSync(base, { withFileTypes: true })
+                .find(d => d.isDirectory() && d.name.startsWith('$') && fs.existsSync(path.join(base, d.name, 'removed-paths.json')));
+            if (!metaDir)
+                continue;
+            const raw = JSON.parse(fs.readFileSync(path.join(base, metaDir.name, 'removed-paths.json'), 'utf-8'));
+            if (Array.isArray(raw))
+                return raw.filter(x => typeof x === 'string' && x.trim());
+        }
+        catch { /* ignore */ }
+    }
+    return [];
+}
 
 function pruneEmptyParents(targetPath, absRoot) {
     let cur = path.dirname(targetPath);
@@ -803,9 +810,9 @@ export function applyUpdateFromDirectory({
         catch { /* ignore */ }
     }
 
-    // Разовая зачистка известных упразднённых системных папок (для серверов, обновившихся до появления удаления устаревших файлов)
-    for (const legacyRel of LEGACY_REMOVED_SYSTEM_PATHS) {
-        const rel = normalizeRelPath(legacyRel);
+    // Разовая зачистка упразднённых системных папок (из декларативного removed-paths.json релиза)
+    for (const removedRel of readRemovedSystemPaths(absSource, absRoot)) {
+        const rel = normalizeRelPath(removedRel);
         if (!rel || isProtectedUserPath(rel))
             continue;
         const legacyAbs = path.join(absRoot, rel);

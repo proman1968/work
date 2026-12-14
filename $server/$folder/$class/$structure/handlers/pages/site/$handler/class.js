@@ -1,6 +1,7 @@
 export default {
   icon: 'iconoir:internet',
   label: 'Сайт',
+  order: 30,
   component: {
     imports: 'oda//button, ~/lib//icon, ~/lib//user, ~/lib//site-user',
     template: /* html */`

@@ -153,6 +153,11 @@ export class $handler extends $class{
         return await this.import('class.js', is);
     }
     async execute(...params) {
+        if (this.DATA?.hasExecute) {
+            const module = await this.getModule();
+            if (module?.execute)
+                return await module.execute.call(this, ...params);
+        }
         const rawPath = String(this.path || this.short || '');
         const formViewMatch = rawPath.match(/\/handlers\/pages\/form(?:\/(.+?))?(?:\/\$handler)?$/);
         if (formViewMatch && window.execute) {

@@ -22,7 +22,12 @@ async function getHubInstance(modItem) {
     const key = `${dataDir}|${secretFile}`;
     if (_hubInstances.has(key))
         return _hubInstances.get(key);
-    const hubMod = await WORK_MARKETPLACE_HUB();
+    const { pathToFileURL } = await import('node:url');
+    const rawHub = await modItem?.get_item?.('~/lib/hub.js');
+    const hubFile = Array.isArray(rawHub) ? rawHub.at(-1) : rawHub;
+    if (!hubFile?.real_dir)
+        throw new Error('Файл ~/lib/hub.js не найден');
+    const hubMod = await import(pathToFileURL(path.join(hubFile.real_dir, hubFile.id || 'hub.js')).href);
     const inst = hubMod.createMarketplaceHub({
         dataDir,
         commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.20),

@@ -9,9 +9,17 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { getWorkSupportHub } from './handlers/http/index.js';
-import { migrateLegacyLicenseStore, buildCatalogRecordsFromStore } from './lib/work-db-sync.js';
-import { AUTONOMOUS_SUPPORT_ROLES } from './lib/autonomy.js';
+
+async function loadWorkSupportModule(item, relPath) {
+    const pathMod = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const cleanRel = String(relPath || '').replace(/^\/+/, '');
+    const raw = await item.get_item('~/' + cleanRel);
+    const f = Array.isArray(raw) ? raw.at(-1) : raw;
+    if (!f?.real_dir)
+        throw new Error(`Файл ~/${cleanRel} не найден`);
+    return import(pathToFileURL(pathMod.join(f.real_dir, f.id || pathMod.basename(cleanRel))).href);
+}
 
 function parsePostPayload(params = {}) {
     let post = params.post ?? params.body ?? params.data;
@@ -52,11 +60,24 @@ export default {
         support_migrate_legacy_store: 'admin',
         support_sync_work_db: 'admin',
         support_bootstrap_autonomy: 'admin',
+        support_desk_ingest: 'user',
+        support_desk_list: 'user',
+        support_desk_take: 'user',
+        support_desk_reply: 'user',
+        support_desk_close: 'user',
+        support_desk_escalate: 'user',
+        support_desk_delta: 'user',
+        support_desk_media: 'user',
+        support_desk_remote: 'user',
+        support_desk_ai_analyze: 'user',
+        support_desk_ai_config_get: 'admin',
+        support_desk_ai_config_save: 'admin',
     },
 
     /** Сводка лицензий, заказов, клиентов, серверов и обращений (замена /admin/overview). */
     async support_overview(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         const st = hub.store.state || {};
         return {
@@ -83,6 +104,7 @@ export default {
         const payload = parsePostPayload(params);
         if (!payload.orderId)
             throw new Error('Не указан orderId');
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         return hub.completeOrderPayment(String(payload.orderId), payload);
     },
@@ -91,6 +113,7 @@ export default {
     async support_issue_license(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const payload = parsePostPayload(params);
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
         const hub = await getWorkSupportHub(this);
         return hub.store.issueOrUpdateLicense(payload);
     },
@@ -102,6 +125,7 @@ export default {
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const legacyDir = payload.legacyDir || path.join(rootDir, 'license-server', 'data');
         const targetDataDir = path.join(this.meta_folder.real_dir, '#system', 'license-store');
+        const { migrateLegacyLicenseStore } = await loadWorkSupportModule(this, 'lib/work-db-sync.js');
         return migrateLegacyLicenseStore({
             legacyDir,
             targetDataDir,
@@ -112,6 +136,8 @@ export default {
     /** Выгрузить плоскую проекцию данных для 6 штатных каталогов WORK (`Клиенты`…`Обращения`). */
     async support_sync_work_db(params = {}) {
         await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const { buildCatalogRecordsFromStore } = await loadWorkSupportModule(this, 'lib/work-db-sync.js');
         const hub = await getWorkSupportHub(this);
         const records = buildCatalogRecordsFromStore(hub.store.state || {});
         const summary = Object.fromEntries(Object.entries(records).map(([k, v]) => [k, v.length]));
@@ -167,6 +193,7 @@ export default {
         const projItem = await globalThis.WORK?.get_item?.(projectPath).catch(() => null);
         if (!projItem || !projItem.real_dir)
             throw new Error(`Целевой проект не найден: ${projectPath}`);
+        const { AUTONOMOUS_SUPPORT_ROLES } = await loadWorkSupportModule(this, 'lib/autonomy.js');
         const created = [];
         for (const roleDef of AUTONOMOUS_SUPPORT_ROLES) {
             const roleDir = path.join(projItem.real_dir, roleDef.id);
@@ -184,5 +211,48 @@ export default {
             created.push({ id: roleDef.id, path: `${projectPath}/${roleDef.id}`, autonomyMode: payload.autonomyMode || roleDef.autonomyMode });
         }
         return { ok: true, projectPath, roles: created };
+    },
+
+    async support_desk_ingest(p = {}, post) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).ingestDeskTicket(this, p, post);
+    },
+    async support_desk_list(p = {}) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).listDeskTickets(this, p);
+    },
+    async support_desk_take(p = {}, post) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).takeDeskTicket(this, p, post);
+    },
+    async support_desk_reply(p = {}, post) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).replyDeskTicket(this, p, post);
+    },
+    async support_desk_close(p = {}, post) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).closeDeskTicket(this, p, post);
+    },
+    async support_desk_escalate(p = {}, post) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).escalateDeskTicket(this, p, post);
+    },
+    async support_desk_delta(p = {}) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).getDeskDelta(this, p);
+    },
+    async support_desk_media(p = {}) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).getDeskMedia(this, p);
+    },
+    async support_desk_remote(p = {}, post) {
+        return (await loadWorkSupportModule(this, 'lib/desk.js')).deskRemoteSignal(this, p, post);
+    },
+    async support_desk_ai_analyze(p = {}, post) {
+        const d = await loadWorkSupportModule(this, 'lib/desk.js');
+        const b = d.parseJsonBody(p, post);
+        const t = await d.analyzeTicketWithAi(this, String(b.ticketId || p.ticketId || ''));
+        return { ok: true, ticket: d.sanitizeDeskTicket(t) };
+    },
+    async support_desk_ai_config_get() {
+        const d = await loadWorkSupportModule(this, 'lib/desk.js');
+        const cfg = d.readDeskAiConfig(this);
+        return { ok: true, config: { ...cfg, apiKey: cfg.apiKey ? '***' + cfg.apiKey.slice(-4) : '', hasApiKey: Boolean(cfg.apiKey) } };
+    },
+    async support_desk_ai_config_save(p = {}, post) {
+        const d = await loadWorkSupportModule(this, 'lib/desk.js');
+        return { ok: true, config: d.saveDeskAiConfig(this, d.parseJsonBody(p, post)) };
     },
 };

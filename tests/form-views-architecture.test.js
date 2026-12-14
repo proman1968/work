@@ -39,7 +39,7 @@ describe('архитектура form|view: единый class.js, дерево 
         process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
-            // 1. Меню pages у WORK: 2 базовые страницы (explorer, form), без storage; form называется «Формы» и у $class включает Файлы внутри system/folder (верхнеуровневый form/folder отключён)
+            // 1. Меню pages у WORK: 2 базовые страницы (explorer, form), без storage; form называется «Формы» и включает Файлы и Действия внутри system (унаследовано от $folder; верхнеуровневого form/folder больше нет)
             const menu = await WORK.handlers({ role: 'BOSS' });
             const pages = (menu?.items || []).find(i => i.id === 'pages');
             assert.ok(!(pages?.items || []).some(i => i.id === 'storage'), 'страница pages/storage удалена');
@@ -49,22 +49,39 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.equal(sysOnServer?.layout, 'sidebar');
             const serverSysIds = (sysOnServer?.items || []).map(i => i.id);
             assert.ok(!serverSysIds.includes('files'), 'дубль system/files отсутствует');
+            assert.ok(serverSysIds.includes('structure'), 'WORK/system содержит structure');
+            assert.ok(serverSysIds.includes('actions'), 'WORK/system содержит actions');
             assert.ok(serverSysIds.includes('folder'), 'WORK/system содержит folder («Файлы»)');
-            assert.ok(serverSysIds.includes('staff'), 'WORK/system содержит staff');
-            assert.ok(!serverSysIds.includes('modules'), 'у $server (WORK) нет вкладки «Модули и классы» (она объявлена только в $project и $role)');
+            assert.ok(!serverSysIds.includes('staff'), 'устаревшая вкладка staff заменена на structure');
+            assert.ok(!serverSysIds.includes('modules'), 'устаревшая вкладка modules заменена на structure');
             assert.ok(serverSysIds.includes('database'), 'WORK/system содержит database');
             assert.ok(serverSysIds.includes('license'), 'WORK/system содержит license');
             const folderOnServer = (formNode?.items || []).find(i => i.id === 'folder');
-            assert.ok(!folderOnServer, 'у $class/$server верхнеуровневый form/folder отключён (Файлы перенесены в Система → Файлы)');
+            assert.ok(!folderOnServer, 'верхнеуровневый form/folder удалён (Файлы живут в Система → Файлы с уровня $folder)');
 
-            // 2. form/system/folder (для классов) и form/folder (для обычных папок $folder) используют общий FOLDER_BROWSER_COMPONENT
+            // 2. form/system/folder и form/system/actions объявлены на $folder и наследуются обычной папкой $folder, файлом $file и всеми $class
             const rawFolderHandler = await WORK.get_item('/~/handlers/pages/form/system/folder');
             const folderHandler = Array.isArray(rawFolderHandler) ? rawFolderHandler.at(-1) : rawFolderHandler;
             const mergedFolderCode = await folderHandler.load();
             assert.ok(mergedFolderCode.includes('FOLDER_BROWSER_COMPONENT'), 'form/system/folder использует FOLDER_BROWSER_COMPONENT');
             const plainFolder = await WORK.get_item('/rules');
             const plainForm = await plainFolder.handlers({ path: '//form', role: 'BOSS' });
-            assert.ok((plainForm?.items || []).some(i => i.id === 'folder'), 'у обычной папки $folder верхнеуровневый form/folder сохранён');
+            const plainSys = (plainForm?.items || []).find(i => i.id === 'system');
+            assert.ok(plainSys, 'у обычной папки $folder есть представление system');
+            assert.ok((plainSys?.items || []).some(i => i.id === 'folder' && i.default === true), 'у обычной папки $folder в Системе есть Файлы (default: true)');
+            assert.ok((plainSys?.items || []).some(i => i.id === 'actions' && i.layout === 'actions'), 'у обычной папки $folder в Системе есть Действия');
+            // Без роли BOSS/USER на обычной папке: Файлы доступны, а пустой контейнер actions скрывается сервером
+            const plainGuestSys = await plainFolder.handlers({ path: '//form/system', role: 'READ' });
+            assert.ok((plainGuestSys?.items || []).some(i => i.id === 'folder'), 'читатель видит Файлы на обычной папке $folder');
+            assert.ok(!(plainGuestSys?.items || []).some(i => i.id === 'actions'), 'пустые Действия скрыты сервером для читателя');
+            // На $file: file (order: 1, default: true) и унаследованная Система (folder для .имя_файла)
+            const mdItem = await WORK.get_item('/rules/admin.md');
+            const mdForm = await mdItem.handlers({ path: '//form', role: 'READ' });
+            assert.ok((mdForm?.items || []).some(i => i.id === 'file'), 'у $file есть представление file');
+            assert.ok((mdForm?.items || []).some(i => i.id === 'system'), 'у $file унаследована Система с Файлами');
+            // Каскадная защита на $class: прямой запрос //form/system/folder без роли BOSS/USER запрещён ограничением родителя form/system
+            const orgDirectGuest = await (await WORK.get_item('/PROJECTS/Маслоторг')).handlers({ path: '//form/system/folder', role: 'READ' });
+            assert.equal(orgDirectGuest, null, 'прямой запрос //form/system/folder на $class без роли BOSS/USER отсекается каскадно');
             const fbRaw = await WORK.get_item('/~/lib/folder-browser/folder-browser.js');
             const fbFile = Array.isArray(fbRaw) ? fbRaw.at(-1) : fbRaw;
             const fbCode = await fbFile.load();
@@ -75,13 +92,11 @@ describe('архитектура form|view: единый class.js, дерево 
             const org = await WORK.get_item('/PROJECTS/Маслоторг');
             const orgSys = await org.handlers({ path: '//form/system', role: 'BOSS' });
             const orgSysIds = (orgSys?.items || []).map(i => i.id);
-            assert.ok(!orgSysIds.includes('files') && orgSysIds.includes('staff') && orgSysIds.includes('modules') && orgSysIds.includes('database'), 'у $project в system есть staff, modules и database (без дубля files)');
+            assert.ok(!orgSysIds.includes('files') && orgSysIds.includes('structure') && orgSysIds.includes('actions') && orgSysIds.includes('database'), 'у $project в system есть structure, actions и database (без дубля files)');
             const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
             const salesSys = await sales.handlers({ path: '//form/system', role: 'BOSS' });
             const salesSysIds = (salesSys?.items || []).map(i => i.id);
-            assert.ok(salesSysIds.includes('modules'), 'у роли $role есть вкладка «Модули и классы» для настройки делегированных LINKS');
-            const salesModules = (salesSys?.items || []).find(i => i.id === 'modules');
-            assert.equal(salesModules?.label, 'Модули и классы', 'вкладка modules у роли называется «Модули и классы»');
+            assert.ok(salesSysIds.includes('structure'), 'у роли $role есть вкладка «Структура» для настройки делегированных LINKS');
             const rawReqHandler = await org.get_item('/~/handlers/pages/form/system/requisites');
             const reqHandler = Array.isArray(rawReqHandler) ? rawReqHandler.at(-1) : rawReqHandler;
             await reqHandler.init;
@@ -117,7 +132,9 @@ describe('архитектура form|view: единый class.js, дерево 
                 if (uScope?.hasAnyRole || uScope?.isWorkBoss)
                     assert.ok(uSysIds.includes('tokens'), 'владельцу $user с ролью в system видна вкладка tokens');
                 assert.ok(uSysIds.includes('agent'), 'у $user в system включён agent');
-                assert.ok(uSysIds.includes('skills'), 'у $user в system включён skills');
+                const uAgent = (uSys?.items || []).find(i => i.id === 'agent');
+                const uAgentIds = (uAgent?.items || []).map(i => i.id);
+                assert.ok(uAgentIds.includes('skills'), 'у $user в system/agent включён skills');
                 assert.ok(uSysIds.includes('messengers'), 'у $user в system включён messengers');
                 assert.ok(!uSysIds.includes('modules'), 'у $user нет вкладки modules (она объявлена в $project)');
 

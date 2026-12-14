@@ -3,7 +3,7 @@
         "yandex-market": {
             "command": "node",
             "args": [
-                "sources/modules/mcp-marketplaces/yandex-market.js"
+                "lib/mcp-server.js"
             ],
             "env": {
                 "YANDEX_MARKET_API_KEY": "secret?:yandex_market_api_key",

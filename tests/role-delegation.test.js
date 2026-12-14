@@ -74,16 +74,21 @@ before(async () => {
         '$server/$folder/$class/$data/class.js',
         '$server/$folder/$class/$data/$catalog/class.js',
         '$server/$folder/$class/$data/$operation/class.js',
+        '$server/$folder/handlers/pages/form/system/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/folder/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/create/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/delete/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/info/$handler/class.js',
         '$server/$folder/$class/handlers/pages/form/system/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js',
         '$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js',
-        '$server/$folder/$class/handlers/pages/form/system/actions/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/actions/export/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/actions/update/$handler/class.js',
         '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js',
+        '$server/$folder/$class/$structure/handlers/pages/form/system/actions/delegate/$handler/class.js',
         '$server/$folder/handlers/methods/help/$handler/class.js',
-        '$server/$folder/handlers/methods/info/$handler/class.js',
-        '$server/$folder/handlers/methods/create/$handler/class.js',
-        '$server/$folder/$class/handlers/methods/create/$handler/class.js',
-        '$server/$folder/$class/$structure/handlers/methods/archive/$handler/class.js',
-        '$server/$folder/$class/$structure/handlers/methods/delegate/$handler/class.js',
         '$server/$folder/$class/$plugin/class.js',
         '$server/$folder/$class/$data/$catalog/$virtual/class.js',
         '$server/$folder/$class/$data/$struct/class.js',
@@ -703,45 +708,65 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(clearRes.delegate, null);
     });
 
-    it('14. Атрибуты методов (isMenu/isAction), динамические «Создать <Тип>» на классах и Система → Действия', async () => {
+    it('14. Единое дерево handlers: methods, Система (порядок/группы) и Система → Действия (наследование по типам)', async () => {
         const org = await WORK.get_item('/PROJECTS/Org');
         const usersRoot = await WORK.get_item('/USERS');
 
+        // Быстрые методы в /methods (без isMenu/isAction)
         const orgMethods = await org.handlers({ path: '/methods', ...as(PROJ_BOSS) });
         const mItems = (orgMethods?.items || []).filter(i => i.type === '$handler');
-        const byId = Object.fromEntries(mItems.map(m => [m.id, m]));
-        const createGroup = (orgMethods?.items || []).find(i => i.id === 'create');
+        const mById = Object.fromEntries(mItems.map(m => [m.id, m]));
+        assert.equal(mById.help?.hasExecute, true, 'Справка доступна в /methods');
+        assert.equal(mById.info, undefined, 'info перенесён в Система → Действия');
 
-        assert.equal(byId.help?.isMenu, true, 'Справка помечена isMenu: true');
-        assert.equal(createGroup?.type, '$folder', 'на $project с несколькими типами формируется подменю Создать');
-        assert.ok(createGroup.items.some(i => i.createType === '$role' && i.label === 'Создать роль' && i.isAction === true), 'в подменю есть «Создать роль»');
-        assert.ok(createGroup.items.some(i => i.createType === '$plugin' && i.label === 'Создать плагин' && i.createContainer === 'PLUGINS'), 'в подменю есть «Создать плагин» с перенаправлением в PLUGINS');
-        assert.ok(!createGroup.items.some(i => i.createType === '$domain'), '$domain не предлагается для создания');
-        assert.equal(byId.invite, undefined, 'отдельный метод invite убран');
-        assert.equal(byId.archive?.isAction, true, 'Архивация помечена isAction: true');
-        assert.equal(byId.delegate?.isAction, true, 'Делегирование помечено isAction: true');
-        assert.equal(byId.info?.isAction, true, 'info помечен isAction: true');
-
-        // Вкладки Системы на проекте: единый порядок Свойства/Реквизиты (10) → Структура (20) → Действия (30)
+        // Вкладки Системы на проекте: единый серверный порядок Свойства/Реквизиты (10) → Структура (20) → Действия (30) | Файлы (95, group: infra)
         const orgSys = await org.handlers({ path: '//form/system', ...as(PROJ_BOSS) });
         const sysIds = (orgSys?.items || []).map(i => i.id);
         assert.ok(sysIds.includes('structure'), 'в Системе у $project есть единая вкладка structure');
         assert.ok(sysIds.includes('actions'), 'в Системе у $project есть вкладка actions');
+        assert.ok(sysIds.includes('folder'), 'в Системе у $project унаследована вкладка folder от $folder');
+        assert.ok(sysIds.indexOf('structure') < sysIds.indexOf('actions'), 'Серверная сортировка: Структура перед Действиями');
+        assert.ok(sysIds.indexOf('actions') < sysIds.indexOf('folder'), 'Серверная сортировка: Действия (main) перед Файлами (infra)');
         assert.equal(sysIds.includes('staff'), false, 'устаревшая вкладка staff заменена на structure');
         assert.equal(sysIds.includes('modules'), false, 'устаревшая вкладка modules заменена на structure');
 
-        // structure_tree отдаёт полное дерево дочерних элементов, роли в области видимости и childKinds
+        // Действия в Система → Действия (дочерние $handler в pages/form/system/actions/)
+        const actNode = (orgSys?.items || []).find(i => i.id === 'actions');
+        assert.equal(actNode?.layout, 'actions', 'actions использует декларативный layout: actions');
+        const actItems = actNode?.items || [];
+        const actById = Object.fromEntries(actItems.filter(i => i.type === '$handler').map(a => [a.id, a]));
+        assert.equal(actById.create?.type, '$handler', 'на $project единый $handler create без серверного разворота');
+        assert.equal(actById.create?.hasExecute, true);
+        const orgSpecs = await org.create_specs(as(PROJ_BOSS));
+        assert.ok(orgSpecs.specs.some(s => s.type === '$role'), 'в create_specs есть $role');
+        assert.ok(orgSpecs.specs.some(s => s.type === '$plugin' && s.container === 'PLUGINS'), 'в create_specs есть $plugin с контейнером PLUGINS');
+        assert.ok(!orgSpecs.specs.some(s => s.type === '$domain'), '$domain не предлагается для создания');
+        assert.equal(actById.delegate?.hasExecute, true, 'Делегирование унаследовано от $structure');
+        assert.equal(actById.export?.label, 'Сохранить в архив', 'Сохранить в архив унаследовано от $class');
+        assert.equal(actById.update?.label, 'Обновить из архива', 'Обновить из архива унаследовано от $class');
+        assert.equal(actById.info?.hasExecute, true, 'info унаследован от $folder');
+        assert.equal(actById.delete?.hasExecute, true, 'delete унаследован от $folder');
+        assert.equal(actById.archive, undefined, 'дубль archive удалён');
+        // Порядок в полном дереве handlers() совпадает с порядком в //form/system/actions
+        const actIds = actItems.map(i => i.id);
+        assert.deepEqual(actIds, ['create', 'delegate', 'export', 'update', 'info', 'delete'], 'единый канонический порядок действий по order');
+        const fullTree = await org.handlers(as(PROJ_BOSS));
+        const fullActions = fullTree?.items?.find(x => x.id === 'pages')?.items?.find(x => x.id === 'form')?.items?.find(x => x.id === 'system')?.items?.find(x => x.id === 'actions');
+        assert.deepEqual((fullActions?.items || []).map(i => i.id), actIds, 'порядок действий в полном дереве (меню) 1-в-1 совпадает с формой Действия');
+
+        // structure_tree отдаёт дерево дочерних элементов, роли в области видимости и childKinds
         const stTree = await org.structure_tree(as(PROJ_BOSS));
         assert.equal(stTree?.root?.isStructure, true);
         assert.equal(stTree?.root?.isProject, true);
         assert.ok(Array.isArray(stTree?.root?.childKinds) && stTree.root.childKinds.length > 0, 'у проекта есть допустимые типы для кнопки +');
         assert.ok((stTree?.rolesInScope || []).some(r => r.path.endsWith('/accounting')), 'в rolesInScope видна роль accounting');
 
-        // На /USERS один допустимый тип → сразу прямой пункт «Создать пользователя» с isAction: true
-        const usersMethods = await usersRoot.handlers({ path: '/methods', ...as(ADMIN) });
-        const uById = Object.fromEntries(((usersMethods?.items || []).filter(i => i.type === '$handler')).map(m => [m.id, m]));
-        assert.equal(uById.create_user?.isAction, true, 'на /USERS доступен прямой метод «Создать пользователя»');
-        assert.equal(uById.create_user?.label, 'Создать пользователя');
-        assert.equal(uById.create_user?.createType, '$user');
+        // На /USERS единый пункт create в Система → Действия и один допустимый тип $user в create_specs
+        const usersActions = await usersRoot.handlers({ path: '//form/system/actions', ...as(ADMIN) });
+        const uById = Object.fromEntries(((usersActions?.items || []).filter(i => i.type === '$handler')).map(m => [m.id, m]));
+        assert.equal(uById.create?.hasExecute, true, 'на /USERS доступен единый пункт create');
+        assert.equal(uById.create?.label, 'Создать');
+        const usersSpecs = await usersRoot.create_specs(as(ADMIN));
+        assert.deepEqual(usersSpecs.specs.map(s => s.type), ['$user']);
     });
 });

@@ -1,7 +1,7 @@
 export default {
     icon: 'icons:file-download',
     label: 'Скачать',
-    isMenu: true,
+    order: 20,
     execute() {
         this.$context?.download?.();
     },

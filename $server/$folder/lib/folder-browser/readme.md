@@ -2,4 +2,4 @@
 
 Единый переиспользуемый компонент просмотра дерева файлов/папок с поиском, переключателем системных узлов (`BOSS`), разделителем `oda-splitter` и правой read-only панелью предпросмотра (`handlers/preview`, код/текст, PDF, заглушка).
 
-Используется в `handlers/pages/form/folder` (обычные папки `$folder`), `handlers/pages/form/system/folder` («Система → Файлы» для `$class`) и в `system/skills` («Навыки и агенты» — дерево `.../ai/...`).
+Используется в `handlers/pages/form/system/folder` («Система → Файлы», объявляется на `$folder` и наследуется `$file` и `$class`) и в `system/agent/skills` («Навыки и агенты» — дерево `.../ai/...`).

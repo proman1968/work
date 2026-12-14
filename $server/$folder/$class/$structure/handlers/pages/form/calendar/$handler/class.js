@@ -922,10 +922,6 @@ export default {
                 <button type="button" class="seg-btn" ~class="{ active: viewMode === 'week' }" @tap="setViewMode('week')">Неделя</button>
                 <button type="button" class="seg-btn" ~class="{ active: viewMode === 'month' }" @tap="setViewMode('month')">Месяц</button>
             </div>
-
-            <button type="button" class="btn-outline" @tap="reloadEvents()" title="Обновить календарь" style="padding: 5px 8px;">
-                <oda-icon icon="icons:refresh" icon-size="15"></oda-icon>
-            </button>
         </div>
 
         <div ~if="showPeopleMenu" class="att-popover">

@@ -3,7 +3,7 @@
         "ozon": {
             "command": "node",
             "args": [
-                "sources/modules/mcp-marketplaces/ozon.js"
+                "lib/mcp-server.js"
             ],
             "env": {
                 "OZON_CLIENT_ID": "secret?:ozon_client_id",

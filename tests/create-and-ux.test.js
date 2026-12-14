@@ -51,9 +51,13 @@ function makeTmpWork() {
         '$server/$folder/$class/$data/$operation/class.js',
         '$server/$folder/$class/$data/$register/class.js',
         '$server/$folder/$class/$data/$register/$account/class.js',
-        '$server/$folder/$class/handlers/methods/create/$handler/class.js',
-        '$server/$folder/handlers/methods/create/$handler/class.js',
-        '$server/$folder/handlers/methods/info/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/create/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/delete/$handler/class.js',
+        '$server/$folder/handlers/pages/form/system/actions/info/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/$handler/class.js',
+        '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js',
         '$server/$folder/handlers/methods/help/$handler/class.js',
         'PROJECTS/$domain/class.js',
         'USERS/$user/class.js',
@@ -135,7 +139,7 @@ describe('UX и универсальное создание «Создать <Т
         const treeSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/tree/tree.js'), 'utf-8');
         const iconSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/icon/icon.js'), 'utf-8');
         const expSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/explorer/explorer.js'), 'utf-8');
-        assert.ok(treeSrc.includes(':auto-run="!isCategory && $pdp.autoRun"'), 'tree.js отключает autoRun для категорий');
+        assert.ok(treeSrc.includes(':auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun"'), 'tree.js отключает autoRun для категорий и папок-групп хендлеров');
         assert.ok(iconSrc.includes('if (this.$item?.isCategoryGroup)'), 'icon.js блокирует tap и contextmenu на категориях');
         assert.ok(expSrc.includes('item.isCategoryGroup'), 'explorer.js страхует mainTreeExecute от категорий');
     });
@@ -158,49 +162,59 @@ describe('UX и универсальное создание «Создать <Т
         assert.ok(Array.isArray(feed?.rows) && feed.rows.some(r => r.ext === 'task'), 'задача видна в ленте ЛК (form/chat)');
     });
 
-    it('5. Матрица системных методов «Создать <Тип>» на всех типах WORK (без $domain)', async () => {
-        // Корень / → подменю «Создать» с 5 корневыми типами (для корневого босса) и скрыто для сотрудника
-        const rootBossMethods = await srv.handlers({ path: '/methods', ...as(BOSS) });
-        const rootCreate = (rootBossMethods?.items || []).find(i => i.id === 'create');
-        assert.equal(rootCreate?.type, '$folder', 'в корне WORK при 5 типах — подменю «Создать»');
-        const rootTypes = (rootCreate.items || []).map(i => i.createType).sort();
-        assert.deepEqual(rootTypes, ['$node', '$plugin', '$project', '$provider', '$user']);
-        assert.ok(!rootTypes.includes('$domain'), '$domain не предлагается в корне');
+    it('5. Единый хендлер create (без серверного разворота) и create_specs() на типах WORK, плюс аккуратный delete', async () => {
+        // Корень / не смешивает соседние разделы; без собственных allowTypes в / create скрыт
+        const rootBossActions = await srv.handlers({ path: '//form/system/actions', ...as(BOSS) });
+        assert.equal((rootBossActions?.items || []).find(i => i.id === 'create'), undefined, 'в корне / без своих allowTypes create скрыт');
+        assert.equal((rootBossActions?.items || []).find(i => i.id === 'delete'), undefined, 'корень / нельзя удалить');
 
-        const rootEmpMethods = await srv.handlers({ path: '/methods', ...as(EMP) });
-        assert.equal((rootEmpMethods?.items || []).find(i => i.id === 'create' || String(i.id || '').startsWith('create_')), undefined, 'сотруднику в корне «Создать» скрыто');
+        const rootEmpActions = await srv.handlers({ path: '//form/system/actions', ...as(EMP) });
+        assert.equal((rootEmpActions?.items || []).find(i => i.id === 'create'), undefined, 'сотруднику в корне «Создать» скрыто');
 
-        // Однотипные контейнеры и узлы → сразу прямой пункт «Создать <Тип>»
+        // На контейнерах и узлах с allowed_child_types — единый $handler create + create_specs()
         const singleCases = [
-            ['/PROJECTS', BOSS, '$project', 'Создать проект'],
-            ['/USERS', BOSS, '$user', 'Создать пользователя'],
-            ['/MODELS', BOSS, '$provider', 'Создать провайдера ИИ'],
-            ['/MODELS/OpenAI', BOSS, '$ai', 'Создать модель ИИ'],
-            ['/PLUGINS', BOSS, '$plugin', 'Создать плагин'],
-            ['/NODES', BOSS, '$node', 'Создать узел сети'],
-            ['/PROJECTS/ProjA/Sales', EMP, '$role', 'Создать роль'],
+            ['/PROJECTS', BOSS, '$project'],
+            ['/USERS', BOSS, '$user'],
+            ['/MODELS', BOSS, '$provider'],
+            ['/MODELS/OpenAI', BOSS, '$ai'],
+            ['/PLUGINS', BOSS, '$plugin'],
+            ['/NODES', BOSS, '$node'],
+            ['/PROJECTS/ProjA/Sales', EMP, '$role'],
         ];
-        for (const [nodePath, uid, expType, expLabel] of singleCases) {
+        for (const [nodePath, uid, expType] of singleCases) {
             const node = await srv.get_item(nodePath);
-            const hm = await node.handlers({ path: '/methods', ...as(uid) });
-            const hit = (hm?.items || []).find(i => i.id === 'create_' + expType.slice(1));
-            assert.ok(hit, `${nodePath}: ожидался прямой метод create_${expType.slice(1)}`);
-            assert.equal(hit.label, expLabel);
-            assert.equal(hit.isAction, true);
+            const hm = await node.handlers({ path: '//form/system/actions', ...as(uid) });
+            const hit = (hm?.items || []).find(i => i.id === 'create');
+            assert.ok(hit, `${nodePath}: ожидался единый пункт create`);
+            assert.equal(hit.type, '$handler');
+            assert.equal(hit.label, 'Создать');
+            assert.equal(hit.hasExecute, true);
+            const specsRes = await node.create_specs(as(uid));
+            assert.equal(specsRes.canCreate, true);
+            assert.ok(specsRes.specs.some(s => s.type === expType), `${nodePath}: create_specs содержит ${expType}`);
         }
+
+        // На проекте доступен и create, и аккуратный delete (но не на корневых контейнерах /USERS, /PROJECTS)
+        const projA = await srv.get_item('/PROJECTS/ProjA');
+        const projActs = await projA.handlers({ path: '//form/system/actions', ...as(BOSS) });
+        assert.ok((projActs?.items || []).some(i => i.id === 'delete'), 'на проекте доступен delete для BOSS');
+        const usersRoot = await srv.get_item('/USERS');
+        const usersActs = await usersRoot.handlers({ path: '//form/system/actions', ...as(BOSS) });
+        assert.equal((usersActs?.items || []).find(i => i.id === 'delete'), undefined, 'корневой контейнер /USERS нельзя удалить');
 
         // Конечные листья ($user человек, $ai, $node узел) → без create
         for (const leafPath of [`/USERS/${EMP}`, '/MODELS/OpenAI/gpt-4o', '/NODES/srv1']) {
             const leaf = await srv.get_item(leafPath);
-            const hm = await leaf.handlers({ path: '/methods', ...as(BOSS) });
-            const anyCreate = (hm?.items || []).find(i => i.id === 'create' || String(i.id || '').startsWith('create_'));
-            assert.equal(anyCreate, undefined, `${leafPath}: на листе не должно быть методов создания`);
+            const hm = await leaf.handlers({ path: '//form/system/actions', ...as(BOSS) });
+            const anyCreate = (hm?.items || []).find(i => i.id === 'create');
+            assert.equal(anyCreate, undefined, `${leafPath}: на листе не должно быть действий создания`);
         }
     });
 
     it('6. Кандидаты наследования и реестры поддержки (create_inherit_candidates) + перенаправление контейнеров', async () => {
         const pluginsRoot = await srv.get_item('/PLUGINS');
         const nodesRoot = await srv.get_item('/NODES');
+        const projectsRoot = await srv.get_item('/PROJECTS');
         const projA = await srv.get_item('/PROJECTS/ProjA');
 
         // В корневом /PLUGINS — реестр маркетплейса, в /NODES — реестр серверов
@@ -232,8 +246,8 @@ describe('UX и универсальное создание «Создать <Т
         const projCatCands = await projA.create_inherit_candidates({ type: '$catalog', ...as(EMP) });
         assert.ok(projCatCands.candidates.some(c => c.id === 'Items'));
 
-        // Создание проекта с корня / перенаправляется в /PROJECTS
-        await srv.create({ type: '$project', id: 'ProjFromRoot', label: 'Из корня', ...as(BOSS) });
+        // Создание проекта в /PROJECTS
+        await projectsRoot.create({ type: '$project', id: 'ProjFromRoot', label: 'Из контейнера проектов', ...as(BOSS) });
         const createdProj = await srv.get_item('/PROJECTS/ProjFromRoot');
         assert.ok(createdProj && createdProj.type === '$project');
     });
@@ -377,7 +391,7 @@ describe('UX и универсальное создание «Создать <Т
         assert.ok(!aiTabMod.default, 'вкладка Модели у $provider не перехватывает вкладку по умолчанию (Свойства)');
 
         // Диалоги создания не передают $item в WORK.showDialog (нет двойного заголовка) и ждут регистрации элемента
-        const classCreateSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/methods/create/$handler/class.js'), 'utf-8');
+        const classCreateSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js'), 'utf-8');
         assert.ok(classCreateSrc.includes("waitReg?.('work-create-class-dialog')"), 'create диалог ждёт регистрации work-create-class-dialog');
         assert.ok(!classCreateSrc.includes('$item: this'), 'create диалог не передаёт $item в WORK.showDialog');
         assert.ok(classCreateSrc.includes("view: 'system/requisites'"), 'после создания открывается форма Система → Свойства');
@@ -388,8 +402,8 @@ describe('UX и универсальное создание «Создать <Т
         globalThis.DOMParser ??= DOMParser;
         const { compileDirective, compileBinding, compileTwoWay, compileEvent, compileAttrBinding, compileText, textTemplateToExpr } = await import('../oda/core/compiler.js');
         for (const rel of [
-            '$server/$folder/$class/handlers/methods/create/$handler/class.js',
-            '$server/$folder/handlers/methods/create/$handler/class.js',
+            '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js',
+            '$server/$folder/handlers/pages/form/system/actions/create/$handler/class.js',
             '$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js',
         ]) {
             const src = fs.readFileSync(path.join(ROOT, rel), 'utf-8');
@@ -556,7 +570,7 @@ describe('UX и универсальное создание «Создать <Т
             assert.equal(afterRes.allInstalled, true);
 
             // Диалог создания универсален: без спец-веток createKind === 'ai' / providerModel, с мультивыбором и автопереключением на «Наследованием»
-            const createSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/methods/create/$handler/class.js'), 'utf-8');
+            const createSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js'), 'utf-8');
             assert.ok(createSrc.includes('selectedCandidates'), 'мультивыбор кандидатов реализован');
             assert.ok(!createSrc.includes('Имя создаваемого наследника'), 'поле переименования при наследовании удалено');
             assert.ok(!createSrc.includes("createKind === 'ai'"), 'в диалоге create нет спец-ветвлений под createKind === ai');

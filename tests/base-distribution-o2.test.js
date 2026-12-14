@@ -29,7 +29,7 @@ import {
     searchOfflineKladr,
     seedKladrToDb,
     importKladrRows,
-} from '../sources/modules/kladr/index.js';
+} from '../PLUGINS/KLADR/$plugin/lib/kladr.js';
 import {
     buildBasePassportClassJs,
     scaffoldBaseOrganizationSync,

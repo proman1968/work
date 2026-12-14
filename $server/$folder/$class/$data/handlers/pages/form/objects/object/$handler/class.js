@@ -14,9 +14,13 @@ const proto = Object.defineProperties({}, Object.getOwnPropertyDescriptors(objec
 Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
   imports: 'oda//button, oda//icon, ~/lib//editor-form, ~/lib//class-picker',
   isObjectView: true,
-  allowSave: true,
+  get allowSave() {
+    return Boolean(this.canSave || (this.canDesign && this._layoutDirty));
+  },
   hasSettings: true,
   designMode: false,
+  _layoutDirty: false,
+  canDesign: true,
   binderParents: null,
   binderChildren: null,
   _basisId: '',
@@ -43,6 +47,8 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
   },
   get isChanged() {
     void this._dirtyTick;
+    if (this.canDesign && this._layoutDirty)
+      return true;
     return Boolean(this.canSave && (!this.editing?.id || this.isDirty()));
   },
   snapshot() {
@@ -110,9 +116,11 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
     return this.editorTitle;
   },
   toggleDesignMode() {
+    if (!this.canDesign) return;
     this.designMode = !this.designMode;
   },
   showSettings() {
+    if (!this.canDesign) return;
     this.designMode = !this.designMode;
   },
   template: /*html*/`
@@ -256,7 +264,7 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
                         :selected="contextKeyOf($for.item) === contextKeyOf(context)">{{contextTitle($for.item)}}</option>
                 </select>
             </label>
-            <button type="button" class="design-toggle-btn" ~class="{active: designMode}" title="Дизайн расположения и кастомизация полей формы" @tap="toggleDesignMode()">
+            <button type="button" class="design-toggle-btn" ~if="canDesign" ~class="{active: designMode}" title="Дизайн расположения и кастомизация полей формы" @tap="toggleDesignMode()">
                 <oda-icon icon="icons:settings" icon-size="15"></oda-icon>
                 <span>{{designMode ? 'Готово' : 'Поля'}}</span>
             </button>
@@ -264,9 +272,10 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
     </div>
     <div class="error" ~if="error">{{error}}</div>
     <div class="obj-scroll">
-        <oda-editor-form ~if="editing" hide-title ::design-mode="designMode" :layout-key="layoutKey" :readonly="isReadonly"
+        <oda-editor-form ~if="editing" hide-title defer-layout-save ::design-mode="designMode" :layout-key="layoutKey" :readonly="isReadonly"
             :metadata="activeSchema" :data="editing" :field-errors="fieldErrors"
-            @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
+            @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"
+            @layout-changed="onLayoutChanged"></oda-editor-form>
         <div class="entries" ~if="entries?.length">
             <div class="entries-title">Проводки:</div>
             <div class="entry" ~for="entries">{{entryText($for.item)}}</div>
@@ -509,6 +518,14 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
     this._pendingNav = null;
     try {
       await Promise.all([this.loadSchema(), this.loadScope()]);
+      const targetCls = await this.targetItem().catch(() => null);
+      if (!globalThis.WORK?.DEV_MODE && targetCls?.roles) {
+        const r = await Promise.resolve(targetCls.roles).catch(() => null);
+        if (Array.isArray(r)) {
+          this.canDesign = r.includes('BOSS') || r.includes('USER');
+          if (!this.canDesign) this.designMode = false;
+        }
+      }
     } catch (e) {
       this.error = String(e?.message || e);
       return;
@@ -798,14 +815,41 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
     await this.loadPrints();
     this._notifyForm();
   },
+  onLayoutChanged(e) {
+    this._layoutDirty = Boolean(e?.detail?.dirty ?? true);
+    this._dirtyTick++;
+    this._notifyForm();
+  },
   async save() {
-    const ok = await objectsProto.save.call(this);
+    let ok = true;
+    const edForm = this.$?.('oda-editor-form');
+    if (this.canDesign && this._layoutDirty && edForm) {
+      const targetCls = await this.targetItem().catch(() => null);
+      const nextLayout = edForm.exportLayout?.();
+      if (targetCls && typeof targetCls.save === 'function' && nextLayout != null) {
+        const rawBody = (await Promise.resolve(targetCls.body).catch(() => null)) || {};
+        const payload = Object.defineProperties({}, Object.getOwnPropertyDescriptors(rawBody));
+        payload.METADATA = {
+          ...(rawBody.METADATA && typeof rawBody.METADATA === 'object' ? rawBody.METADATA : {}),
+          LAYOUT: nextLayout,
+        };
+        await targetCls.save(payload);
+        edForm.commitLayout?.();
+        this._layoutDirty = false;
+        if (this.activeSchema)
+          this.activeSchema = { ...this.activeSchema, LAYOUT: nextLayout };
+      }
+    }
+    const needObjSave = this.canSave && (!this.editing?.id || this.isDirty());
+    if (needObjSave) {
+      ok = await objectsProto.save.call(this);
+    }
     if (ok) {
       this._basisId = '';
       this._basisTitle = '';
       this.focusedItem = this.editing || this.focusedItem;
       this._dirtyTick++;
-      if (this.editing?.id) {
+      if (this.editing?.id && needObjSave) {
         await this.loadEntries();
         await this.loadPrints();
         await this.loadBinder();

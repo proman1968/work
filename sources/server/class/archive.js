@@ -346,8 +346,8 @@ async function importSubtreeDataSlice(targetNodePath, slice) {
 }
 
 /**
- * Сформировать информативное имя `.zip`-архива класса:
- * `<type>-<name>[-v<version>]-<secrets|nosecrets>[-data].zip`
+ * Сформировать информативное имя архива класса с расширением по типу:
+ * `<name>[-v<version>]-<secrets|nosecrets>[-data].<type>` (например `Qwen-3.8-27b-nosecrets.$ai`).
  */
 export function buildArchiveFilename({
     type = '$class',
@@ -356,13 +356,13 @@ export function buildArchiveFilename({
     hasSecrets = false,
     hasData = false,
 } = {}) {
-    const filePrefix = String(type || '$class').replace(/[\\/:*?"<>|]+/g, '_');
+    const safeType = String(type || '$class').replace(/[\\/:*?"<>|]+/g, '_');
     const safeId = String(id || 'export').replace(/[\\/:*?"<>|]+/g, '_');
     const cleanVer = String(version || '').trim().replace(/^v/i, '').replace(/[^0-9A-Za-z._-]+/g, '_');
     const verPart = cleanVer ? `-v${cleanVer}` : '';
     const secretsPart = hasSecrets ? 'secrets' : 'nosecrets';
     const dataPart = hasData ? '-data' : '';
-    return `${filePrefix}-${safeId}${verPart}-${secretsPart}${dataPart}.zip`;
+    return `${safeId}${verPart}-${secretsPart}${dataPart}.${safeType}`;
 }
 
 /** Прочитать архив из Buffer или multipart upload, проверить безопасность и извлечь манифест/содержимое. */
@@ -430,7 +430,7 @@ function readAndInspectArchiveBuffer(buf, originalFilename = '') {
     const hasMemoryLogs = stripped.some(f => /(?:^|\/)(?:ai\/memory\.md|logs\/|history\/)/i.test(f.relPath));
     const hasChildren = stripped.some(f => !f.relPath.startsWith('$') && !f.relPath.startsWith('.') && f.relPath.includes('/$'));
 
-    const rawZipName = cleanStr(originalFilename).replace(/^.*[/\\]/, '').replace(/\.zip$/i, '').replace(/\s*\(\d+\)$/, '');
+    const rawZipName = cleanStr(originalFilename).replace(/^.*[/\\]/, '').replace(/(?:\.zip|\.\$[A-Za-z0-9_-]+)$/i, '').replace(/\s*\(\d+\)$/, '');
     let suggestedName = cleanStr(manifest?.id) || cleanStr(folderFromZip);
     if (!suggestedName && rawZipName) {
         let strippedName = rawZipName.startsWith(archiveType + '-')

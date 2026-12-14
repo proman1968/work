@@ -469,11 +469,36 @@ export async function resolveAndEnsureSupportNode(storage, { fetchImpl = globalT
         return await ensureNodeInRegistry(card, {
             label: sn.label || card.label || (sn.isFranchiser ? 'Поддержка партнёра ODANT-WORK' : 'Служба поддержки ODANT-WORK'),
             supportRole: sn.isFranchiser ? 'franchiser' : 'central',
+            supportPath: sn.supportPath || card.supportPath || '',
         });
     }
     catch {
         return null;
     }
+}
+
+const _remoteSupportPathCache = new Map();
+
+async function resolveRemoteSupportPath(node) {
+    const explicit = String(node?.supportPath || '').trim();
+    if (explicit)
+        return explicit;
+    const key = String(node?.host_id || node?.origin || '').trim();
+    if (key && _remoteSupportPathCache.has(key))
+        return _remoteSupportPathCache.get(key);
+    if (node?.origin) {
+        try {
+            const card = await fetchCard(node.origin, { trusted: true });
+            const found = String(card?.supportPath || '').trim();
+            if (found) {
+                if (key) _remoteSupportPathCache.set(key, found);
+                await ensureNodeInRegistry(card, { supportPath: found }).catch(() => {});
+                return found;
+            }
+        }
+        catch { /* ignore */ }
+    }
+    return '/';
 }
 
 export async function createSupportTicketFromWork(storage, params = {}, { fetchImpl = globalThis.fetch } = {}) {
@@ -527,11 +552,12 @@ export async function createSupportTicketFromWork(storage, params = {}, { fetchI
     let queuedOffline = false;
 
     if (supportNode && supportNode.status === 'active' && supportNode.origin) {
+        const targetPath = await resolveRemoteSupportPath(supportNode);
         try {
             const res = await nodeFetch(
                 { host_id: supportNode.host_id, origin: supportNode.origin },
                 {
-                    path: '/',
+                    path: targetPath,
                     method: 'support_desk_ingest',
                     post: payload,
                     actor: uid,
@@ -572,7 +598,7 @@ export async function createSupportTicketFromWork(storage, params = {}, { fetchI
             await enqueueNodeDelivery({
                 targetId: supportNode.host_id,
                 targetOrigin: supportNode.origin,
-                targetPath: '/',
+                targetPath,
                 method: 'support_desk_ingest',
                 body: { ...payload, ticketId: localId },
                 actor: uid,
@@ -788,10 +814,11 @@ export async function syncSupportUpdatesFromNodes(storage, { timeoutMs = 4000 } 
         // 2. Дельта-выборка тикетов с узла поддержки по work-node/2
         try {
             const minUpdated = recs.reduce((m, r) => Math.min(m, Number(r.cached?.updatedAt || r.createdAt || 0)), Date.now());
+            const targetPath = await resolveRemoteSupportPath({ host_id: nid, origin });
             const delta = await nodeFetch(
                 { host_id: nid, origin },
                 {
-                    path: '/',
+                    path: targetPath,
                     method: 'support_desk_delta',
                     params: { clientNodeId: serverId, since: Math.max(0, minUpdated - 5000) },
                     enroll: true,
@@ -927,6 +954,7 @@ export async function replySupportTicketFromWork(storage, params = {}, { fetchIm
     if (rec.targetNodeId) {
         const node = await findNode(rec.targetNodeId).catch(() => null);
         const origin = node?.origin || rec.targetOrigin || '';
+        const targetPath = await resolveRemoteSupportPath({ host_id: rec.targetNodeId, origin });
         const postBody = {
             ticketId,
             from: 'client',
@@ -939,7 +967,7 @@ export async function replySupportTicketFromWork(storage, params = {}, { fetchIm
             const res = await nodeFetch(
                 { host_id: rec.targetNodeId, origin },
                 {
-                    path: '/',
+                    path: targetPath,
                     method: 'support_desk_reply',
                     post: postBody,
                     actor: uid,
@@ -954,7 +982,7 @@ export async function replySupportTicketFromWork(storage, params = {}, { fetchIm
             await enqueueNodeDelivery({
                 targetId: rec.targetNodeId,
                 targetOrigin: origin,
-                targetPath: '/',
+                targetPath,
                 method: 'support_desk_reply',
                 body: postBody,
                 actor: uid,
@@ -1055,9 +1083,10 @@ export async function fetchSupportMediaFromWork(storage, params = {}, { fetchImp
         const node = await findNode(rec.targetNodeId).catch(() => null);
         const origin = node?.origin || rec.targetOrigin || '';
         if (origin) {
+            const targetPath = await resolveRemoteSupportPath({ host_id: rec.targetNodeId, origin });
             return nodeFetch(
                 { host_id: rec.targetNodeId, origin },
-                { path: '/', method: 'support_desk_media', params: { ticketId, file }, enroll: true, timeoutMs: 15_000 }
+                { path: targetPath, method: 'support_desk_media', params: { ticketId, file }, enroll: true, timeoutMs: 15_000 }
             );
         }
     }
@@ -1090,10 +1119,11 @@ export async function relaySupportRemoteFromWork(storage, params = {}, { fetchIm
         const node = await findNode(rec.targetNodeId).catch(() => null);
         const origin = node?.origin || rec.targetOrigin || '';
         if (origin) {
+            const targetPath = await resolveRemoteSupportPath({ host_id: rec.targetNodeId, origin });
             return nodeFetch(
                 { host_id: rec.targetNodeId, origin },
                 {
-                    path: '/',
+                    path: targetPath,
                     method: 'support_desk_remote',
                     post: { ...body, ticketId, side: 'client' },
                     actor: uid,

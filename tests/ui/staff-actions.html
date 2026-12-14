@@ -34,7 +34,7 @@ async function waitVerFor(fn, label, ms = 2500) {
     throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
 }
 
-await test('item-menu фильтрует methods строго по isMenu и скрывает пустые категории', async () => {
+await test('item-menu отображает не-hidden хендлеры в серверном порядке и скрывает пустые категории', async () => {
     await import('/$server/$folder/lib/menu/menu.js');
     await ODA.waitReg('item-menu');
     const menuEl = document.createElement('item-menu');
@@ -49,9 +49,8 @@ await test('item-menu фильтрует methods строго по isMenu и с�
                     {
                         id: 'methods', label: 'methods', type: '$folder',
                         items: [
-                            { id: 'help', label: 'Справка', type: '$handler', isMenu: true },
-                            { id: 'archive', label: 'Архивация', type: '$handler', isAction: true },
-                            { id: 'info', label: 'info', type: '$handler', isAction: true },
+                            { id: 'help', label: 'Справка', type: '$handler', hasExecute: true },
+                            { id: 'secret', label: 'Скрытый', type: '$handler', hidden: true },
                         ],
                     },
                     {
@@ -64,16 +63,16 @@ await test('item-menu фильтрует methods строго по isMenu и с�
     };
     await waitVerFor(() => menuEl.handlersRoot?.items?.length === 2, 'item-menu загрузил handlersRoot');
     const menuMethods = menuEl.handlersRoot.items.find(x => x.id === 'methods');
-    eq((menuMethods?.items || []).map(x => x.id).join(','), 'help', 'в меню узла остаётся только Справка (isMenu: true)');
+    eq((menuMethods?.items || []).map(x => x.id).join(','), 'help', 'в меню узла показываются все не-hidden методы в серверном порядке');
 
-    // Если в methods нет ни одного isMenu: true — сама категория methods скрывается
+    // Если в methods нет ни одного видимого хендлера — сама категория methods скрывается
     menuEl.$item = {
         path: '/PROJECTS/EmptyMethods',
         ensureRole: async () => {},
         fetch: async () => ({
             id: 'handlers',
             items: [
-                { id: 'methods', label: 'methods', type: '$folder', items: [{ id: 'info', label: 'info', type: '$handler', isAction: true }] },
+                { id: 'methods', label: 'methods', type: '$folder', items: [{ id: 'secret', label: 'Скрытый', type: '$handler', hidden: true }] },
                 { id: 'pages', label: 'pages', type: '$folder', items: [{ id: 'form', label: 'Формы', type: '$handler' }] },
             ],
         }),
@@ -83,35 +82,41 @@ await test('item-menu фильтрует methods строго по isMenu и с�
     menuEl.remove();
 });
 
-await test('Система → Действия (form/system/actions) рендерит методы с isAction: true в порядке order', async () => {
-    const actionsMod = (await import('/$server/$folder/$class/handlers/pages/form/system/actions/$handler/class.js')).default;
-    const actionComp = actionsMod.component;
-    if (!customElements.get('test-system-actions')) {
-        await WORK(Object.defineProperties({ is: 'test-system-actions' }, Object.getOwnPropertyDescriptors(actionComp)));
-    }
-    await ODA.telemetry['test-system-actions'];
-    await ODA.waitReg('test-system-actions');
+await test('Система → Действия (work-subview-container layout="actions") рендерит дочерние $handler и подгруппы в серверном порядке', async () => {
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-subview-container');
+    const actionsMod = (await import('/$server/$folder/handlers/pages/form/system/actions/$handler/class.js')).default;
+    eq(actionsMod.layout, 'actions', 'system/actions объявлен декларативно через layout: actions');
+
     let executedId = '';
-    const actEl = ODA.createComponent('test-system-actions', {
-        $item: {
-            path: '/PROJECTS/Org',
-            listen() {}, unlisten() {},
-            fetch: async () => ({
+    const actHandler = {
+        id: 'actions',
+        type: '$handler',
+        layout: 'actions',
+        path: '/PROJECTS/Org/~/handlers/pages/form/system/actions',
+        items: [
+            {
+                id: 'create', label: 'Создать', icon: 'icons:add', type: '$folder',
                 items: [
-                    { id: 'delegate', label: 'Делегировать права…', description: 'Замещение', type: '$handler', isAction: true, order: 3, execute() { executedId = 'delegate'; } },
-                    { id: 'archive', label: 'Архивация', description: 'ZIP', type: '$handler', isAction: true, order: 10, execute() { executedId = 'archive'; } },
-                    { id: 'help', label: 'Справка', type: '$handler', isMenu: true, execute() { executedId = 'help'; } },
+                    { id: 'create_role', label: 'Создать роль', description: 'Новая роль', type: '$handler', hasExecute: true, execute() { executedId = 'create_role'; } },
                 ],
-            }),
-        },
+            },
+            { id: 'delegate', label: 'Делегировать права…', description: 'Замещение', type: '$handler', hasExecute: true, execute() { executedId = 'delegate'; } },
+            { id: 'export', label: 'Сохранить в архив', description: 'ZIP', type: '$handler', hasExecute: true, execute() { executedId = 'export'; } },
+        ],
+    };
+    const actEl = ODA.createComponent('work-subview-container', {
+        layout: 'actions',
+        $handler: actHandler,
+        $item: { path: '/PROJECTS/Org', listen() {}, unlisten() {} },
     });
     actEl.style.cssText = 'display:flex;width:600px;height:400px;';
     document.body.appendChild(actEl);
-    await waitVerFor(() => { actEl.render?.(true); return (actEl.$$?.('div.action-card') || []).length === 2; }, () => `Система -> Действия: actions=${actEl.actions?.length}`);
+    await waitVerFor(() => { actEl.render?.(true); return (actEl.$$?.('div.action-card') || []).length === 3; }, () => `Система -> Действия: cards=${actEl.$$?.('div.action-card')?.length}`);
     const cards = [...actEl.$$('div.action-card')];
     const titles = cards.map(c => (c.querySelector('.action-title')?.textContent || '').trim());
-    eq(titles.join(','), 'Делегировать права…,Архивация', 'действия отсортированы по order');
-    cards[0].click();
+    eq(titles.join(','), 'Создать роль,Делегировать права…,Сохранить в архив', 'действия и подгруппы рендерятся в серверном порядке');
+    cards[1].click();
     await waitVerFor(() => executedId === 'delegate', 'клик запускает execute() действия');
     actEl.remove();
 });

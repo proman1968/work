@@ -1,4 +1,5 @@
-import '/sources/modules/user-profile/user-tokens.js';
+import '/~/lib/user-profile/user-tokens.js';
+import '/~/lib/user-profile/user-token.js';
 export default {
   label: 'Токены',
   title: 'Токены подключений',

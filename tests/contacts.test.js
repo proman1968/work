@@ -4,7 +4,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeCsvValue, escapeVCardValue, escapeHtml, formatContact, exportToCSV, exportToVCard } from '../sources/modules/contacts/contacts.js';
+import { escapeCsvValue, escapeVCardValue, escapeHtml, formatContact, exportToCSV, exportToVCard } from '../$server/$folder/lib/contacts/contacts.js';
 
 // щит формулы: апостроф ВНУТРИ кавычек (R4/8.32) — Excel видит текст, строгий парсер — одно поле
 const shield = s => '"' + "'" + s.replace(/^"|"$/g, '').replace(/"/g, '""') + '"';

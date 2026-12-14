@@ -19,6 +19,7 @@ export default {
   description: 'Название, статические свойства, секретные параметры и раскладка формы узла',
   icon: 'editor:mode-edit',
   order: 10,
+  default: true,
   allowSave: true,
   hasSettings: true,
   async allowUse($context) {
@@ -68,16 +69,25 @@ export default {
         </style>
         <div ~if="noticeText" class="req-notice" :error="noticeError">{{noticeText}}</div>
         <div class="req-scroll vertical flex" ~if="schema && editing">
-            <oda-editor-form class="flex" hide-title ::design-mode="designMode" :layout-key="layoutKey"
-                :metadata="schema" :data="editing"
-                @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
+            <oda-editor-form class="flex" hide-title defer-layout-save ::design-mode="designMode" :layout-key="layoutKey"
+                :readonly="!canEdit" :metadata="schema" :data="editing"
+                @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"
+                @layout-changed="onLayoutChanged"></oda-editor-form>
         </div>
         <div ~if="!schema" style="padding:20px;color:var(--muted-color);">Для этого узла статические поля не объявлены.</div>
     `,
     $handler: null,
     $form: null,
-    allowSave: true,
-    hasSettings: true,
+    canEdit: true,
+    get allowSave() {
+      return Boolean(this.canEdit && this.schema);
+    },
+    get canSave() {
+      return Boolean(this.canEdit);
+    },
+    get hasSettings() {
+      return Boolean(this.canEdit && this.schema);
+    },
     designMode: false,
     schema: null,
     editing: null,
@@ -86,6 +96,8 @@ export default {
     noticeText: '',
     noticeError: false,
     _dirty: false,
+    _layoutDirty: false,
+    _layoutKind: 'LAYOUT',
     _initialSnap: '',
     _initialClassSnap: '',
     reqStatus: '',
@@ -133,12 +145,17 @@ export default {
       return this.isDirty();
     },
     isDirty() {
-      if (!this._dirty || !this.editing || !this.schema)
+      if (!this.editing || !this.schema)
+        return false;
+      if (this._layoutDirty && this.canEdit)
+        return true;
+      if (!this._dirty)
         return false;
       return this._snapOf(this.editing) !== this._initialSnap;
     },
     showSettings() {
-      this.toggleDesignMode();
+      if (this.canEdit)
+        this.toggleDesignMode();
     },
     get headerStatus() {
       return this.reqStatus || '';
@@ -155,19 +172,30 @@ export default {
           onClick: () => this.testConnection(),
         });
       }
-      actions.push({
-        id: 'design',
-        icon: 'icons:settings',
-        label: this.designMode ? 'Готово' : 'Поля',
-        title: 'Дизайн расположения и кастомизация полей формы',
-        active: Boolean(this.designMode),
-        onClick: () => this.toggleDesignMode(),
-      });
+      if (this.canEdit) {
+        actions.push({
+          id: 'design',
+          icon: 'icons:settings',
+          label: this.designMode ? 'Готово' : 'Поля',
+          title: 'Дизайн расположения и кастомизация полей формы',
+          active: Boolean(this.designMode),
+          onClick: () => this.toggleDesignMode(),
+        });
+      }
       return actions;
     },
     toggleDesignMode() {
+      if (!this.canEdit)
+        return;
       this.designMode = !this.designMode;
       this.$subviewHost?.refreshHeader?.();
+    },
+    onLayoutChanged(e) {
+      this._layoutDirty = Boolean(e?.detail?.dirty ?? true);
+      this.reqStatus = '';
+      this.noticeText = '';
+      this.noticeError = false;
+      this._notifyForm();
     },
     _notifyForm() {
       this.$form?.syncFromView?.(this);
@@ -274,14 +302,25 @@ export default {
             return { ...f, type: 'password' };
           return f;
         });
+        let canEdit = true;
+        if (!globalThis.WORK?.DEV_MODE && item?.roles) {
+          const roles = await Promise.resolve(item.roles).catch(() => null);
+          if (Array.isArray(roles))
+            canEdit = roles.includes('BOSS') || roles.includes('USER');
+        }
+        this.canEdit = canEdit;
+        if (!canEdit)
+          this.designMode = false;
+        this._layoutKind = md?.STATIC?.length ? 'STATIC_LAYOUT' : 'LAYOUT';
         this.schema = {
           path: item.path || '',
           title: item.label || item.id || '',
           FIELDS: uiFields,
-          LAYOUT: md?.STATIC_LAYOUT || md?.LAYOUT || null,
+          LAYOUT: (md?.STATIC?.length ? md?.STATIC_LAYOUT : md?.LAYOUT) || md?.STATIC_LAYOUT || md?.LAYOUT || null,
         };
         this.editing = ed;
         this._dirty = false;
+        this._layoutDirty = false;
         this._initialSnap = this._snapOf(ed);
         this._initialClassSnap = this._nonSecretSnapOf(ed);
         this._notifyForm();
@@ -353,8 +392,11 @@ export default {
       try {
         const hasSecrets = fields.some(f => this._isSecretField(f));
         const classChanged = this._nonSecretSnapOf(this.editing) !== this._initialClassSnap;
+        const layoutChanged = Boolean(this._layoutDirty);
+        const edForm = this.$?.('oda-editor-form');
+        const nextLayout = layoutChanged ? edForm?.exportLayout?.() : null;
         let payload;
-        if (hasSecrets && !classChanged) {
+        if (hasSecrets && !classChanged && !layoutChanged) {
           payload = {};
           for (const f of fields) {
             if (this._isSecretField(f) && f.id)
@@ -372,8 +414,20 @@ export default {
             if (this._isSecretField(f) || existed || !isEmpty)
               payload[f.id] = val;
           }
+          if (layoutChanged && nextLayout != null) {
+            payload.METADATA = {
+              ...(rawBody.METADATA && typeof rawBody.METADATA === 'object' ? clonePlainValue(rawBody.METADATA) : {}),
+              [this._layoutKind || 'LAYOUT']: nextLayout,
+            };
+          }
         }
         await this.$item.save(payload);
+        if (layoutChanged) {
+          edForm?.commitLayout?.();
+          this._layoutDirty = false;
+          if (this.schema && nextLayout != null)
+            this.schema = { ...this.schema, LAYOUT: nextLayout };
+        }
         if (this.$item.DATA && typeof this.editing.label === 'string' && this.editing.label.trim())
           this.$item.DATA.label = this.editing.label.trim();
         if (this.$item.DATA && 'color' in this.editing)

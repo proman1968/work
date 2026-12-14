@@ -1122,14 +1122,14 @@ export class LicenseStore {
                 isFranchiser: true,
                 partnerId: partner.partnerId,
                 partnerName: partner.companyName,
-                supportNode: partner.supportNode,
+                supportNode: { supportPath: '/PLUGINS/work-support', ...partner.supportNode },
             };
         }
         const s = this._ensureSettingsObject();
         if (s.supportNode?.origin) {
             return {
                 isFranchiser: false,
-                supportNode: s.supportNode,
+                supportNode: { supportPath: '/PLUGINS/work-support', ...s.supportNode },
             };
         }
         return { isFranchiser: false, supportNode: null };

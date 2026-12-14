@@ -38,11 +38,9 @@ import {
 } from '../modules/trainer/index.js';
 import { LICENSE_METHODS } from '../modules/license/index.js';
 import { SUPPORT_METHODS } from '../modules/support/index.js';
-import { SUPPORT_DESK_METHODS } from '../modules/support/desk.js';
 import { NODE_FEDERATION_METHODS } from '../modules/nodes/outbox.js';
 import { NOTIFY_METHODS, resolveBotForPoint, sanitizeBotForUi } from '../modules/notify/index.js';
 import { INVITE_METHODS } from './access/invites.js';
-import { KLADR_METHODS } from '../modules/kladr/index.js';
 import { DATA_TYPES } from '../data/classes.js';
 import {
     looksLikeFileId,
@@ -397,6 +395,8 @@ export class $class extends $folder {
         const out = await super.info(arg);
         if (this.DATA?.objects && out && typeof out === 'object')
             out.objects = true;
+        if (this.DATA?.supportHub === true && out && typeof out === 'object')
+            out.supportHub = true;
         if (this.allowCheck && out && typeof out === 'object')
             out.allowCheck = true;
         if (this.DATA?.allowConsultant === false && out && typeof out === 'object')
@@ -1154,6 +1154,34 @@ export class $class extends $folder {
         });
     }
 
+    /** Описание допустимых дочерних типов и прав создания на узле (для визарда create). */
+    async create_specs(params = {}) {
+        const { canCreateOnNode, collectCreateSpecs, resolveTypizerMeta } = await import('./class/create-helpers.js');
+        const canCreate = await canCreateOnNode(this, params);
+        if (!canCreate)
+            return { canCreate: false, specs: [] };
+        const rawSpecs = await collectCreateSpecs(this);
+        const specs = [];
+        for (const s of rawSpecs) {
+            const meta = await resolveTypizerMeta(this, s.type);
+            if (!meta || meta.abstract)
+                continue;
+            specs.push({
+                type: s.type,
+                container: s.container || '',
+                label: meta.label || s.type,
+                createLabel: meta.createLabel || (meta.label || s.type).toLowerCase(),
+                icon: meta.icon || 'icons:add',
+                color: meta.color || '',
+                createKind: meta.createKind || '',
+                createRegistry: meta.createRegistry || '',
+                createInheritable: meta.createInheritable !== false,
+                requireHuman: Boolean(meta.requireHuman),
+            });
+        }
+        return { canCreate: true, specs };
+    }
+
     /** Кандидаты для наследования при создании подкласса (из вышестоящего уровня или реестра). */
     async create_inherit_candidates(params = {}) {
         const { getCreateInheritCandidates } = await import('./class/create-helpers.js');
@@ -1587,16 +1615,6 @@ for (const [name, m] of Object.entries(SUPPORT_METHODS)) {
         configurable: true,
     });
 }
-// методы рабочего места службы поддержки /PLUGINS/work-support (support_desk_*)
-for (const [name, m] of Object.entries(SUPPORT_DESK_METHODS)) {
-    Object.defineProperty($class.prototype, name, {
-        value: function (params = {}, post) {
-            return m.fn.call(this, params, post);
-        },
-        writable: true,
-        configurable: true,
-    });
-}
 // методы федеративной очереди и NAT Relay Mailbox (node_relay_*, node_chat_*, node_outbox_*)
 for (const [name, m] of Object.entries(NODE_FEDERATION_METHODS)) {
     Object.defineProperty($class.prototype, name, {
@@ -1619,16 +1637,6 @@ for (const [name, m] of Object.entries(NOTIFY_METHODS)) {
 }
 // одноразовые приглашения пользователей (invite_*)
 for (const [name, m] of Object.entries(INVITE_METHODS)) {
-    Object.defineProperty($class.prototype, name, {
-        value: function (params = {}) {
-            return m.fn.call(this, params);
-        },
-        writable: true,
-        configurable: true,
-    });
-}
-// адресный классификатор РФ и подразделения МВД (kladr_*)
-for (const [name, m] of Object.entries(KLADR_METHODS)) {
     Object.defineProperty($class.prototype, name, {
         value: function (params = {}) {
             return m.fn.call(this, params);

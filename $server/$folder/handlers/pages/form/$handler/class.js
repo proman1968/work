@@ -3,6 +3,7 @@ import { openModalForm, isWorkFileItem } from '/~/lib/modal-form.js';
 export default {
     label: 'Формы',
     icon: 'icons:dashboard',
+    order: 20,
     component: {
         template: /* html */`
             <style>
@@ -117,11 +118,13 @@ export default {
     }
 };
 /**
- * Универсальный рекурсивный контейнер суб-представлений (для system и любого другого
- * составного $handler внутри form без собственного component).
- * Поддерживает layout: 'sidebar' (вертикальное меню слева, на мобильных — горизонтально)
- * и 'tabs' (вкладки сверху), визуальную группировку разделителями по полю `group`
- * и сортировку по `order`.
+ * Универсальный рекурсивный контейнер суб-представлений (для system, actions и любого
+ * другого составного $handler внутри form без собственного component).
+ * Поддерживает layout:
+ *  - 'sidebar' (вертикальное меню слева, на мобильных — горизонтально)
+ *  - 'tabs' (вкладки сверху)
+ *  - 'actions' (карточки/кнопки действий и групп действий с выполнением execute() или открытием суб-формы)
+ * Порядок и группировка приходят с сервера (`folder.handlers()`), разделители рисуются по смене `group`.
  */
 ODA({
     is: 'work-subview-container',
@@ -135,7 +138,8 @@ ODA({
                 background: var(--content-background);
                 color: var(--content-color);
             }
-            :host([layout="tabs"]) {
+            :host([layout="tabs"]),
+            :host([layout="actions"]) {
                 flex-direction: column;
             }
             .sub-nav {
@@ -322,6 +326,112 @@ ODA({
                 min-height: 0;
                 overflow: hidden;
             }
+            .actions-wrap {
+                @apply --vertical;
+                @apply --flex;
+                padding: 14px 18px;
+                gap: 10px;
+                overflow-y: auto;
+                background: var(--content-background);
+                color: var(--content-color);
+                font-size: 13px;
+                box-sizing: border-box;
+            }
+            .actions-sep {
+                height: 1px;
+                margin: 4px 2px;
+                background: var(--subtle-border, var(--border-color));
+                opacity: 0.7;
+                flex-shrink: 0;
+            }
+            .actions-group {
+                @apply --vertical;
+                gap: 8px;
+                padding: 12px 14px;
+                border-radius: 10px;
+                border: 1px solid var(--subtle-border, var(--border-color));
+                background: var(--subtle-background, rgba(128, 128, 128, 0.04));
+            }
+            .actions-group-head {
+                @apply --horizontal;
+                align-items: center;
+                gap: 8px;
+                font-size: 13px;
+                font-weight: 600;
+                color: var(--content-color);
+            }
+            .actions-group-list {
+                @apply --vertical;
+                gap: 6px;
+            }
+            .action-card {
+                @apply --horizontal;
+                align-items: center;
+                gap: 12px;
+                padding: 10px 14px;
+                border-radius: 10px;
+                border: 1px solid var(--subtle-border, var(--border-color));
+                background: var(--content-background);
+                cursor: pointer;
+                transition: border-color 0.14s ease, background 0.14s ease;
+            }
+            .action-card:hover {
+                border-color: var(--accent-color, #2563eb);
+                background: color-mix(in srgb, var(--accent-color, #2563eb) 5%, var(--content-background));
+            }
+            .action-icon {
+                width: 34px;
+                height: 34px;
+                border-radius: 8px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                background: var(--subtle-background);
+                color: var(--accent-color, #2563eb);
+                flex: none;
+            }
+            .action-body {
+                @apply --vertical;
+                @apply --flex;
+                min-width: 0;
+                gap: 2px;
+            }
+            .action-title {
+                font-size: 13.5px;
+                font-weight: 600;
+            }
+            .action-desc {
+                font-size: 12px;
+                color: var(--muted-color);
+            }
+            .run-btn {
+                padding: 6px 12px;
+                border-radius: 7px;
+                border: 1px solid var(--subtle-border, var(--border-color));
+                background: var(--subtle-background);
+                color: var(--content-color);
+                font-size: 12.5px;
+                font-weight: 500;
+                cursor: pointer;
+                flex: none;
+            }
+            .action-card:hover .run-btn {
+                border-color: var(--accent-color, #2563eb);
+                color: var(--accent-color, #2563eb);
+            }
+            .actions-err {
+                padding: 8px 12px;
+                border-radius: 8px;
+                font-size: 12.5px;
+                background: rgba(239, 68, 68, 0.12);
+                color: light-dark(#b91c1c, #f87171);
+            }
+            .actions-empty {
+                padding: 20px;
+                text-align: center;
+                color: var(--muted-color);
+                font-size: 12.5px;
+            }
             @media (max-width: 768px) {
                 :host {
                     flex-direction: column;
@@ -393,7 +503,42 @@ ODA({
                     </button>
                 </div>
             </div>
-            <div id="subBody" class="sub-body"></div>
+            <div ~if="isActionsListMode" class="actions-wrap">
+                <div class="actions-err" ~if="actionError">{{actionError}}</div>
+                <div class="actions-empty" ~if="!actionEntries.length">Нет доступных действий для этого узла.</div>
+                <div ~for="actionEntries" style="display:flex;flex-direction:column;">
+                    <div ~if="$for.item.isSep" class="actions-sep"></div>
+                    <div ~if="$for.item.isGroup" class="actions-group">
+                        <div class="actions-group-head">
+                            <oda-icon :icon="$for.item.icon || 'icons:build'" icon-size="18"></oda-icon>
+                            <span>{{$for.item.label}}</span>
+                        </div>
+                        <div class="actions-group-list">
+                            <div class="action-card" ~for="$for.item.items" @tap="runActionEntry($for.$for.item)">
+                                <span class="action-icon">
+                                    <oda-icon :icon="$for.$for.item.icon || 'icons:build'" icon-size="20"></oda-icon>
+                                </span>
+                                <div class="action-body">
+                                    <div class="action-title">{{$for.$for.item.label}}</div>
+                                    <div class="action-desc" ~if="$for.$for.item.description">{{$for.$for.item.description}}</div>
+                                </div>
+                                <button type="button" class="run-btn" @tap.stop="runActionEntry($for.$for.item)">{{$for.$for.item.btnLabel}}</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div ~if="!$for.item.isSep && !$for.item.isGroup" class="action-card" @tap="runActionEntry($for.item)">
+                        <span class="action-icon">
+                            <oda-icon :icon="$for.item.icon || 'icons:build'" icon-size="20"></oda-icon>
+                        </span>
+                        <div class="action-body">
+                            <div class="action-title">{{$for.item.label}}</div>
+                            <div class="action-desc" ~if="$for.item.description">{{$for.item.description}}</div>
+                        </div>
+                        <button type="button" class="run-btn" @tap.stop="runActionEntry($for.item)">{{$for.item.btnLabel}}</button>
+                    </div>
+                </div>
+            </div>
+            <div id="subBody" class="sub-body" ~show="!isActionsListMode"></div>
         </div>
     `,
     $public: {
@@ -429,6 +574,7 @@ ODA({
     _loadedHandler: null,
     _attemptedMountIds: null,
     _headerTick: 0,
+    actionError: '',
     $handler: {
         $def: null,
         set(n) {
@@ -443,8 +589,23 @@ ODA({
                 this._loadTabs(n);
         }
     },
+    _findTabById(id) {
+        if (!id)
+            return null;
+        for (const t of this.tabs || []) {
+            if (!t) continue;
+            if (t.id === id)
+                return t;
+            if (Array.isArray(t.items)) {
+                const hit = t.items.find(ch => ch && ch.id === id);
+                if (hit)
+                    return hit;
+            }
+        }
+        return null;
+    },
     get activeTab() {
-        return (this.tabs || []).find(t => t.id === this.activeId) || null;
+        return this._findTabById(this.activeId);
     },
     get activeControl() {
         return this.activeId && this._controls ? (this._controls[this.activeId] || null) : null;
@@ -481,10 +642,27 @@ ODA({
         void this._headerTick;
         return String(this.activeControl?.headerStatus || '');
     },
+    get isActionsListMode() {
+        return this.layout === 'actions' && !this.activeId;
+    },
     get activeHeaderActions() {
         void this._headerTick;
+        const base = [];
+        if (this.layout === 'actions' && this.activeId) {
+            base.push({
+                icon: 'icons:arrow-back',
+                label: 'К списку действий',
+                onClick: () => this.backToActions(),
+            });
+        }
         const acts = this.activeControl?.headerActions;
-        return Array.isArray(acts) ? acts : [];
+        return Array.isArray(acts) ? [...base, ...acts] : base;
+    },
+    backToActions() {
+        this.activeId = '';
+        this._headerTick++;
+        this.render?.(true);
+        this.$form?.syncFromView?.(this);
     },
     refreshHeader() {
         this._headerTick++;
@@ -496,6 +674,8 @@ ODA({
     },
     get allowSave() {
         const c = this.activeControl;
+        if (c?.canSave === false)
+            return false;
         if (c && typeof c.allowSave === 'boolean')
             return c.allowSave;
         const t = this.activeTab;
@@ -518,6 +698,8 @@ ODA({
     },
     get hasSettings() {
         const c = this.activeControl;
+        if (c?.hasSettings === false)
+            return false;
         const t = this.activeTab;
         return Boolean(c?.hasSettings || t?.hasSettings || t?.DATA?.hasSettings);
     },
@@ -535,23 +717,94 @@ ODA({
             this.$form?.syncFromView?.(this);
             return res;
         }
+        if (this.$item && typeof this.$item.save === 'function' && c?.body !== undefined) {
+            const res = await this.$item.save(c.body);
+            this.$form?.syncFromView?.(this);
+            return res;
+        }
     },
     get showSubNav() {
+        if (this.layout === 'actions')
+            return false;
         return this.groupedItems.filter(i => !i.isSep).length > 1;
+    },
+    get actionEntries() {
+        if (this.layout !== 'actions')
+            return [];
+        const list = Array.isArray(this.tabs) ? this.tabs : [];
+        const visible = list.filter(t => !(t.hidden || t.DATA?.hidden));
+        const toCard = (h) => ({
+            isSep: false,
+            isGroup: false,
+            id: h.id,
+            label: h.DATA?.label || h.label || h.id,
+            description: h.DATA?.description || h.description || '',
+            icon: h.DATA?.icon || h.icon || 'icons:build',
+            hasExecute: Boolean(h.hasExecute || h.DATA?.hasExecute),
+            btnLabel: (h.hasExecute || h.DATA?.hasExecute) ? 'Выполнить' : 'Открыть',
+            handler: h,
+        });
+        const out = [];
+        let prevGroup = null;
+        for (const t of visible) {
+            const g = t.DATA?.group || t.group || 'main';
+            if (prevGroup !== null && g !== prevGroup)
+                out.push({ isSep: true, isGroup: false, id: `sep-${out.length}`, label: '', icon: '', items: [] });
+            prevGroup = g;
+            if (t.type !== '$handler' && Array.isArray(t.items) && t.items.length) {
+                const kids = t.items
+                    .filter(ch => ch && ch.type === '$handler' && !(ch.hidden || ch.DATA?.hidden) && ch.enabled !== false && ch.usable !== false && ch.allowUse !== false)
+                    .map(toCard);
+                if (kids.length) {
+                    out.push({
+                        isSep: false,
+                        isGroup: true,
+                        id: t.id,
+                        label: t.DATA?.label || t.label || t.id,
+                        icon: t.DATA?.icon || t.icon || 'icons:build',
+                        items: kids,
+                    });
+                }
+            }
+            else if (t.type === '$handler') {
+                out.push(toCard(t));
+            }
+        }
+        return out;
+    },
+    async runActionEntry(entry) {
+        const h = entry?.handler;
+        if (!h)
+            return;
+        this.actionError = '';
+        h.$context = this.$item;
+        if (entry.hasExecute) {
+            try {
+                await h.execute?.();
+            }
+            catch (err) {
+                if (!(err instanceof WORK?.CancelError))
+                    this.actionError = String(err?.message || err);
+            }
+            return;
+        }
+        // Действие-субформа (имеет собственный component) — монтируем прямо в контейнер
+        await this.selectTab(h.id);
     },
     get groupedItems() {
         const cur = this.activeId;
         const list = Array.isArray(this.tabs) ? this.tabs : [];
-        const visible = list.filter(t => !(t.hidden || t.DATA?.hidden));
-        // Группируем по group (порядок групп: 'main' первой, затем остальные по порядку появления).
-        // Возвращаем plain-объекты, чтобы обращение к isSep/label/icon в шаблоне
-        // не триггерило _onEmpty на Reactor-прокси реального $handler.
-        const groups = new Map();
+        const visible = list.filter(t => t.type === '$handler' && !(t.hidden || t.DATA?.hidden));
+        // Сервер `folder.handlers()` уже отсортировал элементы по группам и order —
+        // сохраняем порядок 1-в-1 и вставляем разделитель при смене `group`.
+        const out = [];
+        let prevGroup = null;
         for (const t of visible) {
             const g = t.DATA?.group || t.group || 'main';
-            if (!groups.has(g))
-                groups.set(g, []);
-            groups.get(g).push({
+            if (prevGroup !== null && g !== prevGroup)
+                out.push({ isSep: true, id: `sep-${out.length}`, active: false, label: '', icon: '' });
+            prevGroup = g;
+            out.push({
                 isSep: false,
                 id: t.id,
                 active: cur === t.id,
@@ -559,20 +812,6 @@ ODA({
                 icon: t.DATA?.icon || t.icon || '',
             });
         }
-        const orderedGroups = [];
-        if (groups.has('main')) {
-            orderedGroups.push(groups.get('main'));
-            groups.delete('main');
-        }
-        for (const arr of groups.values())
-            orderedGroups.push(arr);
-        const out = [];
-        orderedGroups.forEach((arr, idx) => {
-            if (idx > 0 && out.length)
-                out.push({ isSep: true, id: `sep-${idx}`, active: false, label: '', icon: '' });
-            for (const entry of arr)
-                out.push(entry);
-        });
         return out;
     },
     attached() {
@@ -655,24 +894,49 @@ ODA({
         if (seq !== this._loadSeq)
             return;
         const selfId = this.$handler?.id || '';
+        const allowGroupFolders = this.layout === 'actions';
+        const stampActionCtx = (arr) => {
+            for (const x of arr || []) {
+                if (!x) continue;
+                x.$context = item;
+                if (Array.isArray(x.items) && x.items.length)
+                    stampActionCtx(x.items);
+            }
+        };
         const list = (rawItems || [])
-            .filter(t => t && t !== this.$handler && t.id !== selfId && t.type === '$handler' && t.enabled !== false && t.usable !== false && t.allowUse !== false)
-            .sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
-        for (const t of list)
-            t.$context = item;
+            .filter(t => {
+                if (!t || t === this.$handler || t.id === selfId)
+                    return false;
+                if (t.enabled === false || t.usable === false || t.allowUse === false)
+                    return false;
+                if (t.type === '$handler')
+                    return true;
+                return allowGroupFolders && Array.isArray(t.items) && t.items.length > 0;
+            });
+        stampActionCtx(list);
         this.tabs = list;
         this._controls = {};
         this._attemptedMountIds = new Set();
         this._pendingMountTabId = '';
+        this.actionError = '';
         const body = this.$?.('#subBody');
         if (body)
             body.innerHTML = '';
 
         const initSub = this._initialNav?.subView || this._initialNav?.tab || this.subViewPath || '';
         const [firstSeg, ...restSegs] = String(initSub || '').split('/').filter(Boolean);
+        if (this.layout === 'actions') {
+            this.activeId = '';
+            if (firstSeg) {
+                const hit = list.find(t => t.id === firstSeg && t.type === '$handler');
+                if (hit && !(hit.hasExecute || hit.DATA?.hasExecute))
+                    await this.selectTab(hit.id, restSegs.join('/'));
+            }
+            return;
+        }
         let chosen = firstSeg ? list.find(t => t.id === firstSeg) : null;
         if (!chosen) {
-            const visible = list.filter(t => !(t.hidden || t.DATA?.hidden));
+            const visible = list.filter(t => t.type === '$handler' && !(t.hidden || t.DATA?.hidden));
             chosen = visible.find(t => t.default || t.DATA?.default) || visible[0] || list[0] || null;
         }
         if (chosen)
@@ -681,7 +945,7 @@ ODA({
     async selectTab(id, nestedSubView = '') {
         if (!id)
             return;
-        const tab = (this.tabs || []).find(t => t.id === id);
+        const tab = this._findTabById(id);
         if (!tab)
             return;
         this.activeId = id;
@@ -760,8 +1024,9 @@ ODA({
         if (this._loadingPromise)
             await this._loadingPromise.catch(() => {});
         const [firstSeg, ...restSegs] = String(sub).split('/').filter(Boolean);
-        if (firstSeg && (this.tabs || []).some(t => t.id === firstSeg)) {
-            await this.selectTab(firstSeg, restSegs.join('/'));
+        const hit = firstSeg ? this._findTabById(firstSeg) : null;
+        if (hit && (this.layout !== 'actions' || (hit.type === '$handler' && !(hit.hasExecute || hit.DATA?.hasExecute)))) {
+            await this.selectTab(hit.id, restSegs.join('/'));
         }
         else {
             this.subViewPath = sub;
@@ -810,6 +1075,11 @@ ODA({is: 'work-form',
                 padding: 3px 10px;
                 font-weight: 700;
                 box-shadow: 0 2px 6px var(--shadow-color);
+            }
+            #tools item-node.view-group-sep {
+                border-left: 1px solid color-mix(in oklch, var(--accent-color, currentColor) 28%, transparent);
+                padding-left: 12px;
+                margin-left: 4px;
             }
             .obj-footer-actions {
                 @apply --horizontal-center;
@@ -1007,6 +1277,7 @@ ODA({is: 'work-form',
                         <div ~if="!modal" id="tools" no-flex horizontal style="min-height: 32px; align-items: center; flex-wrap: wrap; gap: 8px; padding: 2px 2px 4px; max-width: 100%; min-width: 0; border-bottom: 2px solid color-mix(in oklch, var(--accent-back) 65%, transparent);">
                             <item-node
                                 ~for="visibleFormViews"
+                                ~class="{ 'view-group-sep': _hasViewGroupSep($for.index) }"
                                 :$item="$for.item"
                                 :hide-label="view?.id !== $for.item.id"
                                 :icon-size
@@ -1507,6 +1778,16 @@ ODA({is: 'work-form',
             return cached;
         return this.loadFormViews($item, role);
     },
+    _hasViewGroupSep(idx) {
+        if (!idx || idx <= 0)
+            return false;
+        const list = this.visibleFormViews;
+        if (!Array.isArray(list) || idx >= list.length)
+            return false;
+        const prevG = String(list[idx - 1]?.DATA?.group || list[idx - 1]?.group || 'main');
+        const curG = String(list[idx]?.DATA?.group || list[idx]?.group || 'main');
+        return prevG !== curG;
+    },
     get visibleFormViews() {
         const cur = this.currentItem;
         const raw = this.formViews;
@@ -1544,13 +1825,12 @@ ODA({is: 'work-form',
                     if (!item || item.type !== '$handler' || item.enabled === false || item.usable === false || item.allowUse === false)
                         return false;
                     if ((item.layout || item.DATA?.layout) && Array.isArray(item.items)) {
-                        const hasChild = item.items.some(ch => ch && ch.type === '$handler' && ch.enabled !== false && ch.usable !== false && ch.allowUse !== false);
+                        const hasChild = item.items.some(ch => ch && ch.enabled !== false && ch.usable !== false && ch.allowUse !== false);
                         if (!hasChild)
                             return false;
                     }
                     return true;
                 });
-                views.sort((a, b) => (a.order ?? a.DATA?.order ?? 99) - (b.order ?? b.DATA?.order ?? 99));
                 for (const v of views)
                     v.$context = $item;
                 this._formViewsCache.set(cacheKey, views);
@@ -1621,8 +1901,7 @@ ODA({is: 'work-form',
                 }
             }
         }
-        const byOrder = (a, b) => (a?.order ?? a?.DATA?.order ?? 99) - (b?.order ?? b?.DATA?.order ?? 99);
-        const visible = (views || []).filter(v => !(v?.DATA?.hidden || v?.hidden)).sort(byOrder);
+        const visible = (views || []).filter(v => !(v?.DATA?.hidden || v?.hidden));
         const defaults = visible.filter(v => v?.default || v?.DATA?.default);
         if (defaults.length) {
             const picked = defaults[0];
@@ -2144,17 +2423,56 @@ ODA({is: 'work-form',
         void this.focusedStateVersion;
         return Boolean(this.view?.hasSettings || this.view?.DATA?.hasSettings || this.view_control?.hasSettings);
     },
+    _writePermByKey: null,
+    _syncWritePerm(item = this.currentItem, role = this.activeRole) {
+        if (!item)
+            return;
+        if (globalThis.WORK?.DEV_MODE) {
+            this._writePermByKey ??= new Map();
+            return;
+        }
+        const key = (item.short || item.path || '') + '::' + (role || '');
+        if (!key || key === '::')
+            return;
+        this._writePermByKey ??= new Map();
+        if (this._writePermByKey.has(key))
+            return;
+        this._writePermByKey.set(key, true);
+        Promise.resolve(item.roles).then(roles => {
+            if (!Array.isArray(roles))
+                return;
+            const can = roles.some(r => r === 'BOSS' || r === 'USER' || r === 'WRITE' || r === 'CREATE' || r === 'DELETE');
+            if (this._writePermByKey.get(key) !== can) {
+                this._writePermByKey.set(key, can);
+                this.focusedStateVersion++;
+            }
+        }).catch(() => {});
+    },
     get allowSave() {
         void this.focusedStateVersion;
         const vc = this.view_control;
-        if (vc && typeof vc.allowSave === 'boolean')
-            return vc.allowSave;
-        const v = this.view;
-        if (!v)
+        if (vc && vc.canSave === false)
             return false;
-        if (typeof v.DATA?.allowSave === 'boolean')
-            return v.DATA.allowSave;
-        return false;
+        let declared = false;
+        if (vc && typeof vc.allowSave === 'boolean')
+            declared = vc.allowSave;
+        else {
+            const v = this.view;
+            if (v && typeof v.DATA?.allowSave === 'boolean')
+                declared = v.DATA.allowSave;
+        }
+        if (!declared)
+            return false;
+        if (vc && vc.canSave === true)
+            return true;
+        const item = this.currentItem;
+        if (item && !globalThis.WORK?.DEV_MODE) {
+            this._syncWritePerm(item, this.activeRole);
+            const key = (item.short || item.path || '') + '::' + (this.activeRole || '');
+            if (this._writePermByKey?.has(key) && this._writePermByKey.get(key) === false)
+                return false;
+        }
+        return true;
     },
     get isViewChanged() {
         void this.focusedStateVersion;

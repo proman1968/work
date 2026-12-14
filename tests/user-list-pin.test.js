@@ -89,11 +89,11 @@ describe('закрепление пользователей в настройк�
         const selfIds = (selfHandlers?.items || []).map(i => i.id);
         assert.equal(selfIds.includes('pin'), false, 'на себе нет Закрепить');
 
-        // На другом пользователе — есть Закрепить (carbon:pin, isMenu: true)
+        // На другом пользователе — есть Закрепить (carbon:pin)
         const beforeHandlers = await otherUser.handlers({ path: '/methods', role: 'USER', session });
         const pinBefore = (beforeHandlers?.items || []).find(i => i.id === 'pin');
         assert.ok(pinBefore, 'на другом пользователе есть метод pin');
-        assert.equal(pinBefore.isMenu, true);
+        assert.equal(pinBefore.hasExecute, true);
         assert.equal(pinBefore.label, 'Закрепить');
         assert.equal(pinBefore.icon, 'carbon:pin');
 

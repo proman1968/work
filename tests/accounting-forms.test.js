@@ -1358,7 +1358,7 @@ describe('архитектура представлений формы (VIEW п�
             assert.deepEqual(await viewsOf(sales, 'BOSS'), ['chat', 'calendar', 'email', 'search', 'system'], 'Роль ($role): у BOSS 5 представлений формы $structure');
             assert.deepEqual(await viewsOf(sales, 'USER'), ['chat', 'calendar', 'email', 'search', 'system'], 'Роль ($role): у назначенного USER доступны рабочие виды и Система (для управления ai/ и дочерними ролями)');
 
-            const sysMeta = (await import('../$server/$folder/$class/handlers/pages/form/system/$handler/class.js')).default;
+            const sysMeta = (await import('../$server/$folder/handlers/pages/form/system/$handler/class.js')).default;
             assert.equal(sysMeta.layout, 'sidebar', 'в представлении Система разделы расположены в левом боковом меню (layout: sidebar)');
 
             const pagesOf = async (item, role) => {

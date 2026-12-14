@@ -3,9 +3,6 @@ import "../oda/components/containers/containers.js";
 import * as CORE from "./client/index.js";
 import { Reactor } from "./reactor.js";
 import { RTCCaller } from "./modules/call/call.js";
-import "./modules/user-profile/user-profile.js";
-import "./modules/user-profile/user-token.js";
-import "./modules/user-profile/user-tokens.js";
 window.RTCCaller = RTCCaller;
 class WORK_ServerError extends Error{}
 window.CORE = CORE;
@@ -563,6 +560,14 @@ WORK.login = async function(force = false){
                     WORK._disabledUid = '';
                     WORK._loginError = null;
                     WORK._anonExitSynced = false;
+                    if (prevUid !== uid) {
+                        for (const item of Object.values(CORE.$item.ITEMS || {})) {
+                            if (item?.[R]?.cache)
+                                item[R].cache = {};
+                            delete item?.items;
+                            item?.reset?.();
+                        }
+                    }
                     if (authChanged || !WORK.USER)
                         await WORK.syncAuthUI();
                     const isWsAlive = Boolean(WORK.connected || WORK._ws?.socket?.readyState === 1);

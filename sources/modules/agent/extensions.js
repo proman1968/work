@@ -23,24 +23,8 @@ export const SKILL_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
 const SECRET_KEY_NAME = /(key|token|secret|auth|password|bearer|credential)/i;
 const MODULE_META = '$plugin';
 
-/** Пресеты популярных MCP-серверов для быстрой установки в /MODULES (с фокусом на РФ и локальную инфраструктуру). */
+/** Пресеты внешних MCP-серверов для быстрой установки (прикладные 1С и маркетплейсы поставляются как плагины из маркетплейса). */
 export const MCP_PRESETS = [
-    {
-        id: '1c-mcp',
-        label: '1С:Предприятие MCP (OData)',
-        description: 'Подключение облачной или локальной базы 1С:Предприятие 8.3 (Бухгалтерия 3.0, УТ 11, УНФ, ERP) через OData-MCP по URL, логину и паролю',
-        icon: 'carbon:data-share',
-        transport: 'stdio',
-        mcp: {
-            command: 'node',
-            args: ['sources/modules/mcp-1c/server.js'],
-            env: {
-                ONEC_URL: 'secret?:1c.json#url',
-                ONEC_LOGIN: 'secret?:1c.json#login',
-                ONEC_PASSWORD: 'secret?:1c.json#password',
-            },
-        },
-    },
     {
         id: 'yandex-tracker',
         label: 'Яндекс.Трекер / Yandex Cloud MCP',
@@ -75,50 +59,6 @@ export const MCP_PRESETS = [
         mcp: {
             url: 'http://localhost:8091/mcp/diadoc',
             headers: { Authorization: 'secret:diadoc_token' },
-        },
-    },
-    {
-        id: 'Marketplaces/Ozon',
-        label: 'Ozon Seller MCP',
-        description: 'Товары, остатки, цены, заказы FBS/FBO, аналитика и финансы Ozon Seller API',
-        icon: 'carbon:shopping-bag',
-        transport: 'stdio',
-        mcp: {
-            command: 'node',
-            args: ['sources/modules/mcp-marketplaces/ozon.js'],
-            env: {
-                OZON_CLIENT_ID: 'secret?:ozon_client_id',
-                OZON_API_KEY: 'secret?:ozon_api_key',
-            },
-        },
-    },
-    {
-        id: 'Marketplaces/Wildberries',
-        label: 'Wildberries Seller MCP',
-        description: 'Карточки товаров, цены, склады, остатки FBS, заказы и статистика продаж Wildberries',
-        icon: 'carbon:store',
-        transport: 'stdio',
-        mcp: {
-            command: 'node',
-            args: ['sources/modules/mcp-marketplaces/wildberries.js'],
-            env: {
-                WB_API_TOKEN: 'secret?:wb_api_token',
-            },
-        },
-    },
-    {
-        id: 'Marketplaces/YandexMarket',
-        label: 'Яндекс Маркет MCP',
-        description: 'Кампании, товары/офферы, остатки, цены, заказы и отчёты Yandex Market Partner API',
-        icon: 'carbon:shopping-catalog',
-        transport: 'stdio',
-        mcp: {
-            command: 'node',
-            args: ['sources/modules/mcp-marketplaces/yandex-market.js'],
-            env: {
-                YANDEX_MARKET_API_KEY: 'secret?:yandex_market_api_key',
-                YANDEX_MARKET_CAMPAIGN_ID: 'secret?:yandex_market_campaign_id',
-            },
         },
     },
     {

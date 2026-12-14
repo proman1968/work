@@ -32,7 +32,7 @@ import { runLoop, maybeCompact, parseContextOverflow } from '../sources/modules/
 import { approve } from '../sources/modules/agent/session.js';
 import { parseSpreadsheet, extractOfficeOrPdfTextAsync, buildDocumentBuffer } from '../sources/modules/office/index.js';
 import { fillDocx } from '../sources/modules/agent/tools/docs.js';
-import { normalize1COdataUrl } from '../sources/modules/mcp-1c/server.js';
+import { normalize1COdataUrl } from '../PLUGINS/1C/$plugin/lib/mcp-server.js';
 import { $server } from '../sources/server/server.js';
 import { getPublicOrigin, normalizePublicOrigin } from '../sources/host/config.js';
 import { sameOrigin } from '../sources/host/websocket.js';
@@ -283,9 +283,9 @@ describe('4. Коннектор 1С MCP и URL', () => {
         );
     });
 
-    it('sources/modules/mcp-1c/server.js: без настроек не падает и отдаёт статус-инструмент 1c_status', async () => {
+    it('PLUGINS/1C/$plugin/lib/mcp-server.js: без настроек не падает и отдаёт статус-инструмент 1c_status', async () => {
         const res = await new Promise((resolve, reject) => {
-            const p = spawn('node', [path.join(ROOT, 'sources/modules/mcp-1c/server.js')], {
+            const p = spawn('node', [path.join(ROOT, 'PLUGINS/1C/$plugin/lib/mcp-server.js')], {
                 env: { ...process.env, ONEC_URL: '', ONEC_LOGIN: '', ONEC_PASSWORD: '' },
             });
             let out = '';

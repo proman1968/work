@@ -6,7 +6,6 @@ export default {
     icon: './odant.png',
     mainTreeChildren: null,
     createBossOnly: true,
-    aggregateChildCreateTypes: true,
     allowTypes: '',
     METADATA: {
         STATIC: [

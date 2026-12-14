@@ -1,8 +1,8 @@
 /**
  * 1С:Предприятие (MCP / OData) — /PLUGINS/1C.
  *
- * Работает поверх открытого Node.js MCP-сервера `1c-odata-mcp` через адаптер
- * `sources/modules/mcp-1c/server.js`.
+ * Работает поверх открытого Node.js MCP-сервера `1c-odata-mcp` через собственный
+ * адаптер плагина `lib/mcp-server.js`.
  *
  * 3 обязательных поля подключения (описаны в `METADATA.STATIC` как секретное
  * расширение и хранятся в `#secret/1c.json`):
@@ -74,7 +74,11 @@ export default {
             sec = await this.read_secret({ ...params, filename: '1c.json' }) || {};
         }
         catch { sec = {}; }
-        const mod = await import(pathToFileURL(pathMod.join(process.cwd(), 'sources/modules/mcp-1c/server.js')).href);
+        const rawMcp = await this.get_item('~/lib/mcp-server.js');
+        const mcpFile = Array.isArray(rawMcp) ? rawMcp.at(-1) : rawMcp;
+        if (!mcpFile?.real_dir)
+            throw new Error('Файл ~/lib/mcp-server.js не найден');
+        const mod = await import(pathToFileURL(pathMod.join(mcpFile.real_dir, mcpFile.id || 'mcp-server.js')).href);
         const testRes = await mod.test1COdataConnection({
             url: sec?.url || sec?.baseUrl,
             login: sec?.login || sec?.user || sec?.username,

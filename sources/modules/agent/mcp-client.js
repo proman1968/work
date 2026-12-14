@@ -259,11 +259,26 @@ export async function mcpRpcConfig(owner, cfg, method, params, opts = {}) {
     let args = Array.isArray(cfg?.args) ? cfg.args.map(String) : [];
     if (!command)
         return { error: 'mcp: не задан command (stdio) или url (remote) в ai/mcp.json' };
-    if (command === 'node' && args[0] && /^sources\//.test(args[0])) {
-        const baseDir = globalThis.WORK?.real_dir || process.cwd();
-        const abs = path.resolve(baseDir, args[0]);
-        if (fs.existsSync(abs))
-            args = [abs, ...args.slice(1)];
+    if (command === 'node' && args[0] && !path.isAbsolute(args[0])) {
+        const cleanRel = args[0].replace(/^\/+/, '');
+        let resolved = '';
+        if (typeof owner?.get_item === 'function') {
+            const layers = await owner.get_item('~/' + cleanRel).catch(() => null);
+            const f = Array.isArray(layers) ? layers.at(-1) : layers;
+            if (f?.real_dir) {
+                const candidate = path.join(f.real_dir, f.id || path.basename(cleanRel));
+                if (fs.existsSync(candidate))
+                    resolved = candidate;
+            }
+        }
+        if (!resolved) {
+            const baseDir = globalThis.WORK?.real_dir || process.cwd();
+            const abs = path.resolve(baseDir, cleanRel);
+            if (fs.existsSync(abs))
+                resolved = abs;
+        }
+        if (resolved)
+            args = [resolved, ...args.slice(1)];
     }
     const env = await mcpEnv(owner, cfg.env);
     if (env.error)

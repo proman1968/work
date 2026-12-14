@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createMarketplaceHub } from '../../lib/hub.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SHOWCASE_HTML = path.resolve(__dirname, '..', 'pages', 'showcase', 'index.html');
@@ -24,8 +25,7 @@ async function getHub(targetItem) {
     const key = `${dataDir}|${secretFile}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
-    const hubMod = await globalThis.WORK_MARKETPLACE_HUB();
-    cachedHub = hubMod.createMarketplaceHub({
+    cachedHub = createMarketplaceHub({
         dataDir,
         commissionRate: Number(targetItem?.DATA?.commissionRate ?? 0.20),
         minWithdrawal: Number(targetItem?.DATA?.minWithdrawal ?? 1000),

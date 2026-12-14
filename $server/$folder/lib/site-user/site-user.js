@@ -4,7 +4,7 @@
  * (во вложенном iframe вход — у оболочки).
  */
 export default {
-    imports: 'oda//button, ~/lib//user',
+    imports: 'oda//button, ~/lib//user, ~/lib//user-profile/user-profile.js',
     template: /* html */`
         <style>
             :host {

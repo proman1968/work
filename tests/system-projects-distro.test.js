@@ -234,11 +234,13 @@ test('5. Предустановленный набор российских Се
     for (const expectedId of ['Данные/CBR', 'Данные/DaData', 'Данные/RuCalendar', 'Коннекторы/Bitrix24', 'Коннекторы/YandexDisk', 'Коннекторы/Telegram', 'Поиск/Yandex', 'Поиск/SearXNG', 'Поиск/DuckDuckGo', 'Данные/Weather']) {
         assert.ok(connectorIds.includes(expectedId), `Модуль-сервис ${expectedId} должен присутствовать в /MODULES`);
     }
-    assert.ok(mcpIds.includes('Коннекторы/1C'), 'MCP-коннектор Коннекторы/1C должен присутствовать в /MODULES');
+    for (const expectedMcp of ['Коннекторы/1C', 'Маркетплейсы/Ozon', 'Маркетплейсы/Wildberries', 'Маркетплейсы/YandexMarket']) {
+        assert.ok(mcpIds.includes(expectedMcp), `MCP-плагин ${expectedMcp} должен присутствовать в каталоге /PLUGINS`);
+    }
 
-    // Пресеты MCP включают российские шаблоны
+    // Пресеты внешних MCP включают типовые шаблоны
     const presetIds = catalog.presets.map(p => p.id);
-    for (const pId of ['1c-mcp', 'yandex-tracker', 'gitverse', 'diadoc-edo', 'Marketplaces/Ozon', 'Marketplaces/Wildberries', 'Marketplaces/YandexMarket', 'postgres', 'playwright', 'filesystem']) {
+    for (const pId of ['yandex-tracker', 'gitverse', 'diadoc-edo', 'postgres', 'playwright', 'filesystem']) {
         assert.ok(presetIds.includes(pId), `Пресет MCP ${pId} должен быть в витрине MCP_PRESETS`);
     }
 

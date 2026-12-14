@@ -10,7 +10,7 @@
 - `embeddings/` — embeddings/RAG (локальный движок `sources/modules/office/` и эмбеддинги)
 - локальные модели лежат в [`/MODELS/Local/`](/MODELS/Local/~/handlers/pages/form/) (провайдер `Local`, протокол `local` или OpenAI-совместимый endpoint);
 - `call/` — WebRTC-звонки
-- `user-profile/` — клиентский UI профиля пользователя
+- клиентский UI профиля и токенов вынесен в дерево (`$server/$folder/lib/user-profile/`), расширение Chrome Bridge — в `extras/chrome-extension/`
 
 ## ai-schema.js
 

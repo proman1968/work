@@ -24,8 +24,8 @@ import {
     closeDeskTicket,
     getDeskDelta,
     deskRemoteSignal,
-    saveDeskAiConfig,
-} from '../sources/modules/support/desk.js';
+} from '../PLUGINS/work-support/$plugin/lib/desk.js';
+import { saveDeskAiConfig } from '../PLUGINS/work-support/$plugin/lib/desk.js';
 import {
     createSupportTicketFromWork,
     getSupportAnalytics,
@@ -171,8 +171,14 @@ describe('Полная система поддержки: франшиза (10 �
     });
 
     it('3. Модуль поддержки (desk.js): приём с кадрами, фоновый ИИ-разбор (эвристика/LLM), статусы, дельта и Remote Desktop', async () => {
-        for (const m of ['support_desk_ingest', 'support_desk_list', 'support_desk_take', 'support_desk_reply', 'support_desk_close', 'support_desk_delta', 'support_desk_remote', 'node_relay_enqueue', 'node_relay_pull', 'support_analytics', 'support_ai_analyze', 'support_export']) {
+        for (const m of ['node_relay_enqueue', 'node_relay_pull', 'support_analytics', 'support_ai_analyze', 'support_export']) {
             assert.ok(MEMBERS[m], `${m} зарегистрирован в gateway.js`);
+        }
+        const workSupportMod = (await import('../PLUGINS/work-support/$plugin/class.js')).default;
+        for (const m of ['support_desk_ingest', 'support_desk_list', 'support_desk_take', 'support_desk_reply', 'support_desk_close', 'support_desk_delta', 'support_desk_remote']) {
+            assert.ok(workSupportMod.ACCESS?.[m], `${m} объявлен в ACCESS плагина PLUGINS/work-support`);
+            assert.equal(typeof workSupportMod[m], 'function', `${m} реализован в PLUGINS/work-support`);
+            assert.equal(MEMBERS[m], undefined, `${m} не зашит в ядро gateway.js`);
         }
 
         const deskDir = path.join(tmpDir, 'support-desk-node');

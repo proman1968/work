@@ -11,6 +11,7 @@ function isRootSectionClass(it) {
 
 export default {
   icon: 'icons:tree-structure',
+  order: 10,
   component: {
     imports: '~/lib//explorer.js',
     extends: 'item-explorer',
