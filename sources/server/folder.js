@@ -508,8 +508,11 @@ export class $folder extends $item{
         tree = await Promise.all(tree.filter(Boolean).map(el => el.info(mergeParams)));
         const deepCollapseTree = (list) => {
             if (!list) return;
-            let result = (list || []).reduce((res, el) => {
-                let old = res.find(f => f.id === el.id);
+            let result = (list || []).reduce((res, rawEl) => {
+                if (!rawEl) return res;
+                const el = { ...rawEl };
+                const key = el.id || el.path;
+                let old = key ? res.find(f => (f.id || f.path) === key) : null;
                 if (!old)
                     res.push(el);
                 else {

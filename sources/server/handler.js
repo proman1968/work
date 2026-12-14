@@ -241,6 +241,8 @@ export class $handler extends $class {
             data.order = this.DATA.order;
         if (this.DATA?.group)
             data.group = this.DATA.group;
+        if (typeof this.DATA?.category === 'string' && this.DATA.category.trim())
+            data.category = this.DATA.category.trim();
         if (this.DATA?.tag)
             data.tag = this.DATA.tag;
         if (typeof this.DATA?.title === 'string' && this.DATA.title)

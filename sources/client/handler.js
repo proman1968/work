@@ -74,6 +74,9 @@ export class $handler extends $class{
     get group(){
         return this.DATA?.group || 'main';
     }
+    get category(){
+        return this.DATA?.category || '';
+    }
     get tag(){
         return this.DATA?.tag || '';
     }

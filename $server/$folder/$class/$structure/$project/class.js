@@ -10,7 +10,7 @@ export default {
     createInheritable: true,
     db: true,
     mainTreeChildren: '$role $project',
-    allowTypes: '$project $role $plugin $catalog $virtual $struct $operation $register',
+    allowTypes: '$project $role $plugin $data',
     createContainers: {
         $plugin: 'PLUGINS',
     },

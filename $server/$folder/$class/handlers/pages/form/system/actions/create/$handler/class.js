@@ -165,9 +165,29 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             .list-scroll {
                 @apply --vertical;
                 gap: 6px;
-                max-height: 260px;
+                max-height: 300px;
                 overflow-y: auto;
                 padding-right: 2px;
+            }
+            .group-block {
+                @apply --vertical;
+                gap: 5px;
+            }
+            .group-head {
+                @apply --horizontal;
+                align-items: center;
+                gap: 6px;
+                padding: 4px 2px 2px;
+                font-size: 11.5px;
+                font-weight: 700;
+                text-transform: uppercase;
+                letter-spacing: 0.03em;
+                color: var(--muted-color);
+            }
+            .group-head .group-cnt {
+                margin-left: auto;
+                font-weight: 500;
+                opacity: 0.75;
             }
             .cand-row {
                 @apply --horizontal;
@@ -372,13 +392,13 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 </div>
 
                 <div ~if="!activeRegistry" class="section">
-                    <fieldset>
+                    <fieldset ~if="!candidatesLoading && (inheritCandidates.length > 0 || searchQuery)">
                         <legend>Поиск</legend>
-                        <input type="text" :value="searchQuery" placeholder="Фильтр по названию или пути…" @input="searchQuery = $event.target.value" @keydown.stop>
+                        <input type="text" :value="searchQuery" placeholder="Фильтр по названию, типу или пути…" @input="searchQuery = $event.target.value" @keydown.stop>
                     </fieldset>
                     <div class="hint" ~if="candidatesLoading"><oda-icon icon="spinners:3-dots-bounce" icon-size="16"></oda-icon> Загрузка списка…</div>
                     <div class="err-box" ~if="candidatesRemoteError">{{candidatesRemoteError}}</div>
-                    <div class="hint" ~if="!candidatesLoading && !filteredCandidates.length">{{candidatesEmptyHint}}</div>
+                    <div class="hint" ~if="!candidatesLoading && !filteredInheritGroups.length">{{candidatesEmptyHint}}</div>
                     <div class="select-bar" ~if="!candidatesLoading && selectableCandidates.length > 1">
                         <label class="check-row">
                             <input type="checkbox" :checked="allSelectableChecked" @change="toggleAllCandidates()">
@@ -386,13 +406,24 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                         </label>
                         <span>Выбрано: {{selectedCandidates.length}}</span>
                     </div>
-                    <div class="list-scroll" ~if="!candidatesLoading && filteredCandidates.length">
-                        <div class="cand-row" ~for="filteredCandidates" :active="isCandidateSelected($for.item)" :disabled="Boolean($for.item.installed)" @tap="toggleCandidate($for.item)">
-                            <input type="checkbox" :checked="isCandidateSelected($for.item)" :disabled="Boolean($for.item.installed)" @tap.stop="toggleCandidate($for.item)">
-                            <item-node compact :interactive="false" :$item="$for.item.item || $for.item" :icon-size="20" :subtitle="$for.item.description || $for.item.path" flex style="min-width:0;"></item-node>
-                            <span class="badge ok" ~if="$for.item.installed">Подключён</span>
+                    <div class="list-scroll" ~if="!candidatesLoading && filteredInheritGroups.length">
+                        <div class="group-block" ~for="filteredInheritGroups">
+                            <div class="group-head" ~if="filteredInheritGroups.length > 1">
+                                <oda-icon :icon="$for.item.icon || 'odant:class'" :fill="$for.item.color || ''" icon-size="15"></oda-icon>
+                                <span>{{$for.item.label}}</span>
+                                <span class="group-cnt">{{$for.item.candidates.length}}</span>
+                            </div>
+                            <div class="cand-row" ~for="$for.item.candidates" :active="isCandidateSelected($for.$for.item)" :disabled="Boolean($for.$for.item.installed)" @tap="toggleCandidate($for.$for.item)">
+                                <input type="checkbox" :checked="isCandidateSelected($for.$for.item)" :disabled="Boolean($for.$for.item.installed)" @tap.stop="toggleCandidate($for.$for.item)">
+                                <item-node compact :interactive="false" :$item="$for.$for.item.item || $for.$for.item" :icon-size="20" :subtitle="$for.$for.item.description || $for.$for.item.path" flex style="min-width:0;"></item-node>
+                                <span class="badge ok" ~if="$for.$for.item.installed">Подключён</span>
+                            </div>
                         </div>
                     </div>
+                    <fieldset ~if="!candidatesLoading && selectedCandidates.length === 1">
+                        <legend>Имя (можно оставить исходное)</legend>
+                        <input type="text" :value="name" :placeholder="selectedCandidates[0]?.id || selectedCandidates[0]?.label || ''" @input="_onNameInput($event)" @keydown.stop>
+                    </fieldset>
                 </div>
             </div>
 
@@ -466,6 +497,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
     nodePreviewCard: null,
 
     candidatesLoading: false,
+    inheritGroups: [],
     inheritCandidates: [],
     selectedCandidates: [],
     candidatesRemoteError: '',
@@ -522,17 +554,33 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         return list.length > 0 && list.every(c => this.isCandidateSelected(c));
     },
     get candidatesEmptyHint() {
+        if (String(this.searchQuery || '').trim())
+            return 'По заданному фильтру ничего не найдено.';
         return this.candidatesAllInstalled ? 'Все доступные элементы уже установлены.' : 'Нет доступных элементов для наследования.';
     },
-    get filteredCandidates() {
+    get filteredInheritGroups() {
         const q = String(this.searchQuery || '').trim().toLowerCase();
-        if (!q) return this.inheritCandidates || [];
-        return (this.inheritCandidates || []).filter(c =>
-            String(c.label || '').toLowerCase().includes(q)
-            || String(c.id || '').toLowerCase().includes(q)
-            || String(c.description || '').toLowerCase().includes(q)
-            || String(c.path || '').toLowerCase().includes(q)
-        );
+        const groups = Array.isArray(this.inheritGroups) ? this.inheritGroups : [];
+        const out = [];
+        for (const g of groups) {
+            const raw = Array.isArray(g?.candidates) ? g.candidates : [];
+            const cands = !q
+                ? raw
+                : raw.filter(c =>
+                    String(c.label || '').toLowerCase().includes(q)
+                    || String(c.id || '').toLowerCase().includes(q)
+                    || String(c.description || '').toLowerCase().includes(q)
+                    || String(c.path || '').toLowerCase().includes(q)
+                    || String(c.category || '').toLowerCase().includes(q)
+                    || String(g.label || '').toLowerCase().includes(q)
+                );
+            if (cands.length)
+                out.push({ ...g, candidates: cands });
+        }
+        return out;
+    },
+    get filteredCandidates() {
+        return this.filteredInheritGroups.flatMap(g => g.candidates || []);
     },
     get filteredMarketplaceItems() {
         const q = String(this.searchQuery || '').trim().toLowerCase();
@@ -553,6 +601,8 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
     },
 
     attached() {
+        if (this.step !== 'mode')
+            return;
         const modes = this.availableModes;
         if (modes.length === 1) {
             this.pickMode(modes[0].id, { pushHistory: false });
@@ -583,6 +633,18 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             this.$target = this.$item;
             this.selectedSpec = (this.specs || []).length === 1 ? this.specs[0] : null;
             this.step = 'details';
+            return;
+        }
+
+        if (modeId === 'second') {
+            this.selectedSpec = null;
+            this.selectedCandidates = [];
+            this.searchQuery = '';
+            this.name = '';
+            this.customLabel = '';
+            this.$target = this.$item;
+            this.step = 'details';
+            await this.loadAllInheritCandidates();
             return;
         }
 
@@ -680,9 +742,18 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         if (!cand?.path || cand.installed)
             return;
         const cur = Array.isArray(this.selectedCandidates) ? this.selectedCandidates : [];
-        this.selectedCandidates = cur.some(c => c.path === cand.path)
+        const next = cur.some(c => c.path === cand.path)
             ? cur.filter(c => c.path !== cand.path)
             : [...cur, cand];
+        this.selectedCandidates = next;
+        if (next.length === 1) {
+            this.name = sanitizeName(next[0].id || next[0].label || '');
+            this.customLabel = next[0].label || '';
+        }
+        else {
+            this.name = '';
+            this.customLabel = '';
+        }
     },
     toggleAllCandidates() {
         const selectable = this.selectableCandidates;
@@ -695,6 +766,14 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         else {
             const seen = new Set(cur.map(c => c.path));
             this.selectedCandidates = [...cur, ...selectable.filter(c => !seen.has(c.path))];
+        }
+        if (this.selectedCandidates.length === 1) {
+            this.name = sanitizeName(this.selectedCandidates[0].id || this.selectedCandidates[0].label || '');
+            this.customLabel = this.selectedCandidates[0].label || '';
+        }
+        else {
+            this.name = '';
+            this.customLabel = '';
         }
     },
     async previewNodeUrl() {
@@ -798,6 +877,66 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             this.archiveError = String(err?.message || err);
         }
     },
+    async loadAllInheritCandidates() {
+        if (!this.$item) return;
+        this.candidatesLoading = true;
+        this.candidatesRemoteError = '';
+        this.activeRegistry = '';
+        try {
+            const res = await this.$item.fetch('create_inherit_candidates', {});
+            const rawGroups = Array.isArray(res?.groups) ? res.groups : [];
+
+            // Если это корневой реестровый контейнер (например /PLUGINS -> marketplace, /NODES -> network)
+            const regGroup = rawGroups.length === 1 && rawGroups[0]?.registry ? rawGroups[0] : null;
+            if (regGroup) {
+                this.selectedSpec = (this.specs || []).find(s => s.type === regGroup.type) || null;
+                this.createType = regGroup.type || '';
+                this.createContainer = regGroup.container || '';
+                this.$target = await resolveTargetForCreate(this.$item, this.createContainer);
+                this.activeRegistry = String(regGroup.registry || '').trim();
+                this.inheritGroups = [];
+                this.inheritCandidates = [];
+                this.candidatesAllInstalled = false;
+                if (this.activeRegistry === 'marketplace' && !this.marketplaceItems.length)
+                    this.loadMarketplaceRegistry();
+                else if (this.activeRegistry === 'network' && !this.networkServers.length)
+                    this.loadNetworkRegistry();
+                return;
+            }
+
+            const nonEmpty = rawGroups.filter(g => Array.isArray(g?.candidates) && g.candidates.length > 0);
+            const allCands = nonEmpty.flatMap(g => g.candidates);
+            const remoteErr = rawGroups.map(g => g?.remoteError).filter(Boolean).join('; ');
+            this.inheritGroups = nonEmpty;
+            this.inheritCandidates = allCands;
+            this.candidatesRemoteError = remoteErr;
+            this.candidatesAllInstalled = Boolean(res?.allInstalled);
+            this.candidatesRefreshable = rawGroups.some(g => Boolean(g?.refreshable));
+
+            if (allCands.length && typeof WORK?.get_item === 'function') {
+                Promise.all(allCands.map(async (c) => {
+                    if (!c?.path || c.item)
+                        return;
+                    try {
+                        const it = await WORK.get_item(c.path);
+                        c.item = Array.isArray(it) ? it.at(-1) : it;
+                    }
+                    catch { /* ignore */ }
+                })).then(() => {
+                    this.inheritGroups = nonEmpty.map(g => ({ ...g, candidates: [...g.candidates] }));
+                    this.inheritCandidates = [...allCands];
+                });
+            }
+        }
+        catch (err) {
+            this.inheritGroups = [];
+            this.inheritCandidates = [];
+            this.candidatesRemoteError = String(err?.message || err);
+        }
+        finally {
+            this.candidatesLoading = false;
+        }
+    },
     async loadInheritCandidates() {
         if (!this.$item || !this.createType) return;
         this.candidatesLoading = true;
@@ -805,6 +944,14 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         try {
             const res = await this.$item.fetch('create_inherit_candidates', { type: this.createType });
             const rawCands = Array.isArray(res?.candidates) ? res.candidates : [];
+            const group = rawCands.length ? [{
+                type: this.createType,
+                container: this.createContainer || '',
+                label: this.createTypeLabel || this.createType,
+                icon: this.typeIcon || 'odant:class',
+                candidates: rawCands.map(c => ({ ...c, _type: this.createType, _container: this.createContainer || '' })),
+            }] : [];
+            this.inheritGroups = group;
             this.inheritCandidates = rawCands;
             this.candidatesRemoteError = String(res?.remoteError || '').trim();
             this.candidatesAllInstalled = Boolean(res?.allInstalled);
@@ -818,10 +965,14 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                         c.item = Array.isArray(it) ? it.at(-1) : it;
                     }
                     catch { /* ignore */ }
-                })).then(() => { this.inheritCandidates = [...rawCands]; });
+                })).then(() => {
+                    this.inheritGroups = group.map(g => ({ ...g, candidates: [...g.candidates] }));
+                    this.inheritCandidates = [...rawCands];
+                });
             }
         }
         catch (err) {
+            this.inheritGroups = [];
             this.inheritCandidates = [];
             this.candidatesRemoteError = String(err?.message || err);
             this.activeRegistry = this.createRegistry || '';
@@ -903,17 +1054,36 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
                 throw new Error('Выберите хотя бы один элемент');
             const results = [];
             const createdPaths = [];
+            const touchedTargets = new Set();
+            const defaultHuman = String(this.selectedHumanUser || globalThis.WORK?.USER?.id || globalThis.WORK?.uid || '').trim();
             for (const cand of picked) {
-                const candId = sanitizeName(cand.id || cand.label || '');
-                if (!candId) continue;
+                const candType = cand._type || this.createType;
+                const candContainer = cand._container ?? this.createContainer ?? '';
+                const candTarget = await resolveTargetForCreate(this.$item, candContainer);
+                const candBase = (!candTarget?.path || candTarget.path === '/') ? '' : String(candTarget.path).replace(/\/+$/, '');
+                const candId = (picked.length === 1 && this.cleanName)
+                    ? this.cleanName
+                    : sanitizeName(cand.id || cand.label || '');
+                if (!candId || !candType) continue;
+                const candLabel = (picked.length === 1 && this.cleanName)
+                    ? (this.customLabel || this.name || cand.label || candId)
+                    : (cand.label || candId);
                 const payload = (cand.createPayload && typeof cand.createPayload === 'object')
-                    ? { type: this.createType, id: candId, label: cand.label || candId, ...cand.createPayload }
-                    : { type: this.createType, id: candId, label: cand.label || candId, ancestor: cand.path };
+                    ? { type: candType, id: candId, label: candLabel, ...cand.createPayload }
+                    : {
+                        type: candType,
+                        id: candId,
+                        label: candLabel,
+                        ancestor: cand.path,
+                        ...(cand._requireHuman && defaultHuman ? { user: defaultHuman } : {}),
+                    };
                 const res = await this.$item.create(payload);
                 results.push(res);
-                createdPaths.push(joinTarget(candId));
+                createdPaths.push(`${candBase}/${candId}`);
+                if (candTarget) touchedTargets.add(candTarget);
             }
-            target?.reset?.();
+            for (const t of touchedTargets)
+                t?.reset?.();
             this.$item?.reset?.();
             return {
                 result: results.length === 1 ? results[0] : results,

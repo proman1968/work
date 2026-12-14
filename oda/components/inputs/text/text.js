@@ -92,6 +92,7 @@ ODA({
         </style>
         <input class="control" part="control"
             :type="nativeType" :value="value ?? ''" :placeholder="placeholderText"
+            :data-secret="(textType === 'password' || field?.isSecret || field?.secret) ? 'true' : null"
             :readonly="isReadonly" :disabled :required="isRequired"
             :minlength="field?.minLength" :maxlength="field?.maxLength" :pattern="pattern || field?.pattern"
             :autocomplete="autocomplete" :inputmode="inputMode"

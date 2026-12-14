@@ -232,16 +232,24 @@ await test('Консультант ИИ: переключатель ИИ в пр
 
     const consEl = document.createElement('item-consultant');
     assert(consEl.label === 'ИИ', 'метка вкладки ИИ');
-    let savedFile = null, savedParams = null;
+    const savedCalls = [];
+    const promptCalls = [];
     const fakeCabinet = {
         id: 'CA4E097FF6C1D387',
         path: '/USERS/CA4E097FF6C1D387',
         type: '$user',
         save_file: async (file, params) => {
-            savedFile = file;
-            savedParams = params;
-            return { DATA: { path: '/USERS/CA4E097FF6C1D387/$user/USER/task/2026-10-27/1790000000000.CA4E097FF6C1D387.task' } };
+            savedCalls.push({ file, params, text: file.name.endsWith('.task') ? await file.text() : '' });
+            const isTask = file.name.endsWith('.task');
+            return {
+                DATA: {
+                    path: isTask
+                        ? `/USERS/CA4E097FF6C1D387/$user/USER/task/2026-10-27/${1790000000000 + savedCalls.length}.CA4E097FF6C1D387.task`
+                        : `/USERS/CA4E097FF6C1D387/$user/USER/task/2026-10-27/${file.name}`,
+                },
+            };
         },
+        fetch: async () => ({ ok: true }),
     };
     const prevGetItem = WORK.get_item;
     WORK.get_item = async (p) => WORK.__bind({
@@ -249,6 +257,12 @@ await test('Консультант ИИ: переключатель ИИ в пр
         id: p.split('/').pop(),
         type: '$file',
         load: async () => JSON.stringify({ name: ctx.title, prompt: ctx.prompt, status: 'running', items: [{ id: '1', type: 'user', content: ctx.prompt, time: Date.now() }] }),
+        save_file: fakeCabinet.save_file,
+        fetch: async (method, params, body) => {
+            if (method === 'prompt')
+                promptCalls.push({ path: p, method, body: typeof body === 'string' ? JSON.parse(body) : body });
+            return { ok: true };
+        },
     });
     consEl.userScope = { isUnassigned: false, hasAnyRole: true, isUnitBoss: true, isWorkBoss: true };
     consEl.style.cssText = 'position: fixed; top: 0; left: 0; width: 340px; height: 500px;';
@@ -262,7 +276,7 @@ await test('Консультант ИИ: переключатель ИИ в пр
     assert(bottomRect.bottom <= hostRect.bottom + 2, 'панель промпта прижата к низу и не вытеснена за пределы экрана (' + bottomRect.bottom + ' <= ' + hostRect.bottom + ')');
     const headerBtns = [...(consEl.$$('.cons-header oda-button') || [])];
     eq(headerBtns.length, 2, 'в шапке Консультанта справа оставлены только 2 кнопки (показать задачу в своём чате и новый сеанс)');
-    assert(!consEl.$('.welcome') && !consEl.$('.quick-chip') && !consEl.$('.prompts-panel'), 'в минималистичном Консультанте нет пресетов и карточек приветствия');
+    assert(!consEl.$('.welcome') && !consEl.$('.quick-chip') && !consEl.$('.prompts-panel') && !consEl.$('.ctx-pill'), 'в Консультанте нет пресетов, карточек приветствия и чипа открытой формы');
     consEl.remove();
 
     consEl.aiChecked = true;
@@ -271,17 +285,110 @@ await test('Консультант ИИ: переключатель ИИ в пр
     consEl._getPersonalCabinet = async () => fakeCabinet;
     consEl._hydrateModel = async () => { consEl.model = '/MODELS/Local/Qwen3.8-Flash-Next'; };
     try {
-        await consEl.askAboutContext(ctx);
-        eq(savedFile, null, 'askAboutContext прикрепляет контекст формы без автоотправки заготовленного промпта');
-        eq(consEl.activeFormSummary?.path, ctx.path, 'контекст формы привязан к Консультанту');
-        consEl.value = ctx.prompt;
+        // 1. Кнопка робота на форме (askAboutContext) автоматически отправляет .task со снимком формы
+        const fakeShot = {
+            blob: new Blob([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0])], { type: 'image/png' }),
+            name: 'form-screenshot.png',
+            type: 'image/png',
+        };
+        await consEl.askAboutContext({ ...ctx, files: [fakeShot] });
+        eq(savedCalls.length, 2, 'askAboutContext создал .task и загрузил вложение-снимок формы');
+        const taskCall = savedCalls[0];
+        const shotCall = savedCalls[1];
+        assert(taskCall.file.name.endsWith('.task'), 'первым сохранён .task файл: ' + taskCall.file.name);
+        eq(taskCall.params.role, undefined, 'без принудительного role сохраняется в личный кабинет');
+        eq(taskCall.params.skip_file_handler, true, 'при наличии снимка ставится skip_file_handler до загрузки вложения');
+        const parsedTask = JSON.parse(taskCall.text);
+        eq(parsedTask.contextPath, ctx.path, 'контекст пути формы записан в .task от кнопки робота');
+        eq(shotCall.file.name, 'form-screenshot.png', 'снимок формы сохранён под именем form-screenshot.png');
+        eq(promptCalls.length, 1, 'после загрузки снимка отправлен prompt с вложением');
+        eq(promptCalls[0].body.attachments.length, 1, 'в prompt передано 1 вложение-снимок');
+
+        // 2. Повторный клик по роботу на той же форме, пока задача busy — не создаёт дубль
+        consEl.status = 'running';
+        await consEl.askAboutContext({ ...ctx, files: [fakeShot] });
+        eq(savedCalls.length, 2, 'при busy повторный askAboutContext по той же форме не дублирует задачу');
+
+        // 3. Обычный ручной вопрос Консультанту НЕ связывается с открытой формой
+        consEl.startNewChat();
+        consEl.value = 'Просто общий вопрос без привязки к форме';
         await consEl.send();
-        assert(savedFile && savedFile.name.endsWith('.task'), 'после send() сохранён .task файл: ' + savedFile?.name);
-        eq(savedParams.role, undefined, 'без принудительного role сохраняется в личный кабинет');
-        eq(savedParams.prompt, ctx.prompt, 'вопрос по форме передан в prompt');
+        eq(savedCalls.length, 3, 'ручной send() создал новую .task');
+        const manualTask = JSON.parse(savedCalls[2].text);
+        eq(manualTask.contextPath, undefined, 'ручной вопрос Консультанту не привязывает contextPath открытой формы');
+        eq(savedCalls[2].params.prompt, 'Просто общий вопрос без привязки к форме', 'текст ручного вопроса передан в prompt');
     }
     finally {
         WORK.get_item = prevGetItem;
+    }
+
+    // 4. Бесшовный DOM-снимок формы (Shadow DOM + <slot> + маскировка секретов, включая раскрытый oda-text-input)
+    const { captureFormScreenshot, serializeFormToXhtml } = await import('/~/lib/consultant/capture-form.js');
+    await import('/oda/components/inputs/text/text.js');
+    await ODA.waitReg('oda-text-input');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;top:10px;left:10px;width:480px;height:300px;background:#f8fafc;border:2px solid #4f46e5;padding:16px;box-sizing:border-box;font-family:sans-serif;';
+    const shadow = host.attachShadow({ mode: 'open' });
+    shadow.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;background:#4f46e5;color:#fff;padding:10px 14px;border-radius:8px;font-weight:700;">
+            <svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="#fbbf24"/></svg>
+            <span>Форма тестирования</span>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">
+            <input type="text" value="Видимое поле" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#0f172a;" />
+            <input type="password" value="TopSecretPwd123" style="padding:6px 10px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#0f172a;" />
+            <div data-secret="true" style="padding:4px 8px;background:#fee2e2;color:#991b1b;">TOKEN_XYZ_999</div>
+            <slot></slot>
+        </div>
+    `;
+    const secretOdaInput = document.createElement('oda-text-input');
+    secretOdaInput.inputType = 'password';
+    secretOdaInput.value = 'RealApiKey_Revealed_42';
+    secretOdaInput.revealed = true;
+    const slotted = document.createElement('div');
+    slotted.textContent = 'Слотированный контент';
+    slotted.style.cssText = 'padding:6px 10px;background:#dbeafe;color:#1e3a8a;border-radius:6px;';
+    host.appendChild(slotted);
+    host.appendChild(secretOdaInput);
+    document.body.appendChild(host);
+    await new Promise(r => setTimeout(r, 80));
+    try {
+        const snap = await serializeFormToXhtml(host);
+        assert(snap && snap.xhtml.includes('Форма тестирования'), 'заголовок внутри Shadow DOM попал в снимок');
+        assert(snap.xhtml.includes('Видимое поле'), 'обычное поле попало в снимок');
+        assert(snap.xhtml.includes('Слотированный контент'), 'содержимое <slot> попало в снимок');
+        assert(!snap.xhtml.includes('TopSecretPwd123'), 'значение input[type=password] замаскировано');
+        assert(!snap.xhtml.includes('TOKEN_XYZ_999'), 'значение data-secret="true" замаскировано');
+        assert(!snap.xhtml.includes('RealApiKey_Revealed_42'), 'значение раскрытого oda-text-input (revealed=true) замаскировано');
+        assert(snap.xhtml.includes('••••••••'), 'маска секретов присутствует в снимке');
+
+        const shot = await captureFormScreenshot(host);
+        assert(shot && shot.blob, 'captureFormScreenshot вернул валидный снимок');
+        eq(shot.type, 'image/png', 'снимок в формате image/png');
+        assert(shot.blob.size > 500, 'размер PNG > 500 байт: ' + shot.blob.size);
+        assert(shot.width >= 400 && shot.height >= 200, 'размеры снимка соответствуют области формы: ' + shot.width + 'x' + shot.height);
+        const bytes = new Uint8Array(await shot.blob.arrayBuffer());
+        eq(bytes[0], 137, 'PNG magic byte 0');
+        eq(bytes[1], 80, 'PNG magic byte 1 (P)');
+        eq(bytes[2], 78, 'PNG magic byte 2 (N)');
+        eq(bytes[3], 71, 'PNG magic byte 3 (G)');
+        // Проверяем, что снимок реально содержит разные цвета (а не пустой/однотонный фон)
+        const bmp = await createImageBitmap(shot.blob);
+        const cv = document.createElement('canvas');
+        cv.width = bmp.width;
+        cv.height = bmp.height;
+        const cctx = cv.getContext('2d');
+        cctx.drawImage(bmp, 0, 0);
+        const px = cctx.getImageData(0, 0, cv.width, cv.height).data;
+        const distinct = new Set();
+        for (let i = 0; i < px.length; i += 16) {
+            distinct.add((px[i] >> 4) + ',' + (px[i + 1] >> 4) + ',' + (px[i + 2] >> 4));
+            if (distinct.size > 10) break;
+        }
+        assert(distinct.size > 5, 'на снимке отрендерены реальные элементы и цвета (distinct=' + distinct.size + ')');
+    }
+    finally {
+        host.remove();
     }
 });
 
@@ -776,6 +883,17 @@ await test('Проводник: порядок вкладок [контекст,
         const classJsNode = [...(treeEl?._mountedNodes || [])].find(n => n.$item?.id === 'class.js');
         classJsNode?.$?.('item-node')?.click();
         await waitVerFor(() => ff.$('.preview-code')?.textContent?.includes('export default { label: "U1" }'), 'при выборе файла справа отображается превью');
+
+        // Проверка ленивого асинхронного storage_folder (как у реального $folder/$class в sources/client/folder.js)
+        const asyncStorageItem = {
+            id: 'U1Async',
+            path: '/USERS/U1Async',
+            type: '$user',
+            get isBoss() { return Promise.resolve(true); },
+            get storage_folder() { return Promise.resolve(storageRoot); },
+        };
+        ff.$item = asyncStorageItem;
+        await waitVerFor(() => ff.storage === storageRoot && collectNodeIds(ff.$('item-tree')).includes('class.js'), 'folder-browser корректно резолвит асинхронный storage_folder');
         ff.remove();
     }
     finally {
@@ -1367,8 +1485,7 @@ await test('Проводник: порядок вкладок [контекст,
     };
     smEl.treeVersion++;
     const smActs = smEl.headerActions || [];
-    assert(!smActs.some(a => a.id === 'open' || a.label === 'Открыть'), 'лишняя кнопка Открыть отсутствует в Структура');
-    assert(smActs.some(a => a.id === 'install-plugin') && smActs.some(a => a.id === 'create-child'), 'в headerActions Структура есть Подключить плагин и Создать');
+    eq(smActs.length, 0, 'в headerActions Структура нет дублирующих кнопок Создать / Подключить плагин / Открыть (используется + на корневой строке)');
 
     const prevShowDropdown = WORK.showDropdown;
     const prevShowDialog = WORK.showDialog;
@@ -1406,9 +1523,6 @@ await test('Проводник: порядок вкладок [контекст,
             return await el.submit();
         };
         window.prompt = () => { promptUsed = true; return 'x'; };
-
-        await smEl.openInstallPlugin({ currentTarget: fakeBtn });
-        eq(dropdownAnchor, fakeBtn, 'openInstallPlugin передаёт кнопку-якорь в WORK.showDropdown');
 
         await smEl.createChild(smEl.rootNode, fakeBtn);
         eq(dialogUsed, true, 'createChild использует WORK.showDialog (единый визард create)');

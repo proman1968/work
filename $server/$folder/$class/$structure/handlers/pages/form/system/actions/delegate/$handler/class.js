@@ -314,6 +314,7 @@ export default {
     icon: 'icons:swap-horiz',
     label: 'Делегировать права…',
     description: 'Назначить или отозвать временного заместителя для прав этого узла (отпуск, болезнь)',
+    category: 'Доступ',
     roles: ['BOSS', 'USER'],
     order: 20,
     async allowUse($context, params) {

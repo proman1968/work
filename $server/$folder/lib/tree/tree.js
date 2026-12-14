@@ -242,7 +242,7 @@ export default {
         allowCategories: false,
         handlerMenu: false,
         pinRoot: false, // видимый корневой узел всегда раскрыт, без стрелки сворачивания
-        compactRows: false, // компактные строки одинаковой высоты (для пикеров и «Структуры»)
+        compactRows: false, // компактные строки одинаковой высоты (для пикеров)
         expandDepth: 0, // автоматически раскрывать узлы с indentLevel < expandDepth (если явно не свёрнуты)
         itemFilter: null, // (items, parentItem) => filteredItems
         nodeContext: null, // контекст/контроллер для rowSuffixTemplate
@@ -267,7 +267,7 @@ export default {
             $def: false,
             set() {
                 for (const node of this._mountedNodes || [])
-                    node?.invalidate?.('items', 'expanderIcon', 'knownHasItems');
+                    node?.invalidate?.('items', 'visibleItems', 'expanderIcon', 'knownHasItems');
                 if (!this.$item || !this.items?.length)
                     return;
                 const root = this.$item;
@@ -275,7 +275,7 @@ export default {
                     if (this.$item !== root)
                         return;
                     for (const node of this._mountedNodes || [])
-                        node?.invalidate?.('items', 'expanderIcon', 'knownHasItems');
+                        node?.invalidate?.('items', 'visibleItems', 'expanderIcon', 'knownHasItems');
                     // Пересобираем корень ~for="items", чтобы гарантированно обновить дочерние узлы после смены фильтра
                     this.items = [];
                     queueMicrotask(() => {
@@ -804,7 +804,7 @@ export default {
                 node.$item[R].cache = {};
             delete node.$item?.items;
             node.$item?.reset?.();
-            node.invalidate?.('items', 'expanderIcon', 'knownHasItems', 'hasSecurity');
+            node.invalidate?.('items', 'visibleItems', 'expanderIcon', 'knownHasItems', 'hasSecurity');
         }
         const root = this.$item;
         this.items = [];
@@ -834,7 +834,7 @@ export default {
             if (!node?.isConnected)
                 continue;
             if (reloadOrder && node.$item?.DATA?.usersContainer === true) {
-                node.invalidate?.('items');
+                node.invalidate?.('items', 'visibleItems');
                 node.render?.();
             }
             if (node.isListUser || node.$item?.type === '$user' || node.$item?.DATA?.isUser === true) {
@@ -1033,7 +1033,7 @@ ODA({is: 'oda-tree-node',
         <div horizontal flex ~if="expanded || $pdp.filter" style="overflow: visible;">
             <div class='step' ~if="hideRoots<1"></div>
             <div class='sub-nodes'>
-                <oda-tree-node :show-status :show-users ~is="nodeTemplate" :sticky-level="hideTops > 0 ? stickyLevel : stickyLevel + 1" :sticky-top="hideTops > 0 ? stickyTop : stickyTop + rowHeight" :indent-level="hideTops > 0 || hideRoots > 0 ? indentLevel : indentLevel + 1" :hide-roots="hideRoots-1" :hide-tops="hideTops-1" ~for='items' :$item="$for?.item" :menu-mode></oda-tree-node>
+                <oda-tree-node :show-status :show-users ~is="nodeTemplate" :sticky-level="hideTops > 0 ? stickyLevel : stickyLevel + 1" :sticky-top="hideTops > 0 ? stickyTop : stickyTop + rowHeight" :indent-level="hideTops > 0 || hideRoots > 0 ? indentLevel : indentLevel + 1" :hide-roots="hideRoots-1" :hide-tops="hideTops-1" ~for='visibleItems' :$item="$for?.item" :menu-mode></oda-tree-node>
             </div>
         </div>
     `,
@@ -1044,6 +1044,11 @@ ODA({is: 'oda-tree-node',
     _loadingChildren: false,
     _userListVersion: 0,
     _categoryModeTick: 0,
+    itemsVersion: 0,
+    _cachedItems: null,
+    _cachedItemsOwner: null,
+    _lastItemsPromise: null,
+    _itemsReqSeq: 0,
     _hasCategoryChildren: false,
     _watchedRawItem: null,
     _onWatchedChanged: null,
@@ -1082,7 +1087,7 @@ ODA({is: 'oda-tree-node',
                     const k = rawItem(this.$item);
                     SEC_TREE_PROMISES.delete(k);
                     SEC_NODES_MAP.delete(k);
-                    this.invalidate?.('hasSecurity', 'knownHasItems', 'items', 'expanderIcon');
+                    this.invalidate?.('hasSecurity', 'knownHasItems', 'items', 'visibleItems', 'expanderIcon');
                     const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
                     if (createdChildId || this.$item.expanded || this.hideTops > 0 || this.hideRoots > 0)
                         this.$item.expanded = true;
@@ -1270,9 +1275,15 @@ ODA({is: 'oda-tree-node',
             return false;
         if (it.type === '$user')
             return this.isToggleableUser;
-        if (this.isModule)
-            return true;
-        return Boolean(it.DATA?.allowCheck === true || (('allowCheck' in Object(it)) && it.allowCheck === true));
+        if (this.isPinnedRoot)
+            return false;
+        const canByType = this.isModule || Boolean(it.DATA?.allowCheck === true || (('allowCheck' in Object(it)) && it.allowCheck === true));
+        if (!canByType)
+            return false;
+        const ctx = this.$pdp?.nodeContext;
+        if (ctx && typeof ctx.canToggleNode === 'function')
+            return Boolean(ctx.canToggleNode(it));
+        return true;
     },
     get _isOwnOrDataBlocked() {
         const it = this.$item;
@@ -1301,7 +1312,16 @@ ODA({is: 'oda-tree-node',
     get isModuleBlocked() {
         return this._isOwnOrDataBlocked || this._ancestorTreeNodeBlocked;
     },
+    get _customCheckState() {
+        const ctx = this.$pdp?.nodeContext;
+        if (ctx && typeof ctx.getNodeCheckState === 'function')
+            return ctx.getNodeCheckState(this.$item) || null;
+        return null;
+    },
     get isCheckboxLocked() {
+        const cst = this._customCheckState;
+        if (cst && cst.visible)
+            return Boolean(cst.disabled);
         const it = this.$item;
         if (!it)
             return false;
@@ -1310,6 +1330,9 @@ ODA({is: 'oda-tree-node',
         return Boolean(d?.systemBlocked === true || d?.parentDisabled === true || this._ancestorTreeNodeBlocked);
     },
     get moduleCheckboxTitle() {
+        const cst = this._customCheckState;
+        if (cst && cst.visible)
+            return String(cst.title || '');
         if (this.isToggleableUser) {
             return this.isModuleBlocked
                 ? 'Пользователь отключён (клик — включить учётную запись)'
@@ -1456,6 +1479,9 @@ ODA({is: 'oda-tree-node',
         return !this.$pdp.expanderOrder || !!this.expanderIcon;
     },
     get showCheckbox() {
+        const cst = this._customCheckState;
+        if (cst && cst.visible)
+            return true;
         if (this.isCheckableClass)
             return true;
         return (this.$pdp.checkMode !== 'none') && !this.isCategory;// || !!this.checkboxIcon;
@@ -1550,13 +1576,13 @@ ODA({is: 'oda-tree-node',
                     finally {
                         if (seq === this._expSeq) {
                             this._loadingChildren = false;
-                            this.invalidate?.('items', 'expanded', 'expanderIcon');
+                            this.invalidate?.('items', 'visibleItems', 'expanded', 'expanderIcon');
                         }
                     }
                     if (seq !== this._expSeq)
                         return;
                     this.$item.expanded = true;
-                    this.invalidate?.('items', 'expanded', 'expanderIcon');
+                    this.invalidate?.('items', 'visibleItems', 'expanded', 'expanderIcon');
                 }
                 if (!want) {
                     this.isStuck = false;
@@ -1578,7 +1604,7 @@ ODA({is: 'oda-tree-node',
     checked: {
         async set(n) {
             if (n !== undefined) {
-                if ((this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
+                if ((this.isCheckableClass || this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
                     await this._toggleModuleEnabled(!!n);
                     return;
                 }
@@ -1596,6 +1622,9 @@ ODA({is: 'oda-tree-node',
             }
         },
         get(){
+            const cst = this._customCheckState;
+            if (cst && cst.visible)
+                return Boolean(cst.checked);
             if (this.isCheckableClass && this.$pdp.checkMode === 'none') {
                 this.$item.__version;
                 return !this.isModuleBlocked;
@@ -1604,6 +1633,13 @@ ODA({is: 'oda-tree-node',
         }
     },
     _onCheckboxTap() {
+        const cst = this._customCheckState;
+        if (cst && cst.visible) {
+            if (cst.disabled)
+                return;
+            this.$pdp?.nodeContext?.onNodeCheckTap?.(this.$item, !cst.checked);
+            return;
+        }
         if (this.isCheckableClass && this.$pdp.checkMode === 'none') {
             if (this.isCheckboxLocked)
                 return;
@@ -1655,7 +1691,7 @@ ODA({is: 'oda-tree-node',
                 if (comp && comp !== this) {
                     comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline', 'hasUserGroupDivider');
                     if (isUserToggle && comp.$item?.DATA?.usersContainer === true)
-                        comp.invalidate?.('items');
+                        comp.invalidate?.('items', 'visibleItems');
                     comp.render?.();
                 }
             }
@@ -1669,7 +1705,10 @@ ODA({is: 'oda-tree-node',
             }
         }
         catch (e) {
-            console.warn('[tree] set_enabled:', e?.message || e);
+            const msg = String(e?.message || e);
+            console.warn('[tree] set_enabled:', msg);
+            if (typeof this.$pdp?.nodeContext?.onNodeError === 'function')
+                this.$pdp.nodeContext.onNodeError(msg);
         }
     },
     onNodeDblClick(e) {
@@ -1839,6 +1878,57 @@ ODA({is: 'oda-tree-node',
         })
     },
     /**
+     * SWR-обёртка над асинхронным `items`: пока новый список загружается после WS `changed`,
+     * возвращает последний валидный массив, не очищая DOM дочерних узлов.
+     */
+    get visibleItems() {
+        void this.itemsVersion;
+        void this.$pdp?.hideSystem;
+        void this.$pdp?.filter;
+        void this._categoryModeTick;
+        const owner = rawItem(this.$item);
+        if (!owner) {
+            this._cachedItems = null;
+            this._cachedItemsOwner = null;
+            this._lastItemsPromise = null;
+            return [];
+        }
+        if (this._cachedItemsOwner !== owner) {
+            this._cachedItems = null;
+            this._cachedItemsOwner = owner;
+            this._lastItemsPromise = null;
+        }
+        const p = this.items;
+        if (Array.isArray(p)) {
+            this._cachedItems = p;
+            this._lastItemsPromise = null;
+            return p;
+        }
+        if (p && typeof p.then === 'function' && p !== this._lastItemsPromise) {
+            this._lastItemsPromise = p;
+            const seq = (this._itemsReqSeq = (this._itemsReqSeq || 0) + 1);
+            p.then(resolved => {
+                if (seq !== this._itemsReqSeq || rawItem(this.$item) !== owner)
+                    return;
+                const next = Array.isArray(resolved) ? resolved : [];
+                const prev = this._cachedItems;
+                const same = Array.isArray(prev)
+                    && prev.length === next.length
+                    && prev.every((a, idx) => {
+                        const b = next[idx];
+                        return a === b || (rawItem(a) === rawItem(b) && (a?.path || a?.id) === (b?.path || b?.id));
+                    });
+                if (!same) {
+                    this._cachedItems = next;
+                    this.itemsVersion = (this.itemsVersion || 0) + 1;
+                    this.invalidate?.('visibleItems', 'expanderIcon');
+                    this.render?.();
+                }
+            }).catch(() => {});
+        }
+        return this._cachedItems || [];
+    },
+    /**
      * Виртуальные ссылки делегированных модулей и классов ($role / $project).
      * Один запрос link_tree на узел; результат кэшируется.
      */
@@ -1911,6 +2001,9 @@ ODA({is: 'oda-tree-node',
     iconUnchecked: 'icons:check-box-outline-blank',
     iconIntermediate: 'icons:check-box-indeterminate',
     get checkboxIcon() {
+        const cst = this._customCheckState;
+        if (cst && cst.visible)
+            return cst.checked ? this.iconChecked : this.iconUnchecked;
         if (this.isCheckableClass && this.$pdp.checkMode === 'none')
             return this.checked ? this.iconChecked : this.iconUnchecked;
         if (this.$pdp.checkMode === 'none') {

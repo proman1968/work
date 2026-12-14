@@ -740,11 +740,13 @@ ODA({
             label: h.DATA?.label || h.label || h.id,
             description: h.DATA?.description || h.description || '',
             icon: h.DATA?.icon || h.icon || 'icons:build',
+            category: String(h.DATA?.category || h.category || '').trim(),
             hasExecute: Boolean(h.hasExecute || h.DATA?.hasExecute),
             btnLabel: (h.hasExecute || h.DATA?.hasExecute) ? 'Выполнить' : 'Открыть',
             handler: h,
         });
         const out = [];
+        const catGroups = new Map();
         let prevGroup = null;
         for (const t of visible) {
             const g = t.DATA?.group || t.group || 'main';
@@ -767,7 +769,27 @@ ODA({
                 }
             }
             else if (t.type === '$handler') {
-                out.push(toCard(t));
+                const card = toCard(t);
+                if (card.category) {
+                    const catKey = `${g}::${card.category}`;
+                    let grp = catGroups.get(catKey);
+                    if (!grp) {
+                        grp = {
+                            isSep: false,
+                            isGroup: true,
+                            id: `cat-${catGroups.size}-${card.category}`,
+                            label: card.category,
+                            icon: card.icon || 'icons:build',
+                            items: [],
+                        };
+                        catGroups.set(catKey, grp);
+                        out.push(grp);
+                    }
+                    grp.items.push(card);
+                }
+                else {
+                    out.push(card);
+                }
             }
         }
         return out;
@@ -882,7 +904,20 @@ ODA({
         }
         const rawHandler = this.$handler?.[R]?.target || this.$handler;
         const ownItems = rawHandler && Object.prototype.hasOwnProperty.call(rawHandler, 'items') ? rawHandler.items : this.$handler?.DATA?.items;
-        let rawItems = Array.isArray(ownItems) && ownItems.length ? ownItems : null;
+        let rawItems = null;
+        // Для layout="actions" при наличии item.fetch всегда запрашиваем актуальный список узла,
+        // чтобы не смешать кэшированный в CORE.$item.ITEMS список хендлеров другого типа (например $server).
+        if (this.layout === 'actions' && typeof item.fetch === 'function') {
+            const relPath = this._handlerRelativePath();
+            const res = await item.fetch('handlers', {
+                path: relPath,
+                ...(this.role ? { role: this.role } : {}),
+            }).catch(() => null);
+            if (Array.isArray(res?.items))
+                rawItems = res.items;
+        }
+        if (!rawItems)
+            rawItems = Array.isArray(ownItems) && ownItems.length ? ownItems : null;
         if (!rawItems && typeof item.fetch === 'function') {
             const relPath = this._handlerRelativePath();
             const res = await item.fetch('handlers', {
@@ -903,7 +938,27 @@ ODA({
                     stampActionCtx(x.items);
             }
         };
-        const list = (rawItems || [])
+        const dedupById = (arr) => {
+            const seen = new Map();
+            const out = [];
+            for (const t of arr || []) {
+                if (!t) continue;
+                const k = t.id || t.path;
+                if (!k) {
+                    out.push(t);
+                    continue;
+                }
+                if (seen.has(k)) {
+                    out[seen.get(k)] = t;
+                }
+                else {
+                    seen.set(k, out.length);
+                    out.push(t);
+                }
+            }
+            return out;
+        };
+        const list = dedupById((rawItems || [])
             .filter(t => {
                 if (!t || t === this.$handler || t.id === selfId)
                     return false;
@@ -912,7 +967,7 @@ ODA({
                 if (t.type === '$handler')
                     return true;
                 return allowGroupFolders && Array.isArray(t.items) && t.items.length > 0;
-            });
+            }));
         stampActionCtx(list);
         this.tabs = list;
         this._controls = {};
@@ -1243,7 +1298,7 @@ ODA({is: 'work-form',
                     :style="'flex-wrap: wrap; max-width: 100%; min-width: 0; overflow: visible; justify-content: ' + (ODA.states?.mobileMode ? 'flex-start' : 'flex-end') + ';'">
 
                     <div class="flow" no-flex horizontal style="gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
-                        <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow icon="bootstrap:robot" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" info class="consultant-btn"
+                        <oda-button icon-size="32" ~if="showConsultantBtn" id="consultantBtn" shadow :icon="askingConsultant ? 'spinners:3-dots-bounce' : 'bootstrap:robot'" :disabled="askingConsultant" @tap="askConsultant" title="Спросить ИИ-консультанта по текущей форме" info class="consultant-btn"
                             :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '4px') + ';'"></oda-button>
                         <oda-button icon-size="32" ~if="showCallBtn" shadow icon="communication:call" @tap="call" title="Позвонить" success class="call-btn"
                             :style="'border-radius: 50%; flex-shrink: 0; margin-right: ' + (ODA.states?.mobileMode ? '0px' : '24px') + ';'"></oda-button>
@@ -1492,6 +1547,7 @@ ODA({is: 'work-form',
     },
     iconSize: 24,
     standaloneConsultant: false,
+    askingConsultant: false,
     /**
      * Собрать описание того, что сейчас открыто в форме, для автоматического вопроса ИИ-консультанту.
      */
@@ -1543,31 +1599,50 @@ ODA({is: 'work-form',
      */
     async askConsultant(e) {
         e?.stopPropagation?.();
-        const ctx = this.buildConsultantContext();
-        const explorer = window.top?.explorer || window.parent?.explorer || window.explorer;
-        if (explorer && typeof explorer.openConsultant === 'function') {
-            return explorer.openConsultant(ctx);
+        if (this.askingConsultant)
+            return null;
+        this.askingConsultant = true;
+        try {
+            const ctx = this.buildConsultantContext();
+            try {
+                const { captureFormScreenshot } = await import('/~/lib/consultant/capture-form.js');
+                const shot = await captureFormScreenshot(this);
+                if (shot?.blob) {
+                    ctx.files = [shot];
+                    ctx.prompt = `${ctx.prompt}\n\nК запросу приложен снимок экрана открытой формы (${shot.name}).`;
+                }
+            }
+            catch (err) {
+                console.warn('[form] captureFormScreenshot:', err?.message || err);
+            }
+            const explorer = window.top?.explorer || window.parent?.explorer || window.explorer;
+            if (explorer && typeof explorer.openConsultant === 'function') {
+                return await explorer.openConsultant(ctx);
+            }
+            await import('/~/lib/consultant/consultant.js');
+            let localCons = this.querySelector('item-consultant');
+            if (!localCons) {
+                localCons = ODA.createComponent('item-consultant', {
+                    slot: 'left-panel',
+                    id: 'formConsultant',
+                    label: 'ИИ',
+                    icon: 'bootstrap:robot',
+                    $item: this.$item,
+                });
+                localCons.setAttribute('label', 'ИИ');
+                localCons.setAttribute('icon', 'bootstrap:robot');
+                this.appendChild(localCons);
+            }
+            await new Promise(r => setTimeout(r, 50));
+            if (this.left_drawer)
+                this.left_drawer.closed = false;
+            localCons.onShow?.();
+            await localCons.askAboutContext(ctx);
+            return localCons;
         }
-        await import('/$server/$folder/lib/consultant/consultant.js');
-        let localCons = this.querySelector('item-consultant');
-        if (!localCons) {
-            localCons = ODA.createComponent('item-consultant', {
-                slot: 'left-panel',
-                id: 'formConsultant',
-                label: 'ИИ',
-                icon: 'bootstrap:robot',
-                $item: this.$item,
-            });
-            localCons.setAttribute('label', 'ИИ');
-            localCons.setAttribute('icon', 'bootstrap:robot');
-            this.appendChild(localCons);
+        finally {
+            this.askingConsultant = false;
         }
-        await new Promise(r => setTimeout(r, 50));
-        if (this.left_drawer)
-            this.left_drawer.closed = false;
-        localCons.onShow?.();
-        await localCons.askAboutContext(ctx);
-        return localCons;
     },
     openView(e) {
         if (e.button === 0 && this.view) {
@@ -3038,15 +3113,6 @@ ODA({is: 'work-form',
         else if (!isNewEl && this.formPeriod && el._attachedDone && typeof el?.syncFormPeriod === 'function') {
             Promise.resolve(el.syncFormPeriod(this.formPeriod)).catch(err => console.error(err));
         }
-        try {
-            const exp = window.top?.explorer || window.parent?.explorer;
-            const cons = exp?.$?.('#consultant') || exp?.$?.('item-consultant');
-            if (cons) {
-                const ctx = this.buildConsultantContext();
-                cons.activeFormContext = ctx;
-                cons.activeFormSummary = ctx;
-            }
-        } catch { /* ignore */ }
     },
     view: {
         async set(n) {

@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 693,
+      "total": 680,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -204,15 +204,13 @@
           "$server": 2
         },
         "sources/modules/agent/tools/work/data.js": {
-          "$account": 5,
-          "$catalog": 4,
-          "$operation": 6,
-          "$project": 1,
+          "$account": 3,
+          "$catalog": 2,
+          "$operation": 4,
           "$register": 3,
           "$server": 3,
-          "$struct": 3,
-          "$structure": 4,
-          "$virtual": 6
+          "$struct": 2,
+          "$virtual": 5
         },
         "sources/modules/agent/tools/work/fs.js": {
           "$server": 1

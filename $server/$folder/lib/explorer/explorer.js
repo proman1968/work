@@ -812,10 +812,6 @@ export default {
         }
         if(this.mobile && this.left_drawer)
             this.left_drawer.closed = true;
-        this.async(() => {
-            const cons = this.$('#consultant') || this.$('item-consultant');
-            cons?.refreshFormContext?.();
-        }, 250);
     },
     async _handleInviteQuery() {
         try {

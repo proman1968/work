@@ -290,7 +290,7 @@ ODA({ is: 'user-tokens',
                 <div class="secret-grid">
                     <div class="secret-row">
                         <span class="secret-label">Токен</span>
-                        <div class="mono-box">{{createdToken.token}}</div>
+                        <div class="mono-box" data-secret="true">{{createdToken.token}}</div>
                         <button class="btn btn-sm" @tap="copyText(createdToken.token, 'token')">{{copiedKey === 'token' ? 'Скопировано ✓' : 'Копировать'}}</button>
                     </div>
                     <div class="secret-row">

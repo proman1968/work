@@ -17,8 +17,12 @@ export default {
     icon: 'icons:archive',
     label: 'Создать дистрибутив…',
     description: 'Сохранить автономный функциональный клон сервера WORK (папка или ZIP)',
+    category: 'Архив',
     roles: ['BOSS'],
     order: 30,
+    allowUse($context) {
+        return Boolean($context && !$context.parent && (!$context.path || $context.path === '/'));
+    },
     async execute() {
         let info = null;
         try {

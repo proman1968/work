@@ -157,6 +157,7 @@ export default {
     icon: 'carbon:upload',
     label: 'Обновить из архива',
     description: 'Обновить класс из архива (<name>.<type>)',
+    category: 'Архив',
     roles: ['BOSS'],
     order: 55,
     async allowUse($context, params) {

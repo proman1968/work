@@ -3,12 +3,12 @@
  * - целиком построена на стандартных компонентах WORK (`item-tree`, `item-node`, `item-icon`);
  * - корневой узел всегда видим и раскрыт (`pin-root`), без стрелки сворачивания;
  * - напротив всех `$structure` — выбор ответственного `USER` (и временного замещения) с отрисовкой реальных `$user`/`$structure` через `<item-node>`;
- * - для классов и плагинов — переключение активности и настройка доступа ролей (`LINKS`: `— / R / W / C / D`);
- * - на роли — также сужаемая матрица делегированных `LINKS` от родителя на базе `<item-tree>`;
+ * - для классов и плагинов с `allowCheck: true` — переключение активности штатным чекбоксом перед нодой (по серверному праву `canToggleEnabled`);
+ * - на роли — сужаемая матрица делегированных `LINKS` от родителя на базе `<item-tree>`;
  * - самая правая кнопка в каждой строке (где разрешены дочерние) — `+` создание дочернего элемента.
  */
 
-const ACCESS_ORDER = ['none', 'read', 'write', 'create', 'delete'];
+const ACCESS_ORDER = ['read', 'write', 'create', 'delete'];
 const ACCESS_RANK = { none: 0, read: 1, write: 2, create: 3, delete: 4 };
 const ACCESS_SHORT = { none: '—', read: 'R', write: 'W', create: 'C', delete: 'D' };
 const ACCESS_TITLE = {
@@ -326,196 +326,6 @@ if (regComp && !customElements.get('struct-user-picker')) {
     });
 }
 
-/** Попап подключения системного плагина (отрисовка через `<item-node>`). */
-if (regComp && !customElements.get('struct-plugin-picker')) {
-    regComp({
-        is: 'struct-plugin-picker',
-        imports: 'oda//icon, ~/lib//node',
-        template: /* html */`
-            <style>
-                :host {
-                    @apply --vertical;
-                    padding: 6px;
-                    min-width: 280px;
-                    max-width: 400px;
-                    max-height: 360px;
-                    overflow-y: auto;
-                    font-size: 13px;
-                }
-                .row {
-                    @apply --horizontal;
-                    align-items: center;
-                    gap: 8px;
-                    padding: 6px 10px;
-                    border-radius: 6px;
-                    cursor: pointer;
-                }
-                .row:hover { background: var(--accent-soft, rgba(37, 99, 235, 0.1)); }
-                .row[disabled] { opacity: .5; cursor: default; }
-                .hint { margin-left: auto; font-size: 11px; color: var(--muted-color); flex: none; }
-            </style>
-            <div class="row" ~for="entries" :disabled="$for.item.installed" @tap="pick($for.item)">
-                <item-node ~if="$for.item.item" compact :interactive="false" :$item="$for.item.item" :icon-size="20" flex></item-node>
-                <span ~if="!$for.item.item">{{$for.item.label}}</span>
-                <span class="hint" ~if="$for.item.installed">подключён</span>
-                <span class="hint" ~if="!$for.item.installed && $for.item.group">{{$for.item.group}}</span>
-            </div>
-        `,
-        entries: [],
-        pick(entry) {
-            if (entry?.installed)
-                return;
-            this.parentElement?.close?.(entry);
-        },
-    });
-}
-
-/** Попап настройки доступа ролей (LINKS) к конкретному классу/плагину — роли рендерятся через `<item-node>`. */
-if (regComp && !customElements.get('struct-role-access-popover')) {
-    regComp({
-        is: 'struct-role-access-popover',
-        imports: 'oda//icon, ~/lib//node',
-        template: /* html */`
-            <style>
-                :host {
-                    @apply --vertical;
-                    width: 400px;
-                    max-width: 92vw;
-                    max-height: 420px;
-                    padding: 8px;
-                    gap: 4px;
-                    box-sizing: border-box;
-                    font-size: 13px;
-                    color: var(--content-color);
-                    background: var(--content-background);
-                }
-                .legend {
-                    @apply --horizontal;
-                    gap: 8px;
-                    flex-wrap: wrap;
-                    font-size: 11px;
-                    color: var(--muted-color);
-                    padding: 4px 8px 6px;
-                    border-bottom: 1px solid var(--subtle-border);
-                }
-                .list {
-                    @apply --vertical;
-                    overflow-y: auto;
-                    gap: 2px;
-                }
-                .rrow {
-                    @apply --horizontal;
-                    align-items: center;
-                    gap: 6px;
-                    padding: 4px 8px;
-                    border-radius: 6px;
-                }
-                .rrow:hover { background: var(--subtle-background); }
-                .rwcd {
-                    @apply --horizontal;
-                    flex: none;
-                    gap: 2px;
-                    padding: 2px;
-                    border-radius: 6px;
-                    background: var(--subtle-background);
-                    border: 1px solid var(--subtle-border);
-                }
-                .rwcd button {
-                    min-width: 22px;
-                    height: 22px;
-                    padding: 0 5px;
-                    border: none;
-                    border-radius: 4px;
-                    background: transparent;
-                    color: var(--muted-color);
-                    font-size: 11px;
-                    font-weight: 600;
-                    cursor: pointer;
-                }
-                .rwcd button:hover:not(:disabled) {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 14%, transparent);
-                    color: var(--content-color);
-                }
-                .rwcd button.active {
-                    background: var(--accent-color, #2563eb);
-                    color: #fff;
-                }
-                .rwcd button.active.lvl-none {
-                    background: color-mix(in srgb, var(--muted-color) 35%, transparent);
-                    color: var(--content-color);
-                }
-                .rwcd button.inherited {
-                    background: color-mix(in srgb, var(--accent-color, #2563eb) 22%, transparent);
-                    color: var(--accent-color, #2563eb);
-                }
-                .rwcd button:disabled { opacity: 0.3; cursor: not-allowed; }
-                .empty { padding: 14px; text-align: center; color: var(--muted-color); font-size: 12px; }
-            </style>
-            <div class="legend">
-                <span><b>—</b> нет</span>
-                <span><b>R</b> чтение</span>
-                <span><b>W</b> правка</span>
-                <span><b>C</b> создание</span>
-                <span><b>D</b> удаление</span>
-            </div>
-            <div class="list" ~if="roles.length">
-                <div class="rrow" ~for="roles" :style="roleIndent($for.item)">
-                    <item-node ~if="roleItemOf($for.item)" compact :interactive="false" :$item="roleItemOf($for.item)" :icon-size="18" flex style="min-width:0;"></item-node>
-                    <span ~if="!roleItemOf($for.item)" flex>{{$for.item.label || $for.item.path}}</span>
-                    <div class="rwcd">
-                        <button type="button" ~for="levels"
-                            ~class="btnClass($for.$for.item, $for.item)"
-                            :disabled="!$for.$for.item.canManage"
-                            :title="levelTitle($for.item)"
-                            @tap.stop="setLevel($for.$for.item, $for.item)">{{shortLabel($for.item)}}</button>
-                    </div>
-                </div>
-            </div>
-            <div class="empty" ~if="!roles.length">В проекте пока нет ролей для назначения доступа.</div>
-        `,
-        targetPath: '',
-        roles: [],
-        controller: null,
-        tick: 0,
-        get levels() { return ACCESS_ORDER; },
-        shortLabel(lvl) { return ACCESS_SHORT[lvl] || lvl; },
-        levelTitle(lvl) { return ACCESS_TITLE[lvl] || lvl; },
-        roleIndent(role) {
-            return `padding-left: ${8 + (Number(role?.depth) || 0) * 14}px;`;
-        },
-        roleItemOf(role) {
-            void this.tick;
-            void this.controller?.itemCacheVersion;
-            return this.controller?.getCachedItem?.(role?.path) || null;
-        },
-        _stateOf(role) {
-            void this.tick;
-            const p = normPath(this.targetPath);
-            const ownExact = (role?.ownLinks || []).find(l => normPath(l.id) === p) || null;
-            const effBest = resolveLinkInList(role?.effectiveLinks || [], p);
-            return {
-                isExplicit: Boolean(ownExact),
-                level: effBest?.access || 'none',
-            };
-        },
-        btnClass(role, lvl) {
-            const st = this._stateOf(role);
-            if (st.isExplicit && st.level === lvl)
-                return `active lvl-${lvl}`;
-            if (!st.isExplicit && st.level === lvl && lvl !== 'none')
-                return 'inherited';
-            return '';
-        },
-        async setLevel(role, lvl) {
-            if (!role?.canManage || !this.controller)
-                return;
-            await this.controller.setRoleLinkAccess(role, this.targetPath, lvl);
-            this.roles = [...(this.controller.rolesInScope || [])];
-            this.tick++;
-        },
-    });
-}
-
 /** Суффикс строки в дереве LINKS для `$role` (внутри стандартного `<item-tree>` → `<item-node>`). */
 if (regComp && !customElements.get('struct-link-controls')) {
     regComp({
@@ -577,7 +387,7 @@ if (regComp && !customElements.get('struct-link-controls')) {
                 .rwcd button:disabled { opacity: 0.28; cursor: not-allowed; }
             </style>
             <span class="cap" ~if="cappedByParent" :title="cappedHint">{{cappedText}}</span>
-            <div class="rwcd" @tap.stop>
+            <div class="rwcd" ~if="isAccessEnabled" @tap.stop>
                 <button type="button" ~for="levels"
                     ~class="btnClass($for.item)"
                     :disabled="isBtnDisabled($for.item)"
@@ -596,6 +406,10 @@ if (regComp && !customElements.get('struct-link-controls')) {
         get state() {
             void this.context?.treeVersion;
             return this.context?.linkStateOf?.(this.linkMeta) || { ownAccess: null, effectiveAccess: 'none', parentMax: 'delete', cappedByParent: false, isExplicit: false };
+        },
+        get isAccessEnabled() {
+            const acc = this.state.effectiveAccess;
+            return Boolean(acc && acc !== 'none');
         },
         get cappedByParent() { return this.state.cappedByParent; },
         get cappedText() { return `огр. родителем (${ACCESS_SHORT[this.state.parentMax] || '—'})`; },
@@ -743,21 +557,11 @@ if (regComp && !customElements.get('struct-row-controls')) {
                 <oda-icon ~if="meta?.canManage" icon="icons:expand-more" icon-size="14" style="opacity:.65;flex:none;"></oda-icon>
             </button>
 
-            <!-- Для классов и плагинов: активность и доступ ролей -->
-            <button type="button" class="pill-btn" ~if="meta?.canToggleEnabled" ~class="{ off: Boolean(meta?.disabled) }" :title="meta?.disabled ? 'Включить' : 'Отключить'" @tap.stop="onToggleEnabled()">
-                <oda-icon :icon="meta?.disabled ? 'icons:check-box-outline-blank' : 'icons:check-box'" icon-size="14"></oda-icon>
-                <span>{{meta?.disabled ? 'Откл.' : 'Вкл.'}}</span>
-            </button>
-            <button type="button" class="pill-btn" ~if="showRoleAccessBtn" title="Настройка доступа ролей к этому классу/плагину" @tap.stop="onOpenRoleAccess($event)">
-                <oda-icon icon="icons:security" icon-size="14"></oda-icon>
-                <span>{{roleAccessLabel}}</span>
-            </button>
-
-            <!-- Самая правая кнопка — создание дочернего элемента -->
-            <button type="button" class="add-btn" ~if="meta?.canCreateChild" title="Создать дочерний элемент" @tap.stop="onCreateChild($event)">
+            <!-- Самая правая кнопка — создание дочернего элемента (в карточке роли $role скрыта: развитие структуры через босса) -->
+            <button type="button" class="add-btn" ~if="meta?.canCreateChild && !context?.roleAccess?.isRole" title="Создать дочерний элемент" @tap.stop="onCreateChild($event)">
                 <oda-icon icon="icons:add" icon-size="16"></oda-icon>
             </button>
-            <span class="add-placeholder" ~if="meta && !meta.canCreateChild"></span>
+            <span class="add-placeholder" ~if="meta && !meta.canCreateChild && !context?.roleAccess?.isRole"></span>
         `,
         $item: null,
         context: null,
@@ -846,15 +650,6 @@ if (regComp && !customElements.get('struct-row-controls')) {
             const period = [d.from ? `с ${d.from}` : '', d.to ? `по ${d.to}` : ''].filter(Boolean).join(' ');
             return `Временное замещение (${period || 'бессрочно'})`;
         },
-        get showRoleAccessBtn() {
-            void this.context?.treeVersion;
-            return Boolean(this.meta?.isAccessTarget && (this.context?.rolesInScope?.length || 0) > 0);
-        },
-        get roleAccessLabel() {
-            void this.context?.treeVersion;
-            const n = this.context?.countRolesWithAccess?.(this.itemPath) || 0;
-            return n > 0 ? `Доступ (${n})` : 'Доступ';
-        },
         onPickUser(e) {
             if (this.meta?.canManage)
                 this.context?.pickUser?.(this.meta, e?.currentTarget);
@@ -862,13 +657,6 @@ if (regComp && !customElements.get('struct-row-controls')) {
         onDelegate() {
             if (this.meta?.canManageDelegate)
                 this.context?.openDelegate?.(this.meta);
-        },
-        onToggleEnabled() {
-            if (this.meta?.canToggleEnabled)
-                this.context?.toggleNodeEnabled?.(this.meta);
-        },
-        onOpenRoleAccess(e) {
-            this.context?.openRoleAccessPopover?.(this.meta, e?.currentTarget);
         },
         onCreateChild(e) {
             if (this.meta?.canCreateChild)
@@ -879,7 +667,7 @@ if (regComp && !customElements.get('struct-row-controls')) {
 
 export default {
     label: 'Структура',
-    description: 'Дерево дочерних элементов, назначение ответственных (USER), доступ к классам и плагинам и создание дочерних',
+    description: 'Дерево дочерних элементов, назначение ответственных (USER), включение классов и плагинов и создание дочерних',
     icon: 'carbon:network-3',
     order: 20,
     group: 'main',
@@ -990,7 +778,6 @@ export default {
                     <item-tree flex
                         :$item
                         pin-root
-                        compact-rows
                         :expand-depth="2"
                         :only-classes="true"
                         :hide-files="true"
@@ -1008,7 +795,6 @@ export default {
                 <div class="card-head">
                     <span>Доступ к плагинам и классам (LINKS)</span>
                     <div class="legend">
-                        <span><b>—</b> нет</span>
                         <span><b>R</b> чтение</span>
                         <span><b>W</b> правка</span>
                         <span><b>C</b> создание</span>
@@ -1019,14 +805,13 @@ export default {
                     <item-tree flex ~for="roleScopeRootItems"
                         :$item="$for.item"
                         pin-root
-                        compact-rows
                         :expand-depth="2"
                         :only-classes="true"
                         :hide-files="true"
                         :auto-run="false"
                         :restore-state="false"
                         :item-filter="roleLinksItemFilter"
-                        :node-context="selfController"
+                        :node-context="roleLinksController"
                         row-suffix-template="struct-link-controls">
                     </item-tree>
                 </div>
@@ -1058,12 +843,47 @@ export default {
         rolesInScope: [],
         roleAccess: null,
         roleScopeRootItems: [],
-        canInstallPlugin: false,
-        systemModules: [],
         treeVersion: 0,
         itemCacheVersion: 0,
 
         get selfController() { return this; },
+        get roleLinksController() {
+            const host = this;
+            if (!this._roleLinksController) {
+                this._roleLinksController = {
+                    get treeVersion() { return host.treeVersion; },
+                    get roleCanManage() { return host.roleCanManage; },
+                    get roleParentMetaMap() { return host.roleParentMetaMap; },
+                    linkStateOf: (node) => host.linkStateOf(node),
+                    setSelfRoleLinkAccess: (p, lvl) => host.setSelfRoleLinkAccess(p, lvl),
+                    canToggleNode: () => false,
+                    getNodeCheckState: (it) => {
+                        void host.treeVersion;
+                        const p = normPath(it?.short || it?.path || '');
+                        if (!p)
+                            return null;
+                        const linkMeta = host.roleParentMetaMap?.get?.(p) || { path: p, parentMaxAccess: 'delete' };
+                        const st = host.linkStateOf(linkMeta);
+                        const checked = Boolean(st.effectiveAccess && st.effectiveAccess !== 'none');
+                        const parentRank = ACCESS_RANK[st.parentMax] || 0;
+                        const disabled = !host.roleCanManage || (!checked && parentRank < (ACCESS_RANK.read || 1));
+                        return {
+                            visible: true,
+                            checked,
+                            disabled,
+                            title: checked ? 'Доступ включён (клик — отключить)' : 'Нет доступа (клик — включить чтение R)',
+                        };
+                    },
+                    onNodeCheckTap: (it, nextChecked) => {
+                        const p = normPath(it?.short || it?.path || '');
+                        if (!p || !host.roleCanManage)
+                            return;
+                        host.setSelfRoleLinkAccess(p, nextChecked ? 'read' : 'none');
+                    },
+                };
+            }
+            return this._roleLinksController;
+        },
         get roleCanManage() { return Boolean(this.roleAccess?.canManage); },
         get roleParentTree() { return Array.isArray(this.roleAccess?.parentTree) ? this.roleAccess.parentTree : []; },
         get roleParentMetaMap() {
@@ -1075,7 +895,7 @@ export default {
         get hasRoleLinks() { return Boolean(this.roleAccess?.isRole && this.roleParentTree.length > 0); },
 
         get structureItemFilter() {
-            return (items, parent) => {
+            return this._structureItemFilter ??= (items, parent) => {
                 const isSrv = !parent || parent.path === '/' || parent.DATA?.isServer === true;
                 const filtered = (items || []).filter(c => {
                     if (!c || !(c instanceof CORE.$class))
@@ -1105,7 +925,7 @@ export default {
             };
         },
         get roleLinksItemFilter() {
-            return (items) => {
+            return this._roleLinksItemFilter ??= (items) => {
                 const allowed = this.roleParentMetaMap;
                 if (!allowed.size)
                     return [];
@@ -1117,7 +937,7 @@ export default {
             };
         },
         get openNodeItem() {
-            return (item) => {
+            return this._openNodeItem ??= (item) => {
                 if (!item)
                     return;
                 const exec = top?.execute || window.execute;
@@ -1126,25 +946,7 @@ export default {
         },
 
         get headerActions() {
-            void this.treeVersion;
-            const acts = [];
-            if (this.canInstallPlugin) {
-                acts.push({
-                    id: 'install-plugin',
-                    icon: 'icons:add',
-                    label: 'Подключить плагин',
-                    onClick: (e) => this.openInstallPlugin(e),
-                });
-            }
-            if (this.rootNode?.canCreateChild) {
-                acts.push({
-                    id: 'create-child',
-                    icon: 'icons:create-new-folder',
-                    label: 'Создать',
-                    onClick: (e) => this.createChild(this.rootNode, e?.currentTarget),
-                });
-            }
-            return acts;
+            return [];
         },
 
         async attached() {
@@ -1168,9 +970,23 @@ export default {
             const key = normPath(p);
             return this._metaByPath?.[key] || null;
         },
-        requestMeta(p) {
+        canToggleNode(it) {
+            void this.treeVersion;
+            const p = normPath(it?.short || it?.path || '');
+            if (!p)
+                return false;
+            const m = this.getMeta(p);
+            return Boolean(m?.canToggleEnabled);
+        },
+        onNodeError(msg) {
+            if (msg)
+                this.error = String(msg);
+        },
+        requestMeta(p, force = false) {
             const key = normPath(p);
-            if (!key || this.hasMeta(key) || this._inflightMetaPaths?.has(key))
+            if (!key || this._inflightMetaPaths?.has(key))
+                return;
+            if (!force && this.hasMeta(key))
                 return;
             this._pendingMetaPaths ??= new Set();
             this._pendingMetaPaths.add(key);
@@ -1358,7 +1174,7 @@ export default {
                 if (seq !== this._reloadSeq || this.$item !== item)
                     return;
                 const prevPaths = Object.keys(this._metaByPath || {});
-                this._metaByPath = Object.create(null);
+                this._metaByPath ??= Object.create(null);
                 const root = res?.root || null;
                 this.rootNode = root;
                 if (root?.path)
@@ -1366,8 +1182,6 @@ export default {
                 this.allUsers = Array.isArray(res?.allUsers) ? res.allUsers : [];
                 this.rolesInScope = Array.isArray(res?.rolesInScope) ? res.rolesInScope : [];
                 this.roleAccess = res?.roleAccess || null;
-                this.canInstallPlugin = Boolean(res?.canInstallPlugin);
-                this.systemModules = Array.isArray(res?.systemModules) ? res.systemModules : [];
                 this.treeVersion++;
 
                 // Предзагрузить $user для allUsers и делегированных/назначенных, плюс узлы ролей
@@ -1397,10 +1211,14 @@ export default {
                     this.roleScopeRootItems = [];
                 }
 
-                // Обновить метаданные для уже раскрытых ранее строк (без пересоздания <item-tree>)
+                // Атомарно (SWR) обновить метаданные уже раскрытых строк без сброса _metaByPath
                 const refreshPaths = prevPaths.filter(p => p && p !== normPath(root?.path || ''));
                 if (refreshPaths.length) {
-                    refreshPaths.forEach(p => this.requestMeta(p));
+                    refreshPaths.forEach(p => this.requestMeta(p, true));
+                }
+                for (const t of this.$$?.('item-tree') || []) {
+                    for (const n of t._mountedNodes || [])
+                        n?.invalidate?.('_customCheckState', 'showCheckbox', 'checked', 'checkboxIcon', 'isCheckboxLocked', 'moduleCheckboxTitle');
                 }
             }
             catch (err) {
@@ -1430,16 +1248,6 @@ export default {
                 return cached.label || cached.DATA.label;
             const found = (this.allUsers || []).find(u => u.id === id);
             return found?.label || id;
-        },
-        countRolesWithAccess(targetPath) {
-            const p = normPath(targetPath);
-            let n = 0;
-            for (const r of this.rolesInScope || []) {
-                const best = resolveLinkInList(r.effectiveLinks || [], p);
-                if (best && best.access && best.access !== 'none')
-                    n++;
-            }
-            return n;
         },
 
         linkStateOf(node) {
@@ -1473,8 +1281,10 @@ export default {
             const cur = [...(this.roleAccess?.ownLinks || [])];
             const idx = cur.findIndex(l => normPath(l.id) === p);
             if (level === 'none') {
-                const effWithout = resolveLinkInList(cur.filter((_, i) => i !== idx), p);
-                if (effWithout && effWithout.access && effWithout.access !== 'none') {
+                const effWithoutOwn = resolveLinkInList(cur.filter((_, i) => i !== idx), p);
+                const effNow = resolveLinkInList(this.roleAccess?.effectiveLinks || [], p);
+                const inheritedFromParent = idx < 0 && Boolean(effNow && effNow.access && effNow.access !== 'none');
+                if ((effWithoutOwn && effWithoutOwn.access && effWithoutOwn.access !== 'none') || inheritedFromParent) {
                     if (idx >= 0) cur[idx] = { id: p, access: 'none' };
                     else cur.push({ id: p, access: 'none' });
                 }
@@ -1489,34 +1299,6 @@ export default {
                 cur.push({ id: p, access: level });
             }
             await this._saveLinksOnItem(this.$item, cur, `Обновлён доступ (LINKS) роли ${this.$item.label || this.$item.id}`);
-        },
-
-        async setRoleLinkAccess(role, clsPath, level) {
-            if (!role?.canManage || !role?.path)
-                return;
-            const target = await this._resolveItem(role.path);
-            if (!target)
-                return;
-            const p = normPath(clsPath);
-            const cur = [...(role.ownLinks || [])];
-            const idx = cur.findIndex(l => normPath(l.id) === p);
-            if (level === 'none') {
-                const effWithout = resolveLinkInList(cur.filter((_, i) => i !== idx), p);
-                if (effWithout && effWithout.access && effWithout.access !== 'none') {
-                    if (idx >= 0) cur[idx] = { id: p, access: 'none' };
-                    else cur.push({ id: p, access: 'none' });
-                }
-                else if (idx >= 0) {
-                    cur.splice(idx, 1);
-                }
-            }
-            else if (idx >= 0) {
-                cur[idx] = { id: p, access: level };
-            }
-            else {
-                cur.push({ id: p, access: level });
-            }
-            await this._saveLinksOnItem(target, cur, `Доступ роли «${role.label}» к ${p}: ${ACCESS_SHORT[level] || level}`);
         },
 
         async _saveLinksOnItem(target, nextLinks, summary) {
@@ -1644,97 +1426,6 @@ export default {
             }
         },
 
-        async toggleNodeEnabled(node) {
-            if (!node?.canToggleEnabled)
-                return;
-            const target = await this._resolveItem(node.path);
-            if (!target?.fetch)
-                return;
-            this.saving = true;
-            this.error = '';
-            try {
-                const nextEnabled = Boolean(node.disabled);
-                await target.fetch('set_enabled', { enabled: nextEnabled, disabled: !nextEnabled });
-                target.reset?.();
-                target.increaseVersion?.();
-                target.fire?.('changed');
-                this.notice = `${node.label || node.path}: ${nextEnabled ? 'включён' : 'отключён'}`;
-                await this.reload();
-            }
-            catch (err) {
-                this.error = String(err?.message || err);
-            }
-            finally {
-                this.saving = false;
-            }
-        },
-
-        async openRoleAccessPopover(node, anchor) {
-            if (!node?.path)
-                return;
-            await this._prefetchItems((this.rolesInScope || []).map(r => r.path).filter(Boolean));
-            const el = ODA.createComponent('struct-role-access-popover', {
-                targetPath: node.path,
-                roles: [...(this.rolesInScope || [])],
-                controller: this,
-            });
-            try {
-                await WORK.showDropdown(el, {
-                    TITLE: { label: `Доступ: ${node.label || node.path}` },
-                    allowClose: true,
-                    placement: 'bottom',
-                }, anchor);
-            }
-            catch (err) {
-                if (!(err instanceof WORK.CancelError))
-                    this.error = String(err?.message || err);
-            }
-        },
-
-        async openInstallPlugin(e) {
-            this.error = '';
-            const anchor = e?.currentTarget?.closest?.('button') || e?.currentTarget || e?.target?.closest?.('button') || e?.target || this;
-            const mods = this.systemModules || [];
-            if (!mods.length) {
-                this.error = 'В каталоге нет доступных плагинов для подключения.';
-                return;
-            }
-            const entries = await Promise.all(mods.map(async (m) => {
-                const it = m?.path ? await this._resolveItem(m.path).catch(() => null) : null;
-                return { ...m, item: it };
-            }));
-            let picked = null;
-            try {
-                const el = ODA.createComponent('struct-plugin-picker', { entries });
-                picked = await WORK.showDropdown(el, {
-                    TITLE: { label: 'Подключить плагин' },
-                    placement: 'bottom',
-                }, anchor);
-            }
-            catch (err) {
-                if (!(err instanceof WORK.CancelError))
-                    this.error = String(err?.message || err);
-                return;
-            }
-            if (!picked?.id)
-                return;
-            this.saving = true;
-            try {
-                await this.$item.fetch('agent_base_module_install', {}, JSON.stringify({ moduleId: picked.id }));
-                this.$item?.reset?.();
-                this.$item?.increaseVersion?.();
-                this.$item?.fire?.('changed');
-                this.notice = `Подключён плагин «${picked.label || picked.id}»`;
-                await this.reload();
-            }
-            catch (err) {
-                this.error = String(err?.message || err);
-            }
-            finally {
-                this.saving = false;
-            }
-        },
-
         async createChild(node, anchor) {
             if (!node?.canCreateChild)
                 return;
@@ -1744,7 +1435,7 @@ export default {
                 const target = await this._resolveItem(node.createTargetPath || node.path);
                 if (!target)
                     throw new Error(`Узел ${node.path} не найден`);
-                const mod = await import('/$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js');
+                const mod = await import('/~/handlers/pages/form/system/actions/create/$handler/class.js');
                 const handler = mod?.default;
                 if (typeof handler?.execute !== 'function')
                     throw new Error('Хендлер создания не найден');

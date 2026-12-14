@@ -1076,7 +1076,7 @@ class WebSocketEvents {
                         }).catch(() => { }).finally(() => WORK._roleRefresh.delete(item));
                     }
                     // роли пользователей и флаги безопасности (roleIds, hasSecurity, icon, label) приходят в info:
-                    // подтянуть свежие данные и уведомить дерево
+                    // подтянуть свежие данные и уведомить дерево один раз (без двойного fire('changed'))
                     if (item.DATA?.roleIds && !(item instanceof CORE.$user) && !WORK._roleRefresh.has(item)) {
                         WORK._roleRefresh.add(item);
                         item.fetch('info').then(() => {
@@ -1086,7 +1086,10 @@ class WebSocketEvents {
                             }
                             item.increaseVersion();
                             item.fire('changed', data);
-                        }).catch(() => { }).finally(() => WORK._roleRefresh.delete(item));
+                        }).catch(() => {
+                            item.fire('changed', data);
+                        }).finally(() => WORK._roleRefresh.delete(item));
+                        continue;
                     }
                     item.fire('changed', data);
                 }

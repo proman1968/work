@@ -85,13 +85,13 @@ export const createClass = {
         name: 'create_class',
         risk: 'write',
         target: args => absPath(String(args?.parent || '') + '/' + String(args?.id || ''), null),
-        description: 'Создать класс внутри parent ($structure, $catalog, $operation, $account, $handler…). Для $structure id — латиницей snake_case; передавай icon. Должности — не классы, а assign (#security.ROLES).',
+        description: 'Создать дочерний класс внутри parent (тип должен входить в allowed_child_types родителя; передавай label и icon).',
         parameters: {
             type: 'object',
             properties: {
                 parent: { type: 'string', description: 'WORK-путь родителя' },
-                id: { type: 'string', description: 'Имя (для $structure — snake_case)' },
-                type: { type: 'string', description: 'Типизатор ($structure, $project, $catalog, $operation, $account, $struct, $virtual, $handler…)' },
+                id: { type: 'string', description: 'Имя класса' },
+                type: { type: 'string', description: 'Типизатор (из allowed_child_types родителя, начинается с $, например $handler…)' },
                 label: { type: 'string', description: 'Название по-русски' },
                 icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
                 class_js: { type: 'string', description: 'Содержимое class.js (для METADATA.FIELDS / METADATA.STATIC указывай точные типы: Password для паролей/токенов/secret-полей, Url, Text, Number, Boolean, Date)' },

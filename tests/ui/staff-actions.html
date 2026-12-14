@@ -262,9 +262,19 @@ await test('Система → Структура (form/system/structure): ст�
         assert(delLabel.includes('Замещает: Петров Пётр'), 'видна плашка активного замещения через <item-node>');
         eq(buhUserLabel, 'Наследуется: Иванов Иван', 'для пустого USER роли показано наследование через <item-node>');
         assert(!modCtl.$('.user-btn'), 'у плагина нет кнопки USER');
-        assert(modCtl.$$('.pill-btn').some(b => b.textContent.includes('Доступ (1)')), 'у плагина видна кнопка Доступ (1)');
+        eq(modCtl.$$('.pill-btn').length, 0, 'на уровне проекта нет пилюль Вкл. и Доступ справа');
+        eq(stEl.headerActions.length, 0, 'в шапке Структуры нет дублирующей кнопки Создать');
+        eq(Boolean(stEl.$('item-tree')?.compactRows), false, 'compact-rows отключён — иконки как в основном дереве');
+        eq(orgNode.isLargeIconNode, true, 'у проекта в Структуре крупная иконка как в основном дереве');
+        eq(orgNode.showCheckbox, false, 'у корня проекта нет чекбокса');
+        eq(buhNode.showCheckbox, false, 'у роли нет чекбокса вкл/выкл');
+        eq(modNode.showCheckbox, true, 'у установленного плагина/класса есть чекбокс перед нодой');
         eq(Boolean(orgCtl.$('.add-btn')), true, 'справа есть кнопка + для создания дочерних');
         eq(Boolean(modCtl.$('.add-btn')), true, 'у плагина справа также есть кнопка +');
+        // Проверка SWR: событие changed на корне НЕ очищает DOM дерева и НЕ сбрасывает мету в null
+        orgItem.fire?.('changed');
+        eq(collectNodes(stEl).length, 3, 'при changed дерево Структуры не очищается в пустоту');
+        assert(Boolean(controlsOf(orgNode)?.meta), 'при changed метаданные строк сохраняются до ответа сервера (SWR)');
     }
     finally {
         WORK.usersByIds = prevUsersByIds;
@@ -301,7 +311,12 @@ await test('Система → Структура для $role: все корн�
         children: [hiddenChild],
     });
     let batchCalls = 0;
+    const secUpdates = [];
     roleItem.fetch = async (m, params = {}) => {
+        if (m === 'security_update') {
+            secUpdates.push(JSON.parse(params.post));
+            return { ok: true };
+        }
         if (m !== 'structure_tree') return null;
         if (params.nodePaths) {
             batchCalls++;
@@ -342,6 +357,9 @@ await test('Система → Структура для $role: все корн�
         }, () => `LINKS trees=${stEl.$$('item-tree').length}, roots=${stEl.roleScopeRootItems?.length}`);
         const linkTrees = stEl.$$('item-tree').slice(1);
         eq(linkTrees.length, 2, 'для $role отрендерены оба корня parentTree (CATALOGS и OPERATIONS)');
+        // В карточке $role нет кнопок + в верхнем дереве (развитие структуры через босса)
+        const roleTreeNodes = stEl.$$('item-tree')[0].$$('oda-tree-node');
+        assert(roleTreeNodes.every(n => !n.$('struct-row-controls')?.$('.add-btn')), 'в карточке $role нет кнопок + в строках');
         await waitVerFor(() => {
             linkTrees.forEach(t => {
                 t.render?.(true);
@@ -351,24 +369,152 @@ await test('Система → Структура для $role: все корн�
                 }
             });
             const firstCtl = linkTrees[0].$$('oda-tree-node')[0]?.$('struct-link-controls');
-            return Boolean(firstCtl && firstCtl.$$('.rwcd button').length === 5);
-        }, 'контролы LINKS отрендерились');
-        const catCtl = linkTrees[0].$$('oda-tree-node')[0].$('struct-link-controls');
+            return Boolean(firstCtl && firstCtl.$$('.rwcd button').length === 4);
+        }, 'контролы LINKS отрендерились (R W C D для включённого узла)');
+        const catTreeNode = linkTrees[0].$$('oda-tree-node')[0];
+        const opsTreeNode = linkTrees[1].$$('oda-tree-node')[0];
+        eq(catTreeNode.showCheckbox, true, 'у узла LINKS есть чекбокс включения/отключения доступа');
+        eq(catTreeNode.checked, true, 'у CATALOGS с доступом read чекбокс отмечен');
+        eq(opsTreeNode.showCheckbox, true, 'у OPERATIONS без доступа есть чекбокс');
+        eq(opsTreeNode.checked, false, 'у OPERATIONS с доступом none чекбокс снят');
+        eq(opsTreeNode.$('struct-link-controls')?.$$('.rwcd button').length || 0, 0, 'при выключенном доступе (none) кнопки R W C D скрыты');
+        const catCtl = catTreeNode.$('struct-link-controls');
         const catBtns = catCtl.$$('.rwcd button');
-        // CATALOGS имеет access: 'read' → — и R активны, W/C/D заблокированы
-        eq(catBtns[1].disabled, false, 'кнопка R доступна при parent access=read');
-        eq(catBtns[2].disabled, true, 'кнопка W заблокирована при parent access=read');
-        eq(catBtns[4].disabled, true, 'кнопка D заблокирована при parent access=read');
+        // CATALOGS имеет access: 'read' → R активна (индекс 0), W/C/D заблокированы (индексы 1..3)
+        eq(catBtns[0].disabled, false, 'кнопка R доступна при parent access=read');
+        eq(catBtns[1].disabled, true, 'кнопка W заблокирована при parent access=read');
+        eq(catBtns[3].disabled, true, 'кнопка D заблокирована при parent access=read');
 
         // Ждём 120мс и убеждаемся, что нет бесконечного цикла batch-запросов для пропущенной меты
         await new Promise(r => setTimeout(r, 120));
         const callsAfterFirst = batchCalls;
         await new Promise(r => setTimeout(r, 120));
         assert(batchCalls === callsAfterFirst && batchCalls <= 2, `нет цикла запросов при отсутствующей мете (calls=${batchCalls})`);
+
+        // Клик по снятому чекбоксу OPERATIONS включает 'read', клик по отмеченному CATALOGS сбрасывает в 'none'
+        opsTreeNode._onCheckboxTap();
+        await waitVerFor(() => secUpdates.length === 1, 'чекбокс OPERATIONS отправил security_update');
+        assert(secUpdates[0].security.LINKS.some(l => l.id === '/PROJECTS/Org/OPERATIONS' && l.access === 'read'), 'включение чекбокса LINKS выставляет read');
+        catTreeNode._onCheckboxTap();
+        await waitVerFor(() => secUpdates.length === 2, 'чекбокс CATALOGS отправил security_update');
+        assert(!secUpdates[1].security.LINKS.some(l => l.id === '/PROJECTS/Org/CATALOGS' && l.access !== 'none'), 'снятие чекбокса LINKS отключает доступ (none)');
     }
     finally {
         WORK.get_item = prevGetItem;
         stEl.remove();
+    }
+});
+
+await test('Визард Создать: «Наследованием / из реестра» сразу открывает единый список всех допустимых типов с чекбоксами пакетной установки', async () => {
+    await import('/~/handlers/pages/form/system/actions/create/$handler/class.js');
+    await ODA.waitReg('work-create-class-dialog');
+
+    const created = [];
+    const fakeProj = {
+        id: 'ProjX',
+        path: '/PROJECTS/ProjX',
+        label: 'Проект X',
+        reset() {},
+        create: async (p) => { created.push(p); return { ok: true }; },
+        fetch: async (m, params = {}) => {
+            if (m === 'create_inherit_candidates' && !params.type) {
+                return {
+                    groups: [
+                        { type: '$project', label: 'Проект', icon: 'carbon:rocket', container: '', candidates: [] },
+                        { type: '$role', label: 'Роль', icon: 'odant:structure', container: '', candidates: [] },
+                        {
+                            type: '$plugin', label: 'Плагин', icon: 'odant:module', container: 'PLUGINS',
+                            candidates: [
+                                { id: 'Register', path: '/PLUGINS/Register', label: 'Учётный регистр', _type: '$plugin', _container: 'PLUGINS' },
+                            ],
+                        },
+                        {
+                            type: '$data', label: 'Данные', icon: 'carbon:data-table', container: '',
+                            candidates: [
+                                { id: 'Clients', path: '/PLUGINS/CRM/Clients', label: 'Клиенты', _type: '$data', _container: '' },
+                            ],
+                        },
+                    ],
+                };
+            }
+            return { groups: [], allInstalled: false };
+        },
+    };
+
+    const specs = [
+        { type: '$project', label: 'Проект', createLabel: 'проект', icon: 'carbon:rocket', createInheritable: true },
+        { type: '$role', label: 'Роль', createLabel: 'роль', icon: 'odant:structure', createInheritable: true },
+        { type: '$plugin', label: 'Плагин', createLabel: 'плагин', icon: 'odant:module', container: 'PLUGINS', createInheritable: true },
+        { type: '$data', label: 'Данные', createLabel: 'класс данных', icon: 'carbon:data-table', createInheritable: true },
+    ];
+
+    const dlg = ODA.createElement('work-create-class-dialog', { $item: fakeProj, $target: fakeProj, specs });
+    document.body.appendChild(dlg);
+    try {
+        await dlg.pickMode('second');
+        eq(dlg.step, 'details', 'после «Наследованием / из реестра» шаг выбора типа пропущен (сразу step=details)');
+        eq(dlg.filteredInheritGroups.length, 2, 'пустые группы скрыты, показаны 2 непустые группы (Плагин и Данные)');
+        eq(dlg.selectableCandidates.length, 2, 'доступны 2 кандидата для пакетной установки');
+
+        dlg.toggleAllCandidates();
+        eq(dlg.selectedCandidates.length, 2, 'выбраны оба кандидата разных типов');
+        await dlg.submit();
+        eq(created.length, 2, 'пакетно создано 2 элемента разных типов');
+        eq(created[0].type, '$plugin', 'первый создан как $plugin');
+        eq(created[0].ancestor, '/PLUGINS/Register', 'указан ancestor плагина');
+        eq(created[1].type, '$data', 'второй создан как $data');
+        eq(created[1].ancestor, '/PLUGINS/CRM/Clients', 'указан ancestor класса данных');
+
+        // Пустой список — явное сообщение
+        fakeProj.fetch = async () => ({ groups: [], allInstalled: false });
+        await dlg.pickMode('second');
+        eq(dlg.filteredInheritGroups.length, 0, 'при пустом списке нет групп');
+        assert(dlg.candidatesEmptyHint.includes('Нет доступных элементов'), 'при пустом списке выводится явное сообщение: ' + dlg.candidatesEmptyHint);
+    }
+    finally {
+        dlg.remove();
+    }
+
+    // 4. Группировка действий по category и дедупликация в work-subview-container (layout="actions")
+    await import('/~/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-subview-container');
+    const actItem = {
+        id: 'ProjCat',
+        path: '/PROJECTS/ProjCat',
+        fetch: async (m) => {
+            if (m !== 'handlers') return null;
+            return {
+                id: 'actions',
+                items: [
+                    { id: 'create', type: '$handler', label: 'Создать', order: 10, hasExecute: true },
+                    { id: 'export', type: '$handler', label: 'Сохранить в архив', category: 'Архив', order: 50, hasExecute: true },
+                    { id: 'export', type: '$handler', label: 'Сохранить в архив', category: 'Архив', order: 50, hasExecute: true },
+                    { id: 'update', type: '$handler', label: 'Обновить из архива', category: 'Архив', order: 55, hasExecute: true },
+                    { id: 'info', type: '$handler', label: 'Техническая информация (?info)', category: 'Диагностика', order: 90, hasExecute: true },
+                    { id: 'delete', type: '$handler', label: 'Удалить', group: 'danger', order: 95, hasExecute: true },
+                ],
+            };
+        },
+    };
+    const actView = ODA.createComponent('work-subview-container', {
+        layout: 'actions',
+        $handler: { id: 'actions', path: '/$server/$folder/handlers/pages/form/system/actions', layout: 'actions' },
+        $item: actItem,
+    });
+    document.body.appendChild(actView);
+    try {
+        await actView._loadTabs(actItem);
+        eq(actView.tabs.length, 5, 'дубль export схлопнут (5 уникальных действий вместо 6)');
+        const entries = actView.actionEntries;
+        const archGrp = entries.find(e => e.isGroup && e.label === 'Архив');
+        const diagGrp = entries.find(e => e.isGroup && e.label === 'Диагностика');
+        assert(Boolean(archGrp) && archGrp.items.length === 2, 'действия с category="Архив" сгруппированы вместе (2 шт.)');
+        assert(Boolean(diagGrp) && diagGrp.items.length === 1, 'действие с category="Диагностика" выделено в категорию');
+        assert(entries.some(e => e.isSep), 'группа danger отделена разделителем');
+        assert(entries.some(e => !e.isGroup && !e.isSep && e.id === 'create'), 'действие без category остаётся отдельной карточкой');
+    }
+    finally {
+        actView.remove();
     }
 });
 

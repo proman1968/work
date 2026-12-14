@@ -378,12 +378,36 @@ export const FOLDER_BROWSER_COMPONENT = {
         set(n) {
             this.focusedItem = null;
             this._clearPreview();
+            this._resolvedStorage = null;
             this._syncIsBoss(n);
+            this._syncStorage(n);
         },
     },
+    _resolvedStorage: null,
     attached() {
-        if (this.$item)
+        if (this.$item) {
             this._syncIsBoss(this.$item);
+            this._syncStorage(this.$item);
+        }
+    },
+    _syncStorage(it = this.$item) {
+        if (this.rootFolder || !it) {
+            this._resolvedStorage = null;
+            return;
+        }
+        const raw = it.storage_folder;
+        if (raw && typeof raw.then === 'function') {
+            const seq = (this._storageSeq = (this._storageSeq || 0) + 1);
+            raw.then(sf => {
+                if (seq === this._storageSeq && this.$item === it) {
+                    this._resolvedStorage = sf || null;
+                    this.invalidate?.('storage');
+                }
+            }).catch(() => {});
+        }
+        else {
+            this._resolvedStorage = raw || null;
+        }
     },
     _syncIsBoss(it = this.$item) {
         if (!it) {
@@ -419,7 +443,14 @@ export const FOLDER_BROWSER_COMPONENT = {
         return Boolean((ODA.states?.mobileMode && topW <= 768) || selfW < 560);
     },
     get storage() {
-        return this.rootFolder || this.$item?.storage_folder;
+        if (this.rootFolder)
+            return this.rootFolder;
+        if (this._resolvedStorage)
+            return this._resolvedStorage;
+        const raw = this.$item?.storage_folder;
+        if (raw && typeof raw.then === 'function')
+            return null;
+        return raw || null;
     },
     get storageTitle() {
         return this.rootTitle || this.$item?.DATA?.label || this.$item?.label || this.$item?.id || 'Файлы';

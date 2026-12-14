@@ -340,10 +340,12 @@ describe('методы учётного ядра у классов', () => {
         const orgC = await item('/PROJECTS/ORG_C');
         assert.equal(orgC.type, '$project', 'по умолчанию в PROJECTS создаётся $project');
 
-        // 3. Внутри $project разрешены $role, $project, $plugin и классы данных (без $domain/$module/$account/$class)
-        assert.deepEqual((await orgC.allowed_child_types).sort(), ['$catalog', '$operation', '$plugin', '$project', '$register', '$role', '$struct', '$virtual']);
+        // 3. Внутри $project разрешены $project, $role, $plugin и универсальный $data (в порядке дерева; без $domain/$module/$account/$class)
+        assert.deepEqual(await orgC.allowed_child_types, ['$project', '$role', '$plugin', '$data']);
         await assert.rejects(orgC.create({ id: 'ACC', type: '$account', ...as(ADMIN) }), /нельзя создать тип \$account/);
-        await assert.rejects(orgC.create({ id: 'DAT', type: '$data', ...as(ADMIN) }), /абстрактный тип/);
+        await assert.rejects(orgC.create({ id: 'STR', type: '$structure', ...as(ADMIN) }), /абстрактный тип/);
+        await orgC.create({ id: 'DAT', type: '$data', ...as(ADMIN), post: `export default { label: 'Универсальные данные' }` });
+        assert.equal((await item('/PROJECTS/ORG_C/DAT')).type, '$data', 'универсальный $data создаётся внутри $project');
         await orgC.create({ id: 'SALES', type: '$role', ...as(ADMIN), post: `export default { label: 'Отдел продаж' }` });
         const sales = await item('/PROJECTS/ORG_C/SALES');
         assert.equal(sales.type, '$role');

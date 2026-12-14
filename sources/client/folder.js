@@ -208,6 +208,33 @@ export class $folder extends $item {
             .then(r => (r ? WORK.__bind(r) : null))
             .catch(() => null);
     }
+    /**
+     * Папка хранилища элемента (ленивый запрос `/@storage_folder`, кэшируется до `reset()`):
+     * у `$folder` — сама папка, у `$class` — `meta_folder`, у `$file` — `.имя_файла`.
+     */
+    get storage_folder() {
+        if (this._storageFolderLoaded)
+            return this._storageFolderVal;
+        const origin = globalThis.location?.origin || '';
+        const base = String(this.short || this.path || '').replace(/\/+$/, '');
+        if (!this._storageFolderPromise) {
+            this._storageFolderPromise = WORK.fetch(origin + base + '/@storage_folder')
+                .then(r => (r ? WORK.__bind(r) : null))
+                .then(res => {
+                    const val = res ? Reactor.activate(res) : null;
+                    this._storageFolderVal = val;
+                    this._storageFolderLoaded = true;
+                    Reactor.invalidate(this, 'storage_folder');
+                    return val;
+                })
+                .catch(() => {
+                    this._storageFolderVal = null;
+                    this._storageFolderLoaded = true;
+                    return null;
+                });
+        }
+        return this._storageFolderPromise;
+    }
     get bosses() {
         return null;
     }
@@ -218,6 +245,9 @@ export class $folder extends $item {
         this._myRoles = undefined;
         this._roleOrder = undefined;
         this._parentPromise = undefined;
+        this._storageFolderPromise = undefined;
+        this._storageFolderLoaded = false;
+        this._storageFolderVal = undefined;
         if (this.path)
             this.fetch('reset');
         else {

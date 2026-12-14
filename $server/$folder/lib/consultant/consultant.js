@@ -161,22 +161,6 @@ ODA({
                 min-height: min-content;
                 box-sizing: border-box;
             }
-            .ctx-pill {
-                @apply --horizontal;
-                align-items: center;
-                gap: 6px;
-                padding: 5px 10px;
-                border-radius: 8px;
-                font-size: 12px;
-                color: var(--muted-color);
-                background: var(--subtle-background);
-                border: 1px solid var(--subtle-border);
-                align-self: flex-start;
-                max-width: 100%;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-            }
             .working {
                 @apply --horizontal;
                 align-items: center;
@@ -266,11 +250,6 @@ ODA({
 
         <div class="scroller" flex @scroll="onScroll">
             <div class="col">
-                <div class="ctx-pill" ~if="!hasMessages && activeFormSummary?.label" :title="activeFormSummary.path || ''">
-                    <oda-icon no-flex icon="icons:dashboard" :icon-size="14"></oda-icon>
-                    <span>{{activeFormSummary.label}}</span>
-                </div>
-
                 <microchat-feed ~if="uiReady && hasMessages" :items="feedItems"></microchat-feed>
 
                 <div class="working" ~if="activity">
@@ -321,8 +300,6 @@ ODA({
     files: [],
     model: { $def: '', $save: true },
     toastText: '',
-    activeFormContext: null,
-    activeFormSummary: null,
     userScope: null,
     hasScrollBelow: false,
     movedNotice: null,
@@ -405,7 +382,6 @@ ODA({
             this.uiReady = true;
             this._refreshUserScope();
             this._hydrateModel();
-            this.refreshFormContext();
         });
         this._mdLinkHandler ??= e => {
             const { href, ctrl } = e.detail || {};
@@ -510,43 +486,9 @@ ODA({
         this.uiReady = true;
         this._refreshUserScope();
         this._hydrateModel();
-        this.refreshFormContext();
         this.async(() => {
             this.$('work-prompt-bar')?.focusInput?.();
         }, 80);
-    },
-
-    refreshFormContext() {
-        const form = this._findActiveWorkForm();
-        if (form?.buildConsultantContext) {
-            this.activeFormContext = form.buildConsultantContext();
-            this.activeFormSummary = this.activeFormContext;
-        }
-        else if (form?.$item) {
-            this.activeFormSummary = {
-                path: form.$item.short || form.$item.path || '',
-                label: form.$item.DATA?.label || form.$item.label || form.$item.id || '',
-            };
-        }
-    },
-
-    _findActiveWorkForm() {
-        try {
-            const exp = window.top?.explorer || window.explorer;
-            if (exp) {
-                const iframe = (exp.$$?.('iframe') || []).find(f => f.src === exp.focusedPage);
-                const wf = iframe?.contentWindow?.document?.querySelector?.('work-form')
-                    || iframe?.contentWindow?.document?.querySelector?.('pages-form')?.$?.('work-form');
-                if (wf)
-                    return wf;
-            }
-            const localWf = document.querySelector?.('work-form')
-                || document.querySelector?.('pages-form')?.$?.('work-form');
-            if (localWf)
-                return localWf;
-        }
-        catch { /* ignore cross-frame */ }
-        return null;
     },
 
     async _refreshAiStatus() {
@@ -644,30 +586,52 @@ ODA({
         this.status = 'idle';
         this.groupOpen = {};
         this.movedNotice = null;
-        this.refreshFormContext();
         this.async(() => this.$('work-prompt-bar')?.focusInput?.(), 50);
     },
 
+    _normalizeFile(raw) {
+        if (!raw)
+            return null;
+        if (raw instanceof File)
+            return raw;
+        if (typeof raw.arrayBuffer === 'function' && typeof raw.size === 'number') {
+            return new File([raw], String(raw.name || 'attachment.bin'), {
+                type: String(raw.type || 'application/octet-stream'),
+            });
+        }
+        if (raw.blob && typeof raw.blob.arrayBuffer === 'function') {
+            return new File([raw.blob], String(raw.name || 'attachment.bin'), {
+                type: String(raw.type || raw.blob.type || 'application/octet-stream'),
+            });
+        }
+        return null;
+    },
+
     /**
-     * Открыть Консультанта с привязанным контекстом текущей формы (без авто-отправки заготовленного вопроса).
+     * Автоматически задать Консультанту вопрос касательно того, что сейчас открыто в форме.
+     * Создаёт новую задачу `.task` в личных логах пользователя и отображает её в панели Консультанта.
      */
     async askAboutContext(ctx = {}) {
         await ensureConsultantUI();
         this.uiReady = true;
         if (typeof ctx === 'string')
             ctx = { prompt: ctx, title: ctx };
+        const prompt = String(ctx.prompt || '').trim()
+            || `Проконсультируй по открытой форме «${ctx.label || ctx.path || ''}» (${ctx.path || '/'}). Объясни назначение, какие данные здесь представлены и какие действия доступны; если обнаружишь дефект настройки или аномалию — выполни безопасное авто-исправление (autoFix) или автоматически эскалируй ответственному при нехватке прав и сообщи результат.`;
+        const title = String(ctx.title || ('Консультация: ' + (ctx.label || ctx.path || 'Форма'))).trim();
+
+        // Если уже открыта задача ровно по этому же запросу и она ещё выполняется — не дублируем
         const nextKey = (ctx.path || '') + ':' + (ctx.viewId || '') + ':' + (ctx.focusSubject || '');
-        if (this.taskItem && this._lastContextKey !== nextKey)
-            this.startNewChat();
+        if (this.taskItem && this.busy && this._lastContextKey && this._lastContextKey === nextKey)
+            return this.taskItem;
         this._lastContextKey = nextKey;
-        this.activeFormContext = ctx;
-        this.activeFormSummary = ctx;
+        this.startNewChat();
         if (!this.aiChecked || !this.aiAvailable)
             await this._refreshAiStatus();
         if (this.aiChecked && !this.aiAvailable)
             return null;
-        this.async(() => this.$('work-prompt-bar')?.focusInput?.(), 60);
-        return this.taskItem;
+        const files = Array.isArray(ctx.files) ? ctx.files : [];
+        return this._submitQuestion({ text: prompt, title, files, contextPath: ctx.path || '' });
     },
 
     async send() {
@@ -687,8 +651,7 @@ ODA({
             spokenText = this._voice.speaker.spokenText;
             this._voice.speaker.cancel('barge');
         }
-        const ctxPath = !this.taskItem ? (this.activeFormContext?.path || this.activeFormSummary?.path || '') : '';
-        await this._submitQuestion({ text, files, contextPath: ctxPath, voice: !!this.voiceOn, interrupt: true, spokenText });
+        await this._submitQuestion({ text, files, voice: !!this.voiceOn, interrupt: true, spokenText });
         this.async(() => bar?.focusInput?.(), 50);
     },
 
@@ -696,8 +659,7 @@ ODA({
         text = String(text ?? '').trim();
         if (!text)
             return null;
-        const ctxPath = !this.taskItem ? (this.activeFormContext?.path || this.activeFormSummary?.path || '') : '';
-        return this._submitQuestion({ text, contextPath: ctxPath, voice, interrupt, spokenText });
+        return this._submitQuestion({ text, voice, interrupt, spokenText });
     },
 
     async _submitQuestion({ text, title = '', files = [], contextPath = '', voice = false, interrupt = false, spokenText } = {}) {
@@ -705,6 +667,7 @@ ODA({
             return null;
         this._sending = true;
         this.movedNotice = null;
+        const normFiles = (Array.isArray(files) ? files : []).map(f => this._normalizeFile(f)).filter(Boolean);
         try {
             await ensureConsultantUI();
             this.uiReady = true;
@@ -726,13 +689,13 @@ ODA({
 
             // Если в текущем диалоге уже есть открытая задача .task в ЛК — сохраняем вложения в папку этого таска и отправляем реплику
             if (this.taskItem) {
-                if (files.length && typeof this.taskItem.save_file === 'function') {
-                    for (const file of files) {
-                        if (!(file instanceof File))
-                            continue;
-                        const up = await this.taskItem.save_file(file, { encoding: 'utf-8', ignore_save_logs: true, mainContext: this.taskItem.path });
-                        const p = up?.logFullPath || up?.path;
-                        if (p)
+                if (normFiles.length && typeof this.taskItem.save_file === 'function') {
+                    for (const file of normFiles) {
+                        const up = await this.taskItem.save_file(file, { ignore_save_logs: true, mainContext: this.taskItem.path });
+                        let p = up?.DATA?.logFullPath || up?.DATA?.path || up?.logFullPath || up?.path || '';
+                        if (p && typeof p.then === 'function')
+                            p = await p;
+                        if (typeof p === 'string' && p)
                             attachments.push({ path: p.startsWith('/') ? p : '/' + p, name: file.name });
                     }
                 }
@@ -753,7 +716,7 @@ ODA({
 
             // Иначе создаём новый .task строго в личном кабинете пользователя (попадает в личные логи и ленту ЛК)
             this.optimisticUser(text, attachments, voice);
-            const rawTitle = title || text.split('\n')[0] || (files || []).map(f => f?.name).filter(Boolean).join(', ') || 'Консультация';
+            const rawTitle = title || text.split('\n')[0] || normFiles.map(f => f?.name).filter(Boolean).join(', ') || 'Консультация';
             const safeName = String(rawTitle).replace(/[<>:"/\\|?*\n\r]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'Консультация';
             const body = {
                 name: safeName,
@@ -777,7 +740,7 @@ ODA({
                 ...(location ? { location: JSON.stringify(location), ...(location.tz ? { tz: location.tz } : {}) } : {}),
                 ...(voice ? { voice: true } : {}),
             };
-            if (files.length)
+            if (normFiles.length)
                 saveParams.skip_file_handler = true;
 
             const taskFileObj = new File([JSON.stringify(body, null, 2)], safeName + '.task', { type: 'application/json' });
@@ -790,21 +753,31 @@ ODA({
                 throw new Error('Сервер не вернул путь созданной задачи');
 
             const createdTask = await WORK.get_item(path);
-            if (createdTask && files.length) {
+            if (createdTask && normFiles.length) {
                 const targetHolder = typeof createdTask.save_file === 'function' ? createdTask : cabinet;
-                for (const file of files) {
-                    if (!(file instanceof File))
-                        continue;
-                    const up = await targetHolder.save_file(file, { encoding: 'utf-8', ignore_save_logs: true, mainContext: path });
-                    const p = up?.logFullPath || up?.path;
-                    if (p)
-                        attachments.push({ path: p.startsWith('/') ? p : '/' + p, name: file.name });
+                for (const file of normFiles) {
+                    try {
+                        const up = await targetHolder.save_file(file, { ignore_save_logs: true, mainContext: path });
+                        let p = up?.DATA?.logFullPath || up?.DATA?.path || up?.logFullPath || up?.path || '';
+                        if (p && typeof p.then === 'function')
+                            p = await p;
+                        if (typeof p === 'string' && p)
+                            attachments.push({ path: p.startsWith('/') ? p : '/' + p, name: file.name });
+                    }
+                    catch (upErr) {
+                        console.warn('[consultant] attachment upload skipped:', file?.name, upErr?.message || upErr);
+                    }
                 }
                 if (attachments.length) {
                     const includePaths = attachments.map(a => a.path);
                     await cabinet.fetch('append_log_includes', { entryPath: path, includePaths }).catch(() => {});
                 }
-                await createdTask.fetch('prompt', {}, JSON.stringify({ prompt: text, attachments, ...(voice ? { voice: true } : {}) }));
+                await createdTask.fetch('prompt', {}, JSON.stringify({
+                    prompt: text,
+                    attachments,
+                    ...(location ? { location, ...(location.tz ? { tz: location.tz } : {}) } : {}),
+                    ...(voice ? { voice: true } : {}),
+                }));
             }
             if (createdTask)
                 this._bindTask(createdTask);

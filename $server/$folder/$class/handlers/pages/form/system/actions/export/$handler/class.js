@@ -119,6 +119,7 @@ export default {
     icon: 'carbon:export',
     label: 'Сохранить в архив',
     description: 'Выгрузить класс в архив (<name>.<type>)',
+    category: 'Архив',
     roles: ['BOSS'],
     order: 50,
     async allowUse($context, params) {

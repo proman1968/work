@@ -227,7 +227,52 @@ async function findModulesContainerOf(owner) {
 export async function getCreateInheritCandidates(node, params = {}) {
     await node.assertAccess(params, FS.$class.ACCESS_LEVEL.READ);
     const targetType = String(params.type || params.post?.type || '').trim();
-    if (!targetType || targetType[0] !== '$')
+
+    // Режим «все допустимые типы сразу» (для единого экрана «Наследованием / из реестра» с пакетной установкой)
+    if (!targetType) {
+        const specs = await collectCreateSpecs(node);
+        const groups = [];
+        let anyFound = false;
+        let anyCandidates = false;
+        for (const s of specs) {
+            const meta = await resolveTypizerMeta(node, s.type);
+            if (!meta || meta.abstract)
+                continue;
+            if (!meta.createInheritable && !meta.createRegistry)
+                continue;
+            const res = await getCreateInheritCandidates(node, { ...params, type: s.type, post: undefined });
+            const cands = Array.isArray(res?.candidates) ? res.candidates : [];
+            if (cands.length) {
+                anyCandidates = true;
+                anyFound = true;
+            }
+            else if (res?.allInstalled) {
+                anyFound = true;
+            }
+            groups.push({
+                type: s.type,
+                container: s.container || '',
+                label: meta.label || s.type,
+                createLabel: meta.createLabel || (meta.label || s.type).toLowerCase(),
+                icon: meta.icon || 'icons:add',
+                color: meta.color || '',
+                createKind: meta.createKind || '',
+                requireHuman: Boolean(meta.requireHuman),
+                registry: String(res?.registry || ''),
+                targetPath: String(res?.targetPath || ''),
+                candidates: cands.map(c => ({ ...c, _type: s.type, _container: s.container || '', _typeLabel: meta.label || s.type, _typeIcon: meta.icon || 'icons:add', _requireHuman: Boolean(meta.requireHuman) })),
+                ...(res?.allInstalled ? { allInstalled: true } : {}),
+                ...(res?.refreshable ? { refreshable: true } : {}),
+                ...(res?.remoteError ? { remoteError: String(res.remoteError) } : {}),
+            });
+        }
+        return {
+            groups,
+            allInstalled: anyFound && !anyCandidates,
+        };
+    }
+
+    if (targetType[0] !== '$')
         return { candidates: [], registry: '' };
 
     const meta = await resolveTypizerMeta(node, targetType);

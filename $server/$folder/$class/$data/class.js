@@ -1,5 +1,12 @@
 export default {
     label: 'Данные',
-    abstract: true,
+    createLabel: 'класс данных',
+    createKind: 'data',
+    createInheritable: true,
+    allowTypes: '$data',
+    allowCheck: true,
+    icon: 'carbon:data-table',
+    treeOrder: 40,
+    abstract: false,
     objects: true,
 }

@@ -194,8 +194,14 @@ describe('UX и универсальное создание «Создать <Т
             assert.ok(specsRes.specs.some(s => s.type === expType), `${nodePath}: create_specs содержит ${expType}`);
         }
 
-        // На проекте доступен и create, и аккуратный delete (но не на корневых контейнерах /USERS, /PROJECTS)
+        // На проекте порядок create_specs соответствует порядку дерева ($project, $role, $plugin, $data)
         const projA = await srv.get_item('/PROJECTS/ProjA');
+        const projSpecs = await projA.create_specs(as(EMP));
+        assert.deepEqual(
+            projSpecs.specs.map(s => s.type),
+            ['$project', '$role', '$plugin', '$data'],
+            'на $project create_specs возвращает ровно [$project, $role, $plugin, $data] в порядке дерева'
+        );
         const projActs = await projA.handlers({ path: '//form/system/actions', ...as(BOSS) });
         assert.ok((projActs?.items || []).some(i => i.id === 'delete'), 'на проекте доступен delete для BOSS');
         const usersRoot = await srv.get_item('/USERS');
@@ -224,6 +230,17 @@ describe('UX и универсальное создание «Создать <Т
 
         const nodeReg = await nodesRoot.create_inherit_candidates({ type: '$node', ...as(BOSS) });
         assert.equal(nodeReg.registry, 'network');
+
+        // В проекте — единый запрос create_inherit_candidates БЕЗ type возвращает все допустимые группы в порядке дерева
+        const projAllCands = await projA.create_inherit_candidates({ ...as(EMP) });
+        assert.ok(Array.isArray(projAllCands.groups), 'без type возвращается массив groups');
+        assert.deepEqual(
+            projAllCands.groups.map(g => g.type),
+            ['$project', '$role', '$plugin', '$data'],
+            'группы наследования на $project идут в порядке [$project, $role, $plugin, $data]'
+        );
+        const plugGroup = projAllCands.groups.find(g => g.type === '$plugin');
+        assert.ok(plugGroup?.candidates?.some(c => c.path === '/PLUGINS/DemoPlug'), 'в группе $plugin виден /PLUGINS/DemoPlug для пакетной установки');
 
         // В проекте — наследование плагинов из /PLUGINS
         const projPlugCands = await projA.create_inherit_candidates({ type: '$plugin', ...as(EMP) });
@@ -456,7 +473,7 @@ describe('UX и универсальное создание «Создать <Т
 
     it('10. Автоматический инкремент version класса (0 → 1 → 2) при правке определения, без инкремента на #system и .task', async () => {
         const projA = await srv.get_item('/PROJECTS/ProjA');
-        await projA.create({ type: '$catalog', id: 'VersionedCat', label: 'Версионируемый', ...as(EMP) });
+        await projA.create({ type: '$data', id: 'VersionedCat', label: 'Версионируемый', ...as(EMP) });
         const cat = await srv.get_item('/PROJECTS/ProjA/VersionedCat');
         await cat.init;
         assert.equal(cat.DATA?.version, 0, 'созданный класс имеет version: 0');

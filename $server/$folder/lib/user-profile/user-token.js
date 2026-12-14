@@ -79,7 +79,7 @@ ODA({
     <div class="field">
         <div class="label">Персональный токен (для Chrome Bridge и MCP)</div>
         <div class="row">
-            <div class="val">{{token}}</div>
+            <div class="val" data-secret="true">{{token}}</div>
             <button class="copy-btn" :class="{ok: copied === 'token'}" @tap.stop="copy('token', token)">
                 {{copied === 'token' ? 'Скопировано' : 'Скопировать'}}
             </button>
@@ -109,7 +109,7 @@ ODA({
     <div class="field">
         <div class="label">Готовая строка для WORK Chrome Bridge (можно вставить целиком в поле токена)</div>
         <div class="row">
-            <div class="val">{{bridgeJson}}</div>
+            <div class="val" data-secret="true">{{bridgeJson}}</div>
             <button class="copy-btn" :class="{ok: copied === 'json'}" @tap.stop="copy('json', bridgeJson)">
                 {{copied === 'json' ? 'Скопировано' : 'Скопировать'}}
             </button>

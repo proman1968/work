@@ -1127,6 +1127,16 @@ export class $class extends $folder {
                         declared.push(t);
                 }
             };
+            await this.init?.catch?.(() => {});
+            const rawAllow = this.DATA?.allowTypes;
+            // Если в class.js узла явно задан allowTypes — сохраняем его порядок первым,
+            // затем добавляем типы, объявленные папками в ветке $folder.
+            if (typeof rawAllow === 'string') {
+                add(rawAllow.split(/[\s,]+/).filter(Boolean));
+            }
+            else if (Array.isArray(rawAllow)) {
+                add(rawAllow);
+            }
             if (!isRoot) {
                 for (let p = this; p && p instanceof $class; p = p.$parent) {
                     if (p !== this && p.type !== myType)
@@ -1140,14 +1150,6 @@ export class $class extends $folder {
                     add(readDeclaredChildTypesSync(dir));
             }
             catch { /* без типизатора */ }
-            await this.init?.catch?.(() => {});
-            const rawAllow = this.DATA?.allowTypes;
-            if (typeof rawAllow === 'string') {
-                add(rawAllow.split(/[\s,]+/).filter(Boolean));
-            }
-            else if (Array.isArray(rawAllow)) {
-                add(rawAllow);
-            }
             if (myType === '$class' && !declared.length)
                 return ['$class'];
             return declared;
