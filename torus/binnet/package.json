@@ -9,6 +9,7 @@
     "bench": "node test/bench.mjs",
     "test:v2": "node test/v2.test.mjs",
     "test:parity": "node test/parity.test.mjs",
+    "test:bpe": "node test/bpe-parity.test.mjs",
     "diag": "node test/diag.mjs"
   },
   "dependencies": {

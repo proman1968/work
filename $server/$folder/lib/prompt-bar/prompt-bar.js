@@ -339,10 +339,39 @@ ODA({ is: 'work-prompt-bar',
             .row { @apply --horizontal; align-items: center; flex-wrap: wrap; gap: 4px; padding: 6px 8px 8px; min-width: 0; }
             .pill {
                 @apply --horizontal; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 999px; flex-shrink: 1; min-width: 0;
-                border: none; background: transparent; color: inherit; fill: currentColor; font: inherit; font-size: small; cursor: pointer; white-space: nowrap;
+                border: 1px solid transparent; background: transparent; color: inherit; fill: currentColor; font: inherit; font-size: small; cursor: pointer; white-space: nowrap;
+                transition: background-color .15s, border-color .15s, color .15s;
             }
             .pill:hover { background: var(--code-background, rgba(0,0,0,.05)); }
+            .pill[ai-error] {
+                color: var(--error-color, #dc2626);
+                fill: var(--error-color, #dc2626);
+                background: var(--error-soft, rgba(220, 38, 38, .10));
+                border-color: rgba(220, 38, 38, .35);
+                font-weight: 600;
+            }
+            .pill[ai-error]:hover {
+                background: rgba(220, 38, 38, .17);
+            }
             .pill span { overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
+            .ai-status-popover {
+                position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 60;
+                width: min(360px, calc(100vw - 32px));
+                border-radius: 12px; padding: 12px 14px; box-sizing: border-box;
+                background: var(--content-background, #ffffff); color: var(--content-color, #0f172a);
+                border: 1px solid rgba(220, 38, 38, .35);
+                box-shadow: 0 10px 30px rgba(15, 23, 42, .18);
+                display: flex; flex-direction: column; gap: 8px;
+            }
+            .ai-pop-head {
+                display: flex; align-items: center; gap: 8px;
+                color: var(--error-color, #dc2626); fill: currentColor;
+                font-size: 13.5px; font-weight: 700;
+            }
+            .ai-pop-head span { flex: 1; min-width: 0; }
+            .ai-pop-reason { font-size: 12.5px; line-height: 1.45; opacity: .88; word-break: break-word; }
+            .ai-pop-owner { font-size: 12px; line-height: 1.4; opacity: .72; }
+            .ai-pop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
             .icon-btn { width: 32px; height: 32px; border-radius: 50%; padding: 0; flex-shrink: 0; }
             .timer { color: var(--error-color); font-size: small; padding: 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
             .send {
@@ -376,6 +405,22 @@ ODA({ is: 'work-prompt-bar',
                 <span class="mention-tag">{{$for.item.tagLabel}}</span>
             </div>
         </div>
+        <div class="ai-status-popover" ~if="_aiPopoverOpen && aiUnavailable" @tap.stop @pointerdown.stop>
+            <div class="ai-pop-head">
+                <oda-icon icon="carbon:warning-alt-filled" :icon-size="16"></oda-icon>
+                <span>ИИ недоступен</span>
+                <oda-button icon="carbon:close" :icon-size="14" title="Закрыть" @tap="closeAiStatusPopover"></oda-button>
+            </div>
+            <div class="ai-pop-reason">{{aiReasonText}}</div>
+            <div class="ai-pop-owner" ~if="!canConfigureModels">
+                Функции ИИ заработают автоматически после настройки модели. Обратитесь к {{modelsOwnerLabel || 'владельцу сервера WORK'}}.
+            </div>
+            <div class="ai-pop-actions">
+                <oda-button ~if="canConfigureModels" accent-invert icon="carbon:settings-adjust" :icon-size="14" label="Подключить модель" @tap="openModelsSection"></oda-button>
+                <oda-button ~if="!hideModelPicker && aiModelsCount > 0" icon="carbon:machine-learning-model" :icon-size="14" label="Другая модель" @tap="pickAnotherModel($event)"></oda-button>
+                <oda-button :icon="_aiChecking ? 'spinners:3-dots-bounce' : 'carbon:renew'" :icon-size="14" :label="_aiChecking ? 'Проверяю…' : 'Проверить снова'" :disabled="_aiChecking" @tap="recheckAiStatus"></oda-button>
+            </div>
+        </div>
         <div class="box" :error :drag @dragover="onDragOver" @dragleave="drag = false" @drop="onDrop">
             <div class="chips" ~if="files.length">
                 <div class="file" ~for="files" :title="$for.item.name">
@@ -389,8 +434,10 @@ ODA({ is: 'work-prompt-bar',
             <div class="row">
                 <oda-button class="icon-btn" icon="carbon:add" :icon-size="20" :title="operationClasses?.length ? 'Действия: прикрепить файлы, создать операцию' : 'Прикрепить файлы'" @tap="onPlusTap($event)"></oda-button>
                 <div flex></div>
-                <button class="pill" id="model-pill" ~if="ai && !hideModelPicker" :title="modelTitle" @tap.stop="selectModel($event)">
-                    <oda-icon :icon="modelIcon" :icon-size="16"></oda-icon><span>{{modelName}}</span><oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
+                <button class="pill" id="model-pill" ~if="showModelPill" :ai-error="aiUnavailable" :title="modelTitle" @tap.stop="onModelPillTap($event)">
+                    <oda-icon :icon="aiUnavailable ? 'carbon:warning-alt-filled' : modelIcon" :icon-size="16"></oda-icon>
+                    <span>{{aiUnavailable ? aiUnavailableLabel : modelName}}</span>
+                    <oda-icon icon="carbon:chevron-down" :icon-size="12"></oda-icon>
                 </button>
                 <span class="timer" ~if="recording">⏺ {{timer}}</span>
                 <button class="send" :mic="isMicAction" :rec="recording" :disabled="actionDisabled" :title="actionTitle" @tap="onActionTap">
@@ -453,7 +500,25 @@ ODA({ is: 'work-prompt-bar',
         }
         return [...starts, ...contains].slice(0, 25);
     },
-    ai: false,
+    ai: {
+        $def: false,
+        set(v) {
+            if (v && this._isAttached)
+                this.refreshAiStatus();
+            if (!v)
+                this._aiPopoverOpen = false;
+        },
+    },
+    aiAvailable: true,
+    aiChecked: false,
+    aiReason: '',
+    aiStatusCode: '',
+    aiModelsCount: 0,
+    canConfigureModels: false,
+    modelsPath: '',
+    modelsOwnerLabel: '',
+    _aiPopoverOpen: false,
+    _aiChecking: false,
     hideModelPicker: false,
     pending: false,
     recording: false,
@@ -461,13 +526,33 @@ ODA({ is: 'work-prompt-bar',
     error: false,
     drag: false,
     placeholder: 'Сообщение…',
-    model: '',
+    model: {
+        $def: '',
+        set() {
+            if (this.ai && this._isAttached)
+                this.debounce?.('ai-status-model', () => this.refreshAiStatus(), 120);
+        },
+    },
     effort: '',
     operationClasses: [],
     /** Совместимость со старыми хостами (TTS убран из бара). */
     ttsMode: 'off',
     showTts: false,
     showUsage: false,
+    get aiUnavailable() {
+        return Boolean(this.ai && this.aiChecked && !this.aiAvailable);
+    },
+    get showModelPill() {
+        return Boolean(this.ai && (!this.hideModelPicker || this.aiUnavailable));
+    },
+    get aiUnavailableLabel() {
+        if (this.model && ['model_disabled', 'model_not_configured', 'provider_unreachable', 'runtime_error'].includes(this.aiStatusCode))
+            return `${this.modelName} · недоступна`;
+        return 'ИИ недоступен';
+    },
+    get aiReasonText() {
+        return this.aiReason || 'ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».';
+    },
     get modelItem() {
         return this.model ? WORK.get_item(this.model) : null;
     },
@@ -485,6 +570,8 @@ ODA({ is: 'work-prompt-bar',
     },
     /** Подсказка: провайдер и модель (одинаковые имена у разных провайдеров различимы). */
     get modelTitle() {
+        if (this.aiUnavailable)
+            return this.aiReasonText;
         const parts = String(this.model || '').split('/').filter(Boolean);
         const modIdx = parts.indexOf('Модели');
         const short = modIdx >= 0 ? parts.slice(modIdx + 1) : (parts[0]?.toUpperCase() === 'MODELS' ? parts.slice(1) : parts);
@@ -526,8 +613,124 @@ ODA({ is: 'work-prompt-bar',
         return String(f?.type || '').startsWith('image/') ? 'carbon:image' : 'carbon:document';
     },
     attached() {
+        this._isAttached = true;
         this.async(() => this._autosize(), 50);
         this._ensureMentionsLoaded();
+        if (this.ai)
+            this.refreshAiStatus();
+        if (!this._onAiStatusEvent && typeof globalThis.WORK !== 'undefined') {
+            this._onAiStatusEvent = () => {
+                if (this.ai)
+                    this.refreshAiStatus();
+            };
+            globalThis.WORK.aiEvents ??= new EventTarget();
+            globalThis.WORK.aiEvents.addEventListener('ai-status-changed', this._onAiStatusEvent);
+            globalThis.WORK.wsEvents?.addEventListener?.('ws:session-restored', this._onAiStatusEvent);
+            globalThis.WORK.wsEvents?.addEventListener?.('ws:connect', this._onAiStatusEvent);
+        }
+        if (!this._onDocPointerDown && typeof window !== 'undefined') {
+            this._onDocPointerDown = () => {
+                if (this._aiPopoverOpen)
+                    this._aiPopoverOpen = false;
+            };
+            window.addEventListener('pointerdown', this._onDocPointerDown);
+        }
+    },
+    detached() {
+        this._isAttached = false;
+        if (this._onAiStatusEvent) {
+            globalThis.WORK?.aiEvents?.removeEventListener?.('ai-status-changed', this._onAiStatusEvent);
+            globalThis.WORK?.wsEvents?.removeEventListener?.('ws:session-restored', this._onAiStatusEvent);
+            globalThis.WORK?.wsEvents?.removeEventListener?.('ws:connect', this._onAiStatusEvent);
+            this._onAiStatusEvent = null;
+        }
+        if (this._onDocPointerDown) {
+            window.removeEventListener('pointerdown', this._onDocPointerDown);
+            this._onDocPointerDown = null;
+        }
+    },
+    async refreshAiStatus({ force = false } = {}) {
+        if (typeof WORK?.fetch !== 'function')
+            return null;
+        if (this._aiChecking && !force)
+            return null;
+        this._aiChecking = true;
+        try {
+            const params = {};
+            if (this.model)
+                params.model = this.model;
+            if (force)
+                params.force = '1';
+            const st = await WORK.fetch('/', 'agent_ai_status', params).catch(() => null);
+            if (st && typeof st.available === 'boolean') {
+                this.aiAvailable = st.available;
+                this.aiReason = String(st.reason || '');
+                this.aiStatusCode = String(st.code || '');
+                this.aiModelsCount = Number(st.modelsCount) || 0;
+                this.canConfigureModels = Boolean(st.canConfigureModels);
+                this.modelsPath = st.modelsPath || '';
+                this.modelsOwnerLabel = String(st.modelsOwnerLabel || '');
+                this.aiChecked = true;
+                if (st.available)
+                    this._aiPopoverOpen = false;
+                this.fire('ai-status-changed', st);
+            }
+            return st;
+        }
+        finally {
+            this._aiChecking = false;
+        }
+    },
+    openAiStatusPopover() {
+        if (this.aiUnavailable)
+            this._aiPopoverOpen = true;
+    },
+    closeAiStatusPopover() {
+        this._aiPopoverOpen = false;
+    },
+    onModelPillTap(e) {
+        if (this.aiUnavailable) {
+            this._aiPopoverOpen = !this._aiPopoverOpen;
+            return;
+        }
+        if (!this.hideModelPicker)
+            this.selectModel(e);
+    },
+    async recheckAiStatus() {
+        const st = await this.refreshAiStatus({ force: true });
+        if (st?.available)
+            ODA.showMessage?.('ИИ-модель доступна');
+    },
+    pickAnotherModel(e) {
+        this._aiPopoverOpen = false;
+        this.selectModel(e);
+    },
+    openModelsSection() {
+        this._aiPopoverOpen = false;
+        const target = String(this.modelsPath || '').trim();
+        if (!target)
+            return;
+        try {
+            const exp = window.top?.explorer || window.explorer;
+            if (exp && typeof exp.openPath === 'function') {
+                exp.openPath(target);
+                return;
+            }
+            if (exp && typeof exp.openItem === 'function') {
+                exp.openItem(target);
+                return;
+            }
+        }
+        catch { /* fallback below */ }
+        try {
+            const url = `${target}?view=form`;
+            if (window.top && window.top !== window)
+                window.top.location.hash = '';
+            window.open(url, '_self');
+        }
+        catch {
+            window.location.href = `${target}?view=form`;
+        }
     },
     async _ensureMentionsLoaded() {
         const cat = await fetchServerMentionsCatalog();

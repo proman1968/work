@@ -64,6 +64,7 @@ export const ROOT_SYSTEM_IDS = new Set([
     'sources',
     'scripts',
     'rules',
+    'torus',
     'AGENTS.md',
     'config.json',
     'favicon.ico',
@@ -81,7 +82,6 @@ export const ROOT_SYSTEM_IDS = new Set([
 export const ROOT_HIDDEN_IDS = new Set([
     'node_modules',
     'tests',
-    'torus',
     'license-server',
     'data',
     'root',
@@ -458,8 +458,14 @@ export class $server extends $class {
     static get_session(ssid = '') {
         let session = ssid && Object.hasOwn(this.sessions, ssid) ? this.sessions[ssid] : null;
         if (!session) {
-            const id = this.isSessionId(ssid) ? ssid : this.newSessionId();
-            session = this.sessions[id] = Object.assign(Object.create(sessionProto), { ssid: id, sockets: {}, created: Date.now() });
+            const unknownServerSsid = Boolean(ssid && this.isSessionId(ssid));
+            const id = unknownServerSsid ? ssid : this.newSessionId();
+            session = this.sessions[id] = Object.assign(Object.create(sessionProto), {
+                ssid: id,
+                sockets: {},
+                created: Date.now(),
+                ...(unknownServerSsid ? { wasReset: true } : {}),
+            });
         }
         session.lastSeen = Date.now();
         if (session.uid)
@@ -493,6 +499,7 @@ export class $server extends $class {
             delete this.sessions[old];
         session.ssid = id;
         this.sessions[id] = session;
+        delete session.wasReset;
         session.uid = account.id;
         session.id = account.id;
         session.$user = account;
@@ -550,6 +557,19 @@ export class $server extends $class {
     static broadcastAuthChangedToSession(session, payload) {
         if (session)
             this.broadcastAuthChanged(payload, [session]);
+    }
+
+    /** WS: обновление статуса доступности ИИ (изменение /MODELS, ключа провайдера или статуса модели). */
+    static broadcastAiStatusChanged(payload = {}) {
+        const message = JSON.stringify({ type: 'ai-status-changed', ts: Date.now(), ...payload });
+        for (const session of Object.values(this.sessions)) {
+            if (!session?.sockets)
+                continue;
+            for (const sock of Object.values(session.sockets)) {
+                if (sock?.ws?.readyState === 1)
+                    sock.ws.send(message);
+            }
+        }
     }
 
     static broadcastAuthChangedForUid(uid, payload) {

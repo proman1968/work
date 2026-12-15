@@ -87,7 +87,7 @@ async function firstChatLeaf(node) {
 }
 ODA({
   is: 'form-chat',
-  imports: '/oda//toggle.js, ~/lib//tree.js, /$server/$folder/lib/ai-empty-state/ai-empty-state.js',
+  imports: '/oda//toggle.js, ~/lib//tree.js',
   template: /* html */`
         <style>
             :host {
@@ -96,22 +96,28 @@ ODA({
                 position: relative;
             }
         </style>
-        <work-ai-empty-state ~if="aiChecked && !aiAvailable" :can-configure="canConfigureModels" :models-path="modelsPath" @recheck="refreshAiStatus"></work-ai-empty-state>
-        <oda-chat ~if="!aiChecked || aiAvailable" id="chat" :$item ::model></oda-chat>
+        <oda-chat id="chat" :$item ::model></oda-chat>
     `,
   aiChecked: false,
   aiAvailable: true,
+  aiReason: '',
   canConfigureModels: false,
   modelsPath: '',
   /** Обобщённый декларативный фильтр канала ленты (пусто = обычная лента без канальных задач). */
   channel: '',
-  async refreshAiStatus() {
+  async refreshAiStatus({ force = false } = {}) {
     if (typeof WORK?.fetch !== 'function')
       return;
     try {
-      const st = await WORK.fetch('/', 'agent_ai_status').catch(() => null);
+      const params = {};
+      if (this.model)
+        params.model = this.model;
+      if (force)
+        params.force = '1';
+      const st = await WORK.fetch('/', 'agent_ai_status', params).catch(() => null);
       if (st && typeof st.available === 'boolean') {
         this.aiAvailable = st.available;
+        this.aiReason = String(st.reason || '');
         this.canConfigureModels = Boolean(st.canConfigureModels);
         this.modelsPath = st.modelsPath || '';
         this.aiChecked = true;
@@ -144,6 +150,11 @@ ODA({
         }
       };
       globalThis.WORK.authEvents.addEventListener('user-settings', this._onUserSettings);
+    }
+    if (!this._onAiStatusWs && globalThis.WORK) {
+      this._onAiStatusWs = () => this.refreshAiStatus();
+      globalThis.WORK.aiEvents ??= new EventTarget();
+      globalThis.WORK.aiEvents.addEventListener('ai-status-changed', this._onAiStatusWs);
     }
     await this._hydrateModel();
     if (this._initialNav) {
@@ -180,6 +191,10 @@ ODA({
     if (this._onUserSettings) {
       globalThis.WORK?.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
       this._onUserSettings = null;
+    }
+    if (this._onAiStatusWs) {
+      globalThis.WORK?.aiEvents?.removeEventListener?.('ai-status-changed', this._onAiStatusWs);
+      this._onAiStatusWs = null;
     }
   },
   last: {
@@ -804,6 +819,7 @@ ODA({
                     <work-prompt-bar style="margin: 8px;" @tap="focusedItem = null"
                         ::value ::files :ai="isAIMode" :placeholder :pending="awaitTask"
                         ::model ::tts-mode :operation-classes="isForeignPrivate ? [] : operationClasses" :show-tts="!isForeignPrivate"
+                        @ai-status-changed="onPromptBarAiStatus($event)"
                         @create-operation="onCreateOperation($event)"
                         @send="onBarSend" @stop="onBarStop" @clear="clear" @prompt-key="_onPromptKey"></work-prompt-bar>
                 </div>
@@ -1982,6 +1998,20 @@ ODA({
    * Создание задачи: экран «создаю» → вложения → сохранение → явный запуск агента → карточка открыта по пути из ответа.
    * resume — задача уже создана (повтор запуска после сбоя), второй не создаётся.
    */
+  onPromptBarAiStatus(e) {
+    const st = e?.detail;
+    if (!st || typeof st.available !== 'boolean')
+      return;
+    if (this.$pdp) {
+      this.$pdp.aiAvailable = st.available;
+      this.$pdp.aiReason = String(st.reason || '');
+      this.$pdp.canConfigureModels = Boolean(st.canConfigureModels);
+      this.$pdp.modelsPath = st.modelsPath || '';
+      this.$pdp.aiChecked = true;
+    }
+    if (st.available && !this.model && st.defaultModel)
+      this.model = st.defaultModel;
+  },
   async _createTask({
     text,
     files,
@@ -1992,7 +2022,9 @@ ODA({
   }) {
     if (!promptTime) promptTime = Date.now();
     const ribbon = this.$('#ribbon');
-    this.awaitTask = true;
+    const bar = this.$('work-prompt-bar');
+    const isManualNoAi = Boolean(bar?.aiUnavailable || (this.$pdp?.aiChecked && !this.$pdp?.aiAvailable));
+    this.awaitTask = !isManualNoAi;
     this._awaitingLogExpand = false;
     this._awaitTaskPath = '';
     this._awaitTaskKey = '';
@@ -2026,10 +2058,16 @@ ODA({
         tz
       } : null;
       const body = {
+        type: 'task',
+        version: 2,
         name,
+        title: name,
+        status: 'idle',
         prompt: text || '',
         created: Date.now(),
-        items: [],
+        items: (isManualNoAi && !files.length && text)
+          ? [{ id: `u_${promptTime}_${Math.random().toString(36).slice(2, 7)}`, type: 'user', time: promptTime, content: text }]
+          : [],
         ...(location ? {
           location,
           ...(tz ? {
@@ -2090,7 +2128,7 @@ ODA({
           }
         }
         // Сначала создаём саму задачу, чтобы прикреплённые и создаваемые файлы размещались в папке этого таска
-        if (files.length && canLookupTask) saveParams.skip_file_handler = true;
+        if ((files.length && canLookupTask) || isManualNoAi) saveParams.skip_file_handler = true;
         return targetItem.save_file(new File([JSON.stringify(body, null, 2)], name + '.task', {
           type: 'application/json'
         }), saveParams);
@@ -2121,7 +2159,8 @@ ODA({
           })?.catch?.(() => {});
           await createdTask.fetch?.('prompt', {}, JSON.stringify({
             prompt: text,
-            attachments
+            attachments,
+            ...(isManualNoAi ? { manual: true } : {})
           }))?.catch?.(() => {});
         }
       }
@@ -2150,7 +2189,11 @@ ODA({
         this._awaitTaskKey = taskKeyOf(path);
         await this._openCreated(path, minTaskTime);
         this._refreshTasksPanel();
-        if (useVoice && canLookupTask) {
+        if (isManualNoAi) {
+          this.awaitTask = false;
+          ODA.showMessage?.('Сохранено без ответа ИИ — модель недоступна');
+        }
+        else if (useVoice && canLookupTask) {
           const createdTask = await globalThis.WORK.get_item(path).catch(() => null);
           if (createdTask) this._bindChatVoiceTask(createdTask);
         }

@@ -4,7 +4,15 @@ import * as CORE from "./client/index.js";
 import { Reactor } from "./reactor.js";
 import { RTCCaller } from "./modules/call/call.js";
 window.RTCCaller = RTCCaller;
-class WORK_ServerError extends Error{}
+class WORK_ServerError extends Error {
+    constructor(message, { status = 0, code = '', sessionState = '' } = {}) {
+        super(message);
+        this.name = 'WORK_ServerError';
+        this.status = status;
+        this.code = code;
+        this.sessionState = sessionState;
+    }
+}
 window.CORE = CORE;
 ODA({is: 'item-control',
     $item: {
@@ -57,23 +65,45 @@ globalThis.WORK = function (prototype = {}){
 }
 WORK.genGUID = CORE.$item.genGUID;
 WORK.$item = CORE.$item;
-/** Контракт: get_item → всегда $item (info). Контент файла — явно 'load' или item.load(). */
-WORK.get_item = function (path = '/', method = 'info', params = {}){
+WORK.ServerError = WORK_ServerError;
+WORK.classifyError = function (err) {
+    if (!err)
+        return 'transient';
+    const code = String(err.code || '').toUpperCase();
+    const msg = String(err.message || err || '');
+    if (code === 'SESSION_RESET')
+        return 'session';
+    if (code === 'NOT_FOUND' || err.status === 404 || /item[s]?\s+"[^"]*"\s+not found|\benoent\b|не найден|удален|удалён/i.test(msg))
+        return 'not_found';
+    if (code === 'ACCESS_DENIED' || err.status === 403 || /нет доступа|доступ запрещ|access denied|forbidden/i.test(msg))
+        return 'access';
+    return 'transient';
+};
+/** Контракт: fetch_item → $item (info) или reject с типизированной ошибкой. */
+WORK.fetch_item = function (path = '/', method = 'info', params = {}) {
     method = method || 'info';
     let url = location.origin + path;
-    return WORK.fetch(url, method, params).then(data=>{
+    return WORK.fetch(url, method, params).then(data => {
+        WORK.lastGetItemError = null;
         return WORK.__bind(data, path);
-    }).catch(error=>{
-        return null;
+    }).catch(error => {
+        WORK.lastGetItemError = error;
+        throw error;
     });
-}
+};
+/** Контракт: get_item → всегда $item (info) или null. Контент файла — явно 'load' или item.load(). */
+WORK.get_item = function (path = '/', method = 'info', params = {}) {
+    return WORK.fetch_item(path, method, params).catch(() => null);
+};
 let fetches = {};
 const DEFAULT_GET_TIMEOUT_MS = 30_000;
 const DEFAULT_POST_TIMEOUT_MS = 120_000;
 
 WORK.fetch = function (url, method = '', params = {}, postObject) {
+    const origUrl = url;
+    const origPostObject = postObject;
     const rawParams = (params && typeof params === 'object') ? params : {};
-    let { contentType, timeoutMs, signal: externalSignal, ...queryParams } = rawParams;
+    let { contentType, timeoutMs, signal: externalSignal, _sessionRetried, ...queryParams } = rawParams;
     url = encodeURI(url + (method ? '?' + method : ''));
     url += Object.keys(queryParams).reduce((res, p) => {
         let val = queryParams[p];
@@ -110,7 +140,7 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
         ? Number(timeoutMs)
         : (isBinaryUpload ? 0 : (postObject ? DEFAULT_POST_TIMEOUT_MS : DEFAULT_GET_TIMEOUT_MS));
 
-    const bypassDedup = Boolean(postObject || externalSignal || timeoutMs !== undefined);
+    const bypassDedup = Boolean(postObject || externalSignal || timeoutMs !== undefined || _sessionRetried);
     const runFetch = () => new Promise((resolve, reject) => {
         queueMicrotask(async () => {
             let controller = null;
@@ -175,7 +205,30 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                     } break;
                     default: {
                         let text = await response.text();
-                        const err = new WORK_ServerError(text);
+                        const errCode = String(response.headers?.get?.('X-Work-Error-Code') || '').trim();
+                        const sessionState = String(response.headers?.get?.('X-Work-Session-State') || '').trim();
+                        const isAuthMethod = /^(user_login_|user_exit|user_register_)/.test(String(method || ''));
+                        const isSessionDesync = Boolean(
+                            !isAuthMethod
+                            && !_sessionRetried
+                            && WORK.uid
+                            && !WORK._accountDisabled
+                            && (errCode === 'SESSION_RESET'
+                                || ((errCode === 'ACCESS_DENIED' || /нет доступа|доступ запрещ/i.test(text))
+                                    && (sessionState === 'reset' || sessionState === 'anonymous')))
+                        );
+                        if (isSessionDesync) {
+                            try {
+                                await WORK.login(true);
+                                const retried = await WORK.fetch(origUrl, method, { ...rawParams, _sessionRetried: true }, origPostObject);
+                                resolve(retried);
+                                return;
+                            }
+                            catch {
+                                // если перелогин не помог — отдаём исходную ошибку
+                            }
+                        }
+                        const err = new WORK_ServerError(text, { status: response.status, code: errCode, sessionState });
                         const rawErrors = response.headers?.get?.('X-Work-Errors');
                         if (rawErrors) {
                             try { err.errors = JSON.parse(decodeURIComponent(rawErrors)); } catch { /* ignore */ }
@@ -185,8 +238,11 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                 }
             }
             catch (e) {
-                if (timedOut)
-                    reject(new Error('Превышено время ожидания ответа сервера'));
+                if (timedOut) {
+                    const tErr = new Error('Превышено время ожидания ответа сервера');
+                    tErr.code = 'TIMEOUT';
+                    reject(tErr);
+                }
                 else
                     reject(e);
             }
@@ -434,9 +490,19 @@ WORK.login = async function(force = false){
             WORK._accountDisabled = false;
             WORK._disabledUid = '';
         }
-        if (!force && window.top && window.top !== window) {
+        if (window.top && window.top !== window) {
             try {
-                if (window.top.WORK?.uid && (!nextUid || window.top.WORK.uid === nextUid)) {
+                if (force && typeof window.top.WORK?.login === 'function') {
+                    const res = await window.top.WORK.login(true);
+                    WORK.credentials = window.top.WORK.credentials || nextCreds;
+                    WORK.uid = window.top.WORK.uid || '';
+                    WORK.USER = window.top.WORK.USER;
+                    WORK.userSettings = window.top.WORK.userSettings || WORK.userSettings;
+                    WORK._userSettingsLoaded = Boolean(window.top.WORK._userSettingsLoaded);
+                    WORK._loginError = null;
+                    return res;
+                }
+                if (!force && window.top.WORK?.uid && (!nextUid || window.top.WORK.uid === nextUid)) {
                     WORK.credentials = window.top.WORK.credentials || nextCreds;
                     WORK.uid = window.top.WORK.uid;
                     WORK.USER = window.top.WORK.USER;
@@ -445,7 +511,7 @@ WORK.login = async function(force = false){
                     WORK._loginError = null;
                     return "Вход выполнен";
                 }
-                if (window.top.WORK?._loginPromise && window.top.WORK?._loginTargetUid === nextUid) {
+                if (!force && window.top.WORK?._loginPromise && window.top.WORK?._loginTargetUid === nextUid) {
                     const res = await window.top.WORK._loginPromise;
                     WORK.credentials = window.top.WORK.credentials;
                     WORK.uid = window.top.WORK.uid || '';
@@ -464,7 +530,7 @@ WORK.login = async function(force = false){
                 }
             }
         }
-        if (!force && WORK._loginPromise && WORK._loginTargetUid === nextUid)
+        if ((!force || WORK._loginInProgress) && WORK._loginPromise && WORK._loginTargetUid === nextUid)
             return WORK._loginPromise;
         WORK._loginTargetUid = nextUid;
         WORK._loginError = null;
@@ -911,12 +977,30 @@ class WebSocketEvents {
                 window.explorer?._refreshLeftButtons?.();
                 WORK.wsEvents ??= new EventTarget();
                 WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
-                if (WORK.uid && typeof WORK.fetch === 'function') {
+                const serverAuthed = data.authenticated !== undefined ? Boolean(data.authenticated) : true;
+                const serverUid = String(data.sessionUid || '');
+                const sessionDesynced = Boolean(
+                    WORK.uid && (data.sessionReset === true || !serverAuthed || (serverUid && serverUid !== WORK.uid))
+                );
+                if (sessionDesynced && !WORK._accountDisabled) {
+                    WORK.login(true)
+                        .then(() => {
+                            WORK.wsEvents?.dispatchEvent?.(new CustomEvent('ws:session-restored'));
+                        })
+                        .catch(() => {});
+                }
+                else if (WORK.uid && typeof WORK.fetch === 'function') {
                     WORK.refreshChatUnread?.().catch(() => {});
                 }
                 else if (!WORK._accountDisabled) {
                     WORK.login().catch(() => {});
                 }
+            } break;
+            case 'ai-status-changed': {
+                WORK.aiEvents ??= new EventTarget();
+                WORK.aiEvents.dispatchEvent(new CustomEvent('ai-status-changed', { detail: data }));
+                WORK.wsEvents ??= new EventTarget();
+                WORK.wsEvents.dispatchEvent(new CustomEvent('ai-status-changed', { detail: data }));
             } break;
             case 'user-settings': {
                 if (data.settings && (!WORK.uid || data.uid === WORK.uid))

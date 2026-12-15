@@ -16,8 +16,8 @@ function fmtCount(n) {
 
 /**
  * Определить путь корневого класса данных для любого класса/подкласса данных:
- * например `/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS/Платёжное поручение`
- * → `/PROJECTS/Деловая сфера/PLUGINS/Register/OPERATIONS`.
+ * например `/PROJECTS/Деловая сфера/Register/OPERATIONS/Платёжное поручение`
+ * → `/PROJECTS/Деловая сфера/Register/OPERATIONS`.
  */
 export function resolveDataRootPath(rawPath, $item = null) {
     if (!rawPath || typeof rawPath !== 'string')

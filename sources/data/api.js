@@ -83,12 +83,8 @@ function rootsForBase(basePath) {
         const rel = anc.replace(/^\/+/, '');
         if (!rel)
             continue;
-        if (anc === basePath)
+        if (!out.includes(rel))
             out.push(rel);
-        else {
-            out.push(rel + '/PLUGINS');
-            out.push(rel + '/MODULES');
-        }
     }
     const selfRel = basePath.replace(/^\/+/, '');
     if (selfRel && !out.includes(selfRel))
@@ -111,8 +107,15 @@ export async function dataStore(basePath = '') {
         st = { gen: 0, refreshing: null };
         storeStates.set(db, st);
     }
+    let passes = 0;
+    const MAX_REFRESH_PASSES = 4;
     while (st.gen < dirtyGeneration || st.refreshing) {
         if (!st.refreshing) {
+            if (passes >= MAX_REFRESH_PASSES) {
+                console.warn('[data] dataStore: достигнут лимит пересборок классов за один запрос, используем последнее состояние');
+                break;
+            }
+            passes++;
             const targetGen = dirtyGeneration;
             st.refreshing = refreshClasses(db, process.cwd(), rootsForBase(key))
                 .then(r => {

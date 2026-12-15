@@ -30,12 +30,8 @@ const PLUGIN_GROUPS_RE = STANDARD_GROUPS.filter(g => g !== G.models).map(escapeR
 const RE_ORG_PATH = new RegExp(`\\/${escapeRe(R.orgs)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
 const RE_ORG_TYPE = new RegExp(`(?<![A-Za-z0-9_])${escapeRe(T.organization)}(?![A-Za-z0-9_])`, 'g');
 const RE_OLD_MODELS_PATH = new RegExp(`\\/${escapeRe(R.modules)}\\/${escapeRe(G.models)}(?=\\/|$|['"\`\\s),;\\]}])`, 'g');
-const RE_PROJ_MOD_GROUP = new RegExp(
-    `(\\/${escapeRe(R.projects)}\\/[^/'"\`\\r\\n]+\\/${escapeRe(R.modules)}\\/)(?:${STANDARD_GROUPS_RE})\\/(?=[^/$#])`,
-    'g'
-);
-const RE_PROJ_MODULES = new RegExp(
-    `(\\/${escapeRe(R.projects)}\\/[^/'"\`\\r\\n]+\\/${escapeRe(R.modules)})(?=\\/|$|['"\`\\s),;\\]}])`,
+const RE_PROJ_PLUGINS_OR_MODULES = new RegExp(
+    `(\\/${escapeRe(R.projects)}\\/[^'"\`\\s),;\\]}\\r\\n]*?)\\/(?:${escapeRe(R.modules)}|${escapeRe(R.plugins)})(?:\\/(?:${STANDARD_GROUPS_RE})(?=\\/[^/$#]))?(?=\\/|$|['"\`\\s),;\\]}])`,
     'g'
 );
 const RE_ROOT_MOD_GROUP = new RegExp(
@@ -47,7 +43,7 @@ const RE_ROOT_MODULES = new RegExp(
     'g'
 );
 
-/** Переписать прежние WORK-пути внутри текста в актуальную раскладку (`/MODELS`, `/PLUGINS`, `/PROJECTS`). */
+/** Переписать прежние WORK-пути внутри текста в актуальную раскладку (`/MODELS`, `/PLUGINS`, `/PROJECTS/<p>/<плагин>`). */
 export function rewriteWorkPaths(text) {
     if (typeof text !== 'string' || !text)
         return text;
@@ -55,8 +51,7 @@ export function rewriteWorkPaths(text) {
     out = out.replace(RE_ORG_PATH, '/' + R.projects);
     out = out.replace(RE_ORG_TYPE, T.project);
     out = out.replace(RE_OLD_MODELS_PATH, '/' + R.models);
-    out = out.replace(RE_PROJ_MOD_GROUP, '$1');
-    out = out.replace(RE_PROJ_MODULES, (m) => m.slice(0, -R.modules.length) + R.plugins);
+    out = out.replace(RE_PROJ_PLUGINS_OR_MODULES, '$1');
     out = out.replace(RE_ROOT_MOD_GROUP, `$1/${R.plugins}/`);
     out = out.replace(RE_ROOT_MODULES, `$1/${R.plugins}`);
     return out;
@@ -404,6 +399,38 @@ function hasAnySecretDir(dir, depth = 0) {
     return false;
 }
 
+function hasTopLevelProviderDisabled(raw) {
+    if (typeof raw !== 'string' || !/\b(?:disabled|enabled)\b/.test(raw))
+        return false;
+    return /^[ ]{0,4}(?:"?disabled"?\s*:\s*(?:true|false)|"?enabled"?\s*:\s*false)\s*,?[ \t]*$/m.test(raw);
+}
+
+function stripTopLevelProviderDisabled(raw) {
+    if (typeof raw !== 'string')
+        return raw;
+    return raw.replace(/^[ ]{0,4}(?:"?disabled"?\s*:\s*(?:true|false)|"?enabled"?\s*:\s*false)\s*,?\r?\n?/gm, '');
+}
+
+function hasProjectMigrationTargets(dir, depth = 0) {
+    if (!fs.existsSync(dir) || depth > 5)
+        return false;
+    try {
+        for (const p of fs.readdirSync(dir, { withFileTypes: true })) {
+            if (!p.isDirectory() || p.name.startsWith('$') || p.name.startsWith('#') || p.name.startsWith('.'))
+                continue;
+            const pDir = path.join(dir, p.name);
+            if (fs.existsSync(path.join(pDir, T.organization)))
+                return true;
+            if (fs.existsSync(path.join(pDir, R.modules)) || fs.existsSync(path.join(pDir, R.plugins)))
+                return true;
+            if (fs.existsSync(path.join(pDir, T.project)) && hasProjectMigrationTargets(pDir, depth + 1))
+                return true;
+        }
+    }
+    catch { /* ignore */ }
+    return false;
+}
+
 /** Быстрая проверка — нужна ли миграция раскладки на диске. */
 export function needsTreeMigration(rootDir = '.') {
     const absRoot = path.resolve(rootDir);
@@ -431,21 +458,22 @@ export function needsTreeMigration(rootDir = '.') {
             return true;
     }
 
-    const projsDir = path.join(absRoot, R.projects);
-    if (fs.existsSync(projsDir)) {
+    const modelsRoot = path.join(absRoot, R.models);
+    if (fs.existsSync(modelsRoot)) {
         try {
-            for (const p of fs.readdirSync(projsDir, { withFileTypes: true })) {
+            for (const p of fs.readdirSync(modelsRoot, { withFileTypes: true })) {
                 if (!p.isDirectory() || p.name.startsWith('$') || p.name.startsWith('#'))
                     continue;
-                const pDir = path.join(projsDir, p.name);
-                if (fs.existsSync(path.join(pDir, T.organization)))
-                    return true;
-                if (fs.existsSync(path.join(pDir, R.modules)))
+                const clsFile = path.join(modelsRoot, p.name, T.provider, 'class.js');
+                if (fs.existsSync(clsFile) && hasTopLevelProviderDisabled(fs.readFileSync(clsFile, 'utf8')))
                     return true;
             }
         }
         catch { /* ignore */ }
     }
+
+    if (hasProjectMigrationTargets(path.join(absRoot, R.projects)))
+        return true;
     return false;
 }
 
@@ -612,63 +640,93 @@ export function migrateTreeSync(rootDir = '.', { dryRun = false } = {}) {
         removeIfEmpty(orgsDir, dryRun);
     }
 
-    // 5. Миграция внутри проектов (`$organization` -> `$project`, `MODULES/` -> плоский `PLUGINS/`)
+    // 4.1. Очистка случайного disabled у провайдеров /MODELS/*/$provider/class.js
+    if (fs.existsSync(modelsDir)) {
+        for (const p of fs.readdirSync(modelsDir, { withFileTypes: true })) {
+            if (!p.isDirectory() || p.name.startsWith('$') || p.name.startsWith('#'))
+                continue;
+            const clsFile = path.join(modelsDir, p.name, T.provider, 'class.js');
+            if (!fs.existsSync(clsFile))
+                continue;
+            try {
+                const orig = fs.readFileSync(clsFile, 'utf8');
+                if (hasTopLevelProviderDisabled(orig)) {
+                    const next = stripTopLevelProviderDisabled(orig);
+                    if (next !== orig) {
+                        report.rewrittenFiles++;
+                        if (!dryRun)
+                            fs.writeFileSync(clsFile, next, 'utf8');
+                    }
+                }
+            }
+            catch { /* ignore */ }
+        }
+    }
+
+    // 5. Миграция внутри проектов (`$organization` -> `$project`, `MODULES/` и `PLUGINS/` -> напрямую в `<Проект>/<плагин>`)
+    const migrateProjectDir = (pDir, relLabel, depth = 0) => {
+        if (depth > 5)
+            return;
+        const oldMeta = path.join(pDir, T.organization);
+        const newMeta = path.join(pDir, T.project);
+        if (fs.existsSync(oldMeta))
+            mergeDirSafe(oldMeta, newMeta, dryRun);
+
+        for (const boxName of [R.modules, R.plugins]) {
+            const boxDir = path.join(pDir, boxName);
+            if (!fs.existsSync(boxDir))
+                continue;
+            for (const me of fs.readdirSync(boxDir, { withFileTypes: true })) {
+                if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('#'))
+                    continue;
+                const entryPath = path.join(boxDir, me.name);
+                if (STANDARD_GROUPS.includes(me.name)) {
+                    for (const sub of fs.readdirSync(entryPath, { withFileTypes: true })) {
+                        if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
+                            continue;
+                        const dst = path.join(pDir, sub.name);
+                        if (mergeDirSafe(path.join(entryPath, sub.name), dst, dryRun, { overwrite: false })) {
+                            normalizePluginDir(dst, me.name === G.marketplacesOld ? G.marketplacesNew : me.name, dryRun);
+                            report.movedModules.push(`${relLabel}/${boxName}/${me.name}/${sub.name} -> ${relLabel}/${sub.name}`);
+                        }
+                    }
+                    removeIfEmpty(entryPath, dryRun);
+                }
+                else {
+                    const dst = path.join(pDir, me.name);
+                    if (mergeDirSafe(entryPath, dst, dryRun, { overwrite: false })) {
+                        normalizePluginDir(dst, MODULE_GROUP_MAP[me.name] || '', dryRun);
+                        report.movedModules.push(`${relLabel}/${boxName}/${me.name} -> ${relLabel}/${me.name}`);
+                    }
+                }
+            }
+            if (!dryRun && fs.existsSync(boxDir)) {
+                const rest = fs.readdirSync(boxDir).filter(n => !n.startsWith('$'));
+                if (rest.length === 0) {
+                    try { fs.rmSync(boxDir, { recursive: true, force: true }); }
+                    catch { /* ignore */ }
+                }
+            }
+        }
+
+        const dbPath = path.join(pDir, T.project, '#system', 'work.db');
+        report.updatedDbRows += migrateSqliteDb(dbPath, dryRun);
+
+        // Рекурсивный обход вложенных подпроектов ($project)
+        for (const sub of fs.readdirSync(pDir, { withFileTypes: true })) {
+            if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#') || sub.name.startsWith('.'))
+                continue;
+            const subDir = path.join(pDir, sub.name);
+            if (fs.existsSync(path.join(subDir, T.project)) || fs.existsSync(path.join(subDir, T.organization)))
+                migrateProjectDir(subDir, `${relLabel}/${sub.name}`, depth + 1);
+        }
+    };
+
     if (fs.existsSync(projsDir)) {
         for (const proj of fs.readdirSync(projsDir, { withFileTypes: true })) {
             if (!proj.isDirectory() || proj.name.startsWith('$') || proj.name.startsWith('#'))
                 continue;
-            const pDir = path.join(projsDir, proj.name);
-            const oldMeta = path.join(pDir, T.organization);
-            const newMeta = path.join(pDir, T.project);
-            if (fs.existsSync(oldMeta))
-                mergeDirSafe(oldMeta, newMeta, dryRun);
-
-            const pMods = path.join(pDir, R.modules);
-            const pPlugs = path.join(pDir, R.plugins);
-            if (fs.existsSync(pMods)) {
-                if (!dryRun)
-                    fs.mkdirSync(pPlugs, { recursive: true });
-                for (const me of fs.readdirSync(pMods, { withFileTypes: true })) {
-                    if (me.name === T.domain) {
-                        const dstDom = path.join(pPlugs, T.domain);
-                        if (!fs.existsSync(dstDom))
-                            mergeDirSafe(path.join(pMods, me.name), dstDom, dryRun, { overwrite: false });
-                        continue;
-                    }
-                    if (!me.isDirectory() || me.name.startsWith('$') || me.name.startsWith('#'))
-                        continue;
-                    const entryPath = path.join(pMods, me.name);
-                    if (STANDARD_GROUPS.includes(me.name)) {
-                        for (const sub of fs.readdirSync(entryPath, { withFileTypes: true })) {
-                            if (!sub.isDirectory() || sub.name.startsWith('$') || sub.name.startsWith('#'))
-                                continue;
-                            const dst = path.join(pPlugs, sub.name);
-                            if (mergeDirSafe(path.join(entryPath, sub.name), dst, dryRun, { overwrite: false })) {
-                                normalizePluginDir(dst, me.name === G.marketplacesOld ? G.marketplacesNew : me.name, dryRun);
-                                report.movedModules.push(`${proj.name}/${R.modules}/${me.name}/${sub.name} -> ${proj.name}/${R.plugins}/${sub.name}`);
-                            }
-                        }
-                        removeIfEmpty(entryPath, dryRun);
-                    }
-                    else {
-                        const dst = path.join(pPlugs, me.name);
-                        if (mergeDirSafe(entryPath, dst, dryRun, { overwrite: false })) {
-                            normalizePluginDir(dst, MODULE_GROUP_MAP[me.name] || '', dryRun);
-                            report.movedModules.push(`${proj.name}/${R.modules}/${me.name} -> ${proj.name}/${R.plugins}/${me.name}`);
-                        }
-                    }
-                }
-                if (!dryRun && fs.existsSync(pMods)) {
-                    const rest = fs.readdirSync(pMods).filter(n => !n.startsWith('$'));
-                    if (rest.length === 0) {
-                        try { fs.rmSync(pMods, { recursive: true, force: true }); }
-                        catch { /* ignore */ }
-                    }
-                }
-            }
-
-            const dbPath = path.join(pDir, T.project, '#system', 'work.db');
-            report.updatedDbRows += migrateSqliteDb(dbPath, dryRun);
+            migrateProjectDir(path.join(projsDir, proj.name), proj.name, 0);
         }
     }
 

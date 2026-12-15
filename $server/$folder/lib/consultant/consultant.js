@@ -35,7 +35,6 @@ function ensureConsultantUI() {
         import('/$server/$folder/lib/dot/dot.js'),
         import('/$server/$folder/lib/dot/dot-math.js').then(m => { _dotStateOfTask = m.dotStateOfTask; }),
         import('/$server/$folder/lib/prompt-bar/prompt-bar.js'),
-        import('/$server/$folder/lib/ai-empty-state/ai-empty-state.js'),
     ]).catch(e => console.warn('[consultant] load UI:', e));
 }
 
@@ -266,17 +265,16 @@ ODA({
             <oda-button icon="carbon:close" :icon-size="14" title="Скрыть" @tap="movedNotice = null"></oda-button>
         </div>
 
-        <div class="bottom" no-flex ~if="!aiChecked || aiAvailable">
+        <div class="bottom" no-flex>
             <oda-button class="down" ~if="hasScrollBelow && !needsHuman" icon="carbon:arrow-down" :icon-size="18" title="К последнему" @tap="toBottom"></oda-button>
             <oda-button class="down attn" ~if="(hasScrollBelow || !pinned) && needsHuman" accent-invert icon="carbon:arrow-down" :icon-size="16" label="Агент ждёт вас" title="Перейти к вопросу или разрешению" @tap="toBottom"></oda-button>
             <microchat-voice ~if="voiceOn"></microchat-voice>
             <work-prompt-bar ai :hide-model-picker="isUnassignedUser" ::value ::files :pending="busy" :placeholder="placeholderText"
                 ::model
+                @ai-status-changed="onAiStatusChanged($event)"
                 @model-changed.stop="onModelChanged"
                 @send="send" @stop="stop"></work-prompt-bar>
         </div>
-
-        <work-ai-empty-state ~if="aiChecked && !aiAvailable" compact :can-configure="canConfigureModels" :models-path="modelsPath" @recheck="_refreshAiStatus"></work-ai-empty-state>
 
         <div class="toast" ~if="toastText">{{toastText}}</div>
     `,
@@ -491,11 +489,28 @@ ODA({
         }, 80);
     },
 
-    async _refreshAiStatus() {
+    onAiStatusChanged(e) {
+        const st = e?.detail;
+        if (!st || typeof st.available !== 'boolean')
+            return;
+        this.aiAvailable = st.available;
+        this.canConfigureModels = Boolean(st.canConfigureModels);
+        this.modelsPath = st.modelsPath || '';
+        this.aiChecked = true;
+        if (st.available && !this.model && st.defaultModel)
+            this.model = st.defaultModel;
+    },
+
+    async _refreshAiStatus({ force = false } = {}) {
         if (typeof WORK?.fetch !== 'function')
             return;
         try {
-            const st = await WORK.fetch('/', 'agent_ai_status').catch(() => null);
+            const params = {};
+            if (this.model)
+                params.model = this.model;
+            if (force)
+                params.force = '1';
+            const st = await WORK.fetch('/', 'agent_ai_status', params).catch(() => null);
             if (st && typeof st.available === 'boolean') {
                 this.aiAvailable = st.available;
                 this.canConfigureModels = Boolean(st.canConfigureModels);
@@ -628,8 +643,10 @@ ODA({
         this.startNewChat();
         if (!this.aiChecked || !this.aiAvailable)
             await this._refreshAiStatus();
-        if (this.aiChecked && !this.aiAvailable)
+        if (this.aiChecked && !this.aiAvailable) {
+            this.$('work-prompt-bar')?.openAiStatusPopover?.();
             return null;
+        }
         const files = Array.isArray(ctx.files) ? ctx.files : [];
         return this._submitQuestion({ text: prompt, title, files, contextPath: ctx.path || '' });
     },
@@ -644,6 +661,13 @@ ODA({
         const text = String(this.value ?? '').trim();
         if (!text && !files.length)
             return;
+        if (!this.aiChecked)
+            await this._refreshAiStatus();
+        if ((this.aiChecked && !this.aiAvailable) || bar?.aiUnavailable) {
+            bar?.openAiStatusPopover?.();
+            this.toast('ИИ недоступен — подключите модель в разделе «Модели»');
+            return;
+        }
         this.value = '';
         this.files = [];
         let spokenText;
@@ -651,7 +675,15 @@ ODA({
             spokenText = this._voice.speaker.spokenText;
             this._voice.speaker.cancel('barge');
         }
-        await this._submitQuestion({ text, files, voice: !!this.voiceOn, interrupt: true, spokenText });
+        const sent = await this._submitQuestion({ text, files, voice: !!this.voiceOn, interrupt: true, spokenText });
+        if (sent === null && this.aiChecked && !this.aiAvailable) {
+            if (!this.value && text)
+                this.value = text;
+            if (!this.files?.length && files.length)
+                this.files = files;
+            bar?.openAiStatusPopover?.();
+            this.toast('ИИ недоступен — подключите модель в разделе «Модели»');
+        }
         this.async(() => bar?.focusInput?.(), 50);
     },
 

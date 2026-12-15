@@ -8,7 +8,7 @@ description: Типовые сценарии работы в платформе 
 
 ## 1. Проекты, роли `$role` и управление доступом (`USER`, `DELEGATE`, `LINKS`)
 - **Дерево проектов:** `/PROJECTS/<Проект>` (`$project`, изолированная БД `<Проект>/$project/#system/work.db`).
-- **Плагины внутри проекта:** `/PROJECTS/<Проект>/PLUGINS/Register` (`CATALOGS`, `OPERATIONS`, `REGISTER`, `STRUCTS`) и другие подключённые `$plugin`.
+- **Плагины внутри проекта:** `/PROJECTS/<Проект>/Register` (`CATALOGS`, `OPERATIONS`, `REGISTER`, `STRUCTS`) и другие подключённые `$plugin`.
 - **Роли (`$role`):** образуют иерархию любой глубины внутри `$project`. Настройка назначений и прав — представление **«Система → Структура» (`form/system/structure`)** или инструменты `access`, `assign`.
 - **Модель прав (канон `docs/architecture.md`):**
   - Единое назначение — `#security.USER` (на `$server` и `$project` — ровно 1 человек, только замена; на `$role` — человек, другая `$structure` или наследование вверх).
@@ -17,19 +17,19 @@ description: Типовые сценарии работы в платформе 
 - **Инструменты агента:** `ls path=/PROJECTS depth=2`, `access path=<путь>`, `assign path=<путь>`.
 
 ## 2. Справочники (`$catalog`, `$virtual`, `$struct`)
-- **Где лежат:** `/PROJECTS/<Проект>/PLUGINS/Register/CATALOGS`.
+- **Где лежат:** `/PROJECTS/<Проект>/Register/CATALOGS`.
 - **Представления:** список объектов — `form/objects`, карточка объекта — `form/objects/object`, виртуальный справочник — `form/virtual`.
 - **Виртуальные справочники (`$virtual`):** строятся автоматически от счёта по обороту (`turnover`) или ненулевому остатку на дату (`balance`) + собственные поля `OVERLAY`.
 - **Инструменты агента:** `describe_class path=<класс>`, `find_objects path=<класс>`, `save_object path=<класс>`, `import_objects path=<класс>` (навыки `import-table`, `data-quality`).
 
 ## 3. Хозяйственные операции, двойная запись и сторно (`$operation`)
-- **Где лежат:** `/PROJECTS/<Проект>/PLUGINS/Register/OPERATIONS`.
+- **Где лежат:** `/PROJECTS/<Проект>/Register/OPERATIONS`.
 - **Как создаются в UI:** кнопка **`+ Новый`** в `form/objects` или кнопка **«Создать операцию…»** в чате структуры (`form/chat`) через единый выборщик класса `item-class-picker`.
 - **Жизненный цикл:** `draft` (черновик) → `posted` (проведение создаёт парные записи Дебет/Кредит в `$account` и пишет карточку в SQLite-лог структуры) → исправление проведённой операции только через **сторно** (`storno`).
 - **Инструменты агента:** `describe_class path=<класс_операции>`, `find_objects path=<класс_операции>`, `register_operation path=<класс_операции>`.
 
 ## 4. Финансовый и управленческий анализ счетов (4-шаговый стандарт ODANT)
-- **Где лежат:** `/PROJECTS/<Проект>/PLUGINS/Register/REGISTER` (`$register`) и вложенные счета (`$account`).
+- **Где лежат:** `/PROJECTS/<Проект>/Register/REGISTER` (`$register`) и вложенные счета (`$account`).
 - **Цепочка представлений (с фильтром периода `oda-packets` сверху):**
   1. **«Ведомость» (`form/sheet`)** на `REGISTER` — сводная ОСВ по всем счетам.
   2. **«Обороты счёта» (`form/turnovers`)** на `$account` — корреспонденции и разворот по аналитикам (субконто) и субаналитикам.

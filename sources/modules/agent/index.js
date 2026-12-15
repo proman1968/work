@@ -422,11 +422,107 @@ export async function findFirstAvailableChatModel() {
     return active?.path || '';
 }
 
+const _aiRuntimeErrors = new Map();
+const _localReachCache = new Map();
+const AI_RUNTIME_ERROR_TTL_MS = 10 * 60_000;
+const LOCAL_REACH_TTL_MS = 15_000;
+
+export function invalidateAiAvailabilityCache({ clearRuntimeError = false } = {}) {
+    _localReachCache.clear();
+    if (clearRuntimeError)
+        _aiRuntimeErrors.clear();
+}
+
+export function recordAiRuntimeError(modelPath, error) {
+    const key = remapModelPath(modelPath) || '*';
+    const msg = String(error?.message || error || 'Ошибка обращения к модели ИИ').trim().slice(0, 240);
+    if (!msg)
+        return;
+    _aiRuntimeErrors.set(key, { error: msg, ts: Date.now() });
+    _localReachCache.clear();
+    globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ model: key === '*' ? '' : key, reason: 'runtime_error' });
+}
+
+export function clearAiRuntimeError(modelPath = '') {
+    const key = remapModelPath(modelPath);
+    let changed = false;
+    if (key) {
+        changed = _aiRuntimeErrors.delete(key) || changed;
+        changed = _aiRuntimeErrors.delete('*') || changed;
+    }
+    else if (_aiRuntimeErrors.size) {
+        _aiRuntimeErrors.clear();
+        changed = true;
+    }
+    if (changed)
+        globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ model: key || '', reason: 'recovered' });
+}
+
+function getFreshRuntimeError(modelPath = '') {
+    const now = Date.now();
+    const key = remapModelPath(modelPath);
+    for (const k of [key, '*']) {
+        if (!k)
+            continue;
+        const entry = _aiRuntimeErrors.get(k);
+        if (!entry)
+            continue;
+        if (now - entry.ts > AI_RUNTIME_ERROR_TTL_MS) {
+            _aiRuntimeErrors.delete(k);
+            continue;
+        }
+        return entry.error;
+    }
+    return '';
+}
+
+async function probeLocalProviderReachable(baseUrl, force = false) {
+    const raw = String(baseUrl || '').trim();
+    if (!/^https?:\/\//i.test(raw))
+        return { ok: true, error: '' };
+    if (process.env.NODE_TEST_CONTEXT && !force)
+        return { ok: true, error: '' };
+    let origin = '';
+    try {
+        origin = new URL(raw).origin;
+    }
+    catch {
+        return { ok: false, error: 'Некорректный адрес локального сервера модели' };
+    }
+    const now = Date.now();
+    const cached = _localReachCache.get(origin);
+    if (!force && cached && now - cached.ts < LOCAL_REACH_TTL_MS)
+        return { ok: cached.ok, error: cached.error };
+    let ok = false;
+    let error = '';
+    for (const suffix of ['/health', '/v1/models', '/api/tags']) {
+        try {
+            const res = await fetch(origin + suffix, { signal: AbortSignal.timeout(1200) });
+            if (res.status < 500) {
+                ok = true;
+                break;
+            }
+            error = `Локальный сервер модели вернул ошибку (${res.status})`;
+        }
+        catch (e) {
+            error = e?.name === 'TimeoutError'
+                ? 'Локальный сервер модели не отвечает (таймаут)'
+                : 'Локальный сервер модели недоступен';
+        }
+    }
+    _localReachCache.set(origin, { ok, error: ok ? '' : error, ts: Date.now() });
+    return { ok, error: ok ? '' : error };
+}
+
 /**
  * Единая проверка доступности ИИ на сервере WORK:
- * `available === true`, только если в разделе моделей есть хотя бы одна активная и не отключённая чат-модель.
+ * учитывает наличие активных моделей, состояние конкретной выбранной модели (`disabled` / не настроена),
+ * доступность локального сервера (с коротким таймаутом и кэшем) и последнюю ошибку вызова.
+ * @param {{ model?: string, force?: boolean }} [opts]
  */
-export async function getAiAvailability() {
+export async function getAiAvailability(opts = {}) {
+    const requestedModel = remapModelPath(opts?.model || '');
+    const force = Boolean(opts?.force);
     const list = await listAvailableChatModels().catch(() => []);
     const active = list.filter(m => m.active);
     const defaultModel = active.length ? (await findFirstAvailableChatModel().catch(() => '')) : '';
@@ -446,11 +542,140 @@ export async function getAiAvailability() {
         const seg = String(active[0].path).split('/').filter(Boolean)[0];
         if (seg) modelsPath = '/' + seg;
     }
-    return {
-        available: active.length > 0,
+
+    const baseResult = {
         modelsCount: active.length,
         defaultModel: defaultModel || active[0]?.path || '',
         modelsPath,
+        selectedModel: requestedModel || defaultModel || active[0]?.path || '',
+    };
+
+    // 1. Если передана конкретная выбранная модель — проверяем её статус (disabled / не настроена / удалена)
+    let inspectedItem = null;
+    if (requestedModel) {
+        inspectedItem = await globalThis.WORK?.get_item(requestedModel).catch(() => null);
+        if (Array.isArray(inspectedItem))
+            inspectedItem = inspectedItem.at(-1);
+        if (!inspectedItem) {
+            if (!active.length) {
+                return {
+                    ...baseResult,
+                    available: false,
+                    code: 'no_models',
+                    reason: 'ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».',
+                };
+            }
+            return {
+                ...baseResult,
+                available: false,
+                code: 'model_missing',
+                reason: 'Выбранная модель ИИ удалена или недоступна. Выберите другую модель.',
+            };
+        }
+        await inspectedItem.init?.catch?.(() => {});
+        const prov = inspectedItem.parent;
+        await prov?.init?.catch?.(() => {});
+        if (inspectedItem.DATA?.disabled === true || inspectedItem.DATA?.enabled === false
+            || prov?.DATA?.disabled === true || prov?.DATA?.enabled === false) {
+            return {
+                ...baseResult,
+                available: false,
+                code: 'model_disabled',
+                reason: 'Выбранная модель ИИ отключена в разделе «Модели».',
+            };
+        }
+        if ((inspectedItem.aiActive ?? inspectedItem.DATA?.aiActive) === false) {
+            const stReason = String(inspectedItem.aiStatusReason || inspectedItem.DATA?.aiStatusReason || '').trim();
+            return {
+                ...baseResult,
+                available: false,
+                code: 'model_not_configured',
+                reason: stReason || 'Выбранная модель ИИ не настроена (проверьте API-ключ или параметры провайдера).',
+            };
+        }
+    }
+
+    // 2. Нет ни одной активной чат-модели
+    if (active.length === 0) {
+        let code = 'no_models';
+        let reason = 'ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».';
+        try {
+            const root = modelsPath ? await globalThis.WORK?.get_item(modelsPath).catch(() => null) : null;
+            let totalChat = 0;
+            let disabledChat = 0;
+            let firstInactiveReason = '';
+            for (const provider of (await root?.items) || []) {
+                await provider?.init?.catch?.(() => {});
+                const provDisabled = provider?.DATA?.disabled === true || provider?.DATA?.enabled === false;
+                for (const m of (await provider?.items) || []) {
+                    await m?.init?.catch?.(() => {});
+                    if (typeof m?.streamChat !== 'function')
+                        continue;
+                    totalChat++;
+                    if (provDisabled || m?.DATA?.disabled === true || m?.DATA?.enabled === false) {
+                        disabledChat++;
+                    }
+                    else if (!firstInactiveReason) {
+                        firstInactiveReason = String(m.aiStatusReason || m.DATA?.aiStatusReason || '').trim();
+                    }
+                }
+            }
+            if (totalChat > 0 && disabledChat === totalChat) {
+                code = 'all_disabled';
+                reason = 'Все модели ИИ отключены в разделе «Модели».';
+            }
+            else if (firstInactiveReason) {
+                code = 'not_configured';
+                reason = `Модель не готова: ${firstInactiveReason}`;
+            }
+        }
+        catch { /* ignore */ }
+        return {
+            ...baseResult,
+            available: false,
+            code,
+            reason,
+        };
+    }
+
+    // 3. Проверка готовности выбранной/активной модели: локальный сервер и последняя ошибка вызова
+    const effectivePath = requestedModel || baseResult.defaultModel;
+    if (!inspectedItem && effectivePath) {
+        inspectedItem = await globalThis.WORK?.get_item(effectivePath).catch(() => null);
+        if (Array.isArray(inspectedItem))
+            inspectedItem = inspectedItem.at(-1);
+        await inspectedItem?.init?.catch?.(() => {});
+    }
+    const baseUrl = String(inspectedItem?.baseUrl || inspectedItem?.DATA?.baseUrl || '');
+    const proto = String(inspectedItem?.protocol || inspectedItem?.DATA?.protocol || '').toLowerCase();
+    const isLocalModel = proto === 'local' || proto === 'halogen' || isLocalBaseUrl(baseUrl);
+    if (isLocalModel && /^https?:\/\//i.test(baseUrl)) {
+        const probe = await probeLocalProviderReachable(baseUrl, force);
+        if (!probe.ok) {
+            return {
+                ...baseResult,
+                available: false,
+                code: 'provider_unreachable',
+                reason: probe.error || 'Локальный сервер модели недоступен',
+            };
+        }
+    }
+
+    const rtErr = getFreshRuntimeError(effectivePath);
+    if (rtErr) {
+        return {
+            ...baseResult,
+            available: false,
+            code: 'runtime_error',
+            reason: rtErr,
+        };
+    }
+
+    return {
+        ...baseResult,
+        available: true,
+        code: 'ok',
+        reason: '',
     };
 }
 /** Найти активную локальную модель в /MODELS/Local по capabilities (или id). */

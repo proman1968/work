@@ -370,7 +370,7 @@ describe('методы учётного ядра у классов', () => {
         globalThis.WORK.reset();
 
         await orgs.create({ id: 'ORG_NEW', label: 'ООО «Ромашка»', modules: 'MiniReg', ...as(ADMIN), post: `export default { label: 'ООО «Ромашка»', ${SEC} }` });
-        const orgNewItems = await item('/PROJECTS/ORG_NEW/PLUGINS/MiniReg/CATALOGS/ITEMS');
+        const orgNewItems = await item('/PROJECTS/ORG_NEW/MiniReg/CATALOGS/ITEMS');
         assert.ok(orgNewItems, 'каркас классов плагина развёрнут внутри новой организации');
         assert.equal(orgNewItems.type, '$catalog');
         const schemaNew = await orgNewItems.db_schema(as(ADMIN));
@@ -381,7 +381,7 @@ describe('методы учётного ядра у классов', () => {
         assert.ok(fs.existsSync(path.join(tmp, 'PROJECTS/ORG_NEW/$project/#system/work.db')));
 
         // 7. Блокировка плагина ($plugin) чек-боксом внутри базы и на уровне всей системы WORK
-        const baseMod = await item('/PROJECTS/ORG_NEW/PLUGINS/MiniReg');
+        const baseMod = await item('/PROJECTS/ORG_NEW/MiniReg');
         const sysMod = await item('/PLUGINS/MiniReg');
         assert.equal((await baseMod.info()).icon, 'odant:module');
         assert.equal((await baseMod.info()).enabled, true);
@@ -392,7 +392,7 @@ describe('методы учётного ядра у классов', () => {
         assert.equal(disBase.localDisabled, true);
         assert.equal(disBase.localEnabled, false);
         assert.equal(disBase.systemBlocked, false);
-        const baseModClassJs = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/PLUGINS/MiniReg/$plugin/class.js'), 'utf-8');
+        const baseModClassJs = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/MiniReg/$plugin/class.js'), 'utf-8');
         assert.match(baseModClassJs, /\bdisabled\s*:\s*true\b/, 'деактивация пишет disabled: true в class.js');
         assert.equal((await orgNewItems.info()).parentDisabled, true, 'потомок внутри отключённого плагина получает parentDisabled: true');
         assert.equal((await orgNewItems.info()).disabled, true, 'потомок внутри отключённого плагина получает disabled: true');
@@ -401,7 +401,7 @@ describe('методы учётного ядра у классов', () => {
         const enBase = await invoke(baseMod, 'set_enabled', { enabled: true, ...as(ADMIN) });
         assert.equal(enBase.enabled, true);
         assert.equal(enBase.disabled, false);
-        const baseModClassJsAfter = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/PLUGINS/MiniReg/$plugin/class.js'), 'utf-8');
+        const baseModClassJsAfter = fs.readFileSync(path.join(tmp, 'PROJECTS/ORG_NEW/MiniReg/$plugin/class.js'), 'utf-8');
         assert.doesNotMatch(baseModClassJsAfter, /\bdisabled\b/, 'активация убирает disabled из собственного class.js');
         assert.equal((await baseMod.info()).disabled, false, 'после повторного включения info() возвращает disabled: false');
         assert.equal((await baseMod.info()).enabled, true, 'после повторного включения info() возвращает enabled: true');

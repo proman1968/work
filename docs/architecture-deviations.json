@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 675,
+      "total": 669,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -146,13 +146,12 @@
         "sources/modules/agent/node-rules.js": {
           "$account": 1,
           "$catalog": 2,
-          "$domain": 7,
-          "$module": 5,
+          "$domain": 6,
+          "$module": 3,
           "$node": 1,
           "$operation": 1,
           "$plugin": 2,
           "$project": 5,
-          "$provider": 2,
           "$register": 1,
           "$server": 1,
           "$struct": 1,
@@ -310,7 +309,7 @@
           "$provider": 2
         },
         "sources/modules/trainer/providers.js": {
-          "$ai": 12,
+          "$ai": 11,
           "$provider": 12
         },
         "sources/modules/trainer/transfer.js": {
@@ -497,7 +496,7 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 276,
+      "total": 274,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
           "/MODELS": 3
@@ -617,7 +616,7 @@
           "/MODELS": 1
         },
         "sources/modules/agent/tools/work/data.js": {
-          "/PLUGINS": 5,
+          "/PLUGINS": 3,
           "/PROJECTS": 2
         },
         "sources/modules/agent/tools/work/fs.js": {

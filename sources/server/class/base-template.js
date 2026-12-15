@@ -1,12 +1,12 @@
 /**
  * Эталонный шаблон организации (`BASE_TEMPLATE`) и 3 уровня наполнения при создании `$project` в `/PROJECTS`:
- *  1. `empty`    — «1. Пустая организация» (только паспорт `$project` и пустой домен `MODULES`);
+ *  1. `empty`    — «1. Пустая организация» (только паспорт `$project`);
  *  2. `standard` — «2. С типовой конфигурацией» (8 типовых подразделений `$structure` с рабочими местами `ROLES`/`LINKS` + полный план счетов, справочники и операции `/PLUGINS/Register` и `/PLUGINS/Geo`);
  *  3. `demo`     — «3. С типовой конфигурацией и демоданными» (`standard` + предзаполненные справочники, нормативы и проведённые хозяйственные операции в `work.db`).
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-import { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync, roleMetaNameSync } from './scaffold.js';
+import { extractStubClassJsSync, scaffoldModuleTreeSync, roleMetaNameSync } from './scaffold.js';
 import { scanModulesDirSync } from './module-status.js';
 
 export const BASE_TEMPLATE_PRESETS = Object.freeze([
@@ -67,7 +67,7 @@ export function buildBasePassportClassJs({
 } = {}) {
     const cleanLabel = String(label || id || 'Моё предприятие').trim();
     const orgPath = `/PROJECTS/${id}`;
-    const regPrefix = `${orgPath}/PLUGINS/Register`;
+    const regPrefix = `${orgPath}/Register`;
     const bossArr = bossUid ? [String(bossUid)] : [];
 
     const obj = {
@@ -109,7 +109,7 @@ export function buildBasePassportClassJs({
  * Описание 8 типовых подразделений предприятия (`$structure`) с рабочими местами (`ROLES`) и ссылками (`LINKS`).
  */
 export function buildTemplateDepartments(orgId) {
-    const P = `/PROJECTS/${orgId}/PLUGINS/Register`;
+    const P = `/PROJECTS/${orgId}/Register`;
     return [
         {
             id: 'administration',
@@ -489,8 +489,8 @@ export function buildProjectPassportClassJs({
 } = {}) {
     const cleanLabel = String(label || id || 'Мой проект').trim();
     const projPath = `/PROJECTS/${id}`;
-    const regPrefix = `${projPath}/PLUGINS/Register`;
-    const geoPrefix = `${projPath}/PLUGINS/Geo`;
+    const regPrefix = `${projPath}/Register`;
+    const geoPrefix = `${projPath}/Geo`;
     const bossArr = bossUid ? [String(bossUid)] : [];
     const today = new Date().toISOString().slice(0, 10);
 
@@ -534,8 +534,6 @@ export function scaffoldProjectSync({
     preset = 'standard',
     modules = [],
 } = {}) {
-    ensureBaseModulesDomainSync(targetDir);
-
     const modList = preset === 'empty'
         ? modules
         : [...new Set(['Register', 'Geo', 'KLADR', 'Process', ...modules])];
@@ -549,7 +547,7 @@ export function scaffoldProjectSync({
         const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
-        const modDst = path.join(targetDir, 'PLUGINS', entry.id);
+        const modDst = path.join(targetDir, entry.id);
         const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
@@ -569,8 +567,6 @@ export function scaffoldBaseOrganizationSync({
     preset = 'standard',
     modules = [],
 } = {}) {
-    ensureBaseModulesDomainSync(targetDir);
-
     const modList = preset === 'empty'
         ? modules
         : [...new Set(['Register', 'Geo', 'KLADR', 'Process', ...modules])];
@@ -584,7 +580,7 @@ export function scaffoldBaseOrganizationSync({
         const modSrcClass = path.join(entry.metaDir, 'class.js');
         if (!fs.existsSync(modSrcClass))
             continue;
-        const modDst = path.join(targetDir, 'PLUGINS', entry.id);
+        const modDst = path.join(targetDir, entry.id);
         const modDstClass = path.join(modDst, entry.type, 'class.js');
         if (!fs.existsSync(modDstClass)) {
             fs.mkdirSync(path.dirname(modDstClass), { recursive: true });
@@ -647,7 +643,7 @@ export async function seedBaseTemplateDemoData({
     const { registerOperation } = await import('../../data/posting.js');
 
     const orgBase = `/${domainDir}/${orgId}`;
-    const prefix = `${orgBase}/PLUGINS/Register`;
+    const prefix = `${orgBase}/Register`;
     const dbFile = path.join(path.resolve(rootDir), domainDir, orgId, metaName, '#system', 'work.db');
 
     const db = await openDataDb(dbFile);

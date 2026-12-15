@@ -139,7 +139,7 @@ export async function resolveCreateTargetNode(node, targetType) {
 }
 
 /** Собрать классы указанного `targetType` рекурсивно внутри корня поиска (не заходя внутрь `excludePrefix`). */
-async function collectTypedClasses(rootNode, targetType, { excludePrefix = '', maxDepth = 5, out = [], seen = new Set() } = {}) {
+async function collectTypedClasses(rootNode, targetType, { excludePrefix = '', maxDepth = 5, out = [], seen = new Set(), skipNestedStructures = false } = {}) {
     if (!rootNode || maxDepth < 0)
         return out;
     const rp = String(rootNode.path || '');
@@ -165,7 +165,12 @@ async function collectTypedClasses(rootNode, targetType, { excludePrefix = '', m
     for (const ch of kids) {
         if (!ch || !(ch instanceof FS.$class) || ch.isMetaFolder || String(ch.id || '').startsWith('$') || String(ch.id || '').startsWith('#'))
             continue;
-        await collectTypedClasses(ch, targetType, { excludePrefix, maxDepth: maxDepth - 1, out, seen });
+        if (skipNestedStructures) {
+            await safeAwait(ch.init);
+            if (ch.DATA?.isStructure === true || ch.DATA?.isRole === true || ch.DATA?.isProject === true)
+                continue;
+        }
+        await collectTypedClasses(ch, targetType, { excludePrefix, maxDepth: maxDepth - 1, out, seen, skipNestedStructures });
     }
     return out;
 }
@@ -351,11 +356,8 @@ export async function getCreateInheritCandidates(node, params = {}) {
         for (let anc = node.$parent; anc && anc !== globalThis.WORK; anc = anc.$parent) {
             await safeAwait(anc.init);
             if (anc.DATA?.isProject === true || anc.DATA?.db === true) {
-                const modBox = await findModulesContainerOf(anc);
-                if (modBox) {
-                    const list = await collectTypedClasses(modBox, targetType, { excludePrefix: targetPath, maxDepth: 2 });
-                    list.forEach(addCandidate);
-                }
+                const list = await collectTypedClasses(anc, targetType, { excludePrefix: targetPath, maxDepth: 2, skipNestedStructures: true });
+                list.forEach(addCandidate);
             }
         }
         if (rootContainer) {
@@ -364,15 +366,12 @@ export async function getCreateInheritCandidates(node, params = {}) {
         }
     }
     else if (kind === 'data') {
-        // Классы данных: из установленных плагинов текущего и родительских проектов + корневого реестра плагинов
+        // Классы данных: из установленных плагинов и прямых классов текущего и родительских проектов + корневого реестра плагинов
         for (let cur = node; cur && cur !== globalThis.WORK; cur = cur.$parent) {
             await safeAwait(cur.init);
             if (cur.DATA?.isProject === true || cur.DATA?.db === true) {
-                const modBox = await findModulesContainerOf(cur);
-                if (modBox) {
-                    const list = await collectTypedClasses(modBox, targetType, { excludePrefix: targetPath, maxDepth: 5 });
-                    list.forEach(addCandidate);
-                }
+                const list = await collectTypedClasses(cur, targetType, { excludePrefix: targetPath, maxDepth: 5, skipNestedStructures: true });
+                list.forEach(addCandidate);
             }
         }
         const rootModBox = await findModulesContainerOf(globalThis.WORK);

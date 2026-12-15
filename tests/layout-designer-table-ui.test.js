@@ -281,7 +281,7 @@ describe('Иерархический дизайнер раскладки, нав
 
     it('Консультант проверяет aiAvailable до создания задачи, а llmFor отдаёт понятную ошибку при null', async () => {
         const consSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/consultant/consultant.js'), 'utf-8');
-        assert.ok(consSrc.includes('if (this.aiChecked && !this.aiAvailable)\n            return null;'), 'askAboutContext и _submitQuestion останавливаются, если ИИ-модель не подключена');
+        assert.match(consSrc, /if \(this\.aiChecked && !this\.aiAvailable\)[\s\S]{0,120}return null;/, 'askAboutContext и _submitQuestion останавливаются, если ИИ-модель не подключена');
 
         await import('../sources/reactor.js');
         const { llmFor } = await import('../sources/modules/agent/index.js');

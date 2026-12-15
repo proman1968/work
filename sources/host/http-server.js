@@ -145,7 +145,21 @@ function isFileBodyMethod(method) {
     return !method || method === 'load' || method === 'script';
 }
 
-function sendErrorResponse(response, error) {
+function classifyServerErrorCode(error, session) {
+    if (typeof error?.code === 'string' && error.code)
+        return error.code;
+    const msg = String(error?.message || error || '');
+    if (/item[s]?\s+"[^"]*"\s+not found|\benoent\b/i.test(msg))
+        return 'NOT_FOUND';
+    if (/нет доступа|доступ запрещ/i.test(msg)) {
+        if (session && !session.uid && session.wasReset)
+            return 'SESSION_RESET';
+        return 'ACCESS_DENIED';
+    }
+    return '';
+}
+
+function sendErrorResponse(response, error, session = null) {
     if (DEV_MODE) {
         console.error('[WORK]', error);
     }
@@ -159,6 +173,14 @@ function sendErrorResponse(response, error) {
             'Content-Type': 'text/plain; charset=utf-8',
             'X-Content-Type-Options': 'nosniff',
         };
+        const errCode = classifyServerErrorCode(error, session);
+        if (errCode)
+            headers['X-Work-Error-Code'] = errCode;
+        if (session && !session.ephemeral) {
+            headers['X-Work-Session-State'] = session.uid
+                ? 'authenticated'
+                : (session.wasReset ? 'reset' : 'anonymous');
+        }
         if (Array.isArray(error?.errors) && error.errors.length) {
             try {
                 headers['X-Work-Errors'] = encodeURIComponent(JSON.stringify(error.errors));
@@ -292,10 +314,26 @@ export function execItemMethod(item, method, params, request) {
     });
 }
 
+const SLOW_REQUEST_LOG_MS = Number(process.env.WORK_SLOW_REQUEST_MS) || 5000;
+const SLOW_REQUEST_IGNORE_RE = /^\/(~bridge|~computer|_web)\/|\?(prompt|stream|export_distro|download|save_file|save_files|agent_run|mcp_call|test_connection)\b/i;
+
 export function createRequestHandler() {
     return async function request_handler(request, response) {
+    const reqStartedAt = Date.now();
+    const rawReqUrl = String(request?.url || '');
+    if (!process.env.NODE_TEST_CONTEXT && !SLOW_REQUEST_IGNORE_RE.test(rawReqUrl)) {
+        response.once?.('finish', () => {
+            const dur = Date.now() - reqStartedAt;
+            if (dur >= SLOW_REQUEST_LOG_MS) {
+                let decoded = rawReqUrl;
+                try { decoded = decodeURIComponent(rawReqUrl); } catch { /* ignore */ }
+                console.warn(`[WORK][slow] ${request.method || 'GET'} ${decoded} -> ${response.statusCode} (${dur} ms)`);
+            }
+        });
+    }
 
     let item;
+    let session;
     try {
         // DEV отключает проверки прав — только для запросов с этой же машины
         if (DEV_MODE && !isLoopback(request)) {
@@ -350,7 +388,6 @@ export function createRequestHandler() {
         }
         const sessionAllowed = isSessionAllowedForHost(request.headers?.host || '', reqPath);
         const cookies = sessionAllowed ? parseCookies(request) : {};
-        let session;
         // Подписанный запрос узла сети WORK — эфемерная сессия субъекта-узла (без cookie)
         if (request.headers['work-signature']) {
             const { verifyNodeRequest } = await import('../modules/nodes/inbound.js');
@@ -842,7 +879,7 @@ export function createRequestHandler() {
         }
     }
     catch (e) {
-        sendErrorResponse(response, e);
+        sendErrorResponse(response, e, session);
     }
     };
 }

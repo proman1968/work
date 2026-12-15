@@ -15,6 +15,7 @@ ODA({ is: 'microchat-panel',
         </style>
         <work-prompt-bar ai ::value ::files :pending="busy" :placeholder
             :model="data?.model"
+            @ai-status-changed="onAiStatusChanged($event)"
             @model-changed.stop="onModel"
             @send="send" @stop="stop"></work-prompt-bar>
         <div class="foot">
@@ -26,6 +27,15 @@ ODA({ is: 'microchat-panel',
     files: [],
     value: '',
     $item: null,
+    aiChecked: false,
+    aiAvailable: true,
+    onAiStatusChanged(e) {
+        const st = e?.detail;
+        if (st && typeof st.available === 'boolean') {
+            this.aiAvailable = st.available;
+            this.aiChecked = true;
+        }
+    },
     detached() {
         globalThis.removeEventListener?.('online', this._onOnline);
     },
@@ -145,11 +155,14 @@ ODA({ is: 'microchat-panel',
     },
     async dispatch(text, attachments = [], { voice = false, interrupt = false, spokenText } = {}) {
         const shell = findShell(this);
+        const bar = this.$('work-prompt-bar');
+        const isManualNoAi = Boolean(bar?.aiUnavailable || (this.aiChecked && !this.aiAvailable));
         const location = await resolveClientLocation(150).catch(() => null);
         const body = JSON.stringify({
             prompt: text,
             attachments,
             ...this._takeAutoModePayload(),
+            ...(isManualNoAi ? { manual: true } : {}),
             ...(location ? { location, ...(location.tz ? { tz: location.tz } : {}) } : {}),
             ...(voice ? { voice: true } : {}),
             ...(interrupt ? { interrupt: true } : {}),
@@ -170,6 +183,8 @@ ODA({ is: 'microchat-panel',
         const res = await this.$item.fetch('prompt', {}, body);
         if (res?.busy)
             shell?.toast?.(res.error);
+        else if (res?.manual)
+            shell?.toast?.('Сохранено без ответа ИИ — модель недоступна');
         return res;
     },
     /** 9.11: отправить сохранённые офлайн-реплики этой задачи (сеть вернулась). */

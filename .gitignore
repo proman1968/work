@@ -37,6 +37,8 @@ license-server/data/
 Thumbs.db
 *.log
 .svn/
+**/__pycache__/
+*.pyc
 
 # Python venv / models (локальные модели; веса качаются отдельно, см. README модели)
 sources/modules/*/.venv/

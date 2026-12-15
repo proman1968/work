@@ -488,9 +488,15 @@ export default {
             }
             catch (err) {
                 const msg = String(err?.message || err || '');
-                const isServerMissing = err?.name === 'WORK_ServerError'
-                    || /not found|enoent|не найден|отсутств|удален|удалён|доступ запрещ|нет доступа|404/i.test(msg);
-                if (isServerMissing && entry?.url)
+                const code = String(err?.code || '').toUpperCase();
+                const isAccessOrSession = code === 'ACCESS_DENIED' || code === 'SESSION_RESET'
+                    || /доступ запрещ|нет доступа|access denied|forbidden/i.test(msg);
+                const isExplicitNotFound = !isAccessOrSession && (
+                    code === 'NOT_FOUND'
+                    || err?.status === 404
+                    || /item[s]?\s+"[^"]*"\s+not found|\benoent\b|не найден|удален|удалён|\b404\b/i.test(msg)
+                );
+                if (isExplicitNotFound && entry?.url)
                     deadUrls.add(entry.url);
             }
         }));
@@ -677,6 +683,30 @@ export default {
             this._saveBookmarksState();
         }
     },
+    _normPageUrlKey(url) {
+        try {
+            return decodeURI(String(url || '').split('#')[0]).replace(/\/+$/, '');
+        }
+        catch {
+            return String(url || '').split('#')[0].replace(/\/+$/, '');
+        }
+    },
+    _reloadErrorIframes(onlyUrl = '') {
+        const errSet = this._errorPages;
+        if (!errSet || !errSet.size)
+            return;
+        const onlyKey = onlyUrl ? this._normPageUrlKey(onlyUrl) : '';
+        for (const f of this.$$?.('iframe') || []) {
+            const fKey = this._normPageUrlKey(f.src || f.getAttribute?.('src'));
+            if (!fKey || !errSet.has(fKey))
+                continue;
+            if (onlyKey && fKey !== onlyKey)
+                continue;
+            errSet.delete(fKey);
+            try { f.contentWindow?.location?.reload?.(); }
+            catch { f.src = f.src; }
+        }
+    },
     activateBookmark(bm) {
         if (!bm?.url)
             return;
@@ -686,6 +716,7 @@ export default {
             history.replaceState(null, '', window.location.pathname + hash);
         }
         this.load_page(bm.url);
+        this.async(() => this._reloadErrorIframes(bm.url), 0);
     },
     onBookmarkAuxClick(bm, e) {
         if (e?.button === 1) {
@@ -865,10 +896,23 @@ export default {
         }
         if (!this._dirtyMsgBound && typeof window !== 'undefined') {
             this._dirtyMsgBound = true;
+            this._errorPages ??= new Set();
             window.addEventListener('message', (ev) => {
                 if (ev.origin !== window.location.origin)
                     return;
                 const d = ev.data;
+                if (d?.type === 'work:page-error' && d.url) {
+                    const k = this._normPageUrlKey(d.url);
+                    if (k)
+                        this._errorPages.add(k);
+                    return;
+                }
+                if (d?.type === 'work:page-loaded' && d.url) {
+                    const k = this._normPageUrlKey(d.url);
+                    if (k)
+                        this._errorPages.delete(k);
+                    return;
+                }
                 if (d?.type !== 'work:form-dirty' || !d.url)
                     return;
                 const norm = (u) => { try { return decodeURI(String(u)); } catch { return String(u); } };
@@ -880,6 +924,14 @@ export default {
                     this.bookmarks = [...list];
                 }
             });
+        }
+        if (!this._onWsSessionRecover && WORK.wsEvents) {
+            this._onWsSessionRecover = () => {
+                if (this._errorPages?.size)
+                    this._reloadErrorIframes();
+            };
+            WORK.wsEvents.addEventListener('ws:session-restored', this._onWsSessionRecover);
+            WORK.wsEvents.addEventListener('ws:connect', this._onWsSessionRecover);
         }
         this._refreshLeftButtons();
         this._initTopLicenseBanner();
@@ -933,6 +985,10 @@ export default {
                             try { f.contentWindow?.location?.reload?.(); }
                             catch { f.src = f.src; }
                         }
+                        this._errorPages?.clear?.();
+                    }
+                    else if (this._errorPages?.size) {
+                        this._reloadErrorIframes();
                     }
                     if (!this.bookmarks?.length && !this.focusedPage)
                         this._restoreInitialRoute?.();

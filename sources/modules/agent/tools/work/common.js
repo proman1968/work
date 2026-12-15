@@ -4,11 +4,56 @@
  * запись файлов (writeFile/writeBinary, undo-трекинг), описания классов — для
  * ./fs.js, ./data.js, ./access.js, ./feed.js и реэкспорта ../work.js.
  */
+import * as fs from 'node:fs';
+import path from 'node:path';
 import { log } from '../../log.js';
 import { clip, isAccessDenied } from '../../util.js';
 import { beforeWrite, recordWrite } from '../../undo.js';
 import { FS } from '../../../../server/index.js';
 import * as GATEWAY from '../../../../server/access/gateway.js';
+import { rootClassBranchSync, readTypePropSync } from '../../../../server/class/scaffold.js';
+
+/**
+ * Проверить синхронно, является ли узел по сегментам пути [0..idx] прикладным узлом
+ * (плагином, классом данных или прежним контейнером PLUGINS/MODULES), а НЕ структурой/ролью/подпроектом.
+ */
+function isNonStructureProjectChild(segs, idx) {
+    const seg = segs[idx];
+    if (!seg)
+        return false;
+    if (seg === 'PLUGINS' || seg === 'MODULES')
+        return true;
+    let cur = globalThis.WORK;
+    for (let j = 0; j <= idx && cur; j++)
+        cur = cur.__items__?.[segs[j]] || null;
+    if (cur?.DATA && (cur.DATA.isStructure === true || cur.DATA.isRole === true || cur.DATA.isProject === true))
+        return false;
+    if (cur?.DATA && Object.keys(cur.DATA).length > 0 && (cur.DATA.category !== undefined || cur.DATA.objects === true || cur.DATA.mcp === true || cur.DATA.isModule === true || cur.DATA.allowCheck === true))
+        return true;
+    try {
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const dir = path.join(rootDir, ...segs.slice(0, idx + 1));
+        if (fs.existsSync(dir)) {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            const meta = entries.find(e => e.isDirectory() && e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file');
+            if (meta) {
+                const ownCls = path.join(dir, meta.name, 'class.js');
+                const ownTxt = fs.existsSync(ownCls) ? fs.readFileSync(ownCls, 'utf-8') : '';
+                if (/\b(?:isStructure|isRole|isProject)\s*:\s*true\b/.test(ownTxt))
+                    return false;
+                const branch = rootClassBranchSync(rootDir);
+                if (branch && (readTypePropSync(branch, meta.name, 'isStructure') === true
+                    || readTypePropSync(branch, meta.name, 'isRole') === true
+                    || readTypePropSync(branch, meta.name, 'isProject') === true)) {
+                    return false;
+                }
+                return true;
+            }
+        }
+    }
+    catch { /* ignore */ }
+    return false;
+}
 
 const ROLE_ORDER = ['BOSS'];
 const READ_LINES = 2000;
@@ -283,7 +328,7 @@ export function contextConeOf(ctxOrPath) {
     if (!orgId || orgId[0] === '$' || orgId[0] === '.' || orgId === '~')
         return null;
     const cone = [segs[0], orgId];
-    if (segs.length >= 3 && segs[2] !== 'PLUGINS' && segs[2] !== 'MODULES') {
+    if (segs.length >= 3 && !isNonStructureProjectChild(segs, 2)) {
         for (let i = 2; i < segs.length; i++) {
             const s = segs[i];
             if (!s || s[0] === '$' || s[0] === '.' || s === '~')
@@ -324,7 +369,7 @@ export function checkContextCone(targetPath, ctx) {
     if (cone.length > 2 && segs.length >= 3) {
         for (let i = 2; i < cone.length && i < segs.length; i++) {
             const s = segs[i];
-            if (s[0] === '$' || s[0] === '.' || s === '~' || s === 'PLUGINS' || s === 'MODULES')
+            if (s[0] === '$' || s[0] === '.' || s === '~' || isNonStructureProjectChild(segs, i))
                 return { ok: true };
             if (s !== cone[i]) {
                 return {

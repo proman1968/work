@@ -83,14 +83,19 @@ export async function listScopeModules(place = null, force = false) {
     const chain = ancestorChain(target);
 
     for (const scopeNode of chain) {
-        let modRoot = null;
+        const rootsToWalk = [];
         try {
-            modRoot = await scopeNode.get_item?.('PLUGINS');
-            if (!modRoot || Array.isArray(modRoot))
-                modRoot = await scopeNode.get_item?.('MODULES');
+            await scopeNode.init?.catch?.(() => {});
+            for (const subName of ['PLUGINS', 'MODULES']) {
+                const modRoot = await scopeNode.get_item?.(subName);
+                if (modRoot && !Array.isArray(modRoot))
+                    rootsToWalk.push(modRoot);
+            }
+            if (scopeNode.DATA?.isProject === true || scopeNode.DATA?.db === true)
+                rootsToWalk.push(scopeNode);
         }
         catch (e) { log.debug('services.list', e); }
-        if (!modRoot || Array.isArray(modRoot))
+        if (!rootsToWalk.length)
             continue;
 
         const walk = async (folder, level, prefix, relSegs) => {
@@ -108,6 +113,8 @@ export async function listScopeModules(place = null, force = false) {
                     data = await kid.import();
                 }
                 catch { continue; }
+                if (level === 0 && (data?.isStructure === true || data?.isRole === true || data?.isProject === true))
+                    continue;
                 const isDataClass = Boolean(data?.objects || data?.METADATA?.FIELDS || data?.POSTINGS || data?.OVERLAY);
                 if (isDataClass)
                     continue;
@@ -155,7 +162,8 @@ export async function listScopeModules(place = null, force = false) {
                 }
             }
         };
-        await walk(modRoot, 1, '', []);
+        for (const rNode of rootsToWalk)
+            await walk(rNode, 0, '', []);
     }
 
     const list = [...byKey.values()];

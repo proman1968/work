@@ -1326,8 +1326,8 @@ describe('архитектура представлений формы (VIEW п�
         process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
-            const reg = await WORK.get_item('/PROJECTS/Маслоторг/PLUGINS/Register/REGISTER');
-            const acc = await WORK.get_item('/PROJECTS/Маслоторг/PLUGINS/Register/REGISTER/19');
+            const reg = await WORK.get_item('/PROJECTS/Маслоторг/Register/REGISTER');
+            const acc = await WORK.get_item('/PROJECTS/Маслоторг/Register/REGISTER/19');
             const sales = await WORK.get_item('/PROJECTS/Маслоторг/sales');
 
             const viewsOf = async (item, role) => {

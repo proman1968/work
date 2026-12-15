@@ -1833,9 +1833,20 @@ export async function getNodeStaffContext(storage, params = {}) {
     ]);
 
     // 4. Полное дерево всех классов, установленных в вышестоящий $project
+    const { isModuleType } = await import('../../server/class/module-status.js');
+    const rootKids = await Promise.resolve(WORK.items).catch(() => []) || [];
+    let sysModRoot = null;
+    for (const k of rootKids) {
+        await k?.init?.catch?.(() => {});
+        if (k?.DATA?.modulesContainer === true) {
+            sysModRoot = k;
+            break;
+        }
+    }
+    const modsRootPath = sysModRoot?.path || '';
     const baseMatch = /^(\/PROJECTS\/[^/]+)/.exec(selfPath);
     const basePath = baseMatch ? baseMatch[1] : '';
-    const modRootPath = basePath ? `${basePath}/MODULES` : '/MODULES';
+    const modRootPath = basePath || modsRootPath;
     const baseClasses = [];
     const installedModPaths = new Set();
 
@@ -1846,12 +1857,16 @@ export async function getNodeStaffContext(storage, params = {}) {
         if (!node.id || node.id[0] === '$')
             return null;
         const t = node.type;
-        const isMod = t === '$module' || t === '$provider' || t === '$mcp';
+        const isMod = isModuleType(t);
         const isAllowed = DATA_CLASS_TYPES.has(t) || isMod || t === '$domain' || t === '$class' || t === '$folder';
         if (!isAllowed)
             return null;
         if (isMod) {
-            const rel = String(node.path || '').replace(/^.*?\/MODULES\//, '');
+            const rel = basePath && String(node.path || '').startsWith(basePath + '/')
+                ? String(node.path || '').slice(basePath.length + 1)
+                : (modsRootPath && String(node.path || '').startsWith(modsRootPath + '/')
+                    ? String(node.path || '').slice(modsRootPath.length + 1)
+                    : String(node.id || ''));
             installedModPaths.add(rel);
             installedModPaths.add(node.id);
         }
@@ -1875,7 +1890,7 @@ export async function getNodeStaffContext(storage, params = {}) {
         };
     };
 
-    const modRootItem = await WORK.get_item(modRootPath).catch(() => null);
+    const modRootItem = modRootPath ? await WORK.get_item(modRootPath).catch(() => null) : null;
     if (modRootItem) {
         const modKids = await Promise.resolve(modRootItem.items).catch(() => []) || [];
         for (const mk of modKids) {
@@ -1888,9 +1903,8 @@ export async function getNodeStaffContext(storage, params = {}) {
     }
     baseClasses.sort(compareTreeLabels);
 
-    // 5. Доступные эталонные модули в корневом /MODULES (рекурсивно по группам-папкам)
+    // 5. Доступные эталонные плагины в корневом каталоге плагинов
     const systemModules = [];
-    const sysModRoot = await WORK.get_item('/MODULES').catch(() => null);
     const collectSysModules = async (folder, groupName = '', depth = 0) => {
         if (!folder || depth > 3)
             return;
@@ -1898,7 +1912,7 @@ export async function getNodeStaffContext(storage, params = {}) {
         for (const sm of kids) {
             if (!sm || !sm.id || sm.id[0] === '$' || sm.id[0] === '#' || sm.id[0] === '.')
                 continue;
-            const isMod = sm.type === '$module' || sm.type === '$provider' || sm.type === '$mcp';
+            const isMod = isModuleType(sm.type);
             if (isMod) {
                 await sm.init?.catch?.(() => {});
                 const relPath = groupName ? `${groupName}/${sm.id}` : sm.id;
@@ -1961,42 +1975,29 @@ export async function installBaseModule(storage, params = {}) {
     if (!entry)
         throw new Error(`Эталонный плагин «${rawSpec}» не найден в /PLUGINS`);
 
-    const { ensureBaseModulesDomainSync, extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
-    let modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/PLUGINS`).catch(() => null);
-    if (!modDomain && baseItem.real_dir) {
-        ensureBaseModulesDomainSync(baseItem.real_dir);
-        baseItem.reset?.();
-        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/PLUGINS`).catch(() => null);
-    }
-    if (!modDomain && typeof baseItem.create === 'function') {
-        await baseItem.create({ ...params, post: undefined, id: 'PLUGINS', type: '$domain', label: 'Плагины', icon: 'odant:module' });
-        modDomain = await globalThis.WORK.get_item(`${baseMatch[1]}/PLUGINS`).catch(() => null);
-    }
-    if (!modDomain)
-        throw new Error('Не найден домен PLUGINS');
-
-    const targetWorkPath = `${baseMatch[1]}/PLUGINS/${entry.id}`;
+    const { extractStubClassJsSync, scaffoldModuleTreeSync } = await import('../../server/class/scaffold.js');
+    const targetWorkPath = `${baseMatch[1]}/${entry.id}`;
     const exists = await globalThis.WORK.get_item(targetWorkPath).catch(() => null);
     if (exists)
         return { ok: true, alreadyInstalled: true, path: exists.path };
 
     const srcCls = path.join(entry.metaDir, 'class.js');
-    const dstDir = path.join(modDomain.real_dir, entry.id);
+    const dstDir = path.join(baseItem.real_dir, entry.id);
     const dstCls = path.join(dstDir, entry.type, 'class.js');
     fs.mkdirSync(path.dirname(dstCls), { recursive: true });
     fs.writeFileSync(dstCls, extractStubClassJsSync(srcCls, '', true, entry.workPath), 'utf-8');
     scaffoldModuleTreeSync(entry.absDir, dstDir, entry.workPath);
-    modDomain.reset?.();
+    baseItem.reset?.();
 
     await recordBossSettingTask(storage, params, {
-        title: `Подключён модуль «${entry.id}»`,
-        summary: `В ${baseMatch[1]} подключён модуль ${entry.workPath} в ${targetWorkPath}.`,
+        title: `Подключён плагин «${entry.id}»`,
+        summary: `В ${baseMatch[1]} подключён плагин ${entry.workPath} в ${targetWorkPath}.`,
     });
     return { ok: true, path: targetWorkPath };
 }
 
 /**
- * Создать новый класс или подкласс внутри `<$project>/MODULES`.
+ * Создать новый класс или подкласс внутри `<$project>`.
  */
 export async function createBaseClass(storage, params = {}) {
     await assertBoss(storage, params);
@@ -2011,24 +2012,14 @@ export async function createBaseClass(storage, params = {}) {
     const baseMatch = /^(\/(?:PROJECTS)\/[^/]+)/.exec(selfPath);
     const modMatch = /^(\/(?:PLUGINS|MODULES)\/[^/]+)/.exec(selfPath);
     const rootScope = baseMatch
-        ? `${baseMatch[1]}/PLUGINS`
+        ? baseMatch[1]
         : ((storage?.type === '$plugin' || storage?.type === '$module') ? selfPath : (modMatch ? modMatch[1] : ''));
     if (!rootScope)
-        throw new Error('Создание класса выполняется в контексте организации, проекта или модуля');
+        throw new Error('Создание класса выполняется в контексте организации, проекта или плагина');
     const targetParentPath = parentPath && (parentPath === rootScope || parentPath.startsWith(rootScope + '/'))
         ? parentPath
         : rootScope;
-    // Гарантируем корень MODULES в проекте, если создаётся первый модуль
-    let parentItem = await globalThis.WORK.get_item(targetParentPath).catch(() => null);
-    if (!parentItem && baseMatch && targetParentPath === rootScope) {
-        const baseItem = await globalThis.WORK.get_item(baseMatch[1]).catch(() => null);
-        if (baseItem?.real_dir) {
-            const { ensureBaseModulesDomainSync } = await import('../../server/class/scaffold.js');
-            ensureBaseModulesDomainSync(baseItem.real_dir);
-            baseItem.reset?.();
-            parentItem = await globalThis.WORK.get_item(targetParentPath).catch(() => null);
-        }
-    }
+    const parentItem = await globalThis.WORK.get_item(targetParentPath).catch(() => null);
     if (!parentItem || typeof parentItem.create !== 'function')
         throw new Error('Не найден родительский контейнер: ' + targetParentPath);
     await parentItem.create({ ...params, post: undefined, id, label, type });

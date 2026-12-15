@@ -62,7 +62,21 @@
             console.log(e.message)
         }
 
-        function showPageLoadError(title, details) {
+        function notifyParentPageState(type, extra = {}) {
+            try {
+                if (window.parent && window.parent !== window)
+                    window.parent.postMessage({ type, url: window.location.href, ...extra }, window.location.origin);
+            }
+            catch { /* ignore */ }
+        }
+
+        function hidePageLoadError() {
+            const box = document.getElementById('workPageLoadError');
+            if (box)
+                box.remove();
+        }
+
+        function showPageLoadError(title, details, { kind = 'transient', buttonLabel = 'Повторить', onAction = null } = {}) {
             document.body.style.visibility = 'visible';
             let box = document.getElementById('workPageLoadError');
             if (!box) {
@@ -77,51 +91,147 @@
                 const p = document.createElement('div');
                 p.dataset.role = 'details';
                 p.style.cssText = 'font-size:13.5px;line-height:1.5;opacity:.78;';
-                card.append(h, p);
+                const actions = document.createElement('div');
+                actions.dataset.role = 'actions';
+                actions.style.cssText = 'margin-top:16px;display:flex;justify-content:center;gap:8px;';
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.role = 'retry';
+                btn.style.cssText = 'padding:8px 18px;border-radius:8px;border:none;cursor:pointer;font:inherit;font-size:13.5px;font-weight:600;background:var(--accent-color,#4b0082);color:#ffffff;';
+                actions.append(btn);
+                card.append(h, p, actions);
                 box.append(card);
                 document.body.append(box);
             }
+            box.dataset.errorKind = kind;
             box.querySelector('[data-role="title"]').textContent = String(title || 'Не удалось открыть страницу');
             box.querySelector('[data-role="details"]').textContent = String(details || '');
+            const btn = box.querySelector('[data-role="retry"]');
+            if (btn) {
+                btn.textContent = String(buttonLabel || 'Повторить');
+                btn.onclick = () => {
+                    if (typeof onAction === 'function')
+                        onAction();
+                    else
+                        window.location.reload();
+                };
+            }
+            notifyParentPageState('work:page-error', { kind });
         }
 
-        try {
-            const $item = await WORK.get_item(item_path, 'info');
-            if (!$item) {
-                showPageLoadError('Нет доступа или элемент не найден', 'Проверьте права доступа к выбранному разделу.');
+        async function fetchItemWithRetry(path, method = 'info', maxTransientRetries = 2) {
+            const delays = [600, 1500];
+            let lastErr = null;
+            for (let attempt = 0; attempt <= maxTransientRetries; attempt++) {
+                try {
+                    const item = await WORK.fetch_item(path, method);
+                    return { item, error: null };
+                }
+                catch (err) {
+                    lastErr = err;
+                    const kind = WORK.classifyError ? WORK.classifyError(err) : 'transient';
+                    if ((kind === 'transient' || kind === 'session') && attempt < maxTransientRetries) {
+                        if (kind === 'session' && WORK.uid)
+                            await WORK.login(true).catch(() => {});
+                        await new Promise(r => setTimeout(r, delays[Math.min(attempt, delays.length - 1)]));
+                        continue;
+                    }
+                    return { item: null, error: err };
+                }
+            }
+            return { item: null, error: lastErr };
+        }
+
+        function renderErrorByKind(err, { fallbackTitle = 'Не удалось загрузить раздел', onRetry } = {}) {
+            const kind = WORK.classifyError ? WORK.classifyError(err) : 'transient';
+            if (kind === 'access') {
+                showPageLoadError(
+                    'Нет доступа',
+                    'У вас нет прав доступа к выбранному разделу.',
+                    { kind: 'access', buttonLabel: 'Проверить снова', onAction: onRetry }
+                );
+            }
+            else if (kind === 'not_found') {
+                showPageLoadError(
+                    'Элемент не найден',
+                    'Возможно, раздел был удалён или перемещён.',
+                    { kind: 'not_found', buttonLabel: 'Обновить', onAction: onRetry }
+                );
             }
             else {
+                const detail = String(err?.message || '').trim() || 'Временный сбой связи с сервером. Попробуйте повторить загрузку.';
+                showPageLoadError(
+                    fallbackTitle,
+                    detail,
+                    { kind: 'transient', buttonLabel: 'Повторить', onAction: onRetry }
+                );
+            }
+        }
+
+        let mountedEl = null;
+        async function loadPage({ forceRelogin = false } = {}) {
+            hidePageLoadError();
+            if (mountedEl) {
+                mountedEl.remove();
+                mountedEl = null;
+            }
+            const retryAction = () => loadPage({ forceRelogin: Boolean(WORK.uid) });
+            try {
+                if (forceRelogin && WORK.uid)
+                    await WORK.login(true).catch(() => {});
+                const { item: $item, error: itemErr } = await fetchItemWithRetry(item_path, 'info');
+                if (!$item) {
+                    renderErrorByKind(itemErr, { fallbackTitle: 'Не удалось загрузить раздел', onRetry: retryAction });
+                    return;
+                }
                 window.$context ??= $item;
 
                 let handler = page_handler;
                 const component_name = "{handler-type}-" + handler.toLowerCase();
                 const baseShort = $item.short === '/' ? '' : String($item.short || '').replace(/\/+$/, '');
-                handler = await WORK.get_item(baseShort + '/~/handlers//' + handler);
+                const { item: handlerItem, error: handlerErr } = await fetchItemWithRetry(baseShort + '/~/handlers//' + handler, 'info');
+                handler = handlerItem;
                 if (!handler || typeof handler.importView !== 'function') {
-                    showPageLoadError('Нет доступа к форме', 'Для выбранного узла открытие формы недоступно при текущих правах.');
-                }
-                else {
-                    const module = await handler.importView(component_name);
-                    if (!module?.is) {
-                        showPageLoadError('Представление не найдено', 'Компонент формы не загрузился.');
+                    const hKind = WORK.classifyError ? WORK.classifyError(handlerErr) : 'access';
+                    if (hKind === 'transient') {
+                        renderErrorByKind(handlerErr, { fallbackTitle: 'Не удалось загрузить форму', onRetry: retryAction });
                     }
                     else {
-                        const el = document.createElement(module.is);
-                        let view = '{view_name}';
-                        if (view) {
-                            el.default_view = view;
-                            el.view_name = view;
-                        }
-                        el.$item = $item;
-                        document.body.appendChild(el);
-                        el.$handler = handler;
+                        showPageLoadError(
+                            'Нет доступа к форме',
+                            'Для выбранного узла открытие формы недоступно при текущих правах.',
+                            { kind: 'access', buttonLabel: 'Проверить снова', onAction: retryAction }
+                        );
                     }
+                    return;
                 }
+                const module = await handler.importView(component_name);
+                if (!module?.is) {
+                    showPageLoadError(
+                        'Представление не найдено',
+                        'Компонент формы не загрузился.',
+                        { kind: 'transient', buttonLabel: 'Повторить', onAction: retryAction }
+                    );
+                    return;
+                }
+                const el = document.createElement(module.is);
+                let view = '{view_name}';
+                if (view) {
+                    el.default_view = view;
+                    el.view_name = view;
+                }
+                el.$handler = handler;
+                el.$item = $item;
+                mountedEl = el;
+                document.body.appendChild(el);
+                notifyParentPageState('work:page-loaded');
+            }
+            catch (err) {
+                renderErrorByKind(err, { fallbackTitle: 'Не удалось открыть страницу', onRetry: retryAction });
             }
         }
-        catch (err) {
-            showPageLoadError('Не удалось открыть страницу', err?.message || 'Ошибка загрузки представления');
-        }
+
+        await loadPage();
 
             window.addEventListener('pointerdown', e=>{
                 let parent = window.parent;

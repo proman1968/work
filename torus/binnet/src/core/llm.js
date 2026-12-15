@@ -429,7 +429,7 @@ export class LLM extends BinNet {
             minPCut: opts.minPCut ?? 5.0,
         });
 
-        this.resetState();
+        if (!opts.keepState) this.resetState();
 
         // 1. Prefill промпта внутри единого сквозного ComputePass!
         const P = tokens.length;
@@ -477,14 +477,15 @@ export class LLM extends BinNet {
 
         const resultTokens = [];
         const firstTok = this._outChunk[0];
-        if (!firstTok || firstTok >= this.vocabSize || this._rtState[RUNTIME_SLOTS.EOS_HIT]) {
+        if (firstTok >= this.vocabSize || firstTok === eosId || this._rtState[RUNTIME_SLOTS.EOS_HIT]) {
             return '';
         }
         resultTokens.push(firstTok);
+        opts.onChunk?.(this.tokenizer.decode(resultTokens), resultTokens.length);
 
         // 2. Decode чанками по chunkSize токенов в 1 ComputePass на чанк (0 CPU writeBuffer между токенами!)
         let remaining = maxLength - 1;
-        while (remaining > 0) {
+        while (remaining > 0 && !opts.signal?.aborted) {
             const n = Math.min(chunkSize, remaining);
             this._rtState[RUNTIME_SLOTS.OUT_POS] = 0;
             this._rtState[RUNTIME_SLOTS.EOS_HIT] = 0;
@@ -507,12 +508,13 @@ export class LLM extends BinNet {
             let stopped = false;
             for (let i = 0; i < produced; i++) {
                 const tok = this._outChunk[i];
-                if (!tok || tok >= this.vocabSize || tok === eosId) {
+                if (tok >= this.vocabSize || tok === eosId) {
                     stopped = true;
                     break;
                 }
                 resultTokens.push(tok);
             }
+            opts.onChunk?.(this.tokenizer.decode(resultTokens), resultTokens.length);
             if (stopped || this._rtState[RUNTIME_SLOTS.EOS_HIT]) break;
             remaining -= n;
         }

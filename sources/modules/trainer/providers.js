@@ -833,8 +833,6 @@ export function readProviderPropsSync(provClassPath) {
             if (m)
                 out[k] = m[2];
         }
-        if (/\bdisabled\s*:\s*true\b/.test(raw) || /\benabled\s*:\s*false\b/.test(raw))
-            out.disabled = true;
     }
     catch { /* ignore */ }
     return out;
@@ -941,18 +939,14 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
     const baseRel = parsed?.baseRel || 'MODELS';
     const providerId = parsed?.providerId || (type === '$provider' ? item.id : '');
 
-    let disabledByCheckbox = data.disabled === true || data.enabled === false || data.parentDisabled === true;
+    let disabledByCheckbox = type === '$provider'
+        ? false
+        : (data.disabled === true || data.enabled === false || data.parentDisabled === true);
     let disabledReason = disabledByCheckbox ? 'Отключена в настройках' : '';
 
     const provRel = providerMetaRel(baseRel, providerId);
     const provClassPath = provRel ? path.join(rootDir, provRel, 'class.js') : '';
     const provProps = provClassPath ? readProviderPropsSync(provClassPath) : {};
-
-    // Проверка отключения родительского провайдера у дочерней модели $ai
-    if (type === '$ai' && providerId && provProps.disabled) {
-        disabledByCheckbox = true;
-        disabledReason = `Провайдер ${providerId} отключён`;
-    }
 
     const finalize = (configured, activeReason, unconfiguredReason, extra = {}) => {
         if (!configured) {
@@ -1348,10 +1342,8 @@ export function saveProviderConfigSync({
     const provObj = JSON.parse(providerScript.replace(/^export\s+default\s+/, '').replace(/;\s*$/, ''));
     if (presetId)
         provObj.presetId = presetId;
-    if (enabled === false) {
-        delete provObj.enabled;
-        provObj.disabled = true;
-    }
+    delete provObj.enabled;
+    delete provObj.disabled;
     const finalProviderScript = `export default ${JSON.stringify(provObj, null, 4)};\n`;
 
     fs.mkdirSync(path.dirname(classFile), { recursive: true });
@@ -1417,9 +1409,9 @@ export function toggleAiNodeEnabledSync({
     const parsed = parseAiNodePath(nodePath);
     if (!parsed)
         throw new Error('Некорректный путь узла ИИ: ' + nodePath);
-    const classFile = parsed.isProvider
-        ? path.join(rootDir, parsed.baseRel, parsed.providerId, '$provider', 'class.js')
-        : path.join(rootDir, parsed.baseRel, parsed.providerId, parsed.modelName, '$ai', 'class.js');
+    if (parsed.isProvider)
+        throw new Error('Провайдеры ИИ не отключаются; отключайте конкретные модели');
+    const classFile = path.join(rootDir, parsed.baseRel, parsed.providerId, parsed.modelName, '$ai', 'class.js');
 
     if (!fs.existsSync(classFile))
         throw new Error('Файл class.js не найден: ' + classFile);

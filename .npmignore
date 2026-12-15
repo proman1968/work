@@ -75,6 +75,8 @@
 .svn/
 *.log
 *.tmp
+**/__pycache__/
+*.pyc
 **/#system/
 **/#secret/
 **/#weights/

@@ -205,13 +205,12 @@ describe('флаги строки дерева', () => {
         const stub1001 = extractStubClassJsSync(path.join(tmp, 'MODULES/Reg2/REGISTER/10/01/$account/class.js'), '01', false, '/MODULES/Reg2/REGISTER/10/01');
         assert.match(stub1001, /label:\s*'10\.01 Сырьё и материалы'/);
 
-        // Эмулируем старый сломанный проект с затёртыми label === id и старой иконкой PLUGINS
+        // Эмулируем старый сломанный проект с затёртыми label === id прямо в папке проекта
         write('PROJECTS/OldOrg/$project/class.js', `export default { label: 'Старый проект' }`);
-        write('PROJECTS/OldOrg/PLUGINS/$domain/class.js', `export default { label: 'Плагины', icon: 'odant:folder' }`);
-        write('PROJECTS/OldOrg/PLUGINS/Reg2/$plugin/class.js', `export default { label: 'Учётный регистр', ancestor: '/PLUGINS/Reg2' }`);
-        write('PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/$register/class.js', `export default { label: 'REGISTER', ancestor: '/PLUGINS/Reg2/REGISTER' }`);
-        write('PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/$account/class.js', `export default { label: '10', ancestor: '/PLUGINS/Reg2/REGISTER/10' }`);
-        write('PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '01', ancestor: '/PLUGINS/Reg2/REGISTER/10/01' }`);
+        write('PROJECTS/OldOrg/Reg2/$plugin/class.js', `export default { label: 'Учётный регистр', ancestor: '/PLUGINS/Reg2' }`);
+        write('PROJECTS/OldOrg/Reg2/REGISTER/$register/class.js', `export default { label: 'REGISTER', ancestor: '/PLUGINS/Reg2/REGISTER' }`);
+        write('PROJECTS/OldOrg/Reg2/REGISTER/10/$account/class.js', `export default { label: '10', ancestor: '/PLUGINS/Reg2/REGISTER/10' }`);
+        write('PROJECTS/OldOrg/Reg2/REGISTER/10/01/$account/class.js', `export default { label: '01', ancestor: '/PLUGINS/Reg2/REGISTER/10/01' }`);
         write('PLUGINS/Reg2/$plugin/class.js', `export default { label: 'Учётный регистр', icon: 'odant:module' }`);
         write('PLUGINS/Reg2/CATALOGS/$catalog/class.js', `export default { label: 'Справочники' }`);
         write('PLUGINS/Reg2/REGISTER/$register/class.js', `export default { label: 'Журнал проводок' }`);
@@ -220,14 +219,11 @@ describe('флаги строки дерева', () => {
 
         const fixed = repairProjectModuleStubLabelsSync(tmp);
         assert.equal(fixed, 3, 'восстановлены label для REGISTER, 10 и 10/01');
-        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/$account/class.js'), 'utf-8'), /label:\s*'10 Материалы'/);
-        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/Reg2/REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
-        const domTxt = fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/$domain/class.js'), 'utf-8');
-        assert.match(domTxt, /icon:\s*'odant:module'/);
-        assert.match(domTxt, /color:\s*'magenta'/);
+        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/Reg2/REGISTER/10/$account/class.js'), 'utf-8'), /label:\s*'10 Материалы'/);
+        assert.match(fs.readFileSync(path.join(tmp, 'PROJECTS/OldOrg/Reg2/REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);
 
         // И новый scaffoldModuleTreeSync сразу кладёт правильные названия
-        const dstMod = path.join(tmp, 'PROJECTS/OldOrg/PLUGINS/Reg2Fresh');
+        const dstMod = path.join(tmp, 'PROJECTS/OldOrg/Reg2Fresh');
         scaffoldModuleTreeSync(path.join(tmp, 'PLUGINS/Reg2'), dstMod, '/PLUGINS/Reg2');
         assert.match(fs.readFileSync(path.join(dstMod, 'CATALOGS/$catalog/class.js'), 'utf-8'), /label:\s*'Справочники'/);
         assert.match(fs.readFileSync(path.join(dstMod, 'REGISTER/10/01/$account/class.js'), 'utf-8'), /label:\s*'10\.01 Сырьё и материалы'/);

@@ -1084,6 +1084,12 @@ ODA({is: 'oda-tree-node',
             this._watchedRawItem.removeEventListener?.('changed', this._onWatchedChanged);
         this._watchedRawItem = raw;
         this._onWatchedChanged = (e) => {
+            const detailVal = e?.detail?.value;
+            if (detailVal && typeof detailVal === 'object' && detailVal.statusOnly) {
+                this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isCheckableClass', 'showCheckbox');
+                this.render?.();
+                return;
+            }
             this.async(async () => {
                 this._secTree = null;
                 if (this.$item) {
@@ -1091,7 +1097,7 @@ ODA({is: 'oda-tree-node',
                     SEC_TREE_PROMISES.delete(k);
                     SEC_NODES_MAP.delete(k);
                     this.invalidate?.('hasSecurity', 'knownHasItems', 'items', 'visibleItems', 'expanderIcon');
-                    const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
+                    const createdChildId = typeof detailVal === 'string' ? detailVal : '';
                     if (createdChildId || this.$item.expanded || this.hideTops > 0 || this.hideRoots > 0)
                         this.$item.expanded = true;
                     if (createdChildId) {
@@ -1285,6 +1291,8 @@ ODA({is: 'oda-tree-node',
         if (it.type === '$user')
             return this.isToggleableUser;
         if (this.isPinnedRoot)
+            return false;
+        if (it.DATA?.allowDisable === false || it.DATA?.allowCheck === false)
             return false;
         const canByType = this.isModule || Boolean(it.DATA?.allowCheck === true || (('allowCheck' in Object(it)) && it.allowCheck === true));
         if (!canByType)
@@ -1706,7 +1714,7 @@ ODA({is: 'oda-tree-node',
             }
             this.render?.();
             it.increaseVersion?.();
-            it.fire?.('changed');
+            it.fire?.('changed', { statusOnly: true });
             if (isUserToggle) {
                 try {
                     globalThis.WORK?.authEvents?.dispatchEvent?.(new CustomEvent('user-online', { detail: { item: it } }));
@@ -1834,8 +1842,13 @@ ODA({is: 'oda-tree-node',
                     this._hasCategoryChildren = hasCat;
                 if (hasCat && this.isGroupByCategory && !this.$pdp?.filter) {
                     const groups = new Map();
+                    const structItems = [];
                     const rest = [];
                     for (const it of items) {
+                        if (it?.DATA?.isRole === true || it?.DATA?.isProject === true || it?.DATA?.isStructure === true) {
+                            structItems.push(it);
+                            continue;
+                        }
                         const cat = String(it?.DATA?.category || it?.category || '').trim();
                         if (!cat) {
                             rest.push(it);
@@ -1859,13 +1872,21 @@ ODA({is: 'oda-tree-node',
                         });
                     }
                     groupNodes.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
-                    items = [...groupNodes, ...rest];
+                    items = [...structItems, ...groupNodes, ...rest];
                 }
             }
             if (!this._boundChangedOnce && this.$item?.addEventListener) {
                 this._boundChangedOnce = true;
                 this._onceChangedTarget = this.$item;
                 this._onceChangedFn = e => {
+                    const detailVal = e?.detail?.value;
+                    if (detailVal && typeof detailVal === 'object' && detailVal.statusOnly) {
+                        this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isCheckableClass', 'showCheckbox');
+                        this.render?.();
+                        if (this.$item?.addEventListener)
+                            this.$item.addEventListener('changed', this._onceChangedFn, { once: true });
+                        return;
+                    }
                     this._boundChangedOnce = false;
                     this._onceChangedTarget = null;
                     this._onceChangedFn = null;
@@ -1873,7 +1894,7 @@ ODA({is: 'oda-tree-node',
                         this._secTree = null;
                         if (this.$item)
                             SEC_TREE_PROMISES.delete(rawItem(this.$item));
-                        const createdChildId = typeof e?.detail?.value === 'string' ? e.detail.value : '';
+                        const createdChildId = typeof detailVal === 'string' ? detailVal : '';
                         if (createdChildId || this.$item?.expanded || this.hideTops > 0 || this.hideRoots > 0)
                             this.$item.expanded = true;
                         if (createdChildId) {

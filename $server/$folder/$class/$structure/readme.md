@@ -17,7 +17,7 @@
          '#security': {
              USER: 'USER_01',
              LINKS: [
-                 { id: '/PROJECTS/<Проект>/PLUGINS/Register/CATALOGS', access: 'write' }
+                 { id: '/PROJECTS/<Проект>/Register/CATALOGS', access: 'write' }
              ]
          }
      }

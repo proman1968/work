@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { FS } from '../server/index.js';
 import { markClassesDirty } from '../data/api.js';
+import { clearModulesScanCache } from '../server/class/module-status.js';
 
 const ROOTS = ['$server', 'sources', 'oda', 'PLUGINS', 'MODELS', 'PROJECTS', 'NODES'];
 // DATA/INDEX — данные и производные агрегаты: их каждая запись объекта/проводки пишет в *.json,
@@ -45,8 +46,18 @@ export async function invalidateWorkCaches(workPath) {
     FS.$file.__ext_scripts__ = Object.create(null);
     FS.$file.__type_data__ = Object.create(null);
     markClassesDirty();
-    // Сбрасываем сам узел и его ближайших существующих предков (чтобы исчезнувшие/добавленные хендлеры сразу обновились в дереве)
+    clearModulesScanCache();
     const segs = norm.split('/').filter(Boolean);
+    if (segs[0]) {
+        const topItem = await srv.get_item('/' + segs[0]).catch(() => null);
+        if (topItem?.DATA?.modelsContainer === true) {
+            import('../modules/agent/index.js')
+                .then(m => m.invalidateAiAvailabilityCache?.({ clearRuntimeError: true }))
+                .catch(() => {});
+            srv.constructor?.broadcastAiStatusChanged?.({ path: norm });
+        }
+    }
+    // Сбрасываем сам узел и его ближайших существующих предков (чтобы исчезнувшие/добавленные хендры сразу обновились в дереве)
     for (let i = segs.length; i >= 1 && i >= segs.length - 3; i--) {
         const cand = '/' + segs.slice(0, i).join('/');
         try {
@@ -77,7 +88,20 @@ function flush($server) {
         FS.$file.__ext_scripts__ = Object.create(null);
         FS.$file.__type_data__ = Object.create(null);
         markClassesDirty();
+        clearModulesScanCache();
         Promise.resolve(globalThis.WORK_AGENT_CORE?.()).then(c => c?.voice?.resetVoiceProbes?.()).catch(() => {});
+    }
+    const topChanged = new Set(files.map(f => f.split(/[\\/]/)[0]).filter(Boolean));
+    for (const topId of topChanged) {
+        const topNode = globalThis.WORK?.__items__?.[topId];
+        if (topNode?.DATA?.modulesContainer === true)
+            clearModulesScanCache();
+        if (topNode?.DATA?.modelsContainer === true) {
+            import('../modules/agent/index.js')
+                .then(m => m.invalidateAiAvailabilityCache?.({ clearRuntimeError: true }))
+                .catch(() => {});
+            globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ reason: 'models_watch' });
+        }
     }
     for (const f of files) {
         const norm = f.replace(/\\/g, '/');

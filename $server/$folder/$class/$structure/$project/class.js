@@ -9,11 +9,9 @@ export default {
     createKind: 'project',
     createInheritable: true,
     db: true,
+    groupByCategory: true,
     mainTreeChildren: '$role $project',
     allowTypes: '$project $role $plugin $data',
-    createContainers: {
-        $plugin: 'PLUGINS',
-    },
     ACCESS: {
         diagnose: 'read',
     },
@@ -60,26 +58,35 @@ export default {
         try {
             await walkRoles(this, 0);
             const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
-            const pluginsBox = kids.find(c => c?.id === 'PLUGINS' || c?.DATA?.modulesContainer === true);
-            if (pluginsBox) {
-                const plugs = (await Promise.resolve(pluginsBox.children).catch(() => [])) || [];
-                for (const p of plugs) {
-                    if (!p)
-                        continue;
-                    await Promise.resolve(p.init).catch(() => {});
-                    if (p.DATA?.disabled === true)
-                        continue;
-                    if (p.moduleStatus === 'red') {
-                        const label = String(p.DATA?.label || p.label || p.id);
-                        const reason = String(p.moduleStatusReason || '').trim();
-                        findings.push({
-                            code: 'project_plugin_error_' + String(p.id || 'plugin').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
-                            kind: 'defect',
-                            severity: 'critical',
-                            path: p.path || nodePath,
-                            message: `Проектный плагин «${label}» включён, но нет связи или ошибка подключения${reason ? ': ' + reason : ''}.`,
-                        });
-                    }
+            const directPlugins = [];
+            for (const c of kids) {
+                if (!c)
+                    continue;
+                await Promise.resolve(c.init).catch(() => {});
+                if (c.id === 'PLUGINS' || c.DATA?.modulesContainer === true) {
+                    const plugs = (await Promise.resolve(c.children).catch(() => [])) || [];
+                    directPlugins.push(...plugs);
+                }
+                else if (c.type === '$plugin' || c.type === '$module' || c.DATA?.category !== undefined || c.DATA?.mcp === true || c.DATA?.isModule === true) {
+                    directPlugins.push(c);
+                }
+            }
+            for (const p of directPlugins) {
+                if (!p)
+                    continue;
+                await Promise.resolve(p.init).catch(() => {});
+                if (p.DATA?.disabled === true)
+                    continue;
+                if (p.moduleStatus === 'red') {
+                    const label = String(p.DATA?.label || p.label || p.id);
+                    const reason = String(p.moduleStatusReason || '').trim();
+                    findings.push({
+                        code: 'project_plugin_error_' + String(p.id || 'plugin').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+                        kind: 'defect',
+                        severity: 'critical',
+                        path: p.path || nodePath,
+                        message: `Проектный плагин «${label}» включён, но нет связи или ошибка подключения${reason ? ': ' + reason : ''}.`,
+                    });
                 }
             }
         }

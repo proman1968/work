@@ -1,14 +1,25 @@
 """
-PyTorch-реализация BinNet v2 с бит-точным целочисленным int_forward() и STE-обучением.
+PyTorch-реализация BinNet v2 с бит-точным целочисленным int_forward(),
+ускоренным Triton MatrixMemory и STE-обучением под 2× A100.
 """
 import math
+from typing import Dict, List, Optional
+
+import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-import numpy as np
+from torch.utils.checkpoint import checkpoint as grad_checkpoint
 
-from binnet_format import pack_bits_u32, unpack_bits_u32, pack_i8x4_i32, unpack_i8x4_i32, save_binnet, load_binnet
-from triton_memory import matrix_memory_int_forward
+from binnet_format import pack_bits_u32, pack_i8x4_i32, save_binnet
+from triton_memory import matrix_memory_int_forward, matrix_memory_ste
+
+
+PRESETS: Dict[str, dict] = {
+    "tiny-4m": dict(vocab_size=4096, emb_size=8, layers_count=4, ffn_mult=3, seq_len=256),
+    "poc-29m": dict(vocab_size=16384, emb_size=16, layers_count=8, ffn_mult=3, seq_len=512),
+    "main-130m": dict(vocab_size=32768, emb_size=32, layers_count=12, ffn_mult=3, seq_len=1024),
+}
 
 
 class _BinStepFn(torch.autograd.Function):
@@ -59,17 +70,28 @@ class PreNormBit(nn.Module):
         return (r > thr).to(torch.int32)
 
     def forward(self, r: torch.Tensor) -> torch.Tensor:
-        mean = r.mean(dim=-1, keepdim=True)
-        mad = torch.clamp((r - mean).abs().mean(dim=-1, keepdim=True), min=1.0)
-        tau_q = torch.clamp(torch.round(self.tau), -127, 127)
-        tau_eff = self.tau + (tau_q - self.tau).detach()
+        # Считаем статистики в fp32 для устойчивости при bf16 autocast
+        rf = r.float()
+        mean = rf.mean(dim=-1, keepdim=True)
+        mad = torch.clamp((rf - mean).abs().mean(dim=-1, keepdim=True), min=1.0)
+        tau_f = self.tau.float()
+        tau_q = torch.clamp(torch.round(tau_f), -127.0, 127.0)
+        tau_eff = tau_f + (tau_q - tau_f).detach()
         thr = mean + ((self.tau_base + tau_eff) * mad) / float(1 << self.tau_shift)
-        normed = (r - thr) / mad
-        return bin_ste(normed, 2.0)
+        normed = (rf - thr) / mad
+        return bin_ste(normed, 2.0).to(r.dtype)
 
 
 class BinLinear(nn.Module):
-    def __init__(self, in_dim: int, out_dim: int, mode: str = "bits", out_shift: int = 0, use_bias: bool = False, bias_init: float = 0.0):
+    def __init__(
+        self,
+        in_dim: int,
+        out_dim: int,
+        mode: str = "bits",
+        out_shift: int = 0,
+        use_bias: bool = False,
+        bias_init: float = 0.0,
+    ):
         super().__init__()
         self.in_dim = in_dim
         self.out_dim = out_dim
@@ -95,12 +117,14 @@ class BinLinear(nn.Module):
         return votes
 
     def forward(self, x_bits: torch.Tensor) -> torch.Tensor:
-        w_sign = sign_ste(self.weight)
+        w_sign = sign_ste(self.weight).to(x_bits.dtype)
         votes = F.linear(x_bits, w_sign)
         if self.use_bias:
-            votes = votes + self.bias
+            b_q = torch.round(self.bias)
+            b_eff = self.bias + (b_q - self.bias).detach()
+            votes = votes + b_eff.to(votes.dtype)
         if self.mode == "bits":
-            return bin_ste(votes / math.sqrt(self.in_dim), 2.0)
+            return bin_ste(votes.float() / math.sqrt(self.in_dim), 2.0).to(x_bits.dtype)
         if self.mode == "residual":
             return votes / float(1 << self.out_shift)
         return votes
@@ -121,7 +145,7 @@ class ShortConv4(nn.Module):
         out = torch.empty_like(x_seq, dtype=torch.int32)
         h = torch.zeros((B, D, 4), dtype=torch.int32, device=x_seq.device)
         for t in range(T):
-            h_new = torch.cat([x_seq[:, t:t + 1, :].transpose(1, 2), h[:, :, :3]], dim=-1)
+            h_new = torch.cat([x_seq[:, t : t + 1, :].transpose(1, 2), h[:, :, :3]], dim=-1)
             s = (h_new * w_sign.unsqueeze(0)).sum(dim=-1)
             out[:, t, :] = (s > 0).to(torch.int32)
             h = h_new
@@ -129,7 +153,7 @@ class ShortConv4(nn.Module):
 
     def forward(self, x_seq: torch.Tensor) -> torch.Tensor:
         B, T, D = x_seq.shape
-        w_s = sign_ste(self.tap_weights)  # [D, 4]
+        w_s = sign_ste(self.tap_weights).to(x_seq.dtype)  # [D, 4]
         pad = torch.zeros((B, 3, D), dtype=x_seq.dtype, device=x_seq.device)
         xp = torch.cat([pad, x_seq], dim=1)  # [B, T+3, D]
         s = (
@@ -138,11 +162,19 @@ class ShortConv4(nn.Module):
             + xp[:, 1:-2, :] * w_s[:, 2]
             + xp[:, :-3, :] * w_s[:, 3]
         )
-        return bin_ste(s * 0.5, 2.0)
+        return bin_ste(s.float() * 0.5, 2.0).to(x_seq.dtype)
 
 
 class BinBlock(nn.Module):
-    def __init__(self, dim: int, ffn_mult: int = 3, mem_delta: int = 16, mem_decay_shift: int = 2, tau_base: int = 16, tau_shift: int = 6):
+    def __init__(
+        self,
+        dim: int,
+        ffn_mult: int = 3,
+        mem_delta: int = 16,
+        mem_decay_shift: int = 2,
+        tau_base: int = 16,
+        tau_shift: int = 6,
+    ):
         super().__init__()
         self.dim = dim
         self.num_heads = dim // 32
@@ -194,17 +226,7 @@ class BinBlock(nn.Module):
         v = self.proj_v(xc).view(B, T, H, 32)
         d = self.proj_d(xc).view(B, T, H, 32)
 
-        # Дифференцируемая релаксация матричной памяти для градиентов по seq
-        alpha = 1.0 / (1 << self.mem_decay_shift)
-        state = torch.zeros((B, H, 32, 32), dtype=residual.dtype, device=residual.device)
-        outs = []
-        for t in range(T):
-            keep = 1.0 - alpha * d[:, t].unsqueeze(-1)
-            v_sign = (2.0 * v[:, t] - 1.0) * self.mem_delta
-            state = torch.clamp(state * keep + k[:, t].unsqueeze(-1) * v_sign.unsqueeze(-2), -127.0, 127.0)
-            acc = (state * q[:, t].unsqueeze(-1)).sum(dim=-2)
-            outs.append(bin_ste(acc / 64.0, 2.0))
-        mem_out = torch.stack(outs, dim=1).view(B, T, D)
+        mem_out = matrix_memory_ste(q, k, v, d, self.mem_delta, self.mem_decay_shift).view(B, T, D)
         residual = torch.clamp(residual + self.proj_out(mem_out), -32768.0, 32767.0)
 
         xf = self.norm_ffn(residual)
@@ -214,7 +236,16 @@ class BinBlock(nn.Module):
 
 
 class BinLLM(nn.Module):
-    def __init__(self, vocab_size: int = 16384, emb_size: int = 8, layers_count: int = 4, ffn_mult: int = 3, emb_amp: int = 16, weight_tying: bool = False):
+    def __init__(
+        self,
+        vocab_size: int = 16384,
+        emb_size: int = 16,
+        layers_count: int = 8,
+        ffn_mult: int = 3,
+        emb_amp: int = 16,
+        weight_tying: bool = False,
+        grad_checkpointing: bool = False,
+    ):
         super().__init__()
         self.vocab_size = vocab_size
         self.emb_size = emb_size
@@ -223,6 +254,7 @@ class BinLLM(nn.Module):
         self.ffn_mult = ffn_mult
         self.emb_amp = emb_amp
         self.weight_tying = weight_tying
+        self.grad_checkpointing = grad_checkpointing
 
         self.emb_weight = nn.Parameter(torch.randn(vocab_size, self.dim) * 0.1)
         if weight_tying:
@@ -233,6 +265,41 @@ class BinLLM(nn.Module):
         self.layers = nn.ModuleList([BinBlock(self.dim, ffn_mult=ffn_mult) for _ in range(layers_count)])
         self.head_norm = PreNormBit(self.dim)
         self.temp = math.sqrt(self.dim * 0.5)
+
+    def binary_param_count(self) -> int:
+        total = self.emb_weight.numel()
+        if not self.weight_tying:
+            total += self.head_weight.numel()
+        for layer in self.layers:
+            total += layer.short_conv.tap_weights.numel()
+            for mod in (
+                layer.proj_q, layer.proj_k, layer.proj_v, layer.proj_d, layer.proj_out,
+                layer.ffn_up, layer.ffn_gate, layer.ffn_down,
+            ):
+                total += mod.weight.numel()
+        return int(total)
+
+    @torch.no_grad()
+    def clamp_latent_weights_(self, limit: float = 1.5) -> None:
+        """
+        Ограничивает латентные fp32 мастер-веса в [-limit, limit] (стандарт BinaryConnect/BitNet STE),
+        чтобы веса не улетали слишком далеко от нуля и сохраняли пластичность.
+        """
+        self.emb_weight.clamp_(-limit, limit)
+        if not self.weight_tying:
+            self.head_weight.clamp_(-limit, limit)
+        self.head_norm.tau.clamp_(-127.0, 127.0)
+        for layer in self.layers:
+            layer.norm_time.tau.clamp_(-127.0, 127.0)
+            layer.norm_ffn.tau.clamp_(-127.0, 127.0)
+            layer.short_conv.tap_weights.clamp_(-limit, limit)
+            for mod in (
+                layer.proj_q, layer.proj_k, layer.proj_v, layer.proj_d, layer.proj_out,
+                layer.ffn_up, layer.ffn_gate, layer.ffn_down,
+            ):
+                mod.weight.clamp_(-limit, limit)
+                if mod.bias is not None:
+                    mod.bias.clamp_(-128.0, 128.0)
 
     @torch.no_grad()
     def int_forward(self, tokens: torch.Tensor) -> torch.Tensor:
@@ -252,13 +319,57 @@ class BinLLM(nn.Module):
         e_sign = sign_ste(self.emb_weight) * self.emb_amp
         residual = e_sign[tokens]
         for layer in self.layers:
-            residual = layer(residual)
+            if self.grad_checkpointing and self.training:
+                residual = grad_checkpoint(layer, residual, use_reentrant=False)
+            else:
+                residual = layer(residual)
         xf = self.head_norm(residual)
-        h_sign = sign_ste(self.head_weight)
-        return F.linear(xf, h_sign) / self.temp
+        h_sign = sign_ste(self.head_weight).to(xf.dtype)
+        return F.linear(xf, h_sign).float() / self.temp
+
+    @torch.no_grad()
+    def generate_int(
+        self,
+        prompt_ids: List[int],
+        max_new_tokens: int = 64,
+        temperature: float = 0.7,
+        min_p: float = 0.05,
+        rep_penalty: float = 1.8,
+        eos_id: Optional[int] = 0,
+    ) -> List[int]:
+        """
+        Генерация по точному целочисленному int_forward() — показывает именно то,
+        что выдаст браузерный WebGPU движок после экспорта в .binnet.
+        """
+        device = self.emb_weight.device
+        seq = list(prompt_ids)
+        generated: List[int] = []
+        for _ in range(max_new_tokens):
+            inp = torch.tensor([seq], dtype=torch.long, device=device)
+            logits = self.int_forward(inp)[0, -1].float() / self.temp
+            if rep_penalty > 0 and seq:
+                recent = set(seq[-64:])
+                for r in recent:
+                    if 0 <= r < logits.shape[0]:
+                        logits[r] -= rep_penalty
+            if temperature <= 0.0:
+                nxt = int(torch.argmax(logits).item())
+            else:
+                probs = torch.softmax(logits / temperature, dim=-1)
+                if min_p > 0.0:
+                    p_max = probs.max()
+                    probs = torch.where(probs >= p_max * min_p, probs, torch.zeros_like(probs))
+                    probs = probs / probs.sum().clamp(min=1e-9)
+                nxt = int(torch.multinomial(probs, 1).item())
+            if eos_id is not None and nxt == eos_id:
+                break
+            seq.append(nxt)
+            generated.append(nxt)
+        return generated
 
     def export_binnet(self, path: str, tokenizer_json: dict):
         tensors = []
+
         def pack_w(name, param):
             bits = (param.detach().cpu().numpy() >= 0).astype(np.uint8)
             tensors.append((name, pack_bits_u32(bits)))
@@ -280,7 +391,6 @@ class BinLLM(nn.Module):
         for l, B in enumerate(self.layers):
             p = f"L{l}"
             pack_tau(f"{p}.normT.tau", B.norm_time.tau)
-            # tapWeights [D, 4] -> D * 4 бит -> u32[D/8]
             tw_bits = (B.short_conv.tap_weights.detach().cpu().numpy() >= 0).astype(np.uint8).reshape(-1)
             tensors.append((f"{p}.shortConv.w", pack_bits_u32(tw_bits)))
             pack_w(f"{p}.projQ.w", B.proj_q.weight)

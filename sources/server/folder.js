@@ -326,6 +326,7 @@ export class $folder extends $item{
                     this.DATA.objectCount = cnt;
                 if (typeof this._syncDisabledState === 'function')
                     await this._syncDisabledState();
+                this._syncInstanceLabel?.();
             }
             return this;
         })
@@ -495,7 +496,15 @@ export class $folder extends $item{
                 const coveredByLater = new Set();
                 for (let i = tree.length - 1; i >= 0; i--) {
                     const selfDir = tree[i]?.real_dir;
+                    const seenAnc = new Set();
+                    if (selfDir)
+                        seenAnc.add(selfDir);
                     for (let cur = await tree[i]?.inherit_ancestor; cur; cur = await cur.inherit_ancestor) {
+                        const curKey = cur.real_dir || cur.path;
+                        if (curKey && seenAnc.has(curKey))
+                            break;
+                        if (curKey)
+                            seenAnc.add(curKey);
                         if (cur.real_dir && cur.real_dir !== selfDir)
                             coveredByLater.add(cur.real_dir);
                     }
@@ -2499,6 +2508,8 @@ export class $folder extends $item{
     }
     reset(initiator, opts){
         this[R].cache = {};
+        if (!opts?.localOnly && (!this.parent || this.DATA?.modulesContainer === true || this.DATA?.modelsContainer === true))
+            import('./class/module-status.js').then(m => m.clearModulesScanCache?.()).catch(() => {});
         if (opts?.localOnly)
             return true;
         let key = this.short;

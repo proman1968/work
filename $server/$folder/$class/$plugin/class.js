@@ -35,6 +35,7 @@ export default {
     treeOrder: 15,
     form: 'system',
     allowCheck: true,
+    fallbackLabelToId: true,
     mainTreeChildren: [],
     allowTypes: '$catalog $virtual $struct $operation $register $account',
 
@@ -52,13 +53,53 @@ export default {
         marketplace_sync_hub: 'admin',
     },
 
-    /** Диагностика плагина: сообщает о включённых плагинах со статусом «красный» (нет связи / ошибка). */
+    /** Диагностика плагина: проверяет статус «красный», незаполненный собственный label и отсутствующий ancestor. */
     async diagnose() {
         const nodePath = this.path || '/';
-        if (this.DATA?.disabled === true)
-            return { ok: true, path: nodePath, findings: [] };
         const findings = [];
         try {
+            let ownLabel = '';
+            let ownAnc = typeof this.DATA?.ancestor === 'string' ? this.DATA.ancestor.trim() : '';
+            try {
+                const fs = await import('node:fs');
+                const pathMod = await import('node:path');
+                const metaDir = this.meta_folder?.real_dir || (this.real_dir && this.type ? pathMod.join(this.real_dir, this.type) : '');
+                const clsFile = metaDir ? pathMod.join(metaDir, 'class.js') : '';
+                if (clsFile && fs.existsSync(clsFile)) {
+                    const txt = fs.readFileSync(clsFile, 'utf-8');
+                    const ownObj = await this.constructor?.importScript?.(txt, nodePath).catch(() => null);
+                    if (ownObj && typeof ownObj === 'object') {
+                        if (typeof ownObj.label === 'string')
+                            ownLabel = ownObj.label.trim();
+                        if (typeof ownObj.ancestor === 'string' && ownObj.ancestor.trim())
+                            ownAnc = ownObj.ancestor.trim();
+                    }
+                }
+            }
+            catch { /* ignore */ }
+            if (ownAnc && globalThis.WORK?.get_item) {
+                const ancItem = await globalThis.WORK.get_item(ownAnc).catch(() => null);
+                if (!ancItem) {
+                    findings.push({
+                        code: 'missing_plugin_ancestor',
+                        kind: 'defect',
+                        severity: 'normal',
+                        path: nodePath,
+                        message: `У плагина «${this.DATA?.label || this.id}» указан отсутствующий предок (ancestor: ${ownAnc}).`,
+                    });
+                }
+            }
+            if (!ownLabel && !ownAnc) {
+                findings.push({
+                    code: 'missing_plugin_label',
+                    kind: 'defect',
+                    severity: 'normal',
+                    path: nodePath,
+                    message: `У плагина «${this.id}» не задано название (label) в class.js — отображается имя папки.`,
+                });
+            }
+            if (this.DATA?.disabled === true)
+                return { ok: true, path: nodePath, findings };
             if (this.moduleStatus === 'red') {
                 const label = String(this.DATA?.label || this.label || this.id || nodePath);
                 const reason = String(this.moduleStatusReason || '').trim();

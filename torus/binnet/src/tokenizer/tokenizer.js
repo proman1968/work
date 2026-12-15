@@ -29,6 +29,14 @@ export class Tokenizer extends BinNet {
     set tokenLengths(v) { this.core.tokenLengths = v; }
     get textEncoder() { return this.core.textEncoder; }
     get textDecoder() { return this.core.textDecoder; }
+    get eosId() { return this.core.eosId; }
+    set eosId(v) { this.core.eosId = v; }
+    get bosId() { return this.core.bosId; }
+    set bosId(v) { this.core.bosId = v; }
+    get padId() { return this.core.padId; }
+    set padId(v) { this.core.padId = v; }
+    get specialTokens() { return this.core.specialTokens; }
+    get format() { return this.core.format; }
 
     // Геттер для сериализации и сохранения на диск
     get model() { return this.core.model; }
@@ -36,7 +44,11 @@ export class Tokenizer extends BinNet {
         try {
             let metadata = await this.readFile('tokenizer.json');
             metadata = JSON.parse(metadata);
-            this.core.restoreFromMerges(metadata.merges, metadata.singleCounts, metadata.pairCounts);
+            if (metadata.format === 'byte-bpe-v2') {
+                this.core.fromJSON(metadata);
+            } else {
+                this.core.restoreFromMerges(metadata.merges, metadata.singleCounts, metadata.pairCounts);
+            }
             console.log('Токенизатор загружен');
         }
         catch(e) {
@@ -46,12 +58,10 @@ export class Tokenizer extends BinNet {
     }
     async save(folder = this.folder) {
         try {
-            let tokenizer = {
-                merges: this.merges,
-                singleCounts: this.singleCounts,
-                pairCounts: this.pairCounts
-            }
-            await this.writeFile('tokenizer.json', JSON.stringify(tokenizer, null, 2));
+            const payload = this.core.format === 'byte-bpe-v2'
+                ? this.core.toJSON()
+                : { merges: this.merges, singleCounts: this.singleCounts, pairCounts: this.pairCounts };
+            await this.writeFile('tokenizer.json', JSON.stringify(payload, null, 2));
             console.log('Токенизатор сохранен');
         }
         catch(e) {
@@ -59,8 +69,8 @@ export class Tokenizer extends BinNet {
         }
     }
     getPrunedStats(sourceObject, minCount = 5) { return this.core.getPrunedStats(sourceObject, minCount); }
-    encode(text) { return this.core.encode(text); }
-    decode(tokens_array) { return this.core.decode(tokens_array); }
+    encode(text, opts) { return this.core.encode(text, opts); }
+    decode(tokens_array, opts) { return this.core.decode(tokens_array, opts); }
 
     // Потоковое онлайн-обучение на основе энтропии и Жаккара
     train(text) { return this.core.train(text); }

@@ -11,6 +11,7 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
+import { parse as parseJsAst } from '@babel/parser';
 import { FS } from './index.js';
 import {
     nextClassVersion,
@@ -51,7 +52,6 @@ import {
     isTypeAbstractInBranch,
     extractStubClassJsSync,
     scaffoldModuleTreeSync,
-    ensureBaseModulesDomainSync,
     parseModuleList,
     inferStructureIcon,
     ensureIconField,
@@ -77,6 +77,7 @@ import {
     resolveSystemModuleEntrySync,
     evaluateModuleStatusSync,
     clearModuleConnectState,
+    clearModulesScanCache,
     scanModulesDirSync,
 } from './class/module-status.js';
 import * as LOGS from './logs.js';
@@ -356,6 +357,7 @@ export class $class extends $folder {
             this.DATA.objectCount = cnt > 0 ? cnt : undefined;
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const disState = await this._syncDisabledState();
+        this._syncInstanceLabel?.();
         if (isModuleType(this.type) && this.DATA) {
             const st = evaluateModuleStatusSync(this, {
                 rootDir,
@@ -399,6 +401,10 @@ export class $class extends $folder {
             out.supportHub = true;
         if (this.allowCheck && out && typeof out === 'object')
             out.allowCheck = true;
+        else if (this.DATA?.allowCheck === false && out && typeof out === 'object')
+            out.allowCheck = false;
+        if (this.DATA?.allowDisable === false && out && typeof out === 'object')
+            out.allowDisable = false;
         if (this.DATA?.allowConsultant === false && out && typeof out === 'object')
             out.allowConsultant = false;
         if (this.DATA?.allowCall === false && out && typeof out === 'object')
@@ -789,23 +795,114 @@ export class $class extends $folder {
         return null;
     }
 
-    /** Распознать признак деактивации в тексте локального class.js (`disabled: true`, `enabled: false`, `blocked: true`). */
-    static parseOwnClassDisabledText(txt) {
+    /** Проверить свойства верхнего уровня в `export default { ... }` по AST (без ложных срабатываний на METADATA и вложенные объекты). */
+    static _inspectTopLevelClassScript(txt) {
+        const res = { disabled: null, hasLabel: false };
         if (typeof txt !== 'string' || !txt)
-            return null;
-        if (/\bdisabled\s*:\s*true\b/.test(txt))
-            return true;
-        if (/\bdisabled\s*:\s*false\b/.test(txt))
-            return false;
-        if (/\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt))
-            return true;
-        if (/\benabled\s*:\s*true\b/.test(txt))
-            return false;
-        return null;
+            return res;
+        const mayHaveDisable = /\b(?:disabled|enabled|blocked)\b/.test(txt);
+        const mayHaveLabel = /\blabel\b/.test(txt);
+        if (!mayHaveDisable && !mayHaveLabel)
+            return res;
+        try {
+            const ast = parseJsAst(txt, { sourceType: 'module', errorRecovery: true });
+            const body = ast?.program?.body || [];
+            const exp = body.find(n => n.type === 'ExportDefaultDeclaration');
+            let decl = exp?.declaration;
+            while (decl && (decl.type === 'ParenthesizedExpression' || decl.type === 'TSAsExpression'))
+                decl = decl.expression;
+            if (!decl || decl.type !== 'ObjectExpression')
+                return res;
+            for (const prop of decl.properties || []) {
+                if (prop.type !== 'ObjectProperty' || prop.computed)
+                    continue;
+                const key = prop.key?.type === 'Identifier'
+                    ? prop.key.name
+                    : (prop.key?.type === 'StringLiteral' ? prop.key.value : '');
+                if (!key)
+                    continue;
+                if (key === 'label') {
+                    if (prop.value?.type === 'StringLiteral' && prop.value.value.trim())
+                        res.hasLabel = true;
+                    continue;
+                }
+                if (prop.value?.type !== 'BooleanLiteral')
+                    continue;
+                if (key === 'disabled')
+                    res.disabled = prop.value.value === true;
+                else if (key === 'enabled' && res.disabled === null)
+                    res.disabled = prop.value.value === false;
+                else if (key === 'blocked' && prop.value.value === true && res.disabled === null)
+                    res.disabled = true;
+            }
+            return res;
+        }
+        catch {
+            return res;
+        }
+    }
+
+    /** Распознать признак деактивации на верхнем уровне локального class.js (`disabled: true`, `enabled: false`, `blocked: true`). */
+    static parseOwnClassDisabledText(txt) {
+        return $class._inspectTopLevelClassScript(txt).disabled;
+    }
+
+    /** Есть ли явный `label` у самого экземпляра (или его `ancestor`) на диске. */
+    _hasOwnOrAncestorLabelSync() {
+        if (typeof this._ownHasLabelCache === 'boolean')
+            return this._ownHasLabelCache;
+        let found = false;
+        try {
+            const seen = new Set();
+            let curDir = this.real_dir;
+            let curType = this.type;
+            const rootDir = path.resolve(globalThis.WORK?.real_dir || process.cwd());
+            for (let hops = 0; curDir && curType && hops < 6; hops++) {
+                const clsFile = path.join(curDir, curType, 'class.js');
+                if (seen.has(clsFile))
+                    break;
+                seen.add(clsFile);
+                if (fs.existsSync(clsFile)) {
+                    const txt = fs.readFileSync(clsFile, 'utf-8');
+                    if ($class._inspectTopLevelClassScript(txt).hasLabel) {
+                        found = true;
+                        break;
+                    }
+                    const anc = readOwnAncestorSync(path.join(curDir, curType));
+                    if (!anc)
+                        break;
+                    const ancDir = path.resolve(rootDir, ...anc.replace(/^\/+/, '').split('/').filter(Boolean));
+                    if (!ancDir.startsWith(rootDir + path.sep) && ancDir !== rootDir)
+                        break;
+                    curDir = ancDir;
+                    const metaName = fs.existsSync(ancDir)
+                        ? fs.readdirSync(ancDir).find(n => n[0] === '$' && n !== '$folder' && n !== '$file')
+                        : '';
+                    curType = metaName || curType;
+                    continue;
+                }
+                break;
+            }
+        }
+        catch { /* ignore */ }
+        this._ownHasLabelCache = found;
+        return found;
+    }
+
+    /** Для экземпляров с `fallbackLabelToId: true` без собственного `label` подставлять имя папки `id`. */
+    _syncInstanceLabel() {
+        if (!this.DATA || this.DATA.fallbackLabelToId !== true)
+            return;
+        if (!this.id || this.id[0] === '$' || this.isType)
+            return;
+        if (!this._hasOwnOrAncestorLabelSync())
+            this.DATA.label = this.id;
     }
 
     /** Собственный признак деактивации класса из его локального class.js (по умолчанию false). */
     _ownClassDisabledSync() {
+        if (this.DATA?.allowDisable === false)
+            return false;
         const now = Date.now();
         if (this._ownDisabledCache && now - this._ownDisabledCache.ts < 1500)
             return this._ownDisabledCache.val;
@@ -837,6 +934,8 @@ export class $class extends $folder {
     /** Деактивирован ли какой-либо из родительских классов вверх по дереву (каскадная деактивация). */
     _parentClassDisabledSync() {
         for (let p = this.$parent; p && p !== globalThis.WORK; p = p.$parent) {
+            if (p.DATA?.allowDisable === false)
+                continue;
             if (typeof p._ownClassDisabledSync === 'function' && p._ownClassDisabledSync())
                 return true;
         }
@@ -852,6 +951,7 @@ export class $class extends $folder {
             node._ownEnabledCache = null;
             node._sysBlockedCache = null;
             node._ownUserEnabledCache = null;
+            node._ownHasLabelCache = null;
             for (const ch of Object.values(node.__items__ || {}))
                 walk(ch);
         };
@@ -956,13 +1056,15 @@ export class $class extends $folder {
     /** Быстрое включение/деактивация класса ($class, в т.ч. $module, $provider, $mcp, $data, $structure). */
     async set_enabled(params = {}) {
         await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
+        await this.init;
+        if (this.DATA?.allowDisable === false)
+            throw new Error('Отключение этого узла не поддерживается');
 
         const nextDisabled = params.disabled !== undefined
             ? (params.disabled === true || params.disabled === 'true' || params.disabled === 1 || params.disabled === '1')
             : (params.enabled === false || params.enabled === 'false' || params.enabled === 0 || params.enabled === '0');
 
         if (!nextDisabled && isModuleType(this.type)) {
-            await this.init;
             const rootDir = globalThis.WORK?.real_dir || process.cwd();
             const st = evaluateModuleStatusSync(this, { rootDir, localEnabled: true, systemBlocked: false });
             if (st.licenseMissing)
@@ -978,7 +1080,7 @@ export class $class extends $folder {
             }
             catch { ownObj = {}; }
         }
-        if (!ownObj.label && this.DATA?.label && !this.DATA?.isUser)
+        if (!ownObj.label && this.DATA?.label && !this.DATA?.isUser && !(this.DATA?.fallbackLabelToId && !this._hasOwnOrAncestorLabelSync()))
             ownObj.label = this.DATA.label;
         delete ownObj.blocked;
         delete ownObj.enabled;
@@ -995,6 +1097,8 @@ export class $class extends $folder {
             ignore_save_logs: true,
         });
         clearModuleConnectState(this.path);
+        if (isModuleType(this.type))
+            clearModulesScanCache();
         this._clearDisabledCachesDeep();
         this.reset();
         await this.init;
@@ -1009,7 +1113,8 @@ export class $class extends $folder {
                 for (const node of nodes) {
                     if (!node?.id || node.id[0] === '$')
                         continue;
-                    const peer = await globalThis.WORK?.get_item(`${node.path}/PLUGINS/${relModPath}`).catch(() => null);
+                    const peer = (await globalThis.WORK?.get_item(`${node.path}/${relModPath}`).catch(() => null))
+                        || (await globalThis.WORK?.get_item(`${node.path}/PLUGINS/${relModPath}`).catch(() => null));
                     if (peer) {
                         peer._clearDisabledCachesDeep?.();
                         peer.reset();
@@ -1037,6 +1142,12 @@ export class $class extends $folder {
             const act = evaluateAiNodeActivitySync(this, rootDir);
             this.DATA.aiActive = act.active;
             this.DATA.aiStatusReason = act.reason;
+        }
+        if (this.DATA?.isAi === true || this.DATA?.protocol !== undefined) {
+            import('../modules/agent/index.js')
+                .then(m => m.invalidateAiAvailabilityCache?.({ clearRuntimeError: true }))
+                .catch(() => {});
+            globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ path: this.path, reason: 'set_enabled' });
         }
         this.invalidate?.('disabled', 'enabled', 'localDisabled', 'localEnabled', 'parentDisabled', 'systemBlocked', 'moduleStatus', 'moduleStatusReason', 'aiActive', 'aiStatusReason', 'online');
         return {
@@ -1218,11 +1329,6 @@ export class $class extends $folder {
         }
         if (p.type && !p._noContainerRedirect) {
             const { resolveCreateTargetNode } = await import('./class/create-helpers.js');
-            const relCont = this.DATA?.createContainers?.[p.type];
-            if (relCont && !String(relCont).startsWith('/') && (this.DATA?.isProject === true || this.DATA?.db === true)) {
-                ensureBaseModulesDomainSync(this.real_dir);
-                this.reset();
-            }
             const target = await resolveCreateTargetNode(this, p.type);
             if (target && target !== this) {
                 const res = await target.create({ ...p, _noContainerRedirect: true });
@@ -1383,8 +1489,7 @@ export class $class extends $folder {
                 this.reset();
             }
             else if (type === '$project') {
-                // Пустой проект: создаём только метапапку $project и пустой домен PLUGINS/$domain
-                ensureBaseModulesDomainSync(targetDir);
+                // Пустой проект: создаём только метапапку $project; выбранные плагины ставим напрямую в <Проект>/<id>
                 const allSys = scanModulesDirSync(modsRootAbs);
                 for (const modSpec of parseModuleList(p.modules, [])) {
                     const entry = allSys.find(m => m.relPath === modSpec || m.id === modSpec);
@@ -1393,7 +1498,7 @@ export class $class extends $folder {
                     const modSrcClass = path.join(entry.metaDir, 'class.js');
                     if (!fs.existsSync(modSrcClass))
                         continue;
-                    const modDst = path.join(targetDir, 'PLUGINS', entry.id);
+                    const modDst = path.join(targetDir, entry.id);
                     const modDstClass = path.join(modDst, entry.type, 'class.js');
                     if (!fs.existsSync(modDstClass)) {
                         fs.mkdirSync(path.dirname(modDstClass), { recursive: true });

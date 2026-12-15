@@ -22,7 +22,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { log } from './log.js';
 import { runLoop, maybeCompact, markInterrupted } from './loop.js';
-import { createEnv, shouldEnforceAgentLicense } from './index.js';
+import { createEnv, shouldEnforceAgentLicense, recordAiRuntimeError, clearAiRuntimeError } from './index.js';
 import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
 import { genId } from './util.js';
@@ -790,6 +790,7 @@ function start(s, session, file, licenseOpts = {}) {
         let restart;
         let aborted;
         let movedAway = false;
+        let rawModel = '';
         try {
             if (shouldEnforceAgentLicense(licenseOpts)) {
                 assertAgentSystemLicensed({ license: licenseOpts.license, systemDir: licenseOpts.systemDir });
@@ -802,7 +803,7 @@ function start(s, session, file, licenseOpts = {}) {
             if (body.childAgent && !def)
                 throw new Error('субагент «' + body.childAgent + '» больше не доступен в этой точке');
             const depth = Math.max(0, Number(body.childDepth) || 0);
-            const rawModel = body.model || def?.meta.model || await env.defaultModel();
+            rawModel = body.model || def?.meta.model || await env.defaultModel();
             const tryResolveLlm = async (candidate) => {
                 if (!candidate)
                     return null;
@@ -861,11 +862,20 @@ function start(s, session, file, licenseOpts = {}) {
                 maxTurns: Number(def?.meta.maxTurns || env.config.maxTurns) || undefined,
             });
             body.status = (res.status === 'done' || res.status === 'moved') ? 'idle' : res.status;
+            if (body.status === 'idle')
+                clearAiRuntimeError(model);
         }
         catch (e) {
             if (!e?.reported)
                 body.items.push({ id: genId(), type: 'error', time: Date.now(), content: String(e?.message || e) });
             body.status = 'error';
+            const errMsg = String(e?.message || e || '');
+            if (!s.controller?.signal?.aborted && (
+                e?.code === 'AI_MODEL_NOT_CONFIGURED'
+                || /401|403|429|api.?key|ключ|econnrefused|fetch failed|enotfound|etimedout|socket|network|не подключена|модель не найдена/i.test(errMsg)
+            )) {
+                recordAiRuntimeError(body.model || rawModel, errMsg);
+            }
         }
         finally {
             movedAway = !!s.movedAway;
@@ -989,6 +999,7 @@ export async function prompt(file, params = {}) {
     const scheduled = params.session?.scheduled === true;
     const voice = params.voice === true || params.voice === 'true';
     const interrupt = params.interrupt === true || params.interrupt === 'true';
+    const manual = params.manual === true || params.manual === 'true' || params.skipAi === true || params.skipAi === 'true';
     const spokenText = typeof params.spokenText === 'string' ? params.spokenText.trim() : undefined;
     if (params.location && typeof params.location === 'object')
         body.location = params.location;
@@ -1105,6 +1116,10 @@ export async function prompt(file, params = {}) {
         body.model = params.model;
     s.body = body;
     await save(s, session);
+    if (manual) {
+        send(s, session, { type: 'task.state', status: body.status || 'idle' });
+        return { ok: true, manual: true };
+    }
     start(s, session, file, { enforceLicense: params.enforceLicense, license: params.license, systemDir: params.systemDir, resetRun: !wasOfflineWaiting });
     return { ok: true };
 }

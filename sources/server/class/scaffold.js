@@ -111,7 +111,7 @@ export function readDeclaredChildTypesSync(branchDir) {
     return out;
 }
 
-function rootClassBranchSync(rootDir = process.cwd()) {
+export function rootClassBranchSync(rootDir = process.cwd()) {
     const base = String(rootDir || process.cwd());
     try {
         for (const ent of fs.readdirSync(base, { withFileTypes: true })) {
@@ -437,51 +437,16 @@ export function repairProjectModuleStubLabelsSync(rootDir = process.cwd()) {
                 if (!proj.isDirectory() || proj.name[0] === '$' || proj.name[0] === '.' || proj.name[0] === '#')
                     continue;
                 const projDir = path.join(topDir, proj.name);
-                const modsDir = fs.existsSync(path.join(projDir, 'PLUGINS'))
-                    ? path.join(projDir, 'PLUGINS')
-                    : path.join(projDir, 'MODULES');
-                if (!fs.existsSync(modsDir))
-                    continue;
-                if (modsDir.endsWith(`${path.sep}PLUGINS`))
-                    ensureBaseModulesDomainSync(projDir);
-                for (const modEnt of fs.readdirSync(modsDir, { withFileTypes: true })) {
+                for (const modEnt of fs.readdirSync(projDir, { withFileTypes: true })) {
                     if (!modEnt.isDirectory() || modEnt.name[0] === '$' || modEnt.name[0] === '.' || modEnt.name[0] === '#')
                         continue;
-                    walkModDir(path.join(modsDir, modEnt.name), modEnt.name);
+                    walkModDir(path.join(projDir, modEnt.name), modEnt.name);
                 }
             }
         }
     }
     catch { /* ignore */ }
     return repaired;
-}
-
-/** Гарантировать наличие домена PLUGINS внутри организации ($project). */
-export function ensureBaseModulesDomainSync(baseDir) {
-    if (!baseDir)
-        return;
-    const modsDir = path.join(baseDir, 'PLUGINS');
-    const domMeta = findFirstMetaDirNameSync(path.resolve('PLUGINS')) || ('$' + 'domain');
-    const [modMeta] = MODULE_META_NAMES;
-    const domFile = path.join(modsDir, domMeta, 'class.js');
-    const domSrc = `export default {\n    label: 'Плагины',\n    icon: 'odant:module',\n    color: 'magenta',\n    groupByCategory: true,\n    allowTypes: '${modMeta}',\n    mainTreeChildren: ['${modMeta}'],\n}\n`;
-    if (!fs.existsSync(domFile)) {
-        fs.mkdirSync(path.dirname(domFile), { recursive: true });
-        fs.writeFileSync(domFile, domSrc, 'utf-8');
-    }
-    else {
-        try {
-            const cur = fs.readFileSync(domFile, 'utf-8');
-            if (!/\ballowTypes\b/.test(cur) || !/\bmainTreeChildren\b/.test(cur) || /icon\s*:\s*['"]odant:folder['"]/.test(cur) || !/\bcolor\s*:/.test(cur))
-                fs.writeFileSync(domFile, domSrc, 'utf-8');
-        }
-        catch { /* ignore */ }
-    }
-    const declFile = path.join(modsDir, domMeta, '$folder', '$class', modMeta, 'class.js');
-    if (!fs.existsSync(declFile)) {
-        fs.mkdirSync(path.dirname(declFile), { recursive: true });
-        fs.writeFileSync(declFile, `export default {\n    label: 'Плагин',\n    icon: 'odant:module',\n}\n`, 'utf-8');
-    }
 }
 
 function findFirstMetaDirNameSync(absDir) {

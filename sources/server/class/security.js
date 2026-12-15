@@ -1264,7 +1264,7 @@ export const classSecurityMethods = {
             const canManage = isStructure ? await node.canManageUser(params).catch(() => false) : false;
             const canManageDelegate = isStructure ? await node.canManageDelegate(params).catch(() => false) : false;
             const canCreatePerm = isSys || await canCreateOnNode(node, params).catch(() => false);
-            const canToggleEnabled = Boolean(!isStructure && !isContainer && isNodeBoss && typeof node.set_disabled === 'function');
+            const canToggleEnabled = Boolean(!isStructure && !isContainer && node.DATA?.allowDisable !== false && node.DATA?.allowCheck !== false && isNodeBoss && typeof node.set_disabled === 'function');
 
             let directUser = null;
             let effectiveUser = null;
@@ -1366,8 +1366,11 @@ export const classSecurityMethods = {
                     continue;
                 seen.delete(target.path || p);
                 const built = await buildNode(target, 0, 0);
-                if (built)
+                if (built) {
                     meta[built.path || p] = built;
+                    if (p && built.path && p !== built.path)
+                        meta[p] = built;
+                }
             }
             return { meta };
         }
@@ -1520,6 +1523,28 @@ export const classSecurityMethods = {
                         resolvedItems.set(candPath, candItem);
                         modPrefix = candPath;
                         restPath = tailSegs.slice(k).join('/');
+                        if (!restPath)
+                            isDirectModuleTarget = true;
+                        break;
+                    }
+                }
+            }
+            else if (idSegs.length >= 3) {
+                // Плоские плагины внутри проекта (/PROJECTS/<proj>/<plugin>/...): корень ссылки — сам плагин
+                let acc = '';
+                for (let i = 0; i < idSegs.length; i++) {
+                    acc += '/' + idSegs[i];
+                    let candItem = await globalThis.WORK?.get_item(acc).catch(() => null);
+                    if (Array.isArray(candItem))
+                        candItem = candItem.at(-1);
+                    if (candItem && isModuleType(candItem.type)) {
+                        if (typeof candItem.isModuleBlocked === 'function' && await candItem.isModuleBlocked()) {
+                            modPrefix = '__BLOCKED__';
+                            break;
+                        }
+                        resolvedItems.set(acc, candItem);
+                        modPrefix = acc;
+                        restPath = idSegs.slice(i + 1).join('/');
                         if (!restPath)
                             isDirectModuleTarget = true;
                         break;
@@ -2226,7 +2251,14 @@ export const classSecurityMethods = {
                 ? `export default ${JSON.stringify(params.post, null, 2)};\n`
                 : JSON.stringify(params.post, null, 2))
             : params.post;
-        return secretFolder.save_file({ ...params, post: body });
+        const saved = await secretFolder.save_file({ ...params, post: body });
+        if (this.DATA?.isAi === true || this.DATA?.protocol !== undefined) {
+            import('../../modules/agent/index.js')
+                .then(m => m.invalidateAiAvailabilityCache?.({ clearRuntimeError: true }))
+                .catch(() => {});
+            globalThis.WORK?.constructor?.broadcastAiStatusChanged?.({ path: this.path, reason: 'secret_saved' });
+        }
+        return saved;
     },
 
     /** Прочитать значения секретных полей METADATA.STATIC для вкладки «Свойства» (только BOSS). */

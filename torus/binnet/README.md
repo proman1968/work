@@ -30,16 +30,21 @@ node run.mjs --emb=8 --layers=2 --vocab=16384 --corpus=./dataset/sample.txt --ep
 node run.mjs --loadBinnet=./models/v2.binnet --prompt="Квантовая механика" --len=64 --temp=0.7
 ```
 
-## PyTorch / Triton претрейн и дистилляция (`train-py/`)
+## PyTorch / Triton претрейн и дистилляция на 2× A100 (`train-py/`)
+
+Подробная пошаговая инструкция с командами для Ступени 1 (`poc-29m`, ~4 МБ) и Ступени 2 (`main-130m`, ~17 МБ, Logit-дистилляция от `Qwen2.5-7B-Instruct` + SFT от `Qwen3.8-27B`):
+**[`train-py/TRAINING_GUIDE.md`](./train-py/TRAINING_GUIDE.md)**
 
 ```bash
 cd train-py
-pip install -r requirements.txt
-
-# Претрейн (или дистилляция с модели-учителя HuggingFace) и экспорт в .binnet
-python distill.py --corpus ../dataset/text_corpus.txt --vocab 16384 --emb 8 --layers 4 --steps 5000 --out ../models/distilled.binnet
+bash setup.sh && source .venv/bin/activate
+python prepare_data.py --mode poc --out ./data_poc --target-tokens 150000000
+CUDA_VISIBLE_DEVICES=2,3 torchrun --nproc_per_node=2 train.py --preset poc-29m --data-dir ./data_poc --out-dir ./runs/poc-29m
 ```
 
-## Браузерный стенд (`test-ui/`)
+## Интерфейс в WORK (`index.html`)
 
-Откройте `test-ui/index.html` через локальный HTTP-сервер в Chrome/Edge с WebGPU.
+Откройте в дереве WORK: **`SYSTEM → torus → binnet → index.html`** (или напрямую `/torus/binnet/index.html`):
+- **Плейграунд `.binnet`** — загрузка обученной модели и генерация в браузере на WebGPU.
+- **Монитор обучения (`metrics.jsonl`)** — графики loss / perplexity и эволюция ответов модели.
+- **Тесты движка** — встроенный `<oda-binnet-tester>`.

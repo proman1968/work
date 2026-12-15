@@ -247,10 +247,10 @@ describe('UX и универсальное создание «Создать <Т
         assert.equal(projPlugCands.registry, '');
         assert.ok(projPlugCands.candidates.some(c => c.path === '/PLUGINS/DemoPlug'), 'в проекте виден /PLUGINS/DemoPlug для наследования');
 
-        // Создание плагина на $project автоматически кладёт его в <project>/PLUGINS/<id> с ancestor
+        // Создание плагина на $project автоматически кладёт его напрямую в <project>/<id> с ancestor
         await projA.create({ type: '$plugin', id: 'DemoPlug', ancestor: '/PLUGINS/DemoPlug', ...as(EMP) });
-        const instPlug = await srv.get_item('/PROJECTS/ProjA/PLUGINS/DemoPlug');
-        assert.ok(instPlug, 'плагин автоматически создан в /PROJECTS/ProjA/PLUGINS/DemoPlug');
+        const instPlug = await srv.get_item('/PROJECTS/ProjA/DemoPlug');
+        assert.ok(instPlug, 'плагин автоматически создан в /PROJECTS/ProjA/DemoPlug');
         await instPlug.init;
         assert.equal(instPlug.DATA?.ancestor, '/PLUGINS/DemoPlug');
 

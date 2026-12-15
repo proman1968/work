@@ -324,7 +324,13 @@ export function onWebSocketConnect(ws, request) {
     let wsid = $server.genGUID();
     const sock = { ws, events: new Set(), visibleTasks: new Set(), session };
     session.sockets[wsid] = sock;
-    ws.send(JSON.stringify({ type: 'connect', wsid }));
+    ws.send(JSON.stringify({
+        type: 'connect',
+        wsid,
+        authenticated: Boolean(session.uid),
+        sessionUid: session.uid || '',
+        sessionReset: Boolean(!session.uid && session.wasReset),
+    }));
     if (session.uid)
         notifyUserOnline(session);
     ws.on('message', async (message) => {

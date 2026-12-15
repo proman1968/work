@@ -1031,9 +1031,15 @@ ODA({ is: 'microchat-review-dialog',
                         </select>
                     </div>
                 </div>
-                <div class="notice" ~if="!modelList.length">
-                    <oda-icon icon="carbon:machine-learning-model" :icon-size="15"></oda-icon>
-                    <span>ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».</span>
+                <div class="notice" ~if="!modelList.length" style="flex-direction: column; align-items: stretch; gap: 8px;">
+                    <div style="display:flex; align-items:flex-start; gap:8px;">
+                        <oda-icon icon="carbon:machine-learning-model" :icon-size="15" style="flex-shrink:0; margin-top:2px;"></oda-icon>
+                        <span>{{aiReasonText}}</span>
+                    </div>
+                    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                        <oda-button ~if="canConfigureModels" accent-invert icon="carbon:settings-adjust" :icon-size="14" label="Подключить модель" @tap="openModels"></oda-button>
+                        <oda-button :icon="checkingAi ? 'spinners:3-dots-bounce' : 'carbon:renew'" :icon-size="14" :label="checkingAi ? 'Проверяю…' : 'Проверить снова'" :disabled="checkingAi" @tap="recheckModels"></oda-button>
+                    </div>
                 </div>
                 <div class="hint" ~if="modelList.length">Откроется новая сессия: агент сначала выдаст диагноз и план системных исправлений, а правки внесёт только после вашего подтверждения.</div>
                 <div class="err" ~if="error">{{error}}</div>
@@ -1054,6 +1060,59 @@ ODA({ is: 'microchat-review-dialog',
     busy: false,
     error: '',
     _modelTouched: false,
+    canConfigureModels: false,
+    modelsPath: '',
+    aiReason: '',
+    checkingAi: false,
+    get aiReasonText() {
+        return this.aiReason || 'ИИ-модель не подключена. Подключите облачного провайдера или локальную модель в разделе «Модели».';
+    },
+    async _refreshAiMeta({ force = false } = {}) {
+        if (typeof WORK?.fetch !== 'function')
+            return;
+        this.checkingAi = true;
+        try {
+            const st = await WORK.fetch('/', 'agent_ai_status', force ? { force: '1' } : {}).catch(() => null);
+            if (st) {
+                this.canConfigureModels = Boolean(st.canConfigureModels);
+                this.modelsPath = st.modelsPath || '';
+                this.aiReason = String(st.reason || '');
+            }
+            if (force) {
+                const models = await WORK.fetch('/', 'agent_chat_models').catch(() => []);
+                const active = (Array.isArray(models) ? models : []).filter(m => m?.active !== false);
+                this.options = { ...(this.options || {}), models: active };
+                if (!this.selectedModel && active[0]?.path)
+                    this.selectedModel = active[0].path;
+            }
+        }
+        finally {
+            this.checkingAi = false;
+        }
+    },
+    recheckModels() {
+        return this._refreshAiMeta({ force: true });
+    },
+    openModels() {
+        const target = String(this.modelsPath || '').trim();
+        if (!target)
+            return;
+        try {
+            const exp = window.top?.explorer || window.explorer;
+            if (exp && typeof exp.openPath === 'function') {
+                exp.openPath(target);
+                this.close();
+                return;
+            }
+            if (exp && typeof exp.openItem === 'function') {
+                exp.openItem(target);
+                this.close();
+                return;
+            }
+        }
+        catch { /* fallback below */ }
+        window.open(`${target}?view=form`, '_self');
+    },
     $listeners: {
         tap() {
             if (!this.busy)
@@ -1067,6 +1126,8 @@ ODA({ is: 'microchat-review-dialog',
         const curPt = pts.find(p => p.path === this.selectedPoint) || pts[0];
         if (!this.selectedModel)
             this.selectedModel = curPt?.defaultModel || this.modelList[0]?.path || '';
+        if (!this.modelList.length)
+            this._refreshAiMeta();
         this._onKey = e => {
             if (e.key === 'Escape' && !this.busy) {
                 e.preventDefault();

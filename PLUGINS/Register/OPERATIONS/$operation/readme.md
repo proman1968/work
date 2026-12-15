@@ -2,7 +2,7 @@
 
 ## 1. Что это
 
-Дерево классов хозяйственных и управленческих операций организации (`OPERATIONS` в `/PLUGINS/Register/OPERATIONS` и в организациях `/PROJECTS/<Организация>/PLUGINS/Register/OPERATIONS`).
+Дерево классов хозяйственных и управленческих операций организации (`OPERATIONS` в `/PLUGINS/Register/OPERATIONS` и в организациях `/PROJECTS/<Организация>/Register/OPERATIONS`).
 
 ## 2. Зачем это нужно
 

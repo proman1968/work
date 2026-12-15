@@ -2,7 +2,7 @@
 
 ## 1. Что это
 
-Корневой контейнер справочников учётного модуля (`CATALOGS` внутри `/PLUGINS/Register/CATALOGS` и в организациях `/PROJECTS/<Организация>/PLUGINS/Register/CATALOGS`).
+Корневой контейнер справочников учётного модуля (`CATALOGS` внутри `/PLUGINS/Register/CATALOGS` и в организациях `/PROJECTS/<Организация>/Register/CATALOGS`).
 
 ## 2. Типы справочников
 

@@ -44,7 +44,7 @@ function assertClassScope(targetPath, ctx, actionLabel) {
     if (cone && (norm === '/PLUGINS' || norm.startsWith('/PLUGINS/') || norm === '/MODULES' || norm.startsWith('/MODULES/'))) {
         throw new Error(
             `${actionLabel}: из контекста организации «${cone[1]}» запрещено менять общий шаблон ${norm}. `
-            + `Вноси правки в локальный слой /PROJECTS/${cone[1]}/PLUGINS/... или предложи изменение общего плагина в плане для запуска на уровне /PLUGINS`
+            + `Вноси правки в локальный слой /PROJECTS/${cone[1]}/... или предложи изменение общего плагина в плане для запуска на уровне /PLUGINS`
         );
     }
     return norm;

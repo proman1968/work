@@ -739,7 +739,7 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(actById.create?.hasExecute, true);
         const orgSpecs = await org.create_specs(as(PROJ_BOSS));
         assert.ok(orgSpecs.specs.some(s => s.type === '$role'), 'в create_specs есть $role');
-        assert.ok(orgSpecs.specs.some(s => s.type === '$plugin' && s.container === 'PLUGINS'), 'в create_specs есть $plugin с контейнером PLUGINS');
+        assert.ok(orgSpecs.specs.some(s => s.type === '$plugin' && !s.container), 'в create_specs есть $plugin без контейнера PLUGINS');
         assert.ok(!orgSpecs.specs.some(s => s.type === '$domain'), '$domain не предлагается для создания');
         assert.equal(actById.delegate?.hasExecute, true, 'Делегирование унаследовано от $structure');
         assert.equal(actById.export?.label, 'Сохранить в архив', 'Сохранить в архив унаследовано от $class');

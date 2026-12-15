@@ -149,35 +149,47 @@ export function isSystemScopedTool(tool, args = {}, ctx = {}) {
 }
 
 /**
- * Является ли путь областью прикладных плагинов ближайшего объемлющего проекта (включая вложенные подпроекты).
- * Используется для делегированных роли операций с данными плагинов своего проекта.
+ * Является ли путь областью прикладных плагинов/классов ближайшего объемлющего проекта (включая вложенные подпроекты).
+ * Используется для делегированных роли операций с данными плагинов и классов своего проекта.
  */
 async function isOwnProjectPluginPath(normPath, ctx, cone) {
     const segs = String(normPath || '').split('/').filter(Boolean);
+    const checkChild = async (prefixSegs) => {
+        if (segs.length <= prefixSegs.length)
+            return false;
+        if (!prefixSegs.every((s, i) => segs[i] === s))
+            return false;
+        const firstChild = segs[prefixSegs.length];
+        if (!firstChild || firstChild[0] === '$' || firstChild[0] === '#' || firstChild[0] === '.')
+            return false;
+        if (firstChild === 'PLUGINS' || firstChild === 'MODULES')
+            return true;
+        const childPath = '/' + segs.slice(0, prefixSegs.length + 1).join('/');
+        const childItem = await globalThis.WORK?.get_item?.(childPath).catch(() => null);
+        if (!childItem)
+            return false;
+        await childItem.init?.catch?.(() => {});
+        const d = childItem.DATA;
+        if (!d)
+            return false;
+        // Внутри проекта структуры ($role, $project) — не область плагинов/классов данных
+        return !d.isStructure && !d.isRole && !d.isProject;
+    };
+
     const place = ctx?.place;
     if (place && typeof place === 'object') {
         for (let cur = place.$parent || place.parent; cur && cur !== globalThis.WORK; cur = cur.$parent || cur.parent) {
             await cur.init?.catch?.(() => {});
             if (cur.DATA?.isProject === true || cur.DATA?.db === true) {
                 const projSegs = String(cur.path || '').split('/').filter(Boolean);
-                const containers = Object.values(cur.DATA?.createContainers || {}).filter(Boolean);
-                const pluginDir = containers[0] || 'PLUGINS';
-                if (projSegs.length
-                    && segs.length > projSegs.length
-                    && projSegs.every((s, i) => segs[i] === s)
-                    && segs[projSegs.length] === pluginDir) {
+                if (projSegs.length && await checkChild(projSegs))
                     return true;
-                }
-                break;
             }
         }
     }
     if (!cone || cone.length < 2)
         return false;
-    return segs.length >= 3
-        && segs[0] === cone[0]
-        && segs[1] === cone[1]
-        && segs[2] === 'PLUGINS';
+    return checkChild(cone.slice(0, 2));
 }
 
 /**

@@ -56,13 +56,15 @@ function isExcludedRootBranchItem(c) {
 }
 
 function structureSortRank(c) {
+    if (c?.isCategoryGroup)
+        return 2;
     const d = c?.DATA || {};
     if (d.isRole === true) return 0;
     if (d.isProject === true || d.isStructure === true) return 1;
-    if (d.modulesContainer === true) return 2;
-    if (d.container === true) return 3;
-    if (d.category !== undefined || d.mcp === true || d.isModule === true) return 4;
-    return 5;
+    if (d.modulesContainer === true) return 3;
+    if (d.container === true) return 4;
+    if (d.category !== undefined || d.mcp === true || d.isModule === true) return 5;
+    return 6;
 }
 
 function collectTreePathsAndMeta(nodes, outMap) {
@@ -564,12 +566,34 @@ if (regComp && !customElements.get('struct-row-controls')) {
             <span class="add-placeholder" ~if="meta && !meta.canCreateChild && !context?.roleAccess?.isRole"></span>
         `,
         $item: null,
-        context: null,
+        context: {
+            $def: null,
+            set(n, o) {
+                o?._rowControls?.delete?.(this);
+                if (n) {
+                    n._rowControls ??= new Set();
+                    n._rowControls.add(this);
+                }
+            },
+        },
+        attached() {
+            if (this.context) {
+                this.context._rowControls ??= new Set();
+                this.context._rowControls.add(this);
+            }
+        },
+        detached() {
+            this.context?._rowControls?.delete?.(this);
+        },
         get itemPath() {
+            if (this.$item?.isCategoryGroup)
+                return '';
             return normPath(this.$item?.short || this.$item?.path || '');
         },
         get meta() {
             void this.context?.treeVersion;
+            if (this.$item?.isCategoryGroup)
+                return null;
             const p = this.itemPath;
             if (!p || !this.context)
                 return null;
@@ -898,20 +922,33 @@ export default {
         get structureItemFilter() {
             return this._structureItemFilter ??= (items, parent) => {
                 const isSrv = !parent || parent.path === '/' || parent.DATA?.isServer === true;
-                const filtered = (items || []).filter(c => {
-                    if (!c || !(c instanceof CORE.$class))
-                        return false;
+                const filtered = [];
+                for (const c of (items || [])) {
+                    if (!c)
+                        continue;
+                    if (c.isCategoryGroup) {
+                        const sub = this.structureItemFilter(c.items || [], parent);
+                        if (sub.length) {
+                            c.items = sub;
+                            if (c.DATA)
+                                c.DATA.treeChildCount = sub.length;
+                            filtered.push(c);
+                        }
+                        continue;
+                    }
+                    if (!(c instanceof CORE.$class))
+                        continue;
                     const id = String(c.id || '');
                     if (!id || id[0] === '$' || id[0] === '#' || id[0] === '.')
-                        return false;
+                        continue;
                     if (c.DATA?.usersContainer && !isSrv)
-                        return false;
+                        continue;
                     if (isSrv && isExcludedRootBranchItem(c))
-                        return false;
+                        continue;
                     if (c.DATA?.isNodeRoot || c.DATA?.isMountedRemote)
-                        return false;
-                    return true;
-                });
+                        continue;
+                    filtered.push(c);
+                }
                 filtered.sort((a, b) => {
                     const ra = structureSortRank(a);
                     const rb = structureSortRank(b);
@@ -930,11 +967,26 @@ export default {
                 const allowed = this.roleParentMetaMap;
                 if (!allowed.size)
                     return [];
-                return (items || []).filter(c => {
-                    if (!c || !(c instanceof CORE.$class))
-                        return false;
-                    return allowed.has(normPath(c.short || c.path || ''));
-                });
+                const out = [];
+                for (const c of (items || [])) {
+                    if (!c)
+                        continue;
+                    if (c.isCategoryGroup) {
+                        const sub = this.roleLinksItemFilter(c.items || []);
+                        if (sub.length) {
+                            c.items = sub;
+                            if (c.DATA)
+                                c.DATA.treeChildCount = sub.length;
+                            out.push(c);
+                        }
+                        continue;
+                    }
+                    if (!(c instanceof CORE.$class))
+                        continue;
+                    if (allowed.has(normPath(c.short || c.path || '')))
+                        out.push(c);
+                }
+                return out;
             };
         },
         get openNodeItem() {
@@ -973,11 +1025,29 @@ export default {
         },
         canToggleNode(it) {
             void this.treeVersion;
+            if (!it || it.isCategoryGroup)
+                return false;
             const p = normPath(it?.short || it?.path || '');
             if (!p)
                 return false;
+            if (!this.hasMeta(p)) {
+                this.requestMeta(p);
+                return false;
+            }
             const m = this.getMeta(p);
             return Boolean(m?.canToggleEnabled);
+        },
+        _notifyTreeControls() {
+            for (const ctrl of this._rowControls || []) {
+                ctrl?.invalidate?.('meta', 'isInherited', 'assignedTargetItem', 'inheritedTargetItem', 'userFallbackText', 'hasDelegate', 'delegateUserItem', 'delegateFallbackText');
+                ctrl?.render?.();
+            }
+            for (const t of this.$$?.('item-tree') || []) {
+                for (const n of t._mountedNodes || []) {
+                    n?.invalidate?.('_customCheckState', 'isCheckableClass', 'showCheckbox', 'checked', 'checkboxIcon', 'isCheckboxLocked', 'moduleCheckboxTitle');
+                    n?.render?.();
+                }
+            }
         },
         onNodeError(msg) {
             if (msg)
@@ -998,13 +1068,22 @@ export default {
                 return;
             this._pendingMetaPaths ??= new Set();
             let added = false;
-            for (const it of items) {
+            const queueItem = (it) => {
+                if (!it)
+                    return;
+                if (it.isCategoryGroup) {
+                    for (const sub of it.items || [])
+                        queueItem(sub);
+                    return;
+                }
                 const key = normPath(it?.short || it?.path || '');
                 if (key && !this.hasMeta(key) && !this._inflightMetaPaths?.has(key)) {
                     this._pendingMetaPaths.add(key);
                     added = true;
                 }
-            }
+            };
+            for (const it of items)
+                queueItem(it);
             if (added)
                 this._scheduleMetaBatch();
         },
@@ -1051,6 +1130,7 @@ export default {
                         userIdsToPrefetch.add(v.delegate.user);
                 }
                 this.treeVersion++;
+                this._notifyTreeControls();
                 if (userIdsToPrefetch.size)
                     this._prefetchUsers([...userIdsToPrefetch]);
                 if (structPathsToPrefetch.size)
@@ -1130,8 +1210,10 @@ export default {
                         changed = true;
                     }
                 }
-                if (changed)
+                if (changed) {
                     this.itemCacheVersion++;
+                    this._notifyTreeControls();
+                }
             }
             finally {
                 missing.forEach(id => this._userFetchStarted.delete(id));
@@ -1152,8 +1234,10 @@ export default {
                     if (it)
                         changed = true;
                 }
-                if (changed)
+                if (changed) {
                     this.itemCacheVersion++;
+                    this._notifyTreeControls();
+                }
             }
             finally {
                 missing.forEach(p => this._itemFetchStarted.delete(p));
@@ -1217,10 +1301,7 @@ export default {
                 if (refreshPaths.length) {
                     refreshPaths.forEach(p => this.requestMeta(p, true));
                 }
-                for (const t of this.$$?.('item-tree') || []) {
-                    for (const n of t._mountedNodes || [])
-                        n?.invalidate?.('_customCheckState', 'showCheckbox', 'checked', 'checkboxIcon', 'isCheckboxLocked', 'moduleCheckboxTitle');
-                }
+                this._notifyTreeControls();
             }
             catch (err) {
                 if (seq === this._reloadSeq)

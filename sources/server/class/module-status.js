@@ -67,14 +67,34 @@ export function findModuleMetaDirSync(modDir) {
     return null;
 }
 
+const _scanModulesCache = new Map();
+const _sysModuleEntryCache = new Map();
+const SCAN_MODULES_CACHE_TTL_MS = 5000;
+
+export function clearModulesScanCache() {
+    _scanModulesCache.clear();
+    _sysModuleEntryCache.clear();
+}
+
 /**
  * Рекурсивно найти все модули ($module | $provider | $mcp) под директорией MODULES.
  * Возвращает [{ relPath, group, id, type, absDir, workPath }].
  */
 export function scanModulesDirSync(modulesAbsDir, workPrefix = '/PLUGINS', maxDepth = 4) {
+    if (!modulesAbsDir)
+        return [];
+    const cacheKey = `${path.resolve(modulesAbsDir)}|${workPrefix}|${maxDepth}`;
+    const now = Date.now();
+    let dirMtime = -1;
+    try { dirMtime = fs.statSync(modulesAbsDir).mtimeMs; } catch { dirMtime = -1; }
+    const cached = _scanModulesCache.get(cacheKey);
+    if (cached && cached.mtime === dirMtime && now - cached.ts < SCAN_MODULES_CACHE_TTL_MS)
+        return cached.out;
     const out = [];
-    if (!modulesAbsDir || !fs.existsSync(modulesAbsDir))
+    if (dirMtime < 0) {
+        _scanModulesCache.set(cacheKey, { ts: now, mtime: -1, out });
         return out;
+    }
     const walk = (absDir, relSegs, depth) => {
         if (depth > maxDepth)
             return;
@@ -109,20 +129,32 @@ export function scanModulesDirSync(modulesAbsDir, workPrefix = '/PLUGINS', maxDe
         }
     };
     walk(modulesAbsDir, [], 0);
+    _scanModulesCache.set(cacheKey, { ts: now, mtime: dirMtime, out });
     return out;
 }
 
 /**
  * По WORK-пути копии модуля внутри проекта (например '/PROJECTS/Demo/PLUGINS/1C'
- * или '/PROJECTS/Demo/MODULES/1C') найти эталонный модуль в '/MODULES/...'.
+ * или '/PROJECTS/Demo/MODULES/1C') найти эталонный модуль в '/PLUGINS/...'.
  */
 export function resolveSystemModuleEntrySync(rootDir, mod) {
     if (!mod)
         return null;
     const modsRoot = path.join(rootDir, 'PLUGINS');
     const p = normalizePath(mod.path || mod.short || '');
+    const ownMeta = mod.meta_folder?.real_dir || '';
+    const cacheKey = `${path.resolve(rootDir)}|${p}|${mod.id || ''}|${ownMeta}`;
+    const now = Date.now();
+    const cached = _sysModuleEntryCache.get(cacheKey);
+    if (cached && now - cached.ts < SCAN_MODULES_CACHE_TTL_MS)
+        return cached.entry;
+    const store = (entry) => {
+        if (_sysModuleEntryCache.size > 512)
+            _sysModuleEntryCache.clear();
+        _sysModuleEntryCache.set(cacheKey, { ts: now, entry });
+        return entry;
+    };
     // 1. По явному ancestor в собственном class.js
-    const ownMeta = mod.meta_folder?.real_dir;
     if (ownMeta) {
         const clsFile = path.join(ownMeta, 'class.js');
         if (fs.existsSync(clsFile)) {
@@ -134,29 +166,33 @@ export function resolveSystemModuleEntrySync(rootDir, mod) {
                     const abs = path.join(modsRoot, ...rel.split('/').filter(Boolean));
                     const metaInfo = findModuleMetaDirSync(abs);
                     if (metaInfo)
-                        return { relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: `/PLUGINS/${rel}` };
+                        return store({ relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: `/PLUGINS/${rel}` });
                 }
             }
             catch { /* ignore */ }
         }
     }
-    // 2. По относительному пути после '/MODULES/'
-    const idx = p.indexOf('/MODULES/');
-    if (idx >= 0) {
-        const rel = p.slice(idx + '/MODULES/'.length);
-        const abs = path.join(modsRoot, ...rel.split('/').filter(Boolean));
-        const metaInfo = findModuleMetaDirSync(abs);
-        if (metaInfo)
-            return { relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: '/MODULES/' + rel };
+    // 2. По относительному пути после '/PLUGINS/' или '/MODULES/'
+    const plugSeg = path.basename(modsRoot);
+    const plugPrefix = '/' + plugSeg + '/';
+    for (const marker of [plugPrefix, '/MODULES/']) {
+        const idx = p.indexOf(marker);
+        if (idx >= 0) {
+            const rel = p.slice(idx + marker.length);
+            const abs = path.join(modsRoot, ...rel.split('/').filter(Boolean));
+            const metaInfo = findModuleMetaDirSync(abs);
+            if (metaInfo)
+                return store({ relPath: rel, absDir: abs, metaDir: metaInfo.dir, type: metaInfo.meta, workPath: `${plugPrefix}${rel}` });
+        }
     }
-    // 3. Fallback — поиск по id среди всех модулей /MODULES/**
+    // 3. Fallback — поиск по id среди всех модулей /PLUGINS/**
     if (mod.id) {
         const all = scanModulesDirSync(modsRoot);
         const found = all.find(x => x.id === mod.id);
         if (found)
-            return found;
+            return store(found);
     }
-    return null;
+    return store(null);
 }
 
 const _declaredSecretsCache = new Map();

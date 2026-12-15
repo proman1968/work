@@ -246,11 +246,14 @@ export const classFeedMethods = {
         return listAvailableChatModels();
     },
 
-    /** Единый статус доступности ИИ на сервере (есть ли подключённая модель и права на /MODELS). */
+    /** Единый статус доступности ИИ на сервере (наличие/включённость/доступность модели и права на /MODELS). */
     async agent_ai_status(params = {}) {
         const { getAiAvailability } = await import('../../modules/agent/index.js');
-        const status = await getAiAvailability();
+        const model = String(params?.model || '').trim();
+        const force = params?.force === true || params?.force === 'true' || params?.force === '1';
+        const status = await getAiAvailability({ model, force });
         let canConfigureModels = false;
+        let modelsOwnerLabel = '';
         try {
             const uid = String(params?.session?.uid || '').trim();
             if (uid && globalThis.WORK) {
@@ -258,12 +261,20 @@ export const classFeedMethods = {
                 const isRootDelegate = Boolean(globalThis.WORK.DATA?.['#security']?.DELEGATE?.user === uid);
                 canConfigureModels = rootRoles.includes('BOSS') && !isRootDelegate;
             }
+            if (!canConfigureModels && globalThis.WORK) {
+                const ownerUid = String(globalThis.WORK.DATA?.['#security']?.USER || '').trim();
+                if (ownerUid) {
+                    const ownerItem = await globalThis.WORK.get_$user?.(ownerUid).catch?.(() => null);
+                    modelsOwnerLabel = String(ownerItem?.DATA?.label || ownerItem?.label || ownerUid).trim();
+                }
+            }
         }
         catch { /* ignore */ }
         return {
             ...status,
             aiAvailable: status.available,
             canConfigureModels,
+            ...(modelsOwnerLabel ? { modelsOwnerLabel } : {}),
         };
     },
 

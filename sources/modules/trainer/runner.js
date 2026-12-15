@@ -654,7 +654,7 @@ export async function startTrainingJob({
                         const verifyRes = await verifyCompletion({
                             basePath,
                             taskType: 'schema',
-                            completion: JSON.stringify({ cid: `${basePath}/PLUGINS/Register/OPERATIONS/Реализация/Покупателю` }),
+                            completion: JSON.stringify({ cid: `${basePath}/Register/OPERATIONS/Реализация/Покупателю` }),
                         });
                         const baseReward = verifyRes.valid ? verifyRes.reward : 0.75;
                         job.reward = +Math.min(1.0, 0.35 + (baseReward - 0.35) * (1 - Math.exp(-2.8 * progressRatio))).toFixed(3);

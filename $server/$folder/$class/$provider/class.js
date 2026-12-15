@@ -12,6 +12,8 @@ export default {
     createBossOnly: true,
     form: 'system',
     showStructure: true,
+    allowCheck: false,
+    allowDisable: false,
     mainTreeChildren: ['$ai'],
     allowTypes: '$ai',
     ACCESS: {
@@ -40,10 +42,6 @@ export default {
             type: 'Password',
             isSecret: true,
             placeholder: 'sk-...',
-        }, {
-            id: 'disabled',
-            label: 'Отключён',
-            type: 'Boolean',
         }, {
             id: 'btn_test_connection',
             label: 'Проверить подключение',
