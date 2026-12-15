@@ -987,8 +987,12 @@ export class $folder extends $item{
             }
             properties.push(info);
         }
+        const declaredEffects = this.DATA?.EFFECTS && typeof this.DATA.EFFECTS === 'object' ? this.DATA.EFFECTS : {};
         // Копия: buildAiSchema кэширует массив на конструктор — пуш методов экземпляра портил кэш
-        const methods = buildAiSchema(this.constructor.prototype).map(m => ({ ...m }));
+        const methods = buildAiSchema(this.constructor.prototype).map(m => ({
+            ...m,
+            ...(declaredEffects[m.name] ? { effect: String(declaredEffects[m.name]) } : {}),
+        }));
         const seen = new Set(methods.map(m => m.name));
         const ownNames = Object.getOwnPropertyNames(this).filter(name => !seen.has(name) && name[0] !== '_' && name[0] !== '#');
         let classDocs = null;
@@ -1015,12 +1019,14 @@ export class $folder extends $item{
             const doc = classDocs?.[name];
             const handler = liftedMethods?.[name];
             const hData = handler?.DATA || handler || null;
+            const effect = String(hData?.effect || declaredEffects[name] || '').trim();
             const row = {
                 name,
                 description: doc?.description || (typeof hData?.description === 'string' ? hData.description : ''),
                 ...(doc?.params && Object.keys(doc.params).length ? { params: doc.params }
                     : (hData?.params && typeof hData.params === 'object' ? { params: hData.params } : {})),
                 ...(doc?.returns ? { returns: doc.returns } : {}),
+                ...(effect ? { effect } : {}),
             };
             if (withBody)
                 row.body = desc.value.toString();
@@ -1735,15 +1741,19 @@ export class $folder extends $item{
                 continue;
             if (typeof this[id] === 'function')
                 continue;
+            const fn = {
+                [id]: function (params = {}, post) {
+                    handler.$context = this;
+                    if (params && typeof params === 'object')
+                        params.$context = this;
+                    return handler.execute(params, post);
+                },
+            }[id];
+            const effect = String(handler?.DATA?.effect || handler?.effect || '').trim().toLowerCase();
+            if (effect)
+                Object.defineProperty(fn, '$effect', { value: effect, enumerable: false, configurable: true });
             Object.defineProperty(this, id, {
-                value: {
-                    [id]: function (params = {}, post) {
-                        handler.$context = this;
-                        if (params && typeof params === 'object')
-                            params.$context = this;
-                        return handler.execute(params, post);
-                    },
-                }[id],
+                value: fn,
                 writable: true,
                 configurable: true,
                 enumerable: true,

@@ -279,7 +279,8 @@ export function attentionText(tool, kind) {
     if (kind === 'approval') {
         const what = q(tool?.label || tool?.name, 80);
         const target = q(tool?.target, 80);
-        return 'Нужно ваше разрешение: ' + what + (target ? ', ' + target : '') + '. Подтвердите на экране.';
+        const purpose = q(tool?.purpose || tool?.args?.purpose || '', 120);
+        return 'Нужно ваше разрешение: ' + what + (target ? ', ' + target : '') + (purpose ? ' — ' + purpose : '') + '. Подтвердите на экране.';
     }
     if (kind === 'move') {
         const target = q(tool?.moveRequest?.targetLabel || tool?.moveRequest?.targetPath || tool?.args?.target_path || 'WORK', 80);

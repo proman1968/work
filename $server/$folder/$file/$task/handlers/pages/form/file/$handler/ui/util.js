@@ -108,6 +108,222 @@ export function toolMeta(name) {
     return { label: n, icon: 'carbon:api' };
 }
 
+const SECRET_KEY_RE = /(api[-_]?key|token|password|passwd|secret|authorization|cookie|credential|private[-_]?key)/i;
+
+/** Рекурсивно замаскировать секретные параметры (для показа человеку и сырого JSON). */
+export function maskSensitiveValue(value, depth = 0) {
+    if (depth > 5 || value == null)
+        return value;
+    if (Array.isArray(value))
+        return value.map(v => maskSensitiveValue(v, depth + 1));
+    if (typeof value === 'object') {
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (SECRET_KEY_RE.test(k)) {
+                out[k] = v == null || v === '' ? v : '••••••';
+            }
+            else {
+                out[k] = maskSensitiveValue(v, depth + 1);
+            }
+        }
+        return out;
+    }
+    return value;
+}
+
+function maskTextSecrets(text) {
+    return String(text ?? '')
+        .replace(/\b(Bearer)\s+[A-Za-z0-9._~+/-]+=*/gi, '$1 ••••••')
+        .replace(/\b(password|passwd|token|secret|api[-_]?key)\b(\s*[:=]\s*)([^\s,;]+)/gi, '$1$2••••••');
+}
+
+/** Короткая однострочная сводка значения для карточки подтверждения. */
+export function briefValue(value, max = 240) {
+    let text = '';
+    if (value == null)
+        text = '';
+    else if (Array.isArray(value))
+        text = value.map(v => briefValue(v, Math.max(40, max))).join(', ');
+    else if (typeof value === 'object')
+        text = JSON.stringify(value);
+    else
+        text = String(value);
+    const s = text.replace(/\s+/g, ' ').trim();
+    return s.length > max ? s.slice(0, max - 1) + '…' : s;
+}
+
+function callArgsSummary(a) {
+    const args = a?.args && typeof a.args === 'object' ? a.args : {};
+    const lines = [];
+    let promptText = '';
+    if (typeof args.prompt === 'string')
+        promptText = args.prompt;
+    else if (typeof args.message === 'string')
+        promptText = args.message;
+    else if (typeof args.text === 'string')
+        promptText = args.text;
+    else if (Array.isArray(args.messages)) {
+        promptText = args.messages
+            .map(m => typeof m === 'string' ? m : (m?.content ?? ''))
+            .filter(Boolean)
+            .join(' / ');
+    }
+    if (promptText)
+        lines.push({ label: 'Текст запроса', value: briefValue(maskTextSecrets(promptText), 320) });
+    const rest = {};
+    for (const [k, v] of Object.entries(args)) {
+        if (['prompt', 'message', 'messages', 'text', 'purpose'].includes(k))
+            continue;
+        rest[k] = v;
+    }
+    const masked = maskSensitiveValue(rest);
+    const entries = Object.entries(masked || {}).filter(([, v]) => v !== undefined);
+    if (entries.length) {
+        lines.push({
+            label: 'Параметры',
+            value: briefValue(entries.map(([k, v]) => k + ': ' + briefValue(v, 120)).join('; '), 320),
+        });
+    }
+    if (!lines.length)
+        lines.push({ label: 'Параметры', value: 'без параметров' });
+    return lines;
+}
+
+/**
+ * Человеческое описание запроса подтверждения для карточки задачи:
+ * действие, объект/путь, назначение (purpose), краткая сводка (было → станет / текст и параметры), риск,
+ * техническая пометка и сырой JSON (через maskSensitiveValue).
+ */
+export function approvalDetailsOf(t) {
+    const data = t || {};
+    const a = data.args && typeof data.args === 'object' ? data.args : {};
+    const name = String(data.name || '');
+    const meta = toolMeta(name);
+    const purpose = String(data.purpose || a.purpose || '').trim();
+    const reason = String(data.reason || '').trim();
+    let action = meta.label;
+    let target = toolTarget(data);
+    const summary = [];
+    const hidden = Boolean(data.hideArgs);
+
+    if (name === 'call') {
+        const method = String(a.method || '').trim();
+        action = method ? 'Вызов метода «' + method + '»' : 'Вызов метода';
+        target = String(a.path || '');
+        if (hidden)
+            summary.push({ label: 'Параметры', value: 'скрыты политикой безопасности' });
+        else
+            summary.push(...callArgsSummary(a));
+    }
+    else if (name === 'update_class') {
+        target = String(a.path || target || '');
+        const parts = [];
+        for (const key of ['label', 'icon', 'description', 'types', 'allowed_child_types', 'auto_register'])
+            if (a[key] !== undefined)
+                parts.push(key + ': ' + briefValue(maskSensitiveValue({ [key]: a[key] })[key], 80));
+        if (a.values && typeof a.values === 'object') {
+            for (const [k, v] of Object.entries(maskSensitiveValue(a.values)))
+                parts.push(k + ' = ' + briefValue(v, 120));
+        }
+        if (Array.isArray(a.fields))
+            parts.push('поля: ' + a.fields.length);
+        if (Array.isArray(a.static))
+            parts.push('свойства: ' + a.static.length);
+        if (Array.isArray(a.overlay))
+            parts.push('overlay: ' + a.overlay.length);
+        if (Array.isArray(a.postings))
+            parts.push('проводки: ' + a.postings.length);
+        if (a.layout !== undefined)
+            parts.push('раскладка формы');
+        summary.push({ label: 'Будет изменено', value: parts.join('; ') || 'схема класса' });
+    }
+    else if (name === 'edit') {
+        target = String(a.path || target || '');
+        if (hidden)
+            summary.push({ label: 'Изменения', value: 'скрыты политикой безопасности' });
+        else {
+            if (a.old_string !== undefined)
+                summary.push({ label: 'Было', value: briefValue(maskTextSecrets(a.old_string), 260) });
+            if (a.new_string !== undefined)
+                summary.push({ label: 'Станет', value: briefValue(maskTextSecrets(a.new_string), 260) });
+            if (!summary.length && data.diff?.text) {
+                const lines = String(data.diff.text).split('\n');
+                const before = lines.filter(l => l[0] === '-').slice(0, 2).map(l => l.slice(1)).join(' ');
+                const after = lines.filter(l => l[0] === '+').slice(0, 2).map(l => l.slice(1)).join(' ');
+                if (before)
+                    summary.push({ label: 'Было', value: briefValue(maskTextSecrets(before), 260) });
+                if (after)
+                    summary.push({ label: 'Станет', value: briefValue(maskTextSecrets(after), 260) });
+            }
+            if (!summary.length)
+                summary.push({ label: 'Изменение', value: 'точечная правка файла' });
+        }
+    }
+    else if (name === 'write' || name === 'append' || name === 'save_file') {
+        target = String(a.path || target || '');
+        if (hidden)
+            summary.push({ label: 'Содержимое', value: 'скрыто политикой безопасности' });
+        else {
+            const content = a.content ?? a.post ?? a.chunk ?? a.text;
+            if (content !== undefined)
+                summary.push({ label: name === 'append' ? 'Дописать' : 'Содержимое', value: briefValue(maskTextSecrets(content), 260) });
+            else if (data.diff?.text)
+                summary.push({ label: 'Изменения', value: briefValue(data.diff.text, 260) });
+            else
+                summary.push({ label: 'Действие', value: 'запись файла' });
+        }
+    }
+    else if (name === 'delete' || name === 'restore') {
+        target = String(a.path || a.snapshot || target || '');
+    }
+    else {
+        if (hidden)
+            summary.push({ label: 'Параметры', value: 'скрыты политикой безопасности' });
+        else {
+            const rest = {};
+            for (const [k, v] of Object.entries(a)) {
+                if (k === 'purpose' || k === 'path')
+                    continue;
+                rest[k] = v;
+            }
+            const masked = maskSensitiveValue(rest);
+            const entries = Object.entries(masked || {}).filter(([, v]) => v !== undefined);
+            if (name === 'shell' && typeof a.command === 'string') {
+                summary.push({ label: 'Команда', value: briefValue(maskTextSecrets(a.command), 320) });
+            }
+            else if (entries.length) {
+                summary.push({
+                    label: 'Параметры',
+                    value: briefValue(entries.map(([k, v]) => k + ': ' + briefValue(v, 120)).join('; '), 320),
+                });
+            }
+        }
+        if (name === 'shell')
+            target = '';
+    }
+
+    const riskCode = String(data.risk || '').trim().toLowerCase();
+    let risk = 'Действие с побочным эффектом';
+    if (riskCode === 'system' || /^изменение системы/i.test(reason))
+        risk = 'Изменение системного файла или настройки';
+    else if (riskCode === 'outbound' || /наружу|внешн/i.test(reason))
+        risk = 'Внешний вызов — данные уйдут внешнему сервису';
+    else if (riskCode === 'danger' || name === 'delete' || name === 'restore')
+        risk = 'Необратимое действие';
+    else if (riskCode === 'write' || ['write', 'edit', 'append', 'update_class', 'create_class', 'save_file'].includes(name))
+        risk = 'Изменение данных';
+
+    return {
+        action,
+        target,
+        purpose,
+        summary,
+        risk,
+        techReason: reason,
+        rawArgs: maskSensitiveValue(a),
+    };
+}
+
 /** Главный операнд вызова для строки карточки. */
 export function toolTarget(t) {
     const a = t?.args || {};

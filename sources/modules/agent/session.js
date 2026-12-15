@@ -534,6 +534,17 @@ function makeHost(s, session) {
                     targetRole: req.targetRole,
                     reason: req.reason,
                 } : {}),
+                ...(req.kind === 'approval' ? {
+                    tool: req.tool,
+                    purpose: req.purpose,
+                    risk: req.risk,
+                    reason: req.reason,
+                    noAlways: !!req.noAlways,
+                    hideArgs: !!req.hideArgs,
+                    approvalScope: req.approvalScope,
+                    approvalLabel: req.approvalLabel,
+                    alwaysLabel: req.alwaysLabel,
+                } : {}),
             };
             setStatus(s, session, 'waiting');
             send(s, session, { type: 'chat.done' });
@@ -544,8 +555,8 @@ function makeHost(s, session) {
             pushNotify(s, session, 'waiting', req.kind === 'question' ? req.question
                 : req.kind === 'move' ? ('перенести в ' + (req.targetLabel || req.targetPath || 'WORK'))
                     : req.kind === 'connect' ? 'подключить ' + (hit?.connect?.label || hit?.connect?.provider || 'сервис')
-                        : 'разрешить: ' + (req.reason || req.tool || ''),
-                { waitingKind: req.kind, call: req.call, reason: req.reason || req.tool || '' });
+                        : 'разрешить: ' + (req.purpose || req.reason || req.tool || ''),
+                { waitingKind: req.kind, call: req.call, reason: req.purpose || req.reason || req.tool || '', purpose: req.purpose || '' });
             return p.then(res => {
                 delete body.waiting;
                 if (!s.controller?.signal.aborted && !s.movedAway) {
@@ -1590,12 +1601,32 @@ export async function explainCall(file, params = {}) {
     if (!candidates.length)
         return { ok: false, error: 'нет доступной модели для пояснения' };
 
+    const maskSecret = (key, value) => {
+        if (!/(api[-_]?key|token|password|passwd|secret|authorization|cookie|credential|private[-_]?key)/i.test(String(key || '')))
+            return value;
+        if (value == null || value === '')
+            return value;
+        return '***';
+    };
+    const maskArgs = (value, depth = 0) => {
+        if (depth > 5 || value == null || typeof value !== 'object')
+            return value;
+        if (Array.isArray(value))
+            return value.slice(0, 50).map(v => maskArgs(v, depth + 1));
+        const out = {};
+        for (const [k, v] of Object.entries(value).slice(0, 80))
+            out[k] = maskSecret(k, maskArgs(v, depth + 1));
+        return out;
+    };
     const argsPreview = entry.hideArgs
         ? '(параметры скрыты политикой безопасности)'
-        : JSON.stringify(entry.args || {}, null, 2).slice(0, 2500);
+        : JSON.stringify(maskArgs(entry.args || {}), null, 2).slice(0, 2500);
+    const purpose = entry.purpose || entry.args?.purpose || '';
     const userPrompt = [
         'Инструмент: ' + entry.name,
-        entry.reason ? ('Причина запроса: ' + entry.reason) : '',
+        purpose ? ('Зачем (purpose): ' + purpose) : '',
+        entry.risk ? ('Характер действия/риск: ' + entry.risk) : '',
+        entry.reason ? ('Техническая причина запроса: ' + entry.reason) : '',
         entry.approvalLabel ? ('Область общего разрешения: ' + entry.approvalLabel) : '',
         'Параметры:\n' + argsPreview,
     ].filter(Boolean).join('\n\n');

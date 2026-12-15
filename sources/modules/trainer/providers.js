@@ -693,10 +693,20 @@ export function buildModelClassScript(modelSpec = {}) {
     const maxOutput = Number(modelSpec.maxOutput);
     if (Number.isFinite(maxOutput) && maxOutput > 0)
         obj.maxOutput = Math.trunc(maxOutput);
-    if (Array.isArray(modelSpec.capabilities) && modelSpec.capabilities.length)
-        obj.capabilities = modelSpec.capabilities;
-    if (Array.isArray(modelSpec.efforts) && modelSpec.efforts.length)
-        obj.efforts = modelSpec.efforts;
+    const listString = (raw) => {
+        const list = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+        const out = [];
+        for (const v of list) {
+            const s = String(v ?? '').trim();
+            if (s && !out.includes(s))
+                out.push(s);
+        }
+        return out.join(', ');
+    };
+    if (modelSpec.capabilities && (Array.isArray(modelSpec.capabilities) ? modelSpec.capabilities.length : String(modelSpec.capabilities).trim()))
+        obj.capabilities = listString(modelSpec.capabilities);
+    if (modelSpec.efforts && (Array.isArray(modelSpec.efforts) ? modelSpec.efforts.length : String(modelSpec.efforts).trim()))
+        obj.efforts = listString(modelSpec.efforts);
     return `export default ${JSON.stringify(obj, null, 4)};\n`;
 }
 
@@ -1012,7 +1022,10 @@ export function evaluateAiNodeActivitySync(item, rootDir = process.cwd()) {
         }
         if (check.ready) {
             const rawMod = String(data.modality || '').toLowerCase();
-            const capsArr = (Array.isArray(data.capabilities) ? data.capabilities : []).map(c => String(c).toLowerCase());
+            const capsArr = (Array.isArray(data.capabilities)
+                ? data.capabilities
+                : String(data.capabilities || '').split(/[\s,]+/))
+                .map(c => String(c).trim().toLowerCase()).filter(Boolean);
             const modelIdent = `${data.hfRepo || ''} ${data.model || ''} ${modelName}`.toLowerCase();
             const isDiffusionModel = rawMod === 'image' || rawMod === 'video'
                 || capsArr.includes('image') || capsArr.includes('video')
@@ -1188,7 +1201,11 @@ export function getProviderStatusSync(providerItem, rootDir = process.cwd()) {
                     model: mData.model || entry.name,
                     modality: mData.modality || 'llm',
                     maxTokens: mData.maxTokens || 32768,
-                    capabilities: Array.isArray(mData.capabilities) ? mData.capabilities : ['chat', 'stream'],
+                    capabilities: Array.isArray(mData.capabilities)
+                        ? mData.capabilities.map(String)
+                        : (String(mData.capabilities || '').trim()
+                            ? String(mData.capabilities).split(/[\s,]+/).map(s => s.trim()).filter(Boolean)
+                            : ['chat', 'stream']),
                     enabled: mEnabled,
                     active: activity.active && mEnabled,
                 });

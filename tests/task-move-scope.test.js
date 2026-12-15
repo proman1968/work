@@ -54,7 +54,7 @@ describe('Перенос/ответвление задач и границы к�
         writeFileSyncMk(path.join(root, 'USERS/DELEG00000000001/$user/class.js'), `export default { label: 'Заместитель', isUser: true }`);
         writeFileSyncMk(path.join(root, 'MODELS/$domain/class.js'), `export default { label: 'Модели', modelsContainer: true }`);
         writeFileSyncMk(path.join(root, 'MODELS/test/$provider/class.js'), `export default { label: 'Test Provider', isProvider: true }`);
-        writeFileSyncMk(path.join(root, 'MODELS/test/mock/$ai/class.js'), `export default { label: 'Mock AI', isAi: true, capabilities: ['chat'], ACCESS: { refresh_from_provider: 'write' } }`);
+        writeFileSyncMk(path.join(root, 'MODELS/test/mock/$ai/class.js'), `export default { label: 'Mock AI', isAi: true, capabilities: ['chat'], ACCESS: { refresh_from_provider: 'write' }, async refresh_from_provider() { return { ok: true }; } }`);
         writeFileSyncMk(path.join(root, 'PLUGINS/$domain/class.js'), `export default { label: 'Плагины', modulesContainer: true }`);
         writeFileSyncMk(path.join(root, 'PLUGINS/Demo/$plugin/class.js'), `export default { label: 'Demo Plugin', isPlugin: true }`);
 

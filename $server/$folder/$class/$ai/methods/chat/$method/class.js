@@ -1,5 +1,7 @@
 export default {
-    description: 'Отправить запрос модели ИИ и получить полный текстовый ответ (принимает messages или prompt/message).',
+    /** Внешний вызов: текст запроса уходит провайдеру модели — только с подтверждением человека. */
+    effect: 'outbound',
+    description: 'Отправить запрос модели ИИ и получить полный текстовый ответ (принимает messages или prompt/message). Внешний вызов — требует подтверждения.',
     params: {
         messages: { type: 'array', description: 'Массив сообщений OpenAI-формата [{ role, content }]', required: false },
         prompt: { type: 'string', description: 'Текст запроса (упрощённая альтернатива messages)', required: false },

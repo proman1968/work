@@ -458,7 +458,9 @@ export function migrateLocalModelsLayoutSync(rootDir = process.cwd(), { skipMode
                             modality: st.modality || st.nodeMeta?.modality || 'llm',
                             maxTokens: Number(st.nodeMeta?.maxTokens) || 16384,
                             maxOutput: Number(st.nodeMeta?.maxOutput) || 8192,
-                            capabilities: Array.isArray(st.capabilities) ? st.capabilities : ['chat', 'stream'],
+                            capabilities: Array.isArray(st.capabilities) && st.capabilities.length
+                                ? st.capabilities.map(String).join(', ')
+                                : (String(st.capabilities || '').trim() || 'chat, stream'),
                             hfRepo: st.repoId || '',
                             weightsDir: path.relative(rootDir, dstWeights).replace(/\\/g, '/'),
                         };

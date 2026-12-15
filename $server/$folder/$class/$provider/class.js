@@ -22,6 +22,13 @@ export default {
         create_inherit_list: 'read',
         test_connection: 'admin',
     },
+    /** Внешние HTTP-вызовы к API провайдера — действие наружу (подтверждается каждый раз). */
+    EFFECTS: {
+        list_remote: 'outbound',
+        get_remote_model: 'outbound',
+        create_inherit_list: 'outbound',
+        test_connection: 'outbound',
+    },
     METADATA: {
         STATIC: [{
             id: 'protocol',
@@ -285,12 +292,12 @@ export default {
                 return;
             const maxTokens = spec?.maxTokens || detail?.maxTokens || 0;
             const maxOutput = spec?.maxOutput || detail?.maxOutput || 0;
-            const capabilities = Array.isArray(spec?.capabilities) && spec.capabilities.length
-                ? spec.capabilities
-                : (Array.isArray(detail?.capabilities) && detail.capabilities.length ? detail.capabilities : null);
-            const efforts = Array.isArray(spec?.efforts) && spec.efforts.length
-                ? spec.efforts
-                : (Array.isArray(detail?.efforts) && detail.efforts.length ? detail.efforts : null);
+            const capabilities = spec?.capabilities?.length
+                ? normalizeListString(spec.capabilities)
+                : (detail?.capabilities?.length ? normalizeListString(detail.capabilities) : null);
+            const efforts = spec?.efforts?.length
+                ? normalizeListString(spec.efforts)
+                : (detail?.efforts?.length ? normalizeListString(detail.efforts) : null);
             const modality = spec?.modality || detail?.modality || '';
             const createPayload = {
                 model: modelId,
@@ -348,6 +355,18 @@ export default {
         };
     },
 };
+
+function normalizeListString(raw) {
+    const list = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+    const out = [];
+    for (const v of list) {
+        const s = String(v ?? '').trim();
+        if (!s || out.includes(s))
+            continue;
+        out.push(s);
+    }
+    return out.join(', ');
+}
 
 async function readProviderSecretValue(ai, raw, fieldName) {
     const s = String(raw ?? '').trim();

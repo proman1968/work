@@ -179,7 +179,7 @@ describe('2. Кнопка «Разрешить» и согласования', (
             async *stream() {
                 step++;
                 if (step === 1) {
-                    yield { type: 'tool_calls', calls: [{ id: 'c1', name: 'danger_act', arguments: {} }] };
+                    yield { type: 'tool_calls', calls: [{ id: 'c1', name: 'danger_act', arguments: { purpose: 'проверить подтверждение' } }] };
                     return;
                 }
                 yield 'отклонено';

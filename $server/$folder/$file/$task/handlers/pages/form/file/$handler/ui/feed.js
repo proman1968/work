@@ -7,7 +7,7 @@
  * выбор пользователя переживает обновления. Сразу раскрываются только вопросы и подтверждения.
  */
 import {
-    toolMeta, toolTarget, STATUS_META, fmtDuration, fmtTime, fmtTokens, modelShort,
+    toolMeta, toolTarget, approvalDetailsOf, maskSensitiveValue, STATUS_META, fmtDuration, fmtTime, fmtTokens, modelShort,
     copyText, findShell, liveText, resultMarkdown, linkifyWork, isWorkPath, attachmentName,
 } from './util.js';
 import { segmentsOf } from './segments.js';
@@ -347,6 +347,15 @@ ODA({ is: 'microchat-tool',
             .ask { @apply --vertical; gap: 8px; padding: 10px; border-top: 1px solid var(--subtle-border); background: var(--accent-soft); }
             .ask .q { font-weight: 600; line-height: 1.4; white-space: pre-wrap; }
             .ask .why { @apply --muted; font-size: x-small; }
+            .ask .purpose { font-weight: 500; line-height: 1.4; white-space: pre-wrap; user-select: text; }
+            .ask .summary { @apply --vertical; gap: 3px; font-size: 12px; line-height: 1.4; user-select: text; }
+            .ask .summary-line { overflow-wrap: anywhere; }
+            .ask .risk-line { font-size: 12px; line-height: 1.35; }
+            .ask .risk-line .risk-high { color: var(--error-color); font-weight: 600; }
+            .ask .caption-inline { @apply --muted; font-size: x-small; }
+            .ask .raw-details { font-size: x-small; }
+            .ask .raw-details summary { @apply --muted; cursor: pointer; user-select: none; }
+            .ask .raw-details pre { margin-top: 6px; max-height: 220px; }
             .btns { @apply --horizontal; flex-wrap: wrap; gap: 8px; }
             .btns oda-button { border-radius: var(--radius-s); padding: 4px 12px; box-sizing: border-box; }
             .btns .help-btn { padding: 4px 9px; font-weight: 700; min-width: 28px; }
@@ -417,8 +426,13 @@ ODA({ is: 'microchat-tool',
         </div>
 
         <div class="ask" ~if="isApproval">
-            <div class="q">Разрешить «{{meta.label}}»{{target ? ': ' + target : ''}}?</div>
-            <div class="why" ~if="data?.reason">{{data.reason}}</div>
+            <div class="q">Разрешить действие «{{approvalInfo.action}}»{{approvalInfo.target ? ': ' + approvalInfo.target : ''}}?</div>
+            <div class="purpose" ~if="approvalInfo.purpose"><span class="caption-inline">Зачем:</span> {{approvalInfo.purpose}}</div>
+            <div class="summary" ~if="approvalInfo.summary.length">
+                <div class="summary-line" ~for="approvalInfo.summary"><span class="caption-inline">{{$for.item.label}}:</span> {{$for.item.value}}</div>
+            </div>
+            <div class="risk-line" ~if="approvalInfo.risk"><span class="caption-inline">Риск:</span> <span ~class="{ 'risk-high': approvalInfo.riskHigh }">{{approvalInfo.risk}}</span></div>
+            <div class="why" ~if="approvalInfo.techReason"><span class="caption-inline">Технически:</span> {{approvalInfo.techReason}}</div>
             <label class="always-chk" ~if="!data?.noAlways">
                 <input type="checkbox" :checked="rememberInTask" :disabled="replyBusy" @change="rememberInTask = $event.target.checked">
                 <span>Больше не спрашивать в этой задаче{{alwaysScopeText ? ' (' + alwaysScopeText + ')' : ''}}</span>
@@ -428,6 +442,10 @@ ODA({ is: 'microchat-tool',
                 <oda-button hide-icon class="ghost danger" label="Отклонить" :disabled="replyBusy" @tap="approve(false, false)"></oda-button>
                 <oda-button hide-icon class="ghost help-btn" label="?" :disabled="explainLoading" title="Кратко объяснить действие и последствия с помощью ИИ" @tap="toggleExplain()"></oda-button>
             </div>
+            <details class="raw-details" ~if="!data?.hideArgs">
+                <summary>Параметры вызова (JSON)</summary>
+                <pre>{{argsFull}}</pre>
+            </details>
             <div class="explain-box" ~if="explainLoading">Анализирую действие…</div>
             <div class="explain-err" ~if="explainError && !explainLoading">{{explainError}}</div>
             <div class="explain-box" ~if="explainOpen && !explainLoading && explainText">
@@ -529,6 +547,13 @@ ODA({ is: 'microchat-tool',
     values: {},
     get meta() { return toolMeta(this.data?.name); },
     get target() { return toolTarget(this.data); },
+    get approvalInfo() {
+        const info = approvalDetailsOf(this.data);
+        return {
+            ...info,
+            riskHigh: ['Изменение системного файла или настройки', 'Внешний вызов — данные уйдут внешнему сервису', 'Необратимое действие'].includes(info.risk),
+        };
+    },
     get artifactPath() {
         const p = this.data?.path;
         return ['write', 'edit', 'generate_image', 'read', 'save_skill'].includes(this.data?.name) && p && this.data?.status === 'ok' ? p : '';
@@ -641,8 +666,9 @@ ODA({ is: 'microchat-tool',
         return a && Object.keys(a).length && !['todo_write', 'ask_user', 'task'].includes(this.data?.name);
     },
     get argsFull() {
-        const a = { ...(this.data?.args || {}) };
-        return JSON.stringify(a, null, 2);
+        if (this.data?.hideArgs)
+            return '(параметры скрыты политикой безопасности)';
+        return JSON.stringify(maskSensitiveValue(this.data?.args || {}), null, 2);
     },
     get diffLines() {
         const t = this.data?.diff?.text;

@@ -19,6 +19,8 @@ const SSE_LINE_MAX = 1024 * 1024;        // F28: незавершённая ст
 const JSON_BODY_MAX = 16 * 1024 * 1024;  // F28: JSON-ответ (картинка b64 — мегабайты; чужой мусор — нет)
 
 const REMOTE_BODY_MAX = 32 * 1024 * 1024; // R7 (8.35): бинарный ответ провайдера (WAV речи/распознавания)
+/** Фиксированный короткий probe безопасной проверки модели: без данных пользователя. */
+const TEST_MODEL_PROBE = 'ping';
 
 // Один раз на процесс проверяем сигнатуру запущенного движка Halogen (:8731) —
 // если висит старый bubo.exe с прежними флагами, он будет перезапущен с актуальными.
@@ -64,6 +66,22 @@ export default {
     ACCESS: {
         diagnose: 'read',
         refresh_from_provider: 'admin',
+    },
+    /** Декларативный характер действий (permissions.js): read | probe | outbound | write. */
+    EFFECTS: {
+        diagnose: 'read',
+        test_model: 'probe',
+        refresh_from_provider: 'write',
+        list_remote: 'outbound',
+        streamChat: 'outbound',
+        generateImage: 'outbound',
+        generateVideo: 'outbound',
+        generateMusic: 'outbound',
+        speak: 'outbound',
+        transcribe: 'outbound',
+        embed: 'outbound',
+        rerank: 'outbound',
+        decide: 'outbound',
     },
     /** Декларативный перечень безопасных обратимых методов авто-обслуживания (permissions.js). */
     AUTO_FIX: {
@@ -131,21 +149,23 @@ export default {
             id: 'capabilities',
             label: 'Возможности',
             type: 'String',
-            list: ['vision', 'video_input', 'tools', 'function_calling', 'effort', 'fork', 'image', 'video', 'music', 'tts', 'stt', 'embed', 'rerank', 'decide'],
-            allowOther: true,
-            description: 'Допустимые теги возможностей модели (через запятую или массивом)',
+            multiple: true,
+            list: ['vision', 'video_input', 'tools', 'functions', 'function_calling', 'effort', 'fork', 'image', 'video', 'music', 'tts', 'stt', 'embed', 'rerank', 'decide'],
+            description: 'Возможности модели (несколько значений через запятую)',
         }, {
             id: 'efforts',
             label: 'Уровни рассуждений',
             type: 'String',
+            multiple: true,
             list: ['off', 'low', 'medium', 'high', 'xhigh'],
-            allowOther: true,
-            description: 'Список поддерживаемых моделью уровней рассуждений (например: ["low", "medium", "xhigh"])',
+            description: 'Уровни рассуждений модели (несколько значений через запятую)',
         }, {
             id: 'effort',
             label: 'Уровень рассуждений по умолчанию',
             type: 'String',
-            list: ['off', 'low', 'medium', 'high', 'xhigh'],
+            optionsFrom: 'efforts',
+            allowOther: false,
+            description: 'Уровень рассуждений по умолчанию — один из выбранных уровней модели',
         }, {
             id: 'rt_status',
             label: 'Состояние модели',
@@ -253,6 +273,27 @@ export default {
     },
 
     /**
+     * Безопасная проверка модели: короткий фиксированный probe без данных пользователя.
+     * Декларативный эффект `probe` — агент может вызывать без подтверждения человека.
+     * @returns {Promise<{ ok: boolean, text?: string, error?: string, model: string, durationMs: number, probe: string }>}
+     */
+    async test_model() {
+        const t0 = Date.now();
+        const model = String(this.model || this.DATA?.model || '').trim();
+        try {
+            let text = '';
+            for await (const token of this.streamChat({ prompt: TEST_MODEL_PROBE, maxOutput: 16, effort: 'off' })) {
+                if (typeof token === 'string')
+                    text += token;
+            }
+            return { ok: true, text: text.trim(), model, durationMs: Math.max(0, Date.now() - t0), probe: TEST_MODEL_PROBE };
+        }
+        catch (e) {
+            return { ok: false, error: String(e?.message || e), model, durationMs: Math.max(0, Date.now() - t0), probe: TEST_MODEL_PROBE };
+        }
+    },
+
+    /**
      * Обновить параметры текущей модели (`maxTokens`, `maxOutput`, `capabilities`, `efforts`, `modality`)
      * из ответа API родительского провайдера (`/v1/models` и fallback `/v1/models/{id}`).
      * @returns {Promise<object>} { ok, updated, foundInList, note? }
@@ -302,10 +343,10 @@ export default {
             patch.maxTokens = Math.trunc(detail.maxTokens);
         if (Number.isFinite(detail.maxOutput) && detail.maxOutput > 0)
             patch.maxOutput = Math.trunc(detail.maxOutput);
-        if (Array.isArray(detail.capabilities) && detail.capabilities.length)
-            patch.capabilities = detail.capabilities;
-        if (Array.isArray(detail.efforts) && detail.efforts.length)
-            patch.efforts = detail.efforts;
+        if (detail.capabilities && (Array.isArray(detail.capabilities) ? detail.capabilities.length : String(detail.capabilities).trim()))
+            patch.capabilities = normalizeListString(detail.capabilities);
+        if (detail.efforts && (Array.isArray(detail.efforts) ? detail.efforts.length : String(detail.efforts).trim()))
+            patch.efforts = normalizeListString(detail.efforts);
         if (detail.modality)
             patch.modality = detail.modality;
         if (!Object.keys(patch).length) {
@@ -1256,6 +1297,18 @@ function httpsPostBuffer(urlStr, headers, payload, contentType, ai, timeoutMs = 
         req.write(data);
         req.end();
     });
+}
+
+function normalizeListString(raw) {
+    const list = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+    const out = [];
+    for (const v of list) {
+        const s = String(v ?? '').trim();
+        if (!s || out.includes(s))
+            continue;
+        out.push(s);
+    }
+    return out.join(', ');
 }
 
 function hasCap(ai, name) {

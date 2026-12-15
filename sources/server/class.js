@@ -1430,11 +1430,15 @@ export class $class extends $folder {
                     lines.push(`    maxTokens: ${Math.trunc(Number(p.maxTokens))},`);
                 if (Number.isFinite(Number(p.maxOutput)) && Number(p.maxOutput) > 0)
                     lines.push(`    maxOutput: ${Math.trunc(Number(p.maxOutput))},`);
-                if (Array.isArray(p.capabilities) && p.capabilities.length)
+                if (typeof p.capabilities === 'string' && p.capabilities.trim())
+                    lines.push(`    capabilities: '${escJs(p.capabilities.trim())}',`);
+                else if (Array.isArray(p.capabilities) && p.capabilities.length)
                     lines.push(`    capabilities: ${JSON.stringify(p.capabilities.map(String))},`);
                 if (typeof p.functionCalling === 'boolean')
                     lines.push(`    functionCalling: ${p.functionCalling},`);
-                if (Array.isArray(p.efforts) && p.efforts.length)
+                if (typeof p.efforts === 'string' && p.efforts.trim())
+                    lines.push(`    efforts: '${escJs(p.efforts.trim())}',`);
+                else if (Array.isArray(p.efforts) && p.efforts.length)
                     lines.push(`    efforts: ${JSON.stringify(p.efforts.map(String))},`);
                 if (typeof p.modality === 'string' && p.modality.trim())
                     lines.push(`    modality: '${escJs(p.modality.trim())}',`);

@@ -928,7 +928,9 @@ export async function listMcpCatalog() {
                         description: data.description || '',
                         icon: data.icon || 'carbon:api',
                         enabled: data.disabled !== true && data.enabled !== false,
-                        capabilities: Array.isArray(data.capabilities) ? data.capabilities : [],
+                        capabilities: Array.isArray(data.capabilities)
+                            ? data.capabilities.map(String)
+                            : String(data.capabilities || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean),
                         tools: schemaTools,
                     });
                 }

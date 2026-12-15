@@ -14,7 +14,7 @@
  * тогда всегда спрашивает человека, не предлагая «разрешить всегда».
  */
 import { isOutbound } from './taint.js';
-import { isReadOnlyAction, checkSafeAutoFixAction } from './tools/work/common.js';
+import { isReadOnlyAction, checkSafeAutoFixAction, inspectCallAction } from './tools/work/common.js';
 import { isRootUser } from './system.js';
 
 /** Зоны самоизменения системы: правки только с подтверждением. */
@@ -193,6 +193,8 @@ export function resolveApprovalScope(tool, args, ctx) {
         }
         catch { /* fallback */ }
     }
+    if (tool.name === 'call')
+        return { noAlways: true, key: null, label: '', buttonLabel: '' };
     if (tool.name === 'shell')
         return classifyShellCommand(args?.command);
     if (tool.risk === 'danger')
@@ -208,7 +210,7 @@ export function resolveApprovalScope(tool, args, ctx) {
 function allowedMatches(host, toolName, scope) {
     if (!host?.allowed?.has)
         return false;
-    if (host.allowed.has(toolName))
+    if (toolName !== 'call' && host.allowed.has(toolName))
         return true;
     if (scope?.key && host.allowed.has(scope.key))
         return true;
@@ -225,7 +227,26 @@ function allowedMatches(host, toolName, scope) {
 export async function decide(tool, args, ctx) {
     if (tool.readonly)
         return { verdict: 'allow' };
-    if (await isReadOnlyAction(tool, args, ctx))
+    // Для call существование, доступность и права метода проверяются ДО запроса подтверждения;
+    // декларативный эффект (read/probe/outbound/write) определяет характер действия.
+    const callInfo = tool.name === 'call' ? await inspectCallAction(args, ctx) : null;
+    let callPermission = null;
+    if (tool.name === 'call' && typeof tool.permission === 'function') {
+        try { callPermission = await tool.permission(args, ctx); }
+        catch { callPermission = null; }
+    }
+    if (callInfo && !callInfo.ok) {
+        return callPermission?.verdict === 'deny'
+            ? callPermission
+            : { verdict: 'deny', reason: callInfo.error || 'вызов недоступен' };
+    }
+    if (callPermission?.verdict === 'deny')
+        return callPermission;
+    // Обычное чтение (READ/read) доступно сразу после проверки существования и прав;
+    // probe — безопасная проверка, но не обходит изолированные контуры эскалации/аудита.
+    if (callInfo?.effect === 'read' && callPermission?.verdict === 'allow')
+        return { verdict: 'allow' };
+    if (tool.name !== 'call' && await isReadOnlyAction(tool, args, ctx))
         return { verdict: 'allow' };
     const host = ctx.host || /** @type {Host} */ ({});
     const mode = host.mode || 'auto';
@@ -241,18 +262,20 @@ export async function decide(tool, args, ctx) {
                 : 'Недостаточно прав для авто-исправления ' + autoFixInfo.method + ' на ' + autoFixInfo.path + ' — вызови escalate.',
         };
     }
+    const outboundAction = isOutbound(tool, args, ctx) || callInfo?.effect === 'outbound';
     // Изолированный защитный контур обработки входящей эскалации (tainted):
     // без подтверждения человека разрешён только безопасный autoFix строго по целевому path для defect,
     // локальные не-untrusted/не-outbound planSafe и escalate (глубина цепочки ограничена maxHops).
     if (ctx.escalationGuard) {
-        if ((ctx.tainted?.length && isOutbound(tool, args, ctx)) || tool.untrusted) {
+        if ((ctx.tainted?.length && outboundAction) || tool.untrusted) {
             return {
                 verdict: 'ask',
                 noAlways: true,
+                risk: 'outbound',
                 reason: 'изолированный контур эскалации: внешние запросы и действия наружу запрещены без подтверждения человека',
             };
         }
-        if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !isOutbound(tool, args, ctx)))
+        if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !outboundAction))
             return { verdict: 'allow' };
         const guardTarget = normalizeWorkPath(ctx.escalationGuard.targetPath || '');
         if (
@@ -267,18 +290,19 @@ export async function decide(tool, args, ctx) {
         return {
             verdict: 'ask',
             noAlways: true,
+            risk: 'write',
             reason: 'изолированный контур эскалации: без подтверждения человека разрешён только безопасный autoFix по целевому узлу (' + (guardTarget || '?') + ')',
         };
     }
     // Безопасный контур ночного автономного аудита: только чтение, локальные planSafe, безопасный autoFix и escalate
     if (ctx.auditSafeOnly) {
-        if ((ctx.tainted?.length && isOutbound(tool, args, ctx)) || tool.untrusted) {
+        if ((ctx.tainted?.length && outboundAction) || tool.untrusted) {
             return {
                 verdict: 'deny',
                 reason: 'автономный аудит: внешние запросы и действия наружу запрещены в автономном режиме',
             };
         }
-        if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !isOutbound(tool, args, ctx)))
+        if (tool.name === 'escalate' || (tool.planSafe && !tool.untrusted && !outboundAction))
             return { verdict: 'allow' };
         if (autoFixInfo.safe && autoFixInfo.allowed && !ctx.tainted?.length)
             return { verdict: 'allow', autoFix: true };
@@ -288,7 +312,7 @@ export async function decide(tool, args, ctx) {
         };
     }
     // в контексте внешнее содержимое (taint.js): действия «наружу» — только с подтверждением, даже в auto и без «разрешить всегда»
-    if (ctx.tainted?.length && isOutbound(tool, args, ctx)) {
+    if (ctx.tainted?.length && outboundAction) {
         let own = null;
         if (!tool.planSafe && typeof tool.permission === 'function') {
             own = await tool.permission(args, ctx);
@@ -296,7 +320,7 @@ export async function decide(tool, args, ctx) {
                 return own;
         }
         return {
-            verdict: 'ask', noAlways: true,
+            verdict: 'ask', noAlways: true, risk: 'outbound',
             ...(own?.hideArgs ? { hideArgs: true } : {}),
             reason: 'в контексте есть внешнее содержимое (' + ctx.tainted.join(', ') + '), действие наружу — только с вашего подтверждения'
                 + (own?.reason ? ': ' + own.reason : ''),
@@ -307,30 +331,47 @@ export async function decide(tool, args, ctx) {
     // Декларативный безопасный autoFix (AUTO_FIX в class.js): в режиме auto без tainted проходит без подтверждения
     if (mode === 'auto' && !ctx.tainted?.length && autoFixInfo.safe && autoFixInfo.allowed)
         return { verdict: 'allow', autoFix: true };
+    // Внешний вызов (`effect: 'outbound'`): всегда с подтверждением и без «разрешить всегда»
+    if (callInfo?.effect === 'outbound') {
+        const own = callPermission;
+        if (own?.verdict === 'deny')
+            return own;
+        return {
+            verdict: 'ask',
+            noAlways: true,
+            risk: own?.risk || 'outbound',
+            ...(own?.hideArgs ? { hideArgs: true } : {}),
+            reason: own?.reason || 'действие наружу: данные уйдут внешнему сервису',
+        };
+    }
     const target = typeof tool.target === 'function' ? tool.target(args, ctx) : null;
     const targets = (Array.isArray(target) ? target : [target]).filter(Boolean);
     const hit = targets.find(isProtectedPath);
-    if (hit)
-        return { verdict: 'ask', noAlways: true, reason: 'изменение системы: ' + hit };
+    if (hit && (!callInfo || callInfo.effect === 'write'))
+        return { verdict: 'ask', noAlways: true, risk: 'system', reason: 'изменение системы: ' + hit };
     const scope = resolveApprovalScope(tool, args, ctx);
     if (typeof tool.permission === 'function') {
-        const custom = await tool.permission(args, ctx);
+        const custom = tool.name === 'call' ? callPermission : await tool.permission(args, ctx);
         if (custom) {
-            if (custom.verdict === 'ask' && !custom.noAlways) {
-                if (scope?.noAlways)
-                    return { ...custom, noAlways: true };
-                if (allowedMatches(host, tool.name, scope))
-                    return { verdict: 'allow', autoAllowed: true, scopeKey: scope?.key || tool.name, scopeLabel: scope?.label || '' };
-                return { ...custom, ...(scope?.key ? { scope } : {}) };
+            if (custom.verdict === 'ask') {
+                const withRisk = custom.risk ? custom : { ...custom, risk: tool.risk === 'danger' ? 'danger' : 'write' };
+                if (!withRisk.noAlways) {
+                    if (scope?.noAlways)
+                        return { ...withRisk, noAlways: true };
+                    if (allowedMatches(host, tool.name, scope))
+                        return { verdict: 'allow', autoAllowed: true, scopeKey: scope?.key || tool.name, scopeLabel: scope?.label || '' };
+                    return { ...withRisk, ...(scope?.key ? { scope } : {}) };
+                }
+                return withRisk;
             }
             return custom;
         }
     }
     if (tool.risk === 'danger')
-        return { verdict: 'ask', noAlways: true, reason: 'необратимое или внешнее действие' };
+        return { verdict: 'ask', noAlways: true, risk: 'danger', reason: 'необратимое или внешнее действие' };
     if (allowedMatches(host, tool.name, scope))
         return { verdict: 'allow', autoAllowed: true, scopeKey: scope?.key || tool.name, scopeLabel: scope?.label || '' };
     if (mode === 'ask')
-        return { verdict: 'ask', reason: 'режим «Спрашивать»', ...(scope?.noAlways ? { noAlways: true } : { scope }) };
+        return { verdict: 'ask', risk: 'write', reason: 'режим «Спрашивать»', ...(scope?.noAlways ? { noAlways: true } : { scope }) };
     return { verdict: 'allow' };
 }

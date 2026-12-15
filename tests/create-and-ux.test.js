@@ -557,7 +557,7 @@ describe('UX и универсальное создание «Создать <Т
             assert.equal(qwen32.id, 'Qwen3-32B', 'короткое санированное имя папки');
             assert.equal(qwen32.createPayload?.maxTokens, 131072, 'подхвачен maxTokens из ответа API');
             assert.ok(qwenTts, 'кандидат Qwen/Qwen3-TTS найден');
-            assert.deepEqual(qwenTts.createPayload?.capabilities, ['tts'], 'подхвачены capabilities из ответа API');
+            assert.equal(qwenTts.createPayload?.capabilities, 'tts', 'подхвачены capabilities из ответа API (строкой через запятую)');
 
             // Если API временно недоступен, без refresh используется кэш последнего успешного ответа
             await new Promise(resolve => mockApi.close(resolve));

@@ -119,6 +119,42 @@ function sanitizeFieldInput(f) {
     return out;
 }
 
+/** Строка через запятую или массив → массив уникальных непустых строк. */
+function parseListTokens(value) {
+    if (value == null)
+        return [];
+    const raw = Array.isArray(value) ? value : String(value).split(',');
+    const out = [];
+    for (const item of raw) {
+        const s = String(item ?? '').trim();
+        if (s && !out.includes(s))
+            out.push(s);
+    }
+    return out;
+}
+
+/** Допустимые значения поля METADATA.STATIC (массив, строка с разделителями или объект). */
+function listValuesOf(list) {
+    if (list == null || list === '')
+        return [];
+    let raw;
+    if (Array.isArray(list))
+        raw = list.map(item => item && typeof item === 'object' ? (item.value ?? item.id ?? item.label ?? '') : item);
+    else if (typeof list === 'string')
+        raw = list.split(list.includes('|') ? '|' : (list.includes(';') ? ';' : ','));
+    else if (typeof list === 'object')
+        raw = Object.keys(list);
+    else
+        return [];
+    const out = [];
+    for (const item of raw) {
+        const s = String(item ?? '').trim();
+        if (s && !out.includes(s))
+            out.push(s);
+    }
+    return out;
+}
+
 /** Найти входящие ссылки из всех классов (включая $structure ROLES[].LINKS) на targetPath (или его поддерево). */
 function findIncomingReferences(db, targetPath, includeSubtree = true) {
     const prefix = targetPath === '/' ? '/' : targetPath + '/';
@@ -478,7 +514,7 @@ export const updateClass = {
             label: { type: 'string', description: 'Новое название' },
             icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
             description: { type: 'string', description: 'Описание' },
-            values: { type: 'object', description: 'Значения объявленных статических свойств из METADATA.STATIC класса (ключ = id поля, например { maxTokens: 262144, capabilities: ["vision", "functions", "effort"] }; секретные поля через values запрещены)' },
+            values: { type: 'object', description: 'Значения объявленных статических свойств из METADATA.STATIC класса (ключ = id поля, например { maxTokens: 262144, capabilities: "vision, tools, effort" }; многозначные строки хранятся через запятую; секретные поля через values запрещены)' },
             types: { type: 'array', items: { type: 'string' }, description: 'Пути миксинов (Types)' },
             allowed_child_types: { type: 'array', items: { type: 'string' }, description: 'Дочерние $-типы (без $class)' },
             auto_register: { type: 'boolean', description: 'Автопроведение операции' },
@@ -627,7 +663,7 @@ export const updateClass = {
             const allowedKeys = [...staticMap.values()]
                 .filter(f => !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password' && f.readonly !== true)
                 .map(f => f.id);
-            const updatedKeys = [];
+            const prepared = new Map();
             for (const [k, rawVal] of Object.entries(args.values)) {
                 if (k === '#security')
                     throw new Error('update_class: поле #security нельзя менять через values');
@@ -643,8 +679,18 @@ export const updateClass = {
                 if (field.readonly === true)
                     throw new Error(`update_class: поле «${k}» доступно только для чтения`);
                 if (rawVal === null || rawVal === undefined) {
-                    delete nextObj[k];
-                    updatedKeys.push(k);
+                    prepared.set(k, null);
+                    continue;
+                }
+                if (field.multiple === true) {
+                    const tokens = parseListTokens(rawVal);
+                    const allowed = listValuesOf(field.list);
+                    if (!field.optionsFrom && allowed.length && field.allowOther !== true) {
+                        const bad = tokens.find(t => !allowed.includes(t));
+                        if (bad)
+                            throw new Error(`update_class: недопустимое значение «${bad}» для «${k}» (допустимо: ${allowed.join(', ')})`);
+                    }
+                    prepared.set(k, tokens.join(', '));
                     continue;
                 }
                 const fType = String(field.type || '').toLowerCase();
@@ -674,10 +720,59 @@ export const updateClass = {
                 else {
                     val = String(rawVal);
                 }
-                if (Array.isArray(field.list) && field.list.length && !field.allowOther && typeof val === 'string' && val !== '' && !field.list.includes(val))
-                    throw new Error(`update_class: недопустимое значение «${val}» для «${k}» (допустимо: ${field.list.join(', ')})`);
+                const allowed = listValuesOf(field.list);
+                if (allowed.length && field.allowOther !== true && typeof val === 'string' && val !== '' && !allowed.includes(val))
+                    throw new Error(`update_class: недопустимое значение «${val}» для «${k}» (допустимо: ${allowed.join(', ')})`);
+                prepared.set(k, val);
+            }
+            // Проверка зависимых списков (`optionsFrom`): значение только из выбранного источника
+            const finalValue = (id) => prepared.has(id)
+                ? prepared.get(id)
+                : (nextObj[id] !== undefined ? nextObj[id] : mergedData?.[id]);
+            for (const field of staticMap.values()) {
+                if (!field?.optionsFrom)
+                    continue;
+                const sourceId = String(field.optionsFrom);
+                const allowed = parseListTokens(finalValue(sourceId));
+                if (field.multiple === true) {
+                    if (prepared.has(field.id)) {
+                        const tokens = parseListTokens(prepared.get(field.id));
+                        const bad = tokens.find(t => !allowed.includes(t));
+                        if (bad) {
+                            throw new Error(`update_class: недопустимое значение «${bad}» для «${field.id}» (допустимо: ${allowed.length ? allowed.join(', ') : 'сначала задайте ' + sourceId})`);
+                        }
+                        prepared.set(field.id, tokens.join(', '));
+                    }
+                    else if (prepared.has(sourceId)) {
+                        const curTokens = parseListTokens(finalValue(field.id));
+                        const nextTokens = curTokens.filter(t => allowed.includes(t));
+                        if (nextTokens.length !== curTokens.length)
+                            prepared.set(field.id, nextTokens.join(', '));
+                    }
+                    continue;
+                }
+                if (prepared.has(field.id)) {
+                    const val = prepared.get(field.id);
+                    if (val != null && String(val).trim() !== '' && !allowed.includes(String(val).trim())) {
+                        throw new Error(`update_class: недопустимое значение «${val}» для «${field.id}» (допустимо: ${allowed.length ? allowed.join(', ') : 'сначала задайте ' + sourceId})`);
+                    }
+                }
+                else if (prepared.has(sourceId)) {
+                    const cur = String(finalValue(field.id) ?? '').trim();
+                    if (cur && !allowed.includes(cur))
+                        prepared.set(field.id, '');
+                }
+            }
+            const updatedKeys = [];
+            for (const [k, val] of prepared.entries()) {
+                if (val === null) {
+                    delete nextObj[k];
+                    updatedKeys.push(k);
+                    continue;
+                }
                 nextObj[k] = val;
-                updatedKeys.push(k);
+                if (!updatedKeys.includes(k))
+                    updatedKeys.push(k);
             }
             if (updatedKeys.length)
                 changes.push(`values (${updatedKeys.join(', ')})`);

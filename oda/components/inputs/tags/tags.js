@@ -19,6 +19,11 @@ ODA({
                 font-size: var(--font-size-s);
                 padding-right: var(--space-xs);
             }
+            .chip.stale {
+                background: color-mix(in oklch, var(--error-color, #dc2626) 12%, transparent);
+                border: 1px dashed var(--error-color, #dc2626);
+                color: var(--error-color, #dc2626);
+            }
             .chip oda-button {
                 padding: 0;
             }
@@ -34,7 +39,7 @@ ODA({
                 min-width: 6em;
             }
         </style>
-        <span ~for="value ?? []" class="chip" :title="isReadonly ? '' : 'Двойной клик — править'" @dblclick="editAt($for.index)">
+        <span ~for="value ?? []" class="chip" ~class="{ stale: isStale($for.item) }" :title="isStale($for.item) ? 'Значение вне допустимого списка — не будет сохранено' : (isReadonly ? '' : 'Двойной клик — править')" @dblclick="editAt($for.index)">
             <span ~if="editIndex !== $for.index">{{optionOf($for.item)?.label ?? $for.item}}</span>
             <input ~if="editIndex === $for.index" class="edit" :value="$for.item" @keydown="editKey($event, $for.index)" @blur="finishEdit($for.index, $this.value)">
             <oda-button ~if="!isReadonly && !disabled" icon="icons:close" :icon-size="14" @tap.stop="removeAt($for.index)"></oda-button>
@@ -51,17 +56,26 @@ ODA({
         },
         allowOther: true
     },
+    isStale(v) {
+        if (this.allowOther || !this.options.length)
+            return false;
+        return !this.options.some(o => String(o.value) === String(v));
+    },
     add(input) {
-        const text = input.value.replace(/,$/, '').trim();
-        const o = this.options.find(o => o.label === text);
-        const v = o ? o.value : text;
+        const text = String(input.value ?? '').replace(/,$/, '').trim();
         input.value = '';
-        if (!text || !o && !this.allowOther || (this.value ?? []).some(i => String(i) === String(v)))
+        if (!text)
+            return;
+        const o = this.options.find(o => o.label === text || String(o.value) === text);
+        if (!o && !this.allowOther)
+            return;
+        const v = o ? o.value : text;
+        if ((this.value ?? []).some(i => String(i) === String(v)))
             return;
         this.value = [...(this.value ?? []), v];
     },
     removeAt(i) {
-        this.value = this.value.filter((_, n) => n !== i);
+        this.value = (this.value ?? []).filter((_, n) => n !== i);
     },
     /** индекс чипа в правке; -1 — нет */
     editIndex: -1,
@@ -76,10 +90,16 @@ ODA({
             return;
         this.editIndex = -1;
         text = String(text ?? '').trim();
-        if (!text || text === String(this.value[i]))
+        if (!text)
             return;
-        const list = [...this.value];
-        list[i] = text;
+        const o = this.options.find(o => o.label === text || String(o.value) === text);
+        if (!o && !this.allowOther)
+            return;
+        const next = o ? o.value : text;
+        if (next === String(this.value?.[i]))
+            return;
+        const list = [...(this.value ?? [])];
+        list[i] = next;
         this.value = list;
     },
     editKey(e, i) {

@@ -729,8 +729,9 @@ async function runSingleModelSmokeTest(ai, p = {}) {
         }
         if (modality === 'music') {
             const prompt = String(p.prompt || 'Спокойная современная корпоративная фоновая мелодия, мягкое пианино и лёгкий ритм').trim();
-            const rawCaps = Array.isArray(ai?.capabilities) ? ai.capabilities : (Array.isArray(ai?.DATA?.capabilities) ? ai.DATA.capabilities : []);
-            const patchedAi = rawCaps.map(c => String(c).toLowerCase()).includes('music')
+            const rawCaps = ai?.capabilities ?? ai?.DATA?.capabilities;
+            const capList = Array.isArray(rawCaps) ? rawCaps.map(String) : String(rawCaps || '').split(/[\s,]+/).filter(Boolean);
+            const patchedAi = capList.map(c => c.toLowerCase()).includes('music')
                 ? ai
                 : Object.assign(Object.create(Object.getPrototypeOf(ai)), ai, { capabilities: ['music'] });
             const mus = await patchedAi.generateMusic({
@@ -1092,9 +1093,10 @@ export const TRAINER_METHODS = Object.freeze({
             // (например, если ранняя версия зарегистрировала musicgen-medium или LTX-2.5-GGUF с `['chat', 'stream']` / `openai`).
             const provProps = isLocal ? {} : readProviderPropsForNodeSync(itemPath, process.cwd());
             let effModality = d.modality || 'llm';
-            let effCaps = Array.isArray(d.capabilities)
-                ? d.capabilities
-                : (Array.isArray(d.$public?.capabilities) ? d.$public.capabilities : []);
+            const srcCaps = d.capabilities ?? d.$public?.capabilities;
+            let effCaps = Array.isArray(srcCaps)
+                ? srcCaps.map(String)
+                : String(srcCaps || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
             let resolvedProtocol = provProps.protocol || d.protocol || (isLocal ? 'local' : 'openai');
             const rawProvUrl = (provProps.baseUrl && provProps.baseUrl !== 'null') ? String(provProps.baseUrl) : '';
             const rawModelUrl = (d.baseUrl && d.baseUrl !== 'null') ? String(d.baseUrl) : '';
@@ -1127,7 +1129,10 @@ export const TRAINER_METHODS = Object.freeze({
                             if (mJson) {
                                 const parsed = JSON.parse(mJson[1]);
                                 parsed.modality = effModality;
-                                parsed.capabilities = effCaps;
+                                const persistedCaps = Array.isArray(effCaps)
+                                    ? [...new Set(effCaps.map(s => String(s || '').trim()).filter(Boolean))].join(', ')
+                                    : String(effCaps || '');
+                                parsed.capabilities = persistedCaps;
                                 parsed.protocol = 'local';
                                 parsed.baseUrl = '';
                                 parsed.functionCalling = false;
@@ -1135,7 +1140,7 @@ export const TRAINER_METHODS = Object.freeze({
                                 fs.writeFileSync(clsPath, `/**\n * Локальная модель ИИ: ${parsed.label || this?.id} (${effModality})\n * Репозиторий Hugging Face: ${parsed.hfRepo || 'локальный'}\n */\nexport default ${JSON.stringify(parsed, null, 4)};\n`, 'utf-8');
                                 if (this?.DATA) {
                                     this.DATA.modality = effModality;
-                                    this.DATA.capabilities = effCaps;
+                                    this.DATA.capabilities = persistedCaps;
                                     this.DATA.protocol = 'local';
                                     this.DATA.baseUrl = '';
                                     this.DATA.functionCalling = false;
@@ -1238,7 +1243,9 @@ export const TRAINER_METHODS = Object.freeze({
                 maxTokens: Number(d.maxTokens || d.$public?.maxTokens) || 0,
                 maxOutput: Number(d.maxOutput || d.$public?.maxOutput) || 0,
                 capabilities: effCaps,
-                efforts: Array.isArray(d.efforts) ? d.efforts : [],
+                efforts: Array.isArray(d.efforts)
+                    ? d.efforts.map(String)
+                    : String(d.efforts || '').split(/[\s,]+/).map(s => s.trim()).filter(Boolean),
                 voice: String(d.voice || ''),
                 instructions: String(d.instructions || ''),
                 weightsDir: resolvedWeightsRel,

@@ -123,6 +123,57 @@ function normalizeEditorType(f) {
     return norm;
 }
 
+/** Значения списка поля (массив, строка с разделителями | / ; / , или объект) → массив строк. */
+export function listValuesOf(list) {
+    if (list == null || list === '')
+        return [];
+    let raw;
+    if (Array.isArray(list))
+        raw = list.map(item => item && typeof item === 'object' ? (item.value ?? item.id ?? item.label ?? '') : item);
+    else if (typeof list === 'string')
+        raw = list.split(list.includes('|') ? '|' : (list.includes(';') ? ';' : ','));
+    else if (typeof list === 'object')
+        raw = Object.keys(list);
+    else
+        return [];
+    const out = [];
+    for (const item of raw) {
+        const s = String(item ?? '').trim();
+        if (s && !out.includes(s))
+            out.push(s);
+    }
+    return out;
+}
+
+/** Значение многозначного поля (строка через запятую или массив) → массив уникальных непустых строк. */
+export function parseCommaList(value) {
+    if (value == null)
+        return [];
+    const raw = Array.isArray(value) ? value : String(value).split(',');
+    const out = [];
+    for (const item of raw) {
+        const s = String(item ?? '').trim();
+        if (s && !out.includes(s))
+            out.push(s);
+    }
+    return out;
+}
+
+/** Нормализовать многозначное поле в строку через запятую (trim, без дублей, при needList — строго из списка). */
+export function normalizeMultipleValue(value, allowedList, allowOther = false) {
+    const tokens = parseCommaList(value);
+    const allowed = listValuesOf(allowedList);
+    const strict = !allowOther && allowed.length > 0;
+    const out = [];
+    for (const token of tokens) {
+        if (strict && !allowed.includes(token))
+            continue;
+        if (!out.includes(token))
+            out.push(token);
+    }
+    return out.join(', ');
+}
+
 /** Умная дефолтная ширина поля в 12-колоночной сетке (как в классическом ODANT). */
 export function defaultFieldSpan(field) {
     return inferFieldSpan(field);
@@ -174,6 +225,10 @@ function cleanField(f, seen) {
         field.disabled = true;
     if (f.readonly === true)
         field.readonly = true;
+    if (f.multiple === true)
+        field.multiple = true;
+    if (typeof f.optionsFrom === 'string' && f.optionsFrom.trim())
+        field.optionsFrom = f.optionsFrom.trim();
     if (typeof f.expression === 'string' && f.expression.trim())
         field.expression = f.expression.trim();
     if (typeof f.when === 'string' && f.when.trim())
@@ -199,11 +254,11 @@ function cleanField(f, seen) {
         field.catalog = cat;
     if (f.analytic === true)
         field.analytic = true;
+    if (f.allowOther !== undefined)
+        field.allowOther = Boolean(f.allowOther);
     const rawList = f.list !== undefined ? f.list : ((type !== 'Select' && type !== 'Radio') ? (f.items ?? f.options) : undefined);
     if (rawList !== undefined && rawList !== null && rawList !== '') {
         field.list = rawList;
-        if (f.allowOther !== undefined)
-            field.allowOther = Boolean(f.allowOther);
     }
     if (type === 'Select' || type === 'Radio') {
         const rawOpts = Array.isArray(f.options) ? f.options : (Array.isArray(f.values) ? f.values : (Array.isArray(f.items) ? f.items : (Array.isArray(f.list) ? f.list : [])));
@@ -598,7 +653,7 @@ ODA({
         this.invalidate?.('computedValues', 'visibleRootNodes');
         this._walkNodeElements?.(ne => ne.invalidate?.('visibleChildren', 'activeTabChildren'));
         for (const f of this.getFieldComponents?.() || [])
-            f.invalidate?.('fieldDisplayValue', 'visibleSubNodes');
+            f.invalidate?.('fieldDisplayValue', 'visibleSubNodes', 'controlValue', 'controlList', 'controlDisabled', 'controlReadonly', 'controlHint');
     },
     _collectEffectiveFields() {
         const list = this.fields || [];
@@ -671,6 +726,57 @@ ODA({
                 return c[field.id];
         }
         return d?.[field.id];
+    },
+    findFieldById(id) {
+        if (!id)
+            return null;
+        return (this._collectEffectiveFields() || []).find(f => f?.id === id) || null;
+    },
+    /** Допустимый список зависимого поля (`optionsFrom`): выбранные значения поля-источника. */
+    resolveFieldOptions(field) {
+        void this.evalTick;
+        if (!field?.optionsFrom)
+            return field?.list;
+        return parseCommaList(this.data?.[field.optionsFrom]);
+    },
+    /** Подсказка зависимого поля при пустом источнике (иначе пустая строка). */
+    resolveFieldOptionsHint(field) {
+        void this.evalTick;
+        if (!field?.optionsFrom)
+            return '';
+        const list = this.resolveFieldOptions(field) || [];
+        if (list.length)
+            return '';
+        const source = this.findFieldById(field.optionsFrom);
+        return 'Сначала выберите значения в поле «' + String(source?.label || field.optionsFrom) + '»';
+    },
+    /** После изменения поля-источника очистить зависимые значения, выпавшие из допустимого списка. */
+    clearDependentFields(sourceId) {
+        const data = this.data;
+        if (!sourceId || !data || typeof data !== 'object')
+            return false;
+        let changed = false;
+        const allowed = parseCommaList(data[sourceId]);
+        for (const f of this._collectEffectiveFields() || []) {
+            if (!f?.optionsFrom || f.optionsFrom !== sourceId || !f.id)
+                continue;
+            if (f.multiple === true) {
+                const cur = parseCommaList(data[f.id]);
+                const nextTokens = cur.filter(t => allowed.includes(t));
+                if (nextTokens.length !== cur.length) {
+                    data[f.id] = normalizeMultipleValue(nextTokens, f.list, f.allowOther === true);
+                    changed = true;
+                }
+            }
+            else {
+                const cur = String(data[f.id] ?? '').trim();
+                if (cur && !allowed.includes(cur)) {
+                    data[f.id] = '';
+                    changed = true;
+                }
+            }
+        }
+        return changed;
     },
     isFieldHiddenByWhen(field) {
         if (this.designMode || !field?.when)
@@ -1905,8 +2011,8 @@ ODA({
     <div class="field-row" ~if="!isButtonField && !isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text', 'label-top': labelPos === 'top' }">
         <label class="field-label" :title="label" ~style="{ color: labelColor }">{{label}}<span class="req" ~if="required"> *</span>:</label>
         <div class="editor-box">
-            <div class="field-control" ~is="editor" :value="fieldDisplayValue" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
-            <div class="field-hint" ~if="field?.hint && !serverError">{{field.hint}}</div>
+            <div class="field-control" ~is="editor" :value="controlValue" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="controlList" :at="data?.time || ''" :allow-other="controlAllowOther" :borderless="false" dense no-header :readonly="controlReadonly" :disabled="controlDisabled"></div>
+            <div class="field-hint" ~if="controlHint && !serverError">{{controlHint}}</div>
             <div class="field-error" ~if="serverError">{{serverError}}</div>
         </div>
     </div>
@@ -1916,7 +2022,7 @@ ODA({
             <span>{{label}}<span class="req" ~if="required"> *</span></span>
         </div>
         <div class="editor-box">
-            <div ~if="field?.type !== 'Struct'" class="flex" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
+            <div ~if="field?.type !== 'Struct'" class="flex" ~is="editor" :value="controlValue" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="controlList" :at="data?.time || ''" :allow-other="controlAllowOther" :borderless="false" no-header :readonly="controlReadonly" :disabled="controlDisabled"></div>
             <div ~if="children?.length && expanded" class="children-box" :allow="isStructAllow" :denied="isStructDenied">
                 <oda-editor-form-node ~for="visibleSubNodes"
                     :node="$for.item"
@@ -1989,6 +2095,46 @@ ODA({
             return this.designer.getFieldDisplayValue(this.field, this.data);
         return this.data?.[this.field?.id];
     },
+    get controlValue() {
+        void this.designer?.evalTick;
+        void this.layoutVersion;
+        const raw = this.fieldDisplayValue;
+        return this.field?.multiple === true ? parseCommaList(raw) : raw;
+    },
+    get controlList() {
+        void this.designer?.evalTick;
+        if (this.field?.optionsFrom)
+            return this.designer?.resolveFieldOptions?.(this.field) || [];
+        return this.field?.list;
+    },
+    get controlDisabled() {
+        if (this.field?.disabled)
+            return true;
+        if (this.field?.optionsFrom) {
+            void this.designer?.evalTick;
+            return !(this.controlList || []).length;
+        }
+        return false;
+    },
+    get controlReadonly() {
+        return Boolean(this.readonly || this.field?.readonly || this.field?.disabled || (this.field?.optionsFrom && this.controlDisabled));
+    },
+    get controlHint() {
+        void this.designer?.evalTick;
+        if (this.field?.optionsFrom) {
+            const hint = this.designer?.resolveFieldOptionsHint?.(this.field);
+            if (hint)
+                return hint;
+        }
+        return this.field?.hint || '';
+    },
+    get controlAllowOther() {
+        if (this.field?.optionsFrom && this.field?.allowOther === undefined)
+            return false;
+        if (this.field?.allowOther !== undefined)
+            return !!this.field.allowOther;
+        return this.editor === 'oda-combobox-input' ? true : !!this.field?.other;
+    },
     onActionTap(e) {
         if (this.designMode || this.readonly || this.field?.disabled || this.field?._busy)
             return;
@@ -2059,13 +2205,19 @@ ODA({
             return;
         e.stopPropagation();
         const ctrl = e.currentTarget;
-        const val = e.detail ? e.detail.value : (ctrl?.type === 'checkbox' ? ctrl.checked : ctrl?.value);
+        let val = e.detail ? e.detail.value : (ctrl?.type === 'checkbox' ? ctrl.checked : ctrl?.value);
+        if (this.field?.multiple === true) {
+            // В форме сохраняем и чипы вне list (с предупреждением); строгую фильтрацию по list делает сохранение
+            val = normalizeMultipleValue(val, this.controlList, true);
+        }
         if (this.data && this.field?.id) {
-            if (this.data[this.field.id] === val)
+            const cur = this.data[this.field.id];
+            if (cur === val || (this.field?.multiple === true && val === '' && (cur == null || cur === '')))
                 return;
             this.data[this.field.id] = val;
+            const dependentsChanged = this.designer?.clearDependentFields?.(this.field.id);
             this.designer?.notifyExpressionTick?.();
-            this.fire('change', { id: this.field.id, value: val, label: ctrl?.text || '' });
+            this.fire('change', { id: this.field.id, value: val, label: ctrl?.text || '', dependentsChanged: Boolean(dependentsChanged) });
         }
     },
 });

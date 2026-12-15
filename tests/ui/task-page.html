@@ -147,30 +147,40 @@ await test('connect: signup раскрывается в тот же предпр
     }
 });
 
-// 9.7 (final): карточка разрешения — что именно, причина, компактные кнопки + ? и бейдж «авторазрешено»
+// 9.7 (final): карточка разрешения — что именно, зачем, сводка, риск, сырой JSON в раскрываемом блоке, компактные кнопки + ? и бейдж «авторазрешено»
 const approvalEntry = (noAlways, extra = {}) => ({
     id: 'c3', name: 'write', status: 'approval', noAlways,
-    args: { path: '/ORG/Отчёты/годовой.md' },
+    args: { path: '/ORG/Отчёты/годовой.md', purpose: 'сохранить годовой отчёт', content: 'Отчёт за год' },
+    purpose: 'сохранить годовой отчёт',
+    risk: 'system',
     reason: 'изменение системы: /ORG/Отчёты/годовой.md',
     ...extra,
 });
 
-await test('approval: что именно и причина видны; без служебного JSON; галка «Больше не спрашивать в этой задаче», «?» и бейдж «авторазрешено»', async () => {
+await test('approval: что именно, зачем, сводка, риск и раскрываемый JSON; галка «Больше не спрашивать в этой задаче», «?» и бейдж «авторазрешено»', async () => {
     const el = mount(approvalEntry(false, {
         name: 'shell',
-        args: { command: 'Get-Content C:\\WORK\\docker.log -Tail 20' },
+        args: { command: 'Get-Content C:\\WORK\\docker.log -Tail 20', purpose: 'проверить лог' },
+        purpose: 'проверить лог',
+        risk: 'write',
         reason: 'команда на сервере: Get-Content',
         approvalLabel: 'команды чтения и проверки состояния в этой задаче',
     }));
     try {
         const ask = await waitFor(() => el.$$('.ask').find(a => a.textContent.includes('Разрешить')), 'карточка разрешения');
         const text = ask.textContent;
-        assert(/Разрешить «[^»]+»/.test(text), 'название действия: ' + text);
-        assert(text.includes('команда на сервере'), 'причина: ' + text);
+        assert(/Разрешить действие «[^»]+»/.test(text), 'название действия: ' + text);
+        assert(text.includes('проверить лог'), 'назначение (purpose): ' + text);
+        assert(text.includes('Get-Content'), 'сводка команды: ' + text);
+        assert(text.includes('Риск:'), 'строка риска: ' + text);
+        assert(text.includes('команда на сервере'), 'техническая пометка: ' + text);
         assert(text.includes('Больше не спрашивать в этой задаче'), 'галка общего разрешения: ' + text);
         assert(text.includes('команды чтения и проверки состояния'), 'область общего разрешения: ' + text);
         eq(ask.querySelectorAll('textarea').length, 0, 'в карточке не должно быть поля комментария');
-        eq(ask.querySelectorAll('pre').length, 0, 'в карточке не должно быть служебного JSON');
+        const raw = ask.querySelector('details.raw-details');
+        assert(raw, 'сырой JSON в раскрываемом блоке details');
+        assert(!raw.open, 'сырой JSON свёрнут по умолчанию');
+        assert(raw.querySelector('pre')?.textContent.includes('docker.log'), 'в раскрываемом блоке — JSON аргументов');
         const chk = ask.querySelector('.always-chk input[type="checkbox"]');
         assert(chk && !chk.checked, 'галка по умолчанию снята');
         const labels = el.$$('oda-button').map(b => b.getAttribute('label')).filter(Boolean);
@@ -232,6 +242,33 @@ await test('approval: что именно и причина видны; без �
     }
     finally {
         no.remove();
+    }
+    const callEl = mount({
+        id: 'c5', name: 'call', status: 'approval', noAlways: true, risk: 'outbound',
+        purpose: 'проверить доступность модели коротким запросом',
+        args: {
+            path: '/MODELS/odant/Qwen3.8-27B-FP8', method: 'chat',
+            purpose: 'проверить доступность модели коротким запросом',
+            args: { prompt: 'Ответь одним словом: OK', maxOutput: 16, apiKey: 'sk-secret' },
+        },
+        reason: 'внешний вызов: метод chat — данные уйдут внешнему сервису',
+    });
+    try {
+        const ask = await waitFor(() => callEl.$$('.ask').find(a => a.textContent.includes('Вызов метода')), 'карточка вызова call');
+        const text = ask.textContent;
+        assert(text.includes('Вызов метода «chat»'), 'человеческое действие: ' + text);
+        assert(text.includes('/MODELS/odant/Qwen3.8-27B-FP8'), 'объект/путь: ' + text);
+        assert(text.includes('проверить доступность модели коротким запросом'), 'purpose: ' + text);
+        assert(text.includes('Текст запроса') && text.includes('Ответь одним словом: OK'), 'текст запроса: ' + text);
+        assert(text.includes('maxOutput: 16'), 'ключевые параметры: ' + text);
+        assert(text.includes('Внешний вызов'), 'риск внешнего вызова: ' + text);
+        assert(!text.includes('изменение системы'), 'ложной классификации «изменение системы» нет');
+        const rawText = ask.querySelector('details.raw-details pre')?.textContent || '';
+        assert(rawText.includes('••••••') && !rawText.includes('sk-secret'), 'секреты в JSON замаскированы: ' + rawText);
+        assert(!ask.querySelector('.always-chk'), 'для внешнего вызова нет «Больше не спрашивать»');
+    }
+    finally {
+        callEl.remove();
     }
     const autoEl = mount({ id: 'c4', name: 'shell', status: 'ok', autoAllowed: true, scopeLabel: 'команды чтения', args: { command: 'Get-Content a.log' } });
     try {

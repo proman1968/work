@@ -599,13 +599,54 @@ function visibleTools(tools, mode) {
     return tools.filter(t => t.readonly || t.planSafe);
 }
 
+/** Может ли инструмент запросить подтверждение человека (и потому обязан принимать `purpose`). */
+export function toolNeedsPurpose(tool) {
+    if (!tool || tool.readonly === true)
+        return false;
+    if (tool.planSafe && !tool.outbound && !tool.risk)
+        return false;
+    return true;
+}
+
+/** Нормализовать цель действия (`purpose`) из аргументов вызова. */
+export function normalizePurpose(value) {
+    return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 500);
+}
+
+/** Осмысленная цель действия для карточки подтверждения (не пустая и не из одних знаков). */
+export function isValidPurpose(value) {
+    const p = normalizePurpose(value);
+    if (p.length < 3)
+        return false;
+    return /[\p{L}\p{N}]/u.test(p);
+}
+
+export const PURPOSE_PARAM = {
+    type: 'string',
+    description: 'Зачем выполняется действие — коротко и понятно человеку, по-русски (показывается в запросе подтверждения)',
+};
+
 export function toSchema(tool) {
+    const parameters = tool.parameters || { type: 'object', properties: {} };
+    let schemaParams = parameters;
+    if (toolNeedsPurpose(tool)) {
+        const props = parameters.properties && typeof parameters.properties === 'object' ? parameters.properties : {};
+        const req = Array.isArray(parameters.required) ? parameters.required : [];
+        schemaParams = {
+            ...parameters,
+            properties: {
+                ...(props.purpose ? {} : { purpose: PURPOSE_PARAM }),
+                ...props,
+            },
+            required: props.purpose ? req : [...new Set([...req, 'purpose'])],
+        };
+    }
     return {
         type: 'function',
         function: {
             name: tool.name,
             description: tool.description || tool.name,
-            parameters: tool.parameters || { type: 'object', properties: {} },
+            parameters: schemaParams,
         },
     };
 }
@@ -1085,8 +1126,18 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
     /** @type {{ preapproved?: boolean, reason?: string, always?: boolean } | null} */
     let approved = preapproved ? { preapproved: true } : null;
     if (decision.verdict === 'ask') {
+        // Без осмысленного purpose карточка человеку не показывается: вызов возвращается агенту с ошибкой
+        if (!isValidPurpose(entry.args?.purpose)) {
+            entry.status = 'error';
+            entry.error = 'Не указано назначение действия (purpose): перед запросом подтверждения объясни человеку, что и зачем делаешь, и передай осмысленное поле purpose в аргументах вызова.';
+            await host.save();
+            await noteAudit(tool, entry, ctx, 'error', 'missing_purpose', { reason: clip(entry.error, 300) });
+            return;
+        }
+        entry.purpose = normalizePurpose(entry.args.purpose);
         entry.status = 'approval';
         entry.reason = decision.reason;
+        entry.risk = decision.risk || (tool.risk === 'danger' ? 'danger' : 'write');
         // действия во внешнем мире — каждое подтверждается отдельно («разрешить всегда» не предлагается)
         if (decision.noAlways) {
             entry.noAlways = true;
@@ -1113,7 +1164,10 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
             call: entry.id,
             tool: entry.name,
             args: entry.args,
+            purpose: entry.purpose,
+            risk: entry.risk,
             reason: decision.reason,
+            noAlways: !!entry.noAlways,
             hideArgs: decision.hideArgs,
             approvalScope: entry.approvalScope,
             approvalLabel: entry.approvalLabel,

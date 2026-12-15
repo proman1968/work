@@ -14,6 +14,68 @@ function clonePlainValue(val) {
   return out;
 }
 
+function parseListTokens(value) {
+  if (value == null)
+    return [];
+  const raw = Array.isArray(value) ? value : String(value).split(',');
+  const out = [];
+  for (const item of raw) {
+    const s = String(item ?? '').trim();
+    if (s && !out.includes(s))
+      out.push(s);
+  }
+  return out;
+}
+
+function listValuesOf(list) {
+  if (list == null || list === '')
+    return [];
+  let raw;
+  if (Array.isArray(list))
+    raw = list.map(item => item && typeof item === 'object' ? (item.value ?? item.id ?? item.label ?? '') : item);
+  else if (typeof list === 'string')
+    raw = list.split(list.includes('|') ? '|' : (list.includes(';') ? ';' : ','));
+  else if (typeof list === 'object')
+    raw = Object.keys(list);
+  else
+    return [];
+  const out = [];
+  for (const item of raw) {
+    const s = String(item ?? '').trim();
+    if (s && !out.includes(s))
+      out.push(s);
+  }
+  return out;
+}
+
+function normalizeFieldValue(field, value, allValues) {
+  if (!field || typeof field !== 'object')
+    return value;
+  if (field.multiple === true) {
+    const sourceList = field.optionsFrom ? parseListTokens(allValues?.[field.optionsFrom]) : field.list;
+    const allowed = listValuesOf(sourceList);
+    if (field.optionsFrom && !allowed.length)
+      return '';
+    const strict = field.optionsFrom ? true : (field.allowOther !== true && allowed.length > 0);
+    const out = [];
+    for (const token of parseListTokens(value)) {
+      if (strict && !allowed.includes(token))
+        continue;
+      if (!out.includes(token))
+        out.push(token);
+    }
+    return out.join(', ');
+  }
+  if (field.optionsFrom) {
+    const allowed = parseListTokens(allValues?.[field.optionsFrom]);
+    const s = String(value ?? '').trim();
+    if (!allowed.length)
+      return '';
+    return s && allowed.includes(s) ? s : '';
+  }
+  return value;
+}
+
 export default {
   label: 'Свойства',
   description: 'Название, статические свойства, секретные параметры и раскладка формы узла',
@@ -271,6 +333,26 @@ export default {
           if (f?.id && f.id in rawBody && typeof rawBody[f.id] !== 'function')
             ed[f.id] = clonePlainValue(rawBody[f.id]);
         }
+        // Чтение терпимо к массивам: многозначные поля хранятся строкой через запятую; зависимые — только из источника
+        for (const f of list) {
+          if (!f?.id || !(f.id in ed))
+            continue;
+          if (f.multiple === true)
+            ed[f.id] = parseListTokens(ed[f.id]).join(', ');
+        }
+        for (const f of list) {
+          if (!f?.id || !f.optionsFrom)
+            continue;
+          const allowed = parseListTokens(ed[f.optionsFrom]);
+          if (f.multiple === true) {
+            const tokens = parseListTokens(ed[f.id]);
+            ed[f.id] = tokens.filter(t => allowed.includes(t)).join(', ');
+          }
+          else {
+            const cur = String(ed[f.id] ?? '').trim();
+            ed[f.id] = !allowed.length || (cur && !allowed.includes(cur)) ? '' : cur;
+          }
+        }
         if (list.some(f => f?.id === 'label') && !String(ed.label || '').trim()) {
           ed.label = item.DATA?.label || item.label || item.id || '';
         }
@@ -466,6 +548,15 @@ export default {
     async save() {
       if (!this.$item?.save || !this.editing) return;
       const fields = this.schema?.FIELDS || [];
+      // Нормализация перед проверкой обязательных и сохранением: строка через запятую, только допустимые значения
+      for (const f of fields) {
+        if (!f?.id || this._isNonSavedField(f))
+          continue;
+        const prev = this.editing[f.id];
+        const next = normalizeFieldValue(f, prev, this.editing);
+        if (next !== prev)
+          this.editing[f.id] = next;
+      }
       const edForm = this.$?.('oda-editor-form');
       const missing = fields.filter(f => f?.required && !this._isNonSavedField(f) && !edForm?.isFieldHiddenByWhen?.(f) && !String(this.editing[f.id] ?? '').trim());
       if (missing.length) {

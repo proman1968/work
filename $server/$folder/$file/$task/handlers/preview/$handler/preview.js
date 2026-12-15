@@ -1,4 +1,4 @@
-import { linkifyWork, parseWorkHref, toolMeta, toolTarget, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { linkifyWork, parseWorkHref, toolMeta, toolTarget, approvalDetailsOf, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
 import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
@@ -277,8 +277,10 @@ export default {
                 return String(t.args?.question || 'вопрос');
             if (t?.name === 'connect_service')
                 return 'подключить ' + (t.connect?.label || t.args?.provider || 'сервис') + ' — ' + (t.args?.reason || '');
-            if (t)
-                return 'разрешить «' + toolMeta(t.name).label + '» ' + toolTarget(t);
+            if (t) {
+                const info = approvalDetailsOf(t);
+                return 'разрешить «' + info.action + '»' + (info.target ? ' ' + info.target : '') + (info.purpose ? ' — ' + info.purpose : '');
+            }
             return 'нужен ответ';
         }
         if (s === 'running') {

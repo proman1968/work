@@ -351,7 +351,7 @@ describe('loop: цикл tool calling', () => {
         for (const accept of [true, false]) {
             const items = [{ id: 'u', type: 'user', content: 'x' }];
             const host = mkHost({ wait: async req => { assert.equal(req.kind, 'approval'); return { accept, content: accept ? '' : 'не надо' }; } });
-            await runLoop({ llm: scripted([{ calls: [{ name: 'danger' }] }, { text: 'итог' }]), system: 'S', items, tools: [writeTool], host });
+            await runLoop({ llm: scripted([{ calls: [{ name: 'danger', args: { purpose: 'проверить подтверждение' } }] }, { text: 'итог' }]), system: 'S', items, tools: [writeTool], host });
             const t = items[1].tools[0];
             assert.equal(t.status, accept ? 'ok' : 'denied');
             if (!accept)
@@ -1491,7 +1491,7 @@ describe('откат ленты с файлами (undo.js)', () => {
         }
         throw new Error('ход не завершился');
     }
-    const W = (p, content) => ({ name: 'write', args: { path: p, content } });
+    const W = (p, content) => ({ name: 'write', args: { path: p, content, purpose: 'сохранить файл' } });
     const users = body => body.items.filter(i => i.type === 'user');
 
     it('создание, перезапись и правка: откат всех трёх возвращает исходное состояние (снимок истории и текст в записи)', async () => {
@@ -1581,7 +1581,7 @@ describe('откат ленты с файлами (undo.js)', () => {
         await seed('BOX/doc/rv-gone.md', 'нужный текст');
         await seed('BOX/doc/rv-gone2.md', 'второй');
         const file = await newTask('u6');
-        const body = await turn(file, 'удали', [{ name: 'delete', args: { path: '/BOX/doc/rv-gone.md' } }, { name: 'delete', args: { path: '/BOX/doc/rv-gone2.md' } }]);
+        const body = await turn(file, 'удали', [{ name: 'delete', args: { path: '/BOX/doc/rv-gone.md', purpose: 'удалить файл' } }, { name: 'delete', args: { path: '/BOX/doc/rv-gone2.md', purpose: 'удалить файл' } }]);
         assert.deepEqual(body.items.flatMap(i => i.tools || []).map(t => t.undo?.op), ['delete', 'delete']);
         assert.equal(exists('BOX/doc/rv-gone.md'), false);
         fs.writeFileSync(disk('BOX/doc/rv-gone2.md'), 'создан человеком');
@@ -1807,7 +1807,7 @@ describe('хуки организации (hooks.js)', () => {
     });
 
     it('pre_tool ask: подтверждение человека нужно даже в авто; автономный запуск отклоняет с причиной организации', async () => {
-        const res = await mockRun('/HOOKY', [{ calls: [{ name: 'memory', args: { action: 'remember', text: 'факт' } }] }, { text: 'ок' }]);
+        const res = await mockRun('/HOOKY', [{ calls: [{ name: 'memory', args: { action: 'remember', text: 'факт', purpose: 'запомнить факт' } }] }, { text: 'ок' }]);
         const m = tools(res)[0];
         assert.equal(m.status, 'denied');
         assert.match(m.error, /нужно подтверждение человека \(правило организации \(\/HOOKY\): память — только с подтверждением\)/);
@@ -1817,7 +1817,7 @@ describe('хуки организации (hooks.js)', () => {
         const items = [{ id: 'u', type: 'user', content: 'запомни' }];
         const host = mkHost({ wait: async req => { asked.push(req); return { accept: false, always: true }; } });
         await runLoop({
-            llm: scripted([{ calls: [{ name: 'memory', args: { action: 'remember', text: 'факт' } }] }, { text: 'ок' }]),
+            llm: scripted([{ calls: [{ name: 'memory', args: { action: 'remember', text: 'факт', purpose: 'запомнить факт' } }] }, { text: 'ок' }]),
             system: 'S', items, tools: await env.makeTools(undefined, 0), hooks: env.hooks, host, ctx: { place: env.place, env },
         });
         assert.equal(asked.length, 1);
@@ -3093,8 +3093,8 @@ describe('подобные разрешения в задаче (approvalScope, 
         const items = [{ id: 'u1', type: 'user', content: 'проверь лог дважды' }];
         await runLoop({
             llm: scripted([
-                { calls: [{ name: 'shell', args: { command: 'Get-Content C:\\WORK\\a.log -Tail 10' } }] },
-                { calls: [{ name: 'shell', args: { command: 'wsl --status' } }] },
+                { calls: [{ name: 'shell', args: { command: 'Get-Content C:\\WORK\\a.log -Tail 10', purpose: 'прочитать лог' } }] },
+                { calls: [{ name: 'shell', args: { command: 'wsl --status', purpose: 'проверить статус wsl' } }] },
                 { text: 'готово' },
             ]),
             system: 'S',

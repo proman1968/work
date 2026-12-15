@@ -166,11 +166,64 @@ function isProjectOrRoleData(data) {
     return Boolean(data.isProject === true || data.db === true || data.isRole === true);
 }
 
+const CALL_EFFECTS = new Set(['read', 'probe', 'outbound', 'write']);
+
+/** Нормализовать декларативный характер действия (`read` | `probe` | `outbound` | `write`). */
+export function normalizeCallEffect(effect) {
+    const value = String(effect || '').trim().toLowerCase();
+    return CALL_EFFECTS.has(value) ? value : null;
+}
+
+/**
+ * Разобрать цель вызова `call` до запроса подтверждения: существование элемента и метода,
+ * уровень шлюза и декларативный эффект (`EFFECTS` class.js / `effect` $method).
+ * @param {object} args
+ * @param {object} ctx
+ * @returns {Promise<{ ok: boolean, error?: string, item?: any, member?: any, method?: string, effect?: string, path?: string }>}
+ */
+export async function inspectCallAction(args = {}, ctx = {}) {
+    const method = String(args?.method || '').trim();
+    if (!method || method[0] === '_' || method[0] === '#' || BLOCKED_METHODS.has(method))
+        return { ok: false, error: 'метод ' + method + ' недоступен агенту' };
+    const work = globalThis.WORK;
+    if (!work?.get_item) {
+        const level = GATEWAY.MEMBERS[method];
+        if (level === GATEWAY.LEVEL.PUBLIC)
+            return { ok: false, error: 'метод ' + method + ' недоступен агенту' };
+        const effect = level === GATEWAY.LEVEL.READ ? 'read' : 'write';
+        return { ok: true, method, effect, member: { kind: 'method', level: level || GATEWAY.LEVEL.CALL, effect } };
+    }
+    const targetPath = absPath(args?.path, ctx);
+    let item;
+    try {
+        item = await mustItem(args?.path, ctx);
+    }
+    catch (e) {
+        return { ok: false, error: String(e?.message || e) };
+    }
+    if (Array.isArray(item))
+        return { ok: false, error: 'путь ' + targetPath + ' дал несколько элементов — уточни' };
+    try {
+        await item.init;
+    }
+    catch (e) {
+        return { ok: false, error: String(e?.message || e) };
+    }
+    const member = GATEWAY.resolveMember(item, method);
+    if (!member || member.level === GATEWAY.LEVEL.PUBLIC)
+        return { ok: false, error: 'метод ' + method + ' недоступен агенту' };
+    let effect = normalizeCallEffect(member.effect);
+    if (!effect)
+        effect = member.kind === 'getter' || member.level === GATEWAY.LEVEL.READ ? 'read' : 'write';
+    return { ok: true, item, member, method, effect, path: targetPath };
+}
+
 /**
  * Единый критерий безопасного чтения («просто посмотреть») для scope.js и permissions.js:
  * - инструмент с `readonly: true`, либо
  * - вызов `call` метода, для которого серверный шлюз GATEWAY определяет уровень `READ`
- *   (включая штатные геттеры и методы с `ACCESS: { method: 'read' }`, например `info`).
+ *   (включая штатные геттеры и методы с `ACCESS: { method: 'read' }`, например `info`),
+ *   либо метод помечен декларативным эффектом безопасной проверки/чтения (`probe`/`read`).
  * При наличии живого WORK проверка fail-closed (S4/R11): переопределённый без ACCESS: read метод не пройдёт.
  */
 export async function isReadOnlyAction(tool, args = {}, ctx = {}) {
@@ -180,30 +233,14 @@ export async function isReadOnlyAction(tool, args = {}, ctx = {}) {
         return true;
     if (tool.name !== 'call')
         return false;
-    const method = String(args?.method || '').trim();
-    if (!method || method[0] === '_' || method[0] === '#')
+    const info = await inspectCallAction(args, ctx);
+    if (!info.ok)
         return false;
-    const work = globalThis.WORK;
-    if (work?.get_item) {
-        try {
-            const targetPath = absPath(args?.path, ctx);
-            let item = await work.get_item(targetPath === '/' ? '' : targetPath);
-            if (Array.isArray(item)) {
-                if (item.length !== 1)
-                    return false;
-                item = item[0];
-            }
-            if (!item)
-                return false;
-            await item.init;
-            const member = GATEWAY.resolveMember(item, method);
-            return member?.level === GATEWAY.LEVEL.READ;
-        }
-        catch {
-            return false;
-        }
-    }
-    return GATEWAY.MEMBERS[method] === GATEWAY.LEVEL.READ;
+    if (DANGER_METHODS.has(info.method) || info.member?.level === GATEWAY.LEVEL.BOSS)
+        return false;
+    if (ctx?.session?.twinCall?.mode === 'ask' && info.member?.level !== GATEWAY.LEVEL.READ)
+        return false;
+    return info.effect === 'read' || info.effect === 'probe';
 }
 
 /**

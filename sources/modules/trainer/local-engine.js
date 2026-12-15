@@ -792,9 +792,10 @@ export async function* localStreamChat(ai, body = {}, options = {}) {
         throw new Error(wInsp.incompatibleReason);
     }
 
-    const aiCaps = (Array.isArray(ai?.capabilities || ai?.DATA?.capabilities)
-        ? (ai?.capabilities || ai?.DATA?.capabilities)
-        : []).map(c => String(c).toLowerCase());
+    const rawAiCaps = ai?.capabilities ?? ai?.DATA?.capabilities;
+    const aiCaps = (Array.isArray(rawAiCaps)
+        ? rawAiCaps
+        : String(rawAiCaps || '').split(/[\s,]+/)).map(c => String(c).trim().toLowerCase()).filter(Boolean);
     const aiMod = String(ai?.modality || ai?.DATA?.modality || '').toLowerCase();
     const nonChatCap = aiCaps.find(c => ['music', 'tts', 'stt', 'asr', 'image', 'video', 'embeddings', 'rerank'].includes(c));
     if ((nonChatCap && !aiCaps.includes('chat')) || ['image', 'video', 'embed', 'rerank', 'tts', 'stt', 'music'].includes(aiMod)) {

@@ -137,9 +137,23 @@ function isCoreProto(proto) {
     return coreProtos.has(proto);
 }
 
+const EFFECT_VALUES = new Set(['read', 'probe', 'outbound', 'write']);
+
+/** Декларативный характер действия метода из метаданных класса (`EFFECTS`) или `$method` (`effect`). */
+function normalizeEffect(value) {
+    const effect = String(value || '').trim().toLowerCase();
+    return EFFECT_VALUES.has(effect) ? effect : null;
+}
+
+function declaredEffect(item, name, fn) {
+    return normalizeEffect(item?.DATA?.EFFECTS?.[name])
+        || normalizeEffect(fn?.$effect)
+        || null;
+}
+
 /**
  * Найти член элемента и его уровень доступа.
- * @returns {{kind: 'method'|'getter'|'value', level: string, call: Function} | null}
+ * @returns {{kind: 'method'|'getter'|'value', level: string, effect?: string, call: Function} | null}
  */
 export function resolveMember(item, name) {
     if (typeof name !== 'string' || !NAME_RE.test(name) || name[0] === '_' || DENY.has(name))
@@ -160,7 +174,8 @@ export function resolveMember(item, name) {
         const declared = item?.DATA?.ACCESS?.[name];
         const level = Object.values(LEVEL).includes(declared) ? declared : L.CALL;
         const autoFix = item?.DATA?.AUTO_FIX?.[name] === true;
-        return { kind: 'method', level, autoFix, call: (params, post) => value.call(item, params, post) };
+        const effect = declaredEffect(item, name, value);
+        return { kind: 'method', level, autoFix, ...(effect ? { effect } : {}), call: (params, post) => value.call(item, params, post) };
     }
     const own = owner === item;
     let level = MEMBERS[name];
@@ -186,7 +201,8 @@ export function resolveMember(item, name) {
     }
     if (typeof desc.value === 'function') {
         const autoFix = Boolean((own || !isCoreProto(owner)) && item?.DATA?.AUTO_FIX?.[name] === true);
-        return { kind: 'method', level, autoFix, call: (params, post) => desc.value.call(item, params, post) };
+        const effect = declaredEffect(item, name, desc.value);
+        return { kind: 'method', level, autoFix, ...(effect ? { effect } : {}), call: (params, post) => desc.value.call(item, params, post) };
     }
     if (desc.get)
         return { kind: 'getter', level, call: () => desc.get.call(item) };

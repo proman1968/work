@@ -1247,7 +1247,10 @@ export async function registerLocalModelNode({
         : modality === 'vlm' ? ['chat', 'stream', 'vision', 'functions']
         : modality === 'audio' ? (inferred.capabilities?.length ? inferred.capabilities : ['tts'])
         : ['chat', 'stream', 'functions'];
-    const rawCaps = Array.isArray(capabilities) && capabilities.length ? capabilities : defaultCaps;
+    const rawCapsInput = Array.isArray(capabilities)
+        ? capabilities
+        : (String(capabilities || '').trim() ? String(capabilities).split(/[\s,]+/).map(s => s.trim()).filter(Boolean) : []);
+    const rawCaps = rawCapsInput.length ? rawCapsInput : defaultCaps;
     const resolvedCaps = [...new Set([
         ...rawCaps,
         ...(rawCaps.includes('chat') && !rawCaps.includes('stream') ? ['stream'] : []),
@@ -1276,8 +1279,10 @@ export async function registerLocalModelNode({
         maxTokens: Number(maxTokens) || 16384,
         maxOutput: Number(maxOutput) || 8192,
         functionCalling: resolvedCaps.includes('tools') || resolvedCaps.includes('functions'),
-        capabilities: resolvedCaps,
-        ...(Array.isArray(efforts) && efforts.length ? { efforts } : {}),
+        capabilities: resolvedCaps.join(', '),
+        ...(efforts && (Array.isArray(efforts) ? efforts.length : String(efforts).trim()) ? {
+            efforts: Array.isArray(efforts) ? [...new Set(efforts.map(String).map(v => v.trim()).filter(Boolean))].join(', ') : String(efforts).trim(),
+        } : {}),
         hfRepo: repoId || '',
         weightsDir: weightsDir ? path.relative(rootDir, weightsDir).replace(/\\/g, '/') : '',
         primaryFile: primaryFile || '',

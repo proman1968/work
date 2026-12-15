@@ -171,7 +171,7 @@ describe('Волна 1: inferInitialGroups, parseJSDocFromSource, ClientClass.LI
                         { id: 'label', label: 'Название', type: 'string' },
                         { id: 'model', label: 'ID', type: 'String' },
                         { id: 'maxTokens', label: 'Макс. контекст', type: 'Number' },
-                        { id: 'capabilities', label: 'Возможности', type: 'String' },
+                        { id: 'capabilities', label: 'Возможности', type: 'String', multiple: true, list: ['vision', 'functions', 'effort'] },
                     ],
                 });
             },
@@ -209,7 +209,7 @@ describe('Волна 1: inferInitialGroups, parseJSDocFromSource, ClientClass.LI
         fakeItem.fire('changed');
         await new Promise(r => setTimeout(r, 120));
         assert.equal(vm.editing.maxTokens, 262144, 'чистая форма должна сразу показать обновлённый maxTokens');
-        assert.deepEqual(vm.editing.capabilities, ['vision', 'functions', 'effort']);
+        assert.equal(vm.editing.capabilities, 'vision, functions, effort');
 
         // Если пользователь начал редактировать вручную (dirty), внешнее событие не должно затирать ввод
         vm.editing.maxTokens = 131072;
@@ -325,8 +325,8 @@ describe('Волна 1: песочница WORK (update_class values, подск
         const data = await item.import();
         assert.equal(data.maxTokens, 262144);
         assert.equal(data.maxOutput, 32768);
-        assert.deepEqual(data.capabilities, ['vision', 'functions', 'effort']);
-        assert.deepEqual(data.efforts, ['low', 'medium', 'xhigh']);
+        assert.equal(data.capabilities, 'vision, functions, effort');
+        assert.equal(data.efforts, 'low, medium, xhigh');
         assert.equal(data.effort, 'medium');
 
         await assert.rejects(
@@ -361,6 +361,18 @@ describe('Волна 1: песочница WORK (update_class values, подск
         const provOut = await schemaTool.run({ path: '/MODELS/testprov' }, bossCtx);
         assert.match(provOut, /- get_remote_model\(model: string\) — Запросить детали конкретной модели/);
         assert.match(provOut, /- list_remote\(refresh\?: boolean\)/);
+
+        // Декларативный характер действий доходит через шлюз до политики: chat — outbound, test_model — probe
+        const model = await WORK.get_item('/MODELS/testprov/DemoModel');
+        await model.init;
+        assert.equal(GATEWAY.resolveMember(model, 'chat')?.effect, 'outbound');
+        assert.equal(GATEWAY.resolveMember(model, 'test_model')?.effect, 'probe');
+        const liveCtx = { cwd: '/', role: 'BOSS', session: bossCtx.session, place: { path: '/' } };
+        assert.equal((await callTool.permission({ path: '/MODELS/testprov/DemoModel', method: 'test_model', args: {} }, liveCtx))?.verdict, 'allow');
+        const chatPerm = await callTool.permission({ path: '/MODELS/testprov/DemoModel', method: 'chat', args: { prompt: 'OK' } }, liveCtx);
+        assert.equal(chatPerm?.verdict, 'ask');
+        assert.equal(chatPerm?.noAlways, true);
+        assert.equal(chatPerm?.risk, 'outbound');
     });
 
     it('$ai.streamChat валидирует пустые сообщения и принимает prompt/message', async () => {
@@ -435,7 +447,7 @@ describe('Волна 1: песочница WORK (update_class values, подск
         assert.equal(res.ok, true);
         assert.equal(res.updated.maxTokens, 262144);
         assert.equal(res.updated.maxOutput, 32768);
-        assert.deepEqual(res.updated.efforts, ['low', 'medium', 'xhigh']);
+        assert.equal(res.updated.efforts, 'low, medium, xhigh');
         assert.ok(res.updated.capabilities.includes('vision'));
         assert.ok(res.updated.capabilities.includes('functions'));
         assert.ok(res.updated.capabilities.includes('effort'));

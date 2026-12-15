@@ -77,4 +77,13 @@ describe('controlOf', () => {
         assert.equal(controlOf(CONTROLS, { type: 'String', list: [] }), 'oda-text-input');
         assert.equal(controlOf(CONTROLS, { type: 'Select', list: ['a', 'b'] }), 'oda-select-input');
     });
+
+    it('multiple + list/optionsFrom дают контрол тегов; optionsFrom включает выпадающий выбор', () => {
+        assert.equal(controlOf(CONTROLS, { type: 'String', list: ['a', 'b'], multiple: true }), 'oda-tags-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', list: ['a', 'b'], multiple: true, allowOther: false }), 'oda-tags-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', optionsFrom: 'efforts', multiple: true }), 'oda-tags-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', optionsFrom: 'efforts' }), 'oda-combobox-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', optionsFrom: 'efforts', allowOther: false }), 'oda-select-input');
+        assert.equal(controlOf(CONTROLS, { type: 'String', multiple: true, control: 'my-tags' }), 'my-tags');
+    });
 });

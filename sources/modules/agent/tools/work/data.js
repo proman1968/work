@@ -2,7 +2,7 @@
  * Данные WORK: search (RAG), write_table, create_class, schema, call, query.
  * Тела — из прежнего tools/work.js (байт-в-байт); общие вызовы — ./common.js.
  */
-import { forceTaskContext, absPath, mustItem, callAs, formatSize, writeBinary, target, DANGER_METHODS, BLOCKED_METHODS, markUntrustedByPaths } from './common.js';
+import { forceTaskContext, absPath, mustItem, callAs, formatSize, writeBinary, target, DANGER_METHODS, BLOCKED_METHODS, markUntrustedByPaths, inspectCallAction } from './common.js';
 import { clip } from '../../util.js';
 import { FS } from '../../../../server/index.js';
 import * as GATEWAY from '../../../../server/access/gateway.js';
@@ -190,41 +190,31 @@ export const call = {
         // Остальное решает decide (риск write: защищённая цель — вопрос; ask-режим — вопрос).
         async permission(args, ctx) {
             const m = String(args?.method || '');
+            const info = await inspectCallAction(args, ctx);
             if (ctx?.session?.twinCall?.mode === 'ask') {
-                try {
-                    const item = await mustItem(args?.path, ctx);
-                    if (!Array.isArray(item)) {
-                        await item.init;
-                        const member = GATEWAY.resolveMember(item, m);
-                        if (member?.level === GATEWAY.LEVEL.READ)
-                            return { verdict: 'allow' };
-                        return { verdict: 'deny', reason: 'метод ' + m + ' недоступен в режиме чтения ask_agent(mode: ask)' };
-                    }
-                }
-                catch { /* проверка повторится в run */ }
+                if (!info.ok)
+                    return { verdict: 'deny', reason: info.error || ('метод ' + m + ' недоступен') };
+                if (info.member?.level === GATEWAY.LEVEL.READ)
+                    return { verdict: 'allow' };
+                return { verdict: 'deny', reason: 'метод ' + m + ' недоступен в режиме чтения ask_agent(mode: ask)' };
             }
-            const level = GATEWAY.MEMBERS[m];
+            if (!info.ok)
+                return { verdict: 'deny', reason: info.error || ('метод ' + m + ' недоступен агенту') };
+            const level = info.member?.level ?? GATEWAY.MEMBERS[m];
             if (DANGER_METHODS.has(m))
-                return { verdict: 'ask', reason: 'метод ' + m + ' — опасная операция' };
+                return { verdict: 'ask', noAlways: true, risk: 'danger', reason: 'метод ' + m + ' — опасная операция' };
             if (level === GATEWAY.LEVEL.BOSS)
-                return { verdict: 'ask', reason: 'метод ' + m + ' — операция администратора' };
+                return { verdict: 'ask', noAlways: true, risk: 'danger', reason: 'метод ' + m + ' — операция администратора' };
+            if (info.effect === 'probe' || info.effect === 'read')
+                return { verdict: 'allow' };
+            if (info.effect === 'outbound')
+                return { verdict: 'ask', noAlways: true, risk: 'outbound', reason: 'внешний вызов: метод ' + m + ' — данные уйдут внешнему сервису' };
+            if (info.effect === 'write')
+                return null; // декларативная запись — дальше decide (в т. ч. защищённый путь и режим ask)
             if (level && level !== GATEWAY.LEVEL.READ)
                 return null; // пишущий метод ядра — дальше decide
-            // 7.2б (S4 / R11): даже если имя есть в GATEWAY.MEMBERS как READ, сверяем через resolveMember на реальном элементе
-            // (если class.js переопределил get_schema/members без ACCESS:{read} — он получит CALL, а не READ)
-            try {
-                const item = await mustItem(args?.path, ctx);
-                if (!Array.isArray(item)) {
-                    await item.init;
-                    const member = GATEWAY.resolveMember(item, m);
-                    if (member?.level === GATEWAY.LEVEL.READ)
-                        return { verdict: 'allow' };
-                }
-            }
-            catch {
-                if (level === GATEWAY.LEVEL.READ)
-                    return { verdict: 'allow' };
-            }
+            if (level === GATEWAY.LEVEL.READ)
+                return { verdict: 'allow' };
             return null;
         },
         async run(args, ctx) {

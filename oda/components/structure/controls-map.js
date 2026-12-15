@@ -41,7 +41,7 @@ export const CONTROLS = {
     button: 'oda-button'
 };
 
-/** выбор тега по карте: field.control → путь `/` (link) → field.list (выбор/дропдаун) → controls[type] → группа без типа (undefined) → controls.default */
+/** выбор тега по карте: field.control → путь `/` (link) → field.multiple + list/optionsFrom (теги) → field.list/optionsFrom (выбор/дропдаун) → controls[type] → группа без типа (undefined) → controls.default */
 export function controlOf(map = {}, field = {}) {
     if (field.control)
         return field.control;
@@ -51,7 +51,10 @@ export function controlOf(map = {}, field = {}) {
     const typeKey = type !== undefined ? String(type).toLowerCase() : '';
     const hasList = field.list !== undefined && field.list !== null && field.list !== ''
         && (!Array.isArray(field.list) || field.list.length > 0);
-    if (hasList && !['select', 'radio', 'tags', 'list', 'link'].includes(typeKey)) {
+    const hasOptions = hasList || (typeof field.optionsFrom === 'string' && field.optionsFrom.trim() !== '');
+    if (field.multiple === true && hasOptions && !['select', 'radio', 'tags', 'list', 'link'].includes(typeKey))
+        return map.tags ?? 'oda-tags-input';
+    if (hasOptions && !['select', 'radio', 'tags', 'list', 'link'].includes(typeKey)) {
         if (field.allowOther === false)
             return map.select ?? map.combobox ?? map.default;
         return map.combobox ?? map.select ?? map.default;

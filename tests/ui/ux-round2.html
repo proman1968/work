@@ -272,6 +272,71 @@ await test('3. oda-editor-form: Button, expression (readonly vs initial default)
     form.remove();
 });
 
+await test('4. oda-editor-form: multiple-теги, optionsFrom-зависимый список и очистка несоответствий', async () => {
+    await ODA.waitReg('oda-tags-input');
+    await ODA.waitReg('oda-select-input');
+    const form = document.createElement('oda-editor-form');
+    form.style.cssText = 'width:600px;height:420px;display:flex;';
+    const data = { capabilities: 'vision, legacy', efforts: 'low, high', effort: 'high' };
+    form.metadata = {
+        STATIC: [
+            { id: 'capabilities', label: 'Возможности', type: 'String', multiple: true, list: ['vision', 'tools'] },
+            { id: 'efforts', label: 'Уровни', type: 'String', multiple: true, list: ['off', 'low', 'high'] },
+            { id: 'effort', label: 'Уровень', type: 'String', optionsFrom: 'efforts', allowOther: false },
+        ],
+    };
+    form.data = data;
+    document.body.appendChild(form);
+    try {
+        await waitFor(() => form.getFieldComponents().length >= 3, 'поля multiple/optionsFrom отрендерились');
+        await new Promise(r => setTimeout(r, 100));
+        const fields = Object.fromEntries(form.getFieldComponents().map(f => [f.field.id, f]));
+
+        const capField = fields.capabilities;
+        eq(capField.editor, 'oda-tags-input', 'multiple + list → контрол тегов');
+        eq(capField.controlAllowOther, false, 'без allowOther ввод не свободный');
+        eq(JSON.stringify(capField.controlValue), JSON.stringify(['vision', 'legacy']), 'строка через запятую → массив для тегов');
+        const capCtrl = capField.$('.field-control');
+        assert(capCtrl && capCtrl.localName === 'oda-tags-input', 'контрол тегов отрендерен');
+        const chips = capCtrl.$$('.chip');
+        assert(chips.some(c => c.classList.contains('stale') && c.textContent.trim() === 'legacy'), 'устаревшее значение вне списка — чип с предупреждением: ' + chips.map(c => c.textContent.trim()).join('|'));
+        assert(chips.some(c => !c.classList.contains('stale') && c.textContent.includes('vision')), 'известное значение — обычный чип');
+        const input = capCtrl.$('.control');
+        if (input) {
+            input.value = 'произвол';
+            capCtrl.add(input);
+            eq(JSON.stringify(capCtrl.value), JSON.stringify(['vision', 'legacy']), 'без allowOther произвольное значение не добавилось');
+        }
+
+        const effortField = fields.effort;
+        eq(effortField.editor, 'oda-select-input', 'optionsFrom + allowOther:false → select');
+        eq(JSON.stringify(effortField.controlList), JSON.stringify(['low', 'high']), 'список effort из efforts');
+        eq(effortField.controlDisabled, false, 'источник не пуст — поле доступно');
+        const effortCtrl = effortField.$('.field-control');
+        assert(effortCtrl && effortCtrl.localName === 'oda-select-input', 'контрол select отрендерен');
+        eq(effortCtrl.value, 'high', 'выбранное значение effort');
+
+        // Меняем efforts на 'low' — effort='high' выпадает из источника и очищается
+        const effortsField = fields.efforts;
+        const effortsCtrl = effortsField.$('.field-control');
+        effortsField.onFieldValueChanged({ detail: { value: ['low'] }, currentTarget: effortsCtrl, stopPropagation() {} });
+        await new Promise(r => setTimeout(r, 80));
+        eq(data.efforts, 'low', 'efforts нормализован строкой');
+        eq(data.effort, '', 'effort вне источника очищен');
+        eq(JSON.stringify(effortField.controlList), JSON.stringify(['low']), 'список effort обновился');
+
+        // Пустой источник — поле недоступно с подсказкой
+        effortsField.onFieldValueChanged({ detail: { value: [] }, currentTarget: effortsCtrl, stopPropagation() {} });
+        await new Promise(r => setTimeout(r, 80));
+        eq(data.efforts, '', 'пустой список efforts');
+        eq(effortField.controlDisabled, true, 'пустой источник — поле недоступно');
+        assert(String(effortField.controlHint).includes('Сначала выберите'), 'подсказка при пустом источнике: ' + effortField.controlHint);
+    }
+    finally {
+        form.remove();
+    }
+});
+
 window.__done = true;
 </script>
 </body>
