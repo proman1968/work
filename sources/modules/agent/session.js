@@ -1102,7 +1102,7 @@ export async function prompt(file, params = {}) {
             else if (!body.title)
                 body.title = rawSlice;
             body.titleRefined = false;
-            if (!process.env.NODE_TEST_CONTEXT && seedText)
+            if (!manual && !process.env.NODE_TEST_CONTEXT && seedText)
                 scheduleAutoTaskTitle(s, session, file, seedText, body.title);
         }
     }
@@ -1118,6 +1118,8 @@ export async function prompt(file, params = {}) {
     await save(s, session);
     if (manual) {
         send(s, session, { type: 'task.state', status: body.status || 'idle' });
+        if (s.file?.path)
+            send(s, session, { path: s.file.path });
         return { ok: true, manual: true };
     }
     start(s, session, file, { enforceLicense: params.enforceLicense, license: params.license, systemDir: params.systemDir, resetRun: !wasOfflineWaiting });

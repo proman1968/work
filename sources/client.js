@@ -65,6 +65,8 @@ globalThis.WORK = function (prototype = {}){
 }
 WORK.genGUID = CORE.$item.genGUID;
 WORK.$item = CORE.$item;
+WORK.wsEvents ??= new EventTarget();
+WORK.aiEvents ??= new EventTarget();
 WORK.ServerError = WORK_ServerError;
 WORK.classifyError = function (err) {
     if (!err)
@@ -217,15 +219,29 @@ WORK.fetch = function (url, method = '', params = {}, postObject) {
                                 || ((errCode === 'ACCESS_DENIED' || /нет доступа|доступ запрещ/i.test(text))
                                     && (sessionState === 'reset' || sessionState === 'anonymous')))
                         );
-                        if (isSessionDesync) {
+                        const nowMs = Date.now();
+                        const canSilentRelogin = !WORK._lastSilentReloginAt || (nowMs - WORK._lastSilentReloginAt >= 5000);
+                        if (isSessionDesync && canSilentRelogin) {
+                            WORK._lastSilentReloginAt = nowMs;
+                            let relogged = false;
                             try {
                                 await WORK.login(true);
-                                const retried = await WORK.fetch(origUrl, method, { ...rawParams, _sessionRetried: true }, origPostObject);
-                                resolve(retried);
-                                return;
+                                relogged = true;
                             }
                             catch {
-                                // если перелогин не помог — отдаём исходную ошибку
+                                // перелогин не удался — вернём исходную ошибку
+                            }
+                            if (relogged) {
+                                try {
+                                    const retried = await WORK.fetch(origUrl, method, { ...rawParams, _sessionRetried: true }, origPostObject);
+                                    resolve(retried);
+                                    return;
+                                }
+                                catch (retryErr) {
+                                    // Пробрасываем актуальную ошибку повторного запроса (например реальный 403/404)
+                                    reject(retryErr);
+                                    return;
+                                }
                             }
                         }
                         const err = new WORK_ServerError(text, { status: response.status, code: errCode, sessionState });
@@ -975,19 +991,29 @@ class WebSocketEvents {
                 WORK.connected = true;
                 WORK._wsReconnectAttempts = 0;
                 window.explorer?._refreshLeftButtons?.();
-                WORK.wsEvents ??= new EventTarget();
-                WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect'));
                 const serverAuthed = data.authenticated !== undefined ? Boolean(data.authenticated) : true;
                 const serverUid = String(data.sessionUid || '');
                 const sessionDesynced = Boolean(
                     WORK.uid && (data.sessionReset === true || !serverAuthed || (serverUid && serverUid !== WORK.uid))
                 );
+                WORK.wsEvents ??= new EventTarget();
+                WORK.wsEvents.dispatchEvent(new CustomEvent('ws:connect', {
+                    detail: {
+                        authenticated: serverAuthed,
+                        sessionReset: data.sessionReset === true,
+                        sessionDesynced,
+                    },
+                }));
                 if (sessionDesynced && !WORK._accountDisabled) {
-                    WORK.login(true)
-                        .then(() => {
-                            WORK.wsEvents?.dispatchEvent?.(new CustomEvent('ws:session-restored'));
-                        })
-                        .catch(() => {});
+                    const nowMs = Date.now();
+                    if (!WORK._lastSilentReloginAt || (nowMs - WORK._lastSilentReloginAt >= 5000)) {
+                        WORK._lastSilentReloginAt = nowMs;
+                        WORK.login(true)
+                            .then(() => {
+                                WORK.wsEvents?.dispatchEvent?.(new CustomEvent('ws:session-restored'));
+                            })
+                            .catch(() => {});
+                    }
                 }
                 else if (WORK.uid && typeof WORK.fetch === 'function') {
                     WORK.refreshChatUnread?.().catch(() => {});

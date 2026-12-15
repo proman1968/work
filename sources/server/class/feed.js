@@ -294,7 +294,7 @@ export const classFeedMethods = {
             const item = await globalThis.WORK?.get_item(cfg.model).catch(() => null);
             if (item) {
                 await item.init?.catch?.(() => {});
-                if (item.DATA?.enabled !== false && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function')
+                if (item.DATA?.disabled !== true && item.DATA?.enabled !== false && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function')
                     return cfg.model;
             }
         }

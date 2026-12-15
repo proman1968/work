@@ -225,4 +225,75 @@ describe('ИИ в ручном режиме, автовосстановлени�
         const apiSrc = fs.readFileSync(path.join(ROOT, 'sources/data/api.js'), 'utf-8');
         assert.ok(apiSrc.includes('MAX_REFRESH_PASSES'), 'dataStore ограничен по числу последовательных пересборок');
     });
+
+    it('Блок 1 (поведение): session.prompt({ manual: true }) сохраняет реплику без запуска агента и без status=error', async () => {
+        await import('../sources/reactor.js');
+        const { prompt: taskPrompt } = await import('../sources/modules/agent/session.js');
+
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-manual-task-'));
+        const taskPath = path.join(tmp, 'note.task');
+        fs.writeFileSync(taskPath, JSON.stringify({
+            type: 'task',
+            version: 2,
+            status: 'idle',
+            items: [],
+            owner: 'u1',
+        }, null, 2));
+
+        const prevWork = globalThis.WORK;
+        const sent = [];
+        globalThis.WORK = { fsp: fs.promises };
+        const fakeFile = {
+            path: '/PROJECTS/Demo/note.task',
+            short: '/PROJECTS/Demo/note.task',
+            real_dir: taskPath,
+            DATA: { owner: 'u1' },
+            assertAccess: async () => true,
+            roles: async () => ['USER', 'BOSS'],
+        };
+        const fakeSession = {
+            uid: 'u1',
+            send: (msg) => sent.push(msg),
+            sockets: {
+                s1: {
+                    ws: { readyState: 1, send: (m) => sent.push(JSON.parse(m)) },
+                    events: new Set(['/PROJECTS/Demo/note.task']),
+                },
+            },
+        };
+
+        try {
+            const res = await taskPrompt(fakeFile, {
+                prompt: 'Ручная заметка без ИИ',
+                manual: true,
+                session: fakeSession,
+            });
+            assert.deepEqual(res, { ok: true, manual: true });
+
+            const saved = JSON.parse(fs.readFileSync(taskPath, 'utf-8'));
+            assert.equal(saved.status, 'idle', 'статус задачи остался idle, без падения в error');
+            assert.equal(saved.items.length, 1);
+            assert.equal(saved.items[0].type, 'user');
+            assert.equal(saved.items[0].content, 'Ручная заметка без ИИ');
+            assert.ok(sent.some(m => m.type === 'task.state' && m.status === 'idle'), 'отправлено событие task.state');
+            assert.ok(sent.some(m => m.path === '/PROJECTS/Demo/note.task'), 'отправлено уведомление об изменении файла для других вкладок');
+        }
+        finally {
+            globalThis.WORK = prevWork;
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    });
+
+    it('Блок 2 (поведение): client.js инициализирует wsEvents/aiEvents сразу, сохраняет реальную ошибку после перелогина и имеет cooldown', () => {
+        const clientSrc = fs.readFileSync(path.join(ROOT, 'sources/client.js'), 'utf-8');
+        assert.ok(clientSrc.includes('WORK.wsEvents ??= new EventTarget();'), 'WORK.wsEvents инициализируется при загрузке client.js');
+        assert.ok(clientSrc.includes('WORK.aiEvents ??= new EventTarget();'), 'WORK.aiEvents инициализируется при загрузке client.js');
+        assert.ok(clientSrc.includes('_lastSilentReloginAt'), 'есть cooldown для защиты от цикла тихого перелогина');
+        assert.ok(clientSrc.includes('reject(retryErr);'), 'ошибка повторного WORK.fetch после перелогина пробрасывается как актуальная');
+
+        const expSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/explorer/explorer.js'), 'utf-8');
+        assert.ok(expSrc.includes("ev?.type === 'ws:connect' && ev?.detail?.sessionDesynced"), 'explorer не перезагружает iframe до завершения перелогина');
+        assert.ok(expSrc.includes("window.removeEventListener('message', this._onWindowMessage)"), 'explorer снимает message-слушатель в detached()');
+        assert.ok(expSrc.includes("WORK.wsEvents.removeEventListener('ws:session-restored', this._onWsSessionRecover)"), 'explorer снимает wsEvents-слушатель в detached()');
+    });
 });

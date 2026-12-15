@@ -156,6 +156,8 @@ ODA({ is: 'microchat-panel',
     async dispatch(text, attachments = [], { voice = false, interrupt = false, spokenText } = {}) {
         const shell = findShell(this);
         const bar = this.$('work-prompt-bar');
+        if (!this.aiChecked && bar && !bar.aiChecked)
+            await bar.refreshAiStatus?.().catch?.(() => {});
         const isManualNoAi = Boolean(bar?.aiUnavailable || (this.aiChecked && !this.aiAvailable));
         const location = await resolveClientLocation(150).catch(() => null);
         const body = JSON.stringify({

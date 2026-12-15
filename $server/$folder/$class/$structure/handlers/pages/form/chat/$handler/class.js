@@ -151,11 +151,6 @@ ODA({
       };
       globalThis.WORK.authEvents.addEventListener('user-settings', this._onUserSettings);
     }
-    if (!this._onAiStatusWs && globalThis.WORK) {
-      this._onAiStatusWs = () => this.refreshAiStatus();
-      globalThis.WORK.aiEvents ??= new EventTarget();
-      globalThis.WORK.aiEvents.addEventListener('ai-status-changed', this._onAiStatusWs);
-    }
     await this._hydrateModel();
     if (this._initialNav) {
       const nav = this._initialNav;
@@ -191,10 +186,6 @@ ODA({
     if (this._onUserSettings) {
       globalThis.WORK?.authEvents?.removeEventListener?.('user-settings', this._onUserSettings);
       this._onUserSettings = null;
-    }
-    if (this._onAiStatusWs) {
-      globalThis.WORK?.aiEvents?.removeEventListener?.('ai-status-changed', this._onAiStatusWs);
-      this._onAiStatusWs = null;
     }
   },
   last: {
@@ -2023,6 +2014,9 @@ ODA({
     if (!promptTime) promptTime = Date.now();
     const ribbon = this.$('#ribbon');
     const bar = this.$('work-prompt-bar');
+    if (bar && !bar.aiChecked && !this.$pdp?.aiChecked) {
+      await (bar.refreshAiStatus?.() || this.$pdp?.refreshAiStatus?.())?.catch?.(() => {});
+    }
     const isManualNoAi = Boolean(bar?.aiUnavailable || (this.$pdp?.aiChecked && !this.$pdp?.aiAvailable));
     this.awaitTask = !isManualNoAi;
     this._awaitingLogExpand = false;
@@ -2057,6 +2051,8 @@ ODA({
       } : tz ? {
         tz
       } : null;
+      const canLookupTask = typeof globalThis.WORK?.get_item === 'function';
+      const willAppendViaPrompt = Boolean(files.length && canLookupTask);
       const body = {
         type: 'task',
         version: 2,
@@ -2065,7 +2061,7 @@ ODA({
         status: 'idle',
         prompt: text || '',
         created: Date.now(),
-        items: (isManualNoAi && !files.length && text)
+        items: (isManualNoAi && !willAppendViaPrompt && text)
           ? [{ id: `u_${promptTime}_${Math.random().toString(36).slice(2, 7)}`, type: 'user', time: promptTime, content: text }]
           : [],
         ...(location ? {
@@ -2095,7 +2091,6 @@ ODA({
         } : {})
       };
       if (globalThis.WORK?.uid) params.sender = globalThis.WORK.uid;
-      const canLookupTask = typeof globalThis.WORK?.get_item === 'function';
       const runWrite = typeof this._runWithCabinetFallback === 'function' ? fn => this._runWithCabinetFallback(fn) : async fn => ({
         target: item,
         result: await fn(item)
@@ -2151,12 +2146,14 @@ ODA({
           });
         }));
         if (attachments.length) uploadedAttachments = attachments;
-        if (attachments.length && createdTask) {
-          const includePaths = attachments.map(a => a.path);
-          await (writeTarget || item).fetch?.('append_log_includes', {
-            entryPath: path,
-            includePaths
-          })?.catch?.(() => {});
+        if (createdTask && (attachments.length || (isManualNoAi && text))) {
+          if (attachments.length) {
+            const includePaths = attachments.map(a => a.path);
+            await (writeTarget || item).fetch?.('append_log_includes', {
+              entryPath: path,
+              includePaths
+            })?.catch?.(() => {});
+          }
           await createdTask.fetch?.('prompt', {}, JSON.stringify({
             prompt: text,
             attachments,

@@ -894,10 +894,9 @@ export default {
             }, 250);
             this.$item.listen('changed', this._onRootChanged);
         }
-        if (!this._dirtyMsgBound && typeof window !== 'undefined') {
-            this._dirtyMsgBound = true;
+        if (!this._onWindowMessage && typeof window !== 'undefined') {
             this._errorPages ??= new Set();
-            window.addEventListener('message', (ev) => {
+            this._onWindowMessage = (ev) => {
                 if (ev.origin !== window.location.origin)
                     return;
                 const d = ev.data;
@@ -923,10 +922,14 @@ export default {
                     bm.dirty = Boolean(d.dirty);
                     this.bookmarks = [...list];
                 }
-            });
+            };
+            window.addEventListener('message', this._onWindowMessage);
         }
-        if (!this._onWsSessionRecover && WORK.wsEvents) {
-            this._onWsSessionRecover = () => {
+        if (!this._onWsSessionRecover && typeof WORK !== 'undefined') {
+            WORK.wsEvents ??= new EventTarget();
+            this._onWsSessionRecover = (ev) => {
+                if (ev?.type === 'ws:connect' && ev?.detail?.sessionDesynced)
+                    return;
                 if (this._errorPages?.size)
                     this._reloadErrorIframes();
             };
@@ -1174,6 +1177,15 @@ export default {
         if (this._onHashChange) {
             window.removeEventListener('hashchange', this._onHashChange);
             this._onHashChange = null;
+        }
+        if (this._onWindowMessage) {
+            window.removeEventListener('message', this._onWindowMessage);
+            this._onWindowMessage = null;
+        }
+        if (this._onWsSessionRecover && WORK?.wsEvents) {
+            WORK.wsEvents.removeEventListener('ws:session-restored', this._onWsSessionRecover);
+            WORK.wsEvents.removeEventListener('ws:connect', this._onWsSessionRecover);
+            this._onWsSessionRecover = null;
         }
         if (this._navChannel) {
             try { this._navChannel.close(); } catch {}

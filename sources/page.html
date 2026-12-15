@@ -193,7 +193,7 @@
                 handler = handlerItem;
                 if (!handler || typeof handler.importView !== 'function') {
                     const hKind = WORK.classifyError ? WORK.classifyError(handlerErr) : 'access';
-                    if (hKind === 'transient') {
+                    if (hKind === 'transient' || hKind === 'session') {
                         renderErrorByKind(handlerErr, { fallbackTitle: 'Не удалось загрузить форму', onRetry: retryAction });
                     }
                     else {

@@ -624,9 +624,10 @@ ODA({ is: 'work-prompt-bar',
                     this.refreshAiStatus();
             };
             globalThis.WORK.aiEvents ??= new EventTarget();
+            globalThis.WORK.wsEvents ??= new EventTarget();
             globalThis.WORK.aiEvents.addEventListener('ai-status-changed', this._onAiStatusEvent);
-            globalThis.WORK.wsEvents?.addEventListener?.('ws:session-restored', this._onAiStatusEvent);
-            globalThis.WORK.wsEvents?.addEventListener?.('ws:connect', this._onAiStatusEvent);
+            globalThis.WORK.wsEvents.addEventListener('ws:session-restored', this._onAiStatusEvent);
+            globalThis.WORK.wsEvents.addEventListener('ws:connect', this._onAiStatusEvent);
         }
         if (!this._onDocPointerDown && typeof window !== 'undefined') {
             this._onDocPointerDown = () => {
