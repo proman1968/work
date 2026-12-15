@@ -15,9 +15,10 @@ function resolveUserMetaDir(userOrId) {
             return path.join(userOrId.real_dir, userOrId.type);
     }
     const uid = typeof userOrId === 'string' ? userOrId.trim() : String(userOrId?.id || '').trim();
-    if (!uid || !globalThis.WORK?.real_dir)
+    const usersRel = String(globalThis.WORK?.DATA?.users || '').replace(/^\/+/, '');
+    if (!uid || !usersRel || !globalThis.WORK?.real_dir)
         return '';
-    const userDir = path.join(globalThis.WORK.real_dir, 'USERS', uid);
+    const userDir = path.join(globalThis.WORK.real_dir, usersRel, uid);
     try {
         if (fs.existsSync(userDir)) {
             const meta = fs.readdirSync(userDir).find(f => f.startsWith('$'));

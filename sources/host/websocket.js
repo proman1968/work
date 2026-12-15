@@ -5,6 +5,7 @@ import { getPublicOrigin } from './config.js';
 import { dispatchModuleUpgrade, isConfiguredOriginHost } from './http-routes.js';
 import { getTunnelStatus } from '../modules/tunnel/client.js';
 import { $server } from '../server/server.js';
+import { recordUserLastSeen } from '../server/user.js';
 
 /** F24 (final 8.17): потолок WS-сообщения (подписки — маленькие JSON; RFB-клиент шлёт события мыши/клавиатуры). */
 export const WS_MAX_PAYLOAD = 1024 * 1024;
@@ -232,9 +233,7 @@ export function notifyUserOnline(session, userOverride = null, { forcePersist = 
     const user = userOverride || session?.$user;
     if (!user)
         return;
-    import('../server/user.js')
-        .then(m => m.recordUserLastSeen?.(user, Date.now(), { force: forcePersist }))
-        .catch(() => {});
+    recordUserLastSeen(user, Date.now(), { force: forcePersist });
     const r = globalThis.R || Symbol.for('R');
     if (user[r]?.cache) {
         delete user[r].cache.online;

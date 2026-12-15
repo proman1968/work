@@ -65,8 +65,10 @@ describe('UX-доработки: Button, expression, чекбокс/удален
         assert.ok(provFields.some(f => f.type === 'Button' && f.dialogComponent === 'work-provider-preset-dialog'));
 
         const localFields = localProvDef.METADATA?.STATIC || [];
-        assert.ok(!localFields.some(f => f.id === 'baseUrl' || f.id === 'apiKey'), 'у Local нет внешних полей baseUrl/apiKey');
-        assert.ok(localFields.some(f => f.id === 'protocol' && f.readonly === true && f.expression));
+        assert.ok(localFields.some(f => f.id === 'baseUrl' && f.enabled === false), 'у Local baseUrl отключён через enabled: false');
+        assert.ok(localFields.some(f => f.id === 'apiKey' && f.enabled === false), 'у Local apiKey отключён через enabled: false');
+        assert.ok(localFields.some(f => f.id === 'btn_test_connection' && f.enabled === false), 'у Local внешняя кнопка отключена');
+        assert.ok(localFields.some(f => f.id === 'protocol' && f.readonly === true && f.required === false && f.expression));
 
         assert.equal(aiDef.allowCheck, true);
         assert.equal(aiDef.requisitesInfoMethod, 'trainer_model_info');
@@ -105,12 +107,20 @@ describe('UX-доработки: Button, expression, чекбокс/удален
             assert.equal(parsed.lastSeen, ts);
             assert.ok(getUserLastSeenSync(fakeUser) >= ts);
 
-            // Проверка treeChildCount и treeSubtitle на реальном $server
+            // Проверка ~-слияния METADATA для /MODELS/Local и treeChildCount + treeSubtitle на реальном $server
             const srv = new $server();
             globalThis.WORK = srv;
+            const localProv = await srv.get_item('/MODELS/Local');
+            await localProv.init;
+            const localStatic = (localProv.METADATA?.STATIC || []).filter(f => f && f.enabled !== false);
+            assert.ok(localStatic.some(f => f.id === 'protocol' && f.readonly === true && f.required === false && f.list === null), 'после ~-слияния Local.protocol остался readonly без required и без списка предка');
+            assert.ok(!localStatic.some(f => f.id === 'baseUrl' || f.id === 'apiKey' || f.id === 'btn_load_models' || f.id === 'btn_apply_preset'), 'после ~-слияния у Local нет внешних полей и кнопок');
+
             const info = await srv.info({ deep: 2, tree: 'main' });
             const prjRoot = (info.items || []).find(i => i.id === 'PROJECTS');
             assert.ok(prjRoot, 'PROJECTS найден в info?tree=main');
+            assert.equal(prjRoot.rootSection, true, 'у PROJECTS проброшен rootSection: true');
+            assert.equal(prjRoot.showTreeCount, true, 'у PROJECTS проброшен showTreeCount: true');
             assert.equal(typeof prjRoot.treeChildCount, 'number', 'у корневого раздела есть treeChildCount');
         }
         finally {
@@ -127,8 +137,9 @@ describe('UX-доработки: Button, expression, чекбокс/удален
         const prevWork = globalThis.WORK;
         const prevCwd = process.cwd();
         try {
-            // Создаём минимальное дерево со ссылкой на системный типизатор
+            // Создаём минимальное дерево со ссылками на $server и sources (чтобы реально отработал beforeDelete -> deleteLocalModel)
             await fsp.symlink(path.join(ROOT, '$server'), path.join(tmpDir, '$server'), 'junction');
+            await fsp.symlink(path.join(ROOT, 'sources'), path.join(tmpDir, 'sources'), 'junction');
             const modelDir = path.join(tmpDir, 'MODELS', 'Local', 'TestLocalModel', '$ai');
             await fsp.mkdir(path.join(modelDir, '#weights'), { recursive: true });
             await fsp.mkdir(path.join(tmpDir, 'MODELS', '$domain'), { recursive: true });
@@ -138,15 +149,38 @@ describe('UX-доработки: Button, expression, чекбокс/удален
             await fsp.writeFile(path.join(modelDir, 'class.js'), "export default { label: 'TestLocalModel', isLocal: true, protocol: 'local' };\n");
             await fsp.writeFile(path.join(modelDir, '#weights', 'dummy.bin'), '123');
 
+            // Также проверим computeTreeSubtitle у $project с задачами в <metaDir>/task/
+            const projMeta = path.join(tmpDir, 'PROJECTS', 'DemoProj', '$project');
+            await fsp.mkdir(path.join(projMeta, 'task', '2026-12-15'), { recursive: true });
+            await fsp.writeFile(path.join(projMeta, 'class.js'), "export default { label: 'DemoProj' };\n");
+            await fsp.writeFile(path.join(projMeta, 'task', '2026-12-15', '1700000000.U1.task'), '{}');
+            await fsp.mkdir(path.join(tmpDir, 'PROJECTS', '$domain'), { recursive: true });
+            await fsp.writeFile(path.join(tmpDir, 'PROJECTS', '$domain', 'class.js'), "export default { label: 'Проекты', allowTypes: '$project' };\n");
+
             process.chdir(tmpDir);
             const srv = new $server();
             globalThis.WORK = srv;
+            const proj = await srv.get_item('/PROJECTS/DemoProj');
+            const projSub = await proj.computeTreeSubtitle();
+            assert.equal(projSub, '1 задача', 'computeTreeSubtitle $project считает .task из <metaDir>/task/');
+
             const model = await srv.get_item('/MODELS/Local/TestLocalModel');
             assert.ok(model, 'локальная модель загружена');
             assert.equal(typeof model.beforeDelete, 'function', 'у модели есть beforeDelete из $ai/class.js');
             const res = await model.delete();
-            assert.ok(res === false || String(res).startsWith('removed:'), 'удаление отработало без ошибки');
+            assert.ok(String(res).startsWith('removed:'), 'folder.delete() после deleteLocalModel не упал с ENOENT и вернул removed: ' + res);
             assert.equal(fs.existsSync(path.join(tmpDir, 'MODELS', 'Local', 'TestLocalModel')), false, 'папка модели полностью удалена');
+
+            // Также проверим серверную фильтрацию hiddenInTree и проброс в info()
+            const hiddenDom = path.join(tmpDir, 'OLD_MODS', '$domain');
+            await fsp.mkdir(hiddenDom, { recursive: true });
+            await fsp.writeFile(path.join(hiddenDom, 'class.js'), "export default { label: 'Legacy', hiddenInTree: true };\n");
+            srv.reset();
+            const hiddenItem = await srv.get_item('/OLD_MODS');
+            const hiddenInfo = await hiddenItem.info({ deep: 0 });
+            assert.equal(hiddenInfo.hiddenInTree, true, 'info() пробрасывает hiddenInTree: true');
+            const srvInfo = await srv.info({ deep: 1, tree: 'main' });
+            assert.ok(!srvInfo.items.some(i => i.id === 'OLD_MODS'), '_filterMainTreeItems скрывает узел с hiddenInTree: true');
         }
         finally {
             process.chdir(prevCwd);

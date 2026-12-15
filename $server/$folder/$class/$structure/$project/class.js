@@ -95,12 +95,24 @@ export default {
                 if (k?.DATA?.isRole === true || k?.DATA?.isStructure === true)
                     roles++;
             }
-            const dir = this.real_dir;
-            if (dir) {
+            const metaDir = this.meta_folder?.real_dir || this.meta_folder?.dir
+                || (this.real_dir && this.type ? `${this.real_dir}/${this.type}` : '');
+            if (metaDir) {
                 const fs = await import('node:fs');
-                for (const name of fs.readdirSync(dir)) {
-                    if (name.endsWith('.task'))
-                        tasks++;
+                const path = await import('node:path');
+                const taskRoot = path.join(metaDir, 'task');
+                if (fs.existsSync(taskRoot)) {
+                    const walkTasks = (dir, depth = 0) => {
+                        if (depth > 3)
+                            return;
+                        for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                            if (ent.isDirectory())
+                                walkTasks(path.join(dir, ent.name), depth + 1);
+                            else if (ent.isFile() && ent.name.endsWith('.task'))
+                                tasks++;
+                        }
+                    };
+                    walkTasks(taskRoot, 0);
                 }
             }
         }

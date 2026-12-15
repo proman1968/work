@@ -76,8 +76,7 @@ function computeUserDividerId(list) {
 const MAIN_TREE_LEAF_TYPES = new Set(['$plugin', '$module', '$user', '$ai']);
 
 function isRootSectionNode(it) {
-    const p = String(it?.path || it?.short || '').replace(/\/+$/, '');
-    return p !== '' && p !== '/' && /^\/[^/]+$/.test(p);
+    return Boolean(it && it.DATA?.rootSection === true);
 }
 
 function isModulesContainer(it) {
@@ -118,7 +117,7 @@ function filterMainTreeItems(items, parent) {
     if (!Array.isArray(items) || !items.length || !parent)
         return items || [];
     if (parent.type === '$server')
-        return items.filter(f => f && f.id !== 'MODULES');
+        return items.filter(f => f && f.DATA?.hiddenInTree !== true);
     const mtc = parseMainTreeChildren(parent.DATA?.mainTreeChildren);
     if (mtc) {
         const allow = new Set(mtc);

@@ -353,7 +353,7 @@ export function createExperiments({ gpu, LLM, loadText, folder = 'browser-test',
             const E = Number(p.epochs ?? 15);
             const tr = await trainSplit(p, llm, text, 0, E, 'G1');
             const prompt = String(p.prompt ?? splitLines(text)[0].split(' ').slice(0, 2).join(' '));
-            const gen = await llm.generate(prompt, Number(p.len ?? 30));
+            const gen = await llm.generate(prompt, Number(p.len ?? 30), { temperature: 0.7, repPenalty: 3.0 });
             return { pass: typeof gen === 'string' && gen.length > 0, acc: tr.history[tr.history.length - 1].acc, tps: tr.tps,
                 chart: tr.history.map(h => h.acc),
                 details: `«${prompt}» → «${gen}» (acc ${tr.history[tr.history.length - 1].acc.toFixed(3)})` };

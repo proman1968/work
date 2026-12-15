@@ -22,7 +22,25 @@ export default {
             label: 'Режим провайдера',
             type: 'String',
             readonly: true,
+            required: false,
+            list: null,
+            placeholder: '',
             expression: "'Локальный движок WORK (Halogen / PyTorch)'",
+        }, {
+            id: 'baseUrl',
+            enabled: false,
+        }, {
+            id: 'apiKey',
+            enabled: false,
+        }, {
+            id: 'btn_test_connection',
+            enabled: false,
+        }, {
+            id: 'btn_load_models',
+            enabled: false,
+        }, {
+            id: 'btn_apply_preset',
+            enabled: false,
         }],
     },
 }

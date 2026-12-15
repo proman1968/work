@@ -454,7 +454,7 @@ export class $folder extends $item{
         const ownerForBump = (this.parent && !(this instanceof FS.$class) && !this.isMetaFolder)
             ? findOwningClassForMetaChange(this.parent, this.dir)
             : null;
-        await fsp.rm(this.dir, {recursive: true});
+        await fsp.rm(this.dir, { recursive: true, force: true });
         globalThis.WORK_RAG?.invalidate?.(this.dir);
         this.parent?.reset();
         if (ownerForBump)
@@ -1473,16 +1473,17 @@ export class $folder extends $item{
     _filterMainTreeItems(items) {
         if (!Array.isArray(items) || !items.length)
             return items || [];
+        const visible = items.filter(it => it && it.DATA?.hiddenInTree !== true);
         const allowed = this._mainTreeAllowedTypes();
         if (!allowed) {
             if (!this.parent || this.type === '$folder')
-                return items;
-            return items.filter(it => it && it.id?.[0] !== '$' && !it.DATA?.objects);
+                return visible;
+            return visible.filter(it => it.id?.[0] !== '$' && !it.DATA?.objects);
         }
         if (allowed.size === 0)
             return [];
-        return items.filter(it => {
-            if (!it || it.id?.[0] === '$')
+        return visible.filter(it => {
+            if (it.id?.[0] === '$')
                 return false;
             return allowed.has(it.type);
         });

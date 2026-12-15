@@ -217,6 +217,7 @@ export class Head extends BinNet {
             var<workgroup> sh_score: array<f32, 256>;
             var<workgroup> sh_idx: array<u32, 256>;
             var<workgroup> sh_max: array<f32, 256>;
+            var<workgroup> sh_rep: array<u32, 128>;
 
             ${BinNet.STE_WGSL}
 
@@ -225,7 +226,9 @@ export class Head extends BinNet {
                 let t = lid.x;
                 let eos = runtime[${RUNTIME_SLOTS.EOS_HIT}u] != 0u;
                 let seed = runtime[${RUNTIME_SLOTS.STEP_SEED}u];
-                let rep_len = min(sp.rep_window, runtime[${RUNTIME_SLOTS.REP_HEAD}u]);
+                let rep_len = min(128u, min(sp.rep_window, runtime[${RUNTIME_SLOTS.REP_HEAD}u]));
+                if (t < rep_len) { sh_rep[t] = rep_ring[t]; }
+                workgroupBarrier();
 
                 // Шаг 1: ищем максимум логитов (с учётом repetition penalty)
                 var local_max = -1.0e30;
@@ -233,7 +236,7 @@ export class Head extends BinNet {
                     var sc = f32(logits[v]);
                     if (sp.rep_penalty > 0.0 && rep_len > 0u) {
                         for (var r = 0u; r < rep_len; r++) {
-                            if (rep_ring[r] == v) { sc -= sp.rep_penalty; break; }
+                            if (sh_rep[r] == v) { sc -= sp.rep_penalty; break; }
                         }
                     }
                     if (sc > local_max) { local_max = sc; }
@@ -254,7 +257,7 @@ export class Head extends BinNet {
                     var sc = f32(logits[v]);
                     if (sp.rep_penalty > 0.0 && rep_len > 0u) {
                         for (var r = 0u; r < rep_len; r++) {
-                            if (rep_ring[r] == v) { sc -= sp.rep_penalty; break; }
+                            if (sh_rep[r] == v) { sc -= sp.rep_penalty; break; }
                         }
                     }
                     var final_sc = sc;

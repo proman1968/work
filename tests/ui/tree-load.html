@@ -552,17 +552,17 @@ await test('Проводник: порядок вкладок [контекст,
                 mainTree: true,
                 hasItems: true,
                 items: [
-                    { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', hasItems: true, items: [
+                    { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', rootSection: true, hasItems: true, items: [
                         { path: '/PROJECTS/OrgDemo', id: 'OrgDemo', label: 'Пробная организация', type: '$project', isProject: true, hasItems: true, mainTreeChildren: '$department $project', items: [
                             { path: '/PROJECTS/OrgDemo/buhgalteria', id: 'buhgalteria', label: 'Бухгалтерия', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
                             { path: '/PROJECTS/OrgDemo/hr', id: 'hr', label: 'Кадры', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
                         ] },
                     ] },
-                    { path: '/PLUGINS', id: 'PLUGINS', label: 'Плагины', type: '$domain', hasItems: true, items: [
+                    { path: '/PLUGINS', id: 'PLUGINS', label: 'Плагины', type: '$domain', rootSection: true, hasItems: true, items: [
                         { path: '/PLUGINS/Register', id: 'Register', label: 'Учёт', type: '$plugin', category: 'Учёт и процессы', hasItems: false, mainTreeChildren: [], items: [] },
                     ] },
-                    { path: '/MODULES', id: 'MODULES', label: 'MODULES', type: '$domain', hasItems: true, items: [] },
-                    { path: '/MODELS', id: 'MODELS', label: 'Модели', type: '$domain', hasItems: true, items: [
+                    { path: '/MODULES', id: 'MODULES', label: 'MODULES', type: '$domain', hiddenInTree: true, hasItems: true, items: [] },
+                    { path: '/MODELS', id: 'MODELS', label: 'Модели', type: '$domain', rootSection: true, hasItems: true, items: [
                         { path: '/MODELS/Local', id: 'Local', label: 'Local', type: '$provider', hasItems: true, mainTreeChildren: ['$ai'], items: [
                             { path: '/MODELS/Local/Qwen', id: 'Qwen', label: 'Qwen', type: '$ai', hasItems: false, mainTreeChildren: [] },
                         ] },
@@ -1389,6 +1389,7 @@ await test('Проводник: порядок вкладок [контекст,
         short: '/PROJECTS',
         label: 'Проекты',
         type: '$domain',
+        rootSection: true,
         expanded: true,
         mainTree: true,
         hasItems: true,

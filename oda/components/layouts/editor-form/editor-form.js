@@ -145,7 +145,7 @@ export function fieldSizingStyle(item) {
 }
 
 function cleanField(f, seen) {
-    if (!f || typeof f !== 'object')
+    if (!f || typeof f !== 'object' || f.enabled === false)
         return null;
     const id = String(f.id || '').trim();
     if (!id || seen.has(id))
@@ -389,13 +389,13 @@ ODA({
     data: {
         $def: {},
         set() {
-            this.invalidate?.('computedValues');
+            this.notifyExpressionTick?.();
         },
     },
     context: {
         $def: null,
         set() {
-            this.invalidate?.('computedValues');
+            this.notifyExpressionTick?.();
         },
     },
     fieldErrors: null,
@@ -595,9 +595,10 @@ ODA({
     },
     notifyExpressionTick() {
         this.evalTick++;
-        this.invalidate?.('computedValues');
+        this.invalidate?.('computedValues', 'visibleRootNodes');
+        this._walkNodeElements?.(ne => ne.invalidate?.('visibleChildren', 'activeTabChildren'));
         for (const f of this.getFieldComponents?.() || [])
-            f.invalidate?.('fieldDisplayValue');
+            f.invalidate?.('fieldDisplayValue', 'visibleSubNodes');
     },
     _collectEffectiveFields() {
         const list = this.fields || [];
@@ -1098,9 +1099,18 @@ ODA({
     },
     /** Ошибки required: { fieldId: message }. Пусто — валидно. */
     get errors() {
+        void this.evalTick;
+        void this.layoutVersion;
+        void this.context;
         const errors = {};
-        for (const f of this.fields) {
-            if (f.required && isEmpty(this.data?.[f.id]))
+        for (const f of this._collectEffectiveFields()) {
+            if (!f?.required || f.readonly === true || f.enabled === false)
+                continue;
+            if (String(f.type || '').trim().toLowerCase() === 'button')
+                continue;
+            if (this.isFieldHiddenByWhen(f))
+                continue;
+            if (isEmpty(this.data?.[f.id]))
                 errors[f.id] = 'Обязательное поле';
         }
         return errors;
@@ -1113,8 +1123,10 @@ ODA({
         const walkNode = (el) => {
             if (!el)
                 return;
-            for (const f of el.$$?.('oda-editor-form-field') || [])
+            for (const f of el.$$?.('oda-editor-form-field') || []) {
                 out.push(f);
+                walkNode(f);
+            }
             for (const child of el.$$?.('oda-editor-form-node') || [])
                 walkNode(child);
         };
@@ -1986,8 +1998,10 @@ ODA({
     },
     get visibleSubNodes() {
         void this.layoutVersion;
+        void this.designer?.evalTick;
+        void this.designer?.context;
         const list = this.node?.items || [];
-        return list.filter(n => !n.hidden);
+        return list.filter(n => this.designer?.isNodeVisible ? this.designer.isNodeVisible(n) : !n.hidden);
     },
     get fullPath() {
         const id = this.field?.id || '';

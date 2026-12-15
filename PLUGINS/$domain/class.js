@@ -1,6 +1,8 @@
 export default {
     label: 'Плагины',
     icon: 'odant:module',
+    rootSection: true,
+    showTreeCount: true,
     form: 'marketplace',
     container: true,
     modulesContainer: true,

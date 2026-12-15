@@ -119,30 +119,30 @@ await test('2. Дерево: единые корни со счётчиками, 
     const uOff = WORK.__bind({ id: 'u2', label: 'Анна Сидорова', path: '/USERS/u2', short: '/USERS/u2', type: '$user', isUser: true, online: false, lastSeen: Date.now() - 5 * 60_000, icon: '@:АС' }, '/USERS/u2');
     const uDis = WORK.__bind({ id: 'u3', label: 'Отключённый', path: '/USERS/u3', short: '/USERS/u3', type: '$user', isUser: true, disabled: true, enabled: false, icon: '@:О' }, '/USERS/u3');
 
-    const usersSec = WORK.__bind({ id: 'USERS', label: 'Пользователи', path: '/USERS', short: '/USERS', type: '$user', usersContainer: true, hasItems: true, expanded: true }, '/USERS');
+    const usersSec = WORK.__bind({ id: 'USERS', label: 'Пользователи', path: '/USERS', short: '/USERS', type: '$user', rootSection: true, usersContainer: true, hasItems: true, expanded: true }, '/USERS');
     Object.defineProperty(usersSec, 'items', { value: [uOn, uOff, uDis], configurable: true });
 
     const prj1 = WORK.__bind({ id: 'P1', label: 'Проект Альфа', path: '/PROJECTS/P1', short: '/PROJECTS/P1', type: '$project', isProject: true, iconSize: 'large', treeSubtitle: '2 роли · 4 задачи', hasItems: false }, '/PROJECTS/P1');
     Object.defineProperty(prj1, 'items', { value: [], configurable: true });
-    const projSec = WORK.__bind({ id: 'PROJECTS', label: 'Проекты', path: '/PROJECTS', short: '/PROJECTS', type: '$domain', hasItems: true, expanded: true }, '/PROJECTS');
+    const projSec = WORK.__bind({ id: 'PROJECTS', label: 'Проекты', path: '/PROJECTS', short: '/PROJECTS', type: '$domain', rootSection: true, hasItems: true, expanded: true }, '/PROJECTS');
     Object.defineProperty(projSec, 'items', { value: [prj1], configurable: true });
 
     const net1 = WORK.__bind({ id: 'srv2', label: 'Офис-2', path: '/NODES/srv2', short: '/NODES/srv2', type: '$node', iconSize: 'large', treeSubtitle: 'В сети · office2.local', hasItems: false }, '/NODES/srv2');
-    const nodesSec = WORK.__bind({ id: 'NODES', label: 'Сеть', path: '/NODES', short: '/NODES', type: '$node', isNodesContainer: true, hasItems: true, expanded: true }, '/NODES');
+    const nodesSec = WORK.__bind({ id: 'NODES', label: 'Сеть', path: '/NODES', short: '/NODES', type: '$node', rootSection: true, isNodesContainer: true, hasItems: true, expanded: true }, '/NODES');
     Object.defineProperty(nodesSec, 'items', { value: [net1], configurable: true });
 
     const plug1 = WORK.__bind({ id: 'Reg', label: 'Регистр', path: '/PLUGINS/Reg', short: '/PLUGINS/Reg', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Reg');
     const plug2 = WORK.__bind({ id: 'Proc', label: 'Процессы', path: '/PLUGINS/Proc', short: '/PLUGINS/Proc', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Proc');
-    const plugSec = WORK.__bind({ id: 'PLUGINS', label: 'Плагины', path: '/PLUGINS', short: '/PLUGINS', type: '$domain', color: 'magenta', groupByCategory: true, hasItems: true, expanded: true }, '/PLUGINS');
+    const plugSec = WORK.__bind({ id: 'PLUGINS', label: 'Плагины', path: '/PLUGINS', short: '/PLUGINS', type: '$domain', rootSection: true, color: 'magenta', groupByCategory: true, hasItems: true, expanded: true }, '/PLUGINS');
     Object.defineProperty(plugSec, 'items', { value: [plug1, plug2], configurable: true });
 
     const m1 = WORK.__bind({ id: 'Qwen', label: 'Qwen', path: '/MODELS/Local/Qwen', short: '/MODELS/Local/Qwen', type: '$ai', allowCheck: true, hasItems: false }, '/MODELS/Local/Qwen');
     const prov = WORK.__bind({ id: 'Local', label: 'Local', path: '/MODELS/Local', short: '/MODELS/Local', type: '$provider', hasItems: true, expanded: true }, '/MODELS/Local');
     Object.defineProperty(prov, 'items', { value: [m1], configurable: true });
-    const modelsSec = WORK.__bind({ id: 'MODELS', label: 'Модели', path: '/MODELS', short: '/MODELS', type: '$domain', hasItems: true, expanded: true }, '/MODELS');
+    const modelsSec = WORK.__bind({ id: 'MODELS', label: 'Модели', path: '/MODELS', short: '/MODELS', type: '$domain', rootSection: true, hasItems: true, expanded: true }, '/MODELS');
     Object.defineProperty(modelsSec, 'items', { value: [prov], configurable: true });
 
-    const modLegacy = WORK.__bind({ id: 'MODULES', label: 'MODULES', path: '/MODULES', short: '/MODULES', type: '$domain', hasItems: true }, '/MODULES');
+    const modLegacy = WORK.__bind({ id: 'MODULES', label: 'MODULES', path: '/MODULES', short: '/MODULES', type: '$domain', hiddenInTree: true, hasItems: true }, '/MODULES');
 
     const root = WORK.__bind({ id: 'WORK', label: 'WORK', path: '/', short: '/', type: '$server', hasItems: true, expanded: true }, '/');
     Object.defineProperty(root, 'items', { value: [projSec, usersSec, nodesSec, plugSec, modelsSec, modLegacy], configurable: true });
@@ -219,6 +219,11 @@ await test('3. oda-editor-form: Button, expression (readonly vs initial default)
             { id: 'price', label: 'Цена', type: 'Number' },
             { id: 'total', label: 'Итого', type: 'Number', readonly: true, expression: '(qty || 0) * (price || 0)' },
             { id: 'extra', label: 'Дополнительно', type: 'String', readonly: true, when: 'Boolean($info?.showExtra)', expression: "$info?.tag || ''" },
+            { id: 'req_when', label: 'Обязательное по условию', type: 'String', required: true, when: 'Boolean($info?.showExtra)' },
+            { id: 'disabled_legacy', label: 'Отключённое поле', type: 'String', enabled: false },
+            { id: 'grp', label: 'Блок', type: 'Struct', fields: [
+                { id: 'sub_vis', label: 'Внутри блока', type: 'String', when: 'Boolean($info?.showExtra)' },
+            ] },
             { id: 'btn_check', label: 'Проверить подключение', type: 'Button', icon: 'carbon:plug', method: 'test_connection' },
         ],
     };
@@ -234,8 +239,12 @@ await test('3. oda-editor-form: Button, expression (readonly vs initial default)
     eq(form.computedValues.total, 50, 'readonly поле total вычислено как 1 * 50 = 50');
     assert(!('total' in data), 'readonly вычисляемое поле не записывается в data');
 
-    // Поле extra скрыто по when
+    // Поле extra и disabled_legacy и sub_vis не отрендерены, а скрытый required req_when не ломает isValid
     assert(!form.getFieldComponents().some(f => f.field?.id === 'extra'), 'поле extra скрыто при showExtra=false');
+    assert(!form.getFieldComponents().some(f => f.field?.id === 'disabled_legacy'), 'поле с enabled:false полностью исключено');
+    assert(!form.getFieldComponents().some(f => f.field?.id === 'sub_vis'), 'вложенное в Struct поле с when скрыто');
+    eq(form.isValid, true, 'скрытое по when поле req_when не блокирует isValid');
+    eq(Object.keys(form.errors).length, 0, 'form.errors пуст пока req_when скрыто');
 
     // Пользователь меняет qty на 3 — вычисляется 150 и ручное значение не сбрасывается
     form.data.qty = 3;
@@ -244,10 +253,12 @@ await test('3. oda-editor-form: Button, expression (readonly vs initial default)
     eq(form.data.qty, 3, 'ручное значение qty=3 сохранено');
     eq(form.computedValues.total, 150, 'readonly total пересчитался в 150');
 
-    // Меняем context -> extra появляется
+    // Меняем context -> extra и sub_vis и req_when появляются
     form.context = { $info: { showExtra: true, tag: 'v2' } };
-    await waitFor(() => form.getFieldComponents().some(f => f.field?.id === 'extra'), 'поле extra появилось при showExtra=true');
+    await waitFor(() => form.getFieldComponents().some(f => f.field?.id === 'extra') && form.getFieldComponents().some(f => f.field?.id === 'sub_vis'), 'extra и sub_vis появились при showExtra=true');
     eq(form.computedValues.extra, 'v2', 'extra вычислило $info.tag');
+    eq(form.isValid, false, 'видимое пустое required поле req_when делает форму невалидной');
+    assert(Boolean(form.errors.req_when), 'form.errors содержит ошибку для видимого req_when');
 
     // Кнопка Button рендерится без двоеточия и диспатчит field-action
     const btnField = form.getFieldComponents().find(f => f.field?.id === 'btn_check');

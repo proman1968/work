@@ -33,16 +33,16 @@ export default {
     /** Проверка перед удалением узла: для локальных моделей — выгрузка из памяти и очистка весов. */
     async beforeDelete() {
         const isLocal = this.DATA?.isLocal === true || this.DATA?.protocol === 'local' || this.DATA?.protocol === 'halogen';
-        const parentId = String(this.$parent?.id || this.parent?.id || '').trim();
-        if (!isLocal && parentId !== 'Local')
+        if (!isLocal)
             return;
         try {
             const { pathToFileURL } = await import('node:url');
             const path = await import('node:path');
-            const runnerUrl = pathToFileURL(path.join(process.cwd(), 'sources/modules/trainer/runner.js')).href;
+            const rootDir = globalThis.WORK?.real_dir || process.cwd();
+            const runnerUrl = pathToFileURL(path.join(rootDir, 'sources/modules/trainer/runner.js')).href;
             const runner = await import(runnerUrl);
             if (typeof runner.deleteLocalModel === 'function')
-                await runner.deleteLocalModel({ modelId: this.id });
+                await runner.deleteLocalModel({ rootDir, modelId: this.id });
         }
         catch { /* ignore */ }
     },

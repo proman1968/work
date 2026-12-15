@@ -6,7 +6,10 @@
   "main": "run.mjs",
   "scripts": {
     "start": "node --max-old-space-size=16384 run.mjs",
-    "bench": "node test/bench.mjs"
+    "bench": "node test/bench.mjs",
+    "test:v2": "node test/v2.test.mjs",
+    "test:parity": "node test/parity.test.mjs",
+    "diag": "node test/diag.mjs"
   },
   "dependencies": {
     "webgpu": "^0.4.0"

@@ -103,8 +103,7 @@ ODA({
         <div class="sub">Сценарии test/experiments.js — те же, что <code>node test/bench.mjs</code>. Конфигурация модели — JSON, параметры теста — «ключ=значение».</div>
         <div class="row" style="margin-top: 8px">
             <b>Модель:</b>
-            <button class="btn" :style="labPreset === 'ste' ? 'background:#4d85cf;color:#fff' : ''" @tap="labSetPreset('ste')">STE (новый)</button>
-            <button class="btn" :style="labPreset === 'vote' ? 'background:#4d85cf;color:#fff' : ''" @tap="labSetPreset('vote')">Старый (голосование)</button>
+            <button class="btn" :style="labPreset === 'ste' ? 'background:#4d85cf;color:#fff' : ''" @tap="labSetPreset('ste')">BinNet v2 (STE)</button>
             <span class="muted">зерно</span><input type="number" style="width: 60px" ::value="labSeed">
         </div>
         <textarea style="width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; min-height: 60px; margin-top: 6px" ::value="labCfgText" @input="labPreset = ''"></textarea>
@@ -498,12 +497,12 @@ ODA({
             const { Embedding } = await import('../src/layers/embedding.js');
             this.embGpu = await BrowserGpu.create();
             this.emb = new Embedding({
-                vocabSize: 64, embSize: 8, embLearnRate: 0.5,
+                vocabSize: 64, embSize: 8, steLrEmb: 16, steInitEmb: 2,
                 gpu: this.embGpu, folder: 'browser-test',
             });
-            await this.emb.load(); // fs зашимлен: всегда свежие случайные веса in-memory
-            this.embInfo = `vocab=64, emb=8 u32 (${8 * 32} бит/токен), lr=0.5`;
-            this.log('Embedding создан (реальный класс, BrowserGpu)');
+            await this.emb.load();
+            this.embInfo = `vocab=64, emb=8 u32 (${8 * 32} бит/токен), amp=${this.emb.embAmp}`;
+            this.log('Embedding v2 создан (BrowserGpu)');
         }
         return this.emb;
     },
@@ -512,60 +511,68 @@ ODA({
     },
     _embTestDefs() {
         const TOKEN = 5, EMB = 8;
-        const bitsOf = (arr) => Array.from(arr, v => v.toString(2).padStart(32, '0')).join('');
+        const bitsOf = (arr) => Array.from(arr, v => (v >>> 0).toString(2).padStart(32, '0')).join('');
         return [
-            { id: 'E1', label: 'lookup возвращает строку таблицы', run: async () => {
+            { id: 'E1', label: 'lookup разворачивает биты в ±embAmp шины R', run: async () => {
                 const emb = await this.embEnsure();
-                await emb.forward({ tokenIdx: TOKEN, targetIdx: 7 });
+                emb.forward({ tokenIdx: TOKEN });
                 const out = await this.embGpu.readData(emb.output);
                 const table = await this.embGpu.readData(emb.params.embeddings);
                 const row = this._embRow(table, TOKEN, EMB);
-                const same = row.every((v, i) => v === out[i]);
-                return same
-                    ? { pass: true, details: `ряд ${TOKEN} совпал (${EMB} u32)` }
-                    : { pass: false, details: `выход forward ≠ строке таблицы ряда ${TOKEN}` };
+                let ok = out.length === EMB * 32;
+                for (let w = 0; w < EMB && ok; w++) {
+                    for (let b = 0; b < 32; b++) {
+                        const want = ((row[w] >>> b) & 1) ? emb.embAmp : -emb.embAmp;
+                        if (out[w * 32 + b] !== want) { ok = false; break; }
+                    }
+                }
+                return ok
+                    ? { pass: true, details: `ряд ${TOKEN} развернут в ±${emb.embAmp} (${out.length} каналов)` }
+                    : { pass: false, details: `выход forward не совпал со знаками ряда ${TOKEN}` };
             }},
             { id: 'E2', label: 'повторный lookup стабилен', run: async () => {
                 const emb = await this.embEnsure();
-                await emb.forward({ tokenIdx: TOKEN, targetIdx: 7 });
-                const a = bitsOf(await this.embGpu.readData(emb.output));
-                await emb.forward({ tokenIdx: TOKEN, targetIdx: 7 });
-                const b = bitsOf(await this.embGpu.readData(emb.output));
-                return a === b ? { pass: true, details: 'бит-в-бит тот же' } : { pass: false, details: 'lookup плавает без обучения' };
+                emb.forward({ tokenIdx: TOKEN });
+                const a = Array.from(await this.embGpu.readData(emb.output)).join(',');
+                emb.forward({ tokenIdx: TOKEN });
+                const b = Array.from(await this.embGpu.readData(emb.output)).join(',');
+                return a === b ? { pass: true, details: 'канал-в-канал тот же' } : { pass: false, details: 'lookup плавает без обучения' };
             }},
-            { id: 'E3', label: 'BACK тянет ряд к цели, без левых бит', run: async () => {
+            { id: 'E3', label: 'STE BACK двигает биты ряда по знаку градиента', run: async () => {
                 const emb = await this.embEnsure();
-                await emb.forward({ tokenIdx: TOKEN, targetIdx: 7 });
+                emb.forward({ tokenIdx: TOKEN });
                 const table = await this.embGpu.readData(emb.params.embeddings);
                 const oldRow = this._embRow(table, TOKEN, EMB).slice();
-                // Цель — инверсия ряда: все 256 бит отличаются
-                const goal = new Uint32Array(oldRow.map(v => (~v) >>> 0));
-                let moved = 0, wrong = 0, cur;
-                for (let attempt = 0; attempt < 3; attempt++) {
-                    emb.back({ back_target: goal });
-                    const t2 = await this.embGpu.readData(emb.params.embeddings);
-                    cur = this._embRow(t2, TOKEN, EMB);
-                    // Строго побитово: совпадавшее с целью обязано остаться,
-                    // отличаться может только в сторону цели
-                    const sOld = bitsOf(oldRow), sNew = bitsOf(cur), sGoal = bitsOf(goal);
-                    moved = 0; wrong = 0;
-                    for (let b = 0; b < sOld.length; b++) {
-                        if (sOld[b] === sGoal[b] && sNew[b] !== sGoal[b]) wrong++;
-                        if (sOld[b] !== sGoal[b] && sNew[b] === sGoal[b]) moved++;
+                // Градиент < 0 на битах цели (тянет в +1) и > 0 на остальных (тянет в 0)
+                const grad = new Float32Array(EMB * 32);
+                for (let w = 0; w < EMB; w++) {
+                    for (let b = 0; b < 32; b++) {
+                        const curBit = (oldRow[w] >>> b) & 1;
+                        grad[w * 32 + b] = curBit ? 1.0 : -1.0; // тянем инвертировать все биты
                     }
+                }
+                this.embGpu.writeData(grad);
+                let moved = 0;
+                for (let attempt = 0; attempt < 6; attempt++) {
+                    emb.back({ grad, tokenIdx: TOKEN });
+                    const t2 = await this.embGpu.readData(emb.params.embeddings);
+                    const cur = this._embRow(t2, TOKEN, EMB);
+                    const sOld = bitsOf(oldRow), sNew = bitsOf(cur);
+                    moved = 0;
+                    for (let i = 0; i < sOld.length; i++) if (sOld[i] !== sNew[i]) moved++;
                     if (moved > 0) break;
                 }
-                if (wrong > 0) return { pass: false, details: `${wrong} бит ушли против цели` };
                 return moved > 0
-                    ? { pass: true, details: `${moved}/256 бит притянуто к цели, левых — 0` }
-                    : { pass: false, details: 'ряд не изменился — BACK заморожен (diff=0)' };
+                    ? { pass: true, details: `${moved}/256 бит переключено в сторону антиградиента` }
+                    : { pass: false, details: 'ряд не изменился за 6 шагов STE' };
             }},
             { id: 'E4', label: 'время forward+back < 5с', run: async () => {
                 const emb = await this.embEnsure();
-                const goal = new Uint32Array(EMB).fill(0xAAAAAAAA);
+                const grad = new Float32Array(EMB * 32).fill(0.5);
+                this.embGpu.writeData(grad);
                 const t0 = performance.now();
-                await emb.forward({ tokenIdx: 1, targetIdx: 2 });
-                emb.back({ back_target: goal });
+                emb.forward({ tokenIdx: 1 });
+                emb.back({ grad, tokenIdx: 1 });
                 await this.embGpu.readData(emb.params.embeddings);
                 const ms = Math.round(performance.now() - t0);
                 return ms < 5000 ? { pass: true, details: `${ms}мс` } : { pass: false, details: `${ms}мс ≥ 5000` };
@@ -581,13 +588,13 @@ ODA({
         this._updateOverall();
         return r;
     },
-    // --- Linear: реальный класс + BrowserGpu, in=4/out=4/divider=1 ---
-    async _makeLin(IN = 4, OUT = 4) {
+    // --- Linear v2: реальный класс + BrowserGpu, in=4/out=4/divider=1 ---
+    async _makeLin(IN = 4, OUT = 4, extra = {}) {
         const { BrowserGpu } = await import('./browser-gpu.js');
         const { Linear } = await import('../src/layers/linear.js');
         const gpu = await BrowserGpu.create();
-        const lin = new Linear({ in_size: IN, out_size: OUT, divider: 1, gpu, folder: 'browser-test' });
-        await lin.load(); // fs зашимлен: свежие случайные веса in-memory
+        const lin = new Linear(Object.assign({ in_size: IN, out_size: OUT, divider: 1, outMode: 'bits', steLr: 16, steInit: 2, gpu, folder: 'browser-test' }, extra));
+        await lin.load();
         return { gpu, lin };
     },
     _linPopcount32(v) {
@@ -657,73 +664,75 @@ ODA({
                         : { pass: false, details: `слово ${bad}: GPU=${got[bad].toString(2)} CPU=${ref[bad].toString(2)}` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'L3', label: 'back возвращает back_target размера входа', run: async () => {
+            { id: 'L3', label: 'back возвращает grad размера входа', run: async () => {
                 const { gpu, lin } = await this._makeLin();
                 try {
-                    const X = rnd(IN, 42), T = rnd(OUT, 43);
-                    await lin.forward({ data: X.slice() });
-                    const res = await lin.back({ back_target: T.slice() });
-                    const bt = await gpu.readData(res.back_target);
-                    return bt.length === IN
-                        ? { pass: true, details: `back_target ${bt.length} u32` }
-                        : { pass: false, details: `ожидалось ${IN} u32, получено ${bt.length}` };
+                    const X = rnd(IN, 42);
+                    const gOut = new Float32Array(OUT * 32).fill(0.5);
+                    gpu.writeData(gOut);
+                    lin.forward({ data: X.slice() });
+                    const res = lin.back({ grad: gOut });
+                    const bt = await gpu.readData(res.grad);
+                    return bt.length === IN * 32
+                        ? { pass: true, details: `grad ${bt.length} f32` }
+                        : { pass: false, details: `ожидалось ${IN * 32} f32, получено ${bt.length}` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'L4', label: 'UPDATE: быстрая фаза снимает ≥85% ошибок', run: async () => {
+            { id: 'L4', label: 'STE обучение: ошибка стремится к 0', run: async () => {
                 const { gpu, lin } = await this._makeLin();
                 try {
                     const X = rnd(IN, 2026);
                     const T2 = rnd(OUT, 90210);
+                    const gOut = new Float32Array(OUT * 32);
                     const traj = [];
                     let it = 0, err = -1, err0 = -1;
-                    for (it = 0; it < 30; it++) {
-                        const r = await lin.forward({ data: X.slice() });
+                    for (it = 0; it < 40; it++) {
+                        const r = lin.forward({ data: X.slice() });
                         const out = await gpu.readData(r.data);
                         err = this._linErrBits(out, T2);
                         if (it === 0) err0 = err;
-                        if (it % 5 === 0) traj.push(err);
+                        if (it % 8 === 0) traj.push(err);
                         if (err === 0) break;
-                        await lin.back({ back_target: T2.slice() });
+                        for (let w = 0; w < OUT; w++) {
+                            for (let b = 0; b < 32; b++) {
+                                const ob = (out[w] >>> b) & 1, tb = (T2[w] >>> b) & 1;
+                                gOut[w * 32 + b] = ob === tb ? 0.0 : (ob ? 1.0 : -1.0);
+                            }
+                        }
+                        gpu.writeData(gOut);
+                        lin.back({ grad: gOut });
                     }
                     traj.push(err);
                     this.chartData = [...(this.chartData || []), ...traj];
-                    // Известный долг: хвост (одинокие нейроны в почти-верных словах)
-                    // голодает из-за word-level annealing — критерий по быстрой фазе.
-                    const limit = Math.max(2, Math.round(err0 * 0.15));
+                    const limit = Math.max(4, Math.round(err0 * 0.25));
                     const curve = `${err0}→${traj.join('→')}`;
                     return err <= limit
                         ? { pass: true, details: `${curve} (лимит ${limit})` }
-                        : { pass: false, details: `быстрая фаза слаба: ${curve} (лимит ${limit})` };
+                        : { pass: false, details: `слабое обучение: ${curve} (лимит ${limit})` };
                 } finally { gpu.destroy(); }
             }},
             { id: 'L5', label: 'время forward+back < 10с', run: async () => {
                 const { gpu, lin } = await this._makeLin();
                 try {
+                    const gOut = new Float32Array(OUT * 32).fill(0.2);
+                    gpu.writeData(gOut);
                     const t0 = performance.now();
-                    await lin.forward({ data: rnd(IN, 5) });
-                    await lin.back({ back_target: rnd(OUT, 6) });
+                    lin.forward({ data: rnd(IN, 5) });
+                    lin.back({ grad: gOut });
                     await gpu.readData(lin.params.weights);
                     const ms = Math.round(performance.now() - t0);
                     return ms < 10000 ? { pass: true, details: `${ms}мс` } : { pass: false, details: `${ms}мс ≥ 10000` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'L6', label: 'BACK = транспонированный вотум (крафт-веса)', run: async () => {
-                // Все веса all-ones: вотум за бит = (#единиц цели) − (#нулей).
-                // Цель с 20 единицами → ряд all-ones; с 10 → нули.
-                const { gpu, lin } = await this._makeLin(1, 1);
+            { id: 'L6', label: 'нулевой вход x=0 даёт preact=0 (без XNOR-утечки)', run: async () => {
+                const { gpu, lin } = await this._makeLin();
                 try {
-                    lin.params.weights.fill(0xFFFFFFFF);
-                    const T1 = new Uint32Array([0x000FFFFF]); // 20 единиц
-                    await lin.forward({ data: new Uint32Array([0]) });
-                    await lin.back({ back_target: T1 });
-                    const bt1 = Array.from(await gpu.readData(lin._shaders.BACK.target));
-                    const T2 = new Uint32Array([0x000003FF]); // 10 единиц
-                    await lin.back({ back_target: T2 });
-                    const bt2 = Array.from(await gpu.readData(lin._shaders.BACK.target));
-                    const ok = (bt1[0] >>> 0) === 0xFFFFFFFF && (bt2[0] >>> 0) === 0;
-                    return ok
-                        ? { pass: true, details: '20/32 → все биты, 10/32 → ноль' }
-                        : { pass: false, details: `получено ${(bt1[0] >>> 0).toString(16)}/${(bt2[0] >>> 0).toString(16)}` };
+                    lin.forward({ data: new Uint32Array(IN) });
+                    const pre = await gpu.readData(lin.preact);
+                    const allZero = Array.from(pre).every(v => v === 0);
+                    return allZero
+                        ? { pass: true, details: 'preact=0 по всем нейронам' }
+                        : { pass: false, details: 'нулевой вход протёк в preact' };
                 } finally { gpu.destroy(); }
             }},
         ];
@@ -737,18 +746,24 @@ ODA({
         this._updateOverall();
         return r;
     },
-    // --- Mamba: реальный MambaLayer (h=4, d=8) + BrowserGpu ---
+    // --- BinBlock (Mamba v2): реальный класс (h=4) + BrowserGpu ---
     async _makeMamba() {
         const { BrowserGpu } = await import('./browser-gpu.js');
-        const { MambaLayer } = await import('../src/layers/mamba-layer.js');
+        const { BinBlock } = await import('../src/layers/mamba-layer.js');
         const gpu = await BrowserGpu.create();
-        const layer = new MambaLayer({ embSize: 4, expansionFactor: 2, divider: 1, gpu, folder: 'browser-test', id: 0 });
+        const layer = new BinBlock({ embSize: 4, ffnMult: 3, divider: 1, gpu, folder: 'browser-test', id: 0 });
         await layer.load();
         return { gpu, layer };
     },
     _mamTestDefs() {
-        const H = 4, D = 8;
-        const rnd = (n, seed) => {
+        const H = 4;
+        const rndI32 = (n, seed) => {
+            let s = seed >>> 0;
+            const a = new Int32Array(n);
+            for (let i = 0; i < n; i++) { s = (s * 1664525 + 1013904223) >>> 0; a[i] = ((s % 64) - 32); }
+            return a;
+        };
+        const rndU32 = (n, seed) => {
             let s = seed >>> 0;
             const a = new Uint32Array(n);
             for (let i = 0; i < n; i++) { s = (s * 1664525 + 1013904223) >>> 0; a[i] = s; }
@@ -756,107 +771,107 @@ ODA({
         };
         const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
         return [
-            { id: 'M1', label: 'conv = current OR delay, delay обновляется', run: async () => {
+            { id: 'M1', label: 'ShortConv(4): in-place сдвиг без copyBuffer', run: async () => {
                 const { gpu, layer } = await this._makeMamba();
                 try {
-                    // delay после конструктора нулевой: out1 должен равняться cur1
-                    const cur1 = rnd(D, 11);
-                    layer._applyBinaryConv1d(cur1.slice());
-                    const c1 = Array.from(await gpu.readData(layer.convOutput));
-                    const ok1 = c1.every((v, i) => (v >>> 0) === (cur1[i] >>> 0));
-                    const d1 = Array.from(await gpu.readData(layer.convDelay));
-                    const okD1 = d1.every((v, i) => (v >>> 0) === (cur1[i] >>> 0));
-                    // второй шаг: out2 = cur2 | cur1, delay := cur2
-                    const cur2 = rnd(D, 12);
-                    layer._applyBinaryConv1d(cur2.slice());
-                    const c2 = Array.from(await gpu.readData(layer.convOutput));
-                    const ok2 = c2.every((v, i) => (v >>> 0) === (((cur2[i] | cur1[i]) >>> 0)));
-                    const d2 = Array.from(await gpu.readData(layer.convDelay));
-                    const okD2 = d2.every((v, i) => (v >>> 0) === (cur2[i] >>> 0));
-                    return ok1 && okD1 && ok2 && okD2
-                        ? { pass: true, details: 'OR на нулевом delay, затем OR с историей, delay := current' }
-                        : { pass: false, details: `шаг1 OR=${ok1} delay=${okD1}, шаг2 OR=${ok2} delay=${okD2}` };
+                    const sc = layer.shortConv;
+                    const x1 = rndU32(H, 11);
+                    sc.forward({ data: x1.slice() });
+                    const o1 = Array.from(await gpu.readData(sc.output));
+                    // При w0=+1,w1=+1,w2=-1,w3=-1 и чистой истории выход на первом такте == x1
+                    const ok1 = same(o1, Array.from(x1));
+                    const x2 = new Uint32Array(H); // нули -> остаётся x1 (+1 > 0)
+                    sc.forward({ data: x2 });
+                    const o2 = Array.from(await gpu.readData(sc.output));
+                    const ok2 = same(o2, Array.from(x1));
+                    return ok1 && ok2
+                        ? { pass: true, details: '4-тактовый регистр сдвигает на месте (t0=x1, t1=x1)' }
+                        : { pass: false, details: `ok1=${ok1}, ok2=${ok2}` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'M2', label: 'SSM-шаг: next=(prev&~forget)|(curr&add)', run: async () => {
+            { id: 'M2', label: 'MatrixMemory: запись K⊗V и чтение по Q', run: async () => {
                 const { gpu, layer } = await this._makeMamba();
                 try {
-                    const mem = layer.mambaMemory;
-                    const conv = rnd(D, 21), forget = rnd(D, 22), add = rnd(D, 23);
-                    gpu.writeData(conv); gpu.writeData(forget); gpu.writeData(add);
-                    // шаг 1: prev = 0 → next = conv & add
+                    const mem = layer.memory;
+                    const k = new Uint32Array(H).fill(0x00000001); // строка 0
+                    const v = rndU32(H, 23);
+                    const d = new Uint32Array(H); // без затухания
+                    const q = new Uint32Array(H).fill(0x00000001);
+                    gpu.writeData(k); gpu.writeData(v); gpu.writeData(d); gpu.writeData(q);
                     mem.resetState();
-                    await mem.forward({ conv, forget, add });
-                    const got1 = Array.from(await gpu.readData(mem.output));
-                    const ok1 = got1.every((v, i) => (v >>> 0) === (((conv[i] & add[i]) >>> 0)));
-                    // шаг 2: prev = all-ones → next = ~forget | (conv & add)
-                    const prev = new Uint32Array(D).fill(0xFFFFFFFF);
-                    mem.state.set(prev);
-                    gpu.writeData(mem.state);
-                    await mem.forward({ conv, forget, add });
-                    const got2 = Array.from(await gpu.readData(mem.output));
-                    let bad = -1;
-                    for (let i = 0; i < D; i++) {
-                        const want = ((((~forget[i]) >>> 0) | ((conv[i] & add[i]) >>> 0)) >>> 0);
-                        if ((got2[i] >>> 0) !== want) { bad = i; break; }
-                    }
-                    return ok1 && bad === -1
-                        ? { pass: true, details: `${D} слов совпали с эталоном на обоих шагах` }
-                        : { pass: false, details: `шаг1(prev=0)=${ok1}, шаг2(prev=1): слово ${bad}` };
+                    mem.forward({ q, k, v, decay: d });
+                    const got = Array.from(await gpu.readData(mem.output));
+                    const ok = same(got, Array.from(v));
+                    return ok
+                        ? { pass: true, details: `${H} голов прочитали записанный V по ключу K` }
+                        : { pass: false, details: `прочитанный V не совпал с записанным` };
                 } finally { gpu.destroy(); }
             }},
             { id: 'M3', label: 'память stateful: разные входы меняют state', run: async () => {
                 const { gpu, layer } = await this._makeMamba();
                 try {
-                    // NB: одинаковый вход дважды — алгебраическая fixed-point:
-                    // conv2 = e|e = e, s2 = (s1&~f)|s1 = s1. Поэтому входы РАЗНЫЕ.
-                    await layer.forward({ data: rnd(H, 31) });
-                    const s1 = Array.from(await gpu.readData(layer.mambaMemory.state));
-                    await layer.forward({ data: rnd(H, 32) });
-                    const s2 = Array.from(await gpu.readData(layer.mambaMemory.state));
+                    const r1 = rndI32(H * 32, 31);
+                    gpu.writeData(r1);
+                    layer.forward(r1);
+                    const s1 = Array.from(await gpu.readData(layer.memory.state));
+                    const r2 = rndI32(H * 32, 32);
+                    gpu.writeData(r2);
+                    layer.forward(r2);
+                    const s2 = Array.from(await gpu.readData(layer.memory.state));
                     const changed = s1.some((v, i) => v !== s2[i]);
                     return changed
-                        ? { pass: true, details: 'state после X2 ≠ state после X1' }
+                        ? { pass: true, details: 'MatrixMemory state после R2 ≠ state после R1' }
                         : { pass: false, details: 'state не меняется — память мертва' };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'M4', label: 'resetState: повтор дает тот же выход', run: async () => {
+            { id: 'M4', label: 'resetState: повтор дает тот же выход шины R', run: async () => {
                 const { gpu, layer } = await this._makeMamba();
                 try {
-                    const X = rnd(H, 41);
-                    const r1 = await layer.forward({ data: X.slice() });
-                    const o1 = Array.from(await gpu.readData(r1.data));
+                    const X = rndI32(H * 32, 41);
+                    const rA = X.slice();
+                    gpu.writeData(rA);
+                    layer.forward(rA);
+                    const o1 = Array.from(await gpu.readData(rA));
                     layer.resetState();
-                    const st = Array.from(await gpu.readData(layer.mambaMemory.state));
-                    const dl = Array.from(await gpu.readData(layer.convDelay));
+                    const st = Array.from(await gpu.readData(layer.memory.state));
+                    const dl = Array.from(await gpu.readData(layer.shortConv.history));
                     const clean = st.every(v => v === 0) && dl.every(v => v === 0);
-                    const r2 = await layer.forward({ data: X.slice() });
-                    const o2 = Array.from(await gpu.readData(r2.data));
+                    const rB = X.slice();
+                    gpu.writeData(rB);
+                    layer.forward(rB);
+                    const o2 = Array.from(await gpu.readData(rB));
                     return clean && same(o1, o2)
-                        ? { pass: true, details: 'state+delay нулевые, выходы совпали' }
+                        ? { pass: true, details: 'state+conv нулевые, выходы шины R совпали' }
                         : { pass: false, details: `clean=${clean}, выходы ${same(o1, o2) ? 'совпали' : 'разные'}` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'M5', label: 'forward/back формы: data=h, back_target=h', run: async () => {
+            { id: 'M5', label: 'forward/back формы: R=dim, grad=dim', run: async () => {
                 const { gpu, layer } = await this._makeMamba();
                 try {
-                    const r = await layer.forward({ data: rnd(H, 51) });
-                    const out = await gpu.readData(r.data);
-                    const b = await layer.back({ back_target: rnd(H, 52) });
-                    const bt = await gpu.readData(b.back_target);
-                    this.mamInfo = `h=${H}, d=${D}, проекции 4→8→8→8→4`;
-                    return out.length === H && bt.length === H
-                        ? { pass: true, details: `data ${out.length}, back_target ${bt.length}` }
-                        : { pass: false, details: `data ${out.length}, back_target ${bt.length} (ждали ${H}/${H})` };
+                    const R = rndI32(H * 32, 51);
+                    gpu.writeData(R);
+                    layer.forward(R, { saveSnapshots: true });
+                    const out = await gpu.readData(R);
+                    const gTop = new Float32Array(H * 32).fill(0.1);
+                    gpu.writeData(gTop);
+                    const b = layer.back({ grad: gTop });
+                    const bt = await gpu.readData(b.grad);
+                    this.mamInfo = `dim=${H * 32} (${H} голов 32×32 i8) + FFN(${layer.ffn.ffnSize * 32})`;
+                    return out.length === H * 32 && bt.length === H * 32
+                        ? { pass: true, details: `R ${out.length} i32, grad ${bt.length} f32` }
+                        : { pass: false, details: `R ${out.length}, grad ${bt.length}` };
                 } finally { gpu.destroy(); }
             }},
             { id: 'M6', label: 'время forward+back < 10с', run: async () => {
                 const { gpu, layer } = await this._makeMamba();
                 try {
+                    const R = rndI32(H * 32, 61);
+                    const gTop = new Float32Array(H * 32).fill(0.1);
+                    gpu.writeData(R); gpu.writeData(gTop);
                     const t0 = performance.now();
-                    await layer.forward({ data: rnd(H, 61) });
-                    await layer.back({ back_target: rnd(H, 62) });
-                    await gpu.readData(layer.mambaMemory.state);
+                    layer.forward(R, { saveSnapshots: true });
+                    layer.back({ grad: gTop });
+                    await gpu.readData(layer.projOut.params.weights);
                     const ms = Math.round(performance.now() - t0);
                     return ms < 10000 ? { pass: true, details: `${ms}мс` } : { pass: false, details: `${ms}мс ≥ 10000` };
                 } finally { gpu.destroy(); }
@@ -888,16 +903,16 @@ ODA({
         v = (v + (v >>> 4)) & 0x0F0F0F0F;
         return ((v * 0x01010101) >>> 24);
     },
-    // Эталон логитов на CPU: повторяет FWD-шейдер (XNOR + центрирование)
+    // Эталон логитов на CPU: повторяет FWD-шейдер ({0,1} × {-1,+1})
     _hedLogitsRef(X, W, vocab, emb) {
         const out = new Int32Array(vocab);
         for (let idx = 0; idx < vocab; idx++) {
             let sum = 0;
             for (let i = 0; i < emb; i++) {
                 const x = X[i] >>> 0, w = W[idx * emb + i] >>> 0;
-                sum += this._hedPopcount32((~(x ^ w)) >>> 0);
+                sum += this._hedPopcount32((x & w) >>> 0) - this._hedPopcount32((x & (~w >>> 0)) >>> 0);
             }
-            out[idx] = sum * 2 - emb * 32;
+            out[idx] = sum;
         }
         return out;
     },
@@ -934,12 +949,9 @@ ODA({
                 const { gpu, head } = await this._makeHead();
                 try {
                     const X = rnd(E, 101);
-                    // Таблица после load() — CPU-массив без GPU-буфера: правим напрямую,
-                    // буфер создастся сам при первом forward
                     const table = head.params.weights;
-                    // Ряд 7 — точная копия входа (максимум), остальные случайны
                     table.set(X, 7 * E);
-                    const res = await head.forward({ data: X.slice(), targetIdx: 7 });
+                    const res = await head.forward({ data: X.slice(), isBits: true, targetIdx: 7 });
                     const logits = await gpu.readData(head.logits);
                     const ref = this._hedLogitsRef(X, table, V, E);
                     const bad = ref.findIndex((v, i) => v !== logits[i]);
@@ -953,99 +965,59 @@ ODA({
             { id: 'H2', label: 'ничья разрешается детерминированно (min idx)', run: async () => {
                 const { gpu, head } = await this._makeHead();
                 try {
-                    // Все ряды одинаковы → все логиты равны → побеждает минимальный idx
                     const X = rnd(E, 202);
                     const table = head.params.weights;
                     for (let r = 0; r < V; r++) table.set(X, r * E);
-                    const res = await head.forward({ data: X.slice(), targetIdx: 5 });
-                    const r2 = await head.forward({ data: X.slice(), targetIdx: 5 });
+                    const res = await head.forward({ data: X.slice(), isBits: true, targetIdx: 5 });
+                    const r2 = await head.forward({ data: X.slice(), isBits: true, targetIdx: 5 });
                     return res.predictIdx === 0 && r2.predictIdx === 0
-                        ? { pass: true, details: 'ничья → predict=0 дважды (детерминизм); loss=1 — коллапс виден' }
+                        ? { pass: true, details: 'ничья → predict=0 дважды (детерминизм)' }
                         : { pass: false, details: `ничья дала ${res.predictIdx}/${r2.predictIdx} (ждали 0/0)` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'H3', label: 'BACK: target притягивается, predict отталкивается', run: async () => {
+            { id: 'H3', label: 'STE BACK: target повышает логит и выходит в лидеры', run: async () => {
                 const { gpu, head } = await this._makeHead();
                 try {
                     const X = rnd(E, 303);
                     const P = 3, T = 9;
                     const table = head.params.weights;
-                    table.set(X, P * E); // predict-ряд = вход
+                    table.set(X, P * E);
                     const notX = new Uint32Array(Array.from(X, v => (~v) >>> 0));
-                    table.set(notX, T * E); // target-ряд = инверсия входа
-                    const fwd = await head.forward({ data: X.slice(), targetIdx: T });
-                    if (fwd.predictIdx !== P) return { pass: false, details: `сетап сломан: predict=${fwd.predictIdx} (ждали ${P})` };
-                    const before = Array.from(await gpu.readData(head.params.weights));
-                    let tRes = { moved: 0, wrong: 0 }, pRes = { moved: 0, wrong: 0 }, after = null;
-                    for (let a = 0; a < 3; a++) {
-                        head.back({ back_target: T, predict: P });
-                        after = Array.from(await gpu.readData(head.params.weights));
-                        tRes = this._hedToward(rowOf(before, T), rowOf(after, T), X);
-                        pRes = this._hedToward(rowOf(before, P), rowOf(after, P), notX);
-                        if (tRes.moved > 0 && pRes.moved > 0) break;
+                    table.set(notX, T * E);
+                    head.steLrHead = 32; head.steInit = 2;
+                    let fwd = await head.forward({ data: X.slice(), isBits: true, targetIdx: T });
+                    if (fwd.predictIdx !== P) return { pass: false, details: `сетап сломан: predict=${fwd.predictIdx}` };
+                    for (let a = 0; a < 12; a++) {
+                        head.back({ back_target: T });
+                        fwd = await head.forward({ data: X.slice(), isBits: true, targetIdx: T });
+                        if (fwd.predictIdx === T) break;
                     }
-                    if (tRes.wrong > 0 || pRes.wrong > 0)
-                        return { pass: false, details: `биты против цели: target ${tRes.wrong}, predict ${pRes.wrong}` };
-                    return tRes.moved > 0 && pRes.moved > 0
-                        ? { pass: true, details: `target +${tRes.moved} к входу, predict +${pRes.moved} к инверсии` }
-                        : { pass: false, details: `движения нет: target +${tRes.moved}, predict +${pRes.moved}` };
+                    return fwd.predictIdx === T
+                        ? { pass: true, details: `target ${T} стал predict=target за <=12 STE шагов` }
+                        : { pass: false, details: `target ${T} не обогнал ${fwd.predictIdx}` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'H4', label: 'back_target == обновленный ряд target', run: async () => {
+            { id: 'H4', label: 'BACK возвращает grad размера входа', run: async () => {
                 const { gpu, head } = await this._makeHead();
                 try {
                     const X = rnd(E, 404);
-                    const P = 3, T = 9;
-                    const table = head.params.weights;
-                    table.set(X, P * E);
-                    table.set(new Uint32Array(Array.from(X, v => (~v) >>> 0)), T * E);
-                    await head.forward({ data: X.slice(), targetIdx: T });
-                    const res = head.back({ back_target: T, predict: P });
-                    const bt = Array.from(await gpu.readData(res.back_target));
-                    const after = Array.from(await gpu.readData(head.params.weights));
-                    const rowT = Array.from(rowOf(after, T));
-                    const same = bt.length === E && bt.every((v, i) => (v >>> 0) === (rowT[i] >>> 0));
-                    return same
-                        ? { pass: true, details: `back_target ${E} u32 = ряду ${T}` }
-                        : { pass: false, details: 'back_target не совпал с рядом target' };
+                    await head.forward({ data: X.slice(), isBits: true, targetIdx: 9 });
+                    const res = head.back({ back_target: 9 });
+                    const g = await gpu.readData(res.grad);
+                    return g.length === E * 32
+                        ? { pass: true, details: `grad ${g.length} f32` }
+                        : { pass: false, details: `ожидалось ${E * 32}, получено ${g.length}` };
                 } finally { gpu.destroy(); }
             }},
             { id: 'H5', label: 'время forward+back < 10с', run: async () => {
                 const { gpu, head } = await this._makeHead();
                 try {
                     const t0 = performance.now();
-                    const r = await head.forward({ data: rnd(E, 505), targetIdx: 1 });
-                    head.back({ back_target: 1, predict: r.predictIdx });
+                    await head.forward({ data: rnd(E, 505), isBits: true, targetIdx: 1 });
+                    head.back({ back_target: 1 });
                     await gpu.readData(head.params.weights);
                     const ms = Math.round(performance.now() - t0);
                     return ms < 10000 ? { pass: true, details: `${ms}мс` } : { pass: false, details: `${ms}мс ≥ 10000` };
-                } finally { gpu.destroy(); }
-            }},
-            { id: 'H6', label: 'случайный негатив отталкивается (не T/P)', run: async () => {
-                // Ремап при r==target гарантирует чужой ряд; ретраи — против
-                // пустой маски и попадания в predict (тот же знак, но другой ряд).
-                const { gpu, head } = await this._makeHead();
-                try {
-                    const X = rnd(E, 606);
-                    const P = 3, T = 9;
-                    const table = head.params.weights;
-                    table.set(X, P * E);
-                    const notX = new Uint32Array(Array.from(X, v => (~v) >>> 0));
-                    table.set(notX, T * E);
-                    const fwd = await head.forward({ data: X.slice(), targetIdx: T });
-                    if (fwd.predictIdx !== P) return { pass: false, details: `сетап сломан: predict=${fwd.predictIdx}` };
-                    for (let a = 0; a < 5; a++) {
-                        const before = Array.from(await gpu.readData(head.params.weights));
-                        head.back({ back_target: T, predict: P });
-                        const after = Array.from(await gpu.readData(head.params.weights));
-                        for (let r = 0; r < V; r++) {
-                            if (r === P || r === T) continue;
-                            const res = this._hedToward(rowOf(before, r), rowOf(after, r), notX);
-                            if (res.moved > 0 && res.wrong === 0)
-                                return { pass: true, details: `ряд ${r} +${res.moved} к инверсии, левых 0 (попытка ${a + 1})` };
-                        }
-                    }
-                    return { pass: false, details: 'ни один чужой ряд не двинулся за 5 попыток' };
                 } finally { gpu.destroy(); }
             }},
         ];
@@ -1138,7 +1110,7 @@ ODA({
             for (const id of ids) {
                 llm.resetState();
                 await llm.forward({ tokenIdx: id, targetIdx: 0 });
-                outs.push(Array.from(await gpu.readData(llm.head.input.data)));
+                outs.push(Array.from(await gpu.readData(llm.head.lastBitInput)));
             }
             return { emb: spreadOf(rows), out: spreadOf(outs), n: ids.length };
         };
@@ -1205,18 +1177,32 @@ ODA({
                         : { pass: false, details: `плавает: ошибки ${a1.errors}/${a2.errors}, gen «${g1.slice(0, 20)}»/«${g2.slice(0, 20)}»` };
                 } finally { gpu.destroy(); }
             }},
-            { id: 'S8', label: 'ЗОНД: соревнование держит разброс', run: async () => {
-                // Тот же замер слипания, но проекции с topK=8: у каждого входа
-                // своя команда победителей, веса не усредняются в «среднее слово».
-                return await self._llmSpreadRun({ embSize: 8, topK: 8 }, 'S8');
+            { id: 'S8', label: 'сквозной Decode (temperature=0) == пошаговому forward', run: async () => {
+                const { gpu, llm } = await self._makeLlm({ embSize: 4, layersCount: 2 });
+                try {
+                    const fast = await llm.generate('Квантовая', 10, { temperature: 0, chunkSize: 8 });
+                    const toks = Array.from(llm.tokenizer.encode('Квантовая'));
+                    llm.resetState();
+                    let ctx;
+                    for (const t of toks) ctx = await llm.forward({ tokenIdx: t, targetIdx: 0 });
+                    const ref = [];
+                    let cur = ctx.predictIdx;
+                    for (let i = 0; i < 10 && cur && cur < llm.vocabSize; i++) {
+                        ref.push(cur);
+                        ctx = await llm.forward({ tokenIdx: cur, targetIdx: 0 });
+                        cur = ctx.predictIdx;
+                    }
+                    const expected = llm.tokenizer.decode(ref);
+                    return fast === expected
+                        ? { pass: true, details: 'сквозной ComputePass и пошаговый forward бит-в-бит' }
+                        : { pass: false, details: `расхождение: «${fast}» vs «${expected}»` };
+                } finally { gpu.destroy(); }
             }},
             { id: 'S7', label: 'ЗОНД: ответы разных слов не слипаются', run: async () => {
-                // Дефолтный режим (плотные выходы): документирует слипание.
                 return await self._llmSpreadRun({ embSize: 8 }, 'S7');
             }},
-            { id: 'S6', label: 'ДОЖИМ: широко+мелко+долго (10+20)', run: async () => {
-                // Путь А: emb=8 (память 16), низ ~в 10 раз медленнее, разморозка на сильном Head.
-                const { gpu, llm } = await self._makeLlm({ embSize: 8, embLearnRate: 0.01, linUpdateExtra: 3 });
+            { id: 'S6', label: 'ДОЖИМ: обучение всей цепи держит заученное (10+20)', run: async () => {
+                const { gpu, llm } = await self._makeLlm({ embSize: 8, steLr: 4, steInit: 8, steLrHead: 16, steInitHead: 4 });
                 try {
                     const tr = await self._llmTrainSplit(llm, FIX.line1 + '\n' + FIX.line1, 10, 20, 'S6');
                     const curve = tr.history.map(h => `${h.headOnly ? '*' : ''}${h.acc.toFixed(2)}`).join(',');
@@ -1232,10 +1218,7 @@ ODA({
                 } finally { gpu.destroy(); }
             }},
             { id: 'S3', label: 'генерация продолжает заученную строку (СТРОГО)', run: async () => {
-                // Промпт — СТРОГО по границе токенов (срез по символам режет токен
-                // пополам и уводит память в невиданное состояние — артефакт, не модель).
-                // Режим — принятый дожим: широко, медленно, с поздней разморозкой.
-                const { gpu, llm } = await self._makeLlm({ embSize: 8, embLearnRate: 0.01, linUpdateExtra: 3 });
+                const { gpu, llm } = await self._makeLlm({ embSize: 8, steLr: 4, steInit: 8, steLrHead: 16, steInitHead: 4 });
                 try {
                     await self._llmTrainSplit(llm, FIX.corpus, 10, 10, 'S3');
                     // Ищем границу, чистую в обе стороны: без рваных UTF-8 и со

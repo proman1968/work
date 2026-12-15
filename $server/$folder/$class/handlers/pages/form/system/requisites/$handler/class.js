@@ -26,7 +26,8 @@ export default {
     try {
       const md = await $context?.METADATA;
       const raw = md?.STATIC?.length ? md.STATIC : md?.FIELDS;
-      const list = Array.isArray(raw) ? raw : Array.isArray(raw?.fields) ? raw.fields : [];
+      const rawList = Array.isArray(raw) ? raw : Array.isArray(raw?.fields) ? raw.fields : [];
+      const list = rawList.filter(f => f && f.enabled !== false);
       return list.length > 0;
     } catch {
       return false;
@@ -250,7 +251,8 @@ export default {
         const md = await item.metadata;
         if (seq !== this._syncSeq) return;
         const raw = md?.STATIC?.length ? md.STATIC : md?.FIELDS;
-        const list = Array.isArray(raw) ? raw : Array.isArray(raw?.fields) ? raw.fields : [];
+        const rawList = Array.isArray(raw) ? raw : Array.isArray(raw?.fields) ? raw.fields : [];
+        const list = rawList.filter(f => f && f.enabled !== false);
         if (!list.length) {
           if (preserveUi) {
             this.schema = null;
@@ -464,7 +466,8 @@ export default {
     async save() {
       if (!this.$item?.save || !this.editing) return;
       const fields = this.schema?.FIELDS || [];
-      const missing = fields.filter(f => f?.required && !this._isNonSavedField(f) && !String(this.editing[f.id] ?? '').trim());
+      const edForm = this.$?.('oda-editor-form');
+      const missing = fields.filter(f => f?.required && !this._isNonSavedField(f) && !edForm?.isFieldHiddenByWhen?.(f) && !String(this.editing[f.id] ?? '').trim());
       if (missing.length) {
         this.reqStatus = `Заполните обязательное поле: ${missing.map(f => f.label || f.id).join(', ')}`;
         this.noticeError = true;
@@ -481,7 +484,6 @@ export default {
         const hasSecrets = fields.some(f => this._isSecretField(f));
         const classChanged = this._nonSecretSnapOf(this.editing) !== this._initialClassSnap;
         const layoutChanged = Boolean(this._layoutDirty);
-        const edForm = this.$?.('oda-editor-form');
         const nextLayout = layoutChanged ? edForm?.exportLayout?.() : null;
         let payload;
         if (hasSecrets && !classChanged && !layoutChanged) {

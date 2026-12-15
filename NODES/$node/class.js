@@ -1,6 +1,8 @@
 export default {
     label: 'Сеть',
     icon: 'carbon:network-3',
+    rootSection: true,
+    showTreeCount: true,
     isNodesContainer: true,
     createBossOnly: true,
     allowTypes: '$node',
