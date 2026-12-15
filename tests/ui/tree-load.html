@@ -558,10 +558,11 @@ await test('Проводник: порядок вкладок [контекст,
                             { path: '/PROJECTS/OrgDemo/hr', id: 'hr', label: 'Кадры', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
                         ] },
                     ] },
-                    { path: '/MODULES', id: 'MODULES', label: 'Модули', type: '$domain', hasItems: true, items: [
-                        { path: '/MODULES/Учёт и процессы/Register', id: 'Register', label: 'Учёт', type: '$module', hasItems: false, mainTreeChildren: [], items: [] },
+                    { path: '/PLUGINS', id: 'PLUGINS', label: 'Плагины', type: '$domain', hasItems: true, items: [
+                        { path: '/PLUGINS/Register', id: 'Register', label: 'Учёт', type: '$plugin', category: 'Учёт и процессы', hasItems: false, mainTreeChildren: [], items: [] },
                     ] },
-                    { path: '/MODELS', id: 'MODULES/Модели', label: 'Модели', type: '$ai', hasItems: true, items: [
+                    { path: '/MODULES', id: 'MODULES', label: 'MODULES', type: '$domain', hasItems: true, items: [] },
+                    { path: '/MODELS', id: 'MODELS', label: 'Модели', type: '$domain', hasItems: true, items: [
                         { path: '/MODELS/Local', id: 'Local', label: 'Local', type: '$provider', hasItems: true, mainTreeChildren: ['$ai'], items: [
                             { path: '/MODELS/Local/Qwen', id: 'Qwen', label: 'Qwen', type: '$ai', hasItems: false, mainTreeChildren: [] },
                         ] },
@@ -591,7 +592,7 @@ await test('Проводник: порядок вкладок [контекст,
         await new Promise(r => setTimeout(r, 250));
         const afterNodes = collectNodes(rootTree);
         const nodeIds = afterNodes.map(n => n.$item?.id).filter(Boolean);
-        assert(nodeIds.includes('PROJECTS') && nodeIds.includes('MODULES') && nodeIds.includes('MODULES/Модели'), 'в главном дереве WORK отображаются все корневые разделы (получено: ' + nodeIds.join(', ') + ')');
+        assert(nodeIds.includes('PROJECTS') && nodeIds.includes('PLUGINS') && nodeIds.includes('MODELS') && !nodeIds.includes('MODULES'), 'в главном дереве WORK отображаются актуальные корневые разделы без legacy MODULES (получено: ' + nodeIds.join(', ') + ')');
         const prjSection = afterNodes.find(n => n.$item?.id === 'PROJECTS');
         if (prjSection) {
             prjSection.expanded = true;
@@ -1417,11 +1418,11 @@ await test('Проводник: порядок вкладок [контекст,
     const nTrial = findTreeNode('Trial');
     eq(nWork.stickyTop, 0, 'WORK: stickyTop = 0');
     eq(nProj.stickyTop, 64, 'Проекты: stickyTop = 64 (сразу под WORK)');
-    eq(nTrial.stickyTop, 96, 'Пробная организация: stickyTop = 96 (сразу под Проекты)');
+    eq(nTrial.stickyTop, 100, 'Пробная организация: stickyTop = 100 (сразу под Проекты)');
     eq(nProj.indentLevel, 0, 'Проекты при hideRoots родителя = 2 имеет indentLevel = 0');
     eq(nTrial.indentLevel, 0, 'Пробная организация при hideRoots родителя = 1 имеет indentLevel = 0');
     const nDept0 = findTreeNode('dept_0');
-    eq(nDept0.stickyTop, 160, 'Отдел под Пробной организацией: stickyTop = 160');
+    eq(nDept0.stickyTop, 164, 'Отдел под Пробной организацией: stickyTop = 164');
     eq(nDept0.indentLevel, 1, 'Отдел под Пробной организацией имеет indentLevel = 1');
 
     const scrollerEl = stickyTree.$('div[style*="overflow: auto"]');
@@ -1434,19 +1435,19 @@ await test('Проводник: порядок вкладок [контекст,
     const tRow = nTrial.$('.node').getBoundingClientRect();
     assert(Math.abs(wRow.top - sRect.top) <= 2, 'WORK прилип к верху скроллера: ' + (wRow.top - sRect.top));
     assert(Math.abs(pRow.top - (sRect.top + 64)) <= 2, 'Проекты прилипли на 64px (под WORK): ' + (pRow.top - sRect.top));
-    assert(Math.abs(tRow.top - (sRect.top + 96)) <= 2, 'Пробная организация прилипла на 96px (под Проекты): ' + (tRow.top - sRect.top));
+    assert(Math.abs(tRow.top - (sRect.top + 100)) <= 2, 'Пробная организация прилипла на 100px (под Проекты): ' + (tRow.top - sRect.top));
     eq(nWork.isStuck, true, 'WORK помечен isStuck');
     eq(nProj.isStuck, true, 'Проекты помечены isStuck');
     eq(nTrial.isStuck, true, 'Пробная организация помечена isStuck');
 
-    // Случай не-BOSS: hideTops = 1 (WORK скрыт -> Проекты на top: 0, Пробная организация на top: 32)
+    // Случай не-BOSS: hideTops = 1 (WORK скрыт -> Проекты на top: 0, Пробная организация на top: 36)
     stickyTree.hideTops = 1;
     stickyTree.$item = workRoot;
     await waitVerFor(() => {
         const nP = findTreeNode('PROJECTS');
         const nT = findTreeNode('Trial');
-        return nP && nT && nP.stickyTop === 0 && nT.stickyTop === 32;
-    }, 'при hideTops=1 WORK скрыт, Проекты на stickyTop=0 и Пробная организация на stickyTop=32');
+        return nP && nT && nP.stickyTop === 0 && nT.stickyTop === 36;
+    }, 'при hideTops=1 WORK скрыт, Проекты на stickyTop=0 и Пробная организация на stickyTop=36');
     stickyTree.remove();
 
     // 11. work-subview-container передаёт $event в headerActions и form/system/modules без кнопки «Открыть» и без /@init

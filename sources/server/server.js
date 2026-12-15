@@ -6,6 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as mime from "mime-types";
 import * as fsp from "node:fs/promises";
 import { $class, $folder, $user } from './index.js';
+import { recordUserLastSeen } from './user.js';
 import { MERGE } from '../host/babel-merge.js';
 import { installPackageSpawn } from '../host/package-install.js';
 import { authMethods } from '../host/auth-methods.js';
@@ -461,6 +462,8 @@ export class $server extends $class {
             session = this.sessions[id] = Object.assign(Object.create(sessionProto), { ssid: id, sockets: {}, created: Date.now() });
         }
         session.lastSeen = Date.now();
+        if (session.uid)
+            recordUserLastSeen(session.uid, session.lastSeen);
         this.#gcSessions();
         return session;
     }
@@ -495,6 +498,7 @@ export class $server extends $class {
         session.$user = account;
         session.principal = Object.freeze({ kind: 'user', id: account.id });
         session.isAccountEnabled = () => account._ownUserEnabledSync();
+        recordUserLastSeen(account, Date.now(), { force: true });
         return session;
     }
 

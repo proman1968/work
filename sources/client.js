@@ -1045,13 +1045,24 @@ class WebSocketEvents {
                     if (typeof data.online === 'boolean') {
                         const d = (item.DATA ??= {});
                         d.online = data.online;
-                        if (item[R]?.__data__)
+                        if (typeof data.onlineTabs === 'number')
+                            d.onlineTabs = data.onlineTabs;
+                        if (typeof data.lastSeen === 'number')
+                            d.lastSeen = data.lastSeen;
+                        if (item[R]?.__data__) {
                             item[R].__data__.online = data.online;
+                            if (typeof data.onlineTabs === 'number')
+                                item[R].__data__.onlineTabs = data.onlineTabs;
+                            if (typeof data.lastSeen === 'number')
+                                item[R].__data__.lastSeen = data.lastSeen;
+                        }
                         Reactor.invalidate(item, 'DATA');
                         Reactor.invalidate(item, 'online');
+                        Reactor.invalidate(item, 'onlineTabs');
+                        Reactor.invalidate(item, 'lastSeen');
                         item.increaseVersion();
                         try {
-                            WORK.authEvents?.dispatchEvent?.(new CustomEvent('user-online', { detail: { item, path: data.path, online: data.online } }));
+                            WORK.authEvents?.dispatchEvent?.(new CustomEvent('user-online', { detail: { item, path: data.path, online: data.online, onlineTabs: data.onlineTabs, lastSeen: data.lastSeen } }));
                         } catch {}
                         continue;
                     }

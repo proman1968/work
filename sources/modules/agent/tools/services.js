@@ -9,6 +9,12 @@
  */
 import { log } from '../log.js';
 import { clip } from '../util.js';
+import {
+    ensureProxySession,
+    proxyUrlOf,
+    updateTaskBrowserState,
+    pageHost,
+} from '../../web-proxy/index.js';
 import { urlCarriesData } from '../taint.js';
 import { callAs } from './work.js';
 import { askScoped } from '../system.js';
@@ -289,8 +295,8 @@ async function plainFetch(url, signal) {
     const type = String(res.headers['content-type'] || '');
     const text = res.body.toString('utf-8');
     if (!/html/i.test(type))
-        return text;
-    return text
+        return { isHtml: false, finalUrl: res.url || url, text };
+    const cleanText = text
         .replace(/<(script|style|noscript|svg)[\s\S]*?<\/\1>/gi, ' ')
         .replace(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, h, t) => '[' + t.replace(/<[^>]+>/g, '').trim() + '](' + h + ')')
         .replace(/<br\s*\/?>|<\/(p|div|li|h\d|tr)>/gi, '\n')
@@ -299,6 +305,9 @@ async function plainFetch(url, signal) {
         .replace(/[ \t]+/g, ' ')
         .replace(/\s*\n\s*/g, '\n')
         .trim();
+    const titleM = text.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const title = titleM ? titleM[1].replace(/\s+/g, ' ').trim() : '';
+    return { isHtml: true, finalUrl: res.url || url, title, text: cleanText };
 }
 
 export const webTools = [
@@ -316,7 +325,7 @@ export const webTools = [
             const services = (await listServices(ctx?.place || null)).filter(s => s.data.SCHEMA?.search)
                 .sort((a, b) => Number(caps(b.data).includes('search')) - Number(caps(a.data).includes('search')));
             if (!services.length)
-                throw new Error('нет поисковых сервисов в PLUGINS');
+                throw new Error('нет поисковых сервисов в контейнере плагинов — проверь Маркетплейс (call на корневой контейнер плагинов, метод marketplace_catalog; при правах BOSS — marketplace_buy с подтверждением, иначе escalate) или используй browser_open для поиска');
             const errors = [];
             const now = Date.now();
             let anyBlocked = false;
@@ -359,7 +368,7 @@ export const webTools = [
                 }
             }
             const hint = anyBlocked
-                ? ' — поисковый провайдер временно заблокирован (cooldown), не повторяй тот же web_search; при известном URL используй web_fetch напрямую или сообщи пользователю о недоступности поиска'
+                ? ' — поисковый провайдер временно заблокирован (cooldown), не повторяй тот же web_search; при известном URL используй web_fetch напрямую, открой поиск в browser_open (человек поможет с капчей) либо проверь другие поисковые плагины в Маркетплейсе (marketplace_catalog)'
                 : '';
             return { error: 'поиск не дал результатов: ' + errors.join('; ') + hint };
         },
@@ -381,7 +390,35 @@ export const webTools = [
                 throw new Error('нужен полный http(s) URL');
             if (ctx.entry)
                 ctx.entry.url = url;
-            return clip(await plainFetch(url, ctx.signal), 30000);
+            const fetched = await plainFetch(url, ctx.signal);
+            if (fetched.isHtml) {
+                const targetUrl = fetched.finalUrl || url;
+                if (ctx.entry)
+                    ctx.entry.browserUrl = targetUrl;
+                const taskPath = String(ctx?.task?.path || '');
+                const uid = String(ctx?.session?.uid || 'anon');
+                if (taskPath) {
+                    const sess = ensureProxySession({ uid, taskPath });
+                    const pUrl = proxyUrlOf(sess.token, targetUrl);
+                    updateTaskBrowserState(uid, taskPath, {
+                        url: targetUrl,
+                        title: fetched.title || pageHost(targetUrl),
+                        proxyUrl: pUrl,
+                        token: sess.token,
+                        bridgeSecret: sess.bridgeSecret,
+                    });
+                    ctx.host?.emit?.({
+                        field: 'browser_state',
+                        url: targetUrl,
+                        title: fetched.title || pageHost(targetUrl),
+                        proxyUrl: pUrl,
+                        token: sess.token,
+                        bridgeSecret: sess.bridgeSecret,
+                        fromFetch: true,
+                    });
+                }
+            }
+            return clip(fetched.text, 30000);
         },
     },
 ];

@@ -151,7 +151,13 @@ const allSessions = () => Object.values($server?.sessions || {});
 export function broadcastUserPath(user) {
     if (!user?.short)
         return;
-    const message = JSON.stringify({ path: user.short, initiator: user.id, online: Boolean(user.online) });
+    const message = JSON.stringify({
+        path: user.short,
+        initiator: user.id,
+        online: Boolean(user.online),
+        onlineTabs: Number(user.onlineTabs || 0),
+        lastSeen: Number(user.lastSeen || 0),
+    });
     for (const session of allSessions()) {
         if (!session?.$user)
             continue; // анонимная сессия — без присутствия
@@ -222,14 +228,22 @@ export function attachSocketToSession(wsid, targetSession) {
     return false;
 }
 
-export function notifyUserOnline(session, userOverride = null) {
+export function notifyUserOnline(session, userOverride = null, { forcePersist = false } = {}) {
     const user = userOverride || session?.$user;
     if (!user)
         return;
+    import('../server/user.js')
+        .then(m => m.recordUserLastSeen?.(user, Date.now(), { force: forcePersist }))
+        .catch(() => {});
     const r = globalThis.R || Symbol.for('R');
-    if (user[r]?.cache)
+    if (user[r]?.cache) {
         delete user[r].cache.online;
+        delete user[r].cache.onlineTabs;
+        delete user[r].cache.lastSeen;
+    }
     user.online = undefined;
+    user.onlineTabs = undefined;
+    user.lastSeen = undefined;
     broadcastUserPath(user);
 }
 
@@ -282,13 +296,6 @@ export function broadcastNodeDeleted(nodePath, parentPath = '/') {
 }
 
 export function onWebSocketConnect(ws, request) {
-    // Настоящий Chrome пользователя через расширение MV3: авторизуется токеном wmcp. (без cookies)
-    if (String(request?.url || '').split('?')[0] === '/~chrome') {
-        import('../modules/bridge/chrome.js')
-            .then(m => m.handleChromeSocket(ws, request))
-            .catch(() => { try { ws.close(4500, 'Chrome-мост недоступен'); } catch (e) { log.debug('ws.chrome', e); /* уже */ } });
-        return;
-    }
     // F24: чужой origin — не подключаемся вовсе (ни подписки, ни экран компьютера)
     if (!sameOrigin(request)) {
         console.warn('[ws] отклонён 4403 чужой origin:', {
@@ -372,8 +379,10 @@ export function onWebSocketConnect(ws, request) {
             activeSession.sockets[wsid] = undefined;
             delete activeSession.sockets[wsid];
         }
-        if (!Object.keys(activeSession.sockets || {}).length && hadUser)
-            notifyUserOnline(activeSession, hadUser);
+        if (hadUser) {
+            const hasMore = Object.keys(activeSession.sockets || {}).length > 0;
+            notifyUserOnline(activeSession, hadUser, { forcePersist: !hasMore });
+        }
     });
     // F24: слишком большое сообщение (и прочие ошибки сокета) — не роняют процесс
     ws.on('error', e => log.debug('ws.error', e));

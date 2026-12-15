@@ -174,10 +174,38 @@ export function taskFiles(items, published = []) {
     return [...byReal.values()].sort((a, b) => (a.time || 0) - (b.time || 0));
 }
 
-const COMPUTER_TOOL = /^(computer_|browser_|sandbox_)/;
+const COMPUTER_TOOL = /^(computer_|sandbox_)/;
 
 /**
- * Использовал ли агент компьютер (песочницу, экран, браузер) в этой задаче — независимо от того, жив ли он сейчас:
+ * Использовал ли агент встроенный веб-браузер (или HTML-переходы web_fetch) в этой задаче.
+ * @returns {{ used: boolean, url: string }}
+ */
+export function browserUse(items) {
+    let used = false;
+    let url = '';
+    const walk = list => {
+        for (const it of list || []) {
+            if (it?.type !== 'assistant')
+                continue;
+            for (const t of it.tools || []) {
+                const n = String(t?.name || '');
+                if (n.startsWith('browser_') || t?.browserUrl) {
+                    used = true;
+                    const u = t?.browserUrl || t?.args?.url;
+                    if (typeof u === 'string' && /^https?:\/\//i.test(u))
+                        url = u;
+                }
+                if (Array.isArray(t?.items))
+                    walk(t.items);
+            }
+        }
+    };
+    walk(items);
+    return { used, url };
+}
+
+/**
+ * Использовал ли агент компьютер (песочницу, экран) в этой задаче — независимо от того, жив ли он сейчас:
  * вкладка «Монитор» нужна и тогда, когда компьютер уже удалён (скриншоты и команды остаются в ленте).
  * @returns {{ used: boolean, name: string, commands: Array<{label, target, status, time}>, screens: Array<{url, label, time}> }}
  */
@@ -190,7 +218,7 @@ export function computerUse(items) {
             for (const t of it.tools || []) {
                 if (COMPUTER_TOOL.test(String(t?.name || ''))) {
                     out.used = true;
-                    if (/^(computer_|browser_)/.test(t.name) && t.args?.name)
+                    if (/^computer_/.test(t.name) && t.args?.name)
                         out.name = String(t.args.name).trim() || 'main';
                     out.commands.push({ label: toolMeta(t.name).label, target: toolTarget(t), status: t.status, time: it.time });
                     for (const s of t.images || [])

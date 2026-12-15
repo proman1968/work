@@ -74,6 +74,26 @@ export default {
         await ensureMailboxFolders(this, mailboxes);
     },
 
+    async computeTreeSubtitle() {
+        let sub = 0;
+        try {
+            const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
+            for (const k of kids) {
+                if (k?.DATA?.isRole === true || k?.DATA?.isStructure === true)
+                    sub++;
+            }
+        }
+        catch { /* ignore */ }
+        const owner = await this.effectiveOwner?.().catch(() => null);
+        const ownerName = String(owner?.label || '').trim();
+        const parts = [];
+        if (sub > 0)
+            parts.push(`${sub} ${sub === 1 ? 'роль' : sub < 5 ? 'роли' : 'ролей'}`);
+        if (ownerName)
+            parts.push(ownerName);
+        return parts.join(' · ') || 'Подразделение';
+    },
+
     get status() {
         return this.supervisors?.then(async supervisors => {
             let status = '';

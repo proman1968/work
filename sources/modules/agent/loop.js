@@ -295,7 +295,7 @@ async function runLoopCore(opts) {
             const images = llm.vision ? await loadImages(items, opts.loadImage) : null;
             const systemTokens = estimateTokens(systemText(system));
             const measured = estimateContext({ items, system, toolsTokens, images });
-            const ctxLimit = Number(llm.contextTokens) || 32000;
+            const ctxLimit = Number(llm.contextTokens) || 128000;
             const useMicroCompact = measured.tokens >= ctxLimit * MICRO_COMPACT_AT;
             const messages = toMessages(system, items, images, { microCompact: useMicroCompact });
             const useLengthNudge = pendingLengthNudge;
@@ -1207,6 +1207,8 @@ async function runOne({ entry, tool, it, host, llm, opts, preapproved }) {
         }
     }
     catch (e) {
+        if (tool.untrusted)
+            delete entry.untrusted;
         if (tracker && readExactKey)
             tracker.exactCounts.set(readExactKey, readPrevCount);
         if (e instanceof StopError || host.signal?.aborted) {
@@ -1544,7 +1546,7 @@ function emergencyShrink(items, aggressive = false) {
 /** Сжатие: контекст близок к пределу — старая часть ленты → сводка. */
 export async function maybeCompact({ llm, fallbackLlm = null, items, host, system, force = false, toolsTokens = 0, hooks, task, contextTokens = undefined, images = undefined, vision = false }) {
     stripOldShots(items);
-    const limit = Number(contextTokens || llm?.contextTokens) || 32000;
+    const limit = Number(contextTokens || llm?.contextTokens) || 128000;
     const est = estimateContext({ items, system, toolsTokens, images, vision });
     if (!force && est.tokens < limit * COMPACT_AT)
         return false;

@@ -64,4 +64,6 @@ export class Tokenizer extends BinNet {
 
     // Потоковое онлайн-обучение на основе энтропии и Жаккара
     train(text) { return this.core.train(text); }
+    toJSON() { return this.core.toJSON(); }
+    fromJSON(data) { return this.core.fromJSON(data); }
 }

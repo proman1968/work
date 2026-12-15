@@ -9,6 +9,7 @@
  */
 import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, linkifyWork, workHref, cleanWorkFilePath } from './util.js';
 import { fmtNum, fmtDate, itemWorkDuration } from './docs.js';
+import './browser.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
 
 let snapshotName;
@@ -239,6 +240,7 @@ ODA({ is: 'microchat-dock',
         </div>
         <div class="sheet" flex vertical>
             <div flex vertical ~if="tab === 'context'" style="min-height:0"><microchat-context flex></microchat-context></div>
+            <div flex vertical ~if="tab === 'browser'" style="min-height:0"><microchat-browser flex></microchat-browser></div>
             <div flex vertical ~if="tab === 'monitor'" style="min-height:0"><microchat-monitor flex></microchat-monitor></div>
             <div flex vertical ~if="tab === 'files'" style="min-height:0"><microchat-files flex></microchat-files></div>
             <div flex vertical ~if="tab === 'results'" style="min-height:0"><microchat-results flex></microchat-results></div>
@@ -250,12 +252,16 @@ ODA({ is: 'microchat-dock',
     get results() { return this.shell?.results || this.shell?.data?.results || []; },
     /** Вкладка живёт в шелле (dockTab): openDoc и новые файлы переключают её оттуда. */
     get tab() { return this.shell?.dockTab || 'context'; },
+    /** Встроенный браузер использовался или открыт. */
+    get hasBrowser() { return Boolean(this.shell?.hasBrowser); },
     /** Компьютер использовался в задаче — «Монитор» есть и после его удаления (скриншоты и команды остаются в ленте). */
     get hasComputer() { return !!this.shell?.computer?.used; },
     get hasResults() { return this.results.length > 0; },
     get fileCount() { return this.shell?.files?.length || 0; },
     get tabs() {
         const list = [{ id: 'context', label: 'Контекст', icon: 'carbon:chart-pie', title: 'Статистика сессии' }];
+        if (this.hasBrowser || this.tab === 'browser')
+            list.push({ id: 'browser', label: 'Браузер', icon: 'carbon:application-web', title: 'Встроенный прокси-браузер' });
         if (this.hasComputer || this.tab === 'monitor')
             list.push({ id: 'monitor', label: 'Монитор', icon: 'carbon:screen', title: 'Компьютер агента' });
         if (this.fileCount || this.tab === 'files')

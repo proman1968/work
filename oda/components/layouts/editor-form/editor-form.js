@@ -2,6 +2,7 @@ import '../../structure/controls.js';
 import '../../structure/property-grid/property-grid.js';
 import '../../menus/menu-list/menu-list.js';
 import '../../icon/icon.js';
+import '../../button/button.js';
 import { Reactor } from '../../../../sources/reactor.js';
 import { CONTROLS, controlOf } from '../../structure/controls-map.js';
 import {
@@ -13,8 +14,8 @@ import {
     detectDropAlign,
 } from '../layout-designer/layout-designer.js';
 
-/** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File). */
-export const EDITOR_FIELD_TYPES = ['String', 'Password', 'Url', 'Email', 'Tel', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Color', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File'];
+/** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File, Button). */
+export const EDITOR_FIELD_TYPES = ['String', 'Password', 'Url', 'Email', 'Tel', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Color', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File', 'Button'];
 
 const WORK_FIELD_TYPE_MAP = Object.freeze({
     string: 'String',
@@ -44,7 +45,67 @@ const WORK_FIELD_TYPE_MAP = Object.freeze({
     struct: 'Struct',
     structure: 'Struct',
     file: 'File',
+    button: 'Button',
 });
+
+const _exprCache = new Map();
+
+export function compileFieldExpression(expr) {
+    const src = String(expr ?? '').trim();
+    if (!src)
+        return null;
+    if (_exprCache.has(src))
+        return _exprCache.get(src);
+    let fn = null;
+    try {
+        fn = new Function('$ctx', `with ($ctx) { return (${src}); }`);
+    }
+    catch {
+        fn = null;
+    }
+    if (_exprCache.size > 500)
+        _exprCache.clear();
+    _exprCache.set(src, fn);
+    return fn;
+}
+
+export function evaluateFieldExpression(expr, { data = null, computed = null, context = null, fieldIds = [] } = {}) {
+    const fn = compileFieldExpression(expr);
+    if (!fn)
+        return undefined;
+    try {
+        const ctx = Object.create(null);
+        for (const id of fieldIds) {
+            if (id)
+                ctx[id] = undefined;
+        }
+        if (data && typeof data === 'object') {
+            for (const k of Object.keys(data))
+                ctx[k] = data[k];
+        }
+        if (computed && typeof computed === 'object') {
+            for (const k of Object.keys(computed))
+                ctx[k] = computed[k];
+        }
+        ctx['$' + 'data'] = data || {};
+        ctx.$computed = computed || {};
+        ctx.$item = context?.$item || null;
+        ctx.$parent = context?.$parent || null;
+        ctx.$info = context?.$info || null;
+        ctx.Math = Math;
+        ctx.Number = Number;
+        ctx.String = String;
+        ctx.Boolean = Boolean;
+        ctx.Array = Array;
+        ctx.Object = Object;
+        ctx.JSON = JSON;
+        ctx.Date = Date;
+        return fn(ctx);
+    }
+    catch {
+        return undefined;
+    }
+}
 
 function normalizeEditorType(f) {
     if (f?.table === true)
@@ -113,6 +174,24 @@ function cleanField(f, seen) {
         field.disabled = true;
     if (f.readonly === true)
         field.readonly = true;
+    if (typeof f.expression === 'string' && f.expression.trim())
+        field.expression = f.expression.trim();
+    if (typeof f.when === 'string' && f.when.trim())
+        field.when = f.when.trim();
+    if (typeof f.icon === 'string' && f.icon.trim())
+        field.icon = f.icon.trim();
+    if (typeof f.method === 'string' && f.method.trim())
+        field.method = f.method.trim();
+    if (typeof f.dialogImports === 'string' && f.dialogImports.trim())
+        field.dialogImports = f.dialogImports.trim();
+    if (typeof f.dialogComponent === 'string' && f.dialogComponent.trim())
+        field.dialogComponent = f.dialogComponent.trim();
+    if (typeof f.dialogTitle === 'string' && f.dialogTitle.trim())
+        field.dialogTitle = f.dialogTitle.trim();
+    if (f.errorInvert === true)
+        field.errorInvert = true;
+    if (f._busy === true)
+        field._busy = true;
     const cat = typeof f.catalog === 'string' && f.catalog.trim()
         ? f.catalog.trim()
         : (typeof (f.targetPath || f.target) === 'string' && (f.targetPath || f.target).trim() ? (f.targetPath || f.target).trim() : (typeof f.type === 'string' && f.type.startsWith('/') ? f.type : ''));
@@ -307,8 +386,20 @@ ODA({
         },
     },
     metadata: null,
-    data: {},
+    data: {
+        $def: {},
+        set() {
+            this.invalidate?.('computedValues');
+        },
+    },
+    context: {
+        $def: null,
+        set() {
+            this.invalidate?.('computedValues');
+        },
+    },
     fieldErrors: null,
+    evalTick: 0,
     readonly: {
         $def: false,
         $type: Boolean,
@@ -427,8 +518,10 @@ ODA({
     },
     get visibleRootNodes() {
         void this.layoutVersion;
+        void this.evalTick;
+        void this.context;
         const nodes = this.rootNode?.items || [];
-        return nodes.filter(n => !n.hidden);
+        return nodes.filter(n => this.isNodeVisible(n));
     },
     get autoLabelColumnWidth() {
         let maxLen = 10;
@@ -499,6 +592,114 @@ ODA({
 
     notifyLayoutTick() {
         this.layoutVersion++;
+    },
+    notifyExpressionTick() {
+        this.evalTick++;
+        this.invalidate?.('computedValues');
+        for (const f of this.getFieldComponents?.() || [])
+            f.invalidate?.('fieldDisplayValue');
+    },
+    _collectEffectiveFields() {
+        const list = this.fields || [];
+        const tm = this.treeModel;
+        if (!tm?.root)
+            return list;
+        return list.map(f => {
+            const node = tm.root.findNode(f.id);
+            if (!node)
+                return f;
+            const expr = node.expression;
+            const when = node.when;
+            const method = node.buttonMethod;
+            const icon = node.buttonIcon;
+            if (expr === f.expression && when === f.when && method === f.method && icon === f.icon)
+                return f;
+            return {
+                ...f,
+                ...(expr ? { expression: expr } : {}),
+                ...(when ? { when } : {}),
+                ...(method ? { method } : {}),
+                ...(icon ? { icon } : {}),
+            };
+        });
+    },
+    get computedValues() {
+        void this.evalTick;
+        void this.layoutVersion;
+        void this.context;
+        void this.metadata;
+        const data = this.data;
+        const fields = this._collectEffectiveFields();
+        const fieldIds = fields.map(f => f?.id).filter(Boolean);
+        const computed = Object.create(null);
+        if (!fields.length)
+            return computed;
+        this._appliedDefaultsMap ??= new WeakMap();
+        let applied = (data && typeof data === 'object') ? this._appliedDefaultsMap.get(data) : null;
+        if (data && typeof data === 'object' && !applied) {
+            applied = new Set();
+            this._appliedDefaultsMap.set(data, applied);
+        }
+        for (const f of fields) {
+            if (!f?.id || !f.expression)
+                continue;
+            if (f.readonly === true) {
+                const val = evaluateFieldExpression(f.expression, { data, computed, context: this.context, fieldIds });
+                if (val !== undefined)
+                    computed[f.id] = val;
+            }
+            else if (!this.readonly && data && typeof data === 'object' && applied && !applied.has(f.id)) {
+                applied.add(f.id);
+                const missing = !Object.prototype.hasOwnProperty.call(data, f.id) || data[f.id] === undefined;
+                if (missing) {
+                    const val = evaluateFieldExpression(f.expression, { data, computed, context: this.context, fieldIds });
+                    if (val !== undefined)
+                        data[f.id] = val;
+                }
+            }
+        }
+        return computed;
+    },
+    getFieldDisplayValue(field, dataObj) {
+        if (!field?.id)
+            return undefined;
+        const d = dataObj || this.data;
+        if (field.readonly === true && field.expression) {
+            const c = this.computedValues;
+            if (field.id in c)
+                return c[field.id];
+        }
+        return d?.[field.id];
+    },
+    isFieldHiddenByWhen(field) {
+        if (this.designMode || !field?.when)
+            return false;
+        void this.evalTick;
+        void this.layoutVersion;
+        void this.context;
+        const fields = this._collectEffectiveFields();
+        const fieldIds = fields.map(f => f?.id).filter(Boolean);
+        const res = evaluateFieldExpression(field.when, {
+            data: this.data,
+            computed: this.computedValues,
+            context: this.context,
+            fieldIds,
+        });
+        return !res;
+    },
+    isNodeVisible(node) {
+        if (!node || node.hidden)
+            return false;
+        if (this.designMode)
+            return true;
+        if ((!node.itemType || node.itemType === 'field') && node.field) {
+            const eff = {
+                ...node.field,
+                ...(node.when ? { when: node.when } : {}),
+            };
+            return !this.isFieldHiddenByWhen(eff);
+        }
+        return true;
     },
 
     selectLayoutNode(node, multi = false) {
@@ -1260,17 +1461,31 @@ ODA({
         const f = this.node?.field;
         if (!f)
             return null;
-        if (this.node.label && this.node.label !== f.label)
-            return { ...f, label: this.node.label };
-        return f;
+        const label = (this.node.label && this.node.label !== f.label) ? this.node.label : f.label;
+        const expression = this.node.expression || f.expression || '';
+        const when = this.node.when || f.when || '';
+        const method = this.node.buttonMethod || f.method || '';
+        const icon = this.node.buttonIcon || f.icon || '';
+        if (label === f.label && expression === (f.expression || '') && when === (f.when || '') && method === (f.method || '') && icon === (f.icon || ''))
+            return f;
+        return {
+            ...f,
+            label,
+            ...(expression ? { expression } : {}),
+            ...(when ? { when } : {}),
+            ...(method ? { method } : {}),
+            ...(icon ? { icon } : {}),
+        };
     },
     get isVerticalBlock() {
         return this.node?.align === 'top' || this.node?.align === 'bottom';
     },
     get visibleChildren() {
         void this.layoutVersion;
+        void this.designer?.evalTick;
+        void this.designer?.context;
         const list = this.node?.items || [];
-        return list.filter(c => !c.hidden);
+        return list.filter(c => this.designer?.isNodeVisible ? this.designer.isNodeVisible(c) : !c.hidden);
     },
     get activeTab() {
         void this.layoutVersion;
@@ -1278,8 +1493,10 @@ ODA({
     },
     get activeTabChildren() {
         void this.layoutVersion;
+        void this.designer?.evalTick;
+        void this.designer?.context;
         const list = this.activeTab?.items || [];
-        return list.filter(c => !c.hidden);
+        return list.filter(c => this.designer?.isNodeVisible ? this.designer.isNodeVisible(c) : !c.hidden);
     },
     get effectiveLabelPos() {
         void this.layoutVersion;
@@ -1643,16 +1860,45 @@ ODA({
             line-height: 1.35;
             padding: 2px 4px 0;
         }
+        .field-button-row {
+            @apply --horizontal;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            min-height: 32px;
+            box-sizing: border-box;
+        }
+        .field-action-btn {
+            border: 1px solid var(--border-color, #cbd5e1);
+            border-radius: var(--control-radius, 6px);
+            padding: 5px 12px;
+            background: var(--content-background);
+            color: var(--content-color);
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: var(--elevation-1, 0 1px 2px rgba(0, 0, 0, 0.05));
+        }
     </style>
-    <div class="field-row" ~if="!isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text', 'label-top': labelPos === 'top' }">
+    <div class="field-button-row" ~if="isButtonField">
+        <oda-button class="field-action-btn"
+            :icon="field?.icon"
+            :hide-icon="!field?.icon"
+            :icon-size="18"
+            :label="label"
+            :title="field?.hint || label"
+            :error-invert="Boolean(field?.errorInvert)"
+            :disabled="Boolean(!designMode && (readonly || field?.disabled || field?._busy))"
+            @tap.stop="onActionTap($event)"></oda-button>
+    </div>
+    <div class="field-row" ~if="!isButtonField && !isBlockField" ~class="{ invalid: hasError, multiline: field?.type === 'Text', 'label-top': labelPos === 'top' }">
         <label class="field-label" :title="label" ~style="{ color: labelColor }">{{label}}<span class="req" ~if="required"> *</span>:</label>
         <div class="editor-box">
-            <div class="field-control" ~is="editor" :value="data?.[field.id]" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
+            <div class="field-control" ~is="editor" :value="fieldDisplayValue" @value-changed="onFieldValueChanged($event)" :field :meta="field" :list="field?.list" :at="data?.time || ''" :allow-other="field?.allowOther !== undefined ? !!field.allowOther : (editor === 'oda-combobox-input' ? true : !!field.other)" :borderless="false" dense no-header :readonly="Boolean(readonly || field?.readonly || field?.disabled)" :disabled="Boolean(field?.disabled)"></div>
             <div class="field-hint" ~if="field?.hint && !serverError">{{field.hint}}</div>
             <div class="field-error" ~if="serverError">{{serverError}}</div>
         </div>
     </div>
-    <div class="field-block" ~if="isBlockField" ~class="{ invalid: hasError }">
+    <div class="field-block" ~if="!isButtonField && isBlockField" ~class="{ invalid: hasError }">
         <div class="block-header" ~style="{ cursor: children?.length ? 'pointer' : 'default', color: labelColor }" @click="children?.length && (expanded = !expanded)">
             <oda-icon ~if="children?.length" :icon="expanded ? 'icons:chevron-right:90' : 'icons:chevron-right'" icon-size="18"></oda-icon>
             <span>{{label}}<span class="req" ~if="required"> *</span></span>
@@ -1716,9 +1962,27 @@ ODA({
         return Boolean(this.field?.type === 'Struct' && this.designer?.isLayerDropDenied?.(this.structLayerId));
     },
 
+    get isButtonField() {
+        return this.field?.type === 'Button';
+    },
     get isBlockField() {
         const t = this.field?.type;
         return t === 'Table' || t === 'Struct' || Boolean(this.children?.length);
+    },
+    get fieldDisplayValue() {
+        void this.designer?.evalTick;
+        void this.designer?.context;
+        void this.layoutVersion;
+        if (this.designer?.getFieldDisplayValue)
+            return this.designer.getFieldDisplayValue(this.field, this.data);
+        return this.data?.[this.field?.id];
+    },
+    onActionTap(e) {
+        if (this.designMode || this.readonly || this.field?.disabled || this.field?._busy)
+            return;
+        const detail = { field: this.field, node: this.node, data: this.data, originalEvent: e };
+        this.fire('field-action', detail);
+        this.designer?.fire?.('field-action', detail);
     },
     get visibleSubNodes() {
         void this.layoutVersion;
@@ -1786,6 +2050,7 @@ ODA({
             if (this.data[this.field.id] === val)
                 return;
             this.data[this.field.id] = val;
+            this.designer?.notifyExpressionTick?.();
             this.fire('change', { id: this.field.id, value: val, label: ctrl?.text || '' });
         }
     },
@@ -2031,6 +2296,68 @@ class LayoutNodeInspector extends Reactor {
                     if (!this._node)
                         return;
                     this._node.textColor = String(v ?? '').trim();
+                    this._emitChange(false);
+                },
+            },
+            expression: {
+                $label: 'Выражение (expression)',
+                $type: String,
+                $order: 62,
+                $placeholder: 'JS-выражение, напр. qty * price',
+                $hidden: o => o.nodeType !== 'field' || o._node?.field?.type === 'Button',
+                get() {
+                    return this._node?.expression || '';
+                },
+                set(v) {
+                    if (!this._node)
+                        return;
+                    this._node.expression = String(v ?? '').trim();
+                    this._emitChange(false);
+                },
+            },
+            when: {
+                $label: 'Условие показа (when)',
+                $type: String,
+                $order: 64,
+                $placeholder: 'JS-условие, напр. Boolean($info?.isLocal)',
+                $hidden: o => o.nodeType !== 'field',
+                get() {
+                    return this._node?.when || '';
+                },
+                set(v) {
+                    if (!this._node)
+                        return;
+                    this._node.when = String(v ?? '').trim();
+                    this._emitChange(false);
+                },
+            },
+            buttonMethod: {
+                $label: 'Метод / действие',
+                $type: String,
+                $order: 66,
+                $hidden: o => o.nodeType !== 'field' || o._node?.field?.type !== 'Button',
+                get() {
+                    return this._node?.buttonMethod || '';
+                },
+                set(v) {
+                    if (!this._node)
+                        return;
+                    this._node.buttonMethod = String(v ?? '').trim();
+                    this._emitChange(false);
+                },
+            },
+            buttonIcon: {
+                $label: 'Иконка кнопки',
+                $type: String,
+                $order: 68,
+                $hidden: o => o.nodeType !== 'field' || o._node?.field?.type !== 'Button',
+                get() {
+                    return this._node?.buttonIcon || '';
+                },
+                set(v) {
+                    if (!this._node)
+                        return;
+                    this._node.buttonIcon = String(v ?? '').trim();
                     this._emitChange(false);
                 },
             },

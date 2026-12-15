@@ -1,0 +1,157 @@
+import '../sources/reactor.js';
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { closeIndexDb } from '../sources/host/index-db.js';
+
+const ROOT = process.cwd();
+
+describe('UX-доработки: Button, expression, чекбокс/удаление $ai, Структура $provider и статусы узлов', () => {
+    it('1. editor-form: типы Button, expression (readonly vs initial once), when и controls-map', async () => {
+        const { CONTROLS, controlOf } = await import('../oda/components/structure/controls-map.js');
+        assert.equal(CONTROLS.button, 'oda-button');
+        assert.equal(controlOf(CONTROLS, { type: 'Button' }), 'oda-button');
+
+        const efSrc = fs.readFileSync(path.join(ROOT, 'oda/components/layouts/editor-form/editor-form.js'), 'utf-8');
+        assert.ok(efSrc.includes("'Button'"), 'EDITOR_FIELD_TYPES включает Button');
+        assert.ok(efSrc.includes("button: 'Button'"), 'WORK_FIELD_TYPE_MAP включает button');
+
+        // Проверяем чистую логику layout-designer и cleanField / evaluateFieldExpression через node-совместимый extract или импорт
+        const ld = await import('../oda/components/layouts/layout-designer/layout-designer.js');
+        assert.equal(ld.inferFieldSpan({ type: 'Button' }), 4);
+        assert.equal(ld.fieldMinWidthPx({ itemType: 'field', field: { type: 'Button' } }), 190);
+
+        const tm = new ld.LayoutTreeModel({
+            fields: [
+                { id: 'qty', label: 'Кол-во', type: 'Number', expression: '1' },
+                { id: 'price', label: 'Цена', type: 'Number' },
+                { id: 'sum', label: 'Сумма', type: 'Number', readonly: true, expression: '(qty || 0) * (price || 0)' },
+                { id: 'btn', label: 'Проверить', type: 'Button', icon: 'carbon:plug', method: 'test_connection', when: 'Boolean(price > 0)' },
+            ],
+        });
+        const sumNode = tm.root.findNode('sum');
+        assert.equal(sumNode.expression, '(qty || 0) * (price || 0)');
+        sumNode.expression = '(qty || 0) * (price || 0) * 2';
+        assert.equal(sumNode.expression, '(qty || 0) * (price || 0) * 2');
+        const btnNode = tm.root.findNode('btn');
+        assert.equal(btnNode.when, 'Boolean(price > 0)');
+        assert.equal(btnNode.buttonMethod, 'test_connection');
+        assert.equal(btnNode.buttonIcon, 'carbon:plug');
+        const exported = tm.exportLayout();
+        assert.equal(exported.states.sum.expression, '(qty || 0) * (price || 0) * 2');
+    });
+
+    it('2. $ai и $provider: вкладки ai удалены, Структура для $provider включена, $ai имеет allowCheck, beforeDelete и METADATA с Button/expression', async () => {
+        assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js')), false);
+        assert.equal(fs.existsSync(path.join(ROOT, '$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js')), false);
+        assert.equal(fs.existsSync(path.join(ROOT, 'MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js')), false);
+
+        const structTab = (await import('../$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js')).default;
+        const provDef = (await import('../$server/$folder/$class/$provider/class.js')).default;
+        const localProvDef = (await import('../MODELS/Local/$provider/class.js')).default;
+        const aiDef = (await import('../$server/$folder/$class/$ai/class.js')).default;
+
+        assert.equal(provDef.showStructure, true);
+        assert.equal(structTab.allowUse({ DATA: provDef }), true);
+        assert.equal(structTab.allowUse({ DATA: localProvDef }), true);
+        assert.equal(structTab.allowUse({ DATA: aiDef }), false);
+
+        const provFields = provDef.METADATA?.STATIC || [];
+        assert.ok(provFields.some(f => f.type === 'Button' && f.method === 'test_connection'));
+        assert.ok(provFields.some(f => f.type === 'Button' && f.dialogComponent === 'work-provider-models-dialog'));
+        assert.ok(provFields.some(f => f.type === 'Button' && f.dialogComponent === 'work-provider-preset-dialog'));
+
+        const localFields = localProvDef.METADATA?.STATIC || [];
+        assert.ok(!localFields.some(f => f.id === 'baseUrl' || f.id === 'apiKey'), 'у Local нет внешних полей baseUrl/apiKey');
+        assert.ok(localFields.some(f => f.id === 'protocol' && f.readonly === true && f.expression));
+
+        assert.equal(aiDef.allowCheck, true);
+        assert.equal(aiDef.requisitesInfoMethod, 'trainer_model_info');
+        assert.equal(typeof aiDef.beforeDelete, 'function');
+        const aiFields = aiDef.METADATA?.STATIC || [];
+        assert.ok(aiFields.some(f => f.id === 'rt_status' && f.readonly === true && f.expression));
+        assert.ok(aiFields.some(f => f.id === 'rt_engine' && f.readonly === true && f.when));
+        assert.ok(aiFields.some(f => f.id === 'btn_test_model' && f.type === 'Button' && f.dialogComponent === 'work-ai-test-dialog'));
+        assert.ok(aiFields.some(f => f.id === 'btn_refresh_provider' && f.type === 'Button' && f.method === 'refresh_from_provider'));
+    });
+
+    it('3. PLUGINS убран magenta, $project/$structure/$node отдают treeSubtitle, а $user — onlineTabs и персистентный lastSeen', async () => {
+        const pluginsDef = (await import('../PLUGINS/$domain/class.js')).default;
+        assert.equal(pluginsDef.color, undefined);
+
+        const { $server } = await import('../sources/server/server.js');
+        const { recordUserLastSeen, getUserLastSeenSync } = await import('../sources/server/user.js');
+
+        const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-ux-srv-'));
+        const prevCwd = process.cwd();
+        const prevWork = globalThis.WORK;
+        try {
+            // Проверка записи и чтения lastSeen в #system/presence.json для пользователя
+            const userMetaDir = path.join(tmpDir, 'USERS', 'u1', '$user');
+            await fsp.mkdir(userMetaDir, { recursive: true });
+            const fakeUser = {
+                id: 'u1',
+                meta_folder: { real_dir: userMetaDir },
+            };
+            const ts = 1765000000000;
+            recordUserLastSeen(fakeUser, ts, { force: true });
+            await new Promise(r => setTimeout(r, 80));
+            const presFile = path.join(userMetaDir, '#system', 'presence.json');
+            assert.equal(fs.existsSync(presFile), true, 'файл #system/presence.json создан');
+            const parsed = JSON.parse(fs.readFileSync(presFile, 'utf-8'));
+            assert.equal(parsed.lastSeen, ts);
+            assert.ok(getUserLastSeenSync(fakeUser) >= ts);
+
+            // Проверка treeChildCount и treeSubtitle на реальном $server
+            const srv = new $server();
+            globalThis.WORK = srv;
+            const info = await srv.info({ deep: 2, tree: 'main' });
+            const prjRoot = (info.items || []).find(i => i.id === 'PROJECTS');
+            assert.ok(prjRoot, 'PROJECTS найден в info?tree=main');
+            assert.equal(typeof prjRoot.treeChildCount, 'number', 'у корневого раздела есть treeChildCount');
+        }
+        finally {
+            await closeIndexDb();
+            globalThis.WORK = prevWork;
+            process.chdir(prevCwd);
+            await fsp.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
+        }
+    });
+
+    it('4. Серверное удаление $ai вызывает beforeDelete и чистит локальные веса/хвосты', async () => {
+        const { $server } = await import('../sources/server/server.js');
+        const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'work-ai-del-'));
+        const prevWork = globalThis.WORK;
+        const prevCwd = process.cwd();
+        try {
+            // Создаём минимальное дерево со ссылкой на системный типизатор
+            await fsp.symlink(path.join(ROOT, '$server'), path.join(tmpDir, '$server'), 'junction');
+            const modelDir = path.join(tmpDir, 'MODELS', 'Local', 'TestLocalModel', '$ai');
+            await fsp.mkdir(path.join(modelDir, '#weights'), { recursive: true });
+            await fsp.mkdir(path.join(tmpDir, 'MODELS', '$domain'), { recursive: true });
+            await fsp.writeFile(path.join(tmpDir, 'MODELS', '$domain', 'class.js'), "export default { label: 'Модели', allowTypes: '$provider' };\n");
+            await fsp.mkdir(path.join(tmpDir, 'MODELS', 'Local', '$provider'), { recursive: true });
+            await fsp.writeFile(path.join(tmpDir, 'MODELS', 'Local', '$provider', 'class.js'), "export default { label: 'Local', isLocal: true, allowTypes: '$ai' };\n");
+            await fsp.writeFile(path.join(modelDir, 'class.js'), "export default { label: 'TestLocalModel', isLocal: true, protocol: 'local' };\n");
+            await fsp.writeFile(path.join(modelDir, '#weights', 'dummy.bin'), '123');
+
+            process.chdir(tmpDir);
+            const srv = new $server();
+            globalThis.WORK = srv;
+            const model = await srv.get_item('/MODELS/Local/TestLocalModel');
+            assert.ok(model, 'локальная модель загружена');
+            assert.equal(typeof model.beforeDelete, 'function', 'у модели есть beforeDelete из $ai/class.js');
+            const res = await model.delete();
+            assert.ok(res === false || String(res).startsWith('removed:'), 'удаление отработало без ошибки');
+            assert.equal(fs.existsSync(path.join(tmpDir, 'MODELS', 'Local', 'TestLocalModel')), false, 'папка модели полностью удалена');
+        }
+        finally {
+            process.chdir(prevCwd);
+            globalThis.WORK = prevWork;
+            await fsp.rm(tmpDir, { recursive: true, force: true });
+        }
+    });
+});

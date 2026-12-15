@@ -118,7 +118,7 @@ function filterMainTreeItems(items, parent) {
     if (!Array.isArray(items) || !items.length || !parent)
         return items || [];
     if (parent.type === '$server')
-        return items;
+        return items.filter(f => f && f.id !== 'MODULES');
     const mtc = parseMainTreeChildren(parent.DATA?.mainTreeChildren);
     if (mtc) {
         const allow = new Set(mtc);
@@ -925,6 +925,10 @@ ODA({is: 'oda-tree-node',
                 height: 42px;
                 min-height: 42px;
             }
+            .node.root-section-node {
+                height: 36px;
+                min-height: 36px;
+            }
             .node.structure-only-node {
                 height: 36px;
                 min-height: 36px;
@@ -943,7 +947,6 @@ ODA({is: 'oda-tree-node',
             }
             .node.node-focused {
                 background: light-dark(#e0e0e0, color-mix(in oklch, var(--content-color) 18%, var(--content-background)));
-                box-shadow: inset 0 -2px 0 var(--accent-color);
             }
             .node.module-blocked item-node {
                 opacity: .5;
@@ -1015,12 +1018,12 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'user-group-divider': hasUserGroupDivider, 'handler-group-divider': hasHandlerGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'user-group-divider': hasUserGroupDivider, 'handler-group-divider': hasHandlerGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1 && !isPinnedRoot" ~show="showExpander" :disabled="!expanderIcon || _loadingChildren" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
-                    <item-node flex style="min-width: 0;" :busy="_loadingChildren" :compact="Boolean($pdp.compactRows)" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :busy="_loadingChildren" :compact="Boolean($pdp.compactRows)" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" :root-section="isRootSection" :child-count="_rootChildCount" @tap="setItemFocus">
                         <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
                         <oda-icon ~if="showCategoryModeToggle" class="cat-mode-toggle" :icon="isGroupByCategory ? 'carbon:folders' : 'carbon:list'" :icon-size="14" :title="isGroupByCategory ? 'Режим: по категориям (переключить на список)' : 'Режим: списком (переключить на категории)'" @tap.stop="toggleCategoryMode($event)"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>
@@ -1042,6 +1045,7 @@ ODA({is: 'oda-tree-node',
     indentLevel: 0,
     isStuck: false,
     _loadingChildren: false,
+    _rootChildCount: -1,
     _userListVersion: 0,
     _categoryModeTick: 0,
     itemsVersion: 0,
@@ -1138,11 +1142,15 @@ ODA({is: 'oda-tree-node',
     get isPinnedRoot() {
         return Boolean(this.$pdp?.pinRoot && this.indentLevel === 0 && this.hideTops < 1 && this.hideRoots < 1);
     },
+    get isRootSection() {
+        const it = this.$item;
+        return Boolean(it && !isLinkNode(it) && isRootSectionNode(it) && !this.$pdp?.compactRows);
+    },
     get isLargeIconNode() {
         if (this.$pdp?.compactRows)
             return false;
         const it = this.$item;
-        if (!it || isLinkNode(it))
+        if (!it || isLinkNode(it) || isRootSectionNode(it) || it.DATA?.usersContainer === true)
             return false;
         const sz = it.DATA?.iconSize;
         if (sz)
@@ -1155,7 +1163,7 @@ ODA({is: 'oda-tree-node',
         if (this.$pdp?.compactRows)
             return false;
         const it = this.$item;
-        if (!it || isLinkNode(it))
+        if (!it || isLinkNode(it) || isRootSectionNode(it))
             return false;
         const sz = it.DATA?.iconSize;
         if (sz)
@@ -1167,6 +1175,8 @@ ODA({is: 'oda-tree-node',
             return 64;
         if (this.isMediumIconNode)
             return 42;
+        if (this.isRootSection)
+            return 36;
         return 32;
     },
     get isStructureNode() {
@@ -1767,6 +1777,13 @@ ODA({is: 'oda-tree-node',
             if (this.$pdp?.cleanStructure) {
                 items = filterMainTreeItems(items, this.$item);
             }
+            if (Array.isArray(items) && isRootSectionNode(this.$item)) {
+                this._rootChildCount = items.length;
+                try {
+                    if (this.$item?.DATA && typeof this.$item.DATA === 'object')
+                        this.$item.DATA.treeChildCount = items.length;
+                } catch {}
+            }
             if (this.$item?.DATA?.usersContainer === true && Array.isArray(items)) {
                 try {
                     const meta = this.$pdp?.tree?._resolveRootBossMeta
@@ -1839,7 +1856,7 @@ ODA({is: 'oda-tree-node',
                             label: cat,
                             isCategoryGroup: true,
                             items: list,
-                            DATA: { label: cat, hasItems: true },
+                            DATA: { label: cat, hasItems: true, treeChildCount: list.length },
                         });
                     }
                     groupNodes.sort((a, b) => a.label.localeCompare(b.label, 'ru'));

@@ -2,6 +2,102 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { $class } from './class.js';
 import { DEV_MODE } from '../host/config.js';
+import { classSystemPath } from '../host/system-dir.js';
+
+const LAST_SEEN_PERSIST_INTERVAL_MS = 30_000;
+const _presenceCache = new Map(); // uid -> { ts, writtenAt }
+
+function resolveUserMetaDir(userOrId) {
+    if (userOrId && typeof userOrId === 'object') {
+        if (userOrId.meta_folder?.real_dir)
+            return userOrId.meta_folder.real_dir;
+        if (userOrId.real_dir && userOrId.type)
+            return path.join(userOrId.real_dir, userOrId.type);
+    }
+    const uid = typeof userOrId === 'string' ? userOrId.trim() : String(userOrId?.id || '').trim();
+    if (!uid || !globalThis.WORK?.real_dir)
+        return '';
+    const userDir = path.join(globalThis.WORK.real_dir, 'USERS', uid);
+    try {
+        if (fs.existsSync(userDir)) {
+            const meta = fs.readdirSync(userDir).find(f => f.startsWith('$'));
+            if (meta)
+                return path.join(userDir, meta);
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
+
+function activeSessionsList() {
+    return Object.values(globalThis.WORK?.constructor?.sessions || {});
+}
+
+export function recordUserLastSeen(userOrId, ts = Date.now(), { force = false } = {}) {
+    const uid = typeof userOrId === 'string' ? userOrId.trim() : String(userOrId?.id || '').trim();
+    if (!uid || !Number.isFinite(ts) || ts <= 0)
+        return;
+    const prev = _presenceCache.get(uid) || { ts: 0, writtenAt: 0 };
+    const nextTs = Math.max(prev.ts || 0, Math.trunc(ts));
+    const now = Date.now();
+    const shouldWrite = force || (now - (prev.writtenAt || 0) >= LAST_SEEN_PERSIST_INTERVAL_MS);
+    _presenceCache.set(uid, { ts: nextTs, writtenAt: shouldWrite ? now : (prev.writtenAt || 0) });
+    if (!shouldWrite)
+        return;
+    const metaDir = resolveUserMetaDir(userOrId);
+    const file = classSystemPath(metaDir, 'presence.json');
+    if (!file)
+        return;
+    fs.promises.mkdir(path.dirname(file), { recursive: true })
+        .then(() => fs.promises.writeFile(file, JSON.stringify({ lastSeen: nextTs }) + '\n', 'utf-8'))
+        .catch(() => {});
+}
+
+export function getUserLastSeenSync(user) {
+    const uid = String(user?.id || '').trim();
+    if (!uid)
+        return 0;
+    let memMax = 0;
+    for (const s of activeSessionsList()) {
+        if (s?.uid !== uid)
+            continue;
+        if (Object.keys(s.sockets || {}).length > 0)
+            memMax = Math.max(memMax, Date.now());
+        else if (s.lastSeen)
+            memMax = Math.max(memMax, Number(s.lastSeen) || 0);
+    }
+    const cached = _presenceCache.get(uid);
+    if (cached)
+        return Math.max(memMax, cached.ts || 0);
+    let diskTs = 0;
+    try {
+        const metaDir = resolveUserMetaDir(user);
+        const file = classSystemPath(metaDir, 'presence.json');
+        if (file && fs.existsSync(file)) {
+            const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+            if (Number.isFinite(parsed?.lastSeen) && parsed.lastSeen > 0)
+                diskTs = Math.trunc(parsed.lastSeen);
+        }
+    }
+    catch { /* ignore */ }
+    _presenceCache.set(uid, { ts: diskTs, writtenAt: diskTs ? Date.now() : 0 });
+    return Math.max(memMax, diskTs);
+}
+
+export function countUserOnlineTabsSync(uid) {
+    if (!uid)
+        return 0;
+    let tabs = 0;
+    for (const s of activeSessionsList()) {
+        if (s?.uid !== uid || !s.sockets)
+            continue;
+        for (const sock of Object.values(s.sockets)) {
+            if (!sock?.ws || sock.ws.readyState === 1 || sock.ws.readyState === 0)
+                tabs++;
+        }
+    }
+    return tabs;
+}
 
 export class $user extends $class {
     /** Активна ли учётная запись пользователя (false = отключён супер-админом через disabled: true). */
@@ -12,11 +108,23 @@ export class $user extends $class {
     get $public() {
         return {
             get online() {
+                if (this.DATA?.usersContainer === true)
+                    return undefined;
                 if (!this._ownUserEnabledSync())
                     return false;
-                return Object.values(globalThis.$server?.sessions || {}).some(
-                    s => s?.uid === this.id && Object.keys(s.sockets || {}).length > 0
-                );
+                return countUserOnlineTabsSync(this.id) > 0;
+            },
+            get onlineTabs() {
+                if (this.DATA?.usersContainer === true)
+                    return undefined;
+                if (!this._ownUserEnabledSync())
+                    return 0;
+                return countUserOnlineTabsSync(this.id);
+            },
+            get lastSeen() {
+                if (this.DATA?.usersContainer === true)
+                    return undefined;
+                return getUserLastSeenSync(this);
             },
             get disabled() {
                 return !this._ownUserEnabledSync();
@@ -129,6 +237,10 @@ export class $user extends $class {
         if (this.DATA)
             this.DATA.settings = nextSettings;
         return nextSettings;
+    }
+
+    async computeTreeSubtitle() {
+        return '';
     }
 
     async allowAccess(params) {

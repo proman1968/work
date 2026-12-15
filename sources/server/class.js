@@ -442,6 +442,13 @@ export class $class extends $folder {
             out.roleUser = await this.effectiveRoleUser().catch(() => null);
         else if (this._isStructNodeSync?.() && !this.DATA?.isUser && !this.DATA?.usersContainer && out && typeof out === 'object')
             out.roleUser = await this.effectiveOwner().catch(() => null);
+        if (this.DATA?.showTreeCount === true && out && typeof out === 'object')
+            out.showTreeCount = true;
+        if (p?.tree === 'main' && typeof this.computeTreeSubtitle === 'function' && out && typeof out === 'object') {
+            const sub = await Promise.resolve(this.computeTreeSubtitle(p)).catch(() => '');
+            if (sub)
+                out.treeSubtitle = sub;
+        }
         if (out && typeof out === 'object' && await this.isTransitOnly(p).catch(() => false))
             out.transitOnly = true;
         return out;

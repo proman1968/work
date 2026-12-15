@@ -1022,10 +1022,11 @@ export default {
                         return true;
                     try { return decodeURI(f.src) === decodeURI(fullUrl); } catch { return false; }
                 });
-                const wf = existingFrame?.contentDocument?.querySelector?.('pages-form')?.$?.('work-form');
+                const wf = existingFrame?.contentDocument?.querySelector?.('pages-form')?.$?.('work-form')
+                    || existingFrame?.contentDocument?.querySelector?.('work-form');
                 if (wf && wf._rootItem && typeof wf.applyNav === 'function') {
                     try { sessionStorage.removeItem('work.form.nav:' + navKey); } catch { /* ignore */ }
-                    wf.applyNav(effectiveNav);
+                    await wf.applyNav(effectiveNav);
                 }
             }
         }

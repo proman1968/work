@@ -437,10 +437,10 @@ await test('form/system: карточка модели — Модели ИИ, С
             return btns.length === node.tabs.length && btns.every(b => b.textContent.trim()) ? nav : null;
         }, 'меню Системы у модели');
         const labels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
-        assert(labels.includes('Описание и тестирование') && labels.includes('Свойства') && labels.includes('Файлы') && labels.includes('Агент') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Описание и тестирование, Свойства, Файлы и Агент: ' + labels.join(', '));
-        const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована карточка модели');
-        await waitFor(() => card.info, 'карточка модели получила данные узла');
-        assert(card.info.id === 'Qwen3.8 27b', 'в карточке данные открытой модели');
+        assert(labels.includes('Свойства') && labels.includes('Файлы') && labels.includes('Агент') && !labels.includes('Описание и тестирование') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Свойства, Файлы и Агент: ' + labels.join(', '));
+        const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована вкладка Свойства модели');
+        await waitFor(() => card.editing && card.schema, 'форма свойств модели загрузила схему и данные');
+        assert(card.schema.FIELDS.some(f => f.id === 'btn_test_model' && f.type === 'Button'), 'в свойствах модели есть поле-кнопка Проверить модель');
         node.remove();
     }
     finally {

@@ -389,6 +389,20 @@ export class $node extends $class {
         return super.allowAccess(params);
     }
 
+    async computeTreeSubtitle() {
+        if (!this.isNodeRoot)
+            return '';
+        await this.init;
+        const st = String(this.DATA?.status || '').toLowerCase();
+        const statusText = st === 'active'
+            ? 'В сети'
+            : (st === 'pending' ? 'Ожидает' : (st === 'error' ? 'Нет связи' : 'Не подключён'));
+        let host = String(this.DATA?.origin || this.DATA?.url || '').trim();
+        if (host)
+            host = host.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+        return [statusText, host].filter(Boolean).join(' · ');
+    }
+
     async info(p = { deep: 0, reset: false }) {
         if (!this._isMountedRemote)
             return super.info(p);

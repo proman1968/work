@@ -61,7 +61,7 @@ export const MEMBERS = Object.freeze({
     voice_config: L.READ, dot_look: L.READ, voice_speak: L.CALL, voice_transcribe: L.CALL, voice_interim: L.CALL, voice_set_prefs: L.AUTH,
     // геттеры (свойства и списки)
     size: L.READ, METADATA: L.READ, type: L.READ, type_chain: L.READ, label: L.READ, icon: L.READ,
-    id: L.READ, name: L.READ, path: L.READ, short: L.READ, online: L.READ, lastModified: L.READ,
+    id: L.READ, name: L.READ, path: L.READ, short: L.READ, online: L.READ, onlineTabs: L.READ, lastSeen: L.READ, lastModified: L.READ,
     isInherit: L.READ, isCustom: L.READ, time: L.READ, history: L.READ, status: L.READ,
     items: L.READ, entries: L.READ, files: L.READ, folders: L.READ, children: L.READ,
     users: L.READ, bosses: L.READ,

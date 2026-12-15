@@ -19,7 +19,6 @@ import { calcTools } from '../sources/modules/agent/tools/calc.js';
 import { memoryTools } from '../sources/modules/agent/tools/memory.js';
 import { webTools } from '../sources/modules/agent/tools/services.js';
 import { connectTools } from '../sources/modules/agent/tools/connect.js';
-import { browseTools } from '../sources/modules/agent/tools/browse.js';
 import { metaTools } from '../sources/modules/agent/tools/meta.js';
 import { scheduleTools } from '../sources/modules/agent/tools/schedule.js';
 import { osFileTools } from '../sources/modules/agent/tools/os-files.js';
@@ -55,7 +54,7 @@ const MAX_DESCRIPTION = 400;
 const SUBAGENT_DENY = ['ask_user', 'todo_write', 'save_skill', 'connect_service', 'disconnect_service', 'schedule', 'git_push'];
 const REQUIRES = ['system', 'sandbox'];
 
-const TOOLS = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...browseTools, ...metaTools,
+const TOOLS = [...workTools, ...accountingTools, ...classTools, ...twinTools, ...calendarMailTools, ...docTools, ...calcTools, ...memoryTools, ...webTools, ...connectTools, ...metaTools,
     ...scheduleTools, ...osFileTools, ...osProcTools, ...netTools, ...sandboxTools, ...computerTools, ...browserTools,
     ...devSearchTools, ...devPatchTools, ...devGitTools, ...devCheckTools, ...devLspTools, ...devGraphTools];
 const BY_NAME = new Map(TOOLS.map(t => [t.name, t]));

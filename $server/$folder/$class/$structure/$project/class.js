@@ -86,6 +86,32 @@ export default {
         catch { /* ignore */ }
         return { ok: true, path: nodePath, findings };
     },
+    async computeTreeSubtitle() {
+        let roles = 0;
+        let tasks = 0;
+        try {
+            const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
+            for (const k of kids) {
+                if (k?.DATA?.isRole === true || k?.DATA?.isStructure === true)
+                    roles++;
+            }
+            const dir = this.real_dir;
+            if (dir) {
+                const fs = await import('node:fs');
+                for (const name of fs.readdirSync(dir)) {
+                    if (name.endsWith('.task'))
+                        tasks++;
+                }
+            }
+        }
+        catch { /* ignore */ }
+        const parts = [];
+        if (roles > 0)
+            parts.push(`${roles} ${roles === 1 ? 'роль' : roles < 5 ? 'роли' : 'ролей'}`);
+        if (tasks > 0)
+            parts.push(`${tasks} ${tasks === 1 ? 'задача' : tasks < 5 ? 'задачи' : 'задач'}`);
+        return parts.join(' · ') || 'Нет ролей и задач';
+    },
     METADATA: {
         STATIC: [
             { id: 'full_name', label: 'Полное наименование', type: 'string' },

@@ -397,6 +397,7 @@ ODA({ is: 'microchat-tool',
             <oda-icon no-flex :icon="meta.icon" :icon-size="16"></oda-icon>
             <span class="label" no-flex>{{meta.label}}</span>
             <span class="target" flex :title="linkPath ? 'Открыть ' + linkPath : target" :link="!!linkPath" @tap.stop="openArtifact">{{target}}</span>
+            <oda-button ~if="browserUrl" no-flex class="ghost" icon="carbon:application-web" :icon-size="14" title="Открыть во встроенном браузере" @tap.stop="openInBrowser"></oda-button>
             <span class="aux" no-flex ~if="data?.diff"><span class="plus">+{{data.diff.added}}</span> <span class="minus">−{{data.diff.removed}}</span></span>
             <span class="aux auto-tag" no-flex ~if="data?.autoAllowed" :title="data?.scopeLabel || 'Разрешено ранее в этой задаче'">авторазрешено</span>
             <span class="aux" no-flex ~if="statusLabel">{{statusLabel}}</span>
@@ -461,20 +462,6 @@ ODA({ is: 'microchat-tool',
             </div>
         </div>
 
-        <div class="ask" ~if="isPage">
-            <div class="q">Страница для просмотра</div>
-            <div class="why">{{pageHost}}</div>
-            <div class="url">{{data.page.url}}</div>
-            <div class="frame" ~if="pageOpen">
-                <iframe :src="data.page.url" sandbox="allow-scripts allow-forms allow-same-origin" loading="lazy"></iframe>
-                <div class="why">Не загрузилось (сайт запрещает фреймы)? Откройте в новой вкладке.</div>
-            </div>
-            <div class="btns">
-                <oda-button hide-icon accent-invert :label="pageOpen ? 'Скрыть предпросмотр' : 'Показать предпросмотр'" @tap="pageOpen = !pageOpen"></oda-button>
-                <oda-button hide-icon class="ghost" label="Открыть в новой вкладке" @tap="openExternal"></oda-button>
-            </div>
-        </div>
-
         <div class="ask" ~if="isHandoff">
             <div class="q">{{handoffTitle}}</div>
             <div class="why" ~if="data?.args?.reason">{{data.args.reason}}</div>
@@ -482,9 +469,12 @@ ODA({ is: 'microchat-tool',
                 <oda-button hide-icon accent-invert label="Взять управление в Мониторе" @tap="takeMonitorControl()"></oda-button>
                 <oda-button hide-icon class="ghost" label="Открыть в отдельном окне" @tap="openComputer()"></oda-button>
             </div>
+            <div class="btns" ~if="!isComputerHandoff">
+                <oda-button hide-icon accent-invert label="Открыть браузер" @tap="openInBrowser()"></oda-button>
+            </div>
             <textarea placeholder="Комментарий агенту (необязательно, например: «вход выполнен» или «капча пройдена»)…" ::value="comment" @keydown="onHandoffKey"></textarea>
             <div class="btns">
-                <oda-button hide-icon :accent-invert="!isComputerHandoff" label="Готово, продолжить" :disabled="replyBusy" @tap="finishHandoff()"></oda-button>
+                <oda-button hide-icon :accent-invert="false" label="Готово, продолжить" :disabled="replyBusy" @tap="finishHandoff()"></oda-button>
             </div>
         </div>
 
@@ -566,27 +556,30 @@ ODA({ is: 'microchat-tool',
         return { targetPath, targetLabel, reason };
     },
     get isQuestion() { return this.data?.status === 'waiting' && this.data?.name === 'ask_user'; },
-    get isHandoff() { return this.data?.status === 'waiting' && (this.data?.name === 'computer_handoff' || this.data?.name === 'chrome_handoff'); },
+    get isHandoff() { return this.data?.status === 'waiting' && (this.data?.name === 'computer_handoff' || this.data?.name === 'browser_handoff'); },
     get isComputerHandoff() { return this.data?.name === 'computer_handoff'; },
     get handoffTitle() {
         return this.isComputerHandoff
             ? 'Компьютер (песочница) ждёт вашего управления'
-            : 'Браузер Chrome ждёт вашего действия';
+            : 'Браузер ждёт вашего действия';
     },
     get isConnect() { return this.data?.status === 'waiting' && this.data?.name === 'connect_service' && !!this.data?.connect; },
-    get isPage() { return !!this.data?.page?.url; },
-    // предпросмотр раскрыт сразу: entry.page появляется только после подтверждения человека
-    pageOpen: true,
-    signupOpen: false,
-    get pageHost() {
-        try { return new URL(this.data?.page?.url).host; }
-        catch { return String(this.data?.page?.url || ''); }
+    get browserUrl() {
+        const u = this.data?.browserUrl || (String(this.data?.name || '').startsWith('browser_') ? this.data?.args?.url : '');
+        return (typeof u === 'string' && /^https?:\/\//i.test(u)) ? u : '';
     },
+    signupOpen: false,
     hostOf(u) {
         try { return new URL(u).host; }
         catch { return String(u || ''); }
     },
-    openExternal() { window.open(this.data?.page?.url, '_blank'); },
+    openInBrowser() {
+        const sh = findShell(this);
+        if (typeof sh?.openBrowserTab === 'function')
+            sh.openBrowserTab(this.browserUrl);
+        else if (this.browserUrl)
+            window.open(this.browserUrl, '_blank');
+    },
     openUrl(u) { window.open(u, '_blank'); },
     get needClient() { return !!this.data?.connect?.need_client && this.data.connect.provider !== 'token'; },
     get canConnect() {

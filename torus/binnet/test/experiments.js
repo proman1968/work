@@ -11,14 +11,14 @@
 // Каждый тест: async (params) => { pass, acc, tps, details, chart? }
 //   params.cfg — конфигурация модели поверх дефолтов теста (например DEFAULT_STE)
 
-// Лучшая найденная конфигурация STE (R2 и M1)
+// Лучшая конфигурация STE для BinNet v2
 export const DEFAULT_STE = {
-    learn: 'ste', steCmax: 64, resBeta: 1,
-    steLr: 8, steInit: 8,
-    steLrHead: 8, steInitHead: 4,
+    steCmax: 64,
+    steLr: 4, steInit: 8,
+    steLrHead: 16, steInitHead: 4,
     steLrEmb: 8, steInitEmb: 4,
-    // Смещение гейта «забыть»: без него M1 до d32 ≈ 0.6, с ним 1.00
-    gateBias: true, forgetBias: -1.5,
+    steClip: 2.0,
+    momDecay: 0.5,
 };
 
 export function mulberry32(a) {
@@ -127,7 +127,7 @@ export function createExperiments({ gpu, LLM, loadText, folder = 'browser-test',
         for (const id of ids) {
             llm.resetState();
             await llm.forward({ tokenIdx: id, targetIdx: 0 });
-            outs.push(Array.from(await gpu.readData(llm.head.input.data)));
+            outs.push(Array.from(await gpu.readData(llm.head.lastBitInput)));
         }
         return { out: spreadOf(outs), n: ids.length };
     }
@@ -141,7 +141,7 @@ export function createExperiments({ gpu, LLM, loadText, folder = 'browser-test',
     }
     // Одна последовательность: обучение только на позиции ответа (Q → A)
     async function m1Train(p, llm, seq) {
-        if (llm.ste && !p.nobptt) {
+        if (!p.nobptt) {
             const mask = seq.map((_, i) => i === seq.length - 2);
             return llm.trainSequence(seq, { mask });
         }
@@ -202,7 +202,7 @@ export function createExperiments({ gpu, LLM, loadText, folder = 'browser-test',
                 details: `acc ${before.acc.toFixed(2)} → ${after.acc.toFixed(2)} (${curve(tr.history)})` };
         },
         async S6(p = {}) {
-            const llm = await makeLlm(p, p.cfg?.learn === 'ste' ? { embSize: 8 } : { embSize: 8, embLearnRate: 0.01, linUpdateExtra: 3 });
+            const llm = await makeLlm(p, { embSize: 8 });
             const tr = await trainSplit(p, llm, FIX.line1 + '\n' + FIX.line1, 10, 20, 'S6');
             const head = tr.history.filter(h => h.headOnly), full = tr.history.filter(h => !h.headOnly);
             const peak = Math.max(...head.map(h => h.acc));

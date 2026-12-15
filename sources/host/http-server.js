@@ -303,6 +303,13 @@ export function createRequestHandler() {
             response.end('WORK_DEV: доступ только с localhost');
             return;
         }
+        const reqPath = String(request.url).split('?')[0];
+        // Встроенный прокси-браузер (/_web/<token>/...): изолирован до OPTIONS и до загрузки ssid
+        if (reqPath.startsWith('/_web/')) {
+            const { handleWebProxyHttp } = await import('../modules/web-proxy/index.js');
+            if (await handleWebProxyHttp(request, response, readBody))
+                return;
+        }
         // CORS не разрешён: предзапросы с чужих сайтов получают пустой ответ без разрешений;
         // для десктопного Office (WebDAV без Origin) возвращаем заголовки DAV
         if (request.method === 'OPTIONS') {
@@ -316,8 +323,6 @@ export function createRequestHandler() {
             response.end();
             return;
         }
-        // WORK как MCP-сервер (внешние ИИ-клиенты, токен вместо cookie-сессии) — до разбора сессии и дерева
-        const reqPath = String(request.url).split('?')[0];
         // Виртуальные хосты и изолированные HTTP-точки модулей — до чтения cookie-сессии WORK
         const preRoute = await dispatchModuleHttp(request, response, {
             phase: 'preSession',

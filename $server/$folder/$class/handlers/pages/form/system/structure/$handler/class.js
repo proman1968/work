@@ -684,6 +684,7 @@ export default {
             || item.DATA?.isStructure === true
             || item.DATA?.isProject === true
             || item.DATA?.container === true
+            || item.DATA?.showStructure === true
             || item.DATA?.modulesContainer === true
             || item.DATA?.category !== undefined
             || item.DATA?.mcp === true

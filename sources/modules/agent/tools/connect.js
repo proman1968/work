@@ -11,7 +11,7 @@ import * as C from '../connections.js';
 import { clip } from '../util.js';
 import { urlCarriesData } from '../taint.js';
 import { guardedRequest } from '../../../host/net-guard.js';
-import { assertPageUrl } from './browse.js';
+import { assertPublicPageUrl as assertPageUrl } from '../../web-proxy/index.js';
 
 const READ = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -70,7 +70,7 @@ export const connectTools = [
         async run(args, ctx) {
             const uid = uidOf(ctx);
             const name = String(args.name || args.provider);
-            // ссылки для человека — та же строгая проверка, что у open_page (карточка подставляет их в iframe)
+            // ссылки для человека — та же строгая проверка, что и во встроенном браузере (карточка подставляет их в iframe)
             for (const key of ['signup', 'docs']) {
                 if (args[key] != null && String(args[key]).trim() !== '')
                     args[key] = assertPageUrl(args[key]);

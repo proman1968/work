@@ -11,7 +11,7 @@ import './ui/panel.js';
 import './ui/dock.js';
 import './ui/voice-ui.js';
 import { VoiceController } from './ui/voice.js';
-import { collectDocs, computeStats, stableDocs, activityOf, taskFiles, computerUse, realPathOfSnapshot } from './ui/docs.js';
+import { collectDocs, computeStats, stableDocs, activityOf, taskFiles, computerUse, browserUse, realPathOfSnapshot } from './ui/docs.js';
 import { parseWorkHref, workHref, playTaskCompletionClick } from './ui/util.js';
 import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 
@@ -157,6 +157,12 @@ export default {
         this._monitorOpenedFor = '';
         this._cuFor = null;
         this._cu = null;
+        this._buFor = null;
+        this._bu = null;
+        this.browserState = null;
+        this.browserHandoff = null;
+        this._browserOpenedFor = '';
+        this._pendingBrowserCmds = [];
         this.computerState = 'missing';
         this.computerChecked = false;
       }
@@ -342,6 +348,11 @@ export default {
       }, 50);
       this._startPcPoll();
       this._watchPresence();
+      if (this._initialNav) {
+        const nav = this._initialNav;
+        this._initialNav = null;
+        this.async(() => this.applyNav(nav), 0);
+      }
       if (!this._onNodeDeleted && WORK.chatEvents) {
         this._onNodeDeleted = ev => {
           const delPath = String(ev?.detail?.path || '').replace(/\/+$/, '');
@@ -523,6 +534,15 @@ export default {
       }
       return this._cu;
     },
+    /** Встроенный браузер в задаче: использовался ли в ленте или открыт пользователем. */
+    get hasBrowser() {
+      const items = this.items;
+      if (this._buFor !== items) {
+        this._buFor = items;
+        this._bu = browserUse(items);
+      }
+      return Boolean(this._bu?.used || this.browserState?.url || this.browserHandoff);
+    },
     get stats() {
       const clock = this.clock || Date.now();
       const status = this.status;
@@ -628,6 +648,73 @@ export default {
       this.dockOpen = true;
       this.dockTab = 'monitor';
     },
+    _openBrowserOnce() {
+      const taskKey = this.$item?.path || this.$item?.id || '_';
+      if (this._browserOpenedFor === taskKey) return;
+      this._browserOpenedFor = taskKey;
+      if (!this.dockOpen) {
+        this.dockOpen = true;
+        this.dockTab = 'browser';
+      }
+      else if (this.dockTab === 'context') {
+        this.dockTab = 'browser';
+      }
+    },
+    async ensureBrowserSession(url = '') {
+      if (!this.$item?.fetch) return null;
+      try {
+        const res = await this.$item.fetch('browser_state', url ? { url } : {});
+        if (res && typeof res === 'object') {
+          const nextUrl = url || res.url || this.browserState?.url || '';
+          this.browserState = {
+            ...(this.browserState || {}),
+            ...res,
+            ...(nextUrl ? { url: nextUrl } : {}),
+          };
+          return this.browserState;
+        }
+      }
+      catch { /* ignore */ }
+      return this.browserState;
+    },
+    async openBrowserUrl(url = '') {
+      const st = await this.ensureBrowserSession(url);
+      if (url && st?.token) {
+        this.browserState = {
+          ...(this.browserState || {}),
+          ...st,
+          url,
+          proxyUrl: `/_web/${encodeURIComponent(st.token)}/?u=${encodeURIComponent(url)}`,
+        };
+      }
+      this.dockOpen = true;
+      this.dockTab = 'browser';
+      this._syncFormHeader?.();
+    },
+    openBrowserTab(url = '') {
+      if (url) {
+        this.openBrowserUrl(url);
+        return;
+      }
+      if (!this.browserState?.url && this._bu?.url)
+        this.ensureBrowserSession(this._bu.url);
+      this.dockOpen = true;
+      this.dockTab = 'browser';
+      this._syncFormHeader?.();
+    },
+    async applyNav(nav) {
+      if (!nav || typeof nav !== 'object') return;
+      if (nav.browserUrl) {
+        await this.openBrowserUrl(nav.browserUrl);
+        return;
+      }
+      if (nav.openDockTab) {
+        this.dockOpen = true;
+        this.selectTab(nav.openDockTab);
+        if (nav.openDockTab === 'browser' && !this.browserState?.url && this._bu?.url)
+          await this.ensureBrowserSession(this._bu.url);
+      }
+    },
     _startPcPoll() {
       if (this._pcPoll) return;
       this._checkComputer();
@@ -642,7 +729,36 @@ export default {
       return Array.isArray(t) && t.length && t.some(x => x.status !== 'completed');
     },
     _onDelta(d) {
-      if (!d?.item) return;
+      if (!d) return;
+      if (d.field === 'browser_state') {
+        this.browserState = {
+          ...(this.browserState || {}),
+          url: d.url || this.browserState?.url || '',
+          title: d.title || this.browserState?.title || '',
+          proxyUrl: d.proxyUrl || this.browserState?.proxyUrl || '',
+          token: d.token || this.browserState?.token || '',
+          bridgeSecret: d.bridgeSecret || this.browserState?.bridgeSecret || '',
+        };
+        this._openBrowserOnce();
+        return;
+      }
+      if (d.field === 'browser_handoff') {
+        this.browserHandoff = { reason: d.reason || 'нужно ваше вмешательство в браузере', url: d.url || '' };
+        this.dockOpen = true;
+        this.dockTab = 'browser';
+        if (!this.browserState?.url && d.url)
+          this.ensureBrowserSession(d.url);
+        return;
+      }
+      if (d.field === 'browser_cmd') {
+        this._openBrowserOnce();
+        if (this._browserView && typeof this._browserView.execCmd === 'function')
+          this._browserView.execCmd(d);
+        else
+          (this._pendingBrowserCmds ??= []).push(d);
+        return;
+      }
+      if (!d.item) return;
       const cur = this.streams[d.item] || {};
       if (d.field === 'tool') {
         this.streams = {
@@ -659,7 +775,10 @@ export default {
         this._lastDelta = Date.now();
         this._hasActiveRun = true;
         if (this.status !== 'running') this.status = 'running';
-        if (/^(?:computer_|sandbox_|browser_)/.test(String(d.name || '')) && d.name !== 'computer_destroy') {
+        if (String(d.name || '').startsWith('browser_')) {
+          this._openBrowserOnce();
+        }
+        else if (/^(?:computer_|sandbox_)/.test(String(d.name || '')) && d.name !== 'computer_destroy') {
           this._openMonitorOnce();
           if (this.computerState !== 'running')
             this.debounce?.('pc-check-delta', () => this._checkComputer(), 1200);
@@ -741,6 +860,20 @@ export default {
               if (this.computer.used) {
                 if (!prevComputerUsed && this.status === 'running') this._openMonitorOnce();
                 this._checkComputer();
+              }
+              if (this.hasBrowser && !this.browserState?.url && this._bu?.url) {
+                this.ensureBrowserSession(this._bu.url);
+                if (this.status === 'running') this._openBrowserOnce();
+              }
+              if (this.status === 'waiting' && data.waiting?.call) {
+                const wCall = (data.items || []).flatMap(i => i.tools || []).find(t => t.id === data.waiting.call);
+                if (wCall?.name === 'browser_handoff') {
+                  this.browserHandoff = { callId: wCall.id, reason: wCall.args?.reason || 'нужно ваше вмешательство в браузере' };
+                  this.dockOpen = true;
+                  this.dockTab = 'browser';
+                }
+              } else if (this.browserHandoff) {
+                this.browserHandoff = null;
               }
               if (this.starting) this.async(() => this.invalidate?.('starting', 'feedItems', 'activity'), Math.max(50, 20100 - (Date.now() - (+data.created || 0))));
               this._stick();
@@ -981,19 +1114,23 @@ export default {
     },
     /** Выбор вкладки в правой панели доков. */
     selectTab(key) {
-      const tab = ['context', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
+      const tab = ['context', 'browser', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
       this.dockTab = tab;
       if (this.dockOpen) this.freshDocs = 0;
+      if (tab === 'browser' && !this.browserState?.url && this._bu?.url)
+        this.ensureBrowserSession(this._bu.url);
       this._syncFormHeader();
     },
     /** Открыть указанную вкладку в правой панели доков (повторный клик по активной закрывает док). */
     openDockTab(key) {
-      const tab = ['context', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
+      const tab = ['context', 'browser', 'monitor', 'results', 'files'].includes(key) ? key : 'context';
       if (this.dockOpen && this.dockTab === tab) {
         this.toggleDock(false);
         return;
       }
       this.dockTab = tab;
+      if (tab === 'browser' && !this.browserState?.url && this._bu?.url)
+        this.ensureBrowserSession(this._bu.url);
       this.toggleDock(true);
     },
     /**

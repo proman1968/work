@@ -37,7 +37,8 @@ export const CONTROLS = {
     gallery: 'oda-gallery-input',
     links: 'oda-links-input',
     list: 'oda-list-input',
-    table: 'oda-table-input'
+    table: 'oda-table-input',
+    button: 'oda-button'
 };
 
 /** выбор тега по карте: field.control → путь `/` (link) → field.list (выбор/дропдаун) → controls[type] → группа без типа (undefined) → controls.default */

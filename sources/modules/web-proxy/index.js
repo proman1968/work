@@ -1,0 +1,687 @@
+/**
+ * Встроенный прокси-браузер WORK (`/_web/<token>/...`):
+ *  - работает на том же сервере WORK, но обрабатывается ДО загрузки cookie-сессии WORK (`ssid`);
+ *  - изолируется в клиентском <iframe sandbox="allow-scripts allow-forms allow-popups"> (origin: null);
+ *  - все исходящие запросы идут через `net-guard` (resolvePublicUrl + защита от SSRF на каждом хопе);
+ *  - серверный Cookie Jar хранится в памяти процесса по `uid` (кнопка «Очистить cookies» в UI);
+ *  - при отсутствии живого UI (фоновая задача / боковой Консультант) — read-only DOM-fallback через linkedom.
+ */
+import { randomBytes } from 'node:crypto';
+import { parseHTML } from 'linkedom';
+import { guardedRequest, resolvePublicUrl } from '../../host/net-guard.js';
+import { buildBridgeScript } from './bridge-script.js';
+import { log } from '../agent/log.js';
+
+const MAX_PROXY_BYTES = 15 * 1024 * 1024;
+const PROXY_TIMEOUT_MS = 25_000;
+const MAX_REDIRECTS = 6;
+const PROXY_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_PROXY_SESSIONS = 500;
+
+/** Сессии прокси-токенов: token -> { token, uid, taskPath, bridgeSecret, lastUrl, lastTitle, createdAt } */
+const PROXY_BY_TOKEN = new Map();
+/** Индекс по ключу (uid, taskPath): `${uid}::${taskPath}` -> token */
+const PROXY_BY_TASK = new Map();
+/** In-memory Cookie Jar по uid: uid -> Map<domainKey, Array<{ name, value, domain, path, secure, expires }>> */
+const USER_COOKIE_JARS = new Map();
+/** Ожидающие RPC-команды в живой UI: reqId -> { resolve, reject, timer, uid, taskPath } */
+const PENDING_RPC = new Map();
+/** Последнее состояние браузера по ключу `${uid}::${taskPath}`: { url, title, proxyUrl, token, bridgeSecret, updatedAt } */
+const TASK_BROWSER_STATE = new Map();
+/** Отметка живых UI-вкладок «Браузер»: `${uid}::${taskPath}` -> lastSeenMs */
+const ACTIVE_UI_CLIENTS = new Map();
+
+function stateKeyOf(uid, taskPath) {
+    return `${String(uid || 'anon')}::${String(taskPath || '/')}`;
+}
+
+function gcProxyState(now = Date.now()) {
+    for (const [tok, sess] of PROXY_BY_TOKEN.entries()) {
+        if (now - (sess.createdAt || 0) > PROXY_TTL_MS) {
+            PROXY_BY_TOKEN.delete(tok);
+            PROXY_BY_TASK.delete(stateKeyOf(sess.uid, sess.taskPath));
+        }
+    }
+    while (PROXY_BY_TOKEN.size >= MAX_PROXY_SESSIONS) {
+        const oldest = PROXY_BY_TOKEN.entries().next().value;
+        if (!oldest) break;
+        PROXY_BY_TOKEN.delete(oldest[0]);
+        PROXY_BY_TASK.delete(stateKeyOf(oldest[1].uid, oldest[1].taskPath));
+    }
+    for (const [k, st] of TASK_BROWSER_STATE.entries()) {
+        if (now - (st?.updatedAt || 0) > PROXY_TTL_MS)
+            TASK_BROWSER_STATE.delete(k);
+    }
+    for (const [k, ts] of ACTIVE_UI_CLIENTS.entries()) {
+        if (now - ts > PROXY_TTL_MS)
+            ACTIVE_UI_CLIENTS.delete(k);
+    }
+}
+
+export function assertPublicPageUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s)
+        throw new Error('нужен адрес страницы (http/https)');
+    if (s.length > 2048)
+        throw new Error('адрес слишком длинный');
+    let url;
+    try {
+        url = new URL(s);
+    }
+    catch {
+        throw new Error('недопустимый адрес: ' + s.slice(0, 120));
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:')
+        throw new Error('разрешены только http и https, получено: ' + url.protocol);
+    if (url.username || url.password)
+        throw new Error('адрес с учётными данными не допускается');
+    return url.href;
+}
+
+export function pageHost(href) {
+    try {
+        return new URL(href).host;
+    }
+    catch {
+        return String(href || '');
+    }
+}
+
+export function ensureProxySession({ uid = 'anon', taskPath = '/' } = {}) {
+    const u = String(uid || 'anon');
+    const tp = String(taskPath || '/');
+    const key = stateKeyOf(u, tp);
+    const existingTok = PROXY_BY_TASK.get(key);
+    if (existingTok && PROXY_BY_TOKEN.has(existingTok))
+        return PROXY_BY_TOKEN.get(existingTok);
+    gcProxyState();
+    const token = randomBytes(18).toString('hex');
+    const bridgeSecret = randomBytes(16).toString('hex');
+    const sess = {
+        token,
+        uid: u,
+        taskPath: tp,
+        bridgeSecret,
+        lastUrl: '',
+        lastTitle: '',
+        createdAt: Date.now(),
+    };
+    PROXY_BY_TOKEN.set(token, sess);
+    PROXY_BY_TASK.set(key, token);
+    return sess;
+}
+
+export function getProxySession(token) {
+    return PROXY_BY_TOKEN.get(String(token || '')) || null;
+}
+
+export function proxyUrlOf(token, targetUrl) {
+    return `/_web/${encodeURIComponent(token)}/?u=${encodeURIComponent(String(targetUrl || ''))}`;
+}
+
+// ── Cookie Jar (в памяти, по uid) ──────────────────────────────────────────────
+
+function jarOf(uid) {
+    const u = String(uid || 'anon');
+    let jar = USER_COOKIE_JARS.get(u);
+    if (!jar)
+        USER_COOKIE_JARS.set(u, jar = new Map());
+    return jar;
+}
+
+export function clearUserCookies(uid) {
+    const u = String(uid || 'anon');
+    USER_COOKIE_JARS.delete(u);
+    return { ok: true };
+}
+
+function domainMatches(cookieDomain, host) {
+    const cd = String(cookieDomain || '').toLowerCase().replace(/^\./, '');
+    const h = String(host || '').toLowerCase();
+    if (!cd)
+        return false;
+    return h === cd || h.endsWith('.' + cd);
+}
+
+function parseSetCookieLine(rawLine, reqUrl) {
+    const parts = String(rawLine || '').split(';').map(p => p.trim()).filter(Boolean);
+    if (!parts.length)
+        return null;
+    const eq = parts[0].indexOf('=');
+    if (eq <= 0)
+        return null;
+    const name = parts[0].slice(0, eq).trim();
+    const value = parts[0].slice(eq + 1).trim();
+    if (!name)
+        return null;
+    const u = new URL(reqUrl);
+    let domain = u.hostname.toLowerCase();
+    let hostOnly = true;
+    let cookiePath = '/';
+    let secure = false;
+    let expires = 0;
+    for (let i = 1; i < parts.length; i++) {
+        const kv = parts[i];
+        const idx = kv.indexOf('=');
+        const k = (idx >= 0 ? kv.slice(0, idx) : kv).trim().toLowerCase();
+        const v = idx >= 0 ? kv.slice(idx + 1).trim() : '';
+        if (k === 'domain' && v) {
+            const clean = v.toLowerCase().replace(/^\./, '');
+            if (domainMatches(clean, u.hostname)) {
+                domain = clean;
+                hostOnly = false;
+            }
+        }
+        else if (k === 'path' && v.startsWith('/')) {
+            cookiePath = v;
+        }
+        else if (k === 'secure') {
+            secure = true;
+        }
+        else if (k === 'max-age') {
+            const sec = Number(v);
+            if (Number.isFinite(sec))
+                expires = Date.now() + sec * 1000;
+        }
+        else if (k === 'expires' && !expires) {
+            const ts = Date.parse(v);
+            if (Number.isFinite(ts))
+                expires = ts;
+        }
+    }
+    return { name, value, domain, hostOnly, path: cookiePath, secure, expires };
+}
+
+export function storeSetCookies(uid, reqUrl, setCookieHeader) {
+    if (!setCookieHeader)
+        return;
+    const lines = Array.isArray(setCookieHeader) ? setCookieHeader : [setCookieHeader];
+    const jar = jarOf(uid);
+    const now = Date.now();
+    for (const line of lines) {
+        const c = parseSetCookieLine(line, reqUrl);
+        if (!c)
+            continue;
+        const list = jar.get(c.domain) || [];
+        const filtered = list.filter(x => !(x.name === c.name && x.path === c.path) && (!x.expires || x.expires > now));
+        if (!c.expires || c.expires > now)
+            filtered.push(c);
+        jar.set(c.domain, filtered);
+    }
+}
+
+export function getCookieHeader(uid, reqUrl) {
+    const jar = USER_COOKIE_JARS.get(String(uid || 'anon'));
+    if (!jar || !jar.size)
+        return '';
+    let u;
+    try { u = new URL(reqUrl); }
+    catch { return ''; }
+    const now = Date.now();
+    const host = u.hostname.toLowerCase();
+    const pathname = u.pathname || '/';
+    const isHttps = u.protocol === 'https:';
+    const pairs = [];
+    for (const [dom, list] of jar.entries()) {
+        if (!domainMatches(dom, host))
+            continue;
+        for (const c of list) {
+            if (c.expires && c.expires <= now)
+                continue;
+            if (c.hostOnly && host !== c.domain)
+                continue;
+            if (c.secure && !isHttps)
+                continue;
+            if (!pathname.startsWith(c.path || '/'))
+                continue;
+            pairs.push(`${c.name}=${c.value}`);
+        }
+    }
+    return pairs.join('; ');
+}
+
+// ── Запрос с ручными редиректами, CookieJar и net-guard ───────────────────────
+
+export async function proxyFetchWithJar(uid, rawUrl, opts = {}) {
+    let method = String(opts.method || 'GET').toUpperCase();
+    let body = opts.body ?? undefined;
+    let target = assertPublicPageUrl(rawUrl);
+    const extraHeaders = { ...(opts.headers || {}) };
+    const netOpts = opts.netOpts || {};
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+        await resolvePublicUrl(target, netOpts);
+        const cookieHdr = getCookieHeader(uid, target);
+        const headers = {
+            'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7',
+            'accept-language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+            ...extraHeaders,
+            ...(cookieHdr ? { cookie: cookieHdr } : {}),
+        };
+        const res = await guardedRequest(target, {
+            method,
+            headers,
+            body,
+            maxBytes: opts.maxBytes || MAX_PROXY_BYTES,
+            timeoutMs: opts.timeoutMs || PROXY_TIMEOUT_MS,
+            maxRedirects: 0,
+            signal: opts.signal,
+            ...netOpts,
+        });
+        storeSetCookies(uid, res.url || target, res.headers['set-cookie']);
+        const loc = res.headers.location;
+        if (res.status >= 300 && res.status < 400 && loc) {
+            let next;
+            try {
+                next = new URL(loc, res.url || target);
+            }
+            catch {
+                throw new Error('Некорректный адрес перенаправления');
+            }
+            assertPublicPageUrl(next.href);
+            if (res.status !== 307 && res.status !== 308 && method !== 'GET' && method !== 'HEAD') {
+                method = 'GET';
+                body = undefined;
+                delete extraHeaders['content-type'];
+            }
+            target = next.href;
+            continue;
+        }
+        return { ...res, finalUrl: res.url || target };
+    }
+    throw new Error('Слишком много перенаправлений');
+}
+
+// ── Переписывание HTML / CSS для работы в прокси ───────────────────────────────
+
+function absHttpUrl(raw, base) {
+    const s = String(raw || '').trim();
+    if (!s || s.startsWith('#') || /^(?:data:|blob:|mailto:|tel:|javascript:)/i.test(s))
+        return '';
+    if (s.startsWith('/_web/'))
+        return '';
+    try {
+        const u = new URL(s, base);
+        return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+    }
+    catch {
+        return '';
+    }
+}
+
+function rewriteSrcset(val, token, baseUrl) {
+    return String(val || '').split(',').map(part => {
+        const trimmed = part.trim();
+        if (!trimmed)
+            return '';
+        const ws = trimmed.search(/\s/);
+        const u = ws > 0 ? trimmed.slice(0, ws) : trimmed;
+        const rest = ws > 0 ? trimmed.slice(ws) : '';
+        const abs = absHttpUrl(u, baseUrl);
+        return abs ? (proxyUrlOf(token, abs) + rest) : trimmed;
+    }).filter(Boolean).join(', ');
+}
+
+export function rewriteCssUrls(css, token, baseUrl) {
+    return String(css || '').replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/gi, (all, q, raw) => {
+        const abs = absHttpUrl(raw, baseUrl);
+        if (!abs)
+            return all;
+        return `url("${proxyUrlOf(token, abs)}")`;
+    });
+}
+
+export function rewriteHtmlForProxy(html, { token, targetUrl, bridgeSecret }) {
+    let s = String(html || '');
+    // Срезаем meta CSP/X-Frame-Options и integrity/nonce
+    s = s.replace(/<meta\b[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|x-frame-options)["']?[^>]*>/gi, '');
+    s = s.replace(/\s+(?:integrity|nonce)\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
+    // Переписываем атрибуты href, src, action, poster
+    s = s.replace(/\b(href|src|action|poster)\s*=\s*("([^"]*)"|'([^']*)')/gi, (all, attrName, _q, dq, sq) => {
+        const raw = dq !== undefined ? dq : (sq !== undefined ? sq : '');
+        const abs = absHttpUrl(raw, targetUrl);
+        if (!abs)
+            return all;
+        const proxied = proxyUrlOf(token, abs).replace(/"/g, '&quot;');
+        return `${attrName}="${proxied}"`;
+    });
+    s = s.replace(/\bsrcset\s*=\s*("([^"]*)"|'([^']*)')/gi, (all, _q, dq, sq) => {
+        const raw = dq !== undefined ? dq : (sq !== undefined ? sq : '');
+        const next = rewriteSrcset(raw, token, targetUrl).replace(/"/g, '&quot;');
+        return `srcset="${next}"`;
+    });
+    // Убираем target="_blank" чтобы клики оставались внутри песочницы
+    s = s.replace(/\btarget\s*=\s*["']?_blank["']?/gi, 'target="_self"');
+
+    const bridgeTag = buildBridgeScript({ token, targetUrl, bridgeSecret });
+    if (/<head\b[^>]*>/i.test(s))
+        return s.replace(/<head\b[^>]*>/i, m => m + '\n' + bridgeTag);
+    if (/<html\b[^>]*>/i.test(s))
+        return s.replace(/<html\b[^>]*>/i, m => m + '\n<head>' + bridgeTag + '</head>');
+    return bridgeTag + '\n' + s;
+}
+
+// ── HTTP-обработчик /_web/<token>/... (ДО чтения ssid!) ────────────────────────
+
+function parseRawUrlFromProxyRequest(reqUrl, token, sess, referer) {
+    const prefix = `/_web/${token}`;
+    const qIdx = reqUrl.indexOf('?');
+    const pathname = qIdx >= 0 ? reqUrl.slice(0, qIdx) : reqUrl;
+    const query = qIdx >= 0 ? reqUrl.slice(qIdx + 1) : '';
+    const params = new URLSearchParams(query);
+    const explicit = params.get('u');
+    if (explicit)
+        return explicit;
+    // Относительный путь SPA / подресурса (например, /_web/<token>/assets/main.js)
+    const tail = pathname.slice(prefix.length) || '/';
+    let base = sess.lastUrl || '';
+    if (referer) {
+        try {
+            const refU = new URL(referer).searchParams.get('u');
+            if (refU)
+                base = refU;
+        }
+        catch { /* ignore */ }
+    }
+    if (!base)
+        throw new Error('Не указан целевой адрес ?u=');
+    params.delete('u');
+    const qs = params.toString();
+    return new URL(tail + (qs ? '?' + qs : ''), base).href;
+}
+
+const STRIP_RESPONSE_HEADERS = new Set([
+    'set-cookie', 'set-cookie2', 'x-frame-options', 'content-security-policy',
+    'content-security-policy-report-only', 'cross-origin-opener-policy',
+    'cross-origin-embedder-policy', 'cross-origin-resource-policy',
+    'content-length', 'content-encoding', 'transfer-encoding', 'connection',
+    'access-control-allow-origin', 'access-control-allow-credentials',
+]);
+
+export async function handleWebProxyHttp(request, response, readBody, opts = {}) {
+    const rawReqUrl = String(request.url || '/');
+    const reqPath = rawReqUrl.split('?')[0];
+    const m = reqPath.match(/^\/_web\/([a-f0-9]+)(\/.*)?$/i);
+    if (!m)
+        return false;
+    const token = m[1];
+    const sess = getProxySession(token);
+    if (!sess) {
+        response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        response.end('Прокси-сессия не найдена или устарела');
+        return true;
+    }
+    if (request.method === 'OPTIONS') {
+        response.writeHead(204, {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
+            'Access-Control-Allow-Headers': 'Content-Type, Accept, X-Requested-With',
+            'X-Content-Type-Options': 'nosniff',
+        });
+        response.end();
+        return true;
+    }
+    let targetUrl;
+    try {
+        targetUrl = parseRawUrlFromProxyRequest(rawReqUrl, token, sess, request.headers?.referer);
+        targetUrl = assertPublicPageUrl(targetUrl);
+    }
+    catch (err) {
+        response.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        response.end(String(err?.message || err));
+        return true;
+    }
+
+    try {
+        const method = String(request.method || 'GET').toUpperCase();
+        let reqBody;
+        if (method !== 'GET' && method !== 'HEAD' && typeof readBody === 'function')
+            reqBody = await readBody(request, MAX_PROXY_BYTES);
+        const fwdHeaders = {};
+        if (request.headers['content-type'])
+            fwdHeaders['content-type'] = request.headers['content-type'];
+        if (request.headers['accept'])
+            fwdHeaders['accept'] = request.headers['accept'];
+
+        const res = await proxyFetchWithJar(sess.uid, targetUrl, {
+            method,
+            headers: fwdHeaders,
+            body: reqBody,
+            netOpts: opts.netOpts,
+        });
+        const finalUrl = res.finalUrl || targetUrl;
+        const ct = String(res.headers['content-type'] || 'application/octet-stream');
+        const outHeaders = {
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+            'Cache-Control': 'no-store',
+            'Access-Control-Allow-Origin': '*',
+            'X-Work-Proxy-Url': encodeURIComponent(finalUrl),
+        };
+        for (const [k, v] of Object.entries(res.headers || {})) {
+            const lk = k.toLowerCase();
+            if (!STRIP_RESPONSE_HEADERS.has(lk) && v != null)
+                outHeaders[k] = Array.isArray(v) ? v.join(', ') : String(v);
+        }
+
+        let payload = res.body;
+        if (/text\/html|application\/xhtml\+xml/i.test(ct)) {
+            sess.lastUrl = finalUrl;
+            const html = res.body.toString('utf-8');
+            const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
+            if (title)
+                sess.lastTitle = title;
+            if (sess.taskPath) {
+                TASK_BROWSER_STATE.set(stateKeyOf(sess.uid, sess.taskPath), {
+                    url: finalUrl,
+                    title: title || sess.lastTitle || pageHost(finalUrl),
+                    proxyUrl: proxyUrlOf(sess.token, finalUrl),
+                    token: sess.token,
+                    bridgeSecret: sess.bridgeSecret,
+                    updatedAt: Date.now(),
+                });
+            }
+            const rewritten = rewriteHtmlForProxy(html, {
+                token: sess.token,
+                targetUrl: finalUrl,
+                bridgeSecret: sess.bridgeSecret,
+            });
+            payload = Buffer.from(rewritten, 'utf-8');
+            outHeaders['content-type'] = 'text/html; charset=utf-8';
+        }
+        else if (/text\/css/i.test(ct)) {
+            const rewrittenCss = rewriteCssUrls(res.body.toString('utf-8'), sess.token, finalUrl);
+            payload = Buffer.from(rewrittenCss, 'utf-8');
+        }
+
+        response.writeHead(res.status || 200, outHeaders);
+        response.end(method === 'HEAD' ? undefined : payload);
+    }
+    catch (err) {
+        log.warn('web-proxy.http', targetUrl, err?.message || err);
+        const msg = String(err?.message || err);
+        const code = /внутренняя сеть|недопустимый/i.test(msg) ? 403 : 502;
+        response.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        response.end(`<!doctype html><meta charset="utf-8"><body style="font-family:sans-serif;padding:24px;color:#334155"><h3>Не удалось загрузить страницу</h3><p>${msg.replace(/</g, '&lt;')}</p><p style="font-size:12px;opacity:.75">${targetUrl.replace(/</g, '&lt;')}</p></body>`);
+    }
+    return true;
+}
+
+// ── Серверный read-only DOM-fallback (linkedom) для фона и бокового Консультанта ──
+
+export function extractDomSnapshotFromHtml(html, finalUrl) {
+    const { document } = parseHTML(String(html || ''));
+    const title = String(document.title || '').replace(/\s+/g, ' ').trim();
+    const lines = [];
+    const seen = new Set();
+    let totalChars = 0;
+    let refIdx = 0;
+    const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
+    const push = l => {
+        if (!l || totalChars >= 15000)
+            return;
+        totalChars += l.length + 1;
+        lines.push(l);
+    };
+    const walk = (node) => {
+        if (!node || totalChars >= 15000)
+            return;
+        if (node.nodeType === 3) {
+            const t = clean(node.nodeValue);
+            if (t && t.length > 1 && !seen.has(t)) {
+                seen.add(t);
+                push(t);
+            }
+            return;
+        }
+        if (node.nodeType !== 1)
+            return;
+        const tag = String(node.tagName || '').toUpperCase();
+        if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'SVG'].includes(tag))
+            return;
+        const role = String(node.getAttribute?.('role') || '').toLowerCase();
+        if ((tag === 'A' && node.getAttribute?.('href')) || ['BUTTON', 'INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || ['button', 'link'].includes(role)) {
+            refIdx++;
+            const lbl = clean(node.getAttribute?.('aria-label') || node.getAttribute?.('title') || node.getAttribute?.('placeholder') || node.textContent || '');
+            if (tag === 'INPUT') {
+                const tp = (node.getAttribute?.('type') || 'text').toLowerCase();
+                push(`[${refIdx}] input(${tp})${lbl ? ` "${lbl.slice(0, 80)}"` : ''}`);
+            }
+            else if (tag === 'A') {
+                const href = absHttpUrl(node.getAttribute?.('href'), finalUrl);
+                if (lbl) seen.add(lbl);
+                push(`[${refIdx}] link "${(lbl || href).slice(0, 80)}"${href ? ' -> ' + href.slice(0, 120) : ''}`);
+            }
+            else {
+                if (lbl) seen.add(lbl);
+                push(`[${refIdx}] ${tag.toLowerCase()} "${lbl.slice(0, 80)}"`);
+            }
+            return;
+        }
+        for (const ch of node.childNodes || [])
+            walk(ch);
+    };
+    if (document.body)
+        walk(document.body);
+    return { title, url: finalUrl, text: lines.join('\n'), refsCount: refIdx };
+}
+
+export async function fetchDomFallback(uid, targetUrl, opts = {}) {
+    const res = await proxyFetchWithJar(uid, targetUrl, { netOpts: opts.netOpts, signal: opts.signal });
+    const finalUrl = res.finalUrl || targetUrl;
+    const ct = String(res.headers['content-type'] || '');
+    const raw = res.body.toString('utf-8');
+    if (!/html/i.test(ct)) {
+        return {
+            title: pageHost(finalUrl),
+            url: finalUrl,
+            text: raw.slice(0, 15000),
+            refsCount: 0,
+        };
+    }
+    return extractDomSnapshotFromHtml(raw, finalUrl);
+}
+
+// ── Состояние браузера задачи и RPC к открытому UI (microchat-browser) ────────
+
+export function noteBrowserClientAlive(uidOrTaskPath, maybeTaskPath) {
+    const uid = maybeTaskPath !== undefined ? uidOrTaskPath : 'anon';
+    const tp = maybeTaskPath !== undefined ? maybeTaskPath : uidOrTaskPath;
+    if (tp)
+        ACTIVE_UI_CLIENTS.set(stateKeyOf(uid, tp), Date.now());
+}
+
+export function isBrowserClientAlive(uidOrTaskPath, maybeTaskPath, maxAgeMs = 45_000) {
+    const hasUid = typeof maybeTaskPath === 'string';
+    const uid = hasUid ? uidOrTaskPath : 'anon';
+    const tp = hasUid ? maybeTaskPath : uidOrTaskPath;
+    const age = typeof maybeTaskPath === 'number' ? maybeTaskPath : maxAgeMs;
+    const ts = ACTIVE_UI_CLIENTS.get(stateKeyOf(uid, tp));
+    return Boolean(ts && (Date.now() - ts) < age);
+}
+
+export function getTaskBrowserState(uidOrTaskPath, maybeTaskPath) {
+    const hasUid = typeof maybeTaskPath === 'string';
+    const uid = hasUid ? uidOrTaskPath : 'anon';
+    const tp = hasUid ? maybeTaskPath : uidOrTaskPath;
+    return TASK_BROWSER_STATE.get(stateKeyOf(uid, tp)) || null;
+}
+
+export function updateTaskBrowserState(uidOrTaskPath, taskPathOrPatch, maybePatch) {
+    const hasUid = typeof taskPathOrPatch === 'string';
+    const uid = hasUid ? uidOrTaskPath : 'anon';
+    const taskPath = hasUid ? taskPathOrPatch : uidOrTaskPath;
+    const patch = (hasUid ? maybePatch : taskPathOrPatch) || {};
+    if (!taskPath)
+        return null;
+    const key = stateKeyOf(uid, taskPath);
+    const prev = TASK_BROWSER_STATE.get(key) || {};
+    const next = { ...prev, ...patch, updatedAt: Date.now() };
+    TASK_BROWSER_STATE.set(key, next);
+    return next;
+}
+
+export function resolveBrowserRpc(reqId, payload, uid = null) {
+    const p = PENDING_RPC.get(String(reqId || ''));
+    if (!p)
+        return false;
+    if (uid != null && String(uid) !== p.uid)
+        return false;
+    PENDING_RPC.delete(String(reqId));
+    clearTimeout(p.timer);
+    if (payload?.url || payload?.title) {
+        updateTaskBrowserState(p.uid, p.taskPath, {
+            ...(payload.url ? { url: payload.url } : {}),
+            ...(payload.title ? { title: payload.title } : {}),
+        });
+    }
+    if (payload?.ok)
+        p.resolve(payload.result);
+    else
+        p.reject(new Error(payload?.error || 'Браузер не выполнил команду'));
+    return true;
+}
+
+export async function dispatchBrowserRpc(ctx, op, args = {}, { timeoutMs = 8000 } = {}) {
+    const taskPath = String(ctx?.task?.path || '');
+    const uid = String(ctx?.session?.uid || 'anon');
+    const emit = ctx?.host?.emit;
+    if (!taskPath || typeof emit !== 'function')
+        return { handledByUi: false };
+
+    const sess = ensureProxySession({ uid, taskPath });
+    const reqId = randomBytes(8).toString('hex');
+    const waitMs = isBrowserClientAlive(uid, taskPath) ? timeoutMs : 1500;
+
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            PENDING_RPC.delete(reqId);
+            resolve({ handledByUi: false });
+        }, waitMs);
+        PENDING_RPC.set(reqId, {
+            uid,
+            taskPath,
+            timer,
+            resolve: (result) => resolve({ handledByUi: true, result }),
+            reject,
+        });
+        try {
+            emit({
+                field: 'browser_cmd',
+                reqId,
+                op,
+                args,
+                token: sess.token,
+                bridgeSecret: sess.bridgeSecret,
+                proxyUrl: args?.url ? proxyUrlOf(sess.token, args.url) : undefined,
+            });
+        }
+        catch (err) {
+            clearTimeout(timer);
+            PENDING_RPC.delete(reqId);
+            reject(err);
+        }
+    });
+}

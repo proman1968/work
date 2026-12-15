@@ -30,8 +30,26 @@ export default {
     createLabel: 'модель ИИ',
     createKind: 'ai',
     createInheritable: true,
+    /** Проверка перед удалением узла: для локальных моделей — выгрузка из памяти и очистка весов. */
+    async beforeDelete() {
+        const isLocal = this.DATA?.isLocal === true || this.DATA?.protocol === 'local' || this.DATA?.protocol === 'halogen';
+        const parentId = String(this.$parent?.id || this.parent?.id || '').trim();
+        if (!isLocal && parentId !== 'Local')
+            return;
+        try {
+            const { pathToFileURL } = await import('node:url');
+            const path = await import('node:path');
+            const runnerUrl = pathToFileURL(path.join(process.cwd(), 'sources/modules/trainer/runner.js')).href;
+            const runner = await import(runnerUrl);
+            if (typeof runner.deleteLocalModel === 'function')
+                await runner.deleteLocalModel({ modelId: this.id });
+        }
+        catch { /* ignore */ }
+    },
     form: 'system',
     isAi: true,
+    allowCheck: true,
+    requisitesInfoMethod: 'trainer_model_info',
     mainTreeChildren: [],
     allowTypes: '',
     /** карточка модели для клиента: попадает в info, читается баром и usage-панелью */
@@ -113,15 +131,124 @@ export default {
             id: 'capabilities',
             label: 'Возможности',
             type: 'String',
+            list: ['vision', 'video_input', 'tools', 'function_calling', 'effort', 'fork', 'image', 'video', 'music', 'tts', 'stt', 'embed', 'rerank', 'decide'],
+            allowOther: true,
+            description: 'Допустимые теги возможностей модели (через запятую или массивом)',
         }, {
             id: 'efforts',
             label: 'Уровни рассуждений',
             type: 'String',
+            list: ['off', 'low', 'medium', 'high', 'xhigh'],
+            allowOther: true,
+            description: 'Список поддерживаемых моделью уровней рассуждений (например: ["low", "medium", "xhigh"])',
         }, {
             id: 'effort',
             label: 'Уровень рассуждений по умолчанию',
             type: 'String',
             list: ['off', 'low', 'medium', 'high', 'xhigh'],
+        }, {
+            id: 'rt_status',
+            label: 'Состояние модели',
+            type: 'String',
+            readonly: true,
+            expression: "$info?.aiActive ? 'Активна' : ('Неактивна: ' + ($info?.aiStatusReason || 'не настроена'))",
+        }, {
+            id: 'rt_provider',
+            label: 'Провайдер',
+            type: 'String',
+            readonly: true,
+            expression: "$info?.providerName || $parent?.label || $parent?.id || '—'",
+        }, {
+            id: 'rt_protocol',
+            label: 'Протокол',
+            type: 'String',
+            readonly: true,
+            expression: "$info?.protocol || $parent?.protocol || 'openai'",
+        }, {
+            id: 'rt_baseUrl',
+            label: 'Адрес API',
+            type: 'String',
+            readonly: true,
+            when: "Boolean($info?.resolvedBaseUrl || $info?.baseUrl)",
+            expression: "$info?.resolvedBaseUrl || $info?.baseUrl || ''",
+        }, {
+            id: 'rt_engine',
+            label: 'Движок запуска',
+            type: 'String',
+            readonly: true,
+            when: 'Boolean($info?.launchPassport)',
+            expression: "$info?.launchPassport?.engine || ''",
+        }, {
+            id: 'rt_device',
+            label: 'Вычислитель',
+            type: 'String',
+            readonly: true,
+            when: 'Boolean($info?.launchPassport)',
+            expression: "$info?.launchPassport?.computeDevice || ''",
+        }, {
+            id: 'rt_memory',
+            label: 'Память и статус',
+            type: 'String',
+            readonly: true,
+            when: 'Boolean($info?.launchPassport)',
+            expression: "$info?.launchPassport ? ($info.launchPassport.memoryStateLabel + ' · ' + $info.launchPassport.memoryPolicy) : ''",
+        }, {
+            id: 'rt_format_speed',
+            label: 'Формат / размер / скорость',
+            type: 'String',
+            readonly: true,
+            when: 'Boolean($info?.isLocal)',
+            expression: "$info?.launchPassport?.formatAndSpeed || '—'",
+        }, {
+            id: 'rt_weights_dir',
+            label: 'Папка весов',
+            type: 'String',
+            readonly: true,
+            when: 'Boolean($info?.isLocal && $info?.weightsDir)',
+            expression: "$info?.weightsDir || ''",
+        }, {
+            id: 'rt_incompatible_note',
+            label: 'Совместимость весов',
+            type: 'String',
+            readonly: true,
+            when: 'Boolean($info?.incompatibleOnPlatform)',
+            expression: "($info?.sizeGb || 0) + ' ГБ — ' + ($info?.incompatibleReason || 'Веса предназначены для другой ОС')",
+        }, {
+            id: 'btn_test_model',
+            label: 'Проверить модель',
+            type: 'Button',
+            icon: 'carbon:play-filled-alt',
+            dialogImports: '~/lib/ai-dialogs/ai-dialogs.js',
+            dialogComponent: 'work-ai-test-dialog',
+            dialogTitle: 'Быстрая проверка модели',
+            span: 4,
+        }, {
+            id: 'btn_refresh_provider',
+            label: 'Обновить с провайдера',
+            type: 'Button',
+            icon: 'icons:refresh',
+            method: 'refresh_from_provider',
+            when: '!$info?.isLocal',
+            span: 4,
+        }, {
+            id: 'btn_default_voice',
+            label: 'Голос по умолчанию…',
+            type: 'Button',
+            icon: 'carbon:volume-up',
+            dialogImports: '~/lib/ai-dialogs/ai-dialogs.js',
+            dialogComponent: 'work-ai-voice-dialog',
+            dialogTitle: 'Настройка голоса по умолчанию',
+            when: "Boolean($info?.isLocal && $info?.ttsKind && $info.ttsKind !== 'base')",
+            span: 4,
+        }, {
+            id: 'btn_delete_incompatible',
+            label: 'Удалить несовместимые файлы',
+            type: 'Button',
+            icon: 'icons:delete',
+            errorInvert: true,
+            method: 'trainer_delete_incompatible',
+            when: 'Boolean($info?.incompatibleOnPlatform)',
+            span: 4,
         }],
     },
 

@@ -571,10 +571,25 @@ export async function describeClass(item, ctx) {
         const rawStatic = item.DATA?.METADATA?.STATIC;
         const staticFields = Array.isArray(rawStatic) ? rawStatic : (Array.isArray(rawStatic?.fields) ? rawStatic.fields : []);
         const editable = staticFields
-            .filter(f => f?.id && !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password' && f.readonly !== true)
-            .map(f => f.id);
-        if (editable.length)
-            lines.push('статические свойства (правка через update_class({ path, values }), группа classes): ' + editable.join(', '));
+            .filter(f => f?.id && !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password' && f.readonly !== true);
+        if (editable.length) {
+            lines.push('статические свойства (правка через update_class({ path, values }), группа classes): ' + editable.map(f => f.id).join(', '));
+            const detailed = editable.map(f => {
+                const parts = [`- ${f.id}`];
+                if (f.label)
+                    parts.push(`«${f.label}»`);
+                if (f.type)
+                    parts.push(`(${f.type}${f.required ? ', обязательное' : ''})`);
+                const opts = Array.isArray(f.list) && f.list.length ? f.list
+                    : (Array.isArray(f.options) && f.options.length ? f.options : null);
+                if (opts)
+                    parts.push(`допустимо: [${opts.join(', ')}]`);
+                if (f.description)
+                    parts.push(`— ${f.description}`);
+                return parts.join(' ');
+            });
+            lines.push(...detailed);
+        }
     }
     catch (e) { log.debug('schema.static', e); /* нет STATIC */ }
     try {

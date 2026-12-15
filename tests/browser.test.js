@@ -1,9 +1,11 @@
 /**
- * Этап 3: браузер через CDP, секреты, обмен файлами с деревом — на фейковом dockerode.
+ * Встроенный прокси-браузер WORK (sources/modules/web-proxy + tools/browser.js)
+ * и обмен файлами / статусы небраузерной песочницы Docker (sandbox_* / computer_status).
  */
 import '../sources/reactor.js';
 import { it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -13,17 +15,34 @@ import { createEnv } from '../sources/modules/agent/index.js';
 import { decide } from '../sources/modules/agent/permissions.js';
 import { loadSandboxConfig } from '../sources/modules/sandbox/config.js';
 import { setDockerForTests, resetDockerForTests } from '../sources/modules/sandbox/driver.js';
-import {
-    ensureComputer, resetRegistryForTests, cdp, ensureChromium,
-} from '../sources/modules/sandbox/manager.js';
-import { browserTools, listSecrets } from '../sources/modules/agent/tools/browser.js';
+import { ensureComputer, resetRegistryForTests } from '../sources/modules/sandbox/manager.js';
+import { browserTools } from '../sources/modules/agent/tools/browser.js';
 import { sandboxTools } from '../sources/modules/agent/tools/sandbox.js';
+import {
+    assertPublicPageUrl,
+    ensureProxySession,
+    proxyUrlOf,
+    handleWebProxyHttp,
+    rewriteHtmlForProxy,
+    rewriteCssUrls,
+    storeSetCookies,
+    getCookieHeader,
+    clearUserCookies,
+    extractDomSnapshotFromHtml,
+    resolveBrowserRpc,
+} from '../sources/modules/web-proxy/index.js';
 import { fakeDocker } from './helpers/fake-docker.js';
 
 let tmp, root, previous;
 function write(p, data) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); }
 function ctx(uid = 'user9', extra = {}) {
-    return { session: { uid }, host: { mode: 'auto', allowed: new Set() }, signal: new AbortController().signal, ...extra };
+    return {
+        session: { uid },
+        task: { path: '/USERS/' + uid + '/$user/task/2026-12-15/1.task' },
+        host: { mode: 'auto', allowed: new Set(), emit: () => {}, save: async () => {} },
+        signal: new AbortController().signal,
+        ...extra,
+    };
 }
 
 before(async () => {
@@ -40,49 +59,155 @@ before(async () => {
 after(async () => {
     resetDockerForTests(); resetRegistryForTests();
     await new Promise(r => setTimeout(r, 300));
-    process.chdir(previous); await fsp.rm(tmp, { recursive: true, force: true });
+    process.chdir(previous);
+    await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
 });
 
-it('браузер: open/snapshot/click/type/select/nav по фейку; cdp-ошибки понятные', async () => {
-    setDockerForTests(fakeDocker());
-    const t = name => browserTools.find(t => t.name === name);
-    const openRes = await t('browser_open').run({ url: 'https://example.com' }, ctx());
-    const open = typeof openRes === 'object' ? openRes.text : openRes;
+it('прокси-браузер: валидация URL, rewrite HTML/CSS, CookieJar по uid и DOM-снимок с [ref]', async () => {
+    assert.equal(assertPublicPageUrl('https://example.com/a'), 'https://example.com/a');
+    assert.throws(() => assertPublicPageUrl('ftp://x'), /только http/);
+    assert.throws(() => assertPublicPageUrl('https://u:p@example.com'), /учётными данными/);
+
+    const sess = ensureProxySession({ uid: 'u1', taskPath: '/T1' });
+    const html = `<html><head><meta http-equiv="Content-Security-Policy" content="default-src 'self'"><link rel="stylesheet" href="/app.css"></head><body><a href="/login" target="_blank">Войти</a><form action="/post"><input type="text" placeholder="Имя"><input type="password" value="secret123"></form></body></html>`;
+    const rewritten = rewriteHtmlForProxy(html, { token: sess.token, targetUrl: 'https://example.com/home', bridgeSecret: sess.bridgeSecret });
+    assert.ok(!rewritten.includes('Content-Security-Policy'), 'meta CSP вырезан');
+    assert.ok(rewritten.includes('data-work-proxy-bridge="1"'), 'мост внедрён');
+    assert.ok(rewritten.includes(proxyUrlOf(sess.token, 'https://example.com/app.css')), 'относительный CSS переписан');
+    assert.ok(rewritten.includes(proxyUrlOf(sess.token, 'https://example.com/login')), 'ссылка переписана');
+    assert.doesNotMatch(rewritten, /<a\b[^>]*target\s*=\s*["']?_blank/i, 'target=_blank убран');
+
+    const css = rewriteCssUrls('body { background: url("/bg.png"); }', sess.token, 'https://example.com/app.css');
+    assert.ok(css.includes(proxyUrlOf(sess.token, 'https://example.com/bg.png')));
+
+    storeSetCookies('u1', 'https://example.com/login', ['sid=abc123; Path=/; HttpOnly', 'prefs=1; Domain=example.com']);
+    assert.match(getCookieHeader('u1', 'https://sub.example.com/x'), /prefs=1/);
+    assert.doesNotMatch(getCookieHeader('u2', 'https://example.com/'), /sid=/);
+    clearUserCookies('u1');
+    assert.equal(getCookieHeader('u1', 'https://example.com/'), '');
+
+    const snap = extractDomSnapshotFromHtml(html, 'https://example.com/home');
+    assert.match(snap.text, /\[1\] link "Войти" -> https:\/\/example\.com\/login/);
+    assert.match(snap.text, /\[2\] input\(text\) "Имя"/);
+    assert.match(snap.text, /\[3\] input\(password\)/);
+    assert.ok(!snap.text.includes('secret123'), 'значение пароля не должно попадать в снимок');
+});
+
+it('прокси HTTP-обработчик /_web/<token>/: блокирует приватные IP и отдаёт переписанную страницу без set-cookie/XFO', async () => {
+    const extSrv = http.createServer((req, res) => {
+        res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'X-Frame-Options': 'DENY',
+            'Content-Security-Policy': "frame-ancestors 'none'",
+            'Set-Cookie': 'ext_sid=xyz; Path=/; HttpOnly',
+        });
+        res.end('<html><head></head><body><h1>Привет прокси</h1><a href="/next">Далее</a></body></html>');
+    });
+    await new Promise(r => extSrv.listen(0, '127.0.0.1', r));
+    const extPort = extSrv.address().port;
+
+    const sess = ensureProxySession({ uid: 'uProxy', taskPath: '/T_PROXY' });
+    const proxySrv = http.createServer(async (req, res) => {
+        const handled = await handleWebProxyHttp(req, res, undefined, {
+            netOpts: {
+                lookup: async () => [{ address: '127.0.0.1', family: 4 }],
+                // В тесте подменяем isPrivate только для тестового домена example.test, но настоящий 10.0.0.1 остаётся приватным
+                isPrivate: ip => ip === '10.0.0.1',
+            },
+        });
+        if (!handled) {
+            res.writeHead(404);
+            res.end();
+        }
+    });
+    await new Promise(r => proxySrv.listen(0, '127.0.0.1', r));
+    const proxyPort = proxySrv.address().port;
+
+    try {
+        const target = `http://example.test:${extPort}/start`;
+        const r = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, target)}`);
+        assert.equal(r.status, 200);
+        assert.equal(r.headers.get('x-frame-options'), null, 'X-Frame-Options срезан');
+        assert.equal(r.headers.get('content-security-policy'), null, 'CSP срезан');
+        assert.equal(r.headers.get('set-cookie'), null, 'Set-Cookie внешнего сайта не пробрасывается клиенту');
+        const body = await r.text();
+        assert.match(body, /Привет прокси/);
+        assert.match(body, /data-work-proxy-bridge="1"/);
+        assert.match(getCookieHeader('uProxy', target), /ext_sid=xyz/, 'cookie сохранён в серверном jar');
+
+        // 10.0.0.1 должен быть заблокирован (403)
+        const rPriv = await fetch(`http://127.0.0.1:${proxyPort}${proxyUrlOf(sess.token, 'http://10.0.0.1/admin')}`);
+        assert.equal(rPriv.status, 403);
+    }
+    finally {
+        await new Promise(r => proxySrv.close(r));
+        await new Promise(r => extSrv.close(r));
+        clearUserCookies('uProxy');
+    }
+
+    // Сквозной тест через createRequestHandler() из http-server.js: OPTIONS preflight на /_web/ не глушится общим CORS-блоком
+    const { createRequestHandler } = await import('../sources/host/http-server.js');
+    const fullSrv = http.createServer(createRequestHandler());
+    await new Promise(r => fullSrv.listen(0, '127.0.0.1', r));
+    const fullPort = fullSrv.address().port;
+    try {
+        const optRes = await fetch(`http://127.0.0.1:${fullPort}/_web/${sess.token}/?u=https%3A%2F%2Fexample.com%2Fapi`, {
+            method: 'OPTIONS',
+            headers: { Origin: 'null', 'Access-Control-Request-Method': 'POST' },
+        });
+        assert.equal(optRes.status, 204);
+        assert.equal(optRes.headers.get('access-control-allow-origin'), '*', 'CORS preflight для opaque origin разрешён');
+
+        const otherOpt = await fetch(`http://127.0.0.1:${fullPort}/`, {
+            method: 'OPTIONS',
+            headers: { Origin: 'https://evil.example' },
+        });
+        assert.equal(otherOpt.status, 204);
+        assert.equal(otherOpt.headers.get('access-control-allow-origin'), null, 'на прочих маршрутах CORS по-прежнему закрыт');
+    }
+    finally {
+        await new Promise(r => fullSrv.close(r));
+    }
+});
+
+it('инструменты browser_*: open -> RPC в UI, click/type/select и разрешения по домену', async () => {
+    const t = name => browserTools.find(x => x.name === name);
+    const events = [];
+    const c = ctx('user9', {
+        host: {
+            mode: 'auto',
+            allowed: new Set(),
+            emit: (ev) => {
+                events.push(ev);
+                if (ev.field === 'browser_cmd') {
+                    setImmediate(() => {
+                        // Чужой пользователь не может разрезолвить чужую RPC-команду
+                        assert.equal(resolveBrowserRpc(ev.reqId, { ok: true, result: {} }, 'otherUser'), false);
+                        if (ev.op === 'open')
+                            resolveBrowserRpc(ev.reqId, { ok: true, url: ev.args.url, title: 'Test', result: { title: 'Test', url: ev.args.url, text: '[1] button "Go"' } }, 'user9');
+                        else if (ev.op === 'click')
+                            resolveBrowserRpc(ev.reqId, { ok: true, result: { label: 'клик [1] Go' } }, 'user9');
+                        else if (ev.op === 'type')
+                            resolveBrowserRpc(ev.reqId, { ok: true, result: { label: 'ввод в [2]' } }, 'user9');
+                        else if (ev.op === 'select')
+                            resolveBrowserRpc(ev.reqId, { ok: true, result: { label: 'выбрано «a» в [3]' } }, 'user9');
+                    });
+                }
+            },
+            save: async () => {},
+        },
+    });
+    const open = await t('browser_open').run({ url: 'https://example.com' }, c);
     assert.match(open, /\[1\] button "Go"/);
-    assert.match(open, /example\.com/);
-    if (typeof openRes === 'object')
-        assert.equal(openRes.images?.length, 1, 'browser_open захватывает скриншот для Монитора');
-    await assert.rejects(t('browser_open').run({ url: 'ftp://x' }, ctx()), /только http/);
-    const snap = await t('browser_snapshot').run({}, ctx());
-    assert.match(snap, /\[1\] link "More"/);
-    assert.match(await t('browser_click').run({ ref: 1 }, ctx()), /клик \[1\]/);
-    assert.match(await t('browser_type').run({ ref: 2, text: 'hi' }, ctx()), /ввод/);
-    assert.match(await t('browser_select').run({ ref: 3, value: 'a' }, ctx()), /выбрано/);
-    assert.match(await t('browser_nav').run({ action: 'back' }, ctx()), /Example/);
+    assert.ok(events.some(e => e.field === 'browser_state' && e.url === 'https://example.com/'));
 
-    const docker = fakeDocker();
-    const pc = await ensureComputer(docker, 'user9', 'main', loadSandboxConfig());
-    assert.equal(await ensureChromium(docker, pc.id, { timeoutSec: 5 }), false);
-    await assert.rejects(cdp(docker, pc.id, 'bogus', {}), /nope/);
-    resetRegistryForTests();
-});
+    const clickVerdict = await decide(t('browser_click'), { ref: 1 }, c);
+    assert.equal(clickVerdict.verdict, 'ask');
+    assert.equal(clickVerdict.scope?.key, 'browser:page:example.com');
 
-it('fill_secret: первый раз вопрос, потом разрешено; значение нигде не светится', async () => {
-    setDockerForTests(fakeDocker());
-    write(path.join(root, 'USERS', 'user9', '$user', '#secret', 'browser', 'gh.json'), JSON.stringify({ value: 's3cr3t-value' }));
-    assert.deepEqual(listSecrets('user9'), ['gh']);
-    assert.deepEqual(listSecrets('nobody'), []);
-    const fill = browserTools.find(t => t.name === 'browser_fill_secret');
-    const c = ctx('user9');
-    const p1 = await fill.permission({ ref: 1, secret: 'gh' }, c);
-    assert.equal(p1.verdict, 'ask');
-    const res = await fill.run({ ref: 1, secret: 'gh' }, c);
-    assert.match(res, /«gh» введён/);
-    assert.ok(!res.includes('s3cr3t'));
-    const p2 = await fill.permission({ ref: 1, secret: 'gh' }, c);
-    assert.equal(p2.verdict, 'allow');
-    await assert.rejects(fill.run({ ref: 1, secret: 'nope' }, c), /нет секрета/);
-    resetRegistryForTests();
+    assert.match(await t('browser_click').run({ ref: 1 }, c), /клик \[1\]/);
+    assert.match(await t('browser_type').run({ ref: 2, text: 'hi' }, c), /ввод в \[2\]/);
+    assert.match(await t('browser_select').run({ ref: 3, value: 'a' }, c), /выбрано/);
 });
 
 it('import/export: roundtrip между деревом и песочницей', async () => {
@@ -107,23 +232,25 @@ it('import/export: roundtrip между деревом и песочницей',
     resetRegistryForTests();
 });
 
-it('видимость и разрешения: browser_* всем, план запрещает, export в систему спрашивает', async () => {
-    setDockerForTests(fakeDocker());
+it('видимость и разрешения: browser_* доступны без Docker, план запрещает click, export в систему спрашивает', async () => {
+    resetDockerForTests();
     const env = await createEnv({ place: WORK, session: { uid: 'user' } });
     const names = (await env.makeTools()).map(t => t.name);
-    for (const n of ['browser_open', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_select', 'browser_nav', 'browser_secrets', 'browser_fill_secret', 'sandbox_import', 'sandbox_export'])
+    for (const n of ['browser_open', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_select', 'browser_nav', 'browser_handoff'])
         assert.ok(names.includes(n), n);
+    assert.ok(!names.includes('open_page'), 'open_page упразднён');
+    assert.ok(!names.some(n => n.startsWith('chrome_')), 'chrome_* упразднён');
+
     const open = browserTools.find(t => t.name === 'browser_open');
-    const fill = browserTools.find(t => t.name === 'browser_fill_secret');
+    const click = browserTools.find(t => t.name === 'browser_click');
     const exp = sandboxTools.find(t => t.name === 'sandbox_export');
     const auto = { mode: 'auto', allowed: new Set() };
     assert.equal((await decide(open, { url: 'https://x' }, { host: auto })).verdict, 'allow');
-    assert.equal((await decide(open, { url: 'https://x' }, { host: { mode: 'plan' } })).verdict, 'deny');
-    assert.equal((await decide(fill, { ref: 1, secret: 'gh' }, { host: auto, session: { uid: 'user' } })).verdict, 'ask');
+    assert.equal((await decide(open, { url: 'https://x' }, { host: { mode: 'plan' } })).verdict, 'allow');
+    assert.equal((await decide(click, { ref: 1 }, { host: { mode: 'plan' } })).verdict, 'deny');
     assert.equal((await decide(exp, { from: 'a', to: '/USERS/user/work/f' }, { host: auto })).verdict, 'allow');
     const ask = await decide(exp, { from: 'a', to: '/$server/x' }, { host: auto });
     assert.equal(ask.verdict, 'ask');
-    resetDockerForTests();
 });
 
 it('computer_status all: админ видит чужие, пользователь — нет', async () => {

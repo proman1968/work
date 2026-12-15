@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>UX Round 2: Tree, Delete Captcha, EditorForm Button & Expression</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/$server/$folder/lib/tree/tree.js');
+await import('/oda/components/layouts/editor-form/editor-form.js');
+const deleteHandler = (await import('/$server/$folder/handlers/pages/form/system/actions/delete/$handler/class.js')).default;
+
+await ODA.waitReg('item-tree');
+await ODA.waitReg('oda-tree-node');
+await ODA.waitReg('item-node');
+await ODA.waitReg('oda-editor-form');
+await ODA.waitReg('work-delete-confirm-dialog');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+function assert(v, msg) {
+    if (!v) throw new Error(msg || 'assert');
+}
+function eq(a, b, msg) {
+    if (JSON.stringify(a) !== JSON.stringify(b))
+        throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b));
+}
+async function waitFor(fn, label, ms = 3500) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await new Promise(r => setTimeout(r, 25));
+    }
+    throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
+}
+
+await test('1. Модалка удаления: мини-капча для непустых/значимых узлов, кнопка disabled до точного ответа, и простое подтверждение для пустых', async () => {
+    // Случай А: непустой узел без собственного label (как GigaChat)
+    let deletedCalled = false;
+    const fakeProvider = {
+        id: 'GigaChat',
+        label: 'Провайдер ИИ',
+        path: '/MODELS/GigaChat',
+        short: '/MODELS/GigaChat',
+        DATA: { allowTypes: '$ai', hasItems: true },
+        items: [{ id: 'm1' }, { id: 'm2' }],
+        async delete() { deletedCalled = true; return 'removed: /MODELS/GigaChat'; },
+    };
+    const execPromise = deleteHandler.execute.call({ $context: fakeProvider });
+    const dlg = await waitFor(() => document.querySelector('item-popover, oda-popover'), 'открылся диалог удаления с капчей');
+    const content = dlg.querySelector('work-delete-confirm-dialog');
+    assert(content, 'внутри диалога work-delete-confirm-dialog');
+    assert(content.targetLabel === 'GigaChat (Провайдер ИИ)', 'заголовок показывает ID + класс: ' + content.targetLabel);
+    assert(content.childCount === 2, 'показано число дочерних элементов: 2');
+    assert(content.requireCaptcha === true, 'включена мини-капча');
+
+    const okBtn = await waitFor(() => {
+        const btns = [...(dlg.$$?.('oda-button') || dlg.shadowRoot?.querySelectorAll('oda-button') || [])];
+        return btns.find(b => b.label === 'Удалить' || b.textContent?.includes('Удалить'));
+    }, 'кнопка Удалить в подвале диалога');
+    assert(okBtn.disabled === true, 'кнопка Удалить изначально disabled пока капча не решена');
+
+    const inp = content.$('#confirmInput');
+    assert(inp, 'есть поле ввода ответа капчи');
+    inp.value = '999';
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 30));
+    assert(okBtn.disabled === true, 'при неверном ответе кнопка остаётся disabled');
+
+    inp.value = String(content.captchaA + content.captchaB);
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 30));
+    assert(okBtn.disabled === false, 'при верном ответе кнопка разблокирована');
+
+    okBtn.click();
+    await execPromise;
+    assert(deletedCalled === true, 'вызван $context.delete()');
+
+    // Случай Б: пустой одиночный лист (без детей и значимых флагов) — без капчи
+    let emptyDeleted = false;
+    const emptyLeaf = {
+        id: 'note1',
+        label: 'Заметка',
+        path: '/PROJECTS/P1/note1',
+        short: '/PROJECTS/P1/note1',
+        DATA: { label: 'Заметка', hasItems: false },
+        items: [],
+        async delete() { emptyDeleted = true; return 'removed: /PROJECTS/P1/note1'; },
+    };
+    const emptyPromise = deleteHandler.execute.call({ $context: emptyLeaf });
+    const dlg2 = await waitFor(() => document.querySelector('item-popover, oda-popover'), 'открылся диалог удаления без капчи');
+    const c2 = dlg2.querySelector('work-delete-confirm-dialog');
+    assert(c2.requireCaptcha === false, 'для пустого листа капча не требуется');
+    const okBtn2 = await waitFor(() => {
+        const btns = [...(dlg2.$$?.('oda-button') || dlg2.shadowRoot?.querySelectorAll('oda-button') || [])];
+        return btns.find(b => b.label === 'Удалить' || b.textContent?.includes('Удалить'));
+    }, 'кнопка Удалить');
+    assert(okBtn2.disabled === false, 'для пустого листа кнопка Удалить сразу активна');
+    okBtn2.click();
+    await emptyPromise;
+    assert(emptyDeleted === true, 'пустой лист удалён');
+});
+
+await test('2. Дерево: единые корни со счётчиками, категории со счётчиками, без underline у node-focused, чекбокс $ai и subtitle у крупных узлов', async () => {
+    const tree = document.createElement('item-tree');
+    tree.cleanStructure = true;
+    tree.allowFocus = true;
+    tree.style.cssText = 'width:340px;height:600px;display:flex;';
+
+    const uOn = WORK.__bind({ id: 'u1', label: 'Иван Петров', path: '/USERS/u1', short: '/USERS/u1', type: '$user', isUser: true, online: true, onlineTabs: 2, icon: '@:ИП' }, '/USERS/u1');
+    const uOff = WORK.__bind({ id: 'u2', label: 'Анна Сидорова', path: '/USERS/u2', short: '/USERS/u2', type: '$user', isUser: true, online: false, lastSeen: Date.now() - 5 * 60_000, icon: '@:АС' }, '/USERS/u2');
+    const uDis = WORK.__bind({ id: 'u3', label: 'Отключённый', path: '/USERS/u3', short: '/USERS/u3', type: '$user', isUser: true, disabled: true, enabled: false, icon: '@:О' }, '/USERS/u3');
+
+    const usersSec = WORK.__bind({ id: 'USERS', label: 'Пользователи', path: '/USERS', short: '/USERS', type: '$user', usersContainer: true, hasItems: true, expanded: true }, '/USERS');
+    Object.defineProperty(usersSec, 'items', { value: [uOn, uOff, uDis], configurable: true });
+
+    const prj1 = WORK.__bind({ id: 'P1', label: 'Проект Альфа', path: '/PROJECTS/P1', short: '/PROJECTS/P1', type: '$project', isProject: true, iconSize: 'large', treeSubtitle: '2 роли · 4 задачи', hasItems: false }, '/PROJECTS/P1');
+    Object.defineProperty(prj1, 'items', { value: [], configurable: true });
+    const projSec = WORK.__bind({ id: 'PROJECTS', label: 'Проекты', path: '/PROJECTS', short: '/PROJECTS', type: '$domain', hasItems: true, expanded: true }, '/PROJECTS');
+    Object.defineProperty(projSec, 'items', { value: [prj1], configurable: true });
+
+    const net1 = WORK.__bind({ id: 'srv2', label: 'Офис-2', path: '/NODES/srv2', short: '/NODES/srv2', type: '$node', iconSize: 'large', treeSubtitle: 'В сети · office2.local', hasItems: false }, '/NODES/srv2');
+    const nodesSec = WORK.__bind({ id: 'NODES', label: 'Сеть', path: '/NODES', short: '/NODES', type: '$node', isNodesContainer: true, hasItems: true, expanded: true }, '/NODES');
+    Object.defineProperty(nodesSec, 'items', { value: [net1], configurable: true });
+
+    const plug1 = WORK.__bind({ id: 'Reg', label: 'Регистр', path: '/PLUGINS/Reg', short: '/PLUGINS/Reg', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Reg');
+    const plug2 = WORK.__bind({ id: 'Proc', label: 'Процессы', path: '/PLUGINS/Proc', short: '/PLUGINS/Proc', type: '$plugin', category: 'Учёт', hasItems: false }, '/PLUGINS/Proc');
+    const plugSec = WORK.__bind({ id: 'PLUGINS', label: 'Плагины', path: '/PLUGINS', short: '/PLUGINS', type: '$domain', color: 'magenta', groupByCategory: true, hasItems: true, expanded: true }, '/PLUGINS');
+    Object.defineProperty(plugSec, 'items', { value: [plug1, plug2], configurable: true });
+
+    const m1 = WORK.__bind({ id: 'Qwen', label: 'Qwen', path: '/MODELS/Local/Qwen', short: '/MODELS/Local/Qwen', type: '$ai', allowCheck: true, hasItems: false }, '/MODELS/Local/Qwen');
+    const prov = WORK.__bind({ id: 'Local', label: 'Local', path: '/MODELS/Local', short: '/MODELS/Local', type: '$provider', hasItems: true, expanded: true }, '/MODELS/Local');
+    Object.defineProperty(prov, 'items', { value: [m1], configurable: true });
+    const modelsSec = WORK.__bind({ id: 'MODELS', label: 'Модели', path: '/MODELS', short: '/MODELS', type: '$domain', hasItems: true, expanded: true }, '/MODELS');
+    Object.defineProperty(modelsSec, 'items', { value: [prov], configurable: true });
+
+    const modLegacy = WORK.__bind({ id: 'MODULES', label: 'MODULES', path: '/MODULES', short: '/MODULES', type: '$domain', hasItems: true }, '/MODULES');
+
+    const root = WORK.__bind({ id: 'WORK', label: 'WORK', path: '/', short: '/', type: '$server', hasItems: true, expanded: true }, '/');
+    Object.defineProperty(root, 'items', { value: [projSec, usersSec, nodesSec, plugSec, modelsSec, modLegacy], configurable: true });
+    Object.defineProperty(root, 'isBoss', { value: Promise.resolve(true), configurable: true });
+    tree.prefetch = async () => {};
+
+    const prevDev = WORK.DEV_MODE;
+    WORK.DEV_MODE = true;
+    try {
+        tree.expandAll = true;
+        document.body.appendChild(tree);
+        tree.$item = root;
+        root.expanded = true;
+
+        const findNode = id => [...(tree._mountedNodes || [])].find(n => n.isConnected && n.$item?.id === id);
+        await waitFor(() => findNode('u1') && findNode('P1') && findNode('srv2') && findNode('Qwen') && findNode('__cat__:Учёт'), 'отрендерились все узлы дерева');
+    await new Promise(r => setTimeout(r, 80));
+
+    // Legacy MODULES скрыт
+    assert(!findNode('MODULES'), 'устаревшая папка MODULES скрыта из дерева');
+
+    // Все 5 корневых разделов в едином стиле + счётчики
+    for (const secId of ['PROJECTS', 'USERS', 'NODES', 'PLUGINS', 'MODELS']) {
+        const sn = findNode(secId);
+        assert(sn.isRootSection === true, secId + ' помечен как isRootSection');
+        assert(sn.rowHeight === 36, secId + ' имеет единую высоту строки 36');
+        const inode = sn.$('item-node');
+        assert(inode.iconSize === 22, secId + ' имеет единый размер иконки 22');
+        assert(inode.fill === '', secId + ' не имеет яркого цвета fill (даже PLUGINS)');
+        assert(inode.treeChildCount > 0, secId + ' отображает количество вложенных элементов: ' + inode.treeChildCount);
+    }
+
+    // Категория «Учёт» показывает количество (2)
+    const catNode = findNode('__cat__:Учёт');
+    eq(catNode.$('item-node').treeChildCount, 2, 'категория Учёт показывает 2 элемента');
+
+    // Фокус на узле не рисует box-shadow подчёркивание
+    tree.focusedItem = uOn.$item || findNode('u1').$item;
+    await new Promise(r => setTimeout(r, 40));
+    const focusedRow = findNode('u1').$('.node.node-focused');
+    assert(focusedRow, 'строка имеет класс node-focused');
+    eq(getComputedStyle(focusedRow).boxShadow, 'none', 'у node-focused отсутствует подчёркивание box-shadow');
+
+    // У модели $ai есть чекбокс
+    assert(findNode('Qwen').showCheckbox === true, 'у модели $ai отображается чекбокс в дереве');
+
+    // Статусы (subtitle) у всех крупных типов
+    eq(findNode('u1').$('item-node').subtitle, 'Онлайн · 2 вкладки', 'онлайн-пользователь показывает число вкладок');
+    assert(findNode('u2').$('item-node').subtitle.startsWith('Был 5 мин назад'), 'офлайн-пользователь показывает время последнего визита: ' + findNode('u2').$('item-node').subtitle);
+    eq(findNode('u3').$('item-node').subtitle, 'Отключён', 'отключённый пользователь показывает Отключён');
+    eq(findNode('P1').$('item-node').subtitle, '2 роли · 4 задачи', 'проект показывает subtitle');
+    eq(findNode('srv2').$('item-node').subtitle, 'В сети · office2.local', 'сервер сети показывает subtitle');
+
+        tree.remove();
+    }
+    finally {
+        WORK.DEV_MODE = prevDev;
+    }
+});
+
+await test('3. oda-editor-form: Button, expression (readonly vs initial default) и when', async () => {
+    const form = document.createElement('oda-editor-form');
+    form.style.cssText = 'width:600px;height:400px;display:flex;';
+    const data = { price: 50 };
+    const ctx = { $info: { showExtra: false, tag: 'v1' } };
+    let actionFired = null;
+    form.addEventListener('field-action', (e) => {
+        const payload = e.detail?.value || e.detail;
+        actionFired = payload?.field?.id;
+    });
+    form.metadata = {
+        STATIC: [
+            { id: 'qty', label: 'Количество', type: 'Number', expression: '1' },
+            { id: 'price', label: 'Цена', type: 'Number' },
+            { id: 'total', label: 'Итого', type: 'Number', readonly: true, expression: '(qty || 0) * (price || 0)' },
+            { id: 'extra', label: 'Дополнительно', type: 'String', readonly: true, when: 'Boolean($info?.showExtra)', expression: "$info?.tag || ''" },
+            { id: 'btn_check', label: 'Проверить подключение', type: 'Button', icon: 'carbon:plug', method: 'test_connection' },
+        ],
+    };
+    form.context = ctx;
+    form.data = data;
+    document.body.appendChild(form);
+
+    await waitFor(() => form.getFieldComponents().length >= 4, 'поля формы отрендерились');
+    await new Promise(r => setTimeout(r, 60));
+
+    // Initial default при отсутствии значения: qty стал 1
+    eq(data.qty, 1, 'не-readonly поле qty автоматически получило 1 из expression');
+    eq(form.computedValues.total, 50, 'readonly поле total вычислено как 1 * 50 = 50');
+    assert(!('total' in data), 'readonly вычисляемое поле не записывается в data');
+
+    // Поле extra скрыто по when
+    assert(!form.getFieldComponents().some(f => f.field?.id === 'extra'), 'поле extra скрыто при showExtra=false');
+
+    // Пользователь меняет qty на 3 — вычисляется 150 и ручное значение не сбрасывается
+    form.data.qty = 3;
+    form.notifyExpressionTick();
+    await new Promise(r => setTimeout(r, 30));
+    eq(form.data.qty, 3, 'ручное значение qty=3 сохранено');
+    eq(form.computedValues.total, 150, 'readonly total пересчитался в 150');
+
+    // Меняем context -> extra появляется
+    form.context = { $info: { showExtra: true, tag: 'v2' } };
+    await waitFor(() => form.getFieldComponents().some(f => f.field?.id === 'extra'), 'поле extra появилось при showExtra=true');
+    eq(form.computedValues.extra, 'v2', 'extra вычислило $info.tag');
+
+    // Кнопка Button рендерится без двоеточия и диспатчит field-action
+    const btnField = form.getFieldComponents().find(f => f.field?.id === 'btn_check');
+    assert(btnField, 'поле Button отрендерено');
+    assert(!btnField.$('.field-label'), 'у Button нет левого двоеточия field-label');
+    const odaBtn = btnField.$('.field-action-btn');
+    assert(odaBtn, 'внутри Button есть oda-button');
+    odaBtn.click();
+    eq(actionFired, 'btn_check', 'клик по Button диспатчит событие field-action');
+
+    form.remove();
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

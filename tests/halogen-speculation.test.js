@@ -455,8 +455,8 @@ print(json.dumps({
 
         // Шаблоны ODA используют ~for="items" + $for.item (а не JS-синтаксис `p of items`)
         for (const rel of [
-            '$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js',
-            'MODELS/Local/$provider/handlers/pages/form/system/ai/$handler/class.js',
+            '$server/$folder/lib/ai-dialogs/ai-dialogs.js',
+            '$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js',
         ]) {
             const src = await fsp.readFile(path.resolve(process.cwd(), rel), 'utf8');
             assert.ok(!/~for="[^"]+\b(of|in)\b/.test(src), `${rel} не должен содержать ~for="... of/in ..."`);

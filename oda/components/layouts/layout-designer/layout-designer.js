@@ -30,7 +30,7 @@ export function inferFieldSpan(field) {
         return 12;
     if (FULL_WIDTH_FIELD_RE.test(id))
         return 12;
-    if (type === 'Date' || type === 'DateTime' || type === 'Number' || type === 'Boolean' || type === 'Color' || COMPACT_FIELD_RE.test(id))
+    if (type === 'Date' || type === 'DateTime' || type === 'Number' || type === 'Boolean' || type === 'Color' || type === 'Button' || COMPACT_FIELD_RE.test(id))
         return 4;
     return 6;
 }
@@ -64,6 +64,8 @@ export function fieldMinWidthPx(node, isRowStart = false) {
         return 0;
     if (type === 'Boolean')
         return 210;
+    if (type === 'Button')
+        return 190;
     if (type === 'Date' || type === 'DateTime')
         return 260;
     if (type === 'Number' || type === 'Color' || COMPACT_FIELD_RE.test(id) || span <= 4)
@@ -420,6 +422,50 @@ export class LayoutNode {
     }
     set textColor(v) {
         this._setState('textColor', String(v || '').trim());
+    }
+
+    get expression() {
+        if (this._state && 'expression' in this._state)
+            return String(this._state.expression || '');
+        return String(this._field?.expression || '');
+    }
+    set expression(v) {
+        const s = String(v ?? '').trim();
+        const base = String(this._field?.expression || '').trim();
+        this._setState('expression', s === base ? undefined : s);
+    }
+
+    get when() {
+        if (this._state && 'when' in this._state)
+            return String(this._state.when || '');
+        return String(this._field?.when || '');
+    }
+    set when(v) {
+        const s = String(v ?? '').trim();
+        const base = String(this._field?.when || '').trim();
+        this._setState('when', s === base ? undefined : s);
+    }
+
+    get buttonMethod() {
+        if (this._state && 'method' in this._state)
+            return String(this._state.method || '');
+        return String(this._field?.method || '');
+    }
+    set buttonMethod(v) {
+        const s = String(v ?? '').trim();
+        const base = String(this._field?.method || '').trim();
+        this._setState('method', s === base ? undefined : s);
+    }
+
+    get buttonIcon() {
+        if (this._state && 'icon' in this._state)
+            return String(this._state.icon || '');
+        return String(this._field?.icon || '');
+    }
+    set buttonIcon(v) {
+        const s = String(v ?? '').trim();
+        const base = String(this._field?.icon || '').trim();
+        this._setState('icon', s === base ? undefined : s);
     }
 
     get focusedTab() {

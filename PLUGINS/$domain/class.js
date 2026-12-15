@@ -1,7 +1,6 @@
 export default {
     label: 'Плагины',
     icon: 'odant:module',
-    color: 'magenta',
     form: 'marketplace',
     container: true,
     modulesContainer: true,

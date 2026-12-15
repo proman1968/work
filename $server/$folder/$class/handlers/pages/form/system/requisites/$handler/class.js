@@ -70,9 +70,9 @@ export default {
         <div ~if="noticeText" class="req-notice" :error="noticeError">{{noticeText}}</div>
         <div class="req-scroll vertical flex" ~if="schema && editing">
             <oda-editor-form class="flex" hide-title defer-layout-save ::design-mode="designMode" :layout-key="layoutKey"
-                :readonly="!canEdit" :metadata="schema" :data="editing"
+                :readonly="!canEdit" :metadata="schema" :data="editing" :context="formContext"
                 @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"
-                @layout-changed="onLayoutChanged"></oda-editor-form>
+                @field-action="onFieldAction" @layout-changed="onLayoutChanged"></oda-editor-form>
         </div>
         <div ~if="!schema" style="padding:20px;color:var(--muted-color);">Для этого узла статические поля не объявлены.</div>
     `,
@@ -91,6 +91,7 @@ export default {
     designMode: false,
     schema: null,
     editing: null,
+    formContext: null,
     hasConnectionTest: false,
     testing: false,
     noticeText: '',
@@ -120,11 +121,14 @@ export default {
       const p = this.$item?.short || this.$item?.path || this.$item?.id || '';
       return p ? `class-static:${p}` : '';
     },
+    _isNonSavedField(f) {
+      return Boolean(f?.readonly === true || String(f?.type || '').trim().toLowerCase() === 'button');
+    },
     _snapOf(obj) {
       const fields = this.schema?.FIELDS || [];
       const out = {};
       for (const f of fields) {
-        if (f?.id)
+        if (f?.id && !this._isNonSavedField(f))
           out[f.id] = obj?.[f.id] ?? '';
       }
       return JSON.stringify(out);
@@ -136,7 +140,7 @@ export default {
       const fields = this.schema?.FIELDS || [];
       const out = {};
       for (const f of fields) {
-        if (f?.id && !this._isSecretField(f))
+        if (f?.id && !this._isSecretField(f) && !this._isNonSavedField(f))
           out[f.id] = obj?.[f.id] ?? '';
       }
       return JSON.stringify(out);
@@ -163,15 +167,6 @@ export default {
     get headerActions() {
       if (!this.schema) return [];
       const actions = [];
-      if (this.hasConnectionTest) {
-        actions.push({
-          id: 'test-conn',
-          icon: 'carbon:plug',
-          label: this.testing ? 'Проверка…' : 'Проверить подключение',
-          disabled: Boolean(this.testing),
-          onClick: () => this.testConnection(),
-        });
-      }
       if (this.canEdit) {
         actions.push({
           id: 'design',
@@ -302,6 +297,25 @@ export default {
             return { ...f, type: 'password' };
           return f;
         });
+        if (this.hasConnectionTest && !uiFields.some(f => String(f?.type || '').toLowerCase() === 'button' && f?.method === 'test_connection') && item.DATA?.hideAutoConnectionTest !== true) {
+          uiFields.push({
+            id: 'test_conn_btn',
+            label: 'Проверить подключение',
+            type: 'Button',
+            icon: 'carbon:plug',
+            method: 'test_connection',
+            span: 4,
+          });
+        }
+        let parentObj = item.$parent || null;
+        if (!parentObj && item.parent)
+          parentObj = await Promise.resolve(item.parent).catch(() => null);
+        let infoObj = null;
+        const infoMethod = item.DATA?.requisitesInfoMethod;
+        if (infoMethod && typeof item.fetch === 'function')
+          infoObj = await item.fetch(infoMethod).catch(() => null);
+        if (seq !== this._syncSeq) return;
+        this.formContext = { $item: item, $parent: parentObj, $info: infoObj };
         let canEdit = true;
         if (!globalThis.WORK?.DEV_MODE && item?.roles) {
           const roles = await Promise.resolve(item.roles).catch(() => null);
@@ -338,6 +352,80 @@ export default {
       this.noticeText = '';
       this.noticeError = false;
       this._notifyForm();
+    },
+    async onFieldAction(e) {
+      const payload = e?.detail?.value || e?.detail || {};
+      const field = payload.field;
+      if (!field || !this.$item)
+        return;
+      if (field.dialogImports && field.dialogComponent) {
+        try {
+          const modUrl = field.dialogImports.startsWith('~/') ? '/' + field.dialogImports : field.dialogImports;
+          await import(modUrl);
+          await ODA.waitReg?.(field.dialogComponent);
+          const el = ODA.createElement(field.dialogComponent, {
+            $item: this.$item,
+            $formView: this,
+            field,
+          });
+          await WORK.showDialog(el, {
+            allowClose: true,
+            TITLE: { label: field.dialogTitle || field.label || 'Действие', icon: field.icon || 'icons:settings' },
+            OK: null,
+            CANCEL: { label: 'Закрыть', icon: 'icons:close' },
+          });
+        }
+        catch (err) {
+          if (!(err instanceof WORK.CancelError)) {
+            this.noticeError = true;
+            this.noticeText = String(err?.message || err);
+            this._notifyForm();
+          }
+        }
+        return;
+      }
+      if (!field.method)
+        return;
+      if (field.method === 'test_connection') {
+        await this.testConnection();
+        return;
+      }
+      if (this.testing || field._busy)
+        return;
+      field._busy = true;
+      this.testing = true;
+      this.noticeText = '';
+      this.noticeError = false;
+      this.reqStatus = 'Выполняется…';
+      this._notifyForm();
+      try {
+        const res = await this.$item.fetch(field.method, { place: this.$item.path });
+        if (res?.error || res?.ok === false) {
+          this.noticeError = true;
+          this.noticeText = String(res?.error || res?.message || 'Ошибка выполнения действия');
+          this.reqStatus = 'Ошибка';
+        }
+        else {
+          this.noticeError = false;
+          const keys = res?.updated && typeof res.updated === 'object' ? Object.keys(res.updated) : [];
+          this.noticeText = res?.message || res?.note || (keys.length ? `Обновлено: ${keys.join(', ')}.` : `Действие «${field.label}» выполнено.`);
+          this.reqStatus = 'Выполнено';
+        }
+      }
+      catch (err) {
+        this.noticeError = true;
+        this.noticeText = String(err?.message || err);
+        this.reqStatus = 'Ошибка';
+      }
+      finally {
+        field._busy = false;
+        this.testing = false;
+        this.$item?.reset?.();
+        await this.$item?.info?.({ deep: 0, reset: true }).catch(() => null);
+        this.$item?.fire?.('changed');
+        await this._syncRequisites(this.$item, { preserveUi: true }).catch(() => {});
+        this._notifyForm();
+      }
     },
     async testConnection({ afterSave = false } = {}) {
       if (!this.$item?.fetch || this.testing) return;
@@ -376,7 +464,7 @@ export default {
     async save() {
       if (!this.$item?.save || !this.editing) return;
       const fields = this.schema?.FIELDS || [];
-      const missing = fields.filter(f => f?.required && !String(this.editing[f.id] ?? '').trim());
+      const missing = fields.filter(f => f?.required && !this._isNonSavedField(f) && !String(this.editing[f.id] ?? '').trim());
       if (missing.length) {
         this.reqStatus = `Заполните обязательное поле: ${missing.map(f => f.label || f.id).join(', ')}`;
         this.noticeError = true;
@@ -407,7 +495,7 @@ export default {
           const rawBody = rawBodies.get(this) || {};
           payload = Object.defineProperties({}, Object.getOwnPropertyDescriptors(rawBody));
           for (const f of fields) {
-            if (!f?.id || f.readonly === true) continue;
+            if (!f?.id || this._isNonSavedField(f)) continue;
             const val = clonePlainValue(this.editing[f.id]);
             const existed = f.id in rawBody;
             const isEmpty = val === undefined || val === '' || (Array.isArray(val) && val.length === 0);

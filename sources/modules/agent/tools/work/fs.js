@@ -118,6 +118,34 @@ export const read = {
 
             const ext = String(item.ext || item.path.split('.').pop() || '').toLowerCase();
             const canVision = ctx?.llm?.vision !== false;
+            const handleImageBuffer = async (buf) => {
+                if (!canVision)
+                    return `[изображение ${item.path} (${formatSize(buf.length)}): текущая модель (${ctx?.llm?.name || 'неизвестно'}) не имеет возможности vision — визуальное чтение картинок недоступно; опирайся на данные и схему узла без повторного чтения этого файла]`;
+                const med = await prepareAttachmentMedia(buf, item.path, {
+                    maxBytes: 2.5 * 1024 * 1024,
+                    gifMaxFrames: 3,
+                    forcePng: true,
+                });
+                if (med.images?.length) {
+                    return {
+                        text: `Изображение ${item.path} (${formatSize(buf.length)})${med.note ? ': ' + med.note : ''}.`,
+                        images: med.images.map(im => ({ png: im.buffer, label: im.label, kind: 'document' })),
+                    };
+                }
+                if (med.warning)
+                    return `[бинарный файл ${item.path}, ${formatSize(buf.length)}: ${med.warning}]`;
+                return null;
+            };
+            if (IMAGE_EXT_HINT.has(ext)) {
+                const raw = await callAs(item, 'load', {}, ctx);
+                const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw || '');
+                const sniff = sniffMediaKind(buf);
+                if (sniff?.startsWith('image/') || IMAGE_EXT_HINT.has(ext)) {
+                    const imgRes = await handleImageBuffer(buf);
+                    if (imgRes)
+                        return imgRes;
+                }
+            }
             if (args.pages && ext === 'pdf') {
                 if (!canVision)
                     throw new Error('Визуальный просмотр страниц PDF недоступен: текущая модель не поддерживает vision');
@@ -173,25 +201,13 @@ export const read = {
             }
 
             if (typeof text !== 'string') {
-                if (canVision) {
-                    const raw = await callAs(item, 'load', {}, ctx);
-                    const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw || '');
-                    const sniff = sniffMediaKind(buf);
-                    if (sniff?.startsWith('image/') || IMAGE_EXT_HINT.has(ext)) {
-                        const med = await prepareAttachmentMedia(buf, item.path, {
-                            maxBytes: 2.5 * 1024 * 1024,
-                            gifMaxFrames: 3,
-                            forcePng: true,
-                        });
-                        if (med.images?.length) {
-                            return {
-                                text: `Изображение ${item.path} (${formatSize(buf.length)})${med.note ? ': ' + med.note : ''}.`,
-                                images: med.images.map(im => ({ png: im.buffer, label: im.label, kind: 'document' })),
-                            };
-                        }
-                        if (med.warning)
-                            return `[бинарный файл ${item.path}, ${formatSize(buf.length)}: ${med.warning}]`;
-                    }
+                const raw = await callAs(item, 'load', {}, ctx);
+                const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw || '');
+                const sniff = sniffMediaKind(buf);
+                if (sniff?.startsWith('image/') || IMAGE_EXT_HINT.has(ext)) {
+                    const imgRes = await handleImageBuffer(buf);
+                    if (imgRes)
+                        return imgRes;
                 }
                 return '[бинарный файл ' + item.path + ', ' + formatSize(item.stat?.size || 0) + ']';
             }

@@ -24,7 +24,7 @@ function ensureEscListener() {
     });
 }
 
-export async function openModalForm(itemOrPromise, { view = '', onClose = null } = {}) {
+export async function openModalForm(itemOrPromise, { view = '', openDockTab = '', browserUrl = '', onClose = null } = {}) {
     const resolved = await Promise.resolve(itemOrPromise).catch(() => null);
     if (!resolved)
         return null;
@@ -50,8 +50,13 @@ export async function openModalForm(itemOrPromise, { view = '', onClose = null }
     wf.setAttribute('modal', '');
     wf.style.cssText = 'flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%;';
     wf.modal = true;
-    if (view)
-        wf._pendingInitialNav = { view };
+    if (view || openDockTab || browserUrl) {
+        wf._pendingInitialNav = {
+            ...(view ? { view } : {}),
+            ...(openDockTab ? { openDockTab } : {}),
+            ...(browserUrl ? { browserUrl } : {}),
+        };
+    }
 
     let closed = false;
     const entry = {

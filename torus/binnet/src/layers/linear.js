@@ -1,203 +1,333 @@
 import { BinNet } from '../core/bin-net.js';
 
+// Linear v2:
+// Строгая однобитная алгебра {0, 1} × {-1, +1} без умножений:
+//   vote = popcount(x & w) - popcount(x & ~w)
+// Режимы выхода:
+//   'bits'     — бинарный выход {0, 1} в u32[] (sum + bias > 0)
+//   'residual' — целочисленный сдвиговый вклад в шину R: R[o] = clamp(R[o] + (sum >> outShift), -32768, 32767)
+//   'votes'    — сырой i32-массив вотумов
+
 export class Linear extends BinNet {
     _shaders = {};
 
     constructor(config = {}) {
         super(config);
-        this.in_size = config.in_size || 1;
-        this.out_size = config.out_size || 1;
+        this.in_size = config.in_size || 1;   // в u32-словах
+        this.out_size = config.out_size || 1; // в u32-словах
         this.divider = config.divider || 1;
-        
-        if (this.in_size % this.divider)
+        this.outMode = config.outMode || 'bits'; // 'bits' | 'residual' | 'votes'
+        this.outShift = Math.trunc(config.outShift ?? 0);
+
+        if (this.in_size % this.divider) {
             throw new Error(`Linear "${config.id ?? ''}": in_size=${this.in_size} не кратен divider=${this.divider}`);
-        if (this.out_size % this.divider)
+        }
+        if (this.out_size % this.divider) {
             throw new Error(`Linear "${config.id ?? ''}": out_size=${this.out_size} не кратен divider=${this.divider}`);
+        }
+
         this.all_weights_size = (this.in_size / this.divider) * this.out_size * 32;
-        this.weight_size = this.all_weights_size / (this.out_size * 32);
-        // Ручка скорости обучения: дополнительные AND-итерации маски (каждая ~ вдвое реже).
-        // 0 = поведение как раньше (дефолт не меняем, чтобы L-тесты и Node не поплыли).
-        this.updateExtra = Math.max(0, Math.trunc(config.linUpdateExtra ?? 0));
-        // Соревнование нейронов: в каждом выходном слове активны только topK
-        // победителей по величине вотума (разные входы — разные победители,
-        // веса не усредняются в «среднее слово»). 32 = как раньше, попиксельно
-        // тот же шейдер (L2-эталон продолжает действовать).
-        this.topK = Math.min(32, Math.max(1, Math.trunc(config.topK ?? 32)));
-        
+        this.weight_size = this.all_weights_size / (this.out_size * 32); // u32-слов входа на 1 нейрон
+        this.nBits = this.weight_size * 32;
+        this.outBits = this.out_size * 32;
+
         this.params = { weights: this.all_weights_size };
 
-        this.output = this.write(BinNet.create_zeros_vector(this.out_size), 'output');
-        this.seedArray = this.write(new Uint32Array(1), 'seed', 'uniform');
+        if (this.outMode === 'bits') {
+            this.output = this.write(BinNet.create_zeros_vector(this.out_size), 'output');
+        } else if (this.outMode === 'votes') {
+            this.output = this.write(new Int32Array(this.outBits), 'votes');
+        }
 
-        if (this.ste) {
-            this.nBits = this.weight_size * 32; // входных бит на нейрон
-            this.preact = this.write(new Int32Array(this.out_size * 32), 'preact');
-            this.gA = this.write(new Float32Array(this.out_size * 32), 'grad_preact');
-            this.gIn = this.write(new Float32Array(this.in_size * 32), 'grad_in');
-            // Битовый residual: preact += R·r±, R = β·√n. Слой «перекрывает» проходящий
-            // бит, только когда уверен сильнее β. Градиент по r идет напрямую (identity).
-            this.resBeta = config.resBeta ?? 0;
-            this.resR = Math.round(this.resBeta * Math.sqrt(this.nBits));
-            // Обучаемое смещение нейрона (целое, в единицах popcount): preact += bias.
-            // biasInit — в единицах a (≈ σ при случайных весах): -1.5 → бит горит ~7% времени.
-            this.useBias = !!config.useBias;
-            if (this.useBias) {
-                const b0 = Math.round((config.biasInit ?? 0) * Math.sqrt(this.nBits));
-                this.bias = this.write(new Int32Array(this.out_size * 32).fill(b0), 'bias');
-                this.biasLr = config.biasLr ?? 16;
+        this.preact = this.write(new Int32Array(this.outBits), 'preact');
+        this.gA = this.write(new Float32Array(this.outBits), 'grad_preact');
+        this.gIn = this.write(new Float32Array(this.in_size * 32), 'grad_in');
+
+        this.useBias = !!config.useBias;
+        if (this.useBias) {
+            const b0 = Math.round((config.biasInit ?? 0) * Math.sqrt(this.nBits));
+            this.bias = this.write(new Int32Array(this.outBits).fill(b0), 'bias');
+            this.biasLr = config.biasLr ?? 16;
+        }
+    }
+
+    _bindInput(input) {
+        const incoming = input?.data ?? input;
+        if (!this.input) {
+            this.input = incoming;
+            if (!this.gpu.buffers.has(this.input)) {
+                this.write(this.input, 'input: ' + this.id);
+            }
+        } else if (this.input !== incoming) {
+            if (this.input instanceof GPUBuffer || incoming instanceof GPUBuffer) {
+                this.input = incoming;
+            } else {
+                this.input.set(incoming);
+                this.write(this.input);
             }
         }
     }
 
-    async forward(input) {
-        if (this.ste) return this.forwardSte(input);
-        let incoming = input?.data ?? input;
+    // Одиночный проход (Decode): 1 workgroup из 32 потоков на 1 выходное слово (32 нейрона),
+    // вход x кэшируется в var<workgroup> sh_x.
+    // Если outMode === 'residual', вторым аргументом передаётся targetBuf (шина R).
+    forward(input, residualBuf = null) {
+        this._bindInput(input);
+        const W = this.weight_size;
+        const outPer = this.out_size / this.divider;
+        const mode = this.outMode;
+        const shCap = Math.min(512, Math.max(32, W));
 
-        if (!this.input) {
-            this.input = incoming;
-            if (!this.gpu.buffers.has(this.input))
-                this.write(this.input, 'input: ' + this.id);
-        }
-        else if (this.input !== incoming) {
-            this.input.set(incoming);
-            this.write(this.input);
-        }
+        if (!this._shaders.FWD) {
+            const useShared = W <= 512;
+            const bBias = this.useBias ? `@group(0) @binding(4) var<storage, read> bias: array<i32>;` : '';
+            const outBinding = mode === 'bits'
+                ? '@group(0) @binding(2) var<storage, read_write> outputs: array<u32>;'
+                : '@group(0) @binding(2) var<storage, read_write> outputs: array<i32>;';
 
-        if (!this._shaders.FORWARD) {
-            let wg = this.gpu.compute_info(this.out_size);
-            this._shaders.FORWARD = wg;
-            // При topK=32 — попиксельно старый код (sum>0). При меньшем — отбор
-            // победителей: бит ставят только topK нейронов с наибольшим вотумом
-            // (ничьи — в пользу младшего индекса, детерминированно).
-            const voteBody = `
-                    for (var o = 0u; o < 32u; o++) {
-                        var sum = 0;
-                        let w_start = ((idx * 32u) + o) * w_size;
-                        for (var i = 0u; i < w_size; i++) {
-                            let input = inputs[input_start + i];
-                            let weight = weights[w_start + i];
-                            sum += i32(countOneBits(input & weight)) - i32(countOneBits(input & ~weight));
-                        }
-                        VOTE_COLLECT
-                    }`;
-            const legacyTail = `if (sum > 0) { out_value |= (1u << o); }`;
-            const wtaTail = `s[o] = sum;`;
-            const wtaSelect = `
-                    for (var p = 0u; p < ${this.topK}u; p++) {
-                        var best = 0u;
-                        var bestSum = -2000000000;
-                        for (var j = 0u; j < 32u; j++) {
-                            if (s[j] > bestSum) { bestSum = s[j]; best = j; }
-                        }
-                        out_value |= (1u << best);
-                        s[best] = -2000000000;
-                    }`;
-            const perNeuron = this.topK >= 32 ? legacyTail : wtaTail;
-            let code = `
-                // FORWARD Linear (topK=${this.topK})
+            const code = `
+                // FORWARD Linear v2 (${mode}): x in {0,1}, w in {-1,+1}
                 @group(0) @binding(0) var<storage, read> inputs: array<u32>;
                 @group(0) @binding(1) var<storage, read> weights: array<u32>;
-                @group(0) @binding(2) var<storage, read_write> outputs: array<u32>;
-                @compute @workgroup_size(${wg.workgroup_size})
-                fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-                    ${wg.idx_code_gen}
-                    const w_size = ${this.weight_size}u;
-                    var out_value = 0u;
-                    let input_start = (idx / ${this.out_size / this.divider}u) * w_size;
-                    ${this.topK >= 32 ? '' : 'var s: array<i32, 32>;'}
-                    ${voteBody.replace('VOTE_COLLECT', perNeuron)}
-                    ${this.topK >= 32 ? '' : wtaSelect}
-                    outputs[idx] = out_value;
+                ${outBinding}
+                @group(0) @binding(3) var<storage, read_write> preact: array<i32>;
+                ${bBias}
+
+                ${useShared ? `var<workgroup> sh_x: array<u32, ${shCap}>;` : ''}
+                ${mode === 'bits' ? 'var<workgroup> sh_bits: array<u32, 32>;' : ''}
+
+                @compute @workgroup_size(32)
+                fn main(
+                    @builtin(workgroup_id) wid: vec3<u32>,
+                    @builtin(local_invocation_id) lid: vec3<u32>
+                ) {
+                    let wordIdx = wid.x;
+                    let o = lid.x;
+                    let neuron = wordIdx * 32u + o;
+                    const w_size = ${W}u;
+                    let input_start = (wordIdx / ${outPer}u) * w_size;
+
+                    ${useShared ? `
+                    for (var i = o; i < w_size; i += 32u) {
+                        sh_x[i] = inputs[input_start + i];
+                    }
+                    workgroupBarrier();
+                    ` : ''}
+
+                    let w_start = neuron * w_size;
+                    var sum: i32 = 0;
+                    for (var i = 0u; i < w_size; i++) {
+                        let x = ${useShared ? 'sh_x[i]' : 'inputs[input_start + i]'};
+                        let w = weights[w_start + i];
+                        sum += i32(countOneBits(x & w)) - i32(countOneBits(x & ~w));
+                    }
+                    ${this.useBias ? 'sum += bias[neuron];' : ''}
+                    preact[neuron] = sum;
+
+                    ${mode === 'bits' ? `
+                    sh_bits[o] = select(0u, 1u << o, sum > 0);
+                    workgroupBarrier();
+                    if (o == 0u) {
+                        var out_val = 0u;
+                        for (var k = 0u; k < 32u; k++) { out_val |= sh_bits[k]; }
+                        outputs[wordIdx] = out_val;
+                    }` : mode === 'residual' ? `
+                    let delta = sum >> ${this.outShift}u;
+                    outputs[neuron] = clamp(outputs[neuron] + delta, -32768, 32767);
+                    ` : `
+                    outputs[neuron] = sum;
+                    `}
                 }
             `;
-            wg.compile(code, this.id + ':FWD');
+            this._shaders.FWD = this.gpu.compile(code, this.id + ':FWD');
         }
-        this._shaders.FORWARD.compute([this.input, this.params.weights, this.output]);
-        return { data: this.output, src: this };  
+
+        const dst = mode === 'residual' ? (residualBuf ?? input?.residual) : this.output;
+        const bufs = [this.input, this.params.weights, dst, this.preact];
+        if (this.useBias) bufs.push(this.bias);
+        this.gpu.compute(this._shaders.FWD, bufs, [this.out_size, 1, 1]);
+        return { data: dst, src: this };
     }
 
-    _bindInput(input) {
-        let incoming = input?.data ?? input;
-        if (!this.input) {
-            this.input = incoming;
-            if (!this.gpu.buffers.has(this.input))
-                this.write(this.input, 'input: ' + this.id);
+    // Тайловый пакетный проход (Prefill): одновременно считает T токенов [T × in_size] → [T × out_size]
+    // Загружает тайл весов [16 нейронов × 16 слов] и тайл входов [16 токенов × 16 слов] в var<workgroup>,
+    // читая веса из глобальной VRAM в 16 раз реже!
+    forwardBatch(inputsBuf, dstBuf, T) {
+        if (this.divider !== 1) {
+            throw new Error(`Linear.forwardBatch поддерживает только divider=1`);
         }
-        else if (this.input !== incoming) {
-            this.input.set(incoming);
-            this.write(this.input);
-        }
-    }
+        const W = this.weight_size;
+        const N = this.outBits;
+        const mode = this.outMode;
+        const outWords = this.out_size;
 
-    // Нейрон: a = Σ x·w / √n над ±1 (XNOR+popcount), выход = a > 0.
-    async forwardSte(input) {
-        this._bindInput(input);
-        const res = this.resR > 0;
-        if (!this._shaders.FWD_STE) {
-            const wg = this.gpu.compute_info(this.out_size);
-            this._shaders.FWD_STE = wg;
-            wg.compile(`
-                // FORWARD Linear STE
+        if (!this._shaders.FWD_BATCH) {
+            this._batchUniform = this.write(new Uint32Array(4), 'batch_info', 'uniform');
+            const bBias = this.useBias ? `@group(0) @binding(4) var<storage, read> bias: array<i32>;` : '';
+            const outBinding = mode === 'bits'
+                ? '@group(0) @binding(2) var<storage, read_write> outputs: array<u32>;'
+                : '@group(0) @binding(2) var<storage, read_write> outputs: array<i32>;';
+
+            // Для режима 'bits' удобнее 16 токенов (lid.y) × 32 нейрона (= 1 целое u32-слово!)
+            // чтобы без гонок собрать 32-битный word на выходе
+            const code = mode === 'bits' ? `
+                struct BatchInfo { T: u32, _p1: u32, _p2: u32, _p3: u32 };
                 @group(0) @binding(0) var<storage, read> inputs: array<u32>;
                 @group(0) @binding(1) var<storage, read> weights: array<u32>;
-                @group(0) @binding(2) var<storage, read_write> outputs: array<u32>;
-                @group(0) @binding(3) var<storage, read_write> preact: array<i32>;
-                ${res ? '@group(0) @binding(4) var<storage, read> residual: array<u32>;' : ''}
-                ${this.useBias ? `@group(0) @binding(${res ? 5 : 4}) var<storage, read> bias: array<i32>;` : ''}
-                @compute @workgroup_size(${wg.workgroup_size})
-                fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-                    ${wg.idx_code_gen}
-                    const w_size = ${this.weight_size}u;
-                    let input_start = (idx / ${this.out_size / this.divider}u) * w_size;
-                    var out_value = 0u;
-                    for (var o = 0u; o < 32u; o++) {
-                        let w_start = ((idx * 32u) + o) * w_size;
-                        var sum = 0;
-                        for (var i = 0u; i < w_size; i++) {
-                            sum += 2 * i32(countOneBits(~(inputs[input_start + i] ^ weights[w_start + i]))) - 32;
+                ${outBinding}
+                @group(0) @binding(3) var<uniform> info: BatchInfo;
+                ${bBias}
+
+                // Тайл 8 токенов × 32 нейрона (256 потоков в workgroup), шаг K = 16 слов
+                var<workgroup> sh_x: array<u32, 8 * 16>;
+                var<workgroup> sh_w: array<u32, 32 * 16>;
+                var<workgroup> sh_bits: array<u32, 8 * 32>;
+
+                @compute @workgroup_size(32, 8, 1)
+                fn main(
+                    @builtin(workgroup_id) wid: vec3<u32>,
+                    @builtin(local_invocation_id) lid: vec3<u32>
+                ) {
+                    let wordIdx = wid.x;
+                    let tTile = wid.y * 8u;
+                    let o = lid.x; // 0..31
+                    let ty = lid.y; // 0..7
+                    let t = tTile + ty;
+                    let neuron = wordIdx * 32u + o;
+                    const w_size = ${W}u;
+
+                    var sum: i32 = 0;
+                    for (var k0 = 0u; k0 < w_size; k0 += 16u) {
+                        // Загрузка sh_x: потоки o < 16 грузят слово k0 + o для токена ty
+                        if (o < 16u) {
+                            let k = k0 + o;
+                            sh_x[ty * 16u + o] = select(0u, inputs[t * w_size + k], t < info.T && k < w_size);
                         }
-                        ${res ? `sum += ${this.resR} * (i32((residual[idx] >> o) & 1u) * 2 - 1);` : ''}
-                        ${this.useBias ? 'sum += bias[idx * 32u + o];' : ''}
-                        preact[idx * 32u + o] = sum;
-                        if (sum > 0) { out_value |= (1u << o); }
+                        // Загрузка sh_w: ty=0..7, o=0..31 -> грузим по 2 слова на поток из 16
+                        for (var r = ty; r < 16u; r += 8u) {
+                            let k = k0 + r;
+                            sh_w[o * 16u + r] = select(0u, weights[neuron * w_size + k], k < w_size);
+                        }
+                        workgroupBarrier();
+
+                        let kend = min(16u, w_size - k0);
+                        for (var kk = 0u; kk < kend; kk++) {
+                            let x = sh_x[ty * 16u + kk];
+                            let w = sh_w[o * 16u + kk];
+                            sum += i32(countOneBits(x & w)) - i32(countOneBits(x & ~w));
+                        }
+                        workgroupBarrier();
                     }
-                    outputs[idx] = out_value;
+
+                    ${this.useBias ? 'sum += bias[neuron];' : ''}
+                    sh_bits[ty * 32u + o] = select(0u, 1u << o, sum > 0);
+                    workgroupBarrier();
+
+                    if (o == 0u && t < info.T) {
+                        var out_val = 0u;
+                        let base = ty * 32u;
+                        for (var b = 0u; b < 32u; b++) { out_val |= sh_bits[base + b]; }
+                        outputs[t * ${outWords}u + wordIdx] = out_val;
+                    }
                 }
-            `, this.id + ':FWD_STE');
+            ` : `
+                struct BatchInfo { T: u32, _p1: u32, _p2: u32, _p3: u32 };
+                @group(0) @binding(0) var<storage, read> inputs: array<u32>;
+                @group(0) @binding(1) var<storage, read> weights: array<u32>;
+                ${outBinding}
+                @group(0) @binding(3) var<uniform> info: BatchInfo;
+                ${bBias}
+
+                var<workgroup> sh_x: array<u32, 16 * 16>;
+                var<workgroup> sh_w: array<u32, 16 * 16>;
+
+                @compute @workgroup_size(16, 16, 1)
+                fn main(
+                    @builtin(workgroup_id) wid: vec3<u32>,
+                    @builtin(local_invocation_id) lid: vec3<u32>
+                ) {
+                    let neuron = wid.x * 16u + lid.x;
+                    let t = wid.y * 16u + lid.y;
+                    const w_size = ${W}u;
+
+                    var sum: i32 = 0;
+                    for (var k0 = 0u; k0 < w_size; k0 += 16u) {
+                        let kx = k0 + lid.x;
+                        sh_x[lid.y * 16u + lid.x] = select(0u, inputs[t * w_size + kx], t < info.T && kx < w_size);
+                        let kw = k0 + lid.y;
+                        sh_w[lid.x * 16u + lid.y] = select(0u, weights[neuron * w_size + kw], neuron < ${N}u && kw < w_size);
+                        workgroupBarrier();
+
+                        let kend = min(16u, w_size - k0);
+                        for (var kk = 0u; kk < kend; kk++) {
+                            let x = sh_x[lid.y * 16u + kk];
+                            let w = sh_w[lid.x * 16u + kk];
+                            sum += i32(countOneBits(x & w)) - i32(countOneBits(x & ~w));
+                        }
+                        workgroupBarrier();
+                    }
+
+                    if (t < info.T && neuron < ${N}u) {
+                        ${this.useBias ? 'sum += bias[neuron];' : ''}
+                        let idxOut = t * ${N}u + neuron;
+                        ${mode === 'residual' ? `
+                        outputs[idxOut] = clamp(outputs[idxOut] + (sum >> ${this.outShift}u), -32768, 32767);
+                        ` : `
+                        outputs[idxOut] = sum;
+                        `}
+                    }
+                }
+            `;
+            this._shaders.FWD_BATCH = this.gpu.compile(code, this.id + ':FWD_BATCH');
         }
-        const bufs = [this.input, this.params.weights, this.output, this.preact];
-        if (res) bufs.push(input.residual);
+
+        this._batchUniform[0] = T;
+        this.write(this._batchUniform);
+        const bufs = [inputsBuf, this.params.weights, dstBuf, this._batchUniform];
         if (this.useBias) bufs.push(this.bias);
-        this._shaders.FWD_STE.compute(bufs);
-        return { data: this.output, src: this };
+        if (mode === 'bits') {
+            this.gpu.compute(this._shaders.FWD_BATCH, bufs, [this.out_size, Math.ceil(T / 8), 1]);
+        } else {
+            this.gpu.compute(this._shaders.FWD_BATCH, bufs, [Math.ceil(N / 16), Math.ceil(T / 16), 1]);
+        }
+        return dstBuf;
     }
 
-    // grad — dL/d(выходной бит), Float32Array длины out_size*32.
-    // Возвращает { grad: dL/d(входной бит) } и обновляет счетчики весов.
-    async backSte(data) {
+    // Обратный проход (STE + SignMomentum):
+    // grad — Float32Array(outBits)
+    back(data = {}) {
         const gOut = data.grad;
         this.ensureCounters(this.params.weights);
         const invSqrt = BinNet.fmt(1 / Math.sqrt(this.nBits));
         const W = this.weight_size;
         const outPer = this.out_size / this.divider;
+        const isRes = this.outMode === 'residual';
+        const resScale = isRes ? BinNet.fmt(1 / (1 << this.outShift)) : '1.0';
 
         if (!this._shaders.GRAD_A) {
-            const wg = this.gpu.compute_info(this.out_size * 32);
+            const wg = this.gpu.compute_info(this.outBits);
             this._shaders.GRAD_A = wg;
             const nb = this.nBits;
+            const gaBind = isRes ? 1 : 2;
+            const biasBind = isRes ? 2 : 3;
+            const seedBind = isRes ? 3 : 4;
             wg.compile(`
-                // STE-маска: градиент проходит, пока нейрон не уверен (|a| <= clip)
+                // STE-маска Linear v2
                 @group(0) @binding(0) var<storage, read> gout: array<f32>;
-                @group(0) @binding(1) var<storage, read> preact: array<i32>;
-                @group(0) @binding(2) var<storage, read_write> ga: array<f32>;
+                ${isRes ? '' : '@group(0) @binding(1) var<storage, read> preact: array<i32>;'}
+                @group(0) @binding(${gaBind}) var<storage, read_write> ga: array<f32>;
                 ${this.useBias ? `
-                @group(0) @binding(3) var<storage, read_write> bias: array<i32>;
-                @group(0) @binding(4) var<uniform> seed: u32;` : ''}
+                @group(0) @binding(${biasBind}) var<storage, read_write> bias: array<i32>;
+                @group(0) @binding(${seedBind}) var<uniform> seed: u32;` : ''}
                 @compute @workgroup_size(${wg.workgroup_size})
                 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
                     ${wg.idx_code_gen}
+                    ${isRes ? `
+                    let g = gout[idx] * ${resScale};
+                    ` : `
                     let a = abs(f32(preact[idx])) * ${invSqrt};
                     let g = select(0.0, gout[idx], a <= ${BinNet.fmt(this.steClip)});
+                    `}
                     ga[idx] = g;
                     ${this.useBias ? `
                     if (g != 0.0) {
@@ -212,7 +342,7 @@ export class Linear extends BinNet {
             const wx = this.gpu.compute_info(this.in_size * 32);
             this._shaders.BACK_X = wx;
             wx.compile(`
-                // BACK Linear STE: dL/dx_i = Σ_o ga_o · w_oi / √n
+                // BACK_X Linear v2: dL/dx_i = sum_o ga_o * w_oi / sqrt(n)
                 @group(0) @binding(0) var<storage, read> weights: array<u32>;
                 @group(0) @binding(1) var<storage, read> ga: array<f32>;
                 @group(0) @binding(2) var<storage, read_write> gin: array<f32>;
@@ -229,7 +359,7 @@ export class Linear extends BinNet {
                         let n = n0 + k;
                         let g = ga[n];
                         if (g != 0.0) {
-                            sum += g * ste_sign(weights[n * ${W}u + jj], b);
+                            sum += g * ste_w_sign(weights[n * ${W}u + jj], b);
                         }
                     }
                     gin[idx] = sum * ${invSqrt};
@@ -240,7 +370,7 @@ export class Linear extends BinNet {
             const wu = this.gpu.compute_info(this.all_weights_size);
             this._shaders.UPDATE_STE = wu;
             wu.compile(`
-                // UPDATE Linear STE: счетчик -= lr · ga_o · x_i / √n
+                // UPDATE Linear v2: x in {0, 1} -> обновляем только активные x_i == 1!
                 @group(0) @binding(0) var<storage, read> inputs: array<u32>;
                 @group(0) @binding(1) var<storage, read_write> weights: array<u32>;
                 @group(0) @binding(2) var<storage, read_write> counters: array<i32>;
@@ -256,148 +386,20 @@ export class Linear extends BinNet {
                     if (g == 0.0) { return; }
                     let input_start = ((n / 32u) / ${outPer}u) * ${W}u;
                     let x = inputs[input_start + i];
-                    let gs = g * ${invSqrt};
-                    ${BinNet.steWordUpdate({ lr: this.steLr, cmax: this.steCmax, grad: 'gs * ste_sign(x, b)', salt: this.steSalt })}
+                    if (x == 0u) { return; }
+                    ${BinNet.steWordUpdate({ lr: this.steLr, cmax: this.steCmax, grad: 'g * ste_x_bit(x, b)', salt: this.steSalt, momDecay: this.momDecay })}
                     weights[widx] = word;
                 }
                 ${BinNet.STE_WGSL}
             `, this.id + ':UPDATE_STE');
         }
 
-        this._shaders.GRAD_A.compute(this.useBias
-            ? [gOut, this.preact, this.gA, this.bias, this.steSeed()]
-            : [gOut, this.preact, this.gA]);
+        const gradBufs = isRes ? [gOut, this.gA] : [gOut, this.preact, this.gA];
+        if (this.useBias) gradBufs.push(this.bias, this.steSeed());
+        this._shaders.GRAD_A.compute(gradBufs);
         this._shaders.BACK_X.compute([this.params.weights, this.gA, this.gIn]);
         this._shaders.UPDATE_STE.compute([this.input, this.params.weights, this.counters, this.gA, this.steSeed()]);
         return { grad: this.gIn };
-    }
-
-    async back(targetInput) {
-        if (this.ste) return this.backSte(targetInput);
-        let incoming = targetInput?.back_target ?? targetInput;
-
-        if (!this.target) {
-            this.target = incoming;
-            if (!this.gpu.buffers.has(this.target))
-                this.write(this.target, 'target: ' + this.id);
-        }
-        else if (this.target !== incoming) {
-            this.target.set(incoming);
-            this.write(this.target);
-        }
-
-// Задача back: по целям выхода восстановить цели входа.
-// Честное транспонирование: бит входа = знаковый вотум по всем нейронам
-// подсети (бит веса == целевой бит ? +1 : -1). Бинарный аналог W^T·target.
-// (Раньше здесь читался forward-выход как «веса» — сигнал вниз был мусорным.)
-        if (!this._shaders.BACK) {
-            let wg = this.gpu.compute_info(this.in_size);
-            this._shaders.BACK = wg;
-
-            // Выделяем буфер под собственный back_target правильного размера (in_size)
-            this._shaders.BACK.target = this.write(BinNet.create_zeros_vector(this.in_size), 'back_target');
-
-            const wOut = this.out_size / this.divider;  // выходных u32-блоков на подсеть
-            const wIn = this.weight_size;               // входных u32-блоков на нейрон
-            const inPerSubnet = this.in_size / this.divider;
-            let code = `
-                // BACK Linear (transpose vote)
-                @group(0) @binding(0) var<storage, read> weights: array<u32>;
-                @group(0) @binding(1) var<storage, read> targets: array<u32>;
-                @group(0) @binding(2) var<storage, read_write> back_targets: array<u32>;
-
-                @compute @workgroup_size(${wg.workgroup_size})
-                fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-                    ${wg.idx_code_gen}
-                    let subnet = idx / ${inPerSubnet}u;
-                    let j = idx % ${inPerSubnet}u;
-                    let out_start = subnet * ${wOut}u;
-                    var back_word = 0u;
-                    for (var b = 0u; b < 32u; b++) {
-                        var sum: i32 = 0;
-                        for (var q = 0u; q < ${wOut}u; q++) {
-                            let tword = targets[out_start + q];
-                            for (var o = 0u; o < 32u; o++) {
-                                let w = weights[((out_start + q) * 32u + o) * ${wIn}u + j];
-                                let tbit = (tword >> o) & 1u;
-                                let wbit = (w >> b) & 1u;
-                                sum += select(-1, 1, wbit == tbit);
-                            }
-                        }
-                        if (sum > 0) { back_word |= 1u << b; }
-                    }
-                    back_targets[idx] = back_word;
-                }
-            `;
-            wg.compile(code, this.id + ':BACK');
-        }
-        this._shaders.BACK.compute([
-            this.params.weights,
-            this.target,
-            this._shaders.BACK.target
-        ]);
-
-        if (!this._shaders.UPDATE) {
-            let wg = this.gpu.compute_info(this.out_size);
-            this._shaders.UPDATE = wg;
-
-            let code = `
-                // UPDATE Linear
-                fn xorshift32(s: ptr<function, u32>) -> u32 {
-                    var x = *s; x ^= x << 13u; x ^= x >> 17u; x ^= x << 5u; *s = x; return x;
-                }
-                @group(0) @binding(0) var<storage, read> inputs: array<u32>;
-                @group(0) @binding(1) var<storage, read_write> weights: array<u32>;
-                @group(0) @binding(2) var<storage, read> targets: array<u32>;
-                @group(0) @binding(3) var<storage, read> outputs: array<u32>;
-                @group(0) @binding(4) var<uniform> seed: u32;
-                // @group(0) @binding(5) var<storage, read> back_targets: array<u32>;
-                
-                @compute @workgroup_size(${wg.workgroup_size})
-                fn main(@builtin(global_invocation_id) id: vec3<u32>) {
-                    ${wg.idx_code_gen} 
-                    const w_size = ${this.weight_size}u;
-                    let target_word = targets[idx];
-                    let output_word = outputs[idx];
-                    
-                    let error = f32(countOneBits(output_word ^ target_word)) / 32.0;
-                    let input_start = (idx / ${this.out_size / this.divider}u) * w_size;
-                    
-                    if (error == 0.0) { return; } 
-                    
-                    var rnd = idx ^ seed;
-                    let loops = i32(clamp(2.0 / (0.14 + error), 1.0, 11.0)) + ${this.updateExtra}; 
-                    var pre_mask = 0xFFFFFFFFu;
-                    for (var r = 0; r < loops; r++) { pre_mask &= xorshift32(&rnd); }
-                    
-                    for (var o = 0u; o < 32u; o++) {
-                        let w_start = ((idx * 32u) + o) * w_size;
-                        let target_bit = (target_word >> o) & 1u;
-                        for(var i = 0u; i < w_size; i++) {
-                            var inp = inputs[input_start + i];
-                            if (target_bit == 0u) { inp = ~inp; }
-                            var rnd_bits = xorshift32(&rnd) & pre_mask;
-                            ${this.topK >= 32 ? '' : 'if (((output_word >> o) & 1u) == 0u) { rnd_bits &= xorshift32(&rnd) & xorshift32(&rnd) & xorshift32(&rnd) & xorshift32(&rnd); }'}
-                            weights[w_start + i] = (weights[w_start + i] & ~rnd_bits) | (inp & rnd_bits);
-                        }
-                    }                
-                }
-            `;    
-            wg.compile(code, this.id + ':UPDATE'); 
-        }
-       
-        this.seedArray[0] = Math.trunc(BinNet.max32 * Math.random());        
-        this.write(this.seedArray, 'seed', 'uniform');
-        
-        this._shaders.UPDATE.compute([
-            this.input, 
-            this.params.weights, 
-            this.target, 
-            this.output, 
-            this.seedArray
-        ]);        
- 
-        return { back_target: this._shaders.BACK.target };
     }
 
     get paramCount() { return this.all_weights_size; }

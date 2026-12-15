@@ -3,7 +3,7 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { collectDocs, taskFiles, computerUse, realPathOfSnapshot, activityOf } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
+import { collectDocs, taskFiles, computerUse, browserUse, realPathOfSnapshot, activityOf } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 
 const snap = (path, day, ts, uid = 'U1') => {
     const parts = path.split('/');
@@ -100,13 +100,13 @@ describe('computerUse: вкладка «Монитор» нужна и посл�
         assert.equal(onlySandbox.name, 'main');
         const named = computerUse([turn(1, [tool('computer_status', { args: { name: 'work' } })]), turn(2, [tool('computer_destroy', { args: { name: 'work' } })])]);
         assert.equal(named.name, 'work');
-        assert.equal(named.commands.at(-1).label, 'Удалить компьютер');
+        assert.equal(named.commands.at(-1).label, 'Сброс песочницы');
     });
 
     it('скриншоты и команды собираются из ленты, включая субагентов', () => {
         const items = [
             turn(1, [tool('computer_screenshot', { images: [{ url: 'data:image/png;base64,AAA', label: 'экран 1' }] })]),
-            turn(2, [tool('task', { items: [turn(3, [tool('browser_open', { args: { url: 'https://example.com' }, images: [{ url: 'data:image/png;base64,BBB' }] })])] })]),
+            turn(2, [tool('task', { items: [turn(3, [tool('computer_action', { args: { action: 'click', x: 10, y: 20 }, images: [{ url: 'data:image/png;base64,BBB' }] })])] })]),
             turn(4, [tool('sandbox_exec', { args: { command: 'echo привет' } })]),
         ];
         const c = computerUse(items);
@@ -114,6 +114,16 @@ describe('computerUse: вкладка «Монитор» нужна и посл�
         assert.equal(c.screens[1].label, 'экран');
         assert.equal(c.commands.length, 3);
         assert.match(c.commands.at(-1).target, /echo привет/);
+    });
+
+    it('browserUse: отслеживает browser_* и HTML-вызовы web_fetch', () => {
+        assert.equal(browserUse([]).used, false);
+        const b1 = browserUse([turn(1, [tool('web_fetch', { args: { url: 'https://example.com' }, browserUrl: 'https://example.com/' })])]);
+        assert.equal(b1.used, true);
+        assert.equal(b1.url, 'https://example.com/');
+        const b2 = browserUse([turn(1, [tool('browser_open', { args: { url: 'https://ya.ru/' } })])]);
+        assert.equal(b2.used, true);
+        assert.equal(b2.url, 'https://ya.ru/');
     });
 });
 

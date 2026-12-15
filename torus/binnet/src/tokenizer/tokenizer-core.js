@@ -7,9 +7,11 @@ export class TokenizerCore {
     textDecoder = new TextDecoder();
 
     constructor(config = {}) {
-        this.vocabSize = config.vocabSize || 10000;
+        this.vocabSize = config.vocabSize || 16384;
         this.halfLifeSymbols = config.halfLifeSymbols || 100000;
-        this.maxTokenLength = config.maxTokenLength || 5;
+        this.maxTokenLength = config.maxTokenLength ?? 32;
+        this.eosId = config.eosId ?? 0;
+        this.bosId = config.bosId ?? 1;
 
         this.merges = {};
         this.singleCounts = {};
@@ -57,6 +59,24 @@ export class TokenizerCore {
             this.inverseVocab[newId] = combinedBytes;
             this.tokenLengths[newId] = this.textDecoder.decode(new Uint8Array(combinedBytes)).length;
         }
+    }
+
+    toJSON() {
+        return {
+            vocabSize: this.vocabSize,
+            maxTokenLength: this.maxTokenLength,
+            eosId: this.eosId,
+            bosId: this.bosId,
+            merges: this.merges,
+        };
+    }
+
+    fromJSON(data = {}) {
+        if (data.vocabSize) this.vocabSize = data.vocabSize;
+        if (data.maxTokenLength) this.maxTokenLength = data.maxTokenLength;
+        if (data.eosId !== undefined) this.eosId = data.eosId;
+        if (data.bosId !== undefined) this.bosId = data.bosId;
+        this.restoreFromMerges(data.merges || {}, data.singleCounts || {}, data.pairCounts || {});
     }
 
     encode(text) {

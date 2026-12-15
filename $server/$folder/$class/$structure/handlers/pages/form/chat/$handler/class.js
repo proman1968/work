@@ -3347,6 +3347,7 @@ ODA({
           if (other !== card && other.expanded) other.expanded = false;
         }
         card.expanded = true;
+        setTimeout(() => card.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 80);
         for (let j = 0; j < 30; j++) {
           if (card.$('.body > *')?.data) break;
           await new Promise(r => setTimeout(r, 50));

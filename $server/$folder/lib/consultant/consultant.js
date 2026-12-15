@@ -1141,20 +1141,41 @@ ODA({
             this.openWorkPath(doc.path);
     },
 
+    async openBrowserTab(url = '') {
+        if (!this.taskItem) {
+            if (url) window.open(url, '_blank');
+            return;
+        }
+        const { openModalForm } = await import('/$server/$folder/lib/modal-form.js');
+        await openModalForm(this.taskItem, {
+            openDockTab: 'browser',
+            ...(url ? { browserUrl: url } : {}),
+        });
+    },
+
     async openTaskInChat() {
         const exec = window.top?.execute || window.execute;
         if (typeof exec !== 'function')
             return;
-        const cabinet = await this._getPersonalCabinet();
+        let cabinet = await this._getPersonalCabinet();
+        if (!cabinet && this.taskItem?.path) {
+            const usersRoot = String(globalThis.WORK?.DATA?.users || '').replace(/^\/+|\/+$/g, '');
+            const segs = String(this.taskItem.path).split('/').filter(Boolean);
+            if (usersRoot && segs[0] === usersRoot && segs[1])
+                cabinet = await WORK.get_item('/' + usersRoot + '/' + segs[1]).catch(() => null);
+        }
         if (cabinet) {
-            exec(cabinet, {
+            await exec(cabinet, {
                 view: 'chat',
                 ...(this.taskItem?.path ? { openTaskPath: this.taskItem.path } : {}),
             });
             return;
         }
-        if (this.taskItem)
-            exec(this.taskItem);
+        if (this.taskItem) {
+            await exec(this.taskItem);
+            return;
+        }
+        this.toast('Не удалось определить личный кабинет');
     },
 
     onScroll(e) {

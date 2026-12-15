@@ -525,6 +525,31 @@ export function buildLaunchPassport({
         fmtParts.push(`${sizeGb} ГБ`);
     const speedText = formatSpeedSummary(last);
     const formatAndSpeed = [fmtParts.join(' · '), speedText].filter(Boolean).join(' · ') || '—';
+    let serverState = '';
+    let speculationText = '';
+    if (isLocal && isHalogenGguf) {
+        const prof = engineSetup?.running?.profile || engineSetup?.settings?.profile || 'default';
+        const npu = engineSetup?.running?.npuPrefill || engineSetup?.engine?.npuActive ? ' · NPU prefill' : '';
+        serverState = halogenOnline
+            ? `Запущен (профиль ${prof}${npu})`
+            : `Автозапуск по первому запросу (профиль ${prof}${npu})`;
+        const plan = engineSetup?.plan || engineSetup?.running?.speculation || null;
+        if (plan?.summary)
+            speculationText = plan.summary;
+        else if (plan) {
+            const hasMtpWeight = Boolean(engineSetup?.sidecars?.mtp);
+            if (plan.enabled || plan.mode === 'explicit' || plan.mode === 'weights-only' || hasMtpWeight) {
+                const parts = [
+                    plan.mode === 'explicit' ? 'MTP включён' : hasMtpWeight ? 'MTP (по весам)' : 'MTP',
+                    plan.promptLookup ? 'Prompt Lookup вкл.' : 'Prompt Lookup выкл.',
+                ];
+                speculationText = parts.filter(Boolean).join(' · ');
+            }
+            else {
+                speculationText = 'Отключена';
+            }
+        }
+    }
 
     return {
         engine,
@@ -537,6 +562,8 @@ export function buildLaunchPassport({
         sizeGb: Number(sizeGb) || 0,
         lastSpeed: speedText,
         formatAndSpeed,
+        serverState,
+        speculationText,
         compactBadge: `${engine} · ${loadedInMemory ? 'В памяти' : (memoryPolicyKind === 'on-demand' ? 'По требованию' : 'Готова')}`,
     };
 }
@@ -1181,6 +1208,20 @@ export const TRAINER_METHODS = Object.freeze({
                 engineSetup,
             });
 
+            const idLow = String(this?.id || d.model || '').toLowerCase();
+            const isTts = effCaps.some(c => String(c).toLowerCase() === 'tts') || effModality === 'tts' || effModality === 'voice';
+            let ttsKind = '';
+            if (isTts) {
+                const hay = `${idLow} ${String(d.ttsTask || '').toLowerCase()}`;
+                if (hay.includes('piper')) ttsKind = 'piper';
+                else if (hay.includes('silero')) ttsKind = 'silero';
+                else if (hay.includes('kokoro')) ttsKind = 'kokoro';
+                else if (hay.includes('voicedesign') || hay.includes('voice_design')) ttsKind = 'voice_design';
+                else if (hay.includes('customvoice') || hay.includes('custom_voice')) ttsKind = 'custom_voice';
+                else if (/(^|[^a-z])base([^a-z]|$)/.test(hay)) ttsKind = 'base';
+                else ttsKind = 'voice_design';
+            }
+
             return {
                 id: this?.id || '',
                 label: d.label || this?.label || this?.id || '',
@@ -1191,7 +1232,9 @@ export const TRAINER_METHODS = Object.freeze({
                 protocol: resolvedProtocol,
                 model: d.model || this?.id || '',
                 baseUrl: cleanBaseUrl,
+                resolvedBaseUrl: cleanBaseUrl || (isLocal && isGgufLlm ? `${HALOGEN_DEFAULT_BASE_URL}/v1/chat/completions` : ''),
                 modality: effModality,
+                ttsKind,
                 maxTokens: Number(d.maxTokens || d.$public?.maxTokens) || 0,
                 maxOutput: Number(d.maxOutput || d.$public?.maxOutput) || 0,
                 capabilities: effCaps,

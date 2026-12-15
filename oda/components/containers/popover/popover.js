@@ -187,6 +187,11 @@ ODA({
     },
     /** доступность OK: переопределяется наследниками/содержимым */
     get enable() {
+        if (this.OK?.disabled)
+            return false;
+        const ctrl = this.firstElementChild;
+        if (ctrl && typeof ctrl === 'object' && 'enable' in ctrl)
+            return Boolean(ctrl.enable);
         return true;
     },
     $listeners: {

@@ -63,54 +63,48 @@ async function waitFrame(el) {
 const opened = [];
 window.open = (u, t) => { opened.push([u, t]); return null; };
 
-const pageEntry = {
-    id: 'c1', name: 'open_page', status: 'ok', durationMs: 20,
-    args: { url: 'https://example.com/', reason: 'проверка' },
-    page: { url: 'https://example.com/', host: 'example.com' },
-    result: 'Предпросмотр предложен человеку.',
+const browserHandoffEntry = {
+    id: 'c1', name: 'browser_handoff', status: 'waiting',
+    args: { reason: 'Пройдите капчу и войдите в аккаунт' },
+    browserUrl: 'https://example.com/login',
 };
 
-await test('open_page: iframe раскрыт сразу, src и песочница', async () => {
-    const el = mount(pageEntry);
+await test('browser_handoff: карточка ожидания показывает кнопку «Открыть браузер» и «Готово, продолжить»', async () => {
+    const el = mount(browserHandoffEntry);
     try {
-        const frame = await waitFrame(el);
-        eq(frame.getAttribute('src'), 'https://example.com/');
+        const ask = await waitFor(() => el.$$('.ask').find(a => a.textContent.includes('Браузер ждёт вашего действия')), 'карточка handoff');
+        const text = ask.textContent;
+        assert(text.includes('Пройдите капчу'), 'причина: ' + text);
+        const labels = el.$$('oda-button').map(b => b.getAttribute('label')).filter(Boolean);
+        assert(labels.includes('Открыть браузер'), 'кнопка Открыть браузер: ' + labels.join('|'));
+        assert(labels.includes('Готово, продолжить'), 'кнопка Готово, продолжить: ' + labels.join('|'));
+    }
+    finally {
+        el.remove();
+    }
+});
+
+await test('microchat-browser: iframe песочница без allow-same-origin и allow-top-navigation', async () => {
+    const br = document.createElement('microchat-browser');
+    const wrap = document.createElement('div');
+    wrap.__microchatShell = true;
+    wrap.browserState = {
+        url: 'https://example.com/',
+        proxyUrl: '/_web/deadbeef/?u=' + encodeURIComponent('https://example.com/'),
+        token: 'px',
+        bridgeSecret: 'bs',
+    };
+    wrap.appendChild(br);
+    document.body.appendChild(wrap);
+    try {
+        const frame = await waitFor(() => br.$('#proxyFrame'), 'proxy iframe');
         const sb = frame.getAttribute('sandbox') || '';
         assert(sb.includes('allow-scripts') && sb.includes('allow-forms'), 'песочница: ' + sb);
+        assert(!sb.includes('allow-same-origin'), 'allow-same-origin запрещён: ' + sb);
         assert(!sb.includes('allow-top-navigation'), 'топ-навигация запрещена: ' + sb);
     }
     finally {
-        el.remove();
-    }
-});
-
-await test('open_page: хост и полный URL видны', async () => {
-    const el = mount(pageEntry);
-    try {
-        await waitFrame(el);
-        const text = el.$$('.why, .url').map(e => e.textContent).join('\n');
-        assert(text.includes('example.com'), 'хост: ' + text);
-        assert(text.includes('https://example.com/'), 'полный URL: ' + text);
-    }
-    finally {
-        el.remove();
-    }
-});
-
-await test('open_page: скрытие убирает iframe, новая вкладка открывает URL', async () => {
-    const el = mount(pageEntry);
-    try {
-        await waitFrame(el);
-        el.pageOpen = false;
-        await tick();
-        eq(frameOf(el), null, 'iframe убран');
-        opened.length = 0;
-        el.openExternal();
-        eq(opened.length, 1, 'window.open вызван');
-        eq(opened[0][0], 'https://example.com/');
-    }
-    finally {
-        el.remove();
+        wrap.remove();
     }
 });
 

@@ -401,11 +401,11 @@ describe('UX и универсальное создание «Создать <Т
         for (const fid of ['surname', 'name', 'patronymic', 'email', 'phone'])
             assert.ok(uFields.has(fid), `$user.METADATA.STATIC содержит поле ${fid}`);
 
-        // $provider/system/ai: переименован в «Модели», order: 15 (после Свойства order: 10), без default: true
-        const aiTabMod = (await import(`file:///${path.join(ROOT, '$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js').replace(/\\/g, '/')}`)).default;
-        assert.equal(aiTabMod.label, 'Модели');
-        assert.equal(aiTabMod.order, 15);
-        assert.ok(!aiTabMod.default, 'вкладка Модели у $provider не перехватывает вкладку по умолчанию (Свойства)');
+        // $provider: стандартная вкладка «Структура» доступна, а «Свойства» содержат поля-кнопки Button
+        const structMod = (await import(`file:///${path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/structure/$handler/class.js').replace(/\\/g, '/')}`)).default;
+        const provDef = (await import(`file:///${path.join(ROOT, '$server/$folder/$class/$provider/class.js').replace(/\\/g, '/')}`)).default;
+        assert.equal(structMod.allowUse({ DATA: provDef }), true, 'для $provider доступна стандартная вкладка Структура');
+        assert.ok((provDef.METADATA?.STATIC || []).some(f => f.type === 'Button' && f.method === 'test_connection'), 'у $provider есть кнопка Проверить подключение типа Button');
 
         // Диалоги создания не передают $item в WORK.showDialog (нет двойного заголовка) и ждут регистрации элемента
         const classCreateSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js'), 'utf-8');
@@ -414,14 +414,15 @@ describe('UX и универсальное создание «Создать <Т
         assert.ok(classCreateSrc.includes("view: 'system/requisites'"), 'после создания открывается форма Система → Свойства');
         assert.ok(!classCreateSrc.includes('providerPresets'), 'в диалоге создания нет дублирующего выбора шаблонов провайдера');
 
-        // Проверка компиляции всех ODA-директив/событий/биндингов шаблонов создания и вкладки Модели (без ';' в @event)
+        // Проверка компиляции всех ODA-директив/событий/биндингов шаблонов создания и ai-dialogs (без ';' в @event)
         const { parseHTML, DOMParser } = await import('linkedom');
         globalThis.DOMParser ??= DOMParser;
         const { compileDirective, compileBinding, compileTwoWay, compileEvent, compileAttrBinding, compileText, textTemplateToExpr } = await import('../oda/core/compiler.js');
         for (const rel of [
             '$server/$folder/$class/handlers/pages/form/system/actions/create/$handler/class.js',
             '$server/$folder/handlers/pages/form/system/actions/create/$handler/class.js',
-            '$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js',
+            '$server/$folder/lib/ai-dialogs/ai-dialogs.js',
+            '$server/$folder/handlers/pages/form/system/actions/delete/$handler/class.js',
         ]) {
             const src = fs.readFileSync(path.join(ROOT, rel), 'utf-8');
             for (const m of src.matchAll(/template\s*:\s*(?:\/\*[\s\S]*?\*\/\s*)?`([\s\S]*?)`/g)) {

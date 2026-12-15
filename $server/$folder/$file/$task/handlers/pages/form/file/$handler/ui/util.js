@@ -36,7 +36,6 @@ export const TOOL_META = {
     connect_service: { label: 'Подключение', icon: 'carbon:connect' },
     disconnect_service: { label: 'Отключение', icon: 'carbon:connect' },
     http_request: { label: 'Запрос API', icon: 'carbon:http' },
-    open_page: { label: 'Страница', icon: 'carbon:application-web' },
     computer_status: { label: 'Компьютер', icon: 'carbon:screen' },
     computer_network: { label: 'Интернет песочницы', icon: 'carbon:network' },
     computer_destroy: { label: 'Сброс песочницы', icon: 'carbon:trash-can' },
@@ -69,8 +68,7 @@ export const TOOL_META = {
     browser_type: { label: 'Ввод на странице', icon: 'carbon:text-creation' },
     browser_select: { label: 'Выбор на странице', icon: 'carbon:list-boxes' },
     browser_nav: { label: 'Навигация', icon: 'carbon:arrow-left' },
-    browser_secrets: { label: 'Секреты входа', icon: 'carbon:password' },
-    browser_fill_secret: { label: 'Вход по секрету', icon: 'carbon:password' },
+    browser_handoff: { label: 'Помощь в браузере', icon: 'carbon:help' },
     os_info: { label: 'Состояние сервера', icon: 'carbon:server' },
     os_processes: { label: 'Процессы', icon: 'carbon:task-tools' },
     os_services: { label: 'Службы', icon: 'carbon:settings' },
@@ -121,8 +119,6 @@ export function toolTarget(t) {
         return (a.agent ? a.agent + ': ' : '') + (a.description || a.prompt || '');
     if (t?.name === 'http_request')
         return String(a.method || 'GET').toUpperCase() + ' ' + (a.connection ? a.connection + ': ' : '') + String(a.url || '');
-    if (t?.name === 'open_page')
-        return String(t?.page?.host || a.url || '');
     if (t?.name === 'connect_service')
         return (t.connect?.label || a.provider || '') + (a.scopes?.length ? ' · ' + a.scopes.join(', ') : '');
     if (t?.name === 'set_task_title')

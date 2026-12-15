@@ -1070,6 +1070,47 @@ ODA({
         this.$subviewHost?.refreshHeader?.();
         this.$form?.syncFromView?.(this);
     },
+    getConsultantContext() {
+        const subViews = [];
+        let details = [];
+        let analyticEntries = [];
+        let screenLines = [];
+        let focusSubject = '';
+        let tailHint = '';
+
+        const t = this.activeTab;
+        const c = this.activeControl;
+        if (t) {
+            subViews.push({
+                id: String(t.id || ''),
+                label: String(this.activeHeaderTitle || t.DATA?.title || t.DATA?.label || t.label || t.id || ''),
+            });
+        }
+        if (c && typeof c.getConsultantContext === 'function') {
+            try {
+                const childCtx = c.getConsultantContext() || {};
+                if (Array.isArray(childCtx.subViews) && childCtx.subViews.length)
+                    subViews.push(...childCtx.subViews);
+                if (Array.isArray(childCtx.details))
+                    details = childCtx.details.filter(Boolean);
+                if (Array.isArray(childCtx.analyticEntries))
+                    analyticEntries = childCtx.analyticEntries;
+                if (Array.isArray(childCtx.screenLines))
+                    screenLines = childCtx.screenLines.filter(Boolean);
+                if (extStr(childCtx.focusSubject))
+                    focusSubject = String(childCtx.focusSubject);
+                if (extStr(childCtx.tailHint))
+                    tailHint = String(childCtx.tailHint);
+            }
+            catch (err) {
+                console.warn('[subview] getConsultantContext:', err);
+            }
+        }
+        if (!tailHint)
+            tailHint = String(t?.consultantHint || t?.DATA?.consultantHint || '');
+        function extStr(v) { return typeof v === 'string' ? v.trim() : Boolean(v); }
+        return { subViews, details, analyticEntries, screenLines, focusSubject, tailHint };
+    },
     async applyNav(nav) {
         if (!nav || typeof nav !== 'object')
             return;
@@ -1556,9 +1597,10 @@ ODA({is: 'work-form',
         const path = it?.short || it?.path || '/';
         const label = it?.DATA?.label || it?.label || it?.id || path;
         const type = it?.type || '';
-        const viewId = this.view?.id || '';
-        const viewLabel = this.view?.label || viewId || '';
+        const baseViewId = this.view?.id || '';
+        const baseViewLabel = this.view?.label || baseViewId || '';
         const vc = this.view_control;
+        let subViews = [];
         let details = [];
         let analyticEntries = [];
         let screenLines = [];
@@ -1568,6 +1610,8 @@ ODA({is: 'work-form',
         if (vc && typeof vc.getConsultantContext === 'function') {
             try {
                 const ext = vc.getConsultantContext() || {};
+                if (Array.isArray(ext.subViews))
+                    subViews = ext.subViews.filter(s => s && (s.id || s.label));
                 if (Array.isArray(ext.details))
                     details = ext.details.filter(Boolean);
                 if (Array.isArray(ext.analyticEntries))
@@ -1584,6 +1628,8 @@ ODA({is: 'work-form',
             }
         }
 
+        const viewId = [baseViewId, ...subViews.map(s => s.id).filter(Boolean)].filter(Boolean).join('/');
+        const viewLabel = [baseViewLabel, ...subViews.map(s => s.label).filter(Boolean)].filter(Boolean).join(' → ');
         const extra = details.length ? ` (${details.join(', ')})` : '';
         const tailHint = viewTailHint
             || this.view?.consultantHint
@@ -1592,7 +1638,7 @@ ODA({is: 'work-form',
         const title = `Консультация: ${label}${focusSubject ? ' — ' + focusSubject : ''}${viewLabel ? ' (' + viewLabel + ')' : ''}`;
         const screenBlock = screenLines.length ? `\n\nДанные на экране пользователя:\n${screenLines.join('\n')}` : '';
         const prompt = `Проконсультируй по открытой форме: «${label}» (путь: ${path}${type ? ', тип: ' + type : ''}${viewLabel ? ', представление: ' + viewLabel + ' [' + viewId + ']' : ''})${extra}. ${tailHint}${screenBlock}`;
-        return { path, label, type, viewId, viewLabel, details, focusSubject, analyticEntries, title, prompt };
+        return { path, label, type, viewId, viewLabel, subViews, details, focusSubject, analyticEntries, title, prompt };
     },
     /**
      * Открыть панель ИИ «Консультант» вместо дерева и автоматически задать вопрос по открытой форме.
@@ -1675,44 +1721,47 @@ ODA({is: 'work-form',
         }
     },
     async ready() {
-        window.execute = ($item, nav) => {
-            if ($item && $item.type !== '$handler') {
-                if (isWorkFileItem($item) && !this.modal)
-                    return openModalForm($item, { view: nav?.view || '' });
-                return this.openInForm($item, nav);
-            }
-            const short = $item?.short || $item?.path || '';
-            if (nav && short)
-                this._saveNav(short, nav);
-            if (window.parent !== window && typeof window.parent?.execute === 'function') {
-                window.parent.execute($item);
-                return;
-            }
-            let url = short + '/';
-            if ($item?.type !== '$handler')
-                url += '~/handlers/pages/' + ($item?.page || 'form') + '/'
-            url = encodeURI(url);
-            window.open(url, url)
-        };
-        // для закрытия вкладки браузера (form без explorer)
-        if (window.parent !== window)
-            window.close = () => {
-                return this.close();
-            }
-        if (typeof BroadcastChannel === 'function') {
-            this._navChannel = new BroadcastChannel('work-form-nav');
-            this._navChannel.onmessage = (ev) => {
-                if (this._initializingItem || !this._rootItem)
-                    return;
-                const d = ev?.data;
-                const myShort = (this._rootItem?.short || this._rootItem?.path || this.$item?.short || this.$item?.path || '') || '/';
-                const msgShort = d?.short || '/';
-                if (d && msgShort === myShort) {
-                    const nav = this._takeNav(myShort) || d.nav;
-                    if (nav)
-                        this.applyNav(nav);
+        const isModal = Boolean(this.modal || this.hasAttribute?.('modal'));
+        if (!isModal) {
+            window.execute = ($item, nav) => {
+                if ($item && $item.type !== '$handler') {
+                    if (isWorkFileItem($item))
+                        return openModalForm($item, { view: nav?.view || '' });
+                    return this.openInForm($item, nav);
                 }
+                const short = $item?.short || $item?.path || '';
+                if (nav && short)
+                    this._saveNav(short, nav);
+                if (window.parent !== window && typeof window.parent?.execute === 'function') {
+                    window.parent.execute($item);
+                    return;
+                }
+                let url = short + '/';
+                if ($item?.type !== '$handler')
+                    url += '~/handlers/pages/' + ($item?.page || 'form') + '/'
+                url = encodeURI(url);
+                window.open(url, url)
             };
+            // для закрытия вкладки браузера (form без explorer)
+            if (window.parent !== window)
+                window.close = () => {
+                    return this.close();
+                }
+            if (typeof BroadcastChannel === 'function') {
+                this._navChannel = new BroadcastChannel('work-form-nav');
+                this._navChannel.onmessage = (ev) => {
+                    if (this._initializingItem || !this._rootItem)
+                        return;
+                    const d = ev?.data;
+                    const myShort = (this._rootItem?.short || this._rootItem?.path || this.$item?.short || this.$item?.path || '') || '/';
+                    const msgShort = d?.short || '/';
+                    if (d && msgShort === myShort) {
+                        const nav = this._takeNav(myShort) || d.nav;
+                        if (nav)
+                            this.applyNav(nav);
+                    }
+                };
+            }
         }
         if (typeof MutationObserver === 'function' && !this._topPanelObserver) {
             this._topPanelObserver = new MutationObserver(() => this._adoptTopPanelNodes());

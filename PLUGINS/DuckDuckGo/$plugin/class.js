@@ -253,14 +253,75 @@ async function fetchDdgPage(url) {
     return { status: response.status, html };
 }
 
+function parseBingHtml(html = '') {
+    const results = [];
+    const seen = new Set();
+    const liRe = /<li\b[^>]*class="[^"]*\bb_algo\b[^"]*"[^>]*>([\s\S]*?)<\/li>/gi;
+    let m;
+    while ((m = liRe.exec(html)) && results.length < MAX_RESULTS) {
+        const block = m[1];
+        const aMatch = block.match(/<h2[^>]*>[\s\S]*?<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+        if (!aMatch)
+            continue;
+        let url = decodeEntities(aMatch[1]);
+        try {
+            const u = new URL(url, 'https://www.bing.com');
+            if (!/^https?:$/i.test(u.protocol) || /(^|\.)bing\.com$/i.test(u.hostname))
+                continue;
+            url = u.href;
+        }
+        catch {
+            continue;
+        }
+        const title = decodeEntities(aMatch[2]);
+        if (!title || seen.has(url))
+            continue;
+        const sn = block.match(/<p\b[^>]*>([\s\S]*?)<\/p>/i);
+        seen.add(url);
+        results.push({ title, url, snippet: decodeEntities(sn?.[1] || '') });
+    }
+    return results;
+}
+
+async function searchBingHtml(query) {
+    const url = 'https://www.bing.com/search?q=' + encodeURIComponent(query) + '&setlang=ru&mkt=ru-RU';
+    const response = await fetch(url, {
+        headers: {
+            'User-Agent': UA,
+            Accept: 'text/html,application/xhtml+xml',
+            'Accept-Language': 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+        signal: AbortSignal.timeout(10000),
+        redirect: 'follow',
+    });
+    const html = await response.text();
+    if (!response.ok || pageBlocked(html, ''))
+        throw new Error('Bing HTML HTTP ' + response.status);
+    return parseBingHtml(html);
+}
+
 async function searchHtml(query) {
     const q = encodeURIComponent(query);
     let page = await fetchDdgPage('https://html.duckduckgo.com/html/?q=' + q);
     if (ddgAnomaly(page.status, page.html) || !parseDdgHtml(page.html).length)
         page = await fetchDdgPage('https://lite.duckduckgo.com/lite/?q=' + q);
-    if (ddgAnomaly(page.status, page.html))
-        throw new Error('DuckDuckGo HTML challenge ' + page.status);
-    return parseDdgHtml(page.html);
+    if (!ddgAnomaly(page.status, page.html)) {
+        const parsed = parseDdgHtml(page.html);
+        if (parsed.length)
+            return parsed;
+    }
+    const ddgErr = ddgAnomaly(page.status, page.html)
+        ? ('DuckDuckGo HTML challenge ' + page.status)
+        : 'DuckDuckGo empty';
+    try {
+        const bing = await searchBingHtml(query);
+        if (bing.length)
+            return bing;
+    }
+    catch (e) {
+        throw new Error(ddgErr + '; fallback: ' + (e?.message || e));
+    }
+    throw new Error(ddgErr);
 }
 
 export default {

@@ -63,34 +63,49 @@ const deleteDialogDef = typeof ODA === 'function' ? ODA({
             <div>
                 <div><b>Безвозвратное удаление:</b> «{{targetLabel}}»</div>
                 <div class="meta">Путь: <code>{{targetPath}}</code></div>
-                <div class="meta" style="margin-top:4px;">Будут удалены сам элемент и все вложенные дочерние элементы/файлы.</div>
+                <div class="meta" ~if="childCount > 0" style="margin-top:4px;">Вложенных дочерних элементов: <b>{{childCount}}</b> — они будут удалены вместе с элементом.</div>
+                <div class="meta" ~if="childCount === 0" style="margin-top:4px;">Будут удалены сам элемент и все вложенные дочерние элементы/файлы.</div>
             </div>
         </div>
-        <fieldset>
-            <legend>Введите «{{confirmToken}}» для подтверждения</legend>
-            <input id="confirmInput" type="text" :value="typed" :placeholder="confirmToken"
-                @input="onTyped($event)" @keydown.stop>
+        <fieldset ~if="requireCaptcha">
+            <legend>Решите пример для подтверждения: <b>{{captchaA}} + {{captchaB}} = ?</b></legend>
+            <input id="confirmInput" type="text" inputmode="numeric" autocomplete="off" :value="typed" placeholder="Введите ответ"
+                @input="onTyped($event)" @keydown="onInputKeydown($event)">
         </fieldset>
         <div class="err" ~if="error">{{error}}</div>
     `,
     targetLabel: '',
     targetPath: '',
-    confirmToken: '',
-    altToken: '',
+    childCount: 0,
+    requireCaptcha: true,
+    captchaA: 3,
+    captchaB: 4,
     typed: '',
     error: '',
+    get enable() {
+        return this.isConfirmed();
+    },
     onTyped(e) {
         this.typed = e?.target?.value ?? '';
         this.error = '';
+        this.parentElement?.invalidate?.('enable');
+    },
+    onInputKeydown(e) {
+        if (e.key !== 'Enter')
+            e.stopPropagation();
     },
     attached() {
-        this.async(() => this.$('#confirmInput')?.focus?.(), 60);
+        if (this.requireCaptcha)
+            this.async(() => this.$('#confirmInput')?.focus?.(), 60);
+        this.async(() => this.parentElement?.invalidate?.('enable'), 10);
     },
     isConfirmed() {
+        if (!this.requireCaptcha)
+            return true;
         const v = String(this.typed || '').trim();
         if (!v)
             return false;
-        return v === this.confirmToken || (this.altToken && v === this.altToken);
+        return v === String(this.captchaA + this.captchaB);
     },
 }) : Promise.resolve();
 
@@ -150,15 +165,39 @@ export default {
         await ODA.waitReg?.('work-delete-confirm-dialog');
 
         const targetId = String($context.id || '').trim();
-        const targetLabel = String($context.DATA?.label || $context.label || targetId).trim();
+        const rawDataLabel = String($context.DATA?.label || '').trim();
+        const classLabel = String($context.label || '').trim();
+        let targetLabel = rawDataLabel || classLabel || targetId;
+        if (!rawDataLabel && targetId && classLabel && targetId !== classLabel)
+            targetLabel = `${targetId} (${classLabel})`;
         const targetPath = String($context.short || $context.path || '');
         const parentPath = targetPath.split('/').slice(0, -1).join('/') || '/';
+
+        let childCount = 0;
+        try {
+            const kids = await Promise.resolve($context.items).catch(() => null);
+            if (Array.isArray(kids))
+                childCount = kids.length;
+            else {
+                const inf = await $context.info?.({ deep: 1 }).catch(() => null);
+                if (Array.isArray(inf?.items))
+                    childCount = inf.items.length;
+            }
+        }
+        catch { /* ignore */ }
+        const d = $context.DATA || {};
+        const hasChildren = childCount > 0 || d.hasItems === true;
+        const requireCaptcha = Boolean(hasChildren || d.isStructure || d.isProject || d.isModule || d.isAi || d.allowTypes || d.db || d.showStructure);
+        const captchaA = 2 + Math.floor(Math.random() * 8);
+        const captchaB = 1 + Math.floor(Math.random() * 9);
 
         const el = ODA.createElement('work-delete-confirm-dialog', {
             targetLabel,
             targetPath,
-            confirmToken: targetId || targetLabel,
-            altToken: targetLabel,
+            childCount,
+            requireCaptcha,
+            captchaA,
+            captchaB,
         });
 
         let ok;
@@ -168,15 +207,9 @@ export default {
                 TITLE: { label: `Удаление: ${targetLabel}`, icon: 'icons:delete' },
                 OK: {
                     label: 'Удалить',
+                    result: 'delete',
                     icon: 'icons:delete',
                     errorInvert: true,
-                    tap: async (dlg) => {
-                        if (!el.isConfirmed()) {
-                            el.error = `Введите «${el.confirmToken}» для подтверждения удаления`;
-                            return;
-                        }
-                        dlg?.close?.('delete');
-                    },
                 },
                 CANCEL: { label: 'Отмена', icon: 'icons:close' },
             });

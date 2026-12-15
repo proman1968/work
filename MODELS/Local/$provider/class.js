@@ -11,7 +11,18 @@ export default {
     isLocal: true,
     protocol: 'local',
     perModelChannel: true,
+    showStructure: true,
+    hideAutoConnectionTest: true,
     form: 'system',
     allowAllUsers: true,
     mainTreeChildren: ['$ai'],
+    METADATA: {
+        STATIC: [{
+            id: 'protocol',
+            label: 'Режим провайдера',
+            type: 'String',
+            readonly: true,
+            expression: "'Локальный движок WORK (Halogen / PyTorch)'",
+        }],
+    },
 }

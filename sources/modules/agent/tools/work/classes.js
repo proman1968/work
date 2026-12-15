@@ -674,7 +674,7 @@ export const updateClass = {
                 else {
                     val = String(rawVal);
                 }
-                if (Array.isArray(field.list) && field.list.length && typeof val === 'string' && val !== '' && !field.list.includes(val))
+                if (Array.isArray(field.list) && field.list.length && !field.allowOther && typeof val === 'string' && val !== '' && !field.list.includes(val))
                     throw new Error(`update_class: недопустимое значение «${val}» для «${k}» (допустимо: ${field.list.join(', ')})`);
                 nextObj[k] = val;
                 updatedKeys.push(k);

@@ -201,6 +201,59 @@ export default {
     async start_review(params = {}) {
         return (await WORK_AGENT()).startReview(this, params);
     },
+    async browser_state(params = {}) {
+        await this.assertAccess(params, 'read');
+        const wp = await import(/* @vite-ignore */ new URL('sources/modules/web-proxy/index.js', (await import('node:url')).pathToFileURL(process.cwd() + '/')).href);
+        const uid = String(params?.session?.uid || 'anon');
+        const sess = wp.ensureProxySession({ uid, taskPath: this.path });
+        const st = wp.getTaskBrowserState(uid, this.path) || {};
+        const url = params.url || st.url || '';
+        return {
+            token: sess.token,
+            bridgeSecret: sess.bridgeSecret,
+            url,
+            title: st.title || '',
+            proxyUrl: url ? wp.proxyUrlOf(sess.token, url) : (st.proxyUrl || ''),
+        };
+    },
+    async browser_ping(params = {}) {
+        await this.assertAccess(params, 'read');
+        let payload = {};
+        if (typeof params.post === 'string') {
+            try { payload = JSON.parse(params.post) || {}; } catch { payload = {}; }
+        }
+        else if (params.post && typeof params.post === 'object') {
+            payload = params.post;
+        }
+        const wp = await import(/* @vite-ignore */ new URL('sources/modules/web-proxy/index.js', (await import('node:url')).pathToFileURL(process.cwd() + '/')).href);
+        const uid = String(params?.session?.uid || 'anon');
+        wp.noteBrowserClientAlive(uid, this.path);
+        const u = payload.url || params.url;
+        const t = payload.title || params.title;
+        if (u || t)
+            wp.updateTaskBrowserState(uid, this.path, { ...(u ? { url: u } : {}), ...(t ? { title: t } : {}) });
+        return { ok: true };
+    },
+    async browser_rpc(params = {}) {
+        await this.assertAccess(params, 'read');
+        let payload = {};
+        if (typeof params.post === 'string') {
+            try { payload = JSON.parse(params.post) || {}; } catch { payload = {}; }
+        }
+        else if (params.post && typeof params.post === 'object') {
+            payload = params.post;
+        }
+        const wp = await import(/* @vite-ignore */ new URL('sources/modules/web-proxy/index.js', (await import('node:url')).pathToFileURL(process.cwd() + '/')).href);
+        const uid = String(params?.session?.uid || 'anon');
+        wp.noteBrowserClientAlive(uid, this.path);
+        const reqId = payload.reqId || params.reqId;
+        return { ok: wp.resolveBrowserRpc(reqId, payload, uid) };
+    },
+    async browser_clear_cookies(params = {}) {
+        await this.assertAccess(params, 'read');
+        const wp = await import(/* @vite-ignore */ new URL('sources/modules/web-proxy/index.js', (await import('node:url')).pathToFileURL(process.cwd() + '/')).href);
+        return wp.clearUserCookies(params?.session?.uid || 'anon');
+    },
     get body() {
         return WORK_AGENT().then(core => core.getBody(this));
     },

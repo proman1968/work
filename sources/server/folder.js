@@ -449,6 +449,8 @@ export class $folder extends $item{
             return false;
         const delPath = this.path;
         const parentPath = this.parent?.path || '/';
+        if (typeof this.beforeDelete === 'function')
+            await this.beforeDelete(params);
         const ownerForBump = (this.parent && !(this instanceof FS.$class) && !this.isMetaFolder)
             ? findOwningClassForMetaChange(this.parent, this.dir)
             : null;
@@ -1503,8 +1505,11 @@ export class $folder extends $item{
         let data = await this.json_model;
         if (!p.deep) {
             data = Object.assign({}, data);
-            if (isMainTree)
+            if (isMainTree) {
                 data.mainTree = true;
+                if (this.DATA?.showTreeCount === true)
+                    data.treeChildCount = await this._treeChildCount(p);
+            }
             if (p.hasItems === true)
                 data.hasItems = await this._hasItems(p.items, p);
             return data;
@@ -1530,6 +1535,7 @@ export class $folder extends $item{
             });
         }
         const own = items.length > 0;
+        const childCount = items.length;
         p = Object.assign({}, p);
         p.deep--;
         p.hasItems = true;
@@ -1537,9 +1543,22 @@ export class $folder extends $item{
         items = items.map(i => (p.branch === 'classes' && !(i instanceof FS.$class)) ? i.info(flat) : i.info(p));
         items = await Promise.all(items);
         const out = Object.assign({}, data, {[p.items]: items, hasItems: own});
-        if (isMainTree)
+        if (isMainTree) {
             out.mainTree = true;
+            out.treeChildCount = childCount;
+        }
         return out;
+    }
+    async _treeChildCount(p = {}) {
+        try {
+            if (this._isMainTreeLeaf())
+                return 0;
+            let items = await this.items;
+            if (p?.session)
+                items = await (await import('./access/gateway.js')).visibleOnly(items, p);
+            return this._filterMainTreeItems(items).length;
+        }
+        catch { return 0; }
     }
     /** Есть ли у элемента дети в списке `list` (по умолчанию items — бизнес-вид дерева). */
     async _hasItems(list = 'items', p = {}){

@@ -133,6 +133,33 @@ export default {
                 padding: 0 4px;
                 line-height: 1.2;
             }
+            :host([root-section]) .icon{
+                scale: 1;
+                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+            }
+            :host([root-section]) label{
+                color: var(--muted-color, light-dark(#475569, #94a3b8));
+                font-weight: 600;
+            }
+            .tree-count{
+                @apply --no-flex;
+                font-size: 11px;
+                font-weight: 600;
+                line-height: 1.25;
+                padding: 1px 6px;
+                margin-left: 4px;
+                border-radius: 999px;
+                background: light-dark(rgba(100, 116, 139, 0.10), rgba(148, 163, 184, 0.16));
+                color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                align-self: center;
+                white-space: nowrap;
+                user-select: none;
+            }
+            .tree-count.in-category{
+                background: rgba(255, 255, 255, 0.18);
+                color: inherit;
+                opacity: 0.92;
+            }
             label{
                 text-overflow: ellipsis;
                 overflow: hidden;
@@ -320,6 +347,7 @@ export default {
                 @tap.stop="onPluginVersionTap($event)">{{pluginVersionText}}</span>
             <span class="unread-badge" ~if="unreadCount > 0 && !compact">{{unreadCount > 99 ? '99+' : unreadCount}}</span>
             <span class="obj-count" ~if="objectCount && !compact">{{objectCount}}</span>
+            <span class="tree-count" ~if="treeChildCount > 0 && !compact" ~class="{ 'in-category': Boolean($item?.isCategoryGroup) }">{{treeChildCount}}</span>
             <span class="size" ~if="showSize && !compact && !($item instanceof CORE.$class)" ~show="$item?.size">{{$item?.size}}</span>
             <slot></slot>
         </div>
@@ -329,7 +357,86 @@ export default {
         $attr: true,
         $type: Boolean,
     },
-    subtitle: '',
+    rootSection: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
+    childCount: -1,
+    _customSubtitle: '',
+    subtitle: {
+        get() {
+            if (this._customSubtitle)
+                return this._customSubtitle;
+            if (this.compact || this.hideLabel)
+                return '';
+            const it = this.$item;
+            if (!it || this.isLink)
+                return '';
+            it.__version;
+            if (this.isUser && this.treeUserMode) {
+                if (this.isUserDisabled)
+                    return 'Отключён';
+                const isOn = Boolean(it.DATA?.online ?? (('online' in Object(it)) ? it.online : false));
+                if (isOn) {
+                    const tabs = Number(it.DATA?.onlineTabs ?? (('onlineTabs' in Object(it)) ? it.onlineTabs : 0) ?? 0);
+                    if (tabs > 0) {
+                        const word = (tabs % 10 === 1 && tabs % 100 !== 11)
+                            ? 'вкладка'
+                            : ([2, 3, 4].includes(tabs % 10) && ![12, 13, 14].includes(tabs % 100) ? 'вкладки' : 'вкладок');
+                        return `Онлайн · ${tabs} ${word}`;
+                    }
+                    return 'Онлайн';
+                }
+                const lastSeen = Number(it.DATA?.lastSeen ?? (('lastSeen' in Object(it)) ? it.lastSeen : 0) ?? 0);
+                if (lastSeen > 0) {
+                    const diffMin = Math.floor((Date.now() - lastSeen) / 60_000);
+                    if (diffMin < 1)
+                        return 'Был в сети только что';
+                    if (diffMin < 60)
+                        return `Был ${diffMin} мин назад`;
+                    const d = new Date(lastSeen);
+                    const now = new Date();
+                    const hhmm = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+                    const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+                    if (sameDay)
+                        return `Был сегодня в ${hhmm}`;
+                    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+                    const isYest = d.getFullYear() === yest.getFullYear() && d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate();
+                    if (isYest)
+                        return `Был вчера в ${hhmm}`;
+                    return `Был ${d.toLocaleDateString('ru-RU')} ${hhmm}`;
+                }
+                return 'Не заходил';
+            }
+            if (this.isStructureLike || it.DATA?.iconSize === 'large')
+                return String(it.DATA?.treeSubtitle || '').trim();
+            return '';
+        },
+        set(v) {
+            this._customSubtitle = String(v ?? '');
+        },
+    },
+    get treeChildCount() {
+        const it = this.$item;
+        if (!it || this.isLink)
+            return 0;
+        if (it.isCategoryGroup)
+            return Array.isArray(it.items) ? it.items.length : (Number(it.DATA?.treeChildCount) || 0);
+        if (this.rootSection) {
+            if (typeof this.childCount === 'number' && this.childCount >= 0)
+                return this.childCount;
+            it.__version;
+            const c = it.DATA?.treeChildCount;
+            if (typeof c === 'number' && c >= 0)
+                return c;
+            const symR = globalThis.R || Symbol.for('R');
+            const cached = it[symR]?.cache?.items;
+            if (Array.isArray(cached))
+                return cached.filter(x => !x?.isCategoryGroup).length;
+        }
+        return 0;
+    },
     labelPrefix: '',
     get labelText() {
         const base = this.label || '';
@@ -444,10 +551,22 @@ export default {
     },
     get nodeColor() {
         const it = this.$item;
-        if (!it || this.isUser)
+        if (!it || this.isUser || this.rootSection)
             return '';
         it.__version;
         return String(it.DATA?.color || (('color' in Object(it)) ? it.color : '') || '').trim();
+    },
+    fill: {
+        $def: '',
+        get() {
+            if (this.rootSection)
+                return '';
+            const it = this.$item;
+            if (!it || this.isUser)
+                return '';
+            it.__version;
+            return it.DATA?.color || it.DATA?.iconFill || (('color' in Object(it)) ? it.color : '') || (('iconFill' in Object(it)) ? it.iconFill : '') || '';
+        }
     },
     get labelColorStyle() {
         const c = this.nodeColor;
@@ -594,6 +713,8 @@ export default {
             return custom;
         if (this.compact)
             return 20;
+        if (this.rootSection)
+            return 22;
         if (this.isLink)
             return 24;
         const sz = this.$item?.DATA?.iconSize;

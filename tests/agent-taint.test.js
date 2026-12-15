@@ -238,13 +238,13 @@ describe('taint: decide() — действия наружу после внеш�
     it('внешнее содержимое отдают веб, http_request, браузер, экран, MCP/сервисы и LAN-ответы; свои данные — нет', () => {
         const by = (list, n) => list.find(t => t.name === n);
         for (const t of [by(webTools, 'web_search'), by(webTools, 'web_fetch'), by(connectTools, 'http_request'),
-            ...['browser_open', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_select', 'browser_nav'].map(n => by(browserTools, n)),
+            ...['browser_open', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_select', 'browser_nav', 'browser_handoff'].map(n => by(browserTools, n)),
             ...['computer_screenshot', 'computer_action'].map(n => by(computerTools, n)),
             ...['net_http', 'net_probe'].map(n => by(netTools, n))])
             assert.equal(t?.untrusted, true, t?.name);
         for (const t of [by(workTools, 'ls'), by(workTools, 'logs'), by(workTools, 'edit'), by(memoryTools, 'memory')])
             assert.ok(!t.untrusted, t.name);
-        assert.equal(by(browserTools, 'browser_fill_secret').outbound, true);
+        assert.ok(by(browserTools, 'browser_handoff'), 'browser_handoff присутствует');
     });
 });
 

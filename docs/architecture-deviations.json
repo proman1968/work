@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 680,
+      "total": 675,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -180,9 +180,6 @@
         "sources/modules/agent/session.js": {
           "$user": 2,
           "$user (идентификатор)": 1
-        },
-        "sources/modules/agent/tools/browser.js": {
-          "$user": 4
         },
         "sources/modules/agent/tools/docs.js": {
           "$virtual": 1
@@ -488,7 +485,7 @@
           "$user (идентификатор)": 7
         },
         "sources/server/user.js": {
-          "$server (идентификатор)": 5,
+          "$server (идентификатор)": 4,
           "$user": 2,
           "$user (идентификатор)": 3
         },
@@ -500,12 +497,9 @@
     "2": {
       "invariant": "В коде нет корневых путей дерева.",
       "measure": "Ядро и системный типизатор: корневые пути дерева в строках и регулярных выражениях.",
-      "total": 281,
+      "total": 276,
       "files": {
         "$server/$folder/$class/$ai/class.js": {
-          "/MODELS": 3
-        },
-        "$server/$folder/$class/$ai/handlers/pages/form/system/ai/$handler/class.js": {
           "/MODELS": 3
         },
         "$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js": {
@@ -513,9 +507,6 @@
         },
         "$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js": {
           "/PROJECTS": 1
-        },
-        "$server/$folder/$class/$provider/handlers/pages/form/system/ai/$handler/class.js": {
-          "/MODELS": 2
         },
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "/MODELS": 2

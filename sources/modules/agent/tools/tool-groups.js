@@ -19,7 +19,6 @@ export const TOOL_GROUP_NAMES = Object.freeze([
     'computer',
     'browser',
     'desktop',
-    'chrome',
     'os',
     'services',
 ]);
@@ -35,9 +34,8 @@ const GROUP_DESCRIPTIONS = {
     agents: 'расписание, фоновые агенты, публикация, навыки, изображения и расшифровка речи (agent_start/status/message/stop, schedule, plugin, save_skill, install_skill, generate_image, transcribe_audio, publish, panel, budget)',
     connect: 'внешние API-подключения и A2A (connections, connect_service, http_request, disconnect_service, a2a_call)',
     computer: 'Docker-песочница и экран компьютера (sandbox_*, computer_*)',
-    browser: 'браузер Chromium в песочнице (browser_*)',
+    browser: 'встроенный прокси-браузер в правой панели (browser_*)',
     desktop: 'управление реальным ПК пользователя (desktop_*)',
-    chrome: 'настоящий Chrome пользователя через расширение (chrome_*)',
     os: 'ОС сервера и локальная сеть для BOSS (os_*, net_*, shell, install_package, restart_server)',
     services: 'внешние MCP-серверы и сервисы (mcp_*, svc_*)',
 };
@@ -124,8 +122,6 @@ export function toolGroupOf(name) {
         return 'browser';
     if (n.startsWith('desktop_'))
         return 'desktop';
-    if (n.startsWith('chrome_'))
-        return 'chrome';
     if (n.startsWith('os_') || n.startsWith('net_'))
         return 'os';
     if (n.startsWith('mcp_') || n.startsWith('svc_'))
@@ -165,10 +161,8 @@ export function inferInitialGroups({ place, items } = {}) {
             groups.add('calendar_mail');
         if (/(?<![а-яёa-z0-9_])(?:экран|скриншот|песочниц|docker|докер|компьютер)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('computer');
-        if (/(?<![а-яёa-z0-9_])(?:браузер|chromium|chrome|хром|открой\s+сайт|на\s+сайте|веб-?страниц)(?![а-яёa-z0-9_])/i.test(userText)) {
+        if (/(?<![а-яёa-z0-9_])(?:браузер|сайт[аеу]?|открой\s+сайт|на\s+сайте|веб-?страниц|капч|логин|войти\s+на)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('browser');
-            groups.add('chrome');
-        }
         if (/(?<![а-яёa-z0-9_])(?:excel|xlsx|xls|csv|tsv|ods|docx|word|pdf|презентац|pptx|таблиц[ауеыой]?|осв|отч[её]т\s+pdf)(?![а-яёa-z0-9_])/i.test(userText))
             groups.add('docs');
         if (/(?<![а-яёa-z0-9_])(?:класс[аы]?|реквизит|проводк|справочник|каталог|регистр|операци[юия])(?![а-яёa-z0-9_])/i.test(userText)) {
@@ -251,10 +245,12 @@ export function filterLazyTools(tools, activeGroups) {
 
 function unavailableReasonForGroup(group, placePath) {
     const normPlace = String(placePath || '/').replace(/\/+$/, '') || '/';
-    if (group === 'computer' || group === 'browser')
+    if (group === 'computer')
         return 'Docker-песочница не включена или недоступна в этой среде';
-    if (group === 'desktop' || group === 'chrome')
-        return 'Мост ПК / расширение Chrome не подключены для пользователя';
+    if (group === 'browser')
+        return 'Встроенный браузер недоступен в приватном режиме или текущей политике места';
+    if (group === 'desktop')
+        return 'Мост ПК не подключён для пользователя';
     if (group === 'os') {
         return normPlace !== '/'
             ? 'Группа os доступна только на уровне корня WORK (/) для роли BOSS; локальные задачи проектов решаются инструментами WORK без переноса в /'
