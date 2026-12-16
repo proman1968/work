@@ -9,7 +9,6 @@ export default {
     createKind: 'project',
     createInheritable: true,
     db: true,
-    groupByCategory: true,
     mainTreeChildren: '$role $project',
     allowTypes: '$project $role $plugin $data',
     ACCESS: {

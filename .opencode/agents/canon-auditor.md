@@ -31,7 +31,7 @@ permissions:
 4. Проверь изменения по **всем 7 слоям WORK** (ищи пропущенные дальние связи!):
    1. **Канон и типы:** нет ли новых имён типов в ядре, списков типов, вычислений из пути, нарушений `~`-наследования, обходов `ancestor`/`types`.
    2. **Данные и хранение:** соблюдён ли единый источник истины (нет ли dual/triple-write, дублирующих JSON/таблиц рядом с `.task`/`work.db`).
-   3. **Права и роли:** соблюдена ли единая модель `#security.USER` + `DELEGATE` + `$role` + `LINKS` (без возврата `#security.ROLES`, `ADMIN`/`GUEST`/`CLIENT`, `external: true`).
+   3. **Права и роли:** соблюдена ли единая модель `#security.USER` + журнал замещений `#system/delegations.json` + `$role` + `LINKS` (без возврата `#security.ROLES`, `#security.DELEGATE`, `ADMIN`/`GUEST`/`CLIENT`, `external: true`).
    4. **Сервер, WS и интеграции:** учтены ли все связанные серверные методы, `feed.js`, WS-события, `/NODES`, `distro.js`, плагины.
    5. **Все UI-поверхности:** нет ли спецветок в `work-form`, `form/chat` и `lib/**`, захардкоженных кнопок/модалок на `document.body`, дублирующих списков/шапок, обхода `$handler`-метаданных и слотов.
    6. **ИИ-контекст и проза:** синхронизированы ли `AGENTS.md` ↔ `$server/$folder/$class/ai/AGENT.md`, не внесены ли устаревшие понятия в `docs/*.md`, `readme.md`, `ai/skills/`, `ai/agents/`.

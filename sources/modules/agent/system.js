@@ -59,7 +59,7 @@ export function setAdminCheck(fn) {
     adminCheck = fn;
 }
 
-/** Пользователь сессии — фактический руководитель корневого WORK (USER корня `/`, без временного DELEGATE). */
+/** Пользователь сессии — фактический руководитель корневого WORK (USER корня `/`, без временных заместителей). */
 export async function isRootUser(session) {
     if (session?.principal?.kind === 'node')
         return false;

@@ -1413,7 +1413,7 @@ describe('Единый локальный контур /MODELS/Local для ма
             await sileroNode.speak({ text: 'Тест Silero' });
             assert.equal(localSpeakCalls, 1, 'local-модель с пустым baseUrl продолжает работать через localEngine.speak');
             const sileroRemote = await sileroNode.list_remote();
-            assert.match(sileroRemote.error || '', /нет baseUrl/i);
+            assert.match(sileroRemote.error || '', /не указан адрес API.*baseUrl/i);
 
             // 4. Облачный $provider (без perModelChannel) единообразно задаёт канал и на ai, и на ai.DATA
             let cloudUrlHit = '';

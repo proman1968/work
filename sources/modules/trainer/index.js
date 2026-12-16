@@ -846,10 +846,13 @@ async function runSingleModelSmokeTest(ai, p = {}) {
             ...(p.effort != null && p.effort !== '' ? { effort: String(p.effort) } : {}),
         };
         let text = '';
+        let reasoning = '';
         let usage = null;
         for await (const chunk of ai.streamChat(chatOpts, {})) {
             if (typeof chunk === 'string')
                 text += chunk;
+            else if (chunk?.type === 'reasoning')
+                reasoning += String(chunk.content || '');
             else if (chunk?.type === 'usage')
                 usage = chunk;
         }
@@ -874,6 +877,7 @@ async function runSingleModelSmokeTest(ai, p = {}) {
             ok: true,
             modality: 'llm',
             text: text.trim(),
+            reasoning: reasoning.trim(),
             device,
             loadMs,
             durationMs,

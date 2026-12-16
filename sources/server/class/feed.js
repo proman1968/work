@@ -7,6 +7,7 @@ import * as LOGS from '../logs.js';
 import * as CHAT from '../chat-threads.js';
 import * as MAILCAL from './mail-calendar.js';
 import * as POLICY from '../access/policy.js';
+import * as WORKPLACES from '../access/workplaces.js';
 import { DEV_MODE } from '../../host/config.js';
 
 const ACCESS_DENIED = 'Доступ запрещён';
@@ -258,7 +259,8 @@ export const classFeedMethods = {
             const uid = String(params?.session?.uid || '').trim();
             if (uid && globalThis.WORK) {
                 const rootRoles = await globalThis.WORK.roles(params).catch(() => []);
-                const isRootDelegate = Boolean(globalThis.WORK.DATA?.['#security']?.DELEGATE?.user === uid);
+                const isRootDelegate = WORKPLACES.delegateRecordsOfNode(globalThis.WORK)
+                    .some(r => r.status === 'active' && r.user === uid);
                 canConfigureModels = rootRoles.includes('BOSS') && !isRootDelegate;
             }
             if (!canConfigureModels && globalThis.WORK) {

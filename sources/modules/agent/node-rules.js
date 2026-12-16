@@ -2365,8 +2365,6 @@ export async function saveNodeSecurity(storage, params = {}) {
         nextSec = {};
         if (userVal)
             nextSec.USER = userVal;
-        if (curSec.delegate)
-            nextSec.DELEGATE = curSec.delegate;
         if (links.length)
             nextSec.LINKS = links;
         if (hasUserField && userVal !== curUser) {
@@ -2393,8 +2391,6 @@ export async function saveNodeSecurity(storage, params = {}) {
         nextSec = {};
         if (userVal)
             nextSec.USER = userVal;
-        if (curSec.delegate)
-            nextSec.DELEGATE = curSec.delegate;
         if (Array.isArray(rawSec.LINKS) || curSec.links.length) {
             const links = Array.isArray(rawSec.LINKS) ? WORKPLACES.normalizeLinks(rawSec.LINKS) : curSec.links;
             if (links.length)
@@ -2423,7 +2419,12 @@ export async function saveNodeSecurity(storage, params = {}) {
 }
 
 /**
- * Установить, изменить или отозвать временное замещение (`#security.DELEGATE`) на структуре.
+ * Журнал временных замещений (`#system/delegations.json`) на структуре:
+ *  - добавить запись (`user`, `from`, `to`);
+ *  - отозвать запись (`revoke: <id>`);
+ *  - отозвать все (`clear: true`).
+ * Каждое назначение — отдельная запись: активные, запланированные и история хранятся независимо.
+ * Уведомления: заместителю — всегда, реальному `USER` точки — если действие выполнил вышестоящий.
  */
 export async function saveNodeDelegate(storage, params = {}) {
     await storage.init;
@@ -2439,69 +2440,204 @@ export async function saveNodeDelegate(storage, params = {}) {
         : storage.DATA;
     const isRole = storage?.DATA?.isRole === true;
     const curUser = WORKPLACES.normalizeStructureUser(freshData?.['#security'], { isRole });
-    const curSec = WORKPLACES.normalizeSecurity(freshData?.['#security']);
     const actorUid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
+    const nodePath = storage.path || '/';
+    const nodeLabel = String(freshData?.label || storage.DATA?.label || storage.label || storage.id || (nodePath === '/' ? 'WORK' : nodePath));
+    const effectiveOwner = typeof storage.effectiveOwner === 'function'
+        ? await storage.effectiveOwner().catch(() => null)
+        : null;
+    const ownerUidEff = effectiveOwner?.uid || curUser || '';
+    const today = WORKPLACES.localDateOnly();
+    const now = Date.now();
 
-    const nextSec = {};
-    if (curUser)
-        nextSec.USER = curUser;
-    if (curSec.links?.length)
-        nextSec.LINKS = curSec.links;
+    // Читаем журнал из файла: два открытых окна не должны затирать записи друг друга.
+    let records = typeof storage._loadDelegateRecords === 'function'
+        ? await storage._loadDelegateRecords(freshData?.['#security'])
+        : WORKPLACES.normalizeDelegationRecords(freshData?.['#delegates']);
 
-    let delegateOut = null;
+    const action = String(post.action || '').trim().toLowerCase();
+    const revokeId = String(post.revoke || post.revokeId || '').trim();
+    const clear = post.clear === true || post.clear === 'true' || action === 'clear';
+    let created = null;
+    const revoked = [];
+    const revokedUsers = [];
     let summaryText = '';
-    const clear = post.clear === true || post.clear === 'true' || !String(post.user || '').trim();
+    let taskTitle = '';
+    let chatText = '';
+
     if (clear) {
-        summaryText = `Отозвано временное замещение в ${storage.path || '/'}.`;
+        for (const rec of records) {
+            if (rec.revokedAt)
+                continue;
+            revoked.push(rec.id);
+            revokedUsers.push(rec.user);
+            rec.revokedAt = now;
+            rec.revokedBy = actorUid;
+        }
+        if (!revoked.length)
+            throw new Error('Активных замещений для отзыва нет');
+        summaryText = `Отозваны временные замещения (${revoked.length}) в ${nodePath}.`;
+        taskTitle = 'Отозваны временные замещения';
+        chatText = `Ваши права заместителя на «${nodeLabel}» (${nodePath}) отозваны.`;
+    }
+    else if (revokeId) {
+        const rec = records.find(r => r.id === revokeId);
+        if (!rec)
+            throw new Error('Запись замещения не найдена — обновите список и повторите');
+        if (rec.revokedAt)
+            throw new Error('Это замещение уже отозвано');
+        rec.revokedAt = now;
+        rec.revokedBy = actorUid;
+        revoked.push(rec.id);
+        revokedUsers.push(rec.user);
+        const period = [rec.from ? `с ${rec.from}` : '', rec.to ? `по ${rec.to}` : ''].filter(Boolean).join(' ');
+        summaryText = `Отозвано временное замещение в ${nodePath}: ${rec.user}${period ? ` (${period})` : ''}.`;
+        taskTitle = 'Отозвано временное замещение';
+        chatText = `Ваши права заместителя на «${nodeLabel}» (${nodePath}) отозваны.`;
     }
     else {
-        const delegate = WORKPLACES.normalizeDelegate({
-            user: String(post.user || '').trim(),
+        const user = String(post.user || '').trim();
+        const delegate = WORKPLACES.normalizeDelegateRecord({
+            user,
             from: typeof post.from === 'string' ? post.from.trim() : '',
             to: typeof post.to === 'string' ? post.to.trim() : '',
             by: actorUid,
+            createdAt: now,
         });
         if (!delegate)
             throw new Error('Укажите корректного пользователя-заместителя');
         if (delegate.from && delegate.to && delegate.from > delegate.to)
             throw new Error('Дата начала замещения не может быть позже даты окончания');
+        if (delegate.to && today && delegate.to < today)
+            throw new Error('Дата окончания замещения не может быть в прошлом');
+        if (ownerUidEff && delegate.user === ownerUidEff && !WORKPLACES.isNodeSubject(ownerUidEff) && !WORKPLACES.isPseudoUser(ownerUidEff))
+            throw new Error('Нельзя назначить заместителем пользователя, который уже является ответственным этой точки');
+        const dup = records.find(r => !r.revokedAt
+            && r.user === delegate.user
+            && (r.from || '') === (delegate.from || '')
+            && (r.to || '') === (delegate.to || ''));
+        if (dup)
+            throw new Error('Такое замещение уже назначено');
         const usersRoot = await globalThis.WORK?.$users;
+        let uNode = null;
         if (usersRoot) {
-            const uNode = await usersRoot.get_item('//' + delegate.user).catch(() => null);
+            uNode = await usersRoot.get_item('//' + delegate.user).catch(() => null);
+            if (Array.isArray(uNode))
+                uNode = uNode.at(-1);
             if (!uNode)
                 throw new Error('Выбранный заместитель не найден в списке пользователей');
             await uNode.init?.catch?.(() => {});
             if (typeof uNode._ownUserEnabledSync === 'function' && !uNode._ownUserEnabledSync())
                 throw new Error('Учётная запись выбранного заместителя отключена');
         }
-        nextSec.DELEGATE = delegate;
-        delegateOut = { ...delegate, active: WORKPLACES.isDelegateActive(delegate) };
+        created = { ...delegate, id: `deleg-${now.toString(36)}-${Math.random().toString(36).slice(2, 7)}` };
+        records = [...records, created];
         const period = [delegate.from ? `с ${delegate.from}` : '', delegate.to ? `по ${delegate.to}` : ''].filter(Boolean).join(' ');
-        summaryText = `Назначено временное замещение в ${storage.path || '/'}: ${delegate.user}${period ? ` (${period})` : ''}.`;
+        summaryText = `Назначено временное замещение в ${nodePath}: ${delegate.user}${period ? ` (${period})` : ''}.`;
+        taskTitle = 'Назначено временное замещение';
+        chatText = `Вам переданы права на «${nodeLabel}» (${nodePath})${period ? ` ${period}` : ''}. `
+            + 'Заместитель не может менять ответственного точки и переделегировать права дальше.';
     }
 
-    await saveOwnClassFields(storage, params, { '#security': nextSec });
+    const saved = typeof storage._saveDelegateRecords === 'function'
+        ? await storage._saveDelegateRecords(records, params)
+        : (() => {
+            throw new Error('Закрытый слой #system недоступен — журнал замещений не сохранён');
+        })();
+
     try {
         const LINKS = await import('../../server/access/links.js');
         LINKS.reset();
     }
     catch { /* ignore */ }
     audit('delegate_update', {
-        path: storage.path || '/',
-        delegate: delegateOut,
-        clear,
+        path: nodePath,
+        action: clear ? 'clear' : (revokeId ? 'revoke' : 'add'),
+        delegate: created,
+        revoked,
         params,
     });
     await recordBossSettingTask(storage, params, {
-        title: clear ? 'Отозвано временное замещение' : 'Назначено временное замещение',
+        title: taskTitle || 'Временное замещение',
         summary: summaryText,
     });
+
+    // Уведомления в личный кабинет: заместителю — всегда; реальному USER точки — если действие выполнил вышестоящий.
+    const targets = [];
+    const delegatedUsers = created?.user
+        ? [created.user]
+        : [...new Set(revokedUsers.filter(Boolean))];
+    for (const uid of delegatedUsers)
+        targets.push({ uid, text: chatText });
+    const ownerUid = ownerUidEff && !WORKPLACES.isNodeSubject(ownerUidEff) && !WORKPLACES.isPseudoUser(ownerUidEff) ? ownerUidEff : '';
+    if (ownerUid && ownerUid !== actorUid && !delegatedUsers.includes(ownerUid)) {
+        const who = delegatedUsers.length
+            ? (await Promise.all(delegatedUsers.map(u => userLabelOf(u).catch(() => u)))).join(', ')
+            : '';
+        const ownerText = clear
+            ? `Все временные замещения на «${nodeLabel}» (${nodePath}) отозваны.`
+            : (revokeId
+                ? `Временное замещение${who ? ` (${who})` : ''} на «${nodeLabel}» (${nodePath}) отозвано.`
+                : `Назначен временный заместитель${who ? `: ${who}` : ''} на «${nodeLabel}» (${nodePath}).`);
+        targets.push({ uid: ownerUid, text: ownerText });
+    }
+    for (const t of targets) {
+        await notifyUserCabinet(t.uid, t.text, {
+            source: 'delegation',
+            nodePath,
+            action: clear ? 'clear' : (revokeId ? 'revoke' : 'add'),
+        }).catch(() => null);
+    }
+
     storage.meta_folder?.reset?.();
     storage.reset?.();
     if (typeof storage.import === 'function')
         storage.DATA = await storage.import({ reset: true });
     await storage.init;
-    return { ok: true, security: nextSec, delegate: delegateOut };
+    const delegations = typeof storage._delegationsSync === 'function' ? storage._delegationsSync() : [];
+    const primary = typeof storage._primaryDelegateSync === 'function' ? storage._primaryDelegateSync() : null;
+    return {
+        ok: true,
+        delegate: primary,
+        delegations,
+        created,
+        revoked,
+        saved: saved.length,
+    };
+}
+
+/** Подпись пользователя по uid (для текстов уведомлений). */
+async function userLabelOf(uid) {
+    const id = String(uid || '').trim();
+    if (!id)
+        return '';
+    const usersRoot = await globalThis.WORK?.$users;
+    let u = await usersRoot?.get_item?.('//' + id).catch(() => null);
+    if (Array.isArray(u))
+        u = u.at(-1);
+    return String(u?.DATA?.label || u?.label || id);
+}
+
+/** Отправить системное сообщение в личный кабинет пользователя (`dm:<uid>|<uid>`). */
+async function notifyUserCabinet(uid, message, meta = {}) {
+    const id = String(uid || '').trim();
+    if (!id)
+        return null;
+    const usersRoot = await globalThis.WORK?.$users;
+    let node = await usersRoot?.get_item?.('//' + id).catch(() => null);
+    if (Array.isArray(node))
+        node = node.at(-1);
+    if (!node)
+        return null;
+    const CHAT = await import('../../server/chat-threads.js');
+    return CHAT.sendMessage(node, {
+        uid: id,
+        asTwin: true,
+        kind: 'dm',
+        peerId: id,
+        message,
+        meta,
+    }).catch(() => null);
 }
 
 function normalizeTaskNodePath(storage) {

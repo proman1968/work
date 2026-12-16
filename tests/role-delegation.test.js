@@ -87,7 +87,7 @@ before(async () => {
         '$server/$folder/$class/handlers/pages/form/system/actions/export/$handler/class.js',
         '$server/$folder/$class/handlers/pages/form/system/actions/update/$handler/class.js',
         '$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js',
-        '$server/$folder/$class/$structure/handlers/pages/form/system/actions/delegate/$handler/class.js',
+        '$server/$folder/lib/delegation/delegation.js',
         '$server/$folder/handlers/methods/help/$handler/class.js',
         '$server/$folder/$class/$plugin/class.js',
         '$server/$folder/$class/$data/$catalog/$virtual/class.js',
@@ -658,7 +658,7 @@ describe('Новая система делегирования ($role, моно�
         await saveNodeSecurity(hr, { post: JSON.stringify({ security: { USER: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
     });
 
-    it('13. Временное замещение DELEGATE: права на период, сохранение прав владельца, запрет смены USER и переделегирования', async () => {
+    it('13. Журнал временных замещений #system/delegations.json: права на период, несколько записей, валидация и отзыв', async () => {
         const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
         const branch = await WORK.get_item('/PROJECTS/Org/Branch2');
         const accounting = await WORK.get_item('/PROJECTS/Org/accounting');
@@ -675,10 +675,36 @@ describe('Новая система делегирования ($role, моно�
         });
         assert.equal(delRes.ok, true);
         assert.equal(delRes.delegate.active, true);
+        assert.equal(delRes.delegations.length, 1);
+        assert.equal(delRes.delegations[0].status, 'active');
+        assert.ok(delRes.created?.id, 'запись журнала получила id');
+
+        // Журнал хранится в #system/delegations.json узла
+        const journalPath = branch._secretPath?.('delegations.json');
+        assert.ok(journalPath && fs.existsSync(journalPath), 'журнал замещений сохранён в #system/delegations.json');
+        const stored = JSON.parse(fs.readFileSync(journalPath, 'utf-8'));
+        assert.equal(stored[0].id, delRes.created.id);
+        assert.equal(branch.DATA?.['#security']?.DELEGATE, undefined, 'в #security не пишется одиночное поле замещения');
 
         // Заместитель NOBODY получил права на Branch2, а основной владелец PROJ_BOSS своих прав не потерял
         assert.deepEqual(await branch.roles(as(NOBODY)), ['BOSS']);
         assert.deepEqual(await branch.roles(as(PROJ_BOSS)), ['BOSS']);
+
+        // Уведомление о назначении пришло заместителю в чат личного кабинета (Консультант)
+        const cabinetMessages = async uid => {
+            const CHAT = await import('../sources/server/chat-threads.js');
+            const node = await WORK.get_item('/USERS/' + uid);
+            await node.init;
+            const threads = await CHAT.listThreads(node, { ...as(uid), uid });
+            return (threads || []).map(t => String(t.lastMessage?.content || '')).join('\n');
+        };
+        assert.match(await cabinetMessages(NOBODY), /переданы права/i, 'заместитель уведомлён в чате ЛК');
+
+        // Второй активный заместитель не перетирает первый: активны оба
+        const secondRes = await branch.delegate_update({ post: JSON.stringify({ user: HR_USER }), ...as(PROJ_BOSS) });
+        assert.equal(secondRes.delegations.filter(r => r.status === 'active').length, 2, 'журнал хранит оба активных замещения');
+        assert.deepEqual(await branch.roles(as(HR_USER)), ['BOSS']);
+        assert.deepEqual(await branch.roles(as(NOBODY)), ['BOSS']);
 
         // Заместитель НЕ может сменить USER на замещаемой точке Branch2
         await assert.rejects(
@@ -696,16 +722,41 @@ describe('Новая система делегирования ($role, моно�
         await accounting.delegate_update({ post: JSON.stringify({ user: BUH_USER === accounting.DATA['#security'].USER ? HR_USER : BUH_USER }), ...as(accounting.DATA['#security'].USER) });
         const accTree = await accounting.staff_tree(as(PROJ_BOSS));
         assert.ok(accTree.root.delegate?.active, 'в staff_tree виден активный статус замещения');
+        assert.ok(Array.isArray(accTree.root.delegations) && accTree.root.delegations.length === 1, 'в staff_tree виден журнал записей');
 
-        // Будущая дата делает замещение неактивным
+        // Когда делегирует вышестоящий, реальный USER точки получает отдельное уведомление в чат ЛК
+        await accounting.delegate_update({ post: JSON.stringify({ user: NOBODY }), ...as(PROJ_BOSS) });
+        assert.match(await cabinetMessages(BUH_USER), /Назначен временный заместитель/i, 'реальный USER уведомлён вышестоящим');
+
+        // Валидация: нельзя назначить заместителем собственного USER точки и нельзя дату окончания в прошлом
+        await assert.rejects(
+            () => branch.delegate_update({ post: JSON.stringify({ user: PROJ_BOSS }), ...as(PROJ_BOSS) }),
+            /уже является ответственным/
+        );
+        await assert.rejects(
+            () => branch.delegate_update({ post: JSON.stringify({ user: NOBODY, to: fmt(new Date(today.getTime() - 5 * 86400_000)) }), ...as(PROJ_BOSS) }),
+            /не может быть в прошлом/
+        );
+
+        // Будущая дата создаёт отдельную запланированную запись, не перетирая активные
         const future = fmt(new Date(today.getTime() + 5 * 86400_000));
         const futureRes = await branch.delegate_update({ post: JSON.stringify({ user: NOBODY, from: future }), ...as(PROJ_BOSS) });
-        assert.equal(futureRes.delegate.active, false);
-        assert.deepEqual(await branch.roles(as(NOBODY)), []);
+        assert.equal(futureRes.delegations.length, 3);
+        const sched = futureRes.delegations.find(r => r.from === future);
+        assert.equal(sched?.status, 'scheduled');
+        assert.equal(futureRes.delegate.active, true, 'основное активное замещение не перетёрто запланированным');
 
-        // Отзыв замещения
+        // Отзыв одной записи по id
+        const revokeRes = await branch.delegate_update({ post: JSON.stringify({ revoke: sched.id }), ...as(PROJ_BOSS) });
+        assert.equal(revokeRes.delegations.find(r => r.id === sched.id)?.status, 'revoked');
+        assert.equal(revokeRes.delegate?.active, true);
+
+        // Отзыв всех записей
         const clearRes = await branch.delegate_update({ post: JSON.stringify({ clear: true }), ...as(PROJ_BOSS) });
         assert.equal(clearRes.delegate, null);
+        assert.ok(clearRes.delegations.every(r => r.status === 'revoked'), 'все записи отозваны');
+        assert.deepEqual(await branch.roles(as(NOBODY)), [], 'после отзыва заместитель потерял права');
+        assert.deepEqual(await branch.roles(as(HR_USER)), [], 'второй заместитель тоже потерял права');
     });
 
     it('14. Единое дерево handlers: methods, Система (порядок/группы) и Система → Действия (наследование по типам)', async () => {
@@ -741,7 +792,7 @@ describe('Новая система делегирования ($role, моно�
         assert.ok(orgSpecs.specs.some(s => s.type === '$role'), 'в create_specs есть $role');
         assert.ok(orgSpecs.specs.some(s => s.type === '$plugin' && !s.container), 'в create_specs есть $plugin без контейнера PLUGINS');
         assert.ok(!orgSpecs.specs.some(s => s.type === '$domain'), '$domain не предлагается для создания');
-        assert.equal(actById.delegate?.hasExecute, true, 'Делегирование унаследовано от $structure');
+        assert.equal(actById.delegate, undefined, 'делегирование перенесено в Структуру (кнопка рядом с USER), дубль в Действиях удалён');
         assert.equal(actById.export?.label, 'Сохранить в архив', 'Сохранить в архив унаследовано от $class');
         assert.equal(actById.update?.label, 'Обновить из архива', 'Обновить из архива унаследовано от $class');
         assert.equal(actById.info?.hasExecute, true, 'info унаследован от $folder');
@@ -749,7 +800,7 @@ describe('Новая система делегирования ($role, моно�
         assert.equal(actById.archive, undefined, 'дубль archive удалён');
         // Порядок в полном дереве handlers() совпадает с порядком в //form/system/actions
         const actIds = actItems.map(i => i.id);
-        assert.deepEqual(actIds, ['create', 'delegate', 'export', 'update', 'info', 'delete'], 'единый канонический порядок действий по order');
+        assert.deepEqual(actIds, ['create', 'export', 'update', 'info', 'delete'], 'единый канонический порядок действий по order');
         const fullTree = await org.handlers(as(PROJ_BOSS));
         const fullActions = fullTree?.items?.find(x => x.id === 'pages')?.items?.find(x => x.id === 'form')?.items?.find(x => x.id === 'system')?.items?.find(x => x.id === 'actions');
         assert.deepEqual((fullActions?.items || []).map(i => i.id), actIds, 'порядок действий в полном дереве (меню) 1-в-1 совпадает с формой Действия');

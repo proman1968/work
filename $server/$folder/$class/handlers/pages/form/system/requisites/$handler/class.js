@@ -112,25 +112,12 @@ export default {
                 overflow: auto;
                 min-height: 0;
             }
-            .req-notice {
-                margin: 10px 14px 0;
-                padding: 9px 12px;
-                border-radius: 8px;
-                font-size: 12.5px;
-                background: rgba(16, 185, 129, 0.12);
-                color: #047857;
-            }
-            .req-notice[error] {
-                background: rgba(239, 68, 68, 0.12);
-                color: #b91c1c;
-            }
             oda-editor-form {
                 @apply --flex;
                 width: 100%;
                 min-height: 0;
             }
         </style>
-        <div ~if="noticeText" class="req-notice" :error="noticeError">{{noticeText}}</div>
         <div class="req-scroll vertical flex" ~if="schema && editing">
             <oda-editor-form class="flex" hide-title defer-layout-save ::design-mode="designMode" :layout-key="layoutKey"
                 :readonly="!canEdit" :metadata="schema" :data="editing" :context="formContext"
@@ -157,8 +144,6 @@ export default {
     formContext: null,
     hasConnectionTest: false,
     testing: false,
-    noticeText: '',
-    noticeError: false,
     _dirty: false,
     _layoutDirty: false,
     _layoutKind: 'LAYOUT',
@@ -251,13 +236,29 @@ export default {
     onLayoutChanged(e) {
       this._layoutDirty = Boolean(e?.detail?.dirty ?? true);
       this.reqStatus = '';
-      this.noticeText = '';
-      this.noticeError = false;
       this._notifyForm();
     },
     _notifyForm() {
       this.$form?.syncFromView?.(this);
       this.$subviewHost?.refreshHeader?.();
+    },
+    /** Сообщение пользователю — всплывающим тостом, чтобы редактор полей не сдвигался. */
+    _notice(text, { error = false, kind = '' } = {}) {
+      const msg = String(text ?? '').trim();
+      if (!msg)
+        return;
+      const toastKind = error ? 'error' : (kind === 'info' ? 'info' : 'success');
+      const notify = error
+        ? (globalThis.WORK?.notifyError || globalThis.ODA?.notifyError)
+        : (globalThis.WORK?.notify || globalThis.ODA?.notify);
+      const fallback = globalThis.WORK?.toast || globalThis.ODA?.toast;
+      try {
+        if (typeof notify === 'function')
+          notify(msg, { kind: toastKind });
+        else
+          fallback?.(msg, { kind: toastKind });
+      }
+      catch { /* уведомление не должно ломать форму */ }
     },
     async attached() {
       if (this.$item) {
@@ -286,8 +287,7 @@ export default {
         if (this._saving || this.testing || !this.$item)
           return;
         if (this.isDirty()) {
-          this.noticeError = false;
-          this.noticeText = 'Свойства обновлены на сервере. Сохраните свои правки или перезагрузите вкладку.';
+          this._notice('Свойства обновлены на сервере. Сохраните свои правки или перезагрузите вкладку.', { kind: 'info' });
           this._notifyForm();
           return;
         }
@@ -299,8 +299,6 @@ export default {
       const seq = (this._syncSeq = (this._syncSeq || 0) + 1);
       if (!preserveUi) {
         this.reqStatus = '';
-        this.noticeText = '';
-        this.noticeError = false;
         this.schema = null;
         this.editing = null;
         this.hasConnectionTest = false;
@@ -433,8 +431,6 @@ export default {
     onFormInput() {
       this._dirty = true;
       this.reqStatus = '';
-      this.noticeText = '';
-      this.noticeError = false;
       this._notifyForm();
     },
     async onFieldAction(e) {
@@ -461,8 +457,7 @@ export default {
         }
         catch (err) {
           if (!(err instanceof WORK.CancelError)) {
-            this.noticeError = true;
-            this.noticeText = String(err?.message || err);
+            this._notice(String(err?.message || err), { error: true });
             this._notifyForm();
           }
         }
@@ -478,27 +473,22 @@ export default {
         return;
       field._busy = true;
       this.testing = true;
-      this.noticeText = '';
-      this.noticeError = false;
       this.reqStatus = 'Выполняется…';
       this._notifyForm();
       try {
         const res = await this.$item.fetch(field.method, { place: this.$item.path });
         if (res?.error || res?.ok === false) {
-          this.noticeError = true;
-          this.noticeText = String(res?.error || res?.message || 'Ошибка выполнения действия');
+          this._notice(String(res?.error || res?.message || 'Ошибка выполнения действия'), { error: true });
           this.reqStatus = 'Ошибка';
         }
         else {
-          this.noticeError = false;
           const keys = res?.updated && typeof res.updated === 'object' ? Object.keys(res.updated) : [];
-          this.noticeText = res?.message || res?.note || (keys.length ? `Обновлено: ${keys.join(', ')}.` : `Действие «${field.label}» выполнено.`);
+          this._notice(res?.message || res?.note || (keys.length ? `Обновлено: ${keys.join(', ')}.` : `Действие «${field.label}» выполнено.`));
           this.reqStatus = 'Выполнено';
         }
       }
       catch (err) {
-        this.noticeError = true;
-        this.noticeText = String(err?.message || err);
+        this._notice(String(err?.message || err), { error: true });
         this.reqStatus = 'Ошибка';
       }
       finally {
@@ -518,23 +508,20 @@ export default {
       try {
         const res = await this.$item.fetch('test_connection', { place: this.$item.path });
         if (res?.ok) {
-          this.noticeError = false;
           const cnt = Array.isArray(res.tools) ? res.tools.length : null;
-          this.noticeText = res.message || (cnt != null
+          this._notice(res.message || (cnt != null
             ? `${afterSave ? 'Сохранено. ' : ''}Подключение успешно (инструментов MCP: ${cnt}).`
-            : `${afterSave ? 'Сохранено. ' : ''}Подключение успешно.`);
+            : `${afterSave ? 'Сохранено. ' : ''}Подключение успешно.`));
           this.reqStatus = 'Подключено';
         }
         else {
-          this.noticeError = true;
-          this.noticeText = (afterSave ? 'Параметры сохранены, но проверка подключения не прошла: ' : 'Проверка подключения: ')
-            + (res?.error || 'ошибка соединения');
+          this._notice((afterSave ? 'Параметры сохранены, но проверка подключения не прошла: ' : 'Проверка подключения: ')
+            + (res?.error || 'ошибка соединения'), { error: true });
           this.reqStatus = 'Ошибка подключения';
         }
       }
       catch (e) {
-        this.noticeError = true;
-        this.noticeText = (afterSave ? 'Параметры сохранены, но проверка подключения не прошла: ' : '') + String(e?.message || e);
+        this._notice((afterSave ? 'Параметры сохранены, но проверка подключения не прошла: ' : '') + String(e?.message || e), { error: true });
         this.reqStatus = 'Ошибка подключения';
       }
       finally {
@@ -561,14 +548,11 @@ export default {
       const missing = fields.filter(f => f?.required && !this._isNonSavedField(f) && !edForm?.isFieldHiddenByWhen?.(f) && !String(this.editing[f.id] ?? '').trim());
       if (missing.length) {
         this.reqStatus = `Заполните обязательное поле: ${missing.map(f => f.label || f.id).join(', ')}`;
-        this.noticeError = true;
-        this.noticeText = this.reqStatus;
+        this._notice(this.reqStatus, { error: true });
         this._notifyForm();
         throw new Error(this.reqStatus);
       }
       this.reqStatus = 'Сохранение…';
-      this.noticeText = '';
-      this.noticeError = false;
       this._saving = true;
       this._notifyForm();
       try {
@@ -631,16 +615,14 @@ export default {
         this._initialClassSnap = this._nonSecretSnapOf(this.editing);
         this._dirty = false;
         this.reqStatus = 'Сохранено';
-        this.noticeError = false;
-        this.noticeText = 'Свойства сохранены.';
+        this._notice('Свойства сохранены.');
         this.$item.fire?.('changed');
         this._notifyForm();
         if (this.hasConnectionTest)
           await this.testConnection({ afterSave: true });
       } catch (e) {
         this.reqStatus = String(e?.message || e);
-        this.noticeError = true;
-        this.noticeText = this.reqStatus;
+        this._notice(this.reqStatus, { error: true });
         this._notifyForm();
         throw e;
       } finally {

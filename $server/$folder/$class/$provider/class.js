@@ -495,7 +495,7 @@ function providerGetJson(urlStr, headers, ai) {
 async function fetchProviderRemoteList(ai, { base = '', refresh = false, sendAuth = false } = {}) {
     const where = ai.short || ai.path || ai.id || '?';
     if (!base)
-        return { error: 'list_remote: нет baseUrl у ' + where };
+        return { error: 'У провайдера не указан адрес API (baseUrl) — список моделей недоступен.' };
     let origin;
     let basePrefix = '';
     try {
@@ -507,7 +507,7 @@ async function fetchProviderRemoteList(ai, { base = '', refresh = false, sendAut
             .replace(/\/v1$/i, '');
     }
     catch {
-        return { error: 'list_remote: некорректный baseUrl: ' + base };
+        return { error: 'Некорректный адрес API провайдера (baseUrl): ' + base };
     }
     const cacheStore = globalThis.__workProviderRemoteCache ??= new Map();
     const cacheKey = `${where}|${base}`;

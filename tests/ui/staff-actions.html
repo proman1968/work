@@ -101,7 +101,6 @@ await test('Система → Действия (work-subview-container layout="
                     { id: 'create_role', label: 'Создать роль', description: 'Новая роль', type: '$handler', hasExecute: true, execute() { executedId = 'create_role'; } },
                 ],
             },
-            { id: 'delegate', label: 'Делегировать права…', description: 'Замещение', type: '$handler', hasExecute: true, execute() { executedId = 'delegate'; } },
             { id: 'export', label: 'Сохранить в архив', description: 'ZIP', type: '$handler', hasExecute: true, execute() { executedId = 'export'; } },
         ],
     };
@@ -112,12 +111,12 @@ await test('Система → Действия (work-subview-container layout="
     });
     actEl.style.cssText = 'display:flex;width:600px;height:400px;';
     document.body.appendChild(actEl);
-    await waitVerFor(() => { actEl.render?.(true); return (actEl.$$?.('div.action-card') || []).length === 3; }, () => `Система -> Действия: cards=${actEl.$$?.('div.action-card')?.length}`);
+    await waitVerFor(() => { actEl.render?.(true); return (actEl.$$?.('div.action-card') || []).length === 2; }, () => `Система -> Действия: cards=${actEl.$$?.('div.action-card')?.length}`);
     const cards = [...actEl.$$('div.action-card')];
     const titles = cards.map(c => (c.querySelector('.action-title')?.textContent || '').trim());
-    eq(titles.join(','), 'Создать роль,Делегировать права…,Сохранить в архив', 'действия и подгруппы рендерятся в серверном порядке');
+    eq(titles.join(','), 'Создать роль,Сохранить в архив', 'действия и подгруппы рендерятся в серверном порядке');
     cards[1].click();
-    await waitVerFor(() => executedId === 'delegate', 'клик запускает execute() действия');
+    await waitVerFor(() => executedId === 'export', 'клик запускает execute() действия');
     actEl.remove();
 });
 
@@ -168,6 +167,7 @@ await test('Система → Структура (form/system/structure): ст�
             user: 'U1',
             effectiveUser: { uid: 'U1', inherited: false },
             delegate: { user: 'U2', to: '2026-12-31', active: true },
+            delegations: [{ id: 'd1', user: 'U2', to: '2026-12-31', status: 'active', active: true }],
         },
         '/PROJECTS/Org/buh': {
             path: '/PROJECTS/Org/buh', label: 'Бухгалтерия', isRole: true, isStructure: true,
@@ -255,11 +255,12 @@ await test('Система → Структура (form/system/structure): ст�
         }, 'кнопка USER рендерит штатный <item-node>');
         const orgUserLabel = orgCtl.$('.user-btn item-node')?.$('label')?.textContent?.trim() || '';
         const buhUserLabel = buhCtl.$('.user-btn item-node')?.$('label')?.textContent?.trim() || '';
-        const delNode = orgCtl.$('.del-badge item-node');
-        delNode?.render?.(true);
-        const delLabel = delNode?.$('label')?.textContent?.trim() || '';
+        const delegateBtn = orgCtl.$('.delegate-btn');
         eq(orgUserLabel, 'Иванов Иван', 'в строке проекта выбран USER Иванов Иван через <item-node>');
-        assert(delLabel.includes('Замещает: Петров Пётр'), 'видна плашка активного замещения через <item-node>');
+        assert(delegateBtn, 'рядом с USER есть постоянная кнопка временного замещения');
+        eq(delegateBtn.classList.contains('active'), true, 'кнопка замещения подсвечена при активной записи');
+        eq((delegateBtn.querySelector('.delegate-count')?.textContent || '').trim(), '1', 'на кнопке показано число активных/запланированных записей');
+        assert((delegateBtn.getAttribute('title') || '').includes('Замещает: Петров Пётр'), 'в подсказке кнопки виден активный заместитель');
         eq(buhUserLabel, 'Наследуется: Иванов Иван', 'для пустого USER роли показано наследование через <item-node>');
         assert(!modCtl.$('.user-btn'), 'у плагина нет кнопки USER');
         eq(modCtl.$$('.pill-btn').length, 0, 'на уровне проекта нет пилюль Вкл. и Доступ справа');
@@ -515,6 +516,44 @@ await test('Визард Создать: «Наследованием / из р�
     }
     finally {
         actView.remove();
+    }
+});
+
+await test('Диалог замещения: показывает записи, добавляет и обновляет список через delegate_update', async () => {
+    await import('/$server/$folder/lib/delegation/delegation.js');
+    await waitVerFor(() => Boolean(customElements.get('work-delegation-dialog')), 'work-delegation-dialog зарегистрирован');
+    const calls = [];
+    let records = [{ id: 'd1', user: 'U2', to: '2026-12-31', status: 'active', active: true }];
+    const fakeItem = {
+        id: 'T', path: '/PROJECTS/T', label: 'Тест', DATA: { label: 'Тест' },
+        async fetch(m, params = {}) {
+            if (m === 'role_access_info') return { canManageDelegate: true, delegations: records };
+            if (m === 'staff_tree') return { allUsers: [{ id: 'U1', label: 'Иванов Иван' }, { id: 'U2', label: 'Петров Пётр' }] };
+            if (m === 'delegate_update') {
+                calls.push(JSON.parse(params.post));
+                records = [...records, { id: 'd2', user: 'U1', status: 'scheduled', active: false }];
+                return { ok: true };
+            }
+            return null;
+        },
+        reset() {}, fire() {}, increaseVersion() {},
+    };
+    const dlg = ODA.createComponent('work-delegation-dialog', { $item: fakeItem });
+    document.body.appendChild(dlg);
+    try {
+        await waitVerFor(() => { dlg.render?.(true); return (dlg.$$?.('.record')?.length || 0) >= 1; }, () => `диалог загрузил записи: err=${dlg.error}; records=${dlg.records?.length}`);
+        eq(dlg.records?.length, 1, 'запись загружена в состояние диалога');
+        eq(dlg.records[0].user, 'U2', 'в записи указан заместитель U2');
+        eq(String(dlg.$('.status')?.textContent || '').trim(), 'активно', 'виден статус активной записи');
+        eq(Boolean(dlg.$('.add-block')), true, 'форма добавления доступна управляющему');
+        dlg.selectedUser = 'U1';
+        await dlg.add();
+        eq(calls.length, 1, 'add() отправляет delegate_update');
+        eq(calls[0].user, 'U1', 'в запрос передан выбранный заместитель');
+        await waitVerFor(() => { dlg.render?.(true); return (dlg.$$?.('.record')?.length || 0) >= 2; }, 'после добавления список обновился');
+    }
+    finally {
+        dlg.remove();
     }
 });
 

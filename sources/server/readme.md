@@ -15,7 +15,7 @@
 - `user.js` — `$user`: пользовательская storage-сущность, online-статус
 - `server.js` — `$server`: корневой серверный `$class`, HTTP-сессии, merge `class.js`
 - `node.js` — `$node`: узел сети WORK в реестре `/NODES` (корень реестра — тоже `$node`): `node_add`, `node_refresh`, `network_graph`, `remote`
-- `access/policy.js` — политика доступа (чистые правила): области, `#security.USER` / `DELEGATE` / `$role` / `LINKS`, canRead/canWrite; единая для ядра и RAG
+- `access/policy.js` — политика доступа (чистые правила): области, `#security.USER` / журнал замещений `#system/delegations.json` / `$role` / `LINKS`, canRead/canWrite; единая для ядра и RAG
 - `access/refs.js` — индекс лент: что открывает субъекту запись в его кабинете (`path`/`includes`)
 - `access/gateway.js` — шлюз вызова методов извне (HTTP, агент, узлы): реестр `MEMBERS` и уровни доступа, CSRF, фильтр результатов
 - `access/audit.js` — журнал безопасности (`.index/audit`)
@@ -60,7 +60,7 @@ API элементов — это «система команд» для ИИ-а
 
 ### Роли и доступ (канон: `docs/architecture.md`, раздел 4.1; реализация: `access/policy.js`)
 
-- **Единая модель прав и назначений:** у каждого `$structure` (`$server`, `$project`, `$role`, `$user`) единое поле `#security.USER` (0..1; на `$server` и `$project` — ровно 1 человек, только замена; на `$role` — человек, другая `$structure` или наследование вверх) плюс временное замещение `#security.DELEGATE`. Права владельца/администратора узла вычисляются сверху вниз от фактического `USER` узла или предка (`$project`/`$server`).
+- **Единая модель прав и назначений:** у каждого `$structure` (`$server`, `$project`, `$role`, `$user`) единое поле `#security.USER` (0..1; на `$server` и `$project` — ровно 1 человек, только замена; на `$role` — человек, другая `$structure` или наследование вверх) плюс журнал временных замещений `#system/delegations.json`. Права владельца/администратора узла вычисляются сверху вниз от фактического `USER` узла или предка (`$project`/`$server`).
 - **Прикладные роли `$role`:** полноценные узлы дерева внутри `$project` с монотонно сужаемыми `#security.LINKS` (`read` / `write` / `create` / `delete` / `none`), своим ИИ-агентом и `ai/memory.md`.
 - **Служебная папка `#system/`:** едина внутри метапапки каждого класса (составной `#system/class.js` для `#security` и секретов, `work.db`, ключи, лицензии), всегда вне git и дистрибутива.
 - **Методы снаружи** — только через шлюз (`access/gateway.js`); новый публичный метод ядра объявляется в `MEMBERS` с уровнем доступа, метод `class.js` — через `ACCESS: {имя: 'public'|'user'|'read'|'call'|'write'|'admin'}` (по умолчанию `call`).

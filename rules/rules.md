@@ -1,7 +1,7 @@
 # Правила WORK (технический справочник стиля и контрактов)
 
 > **Статус:** технический справочник по стилю, ODA-компонентам и контрактам кода.
-> **Единственный нормативный канон архитектуры, типов, наследования, ролей (`#security.USER`, `$role`, `DELEGATE`, `LINKS`) и инвариантов — [`docs/architecture.md`](/docs/architecture.md/~/handlers/pages/form/).** При любом расхождении действует `docs/architecture.md`.
+> **Единственный нормативный канон архитектуры, типов, наследования, ролей (`#security.USER`, `$role`, журнал замещений `#system/delegations.json`, `LINKS`) и инвариантов — [`docs/architecture.md`](/docs/architecture.md/~/handlers/pages/form/).** При любом расхождении действует `docs/architecture.md`.
 
 | Файл | Назначение |
 |------|------------|

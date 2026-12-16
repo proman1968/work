@@ -173,6 +173,72 @@ ODA.showConfirm = function (textContent = 'Подтвердить?', params = {}
         ...params
     });
 };
+/**
+ * Всплывающее сообщение (toast) поверх интерфейса: не сдвигает форму и не перекрывает её.
+ * Успех/информация исчезают сами, ошибки держатся дольше и закрываются крестиком.
+ * @param {string} text
+ * @param {{ kind?: 'success'|'info'|'error', error?: boolean, duration?: number }} [params]
+ * @returns {{ close: () => void }}
+ */
+ODA.toast = function (text, params = {}) {
+    const message = String(text ?? '').trim();
+    if (!message || typeof document === 'undefined')
+        return { close() {} };
+    const kind = String(params.kind || (params.error ? 'error' : 'info')).toLowerCase();
+    const duration = Number(params.duration ?? (kind === 'error' ? 9000 : (kind === 'success' ? 3500 : 4500)));
+    let host = document.getElementById('oda-toast-host');
+    if (!host) {
+        host = document.createElement('div');
+        host.id = 'oda-toast-host';
+        host.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));z-index:2147483000;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;max-width:min(680px,92vw);';
+        (document.body || document.documentElement).appendChild(host);
+    }
+    const palette = kind === 'error'
+        ? { bg: 'light-dark(#fef2f2,#450a0a)', color: 'light-dark(#991b1b,#fecaca)', border: 'light-dark(#fecaca,#7f1d1d)' }
+        : (kind === 'success'
+            ? { bg: 'light-dark(#ecfdf5,#052e1b)', color: 'light-dark(#065f46,#bbf7d0)', border: 'light-dark(#a7f3d0,#14532d)' }
+            : { bg: 'light-dark(#eff6ff,#172554)', color: 'light-dark(#1e40af,#bfdbfe)', border: 'light-dark(#bfdbfe,#1e3a8a)' });
+    const el = document.createElement('div');
+    el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    el.style.cssText = 'pointer-events:auto;display:flex;align-items:flex-start;gap:10px;box-sizing:border-box;max-width:100%;padding:10px 12px;border-radius:10px;font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgba(15,23,42,.18);border:1px solid;transition:opacity .16s ease,transform .16s ease;opacity:0;transform:translateY(6px);';
+    el.style.background = palette.bg;
+    el.style.color = palette.color;
+    el.style.borderColor = palette.border;
+    const msg = document.createElement('span');
+    msg.textContent = message;
+    msg.style.cssText = 'min-width:0;overflow-wrap:anywhere;white-space:pre-wrap;';
+    el.appendChild(msg);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.textContent = '×';
+    close.style.cssText = 'flex:none;border:0;background:transparent;color:inherit;font:inherit;font-size:16px;line-height:1;padding:0 2px;cursor:pointer;opacity:.7;';
+    el.appendChild(close);
+    let removed = false;
+    const remove = () => {
+        if (removed)
+            return;
+        removed = true;
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(6px)';
+        setTimeout(() => el.remove(), 180);
+    };
+    close.addEventListener('click', remove);
+    while (host.children.length >= 4)
+        host.firstElementChild?.remove();
+    host.appendChild(el);
+    requestAnimationFrame(() => {
+        el.style.opacity = '1';
+        el.style.transform = 'translateY(0)';
+    });
+    if (Number.isFinite(duration) && duration > 0)
+        setTimeout(remove, duration);
+    return { close: remove };
+};
+/** Короткие псевдонимы для кода формы и диалогов. */
+ODA.notify = (text, params = {}) => ODA.toast(text, { ...params, kind: params.kind || 'success' });
+ODA.notifyError = (text, params = {}) => ODA.toast(text, { ...params, kind: 'error' });
+
 /** Ввод строки: результат — введённое значение (пусто → отмена). */
 ODA.showPrompt = function (label = '', params = {}) {
     const input = ODA.createElement('input', { value: params.value ?? '', placeholder: params.placeholder ?? '' });

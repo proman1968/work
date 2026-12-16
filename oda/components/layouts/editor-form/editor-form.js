@@ -2140,7 +2140,6 @@ ODA({
             return;
         const detail = { field: this.field, node: this.node, data: this.data, originalEvent: e };
         this.fire('field-action', detail);
-        this.designer?.fire?.('field-action', detail);
     },
     get visibleSubNodes() {
         void this.layoutVersion;

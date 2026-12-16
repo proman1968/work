@@ -319,6 +319,7 @@ WORK.__bind = function (data, path = '') {
 ODA.popoverTag = 'item-popover';
 ODA.menuTag = 'item-menu';
 for (const name of ['showPopover', 'showModal', 'showDialog', 'showMenu', 'showConfirm', 'showDropdown', 'showPrompt',
+    'toast', 'notify', 'notifyError',
     'CancelError', 'popovers', 'popoverResolvers', 'closePopup', 'dismissTo', 'dismissToModal', 'dismissAbove', 'findPopover'])
     WORK[name] = ODA[name];
 

@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Единый контур автоматической эскалации WORK:
- *  - адресация ближайшему ответственному вверх по иерархии (USER + активный DELEGATE);
+ *  - адресация ближайшему ответственному вверх по иерархии (USER + активные замещения журнала);
  *  - хранение как штатной задачи `.task` в целевой структуре ответственного (`source: 'escalation'`);
  *  - дедупликация по `dedupKey` (`<path>::<kind>::<code>`) в пределах `cooldown` с подпиской `watchers`;
  *  - изолированный запуск агента получателя (`taintedFrom: ['escalation']`, `escalationGuard`:
@@ -240,7 +240,7 @@ function isStructNode(node) {
 }
 
 /**
- * Разрешить фактических ответственных (`#security.USER` с поддержкой ссылки на структуру + `bosses` + активный `DELEGATE`)
+ * Разрешить фактических ответственных (`#security.USER` с поддержкой ссылки на структуру + `bosses` + активные замещения)
  * для узла-структуры, исключая самого инициатора `callerUid`.
  */
 async function resolveStructureOwners(node, callerUid, visited = new Set()) {
@@ -286,16 +286,18 @@ async function resolveStructureOwners(node, callerUid, visited = new Set()) {
             addUid(u?.id);
     }
 
-    const del = node._activeDelegateSync?.();
-    if (del?.user)
-        addUid(del.user);
+    const delegates = typeof node._activeDelegatesSync === 'function'
+        ? node._activeDelegatesSync()
+        : WORKPLACES.delegateRecordsOfNode(node).filter(r => r.status === 'active');
+    for (const del of delegates || [])
+        addUid(del?.user);
 
     return out;
 }
 
 /**
  * Найти ближайшую структуру-владельца вверх по иерархии для `targetPath`,
- * исключая самого инициатора `callerUid` (единая модель `#security.USER` + активный `DELEGATE`).
+ * исключая самого инициатора `callerUid` (единая модель `#security.USER` + активные замещения журнала).
  * Целевой узел для `.task` и запуска агента всегда является структурой (инвариант 6).
  */
 export async function resolveEscalationTarget(targetPath, callerUid) {

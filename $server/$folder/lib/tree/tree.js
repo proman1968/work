@@ -1443,7 +1443,9 @@ ODA({is: 'oda-tree-node',
     get showCategoryModeToggle() {
         if (this.isCategory || !this.$item || this.$item.isCategoryGroup)
             return false;
-        return Boolean(this.$item.DATA?.groupByCategory || this._hasCategoryChildren);
+        // Только явно объявленный контейнер с группировкой (в главном дереве — /PLUGINS).
+        // Наличие `category` у детей само по себе кнопку не показывает: в «Структуре» группировки нет.
+        return this.$item.DATA?.groupByCategory === true;
     },
     get isGroupByCategory() {
         void this._categoryModeTick;
@@ -1840,7 +1842,7 @@ ODA({is: 'oda-tree-node',
                 const hasCat = items.some(it => Boolean(String(it?.DATA?.category || it?.category || '').trim()));
                 if (this._hasCategoryChildren !== hasCat)
                     this._hasCategoryChildren = hasCat;
-                if (hasCat && this.isGroupByCategory && !this.$pdp?.filter) {
+                if (hasCat && this.$item?.DATA?.groupByCategory === true && this.isGroupByCategory && !this.$pdp?.filter) {
                     const groups = new Map();
                     const structItems = [];
                     const rest = [];

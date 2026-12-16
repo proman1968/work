@@ -696,9 +696,10 @@ export async function visibleContacts(storage, params = {}) {
                     const unitUser = WORKPLACES.normalizeStructureUser(sec, { isRole: Boolean(u.DATA?.isRole) });
                     if (unitUser && !WORKPLACES.isPseudoUser(unitUser) && !WORKPLACES.isNodeSubject(unitUser))
                         internalSet.add(unitUser);
-                    const unitDel = WORKPLACES.normalizeDelegate(sec.DELEGATE);
-                    if (unitDel && WORKPLACES.isDelegateActive(unitDel))
-                        internalSet.add(unitDel.user);
+                    for (const del of WORKPLACES.delegateRecordsOfNode(u)) {
+                        if (del.status === 'active')
+                            internalSet.add(del.user);
+                    }
                 }
                 if (callerInBase) {
                     for (const id of internalSet) {

@@ -5,7 +5,7 @@
  * Имя файла по умолчанию: `<type>-<name>.zip` (например `$plugin-1c-connector.zip`).
  *
  * Безопасность:
- *  - Доступно только реальному боссу (`#security.USER` ближайшего `$structure` и вышестоящих структур до `/`, без `DELEGATE`).
+ *  - Доступно только реальному боссу (`#security.USER` ближайшего `$structure` и вышестоящих структур до `/`, без заместителей).
  *  - Секреты (`#secret/`) при экспорте перешифровываются паролем пользователя (AES-256-GCM + scrypt), при импорте —
  *    перешифровываются локальным `secret-box` целевого сервера.
  *  - Архивы с исполняемым кодом (`handlers/`) на узлах ниже `/` может импортировать только реальный босс корня `/`.
@@ -83,7 +83,7 @@ function parseBool(v, def = false) {
 }
 
 /**
- * Проверка реального босса узла (USER ближайшего `$structure` и выше до `/`, БЕЗ DELEGATE).
+ * Проверка реального босса узла (USER ближайшего `$structure` и выше до `/`, БЕЗ заместителей).
  */
 export async function assertRealBoss(item, params = {}) {
     if (item._isSysSession?.(params))
@@ -483,7 +483,7 @@ function extractBufferFromParams(params = {}) {
 export const classArchiveMethods = {
     /**
      * Универсальный экспорт любого `$class` в `.zip`-архив (`<type>-<name>.zip`).
-     * Доступен только реальному боссу (`USER` структуры, без `DELEGATE`).
+     * Доступен только реальному боссу (`USER` структуры, без заместителей).
      */
     async export_class(params = {}) {
         await this.init;

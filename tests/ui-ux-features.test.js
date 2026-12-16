@@ -77,7 +77,13 @@ describe('UX-доработки: Button, expression, чекбокс/удален
         assert.ok(aiFields.some(f => f.id === 'rt_status' && f.readonly === true && f.expression));
         assert.ok(aiFields.some(f => f.id === 'rt_engine' && f.readonly === true && f.when));
         assert.ok(aiFields.some(f => f.id === 'btn_test_model' && f.type === 'Button' && f.dialogComponent === 'work-ai-test-dialog'));
-        assert.ok(aiFields.some(f => f.id === 'btn_refresh_provider' && f.type === 'Button' && f.method === 'refresh_from_provider'));
+        const refreshField = aiFields.find(f => f.id === 'btn_refresh_provider');
+        assert.ok(refreshField && refreshField.type === 'Button' && refreshField.method === 'refresh_from_provider');
+        assert.match(String(refreshField.when || ''), /isLocal === false/, 'обновление с провайдера доступно только удалённым HTTP-моделям');
+        const projDef = (await import('../$server/$folder/$class/$structure/$project/class.js')).default;
+        assert.equal(projDef.groupByCategory, undefined, 'в «Система → Структура» проекта нет группировки по категориям');
+        const pluginsDef = (await import('../PLUGINS/$domain/class.js')).default;
+        assert.equal(pluginsDef.groupByCategory, true, 'группировка по категориям остаётся только у /PLUGINS главного дерева');
     });
 
     it('3. PLUGINS убран magenta, $project/$structure/$node отдают treeSubtitle, а $user — onlineTabs и персистентный lastSeen', async () => {

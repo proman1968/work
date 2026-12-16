@@ -1,6 +1,6 @@
 /**
  * Универсальное обновление (Update) любого $class из .zip-архива (`<type>-<name>.zip`).
- * Доступен только реальному боссу (USER структуры, без DELEGATE).
+ * Доступен только реальному боссу (USER структуры, без заместителей).
  */
 if (!customElements.get('work-class-update-dialog')) {
     ODA({

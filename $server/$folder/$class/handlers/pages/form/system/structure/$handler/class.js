@@ -457,20 +457,34 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     margin-left: auto;
                     flex: none;
                 }
-                .del-badge {
+                .delegate-btn {
                     @apply --horizontal;
                     align-items: center;
-                    gap: 4px;
-                    padding: 2px 8px;
-                    border-radius: 999px;
-                    font-size: 11px;
-                    background: light-dark(#fef3c7, rgba(245, 158, 11, 0.2));
-                    color: light-dark(#92400e, #fcd34d);
-                    cursor: pointer;
+                    justify-content: center;
+                    gap: 2px;
+                    min-width: 26px;
+                    height: 26px;
+                    padding: 0 5px;
                     flex: none;
-                    max-width: 200px;
+                    border-radius: 7px;
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
+                    color: var(--muted-color);
+                    cursor: pointer;
                 }
-                .del-badge:hover { filter: brightness(0.95); }
+                .delegate-btn:hover:not(:disabled) {
+                    border-color: var(--accent-color, #2563eb);
+                    color: var(--accent-color, #2563eb);
+                    background: var(--subtle-background);
+                }
+                .delegate-btn.active {
+                    border-color: light-dark(#f59e0b, #b45309);
+                    color: light-dark(#92400e, #fcd34d);
+                    background: light-dark(#fef3c7, rgba(245, 158, 11, 0.2));
+                    font-weight: 700;
+                }
+                .delegate-btn:disabled { opacity: .55; cursor: default; }
+                .delegate-count { font-size: 11px; line-height: 1; }
                 .pill-btn {
                     @apply --horizontal;
                     align-items: center;
@@ -545,18 +559,22 @@ if (regComp && !customElements.get('struct-row-controls')) {
                 }
             </style>
 
-            <!-- Для $structure: бейдж замещения и выбор USER -->
-            <span class="del-badge" ~if="hasDelegate" :title="delegateHint" @tap.stop="onDelegate()">
-                <oda-icon icon="icons:swap-horiz" icon-size="13"></oda-icon>
-                <item-node ~if="delegateUserItem" compact :interactive="false" :$item="delegateUserItem" :icon-size="16" :label-prefix="delegatePrefix" style="min-width:0;"></item-node>
-                <span ~if="!delegateUserItem">{{delegateFallbackText}}</span>
-            </span>
-
+            <!-- Для $structure: выбор USER -->
             <button type="button" class="user-btn" ~if="meta?.isStructure" ~class="{ inherited: isInherited }" :disabled="!meta?.canManage" :title="userTitle" @tap.stop="onPickUser($event)">
                 <item-node ~if="assignedTargetItem" compact :interactive="false" :$item="assignedTargetItem" :icon-size="18" flex style="min-width:0;"></item-node>
                 <item-node ~if="!assignedTargetItem && inheritedTargetItem" compact :interactive="false" :inherit="true" :$item="inheritedTargetItem" :icon-size="18" label-prefix="Наследуется: " flex style="min-width:0;"></item-node>
                 <span class="user-txt" ~if="!assignedTargetItem && !inheritedTargetItem">{{userFallbackText}}</span>
                 <oda-icon ~if="meta?.canManage" icon="icons:expand-more" icon-size="14" style="opacity:.65;flex:none;"></oda-icon>
+            </button>
+
+            <!-- Делегирование: кнопка рядом с USER; цифра — активные + запланированные записи -->
+            <button type="button" class="delegate-btn" ~if="meta?.isStructure"
+                ~class="{ active: hasDelegate }"
+                :disabled="!meta?.canManageDelegate"
+                :title="delegateHint" @tap.stop="onDelegate($event)">
+                <oda-icon icon="icons:swap-horiz" icon-size="14"></oda-icon>
+                <span class="delegate-count" ~if="delegateCount">{{delegateCount}}</span>
+                <oda-icon ~if="!delegateCount" icon="icons:add" icon-size="11"></oda-icon>
             </button>
 
             <!-- Самая правая кнопка — создание дочернего элемента (в карточке роли $role скрыта: развитие структуры через босса) -->
@@ -649,30 +667,32 @@ if (regComp && !customElements.get('struct-row-controls')) {
                 return `Ссылка на структуру: ${m.user}`;
             return m.canManage ? 'Нажмите, чтобы изменить USER' : 'Только просмотр';
         },
+        get delegateRecords() {
+            void this.context?.treeVersion;
+            const list = this.meta?.delegations;
+            return Array.isArray(list) ? list : [];
+        },
+        get delegateCount() {
+            return this.delegateRecords.filter(r => r.status === 'active' || r.status === 'scheduled').length;
+        },
         get hasDelegate() {
-            return Boolean(this.meta?.delegate?.user);
-        },
-        get delegatePrefix() {
-            return this.meta?.delegate?.active ? 'Замещает: ' : 'Замещение (неактивно): ';
-        },
-        get delegateUserItem() {
-            void this.context?.itemCacheVersion;
-            const uid = this.meta?.delegate?.user;
-            return uid ? (this.context?.getUserItem?.(uid) || null) : null;
-        },
-        get delegateFallbackText() {
-            const d = this.meta?.delegate;
-            if (!d?.user)
-                return '';
-            const who = this.context?.userLabel?.(d.user) || d.user;
-            return `${this.delegatePrefix}${who}`;
+            return this.delegateCount > 0;
         },
         get delegateHint() {
-            const d = this.meta?.delegate;
-            if (!d?.user)
+            const m = this.meta;
+            if (!m)
                 return '';
-            const period = [d.from ? `с ${d.from}` : '', d.to ? `по ${d.to}` : ''].filter(Boolean).join(' ');
-            return `Временное замещение (${period || 'бессрочно'})`;
+            const list = this.delegateRecords.filter(r => r.status === 'active' || r.status === 'scheduled');
+            if (!list.length)
+                return m.canManageDelegate ? 'Делегировать права (временный заместитель)' : 'Нет прав на управление замещением';
+            const lines = list.map(r => {
+                const period = [r.from ? `с ${r.from}` : '', r.to ? `по ${r.to}` : ''].filter(Boolean).join(' ') || 'бессрочно';
+                const who = this.context?.userLabel?.(r.user) || r.user;
+                return `${r.status === 'active' ? 'Замещает' : 'Запланировано'}: ${who} (${period})`;
+            });
+            if (m.canManageDelegate)
+                lines.push('Нажмите, чтобы изменить или отозвать');
+            return lines.join('\n');
         },
         onPickUser(e) {
             if (this.meta?.canManage)
@@ -1039,7 +1059,7 @@ export default {
         },
         _notifyTreeControls() {
             for (const ctrl of this._rowControls || []) {
-                ctrl?.invalidate?.('meta', 'isInherited', 'assignedTargetItem', 'inheritedTargetItem', 'userFallbackText', 'hasDelegate', 'delegateUserItem', 'delegateFallbackText');
+                ctrl?.invalidate?.('meta', 'isInherited', 'assignedTargetItem', 'inheritedTargetItem', 'userFallbackText', 'delegateRecords', 'delegateCount', 'hasDelegate', 'delegateHint');
                 ctrl?.render?.();
             }
             for (const t of this.$$?.('item-tree') || []) {
@@ -1128,6 +1148,10 @@ export default {
                         userIdsToPrefetch.add(v.effectiveUser.uid);
                     if (v?.delegate?.user)
                         userIdsToPrefetch.add(v.delegate.user);
+                    for (const d of Array.isArray(v?.delegations) ? v.delegations : []) {
+                        if (d?.user)
+                            userIdsToPrefetch.add(d.user);
+                    }
                 }
                 this.treeVersion++;
                 this._notifyTreeControls();
@@ -1423,12 +1447,9 @@ export default {
             const item = await this._resolveItem(node.path);
             if (!item)
                 return;
-            const mod = await import('/$server/$folder/$class/$structure/handlers/pages/form/system/actions/delegate/$handler/class.js');
-            const handler = mod?.default;
-            if (handler?.execute) {
-                await handler.execute.call({ $context: item, $item: item });
-                await this.reload();
-            }
+            const { openDelegationDialog } = await import('/$server/$folder/lib/delegation/delegation.js');
+            await openDelegationDialog(item);
+            await this.reload();
         },
 
         async pickUser(node, anchor) {

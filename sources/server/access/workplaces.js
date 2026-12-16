@@ -2,7 +2,7 @@
  * Делегирование и права доступа структур ($structure, $project, $server, $role).
  *
  * Формат `#security` на любом `$structure`:
- *  - `{ USER: 'uid' | '/ПУТЬ_СТРУКТУРЫ' | 'USERS' | 'GUESTS' | null, DELEGATE?: { user, from?, to?, by? }, LINKS?: [...] }`
+ *  - `{ USER: 'uid' | '/ПУТЬ_СТРУКТУРЫ' | 'USERS' | 'GUESTS' | null, LINKS?: [...] }`
  *  - на `$server` и `$project`: `USER` — ровно 1 человек (`$user`), только замена;
  *  - на `$role`: `USER` — человек, другая `$structure` (динамическая ссылка), `USERS`/`GUESTS`, `/NODES/...` или `null` (наследование вверх);
  *  - `LINKS`: `[{ id: '/ПУТЬ', access: 'none'|'read'|'write'|'create'|'delete', scope?: 'own'|'place'|'unit'|'all' }]`.
@@ -274,23 +274,93 @@ export function normalizeDelegate(raw) {
     };
 }
 
-/** Активно ли временное замещение на текущую дату. */
-export function isDelegateActive(delegate, now = new Date()) {
-    const d = normalizeDelegate(delegate);
-    if (!d)
-        return false;
+/** Локальная дата `ГГГГ-ММ-ДД` (без UTC-сдвига). */
+export function localDateOnly(now = new Date()) {
     const dt = now instanceof Date ? now : new Date(now);
     if (Number.isNaN(dt.getTime()))
-        return false;
+        return '';
     const y = dt.getFullYear();
     const m = String(dt.getMonth() + 1).padStart(2, '0');
     const day = String(dt.getDate()).padStart(2, '0');
-    const today = `${y}-${m}-${day}`;
+    return `${y}-${m}-${day}`;
+}
+
+/**
+ * Запись журнала замещений (`#system/delegations.json`):
+ * `{ id, user, from?, to?, by?, createdAt, revokedAt?, revokedBy? }`.
+ * Каждое назначение — отдельная запись: активные, запланированные и история не перетирают друг друга.
+ */
+export function normalizeDelegateRecord(raw) {
+    if (!raw || typeof raw !== 'object')
+        return null;
+    const user = typeof raw.user === 'string' ? raw.user.trim() : '';
+    if (!user || isPseudoUser(user) || isNodeSubject(user) || isRemoteSubject(user))
+        return null;
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const from = normalizeDateOnly(raw.from);
+    const to = normalizeDateOnly(raw.to);
+    const by = typeof raw.by === 'string' ? raw.by.trim() : '';
+    const createdAt = Number(raw.createdAt) > 0 ? Math.trunc(Number(raw.createdAt)) : 0;
+    const revokedAt = Number(raw.revokedAt) > 0 ? Math.trunc(Number(raw.revokedAt)) : 0;
+    const revokedBy = typeof raw.revokedBy === 'string' ? raw.revokedBy.trim() : '';
+    return {
+        ...(id ? { id } : {}),
+        user,
+        ...(from ? { from } : {}),
+        ...(to ? { to } : {}),
+        ...(by ? { by } : {}),
+        createdAt,
+        ...(revokedAt ? { revokedAt } : {}),
+        ...(revokedBy ? { revokedBy } : {}),
+    };
+}
+
+/** Нормализовать массив записей журнала замещений, выдав стабильные id и createdAt. */
+export function normalizeDelegationRecords(raw) {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    const now = Date.now();
+    for (let i = 0; i < list.length; i++) {
+        const rec = normalizeDelegateRecord(list[i]);
+        if (!rec)
+            continue;
+        let id = rec.id || `deleg-${rec.createdAt || now}-${i}`;
+        while (seen.has(id))
+            id += `-${i}`;
+        seen.add(id);
+        out.push({ ...rec, id, createdAt: rec.createdAt || now });
+    }
+    return out;
+}
+
+/** Статус записи замещения: `active` | `scheduled` | `expired` | `revoked` | `invalid`. */
+export function delegateRecordStatus(record, now = new Date()) {
+    const d = normalizeDelegateRecord(record);
+    if (!d)
+        return 'invalid';
+    if (d.revokedAt)
+        return 'revoked';
+    const today = localDateOnly(now);
+    if (!today)
+        return 'invalid';
     if (d.from && today < d.from)
-        return false;
+        return 'scheduled';
     if (d.to && today > d.to)
-        return false;
-    return true;
+        return 'expired';
+    return 'active';
+}
+
+/**
+ * Записи замещений узла с вычисленным статусом (журнал `DATA['#delegates']` / `#system/delegations.json`).
+ */
+export function delegateRecordsOfNode(node, now = new Date()) {
+    const data = node?.DATA || {};
+    const list = normalizeDelegationRecords(data['#delegates']);
+    return list.map(rec => {
+        const status = delegateRecordStatus(rec, now);
+        return { ...rec, status, active: status === 'active' };
+    });
 }
 
 /** Есть ли у структуры прямо назначенный пользователь. */
@@ -329,15 +399,14 @@ export function normalizeLinks(rawLinks) {
     return out;
 }
 
-/** Нормализовать всю секцию `#security` узла: `{ boss, user, delegate, links }`. */
+/** Нормализовать всю секцию `#security` узла: `{ boss, user, links }`. */
 export function normalizeSecurity(security) {
     const boss = Array.isArray(security?.BOSS)
         ? security.BOSS.filter(v => typeof v === 'string' && v.trim()).map(v => v.trim())
         : [];
     const user = normalizeRoleUser(security);
-    const delegate = normalizeDelegate(security?.DELEGATE);
     const links = normalizeLinks(security?.LINKS);
-    return { boss, user, delegate, links };
+    return { boss, user, links };
 }
 
 /**

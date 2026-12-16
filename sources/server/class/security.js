@@ -198,9 +198,27 @@ export const classSecurityMethods = {
         );
     },
 
-    _activeDelegateSync() {
-        const d = WORKPLACES.normalizeDelegate(this.DATA?.['#security']?.DELEGATE);
-        return (d && WORKPLACES.isDelegateActive(d)) ? d : null;
+    /** Все активные заместители точки (журнал `#system/delegations.json`). */
+    _activeDelegatesSync(now = new Date()) {
+        return WORKPLACES.normalizeDelegationRecords(this.DATA?.['#delegates'])
+            .filter(r => WORKPLACES.delegateRecordStatus(r, now) === 'active')
+            .map(r => WORKPLACES.normalizeDelegate(r))
+            .filter(Boolean);
+    },
+
+    _activeDelegateSync(now = new Date()) {
+        return this._activeDelegatesSync(now)[0] || null;
+    },
+
+    /** Записи замещений точки с вычисленным статусом (для UI и проверок). */
+    _delegationsSync(now = new Date()) {
+        return WORKPLACES.delegateRecordsOfNode(this, now);
+    },
+
+    /** Основная запись для старого API: активная, иначе ближайшая запланированная. */
+    _primaryDelegateSync(now = new Date()) {
+        const list = this._delegationsSync(now);
+        return list.find(r => r.status === 'active') || list.find(r => r.status === 'scheduled') || null;
     },
 
     async _matchesStructureDirect(subject, { includeDelegate = true, visited = new Set() } = {}) {
@@ -226,9 +244,10 @@ export const classSecurityMethods = {
             }
         }
         if (includeDelegate) {
-            const del = this._activeDelegateSync();
-            if (del && WORKPLACES.matchesUser(del.user, subject))
-                return { matched: true, viaDelegate: true };
+            for (const del of this._activeDelegatesSync()) {
+                if (WORKPLACES.matchesUser(del.user, subject))
+                    return { matched: true, viaDelegate: true };
+            }
         }
         return { matched: false, viaDelegate: false };
     },
@@ -308,7 +327,7 @@ export const classSecurityMethods = {
         if (!uid)
             return false;
         const subject = WORKPLACES.buildSubject(uid, params);
-        // Проверяем владельца (USER + активный DELEGATE) на предках ($project / $server)
+        // Проверяем владельца (USER + активные заместители) на предках ($project / $server)
         for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
             await p.init;
             if (p.DATA?.isRole === true)
@@ -319,7 +338,7 @@ export const classSecurityMethods = {
         }
         if (this.DATA?.isRole !== true)
             return false;
-        // Проверяем USER (и активный DELEGATE) на строго вышестоящих $role до границы ближайшего $project
+        // Проверяем USER (и активных заместителей) на строго вышестоящих $role до границы ближайшего $project
         for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
             await p.init;
             if (p.DATA?.isRole !== true)
@@ -333,7 +352,7 @@ export const classSecurityMethods = {
 
     /**
      * Может ли текущий пользователь менять `#security.USER` этого узла.
-     * Заместитель (`DELEGATE`) НЕ может менять `USER` на самой замещаемой точке.
+     * Заместитель НЕ может менять `USER` на самой замещаемой точке.
      */
     async canManageUser(params = {}) {
         if (this._isSysSession(params))
@@ -345,11 +364,11 @@ export const classSecurityMethods = {
         if (!uid)
             return false;
         const subject = WORKPLACES.buildSubject(uid, params);
-        // Реальный (не через DELEGATE) USER этого узла
+        // Реальный (не через замещение) USER этого узла
         const ownDirect = await this._matchesStructureDirect(subject, { includeDelegate: false });
         if (ownDirect.matched)
             return true;
-        // Владелец (включая активный DELEGATE) строго вышестоящих $project / $server
+        // Владелец (включая активных заместителей) строго вышестоящих $project / $server
         for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
             await p.init;
             if (p.DATA?.isRole === true)
@@ -367,8 +386,8 @@ export const classSecurityMethods = {
     },
 
     /**
-     * Может ли текущий пользователь управлять временным замещением (`DELEGATE`) на этой точке.
-     * Доступно только реальному `USER` точки или реальному `USER` предка (без цепочек через `DELEGATE`).
+     * Может ли текущий пользователь управлять временным замещением на этой точке.
+     * Доступно только реальному `USER` точки или реальному `USER` предка (без цепочек через замещение).
      */
     async canManageDelegate(params = {}) {
         if (this._isSysSession(params))
@@ -380,7 +399,7 @@ export const classSecurityMethods = {
         if (!uid || params?.session?.principal?.kind === 'node')
             return false;
         const subject = WORKPLACES.buildSubject(uid, params);
-        // Проверяем без учёта DELEGATE: только реальный USER самой точки или её предков вверх до корня
+        // Проверяем без учёта замещений: только реальный USER самой точки или её предков вверх до корня
         for (let cur = this; cur instanceof FS.$class; cur = cur.$parent) {
             await cur.init;
             if (!cur._isStructNodeSync())
@@ -510,7 +529,7 @@ export const classSecurityMethods = {
         return this.effectiveOwner();
     },
 
-    /** На классе назначен хотя бы один пользователь (`USER` / `DELEGATE` или прикладная роль). */
+    /** На классе назначен хотя бы один пользователь (`USER` / замещение или прикладная роль). */
     hasAssignments() {
         const declared = this._declaredRolesSync();
         if (Object.keys(declared).some(id => this._roleIds(id, declared).length > 0))
@@ -567,7 +586,7 @@ export const classSecurityMethods = {
             return finish(guestRoles);
         }
         const roles = [];
-        // 1. Встроенная роль владельца (BOSS): локально (USER или активный DELEGATE на не-$role) или унаследована от предка ($project / $server)
+        // 1. Встроенная роль владельца (BOSS): локально (USER или активное замещение на не-$role) или унаследована от предка ($project / $server)
         for (const id of Object.keys(declared)) {
             if (id === 'BOSS' && isStruct) {
                 if (!isRole) {
@@ -618,7 +637,7 @@ export const classSecurityMethods = {
                 }
             }
         }
-        // 2. Назначение USER на узле $role (прямое, через ссылку на структуру, через DELEGATE или от старшей $role внутри того же $project)
+        // 2. Назначение USER на узле $role (прямое, через ссылку на структуру, через замещение или от старшей $role внутри того же $project)
         if (isRole) {
             let matchedRoleUser = (await this._matchesStructureDirect(subject, { includeDelegate: true })).matched;
             if (!matchedRoleUser) {
@@ -818,10 +837,8 @@ export const classSecurityMethods = {
         const canManage = await this.canManageUser(params).catch(() => false);
         const canManageDelegate = await this.canManageDelegate(params).catch(() => false);
         const sec = WORKPLACES.normalizeSecurity(this.DATA?.['#security']);
-        const rawDel = sec.delegate;
-        const delegateInfo = rawDel
-            ? { ...rawDel, active: WORKPLACES.isDelegateActive(rawDel) }
-            : null;
+        const delegations = this._delegationsSync();
+        const delegateInfo = this._primaryDelegateSync();
         if (!isRole) {
             const effectiveUser = await this.effectiveOwner().catch(() => null);
             return {
@@ -832,6 +849,7 @@ export const classSecurityMethods = {
                 user: effectiveUser?.inherited ? null : (effectiveUser?.uid || null),
                 effectiveUser,
                 delegate: delegateInfo,
+                delegations,
                 ownLinks: [],
                 effectiveLinks: [],
                 parentTree: [],
@@ -851,13 +869,14 @@ export const classSecurityMethods = {
             user: WORKPLACES.normalizeStructureUser(this.DATA?.['#security'], { isRole: true }),
             effectiveUser,
             delegate: delegateInfo,
+            delegations,
             ownLinks: sec.links,
             effectiveLinks,
             parentTree,
         };
     },
 
-    /** Установить, изменить или отозвать временное замещение (`#security.DELEGATE`) на структуре. */
+    /** Добавить/отозвать временное замещение (`#system/delegations.json`) на структуре. */
     async delegate_update(params = {}) {
         const { saveNodeDelegate } = await import('../../modules/agent/node-rules.js');
         return saveNodeDelegate(this, params);
@@ -887,18 +906,13 @@ export const classSecurityMethods = {
             const canManageDelegate = await node.canManageDelegate(params).catch(() => false);
             const canCreateChild = isSys || isNodeBoss || (isRole && nodeRoles.includes('USER'));
 
-            const sec = WORKPLACES.normalizeSecurity(node.DATA?.['#security']);
             const directUser = WORKPLACES.normalizeStructureUser(node.DATA?.['#security'], { isRole });
             const effectiveUser = await node.effectiveOwner().catch(() => null);
-            const rawDel = sec.delegate;
-            const delegate = rawDel
-                ? {
-                    user: rawDel.user,
-                    from: rawDel.from || '',
-                    to: rawDel.to || '',
-                    by: rawDel.by || '',
-                    active: WORKPLACES.isDelegateActive(rawDel),
-                }
+            const delegations = typeof node._delegationsSync === 'function'
+                ? node._delegationsSync()
+                : [];
+            const delegate = typeof node._primaryDelegateSync === 'function'
+                ? node._primaryDelegateSync()
                 : null;
 
             let createTargetPath = nodePath;
@@ -1006,6 +1020,7 @@ export const classSecurityMethods = {
                 user: directUser,
                 effectiveUser,
                 delegate,
+                delegations,
                 children,
             };
         };
@@ -1269,20 +1284,12 @@ export const classSecurityMethods = {
             let directUser = null;
             let effectiveUser = null;
             let delegate = null;
+            let delegations = [];
             if (isStructure) {
-                const sec = WORKPLACES.normalizeSecurity(node.DATA?.['#security']);
                 directUser = WORKPLACES.normalizeStructureUser(node.DATA?.['#security'], { isRole });
                 effectiveUser = await node.effectiveOwner().catch(() => null);
-                const rawDel = sec.delegate;
-                if (rawDel) {
-                    delegate = {
-                        user: rawDel.user,
-                        from: rawDel.from || '',
-                        to: rawDel.to || '',
-                        by: rawDel.by || '',
-                        active: WORKPLACES.isDelegateActive(rawDel),
-                    };
-                }
+                delegations = typeof node._delegationsSync === 'function' ? node._delegationsSync() : [];
+                delegate = typeof node._primaryDelegateSync === 'function' ? node._primaryDelegateSync() : null;
             }
 
             const childKinds = [];
@@ -1347,6 +1354,7 @@ export const classSecurityMethods = {
                 user: directUser,
                 effectiveUser,
                 delegate,
+                delegations,
                 hasChildren: rawChildren.length > 0,
                 childrenLoaded: expandDeep,
                 children,
@@ -1737,13 +1745,84 @@ export const classSecurityMethods = {
         return {};
     },
 
-    /** Подмешать закрытый слой `#system/class.js` (`#security`) в серверный объект `DATA`. */
+    /** Прочитать журнал замещений `<meta>/#system/delegations.json`; одиночное поле `#security.DELEGATE` старых узлов однократно переносится в журнал. */
+    async _loadDelegateRecords(security = null) {
+        const sec = security && typeof security === 'object' ? security : this.DATA?.['#security'];
+        const file = this._secretPath('delegations.json');
+        if (file && fs.existsSync(file)) {
+            try {
+                const raw = fs.readFileSync(file, 'utf-8');
+                const parsed = raw && raw.trim() ? JSON.parse(raw) : [];
+                return WORKPLACES.normalizeDelegationRecords(parsed);
+            }
+            catch (e) {
+                console.warn('[WORK] delegations.json:', e.message);
+            }
+        }
+        const single = WORKPLACES.normalizeDelegate(sec?.DELEGATE);
+        if (!single)
+            return [];
+        const migrated = WORKPLACES.normalizeDelegationRecords([{ id: 'single', ...single }]);
+        try {
+            await this._saveDelegateRecords(migrated);
+        }
+        catch (e) {
+            console.warn('[WORK] миграция замещения в журнал:', e.message);
+        }
+        return migrated;
+    },
+
+    /** Сохранить журнал замещений в `<meta>/#system/delegations.json` (единый источник истины). */
+    async _saveDelegateRecords(records, params = {}) {
+        const list = WORKPLACES.normalizeDelegationRecords(records);
+        const post = JSON.stringify(list, null, 2) + '\n';
+        let saved = false;
+        if (this.meta_folder && typeof this.meta_folder._get_next_item === 'function') {
+            const sysFolder = await this.meta_folder._get_next_item('#system', FS.$folder);
+            if (sysFolder && typeof sysFolder.save_file === 'function') {
+                await sysFolder.save_file({
+                    ...params,
+                    session: undefined,
+                    sender: params?.session?.uid || params?.sender,
+                    ignore_save_logs: true,
+                    filename: 'delegations.json',
+                    post,
+                });
+                saved = true;
+            }
+        }
+        if (!saved) {
+            const dst = this._secretPath('delegations.json');
+            if (!dst)
+                throw new Error('Нет закрытого слоя #system для журнала замещений');
+            fs.mkdirSync(dst.replace(/[\\/][^\\/]+$/, ''), { recursive: true });
+            fs.writeFileSync(dst, post, 'utf-8');
+        }
+        bumpSecurityCacheEpoch();
+        if (this.DATA)
+            this.DATA['#delegates'] = list;
+        this.meta_folder?.reset?.();
+        return list;
+    },
+
+    /** Подмешать закрытый слой `#system/class.js` (`#security`) и журнал замещений в серверный `DATA`. */
     async _mergeSystemClassData(target) {
         if (!target || typeof target !== 'object')
             return target;
         const sysData = await this._loadSystemClassData();
+        let sysSec = null;
         if (sysData && typeof sysData === 'object' && sysData['#security'] && typeof sysData['#security'] === 'object') {
-            target['#security'] = sysData['#security'];
+            sysSec = { ...sysData['#security'] };
+            target['#security'] = sysSec;
+        }
+        const hadOldDelegate = Boolean(target['#security'] && Object.prototype.hasOwnProperty.call(target['#security'], 'DELEGATE'));
+        target['#delegates'] = await this._loadDelegateRecords(target['#security']);
+        if (hadOldDelegate) {
+            const cleaned = { ...target['#security'] };
+            delete cleaned.DELEGATE;
+            target['#security'] = cleaned;
+            if (sysSec)
+                await this._saveSystemClassPatch({ '#security': cleaned }).catch(() => false);
         }
         return target;
     },

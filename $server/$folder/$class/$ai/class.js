@@ -248,7 +248,7 @@ export default {
             type: 'Button',
             icon: 'icons:refresh',
             method: 'refresh_from_provider',
-            when: '!$info?.isLocal',
+            when: 'Boolean($info && $info.isLocal === false)',
             span: 4,
         }, {
             id: 'btn_default_voice',
@@ -303,7 +303,17 @@ export default {
             await this.assertAccess(params, this.constructor.ACCESS_LEVEL?.BOSS);
         const provider = this.$parent ?? await this.parent;
         if (!provider || typeof provider.list_remote !== 'function')
-            return { ok: false, error: 'У модели нет родительского провайдера с методом list_remote' };
+            return { ok: false, error: 'У модели нет родительского провайдера — обновление параметров недоступно.' };
+        const providerProtocol = String(provider.protocol || provider.DATA?.protocol || '').toLowerCase();
+        const modelProtocol = String(this.protocol || this.DATA?.protocol || '').toLowerCase();
+        const providerIsLocal = provider.DATA?.isLocal === true
+            || this.DATA?.isLocal === true
+            || providerProtocol === 'local'
+            || providerProtocol === 'halogen'
+            || modelProtocol === 'local'
+            || modelProtocol === 'halogen';
+        if (providerIsLocal)
+            return { ok: false, error: 'Это локальная модель: параметры запуска и весов задаются в её карточке, а не у HTTP-провайдера.' };
         const modelId = String(this.model || this.DATA?.model || this.id || '').trim();
         if (!modelId)
             return { ok: false, error: 'У модели не задан идентификатор на API (model)' };
@@ -399,15 +409,14 @@ export default {
     async list_remote(params = {}) {
         const ai = withChannelDefaults(this);
         const base = String(ai.baseUrl || ai.DATA?.baseUrl || '').trim();
-        const where = ai.short || ai.path || ai.id || '?';
         if (!base)
-            return { error: 'list_remote: нет baseUrl у ' + where };
+            return { error: 'У провайдера не указан адрес API (baseUrl) — список моделей недоступен.' };
         let origin;
         try {
             origin = new URL(base).origin;
         }
         catch {
-            return { error: 'list_remote: некорректный baseUrl: ' + base };
+            return { error: 'Некорректный адрес API провайдера (baseUrl): ' + base };
         }
         const headers = await getAuthHeaders(ai);
         const tried = [];
@@ -427,7 +436,7 @@ export default {
             }
         }
         return {
-            error: 'list_remote: не удалось получить список у ' + where,
+            error: 'list_remote: не удалось получить список у ' + (ai.short || ai.path || ai.id || '?'),
             baseUrl: base,
             tried,
         };
@@ -1366,7 +1375,9 @@ export function resolveModelEffort(effort, allowedEfforts) {
  * Выбирает значение строго из списка `efforts`, объявленного у класса модели.
  */
 function applyEffort(body, ai, options = {}) {
-    if (!hasCap(ai, 'effort') || !('effort' in options))
+    // `thinking` без списка `efforts` — только признак рассуждений; управлять ими нельзя.
+    const canControlEffort = hasCap(ai, 'effort') || (hasCap(ai, 'thinking') && parseModelEfforts(ai).length > 0);
+    if (!canControlEffort || !('effort' in options))
         return;
     const rawEffort = options.effort;
     if (rawEffort == null || rawEffort === '')

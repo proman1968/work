@@ -205,6 +205,13 @@ describe('Волна 1: inferInitialGroups, parseJSDocFromSource, ClientClass.LI
         assert.equal(vm.editing.maxTokens, 0);
 
         // Внешнее обновление (например, update_class от агента → WS → item.fire('changed'))
+        const hadWork = Object.prototype.hasOwnProperty.call(globalThis, 'WORK');
+        const prevWork = globalThis.WORK;
+        const toasts = [];
+        globalThis.WORK = {
+            notify: (text) => toasts.push(String(text)),
+            notifyError: (text) => toasts.push(String(text)),
+        };
         bodyData = { label: 'Qwen3.8', model: 'qwen-id', maxTokens: 262144, capabilities: ['vision', 'functions', 'effort'] };
         fakeItem.fire('changed');
         await new Promise(r => setTimeout(r, 120));
@@ -219,7 +226,9 @@ describe('Волна 1: inferInitialGroups, parseJSDocFromSource, ClientClass.LI
         fakeItem.fire('changed');
         await new Promise(r => setTimeout(r, 120));
         assert.equal(vm.editing.maxTokens, 131072, 'dirty-ввод пользователя не затёрт');
-        assert.match(vm.noticeText, /обновлены на сервере/i);
+        assert.ok(toasts.some(t => /обновлены на сервере/i.test(t)), 'предупреждение о внешнем обновлении показано тостом');
+        if (hadWork) globalThis.WORK = prevWork;
+        else delete globalThis.WORK;
 
         vm.detached();
         assert.equal(listeners.get('changed')?.size || 0, 0, 'отписка при detached');

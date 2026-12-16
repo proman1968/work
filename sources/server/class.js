@@ -438,6 +438,9 @@ export class $class extends $folder {
             out.category = this.DATA.category;
         if (this.DATA?.groupByCategory === true && out && typeof out === 'object')
             out.groupByCategory = true;
+        // Карточке свойств нужен метод-источник контекста (`$info`) — без него условия `when` ломаются.
+        if (typeof this.DATA?.requisitesInfoMethod === 'string' && this.DATA.requisitesInfoMethod.trim() && out && typeof out === 'object')
+            out.requisitesInfoMethod = this.DATA.requisitesInfoMethod.trim();
         if (this.DATA?.modulesContainer === true && out && typeof out === 'object')
             out.modulesContainer = true;
         if (this.DATA?.licenseMissing === true && out && typeof out === 'object')

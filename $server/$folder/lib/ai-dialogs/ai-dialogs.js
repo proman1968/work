@@ -61,6 +61,17 @@ const COMMON_STYLE = /* css */`
         box-sizing: border-box;
     }
     textarea { resize: vertical; width: 100%; }
+    details.reasoning summary {
+        cursor: pointer;
+        font-size: 12px;
+        color: var(--muted-color, #64748b);
+        user-select: none;
+    }
+    details.reasoning .reply-box {
+        margin-top: 6px;
+        color: var(--muted-color, #64748b);
+        font-size: 12px;
+    }
     .reply-box {
         padding: 10px 12px;
         border-radius: 6px;
@@ -127,8 +138,13 @@ ODA({
             <span class="hint">Режим проверки: <b>{{testModalityLabel}}</b></span>
             <span class="pill" ~if="testMetricsLine">{{testMetricsLine}}</span>
         </div>
-        <div class="msg ok" ~if="notice">{{notice}}</div>
         <div class="msg err" ~if="error">{{error}}</div>
+        <div class="msg info" ~if="testing">
+            <span class="toolbar">
+                <oda-icon icon="spinners:3-dots-bounce" :icon-size="18"></oda-icon>
+                <span>Проверяю{{testElapsedSec ? ' · ' + testElapsedSec + ' с' : ''}}…</span>
+            </span>
+        </div>
         <div class="msg info" ~if="provisionBanner">
             <span class="toolbar">
                 <oda-icon icon="spinners:3-dots-bounce" :icon-size="18"></oda-icon>
@@ -206,6 +222,10 @@ ODA({
                 <span>Замер 4K Prefill</span>
             </label>
         </div>
+        <details class="reasoning" ~if="testReasoning">
+            <summary>Рассуждения модели ({{testReasoning.length}} симв.)</summary>
+            <div class="reply-box">{{testReasoning}}</div>
+        </details>
         <div class="reply-box" ~if="testReply">{{testReply}}</div>
         <audio controls ~if="testAudioUrl" :src="testAudioUrl" style="width:100%;"></audio>
         <img ~if="testImageUrl" :src="testImageUrl" style="max-width:100%;max-height:320px;object-fit:contain;border-radius:6px;border:1px solid var(--border-color, #cbd5e1);">
@@ -216,9 +236,10 @@ ODA({
     $formView: null,
     info: null,
     testing: false,
-    notice: '',
     error: '',
     provisionBanner: '',
+    testStartedAt: 0,
+    testElapsedSec: 0,
     testNoThinking: true,
     testPrefill4k: false,
     testPrompt: 'Привет! Коротко в 3–4 предложениях расскажи, чем ты умеешь помогать в работе с документами, таблицами и кодом.',
@@ -261,6 +282,7 @@ ODA({
     testRerankDocs: 'Счёт 51 «Расчётные счета»: обороты и остатки денежных средств\nДоговор аренды офиса и коммунальные услуги',
     testSttBase64: '',
     testReply: '',
+    testReasoning: '',
     testAudioUrl: '',
     testImageUrl: '',
     testVideoUrl: '',
@@ -289,7 +311,11 @@ ODA({
     },
     get hasEffortCap() {
         const caps = this.capabilities.map(c => String(c).toLowerCase());
-        return caps.includes('effort') || caps.includes('thinking');
+        if (caps.includes('effort'))
+            return true;
+        // `thinking` без списка `efforts` — только признак; управлять уровнем нельзя.
+        const rawEfforts = this.info?.efforts ?? this.$item?.DATA?.efforts ?? '';
+        return caps.includes('thinking') && String(rawEfforts || '').split(/[\s,]+/).filter(Boolean).length > 0;
     },
     get testModality() {
         const mod = String(this.info?.modality || this.$item?.DATA?.modality || '').toLowerCase();
@@ -360,13 +386,20 @@ ODA({
         if (m === 'llm' && !this.testPrefill4k && !this.testPrompt.trim()) return;
         this.testing = true;
         this.error = '';
-        this.notice = '';
         this.testReply = '';
+        this.testReasoning = '';
         this.testAudioUrl = '';
         this.testImageUrl = '';
         this.testVideoUrl = '';
         this.testMetricsLine = '';
         this.provisionBanner = '';
+        this.testStartedAt = Date.now();
+        this.testElapsedSec = 0;
+        const elapsedTimer = setInterval(() => {
+            if (!this.testing)
+                return;
+            this.testElapsedSec = Math.max(0, Math.round((Date.now() - this.testStartedAt) / 1000));
+        }, 250);
         const pollTimer = setInterval(async () => {
             try {
                 const st = await this.$item?.fetch?.('trainer_provision_status');
@@ -417,40 +450,42 @@ ODA({
             }
             if (res.audioBase64) {
                 this.testAudioUrl = `data:${res.mime || 'audio/wav'};base64,${res.audioBase64}`;
-                this.notice = `Синтез речи выполнен за ${(res.durationMs / 1000).toFixed(2)} с.`;
+                this.testMetricsLine = `Синтез речи: ${(res.durationMs / 1000).toFixed(2)} с`;
             }
             else if (res.imageBase64) {
                 this.testImageUrl = `data:${res.mime || 'image/png'};base64,${res.imageBase64}`;
-                this.notice = `Изображение сгенерировано за ${(res.durationMs / 1000).toFixed(2)} с.`;
+                this.testMetricsLine = `Изображение: ${(res.durationMs / 1000).toFixed(2)} с`;
             }
             else if (res.videoBase64) {
                 this.testVideoUrl = `data:${res.mime || 'video/mp4'};base64,${res.videoBase64}`;
                 this.testVideoIsGif = Boolean(res.isGif || String(res.mime || '').includes('gif'));
-                this.notice = `Видео сгенерировано за ${(res.durationMs / 1000).toFixed(2)} с.`;
+                this.testMetricsLine = `Видео: ${(res.durationMs / 1000).toFixed(2)} с`;
             }
             else if (res.modality === 'stt') {
                 this.testReply = res.text || '(пустая расшифровка)';
-                this.notice = `Распознавание выполнено за ${(res.durationMs / 1000).toFixed(2)} с.`;
+                this.testMetricsLine = `Распознавание: ${(res.durationMs / 1000).toFixed(2)} с`;
             }
             else if (res.modality === 'embed') {
                 this.testReply = `Векторов: ${res.count}, размерность: ${res.dims}`;
-                this.notice = `Векторизация выполнена за ${res.durationMs} мс.`;
+                this.testMetricsLine = `Векторизация: ${res.durationMs} мс`;
             }
             else if (res.modality === 'rerank') {
                 this.testReply = (res.results || []).map((r, i) => `#${i + 1} (${Number(r.score || 0).toFixed(4)}): ${r.document}`).join('\n');
-                this.notice = `Реранкинг выполнен за ${res.durationMs} мс.`;
+                this.testMetricsLine = `Реранкинг: ${res.durationMs} мс`;
             }
             else {
-                this.testReply = res.reply || '(пустой ответ)';
+                this.testReasoning = String(res.reasoning || '').trim();
+                this.testReply = String(res.text || '').trim()
+                    || (this.testReasoning ? '(модель вернула только рассуждения — ответ не успел сформироваться)' : '(пустой ответ)');
                 const sec = res.durationMs ? (res.durationMs / 1000).toFixed(2) : '';
+                const ttft = Number(res.ttftMs) > 0 ? (Number(res.ttftMs) / 1000).toFixed(2) : '';
                 const parts = [
                     sec ? `Время: ${sec} с` : '',
-                    res.ttftSec != null ? `TTFT: ${res.ttftSec} с` : '',
+                    ttft ? `TTFT: ${ttft} с` : '',
                     res.tokPerSec ? `Скорость: ${res.tokPerSec} tok/s` : '',
-                    res.prefillTokPerSec ? `Prefill: ${res.prefillTokPerSec} tok/s` : '',
+                    res.promptTokPerSec ? `Prefill: ${res.promptTokPerSec} tok/s` : '',
                 ].filter(Boolean);
                 this.testMetricsLine = parts.join(' · ');
-                this.notice = 'Проверка успешно завершена.';
             }
         }
         catch (e) {
@@ -458,8 +493,10 @@ ODA({
         }
         finally {
             clearInterval(pollTimer);
+            clearInterval(elapsedTimer);
             this.provisionBanner = '';
             this.testing = false;
+            this.testElapsedSec = Math.max(0, Math.round((Date.now() - this.testStartedAt) / 1000));
         }
     },
 });
