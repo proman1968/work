@@ -50,16 +50,16 @@ function makeSignedOwnerToken(payload, privateKeyB64) {
     return `owk1.${payloadB64}.${sigB64}`;
 }
 
-test('1. Открытие форм /MODULES и /MODELS/Local: абсолютный импорт /~/lib/modal-form.js без ../', () => {
+test('1. Открытие форм /MODULES и /MODELS/Local: абсолютный импорт /~/lib/open-tab.js без ../', () => {
     const formCls = fs.readFileSync(
         path.resolve('$server/$folder/handlers/pages/form/$handler/class.js'),
         'utf-8',
     );
     assert.ok(
-        formCls.includes("from '/~/lib/modal-form.js'"),
-        'Базовый form/$handler/class.js должен импортировать /~/lib/modal-form.js, а не ../../../../lib/modal-form.js',
+        formCls.includes("from '/~/lib/open-tab.js'"),
+        'Базовый form/$handler/class.js должен импортировать /~/lib/open-tab.js, а не ../../../../lib/open-tab.js',
     );
-    assert.ok(!formCls.includes('../../../../lib/modal-form.js'));
+    assert.ok(!formCls.includes('../../../../lib/open-tab.js'));
 });
 
 test('2. Поля METADATA.STATIC с isSecret: true направляются в #secret/class.js', () => {

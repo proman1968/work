@@ -1487,14 +1487,13 @@ export default {
       }))?.schema;
       if (s) {
         if (s.abstract) return false;
-        return (s.family === 'operation' || s.family === 'catalog') && (s.fields.length > 0 || !s.leaf);
+        return s.family === 'operation' || s.family === 'catalog' || s.family === 'other';
       }
-    } catch {
-      return false;
+    } catch (err) {
+      console.warn('[form/objects.allowUse] db_schema:', err?.message || err);
     }
     if ($context?.DATA?.abstract) return false;
-    const md = await $context?.METADATA;
-    return Array.isArray(md?.FIELDS) && md.FIELDS.length > 0;
+    return true;
   },
   component: proto
 };

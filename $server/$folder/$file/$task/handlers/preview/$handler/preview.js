@@ -1,7 +1,8 @@
 import { linkifyWork, parseWorkHref, toolMeta, toolTarget, approvalDetailsOf, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
-import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
+import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
+import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 import '/$server/$folder/lib/dot/dot.js';
 import { dotStateOfTask } from '/$server/$folder/lib/dot/dot-math.js';
 
@@ -203,7 +204,7 @@ export default {
         if (!item)
             return;
         if (isWorkFileItem(item)) {
-            await openModalForm(item, nav ? { view: nav.view || '' } : undefined);
+            await openInExplorerTab(item, nav || undefined);
             return;
         }
         const exec = window.top?.execute || window.execute;

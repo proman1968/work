@@ -1,4 +1,5 @@
 export default {
+    workspaceGroup: { key: 'other', label: 'Прочее', color: '#64748b', order: 50 },
     disabled: false,
     allowCheck: false,
     iconSize: 'small',

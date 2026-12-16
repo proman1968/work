@@ -1,5 +1,5 @@
 import { taskKeyOf, taskDayOf, isCreatedTask, pathOfLog, isChatModel, getUserPreferredModel, setUserPreferredModel } from './chat-task.js';
-import { openModalForm } from '/$server/$folder/lib/modal-form.js';
+import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SORT_TIMES = new WeakMap();
 const RIBBON_MEMO = new WeakMap();
@@ -957,7 +957,7 @@ ODA({
       ODA.showMessage?.('Задача не найдена: ' + t.path);
       return;
     }
-    await openModalForm(resolved);
+    await openInExplorerTab(resolved);
   },
   _scrollToTaskInFeed(t) {
     const tp = String(t?.path || '').trim();
@@ -979,7 +979,7 @@ ODA({
       const file = await WORK.get_item(s.task).catch(() => null);
       const resolved = Array.isArray(file) ? file.at(-1) : file;
       if (resolved) {
-        await openModalForm(resolved);
+        await openInExplorerTab(resolved);
         return;
       }
     }

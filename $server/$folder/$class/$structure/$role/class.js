@@ -1,4 +1,5 @@
 export default {
+    workspaceGroup: { key: 'roles', label: 'Роли', color: '#2563eb', order: 20 },
     abstract: false,
     isRole: true,
     color: 'blue',

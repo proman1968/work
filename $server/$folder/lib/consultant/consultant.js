@@ -1178,8 +1178,8 @@ ODA({
             if (url) window.open(url, '_blank');
             return;
         }
-        const { openModalForm } = await import('/$server/$folder/lib/modal-form.js');
-        await openModalForm(this.taskItem, {
+        const { openInExplorerTab } = await import('/$server/$folder/lib/open-tab.js');
+        await openInExplorerTab(this.taskItem, {
             openDockTab: 'browser',
             ...(url ? { browserUrl: url } : {}),
         });

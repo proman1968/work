@@ -1612,15 +1612,26 @@ await test('Проводник: порядок вкладок [контекст,
         WORK.uid = prevUidSec;
     }
 
-    // 13. Файлы открываются модально (не вкладкой work-form), главное дерево сбрасывает вид на дефолтный, oda-tabs без пустого slot=left
+    // 13. Файлы открываются в нижней вкладке проводника (не модально и не во вкладках work-form), главное дерево сбрасывает вид на дефолтный, oda-tabs без пустого slot=left
     const wfFileRule = document.createElement('work-form');
-    const mdFile = { id: 'secretary.md', path: '/PROJECTS/Org/ai/agents/secretary.md', short: '/PROJECTS/Org/ai/agents/secretary.md', type: '$file' };
-    await wfFileRule.openInForm(mdFile);
-    const modalOv = document.querySelector('.work-modal-form-overlay');
-    assert(modalOv, 'файл secretary.md открыт модально через openModalForm');
-    eq((wfFileRule.formTabs || []).length, 0, 'файл не добавляется во вкладки work-form');
-    modalOv?.remove();
-    wfFileRule.remove();
+    const mdFile = { id: 'secretary.md', path: '/PROJECTS/Org/ai/agents/secretary.md', short: '/PROJECTS/Org/ai/agents/secretary.md', type: '$file', DATA: { opensInBottomTabs: true } };
+    const prevExplorerForFile = window.explorer;
+    const openedInBottom = [];
+    window.explorer = {
+        openItem: async (item, nav) => { openedInBottom.push({ path: item.path, nav }); },
+    };
+    try {
+        await wfFileRule.openInForm(mdFile);
+        eq(openedInBottom.length, 1, 'файл открывается через нижнюю вкладку проводника');
+        eq(openedInBottom[0].path, mdFile.path, 'в нижнюю ленту передан открываемый файл');
+        assert(!document.querySelector('.work-modal-form-overlay'), 'модальное окно файла не создаётся');
+        eq((wfFileRule.formTabs || []).length, 0, 'файл не добавляется во вкладки work-form');
+    }
+    finally {
+        window.explorer = prevExplorerForFile;
+        document.querySelector('.work-modal-form-overlay')?.remove();
+        wfFileRule.remove();
+    }
 
     const tabsEl = document.createElement('oda-tabs');
     tabsEl.variant = 'rail';

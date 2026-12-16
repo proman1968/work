@@ -1,5 +1,6 @@
 import { linkifyWork, parseWorkHref } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
-import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
+import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
+import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 
 const CHAT_PREVIEW_EXTS = new Set([
     'task', 'call',
@@ -636,7 +637,7 @@ ODA({is: 'chat-item',
         </div>
         <div class="card" ~if="!isBubble" ~class="{ 'task-card': isTask && !compact && !expanded }" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
             <div class="title" ~class="{ 'task-title': (isTask || (!isCall && !isOperationLog && Boolean($file))) && !compact && !expanded }" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;" @tap="_onTitleTap($event)">
-                <item-node auto-run :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
+                <item-node :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
                     <span class="file-time" ~if="history && !compact && fileTime">{{fileTime}}</span>
                 </item-node>
                 <div class="card-actions" no-flex>
@@ -841,7 +842,7 @@ ODA({is: 'chat-item',
             if (att?.url) window.open(att.url, '_blank');
             return;
         }
-        await openModalForm(item);
+        await openInExplorerTab(item);
     },
     async downloadAttachment(att, e) {
         e?.stopPropagation?.();
@@ -1232,19 +1233,25 @@ ODA({is: 'chat-item',
         }
     },
     async _onTitleTap(e) {
-        if (this.compact || this.expanded || this.missingTargetPath || this.isOperationLog)
+        if (this.compact || this.missingTargetPath || this.isOperationLog)
             return;
         if (e?.target?.closest?.('oda-button, button'))
             return;
         if (this.isTask) {
             e?.stopPropagation?.();
-            this.expanded = true;
+            let taskFile = await Promise.resolve(this.activeCardFile || this.$file).catch(() => null);
+            if (!taskFile)
+                taskFile = this.$item;
+            if (taskFile)
+                await openInExplorerTab(taskFile);
             return;
         }
+        if (this.expanded)
+            return;
         const file = await Promise.resolve(this.$file).catch(() => null);
         if (file && isWorkFileItem(file)) {
             e?.stopPropagation?.();
-            await openModalForm(file);
+            await openInExplorerTab(file);
         }
     },
     async onCardTap(e) {
@@ -1254,7 +1261,7 @@ ODA({is: 'chat-item',
             e?.stopPropagation?.();
             const file = await Promise.resolve(this.$file || this.$item).catch(() => null);
             if (file)
-                await openModalForm(file);
+                await openInExplorerTab(file);
             return;
         }
         if (!this.isOperationLog || !this.log)
@@ -1490,7 +1497,7 @@ ODA({is: 'chat-item',
         if (!item)
             return;
         if (isWorkFileItem(item)) {
-            await openModalForm(item, nav ? { view: nav.view || '' } : undefined);
+            await openInExplorerTab(item, nav || undefined);
             return;
         }
         const exec = window.top?.execute || window.execute;

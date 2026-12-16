@@ -40,7 +40,7 @@ export const MEMBERS = Object.freeze({
     user_bind_phone_start: L.AUTH, user_bind_phone_finish: L.AUTH,
     get_public_vapid: L.PUBLIC, support_contact_info: L.PUBLIC,
     // чтение
-    info: L.READ, load: L.READ, download: L.READ, read_text: L.READ, get_imports: L.READ, office_load: L.READ,
+    info: L.READ, load: L.READ, download: L.READ, read_text: L.READ, get_imports: L.READ, office_load: L.READ, can_write: L.READ,
     get_schema: L.READ, services_schema: L.READ, handlers: L.READ, manifest: L.READ,
     find_text: L.READ, find_item: L.READ, readme_merged: L.READ,
     semantic_search: L.READ, search: L.READ, query_objects: L.READ, rag_status: L.READ,

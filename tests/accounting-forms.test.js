@@ -263,15 +263,17 @@ describe('форма объектов', () => {
         await h.loadPrints();
         assert.deepEqual(h.printForms, [], 'у нового объекта форм нет');
     });
-    it('форма объектов доступна листу с унаследованными полями, но не виртуальному справочнику и счёту без аналитик', async () => {
+    it('форма объектов доступна классам данных, листьям без реквизитов и при сбое db_schema; скрыта у счёта и виртуального справочника', async () => {
         const ctx = (own, schema) => ({ METADATA: { FIELDS: own }, db_schema: async () => ({ schema }) });
         assert.equal(await objectsMeta.allowUse(ctx([{ id: 'a' }], null)), true, 'собственные поля');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'operation', type: '$operation', fields: [{ id: 'sum' }] })), true, 'поля группы операций');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'catalog', type: '$registry', fields: [{ id: 'name' }] })), true);
+        assert.equal(await objectsMeta.allowUse(ctx([], { family: 'catalog', type: '$catalog', leaf: true, fields: [] })), true, 'лист справочника без реквизитов');
+        assert.equal(await objectsMeta.allowUse(ctx([], { family: 'other', type: '$data', leaf: false, fields: [] })), true, 'класс данных $data');
         const virtObjectsOverride = (await import('../PLUGINS/Register/CATALOGS/$catalog/$folder/$class/$data/$catalog/$virtual/handlers/pages/form/objects/$handler/class.js')).default;
         assert.equal(virtObjectsOverride.enabled, false, 'виртуальный справочник отключает objects через enabled: false — у него своя форма virtual');
         assert.equal(await objectsMeta.allowUse(ctx([], { family: 'account', type: '$account', fields: [] })), false);
-        assert.equal(await objectsMeta.allowUse({ METADATA: { FIELDS: [] }, db_schema: async () => { throw new Error('нет доступа'); } }), false, 'нет доступа — формы нет');
+        assert.equal(await objectsMeta.allowUse({ METADATA: { FIELDS: [] }, db_schema: async () => { throw new Error('нет доступа'); } }), true, 'при сбое db_schema вид не скрывается молча (fail-open)');
     });
     it('список объектов только для чтения: правка ячеек идёт через редактор', () => {
         assert.match(objects.template, /<oda-table[^>]*\breadonly\b/, 'таблица списка readonly');

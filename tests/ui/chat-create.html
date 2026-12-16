@@ -613,7 +613,7 @@ await test('мессенджер: даты всегда открыты, точе
         eq(getComputedStyle(userBubble).maxHeight, 'none', 'пузырь chat-item не обрезается по --chat-card-max и не выпадает на соседа');
         userBubble.remove();
 
-        // 1. Новая логика: клик по заголовку .task открывает её в модальном виде; compact-файл открывается в work-modal-form-overlay
+        // 1. Новая логика: compact-файл открывается в нижней вкладке проводника (без модального окна)
         const fileItem = WORK.__bind({
             id: 'note.md', path: '/PROJECTS/Test/note.md', short: '/PROJECTS/Test/note.md',
             ext: 'md', type: '$file', name: 'note.md',
@@ -628,16 +628,24 @@ await test('мессенджер: даты всегда открыты, точе
         document.body.appendChild(compactTile);
         await waitFor(() => compactTile.$('.card'), 'compact карточка отрендерена');
         const prevWinExec = window.execute;
+        const prevWinExplorer = window.explorer;
         let execWasCalled = false;
+        const openedCompact = [];
         window.execute = () => { execWasCalled = true; };
-        compactTile.$('.card').click();
-        const modalOv = await waitFor(() => document.querySelector('.work-modal-form-overlay'), 'compact файл открылся в модальной форме');
-        assert(modalOv.querySelector('work-form')?.modal, 'у модальной формы выставлен modal=true');
-        eq(execWasCalled, false, 'compact файл не открылся через window.execute');
-        modalOv.querySelector('work-form').fire('close-view');
-        await waitFor(() => !document.querySelector('.work-modal-form-overlay'), 'модалка файла закрылась');
-        window.execute = prevWinExec;
-        compactTile.remove();
+        window.explorer = { openItem: async (item) => { openedCompact.push(item); return true; } };
+        try {
+            compactTile.$('.card').click();
+            await waitFor(() => openedCompact.length === 1, 'compact файл открыт в нижней вкладке');
+            eq(openedCompact[0]?.path, fileItem.path, 'передан открываемый файл');
+            eq(execWasCalled, false, 'compact файл не открылся через window.execute');
+            assert(!document.querySelector('.work-modal-form-overlay'), 'модальное окно файла не создаётся');
+        }
+        finally {
+            document.querySelectorAll('.work-modal-form-overlay').forEach(el => el.remove());
+            window.execute = prevWinExec;
+            window.explorer = prevWinExplorer;
+            compactTile.remove();
+        }
 
         // 2. Живое обновление названия .task по событию task.title + клик по заголовку .task и шапка модальной формы
         const taskNode = WORK.__bind({
@@ -679,15 +687,32 @@ await test('мессенджер: даты всегда открыты, точе
         WORK.chatEvents.dispatchEvent(new CustomEvent('task.title', { detail: { path: taskNode.short, title: 'Краткая суть задачи' } }));
         eq(taskCard._liveTaskTitle, 'Краткая суть задачи', 'task.title обновил _liveTaskTitle (key=' + taskCard.taskPathKey + ', hasHook=' + Boolean(taskCard._onChatEvents) + ')');
         await waitFor(() => taskCard.$('item-node')?.label === 'Краткая суть задачи' || taskCard.fileLabel === 'Краткая суть задачи', 'заголовок .task обновился в реальном времени по task.title');
-        taskCard.$('.title').click();
-        await waitFor(() => taskCard.expanded, 'клик по заголовку .task раскрыл задачу в модальной форме');
-        const wfModal = await waitFor(() => taskCard.$('.body work-form'), 'work-form внутри chat-item');
-        eq(wfModal.modal, true, 'на work-form выставлено свойство modal=true из атрибута');
-        await waitFor(() => wfModal.view_control, 'view_control смонтирован');
-        const topHeader = await waitFor(() => wfModal.querySelector('microchat-header[slot="top-panel"]'), 'элементы управления microchat-header встроены в шапку модальной формы .task');
-        await waitFor(() => topHeader.closest('#formHeader') && topHeader.offsetWidth > 0 && topHeader.offsetHeight > 0, 'microchat-header реально отображается в #formHeader (slot="top-panel") с ненулевым размером');
-        assert(topHeader.$('.chip') && topHeader.$('.ring') && topHeader.$$('.tool-btn').length === 0, 'в шапке есть статус и кольцо контекста без дублей вкладок правой панели');
-        taskCard.remove();
+        const prevTaskExplorer = window.explorer;
+        const openedTaskTabs = [];
+        window.explorer = { openItem: async (item) => { openedTaskTabs.push(item); return true; } };
+        try {
+            taskCard.$('.title').click();
+            await waitFor(() => openedTaskTabs.length === 1, 'клик по заголовку .task открывает её вкладкой в нижней ленте');
+            eq(openedTaskTabs[0]?.path, taskNode.path, 'вкладка открыта для того же .task');
+            assert(!taskCard.expanded, 'клик по заголовку не раскрывает карточку на месте');
+            assert(!document.querySelector('.work-modal-form-overlay'), 'дублирующая модалка не появляется');
+            taskCard.hasPreview = true;
+            taskCard._expandedFile = taskNode;
+            taskCard.render?.(true);
+            const expandBtn = await waitFor(() => [...(taskCard.$$('.card-actions oda-button') || [])].find(b => !b.classList?.contains('pin-btn')), 'кнопка раскрытия таска найдена');
+            expandBtn.click();
+            await waitFor(() => taskCard.expanded, 'кнопка раскрытия раскрывает задачу на месте');
+            const wfModal = await waitFor(() => taskCard.$('.body work-form'), 'work-form внутри chat-item');
+            eq(wfModal.modal, true, 'на work-form выставлено свойство modal=true из атрибута');
+            await waitFor(() => wfModal.view_control, 'view_control смонтирован');
+            const topHeader = await waitFor(() => wfModal.querySelector('microchat-header[slot="top-panel"]'), 'элементы управления microchat-header встроены в шапку модальной формы .task');
+            await waitFor(() => topHeader.closest('#formHeader') && topHeader.offsetWidth > 0 && topHeader.offsetHeight > 0, 'microchat-header реально отображается в #formHeader (slot="top-panel") с ненулевым размером');
+            assert(topHeader.$('.chip') && topHeader.$('.ring') && topHeader.$$('.tool-btn').length === 0, 'в шапке есть статус и кольцо контекста без дублей вкладок правой панели');
+        }
+        finally {
+            window.explorer = prevTaskExplorer;
+            taskCard.remove();
+        }
 
         // 3. Правая панель задач в чате: закрыта по умолчанию, бейдж с суммой, открытие и 3 секции
         const chatWrap = document.createElement('oda-chat');

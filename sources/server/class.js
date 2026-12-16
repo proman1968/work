@@ -447,6 +447,11 @@ export class $class extends $folder {
             out.licenseMissing = true;
         if (typeof this.DATA?.treeOrder === 'number' && out && typeof out === 'object')
             out.treeOrder = this.DATA.treeOrder;
+        const workspaceGroup = this.DATA?.workspaceGroup;
+        if (workspaceGroup && typeof workspaceGroup === 'object' && out && typeof out === 'object')
+            out.workspaceGroup = workspaceGroup;
+        else if (typeof workspaceGroup === 'string' && workspaceGroup && out && typeof out === 'object')
+            out.workspaceGroup = workspaceGroup;
         if (this.DATA?.isRole === true && out && typeof out === 'object')
             out.roleUser = await this.effectiveRoleUser().catch(() => null);
         else if (this._isStructNodeSync?.() && !this.DATA?.isUser && !this.DATA?.usersContainer && out && typeof out === 'object')

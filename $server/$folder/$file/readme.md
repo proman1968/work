@@ -12,7 +12,7 @@
 - `$image/`, `$video/`, `$audio/` — медиа-типы
 - `$office/` — документы Office
 - `$pack/` — пакеты файлов
-- `$log/`, `$xml/`, `$ipynb/`, `$devs/`, `$call/`, `$skill/` — специализированные типы
+- `$log/`, `$xml/`, `$ipynb/`, `$call/`, `$skill/` — специализированные типы
 
 ## Методы `$file`
 
@@ -22,6 +22,8 @@
 - `edit()` — точечное редактирование через SEARCH/REPLACE (deprecated-алиас: `edit_file`)
 - `download()` — скачивание как потока
 - `get_imports()` — список import-операторов
+- `can_write()` — есть ли право записи в файл (включение штатной кнопки «Сохранить»)
+- `info().isTextFile`, `info().editorMode`, `info().opensInBottomTabs`, `info().workspaceGroup` — метаданные из `$file/class.js` (`textExtensions`, `editorModes`) для универсального редактора и нижних вкладок проводника
 
 ## Файлы данных
 

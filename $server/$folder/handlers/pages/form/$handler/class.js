@@ -1,4 +1,4 @@
-import { openModalForm, isWorkFileItem } from '/~/lib/modal-form.js';
+import { openInExplorerTab } from '/~/lib/open-tab.js';
 
 export default {
     label: 'Формы',
@@ -1725,8 +1725,8 @@ ODA({is: 'work-form',
         if (!isModal) {
             window.execute = ($item, nav) => {
                 if ($item && $item.type !== '$handler') {
-                    if (isWorkFileItem($item))
-                        return openModalForm($item, { view: nav?.view || '' });
+                    if ($item?.DATA?.opensInBottomTabs ?? $item?.opensInBottomTabs)
+                        return openInExplorerTab($item, nav);
                     return this.openInForm($item, nav);
                 }
                 const short = $item?.short || $item?.path || '';
@@ -2349,6 +2349,10 @@ ODA({is: 'work-form',
         if (this._appliedRole && !targetItem.role)
             targetItem.role = this._appliedRole;
         await targetItem.ensureRole?.();
+        const rootItem = this._rootItem || this.$item;
+        const currentTabs = Array.isArray(this.formTabs) ? this.formTabs : [];
+        if (rootItem && targetItem !== rootItem && !currentTabs.length)
+            await this._ensureRootTab(rootItem);
         const viewHandler = await this.resolveView(targetItem.form || '', targetItem);
         if (!viewHandler)
             return null;
@@ -2378,6 +2382,8 @@ ODA({is: 'work-form',
         const root = this._rootItem || this.$item;
         if (!root)
             return;
+        if (isInitial && !(this.formTabs?.length))
+            await this._ensureRootTab(root);
         const rootShort = root.short || root.path || '';
         const targetPath = String(nav?.targetClassPath || rootShort).replace(/\/+$/, '');
         let targetItem = root;
@@ -2477,8 +2483,16 @@ ODA({is: 'work-form',
             return;
         const byKey = new Map((this.formTabs || []).map(t => [t.key, t]));
         const reordered = nextItems.map(it => byKey.get(it?.key)).filter(Boolean);
-        if (reordered.length === (this.formTabs || []).length)
-            this.formTabs = reordered;
+        if (reordered.length === (this.formTabs || []).length) {
+            const rootTab = reordered.find(t => t.closable === false);
+            if (rootTab) {
+                const rest = reordered.filter(t => t !== rootTab);
+                this.formTabs = [rootTab, ...rest];
+            }
+            else {
+                this.formTabs = reordered;
+            }
+        }
     },
     async _closeTabSubset(pred) {
         const list = Array.isArray(this.formTabs) ? [...this.formTabs] : [];
@@ -2781,27 +2795,30 @@ ODA({is: 'work-form',
     saving: false,
     saveError: null,
     save(e) {
-        if (this.saving) return;
+        if (this.saving) return Promise.resolve();
         this.saveError = null;
         this.saving = true;
-        this.async(async () => {
-            try {
-                if (this.view_control?.save) {
-                    await this.view_control?.save();
-                } else {
-                    const saveParams = this.activeRole ? { role: this.activeRole } : {};
-                    await this.$item.save(this.view_control?.body, saveParams);
+        return new Promise((resolve) => {
+            this.async(async () => {
+                try {
+                    if (this.view_control?.save) {
+                        await this.view_control?.save();
+                    } else {
+                        const saveParams = this.activeRole ? { role: this.activeRole } : {};
+                        await this.$item.save(this.view_control?.body, saveParams);
+                    }
                 }
-            }
-            catch (err) {
-                this.saveError = err;
-            }
-            finally {
-                this.saving = false;
-                this.syncFromView?.();
-                this._wakeBars?.();
-            }
-        }, 100)
+                catch (err) {
+                    this.saveError = err;
+                }
+                finally {
+                    this.saving = false;
+                    this.syncFromView?.();
+                    this._wakeBars?.();
+                    resolve();
+                }
+            }, 100);
+        });
     },
     switchView(handler, e) {
         e?.stopPropagation?.();
@@ -2844,6 +2861,44 @@ ODA({is: 'work-form',
             || code
             || 'Форма';
         return String(raw);
+    },
+    async _ensureRootTab(rootItem = null, viewHandler = null) {
+        const root = rootItem || this._rootItem || this.$item;
+        if (!root)
+            return null;
+        const list = Array.isArray(this.formTabs) ? [...this.formTabs] : [];
+        let rootTab = list.find(t => t.closable === false);
+        if (!rootTab) {
+            let view = viewHandler;
+            if (!view) {
+                const viewName = this.host?.default_view || root.form || '';
+                view = await this.resolveView(viewName, root, null);
+            }
+            if (!view)
+                return null;
+            const key = this._computeTabKey(root, view, null);
+            rootTab = {
+                key,
+                $item: root,
+                viewId: view.id,
+                view,
+                nav: null,
+                label: this._computeTabLabel(root, view, null),
+                icon: this._viewIconOf(view, root),
+                closable: false,
+            };
+            list.unshift(rootTab);
+            this.formTabs = list;
+            if (!this.activeTabKey)
+                this.activeTabKey = key;
+        }
+        else if (viewHandler) {
+            rootTab.view = viewHandler;
+            rootTab.viewId = viewHandler.id;
+            rootTab.icon = this._viewIconOf(viewHandler, rootTab.$item);
+            this.formTabs = [...list];
+        }
+        return rootTab;
     },
     _ensureCurrentTab(viewHandler = this.view, nav = null) {
         const curItem = this.currentItem;
@@ -2889,8 +2944,8 @@ ODA({is: 'work-form',
     async openInForm(targetItem, rawNav = null, opts = {}) {
         if (!targetItem)
             return;
-        if (targetItem.type !== '$handler' && isWorkFileItem(targetItem) && !this.modal)
-            return openModalForm(targetItem, { view: rawNav?.view || '' });
+        if (targetItem?.DATA?.opensInBottomTabs ?? targetItem?.opensInBottomTabs)
+            return openInExplorerTab(targetItem, rawNav);
         if (this._appliedRole && !targetItem.role)
             targetItem.role = this._appliedRole;
         await targetItem.ensureRole?.();
@@ -2900,6 +2955,9 @@ ODA({is: 'work-form',
             if (navSubParts.length)
                 nav.subView = navSubParts.join('/');
         }
+        const rootItem = this._rootItem || this.$item;
+        if (rootItem && targetItem !== rootItem && !(this.formTabs?.length))
+            await this._ensureRootTab(rootItem);
         this.view_control?.onHide?.();
         // Зафиксируем текущую (начальную) вкладку перед открытием дочерней
         if (!opts?.skipEnsureCurrent && this.view)
@@ -2970,7 +3028,7 @@ ODA({is: 'work-form',
         e?.stopPropagation?.();
         const list = Array.isArray(this.formTabs) ? [...this.formTabs] : [];
         const idx = list.findIndex(t => t.key === tab?.key);
-        if (idx < 0 || list.length <= 1)
+        if (idx < 0 || list.length <= 1 || list[idx]?.closable === false)
             return;
         const targetTab = list[idx];
         const ctrl = targetTab.control || this.controls[`${targetTab.key}::${targetTab.viewId}`];

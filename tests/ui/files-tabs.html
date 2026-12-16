@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Файлы, редактор и группированные нижние вкладки</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, msg, tries = 100) => {
+    for (let i = 0; i < tries; i++) {
+        const v = await fn();
+        if (v) return v;
+        await tick(60);
+    }
+    throw new Error(msg || 'waitFor timeout');
+};
+
+const explorerProto = (await import('/$server/$folder/lib/explorer/explorer.js')).default;
+const formMod = await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+await ODA.waitReg('work-form');
+await import('/$server/$folder/lib/text-file-viewer.js');
+await ODA.waitReg('oda-text-file-viewer');
+
+await test('нижние вкладки: группы по типам, порядок, счётчики и цвета', () => {
+    const exp = Object.create(explorerProto);
+    const u = s => location.origin + s;
+    const group = (key, label, color, order) => ({ group: key, groupLabel: label, groupColor: color, groupOrder: order });
+    exp.bookmarks = [
+        { url: u('/f1'), short: '/f1', label: 'Файл 1', ...group('files', 'Файлы', '#d97706', 40), pinned: false },
+        { url: u('/p1'), short: '/p1', label: 'Проект 1', ...group('projects', 'Проекты', '#7c3aed', 10), pinned: false },
+        { url: u('/r1'), short: '/r1', label: 'Роль 1', ...group('roles', 'Роли', '#2563eb', 20), pinned: false },
+        { url: u('/d1'), short: '/d1', label: 'Класс данных', ...group('data', 'Данные', '#059669', 30), pinned: true },
+        { url: u('/o1'), short: '/o1', label: 'Прочее', ...group('other', 'Прочее', '#64748b', 50), pinned: false },
+    ];
+    exp.focusedPage = u('/p1');
+    exp.visibleMode = 'main';
+    eq(exp.tabGroups.map(g => g.key).join(','), 'projects,roles,data,files,other', 'порядок групп из метаданных');
+    eq(exp.tabGroups.map(g => g.label).join(','), 'Проекты,Роли,Данные,Файлы,Прочее', 'подписи групп из метаданных');
+    eq(exp.tabEntries.filter(e => e.kind === 'group').map(e => e.count).join(','), '1,1,1,1,1', 'счётчики групп');
+    const activeEntry = exp.tabEntries.find(e => e.kind === 'tab' && e.tab.short === '/p1');
+    eq(activeEntry.active, true, 'активная вкладка в группе Проекты');
+    eq(exp.tabEntries[0].color, '#7c3aed', 'цвет группы Проекты из метаданных');
+    const dataGroup = Object.getOwnPropertyDescriptor(explorerProto, '_groupForItem').value.call(exp, { DATA: { workspaceGroup: { key: 'data', label: 'Данные', color: '#059669', order: 30 } } });
+    eq(dataGroup.key, 'data', 'группа из workspaceGroup');
+    eq(dataGroup.label, 'Данные', 'подпись группы из workspaceGroup');
+    const fallbackGroup = Object.getOwnPropertyDescriptor(explorerProto, '_groupForItem').value.call(exp, {});
+    eq(fallbackGroup.key, 'other', 'неизвестный тип — группа по умолчанию');
+});
+
+await test('нижние вкладки: закрепление, закрытие группы/всех и соседняя активная', async () => {
+    const exp = Object.create(explorerProto);
+    const u = s => location.origin + s;
+    exp.bookmarks = [
+        { url: u('/a'), short: '/a', label: 'A', group: 'projects', groupLabel: 'Проекты', groupColor: '#7c3aed', groupOrder: 10, pinned: false },
+        { url: u('/b'), short: '/b', label: 'B', group: 'projects', groupLabel: 'Проекты', groupColor: '#7c3aed', groupOrder: 10, pinned: true },
+        { url: u('/c'), short: '/c', label: 'C', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40, pinned: false },
+    ];
+    exp.focusedPage = u('/a');
+    exp.visibleMode = 'main';
+    const removed = [];
+    exp.pages = { remove(url) { removed.push(url); } };
+    let activated = '';
+    exp.activateBookmark = function (b) { activated = b.url; this.focusedPage = b.url; };
+    exp._saveBookmarksState = function () {};
+    exp._orderedBookmarks = explorerProto._orderedBookmarks;
+
+    const pinned = exp.bookmarks[1];
+    await exp.togglePinned(pinned);
+    assert(exp.bookmarks.find(b => b.short === '/b').pinned === false, 'иголка снимает фиксацию');
+    assert(exp.bookmarks.find(b => b.short === '/b').pinned === false, 'после снятия фиксации вкладка не закрыта');
+    await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/a'));
+    eq(removed.includes(u('/a')), true, 'закрытая вкладка убрана из pages');
+    eq(activated, u('/b'), 'активирована соседняя вкладка');
+    eq(exp.bookmarks.length, 2, 'осталось две вкладки');
+
+    // фиксируем и проверяем защиту от общего закрытия/средней кнопки
+    await exp.togglePinned(exp.bookmarks.find(b => b.short === '/b'));
+    const closedPinned = await exp.closeBookmark(exp.bookmarks.find(b => b.short === '/b'));
+    eq(closedPinned, false, 'закреплённая вкладка не закрывается одиночно');
+    assert(exp.bookmarks.some(b => b.short === '/b'), 'закреплённая вкладка осталась');
+    await exp.closeGroup('projects');
+    assert(exp.bookmarks.some(b => b.short === '/b'), 'закреплённая вкладка выжила при закрытии группы');
+    await exp.closeGroup('files');
+    assert(!exp.bookmarks.some(b => b.short === '/c'), 'незакреплённая вкладка закрыта');
+    await exp.closeAllBookmarks();
+    eq(exp.bookmarks.length, 1, 'закрытие всех оставляет только закреплённые');
+    eq(exp.bookmarks[0].short, '/b', 'осталась закреплённая');
+});
+
+await test('нижние вкладки: рендер групп, цветных плашек, иголок и крестиков', async () => {
+    const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
+    const tag = 'test-files-explorer';
+    if (!customElements.get(tag)) {
+        ODA({ is: tag, imports: expComp.imports, extends: expComp.extends, template: expComp.template });
+    }
+    await ODA.waitReg(tag);
+    const prevUid = WORK.uid;
+    WORK.uid = prevUid || 'U_FILES_TABS';
+    const ex = document.createElement(tag);
+    ex.style.cssText = 'position:fixed;inset:0;width:1000px;height:600px;';
+    ex.$item = {
+        id: 'WORK', type: '$server', path: '/', short: '/', label: 'WORK', icon: '/logo.png',
+        DATA: { label: 'WORK', icon: '/logo.png' },
+        isBoss: Promise.resolve(true),
+        items: Promise.resolve([]),
+        listen() {}, unlisten() {},
+    };
+    await ex._syncExplorerTreeScope?.();
+    const u = s => location.origin + s;
+    ex.pages = [];
+    ex.visibleMode = 'main';
+    ex.bookmarks = [
+        { url: u('/p'), short: '/p', label: 'Проект', title: 'Проект', icon: 'carbon:rocket', group: 'projects', groupLabel: 'Проекты', groupColor: '#7c3aed', groupOrder: 10, pinned: false },
+        { url: u('/f'), short: '/f', label: 'Файл', title: 'Файл', icon: 'files:file', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40, pinned: true },
+        { url: u('/f2'), short: '/f2', label: 'Файл 2', title: 'Файл 2', icon: 'files:file', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40, pinned: false },
+    ];
+    ex.focusedPage = u('/p');
+    document.body.appendChild(ex);
+    try {
+        let bar = null;
+        for (let i = 0; i < 80 && !bar; i++) {
+            bar = ex.$?.('.workspace-tab-inner') || ex.querySelector?.('.workspace-tab-inner');
+            if (!bar) await tick(60);
+        }
+        if (!bar) {
+            throw new Error('нижняя лента не отрисована: has=' + ex.hasBookmarks + ' visible=' + ex.visibleMode + ' entries=' + JSON.stringify(ex.tabEntries?.map(e => e.kind)) + ' found=' + document.querySelectorAll('.workspace-tab-inner').length + ' bar=' + String(ex.$?.('#bookmarksBar')?.outerHTML || ex.querySelector?.('#bookmarksBar')?.outerHTML || 'null').slice(0, 700) + ' bottom=' + String(ex.$?.('#bottomBar')?.outerHTML || '').slice(0, 700));
+        }
+        const groups = [...ex.querySelectorAll('.tab-group-head-inner')];
+        eq(groups.length, 2, 'две группы отрисованы');
+        const groupColor = groups[0].style.getPropertyValue('--group-color') || getComputedStyle(groups[0]).getPropertyValue('--group-color') || groups[0].getAttribute('style') || '';
+        assert(String(groupColor).includes('7c3aed'), 'плашка группы получила цвет из метаданных: ' + groupColor);
+        const tabs = [...ex.querySelectorAll('div.workspace-tab-inner')];
+        eq(tabs.length, 3, 'три вкладки');
+        const pinnedTab = tabs[1];
+        assert(pinnedTab.className.includes('pinned'), 'закреплённая вкладка помечена');
+        eq(!!pinnedTab.$?.('.tab-close') || !!pinnedTab.querySelector?.('.tab-close'), false, 'у закреплённой вкладки нет крестика');
+        assert(!!pinnedTab.$?.('.tab-pin') || !!pinnedTab.querySelector?.('.tab-pin'), 'у закреплённой вкладки есть иголка');
+        const regularTab = tabs[0];
+        assert(!!regularTab.$?.('.tab-close') || !!regularTab.querySelector?.('.tab-close'), 'у обычной вкладки есть крестик');
+        assert(!!bar, 'лента найдена');
+    }
+    finally {
+        ex.remove();
+        WORK.uid = prevUid;
+    }
+});
+
+await test('work-form: домик — корневая форма, первая вкладка после него — дочерний класс', async () => {
+    const wfProto = customElements.get('work-form')?.prototype || formMod.default?.component;
+    const wf = document.createElement('work-form');
+    const root = { id: 'Операции', type: '$data', path: '/PROJECTS/Org/PLUGINS/Register/OPERATIONS', short: '/PROJECTS/Org/PLUGINS/Register/OPERATIONS', DATA: { label: 'Операции' } };
+    const child = { id: 'Инвентаризация', type: '$operation', path: root.path + '/Инвентаризация', short: root.path + '/Инвентаризация', DATA: { label: 'Инвентаризация' } };
+    wf._rootItem = root;
+    wf.activeItem = root;
+    wf.formTabs = [];
+    wf.activeTabKey = '';
+    const rootView = { id: 'objects', label: 'Объекты', icon: 'odant:grid' };
+    const childView = { id: 'objects', label: 'Объекты', icon: 'odant:grid' };
+    wf.resolveView = async (name, item) => item === child ? childView : rootView;
+    wf._computeTabKey = (item, view) => String(item.short || '');
+    wf._computeTabLabel = (item) => String(item.DATA?.label || item.id || '');
+    wf._viewIconOf = (view) => view.icon || 'icons:dashboard';
+    wf.activateTab = async function (tab) { this.activeTabKey = tab.key; this.activeItem = tab.$item; };
+    await wf._ensureRootTab(root, rootView);
+    eq(wf.formTabs.length, 1, 'корневая вкладка создана');
+    eq(wf.formTabs[0].$item, root, 'домик указывает на корневой класс');
+    eq(wf.formTabs[0].closable, false, 'домик не закрывается');
+    await wf.openInForm(child, null, { skipEnsureCurrent: true });
+    eq(wf.formTabs.length, 2, 'дочерний класс открыт второй вкладкой');
+    eq(wf.formTabs[0].$item, root, 'домик остался первым и указывает на корень');
+    eq(wf.formTabs[1].$item, child, 'первая вкладка после домика — дочерний класс');
+    eq(wf.formTabs[1].closable, true, 'дочерняя вкладка закрываемая');
+    eq(wf.activeTabKey, child.short, 'активна дочерняя вкладка');
+    wf.remove();
+});
+
+await test('текстовый редактор: Promise из load() разворачивается в текст, Save включается по can_write', async () => {
+    const item = {
+        short: '/sources/host/auto-updater.js', path: '/sources/host/auto-updater.js', id: 'auto-updater.js',
+        DATA: { label: 'auto-updater.js', isTextFile: true, editorMode: 'javascript', lastModified: 100 },
+        isChanged: false,
+        body: undefined,
+        load: async () => 'export const x = 1;\n',
+        fetch: async (m) => m === 'can_write' ? true : ({ DATA: { lastModified: 100 } }),
+        save: async (body) => { item.savedBody = body; item.DATA.lastModified = 200; },
+    };
+    const el = document.createElement('oda-text-file-viewer');
+    el.style.cssText = 'display:flex;width:600px;height:300px;';
+    document.body.appendChild(el);
+    try {
+        el.$item = item;
+        await waitFor(() => el.loadedText === 'export const x = 1;\n' && !el.loading, 'текст файла загружен без Promise');
+        eq(el.editorMode, 'javascript', 'режим подсветки из серверных данных');
+        eq(el.canEdit, true, 'редактор доступен при праве записи');
+        eq(el.isChanged, false, 'после загрузки изменений нет');
+        // имитируем ввод в Ace-редакторе событием change
+        el._onEditorChange({ detail: { value: 'export const x = 2;\n' } });
+        eq(el.isChanged, true, 'ввод включает признак несохранённых изменений');
+        eq(el.body, 'export const x = 2;\n', 'body содержит новое значение');
+        const ok = await el.save();
+        eq(ok, true, 'сохранение выполнено');
+        eq(item.savedBody, 'export const x = 2;\n', 'в save передан новый текст');
+        eq(el.isChanged, false, 'после сохранения признак изменений сброшен');
+        el.canEdit = false;
+        eq(el.allowSave, false, 'без права записи Save отключён');
+    }
+    finally {
+        el.remove();
+    }
+});
+
+await test('обработчик файла: текст идёт в oda-text-file-viewer, Save/Save-признак делегируются в work-form', async () => {
+    const fileViewMod = await import('/$server/$folder/$file/handlers/pages/form/file/$handler/class.js');
+    const comp = fileViewMod.default.component;
+    const tag = 'test-file-form-view';
+    if (!customElements.get(tag)) {
+        const proto = Object.defineProperties({ is: tag }, Object.getOwnPropertyDescriptors(comp));
+        ODA(proto);
+    }
+    await ODA.waitReg(tag);
+    const item = {
+        short: '/sources/host/auto-updater.js', path: '/sources/host/auto-updater.js', id: 'auto-updater.js',
+        DATA: { label: 'auto-updater.js', isTextFile: true, editorMode: 'javascript', lastModified: 100 },
+        isChanged: false,
+        load: async () => 'export const value = 1;\n',
+        fetch: async (m) => m === 'can_write' ? true : ({ DATA: { lastModified: 100 } }),
+        save: async (body) => { item.savedBody = body; item.DATA.lastModified = 200; },
+    };
+    const el = document.createElement(tag);
+    el.style.cssText = 'display:flex;width:600px;height:300px;';
+    document.body.appendChild(el);
+    try {
+        el.$item = item;
+        const viewer = await waitFor(() => el.$('oda-text-file-viewer'), 'внутри обработчика создан редактор');
+        await waitFor(() => viewer.loadedText === 'export const value = 1;\n' && !viewer.loading && viewer.canEdit && el.allowSave, 'обработчик файла загрузил текст в редактор');
+        eq(viewer.editorMode, 'javascript', 'режим подсветки синтаксиса определён сервером');
+        eq(el.isText, true, 'текстовый файл показывает редактор, а не iframe');
+        eq(el.isChanged, false, 'до правки изменений нет');
+        viewer._onEditorChange({ detail: { value: 'export const value = 2;\n' } });
+        el._onViewerChanged();
+        eq(el.isChanged, true, 'правка включает признак изменений');
+        await el.save();
+        eq(item.savedBody, 'export const value = 2;\n', 'кнопка формы сохраняет новый текст в файл');
+        eq(el.isChanged, false, 'после сохранения изменений нет');
+        const ro = {
+            ...item,
+            DATA: { ...item.DATA, lastModified: 100 },
+            load: async () => 'read only\n',
+            fetch: async (m) => m === 'can_write' ? false : ({ DATA: { lastModified: 100 } }),
+        };
+        el.$item = ro;
+        await waitFor(() => viewer.loadedText === 'read only\n' && viewer.loading === false && viewer.canEdit === false, 'файл без права записи открыт только для чтения');
+        await waitFor(() => el.$('oda-text-file-viewer')?.canEdit === false, 'редактор только для чтения смонтирован');
+        eq(el.$('oda-text-file-viewer')?.allowSave, false, 'без права записи Save скрыт');
+    }
+    finally {
+        el.remove();
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

@@ -13,7 +13,8 @@ import './ui/voice-ui.js';
 import { VoiceController } from './ui/voice.js';
 import { collectDocs, computeStats, stableDocs, activityOf, taskFiles, computerUse, browserUse, realPathOfSnapshot } from './ui/docs.js';
 import { parseWorkHref, workHref, playTaskCompletionClick } from './ui/util.js';
-import { openModalForm, isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
+import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
+import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 
 /**
  * Клик по WORK-ссылке в markdown (событие md-link от oda-markdown-viewer):
@@ -1189,7 +1190,7 @@ export default {
         return;
       }
       if (isWorkFileItem(item)) {
-        await openModalForm(item, nav ? { view: nav.view || '' } : undefined);
+        await openInExplorerTab(item, nav || undefined);
         return;
       }
       const exec = window.top?.execute || window.execute;

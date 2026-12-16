@@ -139,23 +139,24 @@ await test('«Файлы»: клик переключает и вкладка Н
         assert(files.$$('div.tile chat-item').length === 3, 'плитки — карточки chat-item');
 
         const prevExec = window.execute;
+        const prevExplorer = window.explorer;
         let execCalled = false;
+        const openedTabs = [];
         window.execute = async () => { execCalled = true; };
+        window.explorer = { openItem: async (item, nav) => { openedTabs.push({ item, nav }); return true; } };
         try {
             files.open(shell.files[1]);
-            const overlay = await waitFor(() => document.querySelector('.work-modal-form-overlay'), 'файл открыт в модальной форме work-form');
-            const wf = overlay.querySelector('work-form');
-            assert(wf && wf.modal, 'модальный work-form создан');
-            eq(wf.$item?.path, shell.files[1].real, 'открылась конечная версия файла');
+            await waitFor(() => openedTabs.length === 1, 'файл открыт в нижней вкладке проводника');
+            eq(openedTabs[0].item?.path, shell.files[1].real, 'в нижнюю вкладку открылась конечная версия файла');
             eq(execCalled, false, 'файл из таска НЕ открывается через window.execute / суб-представление');
-            wf.fire('close-view');
-            await waitFor(() => !document.querySelector('.work-modal-form-overlay'), 'модалка закрылась по close-view');
+            assert(!document.querySelector('.work-modal-form-overlay'), 'модальная форма для файла не создаётся');
             assert(!files.$('.back'), 'углубления с кнопкой «← Файлы» больше нет');
             eq(files.$$('div.tile').length, 3, 'список файлов остался открытым');
         }
         finally {
             document.querySelectorAll('.work-modal-form-overlay').forEach(el => el.remove());
             window.execute = prevExec;
+            window.explorer = prevExplorer;
         }
 
         // Несуществующий путь в openWorkPath показывает toast и НЕ открывает новую вкладку браузера

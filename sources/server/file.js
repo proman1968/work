@@ -407,6 +407,46 @@ export class $file extends $folder{
     get contentType(){
         return this.DATA?.contentType || '';
     }
+    /** Текстовый ли файл: метаданные типа `$file/class.js` (`textExtensions`) + MIME. */
+    get isTextFile(){
+        const ext = String(this.ext || '').toLowerCase();
+        const exts = this.DATA?.textExtensions;
+        if (Array.isArray(exts) && exts.includes(ext))
+            return true;
+        const ct = String(this.contentType || '').toLowerCase();
+        return ct.startsWith('text/')
+            || ct === 'image/svg+xml'
+            || /(?:json|javascript|xml|x-sh|x-python|x-yaml|x-httpd-php)/.test(ct);
+    }
+    /** Режим подсветки Ace из метаданных типа `$file/class.js` (`editorModes`). */
+    get editorMode(){
+        const ext = String(this.ext || '').toLowerCase();
+        const modes = this.DATA?.editorModes;
+        return modes && typeof modes === 'object' && typeof modes[ext] === 'string' ? modes[ext] : 'text';
+    }
+    async info(p = {}){
+        const out = await super.info(p);
+        if (out && typeof out === 'object') {
+            const text = this.isTextFile;
+            out.isTextFile = text;
+            out.editorMode = text ? this.editorMode : '';
+            if (this.DATA?.workspaceGroup && typeof this.DATA.workspaceGroup === 'object')
+                out.workspaceGroup = this.DATA.workspaceGroup;
+            if (this.DATA?.opensInBottomTabs === true)
+                out.opensInBottomTabs = true;
+        }
+        return out;
+    }
+    /** Есть ли у текущего пользователя право записи в этот файл. */
+    async can_write(params = {}){
+        try {
+            await this.assertAccess(params, FS.$class.ACCESS_LEVEL.WRITE);
+            return true;
+        }
+        catch {
+            return false;
+        }
+    }
     get $public(){
         return {
             get label(){
