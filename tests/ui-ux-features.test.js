@@ -28,20 +28,20 @@ describe('UX-доработки: Button, expression, чекбокс/удален
             fields: [
                 { id: 'qty', label: 'Кол-во', type: 'Number', expression: '1' },
                 { id: 'price', label: 'Цена', type: 'Number' },
-                { id: 'sum', label: 'Сумма', type: 'Number', readonly: true, expression: '(qty || 0) * (price || 0)' },
-                { id: 'btn', label: 'Проверить', type: 'Button', icon: 'carbon:plug', method: 'test_connection', when: 'Boolean(price > 0)' },
+                { id: 'sum', label: 'Сумма', type: 'Number', readonly: true, expression: '@qty * @price' },
+                { id: 'btn', label: 'Проверить', type: 'Button', icon: 'carbon:plug', method: 'test_connection', when: '@price > 0' },
             ],
         });
         const sumNode = tm.root.findNode('sum');
-        assert.equal(sumNode.expression, '(qty || 0) * (price || 0)');
-        sumNode.expression = '(qty || 0) * (price || 0) * 2';
-        assert.equal(sumNode.expression, '(qty || 0) * (price || 0) * 2');
+        assert.equal(sumNode.expression, '@qty * @price');
+        sumNode.expression = '@qty * @price * 2';
+        assert.equal(sumNode.expression, '@qty * @price * 2');
         const btnNode = tm.root.findNode('btn');
-        assert.equal(btnNode.when, 'Boolean(price > 0)');
+        assert.equal(btnNode.when, '@price > 0');
         assert.equal(btnNode.buttonMethod, 'test_connection');
         assert.equal(btnNode.buttonIcon, 'carbon:plug');
         const exported = tm.exportLayout();
-        assert.equal(exported.states.sum.expression, '(qty || 0) * (price || 0) * 2');
+        assert.equal(exported.states.sum.expression, '@qty * @price * 2');
     });
 
     it('2. $ai и $provider: вкладки ai удалены, Структура для $provider включена, $ai имеет allowCheck, beforeDelete и METADATA с Button/expression', async () => {
@@ -79,7 +79,7 @@ describe('UX-доработки: Button, expression, чекбокс/удален
         assert.ok(aiFields.some(f => f.id === 'btn_test_model' && f.type === 'Button' && f.dialogComponent === 'work-ai-test-dialog'));
         const refreshField = aiFields.find(f => f.id === 'btn_refresh_provider');
         assert.ok(refreshField && refreshField.type === 'Button' && refreshField.method === 'refresh_from_provider');
-        assert.match(String(refreshField.when || ''), /isLocal === false/, 'обновление с провайдера доступно только удалённым HTTP-моделям');
+        assert.match(String(refreshField.when || ''), /INFO\/@isLocal\s*=\s*false/, 'обновление с провайдера доступно только удалённым HTTP-моделям');
         const projDef = (await import('../$server/$folder/$class/$structure/$project/class.js')).default;
         assert.equal(projDef.groupByCategory, undefined, 'в «Система → Структура» проекта нет группировки по категориям');
         const pluginsDef = (await import('../PLUGINS/$domain/class.js')).default;

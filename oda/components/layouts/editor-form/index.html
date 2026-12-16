@@ -106,7 +106,7 @@
                     { id: 'unit', label: 'Ед.изм', type: 'String' },
                     { id: 'qty', label: 'Количество', type: 'Number' },
                     { id: 'price', label: 'Цена', type: 'Number' },
-                    { id: 'sum', label: 'Сумма', type: 'Number', calc: 'qty * price', total: true },
+                    { id: 'sum', label: 'Сумма', type: 'Number', calc: '@qty * @price', total: true },
                 ],
             },
             { id: 'total', label: 'Итого', type: 'Number', disabled: true },

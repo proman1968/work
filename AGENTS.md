@@ -58,7 +58,7 @@
    - **Справочники (не могут противоречить канону):** **`docs/use-cases.md`**, **`docs/work-mcp.md`**, **`docs/autonomous-install-and-licensing.md`**, **`docs/distro-marketplace-support.md`**, **`docs/halogen-provider.md`**.
    - **Архив (не источник истины):** `docs/archive/` (в т. ч. `docs/archive/data-progress.md`).
 4. Протокол экономии токенов/кэша: основная модель **`Gemini 4 Argon`** (`opencode/gemini-4-argon`), не менять модель внутри длинной сессии, разведку делегировать субагенту `explore`, сжимать (`/compact`) на границах этапов. В начале сессии выдать короткий блок **«Рекомендация на шаг»**.
-5. Принцип единого UI: единая форма объектов — `form/objects` (и карточка `form/objects/object` с `designMode`), выборщик класса — `item-class-picker`; `form/builder` удалён (модель данных меняется через ИИ-инструменты `create_class`/`update_class` и вкладку «Система → Реквизиты»).
+5. Принцип единого UI: единая форма объектов — `form/objects` (и карточка `form/objects/object` с `designMode`), выборщик класса — `item-class-picker`; `form/builder` удалён. Модель данных настраивается вручную в «Система → Свойства → Поля» (дерево `STATIC`/`FIELDS` и проперти-грид) и равноправно — ИИ-инструментами `create_class`/`update_class`; ИИ может менять `class.js` на низком уровне, UI обязан корректно и вовремя отражать изменения.
 6. Проверка:
    - Канон и реестр: `npm run check:arch` (быстрый локальный git-хук: `npm run hooks:install` → `.githooks/pre-commit`)
    - Целевые тесты: `node --test tests/data-demo.test.js tests/accounting-forms.test.js tests/data-api.test.js tests/link-tree.test.js tests/tree-flags.test.js tests/ai-package.test.js tests/class-tools.test.js tests/architecture.test.js`

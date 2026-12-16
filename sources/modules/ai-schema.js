@@ -32,17 +32,20 @@ export async function findFirstModel() {
     return null;
 }
 
+const NON_CHAT_MODEL_CAPS = ['tts', 'stt', 'asr', 'voice', 'image', 'text-to-image', 'video', 'music', 'embed', 'embedding', 'rerank'];
+
 function _capList(caps) {
     if (Array.isArray(caps)) return caps.map(String);
     if (caps == null || caps === '') return [];
     return String(caps).split(/[,\s]+/).filter(Boolean);
 }
 
-/** true, если модель подходит для chat (нет caps или есть chat) */
+/** true, если модель подходит для chat: chat или нейтральные/чат-возможности; не-чат модальности отсекаются */
 function _isChatModel(caps) {
-    const list = _capList(caps);
+    const list = _capList(caps).map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
     if (!list.length) return true;
-    return list.includes('chat');
+    if (list.includes('chat')) return true;
+    return !list.some(c => NON_CHAT_MODEL_CAPS.includes(c));
 }
 
 async function _findFirstChatLeaf(node) {

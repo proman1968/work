@@ -534,6 +534,7 @@ async function listAvailableChatModelsForUi() {
     const WORK = globalThis.WORK;
     if (!WORK)
         return [];
+    const { isChatCapableModel } = await import('./index.js');
     const modelsPath = '/' + ['MODELS'].join('/');
     const root = await WORK.get_item(modelsPath).catch(() => null);
     if (!root)
@@ -547,8 +548,7 @@ async function listAvailableChatModelsForUi() {
             await m?.init?.catch?.(() => {});
             if (m?.DATA?.disabled === true || m?.DATA?.enabled === false)
                 continue;
-            const caps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
-            if (!caps.includes('chat'))
+            if (!isChatCapableModel(m))
                 continue;
             out.push({
                 path: m.path,

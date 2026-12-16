@@ -27,6 +27,7 @@ import * as POLICY from './access/policy.js';
 import * as LINKS from './access/links.js';
 import * as WORKPLACES from './access/workplaces.js';
 import { DATA_METHODS, classHasObjects, classObjectCount, markClassesDirty } from '../data/api.js';
+import { validateMetadataExpressions } from '../data/expr.js';
 import {
     TRAINER_METHODS,
     localStreamChat,
@@ -570,6 +571,39 @@ export class $class extends $folder {
         return this.constructor.importScript(script);
     }
 
+    /** Id полей/статических свойств из METADATA (для валидации выражений при сохранении class.js). */
+    static _collectMetadataIds(meta) {
+        const fields = new Set(), statics = new Set();
+        const walk = (list, set) => {
+            for (const f of Array.isArray(list) ? list : []) {
+                if (!f?.id)
+                    continue;
+                set.add(String(f.id));
+                const sub = Array.isArray(f.fields) ? f.fields : Array.isArray(f.FIELDS) ? f.FIELDS : Array.isArray(f.columns) ? f.columns : null;
+                if (sub)
+                    walk(sub, set);
+            }
+        };
+        walk(meta?.FIELDS, fields);
+        walk(meta?.STATIC, statics);
+        return { fields, statics };
+    }
+
+    /** Проверить expression/when/calc в METADATA перед записью class.js (единая серверная точка для UI и ИИ). */
+    static validateMetadataExpressionsForSave(incomingMeta, baseMeta = {}, { skipNames = false } = {}) {
+        if (!incomingMeta || typeof incomingMeta !== 'object')
+            return;
+        const base = this._collectMetadataIds(baseMeta);
+        const own = this._collectMetadataIds(incomingMeta);
+        const allowedNames = new Set([...base.fields, ...own.fields]);
+        const staticNames = new Set([...base.statics, ...own.statics]);
+        const errors = validateMetadataExpressions(incomingMeta, { allowedNames, staticNames, skipNames });
+        if (errors.length) {
+            throw new Error('Некорректные выражения полей: ' + errors.slice(0, 4)
+                .map(e => `${e.field}.${e.key}: ${e.message}`).join('; '));
+        }
+    }
+
     /** Сохранить составной class.js: открытую часть в метапапку (`self`/`inherit`), закрытую (`#security` и `isSecret`-поля) в `#system/`. */
     async save(params = {}) {
         const { post } = params;
@@ -595,6 +629,7 @@ export class $class extends $folder {
             await this.assertAccess(params, $class.ACCESS_LEVEL.BOSS);
 
         const curData = (await this.import?.().catch(() => null)) || this.DATA || {};
+        this.constructor.validateMetadataExpressionsForSave(incoming?.METADATA, curData?.METADATA);
         const staticFields = Array.isArray(curData?.METADATA?.STATIC) ? curData.METADATA.STATIC : [];
         let secretsSaved = false;
         if (incoming && typeof incoming === 'object' && '#security' in incoming) {
@@ -1620,6 +1655,16 @@ export class $class extends $folder {
             const verInfo = inspectTopLevelVersion(openPost);
             if (verInfo && verInfo.version?.parsed == null)
                 openPost = patchTopLevelVersion(openPost, 0);
+            try {
+                const script = /export\s+default/.test(openPost) ? openPost : ('export default ' + openPost);
+                const parsed = await this.constructor.importScript(script);
+                if (parsed && typeof parsed === 'object')
+                    this.constructor.validateMetadataExpressionsForSave(parsed.METADATA, {}, { skipNames: true });
+            }
+            catch (e) {
+                if (/Некорректные выражения/.test(String(e?.message || '')))
+                    throw e;
+            }
         }
         const log = await meta.save_file({
             ...saveParams,

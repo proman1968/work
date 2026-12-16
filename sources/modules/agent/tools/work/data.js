@@ -85,7 +85,7 @@ export const createClass = {
         name: 'create_class',
         risk: 'write',
         target: args => absPath(String(args?.parent || '') + '/' + String(args?.id || ''), null),
-        description: 'Создать дочерний класс внутри parent (тип должен входить в allowed_child_types родителя; передавай label и icon).',
+        description: 'Создать дочерний класс внутри parent (тип должен входить в allowed_child_types родителя; передавай label и icon). Поля METADATA.FIELDS/STATIC с expression/when используют XPath-подобный язык sources/data/expr.js (@поле, STATIC/@свойство, for … return, if … then … else); ошибки выражений блокируют создание.',
         parameters: {
             type: 'object',
             properties: {
@@ -94,7 +94,7 @@ export const createClass = {
                 type: { type: 'string', description: 'Типизатор (из allowed_child_types родителя, начинается с $, например $handler…)' },
                 label: { type: 'string', description: 'Название по-русски' },
                 icon: { type: 'string', description: 'Иконка ODA (carbon:..., icons:...)' },
-                class_js: { type: 'string', description: 'Содержимое class.js (для METADATA.FIELDS / METADATA.STATIC указывай точные типы: Password для паролей/токенов/secret-полей, Url, Text, Number, Boolean, Date)' },
+                class_js: { type: 'string', description: 'Содержимое class.js (для METADATA.FIELDS — типы схемы данных String/Text/Number/Money/Integer/Boolean/Date/DateTime/Select/Link/Struct/Table/File; для METADATA.STATIC — типы редактора, включая Password для паролей/токенов/secret-полей; expression/when — XPath-подобный язык sources/data/expr.js с @полем и STATIC/@свойством)' },
             },
             required: ['parent', 'id'],
         },

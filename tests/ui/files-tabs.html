@@ -94,7 +94,7 @@ await test('нижние вкладки: закрепление, закрыти�
     eq(exp.bookmarks[0].short, '/b', 'осталась закреплённая');
 });
 
-await test('нижние вкладки: рендер групп, цветных плашек, иголок и крестиков', async () => {
+await test('нижние вкладки: рендер в oda-tabs — закреплённые слева, разделитель, группы и цветные акценты', async () => {
     const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
     const tag = 'test-files-explorer';
     if (!customElements.get(tag)) {
@@ -124,27 +124,97 @@ await test('нижние вкладки: рендер групп, цветных
     ex.focusedPage = u('/p');
     document.body.appendChild(ex);
     try {
-        let bar = null;
-        for (let i = 0; i < 80 && !bar; i++) {
-            bar = ex.$?.('.workspace-tab-inner') || ex.querySelector?.('.workspace-tab-inner');
-            if (!bar) await tick(60);
+        const bar = await waitFor(() => {
+            const b = ex.$?.('#bookmarksBar') || ex.querySelector?.('#bookmarksBar');
+            return b && b.$$?.('oda-tabs-tab')?.length ? b : null;
+        }, 'нижняя лента oda-tabs отрисована');
+        ex.focusedPage = u('/p');
+        await waitFor(() => bar.$$('oda-tabs-tab')[3]?.getAttribute('aria-selected') === 'true', 'активна вкладка проекта');
+        await tick(120);
+        eq(bar.localName, 'oda-tabs', 'используется штатный oda-tabs');
+        eq(bar.getAttribute('variant'), 'rail', 'вариант rail');
+        assert(!ex.$?.('.workspace-tab-inner') && !ex.querySelector?.('.workspace-tab-inner'), 'сырой HTML-разметки вкладок в explorer нет');
+        assert(!bar.$('.tab-action-btn'), 'отдельной кнопки «Закрыть все» нет');
+        assert(!!bar.$('.list-btn'), 'есть штатная кнопка списка вкладок ▾');
+
+        const tabs = bar.$$('oda-tabs-tab');
+        const kinds = tabs.map(t => t.getAttribute('kind') || '');
+        eq(kinds.join(','), 'tab,divider,group,tab,group,tab', 'порядок: закреплённая, разделитель, группы Проекты и Файлы с вкладками');
+        eq(tabs.map(t => t.getAttribute('aria-selected')).join(','), 'false,false,false,true,false,false', 'отмечена активная вкладка проекта');
+
+        const pinnedTab = tabs[0];
+        assert(!!pinnedTab.$('.panel'), 'закреплённая вкладка отрисована');
+        assert(!!pinnedTab.$('.pin-mark'), 'у закреплённой вкладки есть пассивная иголка');
+        eq(!!pinnedTab.$('.close-btn'), false, 'у закреплённой вкладки нет крестика');
+        assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('d97706'), 'цвет группы Файлы передан в акцент вкладки');
+
+        eq(!!tabs[1].$('.panel'), false, 'разделитель между закреплёнными и остальными');
+        assert(!!tabs[1].$('.divider'), 'элемент разделителя есть');
+
+        const projectsGroup = tabs[2].$('.group-pill');
+        assert(projectsGroup && projectsGroup.textContent.includes('Проекты'), 'плашка группы Проекты отрисована');
+        eq(!!tabs[2].$('.close-btn'), false, 'на заголовке группы нет крестика');
+        assert(String(tabs[2].style.getPropertyValue('--tab-tint')).toLowerCase().includes('7c3aed'), 'плашка группы получила цвет из метаданных');
+        const filesGroup = tabs[4].$('.group-pill');
+        assert(filesGroup && filesGroup.textContent.includes('Файлы'), 'плашка группы Файлы отрисована');
+
+        const projectTab = tabs[3];
+        assert(!!projectTab.$('.close-btn'), 'у обычной вкладки есть крестик');
+        eq(!!projectTab.$('.pin-mark'), false, 'у обычной вкладки нет иголки');
+
+        // сворачивание группы по клику: вкладки скрываются, у заголовка появляется счётчик и подсветка активной
+        bar.toggleGroup('projects', { stopPropagation() {}, preventDefault() {} });
+        await tick(120);
+        let after = bar.$$('oda-tabs-tab');
+        eq(after.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,group,tab', 'свёрнутая группа скрыла свои вкладки');
+        const collapsedProjects = after[2].$('.group-pill');
+        assert(collapsedProjects.classList.contains('collapsed'), 'плашка группы помечена свёрнутой');
+        assert(collapsedProjects.classList.contains('has-active'), 'свёрнутая группа подсвечена, если внутри активная вкладка');
+        assert(after[2].$('.group-count')?.textContent === '1', 'в свёрнутой группе показан счётчик вкладок');
+        eq(after[2].getAttribute('aria-selected'), 'false', 'заголовок группы не является активной вкладкой');
+
+        // активация вкладки из свёрнутой группы автоматически разворачивает её (и только её)
+        bar.toggleGroup('files', { stopPropagation() {}, preventDefault() {} });
+        await tick(120);
+        ex.focusedPage = u('/f2');
+        await waitFor(() => {
+            const list = bar.$$('oda-tabs-tab');
+            return list.length === 5 && list[4]?.getAttribute('aria-selected') === 'true';
+        }, 'активация вкладки развернула свёрнутую группу');
+        after = bar.$$('oda-tabs-tab');
+        eq(after.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,group,tab', 'группа Файлы развернулась, Проекты осталась свёрнутой');
+        eq(after[3].$('.group-pill')?.classList.contains('collapsed'), false, 'группа Файлы развёрнута после активации её вкладки');
+        assert(after[2].$('.group-pill')?.classList.contains('collapsed'), 'чужая свёрнутая группа осталась свёрнутой');
+
+        // клик по плашке свёрнутой группы разворачивает её
+        const collapsedGroupPill = bar.$$('oda-tabs-tab')[2].$('.group-pill');
+        collapsedGroupPill.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => bar.$$('oda-tabs-tab').length === 6, 'клик по плашке группы развернул её');
+
+        // контекстные меню: закрепление/открепление, закрытие группы и всех незакреплённых — только через ПКМ
+        const prevShowMenu = WORK.showMenu;
+        let shownMenu = null;
+        WORK.showMenu = async (params) => { shownMenu = params; };
+        try {
+            const currentTabs = bar.$$('oda-tabs-tab');
+            const ctxEvent = new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 20, clientY: 20 });
+            currentTabs[0].dispatchEvent(ctxEvent);
+            await tick(40);
+            assert(ctxEvent.defaultPrevented, 'ПКМ по вкладке перехватывает нативное меню и открывает меню explorer');
+            const labels = (shownMenu?.customTools || []).map(t => t.label);
+            assert(labels.includes('Открепить вкладку'), 'ПКМ по закреплённой вкладке предлагает открепление');
+            assert(labels.includes('Закрыть группу'), 'ПКМ по вкладке предлагает закрытие группы');
+            assert(labels.includes('Закрыть все незакреплённые'), 'ПКМ предлагает закрыть все незакреплённые');
+            shownMenu = null;
+            const groupCtx = new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true, clientX: 20, clientY: 20 });
+            currentTabs[2].$('.group-pill').dispatchEvent(groupCtx);
+            await tick(40);
+            assert(groupCtx.defaultPrevented, 'ПКМ по заголовку группы перехватывает нативное меню');
+            eq(shownMenu?.customTools?.[0]?.label, 'Закрыть группу', 'ПКМ по заголовку группы открывает закрытие группы');
         }
-        if (!bar) {
-            throw new Error('нижняя лента не отрисована: has=' + ex.hasBookmarks + ' visible=' + ex.visibleMode + ' entries=' + JSON.stringify(ex.tabEntries?.map(e => e.kind)) + ' found=' + document.querySelectorAll('.workspace-tab-inner').length + ' bar=' + String(ex.$?.('#bookmarksBar')?.outerHTML || ex.querySelector?.('#bookmarksBar')?.outerHTML || 'null').slice(0, 700) + ' bottom=' + String(ex.$?.('#bottomBar')?.outerHTML || '').slice(0, 700));
+        finally {
+            WORK.showMenu = prevShowMenu;
         }
-        const groups = [...ex.querySelectorAll('.tab-group-head-inner')];
-        eq(groups.length, 2, 'две группы отрисованы');
-        const groupColor = groups[0].style.getPropertyValue('--group-color') || getComputedStyle(groups[0]).getPropertyValue('--group-color') || groups[0].getAttribute('style') || '';
-        assert(String(groupColor).includes('7c3aed'), 'плашка группы получила цвет из метаданных: ' + groupColor);
-        const tabs = [...ex.querySelectorAll('div.workspace-tab-inner')];
-        eq(tabs.length, 3, 'три вкладки');
-        const pinnedTab = tabs[1];
-        assert(pinnedTab.className.includes('pinned'), 'закреплённая вкладка помечена');
-        eq(!!pinnedTab.$?.('.tab-close') || !!pinnedTab.querySelector?.('.tab-close'), false, 'у закреплённой вкладки нет крестика');
-        assert(!!pinnedTab.$?.('.tab-pin') || !!pinnedTab.querySelector?.('.tab-pin'), 'у закреплённой вкладки есть иголка');
-        const regularTab = tabs[0];
-        assert(!!regularTab.$?.('.tab-close') || !!regularTab.querySelector?.('.tab-close'), 'у обычной вкладки есть крестик');
-        assert(!!bar, 'лента найдена');
     }
     finally {
         ex.remove();

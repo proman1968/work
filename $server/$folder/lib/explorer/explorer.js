@@ -22,164 +22,6 @@ export default {
             #bottomBar oda-button#bottomHomeBtn[light] {
                 box-shadow: 0 2px 6px var(--shadow-color);
             }
-            .tab-entry {
-                display: flex;
-                align-items: center;
-                flex: 0 0 auto;
-            }
-            .tab-group-head-inner {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                height: 32px;
-                padding: 0 4px 0 9px;
-                margin: 0 2px 0 6px;
-                border-radius: 9px;
-                background: color-mix(in srgb, var(--group-color) 32%, transparent);
-                border: 1px solid color-mix(in srgb, var(--group-color) 70%, transparent);
-                color: #fff;
-                font-size: 11px;
-                font-weight: 700;
-                letter-spacing: 0.02em;
-                white-space: nowrap;
-                box-sizing: border-box;
-            }
-            .tab-group-count {
-                font-size: 10px;
-                font-weight: 700;
-                line-height: 16px;
-                min-width: 16px;
-                padding: 0 5px;
-                border-radius: 999px;
-                text-align: center;
-                background: rgba(255, 255, 255, 0.16);
-                box-sizing: border-box;
-            }
-            .group-close {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 18px;
-                height: 18px;
-                border: none;
-                border-radius: 50%;
-                background: transparent;
-                color: inherit;
-                fill: inherit;
-                cursor: pointer;
-                opacity: 0.65;
-                padding: 0;
-            }
-            .group-close:hover {
-                opacity: 1;
-                background: rgba(255, 255, 255, 0.18);
-            }
-            .workspace-tab-inner {
-                display: flex;
-                align-items: center;
-                gap: 4px;
-                height: 32px;
-                max-width: 230px;
-                padding: 0 4px 0 8px;
-                margin: 0 2px;
-                border-radius: 9px;
-                border: 1px solid color-mix(in srgb, var(--group-color) 45%, transparent);
-                border-left: 3px solid var(--group-color);
-                background: color-mix(in srgb, #ffffff 7%, transparent);
-                color: var(--accent-back, #fff);
-                fill: var(--accent-back, #fff);
-                cursor: pointer;
-                user-select: none;
-                box-sizing: border-box;
-                transition: background-color var(--duration-fast) var(--easing), color var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
-            }
-            .workspace-tab-inner:hover {
-                background: color-mix(in srgb, var(--group-color) 24%, transparent);
-            }
-            .workspace-tab-inner.active {
-                background: var(--light-background, #fff);
-                color: var(--light-color, #1e293b);
-                fill: var(--light-color, #1e293b);
-                box-shadow: 0 2px 6px var(--shadow-color, rgba(0, 0, 0, .2));
-                font-weight: 700;
-            }
-            .workspace-tab-inner .tab-icon {
-                flex: 0 0 auto;
-            }
-            .workspace-tab-inner .tab-label {
-                min-width: 0;
-                max-width: 150px;
-                overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
-                font-size: 12.5px;
-            }
-            .tab-dirty {
-                flex: 0 0 auto;
-                color: #f59e0b;
-                font-size: 11px;
-                line-height: 1;
-            }
-            .workspace-tab-inner .tab-pin,
-            .workspace-tab-inner .tab-close {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 20px;
-                height: 20px;
-                flex: 0 0 auto;
-                border: none;
-                border-radius: 50%;
-                background: transparent;
-                color: inherit;
-                fill: inherit;
-                cursor: pointer;
-                padding: 0;
-                opacity: 0.55;
-                transition: opacity var(--duration-fast) var(--easing), background-color var(--duration-fast) var(--easing);
-            }
-            .workspace-tab-inner:hover .tab-pin,
-            .workspace-tab-inner:hover .tab-close,
-            .workspace-tab-inner.active .tab-pin,
-            .workspace-tab-inner.active .tab-close,
-            .workspace-tab-inner .tab-pin.pinned {
-                opacity: 1;
-            }
-            .workspace-tab-inner .tab-pin:hover,
-            .workspace-tab-inner .tab-close:hover {
-                background: color-mix(in oklch, currentColor 16%, transparent);
-            }
-            .workspace-tab-inner .tab-pin.pinned {
-                color: #fbbf24;
-                fill: #fbbf24;
-            }
-            .workspace-tab-inner.pinned {
-                border-color: color-mix(in srgb, #fbbf24 55%, var(--group-color));
-            }
-            .workspace-tab-inner .tab-close:hover {
-                color: #ef4444;
-            }
-            .tab-action-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                flex: 0 0 auto;
-                width: 30px;
-                height: 30px;
-                margin: 0 2px;
-                border: none;
-                border-radius: 8px;
-                background: transparent;
-                color: var(--accent-back, #fff);
-                fill: var(--accent-back, #fff);
-                cursor: pointer;
-                opacity: 0.72;
-                padding: 0;
-            }
-            .tab-action-btn:hover {
-                opacity: 1;
-                background: color-mix(in oklch, var(--accent-back) 16%, transparent);
-            }
         </style>
         <item-tree order="0" slot='left-panel' :clean-structure="cleanStructure" :items-selector :show-size show-status show-users allow-focus :hide-roots :hide-tops :execute="mainTreeExecute" :$item="treeRootItem" style="height: 0"></item-tree>
         <item-consultant order="999" slot='left-panel' id="consultant" label="ИИ" icon="bootstrap:robot" :$item hidden style="height: 0"></item-consultant>
@@ -197,42 +39,19 @@ export default {
             <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
                 style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
-            <div id="bookmarksBar" flex horizontal-center
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close
+                close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
-                style="min-width: 0; flex: 1 1 auto; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; padding: 0 2px; box-sizing: border-box;">
-                <div class="tab-entry" ~for="tabEntries" :class="tabEntryClass($for.item)">
-                    <div class="tab-group-head-inner" ~if="$for.item.kind === 'group'" :title="$for.item.title" :style="'--group-color:' + ($for.item.color || 'var(--accent-color)')">
-                        <span class="tab-group-name">{{$for.item.label}}</span>
-                        <span class="tab-group-count">{{$for.item.count}}</span>
-                        <button type="button" class="group-close" title="Закрыть группу" @tap.stop="closeGroup($for.item.group, $event)">
-                            <oda-icon icon="icons:close" :icon-size="12"></oda-icon>
-                        </button>
-                    </div>
-                    <div ~if="$for.item.kind === 'tab'" :title="$for.item.title"
-                        :style="'--group-color:' + ($for.item.color || 'var(--accent-color)')"
-                        :class="'workspace-tab-inner ' + ($for.item.active ? 'active ' : '') + ($for.item.tab.pinned ? 'pinned' : '')"
-                        @tap.stop="activateBookmark($for.item.tab, $event)"
-                        @mousedown="onTabMouseDown($for.item.tab, $event)"
-                        @auxclick="onTabAuxClick($for.item.tab, $event)"
-                        @contextmenu.prevent.stop="openTabContextMenu($for.item.tab, $event)">
-                        <oda-icon class="tab-icon" :icon="$for.item.tab.icon || 'icons:dashboard'" :icon-size="15"></oda-icon>
-                        <span class="tab-label">{{$for.item.tab.label}}</span>
-                        <span class="tab-dirty" ~if="$for.item.dirty" title="Есть несохранённые изменения">●</span>
-                        <button type="button" class="tab-pin" ~class="{ pinned: $for.item.tab.pinned }"
-                            :title="$for.item.tab.pinned ? 'Открепить вкладку' : 'Закрепить вкладку'"
-                            @tap.stop="togglePinned($for.item.tab, $event)" @mousedown.stop @pointerdown.stop>
-                            <oda-icon :icon="$for.item.tab.pinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="13"></oda-icon>
-                        </button>
-                        <button type="button" class="tab-close" ~if="!$for.item.tab.pinned" title="Закрыть"
-                            @tap.stop="closeBookmark($for.item.tab, $event)" @mousedown.stop @pointerdown.stop>
-                            <oda-icon icon="icons:close" :icon-size="12"></oda-icon>
-                        </button>
-                    </div>
-                </div>
-                <button type="button" class="tab-action-btn" ~if="hasClosableTabs" title="Закрыть все незакреплённые вкладки" @tap.stop="closeAllBookmarks($event)">
-                    <oda-icon icon="icons:delete-sweep" :icon-size="16"></oda-icon>
-                </button>
-            </div>
+                :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
+                @tab-select="onBookmarkSelect($event)"
+                @tab-close="onBookmarkClose($event)"
+                @close-others="onBookmarkCloseOthers($event)"
+                @close-right="onBookmarkCloseRight($event)"
+                @close-all="closeAllBookmarks($event)"
+                @tab-contextmenu="onTabContextMenu($event)"
+                @group-contextmenu="onGroupContextMenu($event)"
+                style="min-width: 0; padding-left: 0; padding-right: 4px;">
+            </oda-tabs>
         </div>
     `,
     visibleMode: 'main',
@@ -252,6 +71,27 @@ export default {
         if (typeof window !== 'undefined' && window !== window.top)
             return false;
         return !this.mobile && Array.isArray(this.bookmarks) && this.bookmarks.length > 0 && this.visibleMode === 'main';
+    },
+    get bookmarkTabItems() {
+        const list = Array.isArray(this.bookmarks) ? this.bookmarks : [];
+        return list.map((b) => {
+            const meta = this._bookmarkGroupMeta(b || {});
+            return {
+                ...b,
+                closable: !b?.pinned,
+                pinned: Boolean(b?.pinned),
+                dirty: Boolean(b?.dirty),
+                group: meta.key,
+                groupLabel: meta.label,
+                groupColor: meta.color,
+                groupOrder: meta.order,
+            };
+        });
+    },
+    get bookmarkFocusedIndex() {
+        if (this.visibleMode !== 'main' || !this.focusedPage)
+            return -1;
+        return (this.bookmarks || []).findIndex(b => b?.url === this.focusedPage);
     },
     goHome(e) {
         e?.stopPropagation?.();
@@ -965,6 +805,68 @@ export default {
             this.closeBookmark(bm, e);
         }
     },
+    onBookmarkSelect(e) {
+        const idx = e?.detail?.index;
+        const item = e?.detail?.item;
+        const bm = item?.url ? this._findBookmark(item) : (Number.isInteger(idx) ? this.bookmarks?.[idx] : null);
+        if (bm)
+            this.activateBookmark(bm);
+    },
+    onBookmarkClose(e) {
+        e?.preventDefault?.();
+        const idx = e?.detail?.index;
+        const item = e?.detail?.item;
+        const bm = item?.url ? this._findBookmark(item) : (Number.isInteger(idx) ? this.bookmarks?.[idx] : null);
+        if (bm)
+            this.closeBookmark(bm, e);
+    },
+    onBookmarkCloseOthers(e) {
+        e?.preventDefault?.();
+        const keepUrl = e?.detail?.item?.url || this.bookmarks?.[e?.detail?.index]?.url;
+        if (!keepUrl)
+            return;
+        this.closeOtherBookmarks({ url: keepUrl }, e);
+    },
+    onBookmarkCloseRight(e) {
+        e?.preventDefault?.();
+        const idx = e?.detail?.index;
+        const target = e?.detail?.item?.url ? e.detail.item : (Number.isInteger(idx) ? this.bookmarks?.[idx] : null);
+        if (!target)
+            return;
+        this.closeRightBookmarks(target, e);
+    },
+    onTabContextMenu(e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const detail = e?.detail || {};
+        if (!detail.item)
+            return;
+        this.openTabContextMenu(detail.item, detail.event || e);
+    },
+    onGroupContextMenu(e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const detail = e?.detail || {};
+        this.openGroupContextMenu(detail.group, detail.event || e);
+    },
+    async openGroupContextMenu(groupKey, e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const key = String(groupKey || '');
+        if (!key || typeof WORK?.showMenu !== 'function')
+            return;
+        const closable = (this.bookmarks || []).filter(b => b && !b.pinned && this._bookmarkGroupMeta(b).key === key);
+        const tools = [{
+            label: 'Закрыть группу',
+            icon: 'icons:delete-sweep',
+            disabled: !closable.length,
+            execute: () => this.closeGroup(key),
+        }];
+        try {
+            await WORK.showMenu({ mode: 'tools', customTools: tools }, e);
+        }
+        catch { /* отмена меню */ }
+    },
     async togglePinned(bm, e) {
         e?.stopPropagation?.();
         e?.preventDefault?.();
@@ -1027,8 +929,17 @@ export default {
         ];
         const ordered = this._orderedBookmarks();
         const idx = ordered.findIndex(b => b?.url === target.url);
+        const meta = this._bookmarkGroupMeta(target);
+        const groupClosable = (this.bookmarks || []).some(b => b && !b.pinned && this._bookmarkGroupMeta(b).key === meta.key);
         const hasOthers = ordered.some(b => b && b.url !== target.url && !b.pinned);
         const hasRight = idx >= 0 && ordered.slice(idx + 1).some(b => b && !b.pinned);
+        if (groupClosable) {
+            tools.push({
+                label: 'Закрыть группу',
+                icon: 'icons:delete-sweep',
+                execute: () => this.closeGroup(meta.key),
+            });
+        }
         if (hasOthers) {
             tools.push({
                 label: 'Закрыть другие',
@@ -1046,7 +957,7 @@ export default {
         if ((this.bookmarks || []).some(b => b && !b.pinned)) {
             tools.push({
                 group: 'Все вкладки',
-                label: 'Закрыть все',
+                label: 'Закрыть все незакреплённые',
                 icon: 'icons:delete-sweep',
                 execute: () => this.closeAllBookmarks(),
             });

@@ -283,7 +283,7 @@ export const classFeedMethods = {
     /** Безопасный выбор модели по умолчанию для чата нового пользователя. */
     async agent_default_model(params = {}) {
         const { loadConfig } = await import('../../modules/agent/resources.js');
-        const { findFirstAvailableChatModel } = await import('../../modules/agent/index.js');
+        const { findFirstAvailableChatModel, isChatCapableModel } = await import('../../modules/agent/index.js');
         let place = this;
         if (params.nodePath && globalThis.WORK) {
             const target = await globalThis.WORK.get_item(String(params.nodePath)).catch(() => null);
@@ -296,7 +296,7 @@ export const classFeedMethods = {
             const item = await globalThis.WORK?.get_item(cfg.model).catch(() => null);
             if (item) {
                 await item.init?.catch?.(() => {});
-                if (item.DATA?.disabled !== true && item.DATA?.enabled !== false && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function')
+                if (item.DATA?.disabled !== true && item.DATA?.enabled !== false && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function' && isChatCapableModel(item))
                     return cfg.model;
             }
         }

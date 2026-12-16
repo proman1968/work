@@ -163,6 +163,12 @@ ODA({
                 f.control = p.$control;
             if (p.allowEmpty !== undefined)
                 f.allowEmpty = p.allowEmpty;
+            if (p.$suggestions !== undefined)
+                f.suggestions = evalOpt(p.$suggestions, obj);
+            if (p.$mode !== undefined)
+                f.mode = evalOpt(p.$mode, obj);
+            if (p.$hint !== undefined)
+                f.hint = evalOpt(p.$hint, obj);
             (groups[cat] ??= []).push(f);
         }
         const cats = Object.entries(groups);

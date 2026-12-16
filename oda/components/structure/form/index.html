@@ -50,7 +50,7 @@
             { id: 'name', label: 'Название', type: 'string' },
             { id: 'qty', label: 'Кол-во', type: 'number' },
             { id: 'price', label: 'Цена', type: 'number' },
-            { id: 'sum', label: 'Сумма', type: 'number', calc: 'qty * price', total: true }
+            { id: 'sum', label: 'Сумма', type: 'number', calc: '@qty * @price', total: true }
         ] },
         { id: 'photos', type: 'gallery', label: 'Фото' }
     ];

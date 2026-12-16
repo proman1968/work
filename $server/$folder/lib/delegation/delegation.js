@@ -1,7 +1,7 @@
 /**
- * Единый диалог временных замещений структуры (Система → Структура → кнопка рядом с USER).
- * Показывает действующие, запланированные и исторические записи журнала `#system/delegations.json`,
- * позволяет добавить замещение или отозвать конкретную запись.
+ * Единый диалог временных замещений структуры (Система → Структура → кнопка «Делегировать» рядом с USER).
+ * Назначает заместителя на период (День/Неделя/Месяц/Квартал/Год/Точно/Бессрочно) или отзывает запись.
+ * Просроченные и отозванные записи журнала `#system/delegations.json` в интерфейсе не показываются.
  */
 
 function localDateOnly() {
@@ -9,6 +9,52 @@ function localDateOnly() {
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function parseDateOnly(value) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || '').trim());
+    if (!m)
+        return null;
+    const y = Number(m[1]);
+    const mo = Number(m[2]) - 1;
+    const d = Number(m[3]);
+    const date = new Date(y, mo, d);
+    if (date.getFullYear() !== y || date.getMonth() !== mo || date.getDate() !== d)
+        return null;
+    return date;
+}
+
+function dateOnlyOf(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime()))
+        return '';
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function addDaysOnly(value, days) {
+    const date = parseDateOnly(value);
+    if (!date)
+        return '';
+    date.setDate(date.getDate() + Number(days || 0));
+    return dateOnlyOf(date);
+}
+
+/** Конец периода «N месяцев» от даты включительно: +N месяцев (с ограничением дня месяца) − 1 день. */
+function addMonthsMinusDay(value, months) {
+    const date = parseDateOnly(value);
+    if (!date)
+        return '';
+    const y = date.getFullYear();
+    const totalMonths = date.getMonth() + Number(months || 0);
+    const targetY = y + Math.floor(totalMonths / 12);
+    const targetM = ((totalMonths % 12) + 12) % 12;
+    const lastDay = new Date(targetY, targetM + 1, 0).getDate();
+    const day = Math.min(date.getDate(), lastDay);
+    const end = new Date(targetY, targetM, day);
+    end.setDate(end.getDate() - 1);
+    return dateOnlyOf(end);
 }
 
 if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) {
@@ -29,104 +75,13 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                     background: var(--content-background);
                     font-size: 13px;
                 }
-                .hint {
-                    font-size: 12.5px;
-                    color: var(--muted-color);
-                    line-height: 1.45;
-                }
-                .section-title {
-                    font-size: 12px;
-                    font-weight: 700;
-                    text-transform: uppercase;
-                    letter-spacing: .03em;
-                    color: var(--muted-color);
-                }
-                .err, .ok {
+                .err {
                     padding: 8px 10px;
                     border-radius: 7px;
                     font-size: 12.5px;
-                }
-                .err {
                     background: rgba(239, 68, 68, 0.12);
                     color: light-dark(#b91c1c, #f87171);
                 }
-                .ok {
-                    background: rgba(16, 185, 129, 0.12);
-                    color: light-dark(#047857, #6ee7b7);
-                }
-                .record {
-                    @apply --horizontal;
-                    align-items: center;
-                    gap: 10px;
-                    padding: 8px 10px;
-                    border-radius: 8px;
-                    border: 1px solid var(--subtle-border);
-                    background: var(--content-background);
-                }
-                .record + .record { margin-top: 6px; }
-                .record.history { border-style: dashed; }
-                .rec-main {
-                    @apply --vertical;
-                    gap: 2px;
-                    min-width: 0;
-                    flex: 1;
-                }
-                .rec-title {
-                    @apply --horizontal;
-                    align-items: center;
-                    gap: 8px;
-                    min-width: 0;
-                    font-weight: 600;
-                }
-                .rec-sub {
-                    font-size: 12px;
-                    color: var(--muted-color);
-                }
-                .status {
-                    flex: none;
-                    padding: 1px 7px;
-                    border-radius: 999px;
-                    font-size: 10.5px;
-                    font-weight: 700;
-                    background: var(--subtle-background);
-                    color: var(--muted-color);
-                }
-                .status.active {
-                    background: light-dark(#ecfdf5, rgba(16, 185, 129, .2));
-                    color: light-dark(#047857, #6ee7b7);
-                }
-                .status.scheduled {
-                    background: light-dark(#eff6ff, rgba(59, 130, 246, .2));
-                    color: light-dark(#1d4ed8, #93c5fd);
-                }
-                .btn-danger {
-                    flex: none;
-                    padding: 5px 9px;
-                    border-radius: 7px;
-                    border: 1px solid rgba(220, 38, 38, 0.4);
-                    background: transparent;
-                    color: light-dark(#b91c1c, #f87171);
-                    font-size: 12px;
-                    cursor: pointer;
-                }
-                .btn-danger:hover:not(:disabled) { background: rgba(220, 38, 38, 0.1); }
-                .btn-danger:disabled { opacity: .55; cursor: default; }
-                .empty {
-                    padding: 10px;
-                    text-align: center;
-                    color: var(--muted-color);
-                    font-size: 12px;
-                    border: 1px dashed var(--subtle-border);
-                    border-radius: 8px;
-                }
-                details > summary {
-                    cursor: pointer;
-                    font-size: 12.5px;
-                    font-weight: 600;
-                    color: var(--muted-color);
-                    user-select: none;
-                }
-                details > summary::marker { color: var(--muted-color); }
                 .field {
                     @apply --vertical;
                     gap: 5px;
@@ -139,9 +94,10 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                 .dates {
                     @apply --horizontal;
                     gap: 10px;
+                    flex-wrap: wrap;
                 }
-                .dates > .field { @apply --flex; }
-                input[type="text"], input[type="date"] {
+                .dates > .field { @apply --flex; min-width: 150px; }
+                input[type="date"], select {
                     width: 100%;
                     box-sizing: border-box;
                     padding: 7px 10px;
@@ -153,9 +109,9 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                     font-size: 13px;
                     outline: none;
                 }
-                input:focus { border-color: var(--accent-color, #2563eb); }
+                input:focus, select:focus { border-color: var(--accent-color, #2563eb); }
                 .user-list {
-                    max-height: 180px;
+                    max-height: 220px;
                     overflow-y: auto;
                     border: 1px solid var(--subtle-border);
                     border-radius: 8px;
@@ -186,164 +142,135 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                     color: var(--muted-color);
                     font-family: monospace;
                 }
-                .add-row {
-                    @apply --horizontal;
-                    justify-content: flex-end;
-                }
-                .primary {
-                    padding: 7px 14px;
+                .empty {
+                    padding: 10px;
+                    text-align: center;
+                    color: var(--muted-color);
+                    font-size: 12px;
+                    border: 1px dashed var(--subtle-border);
                     border-radius: 8px;
-                    border: 1px solid var(--accent-color, #2563eb);
-                    background: var(--accent-color, #2563eb);
-                    color: #fff;
-                    font: inherit;
-                    font-size: 13px;
-                    font-weight: 600;
-                    cursor: pointer;
                 }
-                .primary:hover:not(:disabled) { filter: brightness(1.05); }
-                .primary:disabled { opacity: .55; cursor: default; }
-                .add-block {
-                    @apply --vertical;
-                    gap: 12px;
-                }
+                .user-list .empty { border: 0; }
             </style>
 
-            <div class="hint">
-                Заместитель получает права этого узла и наследование вниз на выбранный период, не отнимая прав ответственного.
-                Заместитель не может менять USER этой точки и переделегировать права дальше.
-            </div>
-
             <div class="err" ~if="error">{{error}}</div>
-            <div class="ok" ~if="notice">{{notice}}</div>
 
-            <div class="section-title">Действующие и запланированные</div>
-            <div class="record" ~for="currentRecords">
-                <div class="rec-main">
-                    <div class="rec-title">
-                        <item-node ~if="userItem($for.item.user)" compact :interactive="false" :$item="userItem($for.item.user)" :icon-size="20" :subtitle="periodText($for.item)" flex style="min-width:0;"></item-node>
-                        <span ~if="!userItem($for.item.user)">{{userLabel($for.item.user)}}</span>
-                        <span class="status" ~class="{ active: $for.item.status === 'active', scheduled: $for.item.status === 'scheduled' }">{{statusText($for.item)}}</span>
+            <div class="field">
+                <label>Заместитель</label>
+                <div class="user-list">
+                    <div class="user-row" ~for="eligibleUsers" ~class="{ selected: selectedUser === $for.item.id }" @tap="selectUser($for.item.id)">
+                        <item-node ~if="$for.item.item" compact :interactive="false" :$item="$for.item.item" :icon-size="22" :subtitle="$for.item.id" flex style="min-width:0;"></item-node>
+                        <span class="user-name" ~if="!$for.item.item">{{$for.item.label}}</span>
+                        <span class="user-uid" ~if="!$for.item.item">{{$for.item.id}}</span>
+                        <oda-icon ~if="selectedUser === $for.item.id" icon="icons:check" icon-size="16"></oda-icon>
                     </div>
-                    <div class="rec-sub" ~if="userItem($for.item.user)">{{periodText($for.item)}}</div>
+                    <div class="empty" ~if="loading">Загрузка…</div>
+                    <div class="empty" ~if="!loading && !eligibleUsers.length">Нет доступных пользователей</div>
                 </div>
-                <button type="button" class="btn-danger" ~if="canManage" :disabled="saving" @tap="revoke($for.item)">Отозвать</button>
             </div>
-            <div class="empty" ~if="!currentRecords.length">Действующих и запланированных замещений нет.</div>
 
-            <details ~if="historyRecords.length">
-                <summary>История ({{historyRecords.length}})</summary>
-                <div style="margin-top:8px;">
-                    <div class="record history" ~for="historyRecords">
-                        <div class="rec-main">
-                            <div class="rec-title">
-                                <span>{{userLabel($for.item.user)}}</span>
-                                <span class="status">{{statusText($for.item)}}</span>
-                            </div>
-                            <div class="rec-sub">{{periodText($for.item)}}</div>
-                        </div>
-                    </div>
-                </div>
-            </details>
-
-            <div class="add-block" ~if="canManage">
-                <div class="section-title" style="margin-top:4px;">Новое замещение</div>
+            <div class="dates">
                 <div class="field">
-                    <label>Заместитель (пользователь системы)</label>
-                    <input type="text" placeholder="Поиск по имени, email или uid…" ::value="query">
-                    <div class="user-list">
-                        <div class="user-row" ~for="filteredUsers" ~class="{ selected: selectedUser === $for.item.id }" @tap="selectedUser = $for.item.id">
-                            <item-node ~if="$for.item.item" compact :interactive="false" :$item="$for.item.item" :icon-size="22" :subtitle="$for.item.id" flex style="min-width:0;"></item-node>
-                            <span class="user-name" ~if="!$for.item.item">{{$for.item.label}}</span>
-                            <span class="user-uid" ~if="!$for.item.item">{{$for.item.id}}</span>
-                            <oda-icon ~if="selectedUser === $for.item.id" icon="icons:check" icon-size="16"></oda-icon>
-                        </div>
-                        <div class="empty" style="border:0;" ~if="!filteredUsers.length">Пользователи не найдены</div>
-                    </div>
+                    <label>С даты</label>
+                    <input type="date" :value="fromDate" :min="today" @input="setFromDate($event.target.value)">
                 </div>
-                <div class="dates">
-                    <div class="field">
-                        <label>С даты (необязательно)</label>
-                        <input type="date" ::value="fromDate">
-                    </div>
-                    <div class="field">
-                        <label>По дату (необязательно)</label>
-                        <input type="date" ::value="toDate">
-                    </div>
+                <div class="field">
+                    <label>Период</label>
+                    <select @change="onPeriodChange($event.target.value)">
+                        <option ~for="periodOptions" :value="$for.item.id" :selected="$for.item.id === period">{{$for.item.label}}</option>
+                    </select>
                 </div>
-                <div class="add-row">
-                    <button type="button" class="primary" :disabled="saving || !selectedUser" @tap="add()">Добавить замещение</button>
+                <div class="field" ~if="period === 'exact'">
+                    <label>По дату</label>
+                    <input type="date" :value="exactToDate" :min="exactMinDate" @input="setExactToDate($event.target.value)">
                 </div>
             </div>
         `,
         $item: null,
         allUsers: [],
         records: [],
-        query: '',
+        excludeUsers: [],
+        loading: true,
         selectedUser: '',
         fromDate: '',
-        toDate: '',
+        period: 'day',
+        exactToDate: '',
         canManage: false,
         saving: false,
         error: '',
-        notice: '',
-        get currentRecords() {
-            return (this.records || []).filter(r => r.status === 'active' || r.status === 'scheduled');
+        get today() {
+            return localDateOnly();
         },
-        get historyRecords() {
-            return (this.records || []).filter(r => r.status === 'revoked' || r.status === 'expired');
+        get periodOptions() {
+            return [
+                { id: 'day', label: 'День' },
+                { id: 'week', label: 'Неделя' },
+                { id: 'month', label: 'Месяц' },
+                { id: 'quarter', label: 'Квартал' },
+                { id: 'year', label: 'Год' },
+                { id: 'exact', label: 'Точно' },
+                { id: 'forever', label: 'Бессрочно' },
+            ];
         },
-        get filteredUsers() {
-            const q = String(this.query || '').trim().toLowerCase();
+        get eligibleUsers() {
+            const excluded = new Set((this.excludeUsers || []).map(String));
+            for (const rec of this.records || []) {
+                if (rec && (rec.status === 'active' || rec.status === 'scheduled') && rec.user)
+                    excluded.add(String(rec.user));
+            }
             return (this.allUsers || []).filter(u => {
-                if (!q)
-                    return true;
-                return String(u.label || '').toLowerCase().includes(q)
-                    || String(u.email || '').toLowerCase().includes(q)
-                    || String(u.id || '').toLowerCase().includes(q);
+                if (!u?.id || excluded.has(String(u.id)))
+                    return false;
+                return !(u.disabled === true || u.enabled === false || u.blocked === true);
             });
         },
-        userLabel(uid) {
-            const id = String(uid || '').trim();
-            if (!id)
-                return '';
-            const found = (this.allUsers || []).find(u => u.id === id);
-            return found?.label || id;
+        get exactMinDate() {
+            const today = localDateOnly();
+            const from = String(this.fromDate || '');
+            return from && from > today ? from : today;
         },
-        userItem(uid) {
-            const id = String(uid || '').trim();
-            if (!id)
-                return null;
-            return (this.allUsers || []).find(u => u.id === id)?.item || null;
-        },
-        periodText(rec) {
-            if (!rec)
-                return '';
-            const parts = [];
-            if (rec.from)
-                parts.push(`с ${rec.from}`);
-            if (rec.to)
-                parts.push(`по ${rec.to}`);
-            return parts.length ? parts.join(' ') : 'бессрочно до отзыва';
-        },
-        statusText(rec) {
-            const status = rec?.status || '';
-            if (status === 'active')
-                return 'активно';
-            if (status === 'scheduled')
-                return 'запланировано';
-            if (status === 'expired')
-                return 'завершено';
-            if (status === 'revoked')
-                return 'отозвано';
-            return status;
+        get enable() {
+            if (this.saving || !this.selectedUser)
+                return false;
+            return !this._computePayload().error;
         },
         async attached() {
+            if (!this.fromDate)
+                this.fromDate = localDateOnly();
+            if (!this.period)
+                this.period = 'day';
+            this._syncEnable();
             await this.load();
+        },
+        _syncEnable() {
+            this.parentElement?.invalidate?.('enable');
+        },
+        selectUser(id) {
+            this.selectedUser = String(id || '').trim();
+            this.error = '';
+            this._syncEnable();
+        },
+        setFromDate(value) {
+            this.fromDate = String(value || '').trim();
+            this.error = '';
+            this._syncEnable();
+        },
+        onPeriodChange(value) {
+            this.period = String(value || 'day');
+            if (this.period === 'exact' && !this.exactToDate)
+                this.exactToDate = this.fromDate || localDateOnly();
+            this.error = '';
+            this._syncEnable();
+        },
+        setExactToDate(value) {
+            this.exactToDate = String(value || '').trim();
+            this.error = '';
+            this._syncEnable();
         },
         async load() {
             if (!this.$item)
                 return;
+            this.loading = true;
             this.error = '';
             try {
                 const [info, treeRes] = await Promise.all([
@@ -352,6 +279,10 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
                 ]);
                 this.canManage = Boolean(info?.canManageDelegate);
                 this.records = Array.isArray(info?.delegations) ? info.delegations : [];
+                const excluded = new Set((Array.isArray(info?.delegationExcludeUsers) ? info.delegationExcludeUsers : []).map(String));
+                if (info?.effectiveUser?.uid)
+                    excluded.add(String(info.effectiveUser.uid));
+                this.excludeUsers = [...excluded];
                 if (Array.isArray(treeRes?.allUsers)) {
                     const ids = treeRes.allUsers.map(u => u.id).filter(Boolean);
                     const resolved = typeof WORK?.usersByIds === 'function' && ids.length
@@ -363,6 +294,10 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
             }
             catch (err) {
                 this.error = String(err?.message || err);
+            }
+            finally {
+                this.loading = false;
+                this._syncEnable();
             }
         },
         _notifyOwner() {
@@ -379,79 +314,80 @@ if (typeof ODA === 'function' && !customElements.get('work-delegation-dialog')) 
             }
             catch { /* ignore */ }
         },
-        async add() {
-            if (!this.$item || this.saving)
-                return;
-            const user = String(this.selectedUser || '').trim();
-            if (!user) {
-                this.error = 'Выберите заместителя';
-                return;
+        _closeDialog(result = 'ok') {
+            const pop = this.parentElement;
+            if (pop && typeof pop.close === 'function') {
+                pop.close(result);
+                return true;
             }
-            if (this.fromDate && this.toDate && this.fromDate > this.toDate) {
-                this.error = 'Дата начала не может быть позже даты окончания';
-                return;
-            }
-            if (this.toDate && localDateOnly() > this.toDate) {
-                this.error = 'Дата окончания не может быть в прошлом';
-                return;
-            }
-            this.saving = true;
-            this.error = '';
-            this.notice = '';
-            try {
-                await this.$item.fetch('delegate_update', {
-                    post: JSON.stringify({ user, from: this.fromDate, to: this.toDate }),
-                });
-                this.selectedUser = '';
-                this.fromDate = '';
-                this.toDate = '';
-                this.notice = 'Замещение добавлено.';
-                this._toast('Замещение добавлено.');
-                await this.load();
-                this._notifyOwner();
-            }
-            catch (err) {
-                this.error = String(err?.message || err);
-                this._toast(this.error, 'error');
-            }
-            finally {
-                this.saving = false;
-            }
+            return false;
         },
-        async revoke(rec) {
-            if (!this.$item || this.saving || !rec?.id)
-                return;
-            const who = this.userLabel(rec.user);
-            try {
-                await WORK.showConfirm(`Отозвать замещение для «${who}» (${this.periodText(rec)})?`, {
-                    OK: { label: 'Отозвать', icon: 'icons:swap-horiz', errorInvert: true },
-                    CANCEL: { label: 'Оставить', icon: 'icons:close' },
-                });
+        _computePayload() {
+            const user = String(this.selectedUser || '').trim();
+            if (!user)
+                return { error: 'Выберите заместителя' };
+            const from = String(this.fromDate || '').trim();
+            if (!from || !parseDateOnly(from))
+                return { error: 'Укажите дату начала' };
+            const today = localDateOnly();
+            if (from < today)
+                return { error: 'Дата начала не может быть в прошлом' };
+            const period = String(this.period || 'day');
+            let to = '';
+            if (period === 'day')
+                to = from;
+            else if (period === 'week')
+                to = addDaysOnly(from, 6);
+            else if (period === 'month')
+                to = addMonthsMinusDay(from, 1);
+            else if (period === 'quarter')
+                to = addMonthsMinusDay(from, 3);
+            else if (period === 'year')
+                to = addMonthsMinusDay(from, 12);
+            else if (period === 'exact') {
+                to = String(this.exactToDate || '').trim();
+                if (!to || !parseDateOnly(to))
+                    return { error: 'Укажите дату окончания' };
+                if (to < from)
+                    return { error: 'Дата окончания не может быть раньше даты начала' };
+                if (to < today)
+                    return { error: 'Дата окончания не может быть в прошлом' };
             }
-            catch (err) {
-                if (err instanceof WORK.CancelError)
-                    return;
-                this.error = String(err?.message || err);
-                return;
+            else if (period === 'forever')
+                to = '';
+            else
+                return { error: 'Выберите период' };
+            return { user, from, to };
+        },
+        async submit() {
+            if (!this.$item || this.saving)
+                return false;
+            const payload = this._computePayload();
+            if (payload.error) {
+                this.error = payload.error;
+                this._syncEnable();
+                return false;
             }
             this.saving = true;
             this.error = '';
-            this.notice = '';
+            this._syncEnable();
             try {
                 await this.$item.fetch('delegate_update', {
-                    post: JSON.stringify({ revoke: rec.id }),
+                    post: JSON.stringify({ user: payload.user, from: payload.from, to: payload.to }),
                 });
-                this.notice = 'Замещение отозвано.';
-                this._toast('Замещение отозвано.');
-                await this.load();
                 this._notifyOwner();
+                this._toast('Замещение добавлено.');
+                this._closeDialog('ok');
+                return true;
             }
             catch (err) {
                 this.error = String(err?.message || err);
                 this._toast(this.error, 'error');
+                return false;
             }
             finally {
                 this.saving = false;
+                this._syncEnable();
             }
         },
     });
@@ -468,6 +404,11 @@ export async function openDelegationDialog(item) {
             TITLE: {
                 label: `Замещение: ${item.DATA?.label || item.label || item.id || 'WORK'}`,
                 icon: 'icons:swap-horiz',
+            },
+            OK: {
+                label: 'Назначить',
+                icon: 'icons:check',
+                tap: () => { void el.submit(); },
             },
             CANCEL: { label: 'Закрыть', icon: 'icons:close' },
         });

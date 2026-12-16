@@ -4,6 +4,8 @@ import '../../menus/menu-list/menu-list.js';
 import '../../icon/icon.js';
 import '../../button/button.js';
 import { Reactor } from '../../../../sources/reactor.js';
+import { compileFieldExpression as compileFieldExpr, evaluateFieldExpression as evalFieldExpr } from './field-expression.js';
+import { EDITOR_FIELD_TYPES } from '../../../../sources/data/field-types.js';
 import { CONTROLS, controlOf } from '../../structure/controls-map.js';
 import {
     LayoutTreeModel,
@@ -15,7 +17,7 @@ import {
 } from '../layout-designer/layout-designer.js';
 
 /** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File, Button). */
-export const EDITOR_FIELD_TYPES = ['String', 'Password', 'Url', 'Email', 'Tel', 'Text', 'Number', 'Date', 'DateTime', 'Boolean', 'Color', 'Select', 'Radio', 'Table', 'Link', 'Struct', 'File', 'Button'];
+export { EDITOR_FIELD_TYPES };
 
 const WORK_FIELD_TYPE_MAP = Object.freeze({
     string: 'String',
@@ -48,63 +50,12 @@ const WORK_FIELD_TYPE_MAP = Object.freeze({
     button: 'Button',
 });
 
-const _exprCache = new Map();
-
 export function compileFieldExpression(expr) {
-    const src = String(expr ?? '').trim();
-    if (!src)
-        return null;
-    if (_exprCache.has(src))
-        return _exprCache.get(src);
-    let fn = null;
-    try {
-        fn = new Function('$ctx', `with ($ctx) { return (${src}); }`);
-    }
-    catch {
-        fn = null;
-    }
-    if (_exprCache.size > 500)
-        _exprCache.clear();
-    _exprCache.set(src, fn);
-    return fn;
+    return compileFieldExpr(expr);
 }
 
-export function evaluateFieldExpression(expr, { data = null, computed = null, context = null, fieldIds = [] } = {}) {
-    const fn = compileFieldExpression(expr);
-    if (!fn)
-        return undefined;
-    try {
-        const ctx = Object.create(null);
-        for (const id of fieldIds) {
-            if (id)
-                ctx[id] = undefined;
-        }
-        if (data && typeof data === 'object') {
-            for (const k of Object.keys(data))
-                ctx[k] = data[k];
-        }
-        if (computed && typeof computed === 'object') {
-            for (const k of Object.keys(computed))
-                ctx[k] = computed[k];
-        }
-        ctx['$' + 'data'] = data || {};
-        ctx.$computed = computed || {};
-        ctx.$item = context?.$item || null;
-        ctx.$parent = context?.$parent || null;
-        ctx.$info = context?.$info || null;
-        ctx.Math = Math;
-        ctx.Number = Number;
-        ctx.String = String;
-        ctx.Boolean = Boolean;
-        ctx.Array = Array;
-        ctx.Object = Object;
-        ctx.JSON = JSON;
-        ctx.Date = Date;
-        return fn(ctx);
-    }
-    catch {
-        return undefined;
-    }
+export function evaluateFieldExpression(expr, ctx = {}) {
+    return evalFieldExpr(expr, ctx);
 }
 
 function normalizeEditorType(f) {
@@ -696,23 +647,40 @@ ODA({
             applied = new Set();
             this._appliedDefaultsMap.set(data, applied);
         }
-        for (const f of fields) {
-            if (!f?.id || !f.expression)
-                continue;
-            if (f.readonly === true) {
-                const val = evaluateFieldExpression(f.expression, { data, computed, context: this.context, fieldIds });
-                if (val !== undefined)
-                    computed[f.id] = val;
-            }
-            else if (!this.readonly && data && typeof data === 'object' && applied && !applied.has(f.id)) {
-                applied.add(f.id);
-                const missing = !Object.prototype.hasOwnProperty.call(data, f.id) || data[f.id] === undefined;
-                if (missing) {
-                    const val = evaluateFieldExpression(f.expression, { data, computed, context: this.context, fieldIds });
-                    if (val !== undefined)
-                        data[f.id] = val;
+        const maxPasses = Math.max(2, Math.min(32, fields.length + 2));
+        let defaultsApplied = false;
+        for (let pass = 0; pass < maxPasses; pass++) {
+            let changed = false;
+            if (!defaultsApplied) {
+                defaultsApplied = true;
+                for (const f of fields) {
+                    if (!f?.id || !f.expression || f.readonly === true)
+                        continue;
+                    if (this.readonly || !data || typeof data !== 'object' || !applied || applied.has(f.id))
+                        continue;
+                    applied.add(f.id);
+                    const missing = !Object.prototype.hasOwnProperty.call(data, f.id)
+                        || data[f.id] === undefined || data[f.id] === null || data[f.id] === '';
+                    if (missing) {
+                        const val = evaluateFieldExpression(f.expression, { data, computed, context: this.context, fieldIds });
+                        if (val !== undefined) {
+                            data[f.id] = val;
+                            changed = true;
+                        }
+                    }
                 }
             }
+            for (const f of fields) {
+                if (!f?.id || !f.expression || f.readonly !== true)
+                    continue;
+                const val = evaluateFieldExpression(f.expression, { data, computed, context: this.context, fieldIds });
+                if (val !== undefined && !Object.is(computed[f.id], val)) {
+                    computed[f.id] = val;
+                    changed = true;
+                }
+            }
+            if (!changed)
+                break;
         }
         return computed;
     },
@@ -2468,7 +2436,7 @@ class LayoutNodeInspector extends Reactor {
                 $label: 'Выражение (expression)',
                 $type: String,
                 $order: 62,
-                $placeholder: 'JS-выражение, напр. qty * price',
+                $placeholder: 'напр. @цена * @количество',
                 $hidden: o => o.nodeType !== 'field' || o._node?.field?.type === 'Button',
                 get() {
                     return this._node?.expression || '';
@@ -2484,7 +2452,7 @@ class LayoutNodeInspector extends Reactor {
                 $label: 'Условие показа (when)',
                 $type: String,
                 $order: 64,
-                $placeholder: 'JS-условие, напр. Boolean($info?.isLocal)',
+                $placeholder: 'напр. @сумма > 0',
                 $hidden: o => o.nodeType !== 'field',
                 get() {
                     return this._node?.when || '';

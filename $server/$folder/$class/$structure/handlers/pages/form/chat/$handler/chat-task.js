@@ -76,6 +76,8 @@ export function stageText(stage, info = {}) {
 }
 
 const NON_CHAT_MODEL_RE = /(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i;
+const NON_CHAT_MODEL_CAPS = ['tts', 'stt', 'asr', 'voice', 'image', 'text-to-image', 'video', 'music', 'embed', 'embedding', 'rerank'];
+const NON_CHAT_MODEL_MODALITIES = ['tts', 'stt', 'asr', 'voice', 'audio', 'image', 'video', 'music', 'embed', 'embedding', 'rerank', 'text-to-image'];
 
 /** Является ли узел моделью ИИ, подходящей для чата (не image/audio/embedding/asr/tts). */
 export function isChatModel(item) {
@@ -92,18 +94,21 @@ export function isChatModel(item) {
     if (!hasAiSignal)
         return false;
     const mod = String(item.DATA?.modality ?? (typeof item.modality === 'string' ? item.modality : '') ?? '').toLowerCase();
-    if (['image', 'audio', 'embedding', 'video', 'voice', 'asr', 'tts', 'stt'].includes(mod))
+    if (NON_CHAT_MODEL_MODALITIES.includes(mod))
         return false;
     const name = String(item.id || item.label || item.DATA?.label || item.path || '').toLowerCase();
     if (NON_CHAT_MODEL_RE.test(name))
         return false;
     const caps = item.DATA?.capabilities ?? item.capabilities;
     if (caps && typeof caps.then !== 'function') {
-        const list = Array.isArray(caps)
-            ? caps.map(String)
-            : String(caps || '').split(/[\s,]+/).filter(Boolean);
-        if (list.length)
-            return list.includes('chat');
+        const list = (Array.isArray(caps) ? caps : String(caps || '').split(/[\s,]+/))
+            .map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
+        if (list.length) {
+            if (list.includes('chat'))
+                return true;
+            if (list.some(c => NON_CHAT_MODEL_CAPS.includes(c)))
+                return false;
+        }
     }
     return true;
 }

@@ -183,18 +183,21 @@ function isChatModelNode(f) {
     if ((f.aiActive ?? f.DATA?.aiActive) === false)
         return false;
     const mod = String(f.DATA?.modality || '').toLowerCase();
-    if (['image', 'audio', 'embedding', 'video', 'voice', 'asr', 'tts', 'stt'].includes(mod))
+    if (['tts', 'stt', 'asr', 'voice', 'audio', 'image', 'video', 'music', 'embed', 'embedding', 'rerank', 'text-to-image'].includes(mod))
         return false;
     const name = String(f.id || f.label || f.DATA?.label || '').toLowerCase();
     if (/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(name))
         return false;
     const rawCaps = f.DATA?.capabilities;
     if (rawCaps != null) {
-        const list = Array.isArray(rawCaps)
-            ? rawCaps.map(String)
-            : String(rawCaps || '').split(/[\s,]+/).filter(Boolean);
-        if (list.length > 0 && !list.includes('chat'))
-            return false;
+        const list = (Array.isArray(rawCaps) ? rawCaps : String(rawCaps || '').split(/[\s,]+/))
+            .map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
+        if (list.length > 0) {
+            if (list.includes('chat'))
+                return true;
+            if (list.some(c => ['tts', 'stt', 'asr', 'voice', 'image', 'text-to-image', 'video', 'music', 'embed', 'embedding', 'rerank'].includes(c)))
+                return false;
+        }
     }
     return true;
 }
@@ -246,6 +249,8 @@ export default {
         itemFilter: null, // (items, parentItem) => filteredItems
         nodeContext: null, // контекст/контроллер для rowSuffixTemplate
         rowSuffixTemplate: '', // имя компонента-суффикса в правом слоте <item-node>
+        suffixInline: false, // суффикс строки прижат к названию (блок названия не растягивается)
+        hideWorkVersion: false, // не показывать бейдж версии WORK в строках дерева
         maxDeep: 2,
         hideTops: 0,
         hideRoots: 0,
@@ -1022,7 +1027,7 @@ ODA({is: 'oda-tree-node',
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
                     <oda-icon ~show="showCheckbox" :disabled="!checkboxIcon || isCheckboxLocked" :icon="checkboxIcon" :icon-size="20" :title="moduleCheckboxTitle" @tap.stop="_onCheckboxTap($event)"></oda-icon>
-                    <item-node flex style="min-width: 0;" :busy="_loadingChildren" :compact="Boolean($pdp.compactRows)" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" :root-section="isRootSection" :child-count="_rootChildCount" @tap="setItemFocus">
+                    <item-node flex style="min-width: 0;" :busy="_loadingChildren" :compact="Boolean($pdp.compactRows)" :expanded :auto-run="!isCategory && !isHandlerGroupFolder && $pdp.autoRun" :show-users :show-size="showSize && !isCategory" :hide-icon="isCategory" :show-tools="isFocused && showTools" :menu-mode :$item :show-status :hide-self-online="isListUser" :tree-user-mode="isListUser" :root-section="isRootSection" :child-count="_rootChildCount" :hide-work-version="Boolean($pdp.hideWorkVersion)" :suffix-inline="Boolean($pdp.suffixInline)" @tap="setItemFocus">
                         <oda-icon ~if="isPinnedUser" class="pin-indicator" icon="carbon:pin-filled" :icon-size="14" title="Закреплённый пользователь"></oda-icon>
                         <oda-icon ~if="showCategoryModeToggle" class="cat-mode-toggle" :icon="isGroupByCategory ? 'carbon:folders' : 'carbon:list'" :icon-size="14" :title="isGroupByCategory ? 'Режим: по категориям (переключить на список)' : 'Режим: списком (переключить на категории)'" @tap.stop="toggleCategoryMode($event)"></oda-icon>
                         <span class="access" ~if="isLinkWrite">A</span>

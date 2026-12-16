@@ -116,11 +116,10 @@ describe('computerUse: вкладка «Монитор» нужна и посл�
         assert.match(c.commands.at(-1).target, /echo привет/);
     });
 
-    it('browserUse: отслеживает browser_* и HTML-вызовы web_fetch', () => {
+    it('browserUse: отслеживает только browser_* (web_fetch не открывает браузер автоматически)', () => {
         assert.equal(browserUse([]).used, false);
         const b1 = browserUse([turn(1, [tool('web_fetch', { args: { url: 'https://example.com' }, browserUrl: 'https://example.com/' })])]);
-        assert.equal(b1.used, true);
-        assert.equal(b1.url, 'https://example.com/');
+        assert.equal(b1.used, false, 'HTML-вызов web_fetch не считается встроенным браузером');
         const b2 = browserUse([turn(1, [tool('browser_open', { args: { url: 'https://ya.ru/' } })])]);
         assert.equal(b2.used, true);
         assert.equal(b2.url, 'https://ya.ru/');

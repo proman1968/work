@@ -9,13 +9,19 @@
  */
 import { CONTROLS } from '/oda/components/structure/controls.js';
 import { raw } from '/oda/components/table/lib/model.js';
+import { compile } from '/sources/data/expr.js';
 
 const CALC = Object.create(null);
 /** значение вычисляемой колонки: выражение от полей строки */
 function calc(row, expr) {
-    CALC[expr] ??= new Function('row', `with(row){ return (${expr}) }`);
-    const v = CALC[expr](row);
-    return typeof v === 'number' && !Number.isFinite(v) ? undefined : v;
+    try {
+        CALC[expr] ??= compile(expr);
+        const v = CALC[expr].run(row || {});
+        return typeof v === 'number' && !Number.isFinite(v) ? undefined : v;
+    }
+    catch {
+        return undefined;
+    }
 }
 const num = v => Number(String(v ?? '').replace(',', '.')) || 0;
 

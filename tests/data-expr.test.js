@@ -107,7 +107,8 @@ describe('выражения: безопасность и ошибки', () => {
         assert.throws(() => ev('1 +'), /неожиданный конец/);
         assert.throws(() => ev('(1 + 2'), /ожидалось «\)»/);
         assert.throws(() => ev("'abc"), /незакрытая строка/);
-        assert.throws(() => ev('a = 1'), /недопустимый символ/);
+        assert.throws(() => ev('a => 1'), ExprError);
+        assert.equal(ev('a = 1', { a: 1 }), true);
         assert.throws(() => ev('1 2'), /лишний текст/);
         assert.throws(() => ev(''), /пустое выражение/);
         assert.throws(() => ev('x; y'), ExprError);

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Редактор полей («Свойства» → «Поля») — UI-тесты</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const reqMod = await import('/$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js');
+const reqComp = reqMod.default.component;
+if (!customElements.get('test-field-designer')) {
+    ODA(Object.defineProperties({ is: 'test-field-designer' }, Object.getOwnPropertyDescriptors(reqComp)));
+}
+await ODA.waitReg('test-field-designer');
+await ODA.waitReg('oda-property-grid');
+await import('/~/lib/field-designer/field-designer.js');
+await ODA.waitReg('work-expression-input');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 60) => new Promise(r => setTimeout(r, ms));
+async function waitFor(fn, label, ms = 5000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = await fn();
+        if (v) return v;
+        await tick(40);
+    }
+    throw new Error('не дождались: ' + label);
+}
+
+const baseState = () => ({
+    baseline: {
+        STATIC: [
+            { id: 'наценка', label: 'Наценка', type: 'Number' },
+            { id: 'label', label: 'Название', type: 'String', required: true },
+        ],
+        FIELDS: [
+            { id: 'цена', label: 'Цена', type: 'Number' },
+            { id: 'заметка', label: 'Примечание', type: 'String', expression: "'по умолчанию'" },
+        ],
+    },
+    own: { STATIC: [], FIELDS: [] },
+    effective: {
+        STATIC: [
+            { id: 'наценка', label: 'Наценка', type: 'Number' },
+            { id: 'label', label: 'Название', type: 'String', required: true },
+        ],
+        FIELDS: [
+            { id: 'цена', label: 'Цена', type: 'Number' },
+            { id: 'заметка', label: 'Примечание', type: 'String', expression: "'по умолчанию'" },
+        ],
+    },
+});
+
+let savedPayload = null;
+let currentState = baseState();
+const bodyObj = {
+    label: 'Цены',
+    наценка: 0.2,
+    METADATA: { FIELDS: [{ id: 'цена', label: 'Цена', type: 'Number' }], STATIC: [{ id: 'label', label: 'Название' }] },
+    метод() { return 1; },
+};
+const listeners = new Map();
+const item = {
+    id: 'PRICES',
+    path: '/DATA/CATALOGS/PRICES',
+    short: '/DATA/CATALOGS/PRICES',
+    label: 'Цены',
+    DATA: { label: 'Цены' },
+    get metadata() {
+        return Promise.resolve({
+            STATIC: [{ id: 'label', label: 'Название', type: 'String', required: true }, { id: 'наценка', label: 'Наценка', type: 'Number' }],
+        });
+    },
+    get body() { return Promise.resolve(bodyObj); },
+    async fetch(method) {
+        if (method === 'metadata_state') return currentState;
+        return null;
+    },
+    async save(payload) { savedPayload = payload; return true; },
+    increaseVersion() {},
+    listen(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, new Set()); listeners.get(ev).add(fn); },
+    unlisten(ev, fn) { listeners.get(ev)?.delete(fn); },
+    fire(ev) { for (const fn of listeners.get(ev) || []) fn(); },
+};
+
+await test('«Свойства»: кнопки Дизайн/Поля, дерево STATIC/FIELDS, грид, диалог добавления и сохранение', async () => {
+    const el = ODA.createComponent('test-field-designer', {
+        $item: item,
+        $handler: { DATA: { label: 'Свойства' }, label: 'Свойства' },
+    });
+    el.style.cssText = 'width: 980px; height: 640px;';
+    document.body.appendChild(el);
+    await waitFor(() => el.editing && el.canEdit, 'загружены реквизиты');
+    const actions = el.headerActions;
+    assert(actions.some(a => a.label === 'Дизайн'), 'есть кнопка Дизайн: ' + actions.map(a => a.label));
+    assert(actions.some(a => a.label === 'Поля'), 'есть кнопка Поля');
+    await el.toggleFieldsMode();
+    await waitFor(() => el.metaModel && el.fieldsMode, 'включён режим Поля');
+    await tick(80);
+    const rowEls = () => [...el.$$('.tree-row')].filter(r => r.localName !== 'for-contents');
+    const rows = rowEls();
+    assert(rows.length >= 6, 'строки дерева отрисованы: ' + rows.length);
+    assert(rows.some(r => r.textContent.includes('STATIC')), 'ветка STATIC');
+    assert(rows.some(r => r.textContent.includes('FIELDS')), 'ветка FIELDS');
+    assert(rows.some(r => r.textContent.includes('Унаследованные')), 'группа унаследованных');
+    assert(rows.some(r => r.textContent.includes('Собственные')), 'группа собственных');
+
+    // выбор унаследованного поля → проперти-грид с категориями
+    const priceRow = rows.find(r => r.textContent.includes('Цена') && r.textContent.includes('цена'));
+    assert(priceRow, 'строка поля Цена найдена');
+    priceRow.click();
+    await waitFor(() => el.inspector, 'инспектор выбранного поля');
+    await tick(60);
+    const grid = el.$('oda-property-grid');
+    assert(grid, 'oda-property-grid отрисован');
+    const gridGroups = (grid.fields || []).map(g => g.id || g.label);
+    assert(gridGroups.includes('Основные'), 'категория Основные в гриде: ' + JSON.stringify(gridGroups));
+    assert(gridGroups.includes('Поведение и вычисления'), 'категория Поведение и вычисления: ' + JSON.stringify(gridGroups));
+    const gridFields = (grid.fields || []).flatMap(g => g.fields || [g]);
+    assert(gridFields.length >= 8, 'описания полей грида есть: ' + gridFields.length);
+    const labelProp = el.inspector.$public.label;
+    assert(labelProp && labelProp.get() === 'Цена', 'инспектор показывает label выбранного поля');
+    labelProp.set('Цена продажи');
+    el.onInspectorChanged();
+    await tick(60);
+    assert(rowEls().some(r => r.textContent.includes('Цена продажи')), 'дерево обновилось после правки label');
+    assert(el.metaModel.findNode('FIELDS/цена').overridden === true, 'поле помечено переопределённым');
+    assert([...el.$$('.override-chip')].some(c => c.textContent.includes('Подпись')), 'есть чип сброса переопределённого свойства');
+
+    // диалог добавления
+    const fieldsRow = rowEls().find(r => r.classList.contains('branch') && r.textContent.includes('FIELDS'));
+    const addBtn = fieldsRow.querySelector('.row-add');
+    assert(addBtn, 'кнопка + у ветки FIELDS');
+    addBtn.click();
+    await waitFor(() => el.$('.modal'), 'открыт диалог добавления');
+    const input = el.$('.modal input[type="text"]');
+    input.value = 'Домашний адрес';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick(50);
+    assert(el.$('.modal').textContent.includes('домашний_адрес'), 'предпросмотр id: ' + el.$('.modal').textContent.slice(0, 120));
+    el.$('.modal-actions button.primary').click();
+    await tick(80);
+    assert(!el.$('.modal'), 'диалог закрылся после добавления');
+    assert(rowEls().some(r => r.textContent.includes('Домашний адрес') && r.textContent.includes('домашний_адрес')), 'новое поле в дереве');
+    assert(el.metaModel.findNode('FIELDS/домашний_адрес'), 'новое поле в модели');
+    const idProp = el.inspector.$public.id;
+    assert(idProp.$readonly() === false, 'id нового поля редактируем до сохранения');
+
+    // сохранение метаданных
+    await el.save();
+    assert(savedPayload && savedPayload.METADATA, 'payload.METADATA сформирован');
+    const added = savedPayload.METADATA.FIELDS.find(f => f.id === 'домашний_адрес');
+    assert(added && added.label === 'Домашний адрес' && added.type === 'String', 'новое поле ушло в payload');
+    const price = savedPayload.METADATA.FIELDS.find(f => f.id === 'цена');
+    assert(price && price.label === 'Цена продажи', 'переопределение ушло в payload');
+    assert(typeof savedPayload.метод === 'function', 'методы class.js сохранены');
+
+    el.remove();
+});
+
+await test('редактор выражения: ввод из Ace обновляет value и показывает ошибку синтаксиса', async () => {
+    const expr = ODA.createComponent('work-expression-input', { field: { suggestions: [{ value: '@цена', caption: 'Цена (@цена)', meta: 'поле' }] } });
+    expr.style.cssText = 'width: 420px;';
+    document.body.appendChild(expr);
+    await waitFor(() => expr._editor, 'Ace-редактор инициализирован');
+    expr._editor.setValue('@цена * 2', 1);
+    await tick(100);
+    eq(expr.value, '@цена * 2', 'значение из редактора передано в value (не CustomEvent)');
+    expr.value = '@цена + ';
+    await tick(100);
+    assert((expr.$('.expr-error')?.textContent || '').trim().length > 0, 'синтаксическая ошибка показана в контроле');
+    assert(expr.$('.expr-error').textContent.includes('неожиданный конец'), 'текст ошибки парсера');
+    expr.remove();
+});
+window.__done = true;
+</script>
+</body>
+</html>

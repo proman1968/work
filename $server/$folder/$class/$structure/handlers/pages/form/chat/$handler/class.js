@@ -210,13 +210,19 @@ ODA({
       : null;
     await this.refreshAiStatus?.();
     const validPaths = Array.isArray(chatModels) ? new Set(chatModels.map(m => m?.path).filter(Boolean)) : null;
+    const activePaths = Array.isArray(chatModels)
+      ? new Set(chatModels.filter(m => m?.active).map(m => m?.path).filter(Boolean))
+      : null;
     let userModel = getUserPreferredModel();
     if (userModel) {
       if (validPaths) {
         if (!validPaths.has(userModel)) userModel = '';
+        else if (activePaths && !activePaths.has(userModel)) userModel = '';
       } else if (typeof WORK?.get_item === 'function') {
         const existing = await WORK.get_item(userModel).catch(() => null);
         if (!existing || !(existing.isAi || existing.DATA?.isAi) || !isChatModel(existing))
+          userModel = '';
+        else if ((existing.aiActive ?? existing.DATA?.aiActive) === false)
           userModel = '';
       }
     }
@@ -233,7 +239,8 @@ ODA({
           path = srvDefault;
       }
       if (!path && Array.isArray(chatModels) && chatModels.length) {
-        path = chatModels[0]?.path || '';
+        const activeModels = chatModels.filter(m => m?.active);
+        path = (activeModels.find(m => m?.default) || activeModels[0] || {}).path || '';
       }
       if (path) {
         this.model = path;

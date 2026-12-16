@@ -217,12 +217,12 @@ await test('3. oda-editor-form: Button, expression (readonly vs initial default)
         STATIC: [
             { id: 'qty', label: 'Количество', type: 'Number', expression: '1' },
             { id: 'price', label: 'Цена', type: 'Number' },
-            { id: 'total', label: 'Итого', type: 'Number', readonly: true, expression: '(qty || 0) * (price || 0)' },
-            { id: 'extra', label: 'Дополнительно', type: 'String', readonly: true, when: 'Boolean($info?.showExtra)', expression: "$info?.tag || ''" },
-            { id: 'req_when', label: 'Обязательное по условию', type: 'String', required: true, when: 'Boolean($info?.showExtra)' },
+            { id: 'total', label: 'Итого', type: 'Number', readonly: true, expression: '@qty * @price' },
+            { id: 'extra', label: 'Дополнительно', type: 'String', readonly: true, when: 'INFO/@showExtra', expression: "coalesce(INFO/@tag, '')" },
+            { id: 'req_when', label: 'Обязательное по условию', type: 'String', required: true, when: 'INFO/@showExtra' },
             { id: 'disabled_legacy', label: 'Отключённое поле', type: 'String', enabled: false },
             { id: 'grp', label: 'Блок', type: 'Struct', fields: [
-                { id: 'sub_vis', label: 'Внутри блока', type: 'String', when: 'Boolean($info?.showExtra)' },
+                { id: 'sub_vis', label: 'Внутри блока', type: 'String', when: 'INFO/@showExtra' },
             ] },
             { id: 'btn_check', label: 'Проверить подключение', type: 'Button', icon: 'carbon:plug', method: 'test_connection' },
         ],
@@ -256,7 +256,7 @@ await test('3. oda-editor-form: Button, expression (readonly vs initial default)
     // Меняем context -> extra и sub_vis и req_when появляются
     form.context = { $info: { showExtra: true, tag: 'v2' } };
     await waitFor(() => form.getFieldComponents().some(f => f.field?.id === 'extra') && form.getFieldComponents().some(f => f.field?.id === 'sub_vis'), 'extra и sub_vis появились при showExtra=true');
-    eq(form.computedValues.extra, 'v2', 'extra вычислило $info.tag');
+    eq(form.computedValues.extra, 'v2', 'extra вычислило INFO/@tag');
     eq(form.isValid, false, 'видимое пустое required поле req_when делает форму невалидной');
     assert(Boolean(form.errors.req_when), 'form.errors содержит ошибку для видимого req_when');
 

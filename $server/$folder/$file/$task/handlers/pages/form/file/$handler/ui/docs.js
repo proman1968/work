@@ -177,7 +177,8 @@ export function taskFiles(items, published = []) {
 const COMPUTER_TOOL = /^(computer_|sandbox_)/;
 
 /**
- * Использовал ли агент встроенный веб-браузер (или HTML-переходы web_fetch) в этой задаче.
+ * Использовал ли агент встроенный веб-браузер (только реальные browser_* инструменты).
+ * HTML-вызовы web_fetch не считаются браузером: страницу из них открывает пользователь по кнопке «Страница».
  * @returns {{ used: boolean, url: string }}
  */
 export function browserUse(items) {
@@ -189,7 +190,7 @@ export function browserUse(items) {
                 continue;
             for (const t of it.tools || []) {
                 const n = String(t?.name || '');
-                if (n.startsWith('browser_') || t?.browserUrl) {
+                if (n.startsWith('browser_')) {
                     used = true;
                     const u = t?.browserUrl || t?.args?.url;
                     if (typeof u === 'string' && /^https?:\/\//i.test(u))

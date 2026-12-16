@@ -16,8 +16,8 @@
 
 ### Контракт для ИИ-агентов
 
-- Свойства: `TITLE {label, icon}`, `OK`, `CANCEL`, `BUTTONS [{label, icon, tap}]` (кнопки — `{…, colorMode}`), `allowClose`, `popoverType` (modal | dialog | dropdown | menu), `message`.
-- Геттер `enable` — доступность OK.
+- Свойства: `TITLE {label, icon}`, `OK` (поддерживает `{label, icon, tap}`: свой `tap(event)` вместо автоматического закрытия; Enter в диалоге вызывает его же), `CANCEL`, `BUTTONS [{label, icon, tap}]` (кнопки — `{…, colorMode}`), `allowClose`, `popoverType` (modal | dialog | dropdown | menu), `message`.
+- Геттер `enable` — доступность OK (берётся из `enable` содержимого-наследника, если оно есть).
 
 ## 4. Из чего это состоит
 

@@ -327,7 +327,7 @@ export default {
             }
         </style>
         <div horizontal flex style="align-items: center; min-width: 0; width: 100%;">
-            <div vertical flex style="min-width: 0;">
+            <div vertical flex :style="suffixInline ? 'min-width:0;flex:0 1 auto;' : 'min-width:0;'">
                 <div horizontal flex style="min-width: 0; align-items: center;">
                     <span class="self-badge" ~if="showSelfBadge" title="Текущий пользователь">Моё</span>
                     <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink && !compact" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{labelText}}</label>
@@ -734,6 +734,16 @@ export default {
     },
     showStatus: false,
     isExplorer: false,
+    hideWorkVersion: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
+    suffixInline: {
+        $def: false,
+        $attr: true,
+        $type: Boolean,
+    },
     _unreadVer: 0,
     _workVerTick: 0,
     attached() {
@@ -764,7 +774,7 @@ export default {
     },
     get isWorkServerNode() {
         const it = this.$item;
-        if (!it || this.isLink || this.hideLabel || this.isExplorer || this.hasAttribute?.('is-explorer'))
+        if (!it || this.isLink || this.hideLabel || this.isExplorer || this.hideWorkVersion || this.hasAttribute?.('is-explorer'))
             return false;
         const p = String(it.path || it.short || '/').replace(/\/+$/, '') || '/';
         return it.type === '$server' && p === '/';

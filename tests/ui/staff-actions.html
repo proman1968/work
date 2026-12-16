@@ -257,21 +257,33 @@ await test('Система → Структура (form/system/structure): ст�
         const buhUserLabel = buhCtl.$('.user-btn item-node')?.$('label')?.textContent?.trim() || '';
         const delegateBtn = orgCtl.$('.delegate-btn');
         eq(orgUserLabel, 'Иванов Иван', 'в строке проекта выбран USER Иванов Иван через <item-node>');
-        assert(delegateBtn, 'рядом с USER есть постоянная кнопка временного замещения');
-        eq(delegateBtn.classList.contains('active'), true, 'кнопка замещения подсвечена при активной записи');
-        eq((delegateBtn.querySelector('.delegate-count')?.textContent || '').trim(), '1', 'на кнопке показано число активных/запланированных записей');
-        assert((delegateBtn.getAttribute('title') || '').includes('Замещает: Петров Пётр'), 'в подсказке кнопки виден активный заместитель');
+        assert(delegateBtn, 'рядом с USER есть кнопка «Делегировать»');
+        eq((delegateBtn.textContent || '').trim(), 'Делегировать', 'кнопка замещения подписана «Делегировать»');
+        assert(!orgCtl.$('.delegate-count'), 'счётчик на кнопке убран — делегаты перечислены под USER');
+        const delRows = orgCtl.__shadowRoot__.querySelectorAll('div.delegate-row');
+        eq(delRows.length, 1, 'под USER показана активная запись замещения');
+        assert((delRows[0].textContent || '').includes('Петров Пётр'), 'в строке замещения указан заместитель');
+        assert((delRows[0].textContent || '').includes('31.12'), 'в строке замещения показана дата окончания');
+        assert(Boolean(delRows[0].querySelector('.delegate-cancel')), 'у записи замещения есть крестик отмены');
         eq(buhUserLabel, 'Наследуется: Иванов Иван', 'для пустого USER роли показано наследование через <item-node>');
         assert(!modCtl.$('.user-btn'), 'у плагина нет кнопки USER');
         eq(modCtl.$$('.pill-btn').length, 0, 'на уровне проекта нет пилюль Вкл. и Доступ справа');
         eq(stEl.headerActions.length, 0, 'в шапке Структуры нет дублирующей кнопки Создать');
         eq(Boolean(stEl.$('item-tree')?.compactRows), false, 'compact-rows отключён — иконки как в основном дереве');
+        eq(stEl.$('item-tree')?.hideWorkVersion, true, 'версия WORK скрыта в дереве Структуры');
+        eq(stEl.$('item-tree')?.suffixInline, true, 'блок USER/делегатов прижат к названию узла');
+        eq(orgNode.$('item-node')?.hideWorkVersion, true, 'item-node получил флаг скрытия версии WORK');
+        eq(orgNode.$('item-node')?.suffixInline, true, 'item-node получил inline-раскладку суффикса');
         eq(orgNode.isLargeIconNode, true, 'у проекта в Структуре крупная иконка как в основном дереве');
         eq(orgNode.showCheckbox, false, 'у корня проекта нет чекбокса');
         eq(buhNode.showCheckbox, false, 'у роли нет чекбокса вкл/выкл');
         eq(modNode.showCheckbox, true, 'у установленного плагина/класса есть чекбокс перед нодой');
-        eq(Boolean(orgCtl.$('.add-btn')), true, 'справа есть кнопка + для создания дочерних');
-        eq(Boolean(modCtl.$('.add-btn')), true, 'у плагина справа также есть кнопка +');
+        const orgAddBtn = orgCtl.$('.add-btn');
+        assert(Boolean(orgAddBtn), 'справа есть кнопка «Создать» для создания дочерних');
+        assert((orgAddBtn.textContent || '').includes('Создать'), 'кнопка создания дочернего элемента подписана «Создать»');
+        const modAddBtn = modCtl.$('.add-btn');
+        assert(Boolean(modAddBtn), 'у плагина справа также есть кнопка «Создать»');
+        assert((modAddBtn.textContent || '').includes('Создать'), 'у плагина кнопка подписана «Создать»');
         // Проверка SWR: событие changed на корне НЕ очищает DOM дерева и НЕ сбрасывает мету в null
         orgItem.fire?.('changed');
         eq(collectNodes(stEl).length, 3, 'при changed дерево Структуры не очищается в пустоту');
@@ -519,19 +531,27 @@ await test('Визард Создать: «Наследованием / из р�
     }
 });
 
-await test('Диалог замещения: показывает записи, добавляет и обновляет список через delegate_update', async () => {
+await test('Диалог замещения: фильтр кандидатов без поиска, периоды и Назначить через delegate_update', async () => {
     await import('/$server/$folder/lib/delegation/delegation.js');
     await waitVerFor(() => Boolean(customElements.get('work-delegation-dialog')), 'work-delegation-dialog зарегистрирован');
     const calls = [];
-    let records = [{ id: 'd1', user: 'U2', to: '2026-12-31', status: 'active', active: true }];
+    const pad = (n) => String(n).padStart(2, '0');
+    const now = new Date();
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    let records = [{ id: 'd1', user: 'U2', from: today, to: '2026-12-31', status: 'active', active: true }];
     const fakeItem = {
         id: 'T', path: '/PROJECTS/T', label: 'Тест', DATA: { label: 'Тест' },
         async fetch(m, params = {}) {
-            if (m === 'role_access_info') return { canManageDelegate: true, delegations: records };
-            if (m === 'staff_tree') return { allUsers: [{ id: 'U1', label: 'Иванов Иван' }, { id: 'U2', label: 'Петров Пётр' }] };
+            if (m === 'role_access_info') return { canManageDelegate: true, delegations: records, delegationExcludeUsers: ['U1'] };
+            if (m === 'staff_tree') return {
+                allUsers: [
+                    { id: 'U1', label: 'Иванов Иван' },
+                    { id: 'U2', label: 'Петров Пётр' },
+                    { id: 'U3', label: 'Сидоров Сидор' },
+                ],
+            };
             if (m === 'delegate_update') {
                 calls.push(JSON.parse(params.post));
-                records = [...records, { id: 'd2', user: 'U1', status: 'scheduled', active: false }];
                 return { ok: true };
             }
             return null;
@@ -541,19 +561,76 @@ await test('Диалог замещения: показывает записи, 
     const dlg = ODA.createComponent('work-delegation-dialog', { $item: fakeItem });
     document.body.appendChild(dlg);
     try {
-        await waitVerFor(() => { dlg.render?.(true); return (dlg.$$?.('.record')?.length || 0) >= 1; }, () => `диалог загрузил записи: err=${dlg.error}; records=${dlg.records?.length}`);
-        eq(dlg.records?.length, 1, 'запись загружена в состояние диалога');
-        eq(dlg.records[0].user, 'U2', 'в записи указан заместитель U2');
-        eq(String(dlg.$('.status')?.textContent || '').trim(), 'активно', 'виден статус активной записи');
-        eq(Boolean(dlg.$('.add-block')), true, 'форма добавления доступна управляющему');
-        dlg.selectedUser = 'U1';
-        await dlg.add();
-        eq(calls.length, 1, 'add() отправляет delegate_update');
-        eq(calls[0].user, 'U1', 'в запрос передан выбранный заместитель');
-        await waitVerFor(() => { dlg.render?.(true); return (dlg.$$?.('.record')?.length || 0) >= 2; }, 'после добавления список обновился');
+        await waitVerFor(() => { dlg.render?.(true); return (dlg.eligibleUsers?.length || 0) === 1; }, () => `диалог загрузил кандидатов: err=${dlg.error}; users=${dlg.allUsers?.length}`);
+        eq(dlg.eligibleUsers.map(u => u.id).join(','), 'U3', 'владелец U1 и уже назначенный U2 исключены из списка');
+        assert(!dlg.$('.hint'), 'поясняющий абзац убран');
+        assert(!dlg.$('.record'), 'блок действующих/запланированных и история убраны');
+        assert(!dlg.$('input[type="search"]') && !dlg.$('.search'), 'поиск по пользователям убран');
+        assert(!dlg.periodOptions.some(p => /час/i.test(p.label)), 'пресета «час» нет');
+        eq(dlg.periodOptions.map(p => p.label).join(','), 'День,Неделя,Месяц,Квартал,Год,Точно,Бессрочно', 'список периодов по договорённости');
+        eq(dlg.period, 'day', 'по умолчанию выбран период День');
+        eq(dlg.fromDate, today, 'поле «С даты» сразу заполнено сегодняшней датой');
+        eq(Boolean(dlg.enable), false, '«Назначить» неактивна без выбранного заместителя');
+        dlg.selectUser('U3');
+        eq(Boolean(dlg.enable), true, '«Назначить» активна при выбранном заместителе');
+        dlg.onPeriodChange('forever');
+        eq(dlg._computePayload().to, '', 'период «Бессрочно» не задаёт дату окончания');
+        dlg.onPeriodChange('day');
+        const ok = await dlg.submit();
+        eq(ok, true, 'submit() возвращает успех');
+        eq(calls.length, 1, 'submit() отправляет delegate_update');
+        eq(calls[0].user, 'U3', 'в запрос передан выбранный заместитель');
+        eq(calls[0].from, today, 'в запрос передана дата начала (сегодня)');
+        eq(calls[0].to, today, 'период День — окончание в той же дате');
     }
     finally {
         dlg.remove();
+    }
+});
+
+await test('Диалог замещения в popover: кнопка «Назначить» ждёт выбора, отправляет delegate_update и закрывает окно', async () => {
+    const { openDelegationDialog } = await import('/$server/$folder/lib/delegation/delegation.js');
+    const calls = [];
+    const pad = (n) => String(n).padStart(2, '0');
+    const now = new Date();
+    const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const fakeItem = {
+        id: 'T2', path: '/PROJECTS/T2', label: 'Тест2', DATA: { label: 'Тест2' },
+        async fetch(m, params = {}) {
+            if (m === 'role_access_info') return { canManageDelegate: true, delegations: [], delegationExcludeUsers: [] };
+            if (m === 'staff_tree') return { allUsers: [{ id: 'U1', label: 'Иванов Иван' }] };
+            if (m === 'delegate_update') {
+                calls.push(JSON.parse(params.post));
+                return { ok: true };
+            }
+            return null;
+        },
+        reset() {}, fire() {}, increaseVersion() {},
+    };
+    const opened = openDelegationDialog(fakeItem);
+    try {
+        const pop = await waitVerFor(() => document.querySelector('item-popover'), 'popover диалога открыт');
+        await waitVerFor(() => {
+            pop.render?.(true);
+            return pop.querySelector('work-delegation-dialog')?.eligibleUsers?.length === 1;
+        }, 'диалог в popover загрузил кандидатов');
+        const el = pop.querySelector('work-delegation-dialog');
+        const getOk = () => [...(pop.$$?.('.footer-actions oda-button') || [])].find(b => (b.label || '') === 'Назначить');
+        const okBtn = await waitVerFor(() => { pop.render?.(true); return getOk(); }, 'кнопка Назначить отрендерена');
+        eq(okBtn.label, 'Назначить', 'нижняя кнопка OK подписана «Назначить»');
+        eq(Boolean(okBtn.disabled), true, '«Назначить» заблокирована до выбора заместителя');
+        el.selectUser('U1');
+        await waitVerFor(() => { pop.render?.(true); return okBtn.disabled === false; }, '«Назначить» активировалась после выбора');
+        okBtn.click();
+        await waitVerFor(() => calls.length === 1, 'нажатие «Назначить» отправило delegate_update');
+        eq(calls[0].user, 'U1', 'выбранный заместитель передан');
+        eq(calls[0].from, today, 'дата начала по умолчанию — сегодня');
+        eq(calls[0].to, today, 'период День — окончание сегодня');
+        await waitVerFor(() => !document.querySelector('item-popover'), 'после успеха диалог закрыт');
+        await opened;
+    }
+    finally {
+        document.querySelectorAll('item-popover').forEach(p => p.close?.());
     }
 });
 

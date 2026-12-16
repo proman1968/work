@@ -55,9 +55,10 @@ const NUM_FIELD_IDS = new Set(['num', 'doc_number', 'order_number', 'number', 'd
 function formField(f) {
   const rawType = String(f.type || '').toLowerCase();
   const out = {
+    ...f,
     id: f.id,
     label: f.label || f.id,
-    type: TYPES[rawType] || TYPES[f.type] || 'String'
+    type: TYPES[rawType] || TYPES[f.type] || f.type || 'String'
   };
   if (rawType === 'money') out.formatMoney = true;
   if (f.required) out.required = true;
@@ -71,6 +72,7 @@ function formField(f) {
   });
   if (rawType === 'struct') out.children = (f.fields || []).map(formField);
   if (rawType === 'table') out.columns = (f.fields || []).map(formField);
+  delete out.fields;
   return out;
 }
 
@@ -197,7 +199,7 @@ ODA({
                 :selected="owner.contextKeyOf($for.item) === owner.contextKeyOf(owner.context)">{{owner.contextTitle($for.item)}}</option>
         </select>
     </label>
-    <oda-editor-form :metadata="owner.activeSchema" :data="owner.editing" :field-errors="owner.fieldErrors" @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
+    <oda-editor-form :metadata="owner.activeSchema" :data="owner.editing" :field-errors="owner.fieldErrors" :context="owner.activeContext" @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
     <div class="entries" ~if="owner.entries?.length">
         <div class="entry" ~for="owner.entries">{{owner.entryText($for.item)}}</div>
     </div>
@@ -899,6 +901,9 @@ export default {
     get activeSchema() {
       return this.leafSchema || this.schema;
     },
+    get activeContext() {
+      return { $static: this.activeSchema?.staticValues || {} };
+    },
     get isOperation() {
       return this.schema?.family === 'operation';
     },
@@ -1127,6 +1132,7 @@ export default {
         POSTINGS: Array.isArray(s?.postings) ? s.postings : [],
         LAYOUT: s?.layout || null,
         FIELDS: editorFields,
+        staticValues: s?.staticValues && typeof s.staticValues === 'object' ? s.staticValues : {},
         columns: fields
       };
     },
@@ -1150,7 +1156,8 @@ export default {
         numerator: built.numerator,
         POSTINGS: built.POSTINGS,
         LAYOUT: built.LAYOUT,
-        FIELDS: built.FIELDS
+        FIELDS: built.FIELDS,
+        staticValues: built.staticValues
       };
     },
     /** Элемент целевого класса-листа (при работе из группы); на самом листе или без WORK.get_item — $item. */
@@ -1183,7 +1190,8 @@ export default {
             autoRegister: b.autoRegister,
             numerator: b.numerator,
             POSTINGS: b.POSTINGS,
-            FIELDS: b.FIELDS
+            FIELDS: b.FIELDS,
+            staticValues: b.staticValues
           };
         }
       } catch {

@@ -452,59 +452,26 @@ if (regComp && !customElements.get('struct-row-controls')) {
             <style>
                 :host {
                     @apply --horizontal;
+                    align-items: flex-start;
+                    justify-content: flex-end;
+                    gap: 6px;
+                    margin-left: 8px;
+                    flex: 1 1 auto;
+                    min-width: 0;
+                }
+                .struct-main {
+                    @apply --vertical;
+                    align-items: flex-start;
+                    gap: 4px;
+                    min-width: 0;
+                    margin-right: auto;
+                }
+                .user-line {
+                    @apply --horizontal;
                     align-items: center;
                     gap: 6px;
-                    margin-left: auto;
-                    flex: none;
-                }
-                .delegate-btn {
-                    @apply --horizontal;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 2px;
-                    min-width: 26px;
-                    height: 26px;
-                    padding: 0 5px;
-                    flex: none;
-                    border-radius: 7px;
-                    border: 1px solid var(--subtle-border);
-                    background: var(--content-background);
-                    color: var(--muted-color);
-                    cursor: pointer;
-                }
-                .delegate-btn:hover:not(:disabled) {
-                    border-color: var(--accent-color, #2563eb);
-                    color: var(--accent-color, #2563eb);
-                    background: var(--subtle-background);
-                }
-                .delegate-btn.active {
-                    border-color: light-dark(#f59e0b, #b45309);
-                    color: light-dark(#92400e, #fcd34d);
-                    background: light-dark(#fef3c7, rgba(245, 158, 11, 0.2));
-                    font-weight: 700;
-                }
-                .delegate-btn:disabled { opacity: .55; cursor: default; }
-                .delegate-count { font-size: 11px; line-height: 1; }
-                .pill-btn {
-                    @apply --horizontal;
-                    align-items: center;
-                    gap: 5px;
-                    padding: 3px 9px;
-                    border-radius: 7px;
-                    border: 1px solid var(--subtle-border);
-                    background: var(--content-background);
-                    color: var(--content-color);
-                    font-size: 12px;
-                    cursor: pointer;
-                    flex: none;
-                }
-                .pill-btn:hover {
-                    border-color: var(--accent-color, #2563eb);
-                    background: var(--subtle-background);
-                }
-                .pill-btn.off {
-                    color: var(--muted-color);
-                    border-style: dashed;
+                    flex-wrap: wrap;
+                    min-width: 0;
                 }
                 .user-btn {
                     @apply --horizontal;
@@ -535,17 +502,95 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     white-space: nowrap;
                     text-align: left;
                 }
+                .delegate-btn {
+                    @apply --horizontal;
+                    align-items: center;
+                    gap: 4px;
+                    flex: none;
+                    padding: 4px 9px;
+                    border-radius: 7px;
+                    border: 1px solid var(--subtle-border);
+                    background: var(--content-background);
+                    color: var(--content-color);
+                    font-size: 12.5px;
+                    white-space: nowrap;
+                    cursor: pointer;
+                }
+                .delegate-btn:hover:not(:disabled) {
+                    border-color: var(--accent-color, #2563eb);
+                    color: var(--accent-color, #2563eb);
+                    background: var(--subtle-background);
+                }
+                .delegate-btn:disabled { opacity: .55; cursor: default; }
+                .delegate-list {
+                    @apply --vertical;
+                    gap: 2px;
+                    min-width: 0;
+                }
+                .delegate-row {
+                    @apply --horizontal;
+                    align-items: center;
+                    gap: 5px;
+                    font-size: 12px;
+                    line-height: 1.35;
+                    color: var(--muted-color);
+                    min-width: 0;
+                }
+                .delegate-row.scheduled { font-style: italic; opacity: .85; }
+                .delegate-name {
+                    color: var(--content-color);
+                    font-weight: 500;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                    max-width: 220px;
+                }
+                .delegate-row.scheduled .delegate-name { color: var(--muted-color); }
+                .delegate-period { white-space: nowrap; }
+                .delegate-status {
+                    font-size: 10.5px;
+                    font-style: normal;
+                    padding: 0 5px;
+                    border-radius: 999px;
+                    border: 1px dashed var(--subtle-border);
+                    color: var(--muted-color);
+                    white-space: nowrap;
+                }
+                .delegate-cancel {
+                    flex: none;
+                    width: 18px;
+                    height: 18px;
+                    padding: 0;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    border: none;
+                    border-radius: 4px;
+                    background: transparent;
+                    color: var(--muted-color);
+                    font-size: 15px;
+                    line-height: 1;
+                    cursor: pointer;
+                }
+                .delegate-cancel:hover:not(:disabled) {
+                    color: #dc2626;
+                    background: rgba(220, 38, 38, 0.1);
+                }
+                .delegate-cancel:disabled { opacity: .5; cursor: default; }
                 .add-btn {
                     @apply --horizontal;
                     align-items: center;
                     justify-content: center;
-                    width: 26px;
+                    gap: 4px;
                     height: 26px;
+                    padding: 0 9px;
                     flex: none;
                     border-radius: 7px;
                     border: 1px solid var(--subtle-border);
                     background: var(--content-background);
                     color: var(--content-color);
+                    font-size: 12.5px;
+                    white-space: nowrap;
                     cursor: pointer;
                 }
                 .add-btn:hover {
@@ -554,32 +599,44 @@ if (regComp && !customElements.get('struct-row-controls')) {
                     background: color-mix(in srgb, var(--accent-color, #2563eb) 10%, transparent);
                 }
                 .add-placeholder {
-                    width: 26px;
+                    width: 78px;
                     flex: none;
                 }
             </style>
 
-            <!-- Для $structure: выбор USER -->
-            <button type="button" class="user-btn" ~if="meta?.isStructure" ~class="{ inherited: isInherited }" :disabled="!meta?.canManage" :title="userTitle" @tap.stop="onPickUser($event)">
-                <item-node ~if="assignedTargetItem" compact :interactive="false" :$item="assignedTargetItem" :icon-size="18" flex style="min-width:0;"></item-node>
-                <item-node ~if="!assignedTargetItem && inheritedTargetItem" compact :interactive="false" :inherit="true" :$item="inheritedTargetItem" :icon-size="18" label-prefix="Наследуется: " flex style="min-width:0;"></item-node>
-                <span class="user-txt" ~if="!assignedTargetItem && !inheritedTargetItem">{{userFallbackText}}</span>
-                <oda-icon ~if="meta?.canManage" icon="icons:expand-more" icon-size="14" style="opacity:.65;flex:none;"></oda-icon>
-            </button>
-
-            <!-- Делегирование: кнопка рядом с USER; цифра — активные + запланированные записи -->
-            <button type="button" class="delegate-btn" ~if="meta?.isStructure"
-                ~class="{ active: hasDelegate }"
-                :disabled="!meta?.canManageDelegate"
-                :title="delegateHint" @tap.stop="onDelegate($event)">
-                <oda-icon icon="icons:swap-horiz" icon-size="14"></oda-icon>
-                <span class="delegate-count" ~if="delegateCount">{{delegateCount}}</span>
-                <oda-icon ~if="!delegateCount" icon="icons:add" icon-size="11"></oda-icon>
-            </button>
+            <!-- Для $structure: USER и под ним активные/запланированные делегаты -->
+            <div class="struct-main" ~if="meta?.isStructure">
+                <div class="user-line">
+                    <button type="button" class="user-btn" ~class="{ inherited: isInherited }" :disabled="!meta?.canManage" :title="userTitle" @tap.stop="onPickUser($event)">
+                        <item-node ~if="assignedTargetItem" compact :interactive="false" :$item="assignedTargetItem" :icon-size="18" flex style="min-width:0;"></item-node>
+                        <item-node ~if="!assignedTargetItem && inheritedTargetItem" compact :interactive="false" :inherit="true" :$item="inheritedTargetItem" :icon-size="18" label-prefix="Наследуется: " flex style="min-width:0;"></item-node>
+                        <span class="user-txt" ~if="!assignedTargetItem && !inheritedTargetItem">{{userFallbackText}}</span>
+                        <oda-icon ~if="meta?.canManage" icon="icons:expand-more" icon-size="14" style="opacity:.65;flex:none;"></oda-icon>
+                    </button>
+                    <button type="button" class="delegate-btn" ~if="meta?.canManageDelegate"
+                        :disabled="Boolean(context?.saving)"
+                        :title="delegateHint" @tap.stop="onDelegate($event)">
+                        <oda-icon icon="icons:swap-horiz" icon-size="14"></oda-icon>
+                        <span>Делегировать</span>
+                    </button>
+                </div>
+                <div class="delegate-list" ~if="visibleDelegations.length">
+                    <div class="delegate-row" ~for="visibleDelegations" ~class="{ scheduled: $for.item.status === 'scheduled' }">
+                        <span class="delegate-name">{{delegateUserLabel($for.item)}}</span>
+                        <span class="delegate-sep">·</span>
+                        <span class="delegate-period">{{delegatePeriodText($for.item)}}</span>
+                        <span class="delegate-status" ~if="$for.item.status === 'scheduled'">запланировано</span>
+                        <button type="button" class="delegate-cancel" ~if="meta?.canManageDelegate"
+                            :disabled="Boolean(context?.saving)" title="Отменить назначение"
+                            @tap.stop="onRevoke($for.item, $event)">×</button>
+                    </div>
+                </div>
+            </div>
 
             <!-- Самая правая кнопка — создание дочернего элемента (в карточке роли $role скрыта: развитие структуры через босса) -->
             <button type="button" class="add-btn" ~if="meta?.canCreateChild && !context?.roleAccess?.isRole" title="Создать дочерний элемент" @tap.stop="onCreateChild($event)">
                 <oda-icon icon="icons:add" icon-size="16"></oda-icon>
+                <span>Создать</span>
             </button>
             <span class="add-placeholder" ~if="meta && !meta.canCreateChild && !context?.roleAccess?.isRole"></span>
         `,
@@ -672,27 +729,47 @@ if (regComp && !customElements.get('struct-row-controls')) {
             const list = this.meta?.delegations;
             return Array.isArray(list) ? list : [];
         },
-        get delegateCount() {
-            return this.delegateRecords.filter(r => r.status === 'active' || r.status === 'scheduled').length;
-        },
-        get hasDelegate() {
-            return this.delegateCount > 0;
+        get visibleDelegations() {
+            const list = this.delegateRecords;
+            const active = list.filter(r => r && r.status === 'active');
+            const scheduled = list.filter(r => r && r.status === 'scheduled');
+            return [...active, ...scheduled];
         },
         get delegateHint() {
             const m = this.meta;
-            if (!m)
+            if (!m?.canManageDelegate)
+                return 'Нет прав на управление замещением';
+            return 'Делегировать права (временный заместитель)';
+        },
+        delegateUserLabel(rec) {
+            const uid = String(rec?.user || '').trim();
+            if (!uid)
                 return '';
-            const list = this.delegateRecords.filter(r => r.status === 'active' || r.status === 'scheduled');
-            if (!list.length)
-                return m.canManageDelegate ? 'Делегировать права (временный заместитель)' : 'Нет прав на управление замещением';
-            const lines = list.map(r => {
-                const period = [r.from ? `с ${r.from}` : '', r.to ? `по ${r.to}` : ''].filter(Boolean).join(' ') || 'бессрочно';
-                const who = this.context?.userLabel?.(r.user) || r.user;
-                return `${r.status === 'active' ? 'Замещает' : 'Запланировано'}: ${who} (${period})`;
-            });
-            if (m.canManageDelegate)
-                lines.push('Нажмите, чтобы изменить или отозвать');
-            return lines.join('\n');
+            return this.context?.userLabel?.(uid) || uid;
+        },
+        formatShortDate(value) {
+            const s = String(value || '').trim();
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+            if (!m)
+                return s;
+            const currentYear = String(new Date().getFullYear());
+            return m[1] === currentYear ? `${m[3]}.${m[2]}` : `${m[3]}.${m[2]}.${m[1]}`;
+        },
+        delegatePeriodText(rec) {
+            if (!rec)
+                return '';
+            const from = rec.from ? this.formatShortDate(rec.from) : '';
+            const to = rec.to ? this.formatShortDate(rec.to) : '';
+            if (rec.status === 'scheduled') {
+                if (from && to)
+                    return `с ${from} по ${to}`;
+                if (from)
+                    return `с ${from}`;
+                if (to)
+                    return `до ${to}`;
+                return 'бессрочно';
+            }
+            return to ? `до ${to}` : 'бессрочно';
         },
         onPickUser(e) {
             if (this.meta?.canManage)
@@ -701,6 +778,10 @@ if (regComp && !customElements.get('struct-row-controls')) {
         onDelegate() {
             if (this.meta?.canManageDelegate)
                 this.context?.openDelegate?.(this.meta);
+        },
+        onRevoke(rec) {
+            if (this.meta?.canManageDelegate && rec?.id)
+                this.context?.revokeDelegate?.(this.meta, rec);
         },
         onCreateChild(e) {
             if (this.meta?.canCreateChild)
@@ -823,6 +904,8 @@ export default {
                     <item-tree flex
                         :$item
                         pin-root
+                        hide-work-version
+                        suffix-inline
                         :expand-depth="2"
                         :only-classes="true"
                         :hide-files="true"
@@ -1059,7 +1142,7 @@ export default {
         },
         _notifyTreeControls() {
             for (const ctrl of this._rowControls || []) {
-                ctrl?.invalidate?.('meta', 'isInherited', 'assignedTargetItem', 'inheritedTargetItem', 'userFallbackText', 'delegateRecords', 'delegateCount', 'hasDelegate', 'delegateHint');
+                ctrl?.invalidate?.('meta', 'isInherited', 'assignedTargetItem', 'inheritedTargetItem', 'userFallbackText', 'delegateRecords', 'visibleDelegations', 'delegateHint');
                 ctrl?.render?.();
             }
             for (const t of this.$$?.('item-tree') || []) {
@@ -1301,6 +1384,10 @@ export default {
                     uids.add(root.effectiveUser.uid);
                 if (root?.delegate?.user)
                     uids.add(root.delegate.user);
+                for (const d of Array.isArray(root?.delegations) ? root.delegations : []) {
+                    if (d?.user)
+                        uids.add(d.user);
+                }
                 if (uids.size)
                     this._prefetchUsers([...uids]);
                 const rolePaths = this.rolesInScope.map(r => r.path).filter(Boolean);
@@ -1441,6 +1528,13 @@ export default {
             return Array.isArray(target) ? target.at(-1) : target;
         },
 
+        _toast(text, kind = 'success') {
+            try {
+                (globalThis.WORK?.toast || globalThis.ODA?.toast)?.(text, { kind });
+            }
+            catch { /* ignore */ }
+        },
+
         async openDelegate(node) {
             if (!node?.path || !node.canManageDelegate)
                 return;
@@ -1450,6 +1544,49 @@ export default {
             const { openDelegationDialog } = await import('/$server/$folder/lib/delegation/delegation.js');
             await openDelegationDialog(item);
             await this.reload();
+        },
+
+        async revokeDelegate(node, rec) {
+            if (!node?.path || !node.canManageDelegate || !rec?.id || this.saving)
+                return;
+            const who = this.userLabel(rec.user);
+            const period = [rec.from ? `с ${rec.from}` : '', rec.to ? `по ${rec.to}` : ''].filter(Boolean).join(' ') || 'бессрочно до отзыва';
+            try {
+                await WORK.showConfirm(`Отозвать замещение для «${who}» (${period})?`, {
+                    OK: { label: 'Отозвать', icon: 'icons:swap-horiz', errorInvert: true },
+                    CANCEL: { label: 'Оставить', icon: 'icons:close' },
+                });
+            }
+            catch (err) {
+                if (err instanceof WORK.CancelError)
+                    return;
+                this.error = String(err?.message || err);
+                return;
+            }
+            const target = await this._resolveItem(node.path);
+            if (!target)
+                return;
+            this.saving = true;
+            this.error = '';
+            this.notice = '';
+            try {
+                await target.fetch('delegate_update', {
+                    post: JSON.stringify({ revoke: rec.id }),
+                });
+                target.reset?.();
+                target.increaseVersion?.();
+                target.fire?.('changed');
+                this.notice = 'Замещение отозвано.';
+                this._toast('Замещение отозвано.');
+                await this.reload();
+            }
+            catch (err) {
+                this.error = String(err?.message || err);
+                this._toast(this.error, 'error');
+            }
+            finally {
+                this.saving = false;
+            }
         },
 
         async pickUser(node, anchor) {

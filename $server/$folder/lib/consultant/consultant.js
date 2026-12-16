@@ -240,11 +240,11 @@ ODA({
             <span class="status-chip" no-flex :running="status === 'running'" :waiting="status === 'waiting'" :bad="status === 'error' || status === 'limit' || status === 'needs_review'">
                 <oda-icon :icon="statusMeta.icon" :icon-size="11"></oda-icon>{{statusMeta.label}}
             </span>
+            <oda-button no-flex icon="carbon:add" :icon-size="18" title="Новый сеанс" @tap="startNewChat"></oda-button>
             <button class="dialog-btn" no-flex ~if="uiReady && canVoice" :on="voiceOn" :title="voiceOn ? 'Выключить живой голосовой диалог' : 'Живой голосовой диалог (с взаимным перебиванием)'" :aria-pressed="voiceOn ? 'true' : 'false'" @tap="toggleVoice()">
                 <work-voice-bars :on="voiceOn"></work-voice-bars>
             </button>
             <oda-button no-flex icon="carbon:chat" :icon-size="16" :title="taskItem ? 'Показать задачу в своём чате' : 'Открыть свой чат'" @tap="openTaskInChat"></oda-button>
-            <oda-button no-flex icon="carbon:add" :icon-size="18" title="Новый сеанс" @tap="startNewChat"></oda-button>
         </div>
 
         <div class="scroller" flex @scroll="onScroll">
@@ -284,6 +284,10 @@ ODA({
     uiReady: false,
     aiChecked: false,
     aiAvailable: true,
+    aiReason: '',
+    aiStatusCode: '',
+    aiModelsCount: 0,
+    aiDefaultModel: '',
     canConfigureModels: false,
     modelsPath: '',
     $item: null,
@@ -493,17 +497,27 @@ ODA({
         const st = e?.detail;
         if (!st || typeof st.available !== 'boolean')
             return;
-        this.aiAvailable = st.available;
-        this.canConfigureModels = Boolean(st.canConfigureModels);
-        this.modelsPath = st.modelsPath || '';
-        this.aiChecked = true;
+        this._applyAiStatus(st);
         if (st.available && !this.model && st.defaultModel)
             this.model = st.defaultModel;
     },
 
+    _applyAiStatus(st) {
+        if (!st || typeof st.available !== 'boolean')
+            return;
+        this.aiAvailable = st.available;
+        this.aiReason = String(st.reason || '');
+        this.aiStatusCode = String(st.code || '');
+        this.aiModelsCount = Number(st.modelsCount) || 0;
+        this.aiDefaultModel = String(st.defaultModel || '');
+        this.canConfigureModels = Boolean(st.canConfigureModels);
+        this.modelsPath = st.modelsPath || '';
+        this.aiChecked = true;
+    },
+
     async _refreshAiStatus({ force = false } = {}) {
         if (typeof WORK?.fetch !== 'function')
-            return;
+            return null;
         try {
             const params = {};
             if (this.model)
@@ -512,21 +526,18 @@ ODA({
                 params.force = '1';
             const st = await WORK.fetch('/', 'agent_ai_status', params).catch(() => null);
             if (st && typeof st.available === 'boolean') {
-                this.aiAvailable = st.available;
-                this.canConfigureModels = Boolean(st.canConfigureModels);
-                this.modelsPath = st.modelsPath || '';
-                this.aiChecked = true;
+                this._applyAiStatus(st);
                 if (st.available && !this.model && st.defaultModel)
                     this.model = st.defaultModel;
             }
+            return st;
         }
-        catch { /* ignore */ }
+        catch {
+            return null;
+        }
     },
 
-    async _hydrateModel() {
-        await this._refreshAiStatus();
-        if (this.aiChecked && !this.aiAvailable)
-            return;
+    _preferredModel() {
         try {
             const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
             const rawUserModel = localStorage.getItem(`work.user.ai:${uid}:model`)
@@ -536,21 +547,55 @@ ODA({
             const modelsBase = ['MODELS'].join('/');
             const userModel = /^\/?MODELS(?:\/|$)/i.test(trimmed)
                 ? '/' + modelsBase + (trimmed.startsWith('/') ? trimmed : '/' + trimmed).slice('/MODELS'.length)
-                : rawUserModel;
-            if (userModel && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(userModel)) {
-                this.model = userModel;
-                return;
-            }
+                : trimmed;
+            if (userModel && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(userModel))
+                return userModel;
         }
         catch { /* ignore */ }
+        return '';
+    },
+
+    _persistPreferredModel(v) {
+        if (!v)
+            return;
+        try {
+            const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
+            localStorage.setItem(`work.user.ai:${uid}:model`, v);
+            localStorage.setItem('work.user.ai:default:model', v);
+        }
+        catch { /* ignore */ }
+    },
+
+    async _hydrateModel() {
+        const preferred = this._preferredModel();
+        if (preferred && this.model !== preferred)
+            this.model = preferred;
+        await this._refreshAiStatus();
+        const missingCode = ['model_missing', 'model_disabled', 'model_not_configured'].includes(this.aiStatusCode);
+        if (this.aiChecked && !this.aiAvailable && missingCode && this.aiModelsCount > 0 && this.aiDefaultModel && this.model !== this.aiDefaultModel) {
+            this.model = this.aiDefaultModel;
+            this._persistPreferredModel(this.model);
+            await this._refreshAiStatus();
+        }
+        if (this.aiChecked && this.aiAvailable && this.model)
+            return;
         if (this.model && !/(flux|sdxl|stable-?diffusion|z-image|embedding|bge-|rerank|whisper|\basr\b|\btts\b|\bstt\b|voice|kokoro|musicgen|wan2|ltx-video)/i.test(this.model))
             return;
         try {
-            const defModel = await WORK.fetch('/', 'agent_default_model', { nodePath: '/' }).catch(() => '');
-            if (typeof defModel === 'string' && defModel.trim())
+            const defModel = this.aiDefaultModel || await WORK.fetch('/', 'agent_default_model', { nodePath: '/' }).catch(() => '');
+            if (typeof defModel === 'string' && defModel.trim()) {
                 this.model = defModel.trim();
+                this._persistPreferredModel(this.model);
+            }
         }
         catch { /* ignore */ }
+    },
+
+    _unavailableMessage() {
+        const reason = String(this.aiReason || this.$('work-prompt-bar')?.aiReason || '').trim();
+        return reason
+            ? `Выбранная модель недоступна: ${reason}`
+            : 'Модель недоступна — выберите другую в списке моделей';
     },
 
     /** Личный кабинет пользователя (/USERS/<uid>), куда пишутся личные логи и лента пользователя. */
@@ -642,9 +687,9 @@ ODA({
         this._lastContextKey = nextKey;
         this.startNewChat();
         if (!this.aiChecked || !this.aiAvailable)
-            await this._refreshAiStatus();
+            await this._hydrateModel();
         if (this.aiChecked && !this.aiAvailable) {
-            this.$('work-prompt-bar')?.openAiStatusPopover?.();
+            this.toast(this._unavailableMessage());
             return null;
         }
         const files = Array.isArray(ctx.files) ? ctx.files : [];
@@ -662,10 +707,9 @@ ODA({
         if (!text && !files.length)
             return;
         if (!this.aiChecked)
-            await this._refreshAiStatus();
+            await this._hydrateModel();
         if ((this.aiChecked && !this.aiAvailable) || bar?.aiUnavailable) {
-            bar?.openAiStatusPopover?.();
-            this.toast('ИИ недоступен — подключите модель в разделе «Модели»');
+            this.toast(this._unavailableMessage());
             return;
         }
         this.value = '';
@@ -681,8 +725,7 @@ ODA({
                 this.value = text;
             if (!this.files?.length && files.length)
                 this.files = files;
-            bar?.openAiStatusPopover?.();
-            this.toast('ИИ недоступен — подключите модель в разделе «Модели»');
+            this.toast(this._unavailableMessage());
         }
         this.async(() => bar?.focusInput?.(), 50);
     },
@@ -1185,10 +1228,18 @@ ODA({
         });
     },
 
+    _resetAfterHandoff() {
+        this._voice?.disable();
+        this.voiceOn = false;
+        this._bindVoiceBars(null);
+        this.startNewChat();
+    },
+
     async openTaskInChat() {
         const exec = window.top?.execute || window.execute;
         if (typeof exec !== 'function')
             return;
+        const hadTask = Boolean(this.taskItem?.path);
         let cabinet = await this._getPersonalCabinet();
         if (!cabinet && this.taskItem?.path) {
             const usersRoot = String(globalThis.WORK?.DATA?.users || '').replace(/^\/+|\/+$/g, '');
@@ -1201,10 +1252,14 @@ ODA({
                 view: 'chat',
                 ...(this.taskItem?.path ? { openTaskPath: this.taskItem.path } : {}),
             });
+            if (hadTask)
+                this._resetAfterHandoff();
             return;
         }
         if (this.taskItem) {
             await exec(this.taskItem);
+            if (hadTask)
+                this._resetAfterHandoff();
             return;
         }
         this.toast('Не удалось определить личный кабинет');

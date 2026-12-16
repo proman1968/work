@@ -10,6 +10,31 @@ import {EVENTS} from './core/events.js';
 import {DIRECTIVES} from './core/directives.js';
 document.body.style.visibility = 'hidden';
 
+const URL_PROP_NAMES = new Set(['src', 'href', 'action', 'formaction', 'poster', 'cite', 'data', 'background']);
+/**
+ * Свойства-URL (iframe.src, a.href, img.src…) в DOM возвращают абсолютный адрес,
+ * а привязка ODA передаёт относительный — сравниваем сначала с атрибутом и с нормализованным URL.
+ * Это не даёт присваивать src повторно на каждом рендере (iframes перезагружались бы бесконечно).
+ */
+function samePdpPropValue(target, prop, value) {
+    if (!URL_PROP_NAMES.has(prop))
+        return target[prop] === value;
+    const next = value == null ? '' : String(value);
+    const attr = target.getAttribute?.(prop);
+    if (attr !== null && attr !== undefined) {
+        if (attr === next)
+            return true;
+        try {
+            const current = target[prop];
+            const base = target.ownerDocument?.baseURI || globalThis.document?.baseURI || globalThis.location?.href;
+            if (base && typeof current === 'string' && current === new URL(next, base).href)
+                return true;
+        }
+        catch { /* некорректный URL — пусть штатный setter решит */ }
+    }
+    return target[prop] === value;
+}
+
 Object.defineProperty(Node, 'ignore_activation', {
     enumerable: true,
     writable: false,
@@ -167,7 +192,7 @@ Node:{
                     if (typeof value !== 'object') {
                         if (!pdpHasProp(target, p)) {
                             setAttribute.call(target, p.toKebabCase(), value);
-                        } else if (target[p] !== value) {
+                        } else if (!samePdpPropValue(target, p, value)) {
                             target[p] = value;
                         }
                     }

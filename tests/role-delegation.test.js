@@ -723,6 +723,9 @@ describe('Новая система делегирования ($role, моно�
         const accTree = await accounting.staff_tree(as(PROJ_BOSS));
         assert.ok(accTree.root.delegate?.active, 'в staff_tree виден активный статус замещения');
         assert.ok(Array.isArray(accTree.root.delegations) && accTree.root.delegations.length === 1, 'в staff_tree виден журнал записей');
+        const accRoleInfo = await accounting.role_access_info(as(PROJ_BOSS));
+        assert.ok(accRoleInfo.delegationExcludeUsers.includes(BUH_USER), 'собственный USER роли исключён из кандидатов в заместители');
+        assert.ok(accRoleInfo.delegationExcludeUsers.includes(PROJ_BOSS), 'владелец вышестоящего $project исключён из кандидатов в заместители');
 
         // Когда делегирует вышестоящий, реальный USER точки получает отдельное уведомление в чат ЛК
         await accounting.delegate_update({ post: JSON.stringify({ user: NOBODY }), ...as(PROJ_BOSS) });

@@ -273,7 +273,7 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
     <div class="error" ~if="error">{{error}}</div>
     <div class="obj-scroll">
         <oda-editor-form ~if="editing" hide-title defer-layout-save ::design-mode="designMode" :layout-key="layoutKey" :readonly="isReadonly"
-            :metadata="activeSchema" :data="editing" :field-errors="fieldErrors"
+            :metadata="activeSchema" :data="editing" :field-errors="fieldErrors" :context="activeContext"
             @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"
             @layout-changed="onLayoutChanged"></oda-editor-form>
         <div class="entries" ~if="entries?.length">

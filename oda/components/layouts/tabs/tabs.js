@@ -127,12 +127,15 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 @dragover="_onDragover">
                 <oda-tabs-tab
                     role="tab"
-                    :aria-selected="$for.index === focusedIndex ? 'true' : 'false'"
-                    :selected="$for.index === selectedIndex && selectedIndex !== focusedIndex"
-                    :draggable="allowDrag ? 'true' : 'false'"
-                    ~for="items"
-                    :item="$for.item"
-                    :index="$for.index">
+                    ~for="displayEntries"
+                    :kind="$for.item.kind || 'tab'"
+                    :entry="$for.item"
+                    :item="$for.item.tab"
+                    :index="$for.item.index === undefined ? -1 : $for.item.index"
+                    :tint="$for.item.color || ''"
+                    :aria-selected="$for.item.kind === 'tab' && $for.item.index === focusedIndex ? 'true' : 'false'"
+                    :selected="$for.item.kind === 'tab' && $for.item.index === selectedIndex && selectedIndex !== focusedIndex"
+                    :draggable="allowDrag && $for.item.kind === 'tab' ? 'true' : 'false'">
                 </oda-tabs-tab>
             </div>
         </div>
@@ -156,8 +159,150 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     `,
     buttons: [],
     items: [],
+    collapsedGroups: [],
     hasLeftSlot: false,
     hasRightSlot: false,
+    _itemGroupMeta(item) {
+        const raw = item?.group;
+        if (raw && typeof raw === 'object') {
+            const key = String(raw.key || '');
+            if (!key)
+                return null;
+            const order = Number(raw.order);
+            return {
+                key,
+                label: String(raw.label || raw.key || key),
+                color: String(raw.color || ''),
+                order: Number.isFinite(order) ? order : 9999,
+            };
+        }
+        const hasStringGroup = raw !== undefined && raw !== null && String(raw) !== '';
+        const key = hasStringGroup ? String(raw) : (item?.groupLabel ? String(item.groupLabel) : '');
+        if (!key)
+            return null;
+        const order = Number(item?.groupOrder);
+        return {
+            key,
+            label: String(item?.groupLabel || key),
+            color: String(item?.groupColor || ''),
+            order: Number.isFinite(order) ? order : 9999,
+        };
+    },
+    /** Видимые записи полосы: закреплённые слева, разделитель, группы с заголовками и вкладки. */
+    get displayEntries() {
+        const src = Array.isArray(this.items) ? this.items : [];
+        const grouped = src.some(item => item && (item.pinned || this._itemGroupMeta(item)));
+        if (!grouped)
+            return src.map((item, index) => ({ kind: 'tab', tab: item, index, color: item?.groupColor || '' }));
+
+        const pinned = [];
+        const rest = [];
+        src.forEach((item, index) => {
+            const meta = this._itemGroupMeta(item);
+            const entry = { item, index, meta };
+            if (item?.pinned)
+                pinned.push(entry);
+            else
+                rest.push(entry);
+        });
+        const out = [];
+        for (const x of pinned)
+            out.push({ kind: 'tab', tab: x.item, index: x.index, color: x.meta?.color || x.item?.groupColor || '' });
+
+        if (pinned.length && rest.length)
+            out.push({ kind: 'divider' });
+
+        const groups = new Map();
+        for (const x of rest) {
+            const meta = x.meta || { key: '__default__', label: '', color: '', order: 9999 };
+            let g = groups.get(meta.key);
+            if (!g) {
+                g = { ...meta, items: [] };
+                groups.set(meta.key, g);
+            }
+            g.items.push(x);
+        }
+        const groupList = [...groups.values()].sort((a, b) => (a.order - b.order) || String(a.label).localeCompare(String(b.label), 'ru'));
+        const showGroupHeaders = groupList.length >= 2;
+        const collapsed = new Set(Array.isArray(this.collapsedGroups) ? this.collapsedGroups : []);
+        for (const g of groupList) {
+            const hasActive = g.items.some(x => x.index === this.focusedIndex);
+            const isCollapsed = showGroupHeaders && collapsed.has(g.key);
+            if (showGroupHeaders) {
+                out.push({
+                    kind: 'group',
+                    group: g.key,
+                    label: g.label,
+                    color: g.color,
+                    count: g.items.length,
+                    collapsed: isCollapsed,
+                    hasActive,
+                });
+            }
+            if (!isCollapsed) {
+                for (const x of g.items)
+                    out.push({ kind: 'tab', tab: x.item, index: x.index, color: x.meta?.color || x.item?.groupColor || '' });
+            }
+        }
+        return out;
+    },
+    _expandGroupForIndex(index) {
+        const item = Array.isArray(this.items) ? this.items[index] : null;
+        const meta = this._itemGroupMeta(item);
+        if (!meta)
+            return;
+        const current = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
+        if (current.includes(meta.key))
+            this.collapsedGroups = current.filter(key => key !== meta.key);
+    },
+    toggleGroup(groupKey, e) {
+        e?.stopPropagation?.();
+        e?.preventDefault?.();
+        const key = String(groupKey || '');
+        if (!key)
+            return;
+        const current = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
+        this.collapsedGroups = current.includes(key)
+            ? current.filter(k => k !== key)
+            : [...current, key];
+    },
+    _menuEntries() {
+        const list = Array.isArray(this.items) ? this.items : [];
+        const grouped = list.some(item => item && (item.pinned || this._itemGroupMeta(item)));
+        if (!grouped)
+            return list.map((item, idx) => ({ item, idx, group: undefined }));
+        const pinned = [];
+        const rest = [];
+        list.forEach((item, idx) => {
+            const meta = this._itemGroupMeta(item);
+            const entry = { item, idx, meta };
+            if (item?.pinned)
+                pinned.push(entry);
+            else
+                rest.push(entry);
+        });
+        const groups = new Map();
+        for (const x of rest) {
+            const meta = x.meta || { key: '__default__', label: '', color: '', order: 9999 };
+            let g = groups.get(meta.key);
+            if (!g) {
+                g = { ...meta, items: [] };
+                groups.set(meta.key, g);
+            }
+            g.items.push(x);
+        }
+        const groupList = [...groups.values()].sort((a, b) => (a.order - b.order) || String(a.label).localeCompare(String(b.label), 'ru'));
+        const pinnedHasLabel = pinned.length > 0;
+        const showGroupHeaders = groupList.length >= 2 || pinnedHasLabel;
+        const out = [];
+        for (const x of pinned)
+            out.push({ item: x.item, idx: x.idx, group: pinnedHasLabel ? 'Закреплённые' : undefined });
+        for (const g of groupList) {
+            for (const x of g.items)
+                out.push({ item: x.item, idx: x.idx, group: showGroupHeaders ? g.label : undefined });
+        }
+        return out;
+    },
     _onSlotChange() {
         const left = this.$?.('slot[name="left"]');
         const right = this.$?.('slot[name="right"]');
@@ -200,6 +345,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const item = list[index];
         if (item?.disabled)
             return;
+        this._expandGroupForIndex(index);
         this.dimmed = false;
         this.focusedIndex = index;
         this.dispatchEvent(new CustomEvent('tab-select', {
@@ -292,10 +438,11 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         if (!list.length)
             return;
         const anchor = e?.currentTarget || e?.target || this;
-        const menuItems = list.map((item, idx) => ({
-            label: (item.dirty ? '● ' : '') + (item.label || item.title || `Вкладка ${idx + 1}`),
-            icon: item.icon || this.defaultIcon || 'icons:dashboard',
+        const menuItems = this._menuEntries().map(({ item, idx, group }) => ({
+            label: (item?.dirty ? '● ' : '') + (item?.label || item?.title || `Вкладка ${idx + 1}`),
+            icon: item?.icon || this.defaultIcon || 'icons:dashboard',
             value: idx,
+            ...(group ? { group } : {}),
             execute: () => this.selectTab(idx),
         }));
         const closables = list.filter(i => this.isTabClosable(i));
@@ -320,6 +467,17 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const item = list[index];
         if (!item)
             return;
+        if (typeof this.dispatchEvent === 'function') {
+            const ctx = new CustomEvent('tab-contextmenu', {
+                detail: { item, index, event: e },
+                bubbles: true,
+                composed: true,
+                cancelable: true,
+            });
+            this.dispatchEvent(ctx);
+            if (ctx.defaultPrevented)
+                return;
+        }
         if (!this.hasAnyClosable)
             return;
         e.preventDefault();
@@ -363,6 +521,20 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             await this._itemsMenu({ items: menuItems }, e);
         }
         catch { /* отмена */ }
+    },
+    async _openGroupContextMenu(group, e) {
+        if (!this.allowContextMenu || !group)
+            return;
+        const evt = new CustomEvent('group-contextmenu', {
+            detail: { group, event: e },
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+        });
+        if (typeof this.dispatchEvent === 'function')
+            this.dispatchEvent(evt);
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
     },
     _onDragover(e) {
         if (!this.allowDrag || !drag.item || drag.host !== this)
@@ -493,7 +665,8 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         },
         focusedIndex: {
             $def: 0,
-            set() {
+            set(n) {
+                this._expandGroupForIndex(n);
                 this.selectedIndex = -1;
                 this.debounce('focusedIndex', () => {
                     this.focusedTab?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -508,8 +681,13 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     get focused() {
         return this.items?.[this.focusedIndex];
     },
+    _displayElementForTabIndex(index) {
+        const entries = this.displayEntries;
+        const pos = entries.findIndex(e => e.kind === 'tab' && e.index === index);
+        return pos >= 0 ? (this.__scroller?.children?.[pos] || null) : null;
+    },
     get focusedTab() {
-        return this.__scroller?.children?.[this.focusedIndex] || null;
+        return this._displayElementForTabIndex(this.focusedIndex);
     },
     get __is_vertical() {
         return this.align === 'left' || this.align === 'right';
@@ -529,10 +707,13 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     },
     selectedIndex: -1,
     _onKeydown(e) {
-        const len = this.items?.length || 0;
-        if (!len)
+        const visible = this.displayEntries.filter(entry => entry.kind === 'tab').map(entry => entry.index);
+        if (!visible.length)
             return;
-        const currentIndex = this.selectedIndex === -1 ? Math.max(0, this.focusedIndex) : this.selectedIndex;
+        const currentIndex = this.selectedIndex !== -1 && visible.includes(this.selectedIndex)
+            ? this.selectedIndex
+            : (visible.includes(this.focusedIndex) ? this.focusedIndex : visible[0]);
+        const pos = Math.max(0, visible.indexOf(currentIndex));
         switch (e.key) {
             case 'Escape':
                 this.selectedIndex = -1;
@@ -546,26 +727,26 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             case 'ArrowLeft':
             case 'ArrowUp':
                 e.preventDefault();
-                if (currentIndex > 0) {
-                    this.selectedIndex = currentIndex - 1;
-                    this.__scroller?.children?.[this.selectedIndex]?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+                if (pos > 0) {
+                    this.selectedIndex = visible[pos - 1];
+                    this._displayElementForTabIndex(this.selectedIndex)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
                 }
                 break;
             case 'ArrowRight':
             case 'ArrowDown':
                 e.preventDefault();
-                if (currentIndex < len - 1) {
-                    this.selectedIndex = currentIndex + 1;
-                    this.__scroller?.children?.[this.selectedIndex]?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+                if (pos < visible.length - 1) {
+                    this.selectedIndex = visible[pos + 1];
+                    this._displayElementForTabIndex(this.selectedIndex)?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
                 }
                 break;
             case 'Home':
                 e.preventDefault();
-                this.selectTab(0, e);
+                this.selectTab(visible[0], e);
                 break;
             case 'End':
                 e.preventDefault();
-                this.selectTab(len - 1, e);
+                this.selectTab(visible[visible.length - 1], e);
                 break;
         }
     }
@@ -653,18 +834,120 @@ ODA({
                 color: var(--accent-back);
                 fill: var(--accent-back);
                 opacity: 0.88;
+                background: color-mix(in srgb, var(--tab-tint, transparent) 18%, transparent);
+                box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent);
             }
             :host([variant="rail"]:hover) {
                 opacity: 1;
                 background: color-mix(in oklch, var(--accent-back) 14%, transparent);
+                box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent);
             }
             :host([variant="rail"][aria-selected="true"]) {
                 opacity: 1;
                 background: var(--light-background);
                 color: var(--light-color);
                 fill: var(--light-color);
-                box-shadow: 0 2px 6px var(--shadow-color);
+                box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent), 0 2px 6px var(--shadow-color);
                 font-weight: 700;
+            }
+            :host([kind="group"]) {
+                flex: 0 0 auto;
+                min-width: 0;
+                max-width: none;
+                height: 26px;
+                border-radius: 999px;
+                overflow: visible;
+                background: transparent;
+                box-shadow: none;
+                opacity: 1;
+                cursor: default;
+            }
+            :host([kind="group"]:hover),
+            :host([kind="group"][aria-selected="true"]) {
+                background: transparent;
+                box-shadow: none;
+                color: var(--accent-back);
+                fill: var(--accent-back);
+                opacity: 1;
+            }
+            :host([kind="divider"]) {
+                flex: 0 0 auto;
+                width: 1px;
+                min-width: 1px;
+                max-width: 1px;
+                height: 22px;
+                margin: 0 4px;
+                border-radius: 1px;
+                background: color-mix(in oklch, var(--accent-back, #fff) 28%, transparent);
+                box-shadow: none;
+                opacity: 1;
+                cursor: default;
+            }
+            :host([kind="divider"]:hover),
+            :host([kind="divider"][aria-selected="true"]) {
+                background: color-mix(in oklch, var(--accent-back, #fff) 28%, transparent);
+                box-shadow: none;
+                opacity: 1;
+            }
+            .group-pill {
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                height: 26px;
+                padding: 0 8px 0 6px;
+                border-radius: 999px;
+                border: 1px solid color-mix(in srgb, var(--tab-tint, var(--accent-back)) 62%, transparent);
+                background: color-mix(in srgb, var(--tab-tint, var(--accent-back)) 24%, transparent);
+                color: var(--accent-back, #fff);
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: 0.02em;
+                white-space: nowrap;
+                box-sizing: border-box;
+                cursor: pointer;
+                user-select: none;
+                opacity: 0.94;
+                transition: background-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
+            }
+            .group-pill:hover {
+                opacity: 1;
+                background: color-mix(in srgb, var(--tab-tint, var(--accent-back)) 34%, transparent);
+            }
+            .group-pill.has-active {
+                opacity: 1;
+                border-color: color-mix(in srgb, var(--tab-tint, var(--accent-back)) 80%, #fff 20%);
+                box-shadow: 0 0 0 1px color-mix(in srgb, var(--tab-tint, var(--accent-back)) 40%, transparent);
+            }
+            .group-chevron {
+                flex-shrink: 0;
+                opacity: 0.75;
+                transition: transform var(--duration-fast) var(--easing);
+            }
+            .group-pill.collapsed .group-chevron {
+                transform: rotate(-90deg);
+            }
+            .group-label {
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .group-count {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                min-width: 16px;
+                height: 16px;
+                padding: 0 5px;
+                border-radius: 999px;
+                background: rgba(255, 255, 255, 0.2);
+                font-size: 10px;
+                line-height: 16px;
+                text-align: center;
+                box-sizing: border-box;
+            }
+            .divider {
+                width: 100%;
+                height: 100%;
+                background: transparent;
             }
             :host([variant="pills"]) {
                 color: var(--content-color);
@@ -796,13 +1079,40 @@ ODA({
                 opacity: 1;
                 background: color-mix(in oklch, currentColor 14%, transparent);
             }
+            .pin-mark {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 18px;
+                height: 18px;
+                flex-shrink: 0;
+                color: #f59e0b;
+            }
+            .tab-tail.has-tail.is-pinned.is-dirty {
+                width: 28px;
+                gap: 2px;
+            }
         </style>
-        <div class="panel" :title="tooltip" @tap="focus($event)">
+        <div class="group-pill" ~if="isGroup"
+            ~class="{ 'has-active': groupHasActive, collapsed: groupCollapsed }"
+            :title="tooltip"
+            @tap.stop="toggleGroupTap($event)">
+            <oda-icon class="group-chevron" icon="icons:expand-more" :icon-size="13"></oda-icon>
+            <span class="group-label">{{label}}</span>
+            <span class="group-count" ~if="showBadge">{{badgeText}}</span>
+        </div>
+        <div class="divider" ~if="isDivider"></div>
+        <div class="panel" ~if="!isGroup && !isDivider" :title="tooltip" @tap="focus($event)">
             <oda-icon class="tab-icon" ~if="hasIcon" :icon="resolvedIcon" :icon-size="resolvedIconSize"></oda-icon>
             <span class="tab-label" ~if="label">{{label}}</span>
             <span class="tab-badge" ~if="showBadge">{{badgeText}}</span>
-            <span class="tab-tail" ~class="{ 'has-tail': canClose || isDirty, 'can-close': canClose, 'is-dirty': isDirty }" ~if="canClose || isDirty">
+            <span class="tab-tail"
+                ~class="{ 'has-tail': canClose || isDirty || isPinned, 'can-close': canClose, 'is-dirty': isDirty, 'is-pinned': isPinned }"
+                ~if="canClose || isDirty || isPinned">
                 <span class="dirty-dot" ~if="isDirty" title="Есть несохранённые изменения"></span>
+                <span class="pin-mark" ~if="showPin" title="Вкладка закреплена">
+                    <oda-icon icon="carbon:pin-filled" :icon-size="12"></oda-icon>
+                </span>
                 <span class="close-btn" ~if="canClose" title="Закрыть" @tap.stop="close($event)" @pointerdown.stop>
                     <oda-icon icon="icons:close" :icon-size="13"></oda-icon>
                 </span>
@@ -843,6 +1153,35 @@ ODA({
             return this.hasIcon && !this.label;
         }
     },
+    kind: {
+        $attr: true,
+        $def: 'tab'
+    },
+    entry: null,
+    tint: {
+        $def: '',
+        set(v) {
+            this.style?.setProperty('--tab-tint', v || '');
+        }
+    },
+    get isGroup() {
+        return this.entry?.kind === 'group';
+    },
+    get isDivider() {
+        return this.entry?.kind === 'divider';
+    },
+    get isPinned() {
+        return Boolean(this.item?.pinned);
+    },
+    get showPin() {
+        return this.isPinned && !this.canClose && !this.isGroup && !this.isDivider;
+    },
+    get groupHasActive() {
+        return Boolean(this.entry?.hasActive);
+    },
+    get groupCollapsed() {
+        return Boolean(this.entry?.collapsed);
+    },
     get hasIcon() {
         return Boolean(this.resolvedIcon);
     },
@@ -853,22 +1192,36 @@ ODA({
         return this.host?.compact ? 14 : (this.host?.iconSize || 16);
     },
     get canClose() {
+        if (this.isGroup || this.isDivider)
+            return false;
         return Boolean(this.host?.isTabClosable?.(this.item));
     },
     get isDirty() {
-        return Boolean(this.item?.dirty);
+        return !this.isGroup && !this.isDivider && Boolean(this.item?.dirty);
     },
     get label() {
+        if (this.isGroup)
+            return this.entry?.label || this.entry?.group || '';
         return this.item?.label || '';
     },
     get tooltip() {
+        if (this.isGroup) {
+            const count = Number(this.entry?.count || 0);
+            return `${this.label} (${count}) — ${this.groupCollapsed ? 'развернуть' : 'свернуть'}`;
+        }
+        if (this.isDivider)
+            return '';
         return this.item?.title || this.label || '';
     },
     get showBadge() {
+        if (this.isGroup)
+            return Boolean(this.groupCollapsed && Number(this.entry?.count) > 0);
         const c = this.item?.count;
         return c !== undefined && c !== null && c !== '' && c !== 0 && c !== '0' || Boolean(this.item?.showZeroCount && c === 0);
     },
     get badgeText() {
+        if (this.isGroup)
+            return String(this.entry?.count ?? '');
         return String(this.item?.count ?? '');
     },
     get disabled() {
@@ -876,17 +1229,23 @@ ODA({
     },
     $listeners: {
         mousedown(e) {
-            if (e.button === 1 && this.canClose)
+            if (e.button === 1 && this.canClose && !this.isGroup && !this.isDivider)
                 e.preventDefault();
         },
         auxclick(e) {
-            if (e.button === 1 && this.canClose) {
+            if (e.button === 1 && this.canClose && !this.isGroup && !this.isDivider) {
                 e.preventDefault();
                 e.stopPropagation();
                 this.close(e);
             }
         },
         contextmenu(e) {
+            if (this.isGroup) {
+                this.host?._openGroupContextMenu?.(this.entry?.group, e);
+                return;
+            }
+            if (this.isDivider)
+                return;
             this.host?._openTabContextMenu?.(this.index, e);
         },
         dragstart(e) {
@@ -957,10 +1316,19 @@ ODA({
     index: -1,
     item: null,
     focus(e) {
+        if (this.isGroup || this.isDivider)
+            return;
         this.host?.selectTab?.(this.index, e);
+    },
+    toggleGroupTap(e) {
+        e?.stopPropagation?.();
+        e?.preventDefault?.();
+        this.host?.toggleGroup?.(this.entry?.group, e);
     },
     close(e) {
         e?.stopPropagation?.();
+        if (this.isGroup || this.isDivider)
+            return;
         this.host?.requestCloseTab?.(this.index, e);
     }
 });

@@ -18,7 +18,8 @@
  * Если поле ссылается на справочник ($catalog, $virtual) — тип поля `'link'`.
  */
 import { getClass, ancestors, descendants, isLeaf, classesGeneration } from './classes.js';
-import { compile, BUILTIN_FUNCTIONS } from './expr.js';
+import { compile, BUILTIN_FUNCTIONS, validateMetadataExpressions } from './expr.js';
+import { FIELD_TYPES } from './field-types.js';
 import { formatFio } from './fio.js';
 import { structureSubtypesSync } from '../server/class/scaffold.js';
 
@@ -34,8 +35,7 @@ export const FAMILY = Object.freeze({
     $module: 'module',
 });
 
-/** Канонические типы полей и их синонимы в class.js. */
-export const FIELD_TYPES = Object.freeze(['string', 'text', 'number', 'money', 'integer', 'boolean', 'date', 'datetime', 'link', 'struct', 'table', 'enum', 'file']);
+export { FIELD_TYPES };
 const TYPE_ALIASES = { timestamp: 'datetime', time: 'datetime', bool: 'boolean', int: 'integer', ref: 'link', array: 'table', structure: 'struct' };
 
 /** Функции, которые ядро проведения передаёт в выражения правил. */
@@ -497,6 +497,20 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
             numerator = { ...(numerator || {}), ...clone(rawNum) };
     }
 
+    const staticValues = {};
+    const staticIds = new Set(staticFields
+        .filter(f => f?.id && !f.secret && !f.isSecret && String(f.type || '').toLowerCase() !== 'password')
+        .map(f => f.id));
+    for (const layer of sequence) {
+        if (layer.isMixin)
+            continue;
+        const own = layer.own || {};
+        for (const id of staticIds) {
+            if (Object.hasOwn(own, id) && typeof own[id] !== 'function')
+                staticValues[id] = clone(own[id]);
+        }
+    }
+
     let resolvedNumerator = null;
     if (family === 'operation') {
         const baseNum = numerator || { enabled: true, reset: 'year', pad: 0, prefix: '' };
@@ -576,6 +590,7 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         norms,
         layout,
         static: staticFields,
+        staticValues,
         layers: sequence,
     };
     if (!seenMixins.size)
@@ -647,6 +662,8 @@ export function checkSchema(db, ref) {
     };
     checkFields(s.fields, '');
     checkFields(s.overlay, 'overlay.');
+    for (const e of validateMetadataExpressions({ FIELDS: s.fields, STATIC: s.static }))
+        errors.push(`${at}: поле «${e.field}» — ${e.key}: ${e.message}`);
 
     if (s.layout && typeof s.layout === 'object') {
         const rootFieldIds = new Set(s.fields.map(f => f.id));
@@ -687,6 +704,16 @@ function checkRule(db, s, rule) {
             rowFields = new Set(table.fields.map(f => f.id));
     }
     const known = new Set([...BUILTIN_FUNCTIONS, ...RULE_FUNCTIONS]);
+    const allNested = new Set();
+    const collectNested = (list) => {
+        for (const f of list || []) {
+            if (f?.id)
+                allNested.add(f.id);
+            collectNested(f?.fields || []);
+        }
+    };
+    collectNested(s.fields);
+    const rowScope = rowFields || allNested;
     const checkExpr = (src, what) => {
         let c;
         try {
@@ -696,13 +723,17 @@ function checkRule(db, s, rule) {
             errors.push(`${at}: ${what} — ${e.message}`);
             return;
         }
-        for (const name of c.names) {
+        for (const name of c.names || []) {
             if (name === 'row' && rowFields)
                 continue;
             if (!top.has(name))
                 errors.push(`${at}: ${what} — неизвестное поле «${name}»`);
         }
-        for (const fn of c.calls) {
+        for (const name of c.rowNames || []) {
+            if (!rowScope.has(name))
+                errors.push(`${at}: ${what} — неизвестное поле строки «${name}»`);
+        }
+        for (const fn of c.calls || []) {
             if (!known.has(fn))
                 errors.push(`${at}: ${what} — неизвестная функция ${fn}()`);
         }

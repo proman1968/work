@@ -6,7 +6,7 @@
 import { DEV_MODE } from '../../host/config.js';
 import { isAdmin } from './system.js';
 import { loadConfig } from './resources.js';
-import { listAvailableChatModels, findFirstAvailableChatModel } from './index.js';
+import { listAvailableChatModels, findFirstAvailableChatModel, isChatCapableModel } from './index.js';
 import * as CHAT from '../../server/chat-threads.js';
 
 function normNodePath(p) {
@@ -38,7 +38,7 @@ async function resolveDefaultModelForNode(node) {
             const item = await globalThis.WORK.get_item(cfg.model).catch(() => null);
             if (item) {
                 await item.init?.catch?.(() => {});
-                if (item.DATA?.enabled !== false && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function')
+                if (item.DATA?.enabled !== false && item.DATA?.disabled !== true && (item.aiActive ?? item.DATA?.aiActive) !== false && typeof item.streamChat === 'function' && isChatCapableModel(item))
                     return cfg.model;
             }
         }

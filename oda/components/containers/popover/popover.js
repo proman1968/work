@@ -140,7 +140,7 @@ ODA({
             </div>
             <div class="footer-actions">
                 <oda-button ~if="OK" tabindex="0" class="btn bold" :icon="OK.icon" :hide-icon="!OK.icon" :icon-size="OK.iconSize || iconSize"
-                    :label="OK.label" :color-mode="OK.colorMode" :disabled="!enable" @tap="ok()"></oda-button>
+                    :label="OK.label" :color-mode="OK.colorMode" :disabled="!enable" @tap="OK.tap ? OK.tap($event) : ok()"></oda-button>
                 <oda-button ~if="CANCEL" tabindex="1" class="btn" :icon="CANCEL.icon" :hide-icon="!CANCEL.icon" :icon-size="CANCEL.iconSize || iconSize"
                     :label="CANCEL.label" :color-mode="CANCEL.colorMode" @tap="close()"></oda-button>
             </div>
@@ -207,7 +207,10 @@ ODA({
             }
             else if (e.key === 'Enter' && this.popoverType === 'dialog' && this.enable && !e.composedPath()[0].matches?.('textarea, button, [contenteditable], [contenteditable] *')) {
                 e.preventDefault();
-                this.ok();
+                if (this.OK?.tap)
+                    this.OK.tap(e);
+                else
+                    this.ok();
             }
         }
     },

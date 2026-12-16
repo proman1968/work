@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Model pill & iframe src stability UI tests</title></head>
+<body>
+<script type="module">
+/**
+ * UI-регрессии:
+ *  - ODA не перезагружает iframe с относительным :src при повторном рендере;
+ *  - unavailable-модель показывается названием красным (без «ИИ недоступен» и поповера),
+ *    а клик по пилюле всегда открывает штатный выбор модели.
+ */
+await import('/sources/client.js');
+await import('/oda/oda.js');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+async function tick(n = 4) { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 50)); }
+async function waitFor(fn, what, tries = 60) {
+    for (let i = 0; i < tries; i++) {
+        try { const v = fn(); if (v) return v; } catch { /* ещё не отрисовалось */ }
+        await new Promise(r => setTimeout(r, 100));
+    }
+    throw new Error('не дождались: ' + what);
+}
+
+await test('ODA :src: повторный рендер не перезагружает iframe с относительным URL', async () => {
+    ODA({
+        is: 'x-test-src-binding',
+        template: /*html*/`<div>{{ticks}}</div><iframe :src="url" @load="onFrameLoad"></iframe>`,
+        url: '/favicon.ico',
+        ticks: 0,
+        loads: 0,
+        onFrameLoad() { this.loads++; },
+    });
+    await ODA.waitReg('x-test-src-binding');
+    const el = document.createElement('x-test-src-binding');
+    el.style.cssText = 'position:fixed;left:-9999px;top:0;width:10px;height:10px;';
+    document.body.appendChild(el);
+    try {
+        await waitFor(() => el.loads >= 1, 'первичная загрузка iframe');
+        const first = el.loads;
+        el.ticks = 1;
+        await tick(10);
+        eq(el.loads, first, 'при изменении несвязанного реактивного поля iframe не перезагружен');
+    }
+    finally {
+        el.remove();
+    }
+});
+
+await test('work-prompt-bar: недоступная модель — красным своим именем, клик всегда открывает выбор', async () => {
+    const { isChatModel } = await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
+    assert(isChatModel({ type: '$ai', id: 'Qwen3.8-27B-FP8', DATA: { capabilities: ['vision', 'tools', 'function_calling', 'effort'] } }), 'LLM с vision/tools/effort без chat доступна');
+    assert(!isChatModel({ type: '$ai', id: 'Qwen3-ASR', DATA: { capabilities: ['stt'] } }), 'STT исключён');
+    assert(!isChatModel({ type: '$ai', id: 'MusicGen', DATA: { modality: 'music' } }), 'modality music исключена');
+    await ODA.waitReg('work-prompt-bar');
+    const bar = document.createElement('work-prompt-bar');
+    bar.refreshAiStatus = async () => null;
+    bar.ai = true;
+    bar.model = '/MODELS/odant/Qwen3.8-27B-FP8';
+    bar.aiChecked = true;
+    bar.aiAvailable = false;
+    bar.aiReason = 'Модель отключена в разделе «Модели»';
+    bar.style.cssText = 'position:fixed;bottom:16px;left:16px;width:320px;';
+    document.body.appendChild(bar);
+    try {
+        const pill = await waitFor(() => bar.$('#model-pill'), 'кнопка модели');
+        const text = String(pill.textContent || '').trim();
+        assert(text.includes('Qwen3.8-27B-FP8'), 'в пилюле название выбранной модели: ' + text);
+        assert(!text.includes('ИИ недоступен'), 'нет текста «ИИ недоступен»');
+        assert(pill.hasAttribute('ai-error'), 'пилюля подсвечена красным (ai-error)');
+        const title = pill.getAttribute('title') || '';
+        assert(title.includes('отключена'), 'причина в подсказке: ' + title);
+        let selects = 0;
+        bar.selectModel = async () => { selects++; };
+        pill.click();
+        await tick(2);
+        eq(selects, 1, 'клик по красной пилюле открывает штатный выбор модели');
+        eq(bar._aiPopoverOpen, undefined, 'поповера больше нет');
+    }
+    finally {
+        bar.remove();
+    }
+});
+
+await test('Консультант: сохранённая пропавшая модель мягко заменяется активной', async () => {
+    await import('/$server/$folder/lib/consultant/consultant.js');
+    await ODA.waitReg('item-consultant');
+    const bad = '/MODELS/odant/OldGoneModel';
+    const good = '/MODELS/odant/Qwen3.8-27B-FP8';
+    const uid = globalThis.WORK?.uid || globalThis.WORK?.USER?.id || globalThis.WORK?.credentials?.uid || 'default';
+    const keys = [`work.user.ai:${uid}:model`, 'work.user.ai:default:model'];
+    const prev = keys.map(k => localStorage.getItem(k));
+    for (const k of keys) localStorage.setItem(k, bad);
+    const cons = document.createElement('item-consultant');
+    try {
+        cons._refreshAiStatus = async function () {
+            this.aiChecked = true;
+            this.aiModelsCount = 1;
+            this.aiDefaultModel = good;
+            if (this.model === bad) {
+                this.aiAvailable = false;
+                this.aiStatusCode = 'model_missing';
+                this.aiReason = 'Выбранная модель ИИ удалена или недоступна';
+            }
+            else {
+                this.aiAvailable = true;
+                this.aiStatusCode = 'ok';
+                this.aiReason = '';
+            }
+            return { available: this.aiAvailable, code: this.aiStatusCode, reason: this.aiReason, modelsCount: 1, defaultModel: good };
+        };
+        await cons._hydrateModel();
+        eq(cons.model, good, 'пропавшая сохранённая модель заменена активной');
+        eq(cons.aiAvailable, true, 'после замены модель доступна');
+    }
+    finally {
+        keys.forEach((k, i) => prev[i] == null ? localStorage.removeItem(k) : localStorage.setItem(k, prev[i]));
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

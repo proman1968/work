@@ -19,6 +19,7 @@ maxTurns: 40
 3. **Учётная модель и ссылки:**
    - Несуществующие `target`/`catalog` у `Link`, `struct` у `Struct`/`Table`, `SOURCE` у `$virtual`.
    - Правила `POSTINGS` в `$operation`: существование счетов Дт/Кт (и что это листья `$account`), сопоставление всех слотов `ANALYTICS` счетов, корректность выражений `each`/`when`/`amount`/`qty`/`unit`/`item`.
+   - Выражения полей `expression`/`when`/`calc` (XPath-подобный язык `sources/data/expr.js`: `@поле`, `@таблица/*/@поле`, `STATIC/@свойство`, `INFO/@свойство`, `PARENT/@свойство`, `for … return`, `if … then … else`): синтаксис, известные функции и ссылки на существующие поля/статические свойства (`checkSchema`).
    - Корректность `METADATA.LAYOUT` (нет ссылок на несуществующие поля).
 4. **Влияние на `work.db` (оценка рисков и миграция):**
    - Используй `inspect_class_tree` (включая `simulate`), `find_objects` и `report`: сколько затронуто объектов (active/draft/registered/cancelled), проводок и входящих ссылок от других классов.

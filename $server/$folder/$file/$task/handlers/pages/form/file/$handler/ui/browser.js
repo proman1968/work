@@ -218,10 +218,14 @@ ODA({ is: 'microchat-browser',
             this._lastSyncedUrl = d.url;
             this.urlInput = d.url;
             if (this.shell) {
+                const prev = this.shell.browserState || {};
+                // SPA-переход уже произошёл внутри iframe: обновляем адрес/заголовок,
+                // но сохраняем proxyUrl — смена src перезагрузила бы страницу.
                 this.shell.browserState = {
-                    ...(this.shell.browserState || {}),
+                    ...prev,
                     url: d.url,
                     ...(d.title ? { title: d.title } : {}),
+                    ...(prev.proxyUrl ? { proxyUrl: prev.proxyUrl } : {}),
                 };
             }
         }

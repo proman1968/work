@@ -360,6 +360,28 @@ export async function llmWithFallback(primaryPath, fallbackPaths = []) {
     return adapter;
 }
 const CLASSIFIER_MODEL_RE = /(классификатор|classifier|rerank|0\.6b)/i;
+const NON_CHAT_MODEL_MODALITIES = new Set(['tts', 'stt', 'asr', 'voice', 'audio', 'image', 'video', 'music', 'embed', 'embedding', 'rerank', 'text-to-image']);
+const NON_CHAT_MODEL_CAPS = new Set(['tts', 'stt', 'asr', 'voice', 'image', 'text-to-image', 'video', 'music', 'embed', 'embedding', 'rerank']);
+
+/**
+ * Чат-модель — это $ai с streamChat, не являющаяся узкой не-чат модальностью.
+ * Наличие vision/tools/function_calling/effort без тега chat НЕ повод исключать LLM из чата.
+ */
+export function isChatCapableModel(item) {
+    if (!item)
+        return false;
+    const rawCaps = item.capabilities ?? item.DATA?.capabilities;
+    const caps = (Array.isArray(rawCaps) ? rawCaps : String(rawCaps || '').split(/[\s,]+/))
+        .map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
+    const mod = String(item.modality || item.DATA?.modality || '').trim().toLowerCase();
+    if (NON_CHAT_MODEL_MODALITIES.has(mod))
+        return false;
+    if (caps.includes('chat'))
+        return true;
+    if (caps.some(c => NON_CHAT_MODEL_CAPS.has(c)))
+        return false;
+    return true;
+}
 
 /** Список доступных чат-моделей (используется в настройках профиля и автовыборе по умолчанию). */
 export async function listAvailableChatModels() {
@@ -374,12 +396,7 @@ export async function listAvailableChatModels() {
             await m.init?.catch?.(() => {});
             if (m?.DATA?.disabled === true || m?.DATA?.enabled === false)
                 continue;
-            const rawCaps = Array.isArray(m.capabilities) ? m.capabilities : String(m.capabilities || '').split(/[\s,]+/);
-            const caps = rawCaps.map(c => String(c || '').trim().toLowerCase()).filter(Boolean);
-            const mod = String(m.modality || m.DATA?.modality || '').trim().toLowerCase();
-            const isNonChatMod = ['tts', 'stt', 'asr', 'voice', 'image', 'video', 'music', 'embed', 'embedding', 'rerank'].includes(mod);
-            const isChatCapable = caps.length > 0 ? caps.includes('chat') : !isNonChatMod;
-            if (!isChatCapable || typeof m.streamChat !== 'function')
+            if (!isChatCapableModel(m) || typeof m.streamChat !== 'function')
                 continue;
             const active = (m.aiActive ?? m.DATA?.aiActive) !== false;
             const name = String(m.id || m.DATA?.label || m.label || m.path || '');
@@ -609,14 +626,14 @@ export async function getAiAvailability(opts = {}) {
                 const provDisabled = provider?.DATA?.disabled === true || provider?.DATA?.enabled === false;
                 for (const m of (await provider?.items) || []) {
                     await m?.init?.catch?.(() => {});
-                    if (typeof m?.streamChat !== 'function')
+                    if (typeof m?.streamChat !== 'function' || !isChatCapableModel(m))
                         continue;
                     totalChat++;
                     if (provDisabled || m?.DATA?.disabled === true || m?.DATA?.enabled === false) {
                         disabledChat++;
                     }
-                    else if (!firstInactiveReason) {
-                        firstInactiveReason = String(m.aiStatusReason || m.DATA?.aiStatusReason || '').trim();
+                    else if ((m.aiActive ?? m.DATA?.aiActive) === false && !firstInactiveReason) {
+                        firstInactiveReason = String(m.aiStatusReason || m.DATA?.aiStatusReason || '').trim() || 'не настроена';
                     }
                 }
             }

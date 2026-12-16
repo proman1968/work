@@ -9,12 +9,6 @@
  */
 import { log } from '../log.js';
 import { clip } from '../util.js';
-import {
-    ensureProxySession,
-    proxyUrlOf,
-    updateTaskBrowserState,
-    pageHost,
-} from '../../web-proxy/index.js';
 import { urlCarriesData } from '../taint.js';
 import { callAs } from './work.js';
 import { askScoped } from '../system.js';
@@ -287,6 +281,17 @@ function formatSearch(res) {
     return (res.source ? 'Источник: ' + res.source + '\n' : '') + lines.join('\n');
 }
 
+/** Понятная ошибка HTTP-ответа для агента (429 — не долбить заблокированный хост, учесть Retry-After). */
+export function formatFetchHttpError(status, headers) {
+    const code = Number(status) || 0;
+    if (code === 429) {
+        const retryAfter = String(headers?.['retry-after'] ?? headers?.['Retry-After'] ?? '').trim();
+        const retryHint = retryAfter ? `, Retry-After: ${retryAfter}` : '';
+        return new Error(`HTTP 429 Too Many Requests${retryHint}: сайт ограничил частоту запросов. Не повторяй запросы к этому адресу подряд — открой страницу во встроенном браузере (browser_open / кнопка «Страница» в ленте) или выбери другой источник.`);
+    }
+    return new Error('HTTP ' + code);
+}
+
 /** Страница по публичному адресу (внутренняя сеть сервера — не для web_fetch: см. net_http у администратора). */
 async function plainFetch(url, signal) {
     if (signal?.aborted)
@@ -299,7 +304,7 @@ async function plainFetch(url, signal) {
         headers: { 'user-agent': 'Mozilla/5.0 WORK-agent', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5' },
     });
     if (res.status < 200 || res.status >= 300)
-        throw new Error('HTTP ' + res.status);
+        throw formatFetchHttpError(res.status, res.headers);
     const type = String(res.headers['content-type'] || '');
     const text = res.body.toString('utf-8');
     if (!/html/i.test(type))
@@ -399,33 +404,8 @@ export const webTools = [
             if (ctx.entry)
                 ctx.entry.url = url;
             const fetched = await plainFetch(url, ctx.signal);
-            if (fetched.isHtml) {
-                const targetUrl = fetched.finalUrl || url;
-                if (ctx.entry)
-                    ctx.entry.browserUrl = targetUrl;
-                const taskPath = String(ctx?.task?.path || '');
-                const uid = String(ctx?.session?.uid || 'anon');
-                if (taskPath) {
-                    const sess = ensureProxySession({ uid, taskPath });
-                    const pUrl = proxyUrlOf(sess.token, targetUrl);
-                    updateTaskBrowserState(uid, taskPath, {
-                        url: targetUrl,
-                        title: fetched.title || pageHost(targetUrl),
-                        proxyUrl: pUrl,
-                        token: sess.token,
-                        bridgeSecret: sess.bridgeSecret,
-                    });
-                    ctx.host?.emit?.({
-                        field: 'browser_state',
-                        url: targetUrl,
-                        title: fetched.title || pageHost(targetUrl),
-                        proxyUrl: pUrl,
-                        token: sess.token,
-                        bridgeSecret: sess.bridgeSecret,
-                        fromFetch: true,
-                    });
-                }
-            }
+            if (fetched.isHtml && ctx.entry)
+                ctx.entry.browserUrl = fetched.finalUrl || url;
             return clip(fetched.text, 30000);
         },
     },

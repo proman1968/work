@@ -14,6 +14,7 @@ description: Проектирование классов данных и фор�
 3. **Канонические типы полей (`METADATA.FIELDS`):**
    - `string`, `text`, `number`, `money`, `integer`, `boolean`, `date`, `datetime`, `enum` (`values: [...]`), `file`, `link` (`target: '/...'`), `struct` (`struct: '/...'`), `table` (`struct: '/...'`, `table: true`).
    - Имена `id` — латиница в `snake_case`, подписи `label` — по-русски. Обязательность — `required: true`.
+   - Вычисляемые поля: `readonly: true` + `expression` (и `when`) на едином XPath-подобном языке `sources/data/expr.js` — `@поле`, `@таблица/*/@поле`, `../@поле`, `STATIC/@свойство`, `for $r in … return …`, `if (…) then … else …`. Значения статических свойств класса (`METADATA.STATIC`) доступны как `STATIC/@свойство`; ошибки выражений и неизвестные ссылки блокируют сохранение (`checkSchema` / `class.save`).
 4. **12-колоночная раскладка карточки (`METADATA.LAYOUT`):**
    - После задания `FIELDS` настрой базовый `METADATA.LAYOUT` через `update_class` (если раскладка ещё не настроена):
      - заголовки разделов: `{ id: 'hdr_main', kind: 'header', label: 'Основные реквизиты', span: 12 }`;

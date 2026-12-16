@@ -215,6 +215,41 @@ export const classSecurityMethods = {
         return WORKPLACES.delegateRecordsOfNode(this, now);
     },
 
+    /**
+     * Пользователи, которых нет смысла назначать заместителями этой точки:
+     * фактический ответственный узла (включая унаследованного) и ответственные вышестоящих `$server`/`$project`.
+     */
+    async _delegationOwnerUids() {
+        await this.init;
+        const ids = new Set();
+        const addUser = (raw) => {
+            const u = typeof raw === 'string' ? raw.trim() : '';
+            if (!u || WORKPLACES.isPseudoUser(u) || WORKPLACES.isNodeSubject(u) || WORKPLACES.isRemoteSubject(u))
+                return;
+            ids.add(u);
+        };
+        const addDirect = (node) => {
+            if (!node)
+                return;
+            const val = WORKPLACES.normalizeStructureUser(node.DATA?.['#security'], { isRole: node.DATA?.isRole === true });
+            addUser(val);
+        };
+        addDirect(this);
+        const eff = await this.effectiveOwner().catch(() => null);
+        if (eff?.uid)
+            addUser(eff.uid);
+        for (let p = this.$parent; p instanceof FS.$class; p = p.$parent) {
+            await p.init?.catch?.(() => {});
+            if (p.DATA?.isRole === true)
+                continue;
+            if (p._isStructNodeSync?.())
+                addDirect(p);
+        }
+        if (globalThis.WORK && globalThis.WORK !== this)
+            addDirect(globalThis.WORK);
+        return [...ids];
+    },
+
     /** Основная запись для старого API: активная, иначе ближайшая запланированная. */
     _primaryDelegateSync(now = new Date()) {
         const list = this._delegationsSync(now);
@@ -839,6 +874,7 @@ export const classSecurityMethods = {
         const sec = WORKPLACES.normalizeSecurity(this.DATA?.['#security']);
         const delegations = this._delegationsSync();
         const delegateInfo = this._primaryDelegateSync();
+        const delegationExcludeUsers = await this._delegationOwnerUids().catch(() => []);
         if (!isRole) {
             const effectiveUser = await this.effectiveOwner().catch(() => null);
             return {
@@ -850,6 +886,7 @@ export const classSecurityMethods = {
                 effectiveUser,
                 delegate: delegateInfo,
                 delegations,
+                delegationExcludeUsers,
                 ownLinks: [],
                 effectiveLinks: [],
                 parentTree: [],
@@ -870,6 +907,7 @@ export const classSecurityMethods = {
             effectiveUser,
             delegate: delegateInfo,
             delegations,
+            delegationExcludeUsers,
             ownLinks: sec.links,
             effectiveLinks,
             parentTree,

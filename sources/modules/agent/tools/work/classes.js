@@ -506,7 +506,7 @@ export const updateClass = {
     name: 'update_class',
     risk: 'write',
     target: targetClassPath,
-    description: 'Декларативно обновить метаданные и значения статических свойств (METADATA.STATIC) класса (label, icon, types, values, поля, проводки, LAYOUT), сохраняя JS-методы class.js.',
+    description: 'Декларативно обновить метаданные и значения статических свойств (METADATA.STATIC) класса (label, icon, types, values, поля, выражения expression/when, проводки, LAYOUT), сохраняя JS-методы class.js. Выражения полей — XPath-подобный язык sources/data/expr.js: @поле, @таблица/*/@поле, ../@поле, STATIC/@свойство, INFO/@свойство, PARENT/@свойство, for $r in … return …, if (…) then … else …; ошибки выражений блокируют сохранение.',
     parameters: {
         type: 'object',
         properties: {
@@ -520,9 +520,9 @@ export const updateClass = {
             auto_register: { type: 'boolean', description: 'Автопроведение операции' },
             numerator: { description: 'Нумератор ({ field, reset, pad, prefix, scope }) или false' },
             source: { type: 'object', description: 'Источник $virtual ({ registry, account, slot, mode })' },
-            fields: { type: 'array', description: 'Поля METADATA.FIELDS (upsert по id; removed:true / delete_own:true; типы: String, Password, Url, Text, Number, Boolean, Date, Select, Link, Table)' },
+            fields: { type: 'array', description: 'Поля METADATA.FIELDS (upsert по id; removed:true / delete_own:true; типы схемы данных: String, Text, Number, Money, Integer, Boolean, Date, DateTime, Select, Link, Struct, Table, File; свойства expression/when — XPath-подобные выражения с @полем, STATIC/@свойством)' },
             replace_fields: { type: 'boolean', description: 'Заменить METADATA.FIELDS целиком' },
-            static: { type: 'array', description: 'Свойства METADATA.STATIC (upsert по id; для секретов/паролей/токенов ставь type: "Password" и secret)' },
+            static: { type: 'array', description: 'Свойства METADATA.STATIC (upsert по id; типы редактора: String, Text, Number, Boolean, Date, Select, Link, Table, Button, Password/Url/Email/Tel/Color/Radio и др.; для секретов/паролей/токенов ставь type: "Password" и secret; expression/when — XPath-подобный язык с @полем, STATIC/@свойством)' },
             replace_static: { type: 'boolean', description: 'Заменить METADATA.STATIC целиком' },
             overlay: { type: 'array', description: 'Поля METADATA.OVERLAY (upsert по id)' },
             replace_overlay: { type: 'boolean', description: 'Заменить METADATA.OVERLAY целиком' },

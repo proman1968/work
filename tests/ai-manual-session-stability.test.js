@@ -124,16 +124,19 @@ describe('ИИ в ручном режиме, автовосстановлени�
 
         const barSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/prompt-bar/prompt-bar.js'), 'utf-8');
         assert.ok(barSrc.includes(':ai-error="aiUnavailable"'), 'пилюля модели подсвечивается красным при aiUnavailable');
-        assert.ok(barSrc.includes('ai-status-popover'), 'в work-prompt-bar есть поповер причины недоступности ИИ');
+        assert.equal(barSrc.includes('ai-status-popover'), false, 'поповер причины недоступности ИИ удалён');
+        assert.equal(barSrc.includes('ИИ недоступен'), false, 'текст «ИИ недоступен» заменён названием модели');
+        assert.ok(barSrc.includes('{{modelName}}'), 'в пилюле показывается название выбранной модели');
+        assert.ok(/onModelPillTap\(e\)\s*\{\s*this\.selectModel\(e\);/.test(barSrc), 'клик по пилюле всегда открывает штатный выбор модели');
         assert.ok(barSrc.includes('ai-status-changed'), 'work-prompt-bar слушает живое WS-обновление статуса ИИ');
-        assert.ok(barSrc.includes('Подключить модель') && barSrc.includes('Проверить снова'), 'в поповере есть кнопки подключения и повторной проверки');
 
         const panelSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/panel.js'), 'utf-8');
         assert.ok(panelSrc.includes('manual: true'), 'панель .task отправляет manual: true при недоступном ИИ');
 
         const consSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/consultant/consultant.js'), 'utf-8');
         assert.equal(consSrc.includes('work-ai-empty-state'), false, 'Консультант не подменяет ввод на work-ai-empty-state');
-        assert.ok(consSrc.includes('openAiStatusPopover'), 'Консультант открывает поповер красной пилюли без потери текста');
+        assert.equal(consSrc.includes('openAiStatusPopover'), false, 'Консультант больше не открывает поповер');
+        assert.ok(consSrc.includes('_unavailableMessage'), 'при недоступной модели показывается понятный тост с причиной');
 
         const dockSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/dock.js'), 'utf-8');
         assert.ok(dockSrc.includes('Подключить модель') && dockSrc.includes('Проверить снова'), 'модалка ИИ разбора задачи содержит действия подключения и повторной проверки');

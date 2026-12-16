@@ -17,7 +17,7 @@ import crypto from 'node:crypto';
 import { tx } from './db.js';
 import { getClass, descendants } from './classes.js';
 import { classSchema, objectTitle, FAMILY } from './schema.js';
-import { toNumber, round } from './expr.js';
+import { compile, toNumber, round, validateMetadataExpressions } from './expr.js';
 import { formatFio } from './fio.js';
 import { DataError } from './errors.js';
 import { parseTime, localDay, periodRange } from './time.js';
@@ -167,10 +167,92 @@ function bodyFields(schema) {
     return schema.type === '$virtual' ? [...schema.fields, ...schema.overlay] : schema.fields;
 }
 
+function cloneBodyValue(v) {
+    if (Array.isArray(v))
+        return v.map(cloneBodyValue);
+    if (v && typeof v === 'object')
+        return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cloneBodyValue(x)]));
+    return v;
+}
+
+/** Вычислить expression-поля тела (readonly — всегда, редактируемые — если значения ещё нет). */
+function applyExpressions(schema, fields, body, stack, errors, prefix = '') {
+    if (!body || typeof body !== 'object' || Array.isArray(body))
+        return body;
+    const root = cloneBodyValue(body);
+    const reported = new Map();
+    let totalFields = 0;
+    const countFields = (list) => {
+        for (const f of list || []) {
+            if (!f?.id)
+                continue;
+            totalFields++;
+            if (f.type === 'struct' || f.type === 'table')
+                countFields(f.fields || []);
+        }
+    };
+    countFields(fields);
+    const maxPasses = Math.max(2, Math.min(32, totalFields + 2));
+    const evalLevel = (obj, list, ctxStack, at) => {
+        let changed = false;
+        const nextStack = [...ctxStack, obj];
+        for (const f of list || []) {
+            if (!f?.id)
+                continue;
+            if (typeof f.expression === 'string' && f.expression.trim()) {
+                const isComputed = f.readonly === true;
+                const cur = obj[f.id];
+                const need = isComputed || !Object.hasOwn(obj, f.id) || isEmpty(cur);
+                if (need) {
+                    let val;
+                    try {
+                        val = compile(f.expression).run(obj, {}, { static: schema.staticValues, stack: nextStack });
+                    }
+                    catch (e) {
+                        const fieldPath = at + f.id;
+                        if (!reported.has(fieldPath))
+                            reported.set(fieldPath, e?.message || String(e));
+                        val = undefined;
+                    }
+                    if (val !== undefined && !Object.is(cur, val)) {
+                        obj[f.id] = val;
+                        changed = true;
+                    }
+                }
+            }
+            const child = obj[f.id];
+            if (f.type === 'struct' && child && typeof child === 'object' && !Array.isArray(child))
+                changed = evalLevel(child, f.fields || [], nextStack, `${at}${f.id}.`) || changed;
+            else if (f.type === 'table' && Array.isArray(child)) {
+                for (let i = 0; i < child.length; i++) {
+                    const row = child[i];
+                    if (row && typeof row === 'object' && !Array.isArray(row))
+                        changed = evalLevel(row, f.fields || [], nextStack, `${at}${f.id}[${i + 1}].`) || changed;
+                }
+            }
+        }
+        return changed;
+    };
+    for (let pass = 0; pass < maxPasses; pass++) {
+        if (!evalLevel(root, fields, stack, prefix))
+            break;
+    }
+    for (const [field, message] of reported)
+        errors.push({ field, message });
+    return root;
+}
+
 /** Проверить тело объекта класса; ошибки — DataError со списком. */
 export function validateBody(db, schema, body) {
     const errors = [];
     const fields = bodyFields(schema);
+    const exprProblems = validateMetadataExpressions({ FIELDS: fields, STATIC: schema.static || [] });
+    if (exprProblems.length) {
+        throw new DataError(`${schema.label}: данные не прошли проверку`, exprProblems.map(e => ({
+            field: String(e.field || '').replace(/^[^:]*:/, ''),
+            message: `${e.key}: ${e.message}`,
+        })));
+    }
     let sourceBody = body ?? {};
     if (sourceBody && typeof sourceBody === 'object' && !Array.isArray(sourceBody)
         && isEmpty(sourceBody.name) && sourceBody.fio && typeof sourceBody.fio === 'object'
@@ -179,6 +261,7 @@ export function validateBody(db, schema, body) {
         if (autoName)
             sourceBody = { ...sourceBody, name: autoName };
     }
+    sourceBody = applyExpressions(schema, fields, sourceBody, [], errors);
     const out = checkBody(db, fields, sourceBody, errors);
     if (errors.length)
         throw new DataError(`${schema.label}: данные не прошли проверку`, errors);
