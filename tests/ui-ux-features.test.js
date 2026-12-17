@@ -155,7 +155,7 @@ describe('UX-доработки: Button, expression, чекбокс/удален
             await fsp.writeFile(path.join(modelDir, 'class.js'), "export default { label: 'TestLocalModel', isLocal: true, protocol: 'local' };\n");
             await fsp.writeFile(path.join(modelDir, '#weights', 'dummy.bin'), '123');
 
-            // Также проверим computeTreeSubtitle у $project с задачами в <metaDir>/task/
+            // Статус проекта берёт задачи из актуальной панели «Задачи чата», а не считает исторические .task на диске
             const projMeta = path.join(tmpDir, 'PROJECTS', 'DemoProj', '$project');
             await fsp.mkdir(path.join(projMeta, 'task', '2026-12-15'), { recursive: true });
             await fsp.writeFile(path.join(projMeta, 'class.js'), "export default { label: 'DemoProj' };\n");
@@ -168,7 +168,7 @@ describe('UX-доработки: Button, expression, чекбокс/удален
             globalThis.WORK = srv;
             const proj = await srv.get_item('/PROJECTS/DemoProj');
             const projSub = await proj.computeTreeSubtitle();
-            assert.equal(projSub, '1 задача', 'computeTreeSubtitle $project считает .task из <metaDir>/task/');
+            assert.equal(projSub, '', 'исторический .task без активной/закреплённой/периодической задачи не завышает статус проекта');
 
             const model = await srv.get_item('/MODELS/Local/TestLocalModel');
             assert.ok(model, 'локальная модель загружена');

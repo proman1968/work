@@ -10,6 +10,9 @@ export default{
     allowCheck: true,
     allowTypes: '',
     mainTreeChildren: [],
+    computeTreeSubtitle() {
+        return '';
+    },
     METADATA: {
         STATIC: [
             { id: 'surname', label: 'Фамилия', type: 'String' },

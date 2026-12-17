@@ -16,6 +16,7 @@ import { parseJSDocFromSource } from '../sources/modules/ai-schema.js';
 import { schema as schemaTool, call as callTool } from '../sources/modules/agent/tools/work/data.js';
 import * as GATEWAY from '../sources/server/access/gateway.js';
 import { updateClass } from '../sources/modules/agent/tools/work/classes.js';
+import { importWorkModule } from './helpers/work-import.js';
 import { mustItem, describeClass } from '../sources/modules/agent/tools/work/common.js';
 import { $class as ClientClass } from '../sources/client/class.js';
 import { $user as ClientUser } from '../sources/client/user.js';
@@ -154,8 +155,7 @@ describe('Волна 1: inferInitialGroups, parseJSDocFromSource, ClientClass.LI
     });
 
     it('requisites/$handler/class.js подписывается на changed и обновляет поля на экране без затирания dirty-ввода', async () => {
-        const modUrl = pathToFileURL(path.resolve('$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js')).href;
-        const { default: handler } = await import(modUrl);
+        const { default: handler } = await importWorkModule('$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js');
         const compDef = handler.component;
         const listeners = new Map();
         let bodyData = { label: 'Qwen3.8', model: 'qwen-id', maxTokens: 0, capabilities: [] };

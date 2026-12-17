@@ -17,7 +17,7 @@ export default {
     extends: 'item-explorer',
     template: /* html */`
         <item-tree ~for="available" order="{{$for.index + 1}}" hidden slot='left-panel'
-            clean-structure show-status show-users allow-focus hide-roots="1" hide-tops="0"
+            clean-structure show-status show-users allow-focus hide-roots="1" hide-tops="1"
             :execute="mainTreeExecute"
             :title="$for.item.label || $for.item.DATA?.label || $for.item.id || ''"
             :$item="$for.item" style="height: 0"></item-tree>

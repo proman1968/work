@@ -929,11 +929,13 @@ ODA({
     if (this.tasksPanelOpen)
       this._refreshTasksPanel();
   },
-  async _refreshTasksPanel() {
-    const item = this.$item;
+  async _refreshTasksPanel(item = this.$item) {
     if (!item?.fetch) return;
+    const seq = (this._tasksPanelReqSeq = (this._tasksPanelReqSeq || 0) + 1);
     try {
       const res = await item.fetch('chat_tasks_panel', {});
+      if (seq !== this._tasksPanelReqSeq) return;
+      if (this.$item && this.$item !== item) return;
       if (res && typeof res === 'object') {
         this._tasksPanelData = res;
         this.invalidate?.('tasksPanel', 'tasksPanelCounts', 'tasksToggleTitle', 'pinnedTaskSet');
@@ -1653,11 +1655,13 @@ ODA({
     $def: null,
     set(n) {
       const changed = Boolean(this._prevItem && this._prevItem !== n);
+      const first = !this._prevItem;
       this._prevItem = n;
       this.feedMode = 'dialog';
       this._canLocalFeed = false;
       this._refreshCanLocalFeed(n);
       if (changed) this.$('#ribbon')?.refreshFeed?.();
+      if (n && (first || changed)) this._refreshTasksPanel(n);
     }
   },
   taskItem: null,

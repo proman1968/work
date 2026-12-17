@@ -22,6 +22,12 @@ export default {
         distro_info: 'read',
         export_distro: 'read',
     },
+    async computeTreeSubtitle(p = {}) {
+        const path = await import('node:path');
+        const { pathToFileURL } = await import('node:url');
+        const { serverTreeSubtitle } = await import(pathToFileURL(path.join(process.cwd(), 'sources/server/class/tree-subtitle.js')).href);
+        return serverTreeSubtitle(this, p);
+    },
     async distro_info(params = {}) {
         const { pathToFileURL } = await import('node:url');
         const path = await import('node:path');

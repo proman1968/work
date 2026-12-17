@@ -1,4 +1,4 @@
-const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '', order: 9999 };
+const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', order: 9999 };
 
 export default {
     icon: 'odant:structure',
@@ -35,11 +35,11 @@ export default {
         </div>
         <div id="bottomBar" slot="footer" accent-invert class="pe-no-print" horizontal-center
             :hidden="!hasBottomBar" ~show="hasBottomBar"
-            style="z-index: 2; padding: 0 4px; gap: 4px; min-height: 46px; margin-top: 1px; box-sizing: border-box;">
+            style="z-index: 2; gap: 4px; min-height: 46px; margin-top: 1px; box-sizing: border-box;">
             <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
                 style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
-            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close auto-collapse-groups
                 close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
                 :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
@@ -135,7 +135,7 @@ export default {
             return {
                 key: b.group,
                 label: String(b.groupLabel || b.group),
-                color: String(b.groupColor || ''),
+                color: String(b.groupColor || DEFAULT_WORKSPACE_GROUP.color),
                 order: Number.isFinite(order) ? order : DEFAULT_WORKSPACE_GROUP.order,
             };
         }

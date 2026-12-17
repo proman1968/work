@@ -95,10 +95,14 @@ export class $handler extends $class{
         const p = String(item?.path || '').replace(/::.*$/, '');
         const s = String(item?.short || '').replace(/::.*$/, '');
         const ctxShort = String(item?.$context?.short || '').replace(/\/+$/, '');
+        // Виртуальный слой /$folder после обычного узла (/progress.md/$folder/handlers/...,
+        // /$server/task/.../x.task/$folder/$file/$task/handlers/...) серверный get_item не резолвит:
+        // такой хендлер всегда импортируется по каноническому short (/progress.md/~/handlers/...).
+        const hasVirtualNodeLayer = /\/[^/$][^/]*\/\$folder(\/|$)/.test(p);
         // Если short схлопнул ведущие $-слои в /~/handlers/... (или ветку типа внутри родительского узла /X/~/handlers/...),
         // восстанавливаем слой через контекст экземпляра или полный путь от /$server/$folder/... .
         const handlersTildeIdx = s.indexOf('/~/handlers/');
-        if (handlersTildeIdx >= 0 && (handlersTildeIdx === 0 || /\/\$[^/]+\/handlers(\/|$)/.test(p))) {
+        if (!hasVirtualNodeLayer && handlersTildeIdx >= 0 && (handlersTildeIdx === 0 || /\/\$[^/]+\/handlers(\/|$)/.test(p))) {
             const relHandlers = s.slice(handlersTildeIdx);
             if (ctxShort && ctxShort !== '/')
                 return ctxShort + relHandlers;

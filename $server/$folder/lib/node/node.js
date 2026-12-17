@@ -204,7 +204,7 @@ export default {
                 width: 7px;
                 height: 7px;
                 border-radius: 50%;
-                margin: 0 4px 0 2px;
+                margin: 0 2px 0 6px;
                 align-self: center;
             }
             .status-dot.green{
@@ -331,7 +331,6 @@ export default {
                 <div horizontal flex style="min-width: 0; align-items: center;">
                     <span class="self-badge" ~if="showSelfBadge" title="Текущий пользователь">Моё</span>
                     <label flex style="min-width: 0;" :style="labelColorStyle" :bold="$item instanceof CORE.$class && !isLink && !compact" ~class="{link: isLink, virtual: isVirtual, 'ai-inactive': isStatusDimmed, 'transit-only': isTransitOnly, 'user-disabled': isUserDisabled}" :title="nodeTooltip" ~show="!hideLabel">{{labelText}}</label>
-                    <span class="status-dot" ~if="hasStatusDot && !compact" ~class="statusDotColor" :title="statusDotReason"></span>
                     <span class="virt-badge" ~if="isVirtual && !compact" title="Виртуальный справочник">вирт.</span>
                     <span class="history-time" ~if="historyTime && !compact" ~show="!hideLabel">{{historyTime}}</span>
                 </div>
@@ -349,6 +348,7 @@ export default {
             <span class="obj-count" ~if="objectCount && !compact">{{objectCount}}</span>
             <span class="tree-count" ~if="treeChildCount > 0 && !compact" ~class="{ 'in-category': Boolean($item?.isCategoryGroup) }">{{treeChildCount}}</span>
             <span class="size" ~if="showSize && !compact && !($item instanceof CORE.$class)" ~show="$item?.size">{{$item?.size}}</span>
+            <span class="status-dot" ~if="hasStatusDot && !compact" ~class="statusDotColor" :title="statusDotReason"></span>
             <slot></slot>
         </div>
     `,
@@ -366,6 +366,8 @@ export default {
     _customSubtitle: '',
     subtitle: {
         get() {
+            if (this.rootSection)
+                return '';
             if (this._customSubtitle)
                 return this._customSubtitle;
             if (this.compact || this.hideLabel)
@@ -409,7 +411,7 @@ export default {
                 }
                 return 'Не заходил';
             }
-            if (this.isStructureLike || it.DATA?.iconSize === 'large')
+            if (this.isStructureLike || it.DATA?.iconSize === 'large' || it.DATA?.treeSubtitle)
                 return String(it.DATA?.treeSubtitle || '').trim();
             return '';
         },

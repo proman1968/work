@@ -36,10 +36,25 @@ describe('скрипты запуска, watchdog, автозапуск и push-
             fs.rmSync(tmp, { recursive: true, force: true });
         }
 
-        const unit = buildSystemdUnit({ nodePath: '/usr/bin/node', entryScript: '/opt/work/run.mjs', workRoot: '/opt/work' });
+        const unit = buildSystemdUnit({ nodePath: '/usr/bin/node', workRoot: '/opt/work' });
         assert.match(unit, /Restart=on-failure/);
-        assert.match(unit, /ExecStart="\/usr\/bin\/node" "\/opt\/work\/run\.mjs"/);
+        assert.match(unit, /ExecStart="\/usr\/bin\/node" "[^"]*watchdog\.mjs" --boot "--root=\/opt\/work"/, 'служба запускает watchdog, а не run.mjs напрямую');
         assert.match(unit, /Environment=WORK_NO_BROWSER=1/);
+        assert.match(unit, /WantedBy=multi-user\.target/);
+
+        const userUnit = buildSystemdUnit({ nodePath: '/usr/bin/node', workRoot: '/home/u/work', wantedBy: 'default.target' });
+        assert.match(userUnit, /WantedBy=default\.target/, 'пользовательская служба включается в default.target');
+    });
+
+    it('start.sh/stop.sh: управление пользовательской службой через systemctl --user с откатом на watchdog', () => {
+        const root = path.resolve(import.meta.dirname, '..');
+        const start = fs.readFileSync(path.join(root, 'start.sh'), 'utf8');
+        const stop = fs.readFileSync(path.join(root, 'stop.sh'), 'utf8');
+        for (const src of [start, stop]) {
+            assert.match(src, /systemd\/user\/odant-work\.service/, 'пользовательский юнит ищется в XDG_CONFIG_HOME/~/.config');
+            assert.match(src, /systemctl --user (start|is-active --quiet odant-work && systemctl --user stop) odant-work/);
+            assert.match(src, /--(start|stop) "--root=\$WORK_DIR"/, 'есть откат на watchdog, если systemd --user недоступен');
+        }
     });
 
     it('shouldNotifyTaskDone: не шлёт пуш на простой текстовый ответ («привет») без инструментов', async () => {

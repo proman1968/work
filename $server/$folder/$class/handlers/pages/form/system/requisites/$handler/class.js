@@ -6,8 +6,8 @@ import {
   canHaveChildren,
   toFieldId,
   validateNewField,
-} from '../../../../../../../lib/field-designer/field-schema.js';
-import { createFieldInspector } from '../../../../../../../lib/field-designer/field-inspector.js';
+} from '/~/lib/field-designer/field-schema.js';
+import { createFieldInspector } from '/~/lib/field-designer/field-inspector.js';
 
 const rawBodies = new WeakMap();
 

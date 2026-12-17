@@ -15,7 +15,7 @@ source "${VENV_DIR}/bin/activate"
 pip install --upgrade pip
 
 echo "=== [3/4] Установка PyTorch (CUDA 12.1) + Triton + HuggingFace ==="
-pip install --index-url https://download.pytorch.org/whl/cu121 torch
+pip install --index-url https://download.pytorch.org/whl/cu132 torch
 pip install -r requirements.txt
 
 echo "=== [4/4] Проверка CUDA и Triton ==="

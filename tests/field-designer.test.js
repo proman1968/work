@@ -1,6 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import {
+import { importWorkModule } from './helpers/work-import.js';
+
+const {
     FieldMetadataModel,
     toFieldId,
     isValidFieldId,
@@ -11,7 +13,8 @@ import {
     validateExpressionsInMetadata,
     FIELD_PROPERTY_REGISTRY,
     canHaveChildren,
-} from '../$server/$folder/lib/field-designer/field-schema.js';
+    DATA_FIELD_TYPES,
+} = await importWorkModule('$server/$folder/lib/field-designer/field-schema.js');
 
 const baseState = () => ({
     baseline: {
@@ -40,7 +43,6 @@ const baseState = () => ({
 describe('field-schema: id и проверки нового поля', () => {
     it('все DATA_FIELD_TYPES допустимы канонической схемой данных (fieldType)', async () => {
         const { fieldType } = await import('../sources/data/schema.js');
-        const { DATA_FIELD_TYPES } = await import('../$server/$folder/lib/field-designer/field-schema.js');
         for (const t of DATA_FIELD_TYPES)
             assert.ok(fieldType(t), `тип ${t} распознан схемой данных`);
         assert.equal(fieldType('Enum'), 'enum');

@@ -107,7 +107,7 @@ class BinLinear(nn.Module):
     @torch.no_grad()
     def int_forward(self, x_bits: torch.Tensor) -> torch.Tensor:
         w_sign = torch.where(self.weight >= 0, 1, -1).to(torch.int32)
-        votes = F.linear(x_bits.to(torch.int32), w_sign)
+        votes = F.linear(x_bits.float(), w_sign.float()).round().to(torch.int32)
         if self.use_bias:
             votes = votes + torch.round(self.bias).to(torch.int32)
         if self.mode == "bits":
@@ -313,7 +313,7 @@ class BinLLM(nn.Module):
             residual = layer.int_forward(residual)
         xf = self.head_norm.int_forward(residual)
         h_sign = torch.where(self.head_weight >= 0, 1, -1).to(torch.int32)
-        return F.linear(xf, h_sign)
+        return F.linear(xf.float(), h_sign.float()).round().to(torch.int32)
 
     def forward(self, tokens: torch.Tensor) -> torch.Tensor:
         e_sign = sign_ste(self.emb_weight) * self.emb_amp

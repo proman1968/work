@@ -3,8 +3,11 @@
  * Настройка автозапуска ODANT-WORK при перезагрузке ОС:
  *  - Windows: Планировщик заданий (`schtasks`, задача `ODANT-WORK` -> `scripts/watchdog.mjs --boot`,
  *             сначала при старте ОС под SYSTEM; если нет прав администратора — при входе пользователя).
- *  - Linux  : `systemd` (`odant-work.service` с `Restart=on-failure`, системный юнит для root или `--user` для обычного пользователя);
- *             если `systemd` недоступен — `crontab @reboot` через `scripts/watchdog.mjs --boot`.
+ *  - Linux  : `systemd` (`odant-work.service`, системный юнит для root или пользовательская служба
+ *             `systemctl --user` для обычного пользователя). ExecStart — `scripts/watchdog.mjs --boot`:
+ *             супервизор живёт внутри службы, поэтому `systemctl --user start|stop|restart` управляет
+ *             всем сервером, а перезапуск из UI (exit 75 / restart-request.json) работает без выхода
+ *             из cgroup службы; если `systemd` недоступен — `crontab @reboot` через `watchdog.mjs --boot`.
  *
  * Использование:
  *   node scripts/autostart.mjs [install|remove|status] [--root=...]
@@ -14,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import childProcess from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { resolveEntryScript, resolveWorkRoot } from './watchdog.mjs';
+import { resolveWorkRoot } from './watchdog.mjs';
 
 const WIN_TASK_NAME = 'ODANT-WORK';
 const LINUX_UNIT_NAME = 'odant-work.service';
@@ -106,7 +109,8 @@ function statusWindows() {
     return { installed: false, platform: 'win32' };
 }
 
-export function buildSystemdUnit({ nodePath, entryScript, workRoot, user = '' } = {}) {
+export function buildSystemdUnit({ nodePath, workRoot, user = '', watchdogScript = '', wantedBy = 'multi-user.target' } = {}) {
+    const wdScript = watchdogScript || path.resolve(import.meta.dirname, 'watchdog.mjs');
     const lines = [
         '[Unit]',
         'Description=ODANT-WORK Platform Server',
@@ -116,7 +120,7 @@ export function buildSystemdUnit({ nodePath, entryScript, workRoot, user = '' } 
         '[Service]',
         'Type=simple',
         `WorkingDirectory=${workRoot}`,
-        `ExecStart="${nodePath}" "${entryScript}"`,
+        `ExecStart="${nodePath}" "${wdScript}" --boot "--root=${workRoot}"`,
         'Restart=on-failure',
         'RestartSec=3',
         'Environment=WORK_NO_BROWSER=1',
@@ -125,8 +129,54 @@ export function buildSystemdUnit({ nodePath, entryScript, workRoot, user = '' } 
     ];
     if (user)
         lines.push(`User=${user}`);
-    lines.push('', '[Install]', 'WantedBy=multi-user.target', '');
+    lines.push('', '[Install]', `WantedBy=${wantedBy}`, '');
     return lines.join('\n');
+}
+
+/** Установить и запустить systemd-юнит (системный или пользовательский `--user`). */
+function installSystemdUnit({ workRoot, scope }) {
+    const isUser = scope === 'user';
+    const unitPath = isUser
+        ? path.join(os.homedir(), '.config', 'systemd', 'user', LINUX_UNIT_NAME)
+        : `/etc/systemd/system/${LINUX_UNIT_NAME}`;
+    if (isUser)
+        fs.mkdirSync(path.dirname(unitPath), { recursive: true });
+    let prevUnit = null;
+    try { prevUnit = fs.readFileSync(unitPath, 'utf8'); }
+    catch { prevUnit = null; }
+    const unit = buildSystemdUnit({
+        nodePath: process.execPath,
+        workRoot,
+        wantedBy: isUser ? 'default.target' : 'multi-user.target',
+    });
+    fs.writeFileSync(unitPath, unit, 'utf8');
+    const ctl = (...args) => runCmd('systemctl', [...(isUser ? ['--user'] : []), ...args]);
+    const reload = ctl('daemon-reload');
+    const enable = ctl('enable', LINUX_UNIT_NAME);
+    const restart = ctl('restart', LINUX_UNIT_NAME);
+    if (reload.status !== 0 || enable.status !== 0 || restart.status !== 0) {
+        const err = (restart.stderr || enable.stderr || reload.stderr || restart.stdout || enable.stdout || '').trim();
+        try {
+            if (prevUnit === null)
+                fs.rmSync(unitPath, { force: true });
+            else
+                fs.writeFileSync(unitPath, prevUnit, 'utf8');
+            ctl('daemon-reload');
+        }
+        catch { /* ignore */ }
+        if (isUser)
+            throw new Error(`Ошибка systemctl --user: ${err || 'нет доступа к пользовательскому systemd (проверьте DBUS_SESSION_BUS_ADDRESS)'}`);
+        throw new Error(`Ошибка systemctl: ${err}`);
+    }
+    if (isUser) {
+        runCmd('loginctl', ['enable-linger', os.userInfo().username]);
+        console.log(`[autostart] Linux (systemd --user): установлена и запущена пользовательская служба ${unitPath}.`);
+        console.log(`[autostart] Управление: systemctl --user {start|stop|restart|status} ${LINUX_UNIT_NAME}`);
+        console.log('[autostart] Для системного юнита (до входа пользователя) запустите от root.');
+        return { ok: true, platform: 'linux', mode: 'systemd-user', unitPath };
+    }
+    console.log(`[autostart] Linux (systemd): установлен и запущен системный юнит ${unitPath} (Restart=on-failure).`);
+    return { ok: true, platform: 'linux', mode: 'systemd-system', unitPath };
 }
 
 function hasSystemd() {
@@ -160,32 +210,14 @@ function installLinuxCron(workRoot) {
 }
 
 function installLinux(workRoot) {
-    const entryScript = resolveEntryScript(workRoot);
     if (hasSystemd()) {
-        if (isRootLinux()) {
-            const unitPath = `/etc/systemd/system/${LINUX_UNIT_NAME}`;
-            fs.writeFileSync(unitPath, buildSystemdUnit({ nodePath: process.execPath, entryScript, workRoot }), 'utf8');
-            const r1 = runCmd('systemctl', ['daemon-reload']);
-            const r2 = runCmd('systemctl', ['enable', '--now', LINUX_UNIT_NAME]);
-            if (r1.status !== 0 || r2.status !== 0)
-                throw new Error(`Ошибка systemctl: ${(r2.stderr || r1.stderr || '').trim()}`);
-            console.log(`[autostart] Linux (systemd): установлен системный юнит ${unitPath} (Restart=on-failure).`);
-            return { ok: true, platform: 'linux', mode: 'systemd-system', unitPath };
+        if (isRootLinux())
+            return installSystemdUnit({ workRoot, scope: 'system' });
+        try {
+            return installSystemdUnit({ workRoot, scope: 'user' });
         }
-        const userDir = path.join(os.homedir(), '.config', 'systemd', 'user');
-        fs.mkdirSync(userDir, { recursive: true });
-        const unitPath = path.join(userDir, LINUX_UNIT_NAME);
-        const userUnit = buildSystemdUnit({ nodePath: process.execPath, entryScript, workRoot })
-            .replace('WantedBy=multi-user.target', 'WantedBy=default.target');
-        fs.writeFileSync(unitPath, userUnit, 'utf8');
-        runCmd('systemctl', ['--user', 'daemon-reload']);
-        const r = runCmd('systemctl', ['--user', 'enable', '--now', LINUX_UNIT_NAME]);
-        if (r.status === 0) {
-            const userName = os.userInfo().username;
-            runCmd('loginctl', ['enable-linger', userName]);
-            console.log(`[autostart] Linux (systemd --user): установлен пользовательский юнит ${unitPath}.`);
-            console.log('[autostart] Для системного юнита (до входа пользователя) запустите от root.');
-            return { ok: true, platform: 'linux', mode: 'systemd-user', unitPath };
+        catch (err) {
+            console.warn(`[autostart] ${err?.message || err}. Перехожу на cron @reboot.`);
         }
     }
     return installLinuxCron(workRoot);
@@ -234,6 +266,7 @@ function statusLinux(workRoot) {
             const st = runCmd('systemctl', ['--user', 'is-enabled', LINUX_UNIT_NAME]);
             const act = runCmd('systemctl', ['--user', 'is-active', LINUX_UNIT_NAME]);
             console.log(`[autostart] Linux (systemd --user): enabled=${(st.stdout || '').trim()}, active=${(act.stdout || '').trim()}`);
+            console.log(`[autostart] Управление: systemctl --user {start|stop|restart|status} ${LINUX_UNIT_NAME}`);
             return { installed: true, mode: 'systemd-user' };
         }
     }

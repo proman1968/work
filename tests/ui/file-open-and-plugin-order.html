@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Открытие файлов и папок, версия и активность плагина в item-node</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, msg, tries = 200) => {
+    for (let i = 0; i < tries; i++) {
+        const v = await fn();
+        if (v) return v;
+        await tick(50);
+    }
+    throw new Error(msg || 'waitFor timeout');
+};
+
+await test('страницы формы файла и папки открываются без ошибки импорта class.js', async () => {
+    const openFrame = async (url) => {
+        const ifr = document.createElement('iframe');
+        ifr.style.cssText = 'position:fixed;left:-2000px;top:0;width:800px;height:600px;';
+        ifr.src = url;
+        document.body.appendChild(ifr);
+        try {
+            const state = await waitFor(() => {
+                const doc = ifr.contentDocument;
+                if (!doc) return null;
+                const box = doc.getElementById('workPageLoadError');
+                if (box) return { ok: false, message: box.textContent || 'ошибка страницы' };
+                const form = doc.querySelector('pages-form');
+                if (form) return { ok: true };
+                return null;
+            }, 'форма отрисована: ' + url, 220);
+            assert(state.ok, `${url}: ${state.message}`);
+        }
+        finally {
+            ifr.remove();
+        }
+    };
+    await openFrame('/AGENTS.md/~/handlers/pages/form/index.html');
+    await openFrame('/scripts/~/handlers/pages/form/index.html');
+});
+
+await test('item-node: у плагина версия левее, точка активности у правого края (единообразно для $plugin/$provider/$ai)', async () => {
+    await import('/$server/$folder/lib/node/node.js');
+    await ODA.waitReg('item-node');
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:320px;';
+    document.body.appendChild(host);
+    try {
+        const make = async (type, data) => {
+            const node = document.createElement('item-node');
+            node.style.cssText = 'display:flex;width:300px;';
+            host.appendChild(node);
+            node.$item = { id: 'p1', type, path: '/PLUGINS/p1', short: '/PLUGINS/p1', label: 'Плагин', DATA: data };
+            const dot = await waitFor(() => node.$('.status-dot'), 'точка активности у ' + type);
+            return { node, dot };
+        };
+
+        const { node, dot } = await make('$plugin', { version: '1.0.0', moduleStatus: 'green' });
+        const ver = await waitFor(() => node.$('.work-ver'), 'пилюля версии плагина');
+        assert(ver.textContent.trim() === 'v1.0.0', 'текст версии: ' + ver.textContent);
+        const verRect = ver.getBoundingClientRect();
+        const dotRect = dot.getBoundingClientRect();
+        const nodeRect = node.getBoundingClientRect();
+        assert(verRect.width > 0 && dotRect.width > 0, 'плашка и точка видимы');
+        assert(verRect.right <= dotRect.left + 0.5, `версия левее точки: ver.right=${verRect.right}, dot.left=${dotRect.left}`);
+        assert(dotRect.right > nodeRect.right - 16, `точка у правого края строки: dot.right=${dotRect.right}, node.right=${nodeRect.right}`);
+        node.remove();
+
+        const { node: node2, dot: dot2 } = await make('$plugin', { moduleStatus: 'gray' });
+        assert(!node2.$('.work-ver'), 'без версии пилюли нет');
+        const dot2Rect = dot2.getBoundingClientRect();
+        const node2Rect = node2.getBoundingClientRect();
+        assert(dot2Rect.right > node2Rect.right - 16, `точка без версии у правого края: dot.right=${dot2Rect.right}, node.right=${node2Rect.right}`);
+        node2.remove();
+
+        for (const type of ['$provider', '$ai']) {
+            const { node: n, dot: d } = await make(type, { moduleStatus: 'green' });
+            const dRect = d.getBoundingClientRect();
+            const nRect = n.getBoundingClientRect();
+            assert(dRect.right > nRect.right - 16, `${type}: точка у правого края`);
+            n.remove();
+        }
+    }
+    finally {
+        host.remove();
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

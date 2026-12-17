@@ -717,6 +717,8 @@ await test('мессенджер: даты всегда открыты, точе
         // 3. Правая панель задач в чате: закрыта по умолчанию, бейдж с суммой, открытие и 3 секции
         const chatWrap = document.createElement('oda-chat');
         chatWrap.style.cssText = 'display:flex;width:1000px;height:600px;';
+        document.body.appendChild(chatWrap);
+        await new Promise(r => setTimeout(r, 30));
         chatWrap.$item = {
             id: 'PanelNode', path: '/PROJECTS/PanelNode', short: '/PROJECTS/PanelNode', type: '$project',
             listen() {}, unlisten() {},
@@ -734,8 +736,7 @@ await test('мессенджер: даты всегда открыты, точе
                 return null;
             },
         };
-        document.body.appendChild(chatWrap);
-        await waitFor(() => chatWrap.tasksPanelCounts.total === 3, 'правая панель загрузила счётчик 3 задач');
+        await waitFor(() => chatWrap.tasksPanelCounts.total === 3, 'правая панель загрузила счётчик 3 задач сразу после привязки $item');
         eq(chatWrap.tasksPanelOpen, false, 'правая панель закрыта по умолчанию');
         const toggleBtn = chatWrap.$('.tasks-toggle-btn');
         assert(toggleBtn && toggleBtn.textContent.includes('3'), 'на кнопке виден бейдж 3');

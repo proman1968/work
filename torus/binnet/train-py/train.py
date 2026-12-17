@@ -357,7 +357,7 @@ def main():
     # Logit-дистилляция (Ступень 2)
     ap.add_argument("--teacher", default="", help="HuggingFace учитель (напр. Qwen/Qwen2.5-7B-Instruct)")
     ap.add_argument("--keep-ids", default="", help="Путь к keep_ids.npy от prepare_data.py --mode main")
-    ap.add_argument("--kd-alpha", type=float, default=0.5, help="Доля KL-лосса учителя (0.5 = 50% KL + 50% CE)")
+    ap.add_argument("--kd-alpha", type=float, default=0.5, help="Доля KL-лосса учителя (0.5 = 50%% KL + 50%% CE)")
     ap.add_argument("--kd-temp", type=float, default=2.0, help="Температура дистилляции логитов")
 
     # Чекпоинты и мониторинг

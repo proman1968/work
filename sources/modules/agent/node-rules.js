@@ -17,7 +17,7 @@ import { getMailer } from '../../host/mail.js';
 import { audit } from '../../server/access/audit.js';
 import { FS } from '../../server/index.js';
 import { indexDb, registerSchema } from '../../host/index-db.js';
-import { tx } from '../../data/db.js';
+import { tx, baseDbFile, findNearestDbRootSync } from '../../data/db.js';
 import * as LOGS from '../../server/logs.js';
 import { dbForThreadStorage, twinThreadId } from '../../server/chat-threads.js';
 import { broadcastChatEvent } from '../../host/websocket.js';
@@ -2666,9 +2666,35 @@ function taskBelongsToNode(taskPath, nodePath, contextPath = '', isRole = false)
  */
 export async function getChatTasksPanel(storage, params = {}) {
     await storage.assertAccess?.(params, FS.$class.ACCESS_LEVEL.READ);
+    const summaryOnly = params?.summaryOnly === true;
     const nodePath = normalizeTaskNodePath(storage);
     const uid = storage.constructor?.resolveUid?.(params) || params?.session?.uid || '';
     const isUserNode = Boolean(storage?.DATA?.isUser || storage?.isUser);
+    if (summaryOnly) {
+        const rootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
+        let basePath = '';
+        const isRootNode = storage === globalThis.WORK || storage?.DATA?.isServer === true;
+        if (!isUserNode && !isRootNode) {
+            for (let cur = storage; cur; cur = cur.$parent || cur.parent) {
+                if ((cur?.DATA?.db === true || cur?.DATA?.isProject === true) && cur.path) {
+                    basePath = cur.path;
+                    break;
+                }
+            }
+            if (!basePath)
+                basePath = findNearestDbRootSync(LOGS.feedPathOf(storage), rootDir);
+        }
+        if (!fs.existsSync(baseDbFile(rootDir, basePath))) {
+            return {
+                nodePath,
+                active: [],
+                pinned: [],
+                schedules: [],
+                pinnedPaths: [],
+                counts: { active: 0, pinned: 0, schedules: 0, total: 0 },
+            };
+        }
+    }
     const db = await dbForThreadStorage(storage, isUserNode ? 'dm' : 'twin');
 
     const pinRows = db.prepare(`
@@ -2778,11 +2804,11 @@ export async function getChatTasksPanel(storage, params = {}) {
         }
     }
 
-    if (backfillItems.length && !process.env.NODE_TEST_CONTEXT) {
+    if (backfillItems.length && !process.env.NODE_TEST_CONTEXT && !summaryOnly) {
         queueTaskTitleBackfill(backfillItems, params.session);
     }
 
-    if (stalePins.length) {
+    if (stalePins.length && !summaryOnly) {
         try {
             tx(db, () => {
                 const del = db.prepare('DELETE FROM task_pins WHERE node_path = ? AND task_path = ?');
@@ -2803,7 +2829,7 @@ export async function getChatTasksPanel(storage, params = {}) {
         if (info?.title && info.title !== pin.title)
             pinTitleUpdates.push({ tp, title: info.title });
     }
-    if (pinTitleUpdates.length) {
+    if (pinTitleUpdates.length && !summaryOnly) {
         try {
             tx(db, () => {
                 const upd = db.prepare('UPDATE task_pins SET title = ? WHERE node_path = ? AND task_path = ?');
@@ -2840,20 +2866,24 @@ export async function getChatTasksPanel(storage, params = {}) {
     }
 
     let schedules = [];
+    const summaryRootDir = globalThis.WORK?.real_dir || globalThis.WORK?.dir || process.cwd();
     try {
-        const list = await listSchedules({ nodePath });
-        schedules = (Array.isArray(list) ? list : []).map(s => ({
-            id: s.id,
-            label: s.label || s.prompt?.slice(0, 60) || 'Расписание',
-            prompt: s.prompt || '',
-            rule: s.rule || {},
-            tz: s.tz || '',
-            next: Number(s.next || 0),
-            last: Number(s.last || 0),
-            last_error: s.last_error || '',
-            enabled: Boolean(s.enabled),
-            task: s.task || '',
-        }));
+        const hasIndexDb = fs.existsSync(path.join(summaryRootDir, '.index', 'work.db'));
+        if (!summaryOnly || hasIndexDb) {
+            const list = await listSchedules({ nodePath });
+            schedules = (Array.isArray(list) ? list : []).map(s => ({
+                id: s.id,
+                label: s.label || s.prompt?.slice(0, 60) || 'Расписание',
+                prompt: s.prompt || '',
+                rule: s.rule || {},
+                tz: s.tz || '',
+                next: Number(s.next || 0),
+                last: Number(s.last || 0),
+                last_error: s.last_error || '',
+                enabled: Boolean(s.enabled),
+                task: s.task || '',
+            }));
+        }
     }
     catch (err) {
         log.debug('getChatTasksPanel.schedules:', err?.message || err);

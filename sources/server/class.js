@@ -463,7 +463,9 @@ export class $class extends $folder {
             out.showTreeCount = true;
         if (this.DATA?.hiddenInTree === true && out && typeof out === 'object')
             out.hiddenInTree = true;
-        if (p?.tree === 'main' && typeof this.computeTreeSubtitle === 'function' && out && typeof out === 'object') {
+        if (this.DATA?.flattenInTree === true && out && typeof out === 'object')
+            out.flattenInTree = true;
+        if (p?.tree === 'main' && this.DATA?.rootSection !== true && typeof this.computeTreeSubtitle === 'function' && out && typeof out === 'object') {
             const sub = await Promise.resolve(this.computeTreeSubtitle(p)).catch(() => '');
             if (sub)
                 out.treeSubtitle = sub;
@@ -1315,6 +1317,19 @@ export class $class extends $folder {
                     add(readDeclaredChildTypesSync(dir));
             }
             catch { /* без типизатора */ }
+            try {
+                const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
+                for (const kid of kids) {
+                    if (!kid || kid === this)
+                        continue;
+                    await kid.init?.catch?.(() => {});
+                    if (kid.DATA?.flattenInTree !== true)
+                        continue;
+                    const sub = await Promise.resolve(kid.allowed_child_types).catch(() => []);
+                    add(Array.isArray(sub) ? sub : []);
+                }
+            }
+            catch { /* без плоских контейнеров */ }
             if (myType === '$class' && !declared.length)
                 return ['$class'];
             return declared;
@@ -1401,6 +1416,15 @@ export class $class extends $folder {
         }
         if (!type)
             throw new Error(`create: укажите type для создания внутри ${this.path || '/'} (${parentType}); допустимы: ${allowed.join(', ') || 'нет'}`);
+        if (!p._noContainerRedirect) {
+            const { resolveCreateTargetNode } = await import('./class/create-helpers.js');
+            const target = await resolveCreateTargetNode(this, type);
+            if (target && target !== this) {
+                const res = await target.create({ ...p, type, _noContainerRedirect: true });
+                this.reset();
+                return res;
+            }
+        }
         if (type === '$file' || type === '$folder')
             throw new Error('create создаёт только класс. Файл — save_file; папки появляются при save_file');
         if (typeof type !== 'string' || type[0] !== '$' || type.length < 2)

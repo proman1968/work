@@ -1,5 +1,5 @@
 export default {
-    workspaceGroup: { key: 'projects', label: 'Проекты', color: '#7c3aed', order: 10 },
+    workspaceGroup: { key: 'projects', label: 'Проекты', color: '#2563eb', order: 10 },
     abstract: false,
     isProject: true,
     icon: 'carbon:rocket',
@@ -93,43 +93,11 @@ export default {
         catch { /* ignore */ }
         return { ok: true, path: nodePath, findings };
     },
-    async computeTreeSubtitle() {
-        let roles = 0;
-        let tasks = 0;
-        try {
-            const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
-            for (const k of kids) {
-                if (k?.DATA?.isRole === true || k?.DATA?.isStructure === true)
-                    roles++;
-            }
-            const metaDir = this.meta_folder?.real_dir || this.meta_folder?.dir
-                || (this.real_dir && this.type ? `${this.real_dir}/${this.type}` : '');
-            if (metaDir) {
-                const fs = await import('node:fs');
-                const path = await import('node:path');
-                const taskRoot = path.join(metaDir, 'task');
-                if (fs.existsSync(taskRoot)) {
-                    const walkTasks = (dir, depth = 0) => {
-                        if (depth > 3)
-                            return;
-                        for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-                            if (ent.isDirectory())
-                                walkTasks(path.join(dir, ent.name), depth + 1);
-                            else if (ent.isFile() && ent.name.endsWith('.task'))
-                                tasks++;
-                        }
-                    };
-                    walkTasks(taskRoot, 0);
-                }
-            }
-        }
-        catch { /* ignore */ }
-        const parts = [];
-        if (roles > 0)
-            parts.push(`${roles} ${roles === 1 ? 'роль' : roles < 5 ? 'роли' : 'ролей'}`);
-        if (tasks > 0)
-            parts.push(`${tasks} ${tasks === 1 ? 'задача' : tasks < 5 ? 'задачи' : 'задач'}`);
-        return parts.join(' · ') || 'Нет ролей и задач';
+    async computeTreeSubtitle(p = {}) {
+        const path = await import('node:path');
+        const { pathToFileURL } = await import('node:url');
+        const { projectTreeSubtitle } = await import(pathToFileURL(path.join(process.cwd(), 'sources/server/class/tree-subtitle.js')).href);
+        return projectTreeSubtitle(this, p);
     },
     METADATA: {
         STATIC: [

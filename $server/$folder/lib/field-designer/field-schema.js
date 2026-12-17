@@ -4,8 +4,8 @@
  * рабочая модель переопределений и построение дерева.
  * Без ODA/DOM — используется обработчиком формы и тестами.
  */
-import { validateMetadataExpressions } from '../../../../sources/data/expr.js';
-import { EDITOR_FIELD_TYPES, DATA_FIELD_TYPES } from '../../../../sources/data/field-types.js';
+import { validateMetadataExpressions } from '/sources/data/expr.js';
+import { EDITOR_FIELD_TYPES, DATA_FIELD_TYPES } from '/sources/data/field-types.js';
 
 export { EDITOR_FIELD_TYPES, DATA_FIELD_TYPES };
 export const FIELD_TYPES = EDITOR_FIELD_TYPES;

@@ -9,6 +9,7 @@ import * as GATEWAY from '../sources/server/access/gateway.js';
 import { decide, resolveApprovalScope } from '../sources/modules/agent/permissions.js';
 import { workTools } from '../sources/modules/agent/tools/work.js';
 import { runLoop, toSchema, toolNeedsPurpose, isValidPurpose, normalizePurpose } from '../sources/modules/agent/loop.js';
+import { importWorkModule } from './helpers/work-import.js';
 
 function scripted(steps) {
     let i = 0;
@@ -253,8 +254,7 @@ describe('purpose в вызовах, требующих подтверждени
 
 describe('форма: multiple и optionsFrom', () => {
     it('requisites: чтение терпимо к массивам, хранение строкой из list, устаревшие значения и зависимый effort очищаются', async () => {
-        const modUrl = new URL('../$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js', import.meta.url).href;
-        const { default: handler } = await import(modUrl);
+        const { default: handler } = await importWorkModule('$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js');
         const compDef = handler.component;
         const listeners = new Map();
         let bodyData = {

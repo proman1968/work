@@ -138,6 +138,57 @@ function filterMainTreeItems(items, parent) {
     return items.filter(f => f && !f.DATA?.objects);
 }
 
+/** Загрузить дочерние элементы контейнера, который в главном дереве показывается «плоско». */
+async function loadFlattenedContainerItems(container, pdp, flattenedSet = null) {
+    const cachedKids = container?.[R]?.cache?.items;
+    const rawTarget = container?.[R]?.target || container;
+    const itemsDesc = rawTarget ? Object.getOwnPropertyDescriptor(rawTarget, 'items') : null;
+    const ownKids = (itemsDesc && !itemsDesc.get && Array.isArray(itemsDesc.value)) ? itemsDesc.value : null;
+    const preloaded = ownKids || (Array.isArray(cachedKids) ? cachedKids : null);
+    let rawKids = null;
+    if (preloaded) {
+        rawKids = preloaded;
+    }
+    else {
+        try {
+            const resp = await WORK.fetch(location.origin + (container.short || container.path || '/'), 'info', { deep: 1, tree: 'main' });
+            rawKids = Array.isArray(resp?.items) ? resp.items : [];
+        }
+        catch {
+            rawKids = [];
+        }
+    }
+    let kids = preloaded ? rawKids : (WORK.__bind ? WORK.__bind(rawKids) : rawKids);
+    kids = applyTreeFilters(kids, pdp, container);
+    if (pdp?.cleanStructure)
+        kids = filterMainTreeItems(kids, container);
+    if (Array.isArray(kids) && kids.some(it => it?.DATA?.flattenInTree === true))
+        kids = await flattenTreeContainerItems(kids, pdp, flattenedSet);
+    if (flattenedSet && Array.isArray(kids)) {
+        for (const k of kids) {
+            if (!k)
+                continue;
+            flattenedSet.add(k);
+            flattenedSet.add(rawItem(k));
+        }
+    }
+    return kids;
+}
+
+/** Пропустить в главном дереве контейнеры с `flattenInTree: true`, подняв их содержимое на уровень родителя. */
+async function flattenTreeContainerItems(items, pdp, flattenedSet = null) {
+    const out = [];
+    for (const it of items || []) {
+        if (!it || it.DATA?.flattenInTree !== true) {
+            out.push(it);
+            continue;
+        }
+        const kids = await loadFlattenedContainerItems(it, pdp, flattenedSet);
+        out.push(...(Array.isArray(kids) ? kids : []));
+    }
+    return out;
+}
+
 /**
  * Есть ли дети по флагу сервера (hasItems), без запроса @items. undefined — флага нет
  * или он неприменим: ветка настройки достраивает детей на клиенте, фильтры дерева отсекают часть.
@@ -1038,15 +1089,17 @@ ODA({is: 'oda-tree-node',
             </div>
         </div>
         <div horizontal flex ~if="expanded || $pdp.filter" style="overflow: visible;">
-            <div class='step' ~if="hideRoots<1"></div>
+            <div class='step' ~if="hideRoots<1" :style="stepExtraStyle"></div>
             <div class='sub-nodes'>
-                <oda-tree-node :show-status :show-users ~is="nodeTemplate" :sticky-level="hideTops > 0 ? stickyLevel : stickyLevel + 1" :sticky-top="hideTops > 0 ? stickyTop : stickyTop + rowHeight" :indent-level="hideTops > 0 || hideRoots > 0 ? indentLevel : indentLevel + 1" :hide-roots="hideRoots-1" :hide-tops="hideTops-1" ~for='visibleItems' :$item="$for?.item" :menu-mode></oda-tree-node>
+                <oda-tree-node :show-status :show-users ~is="nodeTemplate" :sticky-level="hideTops > 0 ? stickyLevel : stickyLevel + 1" :sticky-top="hideTops > 0 ? stickyTop : stickyTop + rowHeight" :indent-level="hideTops > 0 || hideRoots > 0 ? indentLevel : indentLevel + 1" :virtual-indent="_childVirtualIndent($for?.item)" :hide-roots="_childHideRoots($for?.item)" :hide-tops="hideTops-1" ~for='visibleItems' :$item="$for?.item" :menu-mode></oda-tree-node>
             </div>
         </div>
     `,
     stickyLevel: 0,
     stickyTop: 0,
     indentLevel: 0,
+    virtualIndent: 0,
+    _flattenedKids: null,
     isStuck: false,
     _loadingChildren: false,
     _rootChildCount: -1,
@@ -1101,6 +1154,8 @@ ODA({is: 'oda-tree-node',
                     const k = rawItem(this.$item);
                     SEC_TREE_PROMISES.delete(k);
                     SEC_NODES_MAP.delete(k);
+                    if (this.$item?.DATA && typeof this.$item.DATA === 'object')
+                        delete this.$item.DATA._mainTreeMetaFetched;
                     this.invalidate?.('hasSecurity', 'knownHasItems', 'items', 'visibleItems', 'expanderIcon');
                     const createdChildId = typeof detailVal === 'string' ? detailVal : '';
                     if (createdChildId || this.$item.expanded || this.hideTops > 0 || this.hideRoots > 0)
@@ -1137,14 +1192,38 @@ ODA({is: 'oda-tree-node',
         if (this.isStuck !== stuck)
             this.isStuck = stuck;
     },
+    _isFlattenedChild(it) {
+        if (!it || !this._flattenedKids)
+            return false;
+        return this._flattenedKids.has(it) || this._flattenedKids.has(rawItem(it));
+    },
+    _childHideRoots(it) {
+        return this._isFlattenedChild(it) ? Math.max(0, this.hideRoots - 2) : (this.hideRoots - 1);
+    },
+    _childVirtualIndent(it) {
+        return (Number(this.virtualIndent) || 0) + (this._isFlattenedChild(it) ? 1 : 0);
+    },
+    get stepExtraStyle() {
+        const indentLvl = Number(this.indentLevel) || 0;
+        const vLvl = Number(this.virtualIndent) || 0;
+        if (indentLvl === 0 && vLvl > 0) {
+            const step = Number(this.$pdp?.step) || 12;
+            return `margin-left: ${vLvl * step}px;`;
+        }
+        return '';
+    },
     get nodeStickyStyle() {
         const lvl = Number(this.stickyLevel) || 0;
         const rawTop = Number(this.stickyTop);
         const topPx = Number.isFinite(rawTop) ? rawTop : (lvl * 32);
         const indentLvl = Number(this.indentLevel) || 0;
+        const vLvl = Number(this.virtualIndent) || 0;
         const step = Number(this.$pdp?.step) || 12;
-        const indent = indentLvl > 0 ? indentLvl * step : 0;
-        const padStyle = indent > 0 ? `margin-left: -${indent}px; padding-left: ${2 + indent}px;` : '';
+        const totalIndent = (indentLvl + vLvl) * step;
+        const marginShift = indentLvl > 0 ? totalIndent : 0;
+        const padStyle = totalIndent > 0
+            ? `${marginShift > 0 ? `margin-left: -${marginShift}px; ` : ''}padding-left: ${4 + totalIndent}px;`
+            : '';
         if (this.hideTops > 0 || !this.expanded || !this.expanderIcon)
             return padStyle;
         return `${padStyle} position: sticky !important; top: ${topPx}px; z-index: ${Math.max(1, 30 - lvl)};`;
@@ -1761,19 +1840,47 @@ ODA({is: 'oda-tree-node',
         const sel = this.$pdp.itemsSelector;
         const loadRaw = () => {
             const rawTarget = this.$item?.[R]?.target || this.$item;
-            const hasOwnItems = rawTarget && Object.prototype.hasOwnProperty.call(rawTarget, 'items') && Array.isArray(rawTarget.items);
-            if (this.$pdp?.cleanStructure && sel === 'items' && this.$item?.type !== '$file'
-                && !hasOwnItems && !Array.isArray(this.$item?.[R]?.cache?.items) && !String(this.$item?.short || '').includes('~')) {
+            const itemsDesc = rawTarget ? Object.getOwnPropertyDescriptor(rawTarget, 'items') : null;
+            const hasOwnItems = Boolean(itemsDesc && !itemsDesc.get && Array.isArray(itemsDesc.value));
+            const isMainTreeTarget = this.$pdp?.cleanStructure && sel === 'items' && this.$item?.type !== '$file'
+                && !String(this.$item?.short || '').includes('~');
+            if (isMainTreeTarget && !hasOwnItems && !Array.isArray(this.$item?.[R]?.cache?.items)) {
                 return WORK.fetch(location.origin + (this.$item.short || '/'), 'info', { deep: 1, tree: 'main' })
                     .then(r => {
                         if (r && typeof r === 'object' && !Array.isArray(r)) {
                             const { items: _kids, ...meta } = r;
-                            Object.assign(this.$item.DATA ??= {}, meta);
+                            Object.assign(this.$item.DATA ??= {}, meta, { _mainTreeMetaFetched: true });
+                            if (meta.treeSubtitle !== undefined) {
+                                this.$item.increaseVersion?.();
+                                this.$?.('item-node')?.invalidate?.('subtitle');
+                                this.$?.('item-node')?.render?.();
+                            }
                         }
                         const bound = WORK.__bind(Array.isArray(r?.items) ? r.items : []);
                         this.$item.items = bound;
                         return bound;
                     });
+            }
+            if (isMainTreeTarget && this.hideTops < 1 && this.$item?.DATA?.rootSection !== true
+                && this.$item?.DATA?.treeSubtitle === undefined && !this.$item?.DATA?._mainTreeMetaFetched
+                && this.isStructureNode) {
+                const targetItem = this.$item;
+                (targetItem.DATA ??= {})._mainTreeMetaFetched = true;
+                WORK.fetch(location.origin + (targetItem.short || '/'), 'info', { deep: 0, tree: 'main' })
+                    .then(r => {
+                        if (r && typeof r === 'object' && !Array.isArray(r)) {
+                            const { items: _kids, ...meta } = r;
+                            Object.assign(targetItem.DATA ??= {}, meta, { _mainTreeMetaFetched: true });
+                            if (meta.treeSubtitle !== undefined) {
+                                targetItem.increaseVersion?.();
+                                if (this.$item === targetItem) {
+                                    this.$?.('item-node')?.invalidate?.('subtitle');
+                                    this.$?.('item-node')?.render?.();
+                                }
+                            }
+                        }
+                    })
+                    .catch(() => {});
             }
             return Promise.resolve(this.$item?.[sel]);
         };
@@ -1791,6 +1898,11 @@ ODA({is: 'oda-tree-node',
             if (this.$pdp?.cleanStructure) {
                 items = filterMainTreeItems(items, this.$item);
             }
+            const flattenedSet = new Set();
+            if (this.$pdp?.cleanStructure && Array.isArray(items) && items.some(it => it?.DATA?.flattenInTree === true)) {
+                items = await flattenTreeContainerItems(items, this.$pdp, flattenedSet);
+            }
+            this._flattenedKids = flattenedSet.size ? flattenedSet : null;
             if (Array.isArray(items) && isRootSectionNode(this.$item)) {
                 this._rootChildCount = items.length;
                 try {

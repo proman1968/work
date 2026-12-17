@@ -244,15 +244,4 @@ if (workRoot !== pkgRoot) {
     }
 }
 
-try {
-    const { needsTreeMigration, migrateTreeSync } = await import('./sources/host/tree-migration.js');
-    if (needsTreeMigration(workRoot)) {
-        const mig = migrateTreeSync(workRoot);
-        console.log('[WORK] Выполнена автомиграция дерева:', JSON.stringify(mig));
-    }
-}
-catch (e) {
-    console.warn('[WORK] Автомиграция дерева пропущена:', e?.message || e);
-}
-
 await import('./sources/work.js');

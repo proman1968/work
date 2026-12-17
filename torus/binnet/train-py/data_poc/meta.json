@@ -1,0 +1,14 @@
+{
+  "mode": "poc",
+  "vocab_size": 16384,
+  "eos_id": 0,
+  "bos_id": 1,
+  "tokenizer_path": "/home/user/projects/torus/binnet/train-py/data_poc/tokenizer.json",
+  "teacher": "",
+  "keep_ids_path": "",
+  "docs": 65689,
+  "train_tokens": 147568643,
+  "val_tokens": 2432668,
+  "train_bin": "/home/user/projects/torus/binnet/train-py/data_poc/train.bin",
+  "val_bin": "/home/user/projects/torus/binnet/train-py/data_poc/val.bin"
+}

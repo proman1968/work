@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import handler from '../$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js';
+import { importWorkModule } from './helpers/work-import.js';
 import classDef from '../$server/$folder/$class/class.js';
+const handler = (await importWorkModule('$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js')).default;
 
 function makeVm(overrides = {}) {
     const compDef = handler.component;
@@ -173,6 +174,18 @@ describe('requisites: режим «Поля», кнопки и сохранен�
         finally {
             globalThis.WORK = prevWork;
         }
+    });
+});
+
+describe('requisites: браузерная загрузка обработчика', () => {
+    it('field-designer импортируется абсолютным путём /~/lib/..., доступным по HTTP', () => {
+        const src = fs.readFileSync(
+            new URL('../$server/$folder/$class/handlers/pages/form/system/requisites/$handler/class.js', import.meta.url),
+            'utf-8',
+        );
+        assert.ok(src.includes("from '/~/lib/field-designer/field-schema.js'"));
+        assert.ok(src.includes("from '/~/lib/field-designer/field-inspector.js'"));
+        assert.ok(!src.includes('../../../../../../../lib/field-designer/'));
     });
 });
 

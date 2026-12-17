@@ -538,7 +538,8 @@ ODA({
                     </div>
                 </div>
             </div>
-            <div id="subBody" class="sub-body" ~show="!isActionsListMode"></div>
+            <div class="actions-err" style="margin:12px;" ~if="!isActionsListMode && mountError">{{mountError}}</div>
+            <div id="subBody" class="sub-body" ~show="!isActionsListMode && !mountError"></div>
         </div>
     `,
     $public: {
@@ -575,6 +576,7 @@ ODA({
     _attemptedMountIds: null,
     _headerTick: 0,
     actionError: '',
+    mountError: '',
     $handler: {
         $def: null,
         set(n) {
@@ -660,6 +662,7 @@ ODA({
     },
     backToActions() {
         this.activeId = '';
+        this.mountError = '';
         this._headerTick++;
         this.render?.(true);
         this.$form?.syncFromView?.(this);
@@ -974,6 +977,7 @@ ODA({
         this._attemptedMountIds = new Set();
         this._pendingMountTabId = '';
         this.actionError = '';
+        this.mountError = '';
         const body = this.$?.('#subBody');
         if (body)
             body.innerHTML = '';
@@ -1004,6 +1008,9 @@ ODA({
         if (!tab)
             return;
         this.activeId = id;
+        this.mountError = '';
+        if (!this._controls?.[id])
+            this._attemptedMountIds?.delete(id);
         this._headerTick++;
         this.render?.(true);
         await this._mountTab(tab, nestedSubView);
@@ -1022,12 +1029,31 @@ ODA({
         }
         this._pendingMountTabId = '';
         this._pendingSubView = '';
+        this.mountError = '';
         this._controls ||= {};
         this._attemptedMountIds ||= new Set();
         this._attemptedMountIds.add(tab.id);
         let el = this._controls[tab.id];
+        for (const ch of [...body.children]) {
+            ch.hidden = ch !== el;
+            ch.style.display = ch === el ? '' : 'none';
+        }
         if (!el) {
-            const mod = await tab.importView();
+            let mod;
+            try {
+                mod = await tab.importView();
+            }
+            catch (err) {
+                console.error('[subview] importView:', tab.id, err);
+                if (seq !== this._mountSeq || this.activeId !== tab.id)
+                    return;
+                this.mountError = `Не удалось загрузить вкладку «${tab.DATA?.label || tab.label || tab.id}»: ${err?.message || err}`;
+                this._headerTick++;
+                this.render?.(true);
+                this.$subviewHost?.refreshHeader?.();
+                this.$form?.syncFromView?.(this);
+                return;
+            }
             if (seq !== this._mountSeq || this.activeId !== tab.id)
                 return;
             if (mod && mod.is) {

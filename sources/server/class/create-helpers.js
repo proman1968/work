@@ -117,6 +117,24 @@ export async function collectCreateSpecs(node) {
     const containers = (node.DATA?.createContainers && typeof node.DATA.createContainers === 'object')
         ? node.DATA.createContainers
         : {};
+    try {
+        const kids = (await safeAwait(node.children, [])) || [];
+        for (const kid of kids) {
+            if (!kid || !(kid instanceof FS.$class))
+                continue;
+            await safeAwait(kid.init);
+            if (kid.DATA?.flattenInTree !== true)
+                continue;
+            const subAllowed = (await safeAwait(kid.allowed_child_types, [])) || [];
+            const subContainers = (kid.DATA?.createContainers && typeof kid.DATA.createContainers === 'object')
+                ? kid.DATA.createContainers
+                : {};
+            const container = kid.path || kid.id || '';
+            for (const t of subAllowed)
+                pushSpec(t, subContainers[t] || container);
+        }
+    }
+    catch { /* без плоских контейнеров */ }
     for (const t of ownAllowed)
         pushSpec(t, containers[t] || '');
     return specs;

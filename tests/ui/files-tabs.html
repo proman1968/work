@@ -139,8 +139,12 @@ await test('нижние вкладки: рендер в oda-tabs — закре
 
         const tabs = bar.$$('oda-tabs-tab');
         const kinds = tabs.map(t => t.getAttribute('kind') || '');
-        eq(kinds.join(','), 'tab,divider,group,tab,group,tab', 'порядок: закреплённая, разделитель, группы Проекты и Файлы с вкладками');
-        eq(tabs.map(t => t.getAttribute('aria-selected')).join(','), 'false,false,false,true,false,false', 'отмечена активная вкладка проекта');
+        eq(kinds.join(','), 'tab,divider,group,tab,group', 'порядок с auto-collapse-groups: закреплённая, разделитель, раскрытая Проекты и свёрнутая Файлы');
+        eq(tabs.map(t => t.getAttribute('aria-selected')).join(','), 'false,false,false,true,false', 'отмечена активная вкладка проекта');
+        eq(tabs[2].getAttribute('group-pos'), 'start', 'заголовок раскрытой группы имеет group-pos=start');
+        eq(tabs[3].getAttribute('group-pos'), 'end', 'последняя вкладка раскрытой группы имеет group-pos=end');
+        eq(tabs[4].getAttribute('group-pos'), 'only', 'свёрнутая группа имеет group-pos=only');
+        assert(tabs[2].hasAttribute('in-group') && tabs[3].hasAttribute('in-group') && tabs[4].hasAttribute('in-group'), 'элементы групп помечены in-group для единой цветной плашки');
 
         const pinnedTab = tabs[0];
         assert(!!pinnedTab.$('.panel'), 'закреплённая вкладка отрисована');
@@ -157,39 +161,54 @@ await test('нижние вкладки: рендер в oda-tabs — закре
         assert(String(tabs[2].style.getPropertyValue('--tab-tint')).toLowerCase().includes('7c3aed'), 'плашка группы получила цвет из метаданных');
         const filesGroup = tabs[4].$('.group-pill');
         assert(filesGroup && filesGroup.textContent.includes('Файлы'), 'плашка группы Файлы отрисована');
+        assert(filesGroup.classList.contains('collapsed'), 'чужая группа Файлы автоматически свёрнута');
+        assert(tabs[4].$('.group-count')?.textContent === '1', 'у свёрнутой группы Файлы показан счётчик вкладок');
 
         const projectTab = tabs[3];
         assert(!!projectTab.$('.close-btn'), 'у обычной вкладки есть крестик');
         eq(!!projectTab.$('.pin-mark'), false, 'у обычной вкладки нет иголки');
 
-        // сворачивание группы по клику: вкладки скрываются, у заголовка появляется счётчик и подсветка активной
-        bar.toggleGroup('projects', { stopPropagation() {}, preventDefault() {} });
-        await tick(120);
-        let after = bar.$$('oda-tabs-tab');
-        eq(after.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,group,tab', 'свёрнутая группа скрыла свои вкладки');
-        const collapsedProjects = after[2].$('.group-pill');
-        assert(collapsedProjects.classList.contains('collapsed'), 'плашка группы помечена свёрнутой');
-        assert(collapsedProjects.classList.contains('has-active'), 'свёрнутая группа подсвечена, если внутри активная вкладка');
-        assert(after[2].$('.group-count')?.textContent === '1', 'в свёрнутой группе показан счётчик вкладок');
-        eq(after[2].getAttribute('aria-selected'), 'false', 'заголовок группы не является активной вкладкой');
+        // клик по свёрнутой плашке Файлы разворачивает её, НЕ сворачивая Проекты до выбора вкладки
+        filesGroup.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => bar.$$('oda-tabs-tab').length === 6, 'клик по плашке Файлы развернул её без сворачивания Проекты');
+        eq(bar.$$('oda-tabs-tab').map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,tab,group,tab', 'обе группы открыты, пока пользователь смотрит вкладки');
 
-        // активация вкладки из свёрнутой группы автоматически разворачивает её (и только её)
-        bar.toggleGroup('files', { stopPropagation() {}, preventDefault() {} });
-        await tick(120);
-        ex.focusedPage = u('/f2');
+        // клик по вкладке Файл 2 внутри Файлы автоматически сворачивает остальные группы (Проекты)
+        const file2Tab = bar.$$('oda-tabs-tab')[5];
+        file2Tab.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
         await waitFor(() => {
             const list = bar.$$('oda-tabs-tab');
             return list.length === 5 && list[4]?.getAttribute('aria-selected') === 'true';
-        }, 'активация вкладки развернула свёрнутую группу');
-        after = bar.$$('oda-tabs-tab');
-        eq(after.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,group,tab', 'группа Файлы развернулась, Проекты осталась свёрнутой');
-        eq(after[3].$('.group-pill')?.classList.contains('collapsed'), false, 'группа Файлы развёрнута после активации её вкладки');
-        assert(after[2].$('.group-pill')?.classList.contains('collapsed'), 'чужая свёрнутая группа осталась свёрнутой');
+        }, 'выбор вкладки в Файлы автоматически свернул Проекты');
+        let after = bar.$$('oda-tabs-tab');
+        eq(after.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,group,tab', 'группа Файлы развёрнута, Проекты свернулась');
+        assert(after[2].$('.group-pill')?.classList.contains('collapsed'), 'Проекты свернулась после выбора вкладки в Файлы');
+        eq(after[3].$('.group-pill')?.classList.contains('collapsed'), false, 'группа Файлы развёрнута');
 
-        // клик по плашке свёрнутой группы разворачивает её
-        const collapsedGroupPill = bar.$$('oda-tabs-tab')[2].$('.group-pill');
-        collapsedGroupPill.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
-        await waitFor(() => bar.$$('oda-tabs-tab').length === 6, 'клик по плашке группы развернул её');
+        // сворачивание активной группы вручную: у заголовка появляется счётчик и подсветка has-active
+        bar.toggleGroup('files', { stopPropagation() {}, preventDefault() {} });
+        await tick(120);
+        after = bar.$$('oda-tabs-tab');
+        eq(after.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,group', 'ручное сворачивание скрыло вкладки активной группы');
+        assert(after[3].$('.group-pill').classList.contains('has-active'), 'свёрнутая активная группа подсвечена has-active');
+        assert(after[3].$('.group-count')?.textContent === '1', 'в свёрнутой группе показан счётчик вкладок');
+        eq(after[3].getAttribute('aria-selected'), 'false', 'заголовок группы не является активной вкладкой');
+
+        // переход на Домой (focusedPage = '') и выбор закреплённой вкладки не сбрасывают состояние групп
+        ex.focusedPage = u('/p');
+        await waitFor(() => bar.$$('oda-tabs-tab').length === 5 && bar.$$('oda-tabs-tab')[3]?.getAttribute('aria-selected') === 'true', 'активация /p развернула Проекты и свернула Файлы');
+        bar.toggleGroup('files', { stopPropagation() {}, preventDefault() {} });
+        await waitFor(() => bar.$$('oda-tabs-tab').length === 6, 'вручную развернули Файлы для проверки pinned и Домой');
+        ex.focusedPage = u('/f'); // pinned
+        await tick(100);
+        eq(bar.$$('oda-tabs-tab').length, 6, 'выбор закреплённой вкладки не меняет состояние групп');
+        ex.focusedPage = ''; // Домой (focusedIndex = -1)
+        await tick(100);
+        eq(bar.collapsedGroups.length, 0, 'переход на Домой не схлопывает группы');
+        ex.focusedPage = u('/p');
+        await waitFor(() => bar.$$('oda-tabs-tab').length === 5, 'возврат к вкладке в Проекты снова свернул Файлы');
+        bar.toggleGroup('files', { stopPropagation() {}, preventDefault() {} });
+        await waitFor(() => bar.$$('oda-tabs-tab').length === 6, 'развернули Файлы перед проверкой контекстного меню');
 
         // контекстные меню: закрепление/открепление, закрытие группы и всех незакреплённых — только через ПКМ
         const prevShowMenu = WORK.showMenu;

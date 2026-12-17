@@ -756,6 +756,20 @@ export const classArchiveMethods = {
         const allowed = await this.allowed_child_types;
         if (!Array.isArray(allowed) || !allowed.includes(info.archiveType))
             throw new Error(`Внутри ${this.path || '/'} нельзя создать тип ${info.archiveType}; допустимы: ${(allowed || []).join(', ') || 'нет'}`);
+        let container = this;
+        try {
+            const { resolveCreateTargetNode } = await import('./create-helpers.js');
+            const target = await resolveCreateTargetNode(this, info.archiveType);
+            if (target && target !== this)
+                container = target;
+        }
+        catch { /* создаём на текущем узле */ }
+        await container.init?.catch?.(() => {});
+        if (container !== this) {
+            const containerAllowed = await container.allowed_child_types;
+            if (!Array.isArray(containerAllowed) || !containerAllowed.includes(info.archiveType))
+                throw new Error(`Внутри ${container.path || '/'} нельзя создать тип ${info.archiveType}`);
+        }
 
         const opts = parsePost(params);
         const rawName = cleanStr(opts.name) || info.suggestedName;
@@ -763,13 +777,13 @@ export const classArchiveMethods = {
         if (!nodeName || nodeName[0] === '$')
             throw new Error('Недопустимое имя создаваемого узла');
 
-        const targetDir = path.resolve(this.dir, nodeName);
-        if (!targetDir.startsWith(path.resolve(this.dir) + path.sep))
+        const targetDir = path.resolve(container.dir, nodeName);
+        if (!targetDir.startsWith(path.resolve(container.dir) + path.sep))
             throw new Error('Недопустимый путь назначения');
         if (fs.existsSync(targetDir))
             throw new Error(`Узел «${nodeName}» уже существует — переименуйте его или используйте «Обновить (Update)»`);
 
-        if (this.path && this.path !== '/' && info.hasHandlers && !(await isRealRootBoss(this, params)))
+        if (container.path && container.path !== '/' && info.hasHandlers && !(await isRealRootBoss(this, params)))
             throw new Error('Архив содержит исполняемый код (handlers/); импорт ниже корня доступен только боссу корня /');
 
         const secretPassword = cleanStr(opts.secretPassword || opts.password);
@@ -821,8 +835,10 @@ export const classArchiveMethods = {
                 }
             }
 
-            this.reset?.();
-            const createdPath = `${this.path === '/' ? '' : this.path}/${nodeName}`;
+            container.reset?.();
+            if (container !== this)
+                this.reset?.();
+            const createdPath = `${container.path === '/' ? '' : container.path}/${nodeName}`;
             const sliceEntry = info.stripped.find(f => f.relPath === DATA_SLICE_FILE);
             if (sliceEntry && info.archiveType !== '$project') {
                 const slice = JSON.parse(sliceEntry.entry.getData().toString('utf-8'));

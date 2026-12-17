@@ -84,6 +84,9 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 overflow-x: hidden;
                 overflow-y: auto;
             }
+            :host([variant="rail"]) #scroller {
+                gap: 0;
+            }
             :host([variant="pills"]) #scroller,
             :host([no-shrink]) #scroller {
                 flex-wrap: wrap;
@@ -158,8 +161,15 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         </oda-button>
     `,
     buttons: [],
-    items: [],
+    items: {
+        $def: [],
+        set() {
+            if (this.autoCollapseGroups && this.focusedIndex >= 0)
+                this._collapseOtherGroupsForIndex(this.focusedIndex);
+        }
+    },
     collapsedGroups: [],
+    _lastAutoCollapseSig: '',
     hasLeftSlot: false,
     hasRightSlot: false,
     _itemGroupMeta(item) {
@@ -225,7 +235,8 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const groupList = [...groups.values()].sort((a, b) => (a.order - b.order) || String(a.label).localeCompare(String(b.label), 'ru'));
         const showGroupHeaders = groupList.length >= 2;
         const collapsed = new Set(Array.isArray(this.collapsedGroups) ? this.collapsedGroups : []);
-        for (const g of groupList) {
+        for (let gi = 0; gi < groupList.length; gi++) {
+            const g = groupList[gi];
             const hasActive = g.items.some(x => x.index === this.focusedIndex);
             const isCollapsed = showGroupHeaders && collapsed.has(g.key);
             if (showGroupHeaders) {
@@ -237,11 +248,23 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                     count: g.items.length,
                     collapsed: isCollapsed,
                     hasActive,
+                    inGroup: true,
+                    groupPos: (isCollapsed || !g.items.length) ? 'only' : 'start',
+                    firstGroup: gi === 0,
                 });
             }
             if (!isCollapsed) {
-                for (const x of g.items)
-                    out.push({ kind: 'tab', tab: x.item, index: x.index, color: x.meta?.color || x.item?.groupColor || '' });
+                for (let ti = 0; ti < g.items.length; ti++) {
+                    const x = g.items[ti];
+                    out.push({
+                        kind: 'tab',
+                        tab: x.item,
+                        index: x.index,
+                        color: x.meta?.color || x.item?.groupColor || '',
+                        inGroup: showGroupHeaders,
+                        groupPos: showGroupHeaders ? (ti === g.items.length - 1 ? 'end' : 'middle') : '',
+                    });
+                }
             }
         }
         return out;
@@ -254,6 +277,46 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const current = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
         if (current.includes(meta.key))
             this.collapsedGroups = current.filter(key => key !== meta.key);
+    },
+    _collapseOtherGroupsForIndex(index, { force = false } = {}) {
+        if (!this.autoCollapseGroups) {
+            this._expandGroupForIndex(index);
+            return;
+        }
+        const list = Array.isArray(this.items) ? this.items : [];
+        if (index < 0 || index >= list.length)
+            return;
+        const item = list[index];
+        if (!item || item.pinned)
+            return;
+        const meta = this._itemGroupMeta(item);
+        if (!meta?.key)
+            return;
+        const keys = [];
+        const seen = new Set();
+        for (const it of list) {
+            if (!it || it.pinned)
+                continue;
+            const m = this._itemGroupMeta(it);
+            const k = m?.key || '__default__';
+            if (!seen.has(k)) {
+                seen.add(k);
+                keys.push(k);
+            }
+        }
+        if (keys.length < 2) {
+            if (Array.isArray(this.collapsedGroups) && this.collapsedGroups.length)
+                this.collapsedGroups = [];
+            return;
+        }
+        const sig = `${meta.key}|${item.url || item.short || item.id || index}`;
+        if (!force && sig === this._lastAutoCollapseSig)
+            return;
+        this._lastAutoCollapseSig = sig;
+        const next = keys.filter(k => k !== meta.key);
+        const prev = Array.isArray(this.collapsedGroups) ? this.collapsedGroups : [];
+        if (prev.length !== next.length || next.some(k => !prev.includes(k)))
+            this.collapsedGroups = next;
     },
     toggleGroup(groupKey, e) {
         e?.stopPropagation?.();
@@ -345,7 +408,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         const item = list[index];
         if (item?.disabled)
             return;
-        this._expandGroupForIndex(index);
+        this._collapseOtherGroupsForIndex(index, { force: true });
         this.dimmed = false;
         this.focusedIndex = index;
         this.dispatchEvent(new CustomEvent('tab-select', {
@@ -650,6 +713,11 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         allowClose: false,
         allowList: true,
         allowContextMenu: true,
+        autoCollapseGroups: {
+            $def: false,
+            $type: Boolean,
+            $attr: true,
+        },
         closeAllLabel: 'Закрыть все',
         align: {
             $list: ['left', 'bottom', 'right', 'top'],
@@ -666,7 +734,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         focusedIndex: {
             $def: 0,
             set(n) {
-                this._expandGroupForIndex(n);
+                this._collapseOtherGroupsForIndex(n, { force: true });
                 this.selectedIndex = -1;
                 this.debounce('focusedIndex', () => {
                     this.focusedTab?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
@@ -837,6 +905,9 @@ ODA({
                 background: color-mix(in srgb, var(--tab-tint, transparent) 18%, transparent);
                 box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent);
             }
+            :host([variant="rail"]:not([in-group]):not([kind="divider"])) {
+                margin-right: 4px;
+            }
             :host([variant="rail"]:hover) {
                 opacity: 1;
                 background: color-mix(in oklch, var(--accent-back) 14%, transparent);
@@ -850,24 +921,80 @@ ODA({
                 box-shadow: inset 3px 0 0 0 var(--tab-tint, transparent), 0 2px 6px var(--shadow-color);
                 font-weight: 700;
             }
+            :host([variant="rail"][in-group]) {
+                height: 34px;
+                opacity: 1;
+                background: color-mix(in srgb, var(--tab-tint, #64748b) 34%, rgba(15, 10, 32, 0.42));
+                box-shadow: none;
+            }
+            :host([variant="rail"][in-group]:hover),
+            :host([variant="rail"][in-group][aria-selected="true"]) {
+                opacity: 1;
+                background: color-mix(in srgb, var(--tab-tint, #64748b) 34%, rgba(15, 10, 32, 0.42));
+                box-shadow: none;
+                color: var(--accent-back);
+                fill: var(--accent-back);
+                font-weight: normal;
+            }
+            :host([variant="rail"][in-group][group-pos="only"]) {
+                border-radius: 10px;
+                padding: 3px;
+            }
+            :host([variant="rail"][in-group][group-pos="start"]) {
+                border-radius: 10px 0 0 10px;
+                padding: 3px 2px 3px 3px;
+            }
+            :host([variant="rail"][in-group][group-pos="middle"]) {
+                border-radius: 0;
+                padding: 3px 2px;
+            }
+            :host([variant="rail"][in-group][group-pos="end"]) {
+                border-radius: 0 10px 10px 0;
+                padding: 3px 3px 3px 2px;
+            }
+            :host([variant="rail"][kind="group"]:not([first-group])) {
+                margin-left: 10px;
+            }
+            :host([variant="rail"][kind="tab"][in-group]) .panel {
+                height: 28px;
+                border-radius: 7px;
+                background: rgba(255, 255, 255, 0.09);
+                color: var(--accent-back, #fff);
+                fill: var(--accent-back, #fff);
+                transition: background-color var(--duration-fast) var(--easing),
+                            box-shadow var(--duration-fast) var(--easing),
+                            color var(--duration-fast) var(--easing);
+            }
+            :host([variant="rail"][kind="tab"][in-group]:hover) .panel {
+                background: rgba(255, 255, 255, 0.18);
+            }
+            :host([variant="rail"][kind="tab"][in-group][aria-selected="true"]) .panel {
+                background: var(--light-background);
+                color: var(--light-color);
+                fill: var(--light-color);
+                box-shadow: 0 1px 4px var(--shadow-color);
+                font-weight: 700;
+            }
             :host([kind="group"]) {
                 flex: 0 0 auto;
                 min-width: 0;
                 max-width: none;
-                height: 26px;
-                border-radius: 999px;
+                height: 34px;
+                border-radius: 10px;
                 overflow: visible;
-                background: transparent;
-                box-shadow: none;
                 opacity: 1;
                 cursor: default;
             }
-            :host([kind="group"]:hover),
-            :host([kind="group"][aria-selected="true"]) {
+            :host([kind="group"]:not([variant="rail"])) {
+                height: 26px;
+                border-radius: 999px;
                 background: transparent;
                 box-shadow: none;
-                color: var(--accent-back);
-                fill: var(--accent-back);
+            }
+            :host([kind="group"]:not([variant="rail"]):hover),
+            :host([kind="group"]:not([variant="rail"])[aria-selected="true"]) {
+                background: transparent;
+                box-shadow: none;
                 opacity: 1;
             }
             :host([kind="divider"]) {
@@ -876,7 +1003,7 @@ ODA({
                 min-width: 1px;
                 max-width: 1px;
                 height: 22px;
-                margin: 0 4px;
+                margin: 0 8px 0 4px;
                 border-radius: 1px;
                 background: color-mix(in oklch, var(--accent-back, #fff) 28%, transparent);
                 box-shadow: none;
@@ -893,30 +1020,31 @@ ODA({
                 display: flex;
                 align-items: center;
                 gap: 4px;
-                height: 26px;
-                padding: 0 8px 0 6px;
-                border-radius: 999px;
-                border: 1px solid color-mix(in srgb, var(--tab-tint, var(--accent-back)) 62%, transparent);
-                background: color-mix(in srgb, var(--tab-tint, var(--accent-back)) 24%, transparent);
-                color: var(--accent-back, #fff);
-                font-size: 11px;
+                height: 28px;
+                padding: 0 9px 0 6px;
+                border-radius: 7px;
+                border: 1px solid color-mix(in srgb, var(--tab-tint, #64748b) 70%, #fff 30%);
+                background: var(--tab-tint, #64748b);
+                color: #fff;
+                fill: #fff;
+                font-size: 11.5px;
                 font-weight: 700;
-                letter-spacing: 0.02em;
+                letter-spacing: 0.015em;
                 white-space: nowrap;
                 box-sizing: border-box;
                 cursor: pointer;
                 user-select: none;
-                opacity: 0.94;
-                transition: background-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
+                opacity: 0.96;
+                box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+                transition: filter var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing), box-shadow var(--duration-fast) var(--easing);
             }
             .group-pill:hover {
                 opacity: 1;
-                background: color-mix(in srgb, var(--tab-tint, var(--accent-back)) 34%, transparent);
+                filter: brightness(1.1);
             }
             .group-pill.has-active {
                 opacity: 1;
-                border-color: color-mix(in srgb, var(--tab-tint, var(--accent-back)) 80%, #fff 20%);
-                box-shadow: 0 0 0 1px color-mix(in srgb, var(--tab-tint, var(--accent-back)) 40%, transparent);
+                box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 3px rgba(0, 0, 0, 0.28);
             }
             .group-chevron {
                 flex-shrink: 0;
@@ -1156,6 +1284,27 @@ ODA({
     kind: {
         $attr: true,
         $def: 'tab'
+    },
+    inGroup: {
+        $attr: true,
+        $type: Boolean,
+        get() {
+            return Boolean(this.entry?.inGroup);
+        }
+    },
+    groupPos: {
+        $attr: true,
+        $def: '',
+        get() {
+            return String(this.entry?.groupPos || '');
+        }
+    },
+    firstGroup: {
+        $attr: true,
+        $type: Boolean,
+        get() {
+            return Boolean(this.entry?.firstGroup);
+        }
     },
     entry: null,
     tint: {

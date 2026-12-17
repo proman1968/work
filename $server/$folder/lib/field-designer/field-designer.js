@@ -2,7 +2,7 @@
  * Редактор выражения поля (XPath-подобный язык WORK) для oda-property-grid:
  * подсветка XQuery (Ace), автодополнение по полям/STATIC/функциям, встроенная проверка синтаксиса.
  */
-import { compile } from '../../../../sources/data/expr.js';
+import { compile } from '/sources/data/expr.js';
 
 ODA({
     is: 'work-expression-input',

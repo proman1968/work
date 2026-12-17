@@ -10,12 +10,16 @@ fi
 
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
     if [ -f /etc/systemd/system/odant-work.service ] && [ "$(id -u)" -eq 0 ]; then
-        systemctl start odant-work
-        exit 0
+        if systemctl start odant-work; then
+            exit 0
+        fi
+        echo "[WORK] systemctl start odant-work не выполнен — запуск через watchdog." >&2
     fi
-    if [ -f "$HOME/.config/systemd/user/odant-work.service" ]; then
-        systemctl --user start odant-work
-        exit 0
+    if [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/odant-work.service" ]; then
+        if systemctl --user start odant-work; then
+            exit 0
+        fi
+        echo "[WORK] systemctl --user start odant-work не выполнен — запуск через watchdog." >&2
     fi
 fi
 

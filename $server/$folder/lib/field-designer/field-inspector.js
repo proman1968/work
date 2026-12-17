@@ -1,4 +1,4 @@
-import { Reactor } from '../../../../sources/reactor.js';
+import { Reactor } from '/sources/reactor.js';
 import { buildInspectorProperties } from './field-schema.js';
 
 /**

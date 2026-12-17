@@ -546,18 +546,21 @@ await test('Проводник: порядок вкладок [контекст,
     mainTreeRoot.isBoss = true;
     mainTreeRoot.fetch = async () => ({});
     const origFetch = WORK.fetch;
+    const orgDemoItem = {
+        path: '/PROJECTS/OrgDemo', id: 'OrgDemo', label: 'Пробная организация', type: '$project', isProject: true, hasItems: true, mainTreeChildren: '$department $project', items: [
+            { path: '/PROJECTS/OrgDemo/buhgalteria', id: 'buhgalteria', label: 'Бухгалтерия', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
+            { path: '/PROJECTS/OrgDemo/hr', id: 'hr', label: 'Кадры', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
+        ],
+    };
     WORK.fetch = async (url, method, params) => {
+        if (method === 'info' && params?.tree === 'main' && /\/PROJECTS$/.test(String(url)))
+            return { mainTree: true, hasItems: true, items: [orgDemoItem] };
         if (method === 'info' && params?.tree === 'main') {
             return {
                 mainTree: true,
                 hasItems: true,
                 items: [
-                    { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', rootSection: true, hasItems: true, items: [
-                        { path: '/PROJECTS/OrgDemo', id: 'OrgDemo', label: 'Пробная организация', type: '$project', isProject: true, hasItems: true, mainTreeChildren: '$department $project', items: [
-                            { path: '/PROJECTS/OrgDemo/buhgalteria', id: 'buhgalteria', label: 'Бухгалтерия', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
-                            { path: '/PROJECTS/OrgDemo/hr', id: 'hr', label: 'Кадры', type: '$department', isDepartment: true, hasItems: false, mainTreeChildren: ['$department'], items: [] },
-                        ] },
-                    ] },
+                    { path: '/PROJECTS', id: 'PROJECTS', label: 'Организации', type: '$domain', rootSection: true, flattenInTree: true, hasItems: true },
                     { path: '/PLUGINS', id: 'PLUGINS', label: 'Плагины', type: '$domain', rootSection: true, hasItems: true, items: [
                         { path: '/PLUGINS/Register', id: 'Register', label: 'Учёт', type: '$plugin', category: 'Учёт и процессы', hasItems: false, mainTreeChildren: [], items: [] },
                     ] },
@@ -592,14 +595,9 @@ await test('Проводник: порядок вкладок [контекст,
         await new Promise(r => setTimeout(r, 250));
         const afterNodes = collectNodes(rootTree);
         const nodeIds = afterNodes.map(n => n.$item?.id).filter(Boolean);
-        assert(nodeIds.includes('PROJECTS') && nodeIds.includes('PLUGINS') && nodeIds.includes('MODELS') && !nodeIds.includes('MODULES'), 'в главном дереве WORK отображаются актуальные корневые разделы без legacy MODULES (получено: ' + nodeIds.join(', ') + ')');
-        const prjSection = afterNodes.find(n => n.$item?.id === 'PROJECTS');
-        if (prjSection) {
-            prjSection.expanded = true;
-            await new Promise(r => setTimeout(r, 150));
-        }
+        assert(!nodeIds.includes('PROJECTS') && nodeIds.includes('OrgDemo') && nodeIds.includes('PLUGINS') && nodeIds.includes('MODELS') && !nodeIds.includes('MODULES'), 'плоский PROJECTS скрыт: проекты показаны прямо под WORK, остальные корневые разделы на месте (получено: ' + nodeIds.join(', ') + ')');
         const orgNode = collectNodes(rootTree).find(n => n.$item?.id === 'OrgDemo');
-        assert(!!orgNode, 'узел Пробная организация отрендерен');
+        assert(!!orgNode, 'узел Пробная организация отрендерен прямо под WORK');
         orgNode.expanded = true;
         await new Promise(r => setTimeout(r, 200));
         const orgChildIds = collectNodes(orgNode).map(n => n.$item?.id).filter(Boolean);
@@ -1359,14 +1357,19 @@ await test('Проводник: порядок вкладок [контекст,
     stickyTree.cleanStructure = true;
     const makeNode = (obj, kids = []) => {
         const b = WORK.__bind({ ...obj, items: kids });
-        Object.defineProperty(b, 'items', { value: kids, configurable: true, writable: true });
+        if (b?.[R]) {
+            b[R].cache.items = kids;
+            const target = b[R].target;
+            if (target) target.items = kids;
+        }
         if (obj.expanded) b.expanded = true;
         return b;
     };
+    const stickyBase = '/__sticky_root/PROJECTS';
     const depts = Array.from({ length: 12 }, (_, i) => makeNode({
         id: 'dept_' + i,
-        path: '/PROJECTS/Trial/dept_' + i,
-        short: '/PROJECTS/Trial/dept_' + i,
+        path: `${stickyBase}/Trial/dept_${i}`,
+        short: `${stickyBase}/Trial/dept_${i}`,
         label: 'Подразделение ' + i,
         type: '$structure',
         isStructure: true,
@@ -1374,8 +1377,8 @@ await test('Проводник: порядок вкладок [контекст,
     }, []));
     const trialOrg = makeNode({
         id: 'Trial',
-        path: '/PROJECTS/Trial',
-        short: '/PROJECTS/Trial',
+        path: `${stickyBase}/Trial`,
+        short: `${stickyBase}/Trial`,
         label: 'Пробная организация',
         type: '$project',
         isStructure: true,
@@ -1385,8 +1388,8 @@ await test('Проводник: порядок вкладок [контекст,
     }, depts);
     const projectsNode = makeNode({
         id: 'PROJECTS',
-        path: '/PROJECTS',
-        short: '/PROJECTS',
+        path: stickyBase,
+        short: stickyBase,
         label: 'Проекты',
         type: '$domain',
         rootSection: true,
@@ -1396,13 +1399,13 @@ await test('Проводник: порядок вкладок [контекст,
     }, [trialOrg]);
     const workRoot = makeNode({
         id: 'WORK',
-        path: '/',
-        short: '/',
+        path: '/__sticky_root',
+        short: '/__sticky_root',
         label: 'WORK',
         type: '$server',
         expanded: true,
     }, [projectsNode]);
-    Object.defineProperty(workRoot, 'isBoss', { value: Promise.resolve(true), configurable: true });
+    workRoot.isBoss = true;
     document.body.appendChild(stickyTree);
     stickyTree.$item = workRoot;
     await waitVerFor(() => {
@@ -1605,8 +1608,106 @@ await test('Проводник: порядок вкладок [контекст,
         eq(railTabs.items[1].icon, 'carbon:portfolio', 'у вкладки Проекты своя иконка из $item');
         const secTrees = [...exInst.querySelectorAll('item-tree')].filter(t => t.getAttribute('order') !== '0');
         eq(secTrees.length, 4, 'отрендерены 4 дерева разделов');
-        assert(secTrees.every(t => t.cleanStructure && t.showUsers && Number(t.hideRoots) === 1), 'деревья разделов имеют clean-structure, show-users и hide-roots=1');
+        assert(secTrees.every(t => t.cleanStructure && t.showUsers && Number(t.hideRoots) === 1 && Number(t.hideTops) === 1), 'деревья разделов имеют clean-structure, show-users, hide-roots=1 и hide-tops=1');
         exInst.remove();
+
+        // 12б. Поднятые из flattenInTree проекты под WORK получают отступ и hideRoots=0, а секция USERS остаётся без экспандера; WORK дозагружает treeSubtitle
+        const flatTree = document.createElement('item-tree');
+        flatTree.style.cssText = 'display:flex;width:300px;height:240px;';
+        flatTree.hideRoots = 2;
+        flatTree.hideTops = 0;
+        flatTree.prefetchDeep = 0;
+        flatTree.restoreState = false;
+        flatTree.cleanStructure = true;
+        const flatBase = '/__flat_root';
+        const flatRole = makeNode({
+            id: 'Sales',
+            path: `${flatBase}/PROJECTS/FlatOrg/Sales`,
+            short: `${flatBase}/PROJECTS/FlatOrg/Sales`,
+            label: 'Продажи',
+            type: '$role',
+            isRole: true,
+            isStructure: true,
+            hasItems: false,
+        }, []);
+        const flatProj = makeNode({
+            id: 'FlatOrg',
+            path: `${flatBase}/PROJECTS/FlatOrg`,
+            short: `${flatBase}/PROJECTS/FlatOrg`,
+            label: 'Плоский проект',
+            type: '$project',
+            isProject: true,
+            isStructure: true,
+            hasItems: true,
+        }, [flatRole]);
+        const flatProjectsBox = makeNode({
+            id: 'PROJECTS',
+            path: `${flatBase}/PROJECTS`,
+            short: `${flatBase}/PROJECTS`,
+            label: 'Проекты',
+            type: '$domain',
+            rootSection: true,
+            flattenInTree: true,
+            hasItems: true,
+        }, [flatProj]);
+        const flatUsersBox = makeNode({
+            id: 'USERS',
+            path: `${flatBase}/USERS`,
+            short: `${flatBase}/USERS`,
+            label: 'Пользователи',
+            type: '$user',
+            rootSection: true,
+            usersContainer: true,
+            hasItems: false,
+        }, []);
+        const flatWork = WORK.__bind({
+            id: 'WORK',
+            path: flatBase,
+            short: flatBase,
+            label: 'WORK',
+            type: '$server',
+            expanded: true,
+        });
+        // Кэш items уже заполнен (без hasOwnItems) — имитируем ранний root.items до рендера дерева
+        flatWork[R].cache.items = [flatProjectsBox, flatUsersBox];
+        flatWork.isBoss = true;
+        const origFlatFetch = WORK.fetch;
+        let fetchedWorkMainMeta = 0;
+        WORK.fetch = async (url, method, params) => {
+            if (String(url).endsWith(flatBase) && method === 'info' && params?.tree === 'main') {
+                fetchedWorkMainMeta++;
+                return { id: 'WORK', type: '$server', label: 'WORK', treeSubtitle: '1 проект' };
+            }
+            return origFlatFetch(url, method, params);
+        };
+        try {
+            document.body.appendChild(flatTree);
+            flatTree.$item = flatWork;
+            await waitVerFor(() => {
+                const nodes = [...(flatTree._mountedNodes || [])];
+                return nodes.some(n => n.$item?.id === 'FlatOrg') && nodes.some(n => n.$item?.id === 'USERS');
+            }, 'поднятый проект и секция USERS отрендерены под WORK');
+            const fNodes = [...(flatTree._mountedNodes || [])];
+            assert(!fNodes.some(n => n.$item?.id === 'PROJECTS'), 'контейнер PROJECTS с flattenInTree скрыт в главном дереве');
+            const nFlatProj = fNodes.find(n => n.$item?.id === 'FlatOrg');
+            const nFlatUsers = fNodes.find(n => n.$item?.id === 'USERS');
+            const nFlatWork = fNodes.find(n => n.$item?.id === 'WORK');
+            eq(nFlatProj.virtualIndent, 1, 'поднятый проект получил virtualIndent=1 (отступ под WORK)');
+            eq(nFlatProj.hideRoots, 0, 'поднятый проект получил hideRoots=0 (экспандер при наличии ролей)');
+            assert(String(nFlatProj.nodeStickyStyle || '').includes('padding-left:'), 'у поднятого проекта есть padding-left для вложенности');
+            eq(nFlatUsers.virtualIndent, 0, 'секция USERS осталась без лишнего virtualIndent');
+            eq(nFlatUsers.hideRoots, 1, 'секция USERS осталась с hideRoots=1 (без экспандера)');
+            await waitVerFor(() => nFlatWork.$?.('item-node')?.subtitle === '1 проект', 'WORK дозагрузил и отобразил treeSubtitle');
+            assert(fetchedWorkMainMeta >= 1, 'WORK запросил info(tree: main) для статуса');
+        }
+        finally {
+            WORK.fetch = origFlatFetch;
+            flatTree.remove();
+            for (const k of Object.keys(CORE.$item.ITEMS)) {
+                if (k.startsWith(flatBase))
+                    delete CORE.$item.ITEMS[k];
+            }
+        }
     }
     finally {
         WORK.uid = prevUidSec;
