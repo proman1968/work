@@ -3929,7 +3929,6 @@ export default {
   label: 'Чат',
   order: 1,
   default: true,
-  allowConsultant: false,
   component: {
     imports: '/oda//toggle.js, ~/lib//tree.js, ~/lib//chat-item',
     template: /* html */`

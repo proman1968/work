@@ -1,18 +1,35 @@
-/** Растеризация oda-icon для canvas звонка: текстовая иконка (@…) — renderText, svg — renderSVG. */
-function renderIcon(icon) {
-    if (!icon._icon)
-        return;
-    if (icon._icon.lib?.startsWith('@'))
-        return WORK.renderText(icon.$('.icon'), icon.iconColor);
-    const svg = icon.$('svg');
-    if (svg)
-        return WORK.renderSVG(svg);
-}
+/**
+ * WebRTC-звонки, конференции и потоковая запись видеообращений.
+ *
+ * Архитектура:
+ *  - организатор (isMain) держит звезду PeerConnector'ов: каждый участник шлёт ему камеру/микрофон,
+ *    он собирает общую картину конференции на canvas (VideoRenderer) и отправляет композит всем;
+ *  - композит + смикшированный звук пишутся MediaRecorder и чанками уходят в точку звонка
+ *    (call_stream_write); при завершении сервер превращает поток в файл и пишет ссылку в лог
+ *    точки и в ЛК получателей (call_stream_close -> receivers);
+ *  - сигналинг (offer/answer/trickle ICE/состояние медиа) идёт через call_signal в точке звонка;
+ *  - у каждого участника на карточке — бар с кнопками (закрепить, «Видео-ссылка», исключить).
+ */
 export class RTCCaller extends EventTarget {
     static CALL_SOUND_PATH = '/sources/modules/call/call.mp3';
     static AWAIT_SOUND_PATH = '/sources/modules/call/await.mp3';
     static current_call = null;
     static SETTINGS_KEY = 'RTCCaller.settings';
+    static RING_TIMEOUT_MS = 60_000;
+    static initialization = null;
+    static offerWasSeen = false;
+    static broadcastChannel;
+    static currentAnswerDialog = null;
+    static answerDialogResult = null;
+    static currentAudioSource = null;
+    static #audioCtx = null;
+    static #audioBuffers = Object.create(null);
+    static #audioStream;
+    static #videoStream;
+    static #screenStream;
+    static #earlyIce = [];
+    static _devicePrefs = { facingMode: 'user' };
+
     get settings() {
         const def = { audioEnabled: true, videoEnabled: true };
         try {
@@ -20,283 +37,958 @@ export class RTCCaller extends EventTarget {
             if (!value) return def;
             return { ...def, ...JSON.parse(value) };
         }
-        catch (err) {
+        catch {
             return { ...def };
         }
     }
     set settings(settings) {
-        localStorage.setItem(RTCCaller.SETTINGS_KEY, JSON.stringify(settings));
+        try { localStorage.setItem(RTCCaller.SETTINGS_KEY, JSON.stringify(settings)); } catch { /* приватный режим */ }
         this.dispatchEvent(new Event('settings-changed'));
-        this.setTracks();
+    }
+    _updateSetting(key, value) {
+        const settings = this.settings;
+        settings[key] = Boolean(value);
+        try { localStorage.setItem(RTCCaller.SETTINGS_KEY, JSON.stringify(settings)); } catch { /* ignore */ }
     }
     get audioEnabled() {
-        return this.settings?.audioEnabled && !!RTCCaller.audioStream;
+        return this.settings?.audioEnabled !== false && Boolean(RTCCaller.audioStream);
     }
     set audioEnabled(val) {
-        const settings = this.settings;
-        settings.audioEnabled = !!val;
-        if (RTCCaller.audioStream) {
-            const [track] = RTCCaller.audioStream.getAudioTracks();
-            track.enabled = settings.audioEnabled;
-        }
-        this.settings = settings;
-    };
+        this.setAudioEnabled(val).catch((err) => console.warn('[call] audioEnabled', err));
+    }
     get videoEnabled() {
-        return this.settings?.videoEnabled && !!RTCCaller.videoStream;
-    };
+        return this.settings?.videoEnabled !== false && Boolean(RTCCaller.videoStream);
+    }
     set videoEnabled(val) {
-        const settings = this.settings;
-        settings.videoEnabled = !!val;
-        if (RTCCaller.videoStream) {
-            const [track] = RTCCaller.videoStream.getVideoTracks();
-            track.enabled = settings.videoEnabled;
-        }
-        this.settings = settings;
-    };
-    callForm = null;
-    connectors = [];
-    constructor(context, users, selfUser, isMain = false) {
+        this.setVideoEnabled(val).catch((err) => console.warn('[call] videoEnabled', err));
+    }
+    get isVideoActive() {
+        return Boolean(RTCCaller.screenStream) || this.videoEnabled;
+    }
+    /** Что видят собеседники: организатор всегда транслирует композит конференции (даже с выключенной камерой). */
+    get mediaVideoActive() {
+        if (this.isMain && this.mode === 'call')
+            return true;
+        return this.isVideoActive;
+    }
+    get recdMode() {
+        return this.mode === 'record';
+    }
+    get canRecordFallback() {
+        return Boolean(this.isMain && !this.everConnected && this.mode !== 'record' && this.connectors.length === 0);
+    }
+
+    /**
+     * @param {object} context Точка звонка (клиентский элемент)
+     * @param {Array} users Участники-собеседники
+     * @param {object} selfUser Свой пользователь
+     * @param {boolean} isMain Организатор
+     * @param {{ mode?: string, offline?: string[], offlineUserItems?: Array }} [opts]
+     */
+    constructor(context, users, selfUser, isMain = false, opts = {}) {
         super();
-        this.isMain = isMain;
+        this.isMain = Boolean(isMain);
         this.callContext = context;
-        this.connectors = users.map(m => new PeerConnector(m));
         this.user = selfUser;
+        this.selfUser = selfUser;
+        this.mode = this.isMain && opts.mode === 'record' ? 'record' : 'call';
+        this.connectors = [];
+        this.users = Array.isArray(users) ? users : [];
+        this.recipientCards = [];
+        this.unreachedUids = [];
+        this.departedPeers = [];
+        this.pinnedKey = '';
+        this.statusText = '';
+        this.statusKind = 'info';
+        this.everConnected = false;
+        this.connected = false;
+        this.timerStartedAt = 0;
+        this._signalingReady = false;
+        this._destroyed = false;
+        this.callForm = null;
+        this.recorder = null;
+        this.connectedPromise = new Promise((resolve) => { this._resolveConnected = resolve; });
+        this.on_beforeunload = (e) => {
+            if (RTCCaller.current_call) e.preventDefault();
+        };
         if (this.isMain) {
             this.mainUser = this.user;
-            this.renderer = new VideoRenderer();
+            this.renderer = new VideoRenderer(this);
             this.audioMixer = new AudioMixer();
-            this.connectors.forEach(c => {
-                const otherConnectors = this.connectors.filter(_c => _c !== c);
-                c.addEventListener('changed', () => {
-                    c.tracks.forEach(t => {
-                        if (t.kind === 'audio') {
-                            this.audioMixer.addTrack(t);
-                            otherConnectors.forEach(oc => {
-                                oc.audioMixer.addTrack(t);
-                            });
-                        }
-                    })
-                });
-            });
-            this.recorder = new Recorder(
-                [
-                    this.renderer.stream.getVideoTracks()[0],
-                    this.audioMixer.stream.getAudioTracks()[0]
-                ],
-                this.callContext,
-                users
-            );
+            this.renderer.start();
+            for (const u of this.users) this._createConnector(u);
+            this._rebuildRecipientCards(opts.offlineUserItems || []);
         }
         else {
-            this.mainUser = users[0];
+            this.mainUser = this.users[0] || null;
+            for (const u of this.users) this._createConnector(u);
         }
-        if (this.connectors?.length) {
-            this.connected = new Promise(async (resolve, reject) => {
-                this.addEventListener('destroy', () => {
-                    reject('caller destroyed');
-                }, { once: true });
-                resolve(await Promise.any(this.connectors.map(c => c.connected)));
-                RTCCaller.stopSound();
-                this.recorder?.start();
-            });
-        }
-        else {
-            this.connected = true;
-            this.recorder?.start();
-        }
+        // свой псевдо-коннектор для карточки «Вы»
+        this.selfConnector = {
+            isSelf: true,
+            user: this.selfUser || this.user,
+            offline: false,
+            tracks: [],
+            sendLink: true,
+            get videoEnabled() { return Boolean(RTCCaller.current_call?.isVideoActive); },
+            get audioEnabled() { return Boolean(RTCCaller.current_call?.audioEnabled); },
+        };
     }
-    static initialization = null;
-    static async initCall(call_info, isMain = false) {
-        if (this.initialization) {
-            return this.initialization;
+
+    _createConnector(user) {
+        if (!user?.id) return null;
+        const connector = new PeerConnector(user, this);
+        this.connectors.push(connector);
+        connector.addEventListener('changed', () => {
+            if (this.isMain) this._wireRemoteAudio(connector);
+            this._checkConnected();
+            this.dispatchEvent(new Event('changed'));
+        });
+        if (this.isMain) {
+            connector.sendVideoTrack(this.renderer?.videoTrack);
         }
-        return this.initialization = new Promise(async (resolve, reject) => {
-            try {
-                const callContext = await WORK.get_item(call_info.context);
-                if (!callContext) {
-                    throw new Error(`callContext not found "${call_info.context}"`,);
-                }
-                const receivers = call_info.receivers;
-                if (!isMain) {
-                    receivers.unshift(call_info.user);
-                }
-                const users = await Promise.all(receivers.map(uid => WORK.get_$user(uid)));
-                const selfIdx = users.findIndex(u => u.id === WORK.uid);
-                let selfUser;
-                if (selfIdx > -1) {
-                    [selfUser] = users.splice(selfIdx, 1);
-                }
-                else {
-                    selfUser = await WORK.get_$user(WORK.uid);
-                }
-                const caller = new RTCCaller(callContext, users, selfUser, isMain);
-                this.current_call = caller;
-                WORK.top.addEventListener('beforeunload', this.on_beforeunload);
-                WORK.top.addEventListener('unload', RTCCaller.on_unload);
-                resolve(this.current_call);
-            }
-            catch (err) {
-                console.warn(err);
-                reject(err);
-            }
+        return connector;
+    }
+
+    _rebuildRecipientCards(items = []) {
+        const existing = new Map(this.recipientCards.map(c => [c.user?.id, c]));
+        const next = [];
+        const seen = new Set();
+        for (const user of items) {
+            const id = user?.id;
+            if (!id || id === WORK.uid || seen.has(id)) continue;
+            seen.add(id);
+            const prev = existing.get(id);
+            const card = prev || {
+                user,
+                offline: true,
+                _offlineRecipient: true,
+                tracks: [],
+                videoEnabled: false,
+                audioEnabled: false,
+                sendLink: true,
+            };
+            card.user = user;
+            next.push(card);
+        }
+        this.recipientCards = next;
+        this._syncForm();
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    _addRecipientByUser(user) {
+        const id = user?.id;
+        if (!id || id === WORK.uid) return;
+        if (this.recipientCards.some(r => r.user?.id === id)) return;
+        this.recipientCards.push({
+            user,
+            offline: true,
+            _offlineRecipient: true,
+            tracks: [],
+            videoEnabled: false,
+            audioEnabled: false,
+            sendLink: true,
         });
     }
-    async setTracks() {
-        if (this.isMain) {
-            await RTCCaller.requestAudioStream();
-            await RTCCaller.requestVideoStream();
-            this.sendAudioState(this.audioEnabled);
-            this.sendVideoState(this.videoEnabled);
-            const audioTrack = RTCCaller.audioStream.getAudioTracks()[0];
-            if (this.audioEnabled) {
-                this.audioMixer.addTrack(audioTrack);
+
+    /** Слушатели получают ссылку на запись: все участники/адресаты с включённым тогглом «Видео-ссылка». */
+    getLinkReceivers() {
+        const uids = [];
+        const seen = new Set();
+        const add = (u) => {
+            const id = String(u?.id || u || '').trim();
+            if (!id || id === WORK.uid || seen.has(id)) return;
+            seen.add(id);
+            uids.push(id);
+        };
+        for (const c of this.connectors) {
+            if (c.sendLink !== false) add(c.user);
+        }
+        for (const d of this.departedPeers) {
+            if (d.sendLink !== false) add(d.user);
+        }
+        for (const r of this.recipientCards) {
+            if (r.sendLink !== false) add(r.user);
+        }
+        return uids;
+    }
+    _addDeparted(user) {
+        const id = user?.id;
+        if (!id || id === WORK.uid) return;
+        if (this.departedPeers.some(d => d.user?.id === id)) return;
+        this.departedPeers.push({ user, sendLink: true });
+    }
+
+    async signal(payload, targets = []) {
+        if (!this.callContext) return;
+        const list = (Array.isArray(targets) ? targets : [targets])
+            .map(t => String(t?.id || t || '').trim())
+            .filter(Boolean);
+        if (!list.length) return;
+        const contextPath = String(this.callContext.short || this.callContext.path || '');
+        const body = { ...(payload || {}), context: contextPath, receivers: list };
+        // Сигналинг из чужого ЛК не засоряет ленту владельца: служебные .call-строки пишем в свой ЛК
+        // (как и прежний sendMessage), а сама запись звонка остаётся в точке звонка.
+        let signalContext = this.callContext;
+        try {
+            if (signalContext?.DATA?.isUser && WORK?.uid && signalContext.id !== WORK.uid) {
+                const own = WORK.USER || await WORK.get_$user?.(WORK.uid).catch(() => null);
+                if (own) signalContext = own;
             }
-            await Promise.all(this.connectors.map(async (connector) => {
-                const [videoTrack] = this.renderer.stream.getVideoTracks();
-                connector.sendTrack(videoTrack);
-                connector.audioMixer.addTrack(audioTrack);
-            }));
+        }
+        catch { /* оставляем исходную точку */ }
+        try {
+            if (typeof signalContext?.callSignal === 'function')
+                await signalContext.callSignal(body, list);
+            else if (typeof signalContext?.fetch === 'function')
+                await signalContext.fetch('call_signal', {}, JSON.stringify(body));
+        }
+        catch (err) {
+            console.warn('[call] signal', payload?.type, err?.message || err);
+        }
+    }
+
+    notify(text, kind = 'info') {
+        this.statusText = String(text || '');
+        this.statusKind = kind;
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    // ---------- медиа ----------
+
+    _ensureLocalAudio() {
+        const track = RTCCaller.audioStream?.getAudioTracks?.()[0];
+        if (!track) return;
+        if (this.isMain) {
+            this.audioMixer?.addTrack(track);
+            for (const c of this.connectors) c.audioMixer.addTrack(track);
         }
         else {
-            await Promise.all(this.connectors.map(async (connector) => {
-                const audioStream = this.settings.audioEnabled && await RTCCaller.requestAudioStream();
-                if (audioStream) {
-                    const [track] = audioStream.getAudioTracks();
-                    connector.audioMixer.addTrack(track);
-                    this.sendAudioState(true);
-                }
-                else {
-                    this.sendAudioState(false);
-                }
-                if (RTCCaller.screenStream) {
-                    const [track] = RTCCaller.screenStream.getVideoTracks();
-                    connector.sendTrack(track);
-                    this.sendVideoState(true);
-                }
-                else if (this.settings.videoEnabled) {
-                    const videoStream = await RTCCaller.requestVideoStream();
-                    if (videoStream) {
-                        const [track] = videoStream.getVideoTracks();
-                        connector.sendTrack(track);
-                        this.sendVideoState(true);
-                    }
-                    else {
-                        this.sendVideoState(false);
-                    }
-                }
-                else {
-                    this.sendVideoState(false);
-                }
-            }));
+            for (const c of this.connectors) c.audioMixer.addTrack(track);
         }
     }
-    sendVideoState(value) {
-        this.connectors.forEach(c => c.sendMessage({ type: 'video-changed', value }));
-    }
-    sendAudioState(value) {
-        this.connectors.forEach(c => c.sendMessage({ type: 'audio-changed', value }));
-    }
-    async showCallForm() {
-        let explorer = Array.prototype.find.call(WORK.top.document.body.children, el => el.begin_call)
-        if (explorer) {
-            this.callForm = await explorer?.begin_call();
-        }
-        else if (!this.callForm) {
-            const dialog = ODA.createElement('dialog');
-            dialog.style.padding = '0px';
-            dialog.style.margin = '0px';
-            dialog.style.border = 'none';
-            dialog.style.outline = 'none';
-            dialog.style.width = '100%';
-            dialog.style.height = '100%';
-            dialog.style.maxWidth = '100%';
-            dialog.style.maxHeight = '100%';
-            dialog.style.minWidth = '100%';
-            dialog.style.minHight = '100%';
-            WORK.top.document.body.appendChild(dialog);
 
-            this.callForm = ODA.createElement('call-form');
-            this.callForm.style.width = '100%';
-            this.callForm.style.height = '100%';
-            dialog.appendChild(this.callForm);
-
-            dialog.oncancel = async (e) => {
-                e.preventDefault();
-                await RTCCaller.endCall();
-                dialog.close();
+    _wireRemoteAudio(connector) {
+        if (!this.isMain) return;
+        for (const track of connector.tracks || []) {
+            if (track.kind !== 'audio') continue;
+            this.audioMixer?.addTrack(track);
+            for (const other of this.connectors) {
+                if (other !== connector) other.audioMixer.addTrack(track);
             }
-            dialog.onclose = () => {
-                this.callForm = null;
-                dialog.remove();
-            }
-            dialog.showModal();
-            // WORK.showModal(this.callForm, { width: '100%', height: '100%' });
         }
+    }
 
-        const connectors = [...this.connectors];
-
+    _ensureLocalVideo() {
         if (this.isMain) {
-            const selfConnector = new (class {
-                user = RTCCaller.current_call.user;
-                get videoEnabled() {
-                    return RTCCaller.current_call.videoEnabled;
-                }
-                get audioEnabled() {
-                    return RTCCaller.current_call.audioEnabled;
-                }
-                get tracks() {
-                    return [
-                        (RTCCaller.screenStream || RTCCaller.videoStream)?.getVideoTracks()[0]
-                    ].filter(Boolean)
-                }
-            });
-            connectors.unshift(selfConnector);
-        }
-
-        this.callForm.connectors = connectors;
-        return this.callForm;
-    }
-    static async onmessage(message) {
-        console.log('onmessage', message);
-        await this.initialization;
-        if (RTCCaller.current_call && RTCCaller.current_call.callContext?.short !== message.context) {
-            this.busy(message);
+            const track = this.renderer?.videoTrack;
+            if (track) {
+                for (const c of this.connectors) c.sendVideoTrack(track);
+            }
             return;
         }
-        console.log('onmessage reason', message.type);
-        switch (message.type) {
-            case 'offer': {
-                await this.on_offer(message);
-            } break;
-            case 'answer': {
-                await this.on_answer(message);
-            } break;
-            case 'timeout':
-            case 'hang':
-            case 'busy':
-            case 'cancel': {
-                this.on_cancel(message);
-            } break;
-            case 'end_call': {
-                await this.on_end_call(message);
-            } break;
+        const track = RTCCaller.screenStream?.getVideoTracks?.()[0]
+            || RTCCaller.videoStream?.getVideoTracks?.()[0]
+            || null;
+        for (const c of this.connectors) c.sendVideoTrack(track);
+    }
+
+    async _requestMainMedia() {
+        if (this.settings?.audioEnabled !== false || !RTCCaller.audioStream) {
+            await RTCCaller.requestAudioStream({ silent: true });
+        }
+        RTCCaller.audioStream?.getAudioTracks?.().forEach(t => { t.enabled = this.settings?.audioEnabled !== false; });
+        if (this.settings?.videoEnabled !== false || !RTCCaller.videoStream) {
+            await RTCCaller.requestVideoStream({ silent: true });
+        }
+        RTCCaller.videoStream?.getVideoTracks?.().forEach(t => { t.enabled = this.settings?.videoEnabled !== false; });
+    }
+
+    async _requestCalleeMedia() {
+        if (!RTCCaller.audioStream) await RTCCaller.requestAudioStream({ silent: true });
+        RTCCaller.audioStream?.getAudioTracks?.().forEach(t => { t.enabled = this.settings?.audioEnabled !== false; });
+        if (!RTCCaller.screenStream && !RTCCaller.videoStream && this.settings?.videoEnabled !== false)
+            await RTCCaller.requestVideoStream({ silent: true });
+        RTCCaller.videoStream?.getVideoTracks?.().forEach(t => { t.enabled = this.settings?.videoEnabled !== false; });
+    }
+
+    async setTracks() {
+        if (this._destroyed) return;
+        if (this.isMain) {
+            await this._requestMainMedia();
+            this._ensureLocalAudio();
+            this._ensureLocalVideo();
+        }
+        else {
+            await this._requestCalleeMedia();
+            this._ensureLocalAudio();
+            this._ensureLocalVideo();
+        }
+        if (!this._mediaWarned) {
+            this._mediaWarned = true;
+            try {
+                if (this.settings?.audioEnabled !== false && !RTCCaller.audioStream)
+                    ODA.toast?.('Микрофон недоступен — собеседники вас не услышат', { kind: 'error' });
+                if (this.settings?.videoEnabled !== false && !RTCCaller.videoStream && !RTCCaller.screenStream)
+                    ODA.toast?.('Камера недоступна — собеседники вас не увидят', { kind: 'error' });
+            }
+            catch { /* ignore */ }
+        }
+        this.sendMediaState();
+        this.dispatchEvent(new Event('settings-changed'));
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    async setAudioEnabled(val) {
+        const next = Boolean(val);
+        this._updateSetting('audioEnabled', next);
+        if (next && !RTCCaller.audioStream) {
+            await RTCCaller.requestAudioStream({ silent: false });
+        }
+        if (next) {
+            RTCCaller.audioStream?.getAudioTracks?.().forEach(t => { t.enabled = true; });
+            if (RTCCaller.audioStream) this._ensureLocalAudio();
+        }
+        else {
+            RTCCaller.audioStream?.getAudioTracks?.().forEach(t => { t.enabled = false; });
+        }
+        this.sendMediaState();
+        this.dispatchEvent(new Event('settings-changed'));
+        this.dispatchEvent(new Event('changed'));
+    }
+    async toggleAudio() {
+        await this.setAudioEnabled(!this.audioEnabled);
+    }
+
+    async setVideoEnabled(val) {
+        const next = Boolean(val);
+        this._updateSetting('videoEnabled', next);
+        if (next && !RTCCaller.videoStream) {
+            await RTCCaller.requestVideoStream({ silent: false });
+        }
+        RTCCaller.videoStream?.getVideoTracks?.().forEach(t => { t.enabled = next; });
+        this._ensureLocalVideo();
+        this.sendMediaState();
+        this.dispatchEvent(new Event('settings-changed'));
+        this.dispatchEvent(new Event('changed'));
+    }
+    async toggleVideo() {
+        if (RTCCaller.screenStream) return;
+        await this.setVideoEnabled(!this.videoEnabled);
+    }
+
+    sendMediaState() {
+        const targets = this.connectors.map(c => c.user?.id).filter(Boolean);
+        if (!targets.length) return;
+        this.signal({
+            type: 'media-state',
+            audio: Boolean(this.audioEnabled),
+            video: Boolean(this.mediaVideoActive),
+        }, targets);
+    }
+
+    async startScreenShare() {
+        if (RTCCaller.screenStream) return true;
+        const stream = await RTCCaller.requestScreenStream();
+        if (!stream) {
+            this.notify('Не удалось начать показ экрана', 'error');
+            return false;
+        }
+        const [track] = stream.getVideoTracks();
+        track?.addEventListener('ended', () => { this.stopScreenShare(); }, { once: true });
+        this._loopbackScreenTrack(track, stream);
+        this._ensureLocalVideo();
+        this.sendMediaState();
+        this.dispatchEvent(new Event('screen-canst-changed'));
+        this.dispatchEvent(new Event('changed'));
+        return true;
+    }
+    /** Локальный предпросмотр демонстрации экрана (трек не может быть в двух MediaStream без clone). */
+    _loopbackScreenTrack(track, stream) {
+        try {
+            if (track && typeof track.clone === 'function') {
+                const clone = track.clone();
+                RTCCaller._screenPreview = new MediaStream([clone]);
+            }
+            else RTCCaller._screenPreview = stream;
+        }
+        catch { RTCCaller._screenPreview = stream; }
+    }
+    stopScreenShare() {
+        const stream = RTCCaller.screenStream;
+        if (!stream) return;
+        stream.getTracks().forEach(t => { try { t.enabled = false; t.stop(); } catch { /* ignore */ } });
+        RTCCaller._screenPreview = null;
+        RTCCaller.screenStream = null;
+        this._ensureLocalVideo();
+        this.sendMediaState();
+        this.dispatchEvent(new Event('screen-canst-changed'));
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    async switchCamera() {
+        const { video } = await RTCCaller.listDevices();
+        if (video.length > 1) {
+            const currentId = RTCCaller.videoStream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || '';
+            const idx = video.findIndex(d => d.deviceId === currentId);
+            const next = video[(idx + 1) % video.length];
+            if (next?.deviceId) {
+                await RTCCaller.replaceVideoStream({ deviceId: next.deviceId });
+                return;
+            }
+        }
+        const currentFacing = RTCCaller.videoStream?.getVideoTracks?.()[0]?.getSettings?.().facingMode || RTCCaller._devicePrefs.facingMode || 'user';
+        const nextFacing = currentFacing === 'environment' ? 'user' : 'environment';
+        RTCCaller._devicePrefs.facingMode = nextFacing;
+        await RTCCaller.replaceVideoStream({ facingMode: nextFacing });
+    }
+
+    async switchMicrophone() {
+        const { audio } = await RTCCaller.listDevices();
+        if (audio.length <= 1) return;
+        const currentId = RTCCaller.audioStream?.getAudioTracks?.()[0]?.getSettings?.().deviceId || '';
+        const idx = audio.findIndex(d => d.deviceId === currentId);
+        const next = audio[(idx + 1) % audio.length];
+        if (next?.deviceId) await RTCCaller.replaceAudioStream(next.deviceId);
+    }
+
+    // ---------- подключение и запись ----------
+
+    _checkConnected() {
+        if (this.everConnected || this._destroyed) return;
+        const live = this.connectors.find(c => c.pc?.connectionState === 'connected');
+        if (!live) return;
+        this.everConnected = true;
+        this.connected = true;
+        this.timerStartedAt ||= Date.now();
+        RTCCaller.stopSound();
+        if (this.isMain) {
+            this.statusText = '';
+            this.statusKind = 'info';
+            this._startRecording();
+        }
+        try { this._resolveConnected?.(true); } catch { /* ignore */ }
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    _startRecording() {
+        if (!this.isMain || this._destroyed) return;
+        if (!this.recorder) this.recorder = new Recorder(this);
+        this.recorder.start();
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    getRecordingStream() {
+        const video = this.renderer?.videoTrack || null;
+        const audio = this.audioMixer?.stream?.getAudioTracks?.()[0] || null;
+        const tracks = [video, audio].filter(Boolean);
+        return tracks.length ? new MediaStream(tracks) : null;
+    }
+
+    getRendererTiles() {
+        const tiles = [];
+        const self = this.selfUser || this.user || {};
+        const selfTrack = this.isVideoActive
+            ? (RTCCaller.screenStream?.getVideoTracks?.()[0] || (this.videoEnabled ? RTCCaller.videoStream?.getVideoTracks?.()[0] : null) || null)
+            : null;
+        tiles.push({
+            key: 'self',
+            label: self.label || self.DATA?.label || 'Вы',
+            isSelf: true,
+            track: selfTrack,
+            micOn: Boolean(this.audioEnabled),
+        });
+        for (const c of this.connectors) {
+            if (!c?.user) continue;
+            const vTrack = (c.tracks || []).find(t => t.kind === 'video') || null;
+            tiles.push({
+                key: 'user:' + c.user.id,
+                label: c.user.label || c.user.DATA?.label || c.user.id,
+                isSelf: false,
+                track: c.videoEnabled !== false ? vTrack : null,
+                micOn: c.audioEnabled !== false,
+            });
+        }
+        return tiles;
+    }
+
+    togglePin(connector) {
+        const key = RTCCaller.connectorKey(connector);
+        if (!key) return;
+        // закрепляем только живую плитку (себя или участника)
+        if (!connector?.isSelf && !connector?.pc) return;
+        this.pinnedKey = this.pinnedKey === key ? '' : key;
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    static connectorKey(connector) {
+        if (!connector) return '';
+        if (connector.isSelf) return 'self';
+        return connector.user?.id ? 'user:' + connector.user.id : '';
+    }
+
+    kickParticipant(uid) {
+        const id = String(uid || '');
+        if (!id) return;
+        const connector = this.connectors.find(c => c.user?.id === id);
+        if (!connector) return;
+        // исключённый не получает ссылку на запись
+        connector.sendLink = false;
+        this.signal({ type: 'end_call', reason: 'kicked' }, [id]);
+        this.removeConnector(id);
+        this.notify('Участник исключён из звонка', 'info');
+    }
+
+    removeRecipient(card) {
+        if (!card) return;
+        const target = this.recipientCards.find(r => r === card || (card?.user?.id && r.user?.id === card.user.id));
+        if (!target) return;
+        const idx = this.recipientCards.indexOf(target);
+        if (idx === -1) return;
+        target.sendLink = false;
+        this.recipientCards.splice(idx, 1);
+        if (this.pinnedKey === RTCCaller.connectorKey(target)) this.pinnedKey = '';
+        this._syncForm();
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    /** Переход из несостоявшегося звонка в запись видеообращения (в том же окне). */
+    switchToRecord() {
+        if (!this.isMain || this.mode === 'record' || this._destroyed) return;
+        this.mode = 'record';
+        for (const c of [...this.connectors]) {
+            const uid = c.user?.id;
+            if (!uid) continue;
+            this._addRecipientByUser(c.user);
+            this.signal({ type: 'cancel' }, [uid]);
+            this.removeConnector(uid);
+        }
+        this.unreachedUids = [];
+        for (const card of this.recipientCards) {
+            if (card.sendLink === undefined) card.sendLink = true;
+        }
+        this.timerStartedAt ||= Date.now();
+        this.connected = true;
+        this.notify('Идёт запись видеообращения', 'info');
+        this._startRecording();
+        this._syncForm();
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    removeConnector(uid) {
+        const idx = this.connectors.findIndex(c => c.user?.id === uid);
+        if (idx === -1) return null;
+        const [connector] = this.connectors.splice(idx, 1);
+        const audioIds = (connector.tracks || []).filter(t => t.kind === 'audio').map(t => t.id);
+        for (const id of audioIds) {
+            this.audioMixer?.removeTrack(id);
+            for (const other of this.connectors) other.audioMixer?.removeTrack(id);
+        }
+        try { connector.pc?.getTransceivers?.().forEach(tr => { try { tr.stop?.(); } catch { /* ignore */ } }); } catch { /* ignore */ }
+        try { connector.pc?.close?.(); } catch { /* ignore */ }
+        try { connector.audioMixer?.stop?.(); } catch { /* ignore */ }
+        connector.dispatchEvent?.(new Event('connectionstatechange'));
+        if (this.pinnedKey === RTCCaller.connectorKey(connector)) this.pinnedKey = '';
+        this._syncForm();
+        this.dispatchEvent(new Event('changed'));
+        return connector;
+    }
+
+    getConnector(uid) {
+        return this.connectors.find(c => c.user?.id === uid) || null;
+    }
+
+    _onPeerLeft(connector, reason = 'cancel') {
+        if (this._destroyed || !connector) return;
+        if (!this.isMain) {
+            if (!this.connectors.length) this.destroy();
+            return;
+        }
+        if (this.everConnected) {
+            // участник вышел/повесил трубку: если тоггл «Видео-ссылка» включён — ссылка на запись ему достанется
+            if (connector.sendLink !== false) this._addDeparted(connector.user);
+            if (!this.connectors.length) this.destroy();
+            return;
+        }
+        this._addRecipientByUser(connector.user);
+        if (!this.connectors.length) {
+            const label = connector.user?.label || connector.user?.DATA?.label || connector.user?.id || '';
+            this.notify(
+                reason === 'busy' ? `Занято: ${label}` : (reason === 'timeout' ? `Нет ответа: ${label}` : `Звонок отклонён: ${label}`),
+                'info'
+            );
+        }
+        this._syncForm();
+    }
+
+    _onRecordingFinalized() {
+        this.dispatchEvent(new Event('changed'));
+    }
+
+    // ---------- отображение ----------
+
+    async showCallForm() {
+        if (this.callForm?.isConnected) {
+            this._syncForm();
+            return this.callForm;
+        }
+        const explorer = Array.prototype.find.call(WORK.top.document.body.children, el => typeof el?.begin_call === 'function');
+        if (explorer) {
+            const form = await explorer.begin_call();
+            if (form) this.callForm = form;
+        }
+        if (!this.callForm) {
+            if (this._fallbackDialog)
+                return this.callForm;
+            const dialog = ODA.createElement('dialog');
+            dialog.style.cssText = 'padding:0;margin:0;border:none;outline:none;width:100%;height:100%;max-width:100%;max-height:100%;min-width:100%;min-height:100%;background:transparent;';
+            WORK.top.document.body.appendChild(dialog);
+            this._fallbackDialog = dialog;
+            const form = ODA.createElement('call-form');
+            form.style.width = '100%';
+            form.style.height = '100%';
+            dialog.appendChild(form);
+            dialog.oncancel = async (e) => {
+                e.preventDefault();
+                if (RTCCaller.current_call?.isMain) await RTCCaller.endCall();
+                else await RTCCaller.hang();
+                try { dialog.close(); } catch { /* ignore */ }
+            };
+            dialog.onclose = () => {
+                if (this.callForm === form) this.callForm = null;
+                dialog.remove();
+                this._fallbackDialog = null;
+            };
+            dialog.showModal();
+            this.callForm = form;
+        }
+        this._syncForm();
+        return this.callForm;
+    }
+
+    _syncForm() {
+        const form = this.callForm;
+        if (!form) return;
+        try {
+            form.connectors = [...this.connectors];
+            form.offlineConnectors = [...this.recipientCards];
+            form.recdMode = this.mode === 'record';
+            form.connected = Boolean(this.everConnected || this.mode === 'record');
+            form.pinKey = this.pinnedKey || '';
+            form.syncTick = (form.syncTick || 0) + 1;
+            form.render?.();
+            form._syncScreen?.();
+            form.async?.(() => form._syncScreen?.(), 20);
+        }
+        catch (err) { console.warn('[call] syncForm', err?.message || err); }
+    }
+
+    // ---------- жизненный цикл ----------
+
+    static async initCall(call_info, isMain = false) {
+        if (this.initialization) return this.initialization;
+        this.initialization = (async () => {
+            try {
+                let callContext = await WORK.get_item(call_info.context);
+                if (!callContext) {
+                    const ctxPath = String(call_info.context || '/');
+                    callContext = {
+                        id: ctxPath.split('/').filter(Boolean).pop() || 'call',
+                        short: ctxPath,
+                        path: ctxPath,
+                        label: ctxPath,
+                        DATA: { label: ctxPath },
+                        fetch(method, params = {}, post_data) { return WORK.fetch(ctxPath, method, params, post_data); },
+                        callSignal(payload, receivers = []) {
+                            const list = (Array.isArray(receivers) ? receivers : [receivers]).filter(Boolean);
+                            return WORK.fetch(ctxPath, 'call_signal', {}, JSON.stringify({ ...(payload || {}), receivers: list }));
+                        },
+                        callWriteStream(data, params = {}) {
+                            const send = (body) => WORK.fetch(ctxPath, 'call_stream_write', params, body);
+                            if (typeof Blob !== 'undefined' && data instanceof Blob) return data.arrayBuffer().then(send);
+                            return send(data);
+                        },
+                        callCloseStream(params = {}) { return WORK.fetch(ctxPath, 'call_stream_close', {}, JSON.stringify(params)); },
+                    };
+                }
+                const receivers = [...(call_info.receivers || [])];
+                if (!isMain && call_info.user) receivers.unshift(call_info.user);
+                const users = (await Promise.all(receivers.map(uid => WORK.get_$user(uid).catch(() => null)))).filter(Boolean);
+                let selfUser = null;
+                const selfIdx = users.findIndex(u => u?.id === WORK.uid);
+                if (selfIdx > -1) selfUser = users.splice(selfIdx, 1)[0];
+                else selfUser = await WORK.get_$user(WORK.uid).catch(() => null);
+                if (!selfUser) selfUser = WORK.USER || { id: WORK.uid, label: 'Вы', DATA: { label: 'Вы' } };
+                const offline = isMain
+                    ? [...new Set((call_info.offline || []).map(x => typeof x === 'string' ? x : x?.id).filter(id => id && id !== WORK.uid))]
+                    : [];
+                const offlineUserItems = [];
+                for (const id of offline) {
+                    const u = await WORK.get_$user(id).catch(() => null);
+                    offlineUserItems.push(u || { id, label: id, DATA: { label: id, isUser: true } });
+                }
+                const caller = new RTCCaller(callContext, users, selfUser, isMain, {
+                    mode: call_info.mode,
+                    offline,
+                    offlineUserItems,
+                });
+                this.current_call = caller;
+                WORK.top.addEventListener('beforeunload', caller.on_beforeunload);
+                WORK.top.addEventListener('unload', RTCCaller.on_unload);
+                return caller;
+            }
+            catch (err) {
+                console.warn('[call] init', err);
+                this.initialization = null;
+                throw err;
+            }
+        })();
+        return this.initialization;
+    }
+
+    static async startCall(context, receivers = [], opts = {}) {
+        if (!context) return null;
+        if (this.current_call) {
+            try { await this.endCall(); } catch { /* ignore */ }
+        }
+        const online = [...new Set((Array.isArray(receivers) ? receivers : [receivers]).map(r => typeof r === 'string' ? r : r?.id).filter(id => id && id !== WORK.uid))];
+        const offline = [...new Set((Array.isArray(opts.offline) ? opts.offline : []).map(r => typeof r === 'string' ? r : r?.id).filter(id => id && id !== WORK.uid))];
+        if (!online.length) {
+            return this.startRecord(context, offline);
+        }
+        const caller = await this.initCall({ user: WORK.uid, context: context.short || context.path, receivers: online, offline }, true);
+        await caller.setTracks();
+        caller.sendOffers();
+        this.playSound(this.AWAIT_SOUND_PATH, true);
+        await caller.showCallForm();
+        return caller;
+    }
+
+    static async startRecord(context, recipients = []) {
+        if (!context) return null;
+        if (this.current_call) {
+            try { await this.endCall(); } catch { /* ignore */ }
+        }
+        const uids = [...new Set((Array.isArray(recipients) ? recipients : [recipients]).map(r => typeof r === 'string' ? r : r?.id).filter(id => id && id !== WORK.uid))];
+        const caller = await this.initCall({ user: WORK.uid, context: context.short || context.path, receivers: [], offline: uids, mode: 'record' }, true);
+        caller.mode = 'record';
+        await caller.setTracks();
+        caller.timerStartedAt = Date.now();
+        await caller.showCallForm();
+        caller._startRecording();
+        caller.notify('Идёт запись видеообращения', 'info');
+        return caller;
+    }
+
+    static async endCall() {
+        const call = this.current_call;
+        if (!call) return;
+        const liveTargets = call.connectors.map(c => c.user?.id).filter(Boolean);
+        if (liveTargets.length) {
+            await call.signal({ type: 'end_call', context: call.callContext?.short || '' }, liveTargets);
+        }
+        call.destroy();
+    }
+
+    static async hang() {
+        const call = this.current_call;
+        if (!call) return;
+        const liveTargets = call.connectors.map(c => c.user?.id).filter(Boolean);
+        if (liveTargets.length) {
+            await call.signal({ type: 'hang', context: call.callContext?.short || '' }, liveTargets);
+        }
+        call.destroy();
+    }
+
+    async sendOffers() {
+        const targets = this.connectors.map(async (connector) => {
+            try {
+                const offer = await connector.createOffer();
+                await this.signal({
+                    type: 'offer',
+                    offer,
+                    media: { audio: Boolean(this.audioEnabled), video: Boolean(this.mediaVideoActive) },
+                }, [connector.user?.id]);
+                connector.markSignalingReady();
+            }
+            catch (err) {
+                console.warn('[call] offer', err?.message || err);
+                this.notify('Не удалось инициировать звонок', 'error');
+            }
+        });
+        await Promise.all(targets);
+    }
+
+    async sendAnswer(uid) {
+        const connector = this.getConnector(uid);
+        if (!connector) return;
+        const answer = await connector.createAnswer();
+        await this.signal({
+            type: 'answer',
+            answer,
+            media: { audio: Boolean(this.audioEnabled), video: Boolean(this.mediaVideoActive) },
+        }, [uid]);
+        connector.markSignalingReady();
+    }
+
+    destroy() {
+        if (this._destroyed) return;
+        this._destroyed = true;
+        RTCCaller.stopSound();
+        WORK.top.removeEventListener('beforeunload', this.on_beforeunload);
+        WORK.top.removeEventListener('unload', RTCCaller.on_unload);
+        const receiversSnapshot = this.getLinkReceivers();
+        const recorder = this.recorder;
+        this.recorder = null;
+        try { recorder?.stop?.(receiversSnapshot); } catch (err) { console.warn('[call] recorder stop', err?.message || err); }
+        this.renderer?.stop?.();
+        this.renderer = null;
+        this.audioMixer?.stop?.();
+        this.audioMixer = null;
+        this.dispatchEvent(new Event('destroy'));
+        try { this._resolveConnected?.(false); } catch { /* ignore */ }
+        for (const c of [...this.connectors]) {
+            try { c.pc?.close?.(); } catch { /* ignore */ }
+            try { c.audioMixer?.stop?.(); } catch { /* ignore */ }
+        }
+        this.connectors = [];
+        if (this.callForm) {
+            try {
+                this.callForm.recdMode = false;
+                this.callForm.connected = false;
+            } catch { /* ignore */ }
+        }
+        const formController = Array.prototype.find.call(WORK.top.document.body.children, el => typeof el?.begin_call === 'function');
+        if (formController) {
+            formController.showCall = false;
+        }
+        else if (this.callForm?.domParent?.close) {
+            try { this.callForm.domParent.close(); } catch { /* ignore */ }
+            this.callForm = null;
+        }
+        else if (this.callForm?.remove) {
+            this.callForm.remove();
+            this.callForm = null;
+        }
+        RTCCaller.#stopAllStreams();
+        RTCCaller._earlyIce = [];
+        RTCCaller.initialization = undefined;
+        if (RTCCaller.current_call === this) RTCCaller.current_call = undefined;
+    }
+
+    // ---------- статические обработчики сигналинга ----------
+
+    static on_beforeunload(e) {
+        if (RTCCaller.current_call) e.preventDefault();
+    }
+    static on_unload() {
+        if (RTCCaller.current_call) {
+            try { RTCCaller.current_call.destroy(); } catch { /* ignore */ }
         }
     }
+
     static async busy(message) {
-        const callContext = await WORK.get_item(message.context);
-        await RTCCaller.sendMessage(
-            callContext,
-            {
-                user: WORK.uid,
-                type: 'busy',
-                context: callContext?.short,
-                receivers: [message.user]
-            }
-        );
+        const callerUid = String(message?.user || '').trim();
+        const contextPath = String(message?.context || '').trim();
+        if (!callerUid || !contextPath) return;
+        await this.sendSignalByUid(contextPath, { type: 'busy' }, [callerUid]);
     }
+
+    static async sendSignalByUid(contextPath, payload, uids = []) {
+        const list = (Array.isArray(uids) ? uids : [uids]).map(String).filter(Boolean);
+        if (!list.length) return;
+        let ctx = null;
+        try { ctx = await WORK.get_item(contextPath); } catch { ctx = null; }
+        if (!ctx?.callSignal) {
+            try { ctx = WORK.USER || await WORK.get_$user(WORK.uid); } catch { ctx = null; }
+        }
+        if (!ctx?.callSignal) return;
+        try {
+            await ctx.callSignal({ ...(payload || {}), context: contextPath, receivers: list }, list);
+        }
+        catch (err) { console.warn('[call] signal', err?.message || err); }
+    }
+
+    static async onmessage(message) {
+        if (!message || typeof message !== 'object') return;
+        try { await this.initialization?.catch?.(() => {}); } catch { /* ignore */ }
+        const cur = RTCCaller.current_call;
+        const msgContext = String(message.context || '');
+        if (cur && String(cur.callContext?.short || cur.callContext?.path || '') !== msgContext) {
+            if (message.type === 'offer') await this.busy(message);
+            return;
+        }
+        try {
+            switch (message.type) {
+                case 'offer': await this.on_offer(message); break;
+                case 'answer': await this.on_answer(message); break;
+                case 'ice-candidate': this.on_ice(message); break;
+                case 'renegotiate-offer': await this.on_renegotiate_offer(message); break;
+                case 'renegotiate-answer': await this.on_renegotiate_answer(message); break;
+                case 'media-state': this.on_media_state(message); break;
+                case 'timeout':
+                case 'hang':
+                case 'busy':
+                case 'cancel': this.on_cancel(message); break;
+                case 'end_call': await this.on_end_call(message); break;
+                default: break;
+            }
+        }
+        catch (err) {
+            console.warn('[call] onmessage', message.type, err?.message || err);
+        }
+    }
+
+    static on_ice(message) {
+        const candidates = message.candidates || (message.candidate ? [message.candidate] : []);
+        if (!Array.isArray(candidates) || !candidates.length) return;
+        const uid = String(message.user || '');
+        const cur = RTCCaller.current_call;
+        if (cur && String(cur.callContext?.short || cur.callContext?.path || '') === String(message.context || '')) {
+            const connector = cur.getConnector(uid);
+            if (connector) {
+                connector.addRemoteCandidates(candidates);
+                return;
+            }
+        }
+        // кандидаты могут прийти раньше offer/answer — придержим и применим при создании коннектора
+        const now = Date.now();
+        RTCCaller._earlyIce = RTCCaller._earlyIce.filter(e => now - e.ts < 60_000);
+        RTCCaller._earlyIce.push({ context: String(message.context || ''), user: uid, candidates, ts: now });
+    }
+
+    static _flushEarlyIce(call, uid) {
+        if (!call || !uid) return;
+        const ctxPath = String(call.callContext?.short || call.callContext?.path || '');
+        const connector = call.getConnector(uid);
+        if (!connector) return;
+        const rest = [];
+        for (const entry of RTCCaller._earlyIce) {
+            if (entry.context === ctxPath && entry.user === uid) connector.addRemoteCandidates(entry.candidates);
+            else rest.push(entry);
+        }
+        RTCCaller._earlyIce = rest;
+    }
+
+    static on_media_state(message) {
+        const cur = RTCCaller.current_call;
+        if (!cur) return;
+        const connector = cur.getConnector(String(message.user || ''));
+        if (!connector) return;
+        connector.applyMediaState(message.audio, message.video);
+        cur.dispatchEvent(new Event('changed'));
+    }
+
     static async on_offer(message) {
-        if (!message.descriptions) {
-            throw new Error('no descriptions init in offer message');
+        if (!message.offer || !message.user) return;
+        const callerUid = String(message.user);
+        const contextPath = String(message.context || '');
+        if (RTCCaller.current_call) {
+            const cur = RTCCaller.current_call;
+            // уже отвечаем/поговорили с этим же звонком — дубль offer игнорируем
+            if (cur.getConnector(callerUid)?.pc?.remoteDescription) return;
+            await this.busy(message);
+            return;
         }
         let type = message.silent ? 'answer' : 'cancel';
         if (!message.silent) {
@@ -304,405 +996,298 @@ export class RTCCaller extends EventTarget {
             type = await this.showAnswerDialog(message);
             this.stopSound();
         }
-        console.log('answerDialogResult = ', type);
-        switch (type) {
-            case 'answer': {
-                const caller = await this.initCall({
-                    ...message,
-                    receivers: []
-                });
-                const connector = caller.getConnector(message.user);
-                if (!connector) {
-                    throw new Error(`no connector for "${message.user}"`);
-                }
-                const description = message.descriptions.find(d => d.uid === WORK.uid);
-                await connector.setOffer(description.offer);
-                await connector.addCandidates(description.candidates);
-                await caller.setTracks();
-                await caller.sendAnswer(message.user);
-                await caller.showCallForm();
-            } break;
-            case 'cancel': {
-                const callContext = await WORK.get_item(message.context);
-                await RTCCaller.sendMessage(
-                    callContext,
-                    {
-                        user: WORK.uid,
-                        type,
-                        context: callContext?.short,
-                        receivers: [message.user]
-                    }
-                );
-            } break;
-            case 'handled-in-other-tab': { } break;
-        }
-        this.offerWasSeen = false;
-    }
-    static async on_cancel(message) {
-        if (!RTCCaller.current_call) {
-            if (this.currentAnswerDialog) {
-                this.currentAnswerDialog.domParent.close('end_call');
-            }
+        if (type === 'timeout' || type === 'cancel') {
+            await this.sendSignalByUid(contextPath, { type: type === 'timeout' ? 'timeout' : 'cancel' }, [callerUid]);
             return;
         }
-        RTCCaller.current_call.removeConnector(message.user);
-        if (RTCCaller.current_call.connectors.length === 0) {
-            RTCCaller.current_call.destroy();
+        if (type !== 'answer') return;
+        let caller;
+        try {
+            caller = await this.initCall({ context: contextPath, user: callerUid, receivers: [] }, false);
         }
+        catch (err) {
+            console.warn('[call] init callee', err);
+            return;
+        }
+        const connector = caller.getConnector(callerUid);
+        if (!connector) return;
+        await connector.setRemote(message.offer);
+        if (message.media)
+            connector.applyMediaState(message.media.audio, message.media.video);
+        RTCCaller._flushEarlyIce(caller, callerUid);
+        await caller.setTracks();
+        await caller.sendAnswer(callerUid);
+        await caller.showCallForm();
     }
 
     static async on_answer(message) {
-        if (!RTCCaller.current_call) {
+        const cur = RTCCaller.current_call;
+        if (!cur || !message.answer) return;
+        const connector = cur.getConnector(String(message.user || ''));
+        if (!connector) return;
+        if (connector.pc.remoteDescription) return; // ответ из второй вкладки/устройства — игнорируем
+        await connector.setRemote(message.answer);
+        if (message.media)
+            connector.applyMediaState(message.media.audio, message.media.video);
+        RTCCaller._flushEarlyIce(cur, String(message.user || ''));
+        cur._checkConnected();
+        cur.dispatchEvent(new Event('changed'));
+    }
+
+    static async on_renegotiate_offer(message) {
+        const cur = RTCCaller.current_call;
+        if (!cur) return;
+        const connector = cur.getConnector(String(message.user || ''));
+        if (!connector) return;
+        await connector.onRenegotiateOffer(message.offer);
+    }
+    static async on_renegotiate_answer(message) {
+        const cur = RTCCaller.current_call;
+        if (!cur) return;
+        const connector = cur.getConnector(String(message.user || ''));
+        if (!connector) return;
+        await connector.onRenegotiateAnswer(message.answer);
+    }
+
+    static on_cancel(message) {
+        const cur = RTCCaller.current_call;
+        if (!cur) {
+            if (this.currentAnswerDialog?.domParent)
+                try { this.currentAnswerDialog.domParent.close('end_call'); } catch { /* ignore */ }
             return;
         }
-        if (!message.answer) {
-            throw new Error('no answer init in answer message');
-        }
-        const connector = RTCCaller.current_call.getConnector(message.user);
-        if (!connector) {
-            throw new Error(`no connector for "${message.user}"`);
-        }
-        await connector.setAnswer(message.answer);
-        await connector.addCandidates(message.candidates);
+        const uid = String(message.user || '');
+        const connector = cur.getConnector(uid);
+        if (!connector) return;
+        const removed = cur.removeConnector(uid);
+        cur._onPeerLeft(removed || connector, message.type || 'cancel');
     }
 
     static async on_end_call(message) {
-        if (!RTCCaller.current_call) {
-            if (this.currentAnswerDialog) {
-                this.currentAnswerDialog.domParent.close('end_call');
-            }
+        const cur = RTCCaller.current_call;
+        if (!cur) {
+            if (this.currentAnswerDialog?.domParent)
+                try { this.currentAnswerDialog.domParent.close('end_call'); } catch { /* ignore */ }
             return;
         }
-        const allConnectors = [...RTCCaller.current_call.connectors];
-        for (const c of allConnectors) {
-            RTCCaller.current_call.removeConnector(c.user.id);
-        }
-        if (RTCCaller.current_call.connectors.length === 0) {
-            RTCCaller.current_call.destroy();
-        }
+        cur.destroy();
     }
-
-    static async sendMessage(callContext, signalMessage) {
-        console.log('sendMessage', signalMessage);
-        let target = callContext;
-        if (target?.DATA?.isUser && WORK?.uid && target.id !== WORK.uid) {
-            target = WORK.USER || await WORK.get_$user?.(WORK.uid).catch(() => null) || target;
-        }
-        let file = new File([JSON.stringify(signalMessage)], 'phone.call', { type: "application/json" });
-        let params = { receivers: signalMessage.receivers };
-        await target.save_file(file, params);
-    }
-
-    static currentAnswerDialog = null;
-    static answerDialogResult = null;
 
     static async showAnswerDialog(message) {
         return this.answerDialogResult ??= new Promise(async (resolve) => {
             const dialog = this.currentAnswerDialog = ODA.createElement('oda-call-answer');
-            dialog.user = await WORK.get_$user(message.user);
-
+            try { dialog.user = await WORK.get_$user(message.user); } catch { dialog.user = null; }
             let result = 'cancel';
             try {
                 result = await WORK.showDialog(dialog, {
-                    iconSize: 48, style: "border-radius: 32px;",
-                    OK: { icon: 'communication:call', result: 'answer', round: true, style: "margin: 16px;", success: true },
-                    CANCEL: { icon: 'communication:call-end', error: true, round: true, style: "margin: 16px;" }
-                })
+                    iconSize: 48,
+                    style: 'border-radius: 32px;',
+                    OK: { icon: 'communication:call', result: 'answer', round: true, style: 'margin: 16px;', success: true },
+                    CANCEL: { icon: 'communication:call-end', error: true, round: true, style: 'margin: 16px;' },
+                });
             }
-            catch (err) {
+            catch {
                 result = 'cancel';
             }
             this.currentAnswerDialog = null;
             this.answerDialogResult = null;
-            this.broadcastChannel.postMessage({
-                type: 'call-handled'
-            });
-            resolve(result);
-        })
-    }
-    static on_beforeunload(e) {
-        if (RTCCaller.current_call) {
-            e.preventDefault();
-        }
-    }
-    static on_unload() {
-        if (RTCCaller.current_call) {
-            RTCCaller.current_call.endCall();
-        }
-    }
-    static async startCall(context, receivers) {
-        const caller = await this.initCall({ user: WORK.uid, context: context.short, receivers }, true);
-        await caller.setTracks();
-        caller.sendOffers(receivers);
-        this.playSound(this.AWAIT_SOUND_PATH, true);
-        caller.showCallForm();
-    }
-    static async startRecord(context) {
-        const caller = await this.initCall({ user: WORK.uid, context: context.short, receivers: [] }, true);
-        await caller.setTracks();
-        await caller.showCallForm();
-        caller.callForm.recdMode = true;
-        caller.callForm.connect = true;
-    }
-    static async endCall() {
-        await this.initialization;
-        if (this.current_call.connectors?.length > 0) {
-            await RTCCaller.sendMessage(
-                this.current_call.callContext,
-                {
-                    user: WORK.uid,
-                    context: this.current_call.callContext.short,
-                    type: 'end_call',
-                    receivers: this.current_call.connectors.map(c => c.user.id)
-                }
-            )
-            for (const c of this.current_call.connectors) {
-                this.current_call.removeConnector(c.user.id);
+            try {
+                this.broadcastChannel?.postMessage({ type: 'call-handled' });
             }
-        }
-        this.current_call.destroy();
-    }
-    static async hang() {
-        if (!this.current_call?.callContext) return;
-        await RTCCaller.sendMessage(
-            this.current_call.callContext,
-            {
-                user: WORK.uid,
-                context: this.current_call.callContext.short,
-                type: 'hang',
-                receivers: this.current_call.connectors.map(c => c.user.id)
-            }
-        )
-        for (const c of this.current_call.connectors) {
-            this.current_call.removeConnector(c.user.id);
-        }
-        this.current_call.destroy();
-    }
-
-    async sendOffers(receivers) {
-        const descriptions = await Promise.all(this.connectors.map(async connector => {
-            if (connector.pc.localDescription) return null;
-            connector.createDataChannel('signals');
-            return {
-                uid: connector.user.id,
-                offer: await connector.createOffer(),
-                candidates: await connector.candidates
-            }
-        }));
-        return RTCCaller.sendMessage(
-            this.callContext,
-            {
-                user: WORK.uid,
-                context: this.callContext?.short,
-                type: 'offer',
-                receivers,
-
-                descriptions
-            }
-        )
-    }
-
-    async sendAnswer(uid) {
-        const connector = this.getConnector(uid);
-        connector.pc.ondatachannel = (event) => {
-            connector.dataChannel = event.channel;
-            connector.setupDataChannel();
-        }
-        await RTCCaller.sendMessage(
-            this.callContext,
-            {
-                user: WORK.uid,
-                type: 'answer',
-                context: this.callContext?.short,
-                receivers: [uid],
-
-                answer: await connector.createAnswer(),
-                candidates: await connector.candidates
-            }
-        );
-    }
-
-    removeConnector(uid) {
-        const idx = this.connectors.findIndex(c => c.user.id === uid);
-        if (idx !== -1) {
-            const [connector] = this.connectors.splice(idx, 1);
-            connector.pc.getTransceivers().forEach(transceiver => {
-                connector.pc.removeTrack(transceiver.sender);
-                transceiver.stop();
-            });
-            connector.pc.close();
-            connector.audioMixer.stop();
-            connector.pc.dispatchEvent(new Event('connectionstatechange'));
-            return connector;
-        }
-    }
-
-    getConnector(uid) {
-        const connector = this.connectors.find(c => c.user.id === uid);
-        if (!connector) {
-            throw new Error(`no connector for "${uid}"`);
-        }
-        return connector;
-    }
-
-    static async showCallerDialog(context, users) {
-        let $item = await context.$owner;
-        if (users.length == 1) {
-            return [...users];
-        }
-        let tree = ODA.createElement('item-tree', {
-            items: users, checkMode: 'binary', hideRoots: 1, style: 'padding: 16px;',
-            execute($user) {
-                if (this.checkedItems.includes($user))
-                    this.checkedItems.remove($user);
-                else
-                    this.checkedItems.add($user);
-            }
+            catch { /* ignore */ }
+            resolve(result || 'cancel');
         });
-        await WORK.showDialog(tree, {
-            $item,
-            iconSize: 48,
-            enable: false,
-            style: `max-width: 100%; max-height: 100%;${ODA.states.mobileMode ? 'min-width: 100%; min-height: 100%;' : 'border-radius: 32px;'}`,
-            TITLE: { label: 'Выберите участников', style: 'align-items: center;' },
-            OK: {
-                icon: 'communication:call', round: true, style: "margin: 16px;",
-                disabled: {
-                    $attr: true,
-                    get() {
-                        return !tree.checkedItems.length
-                    }
-                },
-                success: {
-                    $attr: true,
-                    get() {
-                        return !!tree.checkedItems.length
-                    }
-                }
-            },
-            CANCEL: { icon: 'communication:call-end', round: true, error: true, style: "margin: 16px;" },
-        });
-        return tree.checkedItems;
     }
 
-    static #audioStream;
+    // ---------- медиа-устройства и звук ----------
+
     static get audioStream() {
-        return this.#audioStream
+        return this.#audioStream;
     }
     static set audioStream(val) {
         this.#audioStream = val;
-        if (!this.#audioStream && this.current_call?.videoEnabled) {
-            this.current_call.audioEnabled = false;
-        }
     }
-
-    static #videoStream;
     static get videoStream() {
-        return this.#videoStream
+        return this.#videoStream;
     }
     static set videoStream(val) {
         this.#videoStream = val;
-        if (!this.#videoStream && this.current_call?.audioEnabled) {
-            this.current_call.audioEnabled = false;
-        }
     }
-
-    static #screenStream;
     static get screenStream() {
-        return this.#screenStream
+        return this.#screenStream;
     }
     static set screenStream(val) {
         this.#screenStream = val;
         this.current_call?.dispatchEvent(new Event('screen-canst-changed'));
+        this.current_call?.dispatchEvent(new Event('changed'));
     }
-    static async requestAudioStream() {
-        if (RTCCaller.audioStream) {
-            return RTCCaller.audioStream;
+    static _notifyMediaError(text) {
+        try { ODA.toast?.(text, { kind: 'error' }); } catch { /* ignore */ }
+    }
+    static async requestAudioStream(opts = {}) {
+        const cur = this.#audioStream;
+        if (cur?.getAudioTracks?.().some(t => t.readyState === 'live'))
+            return cur;
+        this.#audioStream = undefined;
+        if (!navigator.mediaDevices?.getUserMedia) {
+            this._notifyMediaError('Микрофон недоступен в этом браузере');
+            return undefined;
         }
-        else {
-            try {
-                return RTCCaller.audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-
-            }
-            catch (err) {
-                alert('вы закрыли доступ к микрофону, собеседники вас не услышат');
-                console.warn(err);
-            }
+        try {
+            this.#audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            return this.#audioStream;
+        }
+        catch (err) {
+            console.warn('[call] microphone', err);
+            if (!opts.silent) this._notifyMediaError('Микрофон недоступен — собеседники вас не услышат');
+            return undefined;
         }
     }
-    static async requestVideoStream() {
-        if (RTCCaller.videoStream) {
-            return RTCCaller.videoStream;
+    static async requestVideoStream(opts = {}) {
+        const cur = this.#videoStream;
+        if (cur?.getVideoTracks?.().some(t => t.readyState === 'live'))
+            return cur;
+        this.#videoStream = undefined;
+        if (!navigator.mediaDevices?.getUserMedia) {
+            this._notifyMediaError('Камера недоступна в этом браузере');
+            return undefined;
         }
-        else {
-            try {
-                return RTCCaller.videoStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
-
+        try {
+            const constraints = { video: true, audio: false };
+            if (opts.deviceId) constraints.video = { deviceId: { exact: opts.deviceId } };
+            else if (opts.facingMode) constraints.video = { facingMode: { ideal: opts.facingMode } };
+            else if (this._devicePrefs.facingMode) constraints.video = { facingMode: { ideal: this._devicePrefs.facingMode } };
+            this.#videoStream = await navigator.mediaDevices.getUserMedia(constraints);
+            const enabled = this.current_call?.settings?.videoEnabled !== false;
+            this.#videoStream.getVideoTracks().forEach(t => { t.enabled = enabled; });
+            return this.#videoStream;
+        }
+        catch (err) {
+            console.warn('[call] camera', err);
+            if (!opts.silent) this._notifyMediaError('Камера недоступна — собеседники вас не увидят');
+            return undefined;
+        }
+    }
+    static async replaceVideoStream(opts = {}) {
+        if (!navigator.mediaDevices?.getUserMedia) return null;
+        const old = this.#videoStream;
+        try {
+            const constraints = { video: true, audio: false };
+            if (opts.deviceId) constraints.video = { deviceId: { exact: opts.deviceId } };
+            else if (opts.facingMode) constraints.video = { facingMode: { ideal: opts.facingMode } };
+            const stream = await navigator.mediaDevices.getUserMedia(constraints);
+            const enabled = this.current_call?.settings?.videoEnabled !== false;
+            stream.getVideoTracks().forEach(t => { t.enabled = enabled; });
+            this.#videoStream = stream;
+            old?.getTracks?.().forEach(t => { try { t.stop(); } catch { /* ignore */ } });
+            const call = this.current_call;
+            if (call) {
+                call._ensureLocalVideo();
+                call.sendMediaState();
+                call.dispatchEvent(new Event('screen-canst-changed'));
+                call.dispatchEvent(new Event('changed'));
             }
-            catch (err) {
-                alert('вы закрыли доступ к камере, собеседники вас не увидят');
-                console.warn(err);
+            return stream;
+        }
+        catch (err) {
+            console.warn('[call] replace camera', err);
+            this._notifyMediaError('Не удалось переключить камеру');
+            return null;
+        }
+    }
+    static async replaceAudioStream(deviceId) {
+        if (!navigator.mediaDevices?.getUserMedia || !deviceId) return null;
+        const old = this.#audioStream;
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: deviceId } }, video: false });
+            const enabled = this.current_call?.settings?.audioEnabled !== false;
+            stream.getAudioTracks().forEach(t => { t.enabled = enabled; });
+            this.#audioStream = stream;
+            old?.getTracks?.().forEach(t => { try { t.stop(); } catch { /* ignore */ } });
+            const call = this.current_call;
+            if (call) {
+                const newTrack = stream.getAudioTracks()[0];
+                for (const c of call.connectors) {
+                    old?.getAudioTracks?.().forEach(t => c.audioMixer?.removeTrack(t.id));
+                    if (newTrack) c.audioMixer?.addTrack(newTrack);
+                }
+                old?.getAudioTracks?.().forEach(t => call.audioMixer?.removeTrack(t.id));
+                if (newTrack) call.audioMixer?.addTrack(newTrack);
+                call.dispatchEvent(new Event('changed'));
             }
+            return stream;
+        }
+        catch (err) {
+            console.warn('[call] replace microphone', err);
+            this._notifyMediaError('Не удалось переключить микрофон');
+            return null;
         }
     }
     static async requestScreenStream() {
-        if (RTCCaller.screenStream) {
-            return RTCCaller.screenStream;
+        if (this.#screenStream) return this.#screenStream;
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+            this._notifyMediaError('Демонстрация экрана недоступна в этом браузере');
+            return undefined;
         }
-        else {
-            try {
-                    return RTCCaller.screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
-
-            }
-            catch (err) {
-                alert('вы закрыли доступ к экрану, по этому трансляция невозможна');
-                console.warn(err);
-            }
+        try {
+            this.#screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+            return this.#screenStream;
+        }
+        catch (err) {
+            console.warn('[call] screen', err);
+            return undefined;
+        }
+    }
+    static async listDevices() {
+        try {
+            if (!navigator.mediaDevices?.enumerateDevices) return { audio: [], video: [] };
+            const all = await navigator.mediaDevices.enumerateDevices();
+            return {
+                audio: all.filter(d => d.kind === 'audioinput'),
+                video: all.filter(d => d.kind === 'videoinput'),
+            };
+        }
+        catch {
+            return { audio: [], video: [] };
         }
     }
     static #stopAllStreams() {
-        [
-            this.#audioStream,
-            this.#videoStream,
-            this.#screenStream
-        ].forEach(s => {
-            s?.getTracks().forEach(t => { t.enabled = false; t.stop() });
+        [this.#audioStream, this.#videoStream, this.#screenStream, this._screenPreview].forEach((s) => {
+            s?.getTracks?.().forEach(t => {
+                try { t.enabled = false; t.stop(); } catch { /* ignore */ }
+            });
         });
         this.#audioStream = undefined;
         this.#videoStream = undefined;
         this.#screenStream = undefined;
+        this._screenPreview = null;
     }
-    static #audioCtx = null;
+
     static get audioCtx() {
-        return this.#audioCtx ??= new AudioContext();
+        return this.#audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
     }
-    static #audioBuffers = Object.create(null);
     static async getAudioBuffer(path) {
-        if (this.#audioBuffers[path]) {
-            return this.#audioBuffers[path];
-        }
+        if (this.#audioBuffers[path]) return this.#audioBuffers[path];
         const response = await fetch(path);
         const arrayBuffer = await response.arrayBuffer();
         return this.#audioBuffers[path] = this.audioCtx.decodeAudioData(arrayBuffer);
     }
-    static currentAudioSource = null;
     static async playSound(soundPath, loop = false) {
         try {
-            if (this.currentAudioSource) {
-                await this.stopSound();
-            }
+            if (this.currentAudioSource) await this.stopSound();
             this.currentAudioSource = new Promise(async (resolve, reject) => {
-                const source = this.audioCtx.createBufferSource();
-                source.buffer = await this.getAudioBuffer(soundPath);
-                source.connect(this.audioCtx.destination);
-                source.loop = loop;
-                if (!loop) {
-                    source.onended = () => {
-                        this.stopSound();
+                try {
+                    const source = this.audioCtx.createBufferSource();
+                    source.buffer = await this.getAudioBuffer(soundPath);
+                    source.connect(this.audioCtx.destination);
+                    source.loop = loop;
+                    if (!loop) {
+                        source.onended = () => { this.stopSound(); };
                     }
+                    source.start();
+                    resolve(source);
                 }
-                source.start();
-                resolve(source);
+                catch (err) { reject(err); }
             });
             await this.currentAudioSource;
         }
@@ -711,172 +1296,133 @@ export class RTCCaller extends EventTarget {
         }
     }
     static async stopSound() {
-        if (!this.currentAudioSource) return;
-        const source = await this.currentAudioSource;
-        source.stop();
-        source.disconnect();
+        const pending = this.currentAudioSource;
         this.currentAudioSource = null;
+        if (!pending) return;
+        try {
+            const source = await pending;
+            source.stop();
+            source.disconnect();
+        }
+        catch { /* уже остановлен */ }
     }
-    static offerWasSeen = false;
-    static broadcastChannel;
+
     static async init() {
         this.registerBroadcastChannel();
-        this.broadcastChannel.postMessage({
-            type: 'caller-ready'
-        });
+        try {
+            this.broadcastChannel?.postMessage({ type: 'caller-ready' });
+        }
+        catch { /* ignore */ }
     }
     static registerBroadcastChannel() {
-        if (WORK.top === window) {
-            if (this.broadcastChannel) return this.broadcastChannel;
-            const channel = new BroadcastChannel('RTCCaller-channel');
-            channel.addEventListener('message', async (event) => {
-                console.log('broadcastChannel message', event.data);
-                switch (event.data.type) {
-                    case 'phone.call': {
-                        console.log('call from sw', event.data);
-                        const message = event.data.message;
-                        const logFile = await WORK.get_item(message.log);
-                        const logFileData = await logFile.load();
+        if (WORK.top !== window) return this.broadcastChannel;
+        if (this.broadcastChannel) return this.broadcastChannel;
+        const channel = new BroadcastChannel('RTCCaller-channel');
+        channel.addEventListener('message', async (event) => {
+            const data = event.data || {};
+            switch (data.type) {
+                case 'phone.call': {
+                    try {
+                        const logFile = await WORK.get_item(data.message?.log);
+                        const logFileData = await logFile?.load();
                         const callInfo = JSON.parse(logFileData);
                         callInfo.silent = true;
                         this.onmessage(callInfo);
-                    } break;
-                    case 'call-handled': {
-                        if (this.currentAnswerDialog) {
-                            this.currentAnswerDialog.domParent.close('handled-in-other-tab');
-                        }
-                    } break;
-                    case 'offer-was-seen': {
-                        this.offerWasSeen = true;
-                    } break;
-                }
-            });
-            return this.broadcastChannel = channel;
-        }
-    }
-    destroy() {
-        RTCCaller.stopSound();
-        WORK.top.removeEventListener('beforeunload', RTCCaller.on_beforeunload);
-        WORK.top.removeEventListener('unload', RTCCaller.on_unload);
-        this.dispatchEvent(new Event('destroy'));
-        if (this.renderer) {
-            this.renderer.stop();
-            this.renderer = null;
-        }
-        if (this.audioMixer) {
-            this.audioMixer.stop();
-            this.audioMixer = null;
-        }
-        if (this.recorder) {
-            this.recorder.stop();
-            this.recorder = null;
-        }
-        if (this.callForm) {
-            this.callForm.recdMode = false;
-            this.callForm.connect = false;
-        }
-        let formController = Array.prototype.find.call(WORK.top.document.body.children, el => el.begin_call);
-        if (formController) {
-            formController.showCall = false;
-        }
-        else if (this.callForm) {
-            this.callForm.domParent.close();
-            this.callForm = null;
-        }
-        this.answerDialogResult = null;
-        for (const c of [...this.connectors]) {
-            this.removeConnector(c.user.id);
-        }
-        RTCCaller.#stopAllStreams();
-
-        RTCCaller.initialization = undefined;
-        RTCCaller.current_call = undefined;
+                    }
+                    catch (err) { console.warn('[call] broadcast offer', err?.message || err); }
+                } break;
+                case 'call-handled': {
+                    if (this.currentAnswerDialog?.domParent)
+                        try { this.currentAnswerDialog.domParent.close('handled-in-other-tab'); } catch { /* ignore */ }
+                } break;
+                case 'offer-was-seen': {
+                    this.offerWasSeen = true;
+                } break;
+                default: break;
+            }
+        });
+        return this.broadcastChannel = channel;
     }
 }
+
+/** Одно WebRTC-соединение с конкретным участником (звезда: все подключения идут к организатору). */
 class PeerConnector extends EventTarget {
-    dataChannel = null;
-    tracks = [];
-    connected;
-    #videoEnabled = false;
-    get videoEnabled() {
-        return this.#videoEnabled;
-    }
-    set videoEnabled(val) {
-        this.#videoEnabled = val;
-        this.fireChanged();
-    }
-    #audioEnabled = false;
-    get audioEnabled() {
-        return this.#audioEnabled;
-    }
-    set audioEnabled(val) {
-        this.#audioEnabled = val;
-        this.fireChanged();
-    }
-    constructor(user) {
+    constructor(user, call) {
         super();
         this.user = user;
+        this.call = call;
+        this.tracks = [];
+        this.videoEnabled = false;
+        this.audioEnabled = false;
+        this.sendLink = true;
+        this.offline = false;
+        this.stateKnown = false;
+        this._signalingReady = false;
+        this._candBatch = [];
+        this._candTimer = null;
+        this._remotePending = [];
+        this._videoSender = null;
+        this._renegotiating = false;
         this.audioMixer = new AudioMixer();
         const customIce = Array.isArray(globalThis.WORK_ICE_SERVERS) ? globalThis.WORK_ICE_SERVERS : null;
         this.pc = new RTCPeerConnection({
             iceServers: customIce || [
                 { urls: 'stun:stun.sipnet.ru:3478' },
                 { urls: 'stun:stun.odant.org' },
-            ]
+            ],
         });
-        this.pc.addEventListener('connectionstatechange', (e) => console.log('connectionstatechange to', this.pc.connectionState, e));
-        this.pc.addEventListener('track', (e) => {
-            console.log('pc on track', e);
-            const idx = this.tracks.findIndex(t => t.id === e.track.id);
-            if (idx !== -1) {
-                this.tracks.splice(idx, 1, e.track);
+        this.pc.addEventListener('connectionstatechange', () => {
+            this.fireChanged();
+            this.call._checkConnected?.();
+        });
+        this.pc.addEventListener('icecandidate', (event) => {
+            if (!event.candidate) return;
+            let cand = event.candidate;
+            try { cand = event.candidate.toJSON ? event.candidate.toJSON() : event.candidate; } catch { /* ignore */ }
+            this._queueCandidate(cand);
+        });
+        this.pc.addEventListener('track', (event) => {
+            const track = event.track;
+            const idx = this.tracks.findIndex(t => t.id === track.id);
+            if (idx !== -1) this.tracks.splice(idx, 1, track);
+            else this.tracks.push(track);
+            if (!this.stateKnown) {
+                if (track.kind === 'video') this.videoEnabled = true;
+                if (track.kind === 'audio') this.audioEnabled = true;
             }
-            else {
-                this.tracks.push(e.track);
-            }
+            const onTrackEvent = () => this.fireChanged();
+            track.addEventListener?.('ended', onTrackEvent);
+            track.addEventListener?.('mute', onTrackEvent);
+            track.addEventListener?.('unmute', onTrackEvent);
             this.fireChanged();
         });
-        this.candidates = new Promise((resolve) => {
-            const candidates = [];
-            this.pc.addEventListener('icecandidate', (event) => {
-                if (event.candidate) {
-                    if (this.dataChannel?.readyState === 'open') {
-                        if (candidates.length !== 0) {
-                            this.dataChannel.send(JSON.stringify({
-                                type: 'ice-candidate',
-                                candidates
-                            }));
-                            candidates.splice(0, candidates.length);
-                        }
-                        console.log('iceCandidates send with dataChannel');
-                        this.dataChannel.send(JSON.stringify({
-                            type: 'ice-candidate',
-                            candidates: [event.candidate]
-                        }));
-                        return;
-                    }
-                    candidates.push(event.candidate);
-                    setTimeout(() => {
-                        resolve(candidates);
-                    }, 1000);
-                }
-            });
-        });
-        this.sendTrack(this.audioMixer.stream.getAudioTracks()[0]);
-        this.connected = new Promise((resolve, reject) => {
-            const fn = () => {
-                if (this.pc.connectionState === 'connected') {
-                    this.pc.removeEventListener('connectionstatechange', fn);
-                    return resolve(true);
-                }
-                if (this.pc.connectionState === 'failed') {
-                    this.pc.removeEventListener('connectionstatechange', fn);
-                    return reject(false);
-                }
-            };
-            this.pc.addEventListener('connectionstatechange', fn);
-        });
-        this.pc.addEventListener('negotiationneeded', this.sendRenegotiateOffer);
+        this.pc.addEventListener('negotiationneeded', () => { this._sendRenegotiateOffer(); });
+        // исходящий звук — микшер (свой микрофон + голоса остальных, кроме собеседника)
+        const audioTrack = this.audioMixer.stream.getAudioTracks()[0];
+        if (audioTrack) this.pc.addTrack(audioTrack, this.audioMixer.stream);
+    }
+
+    _queueCandidate(cand) {
+        if (!cand) return;
+        this._candBatch.push(cand);
+        if (this._candTimer) return;
+        this._candTimer = setTimeout(() => {
+            this._candTimer = null;
+            this.flushCandidates();
+        }, 150);
+    }
+    async flushCandidates() {
+        if (!this._signalingReady || !this._candBatch.length) return;
+        const batch = this._candBatch.splice(0);
+        await this.call.signal({ type: 'ice-candidate', candidates: batch }, [this.user?.id]);
+    }
+    markSignalingReady() {
+        this._signalingReady = true;
+        if (this._candTimer) {
+            clearTimeout(this._candTimer);
+            this._candTimer = null;
+        }
+        this.flushCandidates();
     }
     async createOffer() {
         const offer = await this.pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
@@ -888,576 +1434,1533 @@ class PeerConnector extends EventTarget {
         await this.pc.setLocalDescription(answer);
         return answer;
     }
-
-    async setOffer(offer) {
-        return this.pc.setRemoteDescription(new RTCSessionDescription(offer));
+    async setRemote(desc) {
+        if (!desc) return;
+        await this.pc.setRemoteDescription(desc);
+        await this._flushRemotePending();
     }
-
-    async setAnswer(answer) {
-        return this.pc.setRemoteDescription(new RTCSessionDescription(answer));
-    }
-
-    sendRenegotiateOffer = async () => {
-        if (this.pc.connectionState !== 'connected') return;
-        console.log('sendRenegotiateOffer');
-        const offer = await this.createOffer();
-        this.sendMessage({
-            type: 'renegotiate-offer',
-            offer
-        });
-    }
-    async on_renegotiateOffer(offer) {
-        console.log('on_renegotiateOffer');
-        await this.setOffer(offer);
-        const answer = await this.createAnswer();
-        this.sendMessage({
-            type: 'renegotiate-answer',
-            answer
-        });
-    }
-    async on_renegotiateAnswer(answer) {
-        console.log('on_renegotiateOffer');
-        await this.setAnswer(answer);
-    }
-
-    addCandidates(candidates) {
-        if (!candidates) return;
-        return Promise.all(candidates.map(c => this.pc.addIceCandidate(new RTCIceCandidate(c))));
-    }
-
-    createDataChannel(label, options = {}) {
-        if (this.dataChannel) return;
-        options.ordered ??= true;
-        options.maxRetransmits ??= 16;
-        this.dataChannel = this.pc.createDataChannel(label, options);
-        this.setupDataChannel();
-    }
-    setupDataChannel() {
-        if (!this.dataChannel) return;
-        this.dataChannel.onopen = () => {
-            console.log('🎉 DataChannel ОТКРЫТ! Можно общаться!');
-            console.log('candidates:', this.candidates);
-            this.sendMessage({ type: 'connected' });
-        };
-
-        this.dataChannel.onclose = () => {
-            console.log('DataChannel закрыт');
-        };
-
-        this.dataChannel.onerror = (error) => {
-            console.log(`❌ Ошибка DataChannel:`, error);
-        };
-
-        this.dataChannel.onmessage = (event) => {
-            const data = JSON.parse(event.data);
-            // console.log('dataChannel message', data);
-            switch (data.type) {
-                case 'ice-candidate': {
-                    console.log('receive ice-candidates from dataChannel');
-                    this.addCandidates(data.candidates);
-                } break;
-                case 'video-changed': {
-                    this.videoEnabled = data.value;
-                } break;
-                case 'audio-changed': {
-                    this.audioEnabled = data.value;
-                } break;
-                case 'connected': {
-                    this.sendMessage({ type: 'video-changed', value: RTCCaller.current_call.videoEnabled });
-                    this.sendMessage({ type: 'audio-changed', value: RTCCaller.current_call.audioEnabled });
-                } break;
-                case 'renegotiate-offer': {
-                    this.on_renegotiateOffer(data.offer);
-                } break;
-                case 'renegotiate-answer': {
-                    this.on_renegotiateAnswer(data.answer);
-                } break;
-                default:
-                    break;
+    addRemoteCandidates(list) {
+        const arr = Array.isArray(list) ? list : [list];
+        for (const cand of arr) {
+            if (!cand) continue;
+            if (this.pc.remoteDescription && this.pc.remoteDescription.type) {
+                this.pc.addIceCandidate(cand).catch((err) => console.warn('[call] addIceCandidate', err?.message || err));
             }
-        };
+            else {
+                this._remotePending.push(cand);
+            }
+        }
     }
-    sendMessage(message) {
-        if (!this.dataChannel || this.dataChannel.readyState !== 'open') return console.warn('dataChannel not connected');
-        this.dataChannel.send(JSON.stringify(message));
+    async _flushRemotePending() {
+        const pending = this._remotePending.splice(0);
+        for (const cand of pending) {
+            try { await this.pc.addIceCandidate(cand); } catch (err) { console.warn('[call] addIceCandidate', err?.message || err); }
+        }
+    }
+    async _sendRenegotiateOffer() {
+        if (!this._signalingReady || this._renegotiating) return;
+        if (this.pc.connectionState !== 'connected') return;
+        if (this.pc.signalingState !== 'stable') return;
+        this._renegotiating = true;
+        try {
+            const offer = await this.createOffer();
+            await this.call.signal({ type: 'renegotiate-offer', offer }, [this.user?.id]);
+        }
+        catch (err) {
+            console.warn('[call] renegotiate-offer', err?.message || err);
+        }
+        finally {
+            this._renegotiating = false;
+        }
+    }
+    async onRenegotiateOffer(offer) {
+        try {
+            await this.setRemote(offer);
+            const answer = await this.createAnswer();
+            await this.call.signal({ type: 'renegotiate-answer', answer }, [this.user?.id]);
+        }
+        catch (err) {
+            console.warn('[call] renegotiate-offer', err?.message || err);
+        }
+    }
+    async onRenegotiateAnswer(answer) {
+        try { await this.setRemote(answer); }
+        catch (err) { console.warn('[call] renegotiate-answer', err?.message || err); }
+    }
+    sendVideoTrack(track) {
+        if (!track) {
+            if (this._videoSender) {
+                try { this._videoSender.replaceTrack(null).catch(() => {}); } catch { /* ignore */ }
+            }
+            return;
+        }
+        if (this._videoSender) {
+            if (this._videoSender.track !== track) {
+                try { this._videoSender.replaceTrack(track).catch(err => console.warn('[call] replaceTrack', err?.message || err)); } catch { /* ignore */ }
+            }
+            return;
+        }
+        const existing = this.pc.getSenders().find(s => s.track?.kind === 'video');
+        if (existing) {
+            this._videoSender = existing;
+            try { existing.replaceTrack(track).catch(() => {}); } catch { /* ignore */ }
+            return;
+        }
+        try {
+            this.pc.addTrack(track, new MediaStream([track]));
+            this._videoSender = this.pc.getSenders().find(s => s.track === track) || null;
+        }
+        catch (err) {
+            console.warn('[call] addTrack', err?.message || err);
+        }
+    }
+    applyMediaState(audio, video) {
+        this.audioEnabled = Boolean(audio);
+        this.videoEnabled = Boolean(video);
+        this.stateKnown = true;
+        this.fireChanged();
     }
     fireChanged() {
         this.dispatchEvent(new Event('changed'));
     }
-    sendTrack(track) {
-        const sender = this.pc.getSenders().find(s => s.track?.kind === track.kind);
-        if (sender) {
-            sender.replaceTrack(track);
-        }
-        else {
-            this.pc.addTrack(track);
-        }
-    }
 }
+
+/** Сборка общей картины конференции на canvas (1280×720, ~24 fps) для трансляции и записи. */
 class VideoRenderer {
-    WIDTH = 1920;
-    HEIGHT = 1080;
-    FRAMERATE = 60;
-    active = false;
-    sources = [];
-    #currentTask;
-    constructor(config = {}) {
+    constructor(call, { width = 1280, height = 720, framerate = 24 } = {}) {
+        this.call = call;
+        this.width = width;
+        this.height = height;
+        this.framerate = framerate;
+        this.active = false;
+        this._timer = null;
+        this._videos = new Map();
         this.canvas = document.createElement('canvas');
-        this.canvas.width = config.width ?? this.WIDTH;
-        this.canvas.height = config.height ?? this.HEIGHT;
+        this.canvas.width = width;
+        this.canvas.height = height;
         this.ctx = this.canvas.getContext('2d');
-        this.framerate = config.framerate ?? this.FRAMERATE;
-        this.stream = this.canvas.captureStream(0);
-        this.stream.getVideoTracks()[0].requestFrame();
+        try {
+            this.stream = typeof this.canvas.captureStream === 'function' ? this.canvas.captureStream(0) : new MediaStream();
+        }
+        catch { this.stream = new MediaStream(); }
+        this._track = this.stream.getVideoTracks()[0] || null;
+        try { this._track?.requestFrame?.(); } catch { /* ignore */ }
+    }
+    get videoTrack() {
+        return this._track || this.stream.getVideoTracks()[0] || null;
+    }
+    start() {
+        if (this.active) return;
+        this.active = true;
+        this._schedule();
     }
     stop() {
         this.active = false;
-        clearTimeout(this.#currentTask);
+        if (this._timer) clearTimeout(this._timer);
+        this._timer = null;
+        for (const video of this._videos.values()) {
+            try { video.srcObject = null; } catch { /* ignore */ }
+        }
+        this._videos.clear();
+        // даём MediaRecorder дописать финальный чанк перед остановкой трека canvas
+        const track = this._track;
+        this._track = null;
+        setTimeout(() => { try { track?.stop?.(); } catch { /* ignore */ } }, 1200);
     }
-    start() {
-        this.stop();
-        this.active = true;
-        this.composeFrames();
-    }
-    composeFrames() {
+    _schedule() {
         if (!this.active) return;
-        clearTimeout(this.#currentTask);
-        requestAnimationFrame(async () => {
+        if (this._timer) clearTimeout(this._timer);
+        this._timer = setTimeout(() => {
+            try { this._draw(); } catch (err) { console.warn('[call] render', err?.message || err); }
+            this._schedule();
+        }, 1000 / this.framerate);
+        this._timer?.unref?.();
+    }
+    _ensureVideo(key, track) {
+        let video = this._videos.get(key);
+        if (!video) {
+            video = document.createElement('video');
+            video.muted = true;
+            video.playsInline = true;
+            video.autoplay = true;
+            this._videos.set(key, video);
+        }
+        const curTrack = video.srcObject?.getVideoTracks?.()[0] || null;
+        if (!track) {
+            if (curTrack) try { video.srcObject = null; } catch { /* ignore */ }
+            return video;
+        }
+        if (curTrack?.id !== track.id) {
             try {
-                this.ctx.fillStyle = '#000';
-                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-                this.ctx.strokeStyle = '#fff';
-                this.ctx.fillStyle = '#fff';
-                for (const src of this.sources) {
-                    await src.toCanvas(this.ctx);
-                }
+                video.srcObject = new MediaStream([track]);
+                video.play().catch(() => {});
             }
-            catch (err) {
-                console.warn('error on render', err);
+            catch { /* ignore */ }
+        }
+        return video;
+    }
+    _draw() {
+        const ctx = this.ctx;
+        const W = this.width;
+        const H = this.height;
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, W, H);
+        const tiles = (this.call?.getRendererTiles?.() || []).filter(Boolean);
+        if (!tiles.length) {
+            try { this._track?.requestFrame?.(); } catch { /* ignore */ }
+            return;
+        }
+        const pinnedKey = this.call?.pinnedKey || '';
+        const pinnedIdx = tiles.length > 1 ? tiles.findIndex(t => t.key === pinnedKey) : -1;
+        const gap = 6;
+        const rects = [];
+        if (pinnedIdx >= 0) {
+            const pinned = tiles[pinnedIdx];
+            const rest = tiles.filter((_, i) => i !== pinnedIdx);
+            const ph = Math.round(H * 0.64);
+            rects.push({ tile: pinned, x: gap, y: gap, w: W - gap * 2, h: ph - gap * 1.5 });
+            const cols = rest.length <= 1 ? 1 : rest.length <= 2 ? 2 : rest.length <= 4 ? 2 : 3;
+            const rows = Math.max(1, Math.ceil(rest.length / cols));
+            const areaY = ph;
+            const areaH = H - ph;
+            const colW = (W - gap * (cols + 1)) / cols;
+            const rowH = (areaH - gap * (rows + 1)) / rows;
+            rest.forEach((tile, i) => {
+                const col = i % cols;
+                const row = Math.floor(i / cols);
+                rects.push({ tile, x: gap + col * (colW + gap), y: areaY + gap + row * (rowH + gap), w: colW, h: rowH });
+            });
+        }
+        else {
+            const n = tiles.length;
+            let cols = 1;
+            if (n === 2) cols = 2;
+            else if (n === 3) cols = W >= H ? 3 : 1;
+            else if (n === 4) cols = 2;
+            else if (n === 5 || n === 6) cols = W >= H ? 3 : 2;
+            else if (n > 6) cols = W >= H ? 4 : 2;
+            const rows = Math.max(1, Math.ceil(n / cols));
+            const colW = (W - gap * (cols + 1)) / cols;
+            const rowH = (H - gap * (rows + 1)) / rows;
+            tiles.forEach((tile, i) => {
+                const col = i % cols;
+                const row = Math.floor(i / cols);
+                rects.push({ tile, x: gap + col * (colW + gap), y: gap + row * (rowH + gap), w: colW, h: rowH });
+            });
+        }
+        for (const r of rects) this._drawTile(r);
+        try { this._track?.requestFrame?.(); } catch { /* ignore */ }
+    }
+    _drawTile({ tile, x, y, w, h }) {
+        if (w <= 0 || h <= 0) return;
+        const ctx = this.ctx;
+        ctx.save();
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, w, h, 12);
+        else ctx.rect(x, y, w, h);
+        ctx.clip();
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(x, y, w, h);
+        let hasVideo = false;
+        if (tile.track && tile.track.readyState === 'live') {
+            const video = this._ensureVideo(tile.key, tile.track);
+            if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+                const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
+                const dw = video.videoWidth * scale;
+                const dh = video.videoHeight * scale;
+                const dx = x + (w - dw) / 2;
+                const dy = y + (h - dh) / 2;
+                try { ctx.drawImage(video, dx, dy, dw, dh); hasVideo = true; } catch { /* ignore */ }
             }
-            this.stream.getVideoTracks()[0].requestFrame();
-            this.#currentTask = setTimeout(() => {
-                this.composeFrames();
-            }, 1000 / this.framerate);
-        });
+        }
+        if (!hasVideo) {
+            // аватар с инициалами
+            const label = String(tile.label || '').trim() || '?';
+            const initials = label.split(/\s+/).slice(0, 2).map(s => s[0]).join('').toUpperCase();
+            const radius = Math.min(w, h) * 0.16;
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.arc(x + w / 2, y + h / 2, radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#cbd5e1';
+            ctx.font = `600 ${Math.max(16, Math.round(radius * 0.85))}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(initials, x + w / 2, y + h / 2 + 1);
+        }
+        // плашка с именем
+        const fontSize = Math.max(14, Math.min(22, Math.round(h * 0.075)));
+        ctx.font = `600 ${fontSize}px system-ui, -apple-system, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const name = `${tile.isSelf ? 'Вы · ' : ''}${String(tile.label || '').trim()}`.slice(0, 42);
+        const textW = ctx.measureText(name).width;
+        const padX = 10;
+        const boxH = fontSize + 12;
+        const boxW = textW + padX * 2 + (tile.micOn === false ? fontSize : 0);
+        const bx = x + 10;
+        const by = y + h - boxH - 10;
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.62)';
+        ctx.beginPath();
+        if (typeof ctx.roundRect === 'function') ctx.roundRect(bx, by, boxW, boxH, 8);
+        else ctx.rect(bx, by, boxW, boxH);
+        ctx.fill();
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(name, bx + padX, by + boxH / 2 + 1);
+        if (tile.micOn === false) {
+            ctx.fillStyle = '#f87171';
+            ctx.beginPath();
+            ctx.arc(bx + padX + textW + fontSize * 0.5, by + boxH / 2, fontSize * 0.22, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
     }
 }
+
 class AudioMixer {
-    sources = new Map();
-    get stream() {
-        return this.destination.stream;
-    }
     constructor() {
-        this.audioContext = new AudioContext();
-        this.destination = this.audioContext.createMediaStreamDestination();
-        const silenceSource = this.audioContext.createConstantSource();
-        silenceSource.offset.value = 0;
-        silenceSource.connect(this.destination);
-        silenceSource.start();
+        this.sources = new Map();
+        try {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            this.audioContext = new Ctx();
+            this.audioContext.resume?.().catch?.(() => {});
+            this.destination = this.audioContext.createMediaStreamDestination();
+            const silence = this.audioContext.createConstantSource();
+            silence.offset.value = 0;
+            silence.connect(this.destination);
+            silence.start();
+        }
+        catch (err) {
+            console.warn('[call] AudioContext', err);
+            this.audioContext = null;
+            this.destination = null;
+        }
+    }
+    get stream() {
+        return this.destination?.stream || new MediaStream();
     }
     addTrack(track) {
-        if (this.sources.has(track.id)) return;
-        const trackStream = new MediaStream([track]);
-        const source = this.audioContext.createMediaStreamSource(trackStream);
-        source.connect(this.destination);
-        this.sources.set(track.id, { source });
+        if (!track || !this.audioContext || this.sources.has(track.id)) return;
+        try {
+            const source = this.audioContext.createMediaStreamSource(new MediaStream([track]));
+            source.connect(this.destination);
+            this.sources.set(track.id, { source });
+        }
+        catch (err) {
+            console.warn('[call] mixer addTrack', err?.message || err);
+        }
     }
     removeTrack(id) {
         const node = this.sources.get(id);
-        if (node) {
-            node.source.disconnect();
-            node.gainNode.disconnect();
-            this.sources.delete(id);
-        }
+        if (!node) return;
+        try { node.source.disconnect(); } catch { /* ignore */ }
+        this.sources.delete(id);
     }
     stop() {
-        this.audioContext.close();
+        try { this.audioContext?.close?.(); } catch { /* ignore */ }
+        this.sources.clear();
     }
 }
-class Recorder {
-    static RATE = 1000;
-    constructor(tracks, context, users) {
-        this.id = `call_record.webm`;
-        this.users = users;
-        this.context = context;
-        this.recording = false;
-        const contentType = 'video/webm;codecs=vp8,opus';
-        this.stream = new MediaStream(tracks);
-        this.mediaRecorder = new MediaRecorder(this.stream, { mimeType: contentType });
-        this.mediaRecorder.ondataavailable = (e) => {
-            if (!this.recording) return;
-            this.context.writeToStream(e.data, { filename: this.id, contentType });
-        };
-        this.mediaRecorder.onerror = (e) => {
-            console.warn('recorder error:', e);
-            if (!this.recording) return;
-            this.recording = false;
-            this.context.closeWriteStream({ filename: this.id, receivers: [...users.map(u => u.id)] });
-        }
-        this.mediaRecorder.onstop = (e) => {
-            if (!this.recording) return;
-            this.recording = false;
-            this.context.closeWriteStream({ filename: this.id, receivers: [...users.map(u => u.id)] });
-        }
-    }
-    start() {
-        this.mediaRecorder.start(Recorder.RATE);
-        this.recording = true;
-        console.warn('recorder start:', this);
-    }
-    stop() {
-        this.mediaRecorder.stop();
-    }
-}
-ODA({is: 'call-form',
-    imports: 'oda//app-layout.js, /oda//toggle.js, ~/lib//tree.js',
-    template: /*html*/`
-        <style>
-            :host{
-                @apply --flex;
-                @apply --vertical;
-                background-color: black;
-                overflow: hidden;
-            }
-            .tools{
-                align-items: center;
-                padding: 8px;
-                justify-content: center;
-                .buttons{
-                    gap: 8px;
-                    justify-content: center;
-                }
-                .stop{
-                    position: absolute;
-                    right: 16px;
-                    bottom: 16px;
-                }
-            }
-        </style>
-        <call-screen flex :connectors :connected></call-screen>
-        <div header horizontal class="tools">
-            <div class="clock">3:15</div>
-            <div class="buttons" horizontal flex>
-                <oda-button :icon="videoEnabled ? 'carbon:video' : 'carbon:video-off'" shadow round @click="toggleVideo" :success="videoEnabled" :disabled="screenCasting"></oda-button>
-                <oda-button :icon="audioEnabled ? 'carbon:microphone' : 'carbon:microphone-off'" shadow round @click="toggleAudio" :success="audioEnabled"></oda-button>
-                <oda-toggle ::value="screenCasting" size="32" checked-label="screen" unchecked-label="video"></oda-toggle>
-            </div>
-            <oda-button class="stop" @tap="end_call" shadow icon-size="48" round error :icon="recdMode ? 'carbon:stop-filled-alt' : 'communication:call-end'"></oda-button>
 
-        </div>
-    `,
-    recdMode: false,
-    get screen(){
-        return this.$('call-screen');
-    },
-    connectors: [],
-    connected: false,
-    videoEnabled: {
-        $def: false,
-        get() {
-            return !!RTCCaller.current_call?.videoEnabled;
-        }
-    },
-    audioEnabled: {
-        $def: false,
-        get() {
-            return !!RTCCaller.current_call?.audioEnabled;
-        }
-    },
-    screenCasting: {
-        $def: false,
-        async set(n) {
-            if (n) {
-                const stream = await RTCCaller.requestScreenStream();
-                if (stream) {
-                    const [track] = stream.getVideoTracks();
-                    track.addEventListener('ended', () => this.screenCasting = false, { once: true });
-                }
-                else {
-                    this.screenCasting = false;
-                }
+/** Потоковая запись композита звонка в точку звонка. */
+class Recorder extends EventTarget {
+    static CHUNK_MS = 1000;
+    constructor(call) {
+        super();
+        this.call = call;
+        this.recording = false;
+        this.stopping = false;
+        this.finalized = false;
+        this.pending = Promise.resolve();
+        this.mimeType = Recorder.pickMimeType();
+        this.ext = /mp4/i.test(this.mimeType) ? 'mp4' : 'webm';
+        this.filename = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}.${this.ext}`;
+        this.mediaRecorder = null;
+        this.finalReceivers = null;
+    }
+    static pickMimeType() {
+        if (typeof MediaRecorder === 'undefined') return 'video/webm';
+        const list = [
+            'video/webm;codecs=vp8,opus',
+            'video/webm;codecs=vp9,opus',
+            'video/webm',
+            'video/mp4;codecs=h264,aac',
+            'video/mp4',
+        ];
+        for (const m of list) {
+            try {
+                if (!MediaRecorder.isTypeSupported || MediaRecorder.isTypeSupported(m)) return m;
             }
-            else if(RTCCaller.screenStream) {
-                RTCCaller.screenStream.getTracks().forEach(t => { t.enabled = false; t.stop() });
-                RTCCaller.screenStream = null;
-            }
-            RTCCaller.current_call.setTracks();
+            catch { /* ignore */ }
         }
-    },
-    end_call() {
-        if (this.connected && (!this.recdMode && !confirm('End call?'))) return;
-        if (RTCCaller.current_call?.isMain) {
-            RTCCaller.endCall();
+        return '';
+    }
+    static contentTypeOf(mime) {
+        return String(mime || '').split(';')[0] || 'video/webm';
+    }
+    start(stream = null) {
+        if (this.recording || this.stopping || this.finalized) return;
+        if (typeof MediaRecorder === 'undefined') {
+            this.call.notify?.('Запись не поддерживается браузером', 'error');
+            return;
         }
-        else {
-            RTCCaller.hang();
+        const source = stream || this.call.getRecordingStream();
+        if (!source || !source.getTracks().some(t => t.readyState === 'live')) {
+            this.call.notify?.('Запись недоступна: нет медиа-потока', 'error');
+            return;
         }
-        this.connectors = [];
-    },
-    on_settingsChanged: {
-        get() {
-            return (e) => {
-                this.videoEnabled = !!RTCCaller.current_call?.videoEnabled;
-                this.audioEnabled = !!RTCCaller.current_call?.audioEnabled;
-            }
-        }
-    },
-    async toggleVideo() {
-        if (this.screenCasting) return;
-        if (!RTCCaller.current_call.videoEnabled) {
-            const videoStream = await RTCCaller.requestVideoStream();
-            RTCCaller.current_call.videoEnabled = !!videoStream;
-        } else {
-            RTCCaller.current_call.videoEnabled = false;
-        }
-        console.log('toggleVideo');
-    },
-    async toggleAudio() {
-        if (!RTCCaller.current_call.audioEnabled) {
-            const audioStream = await RTCCaller.requestAudioStream();
-            RTCCaller.current_call.audioEnabled = !!audioStream;
-        } else {
-            RTCCaller.current_call.audioEnabled = false;
-        }
-        console.log('toggleAudio');
-    },
-    iconSize: 24,
-    get left_buttons() {
-        return [
-            {
-                icon: 'communication:call-end',
-                click: (e) => {
-                    if (confirm('End call?')) {
-                        RTCCaller.endCall();
-                    }
-                },
-                style: 'border-radius: 50%;',
-                error: true,
-            }
-        ]
-    },
-    async attached() {
-        RTCCaller.current_call.addEventListener('settings-changed', this.on_settingsChanged);
         try {
-            this.connected = await RTCCaller.current_call.connected;
+            const opts = { videoBitsPerSecond: 1_500_000, audioBitsPerSecond: 128_000 };
+            if (this.mimeType) opts.mimeType = this.mimeType;
+            this.mediaRecorder = new MediaRecorder(source, opts);
         }
         catch (err) {
-            console.warn(err);
-         }
-    },
-    detached() {
-        if(RTCCaller.current_call){
-            RTCCaller.current_call.removeEventListener('settings-changed', this.on_settingsChanged);
+            console.warn('[call] MediaRecorder', err?.message || err);
+            try { this.mediaRecorder = new MediaRecorder(source); } catch (e2) {
+                this.call.notify?.('Запись не поддерживается браузером', 'error');
+                return;
+            }
         }
-        this.connected = false;
-        this.screenCasting = false;
-    },
-});
+        const mr = this.mediaRecorder;
+        this.recording = true;
+        mr.ondataavailable = (e) => {
+            if (!e.data || !e.data.size) return;
+            this._queue(e.data);
+        };
+        mr.onerror = (e) => {
+            console.warn('[call] recorder error', e?.error || e);
+            this.call.notify?.('Сбой записи видео', 'error');
+        };
+        mr.onstop = () => { this._finalize(); };
+        try {
+            mr.start(Recorder.CHUNK_MS);
+        }
+        catch (err) {
+            console.warn('[call] recorder start', err?.message || err);
+            this.recording = false;
+            this.call.notify?.('Не удалось начать запись', 'error');
+            return;
+        }
+        this.call.dispatchEvent(new Event('changed'));
+    }
+    _queue(blob) {
+        const ctx = this.call.callContext;
+        if (!ctx || typeof ctx.callWriteStream !== 'function') return;
+        const filename = this.filename;
+        const contentType = Recorder.contentTypeOf(this.mimeType);
+        this.pending = this.pending.then(async () => {
+            try {
+                await ctx.callWriteStream(blob, { filename, contentType });
+            }
+            catch (err) {
+                console.warn('[call] chunk upload', err?.message || err);
+            }
+        });
+    }
+    stop(receivers = null) {
+        this.finalReceivers = Array.isArray(receivers) ? [...receivers] : null;
+        if (!this.mediaRecorder || !this.recording) {
+            this.finalized = true;
+            return;
+        }
+        if (this.stopping) return;
+        this.stopping = true;
+        try {
+            if (this.mediaRecorder.state !== 'inactive') this.mediaRecorder.stop();
+        }
+        catch (err) {
+            console.warn('[call] recorder stop', err?.message || err);
+            this.recording = false;
+            this.stopping = false;
+            this._finalize();
+        }
+    }
+    async _finalize() {
+        if (this.finalized) return;
+        this.finalized = true;
+        this.recording = false;
+        this.stopping = false;
+        this.call.dispatchEvent(new Event('changed'));
+        try { await this.pending; } catch { /* ignore */ }
+        const ctx = this.call.callContext;
+        const receivers = Array.isArray(this.finalReceivers) ? this.finalReceivers : (this.call.getLinkReceivers?.() || []);
+        const contentType = Recorder.contentTypeOf(this.mimeType);
+        let saved = null;
+        try {
+            if (ctx && typeof ctx.callCloseStream === 'function') {
+                saved = await ctx.callCloseStream({ filename: this.filename, receivers, contentType });
+            }
+        }
+        catch (err) {
+            console.warn('[call] close stream', err?.message || err);
+            try { ODA.toast?.('Не удалось сохранить видеозапись: ' + (err?.message || err), { kind: 'error' }); } catch { /* ignore */ }
+        }
+        this.call._onRecordingFinalized?.(saved, receivers);
+        try {
+            if (saved) ODA.toast?.('Видеозапись сохранена', { kind: 'success' });
+        }
+        catch { /* ignore */ }
+        this.dispatchEvent(new Event('changed'));
+    }
+}
+
+/* ================= UI ================= */
+
 ODA({
-    is: 'call-user-video-card',
+    is: 'call-form',
+    imports: 'oda//app-layout.js, oda//toggle.js, ~/lib//tree.js, ~/lib//node, oda//icon.js',
     template: /*html*/`
         <style>
-            :host{
-                @apply --flex;
-                @apply --horizontal;
+            :host {
+                position: absolute;
+                inset: 0;
+                z-index: 20;
+                display: flex;
+                flex-direction: column;
+                background: radial-gradient(circle at 30% 0%, #1e293b, #020617 75%);
+                color: #f8fafc;
+                overflow: hidden;
+                animation: callIn .18s ease;
+                font-family: inherit;
+            }
+            @keyframes callIn {
+                from { opacity: 0; transform: scale(.995); }
+                to { opacity: 1; transform: none; }
+            }
+            .top {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 10px;
+                padding: 10px clamp(10px, 2vw, 20px);
+                min-height: 48px;
+                box-sizing: border-box;
+                background: linear-gradient(rgba(2, 6, 23, .55), transparent);
+                flex-shrink: 0;
+            }
+            .top-info {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                min-width: 0;
+            }
+            .title {
+                font-weight: 600;
+                font-size: 14px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                min-width: 0;
+            }
+            .clock {
+                font-variant-numeric: tabular-nums;
+                font-weight: 600;
+                font-size: 13px;
+                padding: 4px 10px;
+                border-radius: 999px;
+                background: rgba(255, 255, 255, .1);
+                flex-shrink: 0;
+            }
+            .rec-badge {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: .06em;
+                padding: 4px 10px;
+                border-radius: 999px;
+                background: rgba(239, 68, 68, .2);
+                color: #fecaca;
+                flex-shrink: 0;
+            }
+            .rec-dot {
+                width: 8px;
+                height: 8px;
+                border-radius: 50%;
+                background: #ef4444;
+                animation: recPulse 1.4s infinite;
+            }
+            @keyframes recPulse {
+                0%, 100% { opacity: 1; }
+                50% { opacity: .3; }
+            }
+            .participants {
+                font-size: 12px;
+                color: #cbd5e1;
+                white-space: nowrap;
+            }
+            call-screen {
+                flex: 1 1 auto;
+                min-height: 0;
+                min-width: 0;
+            }
+            .bottom {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 8px;
+                padding: 8px clamp(10px, 2vw, 20px) max(14px, env(safe-area-inset-bottom));
                 position: relative;
+                flex-shrink: 0;
+            }
+            .status {
+                font-size: 13px;
+                padding: 6px 12px;
+                border-radius: 10px;
+                background: rgba(255, 255, 255, .1);
+                max-width: min(92vw, 560px);
+                text-align: center;
+            }
+            .status.error { background: rgba(239, 68, 68, .22); color: #fecaca; }
+            .status.success { background: rgba(16, 185, 129, .22); color: #a7f3d0; }
+            .status.info { background: rgba(96, 165, 250, .18); color: #dbeafe; }
+            .dock {
+                display: flex;
                 align-items: center;
                 justify-content: center;
-                overflow: hidden;
-                border: 1px solid white;
+                gap: clamp(8px, 1.6vw, 14px);
+                flex-wrap: wrap;
+                padding: 8px 12px;
+                border-radius: 999px;
+                background: rgba(15, 23, 42, .72);
+                backdrop-filter: blur(12px);
+                box-shadow: 0 8px 30px rgba(0, 0, 0, .35);
+                max-width: 100%;
+                box-sizing: border-box;
+            }
+            .dock button.ctrl {
+                width: 48px;
+                height: 48px;
+                border-radius: 50%;
+                border: none;
                 cursor: pointer;
-                max-height: stretch;
-                border-radius: 2px;
-                background: black;
-                aspect-ratio: 4/3;
-                transition: width, height, .2s;
-                item-icon{
-                   pointer-events: none;
-                }
-                oda-icon{
-                    position: absolute;
-                    margin: 4px;
-                }
-                video{
-                    width: 100%;
-                    height: 100%;
-                }
-                label{
-                    position: absolute;
-                    bottom: 0px;
-                    margin: 0 auto;
-                    text-align: center;
-                    font-size: var(--font-size, 100%);
-                }
-                video{
-                    width: 100%;
-                    height: 100%;
-                }
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                background: rgba(255, 255, 255, .12);
+                color: #fff;
+                transition: transform .12s ease, background-color .15s ease;
+                position: relative;
+                font: inherit;
+                flex-shrink: 0;
             }
-
+            .dock button.ctrl:hover { background: rgba(255, 255, 255, .22); }
+            .dock button.ctrl:active { transform: scale(.94); }
+            .dock button.ctrl.off { background: #ef4444; color: #fff; }
+            .dock button.ctrl.active { background: #2563eb; color: #fff; }
+            .dock button.ctrl.primary-stop { width: 60px; height: 60px; background: #ef4444; color: #fff; }
+            .dock button.ctrl.primary-stop:hover { background: #f05252; }
+            .dock button.ctrl.record-cta {
+                width: auto;
+                border-radius: 999px;
+                padding: 0 18px;
+                height: 48px;
+                background: #ef4444;
+                color: #fff;
+                font-weight: 600;
+                font-size: 13px;
+                white-space: nowrap;
+            }
+            .devices {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: center;
+                gap: 8px;
+                padding: 8px 10px;
+                border-radius: 14px;
+                background: rgba(15, 23, 42, .86);
+                border: 1px solid rgba(255, 255, 255, .1);
+                max-width: min(92vw, 560px);
+            }
+            .devices button.dev {
+                border: none;
+                border-radius: 10px;
+                padding: 8px 12px;
+                background: rgba(255, 255, 255, .1);
+                color: #f8fafc;
+                font: inherit;
+                font-size: 12px;
+                cursor: pointer;
+                max-width: 100%;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .devices button.dev:hover { background: rgba(255, 255, 255, .2); }
+            .only-cards call-user-video-card {
+                width: auto;
+            }
+            @media (max-aspect-ratio: 1/1) {
+                .dock { gap: 8px; padding: 6px 8px; }
+                .dock button.ctrl { width: 44px; height: 44px; }
+                .dock button.ctrl.primary-stop { width: 54px; height: 54px; }
+                .dock button.ctrl.record-cta { height: 44px; padding: 0 14px; }
+            }
         </style>
-        <item-icon ~if="!allowVideo" :$item="user" :icon-size></item-icon>
-        <oda-icon ~if="!allowAudio" id="mic_icon" fill="white" icon="carbon:microphone-off" style="top: 0; left: 0;"></oda-icon>
-        <oda-icon ~if="orators.some(o => o.user.id === connector.user.id)" fill="white" icon="carbon:group-presentation" style="top: 0; right: 0;"></oda-icon>
-        <video ~if="allowVideo" autoplay></video>
-        <label>{{user?.label || 'unknown'}}</label>
-        <audio ~if="allowAudio" hidden></audio>
+        <div class="top">
+            <div class="top-info">
+                <oda-icon :icon="recdMode ? 'av:videocam' : 'communication:call'" :icon-size="22"></oda-icon>
+                <div class="title">{{ headerTitle }}</div>
+                <div class="clock">{{ elapsedText }}</div>
+                <div class="rec-badge" ~if="recdMode || recording"><span class="rec-dot"></span>REC</div>
+            </div>
+            <div class="top-actions">
+                <span class="participants" ~if="isMain && participantsCount > 1">{{ participantsCount }} в эфире</span>
+            </div>
+        </div>
+        <call-screen flex :connectors="connectors" :offline-connectors="offlineConnectors" :pin-key="pinKey" :connected="connected" :recd-mode="recdMode" :sync-tick="syncTick"></call-screen>
+        <div class="bottom">
+            <div class="status" ~if="statusText" ~class="statusKind">{{ statusText }}</div>
+            <div class="devices" ~if="showDevices">
+                <button type="button" class="dev" ~if="devices.video?.length > 1" @tap.stop="switchCamera">Камера: {{ cameraLabel }}</button>
+                <button type="button" class="dev" ~if="devices.audio?.length > 1" @tap.stop="switchMicrophone">Микрофон: {{ microphoneLabel }}</button>
+                <button type="button" class="dev" ~if="!devices.video?.length && !devices.audio?.length" @tap.stop="loadDevices">Обновить список устройств</button>
+            </div>
+            <div class="dock">
+                <button type="button" class="ctrl" ~class="{ 'off': !audioEnabled }" @tap.stop="toggleAudio" :title="audioEnabled ? 'Выключить микрофон' : 'Включить микрофон'">
+                    <oda-icon :icon="audioEnabled ? 'carbon:microphone' : 'carbon:microphone-off'" :icon-size="24"></oda-icon>
+                </button>
+                <button type="button" class="ctrl" ~if="!screenCasting" ~class="{ 'off': !videoEnabled }" @tap.stop="toggleVideo" :title="videoEnabled ? 'Выключить камеру' : 'Включить камеру'">
+                    <oda-icon :icon="videoEnabled ? 'carbon:video' : 'carbon:video-off'" :icon-size="24"></oda-icon>
+                </button>
+                <button type="button" class="ctrl" ~if="canSwitchCamera && !screenCasting" @tap.stop="switchCamera" title="Сменить камеру">
+                    <oda-icon icon="image:switch-camera" :icon-size="24"></oda-icon>
+                </button>
+                <button type="button" class="ctrl" ~if="canScreenShare" ~class="{ 'active': screenCasting }" @tap.stop="toggleScreen" :title="screenCasting ? 'Остановить показ экрана' : 'Показать экран'">
+                    <oda-icon :icon="screenCasting ? 'carbon:screen-off' : 'carbon:screen'" :icon-size="24"></oda-icon>
+                </button>
+                <button type="button" class="ctrl" ~if="hasMultipleDevices" @tap.stop="toggleDevices" title="Устройства">
+                    <oda-icon icon="carbon:settings-adjust" :icon-size="24"></oda-icon>
+                </button>
+                <button type="button" class="ctrl record-cta" ~if="canRecordFallback" @tap.stop="startRecordingMode" title="Записать видеообращение">
+                    <oda-icon icon="av:videocam" :icon-size="22"></oda-icon><span>Записать видео</span>
+                </button>
+                <button type="button" class="ctrl primary-stop" ~class="{ 'record': recdMode }" @tap.stop="endCall" :title="stopTitle">
+                    <oda-icon :icon="stopIcon" :icon-size="28"></oda-icon>
+                </button>
+            </div>
+        </div>
     `,
-    iconSize: 64,
-    online: {
-        $attr: true,
-        $def: false,
+    connectors: [],
+    offlineConnectors: [],
+    recdMode: false,
+    connected: false,
+    pinKey: '',
+    syncTick: 0,
+    showDevices: false,
+    devices: { audio: [], video: [] },
+    _clockTick: 0,
+    callVersion: 0,
+    _callListenersBound: false,
+
+    get activeCall() {
+        void this.callVersion;
+        return RTCCaller.current_call || null;
     },
-    connector: {
-        set(n, o) {
-            if (o) {
-                this.user = null;
-                if (o.pc) {
-                    o.removeEventListener('changed', this.updateTracks);
-                }
-                else {
-                    RTCCaller.current_call.removeEventListener('screen-canst-changed', this.updateTracks);
-                    RTCCaller.current_call.removeEventListener('settings-changed', this.updateTracks);
-                }
+    get isMain() {
+        return Boolean(this.activeCall?.isMain);
+    },
+    get statusText() {
+        return this.activeCall?.statusText || '';
+    },
+    get statusKind() {
+        return this.activeCall?.statusKind || 'info';
+    },
+    get recording() {
+        return Boolean(this.activeCall?.recorder?.recording);
+    },
+    get videoEnabled() {
+        return Boolean(this.activeCall?.videoEnabled);
+    },
+    get audioEnabled() {
+        return Boolean(this.activeCall?.audioEnabled);
+    },
+    get screenCasting() {
+        return Boolean(RTCCaller.screenStream);
+    },
+    get canScreenShare() {
+        return Boolean(!ODA.states?.mobileMode && navigator.mediaDevices?.getDisplayMedia);
+    },
+    get isMobile() {
+        return Boolean(ODA.states?.mobileMode || (typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches));
+    },
+    get canSwitchCamera() {
+        if (!this.activeCall) return false;
+        const cams = Array.isArray(this.devices?.video) ? this.devices.video.length : 0;
+        return cams > 1 || (this.isMobile && this.videoEnabled);
+    },
+    get hasMultipleDevices() {
+        const a = Array.isArray(this.devices?.audio) ? this.devices.audio.length : 0;
+        const v = Array.isArray(this.devices?.video) ? this.devices.video.length : 0;
+        return a > 1 || v > 1;
+    },
+    get cameraLabel() {
+        const cams = this.devices?.video || [];
+        const curId = RTCCaller.videoStream?.getVideoTracks?.()[0]?.getSettings?.().deviceId || '';
+        const cur = cams.find(d => d.deviceId === curId) || cams.find(d => d.label) || cams[0];
+        return cur?.label || 'камера';
+    },
+    get microphoneLabel() {
+        const mics = this.devices?.audio || [];
+        const curId = RTCCaller.audioStream?.getAudioTracks?.()[0]?.getSettings?.().deviceId || '';
+        const cur = mics.find(d => d.deviceId === curId) || mics.find(d => d.label) || mics[0];
+        return cur?.label || 'микрофон';
+    },
+    get canRecordFallback() {
+        return Boolean(this.activeCall?.canRecordFallback);
+    },
+    get headerTitle() {
+        const call = this.activeCall;
+        if (!call) return '';
+        if (call.mode === 'record') return 'Запись видеообращения';
+        if (!call.everConnected && !call.connectors.length) return 'Звонок не состоялся';
+        return 'Звонок';
+    },
+    get stopTitle() {
+        return this.recdMode || this.recording ? 'Остановить и сохранить запись' : 'Завершить звонок';
+    },
+    get stopIcon() {
+        return this.recdMode || this.recording ? 'carbon:stop-filled-alt' : 'communication:call-end';
+    },
+    get elapsedText() {
+        void this._clockTick;
+        const started = this.activeCall?.timerStartedAt || 0;
+        if (!started) return '00:00';
+        const total = Math.max(0, Math.floor((Date.now() - started) / 1000));
+        const h = Math.floor(total / 3600);
+        const m = Math.floor((total % 3600) / 60);
+        const s = total % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    },
+    get participantsCount() {
+        const call = this.activeCall;
+        if (!call) return 0;
+        return 1 + (call.connectors?.length || 0);
+    },
+
+    async attached() {
+        this._onCallEvent = () => this.syncFromCall();
+        this._bindCall(RTCCaller.current_call || null);
+        this.callVersion = (this.callVersion || 0) + 1;
+        this.syncFromCall();
+        this._clockTimer = setInterval(() => {
+            this._clockTick = (this._clockTick || 0) + 1;
+            this.render?.();
+        }, 1000);
+        this._onDeviceChange = () => this.loadDevices();
+        navigator.mediaDevices?.addEventListener?.('devicechange', this._onDeviceChange);
+        this.loadDevices();
+    },
+    detached() {
+        this._unbindCall();
+        if (this._clockTimer) clearInterval(this._clockTimer);
+        this._clockTimer = null;
+        navigator.mediaDevices?.removeEventListener?.('devicechange', this._onDeviceChange);
+    },
+    _bindCall(current = null) {
+        const call = current || RTCCaller.current_call || null;
+        if (!call) return;
+        call.addEventListener('changed', this._onCallEvent);
+        call.addEventListener('settings-changed', this._onCallEvent);
+        call.addEventListener('screen-canst-changed', this._onCallEvent);
+        this._callListenersBound = true;
+    },
+    _unbindCall() {
+        const call = RTCCaller.current_call;
+        if (!call || !this._callListenersBound) return;
+        call.removeEventListener('changed', this._onCallEvent);
+        call.removeEventListener('settings-changed', this._onCallEvent);
+        call.removeEventListener('screen-canst-changed', this._onCallEvent);
+        this._callListenersBound = false;
+    },
+    syncFromCall() {
+        const call = RTCCaller.current_call || null;
+        this.callVersion = (this.callVersion || 0) + 1;
+        if (!this._callListenersBound && call) this._bindCall(call);
+        if (!call) {
+            this.connectors = [];
+            this.offlineConnectors = [];
+            this.recdMode = false;
+            this.connected = false;
+            this.pinKey = '';
+            return;
+        }
+        this.connectors = [...(call.connectors || [])];
+        this.offlineConnectors = [...(call.recipientCards || [])];
+        this.recdMode = call.mode === 'record';
+        this.connected = Boolean(call.everConnected || call.mode === 'record');
+        this.pinKey = call.pinnedKey || '';
+        this.syncTick = (this.syncTick || 0) + 1;
+        this.render?.();
+        this._syncScreen();
+        this.async?.(() => this._syncScreen(), 20);
+    },
+    _syncScreen() {
+        const screen = this.$?.('call-screen');
+        if (!screen) return;
+        screen.connectors = [...(this.connectors || [])];
+        screen.offlineConnectors = [...(this.offlineConnectors || [])];
+        screen.pinKey = this.pinKey || '';
+        screen.connected = Boolean(this.connected);
+        screen.recdMode = Boolean(this.recdMode);
+        screen.refreshFromParent?.();
+    },
+    async loadDevices() {
+        const devices = await RTCCaller.listDevices();
+        this.devices = devices;
+        this.render?.();
+    },
+    toggleDevices() {
+        this.showDevices = !this.showDevices;
+        if (this.showDevices) this.loadDevices();
+        this.render?.();
+    },
+    async toggleAudio() {
+        await this.activeCall?.toggleAudio();
+        this.syncFromCall();
+    },
+    async toggleVideo() {
+        await this.activeCall?.toggleVideo();
+        this.syncFromCall();
+    },
+    async toggleScreen() {
+        const call = this.activeCall;
+        if (!call) return;
+        if (RTCCaller.screenStream) call.stopScreenShare();
+        else await call.startScreenShare();
+        this.syncFromCall();
+    },
+    async switchCamera() {
+        await this.activeCall?.switchCamera();
+        await this.loadDevices();
+        this.syncFromCall();
+    },
+    async switchMicrophone() {
+        await this.activeCall?.switchMicrophone();
+        await this.loadDevices();
+        this.syncFromCall();
+    },
+    startRecordingMode() {
+        this.activeCall?.switchToRecord();
+        this.syncFromCall();
+    },
+    endCall() {
+        const call = this.activeCall;
+        if (!call) return;
+        if (call.isMain) RTCCaller.endCall();
+        else RTCCaller.hang();
+    },
+});
+
+ODA({
+    is: 'call-screen',
+    imports: '~/lib//node, oda//icon.js',
+    template: /*html*/`
+        <style>
+            :host {
+                display: flex;
+                flex-direction: column;
+                flex: 1 1 auto;
+                min-height: 0;
+                min-width: 0;
+                padding: clamp(8px, 1.4vw, 16px);
+                box-sizing: border-box;
+                overflow: hidden;
+                position: relative;
             }
-            if (n) {
-                this.user = n.user;
-                if (n.pc) {
-                    n.addEventListener('changed', this.updateTracks);
-                }
-                else {
-                    RTCCaller.current_call.addEventListener('screen-canst-changed', this.updateTracks);
-                    RTCCaller.current_call.addEventListener('settings-changed', this.updateTracks);
-                }
+            .stage {
+                flex: 1 1 auto;
+                min-height: 0;
+                min-width: 0;
+                display: flex;
+                flex-direction: column;
+                gap: clamp(6px, 1.2vw, 12px);
             }
-            this.updateTracks();
+            .pinned {
+                flex: 2 1 0;
+                min-height: 0;
+                display: flex;
+            }
+            .pinned .card {
+                flex: 1 1 auto;
+                min-height: 0;
+            }
+            .grid {
+                flex: 1 1 0;
+                min-height: 0;
+                min-width: 0;
+                display: grid;
+                gap: clamp(6px, 1.2vw, 12px);
+                grid-auto-rows: minmax(0, 1fr);
+            }
+            .grid.single {
+                place-items: center;
+            }
+            .grid.single .card {
+                width: min(100%, calc((100vh - 170px) * 16 / 9));
+                aspect-ratio: 16 / 9;
+                height: auto;
+                max-height: 100%;
+            }
+            .stage.has-pin .grid.single .card {
+                width: 100%;
+                aspect-ratio: auto;
+                height: 100%;
+            }
+            .remote-wrap {
+                flex: 1 1 auto;
+                min-height: 0;
+                min-width: 0;
+                position: relative;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: clamp(10px, 1.4vw, 16px);
+                overflow: hidden;
+                background: #000;
+            }
+            .remote-wrap video {
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+                background: #000;
+                display: block;
+            }
+            .remote-placeholder {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                gap: 10px;
+                padding: 24px;
+                color: #cbd5e1;
+            }
+            .pip {
+                position: absolute;
+                right: clamp(14px, 2vw, 28px);
+                bottom: clamp(12px, 2vw, 22px);
+                width: clamp(92px, 18vw, 230px);
+                aspect-ratio: 16 / 9;
+                border-radius: 12px;
+                overflow: hidden;
+                background: #0f172a;
+                box-shadow: 0 8px 26px rgba(0, 0, 0, .5);
+                border: 1px solid rgba(255, 255, 255, .16);
+                pointer-events: none;
+            }
+            .pip video {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                display: block;
+                background: #000;
+            }
+            audio {
+                display: none;
+            }
+        </style>
+        <div class="stage" ~if="isMain" ~class="{ 'has-pin': Boolean(pinnedConnector) }">
+            <div class="pinned" ~if="pinnedConnector">
+                <call-user-video-card class="card" :connector="pinnedConnector" :is-organizer="true"></call-user-video-card>
+            </div>
+            <div class="grid" ~class="{ 'single': gridConnectors.length === 1 }" :style="gridStyle">
+                <call-user-video-card class="card" ~for="gridConnectors" :connector="$for.item" :is-organizer="true"></call-user-video-card>
+            </div>
+        </div>
+        <div class="remote-wrap" ~if="!isMain">
+            <video ~if="remoteHasVideo" autoplay playsinline muted></video>
+            <div class="remote-placeholder" ~if="!remoteHasVideo">
+                <item-icon ~if="remoteUser" :$item="remoteUser" :icon-size="72"></item-icon>
+                <span>{{ remoteLabel }}</span>
+            </div>
+            <audio autoplay></audio>
+        </div>
+        <div class="pip" ~if="!isMain && selfHasVideo">
+            <video autoplay playsinline muted></video>
+        </div>
+    `,
+    connectors: {
+        $def: [],
+        set(n) {
+            this._bindConnectorEvents(n || []);
+            this.async?.(() => this._applyNonMain(), 20);
+        },
+    },
+    offlineConnectors: [],
+    pinKey: '',
+    connected: false,
+    recdMode: false,
+    syncTick: {
+        $def: 0,
+        set() {
+            this.callVersion = (this.callVersion || 0) + 1;
+            this.async?.(() => {
+                this._updateLayout();
+                this._applyNonMain();
+                this.render?.();
+            }, 0);
+        },
+    },
+    landscape: true,
+    remoteHasVideo: false,
+    selfHasVideo: false,
+    _boundConnectors: null,
+    callVersion: 0,
+
+    get activeCall() {
+        void this.callVersion;
+        return RTCCaller.current_call || null;
+    },
+    get isMain() {
+        return Boolean(this.activeCall?.isMain);
+    },
+    get selfConnector() {
+        return this.activeCall?.selfConnector || null;
+    },
+    get allCards() {
+        const call = this.activeCall;
+        if (!call) return [];
+        const list = [];
+        if (call.selfConnector) list.push(call.selfConnector);
+        for (const c of (this.connectors || [])) {
+            if (c === call.selfConnector) continue;
+            list.push(c);
+        }
+        for (const r of (this.offlineConnectors || [])) list.push(r);
+        return list;
+    },
+    get pinnedConnector() {
+        const key = this.pinKey;
+        if (!key) return null;
+        const cards = this.allCards;
+        if (cards.length <= 1) return null;
+        return cards.find(c => RTCCaller.connectorKey(c) === key) || null;
+    },
+    get gridConnectors() {
+        const pinned = this.pinnedConnector;
+        const cards = this.allCards;
+        return pinned ? cards.filter(c => c !== pinned) : cards;
+    },
+    get cols() {
+        const n = this.gridConnectors.length || 1;
+        const hasPin = Boolean(this.pinnedConnector);
+        const landscape = this.landscape;
+        if (n === 1) return 1;
+        if (hasPin) return landscape ? Math.min(n, n <= 2 ? 2 : 3) : Math.min(n, 2);
+        if (n === 2) return landscape ? 2 : 1;
+        if (n === 3) return landscape ? 3 : 1;
+        if (n === 4) return 2;
+        if (n <= 6) return landscape ? 3 : 2;
+        return landscape ? 4 : 2;
+    },
+    get gridStyle() {
+        return `grid-template-columns: repeat(${this.cols}, minmax(0, 1fr));`;
+    },
+    get remoteUser() {
+        return this.connectors?.[0]?.user || null;
+    },
+    get remoteLabel() {
+        const u = this.remoteUser;
+        return u?.label || u?.DATA?.label || 'Ожидание собеседника…';
+    },
+
+    attached() {
+        this.callVersion = (this.callVersion || 0) + 1;
+        this._onCallEvt = () => this._applyNonMain();
+        this._connEvtFn = () => this._applyNonMain();
+        const call = RTCCaller.current_call || null;
+        call?.addEventListener('changed', this._onCallEvt);
+        call?.addEventListener('settings-changed', this._onCallEvt);
+        call?.addEventListener('screen-canst-changed', this._onCallEvt);
+        this._updateLayout();
+        this._bindConnectorEvents(this.connectors);
+        this._applyNonMain();
+    },
+    detached() {
+        const call = RTCCaller.current_call || null;
+        call?.removeEventListener('changed', this._onCallEvt);
+        call?.removeEventListener('settings-changed', this._onCallEvt);
+        call?.removeEventListener('screen-canst-changed', this._onCallEvt);
+        this._bindConnectorEvents([]);
+    },
+    refreshFromParent() {
+        this.callVersion = (this.callVersion || 0) + 1;
+        this._bindConnectorEvents(this.connectors);
+        this._updateLayout();
+        this._applyNonMain();
+        this.render?.();
+    },
+    _bindConnectorEvents(list) {
+        if (!this._connEvtFn) this._connEvtFn = () => this._applyNonMain();
+        for (const c of this._boundConnectors || []) c?.removeEventListener?.('changed', this._connEvtFn);
+        this._boundConnectors = [];
+        for (const c of list || []) {
+            if (typeof c?.addEventListener !== 'function') continue;
+            c.addEventListener('changed', this._connEvtFn);
+            this._boundConnectors.push(c);
         }
     },
-    user: null,
-    allowVideo: false,
-    allowAudio: false,
-    get updateTracks() {
-        return () => {
-            if (this.connector) {
-                if (this.connector.user.id === WORK.uid) {
-                    this.allowVideo = RTCCaller.current_call?.videoEnabled || RTCCaller.screenStream;
-                    this.allowAudio = this.connector?.audioEnabled !== false;
-                }
-                else {
-                    this.allowVideo = this.connector?.videoEnabled !== false && this.connector?.tracks.some(t => t.kind === 'video');
-                    this.allowAudio = this.connector?.audioEnabled !== false && this.connector?.tracks.some(t => t.kind === 'audio');
-                }
-
-                this.async(() => {
-                    if (this.connector?.tracks) {
-                        this.connector.tracks.forEach(track => {
-                            const element = this.$(track.kind);
-                            if (!element) return;
-                            if (element.srcObject?.getTracks().some(t => t.id === track.id)) {
-                                element.play();
-                            }
-                            else {
-                                element.addEventListener('loadedmetadata', () => {
-                                    element.play().catch(err => console.warn(`${track.kind} play error`, err));
-                                }, { once: true });
-                                element.srcObject = new MediaStream([track]);
-                            }
-                        });
+    _updateLayout() {
+        const w = this.offsetWidth || globalThis.innerWidth || 0;
+        const h = this.offsetHeight || globalThis.innerHeight || 0;
+        const next = w >= h;
+        if (this.landscape !== next) {
+            this.landscape = next;
+            this.invalidate?.('cols', 'gridStyle', 'gridConnectors', 'pinnedConnector');
+            this.render?.();
+        }
+    },
+    _applyNonMain() {
+        if (this.isMain) {
+            this._bindConnectorEvents(this.connectors);
+            return;
+        }
+        this._bindConnectorEvents(this.connectors);
+        const peer = this.connectors?.[0];
+        const remoteVideo = this.$('.remote-wrap video');
+        const remoteAudio = this.$('.remote-wrap audio');
+        let hasVideo = false;
+        if (peer) {
+            const vTrack = (peer.tracks || []).find(t => t.kind === 'video');
+            const aTrack = (peer.tracks || []).find(t => t.kind === 'audio');
+            hasVideo = Boolean(vTrack && peer.videoEnabled !== false);
+            if (remoteVideo) {
+                if (hasVideo) {
+                    const cur = remoteVideo.srcObject?.getVideoTracks?.()[0];
+                    if (cur?.id !== vTrack.id) {
+                        remoteVideo.srcObject = new MediaStream([vTrack]);
+                        remoteVideo.addEventListener('loadedmetadata', () => remoteVideo.play().catch(() => {}), { once: true });
+                        remoteVideo.play().catch(() => {});
                     }
-                }, 300);
+                }
+                else if (remoteVideo.srcObject) remoteVideo.srcObject = null;
             }
-            else {
-                const video = this.$('video');
-                if (video) video.paused = true;
-                const audio = this.$('audio');
-                if (audio) audio.paused = true;
-                this.allowVideo = false;
-                this.allowAudio = false;
+            if (remoteAudio) {
+                const cur = remoteAudio.srcObject?.getAudioTracks?.()[0];
+                if (aTrack && cur?.id !== aTrack.id) {
+                    remoteAudio.srcObject = new MediaStream([aTrack]);
+                    remoteAudio.play().catch(() => {});
+                }
+                else if (!aTrack && remoteAudio.srcObject) remoteAudio.srcObject = null;
             }
+        }
+        const selfTrack = RTCCaller.screenStream?.getVideoTracks?.()[0]
+            || (this.activeCall?.videoEnabled ? RTCCaller.videoStream?.getVideoTracks?.()[0] : null)
+            || null;
+        const hasSelf = Boolean(selfTrack);
+        const pip = this.$('.pip video');
+        if (pip) {
+            pip.style.transform = RTCCaller.screenStream ? '' : 'scaleX(-1)';
+            const cur = pip.srcObject?.getVideoTracks?.()[0];
+            if (hasSelf && cur?.id !== selfTrack.id) {
+                pip.srcObject = new MediaStream([selfTrack]);
+                pip.play().catch(() => {});
+            }
+            else if (!hasSelf && pip.srcObject) pip.srcObject = null;
+        }
+        if (this.remoteHasVideo !== hasVideo || this.selfHasVideo !== hasSelf) {
+            this.remoteHasVideo = hasVideo;
+            this.selfHasVideo = hasSelf;
+            this.render?.();
         }
     },
     $listeners: {
         resize() {
-            this.style.setProperty('--font-size', `${this.offsetHeight * 0.05}px`);
+            this.debounce?.('call-resize', () => this._updateLayout(), 80);
+        },
+    },
+});
+
+ODA({
+    is: 'call-user-video-card',
+    imports: '~/lib//node, oda//icon.js',
+    template: /*html*/`
+        <style>
+            :host {
+                position: relative;
+                display: flex;
+                align-items: stretch;
+                justify-content: center;
+                overflow: hidden;
+                border-radius: clamp(8px, 1.2vw, 16px);
+                background: #0f172a;
+                color: #fff;
+                min-height: 0;
+                min-width: 0;
+                width: 100%;
+                height: 100%;
+                box-sizing: border-box;
+                animation: cardIn .18s ease;
+            }
+            @keyframes cardIn {
+                from { opacity: 0; transform: scale(.985); }
+                to { opacity: 1; transform: none; }
+            }
+            video {
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                background: #000;
+                display: block;
+            }
+            .placeholder {
+                flex: 1 1 auto;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                gap: 8px;
+                background: linear-gradient(160deg, #1e293b, #020617);
+                min-width: 0;
+                min-height: 0;
+                padding: 10px;
+            }
+            .offline-note {
+                font-size: 11px;
+                color: #94a3b8;
+                text-align: center;
+                max-width: 92%;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .info {
+                position: absolute;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                padding: 24px 10px 8px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                background: linear-gradient(transparent, rgba(2, 6, 23, .72));
+                pointer-events: none;
+                min-width: 0;
+            }
+            .name {
+                font-size: 12px;
+                font-weight: 600;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                min-width: 0;
+                text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+            }
+            .badge-icon {
+                flex-shrink: 0;
+                color: #f87171;
+            }
+            .bar {
+                position: absolute;
+                top: 6px;
+                right: 6px;
+                display: flex;
+                align-items: center;
+                gap: 4px;
+                padding: 3px;
+                border-radius: 999px;
+                background: rgba(15, 23, 42, .64);
+                backdrop-filter: blur(8px);
+                transition: opacity .15s ease;
+                z-index: 2;
+            }
+            .bar button.ic {
+                width: 28px;
+                height: 28px;
+                border-radius: 50%;
+                border: none;
+                background: transparent;
+                color: #e2e8f0;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                padding: 0;
+            }
+            .bar button.ic:hover { background: rgba(255, 255, 255, .16); }
+            .bar button.ic.active { background: rgba(37, 99, 235, .85); color: #fff; }
+            .bar button.ic.off { background: rgba(239, 68, 68, .8); color: #fff; }
+            .bar button.ic.danger:hover { background: rgba(239, 68, 68, .85); }
+            @media (hover: hover) and (pointer: fine) {
+                .bar { opacity: 0; }
+                :host(:hover) .bar, :host(:focus-within) .bar { opacity: 1; }
+            }
+            @media (max-width: 640px) {
+                .bar button.ic { width: 30px; height: 30px; }
+                .name { font-size: 11px; }
+            }
+            audio { display: none; }
+        </style>
+        <div class="placeholder" ~if="!showVideo">
+            <item-icon ~if="connector?.user" :$item="connector.user" :icon-size="connector?.offline ? 48 : 64"></item-icon>
+            <div class="offline-note" ~if="connector?.offline">{{ allowSendLink ? 'не в сети — получит ссылку' : 'не в сети — ссылка не отправляется' }}</div>
+        </div>
+        <video ~if="showVideo" autoplay playsinline muted></video>
+        <audio autoplay></audio>
+        <div class="info">
+            <oda-icon class="badge-icon" ~if="!connector?.offline && !allowAudio" icon="carbon:microphone-off" :icon-size="14"></oda-icon>
+            <oda-icon class="badge-icon" ~if="!connector?.offline && connector?.videoEnabled === false && !connector?.isSelf" icon="carbon:video-off" :icon-size="14" style="color:#fbbf24;"></oda-icon>
+            <span class="name">{{ name }}</span>
+        </div>
+        <div class="bar" ~if="isOrganizer && hasBarButtons">
+            <button type="button" class="ic" ~if="canPin" ~class="{ 'active': isPinned }" @tap.stop="togglePin" :title="isPinned ? 'Открепить' : 'Закрепить'">
+                <oda-icon :icon="isPinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="16"></oda-icon>
+            </button>
+            <button type="button" class="ic" ~if="!connector?.isSelf" ~class="{ 'active': allowSendLink, 'off': !allowSendLink }" @tap.stop="toggleSendLink" :title="allowSendLink ? 'Видео-ссылка: включена (ссылка попадёт в ЛК)' : 'Видео-ссылка: выключена (ссылки в ЛК не будет)'">
+                <oda-icon :icon="allowSendLink ? 'carbon:link' : 'carbon:unlink'" :icon-size="16"></oda-icon>
+            </button>
+            <button type="button" class="ic danger" ~if="connector?.offline" @tap.stop="removeRecipient" title="Убрать получателя">
+                <oda-icon icon="icons:close" :icon-size="16"></oda-icon>
+            </button>
+            <button type="button" class="ic danger" ~if="!connector?.isSelf && !connector?.offline && connector?.pc" @tap.stop="kick" title="Исключить из звонка">
+                <oda-icon icon="communication:call-end" :icon-size="16"></oda-icon>
+            </button>
+        </div>
+    `,
+    connector: {
+        $def: null,
+        set(n, o) {
+            if (o) {
+                o.removeEventListener?.('changed', this._onConnectorChanged);
+            }
+            if (n) {
+                this._onConnectorChanged ??= () => this._refresh();
+                n.addEventListener?.('changed', this._onConnectorChanged);
+            }
+            this._refresh(n);
+            this.async?.(() => this._refreshMedia?.(), 20);
+        },
+    },
+    isOrganizer: false,
+    showVideo: false,
+    allowVideo: false,
+    allowAudio: false,
+    allowSendLink: true,
+    isPinned: false,
+    canPin: false,
+    hasBarButtons: false,
+    name: '',
+    _onConnectorChanged: null,
+
+    _refresh(connector = this.connector) {
+        const c = connector;
+        const call = RTCCaller.current_call || null;
+        if (!c) {
+            this.showVideo = false;
+            this.allowAudio = false;
+            this.allowSendLink = true;
+            return;
         }
+        const isSelf = Boolean(c.isSelf);
+        const isOffline = Boolean(c.offline || c._offlineRecipient);
+        const enabled = c.isSelf ? Boolean(call?.isVideoActive) : Boolean(c.videoEnabled !== false && (c.tracks || []).some(t => t.kind === 'video'));
+        this.showVideo = !isOffline && enabled && (isSelf || Boolean((c.tracks || []).some(t => t.kind === 'video')));
+        this.allowVideo = this.showVideo;
+        this.allowAudio = isOffline ? false : (isSelf ? Boolean(call?.audioEnabled) : c.audioEnabled !== false);
+        this.allowSendLink = c.sendLink !== false;
+        const key = RTCCaller.connectorKey(c);
+        this.isPinned = Boolean(call?.pinnedKey && key && call.pinnedKey === key);
+        this.canPin = Boolean(call?.isMain && !isOffline && key);
+        this.hasBarButtons = Boolean(call?.isMain && (this.canPin || !isSelf || isOffline));
+        const u = c.user;
+        if (isSelf) this.name = 'Вы';
+        else this.name = u?.label || u?.DATA?.label || u?.id || (isOffline ? 'Получатель' : 'Участник');
+        this.toggleAttribute?.('self', isSelf);
+        this.render?.();
+        this.async?.(() => this._refreshMedia?.(), 20);
     },
-    get video() {
-        return this.allowVideo && this.$('video');
-    },
-    get label() {
-        return this.$('label');
-    },
-    get icon() {
-        return this.$('item-icon');
-    },
-    get micIcon() {
-        return !this.allowAudio && this.$('#mic_icon');
-    },
-    async toCanvas(ctx) {
-        const w = this.offsetWidth;
-        const h = this.offsetHeight;
-        const x = this.offsetLeft;
-        const y = this.offsetTop;
-        const style = getComputedStyle(this);
-        if (style.backgroundColor) {
-            ctx.save();
-            ctx.fillStyle = style.backgroundColor;
-            ctx.fillRect(x, y, w, h);
-            ctx.restore();
-        }
-        if (this.video) {
-            const scale = Math.min(w / this.video.videoWidth, h / this.video.videoHeight);
-            const video_w = this.video.videoWidth * scale;
-            const video_h = this.video.videoHeight * scale;
-            const video_x = x + Math.round(((w - video_w) / 2));
-            const video_y = y + Math.round(((h - video_h) / 2));
-            ctx.drawImage(this.video, video_x, video_y, video_w, video_h);
-        }
-        if (this.icon) {
-            const iconImage = await renderIcon(this.icon);
-            if (iconImage) {
-                const icon_x = x + this.icon.offsetLeft;
-                const icon_y = y + this.icon.offsetTop;
-                const icon_width = this.icon.offsetWidth;
-                const icon_height = this.icon.offsetWidth;
-                ctx.save();
-                ctx.beginPath();
-                ctx.arc(icon_x + icon_width / 2, icon_y + icon_height / 2, icon_height / 2, 0, 2 * Math.PI);
-                ctx.clip();
-                ctx.drawImage(iconImage, icon_x, icon_y, icon_width, icon_height);
-                ctx.restore();
+    _refreshMedia() {
+        const c = this.connector;
+        if (!c) return;
+        const call = RTCCaller.current_call || null;
+        const video = this.$('video');
+        const audio = this.$('audio');
+        const isSelf = Boolean(c.isSelf);
+        if (video) {
+            // зеркалим только собственную камеру; демонстрацию экрана не отражаем
+            video.style.transform = (isSelf && !RTCCaller.screenStream) ? 'scaleX(-1)' : '';
+            let track = null;
+            if (!c.offline && !c._offlineRecipient) {
+                if (isSelf) {
+                    track = RTCCaller.screenStream?.getVideoTracks?.()[0]
+                        || (call?.videoEnabled ? RTCCaller.videoStream?.getVideoTracks?.()[0] : null)
+                        || null;
+                }
+                else if (c.videoEnabled !== false) {
+                    track = (c.tracks || []).find(t => t.kind === 'video') || null;
+                }
+            }
+            if (this.showVideo && track) {
+                const cur = video.srcObject?.getVideoTracks?.()[0];
+                if (cur?.id !== track.id) {
+                    video.srcObject = new MediaStream([track]);
+                    video.play().catch(() => {});
+                }
+            }
+            else if (!this.showVideo && video.srcObject) {
+                video.srcObject = null;
             }
         }
-        if (this.micIcon) {
-            const iconImage = await renderIcon(this.micIcon);
-            if (iconImage) {
-                const icon_x = x + this.micIcon.offsetLeft;
-                const icon_y = y + this.micIcon.offsetTop;
-                const icon_width = this.micIcon.offsetWidth;
-                const icon_height = this.micIcon.offsetWidth;
-                ctx.drawImage(iconImage, icon_x, icon_y, icon_width, icon_height);
+        if (audio) {
+            if (!isSelf && !c.offline && !c._offlineRecipient) {
+                const aTrack = (c.tracks || []).find(t => t.kind === 'audio');
+                const cur = audio.srcObject?.getAudioTracks?.()[0];
+                if (aTrack && cur?.id !== aTrack.id) {
+                    audio.srcObject = new MediaStream([aTrack]);
+                    audio.play().catch(() => {});
+                }
+                else if (!aTrack && audio.srcObject) audio.srcObject = null;
             }
+            else if (audio.srcObject) audio.srcObject = null;
         }
-        if (this.label) {
-            const labelImage = await WORK.renderText(this.label);
-            if (labelImage) {
-                const label_x = x + this.label.offsetLeft;
-                const label_y = y + this.label.offsetTop;
-                ctx.drawImage(labelImage, label_x, label_y);
-            }
+    },
+    attached() {
+        this._onConnectorChanged ??= () => this._refresh();
+        this.connector?.addEventListener?.('changed', this._onConnectorChanged);
+        this._refresh();
+    },
+    detached() {
+        this.connector?.removeEventListener?.('changed', this._onConnectorChanged);
+    },
+    togglePin() {
+        const call = RTCCaller.current_call || null;
+        call?.togglePin(this.connector);
+        this._refresh();
+    },
+    toggleSendLink() {
+        const c = this.connector;
+        if (!c) return;
+        c.sendLink = c.sendLink === false ? true : false;
+        this._refresh();
+        const call = RTCCaller.current_call || null;
+        if (call) {
+            call._syncForm?.();
+            call.dispatchEvent(new Event('changed'));
         }
-        ctx.strokeRect(x, y, w, h);
+    },
+    kick() {
+        const call = RTCCaller.current_call || null;
+        call?.kickParticipant(this.connector?.user?.id);
+    },
+    removeRecipient() {
+        const call = RTCCaller.current_call || null;
+        call?.removeRecipient(this.connector);
     },
 });
 
 ODA({
     is: 'oda-call-answer',
-    template:/*html*/`
+    template: /*html*/`
         <style>
             :host{
                 @apply --vertical;
                 @apply --rainbow;
-                @apply -- flex;
+                @apply --flex;
                 align-items: center;
                 justify-content: center;
                 padding: 32px;
@@ -1467,17 +2970,40 @@ ODA({
     `,
     attached() {
         this.timeout = setTimeout(() => {
-            this.domParent.close('timeout');
-        }, 60000)
+            this.domParent?.close('timeout');
+        }, RTCCaller.RING_TIMEOUT_MS);
     },
     detached() {
-        if (this.timeout) {
-            clearTimeout(this.timeout);
-        }
+        if (this.timeout) clearTimeout(this.timeout);
     },
     user: null,
 });
-ODA({is: 'call-user-node', imports: '/oda//icon.js',
+
+ODA({
+    is: 'call-user-card',
+    imports: '~/lib//node, oda//icon.js',
+    template: /*html*/`
+        <style>
+            :host{
+                width: min-content;
+                @apply --vertical;
+                @apply --light;
+                @apply --shadow;
+                align-items: center;
+                border-radius: 32px;
+                padding: 8px;
+            }
+        </style>
+        <item-icon :$item :icon-size @tap.stop style="pointer-events: none;"></item-icon>
+        <div style="text-align: center;">{{$item?.label}}</div>
+    `,
+    $item: null,
+    iconSize: 128,
+});
+
+ODA({
+    is: 'call-user-node',
+    imports: '~/lib//node, oda//icon.js',
     template: /*html*/`
         <style>
             :host{
@@ -1498,221 +3024,17 @@ ODA({is: 'call-user-node', imports: '/oda//icon.js',
     checked: {
         $attr: true,
         $def: false,
-        async set(n) {
+        set(n) {
             if (n !== undefined) {
-
-                if (n) {
-                    this.$pdp.checkedItems.add(this.$item);
-                }
-                else {
-                    this.$pdp.checkedItems.remove(this.$item);
-                }
-                //реактивность не срабатывает
+                if (n) this.$pdp.checkedItems.add(this.$item);
+                else this.$pdp.checkedItems.remove(this.$item);
                 this.$pdp.checkedItems = [...this.$pdp.checkedItems];
             }
-        }
+        },
     },
     $listeners: {
         click() {
             this.checked = !this.checked;
-        }
-    }
+        },
+    },
 });
-ODA({is: 'call-user-card', imports: '/oda//icon.js',
-    template: /*html*/`
-        <style>
-            :host{
-                width: min-content;
-                @apply --vertical;
-                @apply --light;
-                @apply --shadow;
-                align-items: center;
-                border-radius: 32px;
-                padding: 8px;
-            }
-        </style>
-        <item-icon :$item :icon-size @tap.stop style="pointer-events: none;"></item-icon>
-        <div style="text-align: center;">{{$item?.label}}</div>
-    `,
-    $item: null,
-    iconSize: 128,
-});
-ODA({is: 'call-screen',
-    template: /* html */ `
-        <style>
-            :host{
-                background: black;
-                padding: 8px;
-                @apply --horizontal;
-                align-items: center;
-                justify-content: center;
-                overflow: hidden;
-                align-content: center;
-            }
-            :host(:not([connected])){
-                @apply --rainbow;
-            }
-            .screen{
-                background: black;
-                @apply --flex;
-                @apply --horizontal;
-                aspect-ratio: 16/9;
-                overflow: hidden;
-                padding: 8px;
-                gap: 8px;
-                position: relative;
-                max-width: calc(1920px - 16px);
-                max-height: calc(1080px - 16px);
-                min-width: calc(1920px - 16px);
-                min-height: calc(1080px - 16px);
-            }
-            video{
-                background: black;
-                aspect-ratio: 16/9;
-                padding: 8px;
-                max-height: stretch;
-                width: stretch;
-            }
-            #grid{
-                align-content: {{orators.length?'start':'center'}} !important;
-            }
-            {{''}}
-        </style>
-        <div ~if="RTCCaller.current_call.isMain" class="screen" horizontal>
-            <call-grid id="grid" ~if="connectors?.length > 1" :connectors ::orators></call-grid>
-            <call-grid ~show="orators.length" flex :connectors="orators" style="min-width: 85%; pointer-events: none;"></call-grid>
-        </div>
-        <video ~if="!RTCCaller.current_call.isMain"></video>
-    `,
-    orators: [],
-    connected:{
-        $attr: true,
-        $def: false
-    },
-    screen: {
-        get() {
-            return this.$('.screen');
-        }
-    },
-    connectors: {
-        set(n) {
-            if (n?.length) {
-                if (!RTCCaller.current_call.isMain) {
-                    this.async(() => {
-                        if (this.connectors) {
-                            const video = this.$('video');
-                            video.addEventListener('loadedmetadata', async () => {
-                                video.play();
-                            });
-                            video.addEventListener('resize', async (e) => {
-                                const settings = video.srcObject.getVideoTracks()[0].getSettings();
-                                if (video.width && settings.width !== video.width) {
-                                    await video.load();
-                                    video.play();
-                                }
-                            });
-                            video.srcObject = new MediaStream(this.connectors[0].tracks);
-                        }
-                    }, 300)
-                }
-                else if (n.length === 1) {
-                    this.orators = [n[0]];
-                }
-            }
-        }
-    },
-    attached() {
-        if (RTCCaller.current_call.isMain) {
-            this.async(() => {
-                const grids = this.$$('call-grid');
-                RTCCaller.current_call.renderer.sources.push(...grids);
-                // RTCCaller.current_call.renderer.canvas.width = this.screen.offsetWidth;
-                // RTCCaller.current_call.renderer.canvas.height = this.screen.offsetHeight;
-                RTCCaller.current_call.renderer.start();
-            }, 1000);
-        }
-    },
-    showCanvas() {
-        WORK.showModal(RTCCaller.current_call.renderer.canvas);
-    },
-    $listeners: {
-        resize() {
-            if (!this.screen || !RTCCaller.current_call?.renderer) return;
-            requestAnimationFrame(() => {
-                const scale = Math.min(this.offsetWidth / (RTCCaller.current_call.renderer.canvas.width + 32), this.offsetHeight / (RTCCaller.current_call.renderer.canvas.height + 32));
-                this.screen.style.transform = `scale(${scale})`;
-            });
-        }
-    }
-})
-ODA({is: 'call-grid',
-    template:/* html */`
-        <style>
-            :host{
-                flex-wrap: wrap;
-                overflow: hidden;
-                gap: 1px;
-                align-items: center;
-                align-content: center;
-                justify-content: center;
-                @apply --horizontal;
-                @apply --flex;
-                call-user-video-card{
-                    height: {{H}}px;
-                    width: {{W}}px;
-                }
-            }
-        </style>
-        <call-user-video-card :success="orators.includes($for.item)" no-flex ~for="connectors" :icon-size="H/2" :connector="$for.item" @tap="toggleOrator($for.item)"></call-user-video-card>
-    `,
-    toggleOrator(user){
-        if(this.orators.includes(user))
-            this.orators.remove(user);
-        else
-            this.orators.add(user);
-        this.domParent.render();
-    },
-    get rows(){
-        let oh = this.offsetHeight;
-        let oW = this.offsetWidth;
-        let rows = 0;
-        while(++rows < oh){
-            let h = oh / rows;
-            const len = Math.ceil(this.connectors.length / rows);
-            let w = h / 3 * 4;
-            const maxW = w * len;
-            if(maxW > oW && maxW - oW > w)
-                continue;
-            break;
-        }
-        return rows;
-    },
-    get colls(){
-        return Math.ceil(this.connectors.length / this.rows);
-    },
-    get W(){
-        return (this.clientWidth / this.colls - 6);
-    },
-    get H(){
-        //return (this.W / 4 * 3 - 4);
-        return (this.clientHeight / this.rows - 6);
-    },
-    connectors: [],
-    orators: [],
-    $listeners:{
-        resize(){
-            this.debounce('resize', ()=>{
-                this.rows = undefined;
-            })
-        }
-    },
-    async toCanvas(ctx){
-        let cards = this.$$('call-user-video-card')
-        for(let card of cards){
-            await card.toCanvas(ctx)
-        }
-    },
-    attached() {
-        this.orators = [];
-    }
-})

@@ -233,7 +233,9 @@ export default {
             // RTCCaller.current_call обнуляется уже после закрытия формы звонка —
             // повторяем пересборку кнопок, чтобы кнопка звонка снова спряталась.
             this.async(() => this._refreshLeftButtons(), 400);
-            this.load_page();
+            // без load_page(): форма под окном звонка не перезагружается и не мигает
+            this.invalidate?.('showForms', 'showCall', 'hasBottomBar');
+            this.render?.();
         }
     },
     get showHexagon(){
@@ -250,11 +252,37 @@ export default {
     },
     async begin_call(){
         this.showCall = true;
-        return new Promise((resolve) => {
-            this.async(() => {
-                resolve(this.$('#callForm'));
-            }, 500);
+        this.render?.();
+        const existing = this.$('#callForm');
+        if (existing)
+            return existing;
+        // Ждём отрисовку формы через штатный onRender, без опроса DOM по таймеру
+        return new Promise(resolve => {
+            const waiters = (this._callFormWaiters ??= []);
+            let timer = null;
+            const done = (form) => {
+                clearTimeout(timer);
+                resolve(form || null);
+            };
+            timer = setTimeout(() => {
+                const idx = waiters.indexOf(done);
+                if (idx !== -1)
+                    waiters.splice(idx, 1);
+                resolve(this.$('#callForm') || null);
+            }, 4000);
+            waiters.push(done);
         });
+    },
+    onRender() {
+        const waiters = this._callFormWaiters;
+        if (!waiters?.length)
+            return;
+        const form = this.$('#callForm');
+        if (!form)
+            return;
+        this._callFormWaiters = [];
+        for (const done of waiters)
+            done(form);
     },
 
     get hexagon() {
@@ -1172,10 +1200,10 @@ export default {
             }
             ODA.showMessage?.('Узел удалён');
         }
-        for (const t of this.$$?.('item-tree') || []) {
-            t?.$item?.reset?.();
-            t?.render?.();
-        }
+        // Точечно обновляем только узлы, в чьём кэше ещё есть удалённый элемент:
+        // без reset() всего дерева (он очищал и заново перестраивал весь explorer).
+        for (const t of this.$$?.('item-tree') || [])
+            t?.invalidateDeletedPath?.(delPath);
     },
 
     async openItem($item, nav = null) {

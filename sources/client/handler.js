@@ -35,12 +35,6 @@ export class $handler extends $class{
     get allowTools(){
         return this.DATA?.allowTools !== false;
     }
-    get allowCall(){
-        return this.DATA?.allowCall !== false;
-    }
-    get allowConsultant(){
-        return this.DATA?.allowConsultant !== false;
-    }
     get hideSingleViewSelector(){
         return Boolean(this.DATA?.hideSingleViewSelector);
     }

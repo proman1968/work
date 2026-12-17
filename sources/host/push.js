@@ -80,13 +80,15 @@ export async function removePushSubscription(params) {
 }
 
 export async function sendPushNotification(params, removeFn) {
-    let receivers;
+    let receivers = [];
     if (typeof params.receivers === 'string') {
         receivers = params.receivers.split(',').map(s => s.trim()).filter(Boolean);
     }
     else if (Array.isArray(params.receivers)) {
-        receivers = params.receivers.map(r => r.id || r);
+        receivers = params.receivers.map(r => r?.id || r).filter(Boolean);
     }
+    if (!receivers.length)
+        return true;
     const toRemove = [];
     const message = params.message ? JSON.stringify(params.message) : params.post;
     await Promise.all(receivers.map(async uid => {

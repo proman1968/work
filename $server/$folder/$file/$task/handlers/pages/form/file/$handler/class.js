@@ -33,8 +33,6 @@ function onMdLink(e) {
 }
 export default {
   icon: 'bootstrap:robot',
-  allowCall: false,
-  allowConsultant: false,
   hideSingleViewSelector: true,
   component: {
     imports: 'oda//button, oda//icon, oda//splitter',

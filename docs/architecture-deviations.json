@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 669,
+      "total": 665,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -229,9 +229,6 @@
         },
         "sources/modules/ai-schema.js": {
           "$ai": 1
-        },
-        "sources/modules/call/call.js": {
-          "$user (идентификатор)": 4
         },
         "sources/modules/lan/register.js": {
           "$domain": 1,
@@ -921,7 +918,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу, видам и спец-каналам в формах и UI-библиотеках нет.",
       "measure": "Формы (handlers/pages) и UI-библиотеки ($server/$folder/lib): ветвления по типу, видам, расширениям, DOM и спец-каналам.",
-      "total": 113,
+      "total": 112,
       "files": {
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "ветвление по расширению \".task\"": 1
@@ -1001,7 +998,7 @@
           "$provider": 4,
           "$server": 14,
           "$structure": 6,
-          "$user": 11
+          "$user": 10
         }
       }
     },

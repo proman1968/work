@@ -1409,10 +1409,14 @@ export default {
     _reloadSeq: 0,
     async reload() {
       const seq = ++this._reloadSeq;
-      this.rows = [];
-      this.names = {};
+      // SWR: не очищаем список до ответа сервера — интерфейс не мигает пустой таблицей
       this.error = '';
-      if (!this.$item) return;
+      const prevSelectedIds = new Set((this.selectedRows || []).map(r => r?.id).filter(Boolean));
+      if (!this.$item) {
+        this.rows = [];
+        this.names = {};
+        return;
+      }
       try {
         const params = {
           limit: this.pageSize || 200,
@@ -1439,9 +1443,11 @@ export default {
         this.names = res?.names || {};
         this.rows = (Array.isArray(res?.items) ? res.items : []).map(o => this.rowOf(o));
         this.total = Number(res?.total) || this.rows.length;
-        // строки пересозданы: выделение возвращаем на открытый объект по id
-        this.selectedRows = [];
-        this.$?.('#objectsTable')?.clearSelection?.();
+        // строки пересозданы: сохраняем выделение по id (без визуального сброса при фоновом обновлении)
+        const keptSelection = prevSelectedIds.size
+          ? this.tableRows.filter(r => prevSelectedIds.has(r.id))
+          : [];
+        this.selectedRows = keptSelection;
         this.focusedRow = this.tableRows.find(r => r.id === (this.editing?.id || this.focusedRow?.id)) ?? null;
         this.focusedItem = this.focusedRow?.id ? this.focusedRow : null;
         this._notifyForm();

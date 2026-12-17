@@ -1100,6 +1100,11 @@ class WebSocketEvents {
                             delete parentItem[key];
                             Reactor.invalidate(parentItem, key);
                         }
+                        // «есть дети» мог устареть, если удалили последнего потомка
+                        if (parentItem.DATA && typeof parentItem.DATA === 'object')
+                            delete parentItem.DATA.hasItems;
+                        parentItem.increaseVersion?.();
+                        Reactor.invalidate(parentItem, 'DATA');
                         parentItem.fire?.('changed');
                     }
                 }

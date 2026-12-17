@@ -406,10 +406,6 @@ export class $class extends $folder {
             out.allowCheck = false;
         if (this.DATA?.allowDisable === false && out && typeof out === 'object')
             out.allowDisable = false;
-        if (this.DATA?.allowConsultant === false && out && typeof out === 'object')
-            out.allowConsultant = false;
-        if (this.DATA?.allowCall === false && out && typeof out === 'object')
-            out.allowCall = false;
         if (typeof this.DATA?.iconFill === 'string' && this.DATA.iconFill && out && typeof out === 'object')
             out.iconFill = this.DATA.iconFill;
         if (typeof this.DATA?.color === 'string' && this.DATA.color && out && typeof out === 'object')

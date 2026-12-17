@@ -4,7 +4,6 @@ export default {
   icon: 'icons:help',
   order: 90,
   hidden: true,
-  allowConsultant: false,
   async allowUse($context, params) {
     if (!$context?.id || $context?.DATA?.usersContainer)
       return false;

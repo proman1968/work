@@ -1,7 +1,6 @@
 export default {
     abstract: true,
     isStructure: true,
-    allowConsultant: false,
     iconSize: 'large',
     treeOrder: 20,
     mainTreeChildren: ['$role'],

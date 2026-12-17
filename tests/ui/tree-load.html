@@ -615,12 +615,24 @@ await test('Проводник: порядок вкладок [контекст,
     assert(formMod, 'модуль work-form загружен');
     await ODA.waitReg('work-form');
     const wf = document.createElement('work-form');
-    wf.currentItem = { type: '$project', DATA: { allowConsultant: false } };
+    wf.currentItem = { type: '$project' };
     wf.formViews = [{ id: 'chat' }, { id: 'system' }];
-    eq(wf.showConsultantBtn, false, 'кнопка ИИ-консультанта скрыта на узлах с allowConsultant: false');
+    eq(wf.showConsultantBtn, true, 'кнопка «Спросить агента» доступна на любой обычной форме');
+    eq(wf.showCallBtn, true, 'кнопка «Звонок» доступна на любой обычной форме');
+    wf.modal = true;
+    eq(wf.showConsultantBtn, false, 'в модальном диалоге кнопка «Спросить агента» скрыта');
+    eq(wf.showCallBtn, false, 'в модальном диалоге кнопка «Звонок» скрыта');
+    wf.modal = false;
     wf.currentItem = { type: '$catalog' };
     wf.formViews = [{ id: 'objects' }, { id: 'system' }];
-    eq(wf.showConsultantBtn, true, 'кнопка ИИ-консультанта показана на классах данных без запрета');
+    eq(wf.showConsultantBtn, true, 'кнопка ИИ-консультанта показана на классах данных');
+    const prevOwnUid = WORK.uid;
+    WORK.uid = 'u_self';
+    wf.currentItem = { id: 'u_self', type: '$user', DATA: { isUser: true } };
+    eq(wf.isOwnUserPoint, true, 'свой ЛК распознаётся как личный кабинет');
+    eq(wf.callBtnTitle, 'Записать видео', 'в своём ЛК кнопка «Звонок» превращается в «Записать видео»');
+    eq(wf.callBtnIcon, 'av:videocam', 'иконка кнопки в своём ЛК — видеокамера');
+    WORK.uid = prevOwnUid;
     eq('canOpenDataPage' in wf, false, 'кнопка Данные удалена из шапки work-form');
 
     const { isChatModel, setUserPreferredModel, getUserPreferredModel } = await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');

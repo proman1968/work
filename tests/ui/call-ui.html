@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Call UI tests</title></head>
+<body>
+<script type="module">
+/**
+ * UI-тесты звонка и видеообращений: адаптивная форма, карточки участников, бар действий и тогглы «Видео-ссылка».
+ */
+await import('/sources/client.js');
+const { RTCCaller } = await import('/sources/modules/call/call.js');
+
+const results = [];
+window.__results = results;
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+async function test(name, fn) {
+    try {
+        await fn();
+        results.push({ name, ok: true });
+    }
+    catch (e) {
+        results.push({ name, ok: false, error: String(e?.stack || e) });
+    }
+}
+function assert(v, msg) { if (!v) throw new Error(msg || 'assert'); }
+function eq(a, b, msg) {
+    if (JSON.stringify(a) !== JSON.stringify(b))
+        throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b));
+}
+const mkUser = (id, label, online = true) => ({ id, label, DATA: { label, isUser: true, online }, online });
+const deepAll = (root, selector, out = []) => {
+    const visit = (el) => {
+        if (!el) return;
+        if (el.matches?.(selector)) out.push(el);
+        for (const child of el.children || []) visit(child);
+        if (el.shadowRoot) visit(el.shadowRoot);
+        if (el.__shadowRoot__) visit(el.__shadowRoot__);
+    };
+    visit(root);
+    return out;
+};
+
+await test('компоненты звонка регистрируются', async () => {
+    for (const tag of ['call-form', 'call-screen', 'call-user-video-card', 'oda-call-answer', 'call-user-card']) {
+        await ODA.waitReg(tag);
+        assert(customElements.get(tag), tag + ' зарегистрирован');
+    }
+});
+
+await test('форма записи: таймер, REC, карточки, тоггл «Видео-ссылка» и бар карточки', async () => {
+    await customElements.whenDefined('call-form');
+    const prevUid = WORK.uid;
+    const prevUser = WORK.USER;
+    const prevCall = RTCCaller.current_call;
+    WORK.uid = 'u_me';
+    WORK.USER = mkUser('u_me', 'Я');
+    const context = { id: 'point', short: '/POINT', path: '/POINT', label: 'Точка', DATA: { label: 'Точка' } };
+    const call = new RTCCaller(context, [], WORK.USER, true, { mode: 'record', offlineUserItems: [mkUser('u_col', 'Анна')] });
+    RTCCaller.current_call = call;
+    call.mode = 'record';
+    call.everConnected = true;
+    call.connected = true;
+    call.timerStartedAt = Date.now() - 65000;
+    const host = document.createElement('div');
+    host.style.cssText = 'position:relative;width:1200px;height:800px;';
+    document.body.appendChild(host);
+    const form = document.createElement('call-form');
+    host.appendChild(form);
+    call.callForm = form;
+    await tick(200);
+    try {
+        eq([form.connectors?.length, form.offlineConnectors?.length, call.recipientCards?.length, form.recdMode, form.activeCall?.mode], [0, 1, 1, true, 'record'], 'syncFromCall заполняет карточки формы');
+        assert(form.$('.top'), 'верхняя панель формы');
+        assert(/^01:0\d$/.test(form.$('.clock')?.textContent || ''), 'живой таймер: ' + form.$('.clock')?.textContent);
+        assert(form.$('.rec-badge'), 'бейдж REC в режиме записи');
+        eq(form.headerTitle, 'Запись видеообращения', 'заголовок режима записи');
+        const screen = form.$('call-screen');
+        assert(screen, 'экран звонка');
+        const cards = screen.$$('call-user-video-card');
+        eq(cards.length, 2, 'карточка себя и офлайн-адресата');
+        const selfCard = cards.find(c => c.connector?.isSelf);
+        const recCard = cards.find(c => c.connector?.offline);
+        assert(selfCard && recCard, 'карточки «Вы» и адресата найдены');
+        eq(call.getLinkReceivers(), ['u_col'], 'по умолчанию ссылка уходит адресату');
+        assert(recCard.allowSendLink === true, 'тоггл видео-ссылки включён по умолчанию');
+        recCard.toggleSendLink();
+        await tick(60);
+        eq(call.recipientCards[0].sendLink, false, 'тоггл выключил отправку ссылки');
+        eq(call.getLinkReceivers(), [], 'выключенный адресат не попадает в receivers');
+        recCard.toggleSendLink();
+        eq(call.getLinkReceivers(), ['u_col'], 'повторное включение возвращает адресата');
+        selfCard.togglePin();
+        await tick(60);
+        eq(call.pinnedKey, 'self', 'кнопка «Закрепить» закрепляет плитку');
+        call.pinnedKey = '';
+        call._syncForm();
+        await tick(60);
+        recCard.removeRecipient();
+        await tick(60);
+        eq(call.recipientCards.length, 0, 'кнопка «Убрать» удаляет офлайн-адресата');
+    }
+    finally {
+        try { call.destroy(); } catch { /* ignore */ }
+        form.remove();
+        host.remove();
+        RTCCaller.current_call = prevCall;
+        WORK.uid = prevUid;
+        WORK.USER = prevUser;
+    }
+});
+
+await test('форма звонка: сетка адаптируется под ориентацию и число участников', async () => {
+    await customElements.whenDefined('call-form');
+    const prevUid = WORK.uid;
+    const prevUser = WORK.USER;
+    const prevCall = RTCCaller.current_call;
+    WORK.uid = 'u_me';
+    WORK.USER = mkUser('u_me', 'Я');
+    const context = { id: 'point', short: '/POINT', path: '/POINT', DATA: { label: 'Точка' } };
+    const call = new RTCCaller(context, [], WORK.USER, true, { mode: 'record', offlineUserItems: [1, 2, 3, 4].map(i => mkUser('u' + i, 'Коллега ' + i)) });
+    RTCCaller.current_call = call;
+    call.mode = 'record';
+    call.everConnected = true;
+    call.timerStartedAt = Date.now();
+    const host = document.createElement('div');
+    host.style.cssText = 'position:relative;width:1200px;height:800px;left:0;top:0;';
+    document.body.appendChild(host);
+    const form = document.createElement('call-form');
+    host.appendChild(form);
+    call.callForm = form;
+    await tick(200);
+    try {
+        const screen = form.$('call-screen');
+        assert(screen, 'экран звонка');
+        eq(call.recipientCards.length + 1, 5, 'пять плиток (я + 4 адресата)');
+        eq(screen.offlineConnectors?.length, 4, 'экран получил 4 офлайн-карточки');
+        const reflow = (landscape) => {
+            screen.landscape = landscape;
+            screen.invalidate?.('cols', 'gridStyle', 'gridConnectors', 'pinnedConnector');
+            return screen.cols;
+        };
+        eq(reflow(true), 3, 'ландшафт: 5 плиток → 3 колонки');
+        eq(reflow(false), 2, 'портрет: 5 плиток → 2 колонки');
+        call.recipientCards.splice(0, 2);
+        call._syncForm();
+        await tick(80);
+        eq(reflow(true), 3, 'ландшафт: 3 плитки → 3 колонки');
+        eq(reflow(false), 1, 'портрет: 3 плитки → 1 колонка');
+    }
+    finally {
+        try { call.destroy(); } catch { /* ignore */ }
+        form.remove();
+        host.remove();
+        RTCCaller.current_call = prevCall;
+        WORK.uid = prevUid;
+        WORK.USER = prevUser;
+    }
+});
+
+await test('несостоявшийся звонок: отказ → адресат в карточках, CTA «Записать видео» и переключение в запись', async () => {
+    await customElements.whenDefined('call-form');
+    const prevUid = WORK.uid;
+    const prevUser = WORK.USER;
+    const prevCall = RTCCaller.current_call;
+    WORK.uid = 'u_me';
+    WORK.USER = mkUser('u_me', 'Я');
+    const context = { id: 'point', short: '/POINT', path: '/POINT', DATA: { label: 'Точка' } };
+    const call = new RTCCaller(context, [], WORK.USER, true, { mode: 'call', offlineUserItems: [] });
+    RTCCaller.current_call = call;
+    call.mode = 'call';
+    const peer = new EventTarget();
+    Object.assign(peer, { user: mkUser('u_col', 'Анна'), tracks: [], pc: null, videoEnabled: false, audioEnabled: false, sendLink: true });
+    call.connectors.push(peer);
+    const host = document.createElement('div');
+    host.style.cssText = 'position:relative;width:1200px;height:800px;';
+    document.body.appendChild(host);
+    const form = document.createElement('call-form');
+    host.appendChild(form);
+    await tick(200);
+    try {
+        eq(form.$('call-screen')?.pinnedConnector, null, 'без закрепления');
+        call.removeConnector('u_col');
+        call._onPeerLeft(peer, 'cancel');
+        await tick(120);
+        eq(call.connectors.length, 0, 'соединений нет');
+        eq(call.recipientCards.length, 1, 'отказавшийся адресат стал карточкой получателя');
+        assert(call.canRecordFallback, 'доступна запись видеообращения');
+        assert(/отклон/i.test(call.statusText), 'статус: звонок отклонён (' + call.statusText + ')');
+        assert(form.$('.record-cta'), 'в окне показана кнопка «Записать видео»');
+        form.startRecordingMode();
+        await tick(120);
+        eq(call.mode, 'record', 'переключились в режим записи');
+        eq([form.connectors?.length, form.offlineConnectors?.length, call.recipientCards?.length], [0, 1, 1], 'форма синхронизирует карточки');
+        eq(form.recdMode, true, 'форма отражает режим записи');
+        eq(call.getLinkReceivers(), ['u_col'], 'ссылка на видеообращение уйдёт адресату');
+    }
+    finally {
+        try { call.destroy(); } catch { /* ignore */ }
+        form.remove();
+        host.remove();
+        RTCCaller.current_call = prevCall;
+        WORK.uid = prevUid;
+        WORK.USER = prevUser;
+    }
+});
+
+await test('кнопка «Звонок» в форме: свой ЛК, чужой ЛК, точка без получателей и диалог выбора', async () => {
+    await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+    await ODA.waitReg('work-form');
+    const calls = [];
+    const origStartCall = RTCCaller.startCall;
+    const origStartRecord = RTCCaller.startRecord;
+    const origShowDialog = WORK.showDialog;
+    const prevUid = WORK.uid;
+    WORK.uid = 'u_me';
+    RTCCaller.startCall = async (ctx, ids, opts) => { calls.push(['call', ctx?.id, ids, opts?.offline || []]); };
+    RTCCaller.startRecord = async (ctx, ids) => { calls.push(['record', ctx?.id, ids || []]); };
+    const wf = document.createElement('work-form');
+    try {
+        wf.currentItem = { id: 'u_me', DATA: { isUser: true, label: 'Я' } };
+        await wf.call();
+        eq(calls.pop(), ['record', 'u_me', []], 'свой ЛК — видеообращение в свой ЛК');
+        wf.currentItem = { id: 'u2', DATA: { isUser: true, online: true, label: 'Онлайн' } };
+        await wf.call();
+        eq(calls.pop(), ['call', 'u2', ['u2'], []], 'чужой ЛК онлайн — сразу звонок');
+        wf.currentItem = { id: 'u3', DATA: { isUser: true, online: false, label: 'Офлайн' } };
+        await wf.call();
+        eq(calls.pop(), ['record', 'u3', ['u3']], 'чужой ЛК офлайн — запись видеообращения');
+        wf.currentItem = { id: 'p0', short: '/p0', DATA: { isStructure: true }, fetch: async () => [] };
+        await wf.call();
+        eq(calls.pop(), ['record', 'p0', []], 'точка без получателей — сразу запись');
+        const uA = { id: 'uA', DATA: { isUser: true, online: true, label: 'А' } };
+        const uB = { id: 'uB', DATA: { isUser: true, online: false, label: 'Б' } };
+        wf.currentItem = {
+            id: 'p1', short: '/p1', DATA: { isStructure: true },
+            fetch: async (m) => { eq(m, 'call_candidates', 'форма запрашивает получателей точки'); return [uA, uB]; },
+        };
+        WORK.showDialog = async (el) => { el.selectedUsers = [uA, uB]; return 'ok'; };
+        await wf.call();
+        eq(calls.pop(), ['call', 'p1', ['uA'], ['uB']], 'смешанный выбор: звонок онлайн, офлайн — адресаты');
+        WORK.showDialog = async (el) => { el.selectedUsers = [uB]; return 'record'; };
+        await wf.call();
+        eq(calls.pop(), ['record', 'p1', ['uB']], 'кнопка «Записать видео» в диалоге — запись выбранным');
+        WORK.showDialog = async (el) => { el.selectedUsers = [uB]; return 'ok'; };
+        await wf.call();
+        eq(calls.pop(), ['record', 'p1', ['uB']], 'OK с выбранными только офлайн — запись им');
+    }
+    finally {
+        wf.remove();
+        RTCCaller.startCall = origStartCall;
+        RTCCaller.startRecord = origStartRecord;
+        WORK.showDialog = origShowDialog;
+        WORK.uid = prevUid;
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>

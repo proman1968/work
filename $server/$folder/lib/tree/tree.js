@@ -829,6 +829,21 @@ export default {
                         return;
                     }
                 }
+                if (type === 'user-online') {
+                    const detail = ev?.detail || {};
+                    this._pendingOnlineTargets ??= [];
+                    this._pendingOnlineTargets.push({
+                        targetItem: detail.item || null,
+                        targetUid: detail.item?.id || '',
+                        targetPath: String(detail.path || '').replace(/\/+$/, ''),
+                    });
+                    this.debounce('user-tree-online', () => {
+                        const list = this._pendingOnlineTargets.splice(0);
+                        for (const target of list)
+                            this._refreshUserNodes({ reloadOrder: false, ...target });
+                    }, 40);
+                    return;
+                }
                 this.debounce('user-tree-refresh', () => {
                     const resetBoss = Boolean(this._pendingResetBoss);
                     this._pendingResetBoss = false;
@@ -870,6 +885,32 @@ export default {
             });
         }
     },
+    /**
+     * Точечно сбрасывает кэш детей только у узлов, в чьём кэше есть удалённый путь
+     * (сам узел или его потомок), не перестраивая дерево целиком. Возвращает число обновлённых узлов.
+     */
+    invalidateDeletedPath(delPath) {
+        const p = String(delPath || '').replace(/\/+$/, '');
+        if (!p)
+            return 0;
+        const matches = (it) => {
+            const ip = String(it?.short || it?.path || '').replace(/\/+$/, '');
+            return Boolean(ip) && (ip === p || ip.startsWith(p + '/'));
+        };
+        const nodes = this._mountedNodes?.size ? [...this._mountedNodes] : [this];
+        let count = 0;
+        for (const node of nodes) {
+            if (!node)
+                continue;
+            const cached = node._cachedItems;
+            if (!Array.isArray(cached) || !cached.some(matches))
+                continue;
+            node.invalidate?.('items', 'visibleItems', 'expanderIcon', 'knownHasItems');
+            node.render?.();
+            count++;
+        }
+        return count;
+    },
     detached() {
         if (this._onUserTreeAuthEvt && globalThis.WORK?.authEvents) {
             globalThis.WORK.authEvents.removeEventListener('user-settings', this._onUserTreeAuthEvt);
@@ -878,31 +919,48 @@ export default {
             this._onUserTreeAuthEvt = null;
         }
     },
-    _refreshUserNodes({ reloadOrder = true, resetBoss = false } = {}) {
+    _refreshUserNodes({ reloadOrder = true, resetBoss = false, targetItem = null, targetUid = '', targetPath = '' } = {}) {
         if (resetBoss) {
             this._isRootBoss = undefined;
             this._rootBossUid = undefined;
             this._rootBossPromise = null;
         }
+        const targeted = Boolean(targetItem || targetUid || targetPath);
         this._userListTick = (this._userListTick || 0) + 1;
+        const refreshNode = (node) => {
+            node.invalidate?.(
+                'isListUser', 'isSelfUser', 'isPinnedUser', 'isUserDisabled', 'isUserOnline',
+                'isUserOffline', 'isToggleableUser', 'isCheckableClass', 'showCheckbox',
+                'checkboxIcon', 'hasUserGroupDivider', 'moduleCheckboxTitle'
+            );
+            node.$?.('item-node')?.invalidate?.(
+                'isSelfUser', 'showSelfBadge', 'isUserDisabled', 'subIcon', 'subIconColor', 'nodeTooltip', 'online'
+            );
+            node.render?.();
+        };
         for (const node of this._mountedNodes || []) {
             if (!node?.isConnected)
                 continue;
+            if (targeted) {
+                // Точечное обновление одного пользователя: остальные строки и порядок списка не трогаем.
+                const it = node.$item;
+                if (!it)
+                    continue;
+                const hit = (targetItem && (it === targetItem || rawItem(it) === rawItem(targetItem)))
+                    || (targetUid && String(it.id || '') === String(targetUid) && Boolean(it.DATA?.isUser === true || it.isUser === true || rawItem(it)?.DATA?.isUser === true))
+                    || (targetPath && (it.short === targetPath || it.path === targetPath));
+                if (hit)
+                    refreshNode(node);
+                continue;
+            }
             if (reloadOrder && node.$item?.DATA?.usersContainer === true) {
+                // список пользователей обновляется через SWR (visibleItems), а не очищается
                 node.invalidate?.('items', 'visibleItems');
                 node.render?.();
+                continue;
             }
-            if (node.isListUser || node.$item?.type === '$user' || node.$item?.DATA?.isUser === true) {
-                node.invalidate?.(
-                    'isListUser', 'isSelfUser', 'isPinnedUser', 'isUserDisabled', 'isUserOnline',
-                    'isUserOffline', 'isToggleableUser', 'isCheckableClass', 'showCheckbox',
-                    'checkboxIcon', 'hasUserGroupDivider', 'moduleCheckboxTitle'
-                );
-                node.$?.('item-node')?.invalidate?.(
-                    'isSelfUser', 'showSelfBadge', 'isUserDisabled', 'subIcon', 'subIconColor', 'nodeTooltip', 'online'
-                );
-                node.render?.();
-            }
+            if (node.isListUser || node.$item?.DATA?.isUser === true)
+                refreshNode(node);
         }
     },
     async _resolveRootBossMeta(rootCandidate = null) {

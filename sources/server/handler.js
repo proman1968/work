@@ -214,10 +214,6 @@ export class $handler extends $class {
             data.allowSave = Boolean(this.DATA.allowSave);
         if (this.DATA?.allowTools != null)
             data.allowTools = Boolean(this.DATA.allowTools);
-        if (this.DATA?.allowCall != null)
-            data.allowCall = Boolean(this.DATA.allowCall);
-        if (this.DATA?.allowConsultant != null)
-            data.allowConsultant = Boolean(this.DATA.allowConsultant);
         if (this.DATA?.hideSingleViewSelector != null)
             data.hideSingleViewSelector = Boolean(this.DATA.hideSingleViewSelector);
         if (this.DATA?.openInTab != null)

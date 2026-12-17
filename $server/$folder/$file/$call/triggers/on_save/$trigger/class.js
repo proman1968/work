@@ -20,16 +20,21 @@ export default {
             return;
         const message_text = params.post.toString();
         const message = JSON.stringify({ type: 'phone.call', message: message_text });
-        // Переслать сигнал всем сокетам получателей
+        // Переслать сигнал всем сокетам всех сессий получателя (несколько вкладок/устройств)
         for (const id of receivers) {
-            const connect = Object.values($server.sessions).find(u => u.uid === id);
-            if (!connect) continue;
-            for (const socket of Object.values(connect.sockets)) {
-                socket.ws.send(message);
+            for (const connect of Object.values($server.sessions)) {
+                if (connect?.uid !== id) continue;
+                for (const socket of Object.values(connect.sockets || {})) {
+                    try {
+                        if (socket?.ws?.readyState === 1)
+                            socket.ws.send(message);
+                    }
+                    catch { /* закрытый сокет не должен ломать доставку остальным */ }
+                }
             }
         }
 
-        // При offer — отправить push-уведомление
+        // При offer — отправить push-уведомление (остальные сигналы — без push)
         try {
             const data = JSON.parse(params.post);
             if (data.type === 'offer') {
