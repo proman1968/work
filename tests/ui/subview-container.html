@@ -457,18 +457,27 @@ await test('work-form: applyNav({ view: "system", tab: "license" }) открыв
     wf.remove();
 });
 
-await test('дизайнер формы (без боковых панелей, контекстное меню), круглая кнопка Save (visibility: hidden, padding: 4px) и Tab-навигация по oda-table', async () => {
-    // 1. Круглая Save с visibility: hidden и padding: 4px
+await test('дизайнер формы (без боковых панелей, контекстное меню), круглая кнопка Save (disabled без изменений, padding: 4px) и Tab-навигация по oda-table', async () => {
+    // 1. Круглая Save: при allowSave видна всегда (disabled без изменений), при !allowSave скрыта из потока
     const wf = ODA.createComponent('work-form');
     wf.style.cssText = 'width:1000px;height:600px;';
-    wf.allowSave = false;
-    wf.isViewChanged = false;
+    Object.defineProperty(wf, 'allowSave', { value: false, configurable: true, writable: true });
+    Object.defineProperty(wf, 'isViewChanged', { value: false, configurable: true, writable: true });
     document.body.appendChild(wf);
     await tick(100);
     const saveWrap = wf.$('.save-btn-wrap');
     const saveBtn = wf.$('.save-btn');
     assert(!!saveWrap && !!saveBtn, 'кнопка Save всегда присутствует в шапке');
-    eq(getComputedStyle(saveWrap).visibility, 'hidden', 'при !allowSave кнопка скрыта через visibility: hidden');
+    eq(getComputedStyle(saveWrap).display, 'none', 'при !allowSave кнопка скрыта из потока (display: none)');
+    wf.allowSave = true;
+    wf.render?.(true);
+    await tick(100);
+    assert(getComputedStyle(saveWrap).display !== 'none', 'при allowSave кнопка Save видна сразу');
+    eq(saveBtn.disabled, true, 'без изменений кнопка Save в disabled');
+    wf.isViewChanged = true;
+    wf.render?.(true);
+    await tick(100);
+    eq(saveBtn.disabled, false, 'при изменениях кнопка Save активируется');
     assert(getComputedStyle(saveBtn).borderRadius === '50%' || parseFloat(getComputedStyle(saveBtn).borderRadius) >= 16, 'кнопка Save круглая');
     eq(getComputedStyle(saveBtn).paddingTop, '4px', 'у кнопки Save padding: 4px');
     wf.remove();

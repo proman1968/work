@@ -1413,12 +1413,14 @@ describe('архитектура представлений формы (VIEW п�
         assert.equal(objectsMeta.allowSave, false, 'у табличного представления Объекты (form/objects) allowSave: false');
         assert.equal(objectMeta.allowSave, true, 'у представления Объект (form/object) allowSave: true');
         assert.ok(!formSrc.includes('onObjectSave()'), 'дублирующая кнопка Save внизу формы объекта убрана (живёт сверху в шапке)');
-        assert.ok(formSrc.includes('data-save-hidden') && formSrc.includes('!allowSave || !isViewChanged'), 'кнопка Save в шапке всегда держит место (visibility: hidden) и контролирует allowSave активного представления');
+        assert.ok(formSrc.includes('.save-btn-wrap[hidden]') && formSrc.includes('display: none !important'), 'кнопка Save скрыта из потока (display: none), когда редактировать нельзя');
+        assert.ok(formSrc.includes('~show="allowSave"') && formSrc.includes(':disabled="saving || !allowSave || !isViewChanged"') && formSrc.includes(':success-invert="isViewChanged && !saveError"'), 'кнопка Save видна при allowSave всегда (disabled без изменений), активируется при изменениях и снова гаснет после сохранения');
+        assert.ok(!formSrc.includes('visibility: hidden'), 'в шапке формы нет скрытой через visibility заглушки кнопки Save');
         assert.ok(formSrc.includes('cur === vc') && formSrc.includes('cur = cur.activeControl'), 'syncFromView игнорирует фоновые вызовы от неактивных вкладок (проверка по цепочке activeControl)');
-        assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="headerPoint"></item-node-explorer>'), 'шапка формы привязана к headerPoint (view_control.headerItem или rootItem) без ветвления по конкретным типам/расширениям');
+        assert.ok(formSrc.includes('<item-node-explorer no-flex :$item="headerPoint" @node-tap="onHeaderNodeTap($event)"></item-node-explorer>'), 'шапка формы привязана к headerPoint и шлёт клик по крошке в главное дерево (onHeaderNodeTap)');
         assert.ok(!formSrc.includes('isTaskForm'), 'в универсальном work-form нет ветвлений по конкретным формам/расширениям');
         assert.ok(formSrc.includes('allowSearch: false') && formSrc.includes('showSize: false') && formSrc.includes('hideRoots: 1'), 'дерево классов формы (#formClassTree): без поиска, без размеров файлов и с всегда раскрытым корнем (hideRoots: 1)');
-        assert.ok(!formSrc.includes('exp.syncTreeToPath(curItem'), 'выбор класса внутри формы не меняет фокус главного навигационного дерева');
+        assert.ok(!formSrc.includes('syncTreeToPath'), 'выбор класса внутри формы не меняет фокус главного навигационного дерева (автосинхронизация главного дерева удалена)');
         const nodeSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/lib/node/node.js'), 'utf-8');
         assert.ok(nodeSrc.includes('!($item instanceof CORE.$class)'), 'в дереве у классов не отображается размер папки/файла (.size), только objectCount');
         assert.deepEqual(objects.getFocusedServices(), [], 'в табличном представлении form/objects кнопки объекта внизу не застревают');
@@ -1450,7 +1452,9 @@ describe('архитектура представлений формы (VIEW п�
         assert.ok(baseExplorer.template.includes('id="bookmarksBar"'), 'внизу проводника есть панель закладок открытых форм (#bookmarksBar)');
         assert.equal(typeof baseExplorer._saveBookmarksState, 'function', 'закладки открытых форм сохраняются в localStorage');
         assert.equal(typeof baseExplorer._restoreBookmarksState, 'function', 'закладки открытых форм восстанавливаются при входе');
-        assert.equal(typeof baseExplorer.syncTreeToPath, 'function', 'при открытии/активации закладки дерево раскрывается и фокусируется на элементе');
+        assert.equal(typeof baseExplorer.revealInTree, 'function', 'явный переход к узлу в дереве доступен через explorer.revealInTree');
+        const loadPageSrc = String(baseExplorer.load_page || '');
+        assert.ok(!loadPageSrc.includes('syncTreeToPath') && !loadPageSrc.includes('revealInTree'), 'открытие формы и переключение вкладок (load_page) больше не ищет узел в главном дереве');
         const treeSrc = fs.readFileSync(path.resolve(import.meta.dirname, '../$server/$folder/lib/tree/tree.js'), 'utf-8');
         assert.ok(treeSrc.includes('async revealPath('), 'item-tree поддерживает revealPath для раскрытия цепочки предков и фокусировки');
 

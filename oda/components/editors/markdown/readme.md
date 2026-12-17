@@ -14,7 +14,7 @@ Markdown: просмотр (markdown-wasm, MathJax, mermaid, подсветка,
 
 ### Контракт для ИИ-агентов
 
-- Теги `oda-markdown` (`value`, `editMode`, `readOnly`, `url`), `oda-markdown-editor` (`value`), `oda-markdown-viewer` (`value`; события `md-link`, `loaded`).
+- Теги `oda-markdown` (`value`, `viewerValue`, `editMode`, `readOnly`, `url`), `oda-markdown-editor` (`value`), `oda-markdown-viewer` (`value`; события `md-link`, `loaded`). `viewerValue` — необязательный текст для просмотра, если он отличается от исходника в редакторе (например, с исправленными ссылками).
 
 ## 4. Из чего это состоит
 

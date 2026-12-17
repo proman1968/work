@@ -411,6 +411,11 @@ export default {
         if (this.hideRoots > 0 || this.hideTops > 0)
             n.expanded = true;
         this.items = [n];
+        if (this._pendingRevealPath) {
+            const p = this._pendingRevealPath;
+            this._pendingRevealPath = '';
+            Promise.resolve(this.revealPath(p)).catch(() => {});
+        }
     },
     _savedExpandedSet: null,
     _savedFocusedKey: '',

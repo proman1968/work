@@ -1315,9 +1315,8 @@ ODA({is: 'work-form',
                 align-items: center;
                 flex-shrink: 0;
             }
-            .save-btn-wrap[data-save-hidden] {
-                visibility: hidden;
-                pointer-events: none;
+            .save-btn-wrap[hidden] {
+                display: none !important;
             }
             .save-btn {
                 border-radius: 50%;
@@ -1391,7 +1390,7 @@ ODA({is: 'work-form',
             :style="'padding: 4px; gap: 8px; min-width: 0; align-items: ' + (ODA.states?.mobileMode ? 'flex-start' : 'center') + ';'">
             <div ~if="ODA.states?.mobileMode && !isEmbeddedNoTree" class="mobile-back-spacer" style="width: 36px; flex-shrink: 0;"></div>
             <div center flex horizontal class="form-header-inner" style="min-width: 0; flex-wrap: wrap; gap: 8px; margin: 4px; align-items: center;">
-                <item-node-explorer no-flex :$item="headerPoint"></item-node-explorer>
+                <item-node-explorer no-flex :$item="headerPoint" @node-tap="onHeaderNodeTap($event)"></item-node-explorer>
                 <div ~if="headerTitle" class="form-header-title" flex :title="headerTitle">{{headerTitle}}</div>
                 <div ~if="!ODA.states?.mobileMode && !headerTitle" flex></div>
                 <slot name="top-panel"></slot>
@@ -1407,9 +1406,9 @@ ODA({is: 'work-form',
 
                     <div class="flow" no-flex horizontal style="gap: 8px; border-radius: 4px; align-items: center; max-width: 100%; min-width: 0;">
                         <div class="save-btn-wrap"
-                            :data-save-hidden="!allowSave || !isViewChanged"
+                            ~show="allowSave"
                             :data-allow-save="Boolean(allowSave)"
-                            ~style="{ visibility: (!allowSave || !isViewChanged) ? 'hidden' : 'visible', pointerEvents: (!allowSave || !isViewChanged) ? 'none' : '' }">
+                            :data-save-dirty="Boolean(isViewChanged)">
                             <oda-icon
                                 ~if="saveError"
                                 icon="icons:error"
@@ -1976,6 +1975,22 @@ ODA({is: 'work-form',
     },
     get headerTitle() {
         return this.view_control?.headerTitle || '';
+    },
+    onHeaderNodeTap(e) {
+        const item = e?.detail?.value ?? e?.detail ?? null;
+        if (!item)
+            return;
+        const stateKey = (typeof item === 'object' && '_stateKey' in Object(item)) ? String(item._stateKey || '') : '';
+        const path = stateKey || item?.short || item?.path || '/';
+        try {
+            const selfWin = typeof window !== 'undefined' ? window : null;
+            const topWin = selfWin?.top || selfWin;
+            const explorer = topWin?.explorer || selfWin?.explorer;
+            return explorer?.revealInTree?.(path);
+        }
+        catch (err) {
+            console.warn('[work-form] revealInTree:', err);
+        }
     },
     get showViewSelector() {
         if (this.modal)

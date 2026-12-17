@@ -26,10 +26,11 @@ ODA({is: 'oda-markdown', imports: 'oda//splitter',
         <div horizontal style="width: 100%; display: flex;">
             <oda-markdown-editor ~if="editMode && !readOnly" @editor-change="editorChange"></oda-markdown-editor>
             <oda-splitter ~show="editMode && !readOnly" vertical size="0"></oda-splitter>
-            <oda-markdown-viewer :value="value || (!readOnly && !editMode ? _value : '')"></oda-markdown-viewer>
+            <oda-markdown-viewer :value="viewerValue || value || (!readOnly && !editMode ? _value : '')"></oda-markdown-viewer>
         </div>
     `,
     value: '',
+    viewerValue: '',
     _value: '',
     url: {
         $type: String,

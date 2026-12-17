@@ -39,9 +39,9 @@ export default {
             :success="focusedItem === $for.item"
             class="horizontal ellipsis"
             style="flex-direction: initial;"
-            @tap="setFocus($for.item)"
+            @tap="onNodeTap($for.item)"
         >
-            <item-node is-explorer :icon-size 
+            <item-node is-explorer compact :icon-size 
                 :$item="$for.item"
                 class="flex ellipsis"
             ></item-node>
@@ -104,6 +104,12 @@ export default {
     },
     setFocus(item) {
         this.focusedItem = (this.allowFocus) ? item : null;
+    },
+    onNodeTap(item) {
+        if (!item)
+            return;
+        this.setFocus(item);
+        this.fire?.('node-tap', item);
     },
     deep: {
         $def: 0,

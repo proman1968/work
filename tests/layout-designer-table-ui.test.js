@@ -110,10 +110,10 @@ describe('Иерархический дизайнер раскладки, нав
         assert.equal(layoutIds.includes('disabled'), false);
     });
 
-    it('Контракты UI: круглая Save с visibility, светлый фокус таблицы, фильтр 10px, кнопки block-input, flex-редактор и Tab-навигация', async () => {
+    it('Контракты UI: круглая Save (display: none / disabled), светлый фокус таблицы, фильтр 10px, кнопки block-input, flex-редактор и Tab-навигация', async () => {
         const formSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/handlers/pages/form/$handler/class.js'), 'utf-8');
-        assert.ok(formSrc.includes('.save-btn-wrap[data-save-hidden]'), 'место кнопки Save всегда зарезервировано в шапке');
-        assert.ok(formSrc.includes('visibility: hidden;'), 'кнопка Save скрывается через visibility: hidden без скачка панели');
+        assert.ok(formSrc.includes('.save-btn-wrap[hidden]') && formSrc.includes('display: none !important'), 'кнопка Save скрыта из потока при отсутствии права сохранения');
+        assert.ok(formSrc.includes('~show="allowSave"') && formSrc.includes(':disabled="saving || !allowSave || !isViewChanged"'), 'при allowSave кнопка Save видна всегда: disabled без изменений, активна при изменениях');
         assert.ok(formSrc.includes('class="save-btn"') && formSrc.includes('border-radius: 50%') && formSrc.includes('padding: 4px;'), 'кнопка Save круглая с padding: 4px');
 
         const stylesSrc = fs.readFileSync(path.join(ROOT, 'oda/tools/styles/styles.js'), 'utf-8');

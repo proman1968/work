@@ -37,33 +37,59 @@ export default {
                 border: none;
             }
         </style>
-        <oda-text-file-viewer ~if="isText" flex :$item @changed="_onViewerChanged"></oda-text-file-viewer>
-        <div ~if="!isText" ~is="fileControl" :$item :src="url" content flex></div>
+        <oda-text-file-viewer ~if="useTextViewer" flex :$item @changed="_onViewerChanged"></oda-text-file-viewer>
+        <div ~if="!useTextViewer" ~is="fileControl" :$item :src="url" content flex @changed="_onViewerChanged" @mode-change="_onViewerChanged"></div>
     `,
     fileControl: 'iframe',
     get isText() {
       return Boolean(this.$item?.DATA?.isTextFile);
     },
+    get hasCustomControl() {
+      const fc = this.fileControl;
+      return Boolean(fc && fc !== 'iframe');
+    },
+    get useTextViewer() {
+      return Boolean(this.isText && !this.hasCustomControl);
+    },
     get url() {
       return this.$item?.url;
     },
+    get viewerControl() {
+      if (this.hasCustomControl)
+        return this.$(this.fileControl) || null;
+      return this.isText ? (this.$('oda-text-file-viewer') || null) : null;
+    },
     get allowSave() {
-      return Boolean(this.isText && this.$('oda-text-file-viewer')?.canEdit);
+      const c = this.viewerControl;
+      if (!c)
+        return false;
+      if (typeof c.allowSave === 'boolean')
+        return c.allowSave;
+      if (typeof c.canEdit === 'boolean')
+        return Boolean(c.canEdit);
+      return false;
     },
     get isChanged() {
-      return Boolean(this.$('oda-text-file-viewer')?.isChanged);
+      const c = this.viewerControl;
+      if (c) {
+        if (typeof c.isChanged === 'boolean')
+          return c.isChanged;
+        if (typeof c.isDirty === 'function')
+          return Boolean(c.canSave !== false && c.isDirty());
+      }
+      return Boolean(this.$item?.isChanged);
     },
     isDirty() {
       return this.isChanged;
     },
     get body() {
-      return this.$('oda-text-file-viewer')?.body;
+      return this.viewerControl?.body ?? this.$item?.body;
     },
     _onViewerChanged() {
       this.$form?.syncFromView?.(this);
     },
     save() {
-      return this.$('oda-text-file-viewer')?.save?.();
+      return this.viewerControl?.save?.();
     }
   }
 };

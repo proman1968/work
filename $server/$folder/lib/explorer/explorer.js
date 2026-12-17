@@ -783,9 +783,12 @@ export default {
         return bm;
     },
     /**
-     * Раскрыть дерево и сфокусироваться на корневом элементе открытой формы.
+     * Явно раскрыть и подсветить узел в главном дереве проводника.
+     * Вызывается только по действию пользователя (клик по node-explorer формы и т.п.):
+     * открывает левую панель, переключает её на нужную секцию дерева и раскрывает ветку.
+     * При открытии форм и переключении вкладок дерево само не синхронизируется.
      */
-    async syncTreeToPath(targetPath) {
+    async revealInTree(targetPath) {
         if (!targetPath)
             return;
         let clean = String(targetPath).replace(/\/~\/handlers\/.*$/, '').replace(/\/+$/, '') || '/';
@@ -801,17 +804,40 @@ export default {
             if (rootTarget)
                 clean = rootTarget;
         }
-        const trees = (this.$$('item-tree') || []).filter(t => !t.hidden);
+        this.visibleMode = 'main';
+        const normRoot = (t) => String(t?.$item?.short || t?.$item?.path || '/').replace(/\/+$/, '') || '/';
+        const trees = this.$$('item-tree') || [];
         let matchedTree = null;
+        let bestScore = -1;
         for (const t of trees) {
-            const rootShort = String(t.$item?.short || t.$item?.path || '/').replace(/\/+$/, '') || '/';
-            if (rootShort !== '/' && (clean === rootShort || clean.startsWith(rootShort + '/'))) {
+            if (!t || typeof t.revealPath !== 'function')
+                continue;
+            const root = normRoot(t);
+            let score = -1;
+            if (root === clean)
+                score = 100000 + root.length;
+            else if (root === '/')
+                score = clean.startsWith('/') ? 0 : -1;
+            else if (clean.startsWith(root + '/'))
+                score = root.length;
+            if (score > bestScore) {
+                bestScore = score;
                 matchedTree = t;
-                break;
             }
         }
         if (!matchedTree)
-            matchedTree = trees.find(t => (t.$item?.short || t.$item?.path || '/') === '/') || trees[0];
+            matchedTree = trees.find(t => normRoot(t) === '/') || trees[0] || null;
+        const drawer = this.left_drawer;
+        if (drawer) {
+            drawer.closed = false;
+            if (matchedTree && typeof drawer.selectControl === 'function') {
+                const picked = drawer.selectControl(ctrl => ctrl === matchedTree);
+                if (picked)
+                    await Promise.resolve();
+            }
+        }
+        if (matchedTree?.hidden)
+            matchedTree.hidden = false;
         if (matchedTree && typeof matchedTree.revealPath === 'function') {
             await matchedTree.revealPath(clean);
         }
@@ -1229,9 +1255,7 @@ export default {
             this.focusedPage = url;
             if (this.mobile && this.left_drawer && !this.left_drawer.closed)
                 this.left_drawer.closed = true;
-            const bm = this._upsertBookmarkForUrl(url);
-            if (bm?.stateKey || bm?.short)
-                this.syncTreeToPath(bm.stateKey || bm.short);
+            this._upsertBookmarkForUrl(url);
             this.async(() => {
                 for (const sel of ['#formsWrap', '#bookmarksBar']) {
                     const node = this.$?.(sel);

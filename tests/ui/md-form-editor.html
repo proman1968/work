@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>Markdown-редактор .md в форме файла</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 100) => new Promise(r => setTimeout(r, ms));
+const waitFor = async (fn, msg, tries = 150) => {
+    for (let i = 0; i < tries; i++) {
+        const v = await fn();
+        if (v) return v;
+        await tick(60);
+    }
+    throw new Error(msg || 'waitFor timeout');
+};
+
+await test('$file + $md: кастомный oda-md-viewer рендерится вместо Ace, кнопка «Редактировать/Просмотр» в top-panel переключает режим', async () => {
+    const baseMod = await import('/$server/$folder/$file/handlers/pages/form/file/$handler/class.js');
+    const mdMod = await import('/$server/$folder/$file/$md/handlers/pages/form/file/$handler/class.js');
+    const baseComp = baseMod.default.component;
+    const mdComp = mdMod.default.component;
+    await ODA.waitReg('oda-md-viewer');
+    const proto = {};
+    Object.defineProperties(proto, {
+        ...Object.getOwnPropertyDescriptors(baseComp),
+        ...Object.getOwnPropertyDescriptors(mdComp),
+    });
+    proto.is = 'test-md-merged-view';
+    proto.imports = ['/oda//markdown/markdown.js', 'oda//button'];
+    if (!customElements.get('test-md-merged-view'))
+        await ODA(proto);
+    await ODA.waitReg('test-md-merged-view');
+
+    const raw = '# Заголовок\n\n[Файл](faq.md)\n';
+    const saved = [];
+    const item = {
+        short: '/docs/test.md',
+        path: '/docs/test.md',
+        id: 'test.md',
+        DATA: { label: 'test.md', lastModified: 0 },
+        isChanged: false,
+        load: async () => raw,
+        fetch: async (m) => m === 'can_write' ? true : (m === 'info' ? { DATA: { lastModified: 0 } } : null),
+        save: async (v) => { saved.push(v); },
+    };
+    const view = ODA.createComponent('test-md-merged-view', { $item: item });
+    view.style.cssText = 'position:fixed;inset:0;width:900px;height:500px;display:flex;';
+    document.body.appendChild(view);
+    const fakeHost = document.createElement('div');
+    document.body.appendChild(fakeHost);
+    try {
+        view.mountToolbarSlots(fakeHost);
+        const btn = fakeHost.querySelector('oda-button');
+        assert(!!btn, 'кнопка режима добавлена в top-panel');
+        const viewer = await waitFor(() => view.$('oda-md-viewer'), 'oda-md-viewer отрендерен кастомным fileControl');
+        await waitFor(() => viewer.canEdit === true && viewer.loading === false, 'md viewer загрузил файл');
+        eq(view.useTextViewer, false, 'Ace-редактор не используется для md');
+        eq(!!view.$('oda-text-file-viewer'), false, 'oda-text-file-viewer отсутствует');
+        eq(view.allowSave, true, 'allowSave делегирован редактору');
+        eq(view.isChanged, false, 'исходно изменений нет');
+        eq(viewer.editMode, false, 'открыт режим просмотра');
+        eq(viewer.value, raw, 'редактор получает исходный markdown');
+        assert(viewer.previewValue.includes('/docs/faq.md/~/handlers/pages/form/'), 'превью переписывает относительные ссылки в WORK-формы');
+
+        await waitFor(() => btn.style.display === '', 'кнопка режима появилась после загрузки и проверки can_write');
+        eq(btn.title, 'Редактировать', 'подпись кнопки — Редактировать');
+        assert(!!btn._ownerView, 'у кнопки проставлен _ownerView для очистки при смене вида');
+        btn.click();
+        await waitFor(() => viewer.editMode === true, 'клик по кнопке включил режим редактирования');
+        eq(btn.title, 'Просмотр', 'подпись кнопки переключилась на Просмотр');
+        const md = await waitFor(() => viewer.$('oda-markdown'), 'oda-markdown смонтирован');
+        await waitFor(() => md.$('oda-markdown-editor'), 'oda-markdown-editor появился в режиме редактирования');
+
+        const mdEditor = await waitFor(() => md.$('oda-markdown-editor'), 'oda-markdown-editor смонтирован');
+        const mde = await waitFor(() => mdEditor.editor, 'SimpleMDE инициализирован');
+        await tick(150);
+        mde.value('# Изменено\n');
+        await waitFor(() => viewer.value === '# Изменено\n', 'правка в редакторе проброшена в значение viewer');
+        eq(view.isChanged, true, 'isChanged после правки');
+        eq(viewer.isChanged, true, 'viewer.isChanged после правки');
+        await viewer.save();
+        eq(saved.length, 1, 'save вызван');
+        eq(saved[0], '# Изменено\n', 'сохраняется raw-значение редактора без искажения ссылок');
+        eq(view.isChanged, false, 'после сохранения изменений нет');
+        eq(item.isChanged, false, '$item.isChanged сброшен');
+    }
+    finally {
+        view.remove();
+        fakeHost.remove();
+    }
+});
+
+window.__done = true;
+</script>
+</body>
+</html>
