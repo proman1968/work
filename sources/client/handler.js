@@ -1,7 +1,7 @@
 import { $class } from './class.js';
 
 /** Детерминированный короткий хэш пути хендлера для уникального имени custom element по слою. */
-function hashPath(str) {
+export function hashPath(str) {
     let h = 2166136261;
     const s = String(str || '');
     for (let i = 0; i < s.length; i++) {
@@ -46,6 +46,12 @@ export class $handler extends $class{
     }
     get useItemIcon(){
         return Boolean(this.DATA?.useItemIcon);
+    }
+    get chatPreview(){
+        return Boolean(this.DATA?.chatPreview);
+    }
+    get chatWide(){
+        return Boolean(this.DATA?.chatWide);
     }
     get consultantHint(){
         return this.DATA?.consultantHint || '';

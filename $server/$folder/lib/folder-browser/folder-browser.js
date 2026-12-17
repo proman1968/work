@@ -626,7 +626,9 @@ export const FOLDER_BROWSER_COMPONENT = {
             if (seq !== this._previewSeq)
                 return;
             if (hasPreview && item.ext) {
-                this.previewTag = item.ext + '-preview';
+                this.previewTag = typeof CORE?.$file?.previewTag === 'function'
+                    ? CORE.$file.previewTag(item)
+                    : item.ext + '-preview';
                 this.previewMode = 'component';
                 return;
             }

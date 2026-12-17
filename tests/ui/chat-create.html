@@ -719,6 +719,7 @@ await test('мессенджер: даты всегда открыты, точе
         chatWrap.style.cssText = 'display:flex;width:1000px;height:600px;';
         document.body.appendChild(chatWrap);
         await new Promise(r => setTimeout(r, 30));
+        assert(!chatWrap.$('.tasks-toggle-btn'), 'до загрузки задач кнопка «Задачи» скрыта');
         chatWrap.$item = {
             id: 'PanelNode', path: '/PROJECTS/PanelNode', short: '/PROJECTS/PanelNode', type: '$project',
             listen() {}, unlisten() {},
@@ -738,8 +739,9 @@ await test('мессенджер: даты всегда открыты, точе
         };
         await waitFor(() => chatWrap.tasksPanelCounts.total === 3, 'правая панель загрузила счётчик 3 задач сразу после привязки $item');
         eq(chatWrap.tasksPanelOpen, false, 'правая панель закрыта по умолчанию');
-        const toggleBtn = chatWrap.$('.tasks-toggle-btn');
+        const toggleBtn = await waitFor(() => chatWrap.$('.tasks-toggle-btn'), 'кнопка «Задачи» появилась после загрузки задач');
         assert(toggleBtn && toggleBtn.textContent.includes('3'), 'на кнопке виден бейдж 3');
+        await waitFor(() => chatWrap.$('#ribbon').style.getPropertyValue('--chat-sticky-top').trim() === '46px', 'при видимой кнопке отступ ленты 46px');
         const badge = toggleBtn.querySelector('.tasks-badge');
         const bRect = badge?.getBoundingClientRect();
         assert(bRect && Math.abs(bRect.width - bRect.height) <= 1, 'бабл счётчика задач круглый: ' + bRect?.width + 'x' + bRect?.height);
@@ -749,6 +751,35 @@ await test('мессенджер: даты всегда открыты, точе
         assert(chatWrap.$('.tasks-dock').textContent.includes('Активный аудит') && chatWrap.$('.tasks-dock').textContent.includes('Важный отчёт') && chatWrap.$('.tasks-dock').textContent.includes('Утренняя сводка'), 'в панели отображаются активные, закреплённые и периодические задачи');
         chatWrap.tasksPanelOpen = false;
         await waitFor(() => chatWrap.$('.tasks-toggle-btn'), 'после закрытия панели кнопка «Задачи» снова появляется');
+        // При обнулении задач: открытая панель закрывается, кнопка скрывается, отступ ленты сбрасывается
+        let zeroTasks = false;
+        const realPanelFetch = chatWrap.$item.fetch.bind(chatWrap.$item);
+        chatWrap.$item.fetch = async (m, p) => {
+            if (m === 'chat_tasks_panel' && zeroTasks)
+                return { nodePath: '/PROJECTS/PanelNode', active: [], pinned: [], schedules: [], pinnedPaths: [], counts: { active: 0, pinned: 0, schedules: 0, total: 0 } };
+            return realPanelFetch(m, p);
+        };
+        chatWrap.tasksPanelOpen = true;
+        await waitFor(() => chatWrap.$('.tasks-dock'), 'панель задач открыта перед обнулением');
+        zeroTasks = true;
+        await chatWrap._refreshTasksPanel();
+        await waitFor(() => !chatWrap.tasksPanelOpen && !chatWrap.$('.tasks-dock'), 'открытая панель задач закрывается при total=0');
+        await waitFor(() => !chatWrap.$('.tasks-toggle-btn'), 'кнопка «Задачи» скрыта при total=0');
+        await waitFor(() => chatWrap.$('#ribbon').style.getPropertyValue('--chat-sticky-top').trim() === '8px', 'без кнопки отступ ленты 8px');
+        // Смена узла A → null → B сбрасывает состояние панели задач и не показывает чужие задачи
+        const slowNodeB = {
+            id: 'NodeB', path: '/PROJECTS/NodeB', short: '/PROJECTS/NodeB', type: '$project',
+            listen() {}, unlisten() {},
+            fetch(m) { return m === 'chat_tasks_panel' ? new Promise(() => {}) : Promise.resolve(null); },
+        };
+        chatWrap.tasksPanelOpen = true;
+        await waitFor(() => chatWrap.$('.tasks-dock'), 'панель задач открыта перед сменой узла');
+        chatWrap.$item = null;
+        chatWrap.$item = slowNodeB;
+        await waitFor(() => !chatWrap.tasksPanelReady, 'при смене $item готовность панели сброшена');
+        eq(chatWrap.tasksPanelCounts.total, 0, 'счётчик задач прежнего узла сброшен');
+        await waitFor(() => !chatWrap.$('.tasks-toggle-btn'), 'кнопка «Задачи» скрыта до ответа нового узла');
+        await waitFor(() => !chatWrap.$('.tasks-dock'), 'открытая панель задач прежнего узла закрыта');
         // Проверка кнопки докрутки вниз в основном чате
         const rib = chatWrap.$('#ribbon');
         rib.dispatchEvent(new CustomEvent('ribbon-scroll', { detail: { scrolledUp: true }, bubbles: true, composed: true }));
@@ -756,6 +787,20 @@ await test('мессенджер: даты всегда открыты, точе
         downBtn.click();
         await waitFor(() => !chatWrap.$('.chat-composer .down'), 'по клику по кнопке докрутки она скрывается');
         chatWrap.remove();
+
+        // До завершения первой загрузки панели кнопка «Задачи» не мигает
+        const waitingWrap = document.createElement('oda-chat');
+        waitingWrap.style.cssText = 'display:flex;width:800px;height:300px;';
+        document.body.appendChild(waitingWrap);
+        await new Promise(r => setTimeout(r, 30));
+        waitingWrap.$item = {
+            id: 'WaitingNode', path: '/PROJECTS/WaitingNode', short: '/PROJECTS/WaitingNode', type: '$project',
+            listen() {}, unlisten() {},
+            fetch(m) { return m === 'chat_tasks_panel' ? new Promise(() => {}) : Promise.resolve(null); },
+        };
+        await new Promise(r => setTimeout(r, 60));
+        assert(!waitingWrap.$('.tasks-toggle-btn'), 'до ответа chat_tasks_panel кнопка «Задачи» скрыта');
+        waitingWrap.remove();
 
         // 4. В ленте chat-day исходящий промпт человека (sender != $twin) НЕ подавляется при наличии taskPath — идут 2 топика: промпт -> .task
         const dayCheck = document.createElement('chat-day');
@@ -966,6 +1011,260 @@ await test('мессенджер: даты всегда открыты, точе
         WORK._ws = prevWs;
         restore();
         host.remove();
+    }
+});
+
+await test('компактный вид карточек: work-collapsible, .task, .md/.txt и full-height', async () => {
+    const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+    await import('/$server/$folder/lib/collapsible/collapsible.js');
+    await ODA.waitReg('work-collapsible');
+
+    // 1. Базовый work-collapsible: переполнение, градиент, кнопки, disabled
+    const box = document.createElement('div');
+    box.style.cssText = 'width:360px;';
+    document.body.appendChild(box);
+    const col = document.createElement('work-collapsible');
+    const tall = document.createElement('div');
+    tall.style.cssText = 'height:520px;background:linear-gradient(#eee,#ccc);';
+    tall.textContent = 'длинный текст';
+    col.appendChild(tall);
+    box.appendChild(col);
+    await waitFor(() => col.overflowing && col.$('.more-btn'), 'work-collapsible определил переполнение');
+    const viewport = col.$('.viewport');
+    assert(viewport.classList.contains('collapsed'), 'свёрнутый viewport имеет класс collapsed');
+    eq(getComputedStyle(viewport).maxHeight, '240px', 'высота свёрнутого вида 240px');
+    assert(col.$('.fade'), 'есть градиент затухания');
+    eq(col.$('.more-btn').textContent.trim(), 'Показать больше…', 'подпись кнопки «Показать больше…»');
+    col.$('.more-btn').click();
+    await waitFor(() => col.expanded && !viewport.classList.contains('collapsed'), 'клик «Показать больше…» разворачивает на месте');
+    await waitFor(() => col.$('.more-btn')?.textContent.trim() === 'Свернуть', 'после раскрытия — «Свернуть»');
+    assert(!col.$('.fade'), 'в раскрытом виде градиента нет');
+    let collapsedEvents = 0;
+    col.addEventListener('collapsible-collapse', () => collapsedEvents++);
+    col.$('.more-btn').click();
+    await waitFor(() => !col.expanded && viewport.classList.contains('collapsed'), 'клик «Свернуть» сворачивает обратно');
+    eq(collapsedEvents, 1, 'сворачивание отправляет collapsible-collapse');
+
+    const shortCol = document.createElement('work-collapsible');
+    const shortDiv = document.createElement('div');
+    shortDiv.textContent = 'коротко';
+    shortDiv.style.height = '40px';
+    shortCol.appendChild(shortDiv);
+    box.appendChild(shortCol);
+    await sleepMs(80);
+    assert(!shortCol.overflowing && !shortCol.$('.more-btn'), 'короткий контент не сворачивается и не показывает кнопку');
+    shortDiv.style.height = '420px';
+    await waitFor(() => shortCol.overflowing && shortCol.$('.more-btn'), 'рост контента (стриминг) включает сворачивание');
+    shortDiv.style.height = '40px';
+    await waitFor(() => !shortCol.overflowing && !shortCol.$('.more-btn'), 'уменьшение контента снимает сворачивание');
+
+    col.disabled = true;
+    await waitFor(() => !col.overflowing && !col.$('.controls'), 'disabled отключает сворачивание');
+    col.disabled = false;
+    await waitFor(() => col.overflowing && col.$('.more-btn'), 'после снятия disabled сворачивание возвращается');
+    col.remove();
+    shortCol.remove();
+    box.remove();
+
+    // 2. Карточка .task: сворачивается только ответ, статус и действия видны
+    async function registerPreview(ext, url) {
+        const is = ext + '-preview';
+        if (customElements.get(is)) {
+            await ODA.waitReg(is);
+            return;
+        }
+        const { default: def } = await import(url);
+        const proto = Object.defineProperties(
+            Object.create(Object.getPrototypeOf(def)),
+            Object.getOwnPropertyDescriptors(def)
+        );
+        if (Array.isArray(def.extends))
+            proto.extends = [...def.extends];
+        if (Array.isArray(def.imports))
+            proto.imports = [...def.imports];
+        proto.is = is;
+        await WORK(proto);
+        await ODA.waitReg(is);
+    }
+    const origMeta = CORE.$file.previewMeta;
+    const origLoad = CORE.$file.loadPreview;
+    let cardMeta = { chatPreview: true };
+    CORE.$file.previewMeta = async () => cardMeta;
+    CORE.$file.loadPreview = async () => true;
+    try {
+        await registerPreview('task', '/$server/$folder/$file/$task/handlers/preview/$handler/preview.js');
+        const longAnswer = '# Отчёт\n\n' + Array.from({ length: 40 }, (_, i) => `Строка ${i + 1} длинного ответа агента для проверки сворачивания карточки задачи.`).join('\n\n');
+        const taskState = {
+            running: false,
+            body: {
+                status: 'needs_review', created: Date.now() - 1000,
+                items: [
+                    { type: 'user', content: 'Сделай отчёт', time: Date.now() - 1000 },
+                    { type: 'assistant', content: longAnswer, time: Date.now() - 500 },
+                ],
+            },
+        };
+        const taskFile = new EventTarget();
+        Object.assign(taskFile, {
+            id: '1791000000999.U1.task', path: '/BASE/task/1791000000999.U1.task', short: '/BASE/task/1791000000999.U1.task',
+            ext: 'task', type: '$file',
+            load: async () => JSON.stringify(taskState.body),
+            fetch: async (m) => (m === 'state' ? taskState : null),
+            get_item: async () => null,
+        });
+        const feed = document.createElement('div');
+        feed.style.cssText = 'position:relative;width:640px;height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;';
+        document.body.appendChild(feed);
+        const taskCard = document.createElement('chat-item');
+        taskCard.visible = true;
+        taskCard.$file = taskFile;
+        taskCard.log = { path: taskFile.path, ext: 'task', sender: 'U1', time: Date.now() };
+        feed.appendChild(taskCard);
+        await waitFor(() => taskCard.$('.card.task-card'), 'карточка .task отрендерена');
+        const tp = await waitFor(() => taskCard.$('task-preview'), 'task-preview внутри карточки');
+        const tcol = await waitFor(() => tp.$('work-collapsible'), 'work-collapsible внутри task-preview');
+        await waitFor(() => tcol.overflowing && tcol.$('.more-btn'), 'длинный ответ .task свёрнут с кнопкой');
+        assert(tp.$('.bar'), 'полоса статуса задачи остаётся вне сворачиваемого блока');
+        eq(getComputedStyle(tcol.$('.viewport')).maxHeight, '240px', 'тело ответа .task ограничено 240px');
+        eq(getComputedStyle(taskCard.$('.card.task-card')).maxHeight, 'none', 'внешняя карточка .task не ограничена по высоте');
+        const mdViewer = tcol.querySelector('oda-markdown-viewer');
+        assert(mdViewer && getComputedStyle(mdViewer).overflowX === 'auto', 'широкие таблицы .task прокручиваются по горизонтали');
+        // Раскрытие и сворачивание с докруткой к началу карточки
+        tcol.$('.more-btn').click();
+        await waitFor(() => tcol.expanded, 'ответ .task раскрылся на месте');
+        await waitFor(() => tcol.$('.more-btn')?.textContent.trim() === 'Свернуть', 'в раскрытом .task кнопка «Свернуть»');
+        const cardEl = taskCard.$('.card');
+        feed.scrollTop = 120;
+        const scrollCalls = [];
+        const origSiv = cardEl.scrollIntoView;
+        cardEl.scrollIntoView = opts => scrollCalls.push(opts);
+        try {
+            tcol.$('.more-btn').click();
+            await waitFor(() => !tcol.expanded, 'ответ .task свернулся обратно');
+            assert(scrollCalls.length >= 1 && scrollCalls[0].block === 'start', 'при сворачивании шапка карточки возвращается в видимую зону');
+        }
+        finally {
+            cardEl.scrollIntoView = origSiv;
+        }
+        taskCard.remove();
+
+        // 3. Отдельные карточки .md и .txt в ленте: инлайн-превью с нормальной шириной
+        await registerPreview('md', '/$server/$folder/$file/$md/handlers/preview/$handler/preview.js');
+        await registerPreview('txt', '/$server/$folder/$file/$txt/handlers/preview/$handler/preview.js');
+        cardMeta = { chatPreview: true, chatWide: true };
+        const longMd = Array.from({ length: 30 }, (_, i) => `## Раздел ${i + 1}\n\nОчень длинный текст markdown-документа для проверки компактного превью карточки в ленте чата.`).join('\n\n');
+        const mdFile = {
+            id: 'doc.md', path: '/BASE/doc.md', short: '/BASE/doc.md', ext: 'md', type: '$file',
+            load: async () => longMd,
+        };
+        const mdCard = document.createElement('chat-item');
+        mdCard.visible = true;
+        mdCard.$file = mdFile;
+        mdCard.log = { path: mdFile.path, ext: 'md', sender: 'U1', time: Date.now() };
+        feed.appendChild(mdCard);
+        await waitFor(() => mdCard.$('.card.wide-card'), 'отдельная .md-карточка стала широкой карточкой, а не пузырём');
+        assert(!mdCard.$('.bubble'), '.md-документ в ленте не пузырь');
+        const mdPreview = await waitFor(() => mdCard.$('md-preview'), 'md-preview внутри карточки');
+        const mdCol = await waitFor(() => mdPreview.$('work-collapsible'), 'work-collapsible внутри md-preview');
+        await waitFor(() => mdCol.overflowing && mdCol.$('.more-btn'), 'длинный .md свёрнут с кнопкой');
+        assert(mdCard.$('.card.wide-card').getBoundingClientRect().width > 300, 'ширина .md-карточки читаемая, как у .task');
+        mdCard.remove();
+
+        const longTxt = Array.from({ length: 60 }, (_, i) => `Строка ${i + 1} длинного текстового файла для проверки компактного превью.`).join('\n');
+        const txtFile = {
+            id: 'doc.txt', path: '/BASE/doc.txt', short: '/BASE/doc.txt', ext: 'txt', type: '$file',
+            load: async () => longTxt,
+        };
+        const txtCard = document.createElement('chat-item');
+        txtCard.visible = true;
+        txtCard.$file = txtFile;
+        txtCard.log = { path: txtFile.path, ext: 'txt', sender: 'U1', time: Date.now() };
+        feed.appendChild(txtCard);
+        await waitFor(() => txtCard.$('.card.wide-card'), '.txt-карточка в ленте — широкая карточка');
+        const txtPreview = await waitFor(() => txtCard.$('txt-preview'), 'txt-preview внутри карточки');
+        const txtCol = await waitFor(() => txtPreview.$('work-collapsible'), 'work-collapsible внутри txt-preview');
+        await waitFor(() => txtCol.overflowing && txtCol.$('.more-btn'), 'длинный .txt свёрнут с кнопкой');
+        txtCard.remove();
+
+        // 4. full-height (проводник): сворачивание отключено
+        const fh = document.createElement('md-preview');
+        fh.setAttribute('full-height', '');
+        document.body.appendChild(fh);
+        fh.$item = mdFile;
+        await waitFor(() => fh.fullHeight === true, 'атрибут full-height включает полноразмерный режим');
+        const fhCol = await waitFor(() => fh.$('work-collapsible'), 'work-collapsible в full-height превью');
+        await sleepMs(80);
+        assert(!fhCol.overflowing && !fhCol.$('.more-btn'), 'в полноразмерном превью сворачивание отключено');
+        fh.remove();
+        feed.remove();
+    }
+    finally {
+        CORE.$file.previewMeta = origMeta;
+        CORE.$file.loadPreview = origLoad;
+    }
+});
+
+await test('реальная цепочка превью и вложения по mediaKind (без хардкода расширений)', async () => {
+    CORE.$file.clearPreviewCache?.();
+    try {
+        const mdFile = await WORK.get_item('/AGENTS.md');
+        assert(mdFile, 'AGENTS.md получен с сервера');
+        const mdMeta = await CORE.$file.previewMeta(mdFile);
+        eq(Boolean(mdMeta?.chatPreview), true, 'md: chatPreview из class.js');
+        eq(Boolean(mdMeta?.chatWide), true, 'md: chatWide из class.js');
+        const mdTag = CORE.$file.previewTag(mdFile);
+        assert(/^md-preview-[a-z0-9]+$/.test(mdTag), 'md: тег компонента по слою обработчика: ' + mdTag);
+        eq(await CORE.$file.loadPreview(mdFile), true, 'md: превью загружено');
+        const mdCard = document.createElement('chat-item');
+        mdCard.visible = true;
+        mdCard.$file = mdFile;
+        mdCard.log = { path: mdFile.path, ext: 'md', sender: 'U1', time: Date.now() };
+        document.body.appendChild(mdCard);
+        try {
+            await waitFor(() => mdCard.chatPreviewActive && mdCard.previewIsReady && mdCard.$(mdTag), 'chat-item показывает реальное md-превью');
+            eq(mdCard.previewWide, true, 'md-карточка широкая');
+            eq(mdCard.previewTag, mdTag, 'chat-item взял тег из CORE.$file.previewTag');
+        } finally { mdCard.remove(); }
+
+        const pngFile = await WORK.get_item('/logo.png');
+        assert(pngFile, 'logo.png получен с сервера');
+        eq(pngFile.DATA?.mediaKind, 'image', 'png: mediaKind из $image/class.js');
+        const pngMeta = await CORE.$file.previewMeta(pngFile);
+        eq(Boolean(pngMeta?.chatPreview), true, 'png: chatPreview');
+        assert(!pngMeta?.chatWide, 'png: без chatWide');
+        const pngTag = CORE.$file.previewTag(pngFile);
+        assert(/^png-preview-[a-z0-9]+$/.test(pngTag), 'png: тег компонента по слою $image: ' + pngTag);
+
+        const bubble = document.createElement('chat-item');
+        bubble.visible = true;
+        bubble.senderId = '$twin';
+        bubble.log = {
+            sender: '$twin',
+            content: 'Файлы',
+            time: Date.now(),
+            chatMessage: {
+                id: 701, sender: '$twin', kind: 'twin', content: 'Файлы', created: Date.now(),
+                attachments: [
+                    { path: '/logo.png', name: 'logo.png' },
+                    { path: '/PROJECTS/x/clip.mp4', name: 'clip.mp4', mediaKind: 'video' },
+                    { path: '/PROJECTS/x/voice.mp3', name: 'voice.mp3', mediaKind: 'audio' },
+                    { path: '/PROJECTS/x/report.pdf', name: 'report.pdf', mediaKind: 'application' },
+                ],
+            },
+        };
+        document.body.appendChild(bubble);
+        try {
+            await waitFor(() => bubble.$('.att-img'), 'png из mediaKind info показан картинкой');
+            await waitFor(() => bubble.$('.att-video'), 'видео-вложение по mediaKind показано video');
+            await waitFor(() => bubble.$('.att-audio'), 'аудио-вложение по mediaKind показано audio');
+            await waitFor(() => bubble.$('.att-file'), 'документ остаётся файловой карточкой');
+            const img = bubble.attachmentItems.find(it => it.path === '/logo.png');
+            eq(img?.mediaKind, 'image', 'logo.png: mediaKind из cached.DATA');
+            eq(img?.isImage, true, 'logo.png: isImage по mediaKind');
+        } finally { bubble.remove(); }
+    }
+    finally {
+        CORE.$file.clearPreviewCache?.();
     }
 });
 

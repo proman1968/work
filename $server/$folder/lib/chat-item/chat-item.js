@@ -2,16 +2,10 @@ import { linkifyWork, parseWorkHref } from '/$server/$folder/$file/$task/handler
 import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 
-const CHAT_PREVIEW_EXTS = new Set([
-    'task', 'call',
-    'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico',
-    'mp4', 'webm', 'ogv', 'mov', 'm4v',
-    'mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus',
-]);
-
-const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif', 'ico']);
-const VIDEO_EXTS = new Set(['mp4', 'webm', 'ogv', 'mov', 'm4v']);
-const AUDIO_EXTS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'flac', 'aac', 'opus']);
+function attachmentMediaKind(att, cached) {
+    const kind = cached?.DATA?.mediaKind || cached?.mediaKind || att?.mediaKind || '';
+    return String(kind).toLowerCase();
+}
 
 const AUTHOR_COLORS = [
     '#2563eb', '#7c3aed', '#059669', '#d97706', '#dc2626', '#0891b2', '#db2777', '#4f46e5',
@@ -152,6 +146,12 @@ ODA({is: 'chat-item',
             :host(:not([expanded]):not([compact])) .card.task-card {
                 max-height: none;
                 max-width: calc(100% - 76px);
+                flex: 1 1 0%;
+                min-width: 0;
+            }
+            :host(:not([expanded]):not([compact])) .card.wide-card {
+                max-height: none;
+                max-width: calc(100% - 38px);
                 flex: 1 1 0%;
                 min-width: 0;
             }
@@ -635,9 +635,9 @@ ODA({is: 'chat-item',
         <div class="avatar-slot" ~if="!isBubble && !compact && !expanded && isTask">
             <item-icon class="sender" icon-size="28" icon="bootstrap:robot" :title="agentSenderTitle" default="bootstrap:robot"></item-icon>
         </div>
-        <div class="card" ~if="!isBubble" ~class="{ 'task-card': isTask && !compact && !expanded }" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)">
+        <div class="card" ~if="!isBubble" ~class="{ 'task-card': isTask && !compact && !expanded, 'wide-card': previewWide && !isTask && !compact && !expanded }" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)" @collapsible-collapse="onCollapsibleCollapse($event)">
             <div class="title" ~class="{ 'task-title': (isTask || (!isCall && !isOperationLog && Boolean($file))) && !compact && !expanded }" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;" @tap="_onTitleTap($event)">
-                <item-node :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="isText || !!missingTargetPath" hide-history-time>
+                <item-node :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="previewWide || !!missingTargetPath" hide-history-time>
                     <span class="file-time" ~if="history && !compact && fileTime">{{fileTime}}</span>
                 </item-node>
                 <div class="card-actions" no-flex>
@@ -690,7 +690,7 @@ ODA({is: 'chat-item',
         return ext === 'call';
     },
     get isBubble() {
-        if (this.compact || this.expanded || this.history || this.isTask || this.isCall || this.isOperationLog || this.missingTargetPath)
+        if (this.compact || this.expanded || this.history || this.isTask || this.isCall || this.isOperationLog || this.missingTargetPath || this.chatPreviewActive)
             return false;
         return true;
     },
@@ -773,7 +773,7 @@ ODA({is: 'chat-item',
     get attachmentItems() {
         const list = [];
         const seen = new Set();
-        const add = (path, name = '') => {
+        const add = (path, name = '', att = null) => {
             const raw = String(path || '').trim();
             if (!raw || raw.endsWith('.logs') || raw.endsWith('.task') || raw.endsWith('.call'))
                 return;
@@ -784,13 +784,15 @@ ODA({is: 'chat-item',
             const fname = name || norm.split('/').pop() || 'file';
             const ext = extOfPath(norm);
             const cached = this._attCache?.[norm] || null;
+            const kind = attachmentMediaKind(att, cached);
             list.push({
                 path: norm,
                 name: cached?.DATA?.label || cached?.label || fname,
                 ext,
-                isImage: IMAGE_EXTS.has(ext),
-                isVideo: VIDEO_EXTS.has(ext),
-                isAudio: AUDIO_EXTS.has(ext),
+                mediaKind: kind,
+                isImage: kind === 'image',
+                isVideo: kind === 'video',
+                isAudio: kind === 'audio',
                 url: cached?.url || fileUrlOf(norm),
                 item: cached,
             });
@@ -806,7 +808,7 @@ ODA({is: 'chat-item',
             }
         };
         for (const a of (this.log?.chatMessage?.attachments || [])) {
-            if (a?.path) add(a.path, a.name);
+            if (a?.path) add(a.path, a.name, a);
         }
         const inc = this.log?.includes;
         if (Array.isArray(inc)) {
@@ -1159,6 +1161,17 @@ ODA({is: 'chat-item',
                 boxSizing: 'border-box',
             };
         }
+        if (this.previewWide) {
+            return {
+                order: 1,
+                marginLeft: '0px',
+                marginRight: '38px',
+                flex: '1 1 0%',
+                minWidth: '0',
+                maxWidth: 'calc(100% - 38px)',
+                boxSizing: 'border-box',
+            };
+        }
         if (this.isSender) {
             if (this.isBubble) {
                 return {
@@ -1186,7 +1199,6 @@ ODA({is: 'chat-item',
             marginLeft: '0px',
             marginRight: '38px',
             maxWidth: 'calc(100% - 38px)',
-            ...(this.isText ? { width: '100%' } : {}),
         };
     },
     _liveTaskTitle: '',
@@ -1382,6 +1394,8 @@ ODA({is: 'chat-item',
     },
     previewTag: 'item-node',
     hasPreview: false,
+    chatPreviewActive: false,
+    previewWide: false,
     missingTargetPath: '',
     get hasTargetFilePath() {
         const p = String(this.log?.path || '').trim();
@@ -1466,7 +1480,7 @@ ODA({is: 'chat-item',
             console.warn('[chat-item] delete_log_entry:', err);
         }
     },
-    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'isText', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble', 'hasLinkedTask', 'isReadByPeer'],
+    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'previewWide', 'chatPreviewActive', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble', 'hasLinkedTask', 'isReadByPeer'],
     _resetBodyCache() {
         this.invalidate(...this._bodyCacheKeys);
     },
@@ -1503,9 +1517,6 @@ ODA({is: 'chat-item',
         const exec = window.top?.execute || window.execute;
         if (typeof exec === 'function')
             exec(item, nav || undefined);
-    },
-    get isText() {
-        return this.ext === 'txt' || this.ext === 'md';
     },
     get fileTime() {
         if (this.compact)
@@ -1673,13 +1684,35 @@ ODA({is: 'chat-item',
     async loadPreview($file) {
         if (!$file) {
             this.hasPreview = !this.compact;
+            this.chatPreviewActive = false;
+            this.previewWide = false;
             this.previewIsReady = true;
             this.render();
             return;
         }
-        const ext = String($file?.ext || this.ext || '').toLowerCase();
-        if (this.compact || !CHAT_PREVIEW_EXTS.has(ext)) {
+        if (this.compact) {
             this.hasPreview = false;
+            this.chatPreviewActive = false;
+            this.previewWide = false;
+            this.previewTag = 'item-node';
+            this.previousElementSibling?.invalidate?.('hideAvatar');
+            this.previewIsReady = true;
+            this.render();
+            return;
+        }
+        let meta = null;
+        try {
+            meta = typeof CORE?.$file?.previewMeta === 'function'
+                ? await CORE.$file.previewMeta($file)
+                : {};
+        }
+        catch { /* нет метаданных предпросмотра */ }
+        const chatPreview = Boolean(meta?.chatPreview);
+        this.previewWide = chatPreview && Boolean(meta?.chatWide);
+        if (!chatPreview) {
+            this.hasPreview = false;
+            this.chatPreviewActive = false;
+            this.previewWide = false;
             this.previewTag = 'item-node';
             this.previousElementSibling?.invalidate?.('hideAvatar');
             this.previewIsReady = true;
@@ -1688,14 +1721,18 @@ ODA({is: 'chat-item',
         }
         try {
             this.hasPreview = await CORE.$file.loadPreview($file);
+            this.chatPreviewActive = Boolean(this.hasPreview);
             if (this.hasPreview)
-                this.previewTag = ($file?.ext || 'file') + '-preview';
+                this.previewTag = typeof CORE?.$file?.previewTag === 'function'
+                    ? CORE.$file.previewTag($file)
+                    : ($file?.ext || 'file') + '-preview';
             else
                 this.previewTag = 'item-node';
         }
         catch (e) {
             console.warn('[chat-item] loadPreview error:', e.message);
             this.hasPreview = false;
+            this.chatPreviewActive = false;
             this.previewTag = 'item-node';
         }
         finally {
@@ -1704,6 +1741,28 @@ ODA({is: 'chat-item',
             this.previewIsReady = true;
             this.render();
         }
+    },
+    onCollapsibleCollapse() {
+        const card = this.$('.card');
+        if (!card)
+            return;
+        const rect = card.getBoundingClientRect();
+        let node = card;
+        let scroller = null;
+        while (node && !scroller) {
+            let parent = node.parentElement;
+            if (!parent && node.getRootNode?.()?.host)
+                parent = node.getRootNode().host;
+            if (!parent)
+                break;
+            const style = getComputedStyle(parent);
+            if (/(auto|scroll)/.test(style.overflowY) && parent.scrollHeight > parent.clientHeight + 1)
+                scroller = parent;
+            node = parent;
+        }
+        const top = scroller ? scroller.getBoundingClientRect().top : 0;
+        if (rect.top < top - 1)
+            card.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
     },
     $file: {
         get() {

@@ -220,6 +220,10 @@ export class $handler extends $class {
             data.openInTab = Boolean(this.DATA.openInTab);
         if (this.DATA?.useItemIcon != null)
             data.useItemIcon = Boolean(this.DATA.useItemIcon);
+        if (this.DATA?.chatPreview != null)
+            data.chatPreview = Boolean(this.DATA.chatPreview);
+        if (this.DATA?.chatWide != null)
+            data.chatWide = Boolean(this.DATA.chatWide);
         if (typeof this.DATA?.detailView === 'string' && this.DATA.detailView)
             data.detailView = this.DATA.detailView;
         if (typeof this.DATA?.mode === 'string' && this.DATA.mode)
@@ -247,6 +251,9 @@ export class $handler extends $class {
             data.hideHeader = Boolean(this.DATA.hideHeader);
         if (this.DATA?.isModuleSelf != null)
             data.isModuleSelf = Boolean(this.DATA.isModuleSelf);
+        const layerPath = this.real_source?.path || '';
+        if (layerPath)
+            data.layerPath = layerPath;
         return data;
     }
     async canSee(item, params = {}) {

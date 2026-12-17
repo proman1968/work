@@ -407,6 +407,10 @@ export class $file extends $folder{
     get contentType(){
         return this.DATA?.contentType || '';
     }
+    /** Вид медиа из метаданных типа (`$image`, `$video`, `$audio`: `mediaKind`). */
+    get mediaKind(){
+        return typeof this.DATA?.mediaKind === 'string' ? this.DATA.mediaKind : '';
+    }
     /** Текстовый ли файл: метаданные типа `$file/class.js` (`textExtensions`) + MIME. */
     get isTextFile(){
         const ext = String(this.ext || '').toLowerCase();
@@ -430,6 +434,8 @@ export class $file extends $folder{
             const text = this.isTextFile;
             out.isTextFile = text;
             out.editorMode = text ? this.editorMode : '';
+            if (this.mediaKind)
+                out.mediaKind = this.mediaKind;
             if (this.DATA?.workspaceGroup && typeof this.DATA.workspaceGroup === 'object')
                 out.workspaceGroup = this.DATA.workspaceGroup;
             if (this.DATA?.opensInBottomTabs === true)

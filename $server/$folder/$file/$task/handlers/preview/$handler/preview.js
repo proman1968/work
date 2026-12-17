@@ -5,6 +5,7 @@ import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 import '/$server/$folder/lib/dot/dot.js';
 import { dotStateOfTask } from '/$server/$folder/lib/dot/dot-math.js';
+import '/$server/$folder/lib/collapsible/collapsible.js';
 
 /**
  * Превью .task (карточка в ленте чата / проводнике): полоса состояния незавершённой работы
@@ -61,7 +62,9 @@ export default {
             }
             .act:hover { background: var(--accent-soft); }
             .act[main] { background: var(--accent-color); color: var(--accent-back); border-color: transparent; }
-            .body { font-size: small; }
+            work-collapsible.answer { min-width: 0; }
+            .body { font-size: small; min-width: 0; }
+            .body oda-markdown-viewer { max-width: 100%; overflow-x: auto; }
             .muted { @apply --muted; font-size: small; }
             .files { @apply --vertical; gap: 4px; flex-shrink: 0; }
             .files-head { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; }
@@ -78,7 +81,9 @@ export default {
         <div class="acts" ~if="actions.length">
             <button class="act" ~for="actions" :main="$for.item.main" :title="$for.item.title" @tap.stop="act($for.item)">{{$for.item.label}}</button>
         </div>
-        <div class="body" ~if="answer"><oda-markdown-viewer vertical :value="answerMd" @md-link="_onMdLink($event)"></oda-markdown-viewer></div>
+        <work-collapsible class="answer" ~if="answer" :disabled="fullHeight" :max-height="240">
+            <div class="body"><oda-markdown-viewer vertical :value="answerMd" @md-link="_onMdLink($event)"></oda-markdown-viewer></div>
+        </work-collapsible>
         <div class="files" ~if="files.length">
             <div class="files-head">Файлы · {{files.length}}</div>
             <div class="files-list">
@@ -88,6 +93,7 @@ export default {
         <div class="muted" ~if="!answer && !meta">{{hint}}</div>
     `,
     task: null,
+    fullHeight: { $attr: true, $def: false, $type: Boolean },
     running: false,
     streamText: '',
     streamField: '',

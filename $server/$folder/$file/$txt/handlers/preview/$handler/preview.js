@@ -1,15 +1,20 @@
 export default{
+    imports: '/$server/$folder/lib/collapsible/collapsible.js',
     template: /* html */`
         <style>
             :host {
                 @apply --vertical;
                 padding: 4px 16px;
+                min-width: 0;
             }
             :host([full-height]) {
                 height: 100%;
                 overflow: auto;
                 padding: 10px 16px;
                 box-sizing: border-box;
+            }
+            work-collapsible {
+                min-width: 0;
             }
             div {
                 white-space: break-spaces;
@@ -25,8 +30,11 @@ export default{
                 overflow: visible;
             }
         </style>
-        <div flex ~html="value"></div>
+        <work-collapsible :disabled="fullHeight" :max-height="240">
+            <div flex ~html="value"></div>
+        </work-collapsible>
     `,
+    fullHeight: { $attr: true, $def: false, $type: Boolean },
     colorMode: 'content',
     value: '',
     logContent: {

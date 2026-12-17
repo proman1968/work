@@ -783,13 +783,13 @@ ODA({
         <div class="back"></div>
         <div class="chat-workspace" horizontal flex>
             <div class="chat-main" flex vertical>
-                <button type="button" class="tasks-toggle-btn" ~if="!hasExpandedCard && !tasksPanelOpen" :title="tasksToggleTitle" @tap="toggleTasksPanel($event)">
+                <button type="button" class="tasks-toggle-btn" ~if="showTasksToggle" :title="tasksToggleTitle" @tap="toggleTasksPanel($event)">
                     <oda-icon icon="carbon:task" :icon-size="16"></oda-icon>
                     <span>Задачи</span>
                     <span class="tasks-badge" ~if="tasksPanelCounts.total > 0" :has-active="tasksPanelCounts.active > 0">{{tasksPanelCounts.total}}</span>
                 </button>
                 <chat-ribbon id="ribbon" :$item
-                    ~style="{ '--chat-sticky-top': (!hasExpandedCard && !tasksPanelOpen) ? '46px' : '8px' }"
+                    ~style="{ '--chat-sticky-top': showTasksToggle ? '46px' : '8px' }"
                     @ribbon-scroll="onRibbonScroll($event)"
                     @chat-item-expanded="onCardExpanded($event)"
                     @chat-reply="onMessageReply($event)"
@@ -890,11 +890,15 @@ ODA({
   hasExpandedCard: false,
   showScrollDown: false,
   tasksPanelOpen: false,
+  tasksPanelReady: false,
   tasksPanelWidth: {
     $def: 310,
     $save: true
   },
   _tasksPanelData: null,
+  get showTasksToggle() {
+    return !this.hasExpandedCard && !this.tasksPanelOpen && this.tasksPanelReady && this.tasksPanelCounts.total > 0;
+  },
   get isMobileView() {
     return Boolean(ODA.states?.mobileMode);
   },
@@ -937,8 +941,15 @@ ODA({
       if (seq !== this._tasksPanelReqSeq) return;
       if (this.$item && this.$item !== item) return;
       if (res && typeof res === 'object') {
+        const active = Array.isArray(res.active) ? res.active.length : 0;
+        const pinned = Array.isArray(res.pinned) ? res.pinned.length : 0;
+        const schedules = Array.isArray(res.schedules) ? res.schedules.length : 0;
+        const total = active + pinned + schedules;
         this._tasksPanelData = res;
+        this.tasksPanelReady = true;
         this.invalidate?.('tasksPanel', 'tasksPanelCounts', 'tasksToggleTitle', 'pinnedTaskSet');
+        if (this.tasksPanelOpen && total === 0)
+          this.tasksPanelOpen = false;
       }
     }
     catch { /* панель задач опциональна */ }
@@ -1660,7 +1671,13 @@ ODA({
       this.feedMode = 'dialog';
       this._canLocalFeed = false;
       this._refreshCanLocalFeed(n);
-      if (changed) this.$('#ribbon')?.refreshFeed?.();
+      if (changed) {
+        this.$('#ribbon')?.refreshFeed?.();
+        this.tasksPanelReady = false;
+        this._tasksPanelData = null;
+        this.tasksPanelOpen = false;
+        this.invalidate?.('tasksPanel', 'tasksPanelCounts', 'tasksToggleTitle', 'pinnedTaskSet');
+      }
       if (n && (first || changed)) this._refreshTasksPanel(n);
     }
   },

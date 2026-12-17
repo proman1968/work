@@ -1,9 +1,10 @@
 export default {
-    imports: '/oda//markdown-viewer/markdown-viewer.js',
+    imports: '/oda//markdown-viewer/markdown-viewer.js, /$server/$folder/lib/collapsible/collapsible.js',
     template: /* html */`
         <style>
             :host{
                 @apply --vertical;
+                min-width: 0;
             }
             :host([full-height]) {
                 height: 100%;
@@ -11,13 +12,19 @@ export default {
                 box-sizing: border-box;
                 overflow: auto;
             }
+            work-collapsible{
+                min-width: 0;
+            }
             oda-markdown-viewer{
                 max-width: 100%;
                 overflow-x: auto;
             }
         </style>
-        <oda-markdown-viewer :value class="flex"></oda-markdown-viewer>
+        <work-collapsible :disabled="fullHeight" :max-height="240">
+            <oda-markdown-viewer :value class="flex"></oda-markdown-viewer>
+        </work-collapsible>
     `,
+    fullHeight: { $attr: true, $def: false, $type: Boolean },
     attached(){
         this.async(()=>{
             this.$pdp.colorMode = 'content';

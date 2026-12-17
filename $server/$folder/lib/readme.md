@@ -6,6 +6,7 @@
 
 - `dot/` — `work-dot`: персонаж агента (голосовой режим, шапка задачи, превью)
 - `chat-item/` — карточка файла/сообщения в чате
+- `collapsible/` — `work-collapsible`: сворачиваемый контейнер превью («Показать больше…» / «Свернуть», отключается в `full-height`)
 - `prompt-bar/` — `work-prompt-bar`: composer; модель/effort/TTS/mic — в баре; хост `send` / `stop` и `::model` / `::effort`
 - `tree/` — дерево элементов (item-tree); опциональный `hideFiles`
 - `node/` — узел дерева (item-node); «?» в дереве открывает контекстный `readme.md` уровня

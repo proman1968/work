@@ -1,4 +1,5 @@
 import { $folder } from './folder.js';
+import { hashPath } from './handler.js';
 
 export class $file extends $folder{
     get path(){
@@ -74,19 +75,78 @@ export class $file extends $folder{
             });
         });
     }
-    static loadPreview(n){
-        if(!n?.ext)
-            return false;
-        if ($file.previews[n.ext] !== undefined)
-            return $file.previews[n.ext];
-        return $file.previews[n.ext] = new AsyncPromise(async _=>{
+    /** Ключ кэша состояния превью конкретного файла (путь + расширение). */
+    static previewFileKey(n){
+        return String(n?.path || n?.short || n?.id || '') + '|' + String(n?.ext || '').toLowerCase();
+    }
+    /** Разрешённый обработчик превью файла: метаданные, путь слоя и тег компонента. */
+    static _previewHandler(n){
+        const fileKey = $file.previewFileKey(n);
+        if (!n?.ext || !fileKey)
+            return Promise.resolve(null);
+        if ($file.previewResolved[fileKey] !== undefined)
+            return Promise.resolve($file.previewResolved[fileKey]);
+        if ($file.previewPending[fileKey])
+            return $file.previewPending[fileKey];
+        return $file.previewPending[fileKey] = new AsyncPromise(async _ => {
+            let rec = null;
             try{
                 if (typeof n.get_item === 'function') {
                     const h = await n.get_item('/~/handlers/preview');
-                    if (!h) {
-                        $file.previews[n.ext] = false;
-                        return false;
+                    if (h) {
+                        const layerPath = String(h.DATA?.layerPath || h.layerPath || '');
+                        const ext = String(n.ext || 'file').toLowerCase();
+                        const tag = layerPath ? ext + '-preview-' + hashPath(layerPath) : ext + '-preview';
+                        rec = { meta: h.DATA || {}, layerPath, tag };
                     }
+                }
+                else if (n.short) {
+                    const module = await import(n.short + '/~/handlers/preview/~/class.js');
+                    const def = module?.default;
+                    rec = { meta: def && typeof def === 'object' ? def : {}, layerPath: '', tag: String(n.ext || 'file').toLowerCase() + '-preview' };
+                }
+            }
+            catch(e){ /* нет обработчика предпросмотра */ }
+            $file.previewResolved[fileKey] = rec;
+            delete $file.previewPending[fileKey];
+            return rec;
+        });
+    }
+    /** Тег компонента предпросмотра для файла (уникален для слоя-переопределения). */
+    static previewTag(n){
+        const key = $file.previewFileKey(n);
+        const rec = key ? $file.previewResolved[key] : null;
+        if (rec?.tag)
+            return rec.tag;
+        return String(n?.ext || 'file').toLowerCase() + '-preview';
+    }
+    /** Метаданные обработчика предпросмотра (chatPreview, chatWide и т. п.) из его class.js. */
+    static previewMeta(n){
+        if(!n?.ext)
+            return Promise.resolve({});
+        return $file._previewHandler(n).then(rec => rec ? rec.meta : null);
+    }
+    static loadPreview(n){
+        if(!n?.ext)
+            return false;
+        const fileKey = $file.previewFileKey(n);
+        if (!fileKey)
+            return false;
+        if ($file.previews[fileKey] !== undefined)
+            return $file.previews[fileKey];
+        return $file.previews[fileKey] = new AsyncPromise(async _=>{
+            try{
+                const rec = await $file._previewHandler(n);
+                if (typeof n.get_item === 'function' && !rec) {
+                    $file.previews[fileKey] = false;
+                    return false;
+                }
+                const tag = rec?.tag || $file.previewTag(n);
+                if ($file.previewLoaded.has(tag))
+                    return true;
+                if (!n.short) {
+                    $file.previews[fileKey] = false;
+                    return false;
                 }
                 let path = n.short + '/~/handlers/preview/~/preview.js';
                 let module;
@@ -105,20 +165,27 @@ export class $file extends $folder{
                         proto.extends = [...def.extends];
                     if (Array.isArray(def.imports))
                         proto.imports = [...def.imports];
-                    proto.is = n.ext + '-preview';
+                    proto.is = tag;
                     await WORK(proto);
                 }
                 else if (def) {
                     await WORK(def);
                 }
+                $file.previewLoaded.add(tag);
                 return true;
             }
             catch(e){
-                $file.previews[n.ext] = false;
+                $file.previews[fileKey] = false;
                 return false;
             }
 
         })
+    }
+    static clearPreviewCache(){
+        $file.previews = {};
+        $file.previewResolved = {};
+        $file.previewPending = {};
+        $file.previewLoaded = new Set();
     }
     static __user_labels__ = Object.create(null);
 
@@ -357,6 +424,9 @@ export class $file extends $folder{
 
 }
 $file.previews = {};
+$file.previewResolved = {};
+$file.previewPending = {};
+$file.previewLoaded = new Set();
 
 function toBase64(str) {
   const encoder = new TextEncoder();

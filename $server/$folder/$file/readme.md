@@ -24,6 +24,8 @@
 - `get_imports()` — список import-операторов
 - `can_write()` — есть ли право записи в файл (включение штатной кнопки «Сохранить»)
 - `info().isTextFile`, `info().editorMode`, `info().opensInBottomTabs`, `info().workspaceGroup` — метаданные из `$file/class.js` (`textExtensions`, `editorModes`) для универсального редактора и нижних вкладок проводника
+- `info().mediaKind` (`image` / `video` / `audio`) — декларативные метаданные типов `$image`, `$video`, `$audio` для вложений и медиа; расширения объявлены файловыми типами внутри группы (`$image/$png`, `$video/$mp4`, `$audio/$mp3` и т. п.) и наследуют её по `type_chain`
+- `handlers/preview/$handler/class.js`: `chatPreview` — показывать превью в ленте чата, `chatWide` — широкая карточка в ленте (`info()` обработчика пробрасывает оба признака)
 
 ## Файлы данных
 

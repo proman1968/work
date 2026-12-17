@@ -241,20 +241,20 @@ await test('реплика: пометка «сказано голосом» т�
     finally { spoken.remove(); typed.remove(); }
 });
 
-await test('шапка: персонаж показывает статус задачи; кнопка режима беседы со спектром в шапке переключает голос', async () => {
+await test('шапка: статус задачи в чипе; кнопка режима беседы со спектром в шапке переключает голос', async () => {
     await import(base + 'dock.js');
     const shell = mountShell({ title: 'Задача', status: 'idle', stats: { pct: 0 }, closable: false, voiceOn: false });
     const el = document.createElement('microchat-header');
     shell.appendChild(el);
+    const chip = () => el.$('.chip');
     try {
-        await waitFor(() => el.$('work-dot'), 'персонаж в шапке');
-        eq(el.$('work-dot').getAttribute('mood'), 'idle');
+        await waitFor(() => chip()?.textContent.includes('Новая'), 'стартовый статус в шапке');
         shell.status = 'running';
-        await waitFor(() => el.$('work-dot').getAttribute('mood') === 'thinking', 'работает → думает');
+        await waitFor(() => chip()?.hasAttribute('running') && chip().textContent.includes('Работает'), 'работает → чип «Работает»');
         shell.status = 'waiting';
-        await waitFor(() => el.$('work-dot').getAttribute('mood') === 'waiting', 'ждёт вас');
+        await waitFor(() => chip()?.hasAttribute('waiting') && chip().textContent.includes('Ждёт вас'), 'ждёт вас → чип «Ждёт вас»');
         shell.status = 'error';
-        await waitFor(() => el.$('work-dot').getAttribute('mood') === 'error', 'ошибка');
+        await waitFor(() => chip()?.hasAttribute('bad') && chip().textContent.includes('Ошибка'), 'ошибка → красный чип «Ошибка»');
         if (el.canVoice) {
             await waitFor(() => el.$('.dialog-btn'), 'кнопка режима беседы в шапке');
             el.toggleVoice();
@@ -380,6 +380,8 @@ await test('модули формы задачи, чата и Консульта
 await test('work-prompt-bar: список моделей открывается вверх от кнопки модели и выбирает модель кликом', async () => {
     await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
     await ODA.waitReg('work-prompt-bar');
+    const prevDev = WORK.DEV_MODE;
+    WORK.DEV_MODE = true;
     const bar = document.createElement('work-prompt-bar');
     bar.ai = true;
     bar.style.cssText = 'position: fixed; bottom: 16px; left: 16px; width: 320px;';
@@ -429,6 +431,7 @@ await test('work-prompt-bar: список моделей открывается 
         assert(events.includes(targetPath), 'событие model-changed с выбранной моделью');
     }
     finally {
+        WORK.DEV_MODE = prevDev;
         document.querySelectorAll('item-popover').forEach(p => p.remove());
         bar.remove();
     }

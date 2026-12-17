@@ -71,6 +71,14 @@ function fakeTask(data) {
 }
 
 const realGetItem = WORK.get_item;
+// Статус компьютера — без реального Docker: удалённый компьютер отвечает missing
+const realFetch = window.fetch.bind(window);
+window.fetch = (url, opts) => {
+    const u = String(url);
+    if (u.includes('/~computer/') && /\/status(?:\?|$)/.test(u))
+        return Promise.resolve({ ok: true, json: async () => ({ state: 'missing', control: 'agent' }) });
+    return realFetch(url, opts);
+};
 async function mountShell(data) {
     WORK.get_item = async (p) => {
         const n = new EventTarget();
@@ -436,6 +444,7 @@ await test('кнопка «ИИ разбор» видна только при al
     finally { shell.remove(); WORK.get_item = realGetItem; }
 });
 
+window.fetch = realFetch;
 window.__done = true;
 </script>
 </body>
