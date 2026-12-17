@@ -5,7 +5,7 @@
  *  - реестр опубликованных модулей и версий (gzip-архивы + SHA-256);
  *  - двойную запись `work-wallet` в SQLite (счета: wallet:<accountId>, platform:commission,
  *    payouts:pending, payouts:paid, topups:external; исправление только сторно);
- *  - покупку модулей с атомарным расщеплением (80% автору / 20% комиссия платформы);
+ *  - покупку модулей с атомарным расщеплением (70% автору / 30% комиссия платформы);
  *  - выпуск криптографически подписанных Ed25519 лицензий (`WORK-MOD-LIC-v1`);
  *  - заявки на вывод средств в фиат (от 1 000 ₽) с резервированием и сторно при отказе;
  *  - загрузку официального каталога модулей (с флагом `excludeFromDistro: true`) в витрину.
@@ -24,6 +24,10 @@ import {
     DEFAULT_COMMISSION_RATE,
     MIN_WITHDRAWAL_AMOUNT,
     normalizeItemKind,
+    normalizePricingPolicy,
+    computePricingQuote,
+    computePricingSplit,
+    verifyPluginAuthorship,
     isZipBuffer,
     slugifyModuleId,
     findMetaDirName,
@@ -119,6 +123,8 @@ export function createMarketplaceHub({
     trustedOwnerPublicKey = '',
     trustedPublishers = ['ODANT'],
     requireModeration = false,
+    royaltyHoldDays = 0,
+    graceDays = 7,
 } = {}) {
     if (!dataDir)
         throw new Error('Не указана директория хранения Маркетплейса (dataDir)');
@@ -223,6 +229,20 @@ export function createMarketplaceHub({
         );
     `);
 
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS royalty_holds (
+            hold_id TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL,
+            author_account_id TEXT NOT NULL,
+            purchase_id TEXT NOT NULL,
+            amount INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'held',
+            created_at INTEGER NOT NULL,
+            release_at INTEGER NOT NULL,
+            released_at INTEGER
+        );
+    `);
+
     // Безопасная эволюция схемы для уже существующих БД (kind, archive_filename, moderation_note)
     const modCols = new Set(db.prepare('PRAGMA table_info(modules)').all().map(c => c.name));
     if (!modCols.has('kind'))
@@ -231,6 +251,17 @@ export function createMarketplaceHub({
         db.exec("ALTER TABLE modules ADD COLUMN archive_filename TEXT DEFAULT ''");
     if (!modCols.has('moderation_note'))
         db.exec("ALTER TABLE modules ADD COLUMN moderation_note TEXT DEFAULT ''");
+    if (!modCols.has('pricing_json'))
+        db.exec("ALTER TABLE modules ADD COLUMN pricing_json TEXT DEFAULT ''");
+    if (!modCols.has('requires_json'))
+        db.exec("ALTER TABLE modules ADD COLUMN requires_json TEXT DEFAULT '[]'");
+    if (!modCols.has('author_signature_json'))
+        db.exec("ALTER TABLE modules ADD COLUMN author_signature_json TEXT DEFAULT ''");
+    const purCols = new Set(db.prepare('PRAGMA table_info(purchases)').all().map(c => c.name));
+    if (!purCols.has('status'))
+        db.exec("ALTER TABLE purchases ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
+    if (!purCols.has('refunded_at'))
+        db.exec('ALTER TABLE purchases ADD COLUMN refunded_at INTEGER');
 
     const keys = resolveHubAuthorityKeys({
         privateKey: authorityPrivateKey,
@@ -247,6 +278,9 @@ export function createMarketplaceHub({
     };
     const rate = clampCommissionRate(commissionRate);
     const minOut = Math.max(100, Math.round(Number(minWithdrawal) || MIN_WITHDRAWAL_AMOUNT));
+    const holdDays = Math.max(0, Math.round(Number(royaltyHoldDays) || 0));
+    const graceMs = Math.max(0, Math.round(Number(graceDays) || 0)) * 24 * 60 * 60 * 1000;
+    const holdAccount = (accountId) => `royalty_hold:${String(accountId || '').trim()}`;
 
     function getKeys() {
         return keys;
@@ -279,6 +313,35 @@ export function createMarketplaceHub({
         const cr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE credit_account = ?').get(ACCOUNT_COMMISSION)?.s || 0;
         const dr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE debit_account = ?').get(ACCOUNT_COMMISSION)?.s || 0;
         return Number(cr) - Number(dr);
+    }
+
+    /** Роялти автора на 14-дневном холде (ещё недоступны к выводу, но уже начислены). */
+    function getHeldBalance(accountId) {
+        const acc = holdAccount(accountId);
+        const cr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE credit_account = ?').get(acc)?.s || 0;
+        const dr = db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM ledger_entries WHERE debit_account = ?').get(acc)?.s || 0;
+        return Number(cr) - Number(dr);
+    }
+
+    /** Перевести созревшие роялти с холда на доступный баланс кошелька. */
+    function releaseRoyaltyHolds({ now = Date.now(), accountId = '' } = {}) {
+        const rows = accountId
+            ? db.prepare("SELECT * FROM royalty_holds WHERE status = 'held' AND account_id = ? AND release_at <= ?").all(accountId, now)
+            : db.prepare("SELECT * FROM royalty_holds WHERE status = 'held' AND release_at <= ?").all(now);
+        let releasedAmount = 0;
+        for (const row of rows) {
+            db.prepare("UPDATE royalty_holds SET status = 'released', released_at = ? WHERE hold_id = ?").run(now, row.hold_id);
+            postLedger({
+                debitAccount: holdAccount(row.account_id),
+                creditAccount: walletAccount(row.account_id),
+                amount: row.amount,
+                kind: 'royalty_release',
+                refId: row.hold_id,
+                title: `Разблокировка роялти после 14-дневного холда (${row.purchase_id})`,
+            });
+            releasedAmount += Number(row.amount);
+        }
+        return { ok: true, releasedCount: rows.length, releasedAmount };
     }
 
     /** Провести пополнение кошелька `work-wallet` (Дт topups:external → Кт wallet:<accountId>). */
@@ -445,6 +508,7 @@ export function createMarketplaceHub({
 
     /** Полная сводка кошелька `work-wallet` для аккаунта. */
     function getWalletSummary(accountId) {
+        releaseRoyaltyHolds();
         const acc = walletAccount(accountId);
         const balance = getWalletBalance(accountId);
         const rows = db.prepare(`
@@ -471,7 +535,7 @@ export function createMarketplaceHub({
             createdAt: w.created_at,
             resolvedAt: w.resolved_at,
         }));
-        return { ok: true, accountId, balance, transactions, withdrawals };
+        return { ok: true, accountId, balance, heldBalance: getHeldBalance(accountId), transactions, withdrawals };
     }
 
     /** Валидация присланного пакета модуля (единый `.zip` `work-class-archive` или gzip-бандл). */
@@ -561,7 +625,10 @@ export function createMarketplaceHub({
         tags = [],
         folderName = '',
         archiveFilename = '',
-        price = DEFAULT_MODULE_PRICE,
+        price = undefined,
+        pricing = null,
+        requires = [],
+        authorSignature = null,
         bundleBase64,
         authorAccountId,
         authorName = '',
@@ -576,8 +643,25 @@ export function createMarketplaceHub({
         if (existing && existing.author_account_id !== authorAccountId && !official)
             throw new Error(`Модуль «${cleanId}» уже опубликован другим автором`);
 
+        const hasPricing = pricing && typeof pricing === 'object' && !Array.isArray(pricing);
+        const nextPricing = hasPricing ? normalizePricingPolicy(pricing, { allowFree: Boolean(official) }) : null;
+        if (authorSignature && typeof authorSignature === 'object') {
+            if (!verifyPluginAuthorship(authorSignature))
+                throw new Error('Подпись авторства плагина недействительна');
+            if (authorSignature.pluginId && slugifyModuleId(authorSignature.pluginId) !== cleanId)
+                throw new Error('Подпись авторства относится к другому pluginId');
+            if (authorSignature.ownerAccountId && authorSignature.ownerAccountId !== authorAccountId)
+                throw new Error('Подпись авторства выдана на другой аккаунт владельца');
+        }
+        const nextRequires = [...new Set((Array.isArray(requires) ? requires : [])
+            .map(r => slugifyModuleId(r))
+            .filter(Boolean))];
+
         let finalPrice;
-        if (price === undefined || price === null || price === '') {
+        if (hasPricing) {
+            finalPrice = nextPricing.price;
+        }
+        else if (price === undefined || price === null || price === '') {
             finalPrice = DEFAULT_MODULE_PRICE;
         }
         else {
@@ -585,7 +669,7 @@ export function createMarketplaceHub({
             if (!Number.isFinite(parsedPrice) || parsedPrice < 0)
                 finalPrice = DEFAULT_MODULE_PRICE;
             else if (parsedPrice === 0)
-                finalPrice = 0; // Бесплатный товар разрешён любому автору
+                finalPrice = 0;
             else if (!official && parsedPrice < MIN_AUTHOR_MODULE_PRICE)
                 finalPrice = DEFAULT_MODULE_PRICE;
             else
@@ -613,6 +697,15 @@ export function createMarketplaceHub({
 
         const now = Date.now();
         const tagsJson = JSON.stringify(Array.isArray(tags) ? tags.map(String) : []);
+        const pricingJson = nextPricing
+            ? JSON.stringify(nextPricing)
+            : (existing?.pricing_json || '');
+        const requiresJson = nextRequires.length
+            ? JSON.stringify(nextRequires)
+            : (existing?.requires_json || '[]');
+        const authorSigJson = authorSignature && typeof authorSignature === 'object'
+            ? JSON.stringify(authorSignature)
+            : (existing?.author_signature_json || '');
 
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -621,7 +714,8 @@ export function createMarketplaceHub({
                     UPDATE modules
                     SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
                         folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
-                        version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?
+                        version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
+                        pricing_json = ?, requires_json = ?, author_signature_json = ?
                     WHERE module_id = ?
                 `).run(
                     cleanKind,
@@ -641,6 +735,9 @@ export function createMarketplaceHub({
                     official ? 1 : existing.official,
                     nextStatus,
                     now,
+                    pricingJson,
+                    requiresJson,
+                    authorSigJson,
                     cleanId,
                 );
             }
@@ -649,8 +746,9 @@ export function createMarketplaceHub({
                     INSERT INTO modules (
                         module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
                         author_account_id, author_name, author_node_pubkey, price, version,
-                        bundle_sha256, official, status, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        bundle_sha256, official, status, created_at, updated_at,
+                        pricing_json, requires_json, author_signature_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).run(
                     cleanId,
                     cleanKind,
@@ -672,6 +770,9 @@ export function createMarketplaceHub({
                     nextStatus,
                     now,
                     now,
+                    pricingJson,
+                    requiresJson,
+                    authorSigJson,
                 );
             }
             db.prepare(`
@@ -737,6 +838,12 @@ export function createMarketplaceHub({
         const nextStatus = approve ? 'active' : 'rejected';
         db.prepare('UPDATE modules SET status = ?, moderation_note = ?, updated_at = ? WHERE module_id = ?')
             .run(nextStatus, String(note || ''), Date.now(), moduleId);
+        // После 3 одобренных публикаций без нарушений автор получает статус доверенного издателя
+        if (approve && row.author_account_id && !trustedSet.has(row.author_account_id)) {
+            const approved = Number(db.prepare("SELECT COUNT(*) AS n FROM modules WHERE author_account_id = ? AND status = 'active'").get(row.author_account_id)?.n || 0);
+            if (approved >= 3)
+                trustedSet.add(row.author_account_id);
+        }
         return { ok: true, module: formatModuleRow(db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId)) };
     }
 
@@ -787,7 +894,7 @@ export function createMarketplaceHub({
      *    (1 - commissionRate) → work-wallet автора, commissionRate → platform:commission;
      *  - подписывает Ed25519 лицензию `WORK-MOD-LIC-v1`.
      */
-    function buyModule({ moduleId, buyerAccountId, buyerNodeFingerprint = '' }) {
+    function buyModule({ moduleId, buyerAccountId, buyerNodeFingerprint = '', projects = 1 }) {
         if (!buyerAccountId)
             throw new Error('Для покупки модуля требуется привязанный аккаунт владельца (токен owk1)');
         const mod = db.prepare("SELECT * FROM modules WHERE module_id = ? AND status = 'active'").get(moduleId);
@@ -813,27 +920,68 @@ export function createMarketplaceHub({
             };
         }
 
-        const price = Number(mod.price || 0);
+        let modPricing = null;
+        try { modPricing = mod.pricing_json ? JSON.parse(mod.pricing_json) : null; } catch { modPricing = null; }
+        const hasPricing = Boolean(modPricing && typeof modPricing === 'object');
         const isSelfAuthor = mod.author_account_id === buyerAccountId;
-        const chargeAmount = isSelfAuthor ? 0 : price;
-        const commissionAmount = chargeAmount > 0 ? Math.round(chargeAmount * rate) : 0;
-        const authorAmount = chargeAmount - commissionAmount;
+        const now = Date.now();
+        const projectCount = Math.max(1, Math.round(Number(projects) || 1));
+        let chargeAmount;
+        let commissionAmount;
+        let authorAmount;
+        let licenseInput;
+        if (hasPricing) {
+            const allowFree = Boolean(mod.official);
+            const quote = computePricingQuote(modPricing, { projects: projectCount, allowFree });
+            const policy = normalizePricingPolicy(modPricing, { allowFree });
+            chargeAmount = isSelfAuthor ? 0 : quote.amount;
+            const split = computePricingSplit(chargeAmount, rate);
+            commissionAmount = split.platformShare;
+            authorAmount = split.authorShare;
+            const isSubscription = quote.model === 'subscription';
+            const billable = isSelfAuthor ? 0 : quote.billableProjects;
+            const expiresAt = isSubscription && billable > 0
+                ? now + (quote.period === 'year' ? 365 : 30) * 24 * 60 * 60 * 1000
+                : null;
+            licenseInput = {
+                moduleId,
+                ownerAccountId: buyerAccountId,
+                nodeFingerprint: buyerNodeFingerprint,
+                price: chargeAmount,
+                currency: 'RUB',
+                perpetual: !isSubscription || billable === 0,
+                issuedAt: now,
+                expiresAt,
+                graceUntil: expiresAt ? expiresAt + graceMs : null,
+                maxProjects: quote.unit === 'per_server' ? 1 : Math.max(projectCount, policy.freeProjects),
+                licenseType: billable === 0 ? 'free' : (isSubscription ? 'subscription' : 'purchase'),
+                period: quote.period,
+                unit: quote.unit,
+                autoRenew: isSubscription && billable > 0,
+                pricing: policy,
+            };
+        }
+        else {
+            const price = Number(mod.price || 0);
+            chargeAmount = isSelfAuthor ? 0 : price;
+            commissionAmount = chargeAmount > 0 ? Math.round(chargeAmount * rate) : 0;
+            authorAmount = chargeAmount - commissionAmount;
+            licenseInput = {
+                moduleId,
+                ownerAccountId: buyerAccountId,
+                nodeFingerprint: buyerNodeFingerprint,
+                price: chargeAmount,
+                currency: 'RUB',
+                perpetual: true,
+                issuedAt: now,
+            };
+        }
 
         if (!keys.privateKey)
             throw new Error('На сервере Маркетплейса не настроен приватный ключ подписи лицензий Ed25519');
 
-        const license = signModuleLicense({
-            moduleId,
-            ownerAccountId: buyerAccountId,
-            nodeFingerprint: buyerNodeFingerprint,
-            price: chargeAmount,
-            currency: 'RUB',
-            perpetual: true,
-            issuedAt: Date.now(),
-        }, keys.privateKey, keys.publicKey);
-
+        const license = signModuleLicense(licenseInput, keys.privateKey, keys.publicKey);
         const purchaseId = `PUR-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
-        const now = Date.now();
 
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -845,14 +993,30 @@ export function createMarketplaceHub({
                     throw err;
                 }
                 if (authorAmount > 0) {
-                    postLedger({
-                        debitAccount: walletAccount(buyerAccountId),
-                        creditAccount: walletAccount(mod.author_account_id),
-                        amount: authorAmount,
-                        kind: 'module_purchase_author',
-                        refId: purchaseId,
-                        title: `Покупка модуля «${mod.label}» (выплата автору)`,
-                    });
+                    if (holdDays > 0) {
+                        postLedger({
+                            debitAccount: walletAccount(buyerAccountId),
+                            creditAccount: holdAccount(mod.author_account_id),
+                            amount: authorAmount,
+                            kind: 'module_purchase_author_hold',
+                            refId: purchaseId,
+                            title: `Покупка модуля «${mod.label}» (роялти автора на холде)`,
+                        });
+                        db.prepare(`
+                            INSERT INTO royalty_holds (hold_id, account_id, author_account_id, purchase_id, amount, status, created_at, release_at)
+                            VALUES (?, ?, ?, ?, ?, 'held', ?, ?)
+                        `).run(`HLD-${crypto.randomBytes(5).toString('hex').toUpperCase()}`, mod.author_account_id, mod.author_account_id, purchaseId, authorAmount, now, now + holdDays * 24 * 60 * 60 * 1000);
+                    }
+                    else {
+                        postLedger({
+                            debitAccount: walletAccount(buyerAccountId),
+                            creditAccount: walletAccount(mod.author_account_id),
+                            amount: authorAmount,
+                            kind: 'module_purchase_author',
+                            refId: purchaseId,
+                            title: `Покупка модуля «${mod.label}» (выплата автору)`,
+                        });
+                    }
                 }
                 if (commissionAmount > 0) {
                     postLedger({
@@ -905,6 +1069,57 @@ export function createMarketplaceHub({
             authorAmount,
             walletBalance: getWalletBalance(buyerAccountId),
         };
+    }
+
+    /** Оформить возврат покупки (сторно) в пределах холда: возврат покупателю, отзыв доли автора и комиссии. */
+    function refundPurchase({ purchaseId, reason = '' }) {
+        const row = db.prepare('SELECT * FROM purchases WHERE purchase_id = ?').get(purchaseId);
+        if (!row)
+            throw new Error('Покупка не найдена');
+        if (row.status === 'refunded')
+            return { ok: true, alreadyRefunded: true, purchaseId };
+        const hold = db.prepare("SELECT * FROM royalty_holds WHERE purchase_id = ? AND status = 'held'").get(purchaseId);
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            if (hold) {
+                postLedger({
+                    debitAccount: holdAccount(row.author_account_id),
+                    creditAccount: walletAccount(row.buyer_account_id),
+                    amount: Number(hold.amount),
+                    kind: 'purchase_refund_hold_storno',
+                    refId: purchaseId,
+                    title: `Возврат покупки ${purchaseId} (сторно роялти с холда)`,
+                });
+                db.prepare("UPDATE royalty_holds SET status = 'refunded' WHERE hold_id = ?").run(hold.hold_id);
+            }
+            else if (Number(row.author_amount) > 0) {
+                postLedger({
+                    debitAccount: walletAccount(row.author_account_id),
+                    creditAccount: walletAccount(row.buyer_account_id),
+                    amount: Number(row.author_amount),
+                    kind: 'purchase_refund_author_storno',
+                    refId: purchaseId,
+                    title: `Возврат покупки ${purchaseId} (сторно доли автора)`,
+                });
+            }
+            if (Number(row.commission_amount) > 0) {
+                postLedger({
+                    debitAccount: ACCOUNT_COMMISSION,
+                    creditAccount: walletAccount(row.buyer_account_id),
+                    amount: Number(row.commission_amount),
+                    kind: 'purchase_refund_commission_storno',
+                    refId: purchaseId,
+                    title: `Возврат покупки ${purchaseId} (сторно комиссии)`,
+                });
+            }
+            db.prepare("UPDATE purchases SET status = 'refunded', refunded_at = ? WHERE purchase_id = ?").run(Date.now(), purchaseId);
+            db.exec('COMMIT');
+        }
+        catch (err) {
+            db.exec('ROLLBACK');
+            throw err;
+        }
+        return { ok: true, purchaseId, status: 'refunded', reason: String(reason || ''), balance: getWalletBalance(row.buyer_account_id) };
     }
 
     /** Бесплатная установка товара (`price === 0`) по анонимному `instanceId` без оплаты и лицензии. */
@@ -995,7 +1210,7 @@ export function createMarketplaceHub({
                     const clsObj = await readClassObject(clsFile);
                     const isContainer = clsObj?.container === true || clsObj?.allowTypes === metaDir;
                     if (!isContainer) {
-                        if (clsObj?.marketplaceHub === true || clsObj?.supportHub === true) {
+                        if (clsObj?.marketplaceHub === true || clsObj?.supportHub === true || clsObj?.billingHub === true) {
                             skipped.push({ rel, reason: 'Хозяйский плагин сервера поддержки' });
                             continue;
                         }
@@ -1222,6 +1437,7 @@ export function createMarketplaceHub({
                     moduleId: body.moduleId,
                     buyerAccountId: auth.accountId,
                     buyerNodeFingerprint: auth.nodeFingerprint,
+                    projects: body.projects,
                 }));
             }
             if (method === 'GET' && pathname.startsWith('/api/marketplace/download/')) {
@@ -1280,6 +1496,8 @@ export function createMarketplaceHub({
         dbPath,
         getKeys,
         getWalletBalance,
+        getHeldBalance,
+        releaseRoyaltyHolds,
         getPlatformCommissionTotal,
         creditWallet,
         createTopupOrder,
@@ -1294,6 +1512,7 @@ export function createMarketplaceHub({
         listCatalog,
         getAuthorStats,
         buyModule,
+        refundPurchase,
         installFreeModule,
         downloadModule,
         seedOfficialCatalog,
@@ -1308,6 +1527,12 @@ function formatModuleRow(r) {
     if (!r) return null;
     let tags = [];
     try { tags = JSON.parse(r.tags_json || '[]'); } catch { tags = []; }
+    let pricing = null;
+    try { pricing = r.pricing_json ? JSON.parse(r.pricing_json) : null; } catch { pricing = null; }
+    let requires = [];
+    try { requires = r.requires_json ? JSON.parse(r.requires_json) : []; } catch { requires = []; }
+    let authorSignature = null;
+    try { authorSignature = r.author_signature_json ? JSON.parse(r.author_signature_json) : null; } catch { authorSignature = null; }
     return {
         moduleId: r.module_id,
         kind: normalizeItemKind(r.kind || 'plugin'),
@@ -1323,6 +1548,9 @@ function formatModuleRow(r) {
         authorAccountId: r.author_account_id,
         authorName: r.author_name || r.author_account_id,
         price: Number(r.price),
+        pricing,
+        requires: Array.isArray(requires) ? requires : [],
+        authorSignature,
         version: r.version,
         bundleSha256: r.bundle_sha256,
         official: Boolean(r.official),

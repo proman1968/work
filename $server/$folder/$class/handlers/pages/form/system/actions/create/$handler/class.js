@@ -353,6 +353,12 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
 
             <!-- Режим 2: Наследование / Реестр -->
             <div ~if="mode === 'second'" class="section">
+                <div ~if="marketplaceRegistryAvailable && activeRegistry !== 'marketplace'" class="section">
+                    <button type="button" class="back-btn" @tap="openMarketplaceRegistry()">
+                        <oda-icon icon="carbon:store" icon-size="15"></oda-icon>
+                        <span>Нет нужного плагина? Открыть Маркетплейс WORK</span>
+                    </button>
+                </div>
                 <div ~if="activeRegistry === 'marketplace'" class="section">
                     <fieldset>
                         <legend>Поиск в маркетплейсе</legend>
@@ -503,6 +509,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
     candidatesRemoteError: '',
     candidatesAllInstalled: false,
     activeRegistry: '',
+    marketplaceRegistryAvailable: false,
 
     registryLoading: false,
     registryError: '',
@@ -525,12 +532,14 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
         const all = Array.isArray(this.specs) ? this.specs : [];
         if (this.mode === 'second')
             return all.filter(s => s.createInheritable !== false || Boolean(s.createRegistry));
+        if (this.mode === 'new')
+            return all.filter(s => s.createFromScratch !== false);
         return all;
     },
     get availableModes() {
         const modes = [];
         const all = Array.isArray(this.specs) ? this.specs : [];
-        if (all.length)
+        if (all.some(s => s.createFromScratch !== false))
             modes.push({ id: 'new', label: 'С нуля', desc: 'Создать новый пустой элемент', icon: 'icons:add' });
         if (all.some(s => s.createInheritable !== false || Boolean(s.createRegistry)))
             modes.push({ id: 'second', label: 'Наследованием / из реестра', desc: 'Унаследовать существующий или подключить из реестра', icon: 'carbon:branch' });
@@ -801,6 +810,12 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             this.nodeBusy = false;
         }
     },
+    async openMarketplaceRegistry() {
+        this.activeRegistry = 'marketplace';
+        this.searchQuery = '';
+        this.selectedRegistryItem = null;
+        await this.loadMarketplaceRegistry();
+    },
     async loadMarketplaceRegistry() {
         this.registryLoading = true;
         this.registryError = '';
@@ -887,7 +902,8 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             const rawGroups = Array.isArray(res?.groups) ? res.groups : [];
 
             // Если это корневой реестровый контейнер (например /PLUGINS -> marketplace, /NODES -> network)
-            const regGroup = rawGroups.length === 1 && rawGroups[0]?.registry ? rawGroups[0] : null;
+            const firstGroupHasCandidates = Array.isArray(rawGroups[0]?.candidates) && rawGroups[0].candidates.length > 0;
+            const regGroup = rawGroups.length === 1 && rawGroups[0]?.registry && !firstGroupHasCandidates ? rawGroups[0] : null;
             if (regGroup) {
                 this.selectedSpec = (this.specs || []).find(s => s.type === regGroup.type) || null;
                 this.createType = regGroup.type || '';
@@ -912,6 +928,7 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             this.candidatesRemoteError = remoteErr;
             this.candidatesAllInstalled = Boolean(res?.allInstalled);
             this.candidatesRefreshable = rawGroups.some(g => Boolean(g?.refreshable));
+            this.marketplaceRegistryAvailable = rawGroups.some(g => String(g?.registry || '') === 'marketplace');
 
             if (allCands.length && typeof WORK?.get_item === 'function') {
                 Promise.all(allCands.map(async (c) => {
@@ -955,7 +972,9 @@ const dialogDefPromise = _regCreateDialog ? _regCreateDialog({
             this.inheritCandidates = rawCands;
             this.candidatesRemoteError = String(res?.remoteError || '').trim();
             this.candidatesAllInstalled = Boolean(res?.allInstalled);
-            this.activeRegistry = String(res?.registry || '').trim();
+            const reg = String(res?.registry || '').trim();
+            this.marketplaceRegistryAvailable = reg === 'marketplace';
+            this.activeRegistry = (reg && !rawCands.length) ? reg : '';
             if (rawCands.length && typeof WORK?.get_item === 'function') {
                 Promise.all(rawCands.map(async (c) => {
                     if (!c?.path || c.item)

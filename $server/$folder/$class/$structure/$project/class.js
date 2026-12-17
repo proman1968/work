@@ -14,6 +14,80 @@ export default {
     allowTypes: '$project $role $plugin $data',
     ACCESS: {
         diagnose: 'read',
+        marketplace_catalog: 'read',
+        marketplace_installed: 'read',
+        marketplace_buy: 'admin',
+    },
+
+    /** Найти корневой контейнер плагинов сервера (по метаданным, без привязки к имени пути). */
+    async _rootPluginsBox() {
+        const kids = (await globalThis.WORK?.children) || [];
+        for (const k of kids) {
+            if (!k) continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.modulesContainer === true)
+                return k;
+        }
+        return null;
+    },
+
+    /** Каталог Маркетплейса WORK (прокси к корневому контейнеру плагинов). */
+    async marketplace_catalog(params = {}) {
+        const root = await this._rootPluginsBox();
+        if (!root)
+            return { ok: false, error: 'Корневой контейнер плагинов не найден', items: [] };
+        return root.marketplace_catalog(params);
+    },
+
+    /** Локально установленные плагины корневого реестра (для бейджа «установлен»). */
+    async marketplace_installed(params = {}) {
+        const root = await this._rootPluginsBox();
+        if (!root)
+            return { ok: true, items: [] };
+        return root.marketplace_installed(params);
+    },
+
+    /**
+     * Сквозная установка плагина из Маркетплейса в проект:
+     *  1) покупка/установка релиза в корневой контейнер плагинов (с лицензией и оплатой);
+     *  2) создание наследника в этом проекте со ссылкой ancestor на корневой оригинал.
+     */
+    async marketplace_buy(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        let payload = params.post ?? params.body ?? params.data ?? params;
+        if (typeof payload === 'string' && payload.trim()) {
+            try { payload = JSON.parse(payload); } catch { payload = {}; }
+        }
+        const moduleId = String(payload?.moduleId || '').trim();
+        if (!moduleId)
+            throw new Error('Не указан идентификатор плагина Маркетплейса');
+        const root = await this._rootPluginsBox();
+        if (!root)
+            throw new Error('Корневой контейнер плагинов не найден');
+        const res = await root.marketplace_buy(params);
+        const relPath = String(res?.relPath || moduleId).replace(/^\/+/, '');
+        const insideSelf = relPath.includes('/') ? false : true;
+        const rootKids = (await root.children) || [];
+        const child = rootKids.find(k => k?.id === relPath || k?.DATA?.marketplace?.moduleId === moduleId);
+        if (!child || !insideSelf)
+            return { ...res, relPath };
+        const myKids = (await this.children) || [];
+        if (myKids.some(k => k?.id === child.id))
+            return { ...res, relPath: child.id, alreadyInProject: true, ancestor: child.path };
+        await this.create({
+            type: child.type,
+            id: child.id,
+            label: child.DATA?.label || child.id,
+            ancestor: child.path,
+            session: params?.session,
+        });
+        this.reset?.();
+        return {
+            ...res,
+            relPath: child.id,
+            ancestor: child.path,
+            projectPath: `${String(this.path || '').replace(/\/+$/, '')}/${child.id}`,
+        };
     },
 
     /**

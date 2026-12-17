@@ -383,6 +383,15 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
     if (mp && typeof mp === 'object' && (mp.source === 'purchased' || mp.licenseRequired === true) && mp.moduleId) {
         const licCheck = checkModuleLicenseSync(mp.moduleId, { rootDir });
         if (!licCheck.valid) {
+            if (licCheck.expired) {
+                return {
+                    status: 'red',
+                    reason: licCheck.reason || 'Лицензия плагина истекла: методы остановлены, данные доступны на чтение и экспорт',
+                    configured: true,
+                    enabled: false,
+                    licenseExpired: true,
+                };
+            }
             const price = Math.max(100, Number(mp.price) || 100);
             return {
                 status: 'gray',

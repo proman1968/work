@@ -35,8 +35,232 @@ export const ZIP_BUNDLE_FORMAT = 'work-class-archive';
 export const MARKETPLACE_ITEM_KINDS = Object.freeze(['plugin', 'skill', 'template', 'other']);
 export const DEFAULT_MODULE_PRICE = 100;
 export const MIN_AUTHOR_MODULE_PRICE = 100;
-export const DEFAULT_COMMISSION_RATE = 0.20;
+export const DEFAULT_COMMISSION_RATE = 0.30;
+export const DEFAULT_FREE_PROJECTS = 1;
+export const GRACE_PERIOD_DAYS = 7;
+export const ROYALTY_HOLD_DAYS = 14;
 export const MIN_WITHDRAWAL_AMOUNT = 1000;
+export const PRICING_PROTOCOL = 'WORK-PLUGIN-PRICING-v1';
+export const AUTHORSHIP_PROTOCOL = 'WORK-PLUGIN-AUTHOR-v1';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function clampCommissionRate(rate) {
+    const n = Number(rate);
+    if (!Number.isFinite(n) || n < 0 || n > 0.9)
+        return DEFAULT_COMMISSION_RATE;
+    return n;
+}
+
+/**
+ * Нормализовать тарифную политику плагина (блок `pricing` в class.js).
+ * Дефолт: подписка 100 ₽/мес за проект, первый проект бесплатно навсегда.
+ */
+export function normalizePricingPolicy(raw = {}, { allowFree = false } = {}) {
+    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const official = allowFree || src.official === true;
+    const model = src.model === 'one_time' ? 'one_time' : 'subscription';
+    const period = src.period === 'year' ? 'year' : 'month';
+    const unit = src.unit === 'per_server' ? 'per_server' : 'per_project';
+    let price = Number(src.price);
+    if (!Number.isFinite(price))
+        price = DEFAULT_MODULE_PRICE;
+    price = Math.round(price);
+    if (!official && price < MIN_AUTHOR_MODULE_PRICE)
+        price = DEFAULT_MODULE_PRICE;
+    if (official && price < 0)
+        price = 0;
+    const freeProjects = unit === 'per_project'
+        ? Math.max(0, Math.round(Number.isFinite(Number(src.freeProjects)) ? Number(src.freeProjects) : DEFAULT_FREE_PROJECTS))
+        : 0;
+    const trialDays = Math.max(0, Math.round(Number.isFinite(Number(src.trialDays)) ? Number(src.trialDays) : 0));
+    const yearlyDiscountPercent = Math.min(50, Math.max(0, Math.round(Number(src.yearlyDiscountPercent) || 0)));
+    return {
+        protocol: PRICING_PROTOCOL,
+        model,
+        period,
+        unit,
+        freeProjects,
+        trialDays,
+        price,
+        currency: 'RUB',
+        yearlyDiscountPercent,
+        paidMajor: src.paidMajor !== false,
+        official,
+        updatedAt: src.updatedAt || null,
+    };
+}
+
+/** Разбить сумму на долю автора (70%) и комиссию платформы (30%) с опциональной долей партнёра. */
+export function computePricingSplit(amount, commissionRate = DEFAULT_COMMISSION_RATE, partnerShareRate = 0) {
+    const gross = Math.max(0, Math.round(Number(amount) || 0));
+    const rate = clampCommissionRate(commissionRate);
+    const platformShare = Math.round(gross * rate);
+    const authorShare = gross - platformShare;
+    const partnerRate = Math.min(1, Math.max(0, Number(partnerShareRate) || 0));
+    const partnerShare = partnerRate > 0 ? Math.round(platformShare * partnerRate) : 0;
+    return {
+        gross,
+        commissionRate: rate,
+        platformShare,
+        authorShare,
+        partnerShare,
+        platformNetShare: platformShare - partnerShare,
+    };
+}
+
+/** Рассчитать стоимость лицензии плагина на заданное число проектов по его тарифной политике. */
+export function computePricingQuote(rawPricing = {}, { projects = 1, allowFree = false, trialActive = false } = {}) {
+    const policy = normalizePricingPolicy(rawPricing, { allowFree });
+    const proj = Math.max(0, Math.round(Number(projects) || 0));
+    const units = policy.unit === 'per_server' ? (proj > 0 ? 1 : 0) : proj;
+    const freeUnits = policy.unit === 'per_project' ? Math.min(units, policy.freeProjects) : 0;
+    const billableUnits = trialActive ? 0 : Math.max(0, units - freeUnits);
+    let amount = 0;
+    if (policy.model === 'one_time') {
+        amount = billableUnits * policy.price;
+    }
+    else {
+        const months = policy.period === 'year' ? 12 : 1;
+        const gross = billableUnits * policy.price * months;
+        const discount = policy.period === 'year' ? Math.round(gross * policy.yearlyDiscountPercent / 100) : 0;
+        amount = gross - discount;
+    }
+    const split = computePricingSplit(amount);
+    return {
+        ...policy,
+        projects: proj,
+        units,
+        freeUnits,
+        billableProjects: billableUnits,
+        amount: split.gross,
+        ...split,
+        nextChargeAt: policy.model === 'subscription' && split.gross > 0
+            ? Date.now() + (policy.period === 'year' ? 365 : 30) * DAY_MS
+            : null,
+    };
+}
+
+/** Прочитать/создать пару ключей узла в `#system/node-key.json` указанного корня. */
+function rootNodeKeyPair(rootDir = process.cwd()) {
+    const sysDir = rootSystemDir(rootDir);
+    const keyFile = path.join(sysDir, 'node-key.json');
+    let data = null;
+    try {
+        data = JSON.parse(fs.readFileSync(keyFile, 'utf-8'));
+    }
+    catch { /* создадим ниже */ }
+    if (!data?.privateKey || !data?.publicKey) {
+        const pair = crypto.generateKeyPairSync('ed25519');
+        data = {
+            publicKey: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+            privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
+            created: Date.now(),
+        };
+        fs.mkdirSync(sysDir, { recursive: true });
+        fs.writeFileSync(keyFile, JSON.stringify(data), { mode: 0o600 });
+    }
+    return {
+        publicKey: data.publicKey,
+        private: crypto.createPrivateKey({ key: Buffer.from(data.privateKey, 'base64'), format: 'der', type: 'pkcs8' }),
+    };
+}
+
+/** Подписать авторство плагина ключом узла WORK (первая ступень: локально, до публикации в Маркетплейс). */
+export function signPluginAuthorship({ pluginId = '', version = '', classObj = {}, rootDir = process.cwd(), ownerAccountId = '' } = {}) {
+    const keys = rootNodeKeyPair(rootDir);
+    const pricing = normalizePricingPolicy(classObj?.pricing || classObj?.marketplace?.pricing || {});
+    const payloadObj = {
+        protocol: AUTHORSHIP_PROTOCOL,
+        pluginId: String(pluginId || '').trim(),
+        version: String(version ?? ''),
+        nodePublicKey: keys.publicKey,
+        nodeFingerprint: nodeKeyFingerprint(keys.publicKey),
+        ownerAccountId: String(ownerAccountId || '').trim(),
+        pricingHash: crypto.createHash('sha256').update(JSON.stringify(pricing)).digest('hex'),
+    };
+    const signature = crypto.sign(null, Buffer.from(JSON.stringify(payloadObj), 'utf8'), keys.private).toString('base64');
+    return { ...payloadObj, signedAt: Date.now(), signature };
+}
+
+/** Проверить целостность подписи авторства (при указании trustedPublicKey — строго против него). */
+export function verifyPluginAuthorship(author = {}, trustedPublicKey = '') {
+    if (!author || typeof author !== 'object' || !author.signature || !author.nodePublicKey)
+        return false;
+    try {
+        const pubB64 = trustedPublicKey || author.nodePublicKey;
+        const pub = crypto.createPublicKey({ key: Buffer.from(String(pubB64), 'base64'), format: 'der', type: 'spki' });
+        const payload = JSON.stringify({
+            protocol: author.protocol || AUTHORSHIP_PROTOCOL,
+            pluginId: String(author.pluginId || ''),
+            version: String(author.version ?? ''),
+            nodePublicKey: String(author.nodePublicKey || ''),
+            nodeFingerprint: String(author.nodeFingerprint || nodeKeyFingerprint(author.nodePublicKey)),
+            ownerAccountId: String(author.ownerAccountId || ''),
+            pricingHash: String(author.pricingHash || ''),
+        });
+        return crypto.verify(null, Buffer.from(payload, 'utf8'), pub, Buffer.from(String(author.signature), 'base64'));
+    }
+    catch {
+        return false;
+    }
+}
+
+/**
+ * Оценить состояние лицензии плагина с учётом слотов проектов, пробного периода и grace-буфера.
+ * После окончания grace-буфера возвращает `allowed: false` (мягкая деградация — данные пользователя сохраняются).
+ */
+export function evaluatePluginLicenseState({
+    pricing = {},
+    license = null,
+    projectsUsed = 0,
+    now = Date.now(),
+    trialStartedAt = 0,
+    allowFree = false,
+} = {}) {
+    const policy = normalizePricingPolicy(pricing, { allowFree });
+    const used = Math.max(0, Math.floor(Number(projectsUsed) || 0));
+    const time = Number(now) || Date.now();
+    let trialActive = false;
+    let trialUntil = null;
+    if (policy.trialDays > 0 && used > 0) {
+        trialUntil = Number(license?.trialUntil || 0) || (Number(trialStartedAt) > 0
+            ? Number(trialStartedAt) + policy.trialDays * DAY_MS
+            : time + policy.trialDays * DAY_MS);
+        trialActive = time <= trialUntil;
+    }
+    const coveredByFree = policy.unit === 'per_project' && used <= policy.freeProjects;
+    const base = {
+        pricing: policy,
+        projectsUsed: used,
+        maxProjects: license?.maxProjects != null ? Number(license.maxProjects) : null,
+        expiresAt: license?.expiresAt ? Number(license.expiresAt) : null,
+        trialDays: policy.trialDays,
+        trialUntil,
+        trialActive,
+    };
+    if (coveredByFree && !license)
+        return { ...base, state: 'free', allowed: true, valid: true, grace: false, graceUntil: null, message: `Бесплатно в пределах ${policy.freeProjects} проекта(ов)` };
+    if (trialActive)
+        return { ...base, state: 'trial', allowed: true, valid: true, grace: false, graceUntil: null, message: 'Активен пробный период' };
+    if (!license) {
+        const needed = policy.unit === 'per_server' ? 1 : Math.max(0, used - policy.freeProjects);
+        return { ...base, state: 'payment_required', allowed: false, valid: false, grace: false, graceUntil: null, billableProjects: needed, message: `Требуется лицензия плагина (проектов: ${used})` };
+    }
+    const expiresAt = license.expiresAt ? Number(license.expiresAt) : 0;
+    if (expiresAt > 0 && time > expiresAt) {
+        const graceUntil = Number(license.graceUntil || 0) || (expiresAt + GRACE_PERIOD_DAYS * DAY_MS);
+        if (time <= graceUntil)
+            return { ...base, state: 'grace', allowed: true, valid: true, grace: true, graceUntil, message: `Пробный/оплаченный период истёк — действует grace-период до ${new Date(graceUntil).toISOString().slice(0, 10)}` };
+        return { ...base, state: 'expired', allowed: false, valid: false, grace: false, graceUntil, message: 'Лицензия плагина истекла; данные пользователя сохранены и доступны на чтение и экспорт' };
+    }
+    const maxProjects = license.maxProjects != null ? Number(license.maxProjects) : null;
+    if (policy.unit === 'per_project' && maxProjects != null && used > maxProjects)
+        return { ...base, state: 'limit_exceeded', allowed: false, valid: false, grace: false, graceUntil: null, message: `Превышен лимит проектов лицензии (${maxProjects}); подключено: ${used}` };
+    if (maxProjects != null && maxProjects <= 0 && used > 0)
+        return { ...base, state: 'limit_exceeded', allowed: false, valid: false, grace: false, graceUntil: null, message: 'Лицензия не покрывает ни одного проекта' };
+    return { ...base, state: 'licensed', allowed: true, valid: true, grace: false, graceUntil: null, message: 'Лицензия активна' };
+}
 
 export function normalizeItemKind(kind) {
     const k = String(kind || 'plugin').trim().toLowerCase();
@@ -198,6 +422,8 @@ export function normalizeMarketplaceMeta(raw = {}, fallback = {}) {
     const rawVer = (src.version !== undefined && src.version !== null && src.version !== '')
         ? src.version
         : ((fallback.version !== undefined && fallback.version !== null && fallback.version !== '') ? fallback.version : 0);
+    const rawRequires = Array.isArray(src.requires) ? src.requires : (Array.isArray(fallback.requires) ? fallback.requires : []);
+    const requires = [...new Set(rawRequires.map(r => slugifyModuleId(r)).filter(Boolean))];
     return {
         forSale: src.forSale === true,
         price,
@@ -213,6 +439,11 @@ export function normalizeMarketplaceMeta(raw = {}, fallback = {}) {
         publishedAt: src.publishedAt || fallback.publishedAt || null,
         updatedAt: src.updatedAt || null,
         tags: Array.isArray(src.tags) ? src.tags.map(t => String(t).trim()).filter(Boolean) : [],
+        pricing: normalizePricingPolicy(src.pricing || fallback.pricing || {}, { allowFree }),
+        requires,
+        author: src.author && typeof src.author === 'object' ? src.author : (fallback.author && typeof fallback.author === 'object' ? fallback.author : null),
+        authorSignatureVerified: src.author && typeof src.author === 'object' ? verifyPluginAuthorship(src.author) : false,
+        kind: normalizeItemKind(src.kind || fallback.kind || 'plugin'),
     };
 }
 
@@ -393,10 +624,14 @@ export function packModuleZip(moduleDir, meta = {}) {
             category: String(meta.category || ''),
             summary: String(meta.summary || ''),
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            pricing: normalizePricingPolicy(meta.pricing || {}, { allowFree: Boolean(meta.official) }),
+            requires: Array.isArray(meta.requires) ? [...new Set(meta.requires.map(r => slugifyModuleId(r)).filter(Boolean))] : [],
             authorAccountId: String(meta.authorAccountId || ''),
             authorName: String(meta.authorName || ''),
+            author: meta.author && typeof meta.author === 'object' ? meta.author : null,
             official: Boolean(meta.official),
             folderName,
+            archiveFormat: 'work-plugin-package',
             bundleSha256,
             filesSha256: Object.fromEntries(filesSha),
         },
@@ -548,6 +783,9 @@ export function unpackModuleBundle(gzipInput, targetDir, {
         moduleId: outModuleId,
         version: outVersion,
         meta: outMeta,
+        pricing: outMeta?.pricing || null,
+        requires: Array.isArray(outMeta?.requires) ? outMeta.requires : [],
+        author: outMeta?.author || null,
         bundleSha256: outSha,
         writtenFiles: written,
         targetDir: absTarget,
@@ -579,12 +817,20 @@ export async function previewPublishModule(projectModuleDir) {
             });
         }
     }
+    const allowFree = Boolean(clsObj?.marketplace?.official === true);
+    const pricing = normalizePricingPolicy(clsObj?.pricing || clsObj?.marketplace?.pricing || {}, { allowFree });
+    const rawRequires = Array.isArray(clsObj?.requires) ? clsObj.requires : (Array.isArray(clsObj?.marketplace?.requires) ? clsObj.marketplace.requires : []);
     return {
         metaDir,
         label: clsObj.label || path.basename(projectModuleDir),
         icon: clsObj.icon || '',
         ancestor: clsObj.ancestor || '',
         marketplace: clsObj.marketplace || null,
+        pricing,
+        pricingQuote: computePricingQuote(pricing, { projects: 2, allowFree }),
+        requires: [...new Set(rawRequires.map(r => slugifyModuleId(r)).filter(Boolean))],
+        version: String(clsObj.version ?? clsObj.marketplace?.version ?? 0),
+        readmePresent: fs.existsSync(path.join(projectModuleDir, metaDir, 'readme.md')) || fs.existsSync(path.join(projectModuleDir, 'readme.md')),
         includedFiles: included.map(f => ({ path: f.path, size: f.size })),
         excludedFiles: excluded,
         filledStaticValues,
@@ -677,20 +923,53 @@ export async function publishProjectModuleToRoot({
         }
     }
 
+    const srcRootDir = path.dirname(path.resolve(modulesRootDir));
+    let ownerAccountId = '';
+    try {
+        ownerAccountId = loadOwnerTokenBinding(rootSystemDir(srcRootDir))?.accountId || '';
+    }
+    catch { /* аккаунт не привязан */ }
+    const allowFree = Boolean(srcObj?.marketplace?.official === true || marketplaceOverrides.official === true);
+    const rawPricing = marketplaceOverrides.pricing
+        || srcObj?.pricing
+        || srcObj?.marketplace?.pricing
+        || (marketplaceOverrides.price !== undefined ? { price: marketplaceOverrides.price } : {});
+    const nextPricing = normalizePricingPolicy(rawPricing, { allowFree });
+    const rawRequires = Array.isArray(marketplaceOverrides.requires)
+        ? marketplaceOverrides.requires
+        : (Array.isArray(srcObj?.requires) ? srcObj.requires : (Array.isArray(srcObj?.marketplace?.requires) ? srcObj.marketplace.requires : []));
+    const nextRequires = [...new Set(rawRequires.map(r => slugifyModuleId(r)).filter(Boolean))];
+
     const mergedMp = normalizeMarketplaceMeta({
         ...(prevTargetObj.marketplace || {}),
         ...(srcObj.marketplace || {}),
         ...marketplaceOverrides,
+        price: nextPricing.price,
+        pricing: nextPricing,
+        requires: nextRequires,
         version: String(nextVersion),
         category: marketplaceOverrides.category || groupClean || prevTargetObj?.marketplace?.category || '',
         source: 'local',
+        official: allowFree,
         publishedAt: prevTargetObj?.marketplace?.publishedAt || Date.now(),
         updatedAt: Date.now(),
     }, {
         relPath: relTarget,
         id: folderId,
+        allowFree,
     });
+    const authorBlock = signPluginAuthorship({
+        pluginId: mergedMp.moduleId,
+        version: String(nextVersion),
+        classObj: { pricing: nextPricing },
+        rootDir: srcRootDir,
+        ownerAccountId: ownerAccountId || prevTargetObj?.author?.ownerAccountId || '',
+    });
+    mergedMp.author = authorBlock;
     targetObj.version = nextVersion;
+    targetObj.pricing = nextPricing;
+    targetObj.requires = nextRequires;
+    targetObj.author = authorBlock;
     targetObj.marketplace = mergedMp;
 
     const srcRaw = fs.existsSync(srcClassFile) ? fs.readFileSync(srcClassFile, 'utf-8') : '';
@@ -698,12 +977,15 @@ export async function publishProjectModuleToRoot({
     fs.writeFileSync(prevTargetClassFile, srcImports + serializeClassObject(targetObj), 'utf-8');
 
     // Связываем проектный модуль с опубликованным оригиналом через ancestor (не трогая #secret и локальные поля!)
-    const updatedSrcObj = { ...srcObj, version: nextVersion, ancestor: ancestorWorkPath };
+    const updatedSrcObj = { ...srcObj, version: nextVersion, ancestor: ancestorWorkPath, pricing: nextPricing, requires: nextRequires, author: authorBlock };
     updatedSrcObj.marketplace = {
         ...(srcObj.marketplace || {}),
         moduleId: mergedMp.moduleId,
         version: String(nextVersion),
         publishedPath: ancestorWorkPath,
+        pricing: nextPricing,
+        requires: nextRequires,
+        author: authorBlock,
     };
     fs.writeFileSync(srcClassFile, srcImports + serializeClassObject(updatedSrcObj), 'utf-8');
 
@@ -714,6 +996,9 @@ export async function publishProjectModuleToRoot({
         moduleId: mergedMp.moduleId,
         version: nextVersion,
         marketplace: mergedMp,
+        pricing: nextPricing,
+        requires: nextRequires,
+        author: authorBlock,
         copiedFiles: included.length,
         excludedCount: excluded.length,
     };
@@ -812,13 +1097,44 @@ export async function pushModuleToMarketplace({
         throw new Error(`Публикация заблокирована: обнаружен секрет в ${first.file}:${first.line} (${first.label})`);
     }
 
+    const label = String(clsObj.label || path.basename(moduleDir)).trim();
+    if (!label)
+        throw new Error('Публикация заблокирована: у плагина не задано название (label)');
+    const readmeFound = [
+        path.join(moduleDir, 'readme.md'),
+        path.join(moduleDir, metaDir, 'readme.md'),
+    ].some(f => fs.existsSync(f));
+    if (!readmeFound)
+        throw new Error('Публикация заблокирована: добавьте readme.md с описанием плагина');
+
     const parts = String(relPath || '').split('/').filter(Boolean);
     const defaultCategory = parts.length > 1 ? parts[0] : '';
     const clsVersion = clsObj.version ?? clsObj.marketplace?.version ?? 0;
+    const allowFree = Boolean(clsObj?.marketplace?.official === true || overrides.official === true);
+    const hasPricingBlock = Boolean(
+        overrides.pricing
+        || clsObj?.pricing
+        || clsObj?.marketplace?.pricing
+    );
+    const rawPricing = overrides.pricing
+        || clsObj?.pricing
+        || clsObj?.marketplace?.pricing
+        || (overrides.price !== undefined
+            ? { price: overrides.price }
+            : (clsObj?.marketplace?.price !== undefined ? { price: clsObj.marketplace.price } : {}));
+    const pricing = normalizePricingPolicy(rawPricing, { allowFree });
+    const rawRequires = Array.isArray(overrides.requires)
+        ? overrides.requires
+        : (Array.isArray(clsObj?.requires) ? clsObj.requires : (Array.isArray(clsObj?.marketplace?.requires) ? clsObj.marketplace.requires : []));
+    const requires = [...new Set(rawRequires.map(r => slugifyModuleId(r)).filter(Boolean))];
+
     const mp = normalizeMarketplaceMeta({
         ...(clsObj.marketplace || {}),
         version: clsVersion,
         ...overrides,
+        price: pricing.price,
+        pricing,
+        requires,
         forSale: true,
     }, {
         relPath,
@@ -826,6 +1142,20 @@ export async function pushModuleToMarketplace({
         category: defaultCategory,
         summary: clsObj.description || '',
         version: clsVersion,
+        allowFree,
+    });
+
+    let ownerAccountId = '';
+    try {
+        ownerAccountId = loadOwnerTokenBinding(rootSystemDir(rootDir))?.accountId || '';
+    }
+    catch { /* аккаунт не привязан */ }
+    const author = signPluginAuthorship({
+        pluginId: mp.moduleId,
+        version: mp.version,
+        classObj: { pricing },
+        rootDir,
+        ownerAccountId,
     });
 
     const kind = normalizeItemKind(overrides.kind || clsObj.marketplace?.kind || 'plugin');
@@ -836,13 +1166,16 @@ export async function pushModuleToMarketplace({
         moduleId: mp.moduleId,
         kind,
         version: mp.version,
-        label: clsObj.label || path.basename(moduleDir),
+        label,
         icon: clsObj.icon || '',
         color: clsObj.color || '',
         category: mp.category,
         summary: mp.summary,
-        price: explicitPrice !== undefined ? Number(explicitPrice) : mp.price,
-        authorAccountId: mp.authorAccountId,
+        price: explicitPrice !== undefined ? Number(explicitPrice) : pricing.price,
+        pricing,
+        requires,
+        author,
+        authorAccountId: ownerAccountId || mp.authorAccountId,
         authorName: mp.authorName,
         official: mp.official,
         folderName: path.basename(moduleDir),
@@ -856,12 +1189,15 @@ export async function pushModuleToMarketplace({
             moduleId: mp.moduleId,
             kind,
             version: mp.version,
-            label: clsObj.label || path.basename(moduleDir),
+            label,
             icon: clsObj.icon || '',
             color: clsObj.color || '',
             category: mp.category,
             summary: mp.summary,
-            price: explicitPrice !== undefined ? Number(explicitPrice) : mp.price,
+            price: explicitPrice !== undefined ? Number(explicitPrice) : pricing.price,
+            pricing: hasPricingBlock ? pricing : null,
+            requires,
+            authorSignature: author,
             tags: mp.tags,
             folderName: path.basename(moduleDir),
             archiveFilename: packed.archiveFilename,
@@ -926,6 +1262,7 @@ export async function buyAndInstallModule({
     modulesRootDir = '',
     trustedPublicKey = '',
     freeOnly = false,
+    _visited = null,
 } = {}) {
     if (!moduleId)
         throw new Error('Не указан идентификатор модуля');
@@ -950,6 +1287,29 @@ export async function buyAndInstallModule({
         });
     }
 
+    // Автоматически подтягиваем зависимости плагина (requires) до распаковки основного пакета.
+    const visited = _visited || new Set();
+    visited.add(String(moduleId));
+    const installedDependencies = [];
+    const rawRequires = Array.isArray(res?.module?.requires)
+        ? res.module.requires
+        : (Array.isArray(res?.module?.marketplace?.requires) ? res.module.marketplace.requires : []);
+    for (const rawDep of rawRequires) {
+        const depId = slugifyModuleId(rawDep);
+        if (!depId || visited.has(depId))
+            continue;
+        const depRes = await buyAndInstallModule({
+            moduleId: depId,
+            hubUrl,
+            rootDir,
+            modulesRootDir,
+            trustedPublicKey,
+            freeOnly,
+            _visited: visited,
+        });
+        installedDependencies.push({ moduleId: depId, relPath: depRes.relPath, version: depRes.version });
+    }
+
     let bundleBase64 = res.bundleBase64 || '';
     let meta = res.module || {};
     if (!bundleBase64) {
@@ -972,6 +1332,9 @@ export async function buyAndInstallModule({
             moduleId,
             version: meta.version || '1.0.0',
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            pricing: meta.pricing || null,
+            requires: Array.isArray(meta.requires) ? meta.requires : [],
+            author: meta.author || null,
             category: safeCategory,
             summary: meta.summary || '',
             authorAccountId: meta.authorAccountId || '',
@@ -1012,6 +1375,9 @@ export async function buyAndInstallModule({
         license: savedLic?.license || null,
         walletBalance: res.walletBalance,
         alreadyOwned: Boolean(res.alreadyOwned),
+        installedDependencies,
+        pricing: unpacked.pricing || meta.pricing || null,
+        requires: unpacked.requires || [],
     };
 }
 
@@ -1038,6 +1404,9 @@ export async function updateInstalledModule({
             moduleId,
             version: meta.version || dl.version || '1.0.0',
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
+            pricing: meta.pricing || null,
+            requires: Array.isArray(meta.requires) ? meta.requires : [],
+            author: meta.author || null,
             category: meta.category || '',
             summary: meta.summary || '',
             authorAccountId: meta.authorAccountId || '',

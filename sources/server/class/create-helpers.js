@@ -137,6 +137,10 @@ export async function collectCreateSpecs(node) {
     catch { /* без плоских контейнеров */ }
     for (const t of ownAllowed)
         pushSpec(t, containers[t] || '');
+    // Корневой контейнер плагинов — только установка из реестра/архива и приём публикаций,
+    // разработка нового плагина ведётся внутри проекта.
+    if (node.DATA?.modulesContainer === true && node.DATA?.rootBossOnly === true)
+        specs.forEach(s => { s.createFromScratch = false; });
     return specs;
 }
 
@@ -449,7 +453,7 @@ export async function getCreateInheritCandidates(node, params = {}) {
     const allInstalled = totalFound > 0 && candidates.length === 0;
     return {
         candidates,
-        registry: isAtRootContainer ? (meta.createRegistry || '') : '',
+        registry: meta.createRegistry || '',
         targetPath,
         ...(allInstalled ? { allInstalled: true } : {}),
         ...(availableModules.length ? { availableModules } : {}),

@@ -6,7 +6,8 @@
  *  - публичную витрину `handlers/pages/showcase/index.html` и API `/api/marketplace/*`, `/api/wallet/*`;
  *  - публикацию плагинов и цифровых товаров (`kind: plugin|skill|template|other`) в едином `.zip` (`work-class-archive`);
  *  - премодерацию сторонних авторов и автопубликацию доверенных издателей;
- *  - бесплатную установку (`0 ₽`) по `instanceId` и платные покупки через `work-wallet` (80/20) + Ed25519 `WORK-MOD-LIC-v1`.
+ *  - бесплатную установку (`0 ₽`) по `instanceId` и платные покупки через `work-wallet` (70/30) + Ed25519 `WORK-MOD-LIC-v1`;
+ *  - тарифные политики `pricing` (дефолт 100 ₽/мес за проект, 1-й проект бесплатно), подписки, слоты проектов и зависимости `requires`.
  */
 import path from 'node:path';
 
@@ -30,11 +31,13 @@ async function getHubInstance(modItem) {
     const hubMod = await import(pathToFileURL(path.join(hubFile.real_dir, hubFile.id || 'hub.js')).href);
     const inst = hubMod.createMarketplaceHub({
         dataDir,
-        commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.20),
+        commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.30),
         minWithdrawal: Number(modItem?.DATA?.minWithdrawal ?? 1000),
         requireModeration: modItem?.DATA?.requireModeration !== false,
         trustedPublishers: modItem?.DATA?.trustedPublishers || ['ODANT'],
         secretFile,
+        royaltyHoldDays: Number(modItem?.DATA?.royaltyHoldDays ?? 14),
+        graceDays: Number(modItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
     });
     _hubInstances.set(key, inst);
@@ -62,8 +65,10 @@ export default {
     publicHost: 'market.odant.org',
     requireModeration: true,
     trustedPublishers: 'ODANT',
-    commissionRate: 0.20,
+    commissionRate: 0.30,
     minWithdrawal: 1000,
+    royaltyHoldDays: 14,
+    graceDays: 7,
     defaultPrice: 100,
     METADATA: {
         STATIC: [
@@ -71,9 +76,11 @@ export default {
             { id: 'publicHost', label: 'Публичный домен витрины', type: 'String', default: 'market.odant.org' },
             { id: 'requireModeration', label: 'Премодерация сторонних публикаций', type: 'Boolean', default: true },
             { id: 'trustedPublishers', label: 'Доверенные издатели (через запятую)', type: 'String', default: 'ODANT' },
-            { id: 'commissionRate', label: 'Комиссия платформы (доля, напр. 0.2)', type: 'Number' },
-            { id: 'minWithdrawal', label: 'Минимальная сумма вывода (₽)', type: 'Number' },
-            { id: 'defaultPrice', label: 'Цена плагина по умолчанию (₽)', type: 'Number' },
+            { id: 'commissionRate', label: 'Комиссия платформы (доля, напр. 0.3)', type: 'Number', default: 0.3 },
+            { id: 'minWithdrawal', label: 'Минимальная сумма вывода (₽)', type: 'Number', default: 1000 },
+            { id: 'royaltyHoldDays', label: 'Холд роялти автора (дней)', type: 'Number', default: 14 },
+            { id: 'graceDays', label: 'Grace-период лицензии после истечения (дней)', type: 'Number', default: 7 },
+            { id: 'defaultPrice', label: 'Цена плагина по умолчанию (₽)', type: 'Number', default: 100 },
             { id: 'authorityPrivateKey', label: 'Приватный ключ Ed25519 (PKCS8 base64)', type: 'password', isSecret: true },
             { id: 'authorityPublicKey', label: 'Публичный ключ Ed25519 (SPKI base64)', type: 'String' },
         ],

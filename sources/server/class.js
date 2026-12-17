@@ -1354,6 +1354,7 @@ export class $class extends $folder {
                 createKind: meta.createKind || '',
                 createRegistry: meta.createRegistry || '',
                 createInheritable: meta.createInheritable !== false,
+                createFromScratch: s.createFromScratch !== false && meta.createFromScratch !== false,
                 requireHuman: Boolean(meta.requireHuman),
             });
         }

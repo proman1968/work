@@ -306,10 +306,33 @@ export function verifyLicenseFile(fileObj, trustedPublicKeyB64 = '') {
 
 /** Протокол криптографической лицензии купленного модуля Маркетплейса WORK. */
 export const MODULE_LICENSE_PROTOCOL = 'WORK-MOD-LIC-v1';
+const MODULE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Дополнительные поля лицензии плагина (слоты, подписка, grace, пробный период). */
+function moduleLicenseExtras(lic = {}) {
+    const out = {};
+    if (lic.maxProjects !== undefined && lic.maxProjects !== null)
+        out.maxProjects = Math.max(0, Math.round(Number(lic.maxProjects) || 0));
+    if (lic.licenseType !== undefined)
+        out.licenseType = String(lic.licenseType || '');
+    if (lic.period !== undefined && lic.period !== null)
+        out.period = String(lic.period || 'month');
+    if (lic.unit !== undefined && lic.unit !== null)
+        out.unit = String(lic.unit || 'per_project');
+    if (lic.autoRenew !== undefined)
+        out.autoRenew = lic.autoRenew === true;
+    if (lic.trialUntil !== undefined && lic.trialUntil !== null)
+        out.trialUntil = Number(lic.trialUntil) || 0;
+    if (lic.graceUntil !== undefined && lic.graceUntil !== null)
+        out.graceUntil = Number(lic.graceUntil) || 0;
+    if (lic.pricing !== undefined && lic.pricing !== null && typeof lic.pricing === 'object')
+        out.pricing = lic.pricing;
+    return out;
+}
 
 /** Каноническая строка лицензии модуля для подписи и проверки Ed25519. */
 export function canonicalModuleLicenseString(lic = {}) {
-    return JSON.stringify({
+    const base = {
         protocol: lic.protocol || MODULE_LICENSE_PROTOCOL,
         licenseId: String(lic.licenseId || ''),
         moduleId: String(lic.moduleId || ''),
@@ -320,7 +343,9 @@ export function canonicalModuleLicenseString(lic = {}) {
         perpetual: lic.perpetual !== false,
         issuedAt: Number(lic.issuedAt || 0),
         expiresAt: lic.expiresAt ? Number(lic.expiresAt) : null,
-    });
+        ...moduleLicenseExtras(lic),
+    };
+    return JSON.stringify(base);
 }
 
 /** Подписать файл лицензии модуля закрытым ключом Ed25519 (сервер Маркетплейса WORK). */
@@ -342,6 +367,7 @@ export function signModuleLicense(lic = {}, privateKeyB64 = '', publicKeyB64 = '
         perpetual: lic.perpetual !== false,
         issuedAt: Number(lic.issuedAt || Date.now()),
         expiresAt: lic.expiresAt ? Number(lic.expiresAt) : null,
+        ...moduleLicenseExtras(lic),
     };
     const payload = canonicalModuleLicenseString(normalized);
     const sig = crypto.sign(null, Buffer.from(payload, 'utf8'), priv).toString('base64');
@@ -374,13 +400,13 @@ export function verifyModuleLicense(lic, trustedPublicKeyB64 = '') {
     return false;
 }
 
-/** Безопасное имя файла лицензии модуля в `#system`. */
+/** Безопасное имя файла лицензии плагина в `#system` (`license-plugin-<id>.lic.json`). */
 export function moduleLicenseFileName(moduleId = '') {
     const safe = String(moduleId || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
-    return `license-module-${safe || 'unknown'}.lic.json`;
+    return `license-plugin-${safe || 'unknown'}.lic.json`;
 }
 
-/** Сохранить проверенный файл лицензии модуля в `#system/license-module-<id>.lic.json`. */
+/** Сохранить проверенный файл лицензии плагина в `#system`. */
 export function saveModuleLicenseFile(lic, { systemDir = defaultSystemDir(), trustedPublicKey = '' } = {}) {
     if (!verifyModuleLicense(lic, trustedPublicKey)) {
         const err = new Error(`Лицензия модуля ${lic?.moduleId || '?'} отклонена: неверная подпись центра сертификации ODANT`);
@@ -396,24 +422,28 @@ export function saveModuleLicenseFile(lic, { systemDir = defaultSystemDir(), tru
     return { fileName, path: fullPath, license: lic };
 }
 
-/** Загрузить все валидные лицензии купленных модулей из `#system`. */
+/** Загрузить все лицензии плагинов из `#system` (включая истёкшие — для оценки grace-периода). */
 export function loadModuleLicenses({ systemDir = defaultSystemDir(), trustedPublicKey = '' } = {}) {
     const out = new Map();
     try {
         if (!fs.existsSync(systemDir))
             return out;
-        for (const name of fs.readdirSync(systemDir)) {
-            if (!name.startsWith('license-module-') || !name.endsWith('.lic.json'))
-                continue;
+        const names = fs.readdirSync(systemDir)
+            .filter(name => name.endsWith('.lic.json') && (name.startsWith('license-plugin-') || name.startsWith('license-module-')))
+            .sort((a, b) => Number(b.startsWith('license-plugin-')) - Number(a.startsWith('license-plugin-')) || a.localeCompare(b));
+        for (const name of names) {
             try {
                 const parsed = JSON.parse(fs.readFileSync(path.join(systemDir, name), 'utf8'));
                 if (!parsed?.moduleId)
                     continue;
                 if (!verifyModuleLicense(parsed, trustedPublicKey))
                     continue;
-                if (parsed.expiresAt && Number(parsed.expiresAt) < Date.now())
+                const id = String(parsed.moduleId);
+                if (out.has(id))
                     continue;
-                out.set(String(parsed.moduleId), parsed);
+                const existing = out.get(id);
+                if (!existing || (existing.expiresAt && Number(existing.expiresAt) < Date.now()))
+                    out.set(id, parsed);
             }
             catch { /* пропускаем битый файл */ }
         }
@@ -422,8 +452,8 @@ export function loadModuleLicenses({ systemDir = defaultSystemDir(), trustedPubl
     return out;
 }
 
-/** Быстрая синхронная проверка наличия валидной лицензии модуля для текущего сервера/владельца. */
-export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir = '', trustedPublicKey = '' } = {}) {
+/** Быстрая синхронная проверка наличия валидной лицензии плагина для текущего сервера/владельца. */
+export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir = '', trustedPublicKey = '', now = Date.now() } = {}) {
     const cleanId = String(moduleId || '').trim();
     if (!cleanId)
         return { valid: false, reason: 'Не указан идентификатор модуля' };
@@ -436,7 +466,37 @@ export function checkModuleLicenseSync(moduleId = '', { systemDir = '', rootDir 
     if (lic.ownerAccountId && binding?.accountId && lic.ownerAccountId !== binding.accountId) {
         return { valid: false, reason: 'Лицензия принадлежит другому аккаунту владельца' };
     }
-    return { valid: true, license: lic };
+    const time = Number(now) || Date.now();
+    if (lic.expiresAt && Number(lic.expiresAt) <= time) {
+        const expiresAt = Number(lic.expiresAt);
+        const graceUntil = Number(lic.graceUntil || 0) || (expiresAt + MODULE_GRACE_MS);
+        if (time <= graceUntil) {
+            return {
+                valid: true,
+                grace: true,
+                graceUntil,
+                expiresAt,
+                license: lic,
+                reason: 'Период лицензии истёк — действует grace-буфер',
+            };
+        }
+        return {
+            valid: false,
+            grace: false,
+            expired: true,
+            graceUntil,
+            expiresAt,
+            license: lic,
+            reason: 'Лицензия плагина истекла',
+        };
+    }
+    return {
+        valid: true,
+        grace: false,
+        graceUntil: lic.graceUntil ? Number(lic.graceUntil) : null,
+        expiresAt: lic.expiresAt ? Number(lic.expiresAt) : null,
+        license: lic,
+    };
 }
 
 /**

@@ -27,11 +27,13 @@ async function getHub(targetItem) {
         return cachedHub;
     cachedHub = createMarketplaceHub({
         dataDir,
-        commissionRate: Number(targetItem?.DATA?.commissionRate ?? 0.20),
+        commissionRate: Number(targetItem?.DATA?.commissionRate ?? 0.30),
         minWithdrawal: Number(targetItem?.DATA?.minWithdrawal ?? 1000),
         requireModeration: targetItem?.DATA?.requireModeration !== false,
         trustedPublishers: targetItem?.DATA?.trustedPublishers || ['ODANT'],
         secretFile,
+        royaltyHoldDays: Number(targetItem?.DATA?.royaltyHoldDays ?? 14),
+        graceDays: Number(targetItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
     });
     cachedKey = key;

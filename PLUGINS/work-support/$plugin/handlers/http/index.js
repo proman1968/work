@@ -9,13 +9,29 @@ let cachedHub = null;
 let cachedKey = '';
 
 async function creditWorkMarketWallet({ accountId, amount, orderId, topupId }) {
+    const bossUid = globalThis.WORK?.DATA?.['#security']?.USER || '';
+    const session = bossUid ? { uid: bossUid } : {};
+    // Единый расчётный центр экосистемы: пополнение зачисляется в work-billing (кошелёк владельца).
+    try {
+        const billingItem = await globalThis.WORK?.get_item?.('/PLUGINS/work-billing').catch(() => null);
+        if (billingItem) {
+            await billingItem.init?.catch?.(() => null);
+            if (typeof billingItem.billing_credit_wallet === 'function') {
+                return await billingItem.billing_credit_wallet({
+                    session,
+                    accountId,
+                    amount,
+                    title: `Пополнение кошелька через work-support (${orderId || topupId || ''})`,
+                });
+            }
+        }
+    }
+    catch { /* при отсутствии биллинга используем прежний кошелёк витрины */ }
     try {
         const marketItem = await globalThis.WORK?.get_item?.('/PLUGINS/work-market').catch(() => null);
         if (!marketItem)
             return null;
         await marketItem.init?.catch?.(() => null);
-        const bossUid = globalThis.WORK?.DATA?.['#security']?.USER || '';
-        const session = bossUid ? { uid: bossUid } : {};
         if (topupId && typeof marketItem.hub_confirm_topup === 'function')
             return await marketItem.hub_confirm_topup({ session, topupId });
         if (typeof marketItem.hub_wallet_credit === 'function') {

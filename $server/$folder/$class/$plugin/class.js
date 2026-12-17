@@ -23,6 +23,100 @@ function parsePostPayload(params = {}) {
     return (post && typeof post === 'object' && !Array.isArray(post)) ? { ...params, ...post } : params;
 }
 
+async function marketplaceCore() {
+    return import(process.cwd() + '/sources/modules/marketplace/index.js');
+}
+
+/** Посчитать активные проекты (включая вложенные подпроекты), в которых подключён данный плагин. */
+async function countActiveProjectsWithPlugin(pluginItem, explicitUsed) {
+    if (explicitUsed !== undefined && explicitUsed !== null && Number.isFinite(Number(explicitUsed)))
+        return Math.max(0, Math.round(Number(explicitUsed)));
+    const WORK = globalThis.WORK;
+    if (!WORK || !pluginItem?.id)
+        return 0;
+    const projects = [];
+    const seen = new Set();
+    const collect = async (node, depth) => {
+        if (!node || depth > 4)
+            return;
+        const key = node.path || node.id || '';
+        if (key && seen.has(key))
+            return;
+        if (key)
+            seen.add(key);
+        let kids = [];
+        try { kids = (await node.children) || []; } catch { kids = []; }
+        for (const k of kids) {
+            if (!k) continue;
+            await k?.init?.catch?.(() => null);
+            if (k.DATA?.isProject === true) {
+                projects.push(k);
+                await collect(k, depth + 1);
+            }
+            else if (depth < 2 && k.DATA?.isRole !== true && k.DATA?.isUser !== true) {
+                await collect(k, depth + 1);
+            }
+        }
+    };
+    await collect(WORK, 0);
+    let used = 0;
+    for (const proj of projects) {
+        let kids = [];
+        try { kids = (await proj.children) || []; } catch { kids = []; }
+        const match = kids.find(k => k?.id === pluginItem.id && k.DATA?.disabled !== true);
+        if (match)
+            used += 1;
+    }
+    return used;
+}
+
+async function computePluginPricingContext(item, params = {}) {
+    const mp = await marketplaceCore();
+    const ownClassFile = item.meta_folder ? `${item.meta_folder.real_dir}/class.js` : '';
+    const ownObj = ownClassFile ? await mp.readClassObject(ownClassFile) : {};
+    const rawMp = ownObj.marketplace && typeof ownObj.marketplace === 'object'
+        ? ownObj.marketplace
+        : (item.DATA?.marketplace && typeof item.DATA.marketplace === 'object' ? item.DATA.marketplace : {});
+    const allowFree = rawMp.official === true;
+    const mpMeta = mp.normalizeMarketplaceMeta(rawMp, {
+        relPath: item.DATA?.relPath || item.id,
+        id: item.id,
+        allowFree,
+    });
+    const pricing = mp.normalizePricingPolicy(
+        ownObj.pricing
+        || rawMp.pricing
+        || (rawMp.price !== undefined ? { price: rawMp.price } : {}),
+        { allowFree },
+    );
+    const projectsUsed = await countActiveProjectsWithPlugin(item, params.projectsUsed);
+    const quoteProjects = Math.max(2, projectsUsed || (Number(params.projects) || 2));
+    const quote = mp.computePricingQuote(pricing, { projects: quoteProjects, allowFree });
+    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+    const moduleId = mpMeta.moduleId || mp.slugifyModuleId(item.id);
+    const licMod = await import(process.cwd() + '/sources/modules/license/index.js');
+    const licenseCheck = licMod.checkModuleLicenseSync(moduleId, { rootDir });
+    const licenseState = mp.evaluatePluginLicenseState({
+        pricing,
+        license: licenseCheck?.license || null,
+        projectsUsed,
+        allowFree,
+    });
+    return {
+        mp,
+        ownObj,
+        mpMeta,
+        pricing,
+        quote,
+        projectsUsed,
+        moduleId,
+        licenseCheck,
+        licenseState,
+        mode: mpMeta.source === 'purchased' ? 'card' : 'edit',
+        rootDir,
+    };
+}
+
 export default {
     label: 'Плагин',
     createLabel: 'плагин',
@@ -51,6 +145,9 @@ export default {
         marketplace_publish_local: 'admin',
         marketplace_save_meta: 'admin',
         marketplace_sync_hub: 'admin',
+        plugin_pricing_state: 'write',
+        plugin_pricing_save: 'admin',
+        plugin_license_state: 'read',
     },
 
     /** Диагностика плагина: проверяет статус «красный», незаполненный собственный label и отсутствующий ancestor. */
@@ -59,6 +156,7 @@ export default {
         const findings = [];
         try {
             let ownLabel = '';
+            let ownPricing = null;
             let ownAnc = typeof this.DATA?.ancestor === 'string' ? this.DATA.ancestor.trim() : '';
             try {
                 const fs = await import('node:fs');
@@ -73,6 +171,8 @@ export default {
                             ownLabel = ownObj.label.trim();
                         if (typeof ownObj.ancestor === 'string' && ownObj.ancestor.trim())
                             ownAnc = ownObj.ancestor.trim();
+                        if (ownObj.pricing && typeof ownObj.pricing === 'object')
+                            ownPricing = ownObj.pricing;
                     }
                 }
             }
@@ -110,6 +210,38 @@ export default {
                     path: nodePath,
                     message: `Плагин «${label}» включён, но нет связи или произошла ошибка подключения${reason ? ': ' + reason : ''}.`,
                 });
+            }
+            if (this.DATA?.marketplace?.forSale === true && !ownPricing)
+                findings.push({
+                    code: 'missing_plugin_pricing',
+                    kind: 'idea',
+                    severity: 'normal',
+                    path: nodePath,
+                    message: `У плагина «${this.DATA?.label || this.id}» не заполнен тариф в «Система → Прайс» — действует цена по умолчанию 100 ₽/мес за проект (первый проект бесплатно).`,
+                });
+            if (this.DATA?.marketplace?.source === 'purchased' && this.DATA?.marketplace?.moduleId) {
+                const licMod = await import(process.cwd() + '/sources/modules/license/index.js').catch(() => ({}));
+                if (typeof licMod.checkModuleLicenseSync === 'function') {
+                    const lic = licMod.checkModuleLicenseSync(this.DATA.marketplace.moduleId, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
+                    if (lic?.grace) {
+                        findings.push({
+                            code: 'plugin_license_grace',
+                            kind: 'anomaly',
+                            severity: 'normal',
+                            path: nodePath,
+                            message: `Лицензия плагина «${this.DATA?.label || this.id}» истекла — действует grace-период. Пополните кошелёк, чтобы продлить лицензию.`,
+                        });
+                    }
+                    else if (lic && !lic.valid && lic.expired) {
+                        findings.push({
+                            code: 'plugin_license_expired',
+                            kind: 'defect',
+                            severity: 'critical',
+                            path: nodePath,
+                            message: `Лицензия плагина «${this.DATA?.label || this.id}» истекла — методы плагина остановлены, данные пользователя сохранены и доступны на чтение и экспорт.`,
+                        });
+                    }
+                }
             }
         }
         catch { /* ignore */ }
@@ -151,6 +283,91 @@ export default {
             required: Array.isArray(t.inputSchema?.required) ? t.inputSchema.required : [],
         })) : [];
         return { id: this.id, ok: true, tools };
+    },
+
+    /** Карточка «Прайс»: редактор тарифа автора или read-only лицензия покупателя. */
+    async plugin_pricing_state(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const ctx = await computePluginPricingContext(this, payload);
+        const authorBlock = ctx.ownObj?.author || ctx.mpMeta?.author || null;
+        return {
+            ok: true,
+            path: this.path || '/',
+            id: this.id,
+            label: this.DATA?.label || ctx.ownObj?.label || this.id,
+            moduleId: ctx.moduleId,
+            mode: ctx.mode,
+            pricing: ctx.pricing,
+            quote: ctx.quote,
+            author: authorBlock,
+            authorVerified: authorBlock ? ctx.mp.verifyPluginAuthorship(authorBlock) : false,
+            licenseCheck: ctx.licenseCheck,
+            licenseState: ctx.licenseState,
+            projectsUsed: ctx.projectsUsed,
+            hubUrl: ctx.mp.resolveMarketplaceHubUrl({ rootDir: ctx.rootDir }),
+        };
+    },
+
+    /** Сохранить тарифную политику (блок pricing) автором своего плагина. */
+    async plugin_pricing_save(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const payload = parsePostPayload(params);
+        const ctx = await computePluginPricingContext(this, payload);
+        if (ctx.mpMeta.source === 'purchased')
+            throw new Error('Купленный чужой плагин нельзя переоценивать — тариф задаёт его автор');
+        const ownClassFile = this.meta_folder ? `${this.meta_folder.real_dir}/class.js` : '';
+        if (!ownClassFile)
+            throw new Error('Метапапка плагина не найдена');
+        const allowFree = Boolean(ctx.ownObj?.marketplace?.official === true);
+        const rawInput = payload.pricing && typeof payload.pricing === 'object' ? payload.pricing : payload;
+        const requestedPrice = rawInput.price !== undefined ? Number(rawInput.price) : ctx.pricing.price;
+        if (!allowFree && Number.isFinite(requestedPrice) && requestedPrice > 0 && requestedPrice < 100)
+            throw new Error('Минимальная цена авторского плагина — 100 ₽');
+        const nextPricing = ctx.mp.normalizePricingPolicy({
+            ...ctx.pricing,
+            ...(rawInput.model !== undefined ? { model: rawInput.model } : {}),
+            ...(rawInput.period !== undefined ? { period: rawInput.period } : {}),
+            ...(rawInput.unit !== undefined ? { unit: rawInput.unit } : {}),
+            ...(rawInput.freeProjects !== undefined ? { freeProjects: rawInput.freeProjects } : {}),
+            ...(rawInput.trialDays !== undefined ? { trialDays: rawInput.trialDays } : {}),
+            ...(rawInput.price !== undefined ? { price: rawInput.price } : {}),
+            ...(rawInput.yearlyDiscountPercent !== undefined ? { yearlyDiscountPercent: rawInput.yearlyDiscountPercent } : {}),
+            ...(rawInput.paidMajor !== undefined ? { paidMajor: rawInput.paidMajor !== false } : {}),
+            updatedAt: Date.now(),
+        }, { allowFree });
+        const nextObj = { ...ctx.ownObj, pricing: nextPricing };
+        if (nextObj.marketplace && typeof nextObj.marketplace === 'object') {
+            nextObj.marketplace = { ...nextObj.marketplace, price: nextPricing.price, pricing: nextPricing };
+        }
+        const post = ctx.mp.serializeClassObject(nextObj);
+        await this.meta_folder.save_file({
+            ...params,
+            role: this.constructor.ROLES.BOSS,
+            filename: 'class.js',
+            post,
+            ignore_save_logs: true,
+            _skipVersionBump: true,
+        });
+        this.reset?.();
+        this.DATA = await this.import();
+        return { ok: true, pricing: nextPricing, quote: ctx.mp.computePricingQuote(nextPricing, { projects: Math.max(2, ctx.projectsUsed || 2), allowFree }) };
+    },
+
+    /** Текущее состояние лицензии плагина: слоты проектов, пробный период, grace-буфер. */
+    async plugin_license_state(params = {}) {
+        await this.init;
+        const payload = parsePostPayload(params);
+        const ctx = await computePluginPricingContext(this, payload);
+        return {
+            ok: true,
+            id: this.id,
+            moduleId: ctx.moduleId,
+            pricing: ctx.pricing,
+            projectsUsed: ctx.projectsUsed,
+            licenseCheck: ctx.licenseCheck,
+            licenseState: ctx.licenseState,
+        };
     },
 
     /** Состояние модуля для вкладки «Система → Маркетплейс». */
@@ -200,6 +417,19 @@ export default {
                 licenseCheck = checkModuleLicenseSync(meta.moduleId, { rootDir: globalThis.WORK?.real_dir || process.cwd() });
         }
 
+        const pricing = mpMod.normalizePricingPolicy(
+            ownObj?.pricing || ownObj?.marketplace?.pricing || (ownObj?.marketplace?.price !== undefined ? { price: ownObj.marketplace.price } : meta.price),
+            { allowFree: Boolean(meta.official) },
+        );
+        const projectsUsed = await countActiveProjectsWithPlugin(this, params.projectsUsed);
+        const licenseState = mpMod.evaluatePluginLicenseState({
+            pricing,
+            license: licenseCheck?.license || null,
+            projectsUsed,
+            allowFree: Boolean(meta.official),
+        });
+        const authorBlock = ownObj?.author || meta.author || null;
+
         return {
             ok: true,
             path: myPath,
@@ -210,8 +440,14 @@ export default {
             isProjectModule,
             ancestor: ownObj?.ancestor || this.DATA?.ancestor || '',
             marketplace: meta,
+            pricing,
+            pricingQuote: mpMod.computePricingQuote(pricing, { projects: Math.max(2, projectsUsed || 2), allowFree: Boolean(meta.official) }),
+            author: authorBlock,
+            authorVerified: authorBlock ? mpMod.verifyPluginAuthorship(authorBlock) : false,
             isPurchased: meta.source === 'purchased',
             licenseCheck,
+            licenseState,
+            projectsUsed,
             preview,
             groups,
             hubUrl: mpMod.resolveMarketplaceHubUrl({ rootDir: globalThis.WORK?.real_dir || process.cwd() }),
@@ -242,6 +478,8 @@ export default {
             marketplaceOverrides: {
                 summary: payload.summary,
                 price: payload.price,
+                pricing: payload.pricing,
+                requires: payload.requires,
                 category: targetGroup,
             },
         });
@@ -291,6 +529,12 @@ export default {
         });
 
         const nextObj = { ...ownObj, version: nextVer, marketplace: nextMp };
+        if (payload.pricing && typeof payload.pricing === 'object')
+            nextObj.pricing = mpMod.normalizePricingPolicy(payload.pricing, { allowFree: Boolean(nextMp.official) });
+        else if (nextObj.pricing && typeof nextObj.pricing === 'object')
+            nextObj.pricing = mpMod.normalizePricingPolicy({ ...nextObj.pricing, price: nextMp.price }, { allowFree: Boolean(nextMp.official) });
+        if (Array.isArray(payload.requires))
+            nextObj.requires = [...new Set(payload.requires.map(r => mpMod.slugifyModuleId(r)).filter(Boolean))];
         if (nextMp.forSale === true) {
             nextObj.subIcon = 'carbon:currency';
             nextObj.subIconColor = '#d97706';
