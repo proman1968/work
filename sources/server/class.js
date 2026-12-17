@@ -7,7 +7,7 @@
  *  - `script.js`    — сериализация, сравнение (diff) и разделение слоёв self/inherit для class.js;
  *  - `feed.js`      — лента событий и сообщения (logs, chatSource, save_message, append_log_includes);
  *  - `security.js`  — роли, доступ (canSee/canWrite/assertAccess), рабочие места (places/link_tree) и секреты;
- *  - `search.js`    — поиск по дереву, файлам и учётным объектам (search_tree).
+ *  - `search.js`    — поиск по дереву, файлам и учётным объектам (search_tree/smart_search/ai_overview; методы на $folder).
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -1764,7 +1764,7 @@ export class $class extends $folder {
 Object.assign($class, classScriptStatics);
 Object.defineProperties($class.prototype, Object.getOwnPropertyDescriptors(classFeedMethods));
 Object.defineProperties($class.prototype, Object.getOwnPropertyDescriptors(classSecurityMethods));
-Object.defineProperties($class.prototype, Object.getOwnPropertyDescriptors(classSearchMethods));
+Object.defineProperties($folder.prototype, Object.getOwnPropertyDescriptors(classSearchMethods));
 Object.defineProperties($class.prototype, Object.getOwnPropertyDescriptors(classArchiveMethods));
 
 $class.type_chain = Object.create(null);

@@ -117,9 +117,14 @@ await test('список пользователей в дереве: поряд�
 
         const byId = Object.fromEntries(nodes.map(n => [n.$item.id, n]));
 
-        // 1. Чекбокс на вкладке Пользователи: нет у Моё, есть у всех остальных
+        // 1. Быстрый чекбокс — opt-in (только «Структура»): в главном дереве скрыт; при allowToggleCheck
+        // нет у Моё, есть у всех остальных.
+        assert(byId.U_SELF.showCheckbox === false, 'в главном дереве чекбоксов нет (Моё)');
+        assert(byId.U_PIN_ON.showCheckbox === false, 'в главном дереве у другого пользователя чекбокс скрыт по умолчанию');
+        usersTabTree.allowToggleCheck = true;
+        await waitVerFor(() => byId.U_PIN_ON.showCheckbox === true, 'после явного allowToggleCheck чекбокс появился');
         assert(byId.U_SELF.showCheckbox === false, 'у Моё нет чекбокса');
-        assert(byId.U_PIN_ON.showCheckbox === true, 'во вкладке Пользователи у другого пользователя ЕСТЬ чекбокс');
+        assert(byId.U_PIN_ON.showCheckbox === true, 'при opt-in у другого пользователя ЕСТЬ чекбокс');
         assert(byId.U_OTH_OFF.showCheckbox === true, 'у оффлайн пользователя есть чекбокс');
         assert(byId.U_OTH_DIS.showCheckbox === true, 'у отключённого пользователя есть чекбокс');
 

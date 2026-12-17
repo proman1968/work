@@ -4,7 +4,6 @@ export default {
   description: 'Настройка SMS / Flash-Call провайдера для входа и приглашений по телефону, а также контакт для экрана отключённой учётной записи',
   icon: 'communication:textsms',
   order: 86,
-  group: 'infra',
   roles: ['BOSS'],
   component: {
     imports: 'oda//button, oda//icon',

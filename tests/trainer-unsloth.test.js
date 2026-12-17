@@ -268,22 +268,22 @@ describe('Локальный ИИ-контур: адаптация под реа
 
             const localHandlers = await localProvider.handlers({ path: '//form', role: 'BOSS' });
             const localViews = (localHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(localViews.map(i => i.id), ['system'], 'на /MODELS/Local доступна единая вкладка system');
+            assert.deepEqual(localViews.map(i => i.id), ['search', 'system'], 'на /MODELS/Local доступны Поиск ($folder) и единая вкладка system');
             assert.equal(localProvider.form, 'system');
 
             const cloudHandlers = await cloudProvider.handlers({ path: '//form', role: 'BOSS' });
             const cloudViews = (cloudHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(cloudViews.map(i => i.id), ['system'], 'на облачном провайдере доступна единая вкладка system');
+            assert.deepEqual(cloudViews.map(i => i.id), ['search', 'system'], 'на облачном провайдере доступны Поиск и единая вкладка system');
             assert.equal(cloudProvider.form, 'system');
 
             const cloudUserHandlers = await cloudProvider.handlers({ path: '//form', role: 'USER' });
             const cloudUserViews = (cloudUserHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(cloudUserViews, [], 'для USER системные настройки провайдеров скрыты');
+            assert.deepEqual(cloudUserViews.map(i => i.id), ['search'], 'для USER системные настройки провайдеров скрыты, Поиск $folder доступен');
 
             const cloudModel = await WORK.get_item('/MODELS/odant/Qwen3.8 27b');
             const modelHandlers = await cloudModel.handlers({ path: '//form', role: 'BOSS' });
             const modelViews = (modelHandlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false);
-            assert.deepEqual(modelViews.map(i => i.id), ['system'], 'при клике на модель $ai открывается вкладка system');
+            assert.deepEqual(modelViews.map(i => i.id), ['search', 'system'], 'при клике на модель $ai доступны Поиск и вкладка system');
             assert.equal(cloudModel.form, 'system');
         }
         finally {

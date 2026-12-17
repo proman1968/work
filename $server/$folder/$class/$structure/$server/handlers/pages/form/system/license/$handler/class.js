@@ -4,7 +4,6 @@ export default {
   description: 'Привязка токена владельца, активные рабочие места и статус агентской ИИ-системы',
   icon: 'carbon:certificate',
   order: 85,
-  group: 'infra',
   component: {
     imports: 'oda//button, oda//icon',
     template: /* html */`

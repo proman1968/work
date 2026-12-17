@@ -347,6 +347,8 @@ export default {
             $type: Boolean,
         },
         autoRun: true,
+        allowToggleCheck: false, // быстрые чекбоксы вкл/выкл — явный opt-in (дерево «Система → Структура»)
+        executeOnClick: false, // одиночный клик по строке узла вызывает execute (дерево «Система → Структура»)
         hideFiles: false,
         onlyClasses: false, // только CORE.$class (site)
         onlyChatModels: false, // только языковые модели ($ai с поддержкой chat)
@@ -1125,7 +1127,12 @@ ODA({is: 'oda-tree-node',
             }
             [category]{
                 font-size: var(--font-size-xs);
-                @apply --dark;
+                font-weight: 600;
+                background: light-dark(
+                    color-mix(in oklch, var(--dark-background) 18%, var(--content-background, #fff)),
+                    color-mix(in oklch, var(--dark-background) 34%, var(--content-background, #1b1b1b))
+                );
+                color: var(--content-color);
             }
             [category]>item-node{
                 padding: 0px;
@@ -1430,6 +1437,8 @@ ODA({is: 'oda-tree-node',
         const it = this.$item;
         if (!it || isLinkNode(it) || ('isPlace' in Object(it) && it.isPlace) || it.type === '$server' || it.DATA?.usersContainer === true)
             return false;
+        if (!this.$pdp?.allowToggleCheck)
+            return false;
         if (it.type === '$user')
             return this.isToggleableUser;
         if (this.isPinnedRoot)
@@ -1543,6 +1552,41 @@ ODA({is: 'oda-tree-node',
         $def: 'handlers',
         $list: ['tools', 'handlers', 'both']
     },
+    _canExecuteOnClick(e) {
+        if (!this.$pdp?.executeOnClick || !this.$item)
+            return false;
+        if (this.rootNode || this.isPinnedRoot)
+            return false;
+        if (this.isCategory || this.$item?.isCategoryGroup || this.isHandlerGroupFolder)
+            return false;
+        if (this.$item?.DATA?.transitOnly === true)
+            return false;
+        if (e?.defaultPrevented)
+            return false;
+        const interactive = 'button, a, input, select, textarea, .user-btn, .delegate-btn, .delegate-cancel, .add-btn';
+        const path = typeof e?.composedPath === 'function' ? e.composedPath() : null;
+        if (Array.isArray(path)) {
+            for (const el of path) {
+                if (el === this)
+                    break;
+                if (el && typeof el.matches === 'function' && el.matches(interactive))
+                    return false;
+            }
+        }
+        const target = e?.target;
+        if (target && typeof target.closest === 'function' && target.closest(interactive))
+            return false;
+        return true;
+    },
+    _runExecuteOnClick() {
+        const item = this.$item;
+        if (!item)
+            return;
+        if (typeof this.$pdp.execute === 'function')
+            this.$pdp.execute(item);
+        else
+            item.execute?.();
+    },
     onNodeRowTap(e) {
         if (this.$item?.isCategoryGroup || this.isHandlerGroupFolder) {
             this.expanded = !this.expanded;
@@ -1555,6 +1599,8 @@ ODA({is: 'oda-tree-node',
             return;
         }
         this.$pdp.focusedItem = this.$item;
+        if (this._canExecuteOnClick(e))
+            this._runExecuteOnClick();
     },
     setItemFocus(e){
         e.stopPropagation();
@@ -1572,6 +1618,8 @@ ODA({is: 'oda-tree-node',
         this.$pdp.focusedItem = this.$item;
         this.$pdp.focusedNode = this;
         tree?.recordNodeFocused?.(this.$item);
+        if (this._canExecuteOnClick(e))
+            this._runExecuteOnClick();
     },
     get isFocused() {
         if (!this.$pdp.allowFocus)
@@ -1644,7 +1692,7 @@ ODA({is: 'oda-tree-node',
         if (cst && cst.visible)
             return true;
         if (this.isCheckableClass)
-            return true;
+            return Boolean(this.$pdp?.allowToggleCheck);
         return (this.$pdp.checkMode !== 'none') && !this.isCategory;// || !!this.checkboxIcon;
     },
     get rootNode() {
@@ -1765,7 +1813,7 @@ ODA({is: 'oda-tree-node',
     checked: {
         async set(n) {
             if (n !== undefined) {
-                if ((this.isCheckableClass || this.isModule || this.isToggleableUser) && this.$pdp.checkMode === 'none') {
+                if (this.isCheckableClass && this.$pdp.checkMode === 'none') {
                     await this._toggleModuleEnabled(!!n);
                     return;
                 }
@@ -1801,6 +1849,8 @@ ODA({is: 'oda-tree-node',
             this.$pdp?.nodeContext?.onNodeCheckTap?.(this.$item, !cst.checked);
             return;
         }
+        if (!this.$pdp?.allowToggleCheck)
+            return;
         if (this.isCheckableClass && this.$pdp.checkMode === 'none') {
             if (this.isCheckboxLocked)
                 return;
@@ -1881,7 +1931,7 @@ ODA({is: 'oda-tree-node',
         }
         this.$pdp.focusedItem = this.$item;
         this.$pdp.focusedNode = this;
-        if (this.$pdp.autoRun === false) {
+        if (this.$pdp.autoRun === false && !this.$pdp.executeOnClick) {
             if (typeof this.$pdp.execute === 'function')
                 this.$pdp.execute(this.$item);
             else

@@ -4,7 +4,7 @@
 <body>
 <script type="module">
 await import('/sources/client.js');
-const searchHandler = (await import('/$server/$folder/$class/$structure/handlers/pages/form/search/$handler/class.js')).default;
+const searchHandler = (await import('/$server/$folder/handlers/pages/form/search/$handler/class.js')).default;
 const compDef = Object.defineProperties({ is: 'work-search-test' }, Object.getOwnPropertyDescriptors(searchHandler.component));
 ODA(compDef);
 await ODA.waitReg('work-search-test');

@@ -235,8 +235,6 @@ export class $handler extends $class {
         data.hasSettings = Boolean(this.DATA?.hasSettings || typeof this.DATA?.showSettings === 'function');
         if (this.DATA?.order != null)
             data.order = this.DATA.order;
-        if (this.DATA?.group)
-            data.group = this.DATA.group;
         if (typeof this.DATA?.category === 'string' && this.DATA.category.trim())
             data.category = this.DATA.category.trim();
         if (this.DATA?.tag)

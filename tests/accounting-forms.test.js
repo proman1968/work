@@ -1340,15 +1340,15 @@ describe('архитектура представлений формы (VIEW п�
                     .map(i => i.id);
             };
 
-            assert.deepEqual(await viewsOf(reg, 'BOSS'), ['journal', 'sheet', 'system'], 'Журнал проводок: у BOSS отчёты и Система (Файлы внутри Система → Файлы)');
-            assert.deepEqual(await viewsOf(reg, 'MEMBER'), ['journal', 'sheet'], 'Журнал проводок: у не-BOSS рабочие виды без Системы');
+            assert.deepEqual(await viewsOf(reg, 'BOSS'), ['search', 'journal', 'sheet', 'system'], 'Журнал проводок: у BOSS Поиск ($folder), отчёты и Система');
+            assert.deepEqual(await viewsOf(reg, 'MEMBER'), ['search', 'journal', 'sheet'], 'Журнал проводок: у не-BOSS Поиск и рабочие виды без Системы');
 
-            assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки и Система');
-            assert.deepEqual(await viewsOf(acc, 'MEMBER'), ['turnovers', 'analysis', 'postings'], 'Счёт: у не-BOSS Обороты, Анализ и Проводки');
+            assert.deepEqual(await viewsOf(acc, 'BOSS'), ['turnovers', 'analysis', 'postings', 'search', 'system'], 'Счёт: у BOSS Обороты, Анализ, Проводки, Поиск и Система');
+            assert.deepEqual(await viewsOf(acc, 'MEMBER'), ['turnovers', 'analysis', 'postings', 'search'], 'Счёт: у не-BOSS Обороты, Анализ, Проводки и Поиск');
 
             const modNode = await WORK.get_item('/PLUGINS/Register');
-            assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['system'], 'Модуль: у BOSS Система (с Файлами внутри)');
-            assert.deepEqual(await viewsOf(modNode, 'MEMBER'), [], 'Модуль: для не-BOSS без назначений формы нет');
+            assert.deepEqual(await viewsOf(modNode, 'BOSS'), ['search', 'system'], 'Модуль: у BOSS Поиск и Система (с Файлами внутри)');
+            assert.deepEqual(await viewsOf(modNode, 'MEMBER'), ['search'], 'Модуль: у не-BOSS Поиск, системные настройки скрыты');
 
             const accBossRoot = await acc.handlers({ path: '//form', role: 'BOSS' });
             const serviceIds = (accBossRoot?.items || [])

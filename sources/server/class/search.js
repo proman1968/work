@@ -1,5 +1,5 @@
 /**
- * Поиск файлов, объектов данных и элементов структуры относительно узла ($class.search_tree).
+ * Поиск файлов, объектов данных и элементов структуры относительно узла ($folder.search_tree).
  */
 import { FS } from '../index.js';
 import { DEV_MODE } from '../../host/config.js';
@@ -29,6 +29,39 @@ const OBJECT_TYPE_LABELS = Object.freeze({
     call: 'Звонок',
     data: 'Запись',
 });
+
+async function canSeeAs(owner, item, params) {
+    if (owner && typeof owner.canSee === 'function') {
+        try { return (await owner.canSee(item, params)) !== false; }
+        catch { return false; }
+    }
+    const cls = owner?.$class;
+    if (cls && cls !== owner && typeof cls.canSee === 'function') {
+        try { return (await cls.canSee(item, params)) !== false; }
+        catch { return false; }
+    }
+    return true;
+}
+
+async function isWorkBossAs(point, params) {
+    try {
+        if (typeof point?._isWorkBoss === 'function')
+            return Boolean(await point._isWorkBoss(params));
+        const cls = point?.$class;
+        if (cls && cls !== point && typeof cls._isWorkBoss === 'function')
+            return Boolean(await cls._isWorkBoss(params));
+        if (globalThis.WORK && typeof globalThis.WORK._isWorkBoss === 'function')
+            return Boolean(await globalThis.WORK._isWorkBoss(params));
+    }
+    catch { /* ignore */ }
+    return false;
+}
+
+function ownerOf(point, cur) {
+    if (cur instanceof FS.$class)
+        return cur;
+    return cur?.$class || cur || point;
+}
 
 const DATE_SEG_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -336,6 +369,10 @@ export const classSearchMethods = {
         const linkedClassPaths = new Set();
         const queriedClassPaths = new Set();
         const basePrefix = (this.path && this.path !== '/') ? this.path + '/' : '/';
+        const isFileRoot = this instanceof FS.$file;
+        const storageFolder = isFileRoot ? this.storage_folder : null;
+        const storageStat = storageFolder?.stat;
+        const hasStorage = Boolean(storageStat && typeof storageStat.isDirectory === 'function' && storageStat.isDirectory());
 
         const checkFile = async (fileItem, owner) => {
             if (!fileItem || files.length >= 60)
@@ -345,7 +382,7 @@ export const classSearchMethods = {
                 return;
             if (fileItem.id === 'class.js' || fileItem.isHidden || fileItem.id?.[0] === '.' || fileItem.id?.[0] === '#' || fileItem.id?.[0] === '$')
                 return;
-            if (!(await owner.canSee(fileItem, params)))
+            if (!(await canSeeAs(owner, fileItem, params)))
                 return;
             seenFilePaths.add(fPath);
             const fName = String(fileItem.label || fileItem.DATA?.label || fileItem.name || fileItem.id || '');
@@ -401,7 +438,7 @@ export const classSearchMethods = {
                     await checkFile(entry, owner);
                 }
                 else if (entry.constructor === FS.$folder) {
-                    if (await owner.canSee(entry, params))
+                    if (await canSeeAs(owner, entry, params))
                         await scanFolderFiles(entry, owner, fDepth + 1);
                 }
             }
@@ -442,7 +479,7 @@ export const classSearchMethods = {
             }
         };
 
-        const walk = async (cur, depth = 0) => {
+        const walk = async (cur, depth = 0, opts = {}) => {
             if (!cur || depth > 7 || nodes.length >= 60)
                 return;
             const curPath = cur.path || '/';
@@ -458,7 +495,7 @@ export const classSearchMethods = {
             if ((cur.type === '$plugin' || cur.type === '$module') && typeof cur.isModuleBlocked === 'function' && await cur.isModuleBlocked())
                 return;
 
-            if (cur !== this) {
+            if (cur !== this && !opts.skipNode) {
                 const label = String(cur.DATA?.label || cur.label || cur.id || '');
                 const id = String(cur.id || '');
                 const relCurPath = curPath.startsWith(basePrefix) ? curPath.slice(basePrefix.length) : curPath;
@@ -472,7 +509,7 @@ export const classSearchMethods = {
                 }
             }
 
-            const owner = cur instanceof FS.$class ? cur : (cur.$class || this);
+            const owner = ownerOf(this, cur);
             if (cur !== globalThis.WORK) {
                 await scanFolderFiles(cur, owner, 0);
                 if (cur instanceof FS.$class && cur.meta_folder)
@@ -508,7 +545,7 @@ export const classSearchMethods = {
                     continue;
                 }
                 try {
-                    const visible = await owner.canSee(ch, params)
+                    const visible = await canSeeAs(owner, ch, params)
                         || (ch instanceof FS.$class && (await ch.data_access(params)) != null)
                         || ((ch.id === 'PLUGINS' || ch.id === 'MODULES') && ch.type === '$domain');
                     if (!visible)
@@ -519,7 +556,14 @@ export const classSearchMethods = {
             }
         };
 
-        await walk(this, 0);
+        if (isFileRoot) {
+            await checkFile(this, ownerOf(this, this));
+            if (hasStorage)
+                await walk(storageFolder, 1, { skipNode: true });
+        }
+        else {
+            await walk(this, 0);
+        }
 
         for (const lPath of linkedClassPaths) {
             if (objects.length >= 60 && nodes.length >= 60)
@@ -552,7 +596,8 @@ export const classSearchMethods = {
             catch { /* ignore */ }
         }
 
-        const isAdm = DEV_MODE || (await this.roles(params).catch(() => [])).includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
+        const myRoles = typeof this.roles === 'function' ? await this.roles(params).catch(() => []) : [];
+        const isAdm = DEV_MODE || (Array.isArray(myRoles) && myRoles.includes('BOSS')) || await isWorkBossAs(this, params);
         const filteredNodes = isAdm
             ? nodes
             : nodes.filter(n => n.type !== '$plugin' && n.type !== '$module' && !(n.type === '$domain' && (n.path.endsWith('/PLUGINS') || n.path.endsWith('/MODULES'))));
@@ -596,15 +641,36 @@ export const classSearchMethods = {
         const tokens = queryTokens(rawQ);
         const hasAuditQuery = /аудит|audit/i.test(rawQ);
         const k = Math.max(10, Math.min(50, Number(params.k) || 40));
-
-        const [ragRes, treeRes] = await Promise.all([
-            this.semantic_search({
+        const isFileRoot = this instanceof FS.$file;
+        const storageFolder = isFileRoot ? this.storage_folder : null;
+        const storageStat = storageFolder?.stat;
+        const hasStorage = Boolean(storageStat && typeof storageStat.isDirectory === 'function' && storageStat.isDirectory());
+        const ragSearch = async () => {
+            const opts = {
                 prompt: rawQ,
                 k,
                 fastOnly: false,
                 role: params.role,
                 session: params.session,
-            }).catch(() => ({ results: [], pending: 0 })),
+            };
+            if (!isFileRoot)
+                return this.semantic_search(opts).catch(() => ({ results: [], pending: 0 }));
+            const targets = [this];
+            if (hasStorage && storageFolder)
+                targets.push(storageFolder);
+            const parts = await Promise.all(targets.map(t => (
+                typeof t?.semantic_search === 'function'
+                    ? t.semantic_search(opts).catch(() => ({ results: [], pending: 0 }))
+                    : Promise.resolve({ results: [], pending: 0 })
+            )));
+            return {
+                results: parts.flatMap(p => Array.isArray(p?.results) ? p.results : []),
+                pending: parts.reduce((sum, p) => sum + (Number(p?.pending) || 0), 0),
+            };
+        };
+
+        const [ragRes, treeRes] = await Promise.all([
+            ragSearch(),
             this.search_tree({
                 ...params,
                 q: rawQ,
@@ -937,7 +1003,15 @@ export const classSearchMethods = {
         if (!query || !rawItems.length)
             return { available: false, text: '', model: '' };
 
-        const modelPath = await this.agent_default_model(params).catch(() => '');
+        let modelResolver = this;
+        if (typeof modelResolver.agent_default_model !== 'function') {
+            const cls = this.$class;
+            if (cls && typeof cls.agent_default_model === 'function')
+                modelResolver = cls;
+            else if (typeof globalThis.WORK?.agent_default_model === 'function')
+                modelResolver = globalThis.WORK;
+        }
+        const modelPath = await modelResolver?.agent_default_model?.(params).catch(() => '') || '';
         if (!modelPath)
             return { available: false, text: '', model: '' };
 

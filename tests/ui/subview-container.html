@@ -30,6 +30,15 @@ async function test(name, fn) {
 const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
 const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
 const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+async function waitVerFor(fn, label, ms = 3000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        const v = fn();
+        if (v) return v;
+        await tick(25);
+    }
+    throw new Error('не дождались: ' + (typeof label === 'function' ? label() : label));
+}
 
 const makeTab = (id, label, tag, order) => ({
     id,
@@ -650,6 +659,83 @@ await test('Режим дизайна формы: геометрия 1-в-1, с�
     pop.parentElement?.close?.();
     await tick(50);
     ef.remove();
+});
+
+await test('work-subview-container: группы от $folder к текущему типу, разделители и default ближайшей группы', async () => {
+    await ODA.waitReg('work-subview-container');
+    const mk = (id, label, order, group, isDefault = false) => ({
+        id, label, type: '$handler', order, group, default: Boolean(isDefault),
+        DATA: { label, order, group, default: Boolean(isDefault) },
+        async importView() { return { is: 'test-subview-alpha' }; },
+    });
+    const tabs = [
+        mk('actions', 'Действия', 30, '$folder'),
+        mk('folder', 'Файлы', 95, '$folder', true),
+        mk('requisites', 'Свойства', 10, '$class', true),
+        mk('structure', 'Структура', 20, '$class'),
+    ];
+    const handler = { id: 'system', type: '$handler', layout: 'sidebar', DATA: { layout: 'sidebar' } };
+    const item = {
+        id: 'node1', short: '/PROJECTS/Node1', path: '/PROJECTS/Node1',
+        async fetch() { return { items: tabs }; },
+    };
+    const el = ODA.createComponent('work-subview-container', {
+        $item: item, $context: item, $handler: handler, layout: 'sidebar', depth: 0,
+    });
+    el.style.width = '600px';
+    el.style.height = '400px';
+    document.body.appendChild(el);
+    try {
+        await tick(250);
+        eq(el.activeId, 'requisites', 'default выбирается из ближайшей к типу группы ($class), а не из $folder');
+        const entries = el.groupedItems;
+        eq(entries.filter(e => e.isSep).length, 1, 'между группами один разделитель');
+        eq(entries.map(e => e.isSep ? '|' : e.id).join(','), 'actions,folder,|,requisites,structure', 'порядок: $folder → $class, внутри группы order → label');
+    }
+    finally {
+        el.remove();
+    }
+});
+
+await test('work-form: зеркальный порядок групп в шапке #tools (специфичные слева, $folder справа) и default ближайшей группы', async () => {
+    await ODA.waitReg('work-form');
+    const mkView = (id, label, order, group, isDefault = false) => ({
+        id, label, type: '$handler', order, group, default: Boolean(isDefault),
+        DATA: { label, order, group, default: Boolean(isDefault) },
+        async importView() { return null; },
+    });
+    const views = [
+        mkView('search', 'Поиск', 4.5, '$folder'),
+        mkView('system', 'Система', 100, '$folder'),
+        mkView('chat', 'Чат', 1, '$structure', true),
+        mkView('calendar', 'Календарь', 3, '$structure'),
+    ];
+    const item = {
+        id: 'Node1', label: 'Узел', path: '/PROJECTS/Node1', short: '/PROJECTS/Node1', type: '$structure',
+        DATA: { label: 'Узел' },
+        async ensureRole() {},
+        async fetch(method) {
+            if (method === 'handlers') return { items: views };
+            return null;
+        },
+    };
+    const wf = ODA.createComponent('work-form', { $item: item });
+    wf.activeRole = 'BOSS';
+    wf.style.width = '800px';
+    wf.style.height = '500px';
+    document.body.appendChild(wf);
+    try {
+        await tick(400);
+        await waitVerFor(() => wf.visibleFormViews?.length === 4, 'work-form загрузил visibleFormViews');
+        eq(wf.visibleFormViews.map(v => v.id).join(','), 'chat,calendar,search,system', 'в шапке зеркальный порядок: специфичная группа слева, $folder справа');
+        eq(wf._hasViewGroupSep(2), true, 'между специфичной группой и $folder есть разделитель');
+        eq(wf._hasViewGroupSep(1), false, 'внутри группы разделителя нет');
+        const def = await wf.resolveView('', item, null);
+        eq(def?.id, 'chat', 'default выбирается из ближайшей к типу группы даже при нескольких default');
+    }
+    finally {
+        wf.remove();
+    }
 });
 window.__done = true;
 </script>

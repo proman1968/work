@@ -3,7 +3,6 @@ export default {
   description: 'Просмотр SQLite-таблиц, схемы и данных базы текущего узла',
   icon: 'carbon:data-base',
   order: 80,
-  group: 'infra',
   consultantHint: 'Поясни состав таблиц изолированной SQLite-базы данных и назначение текущей таблицы.',
   allowUse($context) {
     return Boolean($context?.DATA?.db ?? $context?.db);

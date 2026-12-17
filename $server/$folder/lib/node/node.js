@@ -156,9 +156,9 @@ export default {
                 user-select: none;
             }
             .tree-count.in-category{
-                background: rgba(255, 255, 255, 0.18);
+                background: light-dark(rgba(15, 23, 42, 0.12), rgba(248, 250, 252, 0.20));
                 color: inherit;
-                opacity: 0.92;
+                opacity: 1;
             }
             label{
                 text-overflow: ellipsis;

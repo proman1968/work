@@ -478,44 +478,141 @@ export class $folder extends $item{
         // Строку от клиента не принимаем — только живой элемент.
         if (!(p.$context instanceof FS.$folder))
             p.$context = this;
+        try { await this.init; }
+        catch { /* ignore */ }
         let tree  = await this.get_item('~/handlers' + p.path);
         if(!Array.isArray(tree))
             tree = [tree]
-        // Дедупликация слоёв: убираем слои с одинаковым real_dir, а также слои,
-        // которые уже входят в цепочку inherit_ancestor более позднего слоя (он уже включает их children).
-        if (tree.length > 1) {
-            const seenDirs = new Set();
-            tree = tree.filter(el => {
-                const key = el?.real_dir || el?.path;
-                if (!key || seenDirs.has(key))
-                    return false;
-                seenDirs.add(key);
-                return true;
-            });
-            if (tree.length > 1) {
-                const coveredByLater = new Set();
-                for (let i = tree.length - 1; i >= 0; i--) {
-                    const selfDir = tree[i]?.real_dir;
-                    const seenAnc = new Set();
-                    if (selfDir)
-                        seenAnc.add(selfDir);
-                    for (let cur = await tree[i]?.inherit_ancestor; cur; cur = await cur.inherit_ancestor) {
-                        const curKey = cur.real_dir || cur.path;
-                        if (curKey && seenAnc.has(curKey))
-                            break;
-                        if (curKey)
-                            seenAnc.add(curKey);
-                        if (cur.real_dir && cur.real_dir !== selfDir)
-                            coveredByLater.add(cur.real_dir);
-                    }
+        const layerKeyOf = (el, index) => {
+            let dir = String(el?.real_dir || el?.path || '').replace(/\\/g, '/').trim();
+            dir = dir.replace(/^\.?\//, '');
+            const h = dir.indexOf('/handlers');
+            if (h >= 0)
+                dir = dir.slice(0, h);
+            return dir || `layer-${index}`;
+        };
+        // Дедупликация слоёв по real_dir и упорядочивание от слабого ($folder) к сильному
+        // (текущему типу): raw ~ может отдавать слои файлов в обратном порядке.
+        const layerInfos = [];
+        const layerByKey = new Map();
+        for (const el of tree.filter(Boolean)) {
+            const key = layerKeyOf(el, layerInfos.length);
+            if (!key || layerByKey.has(key))
+                continue;
+            const info = { el, key, origIndex: layerInfos.length, deps: new Set() };
+            layerByKey.set(key, info);
+            layerInfos.push(info);
+        }
+        for (const info of layerInfos) {
+            const seenKeys = new Set([info.key]);
+            let cur = info.el;
+            for (let hops = 0; hops < 24 && cur; hops++) {
+                let next;
+                try { next = await cur.inherit_ancestor; }
+                catch { next = null; }
+                if (!next || next === cur)
+                    break;
+                const nextKey = layerKeyOf(next, -1);
+                if (nextKey === info.key) {
+                    cur = next;
+                    continue;
                 }
-                tree = tree.filter(el => !coveredByLater.has(el?.real_dir));
+                if (!nextKey || seenKeys.has(nextKey))
+                    break;
+                seenKeys.add(nextKey);
+                if (layerByKey.has(nextKey))
+                    info.deps.add(nextKey);
+                cur = next;
             }
         }
+        const layerDepth = new Map();
+        const depthOfLayer = (key, stack = new Set()) => {
+            if (layerDepth.has(key))
+                return layerDepth.get(key);
+            if (stack.has(key))
+                return 0;
+            stack.add(key);
+            let depth = 0;
+            const info = layerByKey.get(key);
+            for (const dep of info?.deps || []) {
+                if (layerByKey.has(dep))
+                    depth = Math.max(depth, depthOfLayer(dep, stack) + 1);
+            }
+            stack.delete(key);
+            layerDepth.set(key, depth);
+            return depth;
+        };
+        const orderedLayerInfos = [...layerInfos].sort((a, b) =>
+            (depthOfLayer(a.key) - depthOfLayer(b.key)) || (a.origIndex - b.origIndex));
+        const layerElements = orderedLayerInfos.map(info => info.el);
+        // Слой, в цепочку inherit_ancestor которого входят более слабые слои, уже включает их children.
+        const coveredByLater = new Set();
+        for (const info of layerInfos) {
+            for (const dep of info.deps) {
+                if (layerByKey.has(dep))
+                    coveredByLater.add(dep);
+            }
+        }
+        tree = orderedLayerInfos.filter(info => !coveredByLater.has(info.key)).map(info => info.el);
+        if (!tree.length)
+            tree = layerElements.slice(-1);
         // Собираем слои с _forHandlersMerge: true, чтобы отключение/переопределение
         // в более близком слое (enabled: false, allowUse: false, roles) схлопнулось
         // поверх слабого слоя ДО отсечения недоступных узлов.
         const mergeParams = Object.assign({}, p, { _forHandlersMerge: true });
+        const declarationMap = new Map();
+        let lastLayerKey = '';
+        const layerHasMeta = (dir) => {
+            try {
+                return fs.readdirSync(dir, { withFileTypes: true }).some(e => e.name?.[0] === '$');
+            }
+            catch { return false; }
+        };
+        layerElements.forEach((el, index) => {
+            const layerKey = layerKeyOf(el, index);
+            lastLayerKey = layerKey;
+            const rootDir = el?.real_dir;
+            if (!rootDir)
+                return;
+            let isDir = false;
+            try { isDir = fs.existsSync(rootDir) && fs.statSync(rootDir).isDirectory(); }
+            catch { isDir = false; }
+            if (!isDir)
+                return;
+            if (layerHasMeta(rootDir) && !declarationMap.has(''))
+                declarationMap.set('', { index, key: layerKey });
+            const scan = (dir, rel) => {
+                let entries = [];
+                try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+                catch { return; }
+                for (const entry of entries) {
+                    const name = entry?.name || '';
+                    if (!name || name[0] === '$' || name[0] === '.' || name[0] === '#' || !entry.isDirectory())
+                        continue;
+                    const childDir = path.join(dir, name);
+                    const childRel = rel ? `${rel}/${name}` : name;
+                    if (layerHasMeta(childDir) && !declarationMap.has(childRel))
+                        declarationMap.set(childRel, { index, key: layerKey });
+                    scan(childDir, childRel);
+                }
+            };
+            scan(rootDir, '');
+        });
+        const annotateDeclaredGroups = (node, rel = '') => {
+            if (!node || typeof node !== 'object')
+                return;
+            const hit = declarationMap.get(rel);
+            node._firstGroupIndex = hit ? hit.index : Number.MAX_SAFE_INTEGER;
+            node._firstGroupKey = hit ? hit.key : lastLayerKey;
+            if (Array.isArray(node.items)) {
+                for (const ch of node.items) {
+                    if (!ch || typeof ch !== 'object')
+                        continue;
+                    const childId = String(ch.id || ch.path || '');
+                    annotateDeclaredGroups(ch, rel ? `${rel}/${childId}` : childId);
+                }
+            }
+        };
         tree = await Promise.all(tree.filter(Boolean).map(el => el.info(mergeParams)));
         const deepCollapseTree = (list) => {
             if (!list) return;
@@ -563,7 +660,16 @@ export class $folder extends $item{
             return typeof v === 'number' && Number.isFinite(v) ? v : 99;
         };
         const labelOf = (n) => String(n?.label || n?.DATA?.label || n?.id || '');
-        const groupOf = (n) => String(n?.group || n?.DATA?.group || 'main');
+        const groupOf = (n) => String(
+            n?._firstGroupKey
+            || n?.group
+            || n?.DATA?.group
+            || 'main'
+        );
+        const groupIndexOf = (n) => {
+            const v = n?._firstGroupIndex;
+            return Number.isFinite(v) ? v : Number.MAX_SAFE_INTEGER;
+        };
         const sortHandlerItems = (list) => {
             if (!Array.isArray(list) || list.length <= 1)
                 return list;
@@ -583,14 +689,14 @@ export class $folder extends $item{
             }
             for (const arr of groups.values())
                 arr.sort(byOrderLabel);
+            // Группы — точки первого (исходного) объявления $handler в цепочке типов:
+            // от $folder (база) сверху вниз к текущему типу.
             const orderedGroupKeys = [...groups.keys()].sort((ga, gb) => {
                 if (ga === gb) return 0;
-                if (ga === 'main') return -1;
-                if (gb === 'main') return 1;
-                const minA = Math.min(...groups.get(ga).map(orderOf));
-                const minB = Math.min(...groups.get(gb).map(orderOf));
-                if (minA !== minB)
-                    return minA - minB;
+                const ia = Math.min(...groups.get(ga).map(groupIndexOf));
+                const ib = Math.min(...groups.get(gb).map(groupIndexOf));
+                if (ia !== ib)
+                    return ia - ib;
                 return ga.localeCompare(gb, 'ru');
             });
             const out = [];
@@ -614,9 +720,24 @@ export class $folder extends $item{
             }
             return node;
         };
+        const applyComputedGroups = (node) => {
+            if (!node || typeof node !== 'object')
+                return node;
+            for (const key of ['_declLayerIndex', '_declLayerKey', '_firstGroupIndex', '_firstGroupKey']) {
+                if (key === '_firstGroupKey' && node[key] !== undefined)
+                    node.group = String(node[key]);
+                delete node[key];
+            }
+            if (Array.isArray(node.items))
+                node.items.forEach(applyComputedGroups);
+            return node;
+        };
         tree = deepCollapseTree(tree);
+        for (const root of tree)
+            annotateDeclaredGroups(root, '');
         tree = pruneHandlers(tree[0]);
         tree = pruneEmptyAndSort(tree, true);
+        tree = applyComputedGroups(tree);
         return tree;
     }
     get id(){

@@ -795,7 +795,6 @@ export default {
     description: 'Дерево дочерних элементов, назначение ответственных (USER), включение классов и плагинов и создание дочерних',
     icon: 'carbon:network-3',
     order: 20,
-    group: 'main',
     roles: ['BOSS', 'USER'],
     allowUse(item) {
         if (!item)
@@ -906,6 +905,8 @@ export default {
                         pin-root
                         hide-work-version
                         suffix-inline
+                        execute-on-click
+                        allow-toggle-check
                         :expand-depth="2"
                         :only-classes="true"
                         :hide-files="true"

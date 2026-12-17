@@ -186,8 +186,11 @@ await test('2. Дерево: единые корни со счётчиками, 
     assert(focusedRow, 'строка имеет класс node-focused');
     eq(getComputedStyle(focusedRow).boxShadow, 'none', 'у node-focused отсутствует подчёркивание box-shadow');
 
-    // У модели $ai есть чекбокс
-    assert(findNode('Qwen').showCheckbox === true, 'у модели $ai отображается чекбокс в дереве');
+    // Быстрые чекбоксы скрыты в главном дереве по умолчанию и включаются только явным opt-in (Структура)
+    assert(findNode('Qwen').showCheckbox === false, 'в главном дереве у модели $ai чекбокс скрыт по умолчанию');
+    tree.allowToggleCheck = true;
+    await new Promise(r => setTimeout(r, 40));
+    assert(findNode('Qwen').showCheckbox === true, 'при allow-toggle-check чекбокс $ai отображается');
 
     // Статусы (subtitle) у всех крупных типов
     eq(findNode('u1').$('item-node').subtitle, 'Онлайн · 2 вкладки', 'онлайн-пользователь показывает число вкладок');

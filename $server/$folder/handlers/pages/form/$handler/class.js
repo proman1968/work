@@ -117,6 +117,41 @@ export default {
         }
     }
 };
+function viewGroupKey(view) {
+    return String(view?.DATA?.group || view?.group || 'main');
+}
+function splitViewGroups(list) {
+    const groups = [];
+    for (const view of Array.isArray(list) ? list : []) {
+        const key = viewGroupKey(view);
+        const last = groups[groups.length - 1];
+        if (last && last.key === key)
+            last.items.push(view);
+        else
+            groups.push({ key, items: [view] });
+    }
+    return groups;
+}
+/** В шапке work-form группы зеркальны: специфичные типы слева, базовая группа $folder справа. */
+function reorderViewGroupsForHeader(list) {
+    const groups = splitViewGroups(list);
+    const out = [];
+    for (let i = groups.length - 1; i >= 0; i--)
+        out.push(...groups[i].items);
+    return out;
+}
+/** default: true — побеждает группа, ближайшая к текущему типу (последняя в серверном порядке). */
+function pickDefaultView(list, isVisible = v => !(v?.hidden || v?.DATA?.hidden)) {
+    const visible = Array.isArray(list) ? list.filter(isVisible) : [];
+    const groups = splitViewGroups(visible);
+    for (let i = groups.length - 1; i >= 0; i--) {
+        const hit = groups[i].items.find(v => Boolean(v?.default || v?.DATA?.default));
+        if (hit)
+            return hit;
+    }
+    return null;
+}
+
 /**
  * Универсальный рекурсивный контейнер суб-представлений (для system, actions и любого
  * другого составного $handler внутри form без собственного component).
@@ -996,7 +1031,7 @@ ODA({
         let chosen = firstSeg ? list.find(t => t.id === firstSeg) : null;
         if (!chosen) {
             const visible = list.filter(t => t.type === '$handler' && !(t.hidden || t.DATA?.hidden));
-            chosen = visible.find(t => t.default || t.DATA?.default) || visible[0] || list[0] || null;
+            chosen = pickDefaultView(visible) || visible[0] || list[0] || null;
         }
         if (chosen)
             await this.selectTab(chosen.id, restSegs.join('/'));
@@ -1990,7 +2025,8 @@ ODA({is: 'work-form',
         if (!Array.isArray(views) || !views.length)
             return [];
         const activeViewId = this.view?.id;
-        const filtered = views.filter(v => !(v?.DATA?.hidden || v?.hidden) || v?.id === activeViewId);
+        const visible = views.filter(v => !(v?.DATA?.hidden || v?.hidden) || v?.id === activeViewId);
+        const filtered = reorderViewGroupsForHeader(visible);
         // Сохраняем ссылку на тот же массив, если состав представлений не изменился — исключает мигание ~for
         const prev = this._stableVisibleFormViews;
         if (Array.isArray(prev) && prev.length === filtered.length && prev.every((v, i) => v === filtered[i] || (v?.id && v.id === filtered[i]?.id)))
@@ -2094,9 +2130,8 @@ ODA({is: 'work-form',
             }
         }
         const visible = (views || []).filter(v => !(v?.DATA?.hidden || v?.hidden));
-        const defaults = visible.filter(v => v?.default || v?.DATA?.default);
-        if (defaults.length) {
-            const picked = defaults[0];
+        const picked = pickDefaultView(visible);
+        if (picked) {
             if (nav?.id || nav?.create || nav?.copyFrom) {
                 const detail = picked.detailView || picked.DATA?.detailView;
                 if (detail)

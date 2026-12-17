@@ -219,6 +219,9 @@ await test('Система → Структура (form/system/structure): ст�
         return out;
     };
     const controlsOf = (treeNode) => treeNode?.$('struct-row-controls');
+    const prevExecute = window.execute;
+    const opened = [];
+    window.execute = (item) => opened.push(item?.id);
     try {
         await waitVerFor(() => {
             stEl.render?.(true);
@@ -272,6 +275,8 @@ await test('Система → Структура (form/system/structure): ст�
         eq(Boolean(stEl.$('item-tree')?.compactRows), false, 'compact-rows отключён — иконки как в основном дереве');
         eq(stEl.$('item-tree')?.hideWorkVersion, true, 'версия WORK скрыта в дереве Структуры');
         eq(stEl.$('item-tree')?.suffixInline, true, 'блок USER/делегатов прижат к названию узла');
+        eq(stEl.$('item-tree')?.allowToggleCheck, true, 'в дереве Структуры включён явный opt-in чекбоксов allow-toggle-check');
+        eq(stEl.$('item-tree')?.executeOnClick, true, 'в дереве Структуры включён одиночный клик execute-on-click');
         eq(orgNode.$('item-node')?.hideWorkVersion, true, 'item-node получил флаг скрытия версии WORK');
         eq(orgNode.$('item-node')?.suffixInline, true, 'item-node получил inline-раскладку суффикса');
         eq(orgNode.isLargeIconNode, true, 'у проекта в Структуре крупная иконка как в основном дереве');
@@ -288,8 +293,28 @@ await test('Система → Структура (form/system/structure): ст�
         orgItem.fire?.('changed');
         eq(collectNodes(stEl).length, 3, 'при changed дерево Структуры не очищается в пустоту');
         assert(Boolean(controlsOf(orgNode)?.meta), 'при changed метаданные строк сохраняются до ответа сервера (SWR)');
+
+        // Одиночный клик: строка дочернего узла открывает форму, корень и суффикс-контролы — нет
+        stEl.createChild = () => {};
+        stEl.pickUser = () => {};
+        orgNode.$('item-node')?.click();
+        await new Promise(r => setTimeout(r, 40));
+        eq(opened.includes('Org'), false, 'клик по корневому узлу Структуры не открывает форму');
+        buhNode.$('item-node')?.click();
+        await new Promise(r => setTimeout(r, 40));
+        assert(opened.includes('buh'), 'одиночный клик по item-node узла открывает его форму через execute');
+        const beforeBg = opened.length;
+        modNode.$('.node')?.click();
+        await new Promise(r => setTimeout(r, 40));
+        eq(opened.length, beforeBg + 1, 'одиночный клик по строке .node узла тоже открывает форму');
+        const beforeSuffix = opened.length;
+        modCtl.$('.add-btn')?.click();
+        await new Promise(r => setTimeout(r, 40));
+        eq(opened.length, beforeSuffix, 'клик по + Создать в суффиксе не открывает форму');
     }
     finally {
+        if (prevExecute === undefined) delete window.execute;
+        else window.execute = prevExecute;
         WORK.usersByIds = prevUsersByIds;
         stEl.remove();
     }
@@ -370,6 +395,7 @@ await test('Система → Структура для $role: все корн�
         }, () => `LINKS trees=${stEl.$$('item-tree').length}, roots=${stEl.roleScopeRootItems?.length}`);
         const linkTrees = stEl.$$('item-tree').slice(1);
         eq(linkTrees.length, 2, 'для $role отрендерены оба корня parentTree (CATALOGS и OPERATIONS)');
+        assert(linkTrees.every(t => !t.executeOnClick), 'LINKS-дерево роли не открывает форму по клику');
         // В карточке $role нет кнопок + в верхнем дереве (развитие структуры через босса)
         const roleTreeNodes = stEl.$$('item-tree')[0].$$('oda-tree-node');
         assert(roleTreeNodes.every(n => !n.$('struct-row-controls')?.$('.add-btn')), 'в карточке $role нет кнопок + в строках');
@@ -504,7 +530,7 @@ await test('Визард Создать: «Наследованием / из р�
                     { id: 'export', type: '$handler', label: 'Сохранить в архив', category: 'Архив', order: 50, hasExecute: true },
                     { id: 'update', type: '$handler', label: 'Обновить из архива', category: 'Архив', order: 55, hasExecute: true },
                     { id: 'info', type: '$handler', label: 'Техническая информация (?info)', category: 'Диагностика', order: 90, hasExecute: true },
-                    { id: 'delete', type: '$handler', label: 'Удалить', group: 'danger', order: 95, hasExecute: true },
+                    { id: 'delete', type: '$handler', label: 'Удалить', group: '$class', order: 999, hasExecute: true },
                 ],
             };
         },
@@ -523,7 +549,7 @@ await test('Визард Создать: «Наследованием / из р�
         const diagGrp = entries.find(e => e.isGroup && e.label === 'Диагностика');
         assert(Boolean(archGrp) && archGrp.items.length === 2, 'действия с category="Архив" сгруппированы вместе (2 шт.)');
         assert(Boolean(diagGrp) && diagGrp.items.length === 1, 'действие с category="Диагностика" выделено в категорию');
-        assert(entries.some(e => e.isSep), 'группа danger отделена разделителем');
+        assert(entries.some(e => e.isSep), 'смена группы отделена разделителем');
         assert(entries.some(e => !e.isGroup && !e.isSep && e.id === 'create'), 'действие без category остаётся отдельной карточкой');
     }
     finally {

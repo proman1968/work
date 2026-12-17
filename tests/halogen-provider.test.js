@@ -272,7 +272,7 @@ describe('Единый локальный контур /MODELS/Local для ма
         // Представление form/system доступно на /MODELS/Local для BOSS
         const handlers = await provider.handlers({ path: '//form', role: 'BOSS' });
         const viewIds = (handlers?.items || []).filter(i => i.type === '$handler' && i.usable !== false).map(i => i.id);
-        assert.deepEqual(viewIds, ['system'], 'на /MODELS/Local доступна единая вкладка system');
+        assert.deepEqual(viewIds, ['search', 'system'], 'на /MODELS/Local доступны Поиск ($folder) и единая вкладка system');
         assert.equal(provider.form, 'system');
     });
 

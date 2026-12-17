@@ -44,7 +44,7 @@ before(async () => {
         '$server/$folder/$class/$structure/class.js',
         '$server/$folder/$class/$structure/$server/class.js',
         '$server/$folder/$class/$structure/$project/class.js',
-        '$server/$folder/$class/$structure/$department/class.js',
+        '$server/$folder/$class/$structure/$role/class.js',
     ])
         copy(rel);
 

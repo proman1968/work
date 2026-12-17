@@ -5,7 +5,6 @@ export default {
     label: 'Файлы',
     description: 'Файлы, вложенные папки и системные элементы узла.',
     order: 95,
-    group: 'infra',
     default: true,
     component: FOLDER_BROWSER_COMPONENT,
 };

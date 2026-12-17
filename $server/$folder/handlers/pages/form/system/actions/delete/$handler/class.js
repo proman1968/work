@@ -133,8 +133,7 @@ export default {
     icon: 'icons:delete',
     label: 'Удалить',
     description: 'Аккуратно удалить текущий элемент с подтверждением',
-    order: 95,
-    group: 'danger',
+    order: 999,
     roles: ['BOSS'],
     async allowUse($context) {
         if (!$context || !$context.parent || !$context.path || $context.path === '/')
