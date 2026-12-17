@@ -46,6 +46,45 @@ describe('скрипты запуска, watchdog, автозапуск и push-
         assert.match(userUnit, /WantedBy=default\.target/, 'пользовательская служба включается в default.target');
     });
 
+    it('watchdog resolveEntryScript: пакет в node_modules новее поставки — запускается run.mjs пакета для синхронизации', async () => {
+        const { resolveEntryScript } = await import('../scripts/watchdog.mjs');
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-entry-'));
+        try {
+            const workRoot = path.join(tmp, 'work-data');
+            const pkgRoot = path.join(tmp, 'node_modules', 'odant-work');
+            const manifestFile = path.join(workRoot, '$server', '#system', 'package-manifest.json');
+            fs.mkdirSync(path.dirname(manifestFile), { recursive: true });
+            fs.mkdirSync(pkgRoot, { recursive: true });
+            fs.writeFileSync(path.join(workRoot, 'run.mjs'), '// local run\n', 'utf8');
+            fs.writeFileSync(path.join(pkgRoot, 'run.mjs'), '// package run\n', 'utf8');
+            fs.writeFileSync(path.join(pkgRoot, 'package.json'), JSON.stringify({ name: 'odant-work', version: '1.0.190' }), 'utf8');
+            fs.writeFileSync(manifestFile, JSON.stringify({ version: '1.0.180' }), 'utf8');
+
+            assert.equal(
+                resolveEntryScript(workRoot, { pkgRoot }),
+                path.join(pkgRoot, 'run.mjs'),
+                'при расхождении версий запускается run.mjs пакета — он синхронизирует рабочую папку',
+            );
+
+            fs.writeFileSync(manifestFile, JSON.stringify({ version: '1.0.190' }), 'utf8');
+            assert.equal(
+                resolveEntryScript(workRoot, { pkgRoot }),
+                path.join(workRoot, 'run.mjs'),
+                'после синхронизации (версии совпали) запускается локальный run.mjs',
+            );
+
+            fs.rmSync(path.join(pkgRoot, 'package.json'), { force: true });
+            assert.equal(
+                resolveEntryScript(workRoot, { pkgRoot }),
+                path.join(workRoot, 'run.mjs'),
+                'без package.json пакета — прежний приоритет локального run.mjs',
+            );
+        }
+        finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    });
+
     it('start.sh/stop.sh: управление пользовательской службой через systemctl --user с откатом на watchdog', () => {
         const root = path.resolve(import.meta.dirname, '..');
         const start = fs.readFileSync(path.join(root, 'start.sh'), 'utf8');

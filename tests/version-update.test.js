@@ -7,6 +7,12 @@ import path from 'node:path';
 
 import {
     DEFAULT_CHECK_INTERVAL_MS,
+    DEFAULT_CHECK_INTERVAL_MINUTES,
+    MAX_CHECK_INTERVAL_MINUTES,
+    normalizeCheckIntervalMinutes,
+    resolveCheckIntervalMs,
+    loadAutoUpdateState,
+    saveAutoUpdateState,
     getRunningVersion,
     getVersionStatus,
     checkForNpmUpdates,
@@ -19,6 +25,60 @@ import { $server } from '../sources/server/server.js';
 describe('Версия WORK на ноде, 10-минутная проверка npm и обновление с перезапуском', () => {
     it('DEFAULT_CHECK_INTERVAL_MS равен 10 минутам', () => {
         assert.equal(DEFAULT_CHECK_INTERVAL_MS, 10 * 60_000);
+        assert.equal(DEFAULT_CHECK_INTERVAL_MINUTES, 10);
+        assert.equal(MAX_CHECK_INTERVAL_MINUTES, 1440);
+    });
+
+    it('периодичность: нормализация, WORK_UPDATE_INTERVAL_MINUTES и состояние auto-update.json', async () => {
+        assert.equal(normalizeCheckIntervalMinutes(undefined), 10);
+        assert.equal(normalizeCheckIntervalMinutes(0), 10);
+        assert.equal(normalizeCheckIntervalMinutes(-5), 10);
+        assert.equal(normalizeCheckIntervalMinutes(0.4), 1);
+        assert.equal(normalizeCheckIntervalMinutes(30), 30);
+        assert.equal(normalizeCheckIntervalMinutes(99999), MAX_CHECK_INTERVAL_MINUTES);
+
+        assert.equal(resolveCheckIntervalMs({ checkIntervalMinutes: 30 }), 30 * 60_000);
+        assert.equal(resolveCheckIntervalMs({ checkIntervalMinutes: 30, env: { WORK_UPDATE_INTERVAL_MINUTES: '5' } }), 5 * 60_000);
+        assert.equal(resolveCheckIntervalMs({ intervalMs: 600_000, env: { WORK_UPDATE_INTERVAL_MINUTES: '5' } }), 600_000);
+        assert.equal(resolveCheckIntervalMs({ checkIntervalMinutes: 0 }), DEFAULT_CHECK_INTERVAL_MS);
+
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-interval-'));
+        try {
+            // Старое состояние с checkIntervalHours (его писал updater_configure) читается как минуты
+            fs.mkdirSync(path.join(tmp, '#system'), { recursive: true });
+            fs.writeFileSync(path.join(tmp, '#system', 'auto-update.json'), JSON.stringify({ checkIntervalHours: 2 }), 'utf8');
+            assert.equal(loadAutoUpdateState(tmp).checkIntervalMinutes, 120);
+
+            // Сохранение минут убирает устаревшее поле часов
+            saveAutoUpdateState({ checkIntervalMinutes: 45 }, tmp);
+            const saved = JSON.parse(fs.readFileSync(path.join(tmp, '#system', 'auto-update.json'), 'utf8'));
+            assert.equal(saved.checkIntervalMinutes, 45);
+            assert.equal(saved.checkIntervalHours, undefined);
+        }
+        finally {
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
+    });
+
+    it('updater_configure пишет checkIntervalMinutes, который читает демон', async () => {
+        const { LICENSE_METHODS } = await import('../sources/modules/license/index.js');
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-upd-cfg-'));
+        const prevCwd = process.cwd();
+        process.chdir(tmp);
+        try {
+            await LICENSE_METHODS.updater_configure.fn({ post: { checkIntervalMinutes: 45 } });
+            assert.equal(loadAutoUpdateState(tmp).checkIntervalMinutes, 45);
+
+            await LICENSE_METHODS.updater_configure.fn({ post: { checkIntervalHours: 2 } });
+            assert.equal(loadAutoUpdateState(tmp).checkIntervalMinutes, 120);
+
+            await LICENSE_METHODS.updater_configure.fn({ post: { checkIntervalMinutes: 0 } });
+            assert.equal(loadAutoUpdateState(tmp).checkIntervalMinutes, DEFAULT_CHECK_INTERVAL_MINUTES);
+        }
+        finally {
+            process.chdir(prevCwd);
+            fs.rmSync(tmp, { recursive: true, force: true });
+        }
     });
 
     it('getRunningVersion запоминает стартовую версию процесса даже после обновления файлов на диске', async () => {

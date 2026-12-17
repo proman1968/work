@@ -28,11 +28,48 @@ const MODELS_DIR = MODELS_WORK_ROOT.slice(1);
 
 export const PACKAGE_NAME = 'odant-work';
 export const DEFAULT_NPM_REGISTRY = process.env.WORK_NPM_REGISTRY || 'https://registry.npmjs.org';
-export const DEFAULT_CHECK_INTERVAL_MS = 10 * 60_000; // каждые 10 минут
+export const DEFAULT_CHECK_INTERVAL_MINUTES = 10;
+export const MIN_CHECK_INTERVAL_MINUTES = 1;
+export const MAX_CHECK_INTERVAL_MINUTES = 24 * 60;
+export const DEFAULT_CHECK_INTERVAL_MS = DEFAULT_CHECK_INTERVAL_MINUTES * 60_000;
+
+/**
+ * Нормализовать период проверки обновлений в минутах: 1…1440.
+ * Пустое, нулевое или некорректное значение → fallback (по умолчанию 10 минут).
+ */
+export function normalizeCheckIntervalMinutes(value, fallback = DEFAULT_CHECK_INTERVAL_MINUTES) {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0)
+        return fallback;
+    return Math.min(MAX_CHECK_INTERVAL_MINUTES, Math.max(MIN_CHECK_INTERVAL_MINUTES, Math.round(n)));
+}
+
+/**
+ * Период следующей проверки: явный intervalMs → WORK_UPDATE_INTERVAL_MINUTES → состояние WORK.
+ */
+export function resolveCheckIntervalMs({ intervalMs, checkIntervalMinutes, env = process.env } = {}) {
+    const explicit = Number(intervalMs);
+    if (Number.isFinite(explicit) && explicit > 0)
+        return explicit;
+    const envValue = env?.WORK_UPDATE_INTERVAL_MINUTES;
+    if (envValue !== undefined && envValue !== '') {
+        const envNumber = Number(envValue);
+        if (Number.isFinite(envNumber) && envNumber > 0)
+            return normalizeCheckIntervalMinutes(envNumber) * 60_000;
+    }
+    return normalizeCheckIntervalMinutes(checkIntervalMinutes) * 60_000;
+}
 
 const MANIFEST_FILE_NAME = 'package-manifest.json';
 const STATE_FILE_NAME = 'auto-update.json';
 const RUNNING_VERSIONS = new Map();
+
+// Состояние демона проверки обновлений (объявлено здесь, чтобы saveAutoUpdateState мог пересоздать таймер).
+let updateTimer = null;
+let updateBootTimer = null;
+let updateStopped = false;
+let updateDaemonRoot = '';
+let updateReschedule = null;
 
 /**
  * Сравнить две semver-версии (например, "1.0.4" и "1.0.3").
@@ -339,7 +376,7 @@ export function loadAutoUpdateState(rootDir = '.') {
         enabled: true,
         packageName: PACKAGE_NAME,
         registryUrl: DEFAULT_NPM_REGISTRY,
-        checkIntervalMinutes: 10,
+        checkIntervalMinutes: DEFAULT_CHECK_INTERVAL_MINUTES,
         lastCheckAt: null,
         lastUpdateAt: null,
         lastVersionFrom: null,
@@ -352,7 +389,14 @@ export function loadAutoUpdateState(rootDir = '.') {
     try {
         if (fs.existsSync(statePath)) {
             const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-            return { ...defaults, ...parsed };
+            const merged = { ...defaults, ...parsed };
+            // Прежний updater_configure писал checkIntervalHours, который демон не читал.
+            // Переводим его в минуты, если минут ещё нет.
+            if (parsed.checkIntervalMinutes === undefined && parsed.checkIntervalHours !== undefined)
+                merged.checkIntervalMinutes = normalizeCheckIntervalMinutes(Number(parsed.checkIntervalHours) * 60);
+            else
+                merged.checkIntervalMinutes = normalizeCheckIntervalMinutes(merged.checkIntervalMinutes);
+            return merged;
         }
     }
     catch { /* ignore */ }
@@ -367,6 +411,8 @@ export function saveAutoUpdateState(patch = {}, rootDir = '.') {
     const statePath = rootSystemPath(absRoot, STATE_FILE_NAME);
     const current = loadAutoUpdateState(absRoot);
     const next = { ...current, ...patch };
+    if (Object.prototype.hasOwnProperty.call(patch, 'checkIntervalMinutes'))
+        delete next.checkIntervalHours;
     const json = JSON.stringify(next, null, 2);
     fs.mkdirSync(path.dirname(statePath), { recursive: true });
     const tmp = `${statePath}.${process.pid}.tmp`;
@@ -378,6 +424,10 @@ export function saveAutoUpdateState(patch = {}, rootDir = '.') {
         fs.writeFileSync(statePath, json, 'utf8');
         try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
     }
+    // Изменение периода через updater_configure/UI применяется сразу, а не после текущего ожидания.
+    // Во время самой проверки updateTimer пуст — пересоздастся штатно в scheduleNext().
+    if (updateTimer && updateReschedule && absRoot === updateDaemonRoot)
+        updateReschedule();
     return next;
 }
 
@@ -964,10 +1014,27 @@ export async function checkAndApplyNpmUpdate({
     }
 }
 
-let updateTimer = null;
+/**
+ * Остановить демон проверки обновлений (если запущен).
+ */
+export function stopAutoUpdateDaemon() {
+    updateStopped = true;
+    updateDaemonRoot = '';
+    updateReschedule = null;
+    if (updateBootTimer) {
+        clearTimeout(updateBootTimer);
+        updateBootTimer = null;
+    }
+    if (updateTimer) {
+        clearTimeout(updateTimer);
+        updateTimer = null;
+    }
+}
 
 /**
  * Запустить фоновую периодическую проверку обновлений из npm (по умолчанию каждые 10 мин, только проверка).
+ * Интервал пересчитывается после каждой проверки, поэтому изменение checkIntervalMinutes в
+ * #system/auto-update.json (или WORK_UPDATE_INTERVAL_MINUTES) применяется без перезапуска сервера.
  */
 export function startAutoUpdateDaemon({
     rootDir = '.',
@@ -978,11 +1045,8 @@ export function startAutoUpdateDaemon({
 } = {}) {
     getRunningVersion(rootDir);
     ensurePackageManifest(rootDir);
-    const state = loadAutoUpdateState(rootDir);
-    if (updateTimer) {
-        clearInterval(updateTimer);
-        updateTimer = null;
-    }
+    stopAutoUpdateDaemon();
+    updateStopped = false;
     const runCheck = async () => {
         try {
             const cur = loadAutoUpdateState(rootDir);
@@ -997,11 +1061,31 @@ export function startAutoUpdateDaemon({
         }
     };
     if (runOnStart) {
-        const bootTimer = setTimeout(runCheck, 5_000);
-        bootTimer.unref?.();
+        updateBootTimer = setTimeout(() => {
+            updateBootTimer = null;
+            void runCheck();
+        }, 5_000);
+        updateBootTimer.unref?.();
     }
-    const period = Number(intervalMs || (state.checkIntervalMinutes ? state.checkIntervalMinutes * 60_000 : DEFAULT_CHECK_INTERVAL_MS));
-    updateTimer = setInterval(runCheck, period);
-    updateTimer.unref?.();
+    const scheduleNext = () => {
+        if (updateStopped) return;
+        const state = loadAutoUpdateState(rootDir);
+        const period = resolveCheckIntervalMs({ intervalMs, checkIntervalMinutes: state.checkIntervalMinutes });
+        updateTimer = setTimeout(async () => {
+            updateTimer = null;
+            if (updateStopped) return;
+            await runCheck();
+            scheduleNext();
+        }, period);
+        updateTimer.unref?.();
+    };
+    updateDaemonRoot = path.resolve(rootDir);
+    updateReschedule = () => {
+        if (updateStopped || !updateTimer) return;
+        clearTimeout(updateTimer);
+        updateTimer = null;
+        scheduleNext();
+    };
+    scheduleNext();
     return updateTimer;
 }

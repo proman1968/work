@@ -26,6 +26,7 @@ import {
     ensurePackageManifest,
     loadAutoUpdateState,
     saveAutoUpdateState,
+    normalizeCheckIntervalMinutes,
     checkForNpmUpdates,
     checkAndApplyNpmUpdate,
 } from '../../host/auto-updater.js';
@@ -1712,7 +1713,10 @@ export const LICENSE_METHODS = Object.freeze({
             const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
             const patch = {};
             if (body.enabled !== undefined) patch.enabled = Boolean(body.enabled);
-            if (body.checkIntervalHours !== undefined) patch.checkIntervalHours = Math.max(1, Number(body.checkIntervalHours) || 6);
+            if (body.checkIntervalMinutes !== undefined)
+                patch.checkIntervalMinutes = normalizeCheckIntervalMinutes(body.checkIntervalMinutes);
+            else if (body.checkIntervalHours !== undefined)
+                patch.checkIntervalMinutes = normalizeCheckIntervalMinutes(Number(body.checkIntervalHours) * 60);
             if (body.registryUrl) patch.registryUrl = String(body.registryUrl).trim();
             return saveAutoUpdateState(patch, '.');
         },

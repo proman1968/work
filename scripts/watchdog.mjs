@@ -26,11 +26,32 @@ export function resolveWorkRoot(explicitRoot = '') {
     return path.resolve(process.cwd());
 }
 
-export function resolveEntryScript(workRoot) {
+function readJsonVersion(file) {
+    try {
+        return String(JSON.parse(fs.readFileSync(file, 'utf8'))?.version || '');
+    }
+    catch {
+        return '';
+    }
+}
+
+export function resolveEntryScript(workRoot, { pkgRoot = path.resolve(import.meta.dirname, '..') } = {}) {
     const localRun = path.join(workRoot, 'run.mjs');
+    const pkgRun = path.join(pkgRoot, 'run.mjs');
+    // Watchdog запущен из пакета odant-work, установленного отдельно от рабочей папки
+    // (node_modules родительского портала / npx): если версия пакета отличается от версии
+    // поставки в workRoot (#system/package-manifest.json), запускаем run.mjs пакета —
+    // он сам синхронизирует рабочую директорию через applyUpdateFromDirectory().
+    if (workRoot !== pkgRoot && fs.existsSync(pkgRun)) {
+        const pkgVersion = readJsonVersion(path.join(pkgRoot, 'package.json'));
+        const manifestFile = path.join(rootSystemDir(workRoot), 'package-manifest.json');
+        const altManifestFile = path.join(workRoot, '#system', 'package-manifest.json');
+        const installedVersion = readJsonVersion(fs.existsSync(manifestFile) ? manifestFile : altManifestFile);
+        if (pkgVersion && installedVersion !== pkgVersion)
+            return pkgRun;
+    }
     if (fs.existsSync(localRun))
         return localRun;
-    const pkgRun = path.resolve(import.meta.dirname, '..', 'run.mjs');
     if (fs.existsSync(pkgRun))
         return pkgRun;
     const nmRun = path.join(workRoot, 'node_modules', 'odant-work', 'run.mjs');
@@ -288,7 +309,6 @@ export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false
     process.on('SIGINT', () => handleSignal('SIGINT'));
     process.on('SIGTERM', () => handleSignal('SIGTERM'));
 
-    const entryScript = resolveEntryScript(workRoot);
     let nextExtraEnv = {};
     let attempt = 0;
 
@@ -299,6 +319,9 @@ export async function runSupervisor({ workRoot = resolveWorkRoot(), boot = false
                 break;
             }
 
+            // Пересчёт на каждой итерации: после синхронизации из пакета версия манифеста
+            // совпадёт с версией пакета и следующий запуск пойдёт уже из локального run.mjs.
+            const entryScript = resolveEntryScript(workRoot);
             rotateLogIfNeeded(p.logFile);
             const logFd = fs.openSync(p.logFile, 'a');
             const startedAt = Date.now();
