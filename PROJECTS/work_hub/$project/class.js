@@ -2,7 +2,18 @@
  * Проект «WORK HUB» — автономный центр экосистемы ODANT-WORK.
  * Управление полностью автономное: 4 ИИ-роли проекта (Директор Хаба, Модератор Маркетплейса,
  * Биллинг и Лицензии, Поддержка и Партнёры) работают без операторов-людей.
+ *
+ * class.js собирается через `~` и исполняется как data:-модуль, поэтому модули ядра
+ * подключаются по абсолютному file-URL от корня WORK, а не относительным путём.
  */
+async function loadWorkHubSource(relPath) {
+    const path = await import('node:path');
+    const { pathToFileURL } = await import('node:url');
+    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+    const abs = path.join(rootDir, 'sources', ...String(relPath || '').split('/').filter(Boolean));
+    return import(pathToFileURL(abs).href);
+}
+
 export default {
     label: 'WORK HUB',
     full_name: 'Центр экосистемы ODANT-WORK',
@@ -21,25 +32,25 @@ export default {
         work_hub_activate_routes: 'admin',
     },
     async work_hub_health(params = {}) {
-        const { getWorkHubStatus } = await import('../../../sources/modules/work-hub/index.js');
-        return getWorkHubStatus(this, params);
+        const mod = await loadWorkHubSource('modules/work-hub/index.js');
+        return mod.getWorkHubStatus(this, params);
     },
     async work_hub_migrate(params = {}) {
-        const { assertRealBoss } = await import('../../../sources/server/class/archive.js');
-        await assertRealBoss(this, params);
-        const { runWorkHubMigration } = await import('../../../sources/modules/work-hub/index.js');
-        return runWorkHubMigration(globalThis.WORK, { ...params, projectPath: this.path });
+        const archive = await loadWorkHubSource('server/class/archive.js');
+        await archive.assertRealBoss(this, params);
+        const mod = await loadWorkHubSource('modules/work-hub/index.js');
+        return mod.runWorkHubMigration(globalThis.WORK, { ...params, projectPath: this.path });
     },
     async work_hub_sync_work_db(params = {}) {
-        const { assertRealBoss } = await import('../../../sources/server/class/archive.js');
-        await assertRealBoss(this, params);
-        const { syncWorkHubProjectWorkDb } = await import('../../../sources/modules/work-hub/index.js');
-        return syncWorkHubProjectWorkDb(this, params);
+        const archive = await loadWorkHubSource('server/class/archive.js');
+        await archive.assertRealBoss(this, params);
+        const mod = await loadWorkHubSource('modules/work-hub/index.js');
+        return mod.syncWorkHubProjectWorkDb(this, params);
     },
     async work_hub_activate_routes(params = {}) {
-        const { assertRealBoss } = await import('../../../sources/server/class/archive.js');
-        await assertRealBoss(this, params);
-        const { activateWorkHubRoutes } = await import('../../../sources/modules/work-hub/index.js');
-        return activateWorkHubRoutes(globalThis.WORK, this, params);
+        const archive = await loadWorkHubSource('server/class/archive.js');
+        await archive.assertRealBoss(this, params);
+        const mod = await loadWorkHubSource('modules/work-hub/index.js');
+        return mod.activateWorkHubRoutes(globalThis.WORK, this, params);
     },
 };

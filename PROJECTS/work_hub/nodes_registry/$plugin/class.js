@@ -2,17 +2,22 @@
  * Плагин «Реестр серверов NODES» проекта WORK HUB.
  * Централизованная регистрация серверов WORK, поиск партнёров, подписанная Хабом
  * Ed25519-аттестация ключей и двусторонние заявки на подключение в /NODES.
+ *
+ * class.js исполняется как data:-модуль, поэтому модуль lib/registry.js грузится
+ * через file-URL из штатного слоя `~/lib/registry.js`, без import.meta.url.
  */
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 let _hub = null;
 let _hubKey = '';
 
-async function loadRegistryModule() {
-    const file = path.join(__dirname, 'lib', 'registry.js');
-    return import(pathToFileURL(file).href);
+async function loadRegistryModule(modItem) {
+    const raw = await modItem?.get_item?.('~/lib/registry.js');
+    const file = Array.isArray(raw) ? raw.at(-1) : raw;
+    if (!file?.real_dir)
+        throw new Error('Файл ~/lib/registry.js не найден');
+    return import(pathToFileURL(path.join(file.real_dir, file.id || 'registry.js')).href);
 }
 
 async function getHub(modItem) {
@@ -24,7 +29,7 @@ async function getHub(modItem) {
     const key = `${dataDir}|${authorityKeyFile}`;
     if (_hub && _hubKey === key)
         return _hub;
-    const mod = await loadRegistryModule();
+    const mod = await loadRegistryModule(modItem);
     _hub = mod.createNodesRegistryHub({
         dataDir,
         projectDir,

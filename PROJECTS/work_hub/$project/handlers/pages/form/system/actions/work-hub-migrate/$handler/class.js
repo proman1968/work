@@ -1,7 +1,7 @@
 /**
  * Действие «Миграция WORK HUB» внутри проекта WORK HUB (Система → Действия проекта).
- * Диалог: локальная папка данных license-server или API работающего сервера поддержки,
- * проверка dry-run, затем автоматический переезд и показ отчёта.
+ * Диалог не закрывается до получения результата: dry-run показывает отчёт или ошибку,
+ * затем кнопка «Переехать» выполняет перенос и выводит итог.
  */
 function formatCounts(counts = {}) {
     return [
@@ -33,6 +33,11 @@ function formatReport(report, title) {
         lines.push(`Предупреждения: ${report.warnings.join('; ')}`);
     if (report?.backupDir)
         lines.push(`Резервная копия: ${report.backupDir}`);
+    if (report?.proxy?.nginx) {
+        lines.push('');
+        lines.push('Шаблон nginx (сохраните в /etc/nginx/sites-available/work-hub.conf):');
+        lines.push(String(report.proxy.nginx).trim());
+    }
     return lines.join('\n');
 }
 
@@ -52,40 +57,19 @@ export default {
         const nodePath = cut > 0 ? fullPath.slice(0, cut) : String(this.$context?.path || '');
         if (!nodePath)
             throw new Error('Не удалось определить путь проекта WORK HUB');
-        let dlg = null;
+        await ODA.waitReg?.('work-hub-migrate-dialog');
+        const dlg = ODA.createElement('work-hub-migrate-dialog', { nodePath, remoteUrl: 'https://work.odant.org' });
         try {
-            dlg = ODA.createElement('work-hub-migrate-dialog', { remoteUrl: 'https://work.odant.org' });
-            const res = await WORK.showDialog(dlg, {
-                $item: this,
+            await WORK.showDialog(dlg, {
+                allowClose: true,
                 TITLE: { label: 'Миграция WORK HUB' },
-                OK: { label: 'Проверить (dry-run)', icon: 'icons:check', result: 'ok', infoInvert: true },
+                OK: null,
+                CANCEL: null,
             });
-            if (res !== 'ok')
-                return;
-            const payload = {
-                sourceDir: String(dlg.sourceDir || '').trim(),
-                remoteUrl: String(dlg.remoteUrl || '').trim(),
-                adminLogin: String(dlg.adminLogin || '').trim(),
-                adminPassword: String(dlg.adminPassword || ''),
-                overwrite: Boolean(dlg.overwrite),
-            };
-            const dry = await WORK.fetch(nodePath, 'work_hub_migrate', {}, { ...payload, dryRun: true });
-            const dryText = formatReport(dry, 'Проверка (dry-run) завершена. Выполнить переезд?');
-            const proceed = typeof WORK?.showConfirm === 'function'
-                ? await WORK.showConfirm(dryText, { TITLE: { label: 'Миграция WORK HUB — подтверждение' } })
-                : true;
-            if (!proceed)
-                return dry;
-            const report = await WORK.fetch(nodePath, 'work_hub_migrate', {}, { ...payload, dryRun: false });
-            const finalText = formatReport(report, 'Миграция WORK HUB завершена.');
-            if (typeof WORK?.showConfirm === 'function')
-                await WORK.showConfirm(finalText, { TITLE: { label: 'Миграция WORK HUB завершена' } });
-            else
-                ODA.showMessage?.(finalText);
-            return report;
         }
-        catch (e) {
-            ODA.showError?.(e?.message || e);
+        catch (err) {
+            if (!(err instanceof WORK.CancelError))
+                throw err;
         }
     },
 };
@@ -99,8 +83,10 @@ ODA({
                 @apply --vertical;
                 gap: 10px;
                 padding: 12px 16px;
-                min-width: 460px;
-                max-width: 600px;
+                min-width: 480px;
+                max-width: 680px;
+                max-height: 78vh;
+                overflow: auto;
             }
             .note {
                 padding: 8px 10px;
@@ -146,6 +132,59 @@ ODA({
                 font-family: monospace;
                 font-size: 12.5px;
             }
+            .error {
+                padding: 8px 10px;
+                border-radius: 8px;
+                border: 1px solid var(--error-color, #dc2626);
+                color: var(--error-color, #b91c1c);
+                background: color-mix(in srgb, var(--error-color, #dc2626) 8%, transparent);
+                font-size: 13px;
+                white-space: pre-wrap;
+                word-break: break-word;
+            }
+            .progress {
+                font-size: 13px;
+                opacity: 0.8;
+            }
+            .report {
+                margin: 0;
+                padding: 8px 10px;
+                border-radius: 8px;
+                border: 1px solid var(--border-color);
+                background: var(--subtle-background);
+                font-family: monospace;
+                font-size: 12px;
+                line-height: 1.4;
+                white-space: pre-wrap;
+                word-break: break-word;
+                max-height: 240px;
+                overflow: auto;
+            }
+            .actions {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 8px;
+                justify-content: flex-end;
+            }
+            .btn {
+                padding: 7px 12px;
+                border-radius: 8px;
+                border: 1px solid var(--border-color);
+                background: var(--content-background);
+                color: var(--content-color);
+                font: inherit;
+                font-size: 13px;
+                cursor: pointer;
+            }
+            .btn.primary {
+                border-color: var(--accent-color);
+                background: var(--accent-color);
+                color: #fff;
+            }
+            .btn[disabled] {
+                opacity: 0.55;
+                cursor: default;
+            }
         </style>
         <div class="note">
             Автоматически переносит данные и ключ подписи лицензионного сервера в хранилище плагина licensing,
@@ -153,29 +192,111 @@ ODA({
             Сначала выполняется безопасная проверка (dry-run), затем подтверждение переезда.
         </div>
 
-        <div class="section">
+        <div class="section" ~if="!done">
             <div class="sec-title">1. Локальная папка данных license-server (приоритетно)</div>
             <div class="field-label">Оставьте пусто для автопоиска (license-server/data, ~/.odant-work-license/data, кэш npx и др.)</div>
-            <input class="path-input" :value="sourceDir" @input="sourceDir = $event.target.value" placeholder="Например: /root/.odant-work-license/data">
+            <input class="path-input" autocomplete="off" autocapitalize="off" spellcheck="false" :value="sourceDir" @input="sourceDir = $event.target.value" placeholder="Например: /root/.odant-work-license/data">
             <label class="row">
                 <input type="checkbox" :checked="overwrite" @change="overwrite = $event.target.checked">
                 <span>Перезаписать store.json и ключи в целевом хранилище, если они уже есть</span>
             </label>
         </div>
 
-        <div class="section">
+        <div class="section" ~if="!done">
             <div class="sec-title">2. Или API работающего сервера поддержки</div>
             <div class="field-label">Используется, если локальная папка не найдена. Нужны логин и пароль администратора /admin.</div>
-            <input class="path-input" :value="remoteUrl" @input="remoteUrl = $event.target.value" placeholder="https://work.odant.org">
+            <input class="path-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" :value="remoteUrl" @input="remoteUrl = $event.target.value" placeholder="https://work.odant.org">
             <div class="field-label">Логин администратора /admin</div>
-            <input class="path-input" :value="adminLogin" @input="adminLogin = $event.target.value" placeholder="admin">
+            <input class="path-input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" :value="adminLogin" @input="adminLogin = $event.target.value" placeholder="admin">
             <div class="field-label">Пароль или ключ администратора /admin</div>
-            <input class="path-input" type="password" :value="adminPassword" @input="adminPassword = $event.target.value">
+            <input class="path-input" type="password" autocomplete="new-password" :value="adminPassword" @input="adminPassword = $event.target.value">
+        </div>
+
+        <div class="error" ~if="error">{{error}}</div>
+        <div class="progress" ~if="busy">{{busyText}}</div>
+        <pre class="report" ~if="reportText">{{reportText}}</pre>
+
+        <div class="actions">
+            <button class="btn primary" :disabled="busy" ~if="!done" @tap="runDryRun()">{{dryReport ? 'Проверить заново (dry-run)' : 'Проверить (dry-run)'}}</button>
+            <button class="btn primary" :disabled="busy || !dryReport" ~if="!done" @tap="runMigration()">Переехать</button>
+            <button class="btn" :disabled="busy" @tap="closeDialog()">{{done ? 'Готово' : 'Отмена'}}</button>
         </div>
     `,
+    nodePath: '',
     sourceDir: '',
     remoteUrl: 'https://work.odant.org',
     adminLogin: '',
     adminPassword: '',
     overwrite: false,
+    busy: false,
+    busyText: '',
+    error: '',
+    dryReport: null,
+    reportText: '',
+    done: false,
+
+    payload() {
+        return {
+            sourceDir: String(this.sourceDir || '').trim(),
+            remoteUrl: String(this.remoteUrl || '').trim(),
+            adminLogin: String(this.adminLogin || '').trim(),
+            adminPassword: String(this.adminPassword || ''),
+            overwrite: Boolean(this.overwrite),
+        };
+    },
+    closeDialog() {
+        const pop = this.domParent || this.parentElement || this.parentNode;
+        pop?.close?.('ok');
+    },
+    showError(err) {
+        const message = String(err?.message || err || 'Неизвестная ошибка');
+        this.error = message;
+        try { WORK.notifyError?.(message); } catch { /* ignore */ }
+    },
+    async runDryRun() {
+        if (this.busy)
+            return;
+        this.busy = true;
+        this.busyText = 'Проверка источника данных…';
+        this.error = '';
+        this.reportText = '';
+        this.dryReport = null;
+        try {
+            const report = await WORK.fetch(this.nodePath, 'work_hub_migrate', {}, { ...this.payload(), dryRun: true });
+            if (report?.error)
+                throw new Error(report.error);
+            this.dryReport = report;
+            this.reportText = formatReport(report, 'Проверка (dry-run) завершена. Проверьте данные и нажмите «Переехать».');
+        }
+        catch (err) {
+            this.showError(err);
+        }
+        finally {
+            this.busy = false;
+            this.busyText = '';
+        }
+    },
+    async runMigration() {
+        if (this.busy || !this.dryReport)
+            return;
+        this.busy = true;
+        this.busyText = 'Выполняется переезд WORK HUB…';
+        this.error = '';
+        try {
+            const report = await WORK.fetch(this.nodePath, 'work_hub_migrate', {}, { ...this.payload(), dryRun: false });
+            if (report?.error)
+                throw new Error(report.error);
+            this.done = true;
+            this.reportText = formatReport(report, 'Миграция WORK HUB завершена.');
+            if (report?.ok === false)
+                this.error = 'Миграция завершена с предупреждениями: проверьте отчёт выше (self-test обработчиков).';
+        }
+        catch (err) {
+            this.showError(err);
+        }
+        finally {
+            this.busy = false;
+            this.busyText = '';
+        }
+    },
 });

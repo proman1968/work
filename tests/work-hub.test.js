@@ -555,7 +555,45 @@ test('11. Миграция через API работающего сервера 
     }
 });
 
-test('12. Автоматический ИИ-конвейер модерации: секреты, AST-анализ и финансовые сигналы', () => {
+test('12. class.js проекта WORK HUB и nodes_registry загружаются как data:-модули (сборка через ~)', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-dataurl-'));
+    try {
+        const projectClassFile = path.join(hubRoot, '$project', 'class.js');
+        const projectCode = fs.readFileSync(projectClassFile, 'utf-8');
+        const projectMod = await import('data:text/javascript;base64,' + Buffer.from(projectCode, 'utf-8').toString('base64'));
+        assert.equal(projectMod.default.workHub, true);
+        assert.equal(typeof projectMod.default.work_hub_migrate, 'function');
+        const fakeThis = { path: '/PROJECTS/mock', DATA: { workHub: true }, _isSysSession: () => true };
+        await assert.rejects(
+            () => projectMod.default.work_hub_migrate.call(fakeThis, {}),
+            /Проект WORK HUB не найден/,
+            'динамический импорт ядра из data:-модуля должен работать (ошибка не про резолв модуля)',
+        );
+
+        const nodesClassFile = path.join(hubRoot, 'nodes_registry', '$plugin', 'class.js');
+        const nodesCode = fs.readFileSync(nodesClassFile, 'utf-8');
+        const nodesMod = await import('data:text/javascript;base64,' + Buffer.from(nodesCode, 'utf-8').toString('base64'));
+        assert.equal(nodesMod.default.nodesRegistryHub, true);
+        const libDir = path.join(hubRoot, 'nodes_registry', '$plugin', 'lib');
+        const fakeNodes = {
+            meta_folder: { real_dir: tmp },
+            DATA: { issuer: 'license.odant.org' },
+            async get_item(rel) {
+                if (rel === '~/lib/registry.js')
+                    return { real_dir: libDir, id: 'registry.js' };
+                return null;
+            },
+        };
+        const stats = await nodesMod.default.nodes_registry_stats.call(fakeNodes);
+        assert.equal(stats.ok, true);
+        assert.equal(stats.protocol, 'WORK-NODES-REGISTRY-v1');
+    }
+    finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('13. Автоматический ИИ-конвейер модерации: секреты, AST-анализ и финансовые сигналы', () => {
     const clean = moderateModuleFiles({
         kind: 'skill',
         files: [{ path: 'SKILL.md', text: '# Навык\nПолезная инструкция' }],
