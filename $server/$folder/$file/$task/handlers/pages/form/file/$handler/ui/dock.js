@@ -7,8 +7,7 @@
  *   microchat-doc     — просмотр дока: html/pdf — страница, картинка, markdown, текст; копировать/сохранить/открыть.
  * Состояние (docs, dockOpen, dockTab, stats) — у шелла (file.js); компоненты читают его через shell.
  */
-import { linkifyWork, workHref } from '../../../../../../../../lib/work-links.js';
-import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, cleanWorkFilePath } from './util.js';
+import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, cleanWorkFilePath, linkifyWork, workHref } from './util.js';
 import { fmtNum, fmtDate, itemWorkDuration } from './docs.js';
 import './browser.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';

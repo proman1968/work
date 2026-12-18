@@ -1,5 +1,15 @@
 /** Общие помощники ленты задачи (клиент). */
-export { isWorkPath, workHref, parseWorkHref, pathOfWorkHref, cleanWorkFilePath, workPathLabel, linkifyWork, parseWorkLinkHref, enhanceWorkLinks, resolveWorkLabel, cachedWorkLabel } from '../../../../../../../../lib/work-links.js';
+let workLinks;
+try {
+    workLinks = await import('/~/lib/work-links.js');
+}
+catch {
+    workLinks = await import('../../../../../../../../lib/work-links.js');
+}
+export const {
+    isWorkPath, workHref, parseWorkHref, pathOfWorkHref, cleanWorkFilePath, workPathLabel,
+    linkifyWork, parseWorkLinkHref, enhanceWorkLinks, resolveWorkLabel, cachedWorkLabel,
+} = workLinks;
 
 export const TOOL_META = {
     ls: { label: 'Обзор', icon: 'carbon:folder' },

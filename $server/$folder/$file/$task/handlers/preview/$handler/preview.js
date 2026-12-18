@@ -1,4 +1,4 @@
-import { parseWorkLinkHref, linkifyWork } from '../../../../../lib/work-links.js';
+import { parseWorkLinkHref, linkifyWork } from '/~/lib/work-links.js';
 import { toolMeta, toolTarget, approvalDetailsOf, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';

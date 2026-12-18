@@ -1,4 +1,4 @@
-import { linkifyWork, parseWorkLinkHref } from '../work-links.js';
+import { linkifyWork, parseWorkLinkHref } from '/~/lib/work-links.js';
 import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 

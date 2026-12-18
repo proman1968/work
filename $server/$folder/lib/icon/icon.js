@@ -1,4 +1,4 @@
-import { isLinkNode } from '../tree/link-nodes.js';
+import { isLinkNode } from '/~/lib/tree/link-nodes.js';
 
 function bossAvatarInfo(u) {
     if (!u)

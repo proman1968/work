@@ -27,6 +27,7 @@ import {
     cleanWorkFilePath,
     isWorkPath,
 } from '../$server/$folder/lib/work-links.js';
+import * as workLinksImpl from '../sources/client/work-links.js';
 import { injectWorkLinkBridge, SANDBOX_CSP } from '../sources/host/http-server.js';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -206,5 +207,55 @@ describe('WORK-ссылки: промпт Консультанта переда�
         assert.match(formSrc, /label: «\$\{label\}»; тип: \$\{type \|\| 'не указан'\}; путь: \$\{path\}/);
         const consSrc = fs.readFileSync(path.join(ROOT, '$server/$folder/lib/consultant/consultant.js'), 'utf-8');
         assert.match(consSrc, /label: «\$\{ctx\.label \|\| ctx\.path \|\| ''\}»; тип: \$\{ctx\.type \|\| 'не указан'\}; путь: \$\{ctx\.path \|\| '\/'\}/);
+    });
+});
+
+describe('WORK-ссылки: браузерные импорты работают из слоевых URL (/<узел>/~/lib/…)', () => {
+    it('точка подключения lib/work-links.js реэкспортирует весь модуль sources/client/work-links.js', async () => {
+        const wrapper = await import('../$server/$folder/lib/work-links.js');
+        assert.deepEqual(Object.keys(wrapper).sort(), Object.keys(workLinksImpl).sort());
+    });
+
+    it('клиентские модули дерева не используют статические относительные ../ импорты к work-links/open-tab/sources', () => {
+        const root = path.join(ROOT, '$server', '$folder');
+        const bad = [];
+        const walk = dir => {
+            for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                const full = path.join(dir, ent.name);
+                if (ent.isDirectory()) {
+                    walk(full);
+                    continue;
+                }
+                if (!ent.name.endsWith('.js'))
+                    continue;
+                const rel = path.relative(ROOT, full).replace(/\\/g, '/');
+                const src = fs.readFileSync(full, 'utf-8');
+                const staticRe = /^\s*(?:import|export)\s+(?:[^'"]*?\bfrom\s+)?['"]([^'"]+)['"]/gm;
+                for (const m of src.matchAll(staticRe)) {
+                    const spec = m[1];
+                    if (!spec.startsWith('../'))
+                        continue;
+                    if (/(?:^|\/)(?:work-links|open-tab)\.js$/.test(spec) || /(?:^|\/)sources\//.test(spec))
+                        bad.push(`${rel}: ${spec}`);
+                }
+            }
+        };
+        walk(root);
+        assert.deepEqual(bad, [], 'относительные импорты ломаются на ~-слоях: ' + bad.join('; '));
+    });
+
+    it('chat-item, превью .task/.md/.html и UI задачи подключают work-links абсолютным путём /~/lib/work-links.js', () => {
+        for (const rel of [
+            '$server/$folder/lib/chat-item/chat-item.js',
+            '$server/$folder/$file/$task/handlers/preview/$handler/preview.js',
+            '$server/$folder/$file/$md/handlers/preview/$handler/preview.js',
+            '$server/$folder/$file/$html/handlers/preview/$handler/preview.js',
+            '$server/$folder/$file/$md/handlers/pages/form/file/$handler/class.js',
+            '$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js',
+        ]) {
+            const src = fs.readFileSync(path.join(ROOT, rel), 'utf-8');
+            assert.ok(src.includes("'/~/lib/work-links.js'"), `${rel}: нет абсолютного импорта /~/lib/work-links.js`);
+            assert.ok(!/^\s*import\s+[^\n]*from\s+['"]\.\.\//m.test(src), `${rel}: остался статический относительный ../ импорт`);
+        }
     });
 });

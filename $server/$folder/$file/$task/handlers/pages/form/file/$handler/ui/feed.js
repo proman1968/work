@@ -6,10 +6,9 @@
  * работа видна строкой статуса («Выполняю: N действий», спиннер), раскрытие — только по тапу,
  * выбор пользователя переживает обновления. Сразу раскрываются только вопросы и подтверждения.
  */
-import { linkifyWork } from '../../../../../../../../lib/work-links.js';
 import {
     toolMeta, toolTarget, approvalDetailsOf, maskSensitiveValue, STATUS_META, fmtDuration, fmtTime, fmtTokens, modelShort,
-    copyText, findShell, liveText, resultMarkdown, isWorkPath, attachmentName,
+    copyText, findShell, liveText, resultMarkdown, isWorkPath, attachmentName, linkifyWork,
 } from './util.js';
 import { segmentsOf } from './segments.js';
 export { segmentsOf } from './segments.js';

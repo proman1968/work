@@ -344,8 +344,12 @@ ODA({
         }
       }
 
+      // db_workspace есть только у подразделений и проектов учётной БД (корень сервера, роли, пользователи и прочие узлы — не подразделения)
+      const meta = $item?.DATA || {};
+      const canWorkspace = $item?.path && $item.path !== '/' && !$item?.isUser && !meta.isUser && !meta.isServer && !meta.isRole
+        && (meta.isProject === true || meta.isStructure === true);
       // Если по дереву ссылок не нашлось листовых операций, добираем из db_workspace
-      if (![...opMap.values()].some(x => x.leaf)) {
+      if (canWorkspace && ![...opMap.values()].some(x => x.leaf)) {
         const ws = await $item.fetch('db_workspace').catch(() => null);
         for (const [cid, cls] of Object.entries(ws?.classes || {})) {
           const p = cls?.path || cid;

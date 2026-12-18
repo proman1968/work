@@ -1,5 +1,18 @@
-import { fixWorkMdLinks, fixMdHistoryLinks, enhanceWorkLinks, parseWorkLinkHref } from '../../../../../lib/work-links.js';
-import { openInExplorerTab } from '../../../../../lib/open-tab.js';
+let workLinks, openTab;
+try {
+    [workLinks, openTab] = await Promise.all([
+        import('/~/lib/work-links.js'),
+        import('/~/lib/open-tab.js'),
+    ]);
+}
+catch {
+    [workLinks, openTab] = await Promise.all([
+        import('../../../../../lib/work-links.js'),
+        import('../../../../../lib/open-tab.js'),
+    ]);
+}
+const { fixWorkMdLinks, fixMdHistoryLinks, enhanceWorkLinks, parseWorkLinkHref } = workLinks;
+const { openInExplorerTab } = openTab;
 
 export default {
     imports: '/oda//markdown-viewer/markdown-viewer.js, /$server/$folder/lib/collapsible/collapsible.js',

@@ -1,5 +1,18 @@
-import { parseWorkLinkHref } from '../../../../../lib/work-links.js';
-import { openInExplorerTab } from '../../../../../lib/open-tab.js';
+let workLinks, openTab;
+try {
+    [workLinks, openTab] = await Promise.all([
+        import('/~/lib/work-links.js'),
+        import('/~/lib/open-tab.js'),
+    ]);
+}
+catch {
+    [workLinks, openTab] = await Promise.all([
+        import('../../../../../lib/work-links.js'),
+        import('../../../../../lib/open-tab.js'),
+    ]);
+}
+const { parseWorkLinkHref } = workLinks;
+const { openInExplorerTab } = openTab;
 
 export default {
     template: /*html*/ `

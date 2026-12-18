@@ -1,6 +1,6 @@
 import { applyTextFileState } from '/~/lib/text-file-state.js';
-import { fixWorkMdLinks, fixMdHistoryLinks, parseWorkLinkHref } from '../../../../../../../lib/work-links.js';
-import { openInExplorerTab } from '../../../../../../../lib/open-tab.js';
+import { fixWorkMdLinks, fixMdHistoryLinks, parseWorkLinkHref } from '/~/lib/work-links.js';
+import { openInExplorerTab } from '/~/lib/open-tab.js';
 
 const mdViewer = {
   is: 'oda-md-viewer',

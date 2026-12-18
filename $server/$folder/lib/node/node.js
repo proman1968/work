@@ -1,4 +1,4 @@
-import { isLinkNode } from '../tree/link-nodes.js';
+import { isLinkNode } from '/~/lib/tree/link-nodes.js';
 
 const VERSION_CHECK_INTERVAL_MS = 10 * 60_000;
 
