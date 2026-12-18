@@ -1285,6 +1285,7 @@ export function createMarketplaceHub({
     async function seedOfficialCatalog({
         modulesRootDir,
         absRepoRoot = process.cwd(),
+        extraItems = [],
         officialAccountId = 'ODANT',
         officialAuthorName = 'ODANT',
         defaultPrice = 0,
@@ -1311,16 +1312,17 @@ export function createMarketplaceHub({
                 return null;
             }
             const itemPrice = price !== undefined && price !== null ? Math.max(0, Math.round(Number(price))) : officialPrice;
+            const cleanId = slugifyModuleId(moduleId || `${kind}-${folderName}`);
             const packed = packModuleZip(absDir, {
-                kind, moduleId, version, label, icon, color: '', category, summary, price: itemPrice,
+                kind, moduleId: cleanId, version, label, icon, color: '', category, summary, price: itemPrice,
                 authorAccountId: officialAccountId, authorName: officialAuthorName, official: true, folderName, provider,
             });
             const res = publishModule({
-                moduleId, kind, version, label, icon, color: '', category, summary, folderName,
+                moduleId: cleanId, kind, version, label, icon, color: '', category, summary, folderName,
                 archiveFilename: packed.archiveFilename, price: itemPrice, bundleBase64: packed.zipBase64,
                 authorAccountId: officialAccountId, authorName: officialAuthorName, official: true,
             });
-            seeded.push({ moduleId: res.module.moduleId, kind, label: res.module.label, price: res.module.price });
+            seeded.push({ moduleId: res.module.moduleId || cleanId, kind, label: res.module.label, price: res.module.price });
             return res;
         };
 
@@ -1371,131 +1373,54 @@ export function createMarketplaceHub({
         };
         await walk(modulesRootDir, '', 0);
 
-        // 2. Навыки (.$skill) из $server/ai/skills и content-factory
-        const addSkillDirs = async (baseDir, category = 'Навыки') => {
-            if (!fs.existsSync(baseDir))
-                return;
-            for (const ent of fs.readdirSync(baseDir, { withFileTypes: true })) {
-                if (!ent.isDirectory())
-                    continue;
-                const dir = path.join(baseDir, ent.name);
-                const md = path.join(dir, 'SKILL.md');
-                if (!fs.existsSync(md))
-                    continue;
-                const title = readHeading(md) || ent.name;
-                const moduleId = 'skill-' + slugifyModuleId(ent.name);
-                await publishOne({
-                    absDir: dir, kind: 'skill', moduleId, label: title,
-                    summary: `Навык ИИ-агентов WORK: ${title}`, category, folderName: ent.name,
-                    relLabel: path.relative(absRepoRoot, dir).replace(/\\/g, '/'),
-                });
-            }
-        };
-        await addSkillDirs(path.join(absRepoRoot, '$server', 'ai', 'skills'));
-        await addSkillDirs(path.join(modulesRootDir, 'content-factory', '$plugin', 'ai', 'skills'));
-
-        // 3. Субагенты (.$agent) из $server/ai/agents и content-factory (одиночный <id>.md)
-        const addAgentFiles = async (baseDir, category = 'Субагенты') => {
-            if (!fs.existsSync(baseDir))
-                return;
-            for (const ent of fs.readdirSync(baseDir, { withFileTypes: true })) {
-                if (!ent.isFile() || !/\.md$/i.test(ent.name) || /^readme\.md$/i.test(ent.name))
-                    continue;
-                const id = ent.name.replace(/\.md$/i, '');
-                const title = readHeading(path.join(baseDir, ent.name)) || id;
-                const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-agent-'));
+        // 2. Дополнительные официальные виды (навыки, субагенты, классы, роли, модели, конфигурации),
+        //    собранные плагином по дереву WORK (метаданным узлов), без корневых путей в движке.
+        for (const item of Array.isArray(extraItems) ? extraItems : []) {
+            const relLabel = String(item?.relLabel || item?.folderName || item?.moduleId || '');
+            let absDir = String(item?.absDir || '');
+            let tmpDir = '';
+            if (item?.agentFile) {
                 try {
-                    fs.copyFileSync(path.join(baseDir, ent.name), path.join(tmpDir, ent.name));
-                    await publishOne({
-                        absDir: tmpDir, kind: 'agent', moduleId: 'agent-' + slugifyModuleId(id), label: title,
-                        summary: `Субагент ИИ-агентов WORK: ${title}`, category, folderName: id,
-                        relLabel: path.relative(absRepoRoot, path.join(baseDir, ent.name)).replace(/\\/g, '/'),
-                    });
+                    if (!fs.existsSync(item.agentFile)) {
+                        skipped.push({ rel: relLabel, reason: 'Файл субагента не найден' });
+                        continue;
+                    }
+                    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-agent-'));
+                    fs.copyFileSync(item.agentFile, path.join(tmpDir, path.basename(item.agentFile)));
+                    absDir = tmpDir;
                 }
-                finally {
+                catch (err) {
+                    skipped.push({ rel: relLabel, reason: String(err?.message || err) });
+                    continue;
+                }
+            }
+            try {
+                if (!absDir || !fs.existsSync(absDir)) {
+                    skipped.push({ rel: relLabel, reason: 'Папка пакета не найдена' });
+                    continue;
+                }
+                const kind = normalizeItemKind(item.kind || 'plugin');
+                const metaDir = findMetaDirName(absDir) || '';
+                const clsObj = metaDir ? await readClassObject(path.join(absDir, metaDir, 'class.js')) : {};
+                const folderName = String(item.folderName || path.basename(absDir));
+                await publishOne({
+                    absDir,
+                    kind,
+                    moduleId: item.moduleId || `${kind}-${folderName}`,
+                    version: String(item.version || clsObj?.version || '1.0.0'),
+                    label: item.label || clsObj?.label || folderName,
+                    icon: item.icon || clsObj?.icon || 'odant:module',
+                    category: item.category || '',
+                    summary: item.summary || clsObj?.description || '',
+                    folderName,
+                    provider: item.provider || '',
+                    relLabel,
+                    price: item.price,
+                });
+            }
+            finally {
+                if (tmpDir)
                     fs.rmSync(tmpDir, { recursive: true, force: true });
-                }
-            }
-        };
-        await addAgentFiles(path.join(absRepoRoot, '$server', 'ai', 'agents'));
-        await addAgentFiles(path.join(modulesRootDir, 'content-factory', '$plugin', 'ai', 'agents'));
-
-        // 4. Классы данных, роли и конфигурация из проекта WORK HUB (реальные пакеты, без #system)
-        const hubDir = path.join(absRepoRoot, 'PROJECTS', 'work_hub');
-        if (fs.existsSync(hubDir)) {
-            const classDefs = [
-                ['Клиенты', 'class-clients', 'Классы данных'],
-                ['Серверы', 'class-servers', 'Классы данных'],
-                ['Лицензии', 'class-licenses', 'Классы данных'],
-                ['Заказы', 'class-orders', 'Классы данных'],
-                ['Партнёры', 'class-partners', 'Классы данных'],
-                ['Обращения', 'class-tickets', 'Классы данных'],
-            ];
-            for (const [folder, moduleId, category] of classDefs) {
-                const dir = path.join(hubDir, folder);
-                if (!fs.existsSync(dir) || !findMetaDirName(dir))
-                    continue;
-                const metaDir = findMetaDirName(dir);
-                const clsObj = await readClassObject(path.join(dir, metaDir, 'class.js')) || {};
-                await publishOne({
-                    absDir: dir, kind: 'class', moduleId,
-                    label: clsObj.label || folder,
-                    summary: clsObj.description || `Класс данных WORK: ${folder}`,
-                    category, folderName: folder,
-                    relLabel: `PROJECTS/work_hub/${folder}`,
-                });
-            }
-            const roleDefs = [
-                ['Директор Хаба', 'role-hub-director', 'Роли'],
-                ['Модератор Маркетплейса', 'role-marketplace-moderator', 'Роли'],
-                ['Биллинг и Лицензии', 'role-billing-licensing', 'Роли'],
-                ['Поддержка и Партнёры', 'role-support-partners', 'Роли'],
-            ];
-            for (const [folder, moduleId, category] of roleDefs) {
-                const dir = path.join(hubDir, folder);
-                if (!fs.existsSync(dir) || !findMetaDirName(dir))
-                    continue;
-                const metaDir = findMetaDirName(dir);
-                const clsObj = await readClassObject(path.join(dir, metaDir, 'class.js')) || {};
-                await publishOne({
-                    absDir: dir, kind: 'role', moduleId,
-                    label: clsObj.label || folder,
-                    summary: clsObj.description || `Роль ИИ-агента WORK: ${folder}`,
-                    category, folderName: folder,
-                    relLabel: `PROJECTS/work_hub/${folder}`,
-                });
-            }
-            const projectMeta = path.join(hubDir, '$project', 'class.js');
-            if (fs.existsSync(projectMeta)) {
-                const projObj = await readClassObject(projectMeta) || {};
-                await publishOne({
-                    absDir: hubDir, kind: 'project', moduleId: 'project-work-hub',
-                    label: projObj.label || 'WORK HUB',
-                    summary: projObj.description || 'Готовая конфигурация центра экосистемы ODANT-WORK: 4 ИИ-роли, 6 плагинов, 6 классов данных',
-                    category: 'Конфигурации', folderName: 'work_hub',
-                    relLabel: 'PROJECTS/work_hub',
-                });
-            }
-        }
-
-        // 5. Локальные модели ИИ (.$ai) из /MODELS/odant
-        const modelsBase = path.join(absRepoRoot, 'MODELS', 'odant');
-        if (fs.existsSync(modelsBase)) {
-            for (const ent of fs.readdirSync(modelsBase, { withFileTypes: true })) {
-                if (!ent.isDirectory() || ent.name.startsWith('$'))
-                    continue;
-                const dir = path.join(modelsBase, ent.name);
-                const metaDir = findMetaDirName(dir);
-                if (metaDir !== '$ai')
-                    continue;
-                const clsObj = await readClassObject(path.join(dir, '$ai', 'class.js')) || {};
-                await publishOne({
-                    absDir: dir, kind: 'model', moduleId: 'model-' + slugifyModuleId(ent.name),
-                    label: clsObj.label || ent.name,
-                    summary: clsObj.description || `Локальная модель ИИ ODANT: ${ent.name}`,
-                    category: 'ИИ-модели', folderName: ent.name, provider: 'odant',
-                    relLabel: `MODELS/odant/${ent.name}`,
-                });
             }
         }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Сборка переносимых `.zip`-архивов хозяйских плагинов сервера поддержки (`work-market`, `work-support`)
- * и публичного `content-factory` в `dist-plugins/` с информативными именами (`work-class-archive`).
+ * Сборка переносимых `.zip`-архивов хозяйских плагинов WORK HUB (`PROJECTS/work_hub/<slug>`)
+ * и прикладных плагинов `/PLUGINS/<slug>` (например, `content-factory`) в `dist-plugins/`.
  *
  * Использование:
  *   node scripts/export-support-plugins.mjs
- *   node scripts/export-support-plugins.mjs --out ./dist-plugins --plugins work-market,work-support,content-factory
+ *   node scripts/export-support-plugins.mjs --out ./dist-plugins --plugins licensing,billing,marketplace,content-factory
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +24,7 @@ const getArg = (flag, fallback) => {
 
 const rootDir = process.cwd();
 const outDir = path.resolve(rootDir, getArg('--out', 'dist-plugins'));
-const pluginList = String(getArg('--plugins', 'work-market,work-support,content-factory'))
+const pluginList = String(getArg('--plugins', 'licensing,billing,marketplace,content-factory'))
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);
@@ -33,9 +33,10 @@ fs.mkdirSync(outDir, { recursive: true });
 
 const results = [];
 for (const slug of pluginList) {
-    const pluginDir = path.join(rootDir, 'PLUGINS', slug);
-    if (!fs.existsSync(pluginDir)) {
-        console.error(`[export-support-plugins] Пропуск: папка не найдена (${pluginDir})`);
+    const candidates = [path.join(rootDir, 'PLUGINS', slug), path.join(rootDir, 'PROJECTS', 'work_hub', slug)];
+    const pluginDir = candidates.find(p => fs.existsSync(p));
+    if (!pluginDir) {
+        console.error(`[export-support-plugins] Пропуск: папка не найдена (${candidates.join(' | ')})`);
         continue;
     }
     const findings = scanDirectoryForSecrets(pluginDir);

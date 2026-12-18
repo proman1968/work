@@ -3,36 +3,57 @@
  * Обслуживает публичную витрину `handlers/pages/showcase/index.html` (7 видов товаров),
  * её относительную статику `./assets/*` и HTTP API `/api/marketplace/*`, `/api/wallet/*`.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createMarketplaceHub } from '../../lib/hub.js';
+import { sendHtmlFile, sendStaticAsset } from '../../../../$project/lib/static-pages.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_DIR = path.resolve(__dirname, '..', 'pages', 'showcase');
 const SHOWCASE_HTML = path.join(PAGE_DIR, 'index.html');
 const ASSETS_DIR = path.join(PAGE_DIR, 'assets');
 
-const MIME_BY_EXT = Object.freeze({
-    '.css': 'text/css; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.png': 'image/png',
-    '.ico': 'image/x-icon',
-    '.woff2': 'font/woff2',
-});
-
 let cachedHub = null;
 let cachedKey = '';
+
+/** Получить ключ подписи Хаба у соседнего плагина licensing по объявленному методу (без чтения чужого #system). */
+async function resolveLicensingAuthorityKey(targetItem) {
+    const projectItem = targetItem?.$parent?.DATA?.workHub === true ? targetItem.$parent : null;
+    if (!projectItem)
+        return { privateKey: '', publicKey: '' };
+    let licensingItem = null;
+    try {
+        const kids = (await Promise.resolve(projectItem.children).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.licensingHub === true) {
+                licensingItem = k;
+                break;
+            }
+        }
+        if (!licensingItem && typeof projectItem.get_item === 'function')
+            licensingItem = await projectItem.get_item('licensing').catch(() => null);
+    }
+    catch { licensingItem = null; }
+    if (licensingItem && typeof licensingItem.licensing_hub_signing_key === 'function') {
+        try {
+            const res = await licensingItem.licensing_hub_signing_key();
+            if (res?.privateKey)
+                return { privateKey: String(res.privateKey), publicKey: String(res.publicKey || '') };
+        }
+        catch { /* ignore */ }
+    }
+    return { privateKey: '', publicKey: '' };
+}
 
 async function getHub(targetItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = targetItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
-    const projectDir = path.resolve(metaDir, '..', '..');
-    const authorityKeyFile = path.join(projectDir, 'licensing', '$plugin', '#system', 'license-store', 'authority-key.json');
-    const key = `${dataDir}|${authorityKeyFile}`;
+    const auth = await resolveLicensingAuthorityKey(targetItem);
+    const key = `${dataDir}|${auth.publicKey}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
     cachedHub = createMarketplaceHub({
@@ -42,40 +63,14 @@ async function getHub(targetItem) {
         requireModeration: targetItem?.DATA?.requireModeration !== false,
         aiAutoModeration: targetItem?.DATA?.aiAutoModeration !== false,
         trustedPublishers: targetItem?.DATA?.trustedPublishers || ['ODANT'],
-        authorityKeyFile,
+        authorityPrivateKey: auth.privateKey,
+        authorityPublicKey: auth.publicKey,
         royaltyHoldDays: Number(targetItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(targetItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
     });
     cachedKey = key;
     return cachedHub;
-}
-
-function sendHtml(res, method, html) {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-    res.end(method === 'HEAD' ? '' : html);
-}
-
-function sendAsset(res, method, relPath) {
-    const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!clean || clean.includes('..') || clean.includes('\0')) {
-        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: 'Файл не найден' }));
-        return;
-    }
-    const full = path.resolve(ASSETS_DIR, clean);
-    if (!full.startsWith(path.resolve(ASSETS_DIR) + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
-        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ ok: false, error: 'Файл не найден' }));
-        return;
-    }
-    const buf = fs.readFileSync(full);
-    res.writeHead(200, {
-        'Content-Type': MIME_BY_EXT[path.extname(full).toLowerCase()] || 'application/octet-stream',
-        'Content-Length': String(buf.length),
-        'Cache-Control': process.env.WORK_DEV ? 'no-cache' : 'public, max-age=3600',
-    });
-    res.end(method === 'HEAD' ? '' : buf);
 }
 
 export async function handleHttp(req, res, ctx = {}) {
@@ -92,18 +87,15 @@ export async function handleHttp(req, res, ctx = {}) {
             return true;
         }
         if (pathname === '/' || pathname === '/index.html' || pathname === '/showcase' || pathname === '/market' || pathname === '/market/index.html' || pathname === '/market/showcase') {
-            const html = fs.existsSync(SHOWCASE_HTML)
-                ? fs.readFileSync(SHOWCASE_HTML, 'utf-8')
-                : '<h1>Маркетплейс WORK</h1>';
-            sendHtml(res, method, html);
+            sendHtmlFile(res, method, SHOWCASE_HTML, 'Витрина Маркетплейса не найдена');
             return true;
         }
         if (pathname.startsWith('/assets/')) {
-            sendAsset(res, method, pathname.slice('/assets/'.length));
+            sendStaticAsset(res, method, ASSETS_DIR, pathname.slice('/assets/'.length));
             return true;
         }
         if (pathname.startsWith('/market/assets/')) {
-            sendAsset(res, method, pathname.slice('/market/assets/'.length));
+            sendStaticAsset(res, method, ASSETS_DIR, pathname.slice('/market/assets/'.length));
             return true;
         }
     }

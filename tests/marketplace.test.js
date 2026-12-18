@@ -33,7 +33,7 @@ import {
     fetchWalletSummary,
     requestWalletWithdrawal,
 } from '../sources/modules/marketplace/index.js';
-import { createMarketplaceHub } from '../PLUGINS/work-market/$plugin/lib/hub.js';
+import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
 
 function mkTempDir(prefix = 'work-mp-test-') {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -115,16 +115,17 @@ test('3. Чистый начальный дистрибутив: ни один �
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/content-factory/$plugin/class.js'), true);
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/SearXNG/$plugin/class.js'), true);
     assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/Yandex/$plugin/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/work-market/$plugin/class.js'), true);
-    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PLUGINS/work-support/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PROJECTS/work_hub/marketplace/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PROJECTS/work_hub/licensing/$plugin/class.js'), true);
+    assert.equal(hasExcludeFromDistroFlagSync(repoRoot, 'PROJECTS/work_hub/billing/$plugin/class.js'), true);
 
     // В клиентский дистрибутив и package-manifest не попадает ни один дочерний плагин в PLUGINS/*
-    assert.equal(isExcludedFromDistro('PLUGINS/work-market/$plugin/class.js', { rootDir: repoRoot }), true);
-    assert.equal(isExcludedFromDistro('PLUGINS/work-support/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PROJECTS/work_hub/marketplace/$plugin/class.js', { rootDir: repoRoot }), true);
+    assert.equal(isExcludedFromDistro('PROJECTS/work_hub/licensing/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromDistro('PLUGINS/DuckDuckGo/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromDistro('PLUGINS/Register/$plugin/class.js', { rootDir: repoRoot }), true);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/1C/$plugin/class.js', repoRoot), true);
-    assert.equal(isExcludedFromPackageManifest('PLUGINS/work-support/$plugin/class.js', repoRoot), true);
+    assert.equal(isExcludedFromPackageManifest('PROJECTS/work_hub/licensing/$plugin/class.js', repoRoot), true);
     assert.equal(isExcludedFromPackageManifest('PLUGINS/DuckDuckGo/$plugin/class.js', repoRoot), true);
 
     // Контейнер PLUGINS/$domain и провайдер Local/$provider остаются в базовой поставке, а сторонние/облачные провайдеры исключены

@@ -4,22 +4,185 @@
  *
  * Объединяет:
  *  - публичную витрину `handlers/pages/showcase/index.html` и API `/api/marketplace/*`, `/api/wallet/*`;
- *  - публикацию плагинов и цифровых товаров (`kind: plugin|skill|template|other`) в едином `.zip` (`work-class-archive`);
+ *  - публикацию цифровых товаров 7 каноничных видов (`project|plugin|class|model|role|skill|agent`) в едином `.zip` (`work-class-archive`);
  *  - премодерацию сторонних авторов и автопубликацию доверенных издателей;
  *  - бесплатную установку (`0 ₽`) по `instanceId` и платные покупки через `work-wallet` (70/30) + Ed25519 `WORK-MOD-LIC-v1`;
  *  - тарифные политики `pricing` (дефолт 100 ₽/мес за проект, 1-й проект бесплатно), подписки, слоты проектов и зависимости `requires`.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 
 const _hubInstances = new Map();
+
+function readMarkdownHeading(file) {
+    try {
+        const m = fs.readFileSync(file, 'utf-8').match(/^\s*#\s+(.+)$/m);
+        return m ? m[1].trim() : '';
+    }
+    catch { return ''; }
+}
+
+/**
+ * Собрать официальные товары по дереву WORK (по метаданным узлов, без списков имён):
+ *  - навыки/субагенты из стандартных пакетов `ai/skills` и `ai/agents`;
+ *  - роли (`DATA.isRole`), классы данных (`DATA.hubEntity`), локальные модели (`type === '$ai'`);
+ *  - готовая конфигурация проекта WORK HUB (`DATA.isProject && DATA.workHub`).
+ * Плагины с `excludeFromDistro: true` собирает движок Маркетплейса отдельно по флагу.
+ */
+export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real_dir || process.cwd(), work = globalThis.WORK } = {}) {
+    const items = [];
+    const seen = new Set();
+    const relOf = (abs) => (abs ? path.relative(rootDir, abs).replace(/\\/g, '/') : '');
+    const add = (key, item) => {
+        if (seen.has(key))
+            return;
+        seen.add(key);
+        items.push(item);
+    };
+    const scanAi = (node) => {
+        // Пакеты ai/ лежат у корня узла (например, $server/ai) или в метапапке ($plugin/ai, $role/ai)
+        const dirs = [...new Set([node?.real_dir, node?.meta_folder?.real_dir].filter(Boolean))];
+        if (!dirs.length)
+            return;
+        for (const dir of dirs) {
+            const aiDir = path.join(dir, 'ai');
+            const skillsDir = path.join(aiDir, 'skills');
+            if (fs.existsSync(skillsDir)) {
+                for (const ent of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+                    if (!ent.isDirectory())
+                        continue;
+                    const absDir = path.join(skillsDir, ent.name);
+                    const md = path.join(absDir, 'SKILL.md');
+                    if (!fs.existsSync(md))
+                        continue;
+                    add('skill:' + absDir, {
+                        kind: 'skill', absDir, moduleId: 'skill-' + ent.name,
+                        label: readMarkdownHeading(md) || ent.name,
+                        category: 'Навыки', folderName: ent.name, relLabel: relOf(absDir),
+                    });
+                }
+            }
+            const agentsDir = path.join(aiDir, 'agents');
+            if (fs.existsSync(agentsDir)) {
+                for (const ent of fs.readdirSync(agentsDir, { withFileTypes: true })) {
+                    if (!ent.isFile() || !/\.md$/i.test(ent.name) || /^readme\.md$/i.test(ent.name))
+                        continue;
+                    const id = ent.name.replace(/\.md$/i, '');
+                    const agentFile = path.join(agentsDir, ent.name);
+                    add('agent:' + agentFile, {
+                        kind: 'agent', agentFile, moduleId: 'agent-' + id,
+                        label: readMarkdownHeading(agentFile) || id,
+                        category: 'Субагенты', folderName: id, relLabel: relOf(agentFile),
+                    });
+                }
+            }
+        }
+    };
+    const visit = async (node, depth) => {
+        if (!node || depth > 5)
+            return;
+        await node.init?.catch?.(() => null);
+        const data = node.DATA || {};
+        scanAi(node);
+        if (data.isRole === true) {
+            if (node.real_dir)
+                add('role:' + node.real_dir, { kind: 'role', absDir: node.real_dir, category: 'Роли', folderName: node.id, relLabel: relOf(node.real_dir) });
+            return;
+        }
+        if (data.hubEntity) {
+            if (node.real_dir)
+                add('class:' + node.real_dir, { kind: 'class', absDir: node.real_dir, category: 'Классы данных', folderName: node.id, relLabel: relOf(node.real_dir) });
+            return;
+        }
+        if (node.type === '$ai') {
+            if (node.real_dir)
+                add('model:' + node.real_dir, { kind: 'model', absDir: node.real_dir, category: 'ИИ-модели', folderName: node.id, provider: node.$parent?.id || '', relLabel: relOf(node.real_dir) });
+            return;
+        }
+        if (data.isProject === true && data.workHub === true && node.real_dir) {
+            add('project:' + node.real_dir, {
+                kind: 'project', absDir: node.real_dir, category: 'Конфигурации',
+                folderName: node.id || 'work_hub', moduleId: `project-${node.id || 'work_hub'}`, relLabel: relOf(node.real_dir),
+            });
+        }
+        const kids = (await Promise.resolve(node.children).catch(() => [])) || [];
+        for (const kid of kids) {
+            if (!kid)
+                continue;
+            await kid.init?.catch?.(() => null);
+            const kd = kid.DATA || {};
+            // Хозяйские плагины самого проекта WORK HUB и пользователи не публикуются как отдельные товары
+            if (kd.workHub === true && kid.type === '$plugin')
+                continue;
+            if (kd.isUser === true)
+                continue;
+            await visit(kid, depth + 1);
+        }
+    };
+    const roots = (await Promise.resolve(work?.children).catch(() => [])) || [];
+    for (const root of roots) {
+        if (!root)
+            continue;
+        await root.init?.catch?.(() => null);
+        const data = root.DATA || {};
+        scanAi(root);
+        if (root.type === '$server')
+            continue; // пакеты ai/ у сервера уже собраны
+        if (data.modulesContainer === true) {
+            const kids = (await Promise.resolve(root.children).catch(() => [])) || [];
+            for (const kid of kids) {
+                if (!kid)
+                    continue;
+                await kid.init?.catch?.(() => null);
+                scanAi(kid);
+            }
+            continue;
+        }
+        if (data.usersContainer === true)
+            continue;
+        await visit(root, 1);
+    }
+    return items;
+}
+
+/** Получить ключ подписи Хаба у соседнего плагина licensing по объявленному методу (без чтения чужого #system). */
+async function resolveLicensingAuthorityKey(modItem) {
+    const projectItem = modItem?.$parent?.DATA?.workHub === true ? modItem.$parent : null;
+    if (!projectItem)
+        return { privateKey: '', publicKey: '' };
+    let licensingItem = null;
+    try {
+        const kids = (await Promise.resolve(projectItem.children).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.licensingHub === true) {
+                licensingItem = k;
+                break;
+            }
+        }
+        if (!licensingItem && typeof projectItem.get_item === 'function')
+            licensingItem = await projectItem.get_item('licensing').catch(() => null);
+    }
+    catch { licensingItem = null; }
+    if (licensingItem && typeof licensingItem.licensing_hub_signing_key === 'function') {
+        try {
+            const res = await licensingItem.licensing_hub_signing_key();
+            if (res?.privateKey)
+                return { privateKey: String(res.privateKey), publicKey: String(res.publicKey || '') };
+        }
+        catch { /* ignore */ }
+    }
+    return { privateKey: '', publicKey: '' };
+}
 
 async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
-    const projectDir = path.resolve(metaDir, '..', '..');
-    const authorityKeyFile = path.join(projectDir, 'licensing', '$plugin', '#system', 'license-store', 'authority-key.json');
-    const key = `${dataDir}|${authorityKeyFile}`;
+    const auth = await resolveLicensingAuthorityKey(modItem);
+    const key = `${dataDir}|${auth.publicKey}`;
     if (_hubInstances.has(key))
         return _hubInstances.get(key);
     const { pathToFileURL } = await import('node:url');
@@ -35,7 +198,8 @@ async function getHubInstance(modItem) {
         requireModeration: modItem?.DATA?.requireModeration !== false,
         aiAutoModeration: modItem?.DATA?.aiAutoModeration !== false,
         trustedPublishers: modItem?.DATA?.trustedPublishers || ['ODANT'],
-        authorityKeyFile,
+        authorityPrivateKey: auth.privateKey,
+        authorityPublicKey: auth.publicKey,
         royaltyHoldDays: Number(modItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(modItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
@@ -118,9 +282,11 @@ export default {
         }
         if (!modulesRootDir)
             throw new Error('Корневой контейнер плагинов не найден');
+        const extraItems = await collectOfficialSeedItems({ rootDir, work: globalThis.WORK });
         return hub.seedOfficialCatalog({
             modulesRootDir,
             absRepoRoot: rootDir,
+            extraItems,
             defaultPrice: payload.defaultPrice !== undefined
                 ? Number(payload.defaultPrice)
                 : Number(this.DATA?.defaultPrice ?? 0),

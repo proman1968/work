@@ -54,6 +54,7 @@ export default {
         ],
     },
     ACCESS: {
+        licensing_hub_public_key: 'read',
         support_overview: 'admin',
         support_activate_routes: 'admin',
         support_confirm_invoice: 'admin',
@@ -73,6 +74,27 @@ export default {
         support_desk_ai_analyze: 'user',
         support_desk_ai_config_get: 'admin',
         support_desk_ai_config_save: 'admin',
+    },
+
+    /** Публичный ключ Ed25519 Хаба для проверки owk1-токенов и подписанных аттестаций соседними плагинами WORK HUB. */
+    async licensing_hub_public_key() {
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        return { ok: true, publicKey: String(hub.store.authorityKeys?.publicKey || '') };
+    },
+
+    /**
+     * Внутренний ключ подписи Хаба для доверенных плагинов проекта WORK HUB (marketplace).
+     * В ACCESS не публикуется — вызывается только серверным sibling-плагином, не через RPC.
+     */
+    async licensing_hub_signing_key() {
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        return {
+            ok: true,
+            privateKey: String(hub.store.authorityKeys?.privateKey || ''),
+            publicKey: String(hub.store.authorityKeys?.publicKey || ''),
+        };
     },
 
     /** Сводка лицензий, заказов, клиентов, серверов и обращений (замена /admin/overview). */

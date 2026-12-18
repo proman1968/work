@@ -41,6 +41,7 @@ import {
 } from '../sources/modules/work-hub/index.js';
 import { moderateModuleFiles } from '../sources/modules/marketplace/moderation.js';
 import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
+import { collectOfficialSeedItems } from '../PROJECTS/work_hub/marketplace/$plugin/class.js';
 import { createWorkSupportHub } from '../PROJECTS/work_hub/licensing/$plugin/lib/http-router.js';
 import { evaluateModuleStatusSync } from '../sources/server/class/module-status.js';
 import { handleHttp as landingHttp } from '../PROJECTS/work_hub/landing/$plugin/handlers/http/index.js';
@@ -659,8 +660,8 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
     assert.match(licCls, /id: 'yookassaShopId'[^\n]*optional: true/);
     assert.match(licCls, /id: 'yookassaSecretKey'[^\n]*optional: true/);
     const mpCls = fs.readFileSync(path.join(hubRoot, 'marketplace', '$plugin', 'class.js'), 'utf-8');
-    assert.ok(!mpCls.includes('authorityPrivateKey'));
-    assert.ok(!mpCls.includes('authorityPublicKey'));
+    assert.ok(!mpCls.includes("id: 'authorityPrivateKey'"), 'marketplace не дублирует секретное поле ключа в METADATA.STATIC');
+    assert.ok(!mpCls.includes("id: 'authorityPublicKey'"), 'marketplace не дублирует публичное поле ключа в METADATA.STATIC');
     // module-status поддерживает декларативный optional: true (поведенческая проверка)
     const tmpOpt = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-opt-'));
     try {
@@ -691,9 +692,51 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-seed-'));
     const mp = createMarketplaceHub({ dataDir: path.join(tmp, 'market'), allowAutoGenerateKey: true, requireModeration: false });
     try {
+        // Дерево WORK для сбора официальных товаров по метаданным узлов (реальные пути репозитория)
+        const roleNames = ['Директор Хаба', 'Модератор Маркетплейса', 'Биллинг и Лицензии', 'Поддержка и Партнёры'];
+        const classNames = ['Клиенты', 'Серверы', 'Лицензии', 'Заказы', 'Партнёры', 'Обращения'];
+        const modelNames = ['Qwen3-ASR', 'Qwen3-TTS', 'Qwen3.8 27b'];
+        const fakeWork = {
+            real_dir: process.cwd(),
+            children: [
+                { id: '$server', type: '$server', real_dir: path.resolve('$server'), children: [] },
+                {
+                    id: 'PLUGINS', type: '$domain', DATA: { modulesContainer: true }, real_dir: path.resolve('PLUGINS'),
+                    children: [
+                        { id: 'content-factory', type: '$plugin', real_dir: path.resolve('PLUGINS', 'content-factory'), meta_folder: { real_dir: path.resolve('PLUGINS', 'content-factory', '$plugin') }, children: [] },
+                    ],
+                },
+                {
+                    id: 'PROJECTS', type: '$domain', real_dir: path.resolve('PROJECTS'),
+                    children: [
+                        {
+                            id: 'work_hub', type: '$project', real_dir: hubRoot, DATA: { isProject: true, workHub: true },
+                            children: [
+                                ...roleNames.map(r => ({ id: r, type: '$role', real_dir: path.join(hubRoot, r), DATA: { isRole: true } })),
+                                ...classNames.map(c => ({ id: c, type: '$catalog', real_dir: path.join(hubRoot, c), DATA: { hubEntity: c } })),
+                                { id: 'licensing', type: '$plugin', real_dir: path.join(hubRoot, 'licensing'), DATA: { workHub: true } },
+                            ],
+                        },
+                    ],
+                },
+                {
+                    id: 'MODELS', type: '$domain', real_dir: path.resolve('MODELS'),
+                    children: [
+                        {
+                            id: 'odant', type: '$provider', real_dir: path.resolve('MODELS', 'odant'),
+                            children: modelNames.map(m => ({ id: m, type: '$ai', real_dir: path.resolve('MODELS', 'odant', m), $parent: { id: 'odant' } })),
+                        },
+                    ],
+                },
+            ],
+        };
+        const extraItems = await collectOfficialSeedItems({ rootDir: process.cwd(), work: fakeWork });
+        assert.ok(extraItems.some(i => i.kind === 'role') && extraItems.some(i => i.kind === 'class') && extraItems.some(i => i.kind === 'model') && extraItems.some(i => i.kind === 'project') && extraItems.some(i => i.kind === 'skill') && extraItems.some(i => i.kind === 'agent'), 'сбор по дереву WORK находит все виды');
+        assert.equal(extraItems.filter(i => i.kind === 'role').length, 4, 'в каталог попадают все 4 ИИ-роли проекта');
         const res = await mp.seedOfficialCatalog({
             modulesRootDir: path.resolve('PLUGINS'),
             absRepoRoot: process.cwd(),
+            extraItems,
             defaultPrice: 0,
         });
         assert.ok(res.seededCount >= 15, `ожидалось не менее 15 официальных товаров, получено ${res.seededCount}`);
@@ -703,6 +746,7 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
         assert.ok(res.seeded.every(s => s.price === 0), 'официальные товары бесплатные (0 ₽)');
         assert.ok(!res.seeded.some(s => /duckduckgo|^process$|^register$/i.test(s.moduleId)), 'клиентские дистрибутивные плагины не публикуются');
         assert.ok(res.skipped.some(s => s.reason.includes('дистрибутив')), 'excludeFromDistro фильтр работает');
+        assert.equal(res.seeded.filter(s => s.kind === 'role').length, 4, 'все 4 роли опубликованы');
         const catalog = mp.listCatalog({});
         assert.ok(catalog.items.length >= 15);
     }
@@ -713,6 +757,15 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
 });
 
 test('15. WORK HUB: страницы-плагины отдают HTML и ассеты, кабинет работает и закрыт от чужого доступа', async () => {
+    // 15.0. Внутренние рабочие места WORK HUB: формы с ролями BOSS и корректными тегами oda-icon
+    for (const [plugin, form] of [['billing', 'billing-desk'], ['nodes_registry', 'nodes-desk'], ['marketplace', 'marketplace-hub']]) {
+        const file = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', 'form', form, '$handler', 'class.js');
+        assert.ok(fs.existsSync(file), `нет формы ${form} в плагине ${plugin}`);
+        const src = fs.readFileSync(file, 'utf-8');
+        assert.match(src, /roles:\s*\['BOSS'\]/, `форма ${form} доступна только BOSS`);
+        assert.ok(!/<\/oa-icon>|<\/odant-icon>/.test(src), `в форме ${form} корректные парные теги <oda-icon>…</oda-icon>`);
+    }
+
     const listen = async (handler) => {
         const server = http.createServer((req, res) => {
             Promise.resolve(handler(req, res)).catch(e => { res.writeHead(500); res.end(String(e)); });

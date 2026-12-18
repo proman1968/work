@@ -38,6 +38,7 @@ import { YooKassaService } from './yookassa.js';
 import { SupportBotsHub } from './bots.js';
 import { RemoteSupportRelay } from './remote-relay.js';
 import { renderSandboxPaymentPage } from './landing.js';
+import { sendStaticAsset } from '../../../$project/lib/static-pages.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PAGES_DIR = path.resolve(__dirname, '..', 'handlers', 'pages');
@@ -45,22 +46,6 @@ const CABINET_DIR = path.join(PAGES_DIR, 'cabinet');
 const CABINET_ASSETS_DIR = path.join(CABINET_DIR, 'assets');
 const LANDING_ASSETS_DIR = path.resolve(__dirname, '..', '..', '..', 'landing', '$plugin', 'handlers', 'pages', 'landing', 'assets');
 const AGENT_MD_FILE = path.resolve(__dirname, '..', 'ai', 'AGENT.md');
-
-const MIME_BY_EXT = Object.freeze({
-    '.css': 'text/css; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.mjs': 'text/javascript; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.webp': 'image/webp',
-    '.ico': 'image/x-icon',
-    '.html': 'text/html; charset=utf-8',
-    '.pdf': 'application/pdf',
-    '.woff2': 'font/woff2',
-});
 
 function sendJson(res, status, data) {
     res.writeHead(status, {
@@ -83,27 +68,6 @@ function sendHtml(res, status, html) {
 function sendRedirect(res, location) {
     res.writeHead(302, { Location: location, 'Cache-Control': 'no-cache' });
     res.end();
-}
-
-/** Безопасно отдать статический файл из каталога страницы (без выхода за его пределы). */
-function sendStaticFile(res, baseDir, relPath, method) {
-    const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!clean || clean.includes('..') || clean.includes('\0'))
-        return sendJson(res, 404, { ok: false, error: 'Файл не найден' });
-    const full = path.resolve(baseDir, clean);
-    if (!full.startsWith(path.resolve(baseDir) + path.sep))
-        return sendJson(res, 404, { ok: false, error: 'Файл не найден' });
-    if (!fs.existsSync(full) || !fs.statSync(full).isFile())
-        return sendJson(res, 404, { ok: false, error: 'Файл не найден' });
-    const ext = path.extname(full).toLowerCase();
-    const buf = fs.readFileSync(full);
-    res.writeHead(200, {
-        'Content-Type': MIME_BY_EXT[ext] || 'application/octet-stream',
-        'Content-Length': String(buf.length),
-        'Cache-Control': ext === '.html' ? 'no-cache' : (process.env.WORK_DEV ? 'no-cache' : 'public, max-age=3600'),
-    });
-    res.end(method === 'HEAD' ? '' : buf);
-    return true;
 }
 
 async function readJsonBody(req, maxBytes = 16 * 1024 * 1024) {
@@ -501,8 +465,10 @@ export function createWorkSupportHub({
                         return sendJson(res, 404, { ok: false, error: 'Страница кабинета не найдена' });
                     return sendHtml(res, 200, fs.readFileSync(file, 'utf-8'));
                 }
-                if (rawPath.startsWith('/cabinet/assets/'))
-                    return sendStaticFile(res, CABINET_ASSETS_DIR, rawPath.slice('/cabinet/assets/'.length), method);
+                if (rawPath.startsWith('/cabinet/assets/')) {
+                    sendStaticAsset(res, method, CABINET_ASSETS_DIR, rawPath.slice('/cabinet/assets/'.length));
+                    return true;
+                }
                 if (pathname === '/favicon.ico') {
                     const logo = fs.existsSync(path.join(CABINET_ASSETS_DIR, 'odant-logo.png'))
                         ? path.join(CABINET_ASSETS_DIR, 'odant-logo.png')

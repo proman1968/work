@@ -9,22 +9,14 @@
  *   GET  /api/network/links/:nodeId               — активные связи узла;
  *   GET  /api/network/stats                       — сводка реестра.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sendHtmlFile, sendStaticAsset } from '../../../../$project/lib/static-pages.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PAGE_DIR = path.resolve(__dirname, '..', 'pages', 'catalog');
 const PAGE_FILE = path.join(PAGE_DIR, 'index.html');
 const ASSETS_DIR = path.join(PAGE_DIR, 'assets');
-const MIME_BY_EXT = Object.freeze({
-    '.css': 'text/css; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8',
-    '.json': 'application/json; charset=utf-8',
-    '.svg': 'image/svg+xml',
-    '.png': 'image/png',
-    '.ico': 'image/x-icon',
-});
 
 function sendJson(res, status, data) {
     res.writeHead(status, {
@@ -34,22 +26,6 @@ function sendJson(res, status, data) {
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Work-Owner-Token',
     });
     res.end(JSON.stringify(data, null, 2));
-}
-
-function sendAsset(res, method, relPath) {
-    const clean = String(relPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
-    if (!clean || clean.includes('..') || clean.includes('\0'))
-        return sendJson(res, 404, { ok: false, error: 'Файл не найден' });
-    const full = path.resolve(ASSETS_DIR, clean);
-    if (!full.startsWith(path.resolve(ASSETS_DIR) + path.sep) || !fs.existsSync(full) || !fs.statSync(full).isFile())
-        return sendJson(res, 404, { ok: false, error: 'Файл не найден' });
-    const buf = fs.readFileSync(full);
-    res.writeHead(200, {
-        'Content-Type': MIME_BY_EXT[path.extname(full).toLowerCase()] || 'application/octet-stream',
-        'Content-Length': String(buf.length),
-        'Cache-Control': process.env.WORK_DEV ? 'no-cache' : 'public, max-age=3600',
-    });
-    res.end(method === 'HEAD' ? '' : buf);
 }
 
 async function readJsonBody(req, maxBytes = 4 * 1024 * 1024) {
@@ -90,21 +66,15 @@ export async function handleHttp(req, res, ctx = {}) {
                 return true;
             }
             if (pathname === '/' || pathname === '/nodes' || pathname === '/catalog' || pathname === '/nodes/index.html' || pathname === '/index.html') {
-                if (!fs.existsSync(PAGE_FILE)) {
-                    sendJson(res, 404, { ok: false, error: 'Страница каталога NODES не найдена' });
-                    return true;
-                }
-                const html = fs.readFileSync(PAGE_FILE, 'utf-8');
-                res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
-                res.end(method === 'HEAD' ? '' : html);
+                sendHtmlFile(res, method, PAGE_FILE, 'Страница каталога NODES не найдена');
                 return true;
             }
             if (pathname.startsWith('/nodes/assets/')) {
-                sendAsset(res, method, pathname.slice('/nodes/assets/'.length));
+                sendStaticAsset(res, method, ASSETS_DIR, pathname.slice('/nodes/assets/'.length));
                 return true;
             }
             if (pathname.startsWith('/assets/')) {
-                sendAsset(res, method, pathname.slice('/assets/'.length));
+                sendStaticAsset(res, method, ASSETS_DIR, pathname.slice('/assets/'.length));
                 return true;
             }
         }

@@ -45,7 +45,7 @@ npx odant-work
      * Новая эталонная версия из пакета аккуратно сохраняется рядом в `#system/updates/upstream-<version>/<путь>` для справки;
      * Никакие созданные пользователем собственные классы или файлы не удаляются.
 
-*(Полная спецификация чистого дистрибутива без плагинов, поведения ИИ при отсутствии моделей, витрины `market.odant.org` и переезда `license-server/` в плагин `PLUGINS/work-support` на `support.odant.org` / `work.odant.org` описана в [`docs/distro-marketplace-support.md`](./distro-marketplace-support.md).)*
+*(Полная спецификация чистого дистрибутива без плагинов, поведения ИИ при отсутствии моделей, витрины `market.odant.org` и переезда `license-server/` в плагин `PROJECTS/work_hub/licensing` на `support.odant.org` / `work.odant.org` описана в [`docs/distro-marketplace-support.md`](./distro-marketplace-support.md).)*
 
 3. **Обновление системного ядра (`isCoreEnginePath`):**
    * Системный движок (`sources/**`, `oda/**`, `run.mjs`, `package.json`) обновляется всегда, чтобы система получала исправления и новые возможности ядра.
@@ -151,8 +151,8 @@ owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>
 * `sources/host/auto-updater.js` — манифест поставки `#system/package-manifest.json`, проверка релизов в `npm` и безопасное обновление с сохранением пользовательских баз, файлов, настроек и изменённых классов.
 * `sources/modules/license/index.js` — клиентское ядро лицензирования, пиннинг `TRUSTED_AUTHORITY_PUBLIC_KEYS`, проверка токена `owk1...`, чтение/запись файлов `*.lic.json` в `#system`, режим «Солопренер» (1 сессия с полной агентской ИИ-системой) и контроль одновременных сессий (`assertWorkplaceAvailableForLogin`).
 * `$server/$folder/$class/$structure/$server/handlers/pages/form/system/license/$handler/class.js` — интерфейс управления лицензиями, привязки токена владельца и автообновления в проводнике WORK.
-* `license-server/src/crypto.js`, `license-server/src/catalog.js`, `license-server/src/store.js`, `license-server/src/server.js` — прежний автономный сервер лицензирования (legacy до переключения продакшена); его целевой преемник внутри WORK — хозяйский плагин `PLUGINS/work-support` (см. `docs/distro-marketplace-support.md`).
-* `PLUGINS/work-market` и `PLUGINS/work-support` — хозяйские плагины сервера поддержки (`market.odant.org`, `work.odant.org`, `support.odant.org`).
+* `license-server/src/crypto.js`, `license-server/src/catalog.js`, `license-server/src/store.js`, `license-server/src/server.js` — прежний автономный сервер лицензирования (legacy до переключения продакшена); его целевой преемник внутри WORK — хозяйский плагин `PROJECTS/work_hub/licensing` (см. `docs/distro-marketplace-support.md`).
+* `PROJECTS/work_hub/marketplace` и `PROJECTS/work_hub/licensing` — хозяйские плагины сервера поддержки (`market.odant.org`, `work.odant.org`, `support.odant.org`).
 * `tests/license-and-deploy.test.js` — комплексные автоматические тесты всех сценариев (включая защиту от поддельного `license-server` и автообновление через `npm`).
 
 

@@ -44,7 +44,7 @@ const PLACE_SKILL_DIRS = [
     path.join(ROOT, 'PLUGINS/Register/REGISTER/$register/ai/skills'),
     path.join(ROOT, 'PLUGINS/Telegram/$plugin/ai/skills'),
     path.join(ROOT, 'PLUGINS/content-factory/$plugin/ai/skills'),
-    path.join(ROOT, 'PLUGINS/work-support/$plugin/ai/skills'),
+    path.join(ROOT, 'PROJECTS/work_hub/licensing/$plugin/ai/skills'),
 ];
 
 const AGENT_LAYERS = [SERVER_AI, STRUCT_AI, PROJECT_AI];

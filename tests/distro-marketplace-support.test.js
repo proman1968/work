@@ -16,15 +16,15 @@ import {
     pushModuleToMarketplace,
     buyAndInstallModule,
 } from '../sources/modules/marketplace/index.js';
-import { createMarketplaceHub } from '../PLUGINS/work-market/$plugin/lib/hub.js';
+import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
 import {
     DEFAULT_LICENSE_HUB_URL,
     DEFAULT_LANDING_URL,
     saveOwnerTokenBinding,
 } from '../sources/modules/license/index.js';
-import { createWorkSupportHub } from '../PLUGINS/work-support/$plugin/lib/http-router.js';
-import { migrateLegacyLicenseStore, buildCatalogRecordsFromStore } from '../PLUGINS/work-support/$plugin/lib/work-db-sync.js';
-import { AUTONOMOUS_SUPPORT_ROLES } from '../PLUGINS/work-support/$plugin/lib/autonomy.js';
+import { createWorkSupportHub } from '../PROJECTS/work_hub/licensing/$plugin/lib/http-router.js';
+import { migrateLegacyLicenseStore, buildCatalogRecordsFromStore } from '../PROJECTS/work_hub/licensing/$plugin/lib/work-db-sync.js';
+import { AUTONOMOUS_SUPPORT_ROLES } from '../PROJECTS/work_hub/licensing/$plugin/lib/autonomy.js';
 
 function mkTempDir(prefix = 'work-dms-') {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -157,7 +157,7 @@ test('3. work-market: единый .zip, kind, премодерация стор
         assert.ok(unp.writtenFiles.includes('$plugin/class.js'));
 
         // 3.6. Публичная витрина showcase/index.html существует
-        assert.ok(fs.existsSync(path.resolve('PLUGINS/work-market/$plugin/handlers/pages/showcase/index.html')));
+        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase/index.html')));
     }
     finally {
         server.close();
@@ -191,12 +191,11 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
     try {
-        // 4.1. Публичный лендинг отдаётся по GET / и существует как handlers/pages/landing/index.html
-        const homeRes = await fetch(`${baseUrl}/`);
-        assert.equal(homeRes.status, 200);
-        const homeHtml = await homeRes.text();
-        assert.match(homeHtml, /ODANT-WORK/);
-        assert.ok(fs.existsSync(path.resolve('PLUGINS/work-support/$plugin/handlers/pages/landing/index.html')));
+        // 4.1. Корень support-хоста ведёт на публичный лендинг (отдельная страница-плагин handlers/pages/landing/)
+        const homeRes = await fetch(`${baseUrl}/`, { redirect: 'manual' });
+        assert.equal(homeRes.status, 302);
+        assert.equal(homeRes.headers.get('location'), 'https://work.odant.org/');
+        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/landing/$plugin/handlers/pages/landing/index.html')));
 
         // 4.2. Каталог отдаёт publicOrigin и supportOrigin
         const catRes = await fetch(`${baseUrl}/api/catalog`);

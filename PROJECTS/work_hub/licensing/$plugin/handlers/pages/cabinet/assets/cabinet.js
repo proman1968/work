@@ -691,6 +691,7 @@
         set('navMarket', hubUrl('market'));
         set('navNodes', hubUrl('nodes'));
         set('footLink', hubUrl('landing'));
+        set('ofertaLink', hubUrl('landing'));
     }
 
     async function init() {

@@ -10,21 +10,38 @@
  *  - подписки на плагины, автопродление и 7-дневный grace-буфер;
  *  - HTTP API `/api/billing/*` и `/api/wallet/*`.
  */
-import fs from 'node:fs';
 import path from 'node:path';
 
 const _hubInstances = new Map();
 
-function readHubPublicKey(metaDir) {
-    const projectDir = path.resolve(metaDir, '..', '..');
-    const keyFile = path.join(projectDir, 'licensing', '$plugin', '#system', 'license-store', 'authority-key.json');
+/** Публичный ключ Хаба для проверки owk1-токенов — через объявленный метод соседнего плагина licensing. */
+async function resolveLicensingPublicKey(modItem) {
+    const projectItem = modItem?.$parent?.DATA?.workHub === true ? modItem.$parent : null;
+    if (!projectItem)
+        return '';
+    let licensingItem = null;
     try {
-        if (fs.existsSync(keyFile)) {
-            const parsed = JSON.parse(fs.readFileSync(keyFile, 'utf-8'));
-            return String(parsed.publicKey || '');
+        const kids = (await Promise.resolve(projectItem.children).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.licensingHub === true) {
+                licensingItem = k;
+                break;
+            }
         }
+        if (!licensingItem && typeof projectItem.get_item === 'function')
+            licensingItem = await projectItem.get_item('licensing').catch(() => null);
     }
-    catch { /* ignore */ }
+    catch { licensingItem = null; }
+    if (licensingItem && typeof licensingItem.licensing_hub_public_key === 'function') {
+        try {
+            const res = await licensingItem.licensing_hub_public_key();
+            return String(res?.publicKey || '');
+        }
+        catch { /* ignore */ }
+    }
     return '';
 }
 
@@ -32,7 +49,7 @@ async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'billing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'billing');
-    const trustedOwnerPublicKey = readHubPublicKey(metaDir);
+    const trustedOwnerPublicKey = await resolveLicensingPublicKey(modItem);
     const cacheKey = `${dataDir}|${trustedOwnerPublicKey}`;
     if (_hubInstances.has(cacheKey))
         return _hubInstances.get(cacheKey);
