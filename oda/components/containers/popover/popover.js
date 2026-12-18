@@ -136,11 +136,11 @@ ODA({
                     :icon="$for.item.icon" :label="$for.item.label" :title="$for.item.title || ''"
                     :disabled="!!$for.item.disabled" :color-mode="$for.item.colorMode"
                     :tabindex="$for.index + 2"
-                    @tap="$for.item.tap ? $for.item.tap($event) : ok($for.index + 1)"></oda-button>
+                    @tap="$for.item.tap ? $for.item.tap($this.host, $event) : ok($for.index + 1)"></oda-button>
             </div>
             <div class="footer-actions">
                 <oda-button ~if="OK" tabindex="0" class="btn bold" :icon="OK.icon" :hide-icon="!OK.icon" :icon-size="OK.iconSize || iconSize"
-                    :label="OK.label" :color-mode="OK.colorMode" :disabled="!enable" @tap="OK.tap ? OK.tap($event) : ok()"></oda-button>
+                    :label="OK.label" :color-mode="OK.colorMode" :disabled="!enable" @tap="OK.tap ? OK.tap($this.host, $event) : ok()"></oda-button>
                 <oda-button ~if="CANCEL" tabindex="1" class="btn" :icon="CANCEL.icon" :hide-icon="!CANCEL.icon" :icon-size="CANCEL.iconSize || iconSize"
                     :label="CANCEL.label" :color-mode="CANCEL.colorMode" @tap="close()"></oda-button>
             </div>
@@ -208,7 +208,7 @@ ODA({
             else if (e.key === 'Enter' && this.popoverType === 'dialog' && this.enable && !e.composedPath()[0].matches?.('textarea, button, [contenteditable], [contenteditable] *')) {
                 e.preventDefault();
                 if (this.OK?.tap)
-                    this.OK.tap(e);
+                    this.OK.tap(this, e);
                 else
                     this.ok();
             }
