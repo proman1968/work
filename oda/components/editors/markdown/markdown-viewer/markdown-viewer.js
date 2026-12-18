@@ -298,6 +298,7 @@ ODA({ is: 'oda-markdown-viewer',
                 const root = this.$('div');
                 if (!root) return;
                 this._bindLinks(root);
+                try { globalThis.WORK_ENHANCE_WORK_LINKS?.(root); } catch { /* ignore */ }
                 try {
                     if (hasMath) {
                         const mj = await ensureMathJax();
@@ -315,6 +316,7 @@ ODA({ is: 'oda-markdown-viewer',
                 } catch (err) {
                     console.error(err);
                 }
+                try { globalThis.WORK_ENHANCE_WORK_LINKS?.(root); } catch { /* ignore */ }
                 if (gen === this.__mdGen)
                     this.fire('loaded', undefined, { bubbles: false, composed: false });
             });

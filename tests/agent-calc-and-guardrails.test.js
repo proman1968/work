@@ -22,7 +22,8 @@ import {
 import { calcTools, runCalcInWorker } from '../sources/modules/agent/tools/calc.js';
 import { docTools, formatTableWindow } from '../sources/modules/agent/tools/docs.js';
 import { workTools } from '../sources/modules/agent/tools/work.js';
-import { metaTools, SUBAGENT_MAX_OUTPUT, SUBAGENT_MAX_TURNS } from '../sources/modules/agent/tools/meta.js';
+import { metaTools, SUBAGENT_MAX_OUTPUT, SUBAGENT_MAX_TURNS, SUBAGENT_SOFT_DEADLINE_NUDGE } from '../sources/modules/agent/tools/meta.js';
+import { resetScopeCache } from '../sources/modules/agent/tools/services.js';
 import { cleanFloatCell } from '../sources/modules/office/index.js';
 import { computeStats } from '../$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 
@@ -463,6 +464,103 @@ describe('loop.js: микросжатие, screen vs document, детектор 
 
         const r3 = await taskTool.run({ agent: 'analyst', prompt: 'задача 3' }, { ...parentCtx, entry: {} });
         assert.match(String(r3.error || ''), /уже 2 раза подряд/);
-        assert.equal(subReqs.length, 2, '3-й вызов task заблокирован без запуска модели');
+        assert.equal(subReqs.length, 4, '3-й вызов task заблокирован без запуска модели; каждый таймаут делает основной и финальный ход');
+    });
+
+    it('task: мягкий дедлайн ~80% timeoutMs — финальный ход без инструментов «подведи итог по найденному»', async () => {
+        const taskTool = metaTools.find(t => t.name === 'task');
+        const reqs = [];
+        const llm = {
+            name: 'mock-soft',
+            contextTokens: 100_000,
+            async *stream(req) {
+                reqs.push(req);
+                if (reqs.length === 1) {
+                    await new Promise((_, reject) => {
+                        if (req.signal?.aborted)
+                            return reject(new Error('aborted'));
+                        req.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+                    });
+                    return;
+                }
+                yield 'Итог по найденному';
+                yield { type: 'finish', reason: 'stop' };
+            },
+        };
+        const env = {
+            agents: new Map([['analyst', { name: 'analyst', meta: { tools: 'readonly' }, body: 'Аналитик' }]]),
+            makeSystemParts: async () => ({ stable: 'S', volatile: '' }),
+            makeTools: async () => [{
+                name: 'probe', readonly: true, parameters: { type: 'object', properties: {} },
+                run: () => 'x',
+            }],
+            config: { subagentTimeoutMs: 160 },
+        };
+        const entry = { items: [] };
+        let saves = 0;
+        const parentCtx = {
+            env, depth: 0, entry, tools: [], runLoop, llm,
+            host: host({ save: async () => { saves++; } }),
+            taskBreaker: { consecutiveFailures: 0 },
+        };
+        const result = await taskTool.run({ agent: 'analyst', prompt: 'исследуй' }, parentCtx);
+        assert.match(String(result), /Итог по найденному/, 'итог финального хода вернулся как результат');
+        assert.equal(reqs.length, 2, 'после мягкого дедлайна выполнен финальный ход');
+        assert.equal(reqs[0].tools?.length, 1, 'в основном ходе инструменты были доступны');
+        assert.equal((reqs[1].tools || []).length, 0, 'в финальном ходе инструменты отключены');
+        assert.ok(JSON.stringify(reqs[1].messages).includes('подведи итог'), 'модель получила наставление подвести итог');
+        assert.ok(entry.items.some(i => i.type === 'user' && i.content === SUBAGENT_SOFT_DEADLINE_NUDGE), 'наставление сохранено в ленте субагента');
+        assert.ok(saves >= 2, 'лента сохранена перед запуском и при мягком дедлайне');
+    });
+
+    it('task web без активного поискового плагина сразу возвращает структурированный отказ без запуска модели', async () => {
+        const taskTool = metaTools.find(t => t.name === 'task');
+        const prevWork = globalThis.WORK;
+        const pluginsRoot = { items: Promise.resolve([]) };
+        const place = {
+            path: '/',
+            get_item: async (name) => (name === 'PLUGINS' ? pluginsRoot : null),
+        };
+        globalThis.WORK = place;
+        try {
+            resetScopeCache();
+            let loopCalled = 0;
+            const env = {
+                agents: new Map([['web', { name: 'web', meta: { tools: 'readonly', requiresPlugins: ['search'] }, body: 'Исследователь' }]]),
+                makeTools: async () => [],
+            };
+            const ctx = {
+                env, depth: 0, entry: { items: [] }, tools: [], place,
+                host: host(),
+                runLoop: async () => { loopCalled++; return { status: 'done', content: 'ok' }; },
+                llm: {},
+            };
+            const res = await taskTool.run({ agent: 'web', prompt: 'найди' }, ctx);
+            assert.equal(res.ok, false);
+            assert.equal(res.reason, 'no_search_plugin');
+            assert.equal(res.code, 'no_search_plugin');
+            assert.equal(res.installed.length, 0);
+            assert.match(res.error, /поисковых плагинов не установлено/);
+            assert.match(res.hint, /marketplace_catalog/);
+            assert.equal(loopCalled, 0, 'модель не запускалась');
+
+            pluginsRoot.items = Promise.resolve([{
+                id: 'OffSearch',
+                path: '/PLUGINS/OffSearch',
+                import: async () => ({ label: 'Выключенный поиск', SCHEMA: { search: {} }, capabilities: ['search'], disabled: true }),
+            }]);
+            resetScopeCache();
+            const res2 = await taskTool.run({ agent: 'web', prompt: 'найди' }, { ...ctx, entry: { items: [] } });
+            assert.equal(res2.ok, false);
+            assert.equal(res2.reason, 'no_search_plugin');
+            assert.equal(res2.installed.length, 1);
+            assert.match(res2.error, /установлен, но отключён или не настроен/);
+            assert.match(res2.error, /Выключенный поиск/);
+            assert.equal(loopCalled, 0, 'модель не запускалась и при отключённом плагине');
+        }
+        finally {
+            globalThis.WORK = prevWork;
+            resetScopeCache();
+        }
     });
 });

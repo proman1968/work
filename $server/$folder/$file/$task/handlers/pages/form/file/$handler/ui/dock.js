@@ -7,7 +7,8 @@
  *   microchat-doc     — просмотр дока: html/pdf — страница, картинка, markdown, текст; копировать/сохранить/открыть.
  * Состояние (docs, dockOpen, dockTab, stats) — у шелла (file.js); компоненты читают его через shell.
  */
-import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, linkifyWork, workHref, cleanWorkFilePath } from './util.js';
+import { linkifyWork, workHref } from '../../../../../../../../lib/work-links.js';
+import { extOf, fileItemOf, fileUrl, copyText, findShell, fmtTime, fmtTimerClock, fmtWorkDuration, cleanWorkFilePath } from './util.js';
 import { fmtNum, fmtDate, itemWorkDuration } from './docs.js';
 import './browser.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
@@ -20,25 +21,24 @@ catch {
     ({ snapshotName } = await import('../../../../../../../../../../sources/modules/agent/util.js'));
 }
 
-const IMAGE = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'];
 const PAGE = ['html', 'htm', 'pdf'];
-const VIDEO = ['mp4', 'webm'];
-const VIDEO_EXT = new Set(['mp4', 'webm']);
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp']);
 const OFFICE = ['docx', 'doc', 'rtf', 'odt', 'xlsx', 'xls', 'csv', 'ods', 'pptx', 'ppt', 'odp'];
 const BINARY = ['zip', 'rar', '7z', 'tar', 'gz', 'exe', 'dll', 'so', 'bin'];
 
-/** Иконка по расширению файла. */
-function extIcon(snapshot) {
-    const ext = String(snapshot || '').split('.').pop().toLowerCase();
-    if (VIDEO_EXT.has(ext))
+/** Иконка дока: mediaKind из info()/doc, иначе по расширению для офисных/страничных типов. */
+function extIcon(snapshot, mediaKind = '') {
+    const kind = String(mediaKind || '').toLowerCase();
+    if (kind === 'video')
         return 'carbon:video';
-    if (IMAGE_EXT.has(ext))
+    if (kind === 'image')
         return 'carbon:image';
-    if (ext === 'xlsx' || ext === 'xls')
+    const ext = String(snapshot || '').split('.').pop().toLowerCase();
+    if (ext === 'pdf')
+        return 'carbon:document-pdf';
+    if (['xlsx', 'xls', 'csv'].includes(ext))
         return 'carbon:table';
-    if (ext === 'md' || ext === 'markdown')
-        return 'carbon:document';
+    if (['html', 'htm'].includes(ext))
+        return 'carbon:application-web';
     return 'carbon:document';
 }
 
@@ -771,24 +771,47 @@ ODA({ is: 'microchat-doc',
             this.fileText = '';
             this.bust = Date.now();
             this.saved = '';
-            if (!this.isOffice)
-                this.loadText();
+            this.mediaKind = String(n?.mediaKind || n?.DATA?.mediaKind || '').toLowerCase();
+            this._prepareDoc();
         },
     },
     fileText: '',
     loading: false,
     bust: 0,
     saved: '',
+    mediaKind: '',
+    docToken: 0,
+    /** Вид медиа: из doc.mediaKind или info() узла (`mediaKind`), без списков расширений. */
+    async _prepareDoc() {
+        const d = this.doc;
+        const token = ++this.docToken;
+        let kind = String(d?.mediaKind || d?.DATA?.mediaKind || '').toLowerCase();
+        if (!kind && d?.kind === 'file' && d.path && !this.isPage && !this.isOffice && !this.isBinary && !this.isMarkdown) {
+            try {
+                const path = this.realPath || d.path;
+                if (typeof WORK?.get_item === 'function') {
+                    const item = await WORK.get_item(path.startsWith('/') ? path : '/' + path, 'info');
+                    kind = String(item?.DATA?.mediaKind || item?.mediaKind || '').toLowerCase();
+                }
+            }
+            catch { /* нет узла — остаётся не медиа */ }
+        }
+        if (token !== this.docToken)
+            return;
+        this.mediaKind = kind;
+        if (!this.isOffice)
+            await this.loadText();
+    },
     get isFile() { return this.doc?.kind === 'file'; },
     get path() { return this.isFile ? this.doc.path : ''; },
     get realPath() { return this.isFile ? (cleanWorkFilePath(this.path) || this.path) : ''; },
     get ext() { return this.isFile ? (extOf(this.realPath) || extOf(this.path)) : 'md'; },
     get isOffice() { return OFFICE.includes(this.ext); },
-    get officeIcon() { return extIcon(this.realPath || this.path); },
+    get officeIcon() { return extIcon(this.realPath || this.path, this.mediaKind); },
     get isBinary() { return BINARY.includes(this.ext); },
-    get isImage() { return IMAGE.includes(this.ext); },
+    get isImage() { return this.mediaKind === 'image'; },
     get isPage() { return PAGE.includes(this.ext); },
-    get isVideo() { return VIDEO.includes(this.ext); },
+    get isVideo() { return this.mediaKind === 'video'; },
     get isMarkdown() { return this.ext === 'md'; },
     get url() {
         const rel = fileUrl(this.path) + '?_=' + this.bust;

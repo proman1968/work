@@ -119,6 +119,26 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             :host([variant="rail"]) .list-btn:hover {
                 background: color-mix(in oklch, var(--accent-back) 14%, transparent);
             }
+            .more-btn {
+                flex-shrink: 0;
+                border: 1px solid color-mix(in oklch, var(--accent-back, #fff) 35%, transparent);
+                background: color-mix(in oklch, var(--accent-back, #fff) 12%, transparent);
+                color: var(--accent-back, #fff);
+                border-radius: 8px;
+                height: 26px;
+                padding: 0 9px;
+                font: inherit;
+                font-size: 12px;
+                font-weight: 600;
+                white-space: nowrap;
+                cursor: pointer;
+                opacity: .92;
+                transition: background-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
+            }
+            .more-btn:hover {
+                opacity: 1;
+                background: color-mix(in oklch, var(--accent-back, #fff) 22%, transparent);
+            }
         </style>
         <slot name="left" class="no-flex horizontal-center" ~show="hasLeftSlot" @slotchange="_onSlotChange"></slot>
         <div class="tablist-wrap" role="tablist" aria-label="Вкладки" tabindex="0" @keydown="_onKeydown">
@@ -136,9 +156,10 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                     :item="$for.item.tab"
                     :index="$for.item.index === undefined ? -1 : $for.item.index"
                     :tint="$for.item.color || ''"
-                    :aria-selected="$for.item.kind === 'tab' && $for.item.index === focusedIndex ? 'true' : 'false'"
+                    :aria-selected="$for.item.kind === 'tab' && $for.item.index === focusedIndex ? 'true' : ($for.item.kind === 'stack' && $for.item.active ? 'true' : 'false')"
                     :selected="$for.item.kind === 'tab' && $for.item.index === selectedIndex && selectedIndex !== focusedIndex"
-                    :draggable="allowDrag && $for.item.kind === 'tab' ? 'true' : 'false'">
+                    :draggable="allowDrag && $for.item.kind === 'tab' ? 'true' : 'false'"
+                    :style="($for.item.color ? '--tab-tint:' + $for.item.color + ';' : '') + ($for.item.tab?.minWidth ? 'min-width:' + $for.item.tab.minWidth + ';' : '')">
                 </oda-tabs-tab>
             </div>
         </div>
@@ -150,9 +171,15 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             </oda-button>
         </div>
         <slot name="right" class="no-flex horizontal-center" ~show="hasRightSlot" @slotchange="_onSlotChange"></slot>
+        <button
+            type="button"
+            class="more-btn"
+            ~if="overflowCount > 0"
+            title="Показать скрытые вкладки"
+            @tap.stop="openMore($event)">Ещё {{overflowCount}}</button>
         <oda-button
             class="list-btn"
-            ~if="showListBtn"
+            ~if="showListBtn && !overflowCount"
             no-flex
             icon="icons:expand-more"
             :icon-size="18"
@@ -166,9 +193,11 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         set() {
             if (this.autoCollapseGroups && this.focusedIndex >= 0)
                 this._collapseOtherGroupsForIndex(this.focusedIndex);
+            this.async?.(() => this._refreshOverflow(), 0);
         }
     },
     collapsedGroups: [],
+    overflowCount: 0,
     _lastAutoCollapseSig: '',
     hasLeftSlot: false,
     hasRightSlot: false,
@@ -198,11 +227,11 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             order: Number.isFinite(order) ? order : 9999,
         };
     },
-    /** Видимые записи полосы: закреплённые слева, разделитель, группы с заголовками и вкладки. */
+    /** Видимые записи полосы: закреплённые одиночными слева, разделитель и остальные вкладки/стеки без плашек групп. */
     get displayEntries() {
         const src = Array.isArray(this.items) ? this.items : [];
-        const grouped = src.some(item => item && (item.pinned || this._itemGroupMeta(item)));
-        if (!grouped)
+        const hasSpecial = src.some(item => item && (item.pinned || item.kind === 'stack' || item.group || item.groupLabel || item.groupColor || item.groupOrder !== undefined));
+        if (!hasSpecial)
             return src.map((item, index) => ({ kind: 'tab', tab: item, index, color: item?.groupColor || '' }));
 
         const pinned = [];
@@ -215,57 +244,26 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             else
                 rest.push(entry);
         });
+        // сортировка по order workspaceGroup (устойчиво внутри одной группы); закреплённые всегда одиночными слева
+        const orderedRest = rest.slice().sort((a, b) => {
+            const ao = Number(a.meta?.order ?? a.item?.groupOrder ?? 9999);
+            const bo = Number(b.meta?.order ?? b.item?.groupOrder ?? 9999);
+            return (ao - bo);
+        });
         const out = [];
         for (const x of pinned)
             out.push({ kind: 'tab', tab: x.item, index: x.index, color: x.meta?.color || x.item?.groupColor || '' });
-
-        if (pinned.length && rest.length)
+        if (pinned.length && orderedRest.length)
             out.push({ kind: 'divider' });
-
-        const groups = new Map();
-        for (const x of rest) {
-            const meta = x.meta || { key: '__default__', label: '', color: '', order: 9999 };
-            let g = groups.get(meta.key);
-            if (!g) {
-                g = { ...meta, items: [] };
-                groups.set(meta.key, g);
-            }
-            g.items.push(x);
-        }
-        const groupList = [...groups.values()].sort((a, b) => (a.order - b.order) || String(a.label).localeCompare(String(b.label), 'ru'));
-        const showGroupHeaders = groupList.length >= 2;
-        const collapsed = new Set(Array.isArray(this.collapsedGroups) ? this.collapsedGroups : []);
-        for (let gi = 0; gi < groupList.length; gi++) {
-            const g = groupList[gi];
-            const hasActive = g.items.some(x => x.index === this.focusedIndex);
-            const isCollapsed = showGroupHeaders && collapsed.has(g.key);
-            if (showGroupHeaders) {
-                out.push({
-                    kind: 'group',
-                    group: g.key,
-                    label: g.label,
-                    color: g.color,
-                    count: g.items.length,
-                    collapsed: isCollapsed,
-                    hasActive,
-                    inGroup: true,
-                    groupPos: (isCollapsed || !g.items.length) ? 'only' : 'start',
-                    firstGroup: gi === 0,
-                });
-            }
-            if (!isCollapsed) {
-                for (let ti = 0; ti < g.items.length; ti++) {
-                    const x = g.items[ti];
-                    out.push({
-                        kind: 'tab',
-                        tab: x.item,
-                        index: x.index,
-                        color: x.meta?.color || x.item?.groupColor || '',
-                        inGroup: showGroupHeaders,
-                        groupPos: showGroupHeaders ? (ti === g.items.length - 1 ? 'end' : 'middle') : '',
-                    });
-                }
-            }
+        for (const x of orderedRest) {
+            const kind = x.item?.kind === 'stack' ? 'stack' : 'tab';
+            out.push({
+                kind,
+                tab: x.item,
+                index: x.index,
+                color: x.meta?.color || x.item?.groupColor || '',
+                active: Boolean(x.item?.active),
+            });
         }
         return out;
     },
@@ -374,9 +372,48 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
     },
     _onResize() {
         this.__is_vertical = undefined;
+        this._refreshOverflow();
     },
     _onScroll() {
         this.__is_vertical = undefined;
+        this._refreshOverflow();
+    },
+    _refreshOverflow() {
+        const sc = this.__scroller;
+        if (!sc) {
+            if (this.overflowCount) this.overflowCount = 0;
+            return;
+        }
+        const client = sc.clientWidth;
+        if (!client || sc.scrollWidth <= client + 1) {
+            if (this.overflowCount) this.overflowCount = 0;
+            return;
+        }
+        const rect = sc.getBoundingClientRect();
+        const els = [...sc.children].filter(el => el?.localName === 'oda-tabs-tab' && el.getAttribute?.('kind') !== 'divider' && el.kind !== 'divider');
+        let hidden = 0;
+        for (const el of els) {
+            const r = el.getBoundingClientRect();
+            if (r.right > rect.right + 1 || r.left < rect.left - 1) {
+                const c = el.item?.kind === 'stack' ? Number(el.item?.count) || 1 : 1;
+                hidden += Math.max(1, c);
+            }
+        }
+        if (!hidden) hidden = 1;
+        if (this.overflowCount !== hidden)
+            this.overflowCount = hidden;
+    },
+    openMore(e) {
+        e?.stopPropagation?.();
+        const evt = new CustomEvent('more-tap', {
+            detail: { count: this.overflowCount, event: e, anchor: e?.currentTarget || this },
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+        });
+        this.dispatchEvent(evt);
+        if (!evt.defaultPrevented)
+            this.openTabsMenu(e);
     },
     attached() {
         requestAnimationFrame(() => {
@@ -384,7 +421,17 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 inline: 'nearest',
                 block: 'nearest'
             });
+            this._refreshOverflow();
         });
+        if (!this._overflowResizeBound && typeof window !== 'undefined') {
+            this._overflowResizeBound = () => this.debounce?.('tabs-overflow', () => this._refreshOverflow(), 80);
+            window.addEventListener('resize', this._overflowResizeBound);
+        }
+    },
+    detached() {
+        if (this._overflowResizeBound && typeof window !== 'undefined')
+            window.removeEventListener('resize', this._overflowResizeBound);
+        this._overflowResizeBound = null;
     },
     get showListBtn() {
         if (!this.allowList || this.variant === 'pills')
@@ -397,7 +444,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
         return this.items.some(i => i?.closable !== false && (this.allowClose || i?.allowClose || i?.closable));
     },
     isTabClosable(item) {
-        if (!item || item.closable === false)
+        if (!item || item.closable === false || item.kind === 'stack')
             return false;
         return Boolean(this.allowClose || item.allowClose || item.closable);
     },
@@ -738,6 +785,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
                 this.selectedIndex = -1;
                 this.debounce('focusedIndex', () => {
                     this.focusedTab?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+                    this._refreshOverflow();
                 });
             }
         },
@@ -1103,6 +1151,7 @@ ODA({
                 pointer-events: none;
             }
             .panel {
+                position: relative;
                 display: flex;
                 align-items: center;
                 width: 100%;
@@ -1166,11 +1215,16 @@ ODA({
                 width: 0;
                 margin-left: 0;
                 opacity: 1;
-                overflow: hidden;
+                overflow: visible;
             }
-            .tab-tail.has-tail {
+            .tab-tail.is-dirty,
+            .tab-tail.is-pinned {
                 width: 18px;
                 margin-left: 4px;
+            }
+            .tab-tail.is-dirty.is-pinned {
+                width: 28px;
+                gap: 2px;
             }
             .dirty-dot {
                 width: 7px;
@@ -1186,6 +1240,10 @@ ODA({
                 display: none;
             }
             .close-btn {
+                position: absolute;
+                right: 3px;
+                top: 50%;
+                transform: translateY(-50%);
                 display: inline-flex;
                 align-items: center;
                 justify-content: center;
@@ -1195,17 +1253,24 @@ ODA({
                 cursor: pointer;
                 opacity: 0;
                 pointer-events: none;
+                background: color-mix(in oklch, var(--content-background, #fff) 86%, transparent);
+                color: inherit;
+                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
                 transition: background-color var(--duration-fast) var(--easing), opacity var(--duration-fast) var(--easing);
             }
-            :host([aria-selected="true"]) .tab-tail.can-close:not(.is-dirty) .close-btn,
-            :host(:hover) .tab-tail.can-close .close-btn {
-                opacity: 0.72;
+            :host([variant="rail"]) .close-btn {
+                background: color-mix(in oklch, var(--light-background, #fff) 88%, transparent);
+                color: var(--light-color, #1e293b);
+            }
+            :host([aria-selected="true"]) .close-btn,
+            :host(:hover) .close-btn {
+                opacity: 0.92;
                 pointer-events: auto;
             }
-            :host(:hover) .tab-tail.can-close .close-btn:hover,
+            :host(:hover) .close-btn:hover,
             .close-btn:hover {
                 opacity: 1;
-                background: color-mix(in oklch, currentColor 14%, transparent);
+                background: color-mix(in oklch, currentColor 14%, var(--content-background, #fff) 86%);
             }
             .pin-mark {
                 display: inline-flex;
@@ -1216,9 +1281,12 @@ ODA({
                 flex-shrink: 0;
                 color: #f59e0b;
             }
-            .tab-tail.has-tail.is-pinned.is-dirty {
-                width: 28px;
-                gap: 2px;
+            :host([kind="stack"]) .panel {
+                gap: 0;
+            }
+            :host([kind="stack"]) .tab-badge {
+                background: color-mix(in oklch, currentColor 18%, transparent);
+                font-variant-numeric: tabular-nums;
             }
         </style>
         <div class="group-pill" ~if="isGroup"
@@ -1315,6 +1383,9 @@ ODA({
     },
     get isGroup() {
         return this.entry?.kind === 'group';
+    },
+    get isStack() {
+        return this.entry?.kind === 'stack' || this.item?.kind === 'stack';
     },
     get isDivider() {
         return this.entry?.kind === 'divider';
@@ -1467,6 +1538,23 @@ ODA({
     focus(e) {
         if (this.isGroup || this.isDivider)
             return;
+        if (this.isStack) {
+            e?.preventDefault?.();
+            const ev = new CustomEvent('stack-tap', {
+                detail: { item: this.item, index: this.index, event: e, anchor: this },
+                bubbles: true,
+                composed: true,
+                cancelable: true,
+            });
+            const target = this.host || this;
+            target.dispatchEvent(ev);
+            if (!ev.defaultPrevented && Array.isArray(this.item?.items) && this.item.items[0]?.url) {
+                const first = this.item.items[0];
+                const idx = (this.host?.items || []).findIndex(it => it?.url === first.url);
+                if (idx >= 0) this.host?.selectTab?.(idx, e);
+            }
+            return;
+        }
         this.host?.selectTab?.(this.index, e);
     },
     toggleGroupTap(e) {

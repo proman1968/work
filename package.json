@@ -1,6 +1,6 @@
 {
   "name": "odant-work",
-  "version": "1.0.188",
+  "version": "1.0.189",
   "description": "ODANT-WORK — платформа цифровой организации (встроенная система учёта, документооборот, управление процессами и приватный мультимодальный ИИ)",
   "type": "module",
   "main": "sources/work.js",
@@ -13,10 +13,6 @@
     "start:license-server": "node license-server/bin/server.mjs",
     "test": "node --test \"tests/**/*.test.js\"",
     "test:ci": "npm test",
-    "setup-mirror": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-svn-mirror.ps1",
-    "svn:publish": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/svn-publish.ps1",
-    "sync": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/svn-sync.ps1",
-    "mirror": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/mirror-to-git.ps1",
     "test:ui": "node tests/ui/run.mjs",
     "eval": "node scripts/agent-eval.mjs",
     "graph:build": "node scripts/graph-update.mjs --rebuild",

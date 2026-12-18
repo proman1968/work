@@ -214,6 +214,24 @@ describe('Иерархический дизайнер раскладки, нав
         await inst.expand(aiNode);
         assert.equal(inst.expandedItem, aiNode, 'клик по развёрнутому уровню сворачивает обратно до него');
         assert.deepEqual(await inst.getLevels(), [aiNode]);
+
+        // Однотипная цепочка: раскрытие строго на одного родителя, без перескока через однотипных предков
+        const sameA = { id: 'A', type: '$folder', parent: Promise.resolve(rootNode) };
+        const sameB = { id: 'B', type: '$folder', parent: Promise.resolve(sameA) };
+        const sameC = { id: 'C', type: '$folder', parent: Promise.resolve(sameB) };
+        const sameInst = {
+            $item: sameC,
+            expandedItem: sameC,
+            deep: 100,
+            $render() {},
+            expand: mod.expand,
+        };
+        await sameInst.expand(sameC);
+        assert.equal(sameInst.expandedItem, sameB, 'первый шаг — ровно один родитель той же типа');
+        await sameInst.expand(sameB);
+        assert.equal(sameInst.expandedItem, sameA, 'второй шаг — ещё один родитель');
+        await sameInst.expand(sameA);
+        assert.equal(sameInst.expandedItem, rootNode, 'шаг до корня');
     });
 
     it('$ai и $provider: единый источник подключения на $provider, чистые поля $ai и приоритет #system/class.js', async () => {

@@ -284,10 +284,13 @@ function el2labels(el) {
 }
 
 await test('doc: видеоснимок — <video> с controls, без текстовой загрузки', async () => {
+    const prevGetItem = WORK.get_item;
+    const videoPath = '/USERS/X/$user/USER/video/.video.mp4/history/2026-10-02/1790944526939.X.mp4';
+    WORK.get_item = async (path) => String(path).includes('video.mp4') ? { path, DATA: { mediaKind: 'video' } } : null;
     const el = document.createElement('microchat-doc');
     el.doc = {
         kind: 'file',
-        path: '/USERS/X/$user/USER/video/.video.mp4/history/2026-10-02/1790944526939.X.mp4',
+        path: videoPath,
         title: 'video.mp4', icon: 'carbon:video', time: 1,
     };
     document.body.appendChild(el);
@@ -297,9 +300,11 @@ await test('doc: видеоснимок — <video> с controls, без текс
         assert(video.getAttribute('src').includes('.mp4'), 'src: ' + video.getAttribute('src'));
         eq(el.fileText, '', 'бинарь как текст не грузим');
         eq(el.$$('pre').length, 0, 'пре с текстом нет');
+        eq(el.mediaKind, 'video', 'mediaKind разрешён через info() при отсутствии в записи дока');
     }
     finally {
         el.remove();
+        WORK.get_item = prevGetItem;
     }
 });
 

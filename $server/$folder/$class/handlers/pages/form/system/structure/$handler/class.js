@@ -1594,9 +1594,10 @@ export default {
             if (!node?.canManage)
                 return;
             const isRole = Boolean(node.isRole);
+            const canInherit = isRole || Boolean(node.isProject && !node.isServer);
             let inheritOptionText = 'Наследуется';
             let inheritUserItem = null;
-            if (isRole) {
+            if (canInherit) {
                 const eff = node.effectiveUser;
                 const parentHint = eff?.inheritedFromLabel || eff?.fromLabel || '';
                 const effWho = eff?.uid ? this.userLabel(eff.uid) : '';
@@ -1614,7 +1615,7 @@ export default {
                 userItems,
                 usersContainerItem,
                 inheritUserItem,
-                allowInherit: isRole,
+                allowInherit: canInherit,
                 inheritOptionText,
                 allowStructures: isRole,
                 structuresRootItem: isRole ? (globalThis.WORK || null) : null,

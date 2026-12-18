@@ -1,6 +1,6 @@
 export default {
     label: 'Плагины',
-    icon: 'odant:module',
+    icon: 'carbon:cube',
     rootSection: true,
     showTreeCount: true,
     form: 'marketplace',
@@ -19,13 +19,16 @@ export default {
         mcp_toggle: 'write',
         mcp_remove: 'write',
         marketplace_installed: 'read',
-        marketplace_catalog: 'read',
+        marketplace_catalog: 'user',
         marketplace_my_stats: 'read',
         marketplace_buy: 'admin',
         marketplace_update: 'admin',
         wallet_summary: 'read',
         wallet_topup: 'admin',
         wallet_withdraw: 'admin',
+    },
+    EFFECTS: {
+        marketplace_catalog: 'read',
     },
 
     /** Быстрый каталог @-упоминаний (навыки, субагенты, инструменты и MCP) для work-prompt-bar. */
@@ -44,21 +47,27 @@ export default {
     async mcp_install(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
-        return ext.installMcpServers(payload, { session: params.session });
+        const res = await ext.installMcpServers(payload, { session: params.session });
+        await resetAgentScopeCache();
+        return res;
     },
 
     /** Включить/выключить MCP-сервер или коннектор в /MODULES. */
     async mcp_toggle(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
-        return ext.setMcpServerEnabled({ id: payload.id || params.id, enabled: payload.enabled ?? params.enabled }, { session: params.session });
+        const res = await ext.setMcpServerEnabled({ id: payload.id || params.id, enabled: payload.enabled ?? params.enabled }, { session: params.session });
+        await resetAgentScopeCache();
+        return res;
     },
 
     /** Удалить MCP-сервер из /MODULES. */
     async mcp_remove(params = {}) {
         const ext = await WORK_EXTENSIONS();
         const payload = parsePostPayload(params);
-        return ext.removeMcpServer({ id: payload.id || params.id }, { session: params.session });
+        const res = await ext.removeMcpServer({ id: payload.id || params.id }, { session: params.session });
+        await resetAgentScopeCache();
+        return res;
     },
 
     /** Проверить соединение с MCP-сервером и получить список его инструментов (tools/list). */
@@ -131,6 +140,7 @@ export default {
             rootDir,
             modulesRootDir: this.real_dir,
         });
+        await resetAgentScopeCache();
         this.reset?.();
         return res;
     },
@@ -151,6 +161,7 @@ export default {
             hubUrl: payload.hubUrl || '',
             rootDir,
         });
+        await resetAgentScopeCache();
         this.reset?.();
         return res;
     },
@@ -210,4 +221,16 @@ function parsePostPayload(params = {}) {
         try { post = JSON.parse(post); } catch { /* keep as string */ }
     }
     return (post && typeof post === 'object' && !Array.isArray(post)) ? { ...params, ...post } : params;
+}
+
+/** Сбросить кэш области видимости инструментов агента после установки/обновления плагина или MCP. */
+async function resetAgentScopeCache() {
+    try {
+        const pathMod = await import('node:path');
+        const { pathToFileURL } = await import('node:url');
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const svc = await import(pathToFileURL(pathMod.join(rootDir, 'sources/modules/agent/tools/services.js')).href);
+        svc.resetServiceRegistry?.();
+    }
+    catch { /* вне сервера/без агента */ }
 }

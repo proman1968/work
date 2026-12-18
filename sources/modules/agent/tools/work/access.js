@@ -150,15 +150,16 @@ export const assign = {
                 const remove = new Set(await ids(args.remove));
                 if (!add.length && !remove.size)
                     throw new Error('assign: нужен add или remove');
-                if (remove.size && !add.length)
-                    throw new Error('Для проекта и сервера нельзя снять USER без замены — передайте нового в add');
-                const nextUid = add[0];
+                const isRootServer = String(cls.path || '/').replace(/\/+$/, '') === '' && cls.DATA?.isServer === true;
+                if (remove.size && !add.length && isRootServer)
+                    throw new Error('Для корня сервера нельзя снять USER без замены — передайте нового в add');
+                const nextUid = add[0] || null;
                 const { saveNodeSecurity } = await import('../../node-rules.js');
                 await saveNodeSecurity(cls, {
                     session: ctx?.session,
                     post: { security: { USER: nextUid } },
                 });
-                return 'USER в ' + cls.path + ': ' + nextUid;
+                return 'USER в ' + cls.path + ': ' + (nextUid || 'наследуется от родителя');
             }
             const declared = await cls.declared_roles;
             const roleKey = String(args.role || 'BOSS').trim().toUpperCase();

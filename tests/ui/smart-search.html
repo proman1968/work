@@ -169,9 +169,11 @@ await test('стартовый экран, 6 вкладок, типизиров�
     document.body.appendChild(el);
 
     try {
-        // 1. Стартовый экран
+        // 1. Стартовый экран и контекстный навигатор вместо старой шапки
         await waitFor(() => el.$('.start-box'), 'стартовый экран с примерами');
-        assert(el.$$('.scope-switch .scope-pill').length >= 2, 'переключатель области виден на подпроекте');
+        assert(!el.$('.search-header'), 'старая шапка поиска удалена');
+        assert(el.$('.search-context item-node-explorer'), 'контекст поиска показывает item-node-explorer');
+        eq(el.$('#qInput').getAttribute('type'), 'text', 'поле поиска без нативного крестика type=search');
 
         // 2. Однословный запрос: обзор НЕ автозапускается, показывается баннер «Сделать обзор от ИИ»
         el.query = 'поставки';
@@ -184,6 +186,41 @@ await test('стартовый экран, 6 вкладок, типизиров�
         // Проверка подсветки и отсутствия сырого JSON
         assert(el.$('.card-snippet mark'), 'совпадение подсвечено тегом <mark>: ' + el.$('.card-snippet')?.innerHTML);
         assert(el.$('.card-title').textContent.includes('Договор поставки'), 'заголовок задачи человекочитаемый');
+
+        // Контекст: клик по родительскому узлу меняет цель поиска и перезапускает smart_search
+        const parentCalls = [];
+        const parentTarget = {
+            id: 'PROJECTS',
+            path: '/PROJECTS',
+            label: 'Проекты',
+            async fetch(method, params) {
+                parentCalls.push({ method, params });
+                if (method === 'smart_search')
+                    return { query: params.q, items: [], counts: { all: 0, task: 0, file: 0, object: 0, node: 0, log: 0 } };
+                return {};
+            },
+        };
+        el.contextTarget = parentTarget;
+        el.onContextNodeTap(parentTarget);
+        await waitFor(() => parentCalls.some(c => c.method === 'smart_search' && c.params.scope === 'local'), 'поиск перезапущен от родительского узла локально');
+        eq(el.contextPath, '/PROJECTS', 'контекст поиска стал родительским узлом');
+        const rootCalls = [];
+        const rootTarget = {
+            id: 'ROOT',
+            path: '/',
+            label: 'WORK',
+            async fetch(method, params) {
+                rootCalls.push({ method, params });
+                return { query: params.q, items: [], counts: { all: 0, task: 0, file: 0, object: 0, node: 0, log: 0 } };
+            },
+        };
+        el.contextTarget = rootTarget;
+        el.onContextNodeTap(rootTarget);
+        await waitFor(() => rootCalls.some(c => c.method === 'smart_search' && c.params.scope === 'all'), 'на корне поиск идёт по всему WORK');
+        // Возвращаем исходный контекст для дальнейших шагов
+        el.contextTarget = el.$item;
+        el.onContextNodeTap(el.$item);
+        await waitFor(() => searchCalls.length >= 2 && !el.loading && el.items.length === 25, 'поиск перезапущен и завершён в исходном контексте');
 
         // 3. Запуск обзора вручную по кнопке и клик по цитате [1]
         el.$('.ai-prompt-banner .ai-action-btn').click();

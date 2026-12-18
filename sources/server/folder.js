@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import path from "node:path";
 import { $item } from '../core.js';
-import * as mime from "mime-types";
 import { DOMParser } from 'linkedom';
 import { FS } from './index.js';
 import { buildAiSchema, parseJSDocFromSource } from '../modules/ai-schema.js';
@@ -351,8 +350,8 @@ export class $folder extends $item{
         }
         return files;
     }
-    /** Подпапка для сохранения файла по MIME-типу или расширению.
-     *  Файл данных ($class.data_types) — всегда папка расширения, не MIME. */
+    /** Подпапка для сохранения файла по метаданным типа (`mediaKind`, `textExtensions`), иначе по расширению.
+     *  Файл данных ($class.data_types) — всегда папка расширения, без mediaKind/text. */
     async getFolderToSaveFile(params = {}) {
         if (!params.filename)
             throw new Error('Не указано имя сохраняемого файла');
@@ -365,14 +364,9 @@ export class $folder extends $item{
         if (ext && this.$class && await this.$class.is_data_type(ext))
             return this._get_next_item(ext, FS.$folder);
 
-        // contentType('a/b') считает аргумент MIME-типом — передаём только расширение
-        let folder_name = ext ? mime.contentType(ext) : false;
-        if (folder_name) {
-            folder_name = folder_name.split('/')[0];
-        }
-
-        if (!folder_name || folder_name === 'application')
-            folder_name = ext ? ext.toLowerCase() : 'etc';
+        let folder_name = ext ? await FS.$file.saveFolder(ext) : 'etc';
+        if (!folder_name)
+            folder_name = 'etc';
         if (!isPlainName(folder_name) || /^[$#.]/.test(folder_name))
             folder_name = 'etc';
 
@@ -1606,6 +1600,45 @@ export class $folder extends $item{
         return allowed instanceof Set && allowed.size === 0;
     }
 
+    /** Прямой корневой контейнер (раздел среды) под корнем WORK по метаданным класса. */
+    _isRootContainerSection() {
+        const parent = this.parent;
+        if (!parent || parent.parent != null || (parent.path || '') !== '')
+            return false;
+        const d = this.DATA || {};
+        return d.container === true
+            || d.usersContainer === true
+            || d.isNodesContainer === true
+            || d.modelsContainer === true
+            || d.modulesContainer === true;
+    }
+
+    _hasRootSectionFlag() {
+        const d = this.DATA || {};
+        if (d.rootSection === false)
+            return false;
+        return d.rootSection === true || this.rootSection === true || this._isRootContainerSection();
+    }
+
+    _hasShowTreeCountFlag() {
+        const d = this.DATA || {};
+        if (d.showTreeCount === false)
+            return false;
+        if (d.showTreeCount === true || this.showTreeCount === true)
+            return true;
+        return d.rootSection === undefined && this._isRootContainerSection();
+    }
+
+    _applyTreeSectionInfo(out) {
+        if (!out || typeof out !== 'object')
+            return out;
+        if (this._hasRootSectionFlag())
+            out.rootSection = true;
+        if (this._hasShowTreeCountFlag())
+            out.showTreeCount = true;
+        return out;
+    }
+
     _filterMainTreeItems(items) {
         if (!Array.isArray(items) || !items.length)
             return items || [];
@@ -1644,12 +1677,12 @@ export class $folder extends $item{
             data = Object.assign({}, data);
             if (isMainTree) {
                 data.mainTree = true;
-                if (this.DATA?.showTreeCount === true)
+                if (this._hasShowTreeCountFlag())
                     data.treeChildCount = await this._treeChildCount(p);
             }
             if (p.hasItems === true)
                 data.hasItems = await this._hasItems(p.items, p);
-            return data;
+            return this._applyTreeSectionInfo(data);
         }
         p.items ??= 'items';
         if (!['items', 'entries', 'files', 'folders', 'children'].includes(p.items))
@@ -1684,7 +1717,7 @@ export class $folder extends $item{
             out.mainTree = true;
             out.treeChildCount = childCount;
         }
-        return out;
+        return this._applyTreeSectionInfo(out);
     }
     async _treeChildCount(p = {}) {
         try {
@@ -2205,14 +2238,39 @@ export class $folder extends $item{
         let files = post?.urls?.map(async url=>{
             const { guardedGet } = await import('../host/net-guard.js');
             const res = await guardedGet(url, { maxBytes: 100 * 1024 * 1024, timeoutMs: 60_000 });
-            const pathname = new URL(res.url).pathname;
-            const type = String(res.headers['content-type'] || '');
-            const accept_type = mime.contentType(pathname.split('/').pop());
             if (res.status !== 200)
                 throw new Error(`Загрузка «${url}»: HTTP ${res.status}`);
-            if (type !== accept_type)
-                throw new Error(`Несоответствие ожидаемого типа файла "${accept_type}" полученному "${type}"`);
-            return { buffer: res.body, name: type.replace('/', '.') };
+            const finalUrl = new URL(res.url || url);
+            let rawName = finalUrl.pathname.split('/').filter(Boolean).pop() || '';
+            try { rawName = decodeURIComponent(rawName); }
+            catch { /* оставляем как есть */ }
+            let name = safeNodeName(rawName);
+            let ext = FS.$file.fileExt(name);
+            const type = String(res.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+            if (!name || !ext) {
+                // URL без имени/расширения — безопасное имя из MIME-типа ответа (как прежний type.replace('/', '.'))
+                name = safeNodeName(type ? type.replace('/', '.') : 'download') || 'download';
+                ext = FS.$file.fileExt(name);
+            }
+            const folder = ext ? await FS.$file.saveFolder(ext) : 'etc';
+            const td = ext ? await FS.$file.typeData(ext).catch(() => null) : null;
+            const acceptType = String(td?.contentType || '').split(';')[0].trim().toLowerCase();
+            const fail = () => {
+                throw new Error(`Несоответствие ожидаемого типа файла "${acceptType || (['image', 'video', 'audio'].includes(folder) ? folder + '/*' : folder === 'text' ? 'text/*' : ext || 'application/octet-stream')}" полученному "${type || 'без content-type'}"`);
+            };
+            if (['image', 'video', 'audio'].includes(folder)) {
+                if (!type.startsWith(folder + '/'))
+                    fail();
+            } else if (folder === 'text') {
+                if (!FS.$file.isTextContentType(type))
+                    fail();
+            } else if (acceptType) {
+                if (type !== acceptType && type !== 'application/octet-stream')
+                    fail();
+            } else if (type && /^(image|video|audio)\//.test(type)) {
+                fail();
+            }
+            return { buffer: res.body, name };
         }) || [];
         files = await Promise.all(files);
         if(post?.files)

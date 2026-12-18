@@ -55,14 +55,36 @@ await test('oda-tabs: капсульная геометрия без рамок 
     assert(activeRect.width > inactiveRect.width * 1.5, `активная шире сжатых неактивных (${activeRect.width} > ${inactiveRect.width})`);
     assert(tabEls[0].$$('.close-btn').length === 0, 'при closable:false крестика нет');
     assert(tabEls[2].$$('.dirty-dot').length === 1, 'при dirty:true отображается точка-индикатор');
-    assert(tabs.$$('.list-btn').length === 1, 'справа отображается кнопка списка вкладок ▾');
+    assert(tabs.$$('.list-btn').length === 0, 'при переполнении кнопка списка заменена кнопкой «Ещё N»');
+    const moreBtn = tabs.$('.more-btn');
+    assert(moreBtn, 'при переполнении справа отображается кнопка «Ещё N»');
+    assert(/^Ещё \d+$/.test(moreBtn.textContent.trim()), 'подпись кнопки переполнения: ' + moreBtn.textContent.trim());
+    let moreEvent = null;
+    tabs.addEventListener('more-tap', e => { moreEvent = e; e.preventDefault(); });
+    moreBtn.click();
+    await tick(60);
+    assert(moreEvent?.detail?.count >= 1, 'клик по «Ещё N» шлёт more-tap с числом скрытых вкладок');
 
-    // Резерв места под крестик: неактивная вкладка уже содержит .tab-tail.has-tail шириной 18px, и закрывающий крестик не сдвигает её при активации/наведении
-    const tailBefore = tabEls[1].$('.tab-tail').getBoundingClientRect().width;
-    assert(tailBefore >= 17, `у неактивной закрываемой вкладки зарезервировано место под крестик (${tailBefore}px)`);
-    assert(Math.abs(getComputedStyle(tabEls[1].$('.close-btn')).opacity - 0) < 0.05, 'крестик неактивной вкладки скрыт прозрачностью (opacity: 0), не display:none');
-    const tailWBefore = getComputedStyle(tabEls[1].$('.tab-tail')).width;
-    assert(tailWBefore === '18px', `ширина .tab-tail фиксирована до наведения (${tailWBefore})`);
+    // Крестик absolute поверх вкладки и не резервирует ширину в .tab-tail
+    const closeBtn = tabEls[1].$('.close-btn');
+    assert(closeBtn, 'у закрываемой вкладки есть крестик');
+    eq(getComputedStyle(closeBtn).position, 'absolute', '.close-btn позиционирован абсолютно');
+    assert(parseFloat(getComputedStyle(tabEls[1].$('.tab-tail')).width) <= 1, 'место под крестик не резервируется');
+    assert(Math.abs(getComputedStyle(closeBtn).opacity - 0) < 0.05, 'крестик неактивной вкладки скрыт прозрачностью (opacity: 0), не display:none');
+
+    // При отсутствии переполнения остаётся кнопка списка вкладок ▾
+    const compactWrap = document.createElement('div');
+    compactWrap.style.width = '900px';
+    document.body.appendChild(compactWrap);
+    const compactTabs = document.createElement('oda-tabs');
+    compactTabs.variant = 'rail';
+    compactTabs.items = [{ label: 'Одна', icon: 'icons:dashboard' }, { label: 'Две', icon: 'icons:dashboard' }];
+    compactTabs.focusedIndex = 0;
+    compactWrap.appendChild(compactTabs);
+    await tick(150);
+    assert(compactTabs.$$('.list-btn').length === 1, 'без переполнения справа кнопка списка вкладок ▾');
+    eq(compactTabs.$$('.more-btn').length, 0, 'кнопки «Ещё N» без переполнения нет');
+    compactWrap.remove();
 
     wrap.remove();
 });
@@ -209,7 +231,8 @@ await test('work-form: кнопка #classTreeToggleBtn видна и #formTabsB
         path: '/PROJECTS/Маслоторг/Бухгалтерия/REGISTER',
         id: 'REGISTER',
         type: '$register',
-        DATA: { label: 'Журнал проводок' },
+        DATA: { label: 'Журнал проводок', objects: true },
+        hasItems: true,
     };
     wf.formTabs = [
         { key: 'tab1', label: 'Журнал проводок', icon: 'odant:grid', closable: false },

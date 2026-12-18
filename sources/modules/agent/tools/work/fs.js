@@ -338,6 +338,8 @@ export const write = {
             if (ctx.entry) {
                 ctx.entry.path = real;
                 ctx.entry.snapshot = log?.logFullPath || log?.path || undefined;
+                if (log?.mediaKind)
+                    ctx.entry.mediaKind = log.mediaKind;
                 ctx.entry.diff = lineDiff(typeof before === 'string' ? before : '', String(args.content));
             }
             await trackWrite(ctx, real, log, pre);
@@ -379,6 +381,8 @@ export const append = {
             if (ctx.entry) {
                 ctx.entry.path = file.path;
                 ctx.entry.snapshot = log?.logFullPath || log?.path || undefined;
+                if (log?.mediaKind)
+                    ctx.entry.mediaKind = log.mediaKind;
                 ctx.entry.diff = lineDiff(before, before + chunk);
             }
             await trackWrite(ctx, file.path, log, pre);
@@ -430,6 +434,8 @@ export const edit = {
             if (ctx.entry) {
                 ctx.entry.path = file.path;
                 ctx.entry.snapshot = log?.logFullPath || log?.path || undefined;
+                if (log?.mediaKind)
+                    ctx.entry.mediaKind = log.mediaKind;
                 ctx.entry.diff = lineDiff(text, after);
             }
             await trackWrite(ctx, file.path, log, pre);

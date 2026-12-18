@@ -1,3 +1,6 @@
+import { fixWorkMdLinks, fixMdHistoryLinks, enhanceWorkLinks, parseWorkLinkHref } from '../../../../../lib/work-links.js';
+import { openInExplorerTab } from '../../../../../lib/open-tab.js';
+
 export default {
     imports: '/oda//markdown-viewer/markdown-viewer.js, /$server/$folder/lib/collapsible/collapsible.js',
     template: /* html */`
@@ -20,8 +23,8 @@ export default {
                 overflow-x: auto;
             }
         </style>
-        <work-collapsible :disabled="fullHeight" :max-height="240">
-            <oda-markdown-viewer :value class="flex"></oda-markdown-viewer>
+        <work-collapsible :disabled="fullHeight" :max-height="120">
+            <oda-markdown-viewer :value class="flex" @md-link="_onMdLink($event)"></oda-markdown-viewer>
         </work-collapsible>
     `,
     fullHeight: { $attr: true, $def: false, $type: Boolean },
@@ -41,13 +44,14 @@ export default {
             const apply = text => {
                 if (seq !== this._mdSeq) return;
                 const base = n.short || n.path || '';
-                const File = CORE.$file || n.constructor;
                 let s = String(text ?? '');
-                if (typeof File.fixWorkMdLinks === 'function')
-                    s = File.fixWorkMdLinks(s, base);
-                if (typeof File.fixMdHistoryLinks === 'function')
-                    s = File.fixMdHistoryLinks(s);
+                try {
+                    s = fixWorkMdLinks(s, base);
+                    s = fixMdHistoryLinks(s);
+                }
+                catch { /* оставляем исходный текст */ }
                 this.value = s;
+                this.async(() => enhanceWorkLinks(this.$('oda-markdown-viewer')), 0);
             };
             if (content?.DATA instanceof Blob) {
                 content.DATA.text().then(apply);
@@ -60,5 +64,28 @@ export default {
         });
     },
     value: '',
+    async _onMdLink(e) {
+        const { href, ctrl } = e?.detail || {};
+        if (ctrl)
+            return;
+        const target = parseWorkLinkHref(href);
+        if (!target)
+            return;
+        e.preventDefault();
+        let item = await WORK.get_item(target.path).catch(() => null);
+        if (Array.isArray(item))
+            item = item.at(-1) || null;
+        if (!item)
+            return;
+        if (typeof CORE?.$file === 'function' && item instanceof CORE.$file) {
+            await openInExplorerTab(item, target.nav || undefined);
+            return;
+        }
+        const exec = window.top?.execute || window.execute;
+        if (typeof exec === 'function')
+            await exec(item, target.nav || undefined);
+        else
+            await openInExplorerTab(item, target.nav || undefined);
+    },
 
 }

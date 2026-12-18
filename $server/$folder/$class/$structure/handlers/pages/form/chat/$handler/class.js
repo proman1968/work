@@ -1,5 +1,5 @@
 import { taskKeyOf, taskDayOf, isCreatedTask, pathOfLog, isChatModel, getUserPreferredModel, setUserPreferredModel } from './chat-task.js';
-import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
+import { openInExplorerTab } from '/~/lib/open-tab.js';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const SORT_TIMES = new WeakMap();
 const RIBBON_MEMO = new WeakMap();
@@ -2141,7 +2141,8 @@ ODA({
             const fPath = await pathOfLog(fLog);
             if (fPath) preAttachments.push({
               path: fPath.startsWith('/') ? fPath : '/' + fPath,
-              name: file.name
+              name: file.name,
+              ...(fLog?.mediaKind ? { mediaKind: fLog.mediaKind } : {})
             });
           }));
           if (preAttachments.length) {
@@ -2170,7 +2171,8 @@ ODA({
           const fPath = await pathOfLog(fLog);
           if (fPath) attachments.push({
             path: fPath.startsWith('/') ? fPath : '/' + fPath,
-            name: file.name
+            name: file.name,
+            ...(fLog?.mediaKind ? { mediaKind: fLog.mediaKind } : {})
           });
         }));
         if (attachments.length) uploadedAttachments = attachments;

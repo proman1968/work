@@ -328,6 +328,7 @@ export default {
         const key = this.securityKey;
         if (key === 'USER') {
             delete security.USER;
+            delete security.BOSS;
         }
         else if (security[key]) {
             security[key] = security[key].filter(id => id !== user.id);

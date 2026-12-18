@@ -1,7 +1,6 @@
 import * as fs from "node:fs";
 import * as fsp from "node:fs/promises";
 import { $item } from '../core.js';
-import * as mime from "mime-types";
 import { DOMParser } from 'linkedom';
 import { assertZipSafe } from './zip-guard.js';
 import { extractOfficeOrPdfTextAsync, spreadsheetToText } from '../modules/office/index.js';
@@ -260,7 +259,7 @@ export class $file extends $folder{
      * Нет типизатора `$task` / `$xml` / … — null, полный init не делается.
      */
     static extOverlay(file) {
-        const key = file.ext || file.type;
+        const key = String(file.ext || file.type || '').toLowerCase();
         return $file.__ext_scripts__[key] ??= new AsyncPromise(async () => {
             let files = await file.tilde;
             files = files.filter(f => f.id === 'class.js');
@@ -279,7 +278,7 @@ export class $file extends $folder{
         })
     }
     get type_chain(){
-        let type = this.ext ? '$' + this.ext : this.type;
+        let type = this.ext ? '$' + String(this.ext).toLowerCase() : this.type;
         return this.constructor.type_chain[type] ??= new AsyncPromise(async ()=>{
             let folder = await WORK.$folder.children;
             folder = folder.find(f=>f.id === '$file');
@@ -306,12 +305,15 @@ export class $file extends $folder{
             try {
                 let folder = await WORK.$folder.children;
                 folder = (folder || []).find(f => f.id === '$file');
-                if (!folder)
-                    return null;
-                folder = await folder.find_item('$' + key, item => item.id?.[0] === '$');
                 if (!folder || typeof folder.get_item !== 'function')
                     return null;
-                const cf = await folder.get_item('class.js');
+                const baseFolder = folder;
+                folder = await folder.find_item('$' + key, item => item.id?.[0] === '$');
+                let cf = folder && typeof folder.get_item === 'function'
+                    ? await folder.get_item('class.js').catch(() => null)
+                    : null;
+                if (!cf)
+                    cf = await baseFolder.get_item('class.js').catch(() => null);
                 if (!cf)
                     return null;
                 if (typeof cf.importScript === 'function')
@@ -325,6 +327,32 @@ export class $file extends $folder{
                 return null;
             }
         });
+    }
+    /** Каноническая папка сохранения по метаданным типа (`mediaKind` → image/video/audio, `textExtensions` → text, иначе расширение). */
+    static async saveFolder(extOrName) {
+        const raw = String(extOrName || '');
+        const ext = /[./\\]/.test(raw)
+            ? $file.fileExt(raw)
+            : raw.replace(/^\$/, '').toLowerCase();
+        if (!ext)
+            return '';
+        const td = await $file.typeData(ext).catch(() => null);
+        const kind = String(td?.mediaKind || '').toLowerCase();
+        if (kind === 'image' || kind === 'video' || kind === 'audio')
+            return kind;
+        const exts = td?.textExtensions;
+        if (Array.isArray(exts) && exts.some(e => String(e || '').toLowerCase() === ext))
+            return 'text';
+        return ext;
+    }
+    /** Текстовое семейство MIME-типа ответа (без mime-types). */
+    static isTextContentType(ct) {
+        const type = String(ct || '').split(';')[0].trim().toLowerCase();
+        if (!type)
+            return false;
+        return type.startsWith('text/')
+            || type === 'image/svg+xml'
+            || /(?:json|javascript|ecmascript|xml|x-sh|x-python|x-yaml|x-httpd-php)/.test(type);
     }
     /**
      * @deprecated Развилка save_file — `$class.is_data_type` / `data_types`.
@@ -415,12 +443,9 @@ export class $file extends $folder{
     get isTextFile(){
         const ext = String(this.ext || '').toLowerCase();
         const exts = this.DATA?.textExtensions;
-        if (Array.isArray(exts) && exts.includes(ext))
+        if (Array.isArray(exts) && exts.some(e => String(e || '').toLowerCase() === ext))
             return true;
-        const ct = String(this.contentType || '').toLowerCase();
-        return ct.startsWith('text/')
-            || ct === 'image/svg+xml'
-            || /(?:json|javascript|xml|x-sh|x-python|x-yaml|x-httpd-php)/.test(ct);
+        return $file.isTextContentType(this.contentType);
     }
     /** Режим подсветки Ace из метаданных типа `$file/class.js` (`editorModes`). */
     get editorMode(){
@@ -746,6 +771,9 @@ export class $file extends $folder{
             log.ext = params.filename.includes('.') ? params.filename.split('.').pop() : params.filename;
         else if (this.ext)
             log.ext = this.ext;
+        const td = this.ext ? await $file.typeData(this.ext).catch(() => null) : null;
+        if (td?.mediaKind)
+            log.mediaKind = String(td.mediaKind).toLowerCase();
         if (typeof params.receivers === 'string')
             log.receivers = params.receivers.split(',').map(s => s.trim()).filter(Boolean);
         else if (Array.isArray(params.receivers))

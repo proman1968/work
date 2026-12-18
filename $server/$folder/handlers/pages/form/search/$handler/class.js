@@ -110,7 +110,7 @@ export default {
   order: 4.5,
   allowExternal: false,
   component: {
-    imports: 'oda//icon, oda//button, oda//tabs, ~/lib//icon',
+    imports: 'oda//icon, oda//button, oda//tabs, ~/lib//icon, ~/lib//node-explorer',
     template: /*html*/`
         <style>
             :host {
@@ -130,44 +130,12 @@ export default {
                 max-width: 920px;
                 margin: 0 auto;
             }
-            .search-header {
+            .search-context {
                 @apply --horizontal;
                 align-items: center;
-                justify-content: space-between;
-                flex-wrap: wrap;
-                gap: 10px;
+                min-height: 32px;
                 font-size: 13px;
                 color: var(--muted-color);
-            }
-            .search-where {
-                @apply --horizontal;
-                align-items: center;
-                gap: 8px;
-            }
-            .scope-switch {
-                @apply --horizontal;
-                align-items: center;
-                gap: 4px;
-                background: var(--subtle-background);
-                border: 1px solid var(--subtle-border);
-                border-radius: 999px;
-                padding: 2px;
-            }
-            .scope-pill {
-                border: none;
-                background: transparent;
-                color: var(--muted-color);
-                font: inherit;
-                font-size: 12px;
-                font-weight: 600;
-                padding: 4px 10px;
-                border-radius: 999px;
-                cursor: pointer;
-                transition: background .12s, color .12s;
-            }
-            .scope-pill[active] {
-                background: var(--accent-color, #4f46e5);
-                color: #fff;
             }
             .search-bar {
                 @apply --horizontal;
@@ -551,20 +519,13 @@ export default {
             }
         </style>
         <div class="shell">
-            <div class="search-header">
-                <div class="search-where">
-                    <item-icon :$item :interactive="false" :icon-size="20"></item-icon>
-                    <span>Поиск: <b>{{activeScopeLabel}}</b></span>
-                </div>
-                <div class="scope-switch" ~if="canSwitchScope">
-                    <button type="button" class="scope-pill" :active="scopeMode === 'local'" @tap="setScope('local')">Внутри «{{$item?.label || $item?.id}}»</button>
-                    <button type="button" class="scope-pill" :active="scopeMode === 'all'" @tap="setScope('all')">По всему WORK</button>
-                </div>
+            <div class="search-context">
+                <item-node-explorer no-flex :$item="currentContext" @node-tap="onContextNodeTap($event)"></item-node-explorer>
             </div>
 
             <div class="search-bar">
                 <oda-icon icon="icons:search" icon-size="20"></oda-icon>
-                <input id="qInput" type="search" placeholder="Смысловой и точный поиск: задачи, документы, данные, разделы, сообщения…" :value="query" @input="query = $event.target.value" @keydown="onKey($event)">
+                <input id="qInput" type="text" placeholder="Смысловой и точный поиск: задачи, документы, данные, разделы, сообщения…" :value="query" @input="query = $event.target.value" @keydown="onKey($event)">
                 <button type="button" class="clear-btn" ~if="query" title="Очистить" @tap="clearQuery">
                     <oda-icon icon="icons:close" icon-size="16"></oda-icon>
                 </button>
@@ -692,6 +653,7 @@ export default {
     lastQuery: '',
     scopeTab: 'all',
     scopeMode: 'local',
+    contextTarget: null,
     sortMode: 'relevance',
     hideAudits: false,
     visibleLimit: PAGE_SIZE,
@@ -714,25 +676,37 @@ export default {
     $item: {
       $def: null,
       set(n, o) {
-        if (n && o && n !== o) {
+        if (!n)
+          return;
+        this.contextTarget = n;
+        const path = String(n.path || n.short || '/').replace(/\/+$/, '') || '/';
+        this.scopeMode = path === '/' ? 'all' : 'local';
+        if (o && n !== o) {
           this.items = [];
           this.counts = { all: 0, task: 0, file: 0, object: 0, node: 0, log: 0 };
           this.searched = false;
-          this.scopeMode = 'local';
           this._resetOverview();
           if (this.query)
             this.runSearch();
         }
       }
     },
-    get canSwitchScope() {
-      const p = this.$item?.path || '/';
-      return Boolean(p && p !== '/');
+    get currentContext() {
+      return this.contextTarget || this.$item;
     },
-    get activeScopeLabel() {
-      if (this.scopeMode === 'all' && this.canSwitchScope)
-        return 'Весь WORK';
-      return this.$item?.label || this.$item?.id || 'WORK';
+    get contextPath() {
+      const t = this.currentContext || this.$item;
+      const p = String(t?.path || t?.short || '/').replace(/\/+$/, '');
+      return p || '/';
+    },
+    onContextNodeTap(item) {
+      if (!item)
+        return;
+      this.contextTarget = item;
+      const path = String(item.path || item.short || '/').replace(/\/+$/, '') || '/';
+      this.scopeMode = path === '/' ? 'all' : 'local';
+      if (this.query)
+        this.runSearch();
     },
     get scopeTabItems() {
       const c = this.counts || {};
@@ -946,11 +920,15 @@ export default {
       this._saveHistory(q);
       this.loading = true;
       const tokens = queryTokens(q);
+      const target = this.currentContext || this.$item;
+      const targetPath = String(target?.path || target?.short || '/').replace(/\/+$/, '') || '/';
+      const scope = targetPath === '/' ? 'all' : 'local';
+      this.scopeMode = scope;
       try {
-        const res = await this.$item.fetch('smart_search', {
-          q,
-          scope: this.scopeMode,
-        });
+        const res = typeof target?.fetch === 'function'
+          ? await target.fetch('smart_search', { q, scope })
+          : await this.$item.fetch('smart_search', { q, scope });
+
         const rawItems = Array.isArray(res?.items) ? res.items : [];
         this.items = rawItems.map(it => {
           const snippetParts = buildSnippetParts(it.snippet, tokens);

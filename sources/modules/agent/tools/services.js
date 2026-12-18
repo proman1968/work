@@ -106,18 +106,21 @@ export async function listScopeModules(place = null, force = false) {
                 try {
                     data = await kid.import();
                 }
-                catch { continue; }
-                if (level === 0 && (data?.isStructure === true || data?.isRole === true || data?.isProject === true))
+                catch {
+                    // у папки может не быть своего class.js — это контейнер подпапок, обход детей не прерываем
+                    data = null;
+                }
+                if (data && typeof data === 'object' && level === 0 && (data.isStructure === true || data.isRole === true || data.isProject === true))
                     continue;
                 const isDataClass = Boolean(data?.objects || data?.METADATA?.FIELDS || data?.POSTINGS || data?.OVERLAY);
                 if (isDataClass)
                     continue;
                 const nextSegs = [...relSegs, id];
                 const relPath = nextSegs.join('/');
-                const mcpConf = await loadMcpConfig(kid).catch(() => ({ mcpServers: {} }));
+                const mcpConf = data ? await loadMcpConfig(kid).catch(() => ({ mcpServers: {} })) : { mcpServers: {} };
                 const hasMcp = Boolean(data?.mcp || Object.keys(mcpConf.mcpServers || {}).length);
                 const hasSchema = Boolean(data?.SCHEMA && typeof data.SCHEMA === 'object');
-                const agentDoc = await loadAgent(kid).catch(() => ({ hasOwn: false, meta: {} }));
+                const agentDoc = data ? await loadAgent(kid).catch(() => ({ hasOwn: false, meta: {} })) : { hasOwn: false, meta: {} };
                 const hasExpert = Boolean(agentDoc.hasOwn);
                 const isModule = Boolean(hasSchema || hasMcp || hasExpert || data?.capabilities);
 
@@ -151,7 +154,8 @@ export async function listScopeModules(place = null, force = false) {
                     });
                 }
                 if (level < 3) {
-                    const nextPrefix = (data && (hasSchema || hasMcp)) ? (prefix + id + '.') : prefix;
+                    // сегменты пути входят в id инструмента, чтобы вложенные сервисы не теряли контейнер и не сталкивались
+                    const nextPrefix = prefix + id + '.';
                     await walk(kid, level + 1, nextPrefix, nextSegs);
                 }
             }
@@ -165,6 +169,24 @@ export async function listScopeModules(place = null, force = false) {
     return list;
 }
 
+function isServiceIncluded(m) {
+    if (!m || m.data?.disabled === true || m.data?.enabled === false)
+        return false;
+    if (m.status === 'yellow')
+        return false;
+    if (m.hasMcp && m.status === 'gray')
+        return false;
+    return true;
+}
+
+/** Состояние поисковых плагинов области видимости: установленные (включая выключенные/ненастроенные) и активные. */
+export async function searchPluginState(place = null, force = false) {
+    const all = await listScopeModules(place, force);
+    const installed = all.filter(m => m.data?.SCHEMA?.search || caps(m.data).includes('search'));
+    const active = installed.filter(m => m.data?.SCHEMA?.search && isServiceIncluded(m));
+    return { installed, active };
+}
+
 /**
  * Активные модули с инструментами (SCHEMA / MCP) в области видимости place.
  * Сигнатура совместима с прежними вызовами `listServices(force)` и `listServices(place, { force })`.
@@ -175,10 +197,7 @@ export async function listServices(placeOrForce = false, opts = {}) {
     const all = await listScopeModules(place, force);
     return all.filter(m =>
         (m.hasSchema || m.hasMcp)
-        && m.data?.disabled !== true
-        && m.data?.enabled !== false
-        && m.status !== 'yellow'
-        && (!m.hasMcp || m.status !== 'gray')
+        && isServiceIncluded(m)
     );
 }
 
@@ -249,8 +268,12 @@ export function resetSearchCooldown() {
     searchCooldown.clear();
 }
 
-export function resetServiceRegistry() {
+export function resetScopeCache() {
     scopeCache.clear();
+}
+
+export function resetServiceRegistry() {
+    resetScopeCache();
     mcpCache.clear();
     searchCooldown.clear();
 }
@@ -335,10 +358,20 @@ export const webTools = [
             required: ['query'],
         },
         async run(args, ctx) {
-            const services = (await listServices(ctx?.place || null)).filter(s => s.data.SCHEMA?.search)
-                .sort((a, b) => Number(caps(b.data).includes('search')) - Number(caps(a.data).includes('search')));
-            if (!services.length)
-                throw new Error('нет поисковых сервисов в контейнере плагинов — проверь Маркетплейс (call на корневой контейнер плагинов, метод marketplace_catalog; при правах BOSS — marketplace_buy с подтверждением, иначе escalate) или используй browser_open для поиска');
+            const place = ctx?.place || null;
+            const { installed, active } = await searchPluginState(place);
+            const services = active.slice().sort((a, b) => Number(caps(b.data).includes('search')) - Number(caps(a.data).includes('search')));
+            if (!services.length) {
+                const catalogHint = 'проверь Маркетплейс (call на корневой контейнер плагинов, метод marketplace_catalog; при правах BOSS — marketplace_buy с подтверждением, иначе escalate) или используй browser_open для поиска';
+                if (!installed.length)
+                    throw new Error('поисковых плагинов не установлено — ' + catalogHint);
+                const details = installed.map(s => {
+                    const label = s.data?.label || s.id;
+                    const why = s.reason || (s.status === 'yellow' ? 'отключён' : 'не настроен');
+                    return `${label} (${s.path || s.id}: ${why})`;
+                }).join('; ');
+                throw new Error('поисковый плагин установлен, но отключён или не настроен: ' + details + ' — включи/настрой его или ' + catalogHint);
+            }
             const errors = [];
             const now = Date.now();
             let anyBlocked = false;

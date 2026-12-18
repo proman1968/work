@@ -24,16 +24,15 @@ catch {
 }
 
 const FILE_TOOLS = { write: 'carbon:document-add', append: 'carbon:document-add', edit: 'carbon:edit', write_table: 'carbon:table', generate_image: 'carbon:image', save_skill: 'carbon:skill-level' };
-const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp']);
-const VIDEO_EXT = new Set(['mp4', 'webm']);
 
-/** Иконка дока по расширению снимка. */
-function extIcon(snapshot) {
-    const ext = String(snapshot || '').split('.').pop().toLowerCase();
-    if (VIDEO_EXT.has(ext))
+/** Иконка дока: mediaKind из info()/метаданных типа, иначе по расширению для офисных/страничных типов. */
+function extIcon(snapshot, mediaKind = '') {
+    const kind = String(mediaKind || '').toLowerCase();
+    if (kind === 'video')
         return 'carbon:video';
-    if (IMAGE_EXT.has(ext))
+    if (kind === 'image')
         return 'carbon:image';
+    const ext = String(snapshot || '').split('.').pop().toLowerCase();
     if (ext === 'pdf')
         return 'carbon:document-pdf';
     if (['xlsx', 'xls', 'csv'].includes(ext))
@@ -85,7 +84,7 @@ export function collectDocs(items, published) {
                     const snap = t.snapshot;
                     if (!byKey.has('file:' + snap))
                         put({ key: 'file:' + snap, kind: 'file', path: snap,
-                            title: snapshotName(snap), icon: extIcon(snap), time: it.time, source: t.id,
+                            title: snapshotName(snap), icon: extIcon(snap, t.mediaKind), time: it.time, source: t.id,
                             ...(pub.has(snap) ? { published: true } : {}) });
                 }
                 // вложения, сохранённые через call → save_files (путь — только в includes результата)
@@ -136,8 +135,9 @@ export function taskFiles(items, published = []) {
     };
     const pubs = (Array.isArray(published) ? published : []).filter(r => r?.snapshot);
     const isPublished = snapshot => pubs.some(r => r.snapshot === snapshot);
-    const fileOf = (snapshot, real, time, title, source = 'agent') => ({
-        path: snapshot, title: title || basename(real), ext: extOf(real) || extOf(snapshot), icon: extIcon(real), time, source,
+    const fileOf = (snapshot, real, time, title, source = 'agent', mediaKind = '') => ({
+        path: snapshot, title: title || basename(real), ext: extOf(real) || extOf(snapshot), icon: extIcon(real, mediaKind), time, source,
+        ...(mediaKind ? { mediaKind } : {}),
         ...(isPublished(snapshot) ? { published: true } : {}),
     });
     const walk = (list, nested) => {
@@ -145,7 +145,7 @@ export function taskFiles(items, published = []) {
             if (it?.type === 'user') {
                 for (const a of it.attachments || []) {
                     const path = String(a?.path || (typeof a === 'string' ? a : ''));
-                    put(realPathOfSnapshot(path), fileOf(path, realPathOfSnapshot(path), it.time, attachmentName(a), 'user'));
+                    put(realPathOfSnapshot(path), fileOf(path, realPathOfSnapshot(path), it.time, attachmentName(a), 'user', a?.mediaKind));
                 }
                 continue;
             }
@@ -155,7 +155,7 @@ export function taskFiles(items, published = []) {
                 if (t?.status === 'ok') {
                     if (t.snapshot && t.name !== 'call') {
                         const real = t.path || realPathOfSnapshot(t.snapshot);
-                        put(real, fileOf(t.snapshot, real, it.time));
+                        put(real, fileOf(t.snapshot, real, it.time, '', 'agent', t.mediaKind));
                     }
                     if (t.name === 'call')
                         for (const snapshot of callSnapshots(t))

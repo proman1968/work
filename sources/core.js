@@ -44,7 +44,7 @@ export class $item extends Reactor {
         if (this.type === '$file') {
             let idx = this.path.lastIndexOf('.');
             if (idx > -1)
-                return this.path.substring(idx + 1);
+                return this.path.substring(idx + 1).toLowerCase();
         }
         return '';
     }

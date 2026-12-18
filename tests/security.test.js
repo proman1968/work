@@ -23,6 +23,7 @@ import { closeIndexDb } from '../sources/host/index-db.js';
 const ADMIN = 'AD00000000000001';
 const USER = 'BE00000000000001';
 const BOSS = 'CE00000000000001';
+const ROOT = path.resolve(import.meta.dirname, '..');
 
 let tmp, prevCwd, server, base;
 const keys = {};
@@ -71,8 +72,7 @@ before(async () => {
     write('$server/class.js', `export default { label: 'SEC', ROLES: { PARTNER: { label: 'Партнёр', principals: ['user', 'node'] } }, '#security': { BOSS: ['${ADMIN}'] } }`);
     write('$server/$folder/class.js', `export default {}`);
     write('$server/$folder/$class/class.js', `export default {}`);
-    write('$server/$folder/$file/class.js', `export default {}`);
-    write('$server/$folder/$file/$md/class.js', `export default {}`);
+    write('$server/$folder/$file/class.js', fs.readFileSync(path.join(ROOT, '$server/$folder/$file/class.js'), 'utf-8'));
     for (const u of [ADMIN, USER, BOSS])
         write(`USERS/${u}/$user/class.js`, `export default { label: 'U${u.slice(0, 2)}', email: '${u}@x', keys: { '1': '${keys[u].pub}' } }`);
     write('ORG/$class/class.js', `export default { label: 'ORG', '#security': { BOSS: ['${BOSS}'] } }`);

@@ -1,8 +1,11 @@
 /**
  * Тесты инспектора и редактора SQL-баз WORK (`sources/data/sql-inspector.js` и `form/database`).
  */
-import { describe, it } from 'node:test';
+import { describe, it, after } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
     listSqlDatabases,
     getSqlSchema,
@@ -12,7 +15,26 @@ import {
     deleteSqlRows,
 } from '../sources/data/sql-inspector.js';
 
+const ROOT = path.resolve(import.meta.dirname, '..');
+await import(pathToFileURL(path.join(ROOT, 'sources/reactor.js')).href);
+const { $server } = await import(pathToFileURL(path.join(ROOT, 'sources/server/server.js')).href);
+const { createDemoWorkRoot } = await import(pathToFileURL(path.join(ROOT, 'tests/helpers/demo-org.js')).href);
+const tmpRoot = createDemoWorkRoot(['Маслоторг']);
+const prevCwd = process.cwd();
+process.chdir(tmpRoot);
+globalThis.WORK = new $server();
+await WORK.init;
+
 describe('Инспектор и редактор SQL-баз (sql-inspector + form/database)', () => {
+    after(async () => {
+        process.chdir(prevCwd);
+        try {
+            const { closeIndexDb } = await import('../sources/host/index-db.js');
+            closeIndexDb();
+        } catch { /* ignore */ }
+        try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* занято на Windows */ }
+    });
+
     it('sql_databases: на уровне $server возвращает .data/work.db, .index/work.db и базы организаций, а на $project — строго изолированную БД организации', async () => {
         const serverRes = await listSqlDatabases({ path: '/', type: '$server' });
         assert.equal(serverRes.scope, 'server');
@@ -166,13 +188,8 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
         );
     });
 
-    it('представление form/database видно только для ADMIN и только на $server и $project (не на $structure)', async () => {
-        await import('../sources/reactor.js');
-        const { $server } = await import('../sources/server/server.js');
-        const prevWork = globalThis.WORK;
-        globalThis.WORK = new $server();
-        try {
-            const baseItem = await WORK.get_item('/PROJECTS/Маслоторг');
+    it('представление system доступно BOSS и USER на $server и $project (не на $structure), а БД — администратору', async () => {
+        const baseItem = await WORK.get_item('/PROJECTS/Маслоторг');
             const salesItem = await WORK.get_item('/PROJECTS/Маслоторг/sales');
 
             const viewsOf = async (item, role) => {
@@ -185,7 +202,7 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
             const serverBossViews = await viewsOf(WORK, 'BOSS');
             const serverUserViews = await viewsOf(WORK, 'USER');
             assert.ok(serverBossViews.includes('system'), 'на $server у BOSS должно быть единое системное представление system (включающее Базу данных)');
-            assert.ok(!serverUserViews.includes('system'), 'на $server у USER не должно быть представления system');
+            assert.ok(serverUserViews.includes('system'), 'на $server у USER доступно представление system (включая управление ai/ и дочерними ролями)');
 
             // Проверяем полное дерево контекстного меню handlers (без path: '//form') на WORK
             const fullMenu = await WORK.handlers({ role: 'BOSS' });
@@ -202,14 +219,10 @@ describe('Инспектор и редактор SQL-баз (sql-inspector + for
             const baseBossViews = await viewsOf(baseItem, 'BOSS');
             const baseUserViews = await viewsOf(baseItem, 'USER');
             assert.ok(baseBossViews.includes('system'), 'на $project у BOSS должно быть представление system');
-            assert.ok(!baseUserViews.includes('system'), 'на $project у USER не должно быть представления system');
+            assert.ok(baseUserViews.includes('system'), 'на $project у USER доступно представление system');
 
             const salesBossViews = await viewsOf(salesItem, 'BOSS');
             assert.ok(salesBossViews.includes('system') && !salesBossViews.includes('database'), 'на подразделении $structure админка объединена в system без отдельной вкладки database');
-        }
-        finally {
-            globalThis.WORK = prevWork;
-        }
     });
 
     it('file.loadPreview сохраняет геттеры task-preview (без spread), deleteLogEntry удаляет осиротевший лог, а chat-day стабилизирует ссылки', async () => {

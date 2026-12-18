@@ -496,7 +496,7 @@ await test('DM-мессенджер: пузыри без файловых шап
             detail: { type: 'chat:message', threadId: dmThreadId, kind: 'dm', message: incoming },
         }));
         const wsCard = await waitFor(() => [...day.$$('chat-item')].find(ci => ci.cmId === 103), 'сообщение по WS появилось сразу');
-        assert(wsCard.$('.att-file'), 'вложение отображается интерактивным блоком файла внутри пузыря');
+        assert(wsCard.$('item-node.att-node'), 'вложение отображается item-node внутри пузыря');
 
         // Редактирование и удаление по WS — обновляют ленту на месте
         WORK.chatEvents.dispatchEvent(new CustomEvent('chat:edit', {
@@ -920,13 +920,13 @@ await test('мессенджер: даты всегда открыты, точе
             },
         };
         feedBox.appendChild(widePeer);
-        await waitFor(() => widePeer.$('.bubble') && widePeer.$('.hover-actions') && widePeer.$('.att-file'), 'широкий входящий md-топик и вложение отрендерены');
+        await waitFor(() => widePeer.$('.bubble') && widePeer.$('.hover-actions') && widePeer.$('item-node.att-node'), 'широкий входящий md-топик и вложение отрендерены');
         await new Promise(r => setTimeout(r, 80));
 
         const feedRect = feedBox.getBoundingClientRect();
         const avatarRect = widePeer.$('.avatar-slot').getBoundingClientRect();
         const bubbleRect = widePeer.$('.bubble').getBoundingClientRect();
-        const attRect = widePeer.$('.att-file').getBoundingClientRect();
+        const attRect = widePeer.$('item-node.att-node').getBoundingClientRect();
         const actionsEl = widePeer.$('.hover-actions');
         const actionsStyle = getComputedStyle(actionsEl);
         const leftGap = Math.round(bubbleRect.left - feedRect.left);
@@ -1125,7 +1125,7 @@ await test('компактный вид карточек: work-collapsible, .tas
         const tcol = await waitFor(() => tp.$('work-collapsible'), 'work-collapsible внутри task-preview');
         await waitFor(() => tcol.overflowing && tcol.$('.more-btn'), 'длинный ответ .task свёрнут с кнопкой');
         assert(tp.$('.bar'), 'полоса статуса задачи остаётся вне сворачиваемого блока');
-        eq(getComputedStyle(tcol.$('.viewport')).maxHeight, '240px', 'тело ответа .task ограничено 240px');
+        eq(getComputedStyle(tcol.$('.viewport')).maxHeight, '120px', 'тело ответа .task ограничено 120px');
         eq(getComputedStyle(taskCard.$('.card.task-card')).maxHeight, 'none', 'внешняя карточка .task не ограничена по высоте');
         const mdViewer = tcol.querySelector('oda-markdown-viewer');
         assert(mdViewer && getComputedStyle(mdViewer).overflowX === 'auto', 'широкие таблицы .task прокручиваются по горизонтали');
@@ -1257,11 +1257,33 @@ await test('реальная цепочка превью и вложения п�
             await waitFor(() => bubble.$('.att-img'), 'png из mediaKind info показан картинкой');
             await waitFor(() => bubble.$('.att-video'), 'видео-вложение по mediaKind показано video');
             await waitFor(() => bubble.$('.att-audio'), 'аудио-вложение по mediaKind показано audio');
-            await waitFor(() => bubble.$('.att-file'), 'документ остаётся файловой карточкой');
+            await waitFor(() => bubble.$('item-node.att-node'), 'документ остаётся файловой карточкой item-node');
             const img = bubble.attachmentItems.find(it => it.path === '/logo.png');
             eq(img?.mediaKind, 'image', 'logo.png: mediaKind из cached.DATA');
             eq(img?.isImage, true, 'logo.png: isImage по mediaKind');
         } finally { bubble.remove(); }
+
+        // Одиночное вложение без текста — карточка .card с <item-node> и видимой иконкой, а не пузырь
+        const single = document.createElement('chat-item');
+        single.visible = true;
+        single.senderId = '$twin';
+        single.log = {
+            sender: '$twin',
+            content: '',
+            time: Date.now(),
+            chatMessage: {
+                id: 702, sender: '$twin', kind: 'twin', content: '', created: Date.now(),
+                attachments: [{ path: '/logo.png', name: 'logo.png' }],
+            },
+        };
+        document.body.appendChild(single);
+        try {
+            await waitFor(() => single.$('.card') && !single.$('.bubble') && !single.$('.bubble-row'), 'одиночное вложение без текста отрисовано карточкой .card');
+            const cardNode = await waitFor(() => single.$('.title item-node'), 'в заголовке карточки одиночного вложения — item-node');
+            assert(cardNode.hideIcon !== true, 'иконка item-node видна у файловой карточки');
+            await waitFor(() => single.chatPreviewActive && /^png-preview/.test(String(single.previewTag || '')), 'медиа-вложение показано превью в карточке');
+            assert(single.$('.preview'), 'у карточки одиночного медиа есть плотный блок .preview');
+        } finally { single.remove(); }
     }
     finally {
         CORE.$file.clearPreviewCache?.();

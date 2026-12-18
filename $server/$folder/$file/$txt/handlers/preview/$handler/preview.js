@@ -30,7 +30,7 @@ export default{
                 overflow: visible;
             }
         </style>
-        <work-collapsible :disabled="fullHeight" :max-height="240">
+        <work-collapsible :disabled="fullHeight" :max-height="120">
             <div flex ~html="value"></div>
         </work-collapsible>
     `,

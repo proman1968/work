@@ -1,5 +1,148 @@
 const DEFAULT_WORKSPACE_GROUP = { key: 'other', label: 'Прочее', color: '#64748b', order: 9999 };
 
+if (typeof ODA === 'function' && typeof customElements !== 'undefined' && !customElements.get('work-tabs-popover')) {
+    ODA({
+        is: 'work-tabs-popover',
+        imports: 'oda//icon',
+        template: /*html*/`
+            <style>
+                :host {
+                    display: flex;
+                    flex-direction: column;
+                    min-width: 280px;
+                    max-width: min(440px, calc(100vw - 24px));
+                    max-height: min(60vh, 440px);
+                    padding: 4px;
+                    font-size: small;
+                    box-sizing: border-box;
+                }
+                .tabs-popover-list {
+                    @apply --vertical;
+                    gap: 2px;
+                    overflow: auto;
+                    min-height: 0;
+                }
+                .tab-popover-row {
+                    @apply --horizontal;
+                    align-items: flex-start;
+                    gap: 6px;
+                    padding: 6px 4px;
+                    border-radius: 7px;
+                    min-width: 0;
+                }
+                .tab-popover-row:hover { background: var(--accent-soft); }
+                .tab-popover-row.active { background: color-mix(in oklch, var(--accent-color, #2563eb) 12%, transparent); }
+                .tab-popover-icon { flex-shrink: 0; margin-top: 2px; }
+                .tab-popover-main {
+                    @apply --vertical;
+                    flex: 1 1 auto;
+                    min-width: 0;
+                    gap: 1px;
+                    cursor: pointer;
+                }
+                .tab-popover-name {
+                    font-weight: 600;
+                    overflow-wrap: anywhere;
+                    word-break: break-word;
+                    white-space: normal;
+                }
+                .tab-popover-path,
+                .tab-popover-status {
+                    font-size: 11px;
+                    color: var(--muted-color, #64748b);
+                    overflow-wrap: anywhere;
+                    word-break: break-word;
+                    white-space: normal;
+                }
+                .tab-popover-pin,
+                .tab-popover-close {
+                    flex-shrink: 0;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    width: 24px;
+                    height: 24px;
+                    border: none;
+                    border-radius: 50%;
+                    background: transparent;
+                    color: inherit;
+                    cursor: pointer;
+                    padding: 0;
+                }
+                .tab-popover-pin:hover,
+                .tab-popover-close:hover { background: color-mix(in oklch, currentColor 14%, transparent); }
+                .tab-popover-close:disabled { opacity: .35; cursor: default; }
+                .tab-popover-close-all {
+                    flex-shrink: 0;
+                    margin-top: 4px;
+                    border: 1px solid var(--subtle-border, #cbd5e1);
+                    border-radius: 7px;
+                    background: transparent;
+                    color: inherit;
+                    font: inherit;
+                    font-size: 12px;
+                    padding: 5px 10px;
+                    cursor: pointer;
+                }
+                .tab-popover-close-all:hover { background: var(--accent-soft); }
+                .tab-popover-close-all:disabled { opacity: .45; cursor: default; }
+            </style>
+            <div class="tabs-popover-list">
+                <div class="tab-popover-row" ~for="items" ~class="{ active: $for.item.active }" :data-url="$for.item.url">
+                    <oda-icon class="tab-popover-icon" :icon="$for.item.icon || 'icons:dashboard'" :icon-size="16"></oda-icon>
+                    <div class="tab-popover-main" @tap.stop="pickItem($for.item, $event)">
+                        <div class="tab-popover-name">{{$for.item.fullName}}</div>
+                        <div class="tab-popover-path" ~if="$for.item.parentPath">{{$for.item.parentPath}}</div>
+                        <div class="tab-popover-status" ~if="$for.item.statusText">{{$for.item.statusText}}</div>
+                    </div>
+                    <button type="button" class="tab-popover-pin" :title="$for.item.pinTitle || 'Закрепить'" @tap.stop="pinItem($for.item, $event)">
+                        <oda-icon :icon="$for.item.pinned ? 'carbon:pin-filled' : 'carbon:pin'" :icon-size="15"></oda-icon>
+                    </button>
+                    <button type="button" class="tab-popover-close" :disabled="!!$for.item.closeDisabled" :title="$for.item.closeDisabled ? 'Сначала открепите вкладку' : 'Закрыть'" @tap.stop="closeItem($for.item, $event)">
+                        <oda-icon icon="icons:close" :icon-size="15"></oda-icon>
+                    </button>
+                </div>
+            </div>
+            <button type="button" class="tab-popover-close-all" :disabled="!hasClosable" @tap.stop="closeAll($event)">Закрыть все</button>
+        `,
+        items: [],
+        get hasClosable() {
+            return (Array.isArray(this.items) ? this.items : []).some(it => it && !it.pinned && !it.closeDisabled);
+        },
+        _finish(kind) {
+            this.parentElement?.close?.(kind);
+        },
+        pickItem(item, e) {
+            e?.stopPropagation?.();
+            e?.preventDefault?.();
+            this.pickAction?.(item, e);
+            this._finish('pick');
+        },
+        pinItem(item, e) {
+            e?.stopPropagation?.();
+            e?.preventDefault?.();
+            this.pinAction?.(item, e);
+            this._finish('pin');
+        },
+        closeItem(item, e) {
+            e?.stopPropagation?.();
+            e?.preventDefault?.();
+            if (!item || item.pinned || item.closeDisabled)
+                return;
+            this.closeAction?.(item, e);
+            this._finish('close');
+        },
+        closeAll(e) {
+            e?.stopPropagation?.();
+            e?.preventDefault?.();
+            if (!this.hasClosable)
+                return;
+            this.closeAllAction?.(e);
+            this._finish('closeAll');
+        },
+    });
+}
+
 export default {
     icon: 'odant:structure',
     imports: 'oda//app-layout.js, oda//tabs.js, oda//icon, oda//button, ~/lib//tree.js, ~/lib//node-explorer.js, ~/lib//consultant.js, ~/lib//class-picker.js, ~/lib//user-profile/user-profile.js',
@@ -39,12 +182,14 @@ export default {
             <oda-button id="bottomHomeBtn" no-flex icon="icons:home" :icon-size="36" title="Главная"
                 :light="showHexagon" @tap="goHome($event)"
                 style="border-radius: 9px; min-width: 42px; min-height: 42px;"></oda-button>
-            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close auto-collapse-groups
+            <oda-tabs id="bookmarksBar" flex variant="rail" allow-close
                 close-all-label="Закрыть все незакреплённые"
                 :hidden="!hasBookmarks" ~show="hasBookmarks"
                 :items="bookmarkTabItems" :focused-index="bookmarkFocusedIndex"
                 @tab-select="onBookmarkSelect($event)"
                 @tab-close="onBookmarkClose($event)"
+                @stack-tap="onStackTap($event)"
+                @more-tap="onMoreTabs($event)"
                 @close-others="onBookmarkCloseOthers($event)"
                 @close-right="onBookmarkCloseRight($event)"
                 @close-all="closeAllBookmarks($event)"
@@ -74,24 +219,75 @@ export default {
     },
     get bookmarkTabItems() {
         const list = Array.isArray(this.bookmarks) ? this.bookmarks : [];
-        return list.map((b) => {
-            const meta = this._bookmarkGroupMeta(b || {});
+        const activeUrl = (this.visibleMode === 'main' && this.focusedPage) ? this.focusedPage : '';
+        const mapItem = (b) => {
+            const meta = this._bookmarkGroupMeta(b);
             return {
                 ...b,
+                kind: 'tab',
                 closable: !b?.pinned,
                 pinned: Boolean(b?.pinned),
                 dirty: Boolean(b?.dirty),
+                active: Boolean(activeUrl && b?.url === activeUrl),
                 group: meta.key,
                 groupLabel: meta.label,
                 groupColor: meta.color,
                 groupOrder: meta.order,
+                parentPath: b?.parentPath || this._parentPathOfShort(b?.short),
+                typeKey: this._bookmarkTypeKey(b),
+                minWidth: '88px',
             };
+        };
+        const pinned = list.filter(b => b?.pinned).map(mapItem);
+        const rest = list.filter(b => b && !b.pinned).slice().sort((a, b) => {
+            // закреплённые одиночные слева выстраиваются в порядке добавления, остальные — по workspaceGroup
+            const ao = Number(this._bookmarkGroupMeta(a).order);
+            const bo = Number(this._bookmarkGroupMeta(b).order);
+            return (Number.isFinite(ao) ? ao : 9999) - (Number.isFinite(bo) ? bo : 9999);
         });
+        const stacks = new Map();
+        for (const b of rest) {
+            const item = mapItem(b);
+            const key = item.typeKey || '$class';
+            let group = stacks.get(key);
+            if (!group) {
+                group = { key, items: [] };
+                stacks.set(key, group);
+            }
+            group.items.push(item);
+        }
+        const out = [...pinned];
+        for (const group of stacks.values()) {
+            if (group.items.length === 1) {
+                out.push(group.items[0]);
+                continue;
+            }
+            const activeItem = group.items.find(it => it.active) || null;
+            const shown = activeItem || group.items[group.items.length - 1];
+            out.push({
+                ...shown,
+                kind: 'stack',
+                closable: false,
+                pinned: false,
+                items: group.items,
+                count: group.items.length,
+                label: shown.label,
+                title: `${shown.label || shown.short || ''} — ${group.items.length} вкладок`.trim(),
+                active: Boolean(activeItem),
+                dirty: group.items.some(it => it.dirty),
+            });
+        }
+        return out;
     },
     get bookmarkFocusedIndex() {
         if (this.visibleMode !== 'main' || !this.focusedPage)
             return -1;
-        return (this.bookmarks || []).findIndex(b => b?.url === this.focusedPage);
+        const url = this.focusedPage;
+        const items = this.bookmarkTabItems || [];
+        const idx = items.findIndex(it => it?.kind === 'tab' && it.url === url);
+        if (idx >= 0)
+            return idx;
+        return items.findIndex(it => it?.kind === 'stack' && (it.items || []).some(x => x?.url === url));
     },
     goHome(e) {
         e?.stopPropagation?.();
@@ -141,6 +337,48 @@ export default {
         }
         return { ...DEFAULT_WORKSPACE_GROUP };
     },
+    _parentPathOfShort(short) {
+        let s = String(short || '').trim().replace(/\\/g, '/').replace(/\/+$/, '');
+        if (!s || s === '/')
+            return '/';
+        const idx = s.lastIndexOf('/');
+        return idx > 0 ? s.slice(0, idx) : '/';
+    },
+    async _typeKeyOfItem(item) {
+        if (!item)
+            return '';
+        const mediaKind = String(item.DATA?.mediaKind || '').toLowerCase();
+        if (mediaKind)
+            return '$' + mediaKind;
+        let chain = [];
+        try {
+            const chainVal = await Promise.resolve(item.type_chain);
+            if (Array.isArray(chainVal))
+                chain = chainVal;
+        }
+        catch { /* нет цепочки типов */ }
+        const type = String(item.type || '').trim();
+        if (type === '$file' || chain.includes('$file')) {
+            const concrete = chain.filter(t => t && t !== '$file').pop();
+            return concrete || type || '$file';
+        }
+        return type || chain[chain.length - 1] || '$class';
+    },
+    _bookmarkTypeKey(b = {}) {
+        const explicit = String(b?.typeKey || b?.itemType || b?.nodeType || '').trim();
+        if (explicit)
+            return explicit;
+        const mediaKind = String(b?.mediaKind || b?.DATA?.mediaKind || '').trim().toLowerCase();
+        if (mediaKind)
+            return '$' + mediaKind;
+        const type = String(b?.type || '').trim();
+        if (type && type !== '$file')
+            return type;
+        const short = String(b?.short || '').split(/[?#]/)[0];
+        const base = short.split('/').pop() || '';
+        const ext = base.includes('.') ? base.split('.').pop().toLowerCase() : '';
+        return ext ? '$' + ext : '$class';
+    },
     _applyGroupMeta(target, meta) {
         if (!target || !meta)
             return false;
@@ -188,28 +426,20 @@ export default {
     get tabEntries() {
         const out = [];
         const activeUrl = this.focusedPage || '';
-        for (const g of this.tabGroups) {
+        for (const b of this._orderedBookmarks()) {
+            const meta = this._bookmarkGroupMeta(b);
+            const active = Boolean(activeUrl && this.visibleMode === 'main' && b.url === activeUrl);
             out.push({
-                kind: 'group',
-                group: g.key,
-                label: g.label,
-                color: g.color,
-                count: g.items.length,
-                title: `${g.label} (${g.items.length})`,
+                kind: 'tab',
+                group: meta.key,
+                groupLabel: meta.label,
+                color: meta.color || b.groupColor,
+                tab: b,
+                active,
+                dirty: Boolean(b.dirty),
+                title: b.title || b.label || '',
+                typeKey: this._bookmarkTypeKey(b),
             });
-            for (const b of g.items) {
-                const meta = this._bookmarkGroupMeta(b);
-                const active = Boolean(activeUrl && this.visibleMode === 'main' && b.url === activeUrl);
-                out.push({
-                    kind: 'tab',
-                    group: g.key,
-                    color: g.color || meta.color,
-                    tab: b,
-                    active,
-                    dirty: Boolean(b.dirty),
-                    title: b.title || b.label || '',
-                });
-            }
         }
         return out;
     },
@@ -579,6 +809,9 @@ export default {
                         groupLabel: meta.label,
                         groupColor: meta.color,
                         groupOrder: meta.order,
+                        typeKey: b.typeKey || '',
+                        parentPath: b.parentPath || '',
+                        statusText: b.statusText || '',
                         pinned: Boolean(b.pinned),
                     };
                 }),
@@ -617,6 +850,10 @@ export default {
                     b.groupColor = meta.color;
                     b.groupOrder = meta.order;
                 }
+                if (!b.typeKey)
+                    b.typeKey = this._bookmarkTypeKey(b);
+                if (!b.parentPath)
+                    b.parentPath = this._parentPathOfShort(b.short);
                 b.pinned = Boolean(b.pinned);
             }
             this.bookmarks = validItems;
@@ -710,16 +947,21 @@ export default {
                 label = `${code} ${label}`;
             const icon = this._defaultIconForItem(item, entry.short);
             const meta = this._workspaceGroupMetaOfItem(item);
+            const typeKey = await this._typeKeyOfItem(item);
+            const parentPath = this._parentPathOfShort(entry.short);
             const groupChanged = Boolean(meta && (
                 entry.group !== meta.key
                 || entry.groupLabel !== meta.label
                 || entry.groupColor !== meta.color
                 || Number(entry.groupOrder) !== Number(meta.order)
             ));
-            if (entry.label !== label || entry.icon !== icon || groupChanged) {
+            if (entry.label !== label || entry.icon !== icon || groupChanged || (typeKey && entry.typeKey !== typeKey) || entry.parentPath !== parentPath) {
                 entry.label = label;
                 entry.title = `${label} (${entry.short})`;
                 entry.icon = icon;
+                if (typeKey)
+                    entry.typeKey = typeKey;
+                entry.parentPath = parentPath;
                 if (groupChanged)
                     this._applyGroupMeta(entry, meta);
                 this.bookmarks = [...(this.bookmarks || [])];
@@ -741,6 +983,9 @@ export default {
             const dated = CORE?.$file?.formatDatedFileLabel?.($item?.id || lastSeg, $item?.DATA?.label);
             const label = dated || $item?.DATA?.label || $item?.label || this._defaultLabelForShort(short);
             const meta = this._groupForItem($item);
+            const syncTypeKey = $item
+                ? (String($item.type && $item.type !== '$file' ? $item.type : '') || this._bookmarkTypeKey({ short, type: $item.type }))
+                : this._bookmarkTypeKey({ short });
             bm = {
                 url: pageUrl,
                 hash,
@@ -749,12 +994,22 @@ export default {
                 label,
                 title: `${label} (${short})`,
                 icon: this._defaultIconForItem($item, short),
+                typeKey: syncTypeKey,
+                parentPath: this._parentPathOfShort(short),
                 group: meta.key,
                 groupLabel: meta.label,
                 groupColor: meta.color,
                 groupOrder: meta.order,
                 pinned: false,
             };
+            if ($item) {
+                Promise.resolve(this._typeKeyOfItem($item)).then(k => {
+                    if (!k || bm.typeKey === k)
+                        return;
+                    bm.typeKey = k;
+                    this._saveBookmarksState();
+                }).catch(() => {});
+            }
             list.push(bm);
             this.bookmarks = list;
             setTimeout(() => this._hydrateBookmarkMeta(bm, { cachedOnly: Boolean($item) }), 800);
@@ -777,6 +1032,21 @@ export default {
                 if (groupChanged)
                     this._applyGroupMeta(bm, meta);
                 this.bookmarks = [...list];
+            }
+            if ($item) {
+                const typeKey = String($item.type && $item.type !== '$file' ? $item.type : '') || this._bookmarkTypeKey({ short, type: $item.type });
+                bm.parentPath = this._parentPathOfShort(short);
+                if (typeKey && bm.typeKey !== typeKey) {
+                    bm.typeKey = typeKey;
+                    this.bookmarks = [...(this.bookmarks || [])];
+                }
+                Promise.resolve(this._typeKeyOfItem($item)).then(k => {
+                    if (!k || bm.typeKey === k)
+                        return;
+                    bm.typeKey = k;
+                    this.bookmarks = [...(this.bookmarks || [])];
+                    this._saveBookmarksState();
+                }).catch(() => {});
             }
         }
         this._saveBookmarksState();
@@ -873,6 +1143,106 @@ export default {
         const bm = item?.url ? this._findBookmark(item) : (Number.isInteger(idx) ? this.bookmarks?.[idx] : null);
         if (bm)
             this.closeBookmark(bm, e);
+    },
+    _popoverItemOf(b, activeUrl = '') {
+        if (!b)
+            return null;
+        const meta = this._bookmarkGroupMeta(b);
+        const active = Boolean(activeUrl && b.url === activeUrl);
+        const dirty = Boolean(b.dirty);
+        const label = b.label || b.title || b.short || b.url || 'Вкладка';
+        const parentPath = b.parentPath || this._parentPathOfShort(b.short);
+        const parts = [];
+        if (dirty) parts.push('есть несохранённые изменения');
+        if (b.pinned) parts.push('закреплена');
+        if (active) parts.push('активна');
+        const statusText = b.statusText || (parts.length ? parts.join(' · ') : (b.status || 'открыта'));
+        return {
+            url: b.url,
+            short: b.short,
+            hash: b.hash,
+            icon: b.icon || this._defaultIconForItem(null, b.short),
+            fullName: label,
+            label,
+            title: b.title || label,
+            parentPath,
+            statusText,
+            pinned: Boolean(b.pinned),
+            dirty,
+            active,
+            closeDisabled: Boolean(b.pinned),
+            pinTitle: b.pinned ? 'Открепить вкладку' : 'Закрепить вкладку',
+            color: meta.color || b.groupColor || '',
+        };
+    },
+    _tabsPopoverItems(items = []) {
+        const activeUrl = (this.visibleMode === 'main' && this.focusedPage) ? this.focusedPage : '';
+        return (Array.isArray(items) ? items : [])
+            .map(it => {
+                const bm = (it?.url ? this._findBookmark(it.url) : null) || it;
+                return this._popoverItemOf(bm, activeUrl);
+            })
+            .filter(Boolean);
+    },
+    async _openTabsPopover(items, anchor, title = '') {
+        const popItems = this._tabsPopoverItems(items);
+        if (!popItems.length || typeof ODA === 'undefined')
+            return;
+        const comp = ODA.createComponent('work-tabs-popover', { items: popItems });
+        comp.pickAction = (it) => {
+            const bm = this._findBookmark(it?.url);
+            if (bm)
+                this.activateBookmark(bm);
+        };
+        comp.pinAction = (it) => {
+            const bm = this._findBookmark(it?.url);
+            if (bm)
+                this.togglePinned(bm);
+        };
+        comp.closeAction = (it) => {
+            if (it?.pinned || it?.closeDisabled)
+                return;
+            const bm = this._findBookmark(it?.url);
+            if (bm)
+                this.closeBookmark(bm);
+        };
+        comp.closeAllAction = () => {
+            const targets = popItems
+                .filter(it => it && !it.pinned)
+                .map(it => this._findBookmark(it.url))
+                .filter(Boolean);
+            return this._closeBookmarksSubset(targets);
+        };
+        try {
+            if (typeof WORK?.showDropdown === 'function')
+                await WORK.showDropdown(comp, { placement: 'top', TITLE: { label: title } }, anchor || this.$('#bookmarksBar'));
+        }
+        catch { /* отмена/закрытие поповера */ }
+    },
+    onStackTap(e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const detail = e?.detail || {};
+        const stack = detail.item;
+        const items = Array.isArray(stack?.items) ? stack.items : [];
+        if (!items.length)
+            return;
+        this._openTabsPopover(items, detail.anchor || this.$('#bookmarksBar'), 'Вкладки');
+    },
+    onMoreTabs(e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const detail = e?.detail || {};
+        const items = [];
+        for (const it of this.bookmarkTabItems || []) {
+            if (it?.kind === 'stack')
+                items.push(...(it.items || []));
+            else if (it)
+                items.push(it);
+        }
+        if (!items.length)
+            return;
+        this._openTabsPopover(items, detail.anchor || this.$('#bookmarksBar'), `Вкладки (${items.length})`);
     },
     onBookmarkCloseOthers(e) {
         e?.preventDefault?.();

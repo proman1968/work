@@ -27,10 +27,12 @@ function ensureConsultantUI() {
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/voice.js').then(m => { _VoiceController = m.VoiceController; }),
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js').then(m => { _activityOf = m.activityOf; }),
         import('/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js').then(m => {
-            _parseWorkHref = m.parseWorkHref;
             _resolveClientLocation = m.resolveClientLocation;
             _playTaskCompletionClick = m.playTaskCompletionClick;
             _resolveClientLocation?.(0)?.catch?.(() => {});
+        }),
+        import('/~/lib/work-links.js').then(m => {
+            _parseWorkHref = m.parseWorkLinkHref;
         }),
         import('/$server/$folder/lib/dot/dot.js'),
         import('/$server/$folder/lib/dot/dot-math.js').then(m => { _dotStateOfTask = m.dotStateOfTask; }),
@@ -677,7 +679,7 @@ ODA({
         if (typeof ctx === 'string')
             ctx = { prompt: ctx, title: ctx };
         const prompt = String(ctx.prompt || '').trim()
-            || `Проконсультируй по открытой форме «${ctx.label || ctx.path || ''}» (${ctx.path || '/'}). Объясни назначение, какие данные здесь представлены и какие действия доступны; если обнаружишь дефект настройки или аномалию — выполни безопасное авто-исправление (autoFix) или автоматически эскалируй ответственному при нехватке прав и сообщи результат.`;
+            || `Проконсультируй по открытой форме. label: «${ctx.label || ctx.path || ''}»; тип: ${ctx.type || 'не указан'}; путь: ${ctx.path || '/'}. Объясни назначение, какие данные здесь представлены и какие действия доступны; если обнаружишь дефект настройки или аномалию — выполни безопасное авто-исправление (autoFix) или автоматически эскалируй ответственному при нехватке прав и сообщи результат.`;
         const title = String(ctx.title || ('Консультация: ' + (ctx.label || ctx.path || 'Форма'))).trim();
 
         // Если уже открыта задача ровно по этому же запросу и она ещё выполняется — не дублируем

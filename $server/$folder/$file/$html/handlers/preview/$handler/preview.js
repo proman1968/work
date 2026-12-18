@@ -1,3 +1,6 @@
+import { parseWorkLinkHref } from '../../../../../lib/work-links.js';
+import { openInExplorerTab } from '../../../../../lib/open-tab.js';
+
 export default {
     template: /*html*/ `
         <style>
@@ -34,5 +37,33 @@ export default {
         catch {
             return u;
         }
+    },
+    attached() {
+        this._workLinkMsgBound ??= e => this._onWorkLinkMessage(e);
+        globalThis.addEventListener('message', this._workLinkMsgBound);
+    },
+    detached() {
+        if (this._workLinkMsgBound)
+            globalThis.removeEventListener('message', this._workLinkMsgBound);
+    },
+    async _onWorkLinkMessage(e) {
+        const frame = this.$?.('iframe');
+        if (!frame || e?.source !== frame.contentWindow)
+            return;
+        const d = e.data;
+        if (!d || d.type !== 'work:open-link')
+            return;
+        const target = parseWorkLinkHref(d.href || d.path);
+        if (!target || !target.path)
+            return;
+        let item = await (globalThis.WORK || globalThis.top?.WORK)?.get_item?.(target.path, 'info').catch(() => null);
+        if (Array.isArray(item))
+            item = item.at(-1) || null;
+        if (!item)
+            return;
+        const rawView = String(d.view || '').trim().replace(/^\/+|\/+$/g, '');
+        const safeView = rawView && !rawView.includes('..') && !/[<>{}]/.test(rawView) ? rawView : '';
+        const nav = target.nav || (safeView ? { view: safeView } : undefined);
+        await openInExplorerTab(item, nav || undefined);
     }
 }

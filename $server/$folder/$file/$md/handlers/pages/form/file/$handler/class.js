@@ -1,4 +1,6 @@
 import { applyTextFileState } from '/~/lib/text-file-state.js';
+import { fixWorkMdLinks, fixMdHistoryLinks, parseWorkLinkHref } from '../../../../../../../lib/work-links.js';
+import { openInExplorerTab } from '../../../../../../../lib/open-tab.js';
 
 const mdViewer = {
   is: 'oda-md-viewer',
@@ -51,12 +53,9 @@ const mdViewer = {
       return text;
     const n = this.$item;
     const base = this._basePath || n?.short || n?.path || '';
-    const File = globalThis.CORE?.$file || n?.constructor;
     try {
-      if (typeof File?.fixWorkMdLinks === 'function')
-        text = File.fixWorkMdLinks(text, base);
-      if (typeof File?.fixMdHistoryLinks === 'function')
-        text = File.fixMdHistoryLinks(text);
+      text = fixWorkMdLinks(text, base);
+      text = fixMdHistoryLinks(text);
     }
     catch { /* оставляем исходный текст */ }
     return text;
@@ -102,6 +101,30 @@ const mdViewer = {
       return;
     this.editMode = !this.editMode;
     this.fire?.('mode-change', this.editMode);
+  },
+  _onMdLink(e) {
+    const { href, ctrl } = e?.detail || {};
+    if (ctrl)
+      return;
+    const target = parseWorkLinkHref(href);
+    if (!target)
+      return;
+    e.preventDefault();
+    WORK.get_item(target.path).then(item => {
+      if (Array.isArray(item))
+        item = item.at(-1);
+      if (!item)
+        return;
+      return openInExplorerTab(item, target.nav || undefined);
+    }).catch(() => {});
+  },
+  attached() {
+    this._mdLinkBound ??= (e => this._onMdLink(e));
+    this.addEventListener('md-link', this._mdLinkBound);
+  },
+  detached() {
+    if (this._mdLinkBound)
+      this.removeEventListener('md-link', this._mdLinkBound);
   },
   $listeners: {
     keydown(e) {

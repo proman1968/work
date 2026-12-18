@@ -844,7 +844,7 @@ export async function writeFile(path, content, ctx, extra = {}) {
         }
     }
     // поднимаем к классу — пусть class.save_file + getFolderToSaveFile положат файл в правильную папку
-    const corrected = correctTypeFolder(parent, filename);
+    const corrected = await correctTypeFolder(parent, filename);
     if (corrected) {
         const roles = (await roleOrder(corrected.parent, ctx?.session, ctx)).filter(Boolean);
         if (corrected.parent instanceof FS.$class && roles.length) {
@@ -888,29 +888,20 @@ export async function writeFile(path, content, ctx, extra = {}) {
     return callAs(parent, 'save_file', params, ctx);
 }
 
-/** MIME top-level папки, которые getFolderToSaveFile использует для маршрутизации. */
+/** Верхние папки-типы, которые getFolderToSaveFile использует для маршрутизации. */
 export const MIME_TOP_FOLDERS = new Set(['text', 'image', 'video', 'audio']);
 
-/** Каноническая папка для расширения (правила getFolderToSaveFile). */
-export function canonicalFolder(name) {
+/** Каноническая папка для расширения (правила getFolderToSaveFile по метаданным типа). */
+export async function canonicalFolder(name) {
     const ext = FS.$file.fileExt(name);
     if (!ext)
         return null;
-    const mime = typeof globalThis.mime?.contentType === 'function'
-        ? globalThis.mime.contentType(ext)
-        : null;
-    if (!mime)
-        return ext.toLowerCase();
-    const top = String(mime).split('/')[0];
-    if (MIME_TOP_FOLDERS.has(top))
-        return top;
-    if (top === 'application')
-        return ext.toLowerCase();
-    return top;
+    const folder = await FS.$file.saveFolder(ext).catch(() => ext);
+    return folder || ext;
 }
 
 /** Если parent — папка-тип рабочей зоны, а расширение файла относится к другой папке → вернуть {parent, folder} для маршрутизации через класс. */
-export function correctTypeFolder(parent, filename) {
+export async function correctTypeFolder(parent, filename) {
     if (!parent || parent instanceof FS.$class)
         return null;
     // parent.parent — потенциальный корень рабочей зоны (USER, ADMIN…)
@@ -919,8 +910,8 @@ export function correctTypeFolder(parent, filename) {
         return null;
     const parentName = String(parent.name || '').toLowerCase();
     if (!MIME_TOP_FOLDERS.has(parentName))
-        return null; // только MIME top-type папки (text/image/video/audio)
-    const canon = canonicalFolder(filename);
+        return null; // только верхние папки-типы (text/image/video/audio)
+    const canon = await canonicalFolder(filename);
     if (!canon || canon === parentName)
         return null; // папка совпадает — коррекция не нужна
     // нашёл mismatch (напр. docx в text/) → сохраняем через zoneRoot без folder, пусть routing решит
@@ -940,8 +931,11 @@ export function realPathOf(log, fallback) {
 export async function writeBinary(path, buffer, ctx) {
     const pre = await beforeWrite(await fileAt(path, ctx));
     const log = await writeFile(path, buffer, ctx);
-    if (ctx?.entry)
+    if (ctx?.entry) {
         ctx.entry.snapshot = log?.logFullPath || log?.path || undefined;
+        if (log?.mediaKind)
+            ctx.entry.mediaKind = log.mediaKind;
+    }
     const real = realPathOf(log, absPath(path, ctx));
     await trackWrite(ctx, real, log, pre);
     return real;

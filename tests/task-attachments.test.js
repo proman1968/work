@@ -2,6 +2,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import trigger from '../$server/$folder/$file/$task/triggers/on_save/$trigger/class.js';
+import { importWorkModule } from './helpers/work-import.js';
 
 it('on_save передаёт именованные attachments задаче, но включает в журнал только пути', async () => {
     const file = { init: Promise.resolve() };
@@ -38,7 +39,7 @@ it('общий чат передаёт имя исходного файла от
     const defs = [];
     globalThis.ODA = def => { defs.push(def); return def; };
     try {
-        await import('../$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js');
+        await importWorkModule('$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/class.js');
         const chat = defs.find(d => d.is === 'oda-chat');
         assert.ok(chat);
         const file = new File(['xlsx'], 'себестоимость июнь.xlsx');
@@ -108,7 +109,8 @@ it('общий чат передаёт имя исходного файла от
 });
 
 it('toMessages формирует инструкцию изучить вложения и спросить пользователя при пустом тексте промпта', async () => {
-    const { toMessages } = await import('../sources/modules/agent/loop.js');
+    await import('../sources/reactor.js');
+    const { toMessages } = await importWorkModule('sources/modules/agent/loop.js');
     const items = [{
         id: 'u1',
         type: 'user',

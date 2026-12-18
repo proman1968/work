@@ -576,18 +576,31 @@ describe('Новая система делегирования ($role, моно�
         }
     });
 
-    it('11. Единый #security.USER на проектах, запрет сброса, создание подпроекта с USER и наследование по умолчанию', async () => {
+    it('11. Единый #security.USER на проектах: сброс/наследование, запрет сброса корня, создание подпроекта с USER и наследование по умолчанию', async () => {
         const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
         const org = await WORK.get_item('/PROJECTS/Org');
 
-        // Попытка сбросить USER у проекта на пустое значение — отказ
+        // Сброс USER у проекта разрешён («Наследуется от родителя») и очищает устаревшее поле BOSS
+        const resetOrg = await saveNodeSecurity(org, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(ADMIN) });
+        assert.equal(resetOrg.ok, true, 'сброс USER проекта разрешён');
+        assert.equal(org.DATA['#security']?.USER, undefined);
+        assert.equal(org.DATA['#security']?.BOSS, undefined, 'при сбросе USER устаревшее поле BOSS очищено');
+        // Возвращаем ответственного проекта для последующих проверок
+        await saveNodeSecurity(org, { post: JSON.stringify({ security: { USER: PROJ_BOSS } }), skipNotifications: true, ...as(ADMIN) });
+        assert.equal(org.DATA['#security']?.USER, PROJ_BOSS);
+
+        // На корне $server полный сброс USER по-прежнему запрещён
         await assert.rejects(
-            () => saveNodeSecurity(org, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(ADMIN) }),
+            () => saveNodeSecurity(WORK, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(ADMIN) }),
             /конкретного пользователя/
         );
 
-        // Замена USER у проекта пишет только #security.USER (без BOSS)
+        // Сброс USER у подпроекта разрешён; затем замена USER пишет только #security.USER (без BOSS)
         const subProj = await WORK.get_item('/PROJECTS/Org/SubProject');
+        const resetSub = await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { USER: null } }), skipNotifications: true, ...as(PROJ_BOSS) });
+        assert.equal(resetSub.ok, true, 'сброс USER подпроекта разрешён');
+        assert.equal(subProj.DATA['#security']?.USER, undefined);
+        assert.equal(subProj.DATA['#security']?.BOSS, undefined);
         await saveNodeSecurity(subProj, { post: JSON.stringify({ security: { USER: HR_USER } }), skipNotifications: true, ...as(PROJ_BOSS) });
         assert.equal(subProj.DATA['#security']?.USER, HR_USER);
         assert.equal(subProj.DATA['#security']?.BOSS, undefined);

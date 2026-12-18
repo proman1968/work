@@ -23,6 +23,35 @@ const SYSTEM_PREFIX = /^\/(\$server|sources|oda)(\/|$)/;
 export const SANDBOX_CSP = 'sandbox allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads';
 
 /**
+ * Безопасный мост кликов по WORK-ссылкам для пользовательских .html в песочнице:
+ * скрипт не получает доступ к родителю (sandbox не ослабляется), валидирует WORK-путь
+ * и отправляет postMessage { type:'work:open-link', href, path, view } родительскому UI.
+ */
+export function injectWorkLinkBridge(html) {
+    const src = String(html ?? '');
+    if (!src || src.includes('data-work-link-bridge'))
+        return src;
+    const bridge = `<script data-work-link-bridge="1">(function(){try{if(window.__workLinkBridgeBound)return;window.__workLinkBridgeBound=true;`
+        + `function parseTarget(raw){if(!raw||/^(javascript|mailto|data|blob|tel):/i.test(raw))return null;`
+        + `var url;try{url=new URL(raw,document.baseURI||location.href);}catch(e){return null;}`
+        + `var rawStr=String(raw).trim();`
+        + `if(/^(https?:)?\\/\\//i.test(rawStr)){try{if(url.origin!==new URL(document.baseURI||location.href).origin)return null;}catch(e){return null;}}`
+        + `var path='';try{path=decodeURIComponent(url.pathname||'');}catch(e){path=url.pathname||'';}`
+        + `var view='';var m=path.match(/^(.*?)\\/~\\/handlers\\/(?:pages\\/)?form\\/?(?:index\\.html)?$/i);`
+        + `if(m){path=m[1]||'/';view=String(url.searchParams.get('view')||'');}`
+        + `if(!path||path.charAt(0)!=='/'||path.charAt(1)==='/'||path.indexOf('..')!==-1)return null;`
+        + `var seg=path.slice(1).split('/')[0];`
+        + `if(!/^\\$[\\w-]+$/.test(seg)&&!/^[A-Z][A-Z0-9_.-]+$/.test(seg)&&!/^(sources|oda|docs|rules|scripts|tests)$/.test(seg))return null;`
+        + `return {path:path,view:view};}`
+        + `document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[href]'):null;if(!a)return;`
+        + `var raw=a.getAttribute('href')||'';var t=parseTarget(raw);if(!t)return;e.preventDefault();e.stopPropagation();`
+        + `try{window.parent.postMessage({type:'work:open-link',href:raw,path:t.path,view:t.view},'*');}catch(err){}},true);`
+        + `}catch(err){}})();<\/script>`;
+    const idx = src.toLowerCase().lastIndexOf('</body>');
+    return idx >= 0 ? src.slice(0, idx) + bridge + src.slice(idx) : src + bridge;
+}
+
+/**
  * Свернуть одноимённые совпадения `~` в один элемент: контейнеры представлений
  * (`handlers/pages/form/` из distributive с видами внутри) тоже зовутся `form`,
  * но хендлерами не являются. Брать последний настоящий $handler, иначе страница
@@ -766,6 +795,8 @@ export function createRequestHandler() {
                     header['Content-Security-Policy'] = SANDBOX_CSP;
                     header['Cache-Control'] = 'no-cache';
                 }
+                if (typeof result === 'string' && /^(?:text\/html|application\/xhtml\+xml)/i.test(String(header['Content-Type'] || '')) && isUserContent(item))
+                    result = injectWorkLinkBridge(result);
 
                 // ETag/304: повторная загрузка модулей и файлов — без тела
                 const etag = request.method === 'GET' ? etagOf(item, result) : null;

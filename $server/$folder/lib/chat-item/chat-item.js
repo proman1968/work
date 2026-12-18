@@ -1,4 +1,4 @@
-import { linkifyWork, parseWorkHref } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { linkifyWork, parseWorkLinkHref } from '../work-links.js';
 import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 
@@ -385,11 +385,11 @@ ODA({is: 'chat-item',
                 width: min(280px, 100%);
                 height: 36px;
             }
-            .att-file {
+            .att-node {
                 display: flex;
                 align-items: center;
-                gap: 8px;
-                padding: 6px 8px;
+                gap: 4px;
+                padding: 4px 6px;
                 border-radius: 10px;
                 background: color-mix(in oklch, var(--content-background, #fff) 75%, var(--subtle-background, #f1f5f9));
                 border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
@@ -397,26 +397,10 @@ ODA({is: 'chat-item',
                 min-width: 180px;
                 max-width: 100%;
                 box-sizing: border-box;
-            }
-            .att-file:hover {
-                border-color: var(--accent-color, #4f46e5);
-            }
-            .att-file-meta {
-                flex: 1 1 auto;
-                min-width: 0;
-                display: flex;
-                flex-direction: column;
-            }
-            .att-file-name {
-                font-size: 13px;
-                font-weight: 600;
                 overflow: hidden;
-                text-overflow: ellipsis;
-                white-space: nowrap;
             }
-            .att-file-sub {
-                font-size: 11px;
-                opacity: .6;
+            .att-node:hover {
+                border-color: var(--accent-color, #4f46e5);
             }
             .att-act {
                 border-radius: 50%;
@@ -580,15 +564,10 @@ ODA({is: 'chat-item',
                         <img ~if="$for.item.isImage" class="att-img" loading="lazy" :src="$for.item.url" :alt="$for.item.name" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
                         <video ~if="$for.item.isVideo" class="att-video" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></video>
                         <audio ~if="$for.item.isAudio" class="att-audio" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></audio>
-                        <div ~if="!$for.item.isImage && !$for.item.isVideo && !$for.item.isAudio" class="att-file" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
-                            <item-icon :$item="$for.item.item" icon="icons:insert-drive-file" icon-size="24"></item-icon>
-                            <div class="att-file-meta">
-                                <div class="att-file-name" :title="$for.item.name">{{$for.item.name}}</div>
-                                <div class="att-file-sub" ~if="$for.item.ext">{{$for.item.ext.toUpperCase()}}</div>
-                            </div>
+                        <item-node ~if="!$for.item.isImage && !$for.item.isVideo && !$for.item.isAudio" class="att-node" :$item="$for.item.item" :label="$for.item.name" :icon="$for.item.icon" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
                             <oda-button class="att-act" icon="icons:file-download" :icon-size="16" title="Скачать" @down.stop @tap.stop="downloadAttachment($for.item, $event)"></oda-button>
                             <oda-button class="att-act" icon="icons:more-vert" :icon-size="16" title="Меню файла" @down.stop @tap.stop="openAttachmentMenu($for.item, $event)"></oda-button>
-                        </div>
+                        </item-node>
                     </div>
                 </div>
                 <div class="bubble-body-line" ~if="logContent">
@@ -637,7 +616,7 @@ ODA({is: 'chat-item',
         </div>
         <div class="card" ~if="!isBubble" ~class="{ 'task-card': isTask && !compact && !expanded, 'wide-card': previewWide && !isTask && !compact && !expanded }" shadow :flex="expanded || compact" vertical ~style="cardLayoutStyle" @tap="onCardTap($event)" @collapsible-collapse="onCollapsibleCollapse($event)">
             <div class="title" ~class="{ 'task-title': (isTask || (!isCall && !isOperationLog && Boolean($file))) && !compact && !expanded }" no-flex light horizontal ~if="!(expanded && bodyHeader)" style="justify-content: space-between; align-items: center;" @tap="_onTitleTap($event)">
-                <item-node :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="previewWide || !!missingTargetPath" hide-history-time>
+                <item-node :icon-size :$item="activeCardFile" :label="fileLabel" :hide-icon="!!missingTargetPath" hide-history-time>
                     <span class="file-time" ~if="history && !compact && fileTime">{{fileTime}}</span>
                 </item-node>
                 <div class="card-actions" no-flex>
@@ -692,7 +671,18 @@ ODA({is: 'chat-item',
     get isBubble() {
         if (this.compact || this.expanded || this.history || this.isTask || this.isCall || this.isOperationLog || this.missingTargetPath || this.chatPreviewActive)
             return false;
+        if (this.singleFileAttachment)
+            return false;
         return true;
+    },
+    /** Одиночное вложение без текста — показывается карточкой файла, а не пузырём. */
+    get singleFileAttachment() {
+        if (String(this.logContent || '').trim())
+            return null;
+        if (this.log?.chatMessage?.kind === 'approval')
+            return null;
+        const list = this.attachmentItems;
+        return list.length === 1 ? list[0] : null;
     },
     get cmId() {
         return Number(this.log?.chatMessage?.id) || 0;
@@ -789,6 +779,7 @@ ODA({is: 'chat-item',
                 path: norm,
                 name: cached?.DATA?.label || cached?.label || fname,
                 ext,
+                icon: cached?.icon || cached?.DATA?.icon || 'icons:insert-drive-file',
                 mediaKind: kind,
                 isImage: kind === 'image',
                 isVideo: kind === 'video',
@@ -1007,6 +998,9 @@ ODA({is: 'chat-item',
     get includeFiles() {
         // карточка задачи показывает все файлы сама (превью .task: вложения + созданное агентом) — вложения записи журнала не дублируем
         if (String(this.$file?.ext || '').toLowerCase() === 'task')
+            return [];
+        // вложения сообщения чата уже показаны в пузыре/карточке файла
+        if (this.log?.chatMessage)
             return [];
         const raw = this.log?.includes;
         let paths = raw;
@@ -1493,7 +1487,7 @@ ODA({is: 'chat-item',
     },
     async _onAgentMdLink(e) {
         const { href, ctrl } = e?.detail || {};
-        const target = !ctrl && parseWorkHref(href);
+        const target = !ctrl && parseWorkLinkHref(href);
         if (!target)
             return;
         const { path, nav } = target;
@@ -1623,6 +1617,9 @@ ODA({is: 'chat-item',
             return this._liveTaskTitle;
         if (this._includeFile?.path)
             return this._labelForItem(this._includeFile.path, this._includeFile);
+        const single = this.singleFileAttachment;
+        if (single)
+            return single.name || String(single.path || '').split('/').pop() || '';
         return Promise.resolve(this.itemBody).then(body => this._labelForLog(body));
     },
     _labelForItem(path, file) {
@@ -1768,7 +1765,7 @@ ODA({is: 'chat-item',
         get() {
             if (this._includeFile)
                 return this._includeFile;
-            if (this.history || (!this.$item && !this.log?.path))
+            if (this.history || (!this.$item && !this.log?.path && !this.log?.chatMessage))
                 return null;
             // Если $item уже является самим файлом .task (принят через adoptTask), используем его напрямую без ожидания itemBody
             if (this.$item && !this.$item.logRow && (this.$item.ext === 'task' || String(this.$item.id || '').endsWith('.task'))) {
@@ -1777,8 +1774,34 @@ ODA({is: 'chat-item',
                 return this.loadPreview(taskFile).then(() => taskFile);
             }
             return Promise.resolve(this.itemBody).then(async body => {
-                if (body?.chatMessage)
-                    return null;
+                if (body?.chatMessage) {
+                    const att = this.singleFileAttachment;
+                    if (!att)
+                        return null;
+                    let file = att.item;
+                    if (!file && typeof WORK?.get_item === 'function') {
+                        try {
+                            file = await WORK.get_item(att.path, 'info');
+                        }
+                        catch {
+                            file = null;
+                        }
+                        if (file) {
+                            (this._attCache ??= {})[att.path] = file;
+                            att.item = file;
+                        }
+                    }
+                    if (!file || (typeof file === 'object' && !file.path && !file.id && !file.type)) {
+                        this.missingTargetPath = String(att.path);
+                        this.hasPreview = false;
+                        this.previewIsReady = true;
+                        this.render();
+                        return null;
+                    }
+                    this.missingTargetPath = '';
+                    await this.loadPreview(file);
+                    return file;
+                }
                 if (!body?.path || String(body.path).endsWith('.logs') || body?.ext === 'operation' || body?.ext === 'object') {
                     if (body?.ext === 'operation' || body?.ext === 'object')
                         this.hasPreview = true;

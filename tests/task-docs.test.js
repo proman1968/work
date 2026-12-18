@@ -65,6 +65,25 @@ describe('taskFiles: все файлы задачи одним списком', 
         assert.ok(titles.includes('hello.docx'), 'выгрузка из песочницы: ' + titles);
     });
 
+    it('mediaKind из метаданных задаёт иконку медиа для вложений и инструментов', () => {
+        const items = [
+            { id: 'u1', type: 'user', time: 10, content: 'видео', attachments: [{ path: snap('/BASE/clip.mp4', 'd', 1), name: 'clip.mp4', mediaKind: 'video' }] },
+            turn(20, [
+                tool('generate_image', { path: '/BASE/pic.png', snapshot: snap('/BASE/pic.png', 'd', 2), mediaKind: 'image' }),
+                tool('generate_doc', { snapshot: snap('/BASE/report.pdf', 'd', 3), mediaKind: 'document' }),
+            ]),
+        ];
+        const files = taskFiles(items);
+        const clip = files.find(f => f.real === '/BASE/clip.mp4');
+        const pic = files.find(f => f.real === '/BASE/pic.png');
+        const report = files.find(f => f.real === '/BASE/report.pdf');
+        assert.equal(clip?.icon, 'carbon:video');
+        assert.equal(clip?.mediaKind, 'video');
+        assert.equal(pic?.icon, 'carbon:image');
+        assert.equal(pic?.mediaKind, 'image');
+        assert.equal(report?.icon, 'carbon:document-pdf');
+    });
+
     it('ошибочные вызовы файлов не создают; опубликованные результаты помечаются и не дублируются', () => {
         const s = snap('/BASE/res.md', 'd', 7);
         const items = [turn(10, [

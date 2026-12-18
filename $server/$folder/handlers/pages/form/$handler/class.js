@@ -1739,7 +1739,7 @@ ODA({is: 'work-form',
             || 'Расскажи, что здесь отображается, какие данные сейчас представлены и какие действия доступны; при обнаружении дефектов настройки или аномалий — выполни безопасное авто-исправление или автоматически эскалируй ответственному при нехватке прав.';
         const title = `Консультация: ${label}${focusSubject ? ' — ' + focusSubject : ''}${viewLabel ? ' (' + viewLabel + ')' : ''}`;
         const screenBlock = screenLines.length ? `\n\nДанные на экране пользователя:\n${screenLines.join('\n')}` : '';
-        const prompt = `Проконсультируй по открытой форме: «${label}» (путь: ${path}${type ? ', тип: ' + type : ''}${viewLabel ? ', представление: ' + viewLabel + ' [' + viewId + ']' : ''})${extra}. ${tailHint}${screenBlock}`;
+        const prompt = `Проконсультируй по открытой форме. label: «${label}»; тип: ${type || 'не указан'}; путь: ${path}${viewLabel ? '; представление: ' + viewLabel + ' [' + viewId + ']' : ''}${extra}. ${tailHint}${screenBlock}`;
         return { path, label, type, viewId, viewLabel, subViews, details, focusSubject, analyticEntries, title, prompt };
     },
     /**

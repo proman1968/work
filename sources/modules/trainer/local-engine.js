@@ -562,10 +562,22 @@ async function buildCompactGrounding(question, basePath = '') {
     try {
         const db = await dataStore(resolvedBase);
 
-        const formMatch = question.match(/Проконсультируй по открытой форме:\s*«([^»]+)»\s*\(путь:\s*([^,)]+)/i);
-        if (formMatch) {
-            const formLabel = formMatch[1];
-            const formPath = formMatch[2].trim();
+        // Новый формат промпта разделяет label/тип/путь; старый «... форме: «X» (путь: ...)» тоже распознаётся.
+        let formLabel = '';
+        let formPath = '';
+        const formNew = question.match(/Проконсультируй по открытой форме\.\s*label:\s*«([^»]+)»;\s*(?:тип:\s*([^;]+);\s*)?путь:\s*([^;]+?)(?=;|\.\s|$)/i);
+        if (formNew) {
+            formLabel = formNew[1];
+            formPath = formNew[3].trim();
+        }
+        else {
+            const formOld = question.match(/Проконсультируй по открытой форме:\s*«([^»]+)»\s*\(путь:\s*([^,)]+)/i);
+            if (formOld) {
+                formLabel = formOld[1];
+                formPath = formOld[2].trim();
+            }
+        }
+        if (formPath) {
             const schema = classSchema(db, formPath);
             if (schema) {
                 const flds = (schema.fields || []).map(f => `${f.label || f.id} (${f.id}: ${f.type})`).join(', ');

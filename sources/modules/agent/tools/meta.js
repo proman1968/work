@@ -13,6 +13,8 @@ export const SUBAGENT_MAX_TURNS = 20;
 export const SUBAGENT_TIMEOUT_MS = 5 * 60 * 1000;
 export const SUBAGENT_MAX_OUTPUT = 12288;
 export const SUBAGENT_MAX_FAILURES = 2;
+export const SUBAGENT_SOFT_DEADLINE_RATIO = 0.8;
+export const SUBAGENT_SOFT_DEADLINE_NUDGE = '[Мягкий дедлайн] Приближается лимит времени субагента. Новые инструменты отключены — подведи итог по найденному.';
 
 /** F31 (final 8.24): потолок дочерних задач на зону роли (env WORK_AGENT_START_MAX). */
 const MAX_CHILD_TASKS = Number(process.env.WORK_AGENT_START_MAX) || 20;
@@ -306,6 +308,36 @@ export const metaTools = [
             const def = env.agents.get(name);
             if (!def)
                 throw new Error('нет субагента «' + name + '». Есть: ' + [...env.agents.keys()].join(', '));
+            // декларативное требование субагента к поисковому плагину (requiresPlugins: [search]):
+            // без активного плагина сразу структурированный отказ, без запуска модели
+            const requiredPlugins = [].concat(def.meta?.requiresPlugins ?? []).map(p => String(p).trim().toLowerCase()).filter(Boolean);
+            if (requiredPlugins.includes('search')) {
+                try {
+                    const { searchPluginState } = await import('./services.js');
+                    const state = await searchPluginState(ctx.place || null);
+                    if (!state.installed.length || !state.active.length) {
+                        const details = state.installed.map(m => `${m.data?.label || m.id} (${m.reason || (m.status === 'yellow' ? 'отключён' : 'не настроен')})`).join('; ');
+                        const error = state.installed.length
+                            ? `субагент ${name} недоступен: поисковый плагин установлен, но отключён или не настроен — ${details}`
+                            : `субагент ${name} недоступен: поисковых плагинов не установлено`;
+                        return {
+                            ok: false,
+                            error,
+                            reason: 'no_search_plugin',
+                            code: 'no_search_plugin',
+                            installed: state.installed.map(m => ({
+                                id: m.id,
+                                path: m.path,
+                                label: m.data?.label || m.id,
+                                status: m.status,
+                                reason: m.reason || '',
+                            })),
+                            hint: `Проверь Маркетплейс (marketplace_catalog → marketplace_buy с подтверждением BOSS) или вызови escalate с конкретным поисковым плагином; без поискового плагина субагент ${name} не запускается.`,
+                        };
+                    }
+                }
+                catch { /* вне живого дерева проверка недоступна */ }
+            }
             const entry = ctx.entry;
             entry.agent = name;
             const effort = ['off', 'low', 'medium', 'high', 'xhigh'].includes(String(args.effort || ''))
@@ -332,26 +364,46 @@ export const metaTools = [
                 }
                 : rawLlm;
             const timeoutMs = Math.max(100, Number(args.timeoutMs || def.meta.timeoutMs || env.config?.subagentTimeoutMs) || SUBAGENT_TIMEOUT_MS);
-            const subAc = new AbortController();
+            const softDeadlineMs = Math.max(1, Math.min(timeoutMs - 1, Math.floor(timeoutMs * SUBAGENT_SOFT_DEADLINE_RATIO)));
+            let activeAc = new AbortController();
             let timedOut = false;
+            let softReached = false;
+            let phase = 'main';
             const parentSignal = ctx.host?.signal;
-            const onParentAbort = () => subAc.abort();
+            const onParentAbort = () => activeAc.abort();
             if (parentSignal?.aborted)
-                subAc.abort();
+                activeAc.abort();
             else
                 parentSignal?.addEventListener?.('abort', onParentAbort, { once: true });
             const timer = setTimeout(() => {
                 timedOut = true;
-                subAc.abort();
+                activeAc.abort();
             }, timeoutMs);
-            const subHost = {
+            const softTimer = setTimeout(() => {
+                if (phase !== 'main' || timedOut)
+                    return;
+                softReached = true;
+                activeAc.abort();
+            }, softDeadlineMs);
+            const makeSubHost = (signal) => ({
                 mode: ctx.host?.mode || 'auto',
                 allowed: ctx.host?.allowed,
-                signal: subAc.signal,
+                signal,
                 save: () => ctx.host?.save?.(),
                 emit: e => ctx.host?.emit?.(e),
                 wait: typeof ctx.host?.wait === 'function' ? req => ctx.host.wait(req) : undefined,
                 noteRetry: r => ctx.host?.noteRetry?.(r),
+            });
+            const loopCtx = {
+                session: ctx.session,
+                place: ctx.place,
+                contextPath: ctx.contextPath,
+                env,
+                role: ctx.role,
+                task: ctx.task,
+                tz: ctx.tz,
+                ...(ctx.escalationGuard ? { escalationGuard: ctx.escalationGuard } : {}),
+                ...(ctx.auditSafeOnly ? { auditSafeOnly: true } : {}),
             };
             let res;
             try {
@@ -360,29 +412,51 @@ export const metaTools = [
                     system: () => env.makeSystemParts(def),
                     items: entry.items,
                     tools: await env.makeTools(def, depth, ctx.tools),
-                    host: subHost,
+                    host: makeSubHost(activeAc.signal),
                     depth,
                     taintedFrom: ctx.tainted || [],
                     hooks: ctx.hooks, // правила организации действуют и на субагента: иначе их обходило бы делегирование
                     // субагент работает в той же роли задачи и наследует защитные контуры (escalationGuard / auditSafeOnly)
-                    ctx: {
-                        session: ctx.session,
-                        place: ctx.place,
-                        contextPath: ctx.contextPath,
-                        env,
-                        role: ctx.role,
-                        task: ctx.task,
-                        tz: ctx.tz,
-                        ...(ctx.escalationGuard ? { escalationGuard: ctx.escalationGuard } : {}),
-                        ...(ctx.auditSafeOnly ? { auditSafeOnly: true } : {}),
-                    },
+                    ctx: loopCtx,
                     loadImage: env.loadImage,
                     effort,
                     maxTurns: Number(def.meta.maxTurns) || SUBAGENT_MAX_TURNS,
                 });
+                // Мягкий дедлайн (~80% timeoutMs): остаток времени — финальный ход без инструментов «подведи итог по найденному»
+                if (softReached && !timedOut && !parentSignal?.aborted) {
+                    phase = 'final';
+                    clearTimeout(softTimer);
+                    activeAc = new AbortController();
+                    if (parentSignal?.aborted)
+                        activeAc.abort();
+                    entry.items.push({
+                        id: genId(),
+                        type: 'user',
+                        time: Date.now(),
+                        content: SUBAGENT_SOFT_DEADLINE_NUDGE,
+                    });
+                    await ctx.host?.save?.();
+                    const finalRes = await ctx.runLoop({
+                        llm,
+                        system: () => env.makeSystemParts(def),
+                        items: entry.items,
+                        tools: [],
+                        host: makeSubHost(activeAc.signal),
+                        depth,
+                        taintedFrom: ctx.tainted || [],
+                        hooks: ctx.hooks,
+                        ctx: loopCtx,
+                        loadImage: env.loadImage,
+                        effort,
+                        maxTurns: 1,
+                    });
+                    if (finalRes)
+                        res = finalRes;
+                }
             }
             finally {
                 clearTimeout(timer);
+                clearTimeout(softTimer);
                 parentSignal?.removeEventListener?.('abort', onParentAbort);
             }
             const last = [...entry.items].reverse().find(i => i.type === 'assistant' && i.content && !i.error);

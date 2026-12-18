@@ -121,19 +121,13 @@ export default {
             return;
         const current = this.expandedItem || this.$item;
         if (item === current) {
-            const type = item.type;
-            let cur = item;
-            let steps = deep;
-            while (steps > 0 && cur && cur?.type === type) {
-                const next = (cur instanceof CORE.$handler)
-                    ? ((await cur.$context) || (await cur.parent))
-                    : await cur.parent;
-                if (!next || next === cur)
-                    break;
-                cur = next;
-                steps--;
-            }
-            item = cur;
+            // пошаговый режим: строго на одного родителя вверх (любая промежуточная точка до /)
+            const next = (item instanceof CORE.$handler)
+                ? ((await item.$context) || (await item.parent))
+                : await item.parent;
+            if (!next || next === item)
+                return;
+            item = next;
         }
         this.expandedItem = item;
         this.$render?.();

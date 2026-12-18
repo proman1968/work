@@ -2286,7 +2286,8 @@ async function notifySecurityChanges(storage, changes, params = {}) {
  * Сохранить `#security` структуры (`$server`, `$project`, `$role`):
  *  - на `$role`: `USER` (0..1: `$user`, допустимая `$structure`, `USERS`/`GUESTS`, `/NODES/...` или `null`) и `LINKS`
  *    (требует владельца проекта или `USER` строго вышестоящей `$role`);
- *  - на `$project` и `$server`: `USER` (строго 1 человек `$user`, без сброса в пусто; заместитель менять `USER` не может).
+ *  - на `$project` (включая подпроекты): `USER` (1 человек `$user` или `null` — наследуется от родителя);
+ *  - на корне `$server`: `USER` строго 1 человек `$user`, без сброса в пусто; заместитель менять `USER` не может.
  */
 export async function saveNodeSecurity(storage, params = {}) {
     await storage.init;
@@ -2382,7 +2383,10 @@ export async function saveNodeSecurity(storage, params = {}) {
             ? rawSec.USER
             : (Object.prototype.hasOwnProperty.call(rawSec, 'BOSS') ? rawSec.BOSS : curUser);
         const userVal = WORKPLACES.normalizeRoleUserValue(rawIncoming);
-        if (isStruct && (!userVal || WORKPLACES.isPseudoUser(userVal) || WORKPLACES.isNodeSubject(userVal) || WORKPLACES.isRemoteSubject(userVal)))
+        const isRootServer = isStruct && WORKPLACES.normNodePath(storage.path || '/') === '/' && storage?.DATA?.isServer === true;
+        if (isStruct && !userVal && isRootServer)
+            throw new Error('Для корня сервера необходимо назначить конкретного пользователя');
+        if (isStruct && userVal && (WORKPLACES.isPseudoUser(userVal) || WORKPLACES.isNodeSubject(userVal) || WORKPLACES.isRemoteSubject(userVal)))
             throw new Error('Для проекта и сервера необходимо назначить конкретного пользователя');
         if (curUser && userVal !== curUser && !WORKPLACES.isPseudoUser(curUser))
             statusChanges.push({ uid: curUser, action: 'removed', roleKind: 'BOSS' });
@@ -2397,7 +2401,7 @@ export async function saveNodeSecurity(storage, params = {}) {
                 nextSec.LINKS = links;
         }
         summaryText = String(post.summary || '').trim()
-            || `Обновлён ответственный (USER) в ${storage.path || '/'}: ${userVal || 'не назначен'}.`;
+            || `Обновлён ответственный (USER) в ${storage.path || '/'}: ${userVal || 'наследуется от родителя'}.`;
     }
     await saveOwnClassFields(storage, params, { '#security': nextSec });
     try {

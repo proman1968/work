@@ -1,4 +1,5 @@
-import { linkifyWork, parseWorkHref, toolMeta, toolTarget, approvalDetailsOf, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
+import { parseWorkLinkHref, linkifyWork } from '../../../../../lib/work-links.js';
+import { toolMeta, toolTarget, approvalDetailsOf, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
 import '/$server/$folder/lib/chat-item/chat-item.js';
 import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
@@ -38,7 +39,7 @@ export default {
     imports: 'oda//icon, oda//markdown//markdown-viewer',
     template: /*html*/ `
         <style>
-            :host { @apply --vertical; gap: 6px; padding: 8px 10px; min-width: 0; overflow: hidden; }
+            :host { @apply --vertical; padding: 8px 10px; min-width: 0; overflow: hidden; }
             :host([full-height]) { height: 100%; overflow: auto; box-sizing: border-box; }
             .bar {
                 @apply --horizontal; align-items: center; gap: 8px; font-size: small; min-width: 0;
@@ -67,7 +68,6 @@ export default {
             .body oda-markdown-viewer { max-width: 100%; overflow-x: auto; }
             .muted { @apply --muted; font-size: small; }
             .files { @apply --vertical; gap: 4px; flex-shrink: 0; }
-            .files-head { @apply --muted; font-size: x-small; text-transform: uppercase; letter-spacing: .05em; }
             .files-list { @apply --vertical; gap: 6px; }
             .files-list chat-item { cursor: pointer; }
         </style>
@@ -81,11 +81,10 @@ export default {
         <div class="acts" ~if="actions.length">
             <button class="act" ~for="actions" :main="$for.item.main" :title="$for.item.title" @tap.stop="act($for.item)">{{$for.item.label}}</button>
         </div>
-        <work-collapsible class="answer" ~if="answer" :disabled="fullHeight" :max-height="240">
+        <work-collapsible class="answer" ~if="answer" :disabled="fullHeight" :max-height="120">
             <div class="body"><oda-markdown-viewer vertical :value="answerMd" @md-link="_onMdLink($event)"></oda-markdown-viewer></div>
         </work-collapsible>
         <div class="files" ~if="files.length">
-            <div class="files-head">Файлы · {{files.length}}</div>
             <div class="files-list">
                 <chat-item ~for="files" visible history compact :$file="itemOf($for.item)" :title="$for.item.source === 'user' ? 'Ваше вложение' : 'Создано агентом'"></chat-item>
             </div>
@@ -199,7 +198,7 @@ export default {
     },
     async _onMdLink(e) {
         const { href, ctrl } = e?.detail || {};
-        const target = !ctrl && parseWorkHref(href);
+        const target = !ctrl && parseWorkLinkHref(href);
         if (!target)
             return;
         const { path, nav } = target;
