@@ -1,12 +1,12 @@
-import '../../structure/controls.js';
-import '../../structure/property-grid/property-grid.js';
-import '../../menus/menu-list/menu-list.js';
-import '../../icon/icon.js';
-import '../../button/button.js';
+import '/oda//controls.js';
+import '/oda//property-grid.js';
+import '/oda//menu-list.js';
+import '/oda//icon.js';
+import '/oda//button.js';
 import { Reactor } from '../../../../sources/reactor.js';
 import { compileFieldExpression as compileFieldExpr, evaluateFieldExpression as evalFieldExpr } from './field-expression.js';
 import { EDITOR_FIELD_TYPES } from '../../../../sources/data/field-types.js';
-import { CONTROLS, controlOf } from '../../structure/controls-map.js';
+import { CONTROLS, controlOf } from '/oda//controls-map.js';
 import {
     LayoutTreeModel,
     inferFieldSpan,
@@ -14,7 +14,7 @@ import {
     isFullWidthNode,
     isVerticalStretchNode,
     detectDropAlign,
-} from '../layout-designer/layout-designer.js';
+} from '/oda//layout-designer.js';
 
 /** Типы полей (паритет FORM_SPEC_TYPES + Table как текстовый, DateTime с временем, File, Button). */
 export { EDITOR_FIELD_TYPES };

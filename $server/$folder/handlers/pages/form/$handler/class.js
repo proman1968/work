@@ -2226,7 +2226,7 @@ ODA({is: 'work-form',
                 const isResetView = Boolean(nav?.resetView && !nav?.view);
                 if (isResetView && this.host)
                     this.host.view_name = '';
-                const view_name = nav?.view || this.host?.default_view || (isResetView ? '' : this.host?.view_name);
+                const view_name = nav?.view || this.host?.default_view || n.form || (isResetView ? '' : this.host?.view_name);
                 if (view_name && String(view_name).includes('/') && !this._pendingNav?.subView) {
                     const [, ...subParts] = String(view_name).split('/').filter(Boolean);
                     if (subParts.length)

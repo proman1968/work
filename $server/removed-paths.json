@@ -31,5 +31,10 @@
   "sources/modules/chrome-extension",
   "sources/modules/user-profile",
   "sources/modules/marketplace/hub.js",
-  "sources/modules/support/desk.js"
+  "sources/modules/support/desk.js",
+  "$server/$folder/$class/$structure/handlers/pages/site",
+  "$server/$folder/$class/$structure/$project/handlers/pages/site",
+  "$server/$folder/$class/$structure/$server/handlers/pages/site",
+  "$server/$folder/lib/site-user",
+  "$server/$folder/lib/site-loc"
 ]

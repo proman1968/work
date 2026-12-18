@@ -134,6 +134,7 @@ export function normalizeRouteEntry(raw = {}, index = 0) {
     const pathPrefix = normalizePathPrefix(raw.pathPrefix ?? '/');
     const target = normalizeTargetPath(raw.target);
     const handler = normalizeHandlerPath(raw.handler ?? DEFAULT_HANDLER);
+    const page = String(raw.page || '').trim();
     if (!host)
         throw new Error(`Маршрут #${index + 1}: некорректный host`);
     if (!pathPrefix)
@@ -142,6 +143,8 @@ export function normalizeRouteEntry(raw = {}, index = 0) {
         throw new Error(`Маршрут #${index + 1}: некорректный target`);
     if (!handler)
         throw new Error(`Маршрут #${index + 1}: некорректный handler`);
+    if (page && !/^[A-Za-z0-9._-]+$/.test(page))
+        throw new Error(`Маршрут #${index + 1}: некорректная страница`);
     const id = String(raw.id || `route-${index + 1}`).trim().slice(0, 64) || `route-${index + 1}`;
     return {
         id,
@@ -150,6 +153,7 @@ export function normalizeRouteEntry(raw = {}, index = 0) {
         pathPrefix,
         target,
         handler,
+        ...(page ? { page } : {}),
         isolateSession: raw.isolateSession === true,
     };
 }
@@ -398,6 +402,40 @@ export async function dispatchModuleHttp(request, response, opts = {}) {
         return { handled: false, match };
     if (phase === 'withSession' && isolated)
         return { handled: false, match };
+
+    if (match.route.page) {
+        const clean = pathname.replace(/\/+$/, '') || '/';
+        const prefix = String(match.route.pathPrefix || '/').replace(/\/+$/, '') || '/';
+        if (prefix !== '/' && pathname === prefix) {
+            response.writeHead(302, { Location: `${prefix}/${url.search || ''}`, 'Cache-Control': 'no-cache' });
+            response.end();
+            return { handled: true, match };
+        }
+        const isDoc = prefix === '/'
+            ? (clean === '/' || clean === '/index.html')
+            : (clean === prefix || clean === `${prefix}/index.html`);
+        if (!isDoc)
+            return { handled: false, match };
+        const rootItem = opts.rootItem || globalThis.WORK;
+        const targetItem = await rootItem?.get_item?.(match.route.target).catch(() => null);
+        const resolvedTarget = Array.isArray(targetItem) ? targetItem.at(-1) : targetItem;
+        if (!resolvedTarget)
+            return { handled: false, match };
+        await resolvedTarget.init?.catch?.(() => null);
+        const rawHandler = await resolvedTarget.get_item?.('~/handlers//' + match.route.page).catch(() => null);
+        const list = Array.isArray(rawHandler) ? rawHandler : (rawHandler ? [rawHandler] : []);
+        const handlerItem = list.filter(el => el?.type === '$handler').at(-1) || null;
+        if (!handlerItem || typeof rootItem.getIndexForPage !== 'function')
+            return { handled: false, match };
+        await handlerItem.init?.catch?.(() => null);
+        if (isolated && handlerItem.DATA?.public !== true)
+            return { handled: false, match };
+        const html = rootItem.getIndexForPage(handlerItem, resolvedTarget);
+        const method = String(request.method || 'GET').toUpperCase();
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+        response.end(method === 'HEAD' ? '' : html);
+        return { handled: true, match };
+    }
 
     const loaded = await loadRouteModule(match.route, opts.rootItem || globalThis.WORK);
     const fn = loaded?.mod?.handleHttp || loaded?.mod?.default?.handleHttp;

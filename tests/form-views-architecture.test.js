@@ -36,6 +36,9 @@ describe('архитектура form|view: единый class.js, дерево 
         const prevWork = globalThis.WORK;
         const prevCwd = process.cwd();
         const tmpRoot = createDemoWorkRoot(['Маслоторг']);
+        // MODELS в demo-корне — junction на реальный /MODELS (Windows): следим, чтобы тестовый провайдер не остался в репозитории
+        const gigaDir = path.join(tmpRoot, 'MODELS', 'GigaChat');
+        const gigaExisted = fs.existsSync(gigaDir);
         process.chdir(tmpRoot);
         globalThis.WORK = new $server();
         try {
@@ -77,7 +80,12 @@ describe('архитектура form|view: единый class.js, дерево 
             // На $file: file (order: 1, default: true) и унаследованная Система (folder для .имя_файла)
             const mdItem = await WORK.get_item('/rules/admin.md');
             const mdForm = await mdItem.handlers({ path: '//form', role: 'READ' });
-            assert.ok((mdForm?.items || []).some(i => i.id === 'file'), 'у $file есть представление file');
+            const mdFileView = (mdForm?.items || []).find(i => i.id === 'file');
+            assert.ok(mdFileView, 'у $file есть представление file');
+            const mdInfo = await mdItem.info({ deep: 0 });
+            assert.equal(mdInfo.form, 'file', '$file сообщает form: file — файл открывается на form/file по умолчанию');
+            assert.equal(mdFileView.icon, 'carbon:edit', 'у .md иконка вкладки file — редактор (слой $md не затирает icon базового form/file)');
+            assert.ok(String(mdFileView.label || '').includes('md'), 'у .md подпись вкладки file сохраняется после слияния слоёв: ' + mdFileView.label);
             assert.ok((mdForm?.items || []).some(i => i.id === 'system'), 'у $file унаследована Система с Файлами');
             // Каскадная защита на $class: прямой запрос //form/system/folder без роли BOSS/USER запрещён ограничением родителя form/system
             const orgDirectGuest = await (await WORK.get_item('/PROJECTS/Маслоторг')).handlers({ path: '//form/system/folder', role: 'READ' });
@@ -185,7 +193,7 @@ describe('архитектура form|view: единый class.js, дерево 
             }
 
             // 5. $data: objects с default: true и дочерним hidden object; у $virtual objects отключён, default — virtual
-            const cat = await WORK.get_item('/PROJECTS/Маслоторг/MODULES/Register/CATALOGS/Номенклатура');
+            const cat = await WORK.get_item('/PROJECTS/Маслоторг/Register/CATALOGS/Номенклатура');
             const catForm = await cat.handlers({ path: '//form', role: 'BOSS' });
             const catObjects = (catForm?.items || []).find(i => i.id === 'objects');
             assert.ok(catObjects, 'у $catalog есть представление objects из $data');
@@ -200,27 +208,17 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.ok(html.includes('const page_handler = "form"'), 'page_handler = form');
             assert.ok(html.includes("let view = 'system/requisites'"), 'view_name = system/requisites');
 
-            // 7. Группы /MODULES (домены $domain со своими иконками и allowTypes), модели ($provider/$ai), $mcp, Local (models+training) и 4-цветный статус
-            const modsRoot = await WORK.get_item('/MODULES');
-            const modsInfo = await modsRoot.info({ deep: 1, tree: 'main' });
-            const groupNames = (modsInfo.items || []).map(i => i.id);
-            const expectedIcons = {
-                MCP: 'carbon:plug',
-                Данные: 'carbon:data-base',
-                Коннекторы: 'carbon:connect',
-                Маркетплейсы: 'carbon:shopping-cart',
-                Модели: 'carbon:machine-learning-model',
-                Поиск: 'icons:search',
-                'Учёт и процессы': 'icons:account-balance',
-            };
-            for (const g of ['Модели', 'Поиск', 'Данные', 'Коннекторы', 'Маркетплейсы', 'Учёт и процессы', 'MCP']) {
-                assert.ok(groupNames.includes(g), `/MODULES в главном дереве содержит домен-группу «${g}»`);
-                const grpItem = modsInfo.items.find(i => i.id === g);
-                assert.equal(grpItem?.type, '$domain', `группа «${g}» — домен ($domain)`);
-                assert.equal(grpItem?.icon, expectedIcons[g], `у домена «${g}» задана тематическая иконка ${expectedIcons[g]}`);
+            // 7. Плагины /PLUGINS ($domain с groupByCategory, form/system → установка MCP), модели ($provider/$ai), $mcp, Local (models+training) и 4-цветный статус
+            const pluginsRoot = await WORK.get_item('/PLUGINS');
+            const pluginsInfo = await pluginsRoot.info({ deep: 1, tree: 'main' });
+            const pluginIds = (pluginsInfo.items || []).map(i => i.id);
+            for (const id of ['DuckDuckGo', '2GIS', '1C', 'Register']) {
+                assert.ok(pluginIds.includes(id), `/PLUGINS в главном дереве содержит плагин «${id}»`);
+                const plugItem = pluginsInfo.items.find(i => i.id === id);
+                assert.equal(plugItem?.type, '$plugin', `«${id}» — плагин ($plugin)`);
             }
-            const modsSysIds = ((await modsRoot.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
-            assert.ok(modsSysIds.includes('mcp'), 'на /MODULES есть «Установка MCP»');
+            const pluginsSysIds = ((await pluginsRoot.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
+            assert.ok(pluginsSysIds.includes('mcp'), 'на /PLUGINS есть «Установка MCP»');
 
             // Local: form имеет component (фикс 1.0.92), system содержит «Установка моделей» и «Дообучение», без облачного ai
             const localProv = await WORK.get_item('/MODELS/Local');
@@ -242,21 +240,19 @@ describe('архитектура form|view: единый class.js, дерево 
             const gigaInfo = await giga.info({ deep: 0 });
             assert.equal(gigaInfo.moduleStatus, 'gray', 'ненастроенный облачный провайдер имеет статус gray');
             const gigaSysIds = ((await giga.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
-            assert.ok(gigaSysIds.includes('ai'), 'у облачного $provider есть вкладка ai');
+            assert.ok(!gigaSysIds.includes('ai'), 'у облачного $provider вкладка ai удалена');
 
-            // $mcp (2GIS, 1C) vs обычный $module (DuckDuckGo)
+            // Плагины с mcp: true (2GIS, 1C) vs обычный $plugin (DuckDuckGo)
             const mod2gis = await WORK.get_item('/PLUGINS/2GIS');
-            assert.equal(mod2gis.type, '$mcp');
-            const gisSysIds = ((await mod2gis.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
-            assert.ok(gisSysIds.includes('mcp'), 'у $mcp есть вкладка mcp (MCP и инструменты)');
+            assert.equal(mod2gis.type, '$plugin');
+            assert.equal(mod2gis.DATA?.mcp, true, '2GIS — MCP-плагин (mcp: true)');
             const mod1c = await WORK.get_item('/PLUGINS/1C');
-            assert.equal(mod1c.type, '$mcp');
-            const c1SysIds = ((await mod1c.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
-            assert.ok(c1SysIds.includes('mcp'), 'у $mcp (1C) есть вкладка mcp (настройка URL/Логин/Пароль и инструменты)');
+            assert.equal(mod1c.type, '$plugin');
+            assert.equal(mod1c.DATA?.mcp, true, '1C — MCP-плагин (mcp: true)');
             assert.equal((await mod1c.info({ deep: 0 })).moduleStatus, 'gray', 'ненастроенный 1C имеет статус gray');
             const modDdg = await WORK.get_item('/PLUGINS/DuckDuckGo');
-            const ddgSysIds = ((await modDdg.handlers({ path: '//form/system', role: 'BOSS' }))?.items || []).map(i => i.id);
-            assert.ok(!ddgSysIds.includes('mcp'), 'у обычного $module (DuckDuckGo) нет чужой вкладки mcp');
+            assert.equal(modDdg.type, '$plugin');
+            assert.notEqual(modDdg.DATA?.mcp, true, 'обычный плагин DuckDuckGo не помечен mcp: true');
 
             // 4-цветный статус: green -> red (ошибка коннекта) -> yellow (выключен вручную)
             const { evaluateModuleStatusSync, reportModuleConnect, clearModuleConnectState } = await import('../sources/server/class/module-status.js');
@@ -269,45 +265,34 @@ describe('архитектура form|view: единый class.js, дерево 
             assert.equal(evaluateModuleStatusSync(ddg, { localEnabled: true }).status, 'red', 'при обрыве связи DuckDuckGo = red');
             clearModuleConnectState(ddg.path);
 
-            // Навыки (skills) на $project / $structure и отключены на $user
-            assert.ok(orgSysIds.includes('skills'), 'у $project в system есть вкладка skills (Навыки)');
+            // Навыки (skills) живут внутри system/agent у $project / $structure
+            const orgAgent = (orgSys?.items || []).find(i => i.id === 'agent');
+            assert.ok((orgAgent?.items || []).some(i => i.id === 'skills'), 'у $project в system/agent есть вкладка skills (Навыки)');
             if (userList.length) {
                 const uSys = await userList[0].handlers({ path: '//form/system', role: 'BOSS' });
-                assert.ok(!(uSys?.items || []).some(i => i.id === 'skills'), 'у $user вкладка skills отключена');
+                assert.ok(!(uSys?.items || []).some(i => i.id === 'skills'), 'у $user вкладка skills верхнего уровня отключена');
             }
 
-            // 8. Домен /PROJECTS скрыт для пользователя без ролей (/USERS открыт для самопрофиля и DM с супер-боссом, /MODULES скрыт); saveNodeSecurity запрещает ROLES на $server и $project
+            // 8. Домен /PROJECTS скрыт для пользователя без ролей (/USERS открыт для самопрофиля и DM с супер-боссом, /PLUGINS скрыт); паспорт проекта не пишет устаревшие ROLES
             const unassignedParams = { session: { uid: 'u_unassigned_999', $user: { id: 'u_unassigned_999', path: '/USERS/u_unassigned_999', type: '$user' } } };
             const projectsRoot = await WORK.get_item('/PROJECTS');
             assert.equal(await projectsRoot.allowAccess(unassignedParams), false, '/PROJECTS не виден пользователю без ролей ни в одном проекте');
-            const modulesRoot = await WORK.get_item('/MODULES');
-            assert.equal(await modulesRoot.allowAccess(unassignedParams), false, '/MODULES скрыт для пользователя без ролей');
+            assert.equal(await pluginsRoot.allowAccess(unassignedParams), false, '/PLUGINS скрыт для пользователя без ролей');
             assert.equal(await usersDir.allowAccess(unassignedParams), true, '/USERS доступен вошедшему пользователю для самопрофиля и DM с супер-боссом');
-
-            const { saveNodeSecurity } = await import('../sources/modules/agent/node-rules.js');
-            const prevDevEnv = process.env.WORK_DEV;
-            await assert.rejects(
-                () => saveNodeSecurity(WORK, { session: { $user: WORK }, post: { security: { BOSS: ['U1'], ROLES: [{ id: 'r1', label: 'Роль' }] } } }),
-                /подразделениях/,
-                'saveNodeSecurity запрещает ROLES на $server (WORK)'
-            );
-            await assert.rejects(
-                () => saveNodeSecurity(org, { session: { $user: WORK }, post: { security: { BOSS: ['U1'], ROLES: [{ id: 'r1', label: 'Роль' }] } } }),
-                /подразделениях/,
-                'saveNodeSecurity запрещает ROLES на $project'
-            );
 
             const { buildBasePassportClassJs, buildProjectPassportClassJs, buildTemplateDepartments } = await import('../sources/server/class/base-template.js');
             assert.ok(!buildBasePassportClassJs({ id: 'TestOrg', preset: 'standard', bossUid: 'U1' }).includes('ROLES'), 'buildBasePassportClassJs не пишет ROLES в $project');
             assert.ok(!buildProjectPassportClassJs({ id: 'TestPrj', preset: 'standard', bossUid: 'U1' }).includes('ROLES'), 'buildProjectPassportClassJs не пишет ROLES в $project');
             assert.ok(!JSON.stringify(buildTemplateDepartments('TestOrg')).includes('"USERS":["USERS"]'), 'buildTemplateDepartments не добавляет USERS: ["USERS"] по умолчанию');
-            void prevDevEnv;
         }
         finally {
             globalThis.WORK = prevWork;
             process.chdir(prevCwd);
             const { closeIndexDb } = await import('../sources/host/index-db.js');
             closeIndexDb();
+            if (!gigaExisted) {
+                try { fs.rmSync(gigaDir, { recursive: true, force: true }); } catch { /* ignore */ }
+            }
             try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch { /* занято на Windows */ }
         }
     });

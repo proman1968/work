@@ -2,7 +2,6 @@
  * HTTP-роутер хозяйского плагина «Лицензирование и поддержка WORK» (WORK HUB).
  *
  * Обслуживает:
- *  - публичные страницы-плагины: `handlers/pages/cabinet/` (единый Личный кабинет) и статику `./assets/*`;
  *  - каталог, оферту, расчёт стоимости (`/api/catalog`, `/api/oferta`, `/api/quote`);
  *  - авторизацию по одноразовому коду Email, сессии и единый Личный кабинет (`/api/auth/*`, `/api/cabinet/*`);
  *  - лицензии и синхронизацию (`/api/license/*`), заказы, ЮKassa, счета и песочницу (`/api/orders/*`, `/api/payments/yookassa/webhook`, `/pay/sandbox/:id`);
@@ -38,13 +37,8 @@ import { YooKassaService } from './yookassa.js';
 import { SupportBotsHub } from './bots.js';
 import { RemoteSupportRelay } from './remote-relay.js';
 import { renderSandboxPaymentPage } from './landing.js';
-import { sendStaticAsset } from '../../../$project/lib/static-pages.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PAGES_DIR = path.resolve(__dirname, '..', 'handlers', 'pages');
-const CABINET_DIR = path.join(PAGES_DIR, 'cabinet');
-const CABINET_ASSETS_DIR = path.join(CABINET_DIR, 'assets');
-const LANDING_ASSETS_DIR = path.resolve(__dirname, '..', '..', '..', 'landing', '$plugin', 'handlers', 'pages', 'landing', 'assets');
 const AGENT_MD_FILE = path.resolve(__dirname, '..', 'ai', 'AGENT.md');
 
 function sendJson(res, status, data) {
@@ -448,40 +442,14 @@ export function createWorkSupportHub({
         const url = new URL(req.url || '/', reqOrigin);
         const rawPath = decodeURIComponent(url.pathname);
         const pathname = rawPath.replace(/\/+$/, '') || '/';
-        const query = url.search || '';
 
         try {
-            // 1. Публичные страницы-плагины и статика
-            if (method === 'GET' || method === 'HEAD') {
-                // Корень на алиасах (support.odant.org) ведёт на публичный лендинг work.odant.org
-                if (pathname === '/' || pathname === '/index.html' || pathname === '/landing')
-                    return sendRedirect(res, `${publicOrigin}/`);
-                // Кабинет отдаётся только по своему маршруту /cabinet/ (страница handlers/pages/cabinet/)
-                if (rawPath === '/cabinet')
-                    return sendRedirect(res, `/cabinet/${query}`);
-                if (rawPath === '/cabinet/' || rawPath === '/cabinet/index.html') {
-                    const file = path.join(CABINET_DIR, 'index.html');
-                    if (!fs.existsSync(file))
-                        return sendJson(res, 404, { ok: false, error: 'Страница кабинета не найдена' });
-                    return sendHtml(res, 200, fs.readFileSync(file, 'utf-8'));
-                }
-                if (rawPath.startsWith('/cabinet/assets/')) {
-                    sendStaticAsset(res, method, CABINET_ASSETS_DIR, rawPath.slice('/cabinet/assets/'.length));
-                    return true;
-                }
-                if (pathname === '/favicon.ico') {
-                    const logo = fs.existsSync(path.join(CABINET_ASSETS_DIR, 'odant-logo.png'))
-                        ? path.join(CABINET_ASSETS_DIR, 'odant-logo.png')
-                        : path.join(LANDING_ASSETS_DIR, 'odant-logo.png');
-                    if (fs.existsSync(logo)) {
-                        const buf = fs.readFileSync(logo);
-                        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(buf.length) });
-                        return res.end(method === 'HEAD' ? '' : buf);
-                    }
-                }
-            }
+            // 0. Корень на алиасах (support.odant.org) ведёт на публичный лендинг work.odant.org
+            //    (сама страница кабинета/лендинга открывается маршрутом http-routes.json с page: ...)
+            if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '/index.html' || pathname === '/landing'))
+                return sendRedirect(res, `${publicOrigin}/`);
 
-            // 2. Каталог, оферта и расчёт стоимости
+            // 1. Каталог, оферта и расчёт стоимости
             if (method === 'GET' && pathname === '/api/catalog') {
                 const regions = typeof store.listRegionsWithQuotas === 'function' ? store.listRegionsWithQuotas() : REGIONS_CATALOG;
                 return sendJson(res, 200, {

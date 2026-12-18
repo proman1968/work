@@ -18,7 +18,9 @@ async function loadWorkSupportModule(item, relPath) {
     const f = Array.isArray(raw) ? raw.at(-1) : raw;
     if (!f?.real_dir)
         throw new Error(`Файл ~/${cleanRel} не найден`);
-    return import(pathToFileURL(pathMod.join(f.real_dir, f.id || pathMod.basename(cleanRel))).href);
+    const abs = pathMod.resolve(String(f.real_dir));
+    const filePath = pathMod.extname(abs) ? abs : pathMod.join(abs, f.id || pathMod.basename(cleanRel));
+    return import(pathToFileURL(filePath).href);
 }
 
 function parsePostPayload(params = {}) {
@@ -175,13 +177,18 @@ export default {
         const landingHost = String(this.DATA?.publicHost || 'work.odant.org').trim().toLowerCase();
         const apiHost = String(this.DATA?.apiHost || 'support.odant.org').trim().toLowerCase();
 
-        const ensureRoute = (id, host, pathPrefix) => {
+        const selfPath = String(this.path || '').replace(/\/+$/, '');
+        const projectPath = String(this.DATA?.projectPath || '').trim() || selfPath.replace(/\/[^/]+$/, '');
+        const landingTarget = String(this.DATA?.landingTarget || '').trim() || `${projectPath}/landing`;
+
+        const ensureRoute = (id, host, pathPrefix, opts = {}) => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
             const entry = {
                 id,
                 host,
                 pathPrefix,
-                target: this.path,
+                target: opts.target || this.path,
+                ...(opts.page ? { page: opts.page } : {}),
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: true,
@@ -190,7 +197,10 @@ export default {
             else routes.push(entry);
         };
 
-        ensureRoute('work-landing', landingHost, '/');
+        ensureRoute('work-landing', landingHost, '/', { target: landingTarget, page: 'landing' });
+        ensureRoute('work-cabinet', landingHost, '/cabinet', { page: 'cabinet' });
+        ensureRoute('support-root', apiHost, '/', { page: 'cabinet' });
+        ensureRoute('support-cabinet', apiHost, '/cabinet', { page: 'cabinet' });
         for (const pfx of ['/api/license', '/api/orders', '/api/payments', '/api/auth', '/api/cabinet', '/api/catalog', '/api/quote', '/api/oferta', '/api/partners', '/pay/sandbox']) {
             const rid = 'support-' + pfx.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
             ensureRoute(rid, apiHost, pfx);

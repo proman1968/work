@@ -430,7 +430,6 @@ export function scanCode(file, code, facts, scope, result = {}) {
             // Запрет ручной отрисовки пользователей через <oda-icon ... icons:account-circle|icons:person> в формах и UI-библиотеках (должны использоваться item-icon/item-node)
             if (node.type === 'TemplateLiteral' && (scope.form || scope.uiLib)
                 && !file.startsWith('$server/$folder/lib/icon/')
-                && !file.startsWith('$server/$folder/lib/site-user/')
                 && !file.startsWith('$server/$folder/lib/explorer/')) {
                 for (const q of lits) {
                     if (/<oda-icon\b[^>]*icons:(account-circle|person)\b/.test(q.text))

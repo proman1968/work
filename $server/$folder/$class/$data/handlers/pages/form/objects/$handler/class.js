@@ -120,7 +120,7 @@ const CAT_STATUSES = [{
  */
 ODA({
   is: 'item-object-editor',
-  imports: '/oda/components/button/button.js, /oda/components/layouts/editor-form/editor-form.js',
+  imports: 'oda//button, oda//editor-form',
   template: /*html*/`
     <style>
         :host {

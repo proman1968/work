@@ -8,7 +8,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="description" content="ODANT-WORK">
+    <meta name="description" content="{description}">
     <link rel="manifest" href="{item_path}?manifest" crossorigin="use-credentials">
     <link rel="icon" type="image/svg+xml" href="{item_icon_path}" crossorigin="use-credentials">
     <title>{title}</title>
@@ -24,6 +24,7 @@
     <script type="module">
         const item_path = "{item_path}";
         const page_handler = "{handler}";
+        const PUBLIC_PAGE = {public_page};
 
         await import(window.location.origin + '/sources/client.js');
 
@@ -55,11 +56,13 @@
                 throw new Error('Сервер не поднялся — проверьте work-restart.log и обновите страницу вручную');
         }
 
-        try{
-            await WORK.login();
-        }
-        catch(e){
-            console.log(e.message)
+        if (!PUBLIC_PAGE) {
+            try{
+                await WORK.login();
+            }
+            catch(e){
+                console.log(e.message)
+            }
         }
 
         function notifyParentPageState(type, extra = {}) {
@@ -177,12 +180,20 @@
             }
             const retryAction = () => loadPage({ forceRelogin: Boolean(WORK.uid) });
             try {
-                if (forceRelogin && WORK.uid)
+                if (!PUBLIC_PAGE && forceRelogin && WORK.uid)
                     await WORK.login(true).catch(() => {});
-                const { item: $item, error: itemErr } = await fetchItemWithRetry(item_path, 'info');
-                if (!$item) {
-                    renderErrorByKind(itemErr, { fallbackTitle: 'Не удалось загрузить раздел', onRetry: retryAction });
-                    return;
+                let $item;
+                if (PUBLIC_PAGE) {
+                    const seg = String(item_path || '/').split('/').filter(Boolean).pop() || 'WORK';
+                    $item = { id: seg, path: item_path, short: item_path, DATA: {}, label: '' };
+                }
+                else {
+                    const { item: loadedItem, error: itemErr } = await fetchItemWithRetry(item_path, 'info');
+                    if (!loadedItem) {
+                        renderErrorByKind(itemErr, { fallbackTitle: 'Не удалось загрузить раздел', onRetry: retryAction });
+                        return;
+                    }
+                    $item = loadedItem;
                 }
                 window.$context ??= $item;
 
@@ -246,7 +257,7 @@
                     }
                 }
             });
-            if(window.top === window){
+            if(window.top === window && !PUBLIC_PAGE){
                 const devPanel = document.getElementById('devModePanel');
                 const rootItem = await WORK.get_item('/');
                 devPanel.$item = rootItem;
@@ -305,7 +316,7 @@
             showDevMode: false,
             showUnlicensed: false,
             attached() {
-                if (window.top !== window) {
+                if (window.top !== window || PUBLIC_PAGE) {
                     this.style.display = 'none';
                     return;
                 }

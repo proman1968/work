@@ -58,11 +58,11 @@
 
 | Домен | Плагин / узел | Назначение и маршруты |
 |---|---|---|
-| `https://work.odant.org` | `PROJECTS/work_hub/landing` + `PROJECTS/work_hub/licensing` | Публичный лендинг (`.../work_hub/landing/~/handlers/pages/landing/index.html`) и единый Личный кабинет (`/cabinet`), тарифы (`/api/catalog`, `/api/oferta`, `/api/quote`), `/api/cabinet/*`, `/api/orders/*`, `/api/payments/*`, обратная совместимость `/api/license/*` |
-| `https://market.odant.org` | `PROJECTS/work_hub/marketplace` | Публичная витрина и API маркетплейса (`.../work_hub/marketplace/~/handlers/pages/showcase/index.html`, `/api/marketplace/*`, `/api/wallet/*`). Значение по умолчанию `DEFAULT_MARKETPLACE_HUB_URL` |
+| `https://work.odant.org` | `PROJECTS/work_hub/landing` + `PROJECTS/work_hub/licensing` | Публичный лендинг (`$handler` `handlers/pages/landing/`, `public: true`) и единый Личный кабинет (`/cabinet`, `$handler` `handlers/pages/cabinet/`), тарифы (`/api/catalog`, `/api/oferta`, `/api/quote`), `/api/cabinet/*`, `/api/orders/*`, `/api/payments/*`, обратная совместимость `/api/license/*` |
+| `https://market.odant.org` | `PROJECTS/work_hub/marketplace` | Публичная витрина (`$handler` `handlers/pages/showcase/`, `public: true`) и API маркетплейса (`/api/marketplace/*`, `/api/wallet/*`). Значение по умолчанию `DEFAULT_MARKETPLACE_HUB_URL` |
 | `https://support.odant.org` | Корень сервера WORK + `PROJECTS/work_hub/licensing` | Интерфейс WORK сервера поддержки (`primaryHost` для владельца и агентской системы) + технический API лицензий, сети, поддержки, ботов и релея (`/api/license/*`, `/api/network/*`, `/api/support/*`, `/api/tickets/*`, `/api/bots/*`, `/api/remote-relay/*`). Значение по умолчанию `DEFAULT_LICENSE_HUB_URL` |
 
-*Все домены переопределяются переменными окружения (`WORK_MARKETPLACE_HUB_URL`, `WORK_LICENSE_HUB_URL`, `WORK_LANDING_URL`) и настройками `#system/http-routes.json`. Прямые пути вида `localhost:8001/PROJECTS/work_hub/marketplace/~/handlers/pages/showcase/index.html` и `localhost:8001/PROJECTS/work_hub/landing/~/handlers/pages/landing/index.html` также работают напрямую и через reverse proxy.*
+*Все домены переопределяются переменными окружения (`WORK_MARKETPLACE_HUB_URL`, `WORK_LICENSE_HUB_URL`, `WORK_LANDING_URL`) и настройками `#system/http-routes.json` (запись публичной страницы: `target` плагина + `page` — имя `$handler`). Прямые WORK-адреса вида `localhost:8001/PROJECTS/work_hub/marketplace/~/handlers/pages/showcase/` и `localhost:8001/PROJECTS/work_hub/landing/~/handlers/pages/landing/` также работают напрямую и через reverse proxy.*
 
 ---
 
@@ -80,7 +80,7 @@
 ## 5. Хозяйские и публичные плагины экосистемы
 
 ### 5.1. `PROJECTS/work_hub/marketplace` («Маркетплейс WORK», хозяйский)
-- **Витрина:** `handlers/pages/showcase/index.html` + HTTP API `/api/marketplace/*`, `/api/wallet/*`.
+- **Витрина:** `$handler`-страница `handlers/pages/showcase/` (`public: true`) + HTTP API `/api/marketplace/*`, `/api/wallet/*`.
 - **Типы товаров (`kind`):** в схеме сразу заложено поле `kind: 'plugin' | 'skill' | 'template' | 'other'`; на 1-м этапе полный цикл публикации, покупки и установки в один клик реализован для `$plugin`.
 - **Публикация и модерация:**
   - публиковать плагины может любой пользователь WORK со своей машины (подпись `owk1` + `node-key.json`, проверка секретов и SHA-256);
@@ -96,7 +96,7 @@
 
 ### 5.2. `PROJECTS/work_hub/licensing` («Лицензирование и поддержка WORK», хозяйский)
 Объединяет прежний плагин службы поддержки (федерация `work-node/2`, SLA, удалённый экран, доставка обновлений) и полный боевой контур `license-server/`:
-- **Публичный лендинг и кабинет:** `handlers/pages/landing/index.html` + ассеты из `license-server/assets/`.
+- **Публичный лендинг и кабинет:** `$handler`-страницы `handlers/pages/landing/` и `handlers/pages/cabinet/` (`public: true`) с ресурсами в `$handler/assets/`.
 - **Классы данных WORK (`$catalog`):** `Клиенты`, `Серверы`, `Лицензии`, `Заказы`, `Партнёры`, `Обращения`.
 - **Криптография и миграция:** приватный ключ ЦС (`authority-key.json`, Ed25519) хранится в закрытой `#system/` плагина; реализована разовая миграция из боевого `store.json` (`scripts/migrate-license-store.mjs` и метод `support_migrate_legacy_store`) с проверкой целостности подписей.
 - **Замена легаси-модулей:**

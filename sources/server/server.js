@@ -415,6 +415,7 @@ export class $server extends $class {
         if(!context)
             throw new Error('Context not found')
         let text = fs.readFileSync('./sources/page.html', {encoding: 'utf-8'});
+        const escAttr = (v) => String(v ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
         text = text.replaceAll('{item_path}', context.short || '/');
         text = text.replaceAll('{item_icon_path}', `${context.path}/~/icon.png`);
         text = text.replaceAll('{handler}', page.id);
@@ -423,10 +424,13 @@ export class $server extends $class {
         text = text.replaceAll('{server-label}', this.label);
         text = text.replaceAll('{server-icon}', this.icon);
         text = text.replaceAll('{dev_mode}', DEV_MODE ? 'true' : 'false');
+        text = text.replaceAll('{public_page}', page.DATA?.public === true ? 'true' : 'false');
 
-        let title = context.label;
-        title += ` [${page.label}]`;
-        text = text.replaceAll('{title}', title);
+        let title = page.DATA?.title || context.label;
+        if (!page.DATA?.title)
+            title += ` [${page.label}]`;
+        text = text.replaceAll('{title}', escAttr(title));
+        text = text.replaceAll('{description}', escAttr(page.DATA?.description || 'ODANT-WORK'));
         return text;
     }
 

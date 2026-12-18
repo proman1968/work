@@ -17,7 +17,7 @@
 - `pages/form/$handler/` — форма по умолчанию (`work-form`)
 - `pages/form/system/$handler/` — системный раздел (`layout: 'sidebar'`): на `$folder` объявлены `system/actions` (`layout: 'actions'`, дочерние `$handler` действий) и `system/folder` («Файлы», `work-folder-browser`); ниже по дереву типов добавляются свои вкладки и действия
 - `pages/form/chat/$handler/` — чат-интерфейс (`$structure`)
-- `pages/site/` — сайт точки оргструктуры (WORK — лендинг, `$project` — организация, `$structure` — рабочая зона подразделения); канон — [`$structure/.../site/$handler/readme.md`](/$server/$folder/$class/$structure/handlers/pages/site/$handler/readme.md/~/handlers/pages/form/)
+- `pages/<name>/$handler/` — самостоятельные страницы-`$handler` (например `pages/explorer/`, `pages/form/`); при `public: true` в `class.js` страница доступна анонимно через маршрут `http-routes.json` с полем `page`.
 
 ## Вызов
 

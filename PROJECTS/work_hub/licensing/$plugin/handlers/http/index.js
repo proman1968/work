@@ -1,7 +1,8 @@
 /**
  * HTTP-обработчик хозяйского плагина «Лицензирование и поддержка WORK» (`licensing`, WORK HUB).
- * Обслуживает единый Личный кабинет (`handlers/pages/cabinet/`), API лицензий, заказов, ЮKassa,
- * франшиз, поддержки и ботов через единый экземпляр хранилища проекта.
+ * Обслуживает API лицензий, заказов, ЮKassa, франшиз, поддержки и ботов через единый экземпляр хранилища проекта.
+ * Публичная $handler-страница кабинета `handlers/pages/cabinet/` (public: true) открывается через sources/page.html
+ * по маршруту http-routes.json с page: 'cabinet' и из меню pages.
  */
 import path from 'node:path';
 import { createWorkSupportHub } from '../../lib/http-router.js';

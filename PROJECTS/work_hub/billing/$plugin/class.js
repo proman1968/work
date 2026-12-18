@@ -58,7 +58,9 @@ async function getHubInstance(modItem) {
     const libFile = Array.isArray(rawLib) ? rawLib.at(-1) : rawLib;
     if (!libFile?.real_dir)
         throw new Error('Файл ~/lib/billing.js не найден');
-    const mod = await import(pathToFileURL(path.join(libFile.real_dir, libFile.id || 'billing.js')).href);
+    const libAbs = path.resolve(String(libFile.real_dir));
+    const libPath = path.extname(libAbs) ? libAbs : path.join(libAbs, libFile.id || 'billing.js');
+    const mod = await import(pathToFileURL(libPath).href);
     const inst = mod.createBillingHub({
         dataDir,
         commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.30),

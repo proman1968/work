@@ -1,6 +1,7 @@
 /**
- * Публичный лендинг и личный кабинет WORK HUB (work.odant.org).
- * Отдаёт страницу `handlers/pages/landing/index.html`, статику и проксирует публичные API к плагину licensing.
+ * Публичный лендинг WORK HUB (work.odant.org).
+ * Публичная $handler-страница `handlers/pages/landing/` открывается через sources/page.html
+ * (маршрут http-routes.json с page: 'landing' и меню pages); API проксируются к плагину licensing.
  */
 export default {
     label: 'Лендинг WORK',
@@ -33,6 +34,7 @@ export default {
             host,
             pathPrefix: '/',
             target: this.path,
+            page: 'landing',
             handler: 'handlers/http/index.js',
             enabled: true,
             isolateSession: true,

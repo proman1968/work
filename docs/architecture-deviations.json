@@ -719,11 +719,8 @@
     "3": {
       "invariant": "Поведение определяется свойствами и файлами типа; списков типов нет.",
       "measure": "Ядро и системный типизатор (кроме форм): массивы, объекты и switch, перечисляющие типы.",
-      "total": 27,
+      "total": 25,
       "files": {
-        "$server/$folder/lib/site-loc/site-loc.js": {
-          "$project $structure": 2
-        },
         "$server/$folder/lib/tree/tree.js": {
           "$ai $module $plugin $user": 1
         },
@@ -914,7 +911,7 @@
     "7": {
       "invariant": "Представления и вкладки — файлы типа; ветвлений по типу, видам и спец-каналам в формах и UI-библиотеках нет.",
       "measure": "Формы (handlers/pages) и UI-библиотеки ($server/$folder/lib): ветвления по типу, видам, расширениям, DOM и спец-каналам.",
-      "total": 112,
+      "total": 108,
       "files": {
         "$server/$folder/$class/$structure/handlers/pages/form/chat/$handler/chat-task.js": {
           "ветвление по расширению \".task\"": 1
@@ -979,10 +976,6 @@
         },
         "$server/$folder/lib/security/security.js": {
           "$user": 1
-        },
-        "$server/$folder/lib/site-loc/site-loc.js": {
-          "$project": 2,
-          "$structure": 2
         },
         "$server/$folder/lib/tree/tree.js": {
           "$ai": 3,

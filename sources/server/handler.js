@@ -113,6 +113,8 @@ export class $handler extends $class {
         return true;
     }
     async allowAccess(params) {
+        if (this.DATA?.public === true && params?.session && !this.constructor.resolveUid(params))
+            return true;
         if (!params?._forHandlersMerge) {
             if (!(await this._roleAllowed(params)))
                 return false;
@@ -230,6 +232,8 @@ export class $handler extends $class {
             data.mode = this.DATA.mode;
         if (typeof this.DATA?.consultantHint === 'string' && this.DATA.consultantHint)
             data.consultantHint = this.DATA.consultantHint;
+        if (this.DATA?.public === true)
+            data.public = true;
         if (this.DATA?.hidden)
             data.hidden = true;
         if (this.DATA?.default != null)
@@ -257,6 +261,8 @@ export class $handler extends $class {
         return data;
     }
     async canSee(item, params = {}) {
+        if (this.DATA?.public === true && params?.session && !this.constructor.resolveUid(params))
+            return true;
         const rawCtx = (params?.$context instanceof FS.$folder && !(params.$context instanceof FS.$handler) && params.$context !== this)
             ? params.$context
             : await this.$context;

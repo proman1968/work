@@ -1,6 +1,6 @@
 /**
  * Локальная страница оплаты песочницы ЮKassa для плагина licensing.
- * Публичный лендинг — это самостоятельная страница `landing/$plugin/handlers/pages/landing/index.html`
+ * Публичный лендинг — это $handler-страница `landing/$plugin/handlers/pages/landing/$handler/class.js`
  * (без серверной склейки HTML).
  */
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[ch]));

@@ -163,13 +163,14 @@ function routeId(hostKey, prefix) {
     return `workhub-${hostKey}-${norm}`.slice(0, 64);
 }
 
-function makeRoute({ id, host, pathPrefix, target, handler = 'handlers/http/index.js' }) {
+function makeRoute({ id, host, pathPrefix, target, handler = 'handlers/http/index.js', page = '' }) {
     return {
         id,
         host,
         pathPrefix,
         target,
         handler,
+        ...(page ? { page } : {}),
         enabled: true,
         isolateSession: true,
     };
@@ -192,7 +193,7 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
     };
     const routes = [];
     const seen = new Set();
-    const add = (hostKey, host, prefix, target) => {
+    const add = (hostKey, host, prefix, target, page = '') => {
         if (!target || !host)
             return;
         const id = routeId(hostKey, prefix);
@@ -200,16 +201,16 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
         if (seen.has(key))
             return;
         seen.add(key);
-        routes.push(makeRoute({ id, host, pathPrefix: prefix, target }));
+        routes.push(makeRoute({ id, host, pathPrefix: prefix, target, page }));
     };
 
-    // Публичный сайт work.odant.org: страницы-плагины (handlers/pages/...) и их API.
+    // Публичный сайт work.odant.org: публичные $handler-страницы WORK HUB и их API.
     // Корень license.odant.org (интерфейс WORK) публичные страницы не перехватывает:
     // на нём открываются только API-префиксы и сами WORK-адреса handlers/pages/<page>/.
-    add('work', hosts.landing, '/', targets.landing);
-    add('work', hosts.landing, '/cabinet', targets.licensing);
-    add('work', hosts.landing, '/market', targets.marketplace);
-    add('work', hosts.landing, '/nodes', targets.nodes);
+    add('work', hosts.landing, '/', targets.landing, 'landing');
+    add('work', hosts.landing, '/cabinet', targets.licensing, 'cabinet');
+    add('work', hosts.landing, '/market', targets.marketplace, 'showcase');
+    add('work', hosts.landing, '/nodes', targets.nodes, 'catalog');
     for (const [group, prefixes] of Object.entries(API_GROUPS)) {
         for (const prefix of prefixes) {
             if (group === 'billing' && prefix === '/api/wallet' && !targets.billing)
@@ -223,12 +224,13 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
             add('primary', hosts.primary, prefix, targets[group]);
     }
     // Алиасы прежних доменов
-    add('support-root', hosts.support, '/', targets.licensing);
+    add('support-root', hosts.support, '/', targets.licensing, 'cabinet');
+    add('support-page', hosts.support, '/cabinet', targets.licensing, 'cabinet');
     for (const prefix of API_GROUPS.licensing)
         add('support', hosts.support, prefix, targets.licensing);
     for (const prefix of [...API_GROUPS.support, ...API_GROUPS.billing, ...API_GROUPS.marketplace, ...API_GROUPS.nodes])
         add('support', hosts.support, prefix, targets[prefix === '/api/network' ? 'nodes' : prefix === '/api/marketplace' ? 'marketplace' : prefix === '/api/billing' || prefix === '/api/wallet' ? 'billing' : 'support']);
-    add('market-root', hosts.marketplace, '/', targets.marketplace);
+    add('market-root', hosts.marketplace, '/', targets.marketplace, 'showcase');
     for (const prefix of API_GROUPS.marketplace)
         add('market', hosts.marketplace, prefix, targets.marketplace);
     for (const prefix of ['/api/wallet', '/api/billing'])

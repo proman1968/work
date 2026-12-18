@@ -66,13 +66,13 @@ describe('path-syntax', () => {
     });
 
     it('fixWorkMdLinks rewrites relative markdown href to WORK form', () => {
-        // от папки readme (…/site/$handler) шесть уровней вверх — /$server, семь — корень WORK
+        // от папки $handler (…/handlers/pages/explorer/$handler) шесть уровней вверх — /$server, семь — корень WORK
         const md = 'See [page](../../../../../../sources/page.html) and [root](../../../../../../../sources/page.html) and [near](../readme.md) please';
-        const base = '/$server/$folder/$class/$structure/handlers/pages/site/$handler/readme.md';
+        const base = '/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js';
         const fixed = fixWorkMdLinks(md, base);
         assert.match(fixed, /\[page\]\(\/\$server\/\$folder\/sources\/page\.html\/~\/handlers\/pages\/form\/\)/);
         assert.match(fixed, /\[root\]\(\/\$server\/sources\/page\.html\/~\/handlers\/pages\/form\/\)/);
-        assert.match(fixed, /\[near\]\(\/\$server\/\$folder\/\$class\/\$structure\/handlers\/pages\/site\/readme\.md\/~\/handlers\/pages\/form\/\)/);
+        assert.match(fixed, /\[near\]\(\/\$server\/\$folder\/\$class\/\$structure\/handlers\/pages\/explorer\/readme\.md\/~\/handlers\/pages\/form\/\)/);
     });
 
     it('fixWorkMdLinks linkifies path-like backticks and skips bare names', () => {

@@ -156,8 +156,8 @@ test('3. work-market: единый .zip, kind, премодерация стор
         const unp = unpackModuleBundle(rawBuf, unpackDir);
         assert.ok(unp.writtenFiles.includes('$plugin/class.js'));
 
-        // 3.6. Публичная витрина showcase/index.html существует
-        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase/index.html')));
+        // 3.6. Публичная витрина — $handler-страница showcase/$handler/class.js
+        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase/$handler/class.js')));
     }
     finally {
         server.close();
@@ -191,11 +191,11 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
     try {
-        // 4.1. Корень support-хоста ведёт на публичный лендинг (отдельная страница-плагин handlers/pages/landing/)
+        // 4.1. Корень support-хоста ведёт на публичный лендинг (сама страница — $handler landing)
         const homeRes = await fetch(`${baseUrl}/`, { redirect: 'manual' });
         assert.equal(homeRes.status, 302);
         assert.equal(homeRes.headers.get('location'), 'https://work.odant.org/');
-        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/landing/$plugin/handlers/pages/landing/index.html')));
+        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/landing/$plugin/handlers/pages/landing/$handler/class.js')));
 
         // 4.2. Каталог отдаёт publicOrigin и supportOrigin
         const catRes = await fetch(`${baseUrl}/api/catalog`);

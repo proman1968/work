@@ -45,8 +45,6 @@ import { collectOfficialSeedItems } from '../PROJECTS/work_hub/marketplace/$plug
 import { createWorkSupportHub } from '../PROJECTS/work_hub/licensing/$plugin/lib/http-router.js';
 import { evaluateModuleStatusSync } from '../sources/server/class/module-status.js';
 import { handleHttp as landingHttp } from '../PROJECTS/work_hub/landing/$plugin/handlers/http/index.js';
-import { handleHttp as marketHttp } from '../PROJECTS/work_hub/marketplace/$plugin/handlers/http/index.js';
-import { handleHttp as nodesHttp } from '../PROJECTS/work_hub/nodes_registry/$plugin/handlers/http/index.js';
 
 const hubRoot = path.resolve('PROJECTS/work_hub');
 
@@ -73,22 +71,60 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     const rootAction = path.resolve('$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/work-hub-migrate/$handler/class.js');
     assert.equal(fs.existsSync(rootAction), false, 'в корне WORK временного действия миграции быть не должно');
     assert.match(fs.readFileSync(path.join(hubRoot, '$project', 'class.js'), 'utf-8'), /work_hub_migrate/);
-    // Публичные точки входа — самостоятельные страницы-плагины handlers/pages/<page>/index.html (без SSR-дублей)
+    // Публичные точки входа — самостоятельные $handler-страницы WORK (каждый отвечает за свою).
     const pages = [
-        ['landing', 'landing'],
-        ['licensing', 'cabinet'],
-        ['marketplace', 'showcase'],
-        ['nodes_registry', 'catalog'],
+        ['landing', 'landing', 'Лендинг WORK'],
+        ['licensing', 'cabinet', 'Личный кабинет'],
+        ['marketplace', 'showcase', 'Маркетплейс WORK'],
+        ['nodes_registry', 'catalog', 'Каталог NODES'],
     ];
-    for (const [plugin, page] of pages) {
-        const indexFile = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', page, 'index.html');
-        assert.ok(fs.existsSync(indexFile), `нет страницы ${plugin}/handlers/pages/${page}/index.html`);
-        const html = fs.readFileSync(indexFile, 'utf-8');
-        assert.ok(!/(?:src|href)="\/(?:assets|presentation)\//.test(html), `страница ${page} должна использовать относительные ./assets/`);
-        assert.ok(!html.includes('/admin'), `на странице ${page} не должно быть ссылок на удалённую админку /admin`);
+    for (const [plugin, page, label] of pages) {
+        const handlerDir = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', page, '$handler');
+        const classFile = path.join(handlerDir, 'class.js');
+        assert.ok(fs.existsSync(classFile), `нет $handler-страницы ${plugin}/handlers/pages/${page}/$handler/class.js`);
+        const src = fs.readFileSync(classFile, 'utf-8');
+        assert.ok(src.includes(label), `страница ${page}: label «${label}»`);
+        assert.match(src, /public:\s*true/, `страница ${page} должна быть public: true`);
+        assert.match(src, /component:/, `страница ${page} должна описывать component`);
+        assert.ok(fs.existsSync(path.join(handlerDir, 'page.js')), `страница ${page}: нет page.js`);
+        assert.ok(fs.existsSync(path.join(handlerDir, 'assets', 'odant-logo.png')), `страница ${page}: нет assets/odant-logo.png`);
+        assert.equal(fs.existsSync(path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', page, 'index.html')), false, `старая статика ${plugin}/handlers/pages/${page}/index.html удалена`);
     }
-    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing.html')), false, 'статические дубли лендинга удалены');
-    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', 'landing.html')), false, 'статические дубли лендинга удалены');
+    // На проекте WORK HUB и профильных ролях — тонкие копии через ancestor (без дублей файлов)
+    const pageAncestors = {
+        landing: '/PROJECTS/work_hub/landing/$plugin/handlers/pages/landing',
+        showcase: '/PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase',
+        cabinet: '/PROJECTS/work_hub/licensing/$plugin/handlers/pages/cabinet',
+        catalog: '/PROJECTS/work_hub/nodes_registry/$plugin/handlers/pages/catalog',
+    };
+    const rolePages = {
+        'Директор Хаба': Object.keys(pageAncestors),
+        'Модератор Маркетплейса': ['showcase'],
+        'Биллинг и Лицензии': ['cabinet'],
+        'Поддержка и Партнёры': ['catalog'],
+    };
+    for (const [name, anc] of Object.entries(pageAncestors)) {
+        const file = path.join(hubRoot, '$project', 'handlers', 'pages', name, '$handler', 'class.js');
+        assert.ok(fs.existsSync(file), `нет страницы ${name} на проекте WORK HUB`);
+        assert.match(fs.readFileSync(file, 'utf-8'), new RegExp(`ancestor:\\s*'${anc.replace(/[$/]/g, '\\$&')}'`), `страница ${name}: ancestor на плагин`);
+    }
+    for (const [role, names] of Object.entries(rolePages)) {
+        for (const name of names) {
+            const file = path.join(hubRoot, role, '$role', 'handlers', 'pages', name, '$handler', 'class.js');
+            assert.ok(fs.existsSync(file), `нет страницы ${name} у роли ${role}`);
+            assert.match(fs.readFileSync(file, 'utf-8'), /ancestor:/, `страница ${name} у роли ${role}: ancestor`);
+        }
+    }
+    // Страница «Сайт» удалена полностью (вместе с site-user/site-loc)
+    for (const rel of [
+        '$server/$folder/$class/$structure/handlers/pages/site',
+        '$server/$folder/$class/$structure/$project/handlers/pages/site',
+        '$server/$folder/$class/$structure/$server/handlers/pages/site',
+        '$server/$folder/lib/site-user',
+        '$server/$folder/lib/site-loc',
+    ]) {
+        assert.equal(fs.existsSync(path.resolve(rel)), false, `упразднённый путь ${rel} должен быть удалён`);
+    }
 });
 
 test('2. Маршруты WORK HUB: work.odant.org -> landing, license.odant.org -> API, алиасы прежних доменов', async () => {
@@ -118,6 +154,12 @@ test('2. Маршруты WORK HUB: work.odant.org -> landing, license.odant.org
     assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/cabinet')?.target, '/PROJECTS/work_hub/licensing');
     assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/market')?.target, '/PROJECTS/work_hub/marketplace');
     assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/nodes')?.target, '/PROJECTS/work_hub/nodes_registry');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/')?.page, 'landing');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/cabinet')?.page, 'cabinet');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/market')?.page, 'showcase');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/nodes')?.page, 'catalog');
+    assert.equal(routes.find(r => r.host === 'market.odant.org' && r.pathPrefix === '/')?.page, 'showcase');
+    assert.equal(routes.find(r => r.host === 'support.odant.org' && r.pathPrefix === '/')?.page, 'cabinet');
     const proxy = buildReverseProxyTemplates({ upstream: '127.0.0.1:8011' });
     assert.match(proxy.nginx, /proxy_buffering off/);
     assert.match(proxy.nginx, /proxy_request_buffering off/);
@@ -756,7 +798,7 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
     }
 });
 
-test('15. WORK HUB: страницы-плагины отдают HTML и ассеты, кабинет работает и закрыт от чужого доступа', async () => {
+test('15. WORK HUB: HTTP-обработчики плагинов обслуживают API, а публичные страницы — это $handler-страницы', async () => {
     // 15.0. Внутренние рабочие места WORK HUB: формы с ролями BOSS и корректными тегами oda-icon
     for (const [plugin, form] of [['billing', 'billing-desk'], ['nodes_registry', 'nodes-desk'], ['marketplace', 'marketplace-hub']]) {
         const file = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', 'form', form, '$handler', 'class.js');
@@ -774,58 +816,25 @@ test('15. WORK HUB: страницы-плагины отдают HTML и асс�
         return { server, base: `http://127.0.0.1:${server.address().port}` };
     };
 
-    // 15.1. Публичные страницы-плагины: относительные ассеты и корректоные редиректы
+    // 15.1. В handlers/http/index.js плагинов больше нет дублирующей отдачи HTML-страниц и static-pages
+    for (const plugin of ['landing', 'marketplace', 'nodes_registry', 'licensing']) {
+        const src = fs.readFileSync(path.join(hubRoot, plugin, '$plugin', 'handlers', 'http', 'index.js'), 'utf-8');
+        assert.ok(!src.includes('static-pages'), `${plugin}/handlers/http не должен использовать static-pages`);
+        assert.ok(!/index\.html/.test(src), `${plugin}/handlers/http не должен отдавать статические index.html`);
+    }
     const landingSrv = await listen(landingHttp);
     try {
-        const html = await fetch(landingSrv.base + '/');
-        assert.equal(html.status, 200);
-        assert.match(html.headers.get('content-type') || '', /text\/html/);
-        const text = await html.text();
-        assert.ok(text.includes('hub-hero') && text.includes('./assets/landing.css'), 'лендинг отдаёт новый первый экран с относительными ассетами');
-        assert.equal((await fetch(landingSrv.base + '/assets/landing.css')).status, 200);
-        assert.equal((await fetch(landingSrv.base + '/assets/landing.js')).status, 200);
+        assert.equal((await fetch(landingSrv.base + '/')).status, 404, 'страница landing отдаётся только через $handler и http-routes (page: landing)');
     }
     finally { landingSrv.server.close(); }
 
-    const marketSrv = await listen(marketHttp);
-    try {
-        const redirect = await fetch(marketSrv.base + '/market', { redirect: 'manual' });
-        assert.equal(redirect.status, 302);
-        assert.equal(redirect.headers.get('location'), '/market/');
-        const page = await fetch(marketSrv.base + '/market/');
-        assert.equal(page.status, 200);
-        const text = await page.text();
-        assert.ok(text.includes('./assets/theme.css') && text.includes('Маркетплейс'), 'витрина Маркетплейса отдаётся из handlers/pages/showcase');
-        assert.equal((await fetch(marketSrv.base + '/market/assets/showcase.js')).status, 200);
-        assert.equal((await fetch(marketSrv.base + '/assets/theme.css')).status, 200);
-    }
-    finally { marketSrv.server.close(); }
-
-    const nodesSrv = await listen(nodesHttp);
-    try {
-        const redirect = await fetch(nodesSrv.base + '/nodes', { redirect: 'manual' });
-        assert.equal(redirect.status, 302);
-        assert.equal(redirect.headers.get('location'), '/nodes/');
-        const page = await fetch(nodesSrv.base + '/nodes/');
-        assert.equal(page.status, 200);
-        assert.ok((await page.text()).includes('Сеть'));
-        assert.equal((await fetch(nodesSrv.base + '/nodes/assets/theme.css')).status, 200);
-    }
-    finally { nodesSrv.server.close(); }
-
-    // 15.2. Кабинет: страница, API, аутентификация и запрет чужого доступа
+    // 15.2. Кабинет: API, аутентификация и запрет чужого доступа
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-cabinet-'));
     const hub = createWorkSupportHub({ dataDir: path.join(tmp, 'license-store') });
     const srv = await listen((req, res) => hub.handleHttpRequest(req, res));
     try {
         const { base } = srv;
         const jsonHeaders = { 'Content-Type': 'application/json' };
-
-        assert.equal((await fetch(base + '/cabinet', { redirect: 'manual' })).status, 302);
-        const cabHtml = await fetch(base + '/cabinet/');
-        assert.equal(cabHtml.status, 200);
-        assert.ok((await cabHtml.text()).includes('./assets/theme.css'), 'cabinet отдаёт страницу handlers/pages/cabinet');
-        assert.equal((await fetch(base + '/cabinet/assets/cabinet.js')).status, 200);
 
         const cat = await fetch(base + '/api/catalog');
         const catJson = await cat.json();

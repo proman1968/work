@@ -17,7 +17,9 @@ async function loadRegistryModule(modItem) {
     const file = Array.isArray(raw) ? raw.at(-1) : raw;
     if (!file?.real_dir)
         throw new Error('Файл ~/lib/registry.js не найден');
-    return import(pathToFileURL(path.join(file.real_dir, file.id || 'registry.js')).href);
+    const abs = path.resolve(String(file.real_dir));
+    const filePath = path.extname(abs) ? abs : path.join(abs, file.id || 'registry.js');
+    return import(pathToFileURL(filePath).href);
 }
 
 async function getHub(modItem) {
@@ -137,13 +139,14 @@ export default {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
         const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
-        const ensureRoute = (id, host, pathPrefix) => {
+        const ensureRoute = (id, host, pathPrefix, page = '') => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
             const entry = {
                 id,
                 host,
                 pathPrefix,
                 target: this.path,
+                ...(page ? { page } : {}),
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: true,
@@ -153,6 +156,7 @@ export default {
         };
         ensureRoute('nodes-registry-api', 'license.odant.org', '/api/network');
         ensureRoute('nodes-registry-public-api', 'work.odant.org', '/api/network');
+        ensureRoute('nodes-registry-catalog', 'work.odant.org', '/nodes', 'catalog');
         const saved = await globalThis.WORK.http_routes_save({ ...params, post: { ...cur, routes } });
         return { ok: true, routes: saved?.routes || routes };
     },

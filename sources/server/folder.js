@@ -540,16 +540,10 @@ export class $folder extends $item{
             (depthOfLayer(a.key) - depthOfLayer(b.key)) || (a.origIndex - b.origIndex));
         const layerElements = orderedLayerInfos.map(info => info.el);
         // Слой, в цепочку inherit_ancestor которого входят более слабые слои, уже включает их children.
-        const coveredByLater = new Set();
-        for (const info of layerInfos) {
-            for (const dep of info.deps) {
-                if (layerByKey.has(dep))
-                    coveredByLater.add(dep);
-            }
-        }
-        tree = orderedLayerInfos.filter(info => !coveredByLater.has(info.key)).map(info => info.el);
-        if (!tree.length)
-            tree = layerElements.slice(-1);
+        // Все слои хендлеров сводятся deepCollapseTree: «сильный» слой может переопределять
+        // лишь часть свойств (например form/file в $md — только component) и наследовать
+        // остальные (icon, label, order, default) от базового слоя.
+        tree = layerElements;
         // Собираем слои с _forHandlersMerge: true, чтобы отключение/переопределение
         // в более близком слое (enabled: false, allowUse: false, roles) схлопнулось
         // поверх слабого слоя ДО отсечения недоступных узлов.
@@ -623,7 +617,16 @@ export class $folder extends $item{
                         // Контейнерная папка без собственного $handler — добавляем только её детей
                     }
                     else if (el.type || !old.type) {
-                        Object.assign(old, el);
+                        // Пустые (undefined) поля дочернего слоя не затирают значения базового
+                        // (иначе слой расширения без icon/label сбрасывает их у унаследованного хендлера)
+                        for (const [k, v] of Object.entries(el)) {
+                            if (v === undefined)
+                                continue;
+                            // Дефолтная подпись слоя (id вместо человекочитаемого label) не затирает базовую
+                            if (k === 'label' && v === el.id && old.label && old.label !== old.id)
+                                continue;
+                            old[k] = v;
+                        }
                     }
                     if (mergedItems.length)
                         old.items = mergedItems;
@@ -2120,6 +2123,7 @@ export class $folder extends $item{
                         result = result.last;
                 }
                 else if ($tilde) {
+                    await item?.init?.catch?.(() => null);
                     return WORK.getIndexForPage(item, $tilde);
                 }
                 else {
@@ -2159,6 +2163,7 @@ export class $folder extends $item{
                 if (!result && item.constructor.server_item && step === 'index.html') {
                     switch (item.type) {
                         case '$handler': {
+                            await item?.init?.catch?.(() => null);
                             return WORK.getIndexForPage(item, $tilde);
                         }
                         case '$folder': {

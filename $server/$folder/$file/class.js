@@ -1,5 +1,8 @@
 export default {
     form: 'file',
+    $public: {
+        form: 'file',
+    },
     opensInBottomTabs: true,
     workspaceGroup: { key: 'files', label: 'Файлы', color: '#d97706', order: 50 },
     textExtensions: [

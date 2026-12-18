@@ -8,16 +8,8 @@
  *   POST /api/network/confirm                     — подтверждение заявки;
  *   GET  /api/network/links/:nodeId               — активные связи узла;
  *   GET  /api/network/stats                       — сводка реестра.
+ * Публичный каталог сети — $handler-страница `handlers/pages/catalog/` (public: true, маршрут с page: 'catalog').
  */
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { sendHtmlFile, sendStaticAsset } from '../../../../$project/lib/static-pages.js';
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PAGE_DIR = path.resolve(__dirname, '..', 'pages', 'catalog');
-const PAGE_FILE = path.join(PAGE_DIR, 'index.html');
-const ASSETS_DIR = path.join(PAGE_DIR, 'assets');
-
 function sendJson(res, status, data) {
     res.writeHead(status, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -55,29 +47,8 @@ export async function handleHttp(req, res, ctx = {}) {
     const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost').split(',')[0].trim();
     const url = new URL(req.url || '/', `https://${hostHeader}`);
     const pathname = decodeURIComponent(url.pathname).replace(/\/+$/, '') || '/';
-    const rawPath = url.pathname;
     const item = ctx.item || ctx.targetItem;
     try {
-        // Публичная страница-плагин каталога сети NODES: handlers/pages/catalog/
-        if (method === 'GET' || method === 'HEAD') {
-            if ((pathname === '/nodes' || pathname === '/catalog') && rawPath !== '/nodes/' && rawPath !== '/catalog/') {
-                res.writeHead(302, { Location: `${pathname}/${url.search || ''}`, 'Cache-Control': 'no-cache' });
-                res.end();
-                return true;
-            }
-            if (pathname === '/' || pathname === '/nodes' || pathname === '/catalog' || pathname === '/nodes/index.html' || pathname === '/index.html') {
-                sendHtmlFile(res, method, PAGE_FILE, 'Страница каталога NODES не найдена');
-                return true;
-            }
-            if (pathname.startsWith('/nodes/assets/')) {
-                sendStaticAsset(res, method, ASSETS_DIR, pathname.slice('/nodes/assets/'.length));
-                return true;
-            }
-            if (pathname.startsWith('/assets/')) {
-                sendStaticAsset(res, method, ASSETS_DIR, pathname.slice('/assets/'.length));
-                return true;
-            }
-        }
         const { getHub } = await import('../../class.js');
         const hub = await getHub(item);
         if ((method === 'GET' || method === 'POST') && pathname === '/api/network/servers') {

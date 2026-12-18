@@ -3,7 +3,7 @@
  * Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `marketplaceHub: true`).
  *
  * Объединяет:
- *  - публичную витрину `handlers/pages/showcase/index.html` и API `/api/marketplace/*`, `/api/wallet/*`;
+ *  - публичную $handler-витрину `handlers/pages/showcase/` (public: true) и API `/api/marketplace/*`, `/api/wallet/*`;
  *  - публикацию цифровых товаров 7 каноничных видов (`project|plugin|class|model|role|skill|agent`) в едином `.zip` (`work-class-archive`);
  *  - премодерацию сторонних авторов и автопубликацию доверенных издателей;
  *  - бесплатную установку (`0 ₽`) по `instanceId` и платные покупки через `work-wallet` (70/30) + Ed25519 `WORK-MOD-LIC-v1`;
@@ -190,7 +190,9 @@ async function getHubInstance(modItem) {
     const hubFile = Array.isArray(rawHub) ? rawHub.at(-1) : rawHub;
     if (!hubFile?.real_dir)
         throw new Error('Файл ~/lib/hub.js не найден');
-    const hubMod = await import(pathToFileURL(path.join(hubFile.real_dir, hubFile.id || 'hub.js')).href);
+    const hubAbs = path.resolve(String(hubFile.real_dir));
+    const hubPath = path.extname(hubAbs) ? hubAbs : path.join(hubAbs, hubFile.id || 'hub.js');
+    const hubMod = await import(pathToFileURL(hubPath).href);
     const inst = hubMod.createMarketplaceHub({
         dataDir,
         commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.30),
@@ -356,13 +358,14 @@ export default {
         const cur = await globalThis.WORK.http_routes_get(params);
         const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
         const marketHost = String(this.DATA?.publicHost || 'market.odant.org').trim().toLowerCase();
-        const ensureRoute = (id, host, pathPrefix) => {
+        const ensureRoute = (id, host, pathPrefix, page = '') => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
             const entry = {
                 id,
                 host,
                 pathPrefix,
                 target: this.path,
+                ...(page ? { page } : {}),
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: true,
@@ -370,7 +373,7 @@ export default {
             if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
             else routes.push(entry);
         };
-        ensureRoute('marketplace-showcase', marketHost, '/');
+        ensureRoute('marketplace-showcase', marketHost, '/', 'showcase');
         ensureRoute('marketplace-api', '*', '/api/marketplace');
         ensureRoute('wallet-api', '*', '/api/wallet');
         const saved = await globalThis.WORK.http_routes_save({

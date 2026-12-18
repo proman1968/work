@@ -4,7 +4,12 @@ export default {
   order: 1,
   default: true,
   icon($context) {
-    return $context?.ext ? 'files-color:s-' + $context.ext : 'files:file';
+    const canSave = Boolean(
+      ($context?.isTextFile ?? $context?.DATA?.isTextFile)
+      || this.DATA?.allowSave
+      || this.DATA?.component?.allowSave
+    );
+    return canSave ? 'carbon:edit' : 'carbon:view';
   },
   label($context) {
     if ($context?.ext) {
