@@ -227,7 +227,7 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             order: Number.isFinite(order) ? order : 9999,
         };
     },
-    /** Видимые записи полосы: закреплённые одиночными слева, разделитель и остальные вкладки/стеки без плашек групп. */
+    /** Видимые записи полосы: закреплённые одиночными слева, разделитель и группы workspaceGroup (чип + вкладки/стеки). */
     get displayEntries() {
         const src = Array.isArray(this.items) ? this.items : [];
         const hasSpecial = src.some(item => item && (item.pinned || item.kind === 'stack' || item.group || item.groupLabel || item.groupColor || item.groupOrder !== undefined));
@@ -244,26 +244,69 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             else
                 rest.push(entry);
         });
-        // сортировка по order workspaceGroup (устойчиво внутри одной группы); закреплённые всегда одиночными слева
-        const orderedRest = rest.slice().sort((a, b) => {
-            const ao = Number(a.meta?.order ?? a.item?.groupOrder ?? 9999);
-            const bo = Number(b.meta?.order ?? b.item?.groupOrder ?? 9999);
-            return (ao - bo);
+        const rowOf = (x, extra = {}) => ({
+            kind: x.item?.kind === 'stack' ? 'stack' : 'tab',
+            tab: x.item,
+            index: x.index,
+            color: x.meta?.color || x.item?.groupColor || '',
+            active: Boolean(x.item?.active) || x.index === this.focusedIndex,
+            ...extra,
         });
         const out = [];
         for (const x of pinned)
             out.push({ kind: 'tab', tab: x.item, index: x.index, color: x.meta?.color || x.item?.groupColor || '' });
-        if (pinned.length && orderedRest.length)
+        const hasGroups = rest.some(x => x.meta?.key);
+        if (!hasGroups) {
+            if (pinned.length && rest.length)
+                out.push({ kind: 'divider' });
+            for (const x of rest)
+                out.push(rowOf(x));
+            return out;
+        }
+        const groups = new Map();
+        for (const x of rest) {
+            const meta = x.meta || { key: '__default__', label: '', color: '', order: 9999 };
+            let g = groups.get(meta.key);
+            if (!g) {
+                g = { ...meta, items: [] };
+                groups.set(meta.key, g);
+            }
+            g.items.push(x);
+        }
+        const groupList = [...groups.values()].sort((a, b) => (Number(a.order) - Number(b.order)) || String(a.label).localeCompare(String(b.label), 'ru'));
+        if (pinned.length && groupList.length)
             out.push({ kind: 'divider' });
-        for (const x of orderedRest) {
-            const kind = x.item?.kind === 'stack' ? 'stack' : 'tab';
+        const collapsed = new Set(Array.isArray(this.collapsedGroups) ? this.collapsedGroups : []);
+        const weightOf = (item) => item?.kind === 'stack'
+            ? Math.max(1, Number(item?.count) || (Array.isArray(item?.items) ? item.items.length : 1))
+            : 1;
+        for (let gi = 0; gi < groupList.length; gi++) {
+            const g = groupList[gi];
+            const hidden = collapsed.has(g.key);
+            const hasActive = g.items.some(x => x.index === this.focusedIndex || x.item?.active || (x.item?.kind === 'stack' && x.item?.active));
+            const total = g.items.reduce((sum, x) => sum + weightOf(x.item), 0);
             out.push({
-                kind,
-                tab: x.item,
-                index: x.index,
-                color: x.meta?.color || x.item?.groupColor || '',
-                active: Boolean(x.item?.active),
+                kind: 'group',
+                group: g.key,
+                label: g.label || g.key,
+                color: g.color || '',
+                count: total,
+                collapsed: hidden,
+                hasActive,
+                firstGroup: gi === 0,
             });
+            if (hidden)
+                continue;
+            for (let ti = 0; ti < g.items.length; ti++) {
+                const x = g.items[ti];
+                const pos = g.items.length === 1 ? 'only' : (ti === 0 ? 'start' : (ti === g.items.length - 1 ? 'end' : 'middle'));
+                out.push(rowOf(x, {
+                    color: g.color || x.meta?.color || x.item?.groupColor || '',
+                    group: g.key,
+                    inGroup: true,
+                    groupPos: pos,
+                }));
+            }
         }
         return out;
     },
@@ -390,7 +433,9 @@ ODA({is: 'oda-tabs', imports: 'oda//button, oda//icon, oda//menu-list',
             return;
         }
         const rect = sc.getBoundingClientRect();
-        const els = [...sc.children].filter(el => el?.localName === 'oda-tabs-tab' && el.getAttribute?.('kind') !== 'divider' && el.kind !== 'divider');
+        const els = [...sc.children].filter(el => el?.localName === 'oda-tabs-tab'
+            && el.getAttribute?.('kind') !== 'divider' && el.getAttribute?.('kind') !== 'group'
+            && el.kind !== 'divider' && el.kind !== 'group');
         let hidden = 0;
         for (const el of els) {
             const r = el.getBoundingClientRect();
@@ -970,58 +1015,67 @@ ODA({
                 font-weight: 700;
             }
             :host([variant="rail"][in-group]) {
+                position: relative;
                 height: 34px;
                 opacity: 1;
-                background: color-mix(in srgb, var(--tab-tint, #64748b) 34%, rgba(15, 10, 32, 0.42));
-                box-shadow: none;
-            }
-            :host([variant="rail"][in-group]:hover),
-            :host([variant="rail"][in-group][aria-selected="true"]) {
-                opacity: 1;
-                background: color-mix(in srgb, var(--tab-tint, #64748b) 34%, rgba(15, 10, 32, 0.42));
+                background: transparent;
                 box-shadow: none;
                 color: var(--accent-back);
                 fill: var(--accent-back);
-                font-weight: normal;
-            }
-            :host([variant="rail"][in-group][group-pos="only"]) {
-                border-radius: 10px;
-                padding: 3px;
-            }
-            :host([variant="rail"][in-group][group-pos="start"]) {
-                border-radius: 10px 0 0 10px;
-                padding: 3px 2px 3px 3px;
-            }
-            :host([variant="rail"][in-group][group-pos="middle"]) {
                 border-radius: 0;
-                padding: 3px 2px;
+                overflow: visible;
             }
-            :host([variant="rail"][in-group][group-pos="end"]) {
-                border-radius: 0 10px 10px 0;
-                padding: 3px 3px 3px 2px;
+            .group-line {
+                display: none;
             }
-            :host([variant="rail"][kind="group"]:not([first-group])) {
-                margin-left: 10px;
+            :host([variant="rail"][in-group]) .group-line {
+                display: block;
+                position: absolute;
+                top: 0;
+                left: 0;
+                right: 0;
+                height: 2px;
+                background: var(--tab-tint, #64748b);
+                border-radius: 2px 2px 0 0;
+                pointer-events: none;
+                z-index: 1;
             }
-            :host([variant="rail"][kind="tab"][in-group]) .panel {
-                height: 28px;
-                border-radius: 7px;
-                background: rgba(255, 255, 255, 0.09);
-                color: var(--accent-back, #fff);
-                fill: var(--accent-back, #fff);
+            :host([variant="rail"][in-group][aria-selected="true"]) .group-line {
+                display: none;
+            }
+            :host([variant="rail"][in-group]) .panel {
+                height: 100%;
+                border-radius: 8px;
+                background: transparent;
+                color: inherit;
+                fill: inherit;
+                box-shadow: none;
                 transition: background-color var(--duration-fast) var(--easing),
-                            box-shadow var(--duration-fast) var(--easing),
                             color var(--duration-fast) var(--easing);
             }
-            :host([variant="rail"][kind="tab"][in-group]:hover) .panel {
-                background: rgba(255, 255, 255, 0.18);
+            :host([variant="rail"][in-group]:hover) .panel {
+                background: color-mix(in oklch, var(--accent-back, #fff) 14%, transparent);
             }
-            :host([variant="rail"][kind="tab"][in-group][aria-selected="true"]) .panel {
+            :host([variant="rail"][in-group][aria-selected="true"]) {
                 background: var(--light-background);
                 color: var(--light-color);
                 fill: var(--light-color);
-                box-shadow: 0 1px 4px var(--shadow-color);
+                border: 2px solid var(--tab-tint, #64748b);
+                border-top: none;
+                border-radius: 0 0 10px 10px;
+                box-shadow: 0 2px 6px var(--shadow-color);
                 font-weight: 700;
+                overflow: hidden;
+            }
+            :host([variant="rail"][in-group][aria-selected="true"]) .panel {
+                background: transparent;
+                color: var(--light-color);
+                fill: var(--light-color);
+                box-shadow: none;
+                font-weight: 700;
+            }
+            :host([variant="rail"][kind="group"]:not([first-group])) {
+                margin-left: 10px;
             }
             :host([kind="group"]) {
                 flex: 0 0 auto;
@@ -1067,8 +1121,10 @@ ODA({
             .group-pill {
                 display: flex;
                 align-items: center;
+                align-self: flex-start;
                 gap: 4px;
-                height: 28px;
+                height: 26px;
+                margin-top: 2px;
                 padding: 0 9px 0 6px;
                 border-radius: 7px;
                 border: 1px solid color-mix(in srgb, var(--tab-tint, #64748b) 70%, #fff 30%);
@@ -1298,6 +1354,7 @@ ODA({
             <span class="group-count" ~if="showBadge">{{badgeText}}</span>
         </div>
         <div class="divider" ~if="isDivider"></div>
+        <div class="group-line" ~if="inGroup"></div>
         <div class="panel" ~if="!isGroup && !isDivider" :title="tooltip" @tap="focus($event)">
             <oda-icon class="tab-icon" ~if="hasIcon" :icon="resolvedIcon" :icon-size="resolvedIconSize"></oda-icon>
             <span class="tab-label" ~if="label">{{label}}</span>
@@ -1435,7 +1492,7 @@ ODA({
     },
     get showBadge() {
         if (this.isGroup)
-            return Boolean(this.groupCollapsed && Number(this.entry?.count) > 0);
+            return Number(this.entry?.count) > 0;
         const c = this.item?.count;
         return c !== undefined && c !== null && c !== '' && c !== 0 && c !== '0' || Boolean(this.item?.showZeroCount && c === 0);
     },
@@ -1466,6 +1523,18 @@ ODA({
             }
             if (this.isDivider)
                 return;
+            if (this.isStack) {
+                const ev = new CustomEvent('stack-contextmenu', {
+                    detail: { item: this.item, index: this.index, event: e, anchor: this },
+                    bubbles: true,
+                    composed: true,
+                    cancelable: true,
+                });
+                const target = this.host || this;
+                target.dispatchEvent(ev);
+                if (ev.defaultPrevented)
+                    return;
+            }
             this.host?._openTabContextMenu?.(this.index, e);
         },
         dragstart(e) {

@@ -111,6 +111,15 @@ export class $system_folder extends $folder {
     get label() {
         return 'SYSTEM';
     }
+    get icon() {
+        return 'carbon:settings';
+    }
+    get rootSection() {
+        return true;
+    }
+    get showTreeCount() {
+        return true;
+    }
     get dir() {
         return '.';
     }

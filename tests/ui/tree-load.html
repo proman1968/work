@@ -1442,6 +1442,22 @@ await test('Проводник: порядок вкладок [контекст,
     eq(nDept0.indentLevel, 1, 'Отдел под Пробной организацией имеет indentLevel = 1');
 
     const scrollerEl = stickyTree.$('div[style*="overflow: auto"]');
+    scrollerEl.scrollTop = 0;
+    stickyTree._onTreeScroll();
+    await new Promise(r => setTimeout(r, 60));
+    eq(nWork.isStuck, false, 'WORK не прилип при scrollTop = 0');
+    eq(nProj.isStuck, false, 'Проекты не прилипли при scrollTop = 0');
+    eq(nTrial.isStuck, false, 'Пробная организация не прилипла при scrollTop = 0');
+    eq(nWork.isStuckBottom, false, 'у WORK нет нижней черты при scrollTop = 0');
+    eq(nProj.isStuckBottom, false, 'у Проектов нет нижней черты при scrollTop = 0');
+    eq(nTrial.isStuckBottom, false, 'у Пробной организации нет нижней черты при scrollTop = 0');
+    for (const [label, node] of [['WORK', nWork], ['Проекты', nProj], ['Пробная организация', nTrial]]) {
+        const row = node.$('.node');
+        assert(!row.classList.contains('is-stuck'), `${label}: нет класса is-stuck при scrollTop = 0`);
+        assert(!row.classList.contains('is-stuck-bottom'), `${label}: нет класса is-stuck-bottom при scrollTop = 0`);
+        eq(getComputedStyle(row).borderBottomWidth, '0px', `${label}: нет нижней границы при scrollTop = 0`);
+    }
+
     scrollerEl.scrollTop = 320;
     stickyTree._onTreeScroll();
     await new Promise(r => setTimeout(r, 60));
@@ -1455,6 +1471,15 @@ await test('Проводник: порядок вкладок [контекст,
     eq(nWork.isStuck, true, 'WORK помечен isStuck');
     eq(nProj.isStuck, true, 'Проекты помечены isStuck');
     eq(nTrial.isStuck, true, 'Пробная организация помечена isStuck');
+    eq(nWork.isStuckBottom, false, 'WORK не самая нижняя прилипшая нода');
+    eq(nProj.isStuckBottom, false, 'Проекты не самая нижняя прилипшая нода');
+    eq(nTrial.isStuckBottom, true, 'Пробная организация — самая нижняя прилипшая нода (с подчёркиванием)');
+    assert(nWork.$('.node').classList.contains('is-stuck') && !nWork.$('.node').classList.contains('is-stuck-bottom'), 'WORK прилип, но без класса is-stuck-bottom');
+    assert(nProj.$('.node').classList.contains('is-stuck') && !nProj.$('.node').classList.contains('is-stuck-bottom'), 'Проекты прилипли, но без класса is-stuck-bottom');
+    assert(nTrial.$('.node').classList.contains('is-stuck') && nTrial.$('.node').classList.contains('is-stuck-bottom'), 'у Пробной организации есть is-stuck-bottom');
+    eq(getComputedStyle(nWork.$('.node')).borderBottomWidth, '0px', 'у WORK нет нижней границы в прилипшем стеке');
+    eq(getComputedStyle(nProj.$('.node')).borderBottomWidth, '0px', 'у Проектов нет нижней границы в прилипшем стеке');
+    eq(getComputedStyle(nTrial.$('.node')).borderBottomWidth, '1px', 'у нижней прилипшей ноды есть подчёркивание');
 
     // Случай не-BOSS: hideTops = 1 (WORK скрыт -> Проекты на top: 0, Пробная организация на top: 36)
     stickyTree.hideTops = 1;

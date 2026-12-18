@@ -1,5 +1,4 @@
 export default {
-    workspaceGroup: { key: 'data', label: 'Данные', color: '#059669', order: 30 },
     icon: 'carbon:catalog',
     label: 'Справочник',
     createLabel: 'справочник',

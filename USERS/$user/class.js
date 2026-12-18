@@ -1,6 +1,7 @@
 export default {
     label: 'Пользователи',
-    icon: 'social:people',
+    icon: 'carbon:group',
+    iconSize: 'small',
     rootSection: true,
     showTreeCount: true,
     allowTypes: '$user',

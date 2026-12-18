@@ -1,4 +1,7 @@
 export default {
+    workspaceGroup: { key: 'structure', label: 'Структура', color: '#2563eb', order: 10 },
+    workspaceStackLabel: 'Структура',
+    workspaceStackIcon: 'odant:structure',
     abstract: true,
     isStructure: true,
     iconSize: 'large',

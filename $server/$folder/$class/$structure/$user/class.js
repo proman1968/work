@@ -1,4 +1,6 @@
 export default{
+    workspaceStackLabel: 'Пользователи',
+    workspaceStackIcon: 'carbon:group',
     abstract: false,
     isUser: true,
     label: 'Пользователь',

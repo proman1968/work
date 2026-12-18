@@ -25,6 +25,8 @@ describe('файлы: универсальный редактор и групп�
         assert.equal(jsInfo.editorMode, 'javascript', 'для .js включается подсветка javascript');
         assert.equal(jsInfo.workspaceGroup?.key, 'files', '.js попадает в группу Файлы');
         assert.equal(jsInfo.workspaceGroup?.label, 'Файлы', 'подпись группы Файлы из метаданных');
+        assert.equal(jsInfo.workspaceGroup?.order, 50, 'группа Файлы идёт после Структуры, Данных, Плагинов и Моделей');
+        assert.deepEqual(jsInfo.workspaceStack, { key: 'file:js', label: 'Файлы .js', icon: 'files-color:s-js' }, 'стек файла строго по расширению');
         assert.equal(jsInfo.opensInBottomTabs, true, 'файл открывается в нижней вкладке проводника');
         assert.equal(typeof jsInfo.lastModified, 'number', 'lastModified отдаётся для проверки конфликтов сохранения');
         assert.equal(typeof js.can_write, 'function', 'у файла есть проверка права записи can_write');
@@ -33,11 +35,14 @@ describe('файлы: универсальный редактор и групп�
         const jsonInfo = await json.info({ role: 'BOSS' });
         assert.equal(jsonInfo.isTextFile, true, '.json — текстовый файл');
         assert.equal(jsonInfo.editorMode, 'json', 'для .json включается подсветка json');
+        assert.equal(jsonInfo.workspaceStack?.key, 'file:json', '.json — отдельный стек file:json');
+        assert.equal(jsonInfo.workspaceStack?.label, 'Файлы .json', 'подпись стека файлов .json');
 
         const txt = await WORK.get_item('/scripts/dev-server.ps1');
         const txtInfo = await txt.info({ role: 'BOSS' });
         assert.equal(txtInfo.isTextFile, true, '.ps1 — текстовый файл');
         assert.equal(txtInfo.editorMode, 'text', 'неизвестный текстовый тип — режим text');
+        assert.equal(txtInfo.workspaceStack?.key, 'file:ps1', '.ps1 — отдельный стек file:ps1');
     });
 
     it('двоичные файлы не отправляются в текстовый редактор', async () => {
@@ -46,9 +51,12 @@ describe('файлы: универсальный редактор и групп�
         assert.equal(info.isTextFile, false, '.png — не текстовый файл');
         assert.equal(info.editorMode, '', 'режим редактора для двоичного файла пустой');
         assert.equal(info.workspaceGroup?.key, 'files', '.png всё равно в группе Файлы');
+        assert.equal(info.mediaKind, 'image', 'mediaKind остаётся метаданными типа');
+        assert.equal(info.workspaceStack?.key, 'file:png', 'стек файлов строится по расширению, а не по mediaKind');
+        assert.equal(info.workspaceStack?.label, 'Файлы .png', 'подпись стека .png');
     });
 
-    it('.js и .json используют единый файловый вид (edit), а проект попадает в группу projects', async () => {
+    it('.js и .json используют единый файловый вид (edit), а проект попадает в группу structure', async () => {
         const js = await WORK.get_item('/sources/host/auto-updater.js');
         const views = await js.handlers({ path: '//form', role: 'BOSS' });
         const fileView = (views?.items || []).find(v => v.id === 'file');
@@ -58,8 +66,55 @@ describe('файлы: универсальный редактор и групп�
 
         const project = await WORK.get_item('/PROJECTS/Маслоторг');
         const projectInfo = await project.info({ role: 'BOSS' });
-        assert.equal(projectInfo.workspaceGroup?.key, 'projects', 'проект попадает в группу Проекты');
-        assert.equal(projectInfo.workspaceGroup?.label, 'Проекты', 'подпись группы Проекты из метаданных');
+        assert.equal(projectInfo.workspaceGroup?.key, 'structure', 'проект попадает в группу Структура');
+        assert.equal(projectInfo.workspaceGroup?.label, 'Структура', 'подпись группы Структура из метаданных');
+        assert.equal(projectInfo.workspaceGroup?.order, 10, 'Структура — первая группа полосы');
+        assert.equal(projectInfo.workspaceStack?.key, 'type:$project', 'стек проектов по системному типу');
+        assert.equal(projectInfo.workspaceStack?.label, 'Проекты', 'подпись стека из workspaceStackLabel');
+        assert.equal(projectInfo.workspaceStack?.icon, 'carbon:rocket', 'иконка стека из workspaceStackIcon, а не из иконки конкретного проекта');
+    });
+
+    it('workspaceStack: данные собираются по общему корневому $data-классу, остальные — по типу', async () => {
+        const regRoot = await WORK.get_item('/PLUGINS/Register/REGISTER');
+        const regRootInfo = await regRoot.info({ role: 'BOSS' });
+        const acc51 = await WORK.get_item('/PLUGINS/Register/REGISTER/51');
+        const acc51Info = await acc51.info({ role: 'BOSS' });
+        const acc60 = await WORK.get_item('/PLUGINS/Register/REGISTER/60');
+        const acc60Info = await acc60.info({ role: 'BOSS' });
+        assert.equal(acc51Info.workspaceGroup?.key, 'data', 'счёт в группе Данные');
+        assert.equal(acc51Info.workspaceGroup?.order, 20, 'Данные идут сразу после Структуры');
+        assert.equal(regRootInfo.workspaceStack?.key, 'data:/PLUGINS/Register/REGISTER', 'корневой журнал — корень ветки данных');
+        assert.equal(acc51Info.workspaceStack?.key, regRootInfo.workspaceStack?.key, 'счёт 51 наследует корень журнала');
+        assert.equal(acc60Info.workspaceStack?.key, regRootInfo.workspaceStack?.key, 'счёт 60 наследует тот же корень');
+        assert.equal(acc51Info.workspaceStack?.label, 'Журнал проводок', 'подпись стека — название корневого класса');
+        assert.equal(acc51Info.workspaceStack?.icon, 'lineawesome:journal-whills-solid', 'иконка корневого класса');
+
+        const nom = await WORK.get_item('/PLUGINS/Register/CATALOGS/Номенклатура');
+        const nomInfo = await nom.info({ role: 'BOSS' });
+        assert.equal(nomInfo.workspaceStack?.key, 'data:/PLUGINS/Register/CATALOGS', 'вложенный справочник наследует корневой CATALOGS');
+        assert.equal(nomInfo.workspaceStack?.label, 'Справочники', 'подпись стека — корневой класс CATALOGS');
+        const otherCatalog = await WORK.get_item('/PLUGINS/Register/CATALOGS');
+        assert.equal((await otherCatalog.info({ role: 'BOSS' }))?.workspaceStack?.key, nomInfo.workspaceStack?.key, 'сам корневой класс и подкласс в одном стеке');
+
+        const op = await WORK.get_item('/PLUGINS/Register/OPERATIONS/Поступление товара');
+        const opInfo = await op.info({ role: 'BOSS' });
+        assert.equal(opInfo.workspaceStack?.key, 'data:/PLUGINS/Register/OPERATIONS', 'операция наследует корень OPERATIONS');
+        assert.equal(opInfo.workspaceStack?.label, 'Операции', 'подпись стека — корневой класс OPERATIONS');
+
+        const role = await WORK.get_item('/PROJECTS/Маслоторг/Бухгалтерия').catch(() => null);
+        const plugin = await WORK.get_item('/PLUGINS/Register');
+        const pluginInfo = await plugin.info({ role: 'BOSS' });
+        assert.equal(pluginInfo.workspaceGroup?.key, 'plugins', 'плагин попадает в группу Плагины');
+        assert.equal(pluginInfo.workspaceGroup?.label, 'Плагины', 'подпись группы Плагины');
+        assert.equal(pluginInfo.workspaceGroup?.order, 30, 'Плагины идут после Данных');
+        assert.equal(pluginInfo.workspaceStack?.key, 'type:$plugin', 'стек плагинов по системному типу');
+        assert.equal(pluginInfo.workspaceStack?.label, 'Плагины', 'подпись стека плагинов');
+        if (role) {
+            const roleInfo = await role.info({ role: 'BOSS' });
+            assert.equal(roleInfo.workspaceGroup?.key, 'structure', 'роль наследует группу Структура');
+            assert.equal(roleInfo.workspaceStack?.key, 'type:$role', 'стек ролей по типу');
+            assert.equal(roleInfo.workspaceStack?.label, 'Роли', 'подпись стека ролей');
+        }
     });
 });
 

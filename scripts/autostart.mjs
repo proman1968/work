@@ -21,6 +21,49 @@ import { resolveWorkRoot } from './watchdog.mjs';
 
 const WIN_TASK_NAME = 'ODANT-WORK';
 const LINUX_UNIT_NAME = 'odant-work.service';
+const UPDATE_INTERVAL_ENV = 'WORK_UPDATE_INTERVAL_MINUTES';
+const MIN_UPDATE_INTERVAL_MINUTES = 1;
+const MAX_UPDATE_INTERVAL_MINUTES = 24 * 60;
+
+/** Нормализовать период проверки обновлений (1…1440 мин) или вернуть null для пустого/некорректного значения. */
+export function normalizeUpdateIntervalMinutes(value) {
+    if (value === undefined || value === null || value === '')
+        return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0)
+        return null;
+    return Math.min(MAX_UPDATE_INTERVAL_MINUTES, Math.max(MIN_UPDATE_INTERVAL_MINUTES, Math.round(n)));
+}
+
+/**
+ * Прочитать сохранённый период из текста systemd-юнита (`Environment=...`) или cron-строки.
+ */
+export function extractAutostartUpdateInterval(text) {
+    const src = String(text || '');
+    const unitMatch = src.match(new RegExp(`^\\s*Environment=["']?${UPDATE_INTERVAL_ENV}=([^\\s"']+)["']?\\s*$`, 'm'));
+    if (unitMatch)
+        return normalizeUpdateIntervalMinutes(unitMatch[1]);
+    const cronMatch = src.match(new RegExp(`${UPDATE_INTERVAL_ENV}=(\\S+)`));
+    return cronMatch ? normalizeUpdateIntervalMinutes(cronMatch[1]) : null;
+}
+
+/**
+ * Период для записи в автозапуск: валидное значение из окружения, иначе сохранённое ранее.
+ */
+export function resolveAutostartUpdateInterval({ env = process.env, previous = null } = {}) {
+    const fromEnv = normalizeUpdateIntervalMinutes(env?.[UPDATE_INTERVAL_ENV]);
+    if (fromEnv !== null)
+        return fromEnv;
+    return normalizeUpdateIntervalMinutes(previous);
+}
+
+/** Строка crontab `@reboot` для watchdog с пробросом WORK_UPDATE_INTERVAL_MINUTES. */
+export function buildCronLine({ nodePath, watchdogPath, workRoot, updateIntervalMinutes = null, marker } = {}) {
+    const interval = normalizeUpdateIntervalMinutes(updateIntervalMinutes);
+    const envPrefix = interval !== null ? `${UPDATE_INTERVAL_ENV}=${interval} ` : '';
+    const lineMarker = marker || `# odant-work-autostart:${workRoot}`;
+    return `@reboot ${envPrefix}"${nodePath}" "${watchdogPath}" --boot "--root=${workRoot}" ${lineMarker}`;
+}
 
 function runCmd(cmd, args, opts = {}) {
     return childProcess.spawnSync(cmd, args, {
@@ -109,8 +152,9 @@ function statusWindows() {
     return { installed: false, platform: 'win32' };
 }
 
-export function buildSystemdUnit({ nodePath, workRoot, user = '', watchdogScript = '', wantedBy = 'multi-user.target' } = {}) {
+export function buildSystemdUnit({ nodePath, workRoot, user = '', watchdogScript = '', wantedBy = 'multi-user.target', updateIntervalMinutes = null } = {}) {
     const wdScript = watchdogScript || path.resolve(import.meta.dirname, 'watchdog.mjs');
+    const interval = normalizeUpdateIntervalMinutes(updateIntervalMinutes);
     const lines = [
         '[Unit]',
         'Description=ODANT-WORK Platform Server',
@@ -124,6 +168,7 @@ export function buildSystemdUnit({ nodePath, workRoot, user = '', watchdogScript
         'Restart=on-failure',
         'RestartSec=3',
         'Environment=WORK_NO_BROWSER=1',
+        ...(interval !== null ? [`Environment=${UPDATE_INTERVAL_ENV}=${interval}`] : []),
         'KillSignal=SIGTERM',
         'TimeoutStopSec=15',
     ];
@@ -144,10 +189,14 @@ function installSystemdUnit({ workRoot, scope }) {
     let prevUnit = null;
     try { prevUnit = fs.readFileSync(unitPath, 'utf8'); }
     catch { prevUnit = null; }
+    const updateIntervalMinutes = resolveAutostartUpdateInterval({
+        previous: extractAutostartUpdateInterval(prevUnit),
+    });
     const unit = buildSystemdUnit({
         nodePath: process.execPath,
         workRoot,
         wantedBy: isUser ? 'default.target' : 'multi-user.target',
+        updateIntervalMinutes,
     });
     fs.writeFileSync(unitPath, unit, 'utf8');
     const ctl = (...args) => runCmd('systemctl', [...(isUser ? ['--user'] : []), ...args]);
@@ -193,11 +242,20 @@ function isRootLinux() {
 function installLinuxCron(workRoot) {
     const watchdogPath = path.resolve(import.meta.dirname, 'watchdog.mjs');
     const marker = `# odant-work-autostart:${workRoot}`;
-    const cronLine = `@reboot "${process.execPath}" "${watchdogPath}" --boot "--root=${workRoot}" ${marker}`;
     const cur = runCmd('crontab', ['-l']);
-    const existing = (cur.status === 0 ? cur.stdout : '')
-        .split(/\r?\n/)
-        .filter(l => l.trim() && !l.includes(marker));
+    const curLines = (cur.status === 0 ? cur.stdout : '').split(/\r?\n/);
+    const prevLine = curLines.find(l => l.includes(marker)) || '';
+    const updateIntervalMinutes = resolveAutostartUpdateInterval({
+        previous: extractAutostartUpdateInterval(prevLine),
+    });
+    const cronLine = buildCronLine({
+        nodePath: process.execPath,
+        watchdogPath,
+        workRoot,
+        marker,
+        updateIntervalMinutes,
+    });
+    const existing = curLines.filter(l => l.trim() && !l.includes(marker));
     existing.push(cronLine);
     const put = childProcess.spawnSync('crontab', ['-'], {
         input: existing.join('\n') + '\n',

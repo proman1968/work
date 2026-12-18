@@ -19,7 +19,13 @@ describe('скрипты запуска, watchdog, автозапуск и push-
 
     it('watchdog: backoff, resolveWorkPort из config.json и генератор systemd-юнита', async () => {
         const { backoffForAttempt, resolveWorkPort, pathsOf } = await import('../scripts/watchdog.mjs');
-        const { buildSystemdUnit } = await import('../scripts/autostart.mjs');
+        const {
+            buildSystemdUnit,
+            buildCronLine,
+            normalizeUpdateIntervalMinutes,
+            extractAutostartUpdateInterval,
+            resolveAutostartUpdateInterval,
+        } = await import('../scripts/autostart.mjs');
 
         assert.equal(backoffForAttempt(0), 3000);
         assert.equal(backoffForAttempt(1), 5000);
@@ -44,6 +50,32 @@ describe('скрипты запуска, watchdog, автозапуск и push-
 
         const userUnit = buildSystemdUnit({ nodePath: '/usr/bin/node', workRoot: '/home/u/work', wantedBy: 'default.target' });
         assert.match(userUnit, /WantedBy=default\.target/, 'пользовательская служба включается в default.target');
+
+        // Период проверки обновлений: systemd Environment= и cron-строка, переживают переустановку
+        assert.equal(normalizeUpdateIntervalMinutes(''), null);
+        assert.equal(normalizeUpdateIntervalMinutes(0), null);
+        assert.equal(normalizeUpdateIntervalMinutes(-5), null);
+        assert.equal(normalizeUpdateIntervalMinutes(0.4), 1);
+        assert.equal(normalizeUpdateIntervalMinutes(99999), 1440);
+        assert.equal(normalizeUpdateIntervalMinutes(15), 15);
+
+        const envUnit = buildSystemdUnit({ nodePath: '/usr/bin/node', workRoot: '/opt/work', updateIntervalMinutes: 15 });
+        assert.match(envUnit, /^Environment=WORK_UPDATE_INTERVAL_MINUTES=15$/m);
+        assert.equal(extractAutostartUpdateInterval(envUnit), 15);
+        assert.equal(buildSystemdUnit({ nodePath: '/usr/bin/node', workRoot: '/opt/work' }).includes('WORK_UPDATE_INTERVAL_MINUTES'), false);
+
+        const cronLine = buildCronLine({
+            nodePath: '/usr/bin/node',
+            watchdogPath: '/opt/work/scripts/watchdog.mjs',
+            workRoot: '/opt/work',
+            updateIntervalMinutes: 5,
+        });
+        assert.match(cronLine, /^@reboot WORK_UPDATE_INTERVAL_MINUTES=5 "\/usr\/bin\/node" /);
+        assert.equal(extractAutostartUpdateInterval(cronLine), 5);
+
+        assert.equal(resolveAutostartUpdateInterval({ env: { WORK_UPDATE_INTERVAL_MINUTES: '7' }, previous: 15 }), 7);
+        assert.equal(resolveAutostartUpdateInterval({ env: {}, previous: 15 }), 15, 'без env сохраняется прежний период');
+        assert.equal(resolveAutostartUpdateInterval({ env: {}, previous: null }), null);
     });
 
     it('watchdog resolveEntryScript: пакет в node_modules новее поставки — запускается run.mjs пакета для синхронизации', async () => {
@@ -269,7 +301,7 @@ describe('скрипты запуска, watchdog, автозапуск и push-
             const req = { method: 'POST', headers: { host: 'localhost:8001', origin: 'http://localhost:8001', 'x-work-csrf': 'tok' } };
 
             const initSettings = await execItemMethod(globalThis.WORK, 'user_settings_get', { session }, req);
-            assert.deepEqual(initSettings, { chatSound: true, aiModel: '' });
+            assert.deepEqual(initSettings, { chatSound: true, aiModel: '', pinnedUsers: [] });
 
             const saved = await execItemMethod(globalThis.WORK, 'user_settings_save', {
                 session,

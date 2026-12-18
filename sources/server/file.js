@@ -4,6 +4,7 @@ import { $item } from '../core.js';
 import { DOMParser } from 'linkedom';
 import { assertZipSafe } from './zip-guard.js';
 import { extractOfficeOrPdfTextAsync, spreadsheetToText } from '../modules/office/index.js';
+import { workspaceStackOfFile } from './class/workspace.js';
 import { FS } from './index.js';
 import { $folder } from './folder.js';
 import { MERGE } from "../host/babel-merge.js";
@@ -463,6 +464,8 @@ export class $file extends $folder{
                 out.mediaKind = this.mediaKind;
             if (this.DATA?.workspaceGroup && typeof this.DATA.workspaceGroup === 'object')
                 out.workspaceGroup = this.DATA.workspaceGroup;
+            const ext = $file.fileExt(this.id || this.path);
+            out.workspaceStack = workspaceStackOfFile(this, ext, out);
             if (this.DATA?.opensInBottomTabs === true)
                 out.opensInBottomTabs = true;
         }

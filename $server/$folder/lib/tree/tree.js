@@ -54,25 +54,6 @@ function sortUserListItems(items, { selfUid = '', pinnedSet = new Set() } = {}) 
     });
 }
 
-function computeUserDividerId(list) {
-    if (!Array.isArray(list) || list.length < 2)
-        return '';
-    const selfUid = String(globalThis.WORK?.uid || '');
-    const pinned = globalThis.WORK?.userSettings?.pinnedUsers;
-    const pinnedSet = new Set(Array.isArray(pinned) ? pinned.map(String) : []);
-    let lastTopIdx = -1;
-    for (let i = 0; i < list.length; i++) {
-        const id = String(list[i]?.id || '');
-        if (!id)
-            continue;
-        if ((selfUid && id === selfUid) || pinnedSet.has(id))
-            lastTopIdx = i;
-    }
-    if (lastTopIdx < 0 || lastTopIdx >= list.length - 1)
-        return '';
-    return String(list[lastTopIdx]?.id || '');
-}
-
 const MAIN_TREE_LEAF_TYPES = new Set(['$plugin', '$module', '$user', '$ai']);
 
 function isRootSectionNode(it) {
@@ -848,6 +829,15 @@ export default {
                         const list = this._pendingOnlineTargets.splice(0);
                         for (const target of list)
                             this._refreshUserNodes({ reloadOrder: false, ...target });
+                        // Онлайн-статус влияет на порядок списка пользователей — пересортировать контейнеры.
+                        if (list.length) {
+                            for (const node of this._mountedNodes || []) {
+                                if (node?.isConnected && node.$item?.DATA?.usersContainer === true) {
+                                    node.invalidate?.('items', 'visibleItems');
+                                    node.render?.();
+                                }
+                            }
+                        }
                     }, 40);
                     return;
                 }
@@ -938,7 +928,7 @@ export default {
             node.invalidate?.(
                 'isListUser', 'isSelfUser', 'isPinnedUser', 'isUserDisabled', 'isUserOnline',
                 'isUserOffline', 'isToggleableUser', 'isCheckableClass', 'showCheckbox',
-                'checkboxIcon', 'hasUserGroupDivider', 'moduleCheckboxTitle'
+                'checkboxIcon', 'moduleCheckboxTitle'
             );
             node.$?.('item-node')?.invalidate?.(
                 'isSelfUser', 'showSelfBadge', 'isUserDisabled', 'subIcon', 'subIconColor', 'nodeTooltip', 'online'
@@ -1010,9 +1000,36 @@ export default {
         this._scrollRaf = requestAnimationFrame(() => {
             this._scrollRaf = 0;
             const scroller = this.$('div[style*="overflow: auto"]');
-            const scrollTop = scroller ? scroller.getBoundingClientRect().top : 0;
-            for (const n of this._mountedNodes || [])
-                n._syncStuck?.(scrollTop);
+            const scrollerTop = scroller ? scroller.getBoundingClientRect().top : 0;
+            const scrollOffset = scroller ? scroller.scrollTop : 0;
+            const mounted = [...(this._mountedNodes || [])];
+            const stuckNodes = [];
+            for (const n of mounted) {
+                n._syncStuck?.(scrollerTop, scrollOffset);
+                if (n.isStuck)
+                    stuckNodes.push(n);
+            }
+            const stuckBottomY = (n) => {
+                const rawTop = Number(n.stickyTop);
+                const top = Number.isFinite(rawTop) ? rawTop : (Number(n.stickyLevel) || 0) * 32;
+                return top + (n.rowHeight || 32);
+            };
+            let bottomNode = null;
+            for (const n of stuckNodes) {
+                if (!bottomNode)
+                    bottomNode = n;
+                else {
+                    const nY = stuckBottomY(n);
+                    const bY = stuckBottomY(bottomNode);
+                    if (nY > bY || (nY === bY && (Number(n.stickyLevel) || 0) > (Number(bottomNode.stickyLevel) || 0)))
+                        bottomNode = n;
+                }
+            }
+            for (const n of mounted) {
+                const isBottom = Boolean(bottomNode && n === bottomNode);
+                if (n.isStuckBottom !== isBottom)
+                    n.isStuckBottom = isBottom;
+            }
         });
     },
 }
@@ -1056,6 +1073,8 @@ ODA({is: 'oda-tree-node',
             .node.is-stuck {
                 position: sticky !important;
                 background: light-dark(#f6f6f8, color-mix(in oklch, var(--content-color) 10%, var(--content-background)));
+            }
+            .node.is-stuck-bottom {
                 border-bottom: 1px solid var(--subtle-border);
                 box-shadow: 0 1px 2px var(--shadow-color);
             }
@@ -1075,9 +1094,6 @@ ODA({is: 'oda-tree-node',
             .node.user-offline item-node {
                 opacity: .52;
                 filter: grayscale(1);
-            }
-            .node.user-group-divider {
-                border-bottom: 1px solid var(--border-color, var(--subtle-border));
             }
             .node.handler-group-divider {
                 border-top: 1px solid var(--border-color, var(--subtle-border));
@@ -1143,7 +1159,7 @@ ODA({is: 'oda-tree-node',
                 padding: 0px;
             }
         </style>
-        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'user-group-divider': hasUserGroupDivider, 'handler-group-divider': hasHandlerGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
+        <div draggable="true" ~if="hideTops<1" class='node' ~class="{'node-focused': isFocused, 'is-stuck': isStuck, 'is-stuck-bottom': isStuckBottom, 'module-blocked': isModuleBlocked, 'user-offline': isUserOffline, 'handler-group-divider': hasHandlerGroupDivider, 'large-icon-node': isLargeIconNode, 'medium-icon-node': isMediumIconNode, 'root-section-node': isRootSection, 'pinned-root-node': isPinnedRoot}" :style="nodeStickyStyle" :category="isCategory" @tap="onNodeRowTap($event)" @dblclick.stop="onNodeDblClick($event)" @dragstart>
             <oda-icon ~if="hideRoots<1 && !isPinnedRoot" ~show="showExpander" :disabled="!expanderIcon || _loadingChildren" :icon="expanderIcon" :icon-size="expanderIconSize" @tap.stop="expanded = !expanded"></oda-icon>
             <div vertical flex style="min-width: 0; overflow: hidden;">
                 <div horizontal flex style="min-width: 0; overflow: hidden; align-items: center;">
@@ -1171,6 +1187,7 @@ ODA({is: 'oda-tree-node',
     virtualIndent: 0,
     _flattenedKids: null,
     isStuck: false,
+    isStuckBottom: false,
     _loadingChildren: false,
     _rootChildCount: -1,
     _userListVersion: 0,
@@ -1240,27 +1257,33 @@ ODA({is: 'oda-tree-node',
         };
         raw.addEventListener('changed', this._onWatchedChanged);
     },
-    _syncStuck(scrollTop = 0) {
-        if (this.hideTops > 0 || !this.expanded || !this.expanderIcon) {
+    _syncStuck(scrollerTop = 0, scrollOffset = 0) {
+        const reset = () => {
             if (this.isStuck)
                 this.isStuck = false;
+            if (this.isStuckBottom)
+                this.isStuckBottom = false;
+        };
+        if (this.hideTops > 0 || !this.expanded || !this.expanderIcon || !(Number(scrollOffset) > 0)) {
+            reset();
             return;
         }
         const subEl = this.$('.sub-nodes');
         if (!subEl) {
-            if (this.isStuck)
-                this.isStuck = false;
+            reset();
             return;
         }
         const lvl = Number(this.stickyLevel) || 0;
         const rawTop = Number(this.stickyTop);
         const topPx = Number.isFinite(rawTop) ? rawTop : (lvl * 32);
         const rh = this.rowHeight || 32;
-        const targetTop = scrollTop + topPx;
+        const targetTop = Number(scrollerTop) + topPx;
         const hRect = this.getBoundingClientRect();
         const stuck = hRect.height > rh + 4 && hRect.top <= targetTop + 1 && hRect.bottom > targetTop + rh + 2;
         if (this.isStuck !== stuck)
             this.isStuck = stuck;
+        if (!stuck && this.isStuckBottom)
+            this.isStuckBottom = false;
     },
     _isFlattenedChild(it) {
         if (!it || !this._flattenedKids)
@@ -1384,22 +1407,6 @@ ODA({is: 'oda-tree-node',
     },
     get isUserOffline() {
         return Boolean(this.isListUser && !this.isSelfUser && !this.isUserDisabled && !this.isUserOnline);
-    },
-    get hasUserGroupDivider() {
-        void this.$pdp?.tree?._userListTick;
-        if (!this.isListUser)
-            return false;
-        const parentNode = this.host || this.getRootNode?.()?.host;
-        if (!parentNode || parentNode.$item?.DATA?.usersContainer !== true)
-            return false;
-        void parentNode._userListVersion;
-        const list = Array.isArray(parentNode._sortedUserItems) ? parentNode._sortedUserItems : [];
-        if (!list.length)
-            return false;
-        const f = String(this.$pdp?.filter || '').trim().toLowerCase();
-        const visible = f ? list.filter(u => this._deepMatch(u, f)) : list;
-        const dividerId = computeUserDividerId(visible);
-        return Boolean(dividerId && this.$item?.id === dividerId);
     },
     get isHandlerGroupFolder() {
         const it = this.$item;
@@ -1800,6 +1807,7 @@ ODA({is: 'oda-tree-node',
                 }
                 if (!want) {
                     this.isStuck = false;
+                    this.isStuckBottom = false;
                     if (scroller && beforeVisualTop !== null && beforeHostTop !== null && beforeHostTop < beforeVisualTop - 1) {
                         scroller.scrollTop = Math.max(0, scroller.scrollTop + (beforeHostTop - beforeVisualTop));
                         requestAnimationFrame(() => {
@@ -1902,10 +1910,10 @@ ODA({is: 'oda-tree-node',
                 }
             }
             const isUserToggle = it?.type === '$user' || it?.DATA?.isUser === true;
-            this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline', 'hasUserGroupDivider');
+            this.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline');
             for (const comp of this.$pdp?.tree?._mountedNodes || []) {
                 if (comp && comp !== this) {
-                    comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline', 'hasUserGroupDivider');
+                    comp.invalidate?.('_isOwnOrDataBlocked', '_ancestorTreeNodeBlocked', 'isModuleBlocked', 'isCheckboxLocked', 'checked', 'checkboxIcon', 'moduleCheckboxTitle', 'isUserDisabled', 'isUserOnline', 'isUserOffline');
                     if (isUserToggle && comp.$item?.DATA?.usersContainer === true)
                         comp.invalidate?.('items', 'visibleItems');
                     comp.render?.();

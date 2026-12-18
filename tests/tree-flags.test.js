@@ -163,6 +163,17 @@ describe('флаги строки дерева', () => {
         for (const sec of ['PROJECTS', 'USERS', 'NODES', 'MODULES', 'MODELS'])
             assert.ok(rootIds.includes(sec), `корень WORK в главном дереве содержит ${sec} (получено: ${rootIds.join(', ')})`);
 
+        const usersMain = rootMain.items.find(i => i.id === 'USERS');
+        assert.equal(usersMain.rootSection, true, 'USERS с usersContainer получает rootSection: true');
+        assert.equal(usersMain.showTreeCount, true, 'USERS получает showTreeCount: true');
+        assert.equal(typeof usersMain.treeChildCount, 'number', 'USERS получает treeChildCount');
+        const nodesMain = rootMain.items.find(i => i.id === 'NODES');
+        assert.equal(nodesMain.rootSection, undefined, 'обычный NODES без isNodesContainer не становится rootSection');
+        const systemMain = rootMain.items.find(i => i.id === 'SYSTEM');
+        assert.equal(systemMain?.rootSection, true, 'SYSTEM — корневой раздел');
+        assert.equal(systemMain?.showTreeCount, true, 'SYSTEM показывает счётчик');
+        assert.equal(systemMain?.icon, 'carbon:settings', 'у SYSTEM единая монохромная иконка');
+
         const orgInRoot = rootMain.items.find(i => i.id === 'PROJECTS')?.items?.find(i => i.id === 'OrgA');
         assert.ok(orgInRoot, 'внутри PROJECTS видна OrgA');
         assert.deepEqual((orgInRoot.items || []).map(i => i.id), ['Sales'], 'при обходе от корня в OrgA видны только подразделения, без MODULES');

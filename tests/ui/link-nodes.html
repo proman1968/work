@@ -145,12 +145,13 @@ await test('геттеры item-node: класс как раньше, ссылк
     const link = (await bindLinkTree(raw, s.get))[0].items[0];
     eq(isLinkNode(link), true);
     // Хост как компонент: геттеры прототипа (isLink, iconSize, …) видны через цепочку.
-    const host = (over) => Object.assign(Object.create(nodeProto), { showStatus: false, showUsers: false }, over);
+    // Сырые ODA-описания свойств (compact, rootSection) в прототипе — объекты, поэтому задаём булевы значения по умолчанию.
+    const host = (over) => Object.assign(Object.create(nodeProto), { showStatus: false, showUsers: false, compact: false, rootSection: false }, over);
     const g = (name, h) => getterOf(name).call(h);
     eq(g('isLink', host({ $item: s.sup })), false);
     eq(g('isLink', host({ $item: link })), true);
     eq(g('iconSize', host({ $item: s.sup, showStatus: true })), 24);
-    eq(g('iconSize', host({ $item: Object.assign(Object.create(CORE.$class.prototype), { type: '$structure' }), showStatus: true })), 48);
+    eq(g('iconSize', host({ $item: Object.assign(Object.create(CORE.$class.prototype), { type: '$structure', DATA: { isStructure: true } }), showStatus: true })), 48);
     eq(g('iconSize', host({ $item: link, showStatus: true })), 24);
     assert(!Object.getOwnPropertyDescriptor(nodeProto, 'showBoss'), 'пользователей в строке дерева больше нет');
     assert(!nodeProto.template.includes('item-users'), 'шаблон без item-users');

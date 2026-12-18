@@ -1,6 +1,7 @@
 export default {
     label: 'Сеть',
     icon: 'carbon:network-3',
+    iconSize: 'small',
     rootSection: true,
     showTreeCount: true,
     isNodesContainer: true,

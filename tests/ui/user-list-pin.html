@@ -64,6 +64,7 @@ function makeUsersContainer(children) {
         short: '/USERS',
         type: '$user',
         usersContainer: true,
+        rootSection: true,
         mainTree: true,
         hasItems: true,
     }, '/USERS');
@@ -71,7 +72,7 @@ function makeUsersContainer(children) {
     return c;
 }
 
-await test('список пользователей в дереве: порядок (Моё → закреп → остальные), статусы, бейдж, зачёркивание, разделитель и чекбокс', async () => {
+await test('список пользователей в дереве: порядок (Моё → закреп → остальные), статусы, бейдж, зачёркивание и чекбокс', async () => {
     const prevUid = WORK.uid;
     const prevDev = WORK.DEV_MODE;
     const prevIsBoss = WORK.isBoss;
@@ -102,6 +103,12 @@ await test('список пользователей в дереве: поряд�
         usersTabTree.hideRoots = 1;
         usersTabTree.hideTops = 0;
         usersTabTree.style.cssText = 'display:flex;width:320px;height:600px;';
+        // Вкладка пользователей автономна от корня сервера: фиксируем роль BOSS для фикстуры.
+        usersTabTree._resolveRootBossMeta = async () => {
+            usersTabTree._isRootBoss = true;
+            usersTabTree._rootBossUid = WORK.uid;
+            return { isRootBoss: true, rootBossUid: WORK.uid };
+        };
         document.body.appendChild(usersTabTree);
         usersTabTree.$item = usersRoot;
 
@@ -156,15 +163,16 @@ await test('список пользователей в дереве: поряд�
         assert(disItemNode.isUserDisabled === true, 'у отключённого выставлен isUserDisabled');
         assert(disItemNode.$('label').classList.contains('user-disabled'), 'класс user-disabled (зачёркивание) на label');
 
-        // 6. Разделитель: только у последнего закреплённого (U_PIN_DIS)
-        assert(byId.U_SELF.hasUserGroupDivider === false, 'нет разделителя после Моё, если есть закреплённые');
-        assert(byId.U_PIN_ON.hasUserGroupDivider === false);
-        assert(byId.U_PIN_DIS.hasUserGroupDivider === true, 'разделитель после последнего закреплённого');
-        assert(byId.U_OTH_ON.hasUserGroupDivider === false);
+        // 6. В дереве нет разделителей групп пользователей (подчёркивание только у нижней прилипшей ноды)
+        assert(!byId.U_SELF.$('.node').classList.contains('user-group-divider'), 'нет разделителя после Моё');
+        assert(!byId.U_PIN_DIS.$('.node').classList.contains('user-group-divider'), 'нет разделителя после закреплённого');
 
-        // 7. Открепляем всех — разделитель переносится сразу под «Моё», иконки булавки исчезают
+        // 7. Открепляем всех — иконки булавки исчезают
         WORK._applyUserSettings({ pinnedUsers: [] }, { broadcast: false });
-        await waitVerFor(() => byId.U_SELF.hasUserGroupDivider === true, 'после снятия закрепов разделитель сразу под Моё');
+        await waitVerFor(() => {
+            const pinOn = getChildNodes().find(n => n.$item?.id === 'U_PIN_ON');
+            return Boolean(pinOn && pinOn.isPinnedUser === false && !pinOn.$('.pin-indicator'));
+        }, 'после снятия закрепов булавки исчезли');
         await new Promise(r => setTimeout(r, 40));
         const nodesAfterUnpin = getChildNodes().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
         eq(nodesAfterUnpin.map(n => n.$item.id), ['U_SELF', 'U_PIN_ON', 'U_OTH_ON', 'U_PIN_OFF', 'U_OTH_OFF', 'U_PIN_DIS', 'U_OTH_DIS'],

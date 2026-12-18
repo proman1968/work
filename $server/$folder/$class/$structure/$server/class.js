@@ -1,4 +1,5 @@
 export default {
+    workspaceStackLabel: 'Серверы',
     abstract: false,
     isServer: true,
     isSystem: true,

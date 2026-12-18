@@ -1,5 +1,6 @@
 export default {
-    workspaceGroup: { key: 'roles', label: 'Роли', color: '#0891b2', order: 20 },
+    workspaceStackLabel: 'Роли',
+    workspaceStackIcon: 'odant:structure',
     abstract: false,
     isRole: true,
     color: 'blue',

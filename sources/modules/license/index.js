@@ -27,6 +27,9 @@ import {
     loadAutoUpdateState,
     saveAutoUpdateState,
     normalizeCheckIntervalMinutes,
+    getEffectiveCheckInterval,
+    MIN_CHECK_INTERVAL_MINUTES,
+    MAX_CHECK_INTERVAL_MINUTES,
     checkForNpmUpdates,
     checkAndApplyNpmUpdate,
 } from '../../host/auto-updater.js';
@@ -1690,7 +1693,14 @@ export const LICENSE_METHODS = Object.freeze({
         level: 'read',
         fn: async function () {
             ensurePackageManifest('.');
-            return loadAutoUpdateState('.');
+            const state = loadAutoUpdateState('.');
+            const effective = getEffectiveCheckInterval('.', { state });
+            return {
+                ...state,
+                checkIntervalMinutes: effective.minutes,
+                checkIntervalSource: effective.source,
+                configuredCheckIntervalMinutes: state.checkIntervalMinutes,
+            };
         },
     },
     updater_check: {
@@ -1713,12 +1723,33 @@ export const LICENSE_METHODS = Object.freeze({
             const body = typeof p.post === 'object' && p.post ? { ...p, ...p.post } : p;
             const patch = {};
             if (body.enabled !== undefined) patch.enabled = Boolean(body.enabled);
-            if (body.checkIntervalMinutes !== undefined)
-                patch.checkIntervalMinutes = normalizeCheckIntervalMinutes(body.checkIntervalMinutes);
-            else if (body.checkIntervalHours !== undefined)
-                patch.checkIntervalMinutes = normalizeCheckIntervalMinutes(Number(body.checkIntervalHours) * 60);
+            if (body.checkIntervalMinutes !== undefined) {
+                const raw = body.checkIntervalMinutes;
+                const n = Number(raw);
+                if (raw === '' || raw === null || typeof raw === 'boolean' || !Number.isFinite(n)
+                    || n < MIN_CHECK_INTERVAL_MINUTES || n > MAX_CHECK_INTERVAL_MINUTES) {
+                    throw new Error(`checkIntervalMinutes должен быть числом от ${MIN_CHECK_INTERVAL_MINUTES} до ${MAX_CHECK_INTERVAL_MINUTES} минут`);
+                }
+                patch.checkIntervalMinutes = normalizeCheckIntervalMinutes(n);
+            }
+            else if (body.checkIntervalHours !== undefined) {
+                const raw = body.checkIntervalHours;
+                const n = Number(raw);
+                if (raw === '' || raw === null || typeof raw === 'boolean' || !Number.isFinite(n)
+                    || n <= 0 || n * 60 > MAX_CHECK_INTERVAL_MINUTES) {
+                    throw new Error(`checkIntervalHours должен быть числом больше 0 и не более ${MAX_CHECK_INTERVAL_MINUTES / 60} часов`);
+                }
+                patch.checkIntervalMinutes = normalizeCheckIntervalMinutes(n * 60);
+            }
             if (body.registryUrl) patch.registryUrl = String(body.registryUrl).trim();
-            return saveAutoUpdateState(patch, '.');
+            const saved = saveAutoUpdateState(patch, '.');
+            const effective = getEffectiveCheckInterval('.', { state: saved });
+            return {
+                ...saved,
+                checkIntervalMinutes: effective.minutes,
+                checkIntervalSource: effective.source,
+                configuredCheckIntervalMinutes: saved.checkIntervalMinutes,
+            };
         },
     },
 });

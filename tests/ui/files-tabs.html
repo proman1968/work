@@ -28,54 +28,66 @@ await ODA.waitReg('work-form');
 await import('/$server/$folder/lib/text-file-viewer.js');
 await ODA.waitReg('oda-text-file-viewer');
 
-await test('нижние вкладки: стеки по типам, объединение медиа-расширений, порядок workspaceGroup и цвета', () => {
+await test('нижние вкладки: группы workspaceGroup, стеки по расширению и корню данных, порядок и подписи', () => {
     const exp = Object.create(explorerProto);
     const u = s => location.origin + s;
     const group = (key, label, color, order) => ({ group: key, groupLabel: label, groupColor: color, groupOrder: order });
+    const structure = group('structure', 'Структура', '#2563eb', 10);
+    const data = group('data', 'Данные', '#059669', 20);
+    const plugins = group('plugins', 'Плагины', '#7c3aed', 30);
+    const files = group('files', 'Файлы', '#d97706', 50);
+    const stack = (key, label, icon) => ({ stackKey: key, stackLabel: label, stackIcon: icon });
     exp.bookmarks = [
-        { url: u('/pin.png'), short: '/pin.png', label: 'Закреплённое фото', type: '$file', ...group('files', 'Файлы', '#d97706', 40), pinned: true },
-        { url: u('/PROJECTS/Org/f1.png'), short: '/PROJECTS/Org/f1.png', label: 'Фото 1', type: '$file', mediaKind: 'image', ...group('files', 'Файлы', '#d97706', 40), pinned: false },
-        { url: u('/PROJECTS/Org/f2.jpg'), short: '/PROJECTS/Org/f2.jpg', label: 'Фото 2', type: '$file', mediaKind: 'image', ...group('files', 'Файлы', '#d97706', 40), pinned: false },
-        { url: u('/PROJECTS/Org/p1'), short: '/PROJECTS/Org/p1', label: 'Проект 1', typeKey: '$project', ...group('projects', 'Проекты', '#7c3aed', 10), pinned: false },
-        { url: u('/PROJECTS/Org/doc.md'), short: '/PROJECTS/Org/doc.md', label: 'Документ', type: '$file', ...group('files', 'Файлы', '#d97706', 40), pinned: false },
-        { url: u('/PROJECTS/Org/notes.txt'), short: '/PROJECTS/Org/notes.txt', label: 'Заметки', type: '$file', ...group('files', 'Файлы', '#d97706', 40), pinned: false },
-        { url: u('/PROJECTS/Org/role1'), short: '/PROJECTS/Org/role1', label: 'Роль 1', typeKey: '$role', ...group('roles', 'Роли', '#2563eb', 20), pinned: false },
-        { url: u('/PROJECTS/Org/data1'), short: '/PROJECTS/Org/data1', label: 'Данные 1', typeKey: '$data', ...group('data', 'Данные', '#059669', 30), pinned: false },
+        { url: u('/pin.png'), short: '/pin.png', label: 'Закреплённое фото', type: '$file', ...stack('file:png', 'Файлы .png', 'files-color:s-png'), ...files, pinned: true },
+        { url: u('/PROJECTS/Org/f1.png'), short: '/PROJECTS/Org/f1.png', label: 'Фото 1', type: '$file', ...stack('file:png', 'Файлы .png', 'files-color:s-png'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/f2.jpg'), short: '/PROJECTS/Org/f2.jpg', label: 'Фото 2', type: '$file', ...stack('file:jpg', 'Файлы .jpg', 'files-color:s-jpg'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/p1'), short: '/PROJECTS/Org/p1', label: 'Проект 1', typeKey: '$project', ...stack('type:$project', 'Проекты', 'carbon:rocket'), ...structure, pinned: false },
+        { url: u('/PROJECTS/Org/p2'), short: '/PROJECTS/Org/p2', label: 'Проект 2', typeKey: '$project', ...stack('type:$project', 'Проекты', 'carbon:rocket'), ...structure, pinned: false },
+        { url: u('/PROJECTS/Org/doc.md'), short: '/PROJECTS/Org/doc.md', label: 'Документ', type: '$file', ...stack('file:md', 'Файлы .md', 'files-color:s-md'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/notes.txt'), short: '/PROJECTS/Org/notes.txt', label: 'Заметки', type: '$file', ...stack('file:txt', 'Файлы .txt', 'files-color:s-txt'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/role1'), short: '/PROJECTS/Org/role1', label: 'Роль 1', typeKey: '$role', ...stack('type:$role', 'Роли', 'odant:structure'), ...structure, pinned: false },
+        { url: u('/PROJECTS/Org/plug1'), short: '/PROJECTS/Org/plug1', label: 'Плагин 1', typeKey: '$plugin', ...stack('type:$plugin', 'Плагины', 'odant:module'), ...plugins, pinned: false },
+        { url: u('/PROJECTS/Org/acc1'), short: '/PROJECTS/Org/acc1', label: '51 Расчётный счёт', typeKey: '$account', ...stack('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/acc2'), short: '/PROJECTS/Org/acc2', label: '60 Расчёты с поставщиками', typeKey: '$account', ...stack('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
     ];
     exp.focusedPage = u('/PROJECTS/Org/f2.jpg');
     exp.visibleMode = 'main';
-    eq(exp.tabGroups.map(g => g.key).join(','), 'projects,roles,data,files', 'порядок групп из workspaceGroup сохранён');
-    eq(exp.tabGroups.map(g => g.label).join(','), 'Проекты,Роли,Данные,Файлы', 'подписи групп сохранены');
-    assert(exp.tabEntries.every(e => e.kind === 'tab'), 'плашек групп в записях вкладок больше нет');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/a.png', type: '$file', mediaKind: 'image' }), '$image', 'mediaKind image из метаданных объединяет расширения в $image');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/b.jpg', type: '$file', mediaKind: 'image' }), '$image', 'jpg с тем же mediaKind попадает в $image');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/c.mp4', type: '$file', mediaKind: 'video' }), '$video', 'mediaKind video → $video');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/d.mp3', type: '$file', mediaKind: 'audio' }), '$audio', 'mediaKind audio → $audio');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/e.md', type: '$file' }), '$md', 'md — отдельный точный тип');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/f.txt', type: '$file' }), '$txt', 'txt — отдельный точный тип');
-    eq(explorerProto._bookmarkTypeKey({ short: '/x/g', typeKey: '$project' }), '$project', 'точный тип узла из метаданных');
+    eq(exp.tabGroups.map(g => g.key).join(','), 'structure,data,plugins,files', 'порядок групп workspaceGroup: Структура, Данные, Плагины, Файлы');
+    eq(exp.tabGroups.map(g => g.label).join(','), 'Структура,Данные,Плагины,Файлы', 'подписи групп сохранены');
+    eq(exp.tabEntries.every(e => e.kind === 'tab'), true, 'записи вкладок без плашек (их строит oda-tabs)');
+
+    // Метаданные стека приходят с сервера (info().workspaceStack); без них клиент временно группирует по группе
+    const noStack = explorerProto._bookmarkStackMeta({ short: '/x/a.png', group: 'files', groupLabel: 'Файлы', icon: 'files-color:s-png' });
+    eq(noStack.key, 'group:files', 'без workspaceStack клиент не угадывает по имени/типу, а падает в группу');
+    eq(noStack.label, 'Файлы', 'подпись fallback — группа');
+    eq(noStack.icon, 'files-color:s-png', 'иконка fallback — иконка вкладки');
+    eq(explorerProto._bookmarkStackMeta({ short: '/x/n', stackKey: 'data:/P/REGISTER', stackLabel: 'Журнал проводок', stackIcon: 'lineawesome:journal-whills-solid' }), { key: 'data:/P/REGISTER', label: 'Журнал проводок', icon: 'lineawesome:journal-whills-solid' }, 'явные метаданные стека приоритетнее fallback');
 
     const items = exp.bookmarkTabItems;
     eq(items[0].short, '/pin.png', 'закреплённая вкладка всегда первая и одиночная');
     eq(items[0].kind, 'tab', 'закреплённая не попадает в стек');
     eq(items[0].pinned, true);
-    eq(items.slice(1).map(it => it.typeKey).join(','), '$project,$role,$data,$image,$md,$txt', 'порядок стеков/вкладок по workspaceGroup');
-    eq(items.find(it => it.typeKey === '$project').kind, 'tab', 'одиночная вкладка типа остаётся обычной');
-    const imgStack = items.find(it => it.typeKey === '$image' && it.kind === 'stack');
-    assert(imgStack, '2+ медиа-файлов одного mediaKind собираются в стек');
-    eq(imgStack.kind, 'stack', '2+ медиа-файлов одного mediaKind собираются в стек');
-    eq(imgStack.count, 2, 'счётчик стека');
-    eq(imgStack.label, 'Фото 2', 'на стеке показано имя активной вкладки');
-    eq(imgStack.active, true, 'активный стек помечен active');
-    eq(imgStack.items.map(i => i.label).join(','), 'Фото 1,Фото 2', 'внутри стека все вкладки');
-    eq(String(imgStack.groupColor).toLowerCase().includes('d97706'), true, 'цвет workspaceGroup сохранён у стека');
-    eq(items.find(it => it.typeKey === '$md').kind, 'tab', 'md-вкладка одна — без стека');
-    eq(items.find(it => it.typeKey === '$txt').kind, 'tab', 'txt-вкладка одна — без стека');
-    const dataGroup = Object.getOwnPropertyDescriptor(explorerProto, '_groupForItem').value.call(exp, { DATA: { workspaceGroup: { key: 'data', label: 'Данные', color: '#059669', order: 30 } } });
+    const projStack = items.find(it => it.kind === 'stack' && it.stackKey === 'type:$project');
+    assert(projStack, '2+ проектов собираются в стек');
+    eq(projStack.count, 2, 'счётчик стека проектов');
+    eq(projStack.stackLabel, 'Проекты', 'подпись стека проектов');
+    eq(projStack.group, 'structure', 'стек относится к группе Структура');
+    const dataStack = items.find(it => it.kind === 'stack' && it.stackKey === 'data:/PROJECTS/Org/Register');
+    assert(dataStack, 'счета одного корневого класса собираются в стек');
+    eq(dataStack.count, 2, 'счётчик стека данных');
+    eq(dataStack.stackLabel, 'Журнал проводок', 'подпись стека — корневой класс данных');
+    eq(dataStack.group, 'data', 'стек данных в группе Данные');
+    eq(items.find(it => it.stackKey === 'file:png').kind, 'tab', 'одиночный .png остаётся вкладкой');
+    eq(items.find(it => it.stackKey === 'file:jpg').kind, 'tab', 'одиночный .jpg остаётся вкладкой, а не склеивается с .png');
+    eq(items.find(it => it.stackKey === 'file:md').kind, 'tab', 'одиночный .md — вкладка');
+    eq(items.find(it => it.stackKey === 'file:txt').kind, 'tab', 'одиночный .txt — вкладка');
+
+    const dataGroup = Object.getOwnPropertyDescriptor(explorerProto, '_groupForItem').value.call(exp, { DATA: { workspaceGroup: { key: 'data', label: 'Данные', color: '#059669', order: 20 } } });
     eq(dataGroup.key, 'data', 'группа из workspaceGroup');
     eq(dataGroup.label, 'Данные', 'подпись группы из workspaceGroup');
     const fallbackGroup = Object.getOwnPropertyDescriptor(explorerProto, '_groupForItem').value.call(exp, {});
     eq(fallbackGroup.key, 'other', 'неизвестный тип — группа по умолчанию');
+    eq(fallbackGroup.order, 90, 'группа Прочее — последняя');
 });
 
 await test('нижние вкладки: закрепление, закрытие группы/всех и соседняя активная', async () => {
@@ -118,7 +130,7 @@ await test('нижние вкладки: закрепление, закрыти�
     eq(exp.bookmarks[0].short, '/b', 'осталась закреплённая');
 });
 
-await test('нижние вкладки: закреплённые слева, стеки, вертикальный поповер вверх и «Ещё N»', async () => {
+await test('нижние вкладки: группы Chrome-стиля, стеки по расширению/корню, поповер с заголовком и крестиком, живое обновление и «Ещё N»', async () => {
     const expComp = (await import('/$server/$folder/$class/$structure/handlers/pages/explorer/$handler/class.js')).default.component;
     const tag = 'test-files-explorer';
     if (!customElements.get(tag)) {
@@ -142,77 +154,147 @@ await test('нижние вкладки: закреплённые слева, с
     ex.pages = { add() {}, remove(url) { removedPages.push(url); } };
     ex.visibleMode = 'main';
     ex._saveBookmarksState = () => {};
+    const grp = (key, label, color, order) => ({ group: key, groupLabel: label, groupColor: color, groupOrder: order });
+    const st = (key, label, icon) => ({ stackKey: key, stackLabel: label, stackIcon: icon });
+    const structure = grp('structure', 'Структура', '#2563eb', 10);
+    const data = grp('data', 'Данные', '#059669', 20);
+    const files = grp('files', 'Файлы', '#d97706', 50);
+    const proj = (n, label) => ({
+        url: u('/PROJECTS/Org/' + n), short: '/PROJECTS/Org/' + n, label, title: label, icon: 'carbon:rocket',
+        typeKey: '$project', ...st('type:$project', 'Проекты', 'carbon:rocket'), ...structure, pinned: false,
+    });
     ex.bookmarks = [
-        { url: u('/f'), short: '/f', label: 'Закреплённое фото', title: 'Закреплённое фото', icon: 'carbon:image', typeKey: '$image', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40, pinned: true },
-        { url: u('/PROJECTS/Org/p1'), short: '/PROJECTS/Org/p1', label: 'Проект 1', title: 'Проект 1', icon: 'carbon:rocket', typeKey: '$project', group: 'projects', groupLabel: 'Проекты', groupColor: '#7c3aed', groupOrder: 10, pinned: false },
-        { url: u('/PROJECTS/Org/p2'), short: '/PROJECTS/Org/p2', label: 'Проект 2', title: 'Проект 2', icon: 'carbon:rocket', typeKey: '$project', group: 'projects', groupLabel: 'Проекты', groupColor: '#7c3aed', groupOrder: 10, pinned: false },
-        { url: u('/PROJECTS/Org/doc1'), short: '/PROJECTS/Org/doc1', label: 'Документ 1', title: 'Документ 1', icon: 'carbon:document', typeKey: '$md', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40, pinned: false },
-        { url: u('/PROJECTS/Org/doc2'), short: '/PROJECTS/Org/doc2', label: 'Документ 2', title: 'Документ 2', icon: 'carbon:document', typeKey: '$md', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40, pinned: false },
+        { url: u('/pin.png'), short: '/pin.png', label: 'Закреплённое фото', title: 'Закреплённое фото', icon: 'carbon:image', typeKey: '$image', ...st('file:png', 'Файлы .png', 'files-color:s-png'), ...files, pinned: true },
+        proj('p1', 'Проект 1'),
+        proj('p2', 'Проект 2'),
+        proj('p3', 'Проект 3'),
+        { url: u('/PROJECTS/Org/role1'), short: '/PROJECTS/Org/role1', label: 'Роль 1', title: 'Роль 1', icon: 'odant:structure', typeKey: '$role', ...st('type:$role', 'Роли', 'odant:structure'), ...structure, pinned: false },
+        { url: u('/PROJECTS/Org/acc1'), short: '/PROJECTS/Org/acc1', label: '51 Расчётный счёт', title: '51 Расчётный счёт', icon: 'carbon:wallet', typeKey: '$account', ...st('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/acc2'), short: '/PROJECTS/Org/acc2', label: '60 Расчёты с поставщиками', title: '60 Расчёты с поставщиками', icon: 'carbon:wallet', typeKey: '$account', ...st('data:/PROJECTS/Org/Register', 'Журнал проводок', 'lineawesome:journal-whills-solid'), ...data, pinned: false },
+        { url: u('/PROJECTS/Org/doc1'), short: '/PROJECTS/Org/doc1', label: 'Документ 1', title: 'Документ 1', icon: 'files-color:s-md', typeKey: '$md', ...st('file:md', 'Файлы .md', 'files-color:s-md'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/doc2'), short: '/PROJECTS/Org/doc2', label: 'Документ 2', title: 'Документ 2', icon: 'files-color:s-md', typeKey: '$md', ...st('file:md', 'Файлы .md', 'files-color:s-md'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/img.png'), short: '/PROJECTS/Org/img.png', label: 'Фото PNG', title: 'Фото PNG', icon: 'files-color:s-png', typeKey: '$image', ...st('file:png', 'Файлы .png', 'files-color:s-png'), ...files, pinned: false },
+        { url: u('/PROJECTS/Org/img.jpg'), short: '/PROJECTS/Org/img.jpg', label: 'Фото JPG', title: 'Фото JPG', icon: 'files-color:s-jpg', typeKey: '$image', ...st('file:jpg', 'Файлы .jpg', 'files-color:s-jpg'), ...files, pinned: false },
     ];
     document.body.appendChild(ex);
     ex.visibleMode = 'main';
     ex.focusedPage = u('/PROJECTS/Org/p1');
     const prevShowDropdown = WORK.showDropdown;
+    const prevShowMenu = WORK.showMenu;
     const opened = [];
+    const menus = [];
     WORK.showDropdown = async (comp, params, anchor) => {
-        opened.push({ comp, params, anchor });
-        document.body.appendChild(comp);
+        const host = document.createElement('div');
+        host.className = 'test-popover';
+        host.closed = '';
+        host.close = (kind) => { host.closed = kind || 'closed'; };
+        host.TITLE = params?.TITLE;
+        host.appendChild(comp);
+        document.body.appendChild(host);
+        opened.push({ comp, params, anchor, host });
+    };
+    WORK.showMenu = async (params, e) => {
+        menus.push(params);
     };
     const cleanupPopovers = () => {
         for (const item of opened)
-            item.comp?.remove?.();
+            item.host?.remove?.() || item.comp?.remove?.();
         opened.length = 0;
     };
     const popoverRows = comp => (comp?.$$?.('.tab-popover-row') || []).filter(el => el.localName === 'div');
+    const groupTabs = (bar, kind) => bar.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === kind);
+    const groupMember = (bar, label) => bar.$$('oda-tabs-tab').find(t => t.getAttribute('in-group') !== null && (t.$('.tab-label')?.textContent || '').includes(label));
     try {
         const bar = await waitFor(() => {
             const b = ex.$?.('#bookmarksBar') || ex.querySelector?.('#bookmarksBar');
-            return b && b.$$?.('oda-tabs-tab')?.length >= 4 ? b : null;
-        }, 'нижняя лента oda-tabs отрисована');
+            return b && b.$$?.('oda-tabs-tab')?.length >= 11 ? b : null;
+        }, 'нижняя лента oda-tabs с группами отрисована');
         ex.focusedPage = u('/PROJECTS/Org/p1');
-        await waitFor(() => bar.$$('oda-tabs-tab')[2]?.getAttribute('aria-selected') === 'true', 'активен стек с выбранным Проектом 1');
+        const projStack = await waitFor(() => {
+            const s = bar.$$('oda-tabs-tab').find(t => t.getAttribute('kind') === 'stack' && (t.$('.tab-label')?.textContent || '').includes('Проект 1'));
+            return s && s.getAttribute('aria-selected') === 'true' ? s : null;
+        }, 'активен стек с выбранным Проектом 1');
         await tick(120);
         eq(bar.localName, 'oda-tabs', 'используется штатный oda-tabs');
         eq(bar.getAttribute('variant'), 'rail', 'вариант rail');
         assert(!ex.$?.('.workspace-tab-inner') && !ex.querySelector?.('.workspace-tab-inner'), 'сырой HTML-разметки вкладок в explorer нет');
         assert(!bar.$('.tab-action-btn'), 'отдельной кнопки «Закрыть все» нет');
-        assert(!bar.$('.group-pill'), 'плашек групп «Файлы»/«Проект» в ленте нет');
 
         let tabs = bar.$$('oda-tabs-tab');
-        eq(tabs.map(t => t.getAttribute('kind')).join(','), 'tab,divider,stack,stack', 'закреплённая слева, разделитель, затем стеки Проекты и Файлы');
-        eq(tabs.map(t => t.getAttribute('aria-selected')).join(','), 'false,false,true,false', 'активен стек с выбранным Проектом 1');
+        eq(tabs.map(t => t.getAttribute('kind')).join(','), 'tab,divider,group,stack,tab,group,stack,group,stack,tab,tab', 'закреплённая, разделитель, затем группы Структура/Данные/Файлы со стеками и вкладками');
+        eq(tabs[3].getAttribute('aria-selected'), 'true', 'активен стек Проекты с выбранным Проектом 1');
         const pinnedTab = tabs[0];
         assert(!!pinnedTab.$('.panel'), 'закреплённая вкладка отрисована');
         assert(!!pinnedTab.$('.pin-mark'), 'у закреплённой вкладки есть иголка');
         eq(!!pinnedTab.$('.close-btn'), false, 'у закреплённой вкладки нет крестика');
-        assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('d97706'), 'цвет workspaceGroup Файлы передан в акцент вкладки');
-        eq(!!tabs[1].$('.panel'), false, 'разделитель между закреплёнными и остальными');
+        assert(String(pinnedTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('d97706'), 'цвет workspaceGroup Файлы передан в акцент закреплённой вкладки');
         assert(!!tabs[1].$('.divider'), 'элемент разделителя есть');
 
-        const projStack = tabs[2];
-        assert(projStack.$('.tab-label').textContent.includes('Проект 1'), 'стек показывает имя активной вкладки');
-        eq(projStack.$('.tab-badge')?.textContent.trim(), '2', 'стек показывает счётчик [N]');
-        eq(!!projStack.$('.close-btn'), false, 'у стека нет собственного крестика');
-        const mdStack = tabs[3];
-        eq(mdStack.getAttribute('aria-selected'), 'false');
-        assert(mdStack.$('.tab-label').textContent.includes('Документ 2'), 'неактивный стек показывает имя последней вкладки');
-        eq(mdStack.$('.tab-badge')?.textContent.trim(), '2', 'счётчик стека Файлы');
-        assert(String(mdStack.style.getPropertyValue('--tab-tint')).toLowerCase().includes('d97706'), 'стек Файлы сохраняет цвет workspaceGroup');
+        // Плашки групп: всегда видны, в порядке workspaceGroup, с общим количеством вкладок (включая стеки)
+        const chips = groupTabs(bar, 'group');
+        eq(chips.length, 3, 'три плашки групп: Структура, Данные, Файлы');
+        eq(chips.map(c => c.$('.group-label').textContent.trim()).join(','), 'Структура,Данные,Файлы', 'порядок и подписи групп из workspaceGroup');
+        eq(chips.map(c => c.$('.group-count').textContent.trim()).join(','), '4,2,4', 'счётчик группы учитывает все вкладки, включая стеки');
+        eq(chips[0].hasAttribute('first-group'), true, 'первая группа помечена first-group');
+        assert(!!chips[0].$('.group-pill'), 'плашка группы — цветной чип group-pill');
+        assert(String(chips[0].style.getPropertyValue('--tab-tint')).toLowerCase().includes('2563eb'), 'чип группы окрашен цветом workspaceGroup');
 
-        // Клик по стеку открывает вертикальный поповер вверх с полными именами, путём, статусом, пином, крестиком и «Закрыть все»
-        projStack.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        // Состав групп: вкладки и стеки внутри своих групп
+        eq(projStack.hasAttribute('in-group'), true, 'стек Проекты внутри группы помечен in-group');
+        eq(projStack.getAttribute('group-pos'), 'start', 'первый элемент группы — group-pos=start');
+        eq(!!projStack.$('.close-btn'), false, 'у стека нет собственного крестика');
+        eq(projStack.$('.tab-badge')?.textContent.trim(), '3', 'стек показывает счётчик [N]');
+        const roleTab = groupMember(bar, 'Роль 1');
+        assert(roleTab, 'одиночная роль внутри группы Структура');
+        eq(roleTab.getAttribute('group-pos'), 'end', 'последний элемент группы — group-pos=end');
+        assert(String(roleTab.style.getPropertyValue('--tab-tint')).toLowerCase().includes('2563eb'), 'вкладка группы получает цвет группы');
+        const dataStack = groupMember(bar, '60 Расчёты с поставщиками');
+        assert(dataStack && dataStack.getAttribute('kind') === 'stack', 'счета REGISTER собраны в стек по корневому классу данных');
+        eq(dataStack.$('.tab-badge')?.textContent.trim(), '2', 'стек данных показывает счётчик [N]');
+        const mdStack = groupMember(bar, 'Документ 2');
+        assert(mdStack && mdStack.getAttribute('kind') === 'stack', 'два .md собраны в стек по расширению');
+        eq(mdStack.$('.tab-badge')?.textContent.trim(), '2', 'счётчик стека .md');
+        const pngTab = groupMember(bar, 'Фото PNG');
+        const jpgTab = groupMember(bar, 'Фото JPG');
+        assert(pngTab && pngTab.getAttribute('kind') === 'tab', '.png остаётся одиночной вкладкой');
+        assert(jpgTab && jpgTab.getAttribute('kind') === 'tab', '.jpg остаётся одиночной вкладкой и не склеивается с .png');
+
+        // Chrome-геометрия (зеркально для нижней панели): линия сверху у неактивных, у активной — обход снизу
+        const line = projStack.$('.group-line');
+        assert(!!line, 'у элемента группы есть group-line');
+        eq(getComputedStyle(line).display, 'none', 'у активного стека верхняя линия скрыта (обход открытой снизу)');
+        eq(getComputedStyle(projStack).borderBottomWidth, '2px', 'активный элемент группы обведён по нижнему краю');
+        eq(getComputedStyle(projStack).borderTopWidth, '0px', 'сверху активный элемент открыт');
+        const roleLine = roleTab.$('.group-line');
+        assert(!!roleLine, 'у неактивной вкладки группы есть group-line');
+        assert(getComputedStyle(roleLine).display !== 'none', 'у неактивной вкладки группы линия сверху видна');
+
+        // Сворачивание группы по клику на чип: остаётся только чип со счётчиком
+        chips[0].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => !groupMember(bar, 'Роль 1') && !groupMember(bar, 'Проект 1'), 'клик по плашке свернул группу Структура');
+        const chipCollapsed = groupTabs(bar, 'group')[0];
+        eq(chipCollapsed.$('.group-count').textContent.trim(), '4', 'свёрнутая группа сохраняет счётчик');
+        assert(String(chipCollapsed.className || chipCollapsed.getAttribute('class') || '').includes('collapsed') || !!chipCollapsed.$('.group-pill.collapsed'), 'чип показывает свёрнутое состояние');
+        chipCollapsed.$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => groupMember(bar, 'Роль 1'), 'повторный клик развернул группу');
+
+        // Клик по стеку открывает вертикальный поповер вверх с осмысленным заголовком, иконкой и крестиком allowClose
+        await tick(80);
+        const projStackNow = groupMember(bar, 'Проект 1');
+        assert(projStackNow, 'стек Проекты на месте');
+        projStackNow.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
         await waitFor(() => opened.length === 1, 'клик по стеку открыл поповер');
         const pop = opened[0];
         eq(pop.params.placement, 'top', 'поповер раскрывается вверх');
+        eq(pop.params.allowClose, true, 'в шапке поповера штатный крестик закрытия');
+        eq(pop.params.TITLE?.label, 'Проекты (3)', 'заголовок поповера: что за вкладки и сколько');
+        eq(pop.params.TITLE?.icon, 'carbon:rocket', 'иконка стека в заголовке');
         eq(pop.comp.localName, 'work-tabs-popover', 'используется штатный компонент поповера');
-        await waitFor(() => popoverRows(pop.comp).length === 2, 'в поповере обе вкладки стека');
-        const rows = popoverRows(pop.comp);
-        eq(rows.length, 2, 'две строки в поповере');
-        eq(rows[0].querySelector('.tab-popover-name').textContent.trim(), 'Проект 1', 'полное имя вкладки');
-        eq(rows[1].querySelector('.tab-popover-name').textContent.trim(), 'Проект 2', 'полное имя второй вкладки');
+        await waitFor(() => popoverRows(pop.comp).length === 3, 'в поповере все три вкладки стека');
+        let rows = popoverRows(pop.comp);
+        eq(rows.map(r => r.querySelector('.tab-popover-name').textContent.trim()).join(','), 'Проект 1,Проект 2,Проект 3', 'полные имена вкладок');
         eq(rows[0].querySelector('.tab-popover-path').textContent.trim(), '/PROJECTS/Org', 'показан родительский путь');
         assert(rows[0].querySelector('.tab-popover-status').textContent.includes('активна'), 'статус активной вкладки');
-        assert(rows[1].querySelector('.tab-popover-status').textContent.trim().length > 0, 'статус вкладки показан');
         assert(!!rows[0].querySelector('.tab-popover-pin'), 'кнопка закрепления в строке');
         assert(!!rows[0].querySelector('.tab-popover-close'), 'кнопка закрытия в строке');
         const closeAllBtn = pop.comp.$('.tab-popover-close-all');
@@ -220,38 +302,90 @@ await test('нижние вкладки: закреплённые слева, с
         const popRect = pop.comp.getBoundingClientRect();
         assert(popRect.width > 0 && popRect.height > 0, 'поповер имеет размеры');
 
-        // Выбор строки активирует вкладку
+        // Выбор строки активирует вкладку и закрывает поповер
         rows[1].querySelector('.tab-popover-main').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
         await waitFor(() => ex.focusedPage === u('/PROJECTS/Org/p2'), 'выбор пункта поповера активирует вкладку');
+        await waitFor(() => pop.host.closed, 'выбор вкладки закрыл поповер');
         cleanupPopovers();
 
-        // Пин из поповера выносит вкладку одиночной влево
-        tabs = await waitFor(() => bar.$$('oda-tabs-tab').length >= 4 ? bar.$$('oda-tabs-tab') : null, 'лента обновилась после активации');
-        const stackNow = tabs.find(t => t.getAttribute('kind') === 'stack' && t.item?.typeKey === '$project');
+        // Пин из поповера: вкладка уходит в закреплённые, поповер не закрывается, пока в стеке осталось 2+ вкладки
+        tabs = await waitFor(() => bar.$$('oda-tabs-tab').length >= 11 ? bar.$$('oda-tabs-tab') : null, 'лента обновилась после активации');
+        const stackNow = groupMember(bar, 'Проект 2') || groupMember(bar, 'Проект 1');
         assert(stackNow, 'стек Проекты ещё существует');
         stackNow.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
         await waitFor(() => opened.length === 1, 'поповер стека открыт повторно');
-        await waitFor(() => popoverRows(opened[0].comp).length === 2, 'строки поповера отрисованы');
-        const pinBtn = popoverRows(opened[0].comp)[1].querySelector('.tab-popover-pin');
+        await waitFor(() => popoverRows(opened[0].comp).length === 3, 'строки поповера отрисованы');
+        const pinBtn = popoverRows(opened[0].comp)[2].querySelector('.tab-popover-pin');
         pinBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
-        await waitFor(() => ex.bookmarks.find(b => b.short === '/PROJECTS/Org/p2')?.pinned === true, 'кнопка пина закрепила вкладку');
-        cleanupPopovers();
+        await waitFor(() => ex.bookmarks.find(b => b.short === '/PROJECTS/Org/p3')?.pinned === true, 'кнопка пина закрепила вкладку');
+        await waitFor(() => popoverRows(opened[0].comp).length === 2, 'поповер обновил список на месте (осталось 2)');
+        eq(opened[0].host.closed, '', 'поповер остался открыт после закрепления одной вкладки');
+        eq(opened[0].host.TITLE?.label, 'Проекты (2)', 'заголовок поповера обновил счётчик');
         await waitFor(() => bar.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'tab' && t.item?.pinned)?.length === 2, 'закреплённые вкладки идут одиночными слева');
-        assert(ex.bookmarks.find(b => b.short === '/PROJECTS/Org/p2')?.pinned === true, 'вкладка осталась закреплённой');
-
-        // Закрытие одной вкладки из поповера стека Файлы
-        tabs = bar.$$('oda-tabs-tab');
-        const mdStackNow = tabs.find(t => t.getAttribute('kind') === 'stack' && t.item?.typeKey === '$md');
-        assert(mdStackNow, 'стек Файлы существует');
-        mdStackNow.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
-        await waitFor(() => opened.length === 1, 'поповер стека Файлы открыт');
-        await waitFor(() => popoverRows(opened[0].comp).length === 2, 'строки стека Файлы отрисованы');
-        popoverRows(opened[0].comp)[0].querySelector('.tab-popover-close').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
-        await waitFor(() => !ex.bookmarks.some(b => b.short === '/PROJECTS/Org/doc1'), 'крестик в поповере закрыл вкладку');
-        assert(removedPages.some(url => url.includes('/PROJECTS/Org/doc1')), 'закрытая вкладка убрана из pages');
         cleanupPopovers();
 
-        // Переполнение: узкая лента показывает «Ещё N», тот же поповер и «Закрыть все» (закреплённые остаются)
+        // Закрытие одной строки из поповера: стек распадается до 1 вкладки → поповер закрывается
+        tabs = bar.$$('oda-tabs-tab');
+        const stackNow2 = groupMember(bar, 'Проект 1') || groupMember(bar, 'Проект 2');
+        assert(stackNow2, 'стек Проекты существует с двумя вкладками');
+        stackNow2.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => opened.length === 1, 'поповер стека открыт для закрытия строки');
+        await waitFor(() => popoverRows(opened[0].comp).length === 2, 'две строки в поповере');
+        popoverRows(opened[0].comp)[0].querySelector('.tab-popover-close').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => opened[0].host.closed, 'после закрытия строки с 1 оставшейся поповер закрылся сам');
+        assert(ex.bookmarks.filter(b => !b.pinned && b.short.startsWith('/PROJECTS/Org/p')).length === 1, 'в стеке осталась одна вкладка');
+        cleanupPopovers();
+
+        // Закрытие вкладки из поповера стека .md (остаётся 1) — вкладка убрана из pages
+        tabs = bar.$$('oda-tabs-tab');
+        const mdStackNow = groupMember(bar, 'Документ 2') || groupMember(bar, 'Документ 1');
+        assert(mdStackNow, 'стек .md существует');
+        mdStackNow.$('.panel').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => opened.length === 1, 'поповер стека .md открыт');
+        await waitFor(() => popoverRows(opened[0].comp).length === 2, 'строки стека .md отрисованы');
+        eq(opened[0].params.TITLE?.label, 'Файлы .md (2)', 'заголовок поповера .md');
+        popoverRows(opened[0].comp)[0].querySelector('.tab-popover-close').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => !ex.bookmarks.some(b => b.short === '/PROJECTS/Org/doc1'), 'крестик в поповере закрыл вкладку .md');
+        assert(removedPages.some(url => url.includes('/PROJECTS/Org/doc1')), 'закрытая вкладка убрана из pages');
+        await waitFor(() => opened[0].host.closed, 'стек .md распался — поповер закрылся');
+        cleanupPopovers();
+
+        // Контекстное меню стека по ПКМ
+        const pngStackOrTab = groupMember(bar, 'Фото PNG');
+        assert(pngStackOrTab, 'вкладка Фото PNG на месте');
+        // Соберём стек из двух .png, чтобы проверить ПКМ именно по стеку
+        ex.bookmarks = [...ex.bookmarks, { ...ex.bookmarks.find(b => b.short === '/PROJECTS/Org/img.png'), url: u('/PROJECTS/Org/img2.png'), short: '/PROJECTS/Org/img2.png', label: 'Фото PNG 2', title: 'Фото PNG 2' }];
+        const pngStack = await waitFor(() => {
+            const el = groupMember(bar, 'Фото PNG');
+            return el && el.getAttribute('kind') === 'stack' ? el : null;
+        }, 'стек .png появился');
+        eq(pngStack.getAttribute('kind'), 'stack', '.png-вкладки собрались в стек по расширению');
+        pngStack.$('.panel').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => menus.length === 1, 'ПКМ по стеку открыл контекстное меню');
+        const stackTools = menus[0]?.customTools || [];
+        eq(stackTools.map(t => t.label).join('|'), 'Открыть список|Закрыть стек|Закрыть группу|Закрыть все незакреплённые', 'меню действий со стеком');
+        assert(stackTools[0].disabled !== true, '«Открыть список» доступна');
+        assert(stackTools[1].disabled !== true, '«Закрыть стек» доступна');
+        menus.length = 0;
+        // «Открыть список» из меню открывает тот же поповер с заголовком по расширению
+        await stackTools[0].execute();
+        await waitFor(() => opened.length === 1, '«Открыть список» из меню открыл поповер стека');
+        eq(opened[0].params.TITLE?.label, 'Файлы .png (2)', 'заголовок стека .png');
+        eq(opened[0].params.TITLE?.icon, 'files-color:s-png', 'иконка .png в заголовке');
+        cleanupPopovers();
+
+        // «Закрыть стек» из контекстного меню закрывает только вкладки этого стека
+        const menuTarget = groupMember(bar, 'Фото PNG') || pngStack;
+        menuTarget.$('.panel').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, composed: true, cancelable: true }));
+        await waitFor(() => menus.length === 1, 'контекстное меню стека открыто повторно');
+        const closeStackTool = (menus[0]?.customTools || []).find(t => t.label === 'Закрыть стек');
+        assert(closeStackTool && !closeStackTool.disabled, '«Закрыть стек» доступна');
+        menus.length = 0;
+        await closeStackTool.execute();
+        await waitFor(() => !ex.bookmarks.some(b => b.short.includes('img.png') || b.short.includes('img2.png')), '«Закрыть стек» закрыла только .png-вкладки');
+        assert(ex.bookmarks.some(b => b.short.includes('img.jpg')), 'вкладка .jpg в том же файловом стеке-группе выжила');
+
+        // Переполнение: узкая лента показывает «Ещё N», поповер всех вкладок с секциями по группам, заголовком и крестиком
         ex.bookmarks = [
             ...ex.bookmarks,
             ...Array.from({ length: 8 }, (_, i) => ({
@@ -259,9 +393,10 @@ await test('нижние вкладки: закреплённые слева, с
                 short: '/PROJECTS/Org/extra' + i + '.txt',
                 label: 'Очень длинное имя вкладки ' + (i + 1),
                 title: 'Очень длинное имя вкладки ' + (i + 1),
-                icon: 'files:file',
+                icon: 'files-color:s-txt',
                 typeKey: '$txt',
-                group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 40,
+                ...st('file:txt', 'Файлы .txt', 'files-color:s-txt'),
+                group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50,
                 pinned: false,
             })),
         ];
@@ -270,18 +405,27 @@ await test('нижние вкладки: закреплённые слева, с
         assert(/^Ещё \d+$/.test(moreBtn.textContent.trim()), 'подпись переполнения: ' + moreBtn.textContent.trim());
         moreBtn.click();
         await waitFor(() => opened.length === 1, 'кнопка «Ещё N» открыла тот же поповер');
-        eq(opened[0].params.placement, 'top', 'поповер переполнения тоже раскрывается вверх');
-        await waitFor(() => popoverRows(opened[0].comp).length >= 9, 'в поповере переполнения все вкладки');
-        const allClose = opened[0].comp.$('.tab-popover-close-all');
+        const allPop = opened[0];
+        eq(allPop.params.placement, 'top', 'поповер переполнения тоже раскрывается вверх');
+        eq(allPop.params.allowClose, true, 'в поповере переполнения есть крестик закрытия');
+        assert(/^Все открытые вкладки \(\d+\)$/.test(String(allPop.params.TITLE?.label || '')), 'заголовок поповера переполнения: ' + allPop.params.TITLE?.label);
+        await waitFor(() => popoverRows(allPop.comp).length >= 10, 'в поповере переполнения все вкладки');
+        const totalOpen = ex.bookmarks.length;
+        eq(allPop.params.TITLE?.label, `Все открытые вкладки (${totalOpen})`, 'число в заголовке равно всем открытым вкладкам');
+        const headings = [...(allPop.comp.$$('.tab-popover-heading') || [])].map(h => h.textContent.trim());
+        assert(headings.includes('Закреплённые'), 'секция «Закреплённые» в поповере переполнения');
+        assert(headings.includes('Структура') && headings.includes('Данные') && headings.includes('Файлы'), 'секции по workspaceGroup: ' + headings.join(', '));
+        const allClose = allPop.comp.$('.tab-popover-close-all');
         assert(allClose && !allClose.disabled, '«Закрыть все» доступна для незакреплённых вкладок');
         allClose.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
         await waitFor(() => ex.bookmarks.every(b => b.pinned), '«Закрыть все» закрыла незакреплённые, оставив закреплённые');
-        assert(ex.bookmarks.some(b => b.short === '/f'), 'закреплённая вкладка выжила после «Закрыть все»');
+        assert(ex.bookmarks.some(b => b.short === '/pin.png'), 'закреплённая вкладка выжила после «Закрыть все»');
         cleanupPopovers();
     }
     finally {
         cleanupPopovers();
         WORK.showDropdown = prevShowDropdown;
+        WORK.showMenu = prevShowMenu;
         ex.remove();
         WORK.uid = prevUid;
     }

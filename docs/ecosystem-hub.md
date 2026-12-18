@@ -136,7 +136,7 @@ WORK (единый инстанс на старте; архитектурный 
 
 Центр экосистемы реализован проектом `PROJECTS/work_hub` с шестью плагинами (`landing`, `licensing`, `billing`, `marketplace`, `support`, `nodes_registry`) на единой `work.db` проекта (`$catalog`, `$account`, `$operation`). Управление полностью автономное: четыре ИИ-роли (`Директор Хаба`, `Модератор Маркетплейса`, `Биллинг и Лицензии`, `Поддержка и Партнёры`) работают в режиме `autopilot`.
 
-- Миграция и маршруты: `sources/modules/work-hub/index.js`, метод `work_hub_migrate` в проекте WORK HUB и UI-действие «Миграция WORK HUB» в его «Системе → Действиях».
+- Миграция и маршруты: `sources/modules/work-hub/index.js`, действие `work_hub_migrate` в `$server/$folder/$class/$structure/$server/class.js` и UI-действие «Миграция WORK HUB».
 - Реестр серверов: `PROJECTS/work_hub/nodes_registry` (протокол `WORK-NODES-REGISTRY-v1`, аттестация `WORK-NODE-ATTEST-v1`, межсерверный протокол `work-node/2`).
 - Товары Маркетплейса: `sources/modules/marketplace/kinds.js`, `dependencies.js`, `streaming.js`.
 - Переключение доменов: `docs/work-hub-cutover.md`.

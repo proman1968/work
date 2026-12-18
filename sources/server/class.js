@@ -73,6 +73,7 @@ import { classFeedMethods } from './class/feed.js';
 import { classSecurityMethods, parseStaticSecretSpec, resolveStaticSecretSpec } from './class/security.js';
 import { classSearchMethods } from './class/search.js';
 import { classArchiveMethods } from './class/archive.js';
+import { workspaceStackOfClassItem } from './class/workspace.js';
 import {
     isModuleType,
     resolveSystemModuleEntrySync,
@@ -449,19 +450,21 @@ export class $class extends $folder {
             out.workspaceGroup = workspaceGroup;
         else if (typeof workspaceGroup === 'string' && workspaceGroup && out && typeof out === 'object')
             out.workspaceGroup = workspaceGroup;
+        if (out && typeof out === 'object') {
+            const workspaceStack = await workspaceStackOfClassItem(this, out).catch(() => null);
+            if (workspaceStack)
+                out.workspaceStack = workspaceStack;
+        }
         if (this.DATA?.isRole === true && out && typeof out === 'object')
             out.roleUser = await this.effectiveRoleUser().catch(() => null);
         else if (this._isStructNodeSync?.() && !this.DATA?.isUser && !this.DATA?.usersContainer && out && typeof out === 'object')
             out.roleUser = await this.effectiveOwner().catch(() => null);
-        if (this.DATA?.rootSection === true && out && typeof out === 'object')
-            out.rootSection = true;
-        if (this.DATA?.showTreeCount === true && out && typeof out === 'object')
-            out.showTreeCount = true;
+        this._applyTreeSectionInfo?.(out);
         if (this.DATA?.hiddenInTree === true && out && typeof out === 'object')
             out.hiddenInTree = true;
         if (this.DATA?.flattenInTree === true && out && typeof out === 'object')
             out.flattenInTree = true;
-        if (p?.tree === 'main' && this.DATA?.rootSection !== true && typeof this.computeTreeSubtitle === 'function' && out && typeof out === 'object') {
+        if (p?.tree === 'main' && this._hasRootSectionFlag?.() !== true && typeof this.computeTreeSubtitle === 'function' && out && typeof out === 'object') {
             const sub = await Promise.resolve(this.computeTreeSubtitle(p)).catch(() => '');
             if (sub)
                 out.treeSubtitle = sub;

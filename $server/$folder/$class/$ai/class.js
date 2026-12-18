@@ -27,6 +27,9 @@ const TEST_MODEL_PROBE = 'ping';
 const _engineEnsurePromises = new Map();
 
 export default {
+    workspaceGroup: { key: 'models', label: 'Модели', color: '#0891b2', order: 40 },
+    workspaceStackLabel: 'Модели ИИ',
+    workspaceStackIcon: 'carbon:machine-learning-model',
     icon: 'carbon:machine-learning-model',
     label: 'Модель ИИ',
     createLabel: 'модель ИИ',

@@ -1,4 +1,6 @@
 export default {
+    workspaceStackLabel: 'Узлы сети',
+    workspaceStackIcon: 'carbon:network-3',
     abstract: false,
     icon: 'carbon:network-3',
     label: 'Узел сети',

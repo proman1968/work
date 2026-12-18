@@ -816,7 +816,7 @@
     "5": {
       "invariant": "Ссылки наследования — только `ancestor` и `types` в `class.js`; из пути ничего не вычисляется.",
       "measure": "Ядро: регулярные выражения и строковые проверки путей с именами типов или корневых узлов.",
-      "total": 51,
+      "total": 50,
       "files": {
         "sources/data/api.js": {
           ".startsWith(/PLUGINS/)": 1
@@ -833,7 +833,6 @@
           ".startsWith(ORGANIZATIONS/$domain/)": 1,
           ".startsWith(PROJECTS/$domain/)": 1,
           ".startsWith(PROJECTS/)": 1,
-          ".startsWith(USERS/$users/)": 1,
           ".startsWith(USERS/)": 1
         },
         "sources/host/http-server.js": {

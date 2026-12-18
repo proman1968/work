@@ -1,5 +1,7 @@
 export default {
-    workspaceGroup: { key: 'other', label: 'Прочее', color: '#64748b', order: 50 },
+    workspaceGroup: { key: 'other', label: 'Прочее', color: '#64748b', order: 90 },
+    workspaceStackLabel: 'Классы',
+    workspaceStackIcon: 'icons:dashboard',
     disabled: false,
     allowCheck: false,
     iconSize: 'small',

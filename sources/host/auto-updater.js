@@ -45,19 +45,32 @@ export function normalizeCheckIntervalMinutes(value, fallback = DEFAULT_CHECK_IN
 }
 
 /**
- * Период следующей проверки: явный intervalMs → WORK_UPDATE_INTERVAL_MINUTES → состояние WORK.
+ * Разобрать период проверки: явный intervalMs → WORK_UPDATE_INTERVAL_MINUTES → состояние WORK.
+ * Возвращает { minutes, ms, source }, где source: 'explicit' | 'env' | 'state' | 'default'.
  */
-export function resolveCheckIntervalMs({ intervalMs, checkIntervalMinutes, env = process.env } = {}) {
+export function resolveCheckInterval({ intervalMs, checkIntervalMinutes, env = process.env, hasStateInterval = true } = {}) {
     const explicit = Number(intervalMs);
     if (Number.isFinite(explicit) && explicit > 0)
-        return explicit;
+        return { minutes: Math.round(explicit / 60_000), ms: explicit, source: 'explicit' };
     const envValue = env?.WORK_UPDATE_INTERVAL_MINUTES;
     if (envValue !== undefined && envValue !== '') {
         const envNumber = Number(envValue);
-        if (Number.isFinite(envNumber) && envNumber > 0)
-            return normalizeCheckIntervalMinutes(envNumber) * 60_000;
+        if (Number.isFinite(envNumber) && envNumber > 0) {
+            const minutes = normalizeCheckIntervalMinutes(envNumber);
+            return { minutes, ms: minutes * 60_000, source: 'env' };
+        }
     }
-    return normalizeCheckIntervalMinutes(checkIntervalMinutes) * 60_000;
+    const n = Number(checkIntervalMinutes);
+    const valid = hasStateInterval && Number.isFinite(n) && n > 0;
+    const minutes = normalizeCheckIntervalMinutes(checkIntervalMinutes);
+    return { minutes, ms: minutes * 60_000, source: valid ? 'state' : 'default' };
+}
+
+/**
+ * Период следующей проверки в миллисекундах (см. resolveCheckInterval).
+ */
+export function resolveCheckIntervalMs(options = {}) {
+    return resolveCheckInterval(options).ms;
 }
 
 const MANIFEST_FILE_NAME = 'package-manifest.json';
@@ -70,6 +83,9 @@ let updateBootTimer = null;
 let updateStopped = false;
 let updateDaemonRoot = '';
 let updateReschedule = null;
+let updateScheduledPeriodMs = null;
+let updateStateWatchPath = '';
+let updateStateWatchListener = null;
 
 /**
  * Сравнить две semver-версии (например, "1.0.4" и "1.0.3").
@@ -154,8 +170,8 @@ export function isProtectedUserPath(relPath) {
     if (/\.(safetensors|gguf|hgn|hnpw|part|bin|pt|pth|onnx)$/i.test(rel))
         return true;
 
-    // 4. Профили зарегистрированных пользователей (кроме системной метапапки USERS/$users)
-    if (rel.startsWith('USERS/') && !rel.startsWith('USERS/$users/') && rel !== 'USERS/$users')
+    // 4. Профили зарегистрированных пользователей (кроме системных метапапок с «$»)
+    if (rel.startsWith('USERS/') && !rel.split('/')[1]?.startsWith('$'))
         return true;
 
     // 5. Организации и проекты пользователей (кроме системных метапапок ORGANIZATIONS/$domain и PROJECTS/$domain)
@@ -230,8 +246,9 @@ const TRACKED_ROOTS = [
     '$server',
     'PLUGINS',
     'MODULES',
+    MODELS_DIR,
     'NODES/$node',
-    'USERS/$users',
+    'USERS',
     'PROJECTS/$domain',
 ];
 
@@ -404,6 +421,27 @@ export function loadAutoUpdateState(rootDir = '.') {
 }
 
 /**
+ * Действующий период проверки обновлений: минуты, мс и источник ('env' | 'state' | 'default').
+ * Учитывает WORK_UPDATE_INTERVAL_MINUTES и фактическое наличие настройки в #system/auto-update.json.
+ */
+export function getEffectiveCheckInterval(rootDir = '.', { env = process.env, state } = {}) {
+    const current = state || loadAutoUpdateState(rootDir);
+    const statePath = findRootSystemFile(rootDir, STATE_FILE_NAME);
+    let hasStateInterval = false;
+    try {
+        if (fs.existsSync(statePath)) {
+            const parsed = JSON.parse(fs.readFileSync(statePath, 'utf8'));
+            const minutesRaw = Number(parsed.checkIntervalMinutes);
+            const hoursRaw = Number(parsed.checkIntervalHours);
+            hasStateInterval = (parsed.checkIntervalMinutes !== undefined && Number.isFinite(minutesRaw) && minutesRaw > 0)
+                || (parsed.checkIntervalMinutes === undefined && parsed.checkIntervalHours !== undefined && Number.isFinite(hoursRaw) && hoursRaw > 0);
+        }
+    }
+    catch { /* повреждённый файл — считаем, что настройки нет */ }
+    return resolveCheckInterval({ checkIntervalMinutes: current.checkIntervalMinutes, env, hasStateInterval });
+}
+
+/**
  * Сохранить состояние автообновления (#system/auto-update.json).
  */
 export function saveAutoUpdateState(patch = {}, rootDir = '.') {
@@ -411,8 +449,10 @@ export function saveAutoUpdateState(patch = {}, rootDir = '.') {
     const statePath = rootSystemPath(absRoot, STATE_FILE_NAME);
     const current = loadAutoUpdateState(absRoot);
     const next = { ...current, ...patch };
-    if (Object.prototype.hasOwnProperty.call(patch, 'checkIntervalMinutes'))
+    if (Object.prototype.hasOwnProperty.call(patch, 'checkIntervalMinutes')) {
+        next.checkIntervalMinutes = normalizeCheckIntervalMinutes(patch.checkIntervalMinutes);
         delete next.checkIntervalHours;
+    }
     const json = JSON.stringify(next, null, 2);
     fs.mkdirSync(path.dirname(statePath), { recursive: true });
     const tmp = `${statePath}.${process.pid}.tmp`;
@@ -1021,6 +1061,11 @@ export function stopAutoUpdateDaemon() {
     updateStopped = true;
     updateDaemonRoot = '';
     updateReschedule = null;
+    updateScheduledPeriodMs = null;
+    if (updateStateWatchPath && updateStateWatchListener)
+        fs.unwatchFile(updateStateWatchPath, updateStateWatchListener);
+    updateStateWatchPath = '';
+    updateStateWatchListener = null;
     if (updateBootTimer) {
         clearTimeout(updateBootTimer);
         updateBootTimer = null;
@@ -1033,8 +1078,8 @@ export function stopAutoUpdateDaemon() {
 
 /**
  * Запустить фоновую периодическую проверку обновлений из npm (по умолчанию каждые 10 мин, только проверка).
- * Интервал пересчитывается после каждой проверки, поэтому изменение checkIntervalMinutes в
- * #system/auto-update.json (или WORK_UPDATE_INTERVAL_MINUTES) применяется без перезапуска сервера.
+ * Интервал пересчитывается после каждой проверки и при изменении состояния (в т.ч. ручной правке
+ * #system/auto-update.json через слежение за файлом), поэтому перезапуск сервера не нужен.
  */
 export function startAutoUpdateDaemon({
     rootDir = '.',
@@ -1042,6 +1087,7 @@ export function startAutoUpdateDaemon({
     runOnStart = true,
     autoApply = process.env.WORK_AUTO_APPLY === '1',
     fetchImpl = globalThis.fetch,
+    stateWatchIntervalMs = 5_000,
 } = {}) {
     getRunningVersion(rootDir);
     ensurePackageManifest(rootDir);
@@ -1067,12 +1113,17 @@ export function startAutoUpdateDaemon({
         }, 5_000);
         updateBootTimer.unref?.();
     }
+    const computePeriodMs = () => {
+        const state = loadAutoUpdateState(rootDir);
+        return resolveCheckIntervalMs({ intervalMs, checkIntervalMinutes: state.checkIntervalMinutes });
+    };
     const scheduleNext = () => {
         if (updateStopped) return;
-        const state = loadAutoUpdateState(rootDir);
-        const period = resolveCheckIntervalMs({ intervalMs, checkIntervalMinutes: state.checkIntervalMinutes });
+        const period = computePeriodMs();
+        updateScheduledPeriodMs = period;
         updateTimer = setTimeout(async () => {
             updateTimer = null;
+            updateScheduledPeriodMs = null;
             if (updateStopped) return;
             await runCheck();
             scheduleNext();
@@ -1084,8 +1135,21 @@ export function startAutoUpdateDaemon({
         if (updateStopped || !updateTimer) return;
         clearTimeout(updateTimer);
         updateTimer = null;
+        updateScheduledPeriodMs = null;
         scheduleNext();
     };
     scheduleNext();
+    // Ручная правка auto-update.json мимо saveAutoUpdateState: fs.watchFile переживает атомарную
+    // замену файла (rename). Пересоздаём таймер только если действующий период реально изменился,
+    // чтобы не сбивать отсчёт на каждом обновлении lastCheckAt.
+    if (stateWatchIntervalMs > 0) {
+        updateStateWatchPath = findRootSystemFile(rootDir, STATE_FILE_NAME);
+        updateStateWatchListener = () => {
+            if (updateStopped || !updateTimer) return;
+            if (computePeriodMs() === updateScheduledPeriodMs) return;
+            updateReschedule();
+        };
+        fs.watchFile(updateStateWatchPath, { interval: stateWatchIntervalMs, persistent: false }, updateStateWatchListener);
+    }
     return updateTimer;
 }

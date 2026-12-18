@@ -136,6 +136,7 @@ export default {
             :host([root-section]) .icon{
                 scale: 1;
                 color: var(--muted-color, light-dark(#64748b, #94a3b8));
+                filter: grayscale(1);
             }
             :host([root-section]) label{
                 color: var(--muted-color, light-dark(#475569, #94a3b8));

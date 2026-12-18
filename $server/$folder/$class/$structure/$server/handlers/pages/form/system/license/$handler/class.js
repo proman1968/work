@@ -1,7 +1,7 @@
 export default {
   label: 'Лицензия',
   title: 'Лицензирование ODANT-WORK',
-  description: 'Привязка токена владельца, активные рабочие места и статус агентской ИИ-системы',
+  description: 'Привязка токена владельца, активные рабочие места, статус агентской ИИ-системы и период проверки обновлений',
   icon: 'carbon:certificate',
   order: 85,
   component: {
@@ -202,6 +202,17 @@ export default {
                 background: var(--subtle-background, #f8fafc);
                 color: var(--muted-color, #475569);
             }
+            input.update-input {
+                flex: 0 0 120px;
+                min-width: 100px;
+                font-family: inherit;
+                text-align: right;
+            }
+            .field-hint {
+                font-size: 12.5px;
+                color: var(--muted-color, #64748b);
+                line-height: 1.45;
+            }
             .lic-table {
                 width: 100%;
                 border-collapse: collapse;
@@ -325,9 +336,35 @@ export default {
                     </tbody>
                 </table>
             </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <div class="card-title">
+                        <oda-icon icon="carbon:update-now" :icon-size="20"></oda-icon>
+                        <span>Обновления WORK</span>
+                    </div>
+                    <span class="badge" :class="updater?.updateAvailable ? 'warn' : ''">
+                        {{updater?.latestAvailableVersion ? ('Доступна версия ' + updater.latestAvailableVersion) : 'Проверка npm'}}
+                    </span>
+                </div>
+
+                <div class="token-row">
+                    <label for="work-update-interval">Период проверки обновлений, минут</label>
+                    <input id="work-update-interval" class="update-input" type="number" min="1" max="1440" step="1" ::value="updateIntervalInput">
+                    <button type="button" class="btn-primary" :disabled="updateSaving" @tap="saveUpdateInterval">{{updateSaving ? 'Сохранение…' : 'Сохранить'}}</button>
+                </div>
+                <div class="field-hint">
+                    1–1440 минут (по умолчанию 10). {{updateIntervalSourceText}} Изменение применяется без перезапуска сервера.
+                </div>
+                <div class="notice" ~if="updateMessage">{{updateMessage}}</div>
+            </div>
         </div>
     `,
     status: null,
+    updater: null,
+    updateIntervalInput: '',
+    updateSaving: false,
+    updateMessage: '',
     ownerTokenInput: '',
     localUnbound: false,
     message: '',
@@ -395,14 +432,50 @@ export default {
     async attached() {
       await this.reload();
     },
+    get updateIntervalSourceText() {
+      const source = this.updater?.checkIntervalSource;
+      if (source === 'env') {
+        return `Сейчас действует значение из переменной окружения WORK_UPDATE_INTERVAL_MINUTES: ${this.updater?.checkIntervalMinutes ?? '—'} мин (сохранено в файле: ${this.updater?.configuredCheckIntervalMinutes ?? '—'} мин).`;
+      }
+      if (source === 'state') {
+        return `Сейчас действует значение из настроек: ${this.updater?.checkIntervalMinutes ?? '—'} мин.`;
+      }
+      return 'Сейчас действует значение по умолчанию: 10 мин.';
+    },
     async reload() {
       try {
-        this.status = await this.$item?.fetch('license_status');
+        const [status, updater] = await Promise.all([
+          this.$item?.fetch('license_status'),
+          this.$item?.fetch('updater_status').catch(() => null),
+        ]);
+        this.status = status;
+        if (updater) {
+          this.updater = updater;
+          this.updateIntervalInput = String(updater.configuredCheckIntervalMinutes ?? updater.checkIntervalMinutes ?? 10);
+        }
         window.top?.dispatchEvent?.(new CustomEvent('work:license-changed', {
           detail: this.status
         }));
       } catch (err) {
         this.message = 'Ошибка чтения статуса лицензии: ' + (err?.message || err);
+      }
+    },
+    async saveUpdateInterval() {
+      const minutes = Number(this.updateIntervalInput);
+      if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440 || !Number.isInteger(minutes)) {
+        this.updateMessage = 'Укажите целое число минут от 1 до 1440.';
+        return;
+      }
+      this.updateSaving = true;
+      this.updateMessage = '';
+      try {
+        this.updater = await this.$item?.fetch('updater_configure', { checkIntervalMinutes: minutes });
+        this.updateIntervalInput = String(this.updater?.configuredCheckIntervalMinutes ?? minutes);
+        this.updateMessage = `Период проверки обновлений сохранён: ${this.updater?.checkIntervalMinutes ?? minutes} мин.`;
+      } catch (err) {
+        this.updateMessage = 'Ошибка сохранения периода: ' + (err?.message || err);
+      } finally {
+        this.updateSaving = false;
       }
     },
     async bindOwnerToken() {

@@ -118,6 +118,9 @@ async function computePluginPricingContext(item, params = {}) {
 }
 
 export default {
+    workspaceGroup: { key: 'plugins', label: 'Плагины', color: '#7c3aed', order: 30 },
+    workspaceStackLabel: 'Плагины',
+    workspaceStackIcon: 'odant:module',
     label: 'Плагин',
     createLabel: 'плагин',
     createKind: 'plugin',

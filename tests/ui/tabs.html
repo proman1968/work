@@ -265,6 +265,43 @@ await test('work-form: кнопка #classTreeToggleBtn видна и #formTabsB
     wf.remove();
 });
 
+await test('oda-tabs: группы workspaceGroup — цветные чипы, счётчик со стеками, Chrome-линия и сворачивание', async () => {
+    const tabs = await makeTabs({
+        variant: 'rail',
+        allowClose: true,
+        items: [
+            { label: 'Файл 1', icon: 'icons:document', kind: 'tab', group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Стек .md', icon: 'icons:document', kind: 'stack', count: 3, items: [{ url: '/1' }, { url: '/2' }, { url: '/3' }], group: 'files', groupLabel: 'Файлы', groupColor: '#d97706', groupOrder: 50 },
+            { label: 'Проект 1', icon: 'carbon:rocket', kind: 'tab', group: 'structure', groupLabel: 'Структура', groupColor: '#2563eb', groupOrder: 10 },
+        ],
+        focusedIndex: 2,
+    });
+    await tick(150);
+    const els = tabs.$$('oda-tabs-tab');
+    eq(els.map(t => t.getAttribute('kind')).join(','), 'group,tab,group,tab,stack', 'группы по возрастанию order: Структура, затем Файлы (вкладка и стек)');
+    const chips = tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group');
+    eq(chips.map(c => c.$('.group-label').textContent.trim()).join(','), 'Структура,Файлы', 'подписи чипов групп');
+    eq(chips.map(c => c.$('.group-count').textContent.trim()).join(','), '1,4', 'счётчик Файлы учитывает 3 вкладки стека + 1 одиночную');
+    assert(chips[0].hasAttribute('first-group'), 'первая группа помечена first-group');
+    const structTab = els.find(t => t.getAttribute('kind') === 'tab' && t.hasAttribute('in-group'));
+    const fileTab = els.filter(t => t.getAttribute('kind') === 'tab' && t.hasAttribute('in-group') && t !== structTab)[0];
+    assert(!!structTab, 'вкладка внутри группы');
+    eq(structTab.getAttribute('aria-selected'), 'true', 'активная вкладка группы');
+    eq(getComputedStyle(structTab).borderBottomWidth, '2px', 'активная вкладка группы обведена снизу');
+    eq(getComputedStyle(structTab).borderTopWidth, '0px', 'сверху активная вкладка группы открыта');
+    eq(structTab.getAttribute('group-pos'), 'only', 'единственный элемент группы — group-pos=only');
+    assert(!!fileTab, 'две вкладки/стека в группе Файлы');
+    eq(getComputedStyle(fileTab.$('.group-line')).display, 'block', 'у неактивного элемента группы линия сверху');
+    eq(getComputedStyle(structTab.$('.group-line')).display, 'none', 'у активного элемента группы линия скрыта');
+    // Сворачивание по клику на чип
+    chips[1].$('.group-pill').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, cancelable: true }));
+    await tick(120);
+    eq(tabs.$$('oda-tabs-tab').filter(t => t.getAttribute('kind') === 'group').length, 2, 'чип свёрнутой группы остаётся');
+    eq(tabs.$$('oda-tabs-tab').some(t => t.getAttribute('in-group') !== null && (t.$('.tab-label')?.textContent || '').includes('Файл 1')), false, 'вкладки свёрнутой группы скрыты');
+    eq(chips[1].$('.group-count').textContent.trim(), '4', 'свёрнутая группа сохраняет счётчик');
+    tabs.remove();
+});
+
 await test('oda-table: зебра evenOdd включена по умолчанию', async () => {
     await import('/oda/components/table/table.js');
     await ODA.waitReg('oda-table');

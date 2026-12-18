@@ -1,5 +1,6 @@
 export default {
-    workspaceGroup: { key: 'projects', label: 'Проекты', color: '#2563eb', order: 10 },
+    workspaceStackLabel: 'Проекты',
+    workspaceStackIcon: 'carbon:rocket',
     abstract: false,
     isProject: true,
     icon: 'carbon:rocket',
