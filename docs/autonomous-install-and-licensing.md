@@ -154,3 +154,13 @@ owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>
 * `license-server/src/crypto.js`, `license-server/src/catalog.js`, `license-server/src/store.js`, `license-server/src/server.js` — прежний автономный сервер лицензирования (legacy до переключения продакшена); его целевой преемник внутри WORK — хозяйский плагин `PLUGINS/work-support` (см. `docs/distro-marketplace-support.md`).
 * `PLUGINS/work-market` и `PLUGINS/work-support` — хозяйские плагины сервера поддержки (`market.odant.org`, `work.odant.org`, `support.odant.org`).
 * `tests/license-and-deploy.test.js` — комплексные автоматические тесты всех сценариев (включая защиту от поддельного `license-server` и автообновление через `npm`).
+
+
+---
+
+## 8. WORK HUB и переключение доменов
+
+- Основной хост WORK HUB — `license.odant.org`; `work.odant.org` указывает на плагин `landing` проекта `PROJECTS/work_hub`. Прежние адреса `support.odant.org`, `market.odant.org`, `billing.odant.org` остаются алиасами маршрутов `#system/http-routes.json`, поэтому уже выданные токены `owk1` и вебхуки продолжают работать.
+- Действующий ключ `authority-key.json` переносится без перевыпуска в `PROJECTS/work_hub/licensing`; выданные лицензии `WORK-LIC-v1` и `WORK-MOD-LIC-v1` остаются валидными, а ключ также подписывает аттестацию узлов для `/NODES`.
+- Пакет локальной модели (`.$ai`) поставляется вместе с весами: код и манифест в ZIP, веса — отдельными файлами релиза с потоковой отдачей по HTTP Range, докачкой и SHA-256 (`sources/modules/marketplace/streaming.js`).
+- Временное действие «Миграция WORK HUB» (метод `work_hub_migrate`) идемпотентно переносит данные и ключ исходного `license-server`, сверяет суммы и записи, активирует маршруты. Инструкция и откат — `docs/work-hub-cutover.md`.

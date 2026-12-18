@@ -1,0 +1,893 @@
+/**
+ * Центр экосистемы WORK HUB: миграция исходного хранилища лицензионного сервера
+ * в проект WORK HUB, единая проекция данных в work.db проекта, маршруты виртуальных хостов
+ * и шаблоны reverse-proxy.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {
+    readHttpRoutesConfig,
+    writeHttpRoutesConfig,
+} from '../../host/http-routes.js';
+
+export const WORK_HUB_PROTOCOL = 'WORK-HUB-v1';
+export const WORK_HUB_PRIMARY_HOST = 'license.odant.org';
+export const WORK_HUB_LANDING_HOST = 'work.odant.org';
+export const WORK_HUB_ALIAS_HOSTS = Object.freeze([
+    'work.odant.org',
+    'license.odant.org',
+    'support.odant.org',
+    'market.odant.org',
+    'billing.odant.org',
+]);
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function safeReadJson(file) {
+    try {
+        return JSON.parse(fs.readFileSync(file, 'utf-8'));
+    }
+    catch {
+        return null;
+    }
+}
+
+function verifyAuthorityKeyPair(keyObj) {
+    if (!keyObj?.privateKey || !keyObj?.publicKey)
+        return { ok: false, error: 'Отсутствует privateKey или publicKey' };
+    try {
+        const priv = crypto.createPrivateKey({
+            key: Buffer.from(keyObj.privateKey, 'base64'),
+            format: 'der',
+            type: 'pkcs8',
+        });
+        const pub = crypto.createPublicKey({
+            key: Buffer.from(keyObj.publicKey, 'base64'),
+            format: 'der',
+            type: 'spki',
+        });
+        const probe = Buffer.from('work-hub-migration-key-verify', 'utf-8');
+        const sig = crypto.sign(null, probe, priv);
+        return { ok: crypto.verify(null, probe, pub, sig), error: '' };
+    }
+    catch (err) {
+        return { ok: false, error: String(err?.message || err) };
+    }
+}
+
+async function initItem(item) {
+    if (!item)
+        return null;
+    await Promise.resolve(item.init).catch(() => null);
+    return item;
+}
+
+async function childrenOf(item) {
+    if (!item)
+        return [];
+    const raw = await Promise.resolve(item.children).catch(() => []);
+    return Array.isArray(raw) ? raw : [];
+}
+
+/** Найти узел проекта WORK HUB по метаданным (без привязки к пути). */
+export async function findWorkHubProject(rootItem = globalThis.WORK, projectPath = '') {
+    if (!rootItem)
+        return null;
+    if (projectPath) {
+        const direct = await rootItem.get_item?.(projectPath).catch(() => null);
+        const item = Array.isArray(direct) ? direct.at(-1) : direct;
+        if (item)
+            return initItem(item);
+    }
+    if (rootItem.DATA?.workHub === true)
+        return initItem(rootItem);
+    const roots = await childrenOf(rootItem);
+    for (const branch of roots) {
+        if (!branch)
+            continue;
+        await initItem(branch);
+        if (branch.DATA?.workHub === true)
+            return branch;
+        if (branch.DATA?.isRole === true)
+            continue;
+        const kids = await childrenOf(branch);
+        for (const child of kids) {
+            if (!child)
+                continue;
+            await initItem(child);
+            if (child.DATA?.workHub === true)
+                return child;
+        }
+    }
+    return null;
+}
+
+/** Найти дочерний плагин проекта WORK HUB по метаданному признаку. */
+export async function findProjectHubItem(projectItem, flag) {
+    const kids = await childrenOf(projectItem);
+    for (const kid of kids) {
+        if (!kid)
+            continue;
+        await initItem(kid);
+        if (kid.DATA?.[flag] === true)
+            return kid;
+    }
+    return null;
+}
+
+async function resolveHubTargets(projectItem) {
+    const flags = {
+        landing: 'publicPage',
+        licensing: 'licensingHub',
+        billing: 'billingHub',
+        marketplace: 'marketplaceHub',
+        support: 'supportHubPlugin',
+        nodes: 'nodesRegistryHub',
+    };
+    const targets = {};
+    for (const [key, flag] of Object.entries(flags)) {
+        const item = await findProjectHubItem(projectItem, flag);
+        if (item?.path)
+            targets[key] = item.path;
+    }
+    if (projectItem?.path) {
+        if (!targets.licensing)
+            targets.licensing = `${projectItem.path}/licensing`;
+        if (!targets.billing)
+            targets.billing = `${projectItem.path}/billing`;
+        if (!targets.marketplace)
+            targets.marketplace = `${projectItem.path}/marketplace`;
+        if (!targets.support)
+            targets.support = `${projectItem.path}/support`;
+        if (!targets.landing)
+            targets.landing = `${projectItem.path}/landing`;
+        if (!targets.nodes)
+            targets.nodes = `${projectItem.path}/nodes_registry`;
+    }
+    return targets;
+}
+
+const API_GROUPS = Object.freeze({
+    licensing: ['/api/license', '/api/orders', '/api/payments', '/api/auth', '/api/cabinet', '/api/catalog', '/api/quote', '/api/oferta', '/api/partners', '/pay/sandbox'],
+    billing: ['/api/billing', '/api/wallet'],
+    marketplace: ['/api/marketplace'],
+    support: ['/api/support', '/api/tickets', '/api/bots', '/api/remote-relay', '/api/agent'],
+    nodes: ['/api/network'],
+});
+
+function routeId(hostKey, prefix) {
+    const norm = String(prefix || '/').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'root';
+    return `workhub-${hostKey}-${norm}`.slice(0, 64);
+}
+
+function makeRoute({ id, host, pathPrefix, target, handler = 'handlers/http/index.js' }) {
+    return {
+        id,
+        host,
+        pathPrefix,
+        target,
+        handler,
+        enabled: true,
+        isolateSession: true,
+    };
+}
+
+/**
+ * Сформировать таблицу маршрутов виртуальных хостов WORK HUB:
+ *   work.odant.org        / -> landing, API-префиксы -> профильные плагины;
+ *   license.odant.org     API-префиксы -> профильные плагины (основной хост WORK);
+ *   support/market/billing -> алиасы.
+ */
+export async function buildWorkHubRoutes(projectItem, opts = {}) {
+    const targets = opts.targets || await resolveHubTargets(projectItem);
+    const hosts = {
+        landing: WORK_HUB_LANDING_HOST,
+        primary: WORK_HUB_PRIMARY_HOST,
+        support: opts.supportHost || 'support.odant.org',
+        marketplace: opts.marketplaceHost || 'market.odant.org',
+        billing: opts.billingHost || 'billing.odant.org',
+    };
+    const routes = [];
+    const seen = new Set();
+    const add = (hostKey, host, prefix, target) => {
+        if (!target || !host)
+            return;
+        const id = routeId(hostKey, prefix);
+        const key = `${host}|${prefix}`;
+        if (seen.has(key))
+            return;
+        seen.add(key);
+        routes.push(makeRoute({ id, host, pathPrefix: prefix, target }));
+    };
+
+    // Публичный сайт work.odant.org и его API
+    add('work', hosts.landing, '/', targets.landing);
+    add('work', hosts.landing, '/market', targets.marketplace);
+    add('work', hosts.landing, '/cabinet', targets.landing);
+    add('primary', hosts.primary, '/market', targets.marketplace);
+    for (const [group, prefixes] of Object.entries(API_GROUPS)) {
+        for (const prefix of prefixes) {
+            if (group === 'billing' && prefix === '/api/wallet' && !targets.billing)
+                continue;
+            add('work', hosts.landing, prefix, targets[group]);
+        }
+    }
+    // Основной хост WORK HUB: публичные API профильных плагинов
+    for (const [group, prefixes] of Object.entries(API_GROUPS)) {
+        for (const prefix of prefixes)
+            add('primary', hosts.primary, prefix, targets[group]);
+    }
+    // Алиасы прежних доменов
+    add('support-root', hosts.support, '/', targets.licensing);
+    for (const prefix of API_GROUPS.licensing)
+        add('support', hosts.support, prefix, targets.licensing);
+    for (const prefix of [...API_GROUPS.support, ...API_GROUPS.billing, ...API_GROUPS.marketplace, ...API_GROUPS.nodes])
+        add('support', hosts.support, prefix, targets[prefix === '/api/network' ? 'nodes' : prefix === '/api/marketplace' ? 'marketplace' : prefix === '/api/billing' || prefix === '/api/wallet' ? 'billing' : 'support']);
+    add('market-root', hosts.marketplace, '/', targets.marketplace);
+    for (const prefix of API_GROUPS.marketplace)
+        add('market', hosts.marketplace, prefix, targets.marketplace);
+    for (const prefix of ['/api/wallet', '/api/billing'])
+        add('market', hosts.marketplace, prefix, targets.billing);
+    add('billing-root', hosts.billing, '/', targets.billing);
+    for (const prefix of API_GROUPS.billing)
+        add('billing', hosts.billing, prefix, targets.billing);
+    return routes;
+}
+
+/** Шаблоны reverse-proxy (nginx и Caddy) с сохранением Host, WebSocket и потоковой отдачей. */
+export function buildReverseProxyTemplates({ upstream = '127.0.0.1:8011', primaryHost = WORK_HUB_PRIMARY_HOST } = {}) {
+    const nginx = `# WORK HUB reverse-proxy (nginx). Путь: /etc/nginx/sites-available/work-hub.conf
+map $http_upgrade $connection_upgrade_workhub {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name ${primaryHost} work.odant.org market.odant.org support.odant.org billing.odant.org;
+    # ssl_certificate / ssl_certificate_key — wildcard-сертификат *.odant.org
+
+    client_max_body_size 0;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade_workhub;
+
+    # Потоковая отдача тяжёлых пакетов моделей и докачка по Range без буферизации
+    proxy_buffering off;
+    proxy_request_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
+
+    location / {
+        proxy_pass http://${upstream};
+    }
+}
+`;
+    const caddy = `# WORK HUB reverse-proxy (Caddyfile)
+${primaryHost}, work.odant.org, market.odant.org, support.odant.org, billing.odant.org {
+    reverse_proxy ${upstream} {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up X-Forwarded-Host {host}
+        flush_interval -1
+    }
+    request_body {
+        max_size 0
+    }
+}
+`;
+    return { nginx, caddy };
+}
+
+/** Записать шаблоны reverse-proxy в каталог deploy/ (для чеклиста переключения). */
+export function writeReverseProxyTemplates(rootDir = process.cwd(), opts = {}) {
+    const templates = buildReverseProxyTemplates(opts);
+    const dir = path.join(rootDir, 'deploy');
+    fs.mkdirSync(dir, { recursive: true });
+    const nginxFile = path.join(dir, 'work-hub.nginx.conf');
+    const caddyFile = path.join(dir, 'work-hub.Caddyfile');
+    fs.writeFileSync(nginxFile, templates.nginx, 'utf-8');
+    fs.writeFileSync(caddyFile, templates.caddy, 'utf-8');
+    return { ...templates, nginxFile, caddyFile };
+}
+
+function addNpxLicenseCandidates(out, npxDir) {
+    try {
+        if (!npxDir || !fs.existsSync(npxDir))
+            return;
+        for (const ent of fs.readdirSync(npxDir, { withFileTypes: true })) {
+            if (!ent.isDirectory())
+                continue;
+            const dataDir = path.join(npxDir, ent.name, 'node_modules', 'work-license-server', 'data');
+            if (fs.existsSync(dataDir))
+                out.push(dataDir);
+        }
+    }
+    catch { /* каталог кэша недоступен */ }
+}
+
+/** Найти папку с исходными данными лицензионного сервера (локально, включая кэш npx и домашнее зеркало). */
+export function resolveSourceDataDir(rootDir = process.cwd(), explicit = '') {
+    const candidates = [];
+    if (explicit)
+        candidates.push(explicit);
+    if (process.env.WORK_LICENSE_DATA_DIR)
+        candidates.push(process.env.WORK_LICENSE_DATA_DIR);
+    const home = os.homedir();
+    if (home)
+        candidates.push(path.join(home, '.odant-work-license', 'data'));
+    if (process.platform !== 'win32') {
+        const homeRoot = path.join('/', 'home');
+        try {
+            if (fs.existsSync(homeRoot)) {
+                for (const ent of fs.readdirSync(homeRoot, { withFileTypes: true })) {
+                    if (ent.isDirectory())
+                        candidates.push(path.join(homeRoot, ent.name, '.odant-work-license', 'data'));
+                }
+            }
+        }
+        catch { /* /home недоступен */ }
+    }
+    candidates.push(
+        path.join(rootDir, 'license-server', 'data'),
+        path.join(rootDir, 'data'),
+        path.join(rootDir, '#system', 'license-server'),
+    );
+    if (home) {
+        addNpxLicenseCandidates(candidates, path.join(home, '.npm', '_npx'));
+        addNpxLicenseCandidates(candidates, path.join(home, '.npm-cache', '_npx'));
+    }
+    if (process.env.LOCALAPPDATA)
+        addNpxLicenseCandidates(candidates, path.join(process.env.LOCALAPPDATA, 'npm-cache', '_npx'));
+    if (process.env.APPDATA) {
+        addNpxLicenseCandidates(candidates, path.join(process.env.APPDATA, 'npm-cache', '_npx'));
+        candidates.push(path.join(process.env.APPDATA, 'npm', 'node_modules', 'work-license-server', 'data'));
+    }
+    for (const dir of candidates) {
+        if (!dir)
+            continue;
+        const abs = path.resolve(dir);
+        if (fs.existsSync(abs) && (fs.existsSync(path.join(abs, 'store.json')) || fs.existsSync(path.join(abs, 'authority-key.json'))))
+            return abs;
+    }
+    return '';
+}
+
+/**
+ * Забрать состояние лицензионного сервера через его API:
+ *   POST /api/admin/login -> токен администратора /admin
+ *   GET  /api/admin/backup/export -> { state, dataDir, authorityPublicKey }
+ */
+export async function fetchRemoteLicenseBackup({
+    remoteUrl = '',
+    adminLogin = '',
+    adminPassword = '',
+    adminToken = '',
+    fetchImpl = globalThis.fetch,
+} = {}) {
+    const base = String(remoteUrl || '').trim().replace(/\/+$/, '');
+    if (!base)
+        throw new Error('Не указан адрес сервера поддержки (remoteUrl)');
+    if (typeof fetchImpl !== 'function')
+        throw new Error('fetch недоступен на сервере');
+    let token = String(adminToken || '').trim();
+    if (!token) {
+        if (!adminLogin || !adminPassword)
+            throw new Error('Для подключения к работающему серверу по API укажите логин и пароль администратора /admin');
+        const loginRes = await fetchImpl(`${base}/api/admin/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ login: adminLogin, password: adminPassword }),
+        });
+        const loginData = await loginRes.json().catch(() => ({}));
+        if (!loginRes.ok || !loginData?.token)
+            throw new Error(`Не удалось войти в /admin на ${base}: ${loginData?.error || loginRes.status}`);
+        token = String(loginData.token);
+    }
+    const res = await fetchImpl(`${base}/api/admin/backup/export`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok)
+        throw new Error(`Сервер ${base} не отдал резервную копию: ${data?.error || res.status}`);
+    const state = data?.state && typeof data.state === 'object' ? data.state : (data?.users || data?.licenses ? data : null);
+    if (!state)
+        throw new Error(`Сервер ${base} вернул некорректный формат резервной копии`);
+    return {
+        remoteUrl: base,
+        dataDir: String(data?.dataDir || ''),
+        authorityPublicKey: String(data?.authorityPublicKey || ''),
+        counts: data?.counts || null,
+        state,
+    };
+}
+
+function keyOfEntity(entity, record, index = 0) {
+    switch (entity) {
+        case 'clients': return String(record.accountId || record.id || record.email || index);
+        case 'servers': return String(record.serverId || record.id || record.nodeFingerprint || index);
+        case 'licenses': return String(record.licenseId || record.id || index);
+        case 'orders': return String(record.orderId || record.id || index);
+        case 'partners': return String(record.partnerId || record.id || index);
+        case 'tickets': return String(record.ticketId || record.id || index);
+        default: return String(record.id || record.accountId || record.moduleId || index);
+    }
+}
+
+/** Преобразовать состояние хранилища лицензионного сервера в записи каталогов/счетов work.db проекта. */
+export function mapHubStateToWorkDbRecords(state = {}) {
+    const accounts = Object.values(state.accounts || state.users || {}).map(a => ({
+        accountId: String(a.accountId || a.id || a.email || ''),
+        email: String(a.email || ''),
+        phone: String(a.phone || ''),
+        organization: String(a.organization || a.companyName || ''),
+        inn: String(a.inn || ''),
+        contactName: String(a.contactName || a.name || ''),
+        ofertaAccepted: Boolean(a.ofertaAcceptedAt || a.ofertaAccepted),
+        createdAt: String(a.createdAt || ''),
+    })).filter(r => r.accountId);
+
+    const servers = Object.values(state.networkServers || state.servers || {}).map(s => ({
+        serverId: String(s.serverId || s.id || s.nodeFingerprint || ''),
+        label: String(s.label || s.title || s.serverId || ''),
+        accountId: String(s.accountId || ''),
+        publicOrigin: String(s.publicOrigin || s.origin || ''),
+        nodeFingerprint: String(s.nodeFingerprint || s.fingerprint || ''),
+        hwid: String(s.hwid || ''),
+        status: String(s.status || 'active'),
+        lastSeenAt: String(s.lastSeenAt || s.updatedAt || ''),
+    })).filter(r => r.serverId);
+
+    const licenses = Object.values(state.licenses || {}).map(l => ({
+        licenseId: String(l.licenseId || l.id || ''),
+        accountId: String(l.ownerAccountId || l.accountId || ''),
+        sku: String(l.sku || l.plan || ''),
+        kind: String(l.kind || (l.perpetual ? 'base' : 'addon')),
+        seats: Number(l.seats || l.totalSeats || 0),
+        perpetual: Boolean(l.perpetual),
+        status: String(l.status || 'active'),
+        expiresAt: String(l.expiresAt || ''),
+    })).filter(r => r.licenseId);
+
+    const orders = Object.values(state.orders || {}).map(o => ({
+        orderId: String(o.orderId || o.id || ''),
+        accountId: String(o.accountId || ''),
+        kind: String(o.kind || o.orderType || 'license'),
+        amount: Number(o.totalAmount ?? o.amount ?? 0),
+        paymentMethod: String(o.paymentMethod || 'yookassa'),
+        paymentId: String(o.paymentId || ''),
+        invoiceNumber: String(o.invoiceNumber || ''),
+        status: String(o.status || 'pending'),
+        createdAt: String(o.createdAt || ''),
+    })).filter(r => r.orderId);
+
+    const partners = Object.values(state.partners || {}).map(p => ({
+        partnerId: String(p.partnerId || p.id || ''),
+        accountId: String(p.accountId || ''),
+        company: String(p.company || p.organization || ''),
+        region: String(p.regionName || p.region || ''),
+        status: String(p.status || 'active'),
+        discountPct: Number(p.discountPct || 0),
+        createdAt: String(p.createdAt || ''),
+    })).filter(r => r.partnerId);
+
+    const tickets = Object.values(state.tickets || {}).map(t => ({
+        ticketId: String(t.ticketId || t.id || ''),
+        accountId: String(t.accountId || ''),
+        channel: String(t.channel || 'work'),
+        subject: String(t.subject || t.title || ''),
+        slaTier: String(t.slaTier || t.sla || 'Start'),
+        status: String(t.status || 'open'),
+        engineerName: String(t.engineerName || ''),
+        createdAt: String(t.createdAt || ''),
+    })).filter(r => r.ticketId);
+
+    const wallets = Object.values(state.wallets || state.billingWallets || {}).map(w => ({
+        accountId: String(w.accountId || w.id || ''),
+        amount: Number(w.amount ?? w.balance ?? 0),
+        heldAmount: Number(w.heldAmount ?? w.hold ?? 0),
+    })).filter(r => r.accountId);
+
+    const modules = Object.values(state.modules || state.catalog || {}).map(m => ({
+        moduleId: String(m.moduleId || m.id || ''),
+        label: String(m.label || m.title || ''),
+        kind: String(m.kind || 'plugin'),
+        version: String(m.version || '1.0.0'),
+        price: Number(m.price || 0),
+        category: String(m.category || ''),
+        summary: String(m.summary || ''),
+        status: String(m.status || 'active'),
+        authorAccountId: String(m.authorAccountId || m.author_account_id || ''),
+        authorName: String(m.authorName || m.author_name || ''),
+        official: Boolean(m.official),
+    })).filter(r => r.moduleId);
+
+    return {
+        clients: accounts,
+        servers,
+        licenses,
+        orders,
+        partners,
+        tickets,
+        billing_wallets: wallets,
+        marketplace_modules: modules,
+    };
+}
+
+async function collectDataItems(parent, out = new Map()) {
+    const kids = await childrenOf(parent);
+    for (const kid of kids) {
+        if (!kid)
+            continue;
+        await initItem(kid);
+        const entity = kid.DATA?.hubEntity;
+        if (entity && !out.has(entity))
+            out.set(entity, kid);
+        if (kid.DATA?.isProject === true || kid.DATA?.isRole === true)
+            continue;
+        if (kid.DATA?.workHub === true || kid.DATA?.hubEntity)
+            continue;
+        await collectDataItems(kid, out);
+    }
+    return out;
+}
+
+async function callDataMethod(item, method, params) {
+    if (typeof item?.[method] === 'function')
+        return item[method](params);
+    if (typeof globalThis.WORK?.get_item === 'function' && item.path) {
+        const fresh = await globalThis.WORK.get_item(item.path).catch(() => null);
+        if (fresh && typeof fresh[method] === 'function')
+            return fresh[method](params);
+    }
+    throw new Error(`Метод ${method} недоступен`);
+}
+
+/**
+ * Синхронизировать состояние хранилища WORK HUB с классами данных проекта work.db.
+ * Идемпотентно: существующие записи сопоставляются по бизнес-ключу.
+ */
+export async function syncWorkHubProjectWorkDb(projectItem, params = {}) {
+    const payload = (params.post && typeof params.post === 'object' && !Array.isArray(params.post))
+        ? { ...params, ...params.post }
+        : params;
+    const session = params.session;
+    let state = payload.state;
+    if (!state) {
+        const targets = await resolveHubTargets(projectItem);
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const licensingItem = targets.licensing
+            ? await globalThis.WORK?.get_item?.(targets.licensing).catch(() => null)
+            : null;
+        const dataDir = licensingItem?.meta_folder?.real_dir
+            ? path.join(licensingItem.meta_folder.real_dir, '#system', 'license-store')
+            : path.join(rootDir, 'data');
+        state = safeReadJson(path.join(dataDir, 'store.json')) || {};
+    }
+    const records = mapHubStateToWorkDbRecords(state);
+    const dataItems = await collectDataItems(projectItem);
+    const report = { ok: true, collections: {} };
+    for (const [entity, list] of Object.entries(records)) {
+        const item = dataItems.get(entity);
+        if (!item) {
+            report.collections[entity] = { skipped: true, reason: 'класс данных не найден', planned: list.length };
+            continue;
+        }
+        const col = { planned: list.length, created: 0, existing: 0, failed: 0, errors: [] };
+        let existingObjects = [];
+        try {
+            const res = await callDataMethod(item, 'db_query', { session, limit: 100000 });
+            existingObjects = Array.isArray(res?.items) ? res.items : [];
+        }
+        catch (err) {
+            col.queryError = String(err?.message || err);
+        }
+        const existingByKey = new Map();
+        for (const obj of existingObjects) {
+            const key = keyOfEntity(entity, obj);
+            existingByKey.set(key, obj);
+        }
+        for (let i = 0; i < list.length; i += 1) {
+            const record = list[i];
+            const key = keyOfEntity(entity, record, i);
+            if (existingByKey.has(key)) {
+                col.existing += 1;
+                continue;
+            }
+            try {
+                await callDataMethod(item, 'db_create', { post: record, session });
+                col.created += 1;
+            }
+            catch (err) {
+                col.failed += 1;
+                if (col.errors.length < 10)
+                    col.errors.push(`${key}: ${String(err?.message || err)}`);
+            }
+        }
+        report.collections[entity] = col;
+    }
+    report.summary = Object.fromEntries(Object.entries(report.collections).map(([k, v]) => [k, { planned: v.planned, created: v.created, existing: v.existing, failed: v.failed }]));
+    return report;
+}
+
+/** Записать маршруты WORK HUB в конфигурацию виртуальных хостов. */
+export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) {
+    let current = {};
+    try {
+        const raw = await rootItem?.http_routes_get?.(params);
+        current = raw && typeof raw === 'object' ? raw : readHttpRoutesConfig();
+    }
+    catch {
+        current = readHttpRoutesConfig();
+    }
+    const routes = await buildWorkHubRoutes(projectItem, params);
+    const existing = Array.isArray(current.routes) ? current.routes : [];
+    const byId = new Map(existing.map(r => [r.id, r]));
+    for (const route of routes)
+        byId.set(route.id, route);
+    // Убираем прежние дубли по host+pathPrefix, уступившие новым маршрутам
+    const dedup = new Map();
+    for (const route of byId.values()) {
+        const key = `${route.host}|${route.pathPrefix}`;
+        if (dedup.has(key) && route.id.startsWith('workhub-'))
+            dedup.set(key, route);
+        else if (!dedup.has(key))
+            dedup.set(key, route);
+    }
+    const next = {
+        ...current,
+        primaryHost: params.primaryHost || WORK_HUB_PRIMARY_HOST,
+        routes: [...dedup.values()],
+    };
+    try {
+        if (typeof rootItem?.http_routes_save === 'function')
+            return await rootItem.http_routes_save({ ...params, post: next });
+        return writeHttpRoutesConfig(next);
+    }
+    catch {
+        return writeHttpRoutesConfig(next);
+    }
+}
+
+/** Проверить наличие файлов HTTP-обработчиков у маршрутов (self-test перед переключением). */
+function selfTestRoutes(rootDir, routes) {
+    const checked = [];
+    for (const route of routes) {
+        const segments = String(route.target || '').split('/').filter(Boolean);
+        const dir = path.join(rootDir, ...segments);
+        const handlerParts = String(route.handler || 'handlers/http/index.js').split('/');
+        let exists = fs.existsSync(path.join(dir, ...handlerParts));
+        if (!exists && fs.existsSync(dir)) {
+            try {
+                for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+                    if (ent.isDirectory() && fs.existsSync(path.join(dir, ent.name, ...handlerParts))) {
+                        exists = true;
+                        break;
+                    }
+                }
+            }
+            catch { /* проверка ниже вернёт false */ }
+        }
+        checked.push({ id: route.id, host: route.host, pathPrefix: route.pathPrefix, target: route.target, handlerPresent: exists });
+    }
+    return {
+        ok: checked.every(r => r.handlerPresent),
+        total: checked.length,
+        present: checked.filter(r => r.handlerPresent).length,
+        missing: checked.filter(r => !r.handlerPresent).map(r => r.id),
+        checked,
+    };
+}
+
+/**
+ * Временное действие «Миграция WORK HUB»: одним вызовом переносит данные и ключ
+ * исходного лицензионного сервера в проект WORK HUB, заполняет work.db, включает маршруты
+ * и возвращает шаблоны reverse-proxy и отчёт сверки.
+ */
+export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {}) {
+    const payload = (params.post && typeof params.post === 'object' && !Array.isArray(params.post))
+        ? { ...params, ...params.post }
+        : params;
+    const dryRun = payload.dryRun === true;
+    const overwrite = payload.overwrite === true;
+    const projectItem = await findWorkHubProject(rootItem, payload.projectPath || '');
+    if (!projectItem)
+        throw new Error('Проект WORK HUB не найден в дереве сервера');
+    const rootDir = rootItem?.real_dir || globalThis.WORK?.real_dir || process.cwd();
+
+    let sourceFsDir = resolveSourceDataDir(rootDir, payload.sourceDir || '');
+    let sourceMode = '';
+    let sourceLabel = '';
+    let remoteBundle = null;
+    let storeState = null;
+    let srcKeyObj = null;
+    let srcKeyFile = '';
+    let srcMailFile = '';
+
+    if (sourceFsDir) {
+        sourceMode = 'local';
+        sourceLabel = sourceFsDir;
+        storeState = safeReadJson(path.join(sourceFsDir, 'store.json')) || null;
+        const keyCandidate = path.join(sourceFsDir, 'authority-key.json');
+        if (fs.existsSync(keyCandidate)) {
+            srcKeyFile = keyCandidate;
+            srcKeyObj = safeReadJson(keyCandidate);
+        }
+        const mailCandidate = path.join(sourceFsDir, 'mail.json');
+        if (fs.existsSync(mailCandidate))
+            srcMailFile = mailCandidate;
+    }
+    else if (String(payload.remoteUrl || '').trim()) {
+        remoteBundle = await fetchRemoteLicenseBackup({
+            remoteUrl: payload.remoteUrl,
+            adminLogin: payload.adminLogin || payload.login || '',
+            adminPassword: payload.adminPassword || payload.password || '',
+            adminToken: payload.adminToken || '',
+        });
+        sourceMode = 'remote';
+        sourceLabel = remoteBundle.remoteUrl + (remoteBundle.dataDir ? ' (' + remoteBundle.dataDir + ')' : '');
+        storeState = remoteBundle.state;
+        // Старый сервер обычно работает на этой же машине: забираем ключ и почту прямо из его dataDir.
+        if (remoteBundle.dataDir && fs.existsSync(remoteBundle.dataDir)) {
+            sourceFsDir = remoteBundle.dataDir;
+            const keyCandidate = path.join(sourceFsDir, 'authority-key.json');
+            if (fs.existsSync(keyCandidate)) {
+                srcKeyFile = keyCandidate;
+                srcKeyObj = safeReadJson(keyCandidate);
+            }
+            const mailCandidate = path.join(sourceFsDir, 'mail.json');
+            if (fs.existsSync(mailCandidate))
+                srcMailFile = mailCandidate;
+        }
+    }
+    else {
+        throw new Error('Исходное хранилище лицензионного сервера не найдено. Укажите локальную папку или адрес работающего сервера поддержки');
+    }
+    if (!storeState || typeof storeState !== 'object')
+        storeState = {};
+
+    const licensingItem = await findProjectHubItem(projectItem, 'licensingHub');
+    const targetDataDir = licensingItem?.meta_folder?.real_dir
+        ? path.join(licensingItem.meta_folder.real_dir, '#system', 'license-store')
+        : path.join(projectItem.meta_folder?.real_dir || rootDir, '#system', 'license-store');
+
+    const dstStore = path.join(targetDataDir, 'store.json');
+    const dstKey = path.join(targetDataDir, 'authority-key.json');
+    const dstMail = path.join(targetDataDir, 'mail.json');
+
+    const report = {
+        ok: true,
+        protocol: WORK_HUB_PROTOCOL,
+        dryRun,
+        projectPath: projectItem.path || '',
+        sourceDir: sourceLabel,
+        sourceMode,
+        remoteUrl: remoteBundle?.remoteUrl || '',
+        targetDataDir,
+        migrated: { store: false, authorityKey: false, mail: false },
+        skipped: [],
+        warnings: [],
+        backupDir: '',
+        authorityKeyVerified: false,
+        counts: { accounts: 0, servers: 0, licenses: 0, orders: 0, partners: 0, tickets: 0 },
+        workDb: null,
+        routes: null,
+        selfTest: null,
+        proxy: buildReverseProxyTemplates(),
+    };
+
+    report.counts = {
+        accounts: Object.keys(storeState.accounts || storeState.users || {}).length,
+        servers: Object.keys(storeState.networkServers || storeState.servers || {}).length,
+        licenses: Object.keys(storeState.licenses || {}).length,
+        orders: Object.keys(storeState.orders || {}).length,
+        partners: Object.keys(storeState.partners || {}).length,
+        tickets: Object.keys(storeState.tickets || {}).length,
+    };
+
+    if (srcKeyObj) {
+        const keyCheck = verifyAuthorityKeyPair(srcKeyObj);
+        report.authorityKeyVerified = keyCheck.ok;
+        if (!keyCheck.ok)
+            throw new Error('Некорректный authority-key.json: ' + keyCheck.error);
+    }
+    else {
+        report.warnings.push('authority-key.json не найден: перенос ключа подписи пропущен, укажите локальную папку данных license-server');
+        report.skipped.push('authority-key.json не найден');
+    }
+
+    if (!dryRun) {
+        fs.mkdirSync(targetDataDir, { recursive: true });
+        const backupRoot = projectItem.meta_folder?.real_dir || targetDataDir;
+        const workDbFile = path.join(backupRoot, '#system', 'work.db');
+        if (fs.existsSync(dstStore) || fs.existsSync(dstKey) || fs.existsSync(workDbFile)) {
+            const backupDir = path.join(backupRoot, '#system', 'work-hub-backups', String(Date.now()));
+            fs.mkdirSync(backupDir, { recursive: true });
+            for (const file of [dstStore, dstKey, dstMail, workDbFile]) {
+                if (fs.existsSync(file))
+                    fs.copyFileSync(file, path.join(backupDir, path.basename(file)));
+            }
+            report.backupDir = backupDir;
+        }
+        if (fs.existsSync(dstStore) && !overwrite) {
+            report.skipped.push('store.json уже существует в целевом хранилище');
+        }
+        else {
+            fs.writeFileSync(dstStore, JSON.stringify(storeState, null, 2), 'utf-8');
+            report.migrated.store = true;
+        }
+        if (srcKeyObj && (!fs.existsSync(dstKey) || overwrite)) {
+            if (srcKeyFile)
+                fs.copyFileSync(srcKeyFile, dstKey);
+            else
+                fs.writeFileSync(dstKey, JSON.stringify(srcKeyObj, null, 2), 'utf-8');
+            report.migrated.authorityKey = true;
+        }
+        if (srcMailFile && fs.existsSync(srcMailFile) && (!fs.existsSync(dstMail) || overwrite)) {
+            fs.copyFileSync(srcMailFile, dstMail);
+            report.migrated.mail = true;
+        }
+        report.workDb = await syncWorkHubProjectWorkDb(projectItem, {
+            session: params.session,
+            state: storeState,
+        });
+        const saved = await activateWorkHubRoutes(rootItem, projectItem, {
+            session: params.session,
+            ...(payload.hosts || {}),
+        });
+        report.routes = { primaryHost: saved?.primaryHost || WORK_HUB_PRIMARY_HOST, count: saved?.routes?.length || 0, routes: saved?.routes || [] };
+        report.selfTest = selfTestRoutes(rootDir, saved?.routes || []);
+        report.ok = Boolean(report.selfTest?.ok);
+    }
+    else {
+        const routes = await buildWorkHubRoutes(projectItem, payload.hosts || {});
+        report.routes = { primaryHost: WORK_HUB_PRIMARY_HOST, count: routes.length, routes };
+        report.selfTest = selfTestRoutes(rootDir, routes);
+        report.workDb = {
+            dryRun: true,
+            collections: Object.fromEntries(Object.entries(mapHubStateToWorkDbRecords(storeState)).map(([k, v]) => [k, { planned: v.length }])),
+        };
+    }
+    return report;
+}
+
+/** Сводка состояния WORK HUB (для автономных ИИ-ролей и диагностики). */
+export async function getWorkHubStatus(projectItem, params = {}) {
+    const rootItem = globalThis.WORK;
+    const targets = await resolveHubTargets(projectItem);
+    const routesCfg = readHttpRoutesConfig();
+    const hubRoutes = (routesCfg.routes || []).filter(r => String(r.id || '').startsWith('workhub-'));
+    const children = await childrenOf(projectItem);
+    const roles = [];
+    for (const kid of children) {
+        if (!kid)
+            continue;
+        await initItem(kid);
+        if (kid.DATA?.isRole === true)
+            roles.push({ path: kid.path, label: kid.DATA?.label || kid.id, autonomyMode: kid.DATA?.autonomyMode || '' });
+    }
+    return {
+        ok: true,
+        protocol: WORK_HUB_PROTOCOL,
+        projectPath: projectItem.path || '',
+        targets,
+        hosts: {
+            primary: WORK_HUB_PRIMARY_HOST,
+            landing: WORK_HUB_LANDING_HOST,
+            aliases: [...WORK_HUB_ALIAS_HOSTS],
+        },
+        routes: { primaryHost: routesCfg.primaryHost || '', count: hubRoutes.length },
+        roles,
+        dayMs: DAY_MS,
+    };
+}

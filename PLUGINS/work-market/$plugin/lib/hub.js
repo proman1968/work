@@ -36,6 +36,8 @@ import {
     scanDirectoryForSecrets,
     hasExcludeFromDistroFlagSync,
     isExcludedRelativePath,
+    moderateModuleFiles,
+    streamFileWithRange,
 } from '../../../../sources/modules/marketplace/index.js';
 import { CLASS_ARCHIVE_MANIFEST, buildArchiveFilename } from '../../../../sources/server/class/archive.js';
 import {
@@ -120,6 +122,7 @@ export function createMarketplaceHub({
     authorityPublicKey = '',
     secretFile = '',
     allowAutoGenerateKey = false,
+        aiAutoModeration = false,
     trustedOwnerPublicKey = '',
     trustedPublishers = ['ODANT'],
     requireModeration = false,
@@ -257,6 +260,8 @@ export function createMarketplaceHub({
         db.exec("ALTER TABLE modules ADD COLUMN requires_json TEXT DEFAULT '[]'");
     if (!modCols.has('author_signature_json'))
         db.exec("ALTER TABLE modules ADD COLUMN author_signature_json TEXT DEFAULT ''");
+    if (!modCols.has('weights_json'))
+        db.exec("ALTER TABLE modules ADD COLUMN weights_json TEXT DEFAULT '[]'");
     const purCols = new Set(db.prepare('PRAGMA table_info(purchases)').all().map(c => c.name));
     if (!purCols.has('status'))
         db.exec("ALTER TABLE purchases ADD COLUMN status TEXT NOT NULL DEFAULT 'active'");
@@ -630,6 +635,7 @@ export function createMarketplaceHub({
         requires = [],
         authorSignature = null,
         bundleBase64,
+        weights = [],
         authorAccountId,
         authorName = '',
         authorNodePubkey = '',
@@ -683,9 +689,55 @@ export function createMarketplaceHub({
         const ext = checked.isZip ? '.zip' : '.bundle.gz';
         const bundleFile = path.join(modBundlesDir, `${safeVer}${ext}`);
         fs.writeFileSync(bundleFile, checked.rawBuf);
+        const manifestWeights = Array.isArray(checked?.bundle?.marketplace?.weights) ? checked.bundle.marketplace.weights : [];
+        const incomingWeights = Array.isArray(weights) && weights.length ? weights : manifestWeights;
+        const nextWeights = [];
+        const weightsDir = path.join(modBundlesDir, `${safeVer}.weights`);
+        for (const rawW of incomingWeights) {
+            const rel = String(rawW?.path || rawW?.file || '').replace(/\\/g, '/').replace(/^\/+/, '');
+            if (!rel || rel.includes('..') || path.isAbsolute(rel))
+                continue;
+            let entry = { path: rel, size: Number(rawW.size || 0), sha256: String(rawW.sha256 || '').toLowerCase() };
+            if (rawW.base64) {
+                const buf = Buffer.from(String(rawW.base64), 'base64');
+                const dest = path.join(weightsDir, ...rel.split('/'));
+                fs.mkdirSync(path.dirname(dest), { recursive: true });
+                fs.writeFileSync(dest, buf);
+                entry.size = buf.length;
+                entry.sha256 = entry.sha256 || crypto.createHash('sha256').update(buf).digest('hex');
+            }
+            nextWeights.push(entry);
+        }
 
         const isTrusted = Boolean(official || trustedSet.has(authorAccountId));
-        const nextStatus = (moderationEnabled && !isTrusted) ? 'pending' : 'active';
+        let nextStatus = (moderationEnabled && !isTrusted) ? 'pending' : 'active';
+        if (aiAutoModeration && !isTrusted && moderationEnabled) {
+            let modFiles = [];
+            try {
+                if (checked.isZip) {
+                    const z = new AdmZip(checked.rawBuf);
+                    modFiles = z.getEntries().filter(e => !e.isDirectory).map(e => ({ path: String(e.entryName).replace(/\\/g, '/'), buffer: e.getData() }));
+                }
+                else {
+                    const gz = zlib.gunzipSync(checked.rawBuf).toString('utf-8');
+                    const parsedBundle = JSON.parse(gz);
+                    modFiles = (parsedBundle.files || []).map(f => ({ path: String(f.path || ''), buffer: Buffer.from(String(f.contentBase64 || ''), 'base64') }));
+                }
+            }
+            catch { modFiles = []; }
+            const moderation = moderateModuleFiles({
+                kind: cleanKind,
+                files: modFiles,
+                authorSignature,
+                verifySignature: verifyPluginAuthorship,
+                official: Boolean(official),
+                trusted: isTrusted,
+            });
+            if (moderation.decision === 'reject')
+                throw new Error('Автомодерация отклонила пакет: ' + moderation.reasons.join('; '));
+            if (moderation.decision === 'approve')
+                nextStatus = 'active';
+        }
         const fName = String(folderName || cleanId).replace(/[\\/]+/g, '_');
         const finalArchiveName = String(archiveFilename || buildArchiveFilename({
             type: checked.bundle?.type || '$class',
@@ -706,6 +758,9 @@ export function createMarketplaceHub({
         const authorSigJson = authorSignature && typeof authorSignature === 'object'
             ? JSON.stringify(authorSignature)
             : (existing?.author_signature_json || '');
+        const weightsJson = nextWeights.length
+            ? JSON.stringify(nextWeights)
+            : (existing?.weights_json || '[]');
 
         db.exec('BEGIN IMMEDIATE');
         try {
@@ -715,7 +770,7 @@ export function createMarketplaceHub({
                     SET kind = ?, label = ?, icon = ?, color = ?, category = ?, summary = ?, tags_json = ?,
                         folder_name = ?, archive_filename = ?, author_name = ?, author_node_pubkey = ?, price = ?,
                         version = ?, bundle_sha256 = ?, official = ?, status = ?, updated_at = ?,
-                        pricing_json = ?, requires_json = ?, author_signature_json = ?
+                        pricing_json = ?, requires_json = ?, author_signature_json = ?, weights_json = ?
                     WHERE module_id = ?
                 `).run(
                     cleanKind,
@@ -738,6 +793,7 @@ export function createMarketplaceHub({
                     pricingJson,
                     requiresJson,
                     authorSigJson,
+                    weightsJson,
                     cleanId,
                 );
             }
@@ -747,8 +803,8 @@ export function createMarketplaceHub({
                         module_id, kind, label, icon, color, category, summary, tags_json, folder_name, archive_filename,
                         author_account_id, author_name, author_node_pubkey, price, version,
                         bundle_sha256, official, status, created_at, updated_at,
-                        pricing_json, requires_json, author_signature_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        pricing_json, requires_json, author_signature_json, weights_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).run(
                     cleanId,
                     cleanKind,
@@ -773,6 +829,7 @@ export function createMarketplaceHub({
                     pricingJson,
                     requiresJson,
                     authorSigJson,
+                    weightsJson,
                 );
             }
             db.prepare(`
@@ -1151,6 +1208,30 @@ export function createMarketplaceHub({
     }
 
     /** Скачать актуальный архив модуля (доступно купившему аккаунту, автору или для бесплатных модулей). */
+    function resolveWeightFile({ moduleId, requesterAccountId = '', filePath = '', version = '' }) {
+        const mod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
+        if (!mod)
+            throw new Error(`Модуль «${moduleId}» не найден`);
+        const isAuthor = requesterAccountId && mod.author_account_id === requesterAccountId;
+        const purchase = requesterAccountId
+            ? db.prepare('SELECT * FROM purchases WHERE module_id = ? AND buyer_account_id = ?').get(moduleId, requesterAccountId)
+            : null;
+        if (Number(mod.price) > 0 && !isAuthor && !purchase)
+            throw new Error('Для скачивания файла платного модуля необходимо сначала приобрести его');
+        const ver = String(version || mod.version);
+        const safeVer = ver.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const rel = String(filePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!rel || rel.includes('..') || path.isAbsolute(rel))
+            throw new Error('Некорректный путь файла пакета');
+        const baseDir = path.resolve(bundlesDir, moduleId, `${safeVer}.weights`);
+        const abs = path.resolve(baseDir, ...rel.split('/'));
+        if (!abs.startsWith(baseDir + path.sep))
+            throw new Error('Выход за пределы каталога файлов пакета');
+        if (!fs.existsSync(abs))
+            throw new Error('Файл пакета не найден');
+        return { filePath: abs, module: formatModuleRow(mod), size: fs.statSync(abs).size };
+    }
+
     function downloadModule({ moduleId, requesterAccountId = '', rawBuffer = false }) {
         const mod = db.prepare('SELECT * FROM modules WHERE module_id = ?').get(moduleId);
         if (!mod)
@@ -1442,6 +1523,21 @@ export function createMarketplaceHub({
             }
             if (method === 'GET' && pathname.startsWith('/api/marketplace/download/')) {
                 const auth = authenticateRequest(req.headers, '', { requireOwnerToken: false, allowDevHeaderAccount });
+                const fileMatch = pathname.match(/^\/api\/marketplace\/download\/([^/]+)\/file$/);
+                if (fileMatch) {
+                    const target = resolveWeightFile({
+                        moduleId: decodeURIComponent(fileMatch[1]),
+                        requesterAccountId: auth.accountId,
+                        filePath: url.searchParams.get('path') || '',
+                        version: url.searchParams.get('version') || '',
+                    });
+                    await streamFileWithRange(req, res, target.filePath, {
+                        contentType: 'application/octet-stream',
+                        downloadName: path.basename(target.filePath),
+                        cacheControl: 'private, max-age=3600',
+                    });
+                    return;
+                }
                 const modId = pathname.slice('/api/marketplace/download/'.length);
                 const wantRaw = url.searchParams.get('format') === 'zip' || url.searchParams.get('raw') === '1';
                 if (wantRaw) {
@@ -1515,6 +1611,7 @@ export function createMarketplaceHub({
         refundPurchase,
         installFreeModule,
         downloadModule,
+        resolveWeightFile,
         seedOfficialCatalog,
         getAdminDashboard,
         authenticateRequest,
@@ -1533,9 +1630,12 @@ function formatModuleRow(r) {
     try { requires = r.requires_json ? JSON.parse(r.requires_json) : []; } catch { requires = []; }
     let authorSignature = null;
     try { authorSignature = r.author_signature_json ? JSON.parse(r.author_signature_json) : null; } catch { authorSignature = null; }
+    let weights = [];
+    try { weights = r.weights_json ? JSON.parse(r.weights_json) : []; } catch { weights = []; }
     return {
         moduleId: r.module_id,
         kind: normalizeItemKind(r.kind || 'plugin'),
+        weights,
         label: r.label,
         icon: r.icon || 'odant:module',
         color: r.color || '',

@@ -5,6 +5,7 @@
  *   ROLES — роли удалённого сервера: в локальном классе узла на них назначаются наши
  *   представители (`#security.CUSTOMERS: [uid]` — представитель по закупкам у этого узла).
  */
+import crypto from 'node:crypto';
 import { fingerprint, PROTOCOL, wellKnown, serverKeys } from './identity.js';
 import { serverId } from '../../host/server-id.js';
 import { guardedRequest } from '../../host/net-guard.js';
@@ -230,10 +231,58 @@ export async function ensureNodeInRegistry(card = {}, {
     return await findNode(hostId);
 }
 
+function canonicalJson(value) {
+    if (value === null || typeof value !== 'object')
+        return JSON.stringify(value);
+    if (Array.isArray(value))
+        return '[' + value.map(canonicalJson).join(',') + ']';
+    return '{' + Object.keys(value).sort().map(k => JSON.stringify(k) + ':' + canonicalJson(value[k])).join(',') + '}';
+}
+
+/** Проверить подписанную Хабом аттестацию ключа узла (WORK-NODE-ATTEST-v1). */
+export function verifyHubNodeAttestation(attestation, trustedPublicKey = '') {
+    if (!attestation || typeof attestation !== 'object' || !attestation.signature)
+        return { ok: false, error: 'Аттестация отсутствует' };
+    const payload = { ...attestation };
+    delete payload.signature;
+    const issuerKey = String(trustedPublicKey || payload.issuerPublicKey || '');
+    if (!issuerKey)
+        return { ok: false, error: 'Не указан публичный ключ издателя' };
+    try {
+        const key = crypto.createPublicKey({ key: Buffer.from(issuerKey, 'base64'), format: 'der', type: 'spki' });
+        const valid = crypto.verify(null, Buffer.from(canonicalJson(payload), 'utf8'), key, Buffer.from(String(attestation.signature), 'base64'));
+        return valid ? { ok: true, payload } : { ok: false, error: 'Подпись аттестации недействительна' };
+    }
+    catch (err) {
+        return { ok: false, error: String(err?.message || err) };
+    }
+}
+
+/** Получить аттестацию узла из реестра WORK HUB по его nodeId. */
+export async function fetchHubNodeAttestation(nodeId, { hubUrl = '', trustedPublicKey = '' } = {}) {
+    let base = String(hubUrl || '').replace(/\/+$/, '');
+    if (!base) {
+        const { discoverNetworkServers } = await import('../license/index.js');
+        const res = await discoverNetworkServers({ query: '' });
+        base = String(res.hubUrl || '').replace(/\/+$/, '');
+    }
+    if (!base)
+        throw new Error('Адрес реестра WORK HUB не настроен');
+    const res = await guardedRequest(`${base}/api/network/attest/${encodeURIComponent(String(nodeId))}`, {
+        method: 'GET',
+        maxBytes: 512 * 1024,
+        timeoutMs: 10_000,
+        maxRedirects: 0,
+    });
+    const data = JSON.parse(res.body.toString('utf-8'));
+    const attestation = data?.node?.attestation || data?.attestation || null;
+    return { ...data, attestation, verification: attestation ? verifyHubNodeAttestation(attestation, trustedPublicKey) : { ok: false, error: 'Аттестация не выдана' } };
+}
+
 /**
  * Добавить узел: карточка по адресу → сверка отпечатка ключа администратором → класс в /NODES.
  * @param {object} root Класс реестра
- * @param {object} params {origin, fingerprint (подтверждение), label?, announce?}
+ * @param {object} params {origin, fingerprint (подтверждение), label?, announce?, attestation?}
  */
 export async function addNode(root, params = {}) {
     const opts = (params.post && typeof params.post === 'object' && !Buffer.isBuffer(params.post))
@@ -252,6 +301,15 @@ export async function addNode(root, params = {}) {
     const existing = await findNode(card.id);
     if (existing)
         throw new Error('Узел уже в реестре: ' + existing.item.path);
+    let hubAttestation = null;
+    if (opts.attestation && typeof opts.attestation === 'object') {
+        const verified = verifyHubNodeAttestation(opts.attestation, opts.trustedPublicKey || '');
+        if (!verified.ok)
+            throw new Error('Аттестация WORK HUB недействительна: ' + verified.error);
+        if (verified.payload?.fingerprint && verified.payload.fingerprint !== card.fingerprint)
+            throw new Error('Аттестация относится к другому публичному ключу узла');
+        hubAttestation = opts.attestation;
+    }
     const { safeNodeName } = await import('../../server/safe-node-name.js');
     const id = safeNodeName(opts.label || new URL(card.origin).host) || card.id;
     const data = {
@@ -263,6 +321,7 @@ export async function addNode(root, params = {}) {
         status: 'active',
         announce: !!opts.announce,
         added: Date.now(),
+        ...(hubAttestation ? { hubAttestation, attestationVerifiedAt: Date.now() } : {}),
         remote: { label: card.label, roles: card.roles || [], peers: card.peers || [], at: Date.now() },
         ROLES: rolesFrom(card),
     };

@@ -51,8 +51,8 @@ test('1. Чистый дистрибутив содержит PLUGINS/$domain, �
     const leakedPlugins = paths.filter(p => p.startsWith('PLUGINS/') && !p.startsWith('PLUGINS/$domain/'));
     assert.deepEqual(leakedPlugins, [], `В клиентском дистрибутиве не должно быть дочерних плагинов, найдено: ${leakedPlugins.slice(0, 5).join(', ')}`);
 
-    assert.equal(DEFAULT_MARKETPLACE_HUB_URL, process.env.WORK_MARKETPLACE_HUB_URL || 'https://market.odant.org');
-    assert.equal(DEFAULT_LICENSE_HUB_URL, process.env.WORK_LICENSE_HUB_URL || 'https://support.odant.org');
+    assert.equal(DEFAULT_MARKETPLACE_HUB_URL, process.env.WORK_MARKETPLACE_HUB_URL || 'https://license.odant.org');
+    assert.equal(DEFAULT_LICENSE_HUB_URL, process.env.WORK_LICENSE_HUB_URL || 'https://license.odant.org');
     assert.equal(DEFAULT_LANDING_URL, process.env.WORK_LANDING_URL || 'https://work.odant.org');
 });
 

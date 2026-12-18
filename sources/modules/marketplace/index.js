@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { pipeline } from 'node:stream/promises';
 import AdmZip from 'adm-zip';
 import {
     DEFAULT_LICENSE_HUB_URL,
@@ -29,10 +30,57 @@ import {
     CLASS_ARCHIVE_MANIFEST,
     buildArchiveFilename,
 } from '../../server/class/archive.js';
+import { downloadFileWithRange, hashFileSha256 } from './streaming.js';
+import {
+    MARKETPLACE_ITEM_KINDS,
+    ITEM_KIND_SPECS,
+    KIND_PERMISSION_MATRIX,
+    normalizeItemKind,
+    packageExtensionForKind,
+    getItemKindSpec,
+    resolveInstallTarget,
+    canInstallKind,
+    collectWeightFiles,
+    stripPrivateRoleFields,
+    validateKindPackage,
+    hashFileSha256Sync,
+} from './kinds.js';
+
+export * from './streaming.js';
+export * from './dependencies.js';
+export * from './moderation.js';
+export {
+    MARKETPLACE_ITEM_KINDS,
+    ITEM_KIND_SPECS,
+    KIND_PERMISSION_MATRIX,
+    normalizeItemKind,
+    packageExtensionForKind,
+    getItemKindSpec,
+    resolveInstallTarget,
+    canInstallKind,
+    collectWeightFiles,
+    stripPrivateRoleFields,
+    validateKindPackage,
+    hashFileSha256Sync,
+} from './kinds.js';
 
 export const BUNDLE_FORMAT = 'work-module-bundle-v1';
 export const ZIP_BUNDLE_FORMAT = 'work-class-archive';
-export const MARKETPLACE_ITEM_KINDS = Object.freeze(['plugin', 'skill', 'template', 'other']);
+export const PRICING_STRATEGIES = Object.freeze(['free', 'one_time', 'subscription', 'usage', 'bundle', 'trial']);
+const CUSTOM_PRICING_STRATEGIES = new Map();
+
+/** Зарегистрировать дополнительную стратегию монетизации (расширение реестра billing). */
+export function registerPricingStrategy(name, handler) {
+    const id = String(name || '').trim().toLowerCase();
+    if (!id || typeof handler !== 'function')
+        throw new Error('Укажите идентификатор и обработчик стратегии ценообразования');
+    CUSTOM_PRICING_STRATEGIES.set(id, handler);
+    return { ok: true, strategies: listPricingStrategies() };
+}
+
+export function listPricingStrategies() {
+    return [...new Set([...PRICING_STRATEGIES, ...CUSTOM_PRICING_STRATEGIES.keys()])];
+}
 export const DEFAULT_MODULE_PRICE = 100;
 export const MIN_AUTHOR_MODULE_PRICE = 100;
 export const DEFAULT_COMMISSION_RATE = 0.30;
@@ -59,23 +107,27 @@ function clampCommissionRate(rate) {
 export function normalizePricingPolicy(raw = {}, { allowFree = false } = {}) {
     const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const official = allowFree || src.official === true;
-    const model = src.model === 'one_time' ? 'one_time' : 'subscription';
+    const requestedModel = String(src.model || '').trim().toLowerCase();
+    const model = listPricingStrategies().includes(requestedModel) ? requestedModel : 'subscription';
     const period = src.period === 'year' ? 'year' : 'month';
-    const unit = src.unit === 'per_server' ? 'per_server' : 'per_project';
+    const allowedUnits = ['per_server', 'per_project', 'per_seat', 'per_request', 'per_token'];
+    const unit = allowedUnits.includes(src.unit) ? src.unit : 'per_project';
     let price = Number(src.price);
+    if (model === 'free')
+        price = 0;
     if (!Number.isFinite(price))
-        price = DEFAULT_MODULE_PRICE;
-    price = Math.round(price);
-    if (!official && price < MIN_AUTHOR_MODULE_PRICE)
+        price = model === 'free' ? 0 : DEFAULT_MODULE_PRICE;
+    price = Math.max(0, Math.round(price));
+    if (!official && model !== 'free' && price < MIN_AUTHOR_MODULE_PRICE)
         price = DEFAULT_MODULE_PRICE;
     if (official && price < 0)
         price = 0;
     const freeProjects = unit === 'per_project'
         ? Math.max(0, Math.round(Number.isFinite(Number(src.freeProjects)) ? Number(src.freeProjects) : DEFAULT_FREE_PROJECTS))
         : 0;
-    const trialDays = Math.max(0, Math.round(Number.isFinite(Number(src.trialDays)) ? Number(src.trialDays) : 0));
+    const trialDays = Math.max(0, Math.round(Number.isFinite(Number(src.trialDays)) ? Number(src.trialDays) : (model === 'trial' ? 14 : 0)));
     const yearlyDiscountPercent = Math.min(50, Math.max(0, Math.round(Number(src.yearlyDiscountPercent) || 0)));
-    return {
+    const basePolicy = {
         protocol: PRICING_PROTOCOL,
         model,
         period,
@@ -88,7 +140,20 @@ export function normalizePricingPolicy(raw = {}, { allowFree = false } = {}) {
         paidMajor: src.paidMajor !== false,
         official,
         updatedAt: src.updatedAt || null,
+        ...(model === 'trial' ? { baseModel: src.baseModel === 'one_time' ? 'one_time' : 'subscription' } : {}),
+        ...(model === 'usage' ? { unitPrice: Number(src.unitPrice ?? price) || 0 } : {}),
+        ...(model === 'bundle' ? { components: Array.isArray(src.components) ? src.components : [] } : {}),
     };
+    const custom = CUSTOM_PRICING_STRATEGIES.get(model);
+    if (custom) {
+        try {
+            const extra = custom(src, basePolicy);
+            if (extra && typeof extra === 'object')
+                return { ...basePolicy, ...extra };
+        }
+        catch { /* стратегия расширения не должна ломать базовую нормализацию */ }
+    }
+    return basePolicy;
 }
 
 /** Разбить сумму на долю автора (70%) и комиссию платформы (30%) с опциональной долей партнёра. */
@@ -110,14 +175,20 @@ export function computePricingSplit(amount, commissionRate = DEFAULT_COMMISSION_
 }
 
 /** Рассчитать стоимость лицензии плагина на заданное число проектов по его тарифной политике. */
-export function computePricingQuote(rawPricing = {}, { projects = 1, allowFree = false, trialActive = false } = {}) {
+export function computePricingQuote(rawPricing = {}, { projects = 1, allowFree = false, trialActive = false, usage = 0 } = {}) {
     const policy = normalizePricingPolicy(rawPricing, { allowFree });
     const proj = Math.max(0, Math.round(Number(projects) || 0));
     const units = policy.unit === 'per_server' ? (proj > 0 ? 1 : 0) : proj;
     const freeUnits = policy.unit === 'per_project' ? Math.min(units, policy.freeProjects) : 0;
-    const billableUnits = trialActive ? 0 : Math.max(0, units - freeUnits);
+    const billableUnits = trialActive || policy.model === 'free' ? 0 : Math.max(0, units - freeUnits);
     let amount = 0;
-    if (policy.model === 'one_time') {
+    if (policy.model === 'free') {
+        amount = 0;
+    }
+    else if (policy.model === 'usage') {
+        amount = Math.max(0, Math.round((Number(usage) || 0) * Number(policy.unitPrice ?? policy.price) || 0));
+    }
+    else if (policy.model === 'one_time' || policy.model === 'bundle' || policy.model === 'trial') {
         amount = billableUnits * policy.price;
     }
     else {
@@ -260,11 +331,6 @@ export function evaluatePluginLicenseState({
     if (maxProjects != null && maxProjects <= 0 && used > 0)
         return { ...base, state: 'limit_exceeded', allowed: false, valid: false, grace: false, graceUntil: null, message: 'Лицензия не покрывает ни одного проекта' };
     return { ...base, state: 'licensed', allowed: true, valid: true, grace: false, graceUntil: null, message: 'Лицензия активна' };
-}
-
-export function normalizeItemKind(kind) {
-    const k = String(kind || 'plugin').trim().toLowerCase();
-    return MARKETPLACE_ITEM_KINDS.includes(k) ? k : 'plugin';
 }
 
 export function isZipBuffer(buf) {
@@ -505,7 +571,7 @@ export function scanDirectoryForSecrets(dirPath) {
 }
 
 /** Собрать список всех публикуемых и исключённых файлов модуля. */
-export function collectModuleFiles(moduleDir) {
+export function collectModuleFiles(moduleDir, { includeWeights = false } = {}) {
     const included = [];
     const excluded = [];
     if (!moduleDir || !fs.existsSync(moduleDir))
@@ -518,7 +584,7 @@ export function collectModuleFiles(moduleDir) {
             const rel = relPrefix ? `${relPrefix}/${ent.name}` : ent.name;
             const abs = path.join(curDir, ent.name);
             if (ent.isDirectory()) {
-                if (EXCLUDED_DIR_NAMES.has(ent.name)) {
+                if (EXCLUDED_DIR_NAMES.has(ent.name) && !(includeWeights && ent.name === '#weights')) {
                     excluded.push({ path: rel + '/', reason: 'Исключённая системная/секретная папка' });
                     continue;
                 }
@@ -527,7 +593,7 @@ export function collectModuleFiles(moduleDir) {
             }
             if (!ent.isFile())
                 continue;
-            if (EXCLUDED_FILE_RE.test(ent.name)) {
+            if (EXCLUDED_FILE_RE.test(ent.name) && !includeWeights) {
                 excluded.push({ path: rel, reason: 'Исключённый тип файла (БД/веса/секреты)' });
                 continue;
             }
@@ -592,13 +658,33 @@ export function packModuleBundle(moduleDir, meta = {}) {
  * с манифестом `.work-class-archive.json`, SHA-256 и информативным именем файла без секретов.
  */
 export function packModuleZip(moduleDir, meta = {}) {
-    const { included, excluded } = collectModuleFiles(moduleDir);
+    const kind = normalizeItemKind(meta.kind);
+    const includeWeights = meta.includeWeights === true && meta.streamWeights !== true;
+    const raw = collectModuleFiles(moduleDir, { includeWeights });
+    let included = raw.included;
+    const excluded = raw.excluded;
     if (!included.length)
         throw new Error('Директория модуля пуста — нечего упаковывать');
+    if (kind === 'role') {
+        included = included
+            .filter(f => !/(^|\/)ai\/memory\.md$/i.test(f.path) && !/(^|\/)delegations\.json$/i.test(f.path))
+            .map(f => {
+                if (!f.path.endsWith('class.js') || !String(f.buffer).includes('#security'))
+                    return f;
+                const text = stripPrivateRoleFields(f.buffer.toString('utf-8'));
+                const buffer = Buffer.from(text, 'utf-8');
+                return { ...f, size: buffer.length, buffer, sha256: crypto.createHash('sha256').update(buffer).digest('hex') };
+            });
+    }
+    const validation = validateKindPackage(kind, included);
+    if (!validation.ok && (kind === 'skill' || kind === 'agent'))
+        throw new Error(validation.errors.join('; '));
     const metaDir = findMetaDirName(moduleDir) || '';
     const folderName = String(meta.folderName || path.basename(moduleDir));
     const version = String(meta.version ?? '1.0.0');
-    const kind = normalizeItemKind(meta.kind);
+    const weightFiles = kind === 'model'
+        ? collectWeightFiles(moduleDir).map(w => ({ path: w.path, size: w.size, sha256: w.sha256 }))
+        : [];
     const filesSha = included.map(f => [f.path, f.sha256]);
     const bundleSha256 = crypto.createHash('sha256')
         .update(JSON.stringify(filesSha))
@@ -608,6 +694,12 @@ export function packModuleZip(moduleDir, meta = {}) {
     for (const f of included)
         zip.addFile(f.path, f.buffer);
 
+    const installTarget = resolveInstallTarget(kind, {
+        folderName,
+        moduleId: meta.moduleId,
+        provider: meta.provider,
+        hasHandlers: included.some(f => /^([^/]+\.md\/)?handlers\//.test(f.path) || /(^|\/)handlers\//.test(f.path)),
+    });
     const manifest = {
         format: ZIP_BUNDLE_FORMAT,
         version: 1,
@@ -616,7 +708,7 @@ export function packModuleZip(moduleDir, meta = {}) {
         label: String(meta.label || folderName),
         classVersion: version,
         exportedAt: new Date().toISOString(),
-        layers: { code: true, children: true, data: false, secrets: false, memoryLogs: false },
+        layers: { code: true, children: true, data: false, secrets: false, memoryLogs: false, weights: weightFiles.length > 0 },
         marketplace: {
             moduleId: String(meta.moduleId || slugifyModuleId(folderName)),
             kind,
@@ -634,6 +726,9 @@ export function packModuleZip(moduleDir, meta = {}) {
             archiveFormat: 'work-plugin-package',
             bundleSha256,
             filesSha256: Object.fromEntries(filesSha),
+            target: installTarget,
+            weights: weightFiles,
+            dependenciesMode: Array.isArray(meta.requires) && meta.requires.length ? 'resolver' : 'none',
         },
     };
     zip.addFile(CLASS_ARCHIVE_MANIFEST, Buffer.from(JSON.stringify(manifest, null, 2), 'utf-8'));
@@ -657,13 +752,88 @@ export function packModuleZip(moduleDir, meta = {}) {
         sizeBytes: zipBuffer.length,
         excluded,
         manifest,
+        weights: weightFiles,
+        kind,
+        installTarget,
     };
+}
+
+/**
+ * Собрать релиз товара на диске: лёгкий ZIP-пакет и отдельные потоковые файлы весов
+ * в одном каталоге релиза (без чтения гигабайтных весов в память).
+ */
+export async function packModuleReleaseToDir(moduleDir, outDir, meta = {}) {
+    const packed = packModuleZip(moduleDir, { ...meta, streamWeights: true });
+    await fs.promises.mkdir(outDir, { recursive: true });
+    const zipFile = path.join(outDir, packed.archiveFilename || 'package.zip');
+    await fs.promises.writeFile(zipFile, packed.zipBuffer);
+    const weightFiles = [];
+    if (packed.kind === 'model') {
+        const rawWeights = collectWeightFiles(moduleDir);
+        for (const w of rawWeights) {
+            const rel = String(w.path || '').replace(/\\/g, '/').replace(/^\/+/, '');
+            if (!rel || rel.includes('..'))
+                continue;
+            const dest = path.join(outDir, 'weights', rel);
+            await fs.promises.mkdir(path.dirname(dest), { recursive: true });
+            await pipeline(fs.createReadStream(w.abs), fs.createWriteStream(dest));
+            weightFiles.push({ path: rel, file: `weights/${rel}`, size: w.size, sha256: w.sha256 });
+        }
+        packed.manifest.marketplace.weights = weightFiles;
+        packed.manifest.marketplace.streaming = { range: true, chunked: true };
+        const manifestFile = path.join(outDir, 'release-manifest.json');
+        await fs.promises.writeFile(manifestFile, JSON.stringify({
+            format: 'work-market-release-v1',
+            moduleId: packed.manifest.marketplace.moduleId,
+            version: packed.manifest.marketplace.version,
+            kind: packed.kind,
+            archive: path.basename(zipFile),
+            archiveSha256: crypto.createHash('sha256').update(packed.zipBuffer).digest('hex'),
+            weights: weightFiles,
+        }, null, 2), 'utf-8');
+        return { ...packed, zipFile, releaseDir: outDir, weightFiles };
+    }
+    return { ...packed, zipFile, releaseDir: outDir, weightFiles: [] };
+}
+
+function readExistingMarketplaceHashesSync(absTarget) {
+    try {
+        const metaDir = findMetaDirName(absTarget);
+        if (!metaDir)
+            return {};
+        const clsFile = path.join(absTarget, metaDir, 'class.js');
+        if (!fs.existsSync(clsFile))
+            return {};
+        const raw = fs.readFileSync(clsFile, 'utf-8')
+            .replace(/^\s*import\s+[\s\S]*?;\s*/gm, '')
+            .replace(/export\s+default\s+/, 'return ');
+        const obj = (new Function(raw))() || {};
+        return obj?.marketplace?.filesSha256 && typeof obj.marketplace.filesSha256 === 'object'
+            ? obj.marketplace.filesSha256
+            : {};
+    }
+    catch {
+        return {};
+    }
+}
+
+function sameBytesFile(filePath, buf) {
+    try {
+        const st = fs.statSync(filePath);
+        if (st.size !== buf.length)
+            return false;
+        return crypto.timingSafeEqual(crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest(), crypto.createHash('sha256').update(buf).digest());
+    }
+    catch {
+        return false;
+    }
 }
 
 /** Проверить и распаковать пакет модуля — поддерживает единый `.zip` (`work-class-archive`) и gzip-бандл. */
 export function unpackModuleBundle(gzipInput, targetDir, {
     preserveSecrets = true,
     patchMarketplaceMeta = null,
+    protectLocalChanges = false,
 } = {}) {
     const rawBuf = Buffer.isBuffer(gzipInput)
         ? gzipInput
@@ -672,6 +842,20 @@ export function unpackModuleBundle(gzipInput, targetDir, {
     const absTarget = path.resolve(targetDir);
     fs.mkdirSync(absTarget, { recursive: true });
     const written = [];
+    const preserved = [];
+    const existingHashes = protectLocalChanges ? readExistingMarketplaceHashesSync(absTarget) : {};
+    const shouldPreserveLocal = (rel, dest, buf) => {
+        if (!protectLocalChanges || !fs.existsSync(dest))
+            return false;
+        const baseHash = String(existingHashes[rel] || '').toLowerCase();
+        if (!baseHash)
+            return false;
+        const currentSha = crypto.createHash('sha256').update(fs.readFileSync(dest)).digest('hex');
+        if (currentSha === baseHash)
+            return false;
+        // Файл изменён клиентом относительно установленной версии — не затираем молча
+        return !sameBytesFile(dest, buf);
+    };
     let outModuleId = '';
     let outVersion = '1.0.0';
     let outMeta = {};
@@ -703,6 +887,10 @@ export function unpackModuleBundle(gzipInput, targetDir, {
             const dest = path.resolve(absTarget, rel);
             if (!dest.startsWith(absTarget + path.sep) && dest !== absTarget)
                 throw new Error(`Выход за пределы каталога модуля: ${rel}`);
+            if (shouldPreserveLocal(rel, dest, buf)) {
+                preserved.push(rel);
+                continue;
+            }
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             fs.writeFileSync(dest, buf);
             written.push(rel);
@@ -741,6 +929,10 @@ export function unpackModuleBundle(gzipInput, targetDir, {
             const dest = path.resolve(absTarget, rel);
             if (!dest.startsWith(absTarget + path.sep) && dest !== absTarget)
                 throw new Error(`Выход за пределы каталога модуля: ${rel}`);
+            if (shouldPreserveLocal(rel, dest, buf)) {
+                preserved.push(rel);
+                continue;
+            }
             fs.mkdirSync(path.dirname(dest), { recursive: true });
             fs.writeFileSync(dest, buf);
             written.push(rel);
@@ -754,7 +946,8 @@ export function unpackModuleBundle(gzipInput, targetDir, {
     // При необходимости обновляем блок marketplace в корневом class.js установленного модуля
     if (patchMarketplaceMeta && typeof patchMarketplaceMeta === 'object') {
         const metaDir = findMetaDirName(absTarget);
-        if (metaDir) {
+        const classFilePreserved = metaDir && preserved.some(p => p === `${metaDir}/class.js` || p.endsWith(`/${metaDir}/class.js`));
+        if (metaDir && !classFilePreserved) {
             const clsFile = path.join(absTarget, metaDir, 'class.js');
             if (fs.existsSync(clsFile)) {
                 const raw = fs.readFileSync(clsFile, 'utf-8');
@@ -788,6 +981,8 @@ export function unpackModuleBundle(gzipInput, targetDir, {
         author: outMeta?.author || null,
         bundleSha256: outSha,
         writtenFiles: written,
+        preservedFiles: preserved,
+        localConflicts: preserved,
         targetDir: absTarget,
     };
 }
@@ -1004,7 +1199,7 @@ export async function publishProjectModuleToRoot({
     };
 }
 
-export const DEFAULT_MARKETPLACE_HUB_URL = process.env.WORK_MARKETPLACE_HUB_URL || 'https://market.odant.org';
+export const DEFAULT_MARKETPLACE_HUB_URL = process.env.WORK_MARKETPLACE_HUB_URL || 'https://license.odant.org';
 
 /** Вычислить URL центрального хаба Маркетплейса WORK. */
 export function resolveMarketplaceHubUrl({ rootDir = process.cwd(), overrideUrl = '' } = {}) {
@@ -1104,7 +1299,8 @@ export async function pushModuleToMarketplace({
         path.join(moduleDir, 'readme.md'),
         path.join(moduleDir, metaDir, 'readme.md'),
     ].some(f => fs.existsSync(f));
-    if (!readmeFound)
+    const preKind = normalizeItemKind(overrides.kind || clsObj.marketplace?.kind || 'plugin');
+    if (!readmeFound && preKind === 'plugin')
         throw new Error('Публикация заблокирована: добавьте readme.md с описанием плагина');
 
     const parts = String(relPath || '').split('/').filter(Boolean);
@@ -1182,6 +1378,20 @@ export async function pushModuleToMarketplace({
     });
 
     const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
+    const weightsPayload = [];
+    if (kind === 'model') {
+        const rawWeights = Array.isArray(packed.weights) ? packed.weights : [];
+        for (const w of rawWeights) {
+            const abs = path.join(moduleDir, ...String(w.path).split('/'));
+            const entry = { path: w.path, size: w.size, sha256: w.sha256 };
+            try {
+                if (fs.existsSync(abs) && fs.statSync(abs).size <= 8 * 1024 * 1024)
+                    entry.base64 = fs.readFileSync(abs).toString('base64');
+            }
+            catch { /* файл весов передаётся отдельно */ }
+            weightsPayload.push(entry);
+        }
+    }
     return hubJsonRequest(base, '/api/marketplace/publish', {
         method: 'POST',
         rootDir,
@@ -1204,6 +1414,7 @@ export async function pushModuleToMarketplace({
             bundleFormat: ZIP_BUNDLE_FORMAT,
             bundleSha256: packed.bundleSha256,
             bundleBase64: packed.zipBase64,
+            ...(weightsPayload.length ? { weights: weightsPayload } : {}),
         },
     });
 }
@@ -1263,11 +1474,19 @@ export async function buyAndInstallModule({
     trustedPublicKey = '',
     freeOnly = false,
     _visited = null,
+    kind = '',
+    targetPath = '',
+    targetDir: explicitTargetDir = '',
+    provider = '',
+    projectPath = '',
+    rootBoss = false,
+    projectBoss = false,
+    roleOwner = false,
+    enforcePermissions = false,
+    downloadWeights = true,
 } = {}) {
     if (!moduleId)
         throw new Error('Не указан идентификатор модуля');
-    if (!modulesRootDir)
-        throw new Error('Не указан каталог установки модулей');
     const base = resolveMarketplaceHubUrl({ rootDir, overrideUrl: hubUrl });
     const endpoint = freeOnly ? '/api/marketplace/install' : '/api/marketplace/buy';
     const res = await hubJsonRequest(base, endpoint, {
@@ -1294,21 +1513,6 @@ export async function buyAndInstallModule({
     const rawRequires = Array.isArray(res?.module?.requires)
         ? res.module.requires
         : (Array.isArray(res?.module?.marketplace?.requires) ? res.module.marketplace.requires : []);
-    for (const rawDep of rawRequires) {
-        const depId = slugifyModuleId(rawDep);
-        if (!depId || visited.has(depId))
-            continue;
-        const depRes = await buyAndInstallModule({
-            moduleId: depId,
-            hubUrl,
-            rootDir,
-            modulesRootDir,
-            trustedPublicKey,
-            freeOnly,
-            _visited: visited,
-        });
-        installedDependencies.push({ moduleId: depId, relPath: depRes.relPath, version: depRes.version });
-    }
 
     let bundleBase64 = res.bundleBase64 || '';
     let meta = res.module || {};
@@ -1323,14 +1527,66 @@ export async function buyAndInstallModule({
     if (!bundleBase64)
         throw new Error('Сервер Маркетплейса не вернул пакет модуля');
 
+    const effectiveKind = normalizeItemKind(kind || meta.kind || 'plugin');
+    const safetyContext = { rootBoss, projectBoss, roleOwner, hasHandlers: meta.hasHandlers === true };
+    if (enforcePermissions || rootBoss || projectBoss || roleOwner) {
+        if (!canInstallKind(effectiveKind, safetyContext))
+            throw new Error(`Недостаточно прав для установки товара вида "${effectiveKind}"`);
+    }
+
+    for (const rawDep of rawRequires) {
+        const depId = slugifyModuleId(rawDep);
+        if (!depId || visited.has(depId))
+            continue;
+        const depRes = await buyAndInstallModule({
+            moduleId: depId,
+            hubUrl,
+            rootDir,
+            modulesRootDir,
+            trustedPublicKey,
+            freeOnly,
+            _visited: visited,
+            rootBoss,
+            projectBoss,
+            roleOwner,
+            enforcePermissions,
+            downloadWeights,
+            projectPath,
+        });
+        installedDependencies.push({ moduleId: depId, relPath: depRes.relPath, version: depRes.version, kind: depRes.kind });
+    }
+
     const safeCategory = String(meta.category || 'Маркетплейс').trim().replace(/[\\/]+/g, ' ');
     const safeFolder = String(meta.folderName || moduleId).trim().replace(/[\\/]+/g, '_');
-    const targetDir = path.join(modulesRootDir, safeFolder);
+    const installTarget = resolveInstallTarget(effectiveKind, {
+        ...meta,
+        id: meta.id || meta.folderName || safeFolder,
+        folderName: meta.folderName || safeFolder,
+        moduleId,
+        provider: meta.provider || provider,
+        hasHandlers: meta.hasHandlers === true,
+    }, { targetPath, projectPath, provider: meta.provider || provider });
+    let installDir = explicitTargetDir;
+    if (!installDir) {
+        if (effectiveKind === 'plugin' && modulesRootDir) {
+            installDir = path.join(modulesRootDir, safeFolder);
+        }
+        else {
+            const rawTarget = targetPath || installTarget.relativePath || safeFolder;
+            installDir = /^[A-Za-z]:[\\/]/.test(String(rawTarget))
+                ? path.resolve(String(rawTarget))
+                : path.join(rootDir, ...String(rawTarget).split('/').filter(Boolean));
+        }
+    }
+    if (!modulesRootDir && effectiveKind === 'plugin' && !explicitTargetDir && !targetPath)
+        throw new Error('Не указан каталог установки модулей');
+    const targetDir = installDir;
     const unpacked = unpackModuleBundle(bundleBase64, targetDir, {
         preserveSecrets: true,
         patchMarketplaceMeta: {
             moduleId,
             version: meta.version || '1.0.0',
+            kind: effectiveKind,
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
             pricing: meta.pricing || null,
             requires: Array.isArray(meta.requires) ? meta.requires : [],
@@ -1343,42 +1599,116 @@ export async function buyAndInstallModule({
             source: 'purchased',
             licenseRequired: Number(meta.price ?? DEFAULT_MODULE_PRICE) > 0,
             installedAt: Date.now(),
+            target: installTarget,
+            ...(Array.isArray(meta.weights) ? { weights: meta.weights } : {}),
         },
     });
 
-    // Записываем category и version в корень class.js плоского плагина
-    try {
-        const metaDir = findMetaDirName(targetDir);
-        if (metaDir) {
-            const clsFile = path.join(targetDir, metaDir, 'class.js');
-            if (fs.existsSync(clsFile)) {
-                let raw = fs.readFileSync(clsFile, 'utf-8');
-                if (safeCategory && !/\bcategory\s*:/.test(raw))
-                    raw = raw.replace(/export\s+default\s*\{/, `export default {\n    category: ${JSON.stringify(safeCategory)},`);
-                const parsedV = parseClassVersion(meta.version);
-                if (parsedV != null)
-                    raw = patchTopLevelVersion(raw, parsedV);
-                else if (!/\bversion\s*:/.test(raw))
-                    raw = raw.replace(/export\s+default\s*\{/, `export default {\n    version: ${JSON.stringify(meta.version ?? 0)},`);
-                fs.writeFileSync(clsFile, raw, 'utf-8');
+    if (effectiveKind === 'plugin' || effectiveKind === 'model') {
+        // Записываем category и version в корень class.js модуля
+        try {
+            const metaDir = findMetaDirName(targetDir);
+            if (metaDir) {
+                const clsFile = path.join(targetDir, metaDir, 'class.js');
+                if (fs.existsSync(clsFile)) {
+                    let raw = fs.readFileSync(clsFile, 'utf-8');
+                    if (safeCategory && !/\bcategory\s*:/.test(raw))
+                        raw = raw.replace(/export\s+default\s*\{/, `export default {\n    category: ${JSON.stringify(safeCategory)},`);
+                    const parsedV = parseClassVersion(meta.version);
+                    if (parsedV != null)
+                        raw = patchTopLevelVersion(raw, parsedV);
+                    else if (!/\bversion\s*:/.test(raw))
+                        raw = raw.replace(/export\s+default\s*\{/, `export default {\n    version: ${JSON.stringify(meta.version ?? 0)},`);
+                    fs.writeFileSync(clsFile, raw, 'utf-8');
+                }
             }
         }
+        catch { /* ignore */ }
     }
-    catch { /* ignore */ }
 
+    let weightsReport = null;
+    if (effectiveKind === 'model' && downloadWeights) {
+        const weights = Array.isArray(meta.weights) ? meta.weights : (Array.isArray(unpacked.meta?.weights) ? unpacked.meta.weights : []);
+        if (weights.length) {
+            weightsReport = await downloadModelWeights({
+                baseUrl: base,
+                moduleId,
+                version: meta.version || unpacked.version || '1.0.0',
+                targetDir,
+                weights,
+                rootDir,
+            });
+        }
+    }
+
+    const relPath = effectiveKind === 'plugin' ? safeFolder : (installTarget.relativePath || safeFolder);
     return {
         ok: true,
         moduleId,
+        kind: effectiveKind,
         version: unpacked.version,
         targetDir: unpacked.targetDir,
-        relPath: safeFolder,
+        targetPath: installTarget.targetPath,
+        relPath,
         license: savedLic?.license || null,
         walletBalance: res.walletBalance,
         alreadyOwned: Boolean(res.alreadyOwned),
         installedDependencies,
+        weights: weightsReport,
         pricing: unpacked.pricing || meta.pricing || null,
         requires: unpacked.requires || [],
     };
+}
+
+/**
+ * Скачать файлы весов модели потоково с докачкой (HTTP Range) и проверкой SHA-256.
+ * Неизменённые файлы (SHA-256 совпадает) повторно не перекачиваются.
+ */
+export async function downloadModelWeights({
+    baseUrl = '',
+    moduleId,
+    version = '1.0.0',
+    targetDir,
+    weights = [],
+    rootDir = process.cwd(),
+    headers = {},
+    fetchImpl = globalThis.fetch,
+    onProgress = null,
+} = {}) {
+    const hub = resolveMarketplaceHubUrl({ rootDir, overrideUrl: baseUrl });
+    const authHeaders = { ...headers, ...buildMarketplaceAuthHeaders({ rootDir, payload: '' }) };
+    const results = [];
+    for (const w of weights) {
+        const rel = String(w?.path || w?.file || '').replace(/\\/g, '/').replace(/^\/+/, '');
+        if (!rel || rel.includes('..'))
+            throw new Error(`Небезопасный путь файла весов: ${rel}`);
+        const dest = path.join(targetDir, ...rel.split('/'));
+        const expected = String(w.sha256 || '').toLowerCase();
+        let skip = false;
+        try {
+            if (expected && fs.existsSync(dest)) {
+                const localSha = await hashFileSha256(dest);
+                skip = localSha === expected;
+            }
+        }
+        catch { skip = false; }
+        if (skip) {
+            results.push({ path: rel, skipped: true, sha256: expected });
+            continue;
+        }
+        const qs = new URLSearchParams({ path: rel, version: String(version) });
+        const url = `${String(hub).replace(/\/+$/, '')}/api/marketplace/download/${encodeURIComponent(moduleId)}/file?${qs.toString()}`;
+        const res = await downloadFileWithRange({
+            url,
+            targetPath: dest,
+            expectedSha256: expected,
+            headers: authHeaders,
+            fetchImpl,
+            onProgress,
+        });
+        results.push({ path: rel, skipped: false, ...res });
+    }
+    return { ok: true, files: results, downloaded: results.filter(r => !r.skipped).length, skipped: results.filter(r => r.skipped).length };
 }
 
 /** Бесплатно обновить уже купленный/установленный модуль с сохранением `#secret` и проектных копий. */
@@ -1387,6 +1717,12 @@ export async function updateInstalledModule({
     targetDir,
     hubUrl = '',
     rootDir = process.cwd(),
+    kind = '',
+    provider = '',
+    projectPath = '',
+    nextAuthHeaders = null,
+    downloadWeights = true,
+    protectLocalChanges = undefined,
 } = {}) {
     if (!moduleId || !targetDir)
         throw new Error('Не указаны moduleId и путь модуля');
@@ -1398,11 +1734,15 @@ export async function updateInstalledModule({
     if (!dl?.bundleBase64)
         throw new Error('Пакет обновления не получен с сервера Маркетплейса');
     const meta = dl.module || {};
+    const effectiveKind = normalizeItemKind(kind || meta.kind || 'plugin');
+    const protect = protectLocalChanges === undefined ? effectiveKind !== 'plugin' : protectLocalChanges === true;
     const unpacked = unpackModuleBundle(dl.bundleBase64, targetDir, {
         preserveSecrets: true,
+        protectLocalChanges: protect,
         patchMarketplaceMeta: {
             moduleId,
             version: meta.version || dl.version || '1.0.0',
+            kind: effectiveKind,
             price: Number(meta.price ?? DEFAULT_MODULE_PRICE),
             pricing: meta.pricing || null,
             requires: Array.isArray(meta.requires) ? meta.requires : [],
@@ -1415,13 +1755,34 @@ export async function updateInstalledModule({
             source: 'purchased',
             licenseRequired: Number(meta.price ?? DEFAULT_MODULE_PRICE) > 0,
             updatedAt: Date.now(),
+            ...(Array.isArray(meta.weights) ? { weights: meta.weights } : {}),
         },
     });
+    let weights = null;
+    if (effectiveKind === 'model' && downloadWeights) {
+        const list = Array.isArray(meta.weights) ? meta.weights : (Array.isArray(unpacked.meta?.weights) ? unpacked.meta.weights : []);
+        if (list.length) {
+            weights = await downloadModelWeights({
+                baseUrl: base,
+                moduleId,
+                version: meta.version || unpacked.version || '1.0.0',
+                targetDir: unpacked.targetDir,
+                weights: list,
+                rootDir,
+                headers: nextAuthHeaders && typeof nextAuthHeaders === 'object' ? nextAuthHeaders : {},
+            });
+        }
+    }
     return {
         ok: true,
         moduleId,
+        kind: effectiveKind,
         version: unpacked.version,
         writtenFiles: unpacked.writtenFiles.length,
+        preservedFiles: unpacked.preservedFiles || [],
+        localConflicts: unpacked.localConflicts || [],
+        weights,
+        targetDir: unpacked.targetDir,
     };
 }
 

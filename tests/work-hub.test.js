@@ -1,0 +1,585 @@
+/**
+ * Тесты WORK HUB: единый проект экосистемы, маршруты, миграция, 7 видов товаров,
+ * потоковая Range-отдача весов, реестр серверов NODES и подписанная аттестация.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+
+import {
+    MARKETPLACE_ITEM_KINDS,
+    ITEM_KIND_SPECS,
+    normalizeItemKind,
+    resolveInstallTarget,
+    canInstallKind,
+    packModuleZip,
+    unpackModuleBundle,
+    collectWeightFiles,
+    stripPrivateRoleFields,
+    validateKindPackage,
+    parseRangeHeader,
+    streamFileWithRange,
+    downloadFileWithRange,
+    resolveRequiresGraph,
+    normalizePricingPolicy,
+    computePricingQuote,
+    registerPricingStrategy,
+    PRICING_STRATEGIES,
+} from '../sources/modules/marketplace/index.js';
+import { createNodesRegistryHub, verifyNodeAttestation } from '../PROJECTS/work_hub/nodes_registry/$plugin/lib/registry.js';
+import {
+    buildWorkHubRoutes,
+    buildReverseProxyTemplates,
+    mapHubStateToWorkDbRecords,
+    runWorkHubMigration,
+    fetchRemoteLicenseBackup,
+    WORK_HUB_PRIMARY_HOST,
+    WORK_HUB_ALIAS_HOSTS,
+} from '../sources/modules/work-hub/index.js';
+import { moderateModuleFiles } from '../sources/modules/marketplace/moderation.js';
+import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
+
+const hubRoot = path.resolve('PROJECTS/work_hub');
+
+test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-роли, единые классы данных и действие миграции', () => {
+    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry']) {
+        const meta = path.join(hubRoot, plugin, '$plugin');
+        assert.ok(fs.existsSync(path.join(meta, 'class.js')), `нет class.js плагина ${plugin}`);
+        assert.ok(fs.existsSync(path.join(meta, 'handlers', 'http', 'index.js')), `нет HTTP-обработчика ${plugin}`);
+    }
+    for (const role of ['Директор Хаба', 'Модератор Маркетплейса', 'Биллинг и Лицензии', 'Поддержка и Партнёры']) {
+        const cls = fs.readFileSync(path.join(hubRoot, role, '$role', 'class.js'), 'utf-8');
+        assert.match(cls, /autopilot/);
+        assert.ok(fs.existsSync(path.join(hubRoot, role, '$role', 'ai', 'AGENT.md')));
+    }
+    for (const entity of ['Клиенты', 'Серверы', 'Лицензии', 'Заказы', 'Партнёры', 'Обращения']) {
+        const file = path.join(hubRoot, entity, '$catalog', 'class.js');
+        assert.ok(fs.existsSync(file), `нет класса ${entity}`);
+        assert.match(fs.readFileSync(file, 'utf-8'), /FIELDS:/);
+        assert.match(fs.readFileSync(file, 'utf-8'), /hubEntity:/);
+    }
+    const action = path.join(hubRoot, '$project', 'handlers', 'pages', 'form', 'system', 'actions', 'work-hub-migrate', '$handler', 'class.js');
+    assert.ok(fs.existsSync(action), 'действие миграции должно жить внутри проекта WORK HUB');
+    assert.match(fs.readFileSync(action, 'utf-8'), /work_hub_migrate/);
+    const rootAction = path.resolve('$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/work-hub-migrate/$handler/class.js');
+    assert.equal(fs.existsSync(rootAction), false, 'в корне WORK временного действия миграции быть не должно');
+    assert.match(fs.readFileSync(path.join(hubRoot, '$project', 'class.js'), 'utf-8'), /work_hub_migrate/);
+    assert.ok(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', 'landing.html')));
+    assert.ok(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing.html')));
+});
+
+test('2. Маршруты WORK HUB: work.odant.org -> landing, license.odant.org -> API, алиасы прежних доменов', async () => {
+    const routes = await buildWorkHubRoutes({ path: '/PROJECTS/work_hub' }, {
+        targets: {
+            landing: '/PROJECTS/work_hub/landing',
+            licensing: '/PROJECTS/work_hub/licensing',
+            billing: '/PROJECTS/work_hub/billing',
+            marketplace: '/PROJECTS/work_hub/marketplace',
+            support: '/PROJECTS/work_hub/support',
+            nodes: '/PROJECTS/work_hub/nodes_registry',
+        },
+    });
+    const landing = routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/');
+    assert.equal(landing?.target, '/PROJECTS/work_hub/landing');
+    assert.equal(landing?.isolateSession, true);
+    const licenseApi = routes.find(r => r.host === WORK_HUB_PRIMARY_HOST && r.pathPrefix === '/api/license');
+    assert.equal(licenseApi?.target, '/PROJECTS/work_hub/licensing');
+    const workApi = routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/api/marketplace');
+    assert.equal(workApi?.target, '/PROJECTS/work_hub/marketplace');
+    for (const host of ['support.odant.org', 'market.odant.org', 'billing.odant.org'])
+        assert.ok(routes.some(r => r.host === host), `нет маршрутов для алиаса ${host}`);
+    assert.ok(WORK_HUB_ALIAS_HOSTS.includes('work.odant.org'));
+    assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/'), undefined, 'корень license.odant.org остаётся интерфейсом WORK');
+    const proxy = buildReverseProxyTemplates({ upstream: '127.0.0.1:8011' });
+    assert.match(proxy.nginx, /proxy_buffering off/);
+    assert.match(proxy.nginx, /proxy_request_buffering off/);
+    assert.match(proxy.nginx, /work\.odant\.org/);
+    assert.match(proxy.caddy, /reverse_proxy 127\.0\.0\.1:8011/);
+});
+
+test('3. Проекция данных WORK HUB в work.db: клиенты, серверы, лицензии, заказы, партнёры, обращения', () => {
+    const records = mapHubStateToWorkDbRecords({
+        accounts: { 'ACC-1': { accountId: 'ACC-1', email: 'a@b.ru', organization: 'ООО Тест' } },
+        networkServers: { srv1: { serverId: 'srv1', label: 'Сервер 1', publicOrigin: 'https://s1.example', nodeFingerprint: 'AA-BB' } },
+        licenses: { lic1: { licenseId: 'lic1', ownerAccountId: 'ACC-1', sku: 'PAK', seats: 10, perpetual: true, status: 'active' } },
+        orders: { ord1: { orderId: 'ord1', accountId: 'ACC-1', totalAmount: 5000000, status: 'paid' } },
+        partners: { p1: { partnerId: 'p1', company: 'Партнёр', region: 'Рязанская область' } },
+        tickets: { t1: { ticketId: 't1', subject: 'Вопрос', channel: 'telegram', status: 'open' } },
+    });
+    assert.equal(records.clients.length, 1);
+    assert.equal(records.servers[0].serverId, 'srv1');
+    assert.equal(records.licenses[0].seats, 10);
+    assert.equal(records.orders[0].amount, 5000000);
+    assert.equal(records.partners[0].company, 'Партнёр');
+    assert.equal(records.tickets[0].channel, 'telegram');
+});
+
+test('4. Маркетплейс: 7 видов товаров, матрица прав и целевые пути установки', () => {
+    assert.deepEqual([...MARKETPLACE_ITEM_KINDS], ['project', 'plugin', 'class', 'model', 'role', 'skill', 'agent']);
+    assert.equal(Object.keys(ITEM_KIND_SPECS).length, 7);
+    assert.equal(normalizeItemKind('template'), 'project');
+    assert.equal(normalizeItemKind('ai'), 'model');
+
+    const project = resolveInstallTarget('project', { folderName: 'Нотариат' });
+    assert.equal(project.targetPath, '/PROJECTS/Нотариат');
+    assert.equal(project.requiresRootBoss, true);
+    const model = resolveInstallTarget('model', { folderName: 'Qwen3.8-Flash-Next' }, { provider: 'Local' });
+    assert.equal(model.targetPath, '/MODELS/Local/Qwen3.8-Flash-Next');
+    assert.equal(model.includesWeights, true);
+    const skill = resolveInstallTarget('skill', { id: 'legal-check' }, { projectPath: '/PROJECTS/Фирма' });
+    assert.equal(skill.targetPath, '/PROJECTS/Фирма/ai/skills/legal-check');
+    const agent = resolveInstallTarget('agent', { id: 'reviewer' }, { projectPath: '/PROJECTS/Фирма' });
+    assert.equal(agent.targetPath, '/PROJECTS/Фирма/ai/agents/reviewer.md');
+    const role = resolveInstallTarget('role', { id: 'Юрист_по_гражданским_делам' }, { projectPath: '/PROJECTS/Фирма' });
+    assert.equal(role.targetPath, '/PROJECTS/Фирма/Юрист_по_гражданским_делам');
+
+    assert.equal(canInstallKind('project', { projectBoss: true }), false);
+    assert.equal(canInstallKind('project', { rootBoss: true }), true);
+    assert.equal(canInstallKind('role', { projectBoss: true }), true);
+    assert.equal(canInstallKind('skill', { roleOwner: true }), true);
+    assert.equal(canInstallKind('skill', { projectBoss: true, hasHandlers: true }), false);
+    assert.equal(canInstallKind('plugin', { projectBoss: true, hasHandlers: true }), false);
+});
+
+test('5. Упаковка: роль без #security, модель с перечнем весов, валидация skill/agent', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-pack-'));
+    try {
+        const roleDir = path.join(tmp, 'Бухгалтер');
+        fs.mkdirSync(path.join(roleDir, '$role', 'ai'), { recursive: true });
+        fs.writeFileSync(path.join(roleDir, '$role', 'class.js'), `export default { label: 'Бухгалтер', "#security": { USER: 'secret-uid', LINKS: [{ id: '/x', access: 'write' }] }, autonomyMode: 'autopilot' };\n`, 'utf-8');
+        fs.writeFileSync(path.join(roleDir, '$role', 'ai', 'AGENT.md'), '# Бухгалтер\n', 'utf-8');
+        fs.writeFileSync(path.join(roleDir, '$role', 'ai', 'memory.md'), 'private memory', 'utf-8');
+        const packedRole = packModuleZip(roleDir, { kind: 'role', moduleId: 'accountant', version: '1.0.0' });
+        const unpackDir = path.join(tmp, 'unpacked-role');
+        unpackModuleBundle(packedRole.zipBuffer, unpackDir);
+        const cls = fs.readFileSync(path.join(unpackDir, '$role', 'class.js'), 'utf-8');
+        assert.ok(!cls.includes('secret-uid'));
+        assert.ok(!cls.includes('#security'));
+        assert.ok(!fs.existsSync(path.join(unpackDir, '$role', 'ai', 'memory.md')));
+        assert.ok(fs.readFileSync(path.join(unpackDir, '$role', 'ai', 'AGENT.md'), 'utf-8').includes('Бухгалтер'));
+        assert.match(stripPrivateRoleFields(`export default {\n  "#security": { USER: 'x' },\n  label: 'Y'\n}`), /label: 'Y'/);
+
+        const modelDir = path.join(tmp, 'Qwen');
+        fs.mkdirSync(path.join(modelDir, '$ai', '#weights'), { recursive: true });
+        fs.writeFileSync(path.join(modelDir, '$ai', 'class.js'), `export default { label: 'Qwen', version: '1.0.0' };\n`, 'utf-8');
+        fs.writeFileSync(path.join(modelDir, '$ai', '#weights', 'model.gguf'), Buffer.alloc(1024, 7));
+        const weights = collectWeightFiles(modelDir);
+        assert.equal(weights.length, 1);
+        assert.equal(weights[0].path, '$ai/#weights/model.gguf');
+        assert.match(weights[0].sha256, /^[0-9a-f]{64}$/);
+        const packedModel = packModuleZip(modelDir, { kind: 'model', moduleId: 'qwen', version: '1.0.0' });
+        assert.equal(packedModel.manifest.marketplace.weights.length, 1);
+        assert.equal(packedModel.manifest.layers.weights, true);
+        assert.equal(packedModel.zipBuffer.includes(Buffer.alloc(1024, 7)), false, 'веса не буферизуются в ZIP');
+
+        const skillDir = path.join(tmp, 'Skill');
+        fs.mkdirSync(skillDir, { recursive: true });
+        fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '# Skill\n', 'utf-8');
+        assert.equal(validateKindPackage('skill', ['SKILL.md']).ok, true);
+        assert.equal(validateKindPackage('agent', ['README.md']).ok, false);
+        const packedSkill = packModuleZip(skillDir, { kind: 'skill', moduleId: 'legal-skill', version: '1.0.0' });
+        assert.equal(packedSkill.installTarget.kind, 'skill');
+    }
+    finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('6. Потоковая Range-отдача и докачка файла весов с проверкой SHA-256', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-range-'));
+    const filePath = path.join(tmp, 'weights.bin');
+    const data = Buffer.from('0123456789abcdef'.repeat(1000), 'utf-8');
+    fs.writeFileSync(filePath, data);
+    const server = http.createServer(async (req, res) => {
+        try {
+            await streamFileWithRange(req, res, filePath, { contentType: 'application/octet-stream', downloadName: 'weights.bin' });
+        }
+        catch (err) {
+            res.writeHead(500);
+            res.end(String(err?.message || err));
+        }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        assert.deepEqual(parseRangeHeader('bytes=10-19', 100), { start: 10, end: 19, length: 10 });
+        assert.deepEqual(parseRangeHeader('bytes=-5', 100), { start: 95, end: 99, length: 5 });
+        const part = await fetch(`${base}/file`, { headers: { Range: 'bytes=100-199' } });
+        assert.equal(part.status, 206);
+        assert.equal(part.headers.get('content-range'), `bytes 100-199/${data.length}`);
+        assert.equal(Buffer.from(await part.arrayBuffer()).toString('utf-8'), data.subarray(100, 200).toString('utf-8'));
+        const bad = await fetch(`${base}/file`, { headers: { Range: `bytes=${data.length + 10}-` } });
+        assert.equal(bad.status, 416);
+
+        const target = path.join(tmp, 'download', 'weights.bin');
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(`${target}.part`, data.subarray(0, 1234));
+        const downloaded = await downloadFileWithRange({
+            url: `${base}/file`,
+            targetPath: target,
+            expectedSha256: (await import('node:crypto')).createHash('sha256').update(data).digest('hex'),
+        });
+        assert.equal(downloaded.ok, true);
+        assert.equal(downloaded.resumed, true);
+        assert.equal(downloaded.bytes, data.length);
+        assert.equal(fs.readFileSync(target).equals(data), true);
+    }
+    finally {
+        server.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('7. Зависимости requires/бандлы и расширяемые стратегии монетизации', () => {
+    const graph = resolveRequiresGraph({
+        rootId: 'notary-project',
+        requiresById: {
+            'notary-project': ['dadata', 'cbr', 'qwen-local'],
+            dadata: [],
+            cbr: [],
+            'qwen-local': [],
+        },
+        priceById: { dadata: 500, cbr: 0, 'qwen-local': 1500, 'notary-project': 3000 },
+        bundleById: { 'notary-project': ['qwen-local'] },
+    });
+    assert.equal(graph.ok, true);
+    assert.equal(graph.order[0], 'dadata');
+    assert.ok(graph.order.indexOf('notary-project') === graph.order.length - 1);
+    assert.deepEqual(graph.freeAutoInstall, ['cbr']);
+    assert.deepEqual(graph.checkoutItems, ['dadata']);
+    assert.equal(graph.checkoutTotal, 500);
+    assert.equal(graph.items.find(i => i.moduleId === 'qwen-local').bundled, true);
+
+    assert.ok(PRICING_STRATEGIES.includes('usage'));
+    const free = normalizePricingPolicy({ model: 'free' }, { allowFree: true });
+    assert.equal(free.price, 0);
+    const trial = normalizePricingPolicy({ model: 'trial', price: 300, trialDays: 14 });
+    assert.equal(trial.trialDays, 14);
+    const usage = computePricingQuote({ model: 'usage', unit: 'per_request', unitPrice: 5 }, { usage: 10 });
+    assert.equal(usage.amount, 50);
+    registerPricingStrategy('seat_plus_usage', (src, base) => ({ model: 'seat_plus_usage', basePrice: base.price, custom: true }));
+    const custom = normalizePricingPolicy({ model: 'seat_plus_usage', price: 200 });
+    assert.equal(custom.custom, true);
+    assert.equal(custom.model, 'seat_plus_usage');
+});
+
+test('8. Централизованный реестр серверов NODES: регистрация, видимость, аттестация и handshake', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-nodes-'));
+    try {
+        const hub = createNodesRegistryHub({ dataDir: tmp });
+        const keys = await import('node:crypto');
+        const pair = keys.generateKeyPairSync('ed25519');
+        const publicKey = pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+        const reg = hub.registerNode({
+            nodeId: 'node-a',
+            origin: 'https://a.work.example',
+            publicKey,
+            label: 'Фирма А',
+            inn: '7700000001',
+            visibility: 'by_invite',
+        });
+        assert.equal(reg.ok, true);
+        assert.equal(reg.node.fingerprint, reg.attestation.fingerprint);
+        assert.equal(hub.verifyAttestation(reg.attestation).ok, true);
+        const tampered = { ...reg.attestation, origin: 'https://evil.example' };
+        assert.equal(hub.verifyAttestation(tampered).ok, false);
+        assert.equal(verifyNodeAttestation(reg.attestation, reg.attestation.issuerPublicKey).ok, true);
+
+        const pairB = keys.generateKeyPairSync('ed25519');
+        const pubB = pairB.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+        hub.registerNode({ nodeId: 'node-b', origin: 'https://b.work.example', publicKey: pubB, label: 'Фирма Б', visibility: 'public' });
+        assert.equal(hub.searchNodes({ query: 'Фирма Б' }).nodes.length, 1);
+        assert.equal(hub.searchNodes({ query: 'Фирма' }).nodes.length, 2);
+        assert.throws(() => hub.registerNode({ nodeId: 'bad', origin: 'https://x.example', publicKey: 'not-a-key' }), /публичный ключ/);
+
+        const req = hub.requestConnection({ fromNodeId: 'node-a', toNodeId: 'node-b', message: 'Подключимся' });
+        assert.equal(req.request.status, 'pending');
+        const approved = hub.confirmConnection({ requestId: req.request.requestId, nodeId: 'node-b', approve: true });
+        assert.equal(approved.approve, true);
+        assert.equal(approved.link.status, 'active');
+        assert.equal(approved.peers.length, 2);
+        assert.equal(hub.listLinks({ nodeId: 'node-a' }).links.length, 1);
+        assert.equal(hub.heartbeat({ nodeId: 'node-a', publicKey }).ok, true);
+        assert.throws(() => hub.heartbeat({ nodeId: 'node-a', publicKey: pubB }), /не совпадает/);
+        assert.equal(hub.stats().total, 2);
+    }
+    finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('9. Маркетплейс-хаб отдаёт файл весов модели потоково с Range и проверяет права', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-market-'));
+    const hub = createMarketplaceHub({ dataDir: path.join(tmp, 'data'), allowAutoGenerateKey: true, requireModeration: false });
+    const server = http.createServer((req, res) => {
+        hub.handleHttpRequest(req, res).catch(err => {
+            res.writeHead(500);
+            res.end(String(err?.message || err));
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const modDir = path.join(tmp, 'Qwen');
+        fs.mkdirSync(path.join(modDir, '$ai', '#weights'), { recursive: true });
+        fs.writeFileSync(path.join(modDir, '$ai', 'class.js'), `export default { label: 'Qwen', version: '1.0.0' };\n`, 'utf-8');
+        const weightsBytes = Buffer.from('weights-data-'.repeat(200), 'utf-8');
+        const packed = packModuleZip(modDir, {
+            kind: 'model',
+            moduleId: 'qwen-test',
+            version: '1.0.0',
+            price: 0,
+            official: true,
+            weights: [{ path: '$ai/#weights/model.gguf', size: weightsBytes.length, sha256: (await import('node:crypto')).createHash('sha256').update(weightsBytes).digest('hex') }],
+        });
+        const published = hub.publishModule({
+            moduleId: 'qwen-test',
+            kind: 'model',
+            version: '1.0.0',
+            label: 'Qwen',
+            price: 0,
+            official: true,
+            authorAccountId: 'ACC-OFFICIAL',
+            bundleBase64: packed.zipBase64,
+            weights: [{
+                path: '$ai/#weights/model.gguf',
+                size: weightsBytes.length,
+                sha256: (await import('node:crypto')).createHash('sha256').update(weightsBytes).digest('hex'),
+                base64: weightsBytes.toString('base64'),
+            }],
+        });
+        assert.equal(published.module.kind, 'model');
+        assert.equal(published.module.weights.length, 1);
+        hub.moderateModule({ moduleId: 'qwen-test', approve: true });
+        const fileUrl = `${base}/api/marketplace/download/qwen-test/file?path=${encodeURIComponent('$ai/#weights/model.gguf')}&version=1.0.0`;
+        const full = await fetch(fileUrl);
+        assert.equal(full.status, 200);
+        assert.equal(full.headers.get('accept-ranges'), 'bytes');
+        assert.equal(Buffer.from(await full.arrayBuffer()).equals(weightsBytes), true);
+        const partial = await fetch(fileUrl, { headers: { Range: 'bytes=0-9' } });
+        assert.equal(partial.status, 206);
+        assert.equal(Buffer.from(await partial.arrayBuffer()).toString('utf-8'), 'weights-da');
+    }
+    finally {
+        server.close();
+        hub.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('10. Действие «Миграция WORK HUB»: перенос store/key, маршруты и self-test', async () => {
+    const crypto = await import('node:crypto');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-migrate-'));
+    try {
+        const sourceDir = path.join(tmp, 'source');
+        fs.mkdirSync(sourceDir, { recursive: true });
+        const pair = crypto.generateKeyPairSync('ed25519');
+        fs.writeFileSync(path.join(sourceDir, 'authority-key.json'), JSON.stringify({
+            privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
+            publicKey: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+        }));
+        fs.writeFileSync(path.join(sourceDir, 'store.json'), JSON.stringify({
+            accounts: { 'ACC-1': { accountId: 'ACC-1', email: 'client@example.ru' } },
+            licenses: { 'LIC-1': { licenseId: 'LIC-1', ownerAccountId: 'ACC-1', seats: 10 } },
+            orders: { 'ORD-1': { orderId: 'ORD-1', accountId: 'ACC-1', totalAmount: 100 } },
+        }));
+        const pluginFlags = [
+            ['landing', 'publicPage'],
+            ['licensing', 'licensingHub'],
+            ['billing', 'billingHub'],
+            ['marketplace', 'marketplaceHub'],
+            ['support', 'supportHubPlugin'],
+            ['nodes_registry', 'nodesRegistryHub'],
+        ];
+        const projectMeta = path.join(tmp, 'project-meta');
+        const children = pluginFlags.map(([folder, flag]) => {
+            const metaDir = path.join(tmp, 'project-meta', folder);
+            const full = path.join(tmp, 'PROJECTS', 'work_hub', folder);
+            fs.mkdirSync(path.join(full, '$plugin', 'handlers', 'http'), { recursive: true });
+            fs.writeFileSync(path.join(full, '$plugin', 'handlers', 'http', 'index.js'), 'export async function handleHttp() { return true; }\n');
+            return { id: folder, path: `/PROJECTS/work_hub/${folder}`, DATA: { [flag]: true, workHub: true }, meta_folder: { real_dir: metaDir }, children: [] };
+        });
+        const project = { id: 'work_hub', path: '/PROJECTS/work_hub', DATA: { workHub: true }, meta_folder: { real_dir: projectMeta }, children };
+        let savedRoutes = null;
+        const root = {
+            real_dir: tmp,
+            DATA: { workHub: false },
+            children: [project],
+            async get_item(p) {
+                if (p === project.path) return project;
+                return null;
+            },
+            async http_routes_get() { return { primaryHost: '', routes: [] }; },
+            async http_routes_save(params) { savedRoutes = params.post; return params.post; },
+        };
+        const dry = await runWorkHubMigration(root, { sourceDir, dryRun: true });
+        assert.equal(dry.ok, true);
+        assert.equal(dry.dryRun, true);
+        assert.equal(dry.routes.primaryHost, WORK_HUB_PRIMARY_HOST);
+        assert.equal(fs.existsSync(path.join(projectMeta, 'licensing', '#system', 'license-store', 'store.json')), false);
+        assert.ok(dry.proxy.nginx.includes('proxy_buffering off'));
+
+        const result = await runWorkHubMigration(root, { sourceDir });
+        assert.equal(result.ok, true, 'self-test обработчиков должен пройти');
+        assert.equal(result.migrated.store, true);
+        assert.equal(result.migrated.authorityKey, true);
+        assert.equal(result.authorityKeyVerified, true);
+        assert.equal(result.counts.clients ?? result.counts.accounts, 1);
+        assert.ok(savedRoutes, 'маршруты сохранены');
+        assert.equal(savedRoutes.primaryHost, WORK_HUB_PRIMARY_HOST);
+        assert.ok(savedRoutes.routes.some(r => r.host === 'work.odant.org' && r.pathPrefix === '/'));
+        assert.ok(savedRoutes.routes.some(r => r.host === 'license.odant.org' && r.pathPrefix === '/api/license'));
+        assert.equal(result.selfTest.ok, true);
+        const targetStore = path.join(projectMeta, 'licensing', '#system', 'license-store', 'store.json');
+        assert.equal(fs.existsSync(targetStore), true);
+        const repeat = await runWorkHubMigration(root, { sourceDir });
+        assert.equal(repeat.migrated.store, false);
+        assert.ok(repeat.skipped.some(s => s.includes('store.json')));
+    }
+    finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('11. Миграция через API работающего сервера поддержки (backup/export) и локальный dataDir', async () => {
+    const crypto = await import('node:crypto');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-remote-'));
+    const server = http.createServer((req, res) => {
+        const chunks = [];
+        req.on('data', c => chunks.push(c));
+        req.on('end', () => {
+            const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf-8')) : {};
+            if (req.method === 'POST' && req.url === '/api/admin/login') {
+                if (body.login === 'admin' && body.password === 'secret') {
+                    res.writeHead(200, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ token: 'adm_test_token' }));
+                }
+                else {
+                    res.writeHead(401, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'Неверный логин' }));
+                }
+                return;
+            }
+            if (req.method === 'GET' && req.url === '/api/admin/backup/export') {
+                if (req.headers.authorization !== 'Bearer adm_test_token') {
+                    res.writeHead(401, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'Требуется авторизация' }));
+                    return;
+                }
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    schema: 'ODANT-WORK-LICENSE-STORE-BACKUP-v1',
+                    dataDir: path.join(tmp, 'remote-data'),
+                    state: {
+                        accounts: { 'ACC-R': { accountId: 'ACC-R', email: 'remote@example.ru' } },
+                        licenses: { 'LIC-R': { licenseId: 'LIC-R', ownerAccountId: 'ACC-R', seats: 3 } },
+                    },
+                }));
+                return;
+            }
+            res.writeHead(404);
+            res.end();
+        });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const remoteUrl = `http://127.0.0.1:${server.address().port}`;
+    try {
+        const remoteDataDir = path.join(tmp, 'remote-data');
+        fs.mkdirSync(remoteDataDir, { recursive: true });
+        const pair = crypto.generateKeyPairSync('ed25519');
+        fs.writeFileSync(path.join(remoteDataDir, 'authority-key.json'), JSON.stringify({
+            privateKey: pair.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'),
+            publicKey: pair.publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+        }));
+        const backup = await fetchRemoteLicenseBackup({ remoteUrl, adminLogin: 'admin', adminPassword: 'secret' });
+        assert.equal(backup.dataDir, remoteDataDir);
+        assert.equal(Object.keys(backup.state.accounts).length, 1);
+        await assert.rejects(() => fetchRemoteLicenseBackup({ remoteUrl, adminLogin: 'admin', adminPassword: 'bad' }), /Не удалось войти/);
+
+        const projectMeta = path.join(tmp, 'project-meta');
+        const licensingMeta = path.join(tmp, 'project-meta', 'licensing');
+        const project = {
+            id: 'work_hub',
+            path: '/PROJECTS/work_hub',
+            DATA: { workHub: true },
+            meta_folder: { real_dir: projectMeta },
+            children: [{
+                id: 'licensing',
+                path: '/PROJECTS/work_hub/licensing',
+                DATA: { licensingHub: true },
+                meta_folder: { real_dir: licensingMeta },
+                children: [],
+            }],
+        };
+        for (const folder of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry']) {
+            const dir = path.join(tmp, 'PROJECTS', 'work_hub', folder, '$plugin', 'handlers', 'http');
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, 'index.js'), 'export async function handleHttp(){return true;}\n');
+        }
+        const root = {
+            real_dir: tmp,
+            children: [project],
+            async get_item(p) { return p === project.path ? project : null; },
+            async http_routes_get() { return { primaryHost: '', routes: [] }; },
+            async http_routes_save(params) { return params.post; },
+        };
+        // Source dir намеренно не указываем: миграция идёт через API и забирает store.json с сервера
+        const dry = await runWorkHubMigration(root, {
+            remoteUrl,
+            adminLogin: 'admin',
+            adminPassword: 'secret',
+            dryRun: true,
+            hosts: { supportHost: 'support.odant.org', marketplaceHost: 'market.odant.org', billingHost: 'billing.odant.org' },
+        });
+        assert.equal(dry.sourceMode, 'remote');
+        assert.equal(dry.counts.accounts, 1);
+        assert.equal(dry.authorityKeyVerified, true);
+        const result = await runWorkHubMigration(root, {
+            remoteUrl,
+            adminLogin: 'admin',
+            adminPassword: 'secret',
+            hosts: { supportHost: 'support.odant.org', marketplaceHost: 'market.odant.org', billingHost: 'billing.odant.org' },
+        });
+        assert.equal(result.ok, true);
+        assert.equal(result.migrated.store, true);
+        assert.equal(result.migrated.authorityKey, true);
+        assert.equal(fs.existsSync(path.join(licensingMeta, '#system', 'license-store', 'store.json')), true);
+        assert.equal(fs.existsSync(path.join(licensingMeta, '#system', 'license-store', 'authority-key.json')), true);
+    }
+    finally {
+        server.close();
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('12. Автоматический ИИ-конвейер модерации: секреты, AST-анализ и финансовые сигналы', () => {
+    const clean = moderateModuleFiles({
+        kind: 'skill',
+        files: [{ path: 'SKILL.md', text: '# Навык\nПолезная инструкция' }],
+    });
+    assert.equal(clean.decision, 'approve');
+
+    const secret = moderateModuleFiles({
+        kind: 'plugin',
+        files: [{ path: '$plugin/class.js', text: 'const k = "sk-proj-123456789012345678901234567890";' }],
+    });
+    assert.equal(secret.decision, 'reject');
+    assert.ok(secret.reasons.some(r => r.includes('Секрет')));
+
+    const dangerous = moderateModuleFiles({
+        kind: 'plugin',
+        files: [{ path: '$plugin/handlers/http/index.js', text: 'import cp from "node:child_process"; export function handleHttp(){ eval("1"); }' }],
+    });
+    assert.equal(dangerous.decision, 'reject');
+    assert.equal(dangerous.checks.serverCode, true);
+    assert.ok(dangerous.reasons.some(r => r.includes('Опасный') || r.includes('Запрещённый')));
+
+    const financial = moderateModuleFiles({
+        kind: 'plugin',
+        files: [{ path: '$plugin/handlers/http/index.js', text: 'export function handleHttp(){ return { privateKey: "x", withdraw: true }; }' }],
+    });
+    assert.equal(financial.decision, 'escalate');
+});

@@ -431,13 +431,24 @@ export function createWorkSupportHub({
                 return sendJson(res, 200, { ok: true, ignored: true });
             }
 
-            // 6. Каталог сети серверов
+            // 6. Каталог сети серверов (публичный поиск и публикация)
             if (method === 'GET' && pathname === '/api/network/servers') {
-                return sendJson(res, 200, { ok: true, servers: store.listNetworkServers?.() || Object.values(store.state?.networkServers || {}) });
+                const q = {
+                    query: url.searchParams.get('query') || url.searchParams.get('q') || '',
+                    token: extractBearer(req, {}, url),
+                    licenseId: url.searchParams.get('licenseId') || '',
+                    nodeFingerprint: url.searchParams.get('nodeFingerprint') || '',
+                    hwid: url.searchParams.get('hwid') || '',
+                };
+                if (typeof store.searchNetworkServers === 'function')
+                    return sendJson(res, 200, { ok: true, ...store.searchNetworkServers(q) });
+                return sendJson(res, 200, { ok: true, servers: Object.values(store.state?.networkServers || store.state?.servers || {}) });
             }
             if (method === 'POST' && pathname === '/api/network/publish') {
                 const body = await readJsonBody(req);
-                return sendJson(res, 200, store.publishNetworkServer(body));
+                if (typeof store.updateServerNetwork === 'function')
+                    return sendJson(res, 200, store.updateServerNetwork(body));
+                return sendJson(res, 501, { ok: false, error: 'Реестр сети недоступен в этом экземпляре' });
             }
 
             // 7. Партнёры и расчёт франшизы

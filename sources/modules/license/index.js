@@ -34,7 +34,7 @@ import {
 export const LICENSE_PROTOCOL = 'WORK-LIC-v1';
 export const LICENSE_FILE_PROTOCOL = 'WORK-LIC-FILE-v1';
 export const OWNER_TOKEN_PREFIX = 'owk1';
-export const DEFAULT_LICENSE_HUB_URL = process.env.WORK_LICENSE_HUB_URL || 'https://support.odant.org';
+export const DEFAULT_LICENSE_HUB_URL = process.env.WORK_LICENSE_HUB_URL || 'https://license.odant.org';
 export const DEFAULT_LANDING_URL = process.env.WORK_LANDING_URL || 'https://work.odant.org';
 
 /**

@@ -106,7 +106,7 @@
 - **Связка с `work-market`:** оплата пополнения кошелька `work-wallet` и покупок маркетплейса проходит через единую кассу ЮKassa / счета в `work-support` и расчётный центр `work-billing`.
 - **Вывод `license-server/`:** старый автономный `license-server/` сохраняется как legacy только до подтверждённого переключения продакшена на `work-support`, после чего удаляется.
 
-### 5.4. `PLUGINS/work-billing` («Биллинг WORK», хозяйский)
+### 5.3. `PLUGINS/work-billing` («Биллинг WORK», хозяйский)
 Единый расчётный центр экосистемы WORK (домен `billing.odant.org`, HTTP API `/api/billing/*` и `/api/wallet/*`):
 - виртуальные кошельки владельцев (`accountId`, валюта RUB, учёт в копейках) на двойной записи (`$account` / `$operation`, исправление только сторно);
 - сплит покупок и подписок **70% автору / 30% платформе** с опциональной долей партнёра-франчайзи из доли платформы;
@@ -114,7 +114,7 @@
 - подписки на плагины, автопродление со списанием по фактическому числу активных проектов и **7-дневный grace-буфер** при нехватке средств;
 - `work-market` выпускает подписанные Ed25519 лицензии `WORK-MOD-LIC-v1` (`#system/license-plugin-<slug>.lic.json`) после подтверждения оплаты от `work-billing`; `work-support` показывает единый баланс и историю операций из `work-billing`.
 
-### 5.3. `PLUGINS/content-factory` («Контент-фабрика», публичный)
+### 5.4. `PLUGINS/content-factory` («Контент-фабрика», публичный)
 - Переименован из «Контент-фабрика» в латинский slug `content-factory` (отображаемое название остаётся «Контент-фабрика»).
 - Публичный флагманский плагин Маркетплейса (доступен всем клиентам WORK на `https://market.odant.org`), который также устанавливается на сервере поддержки для самопродвижения платформы.
 
@@ -140,3 +140,35 @@
 - `scripts/export-support-plugins.mjs` — собирает готовые `.zip` с информативными именами (`$plugin-work-market-v...zip`, `$plugin-work-support-v...zip`, `$plugin-content-factory-v...zip`) для переноса на `https://support.odant.org/`.
 - `scripts/publish-plugins-to-market.mjs` — публикует локальные прикладные плагины из `PLUGINS/` на `https://market.odant.org` на общих основаниях (поддерживает `--dry-run`).
 - `scripts/migrate-license-store.mjs` — разовая миграция `store.json` + `authority-key.json` старого `license-server/` в данные `PLUGINS/work-support`.
+
+
+---
+
+## 8. WORK HUB: единый проект экосистемы
+
+Хозяйские плагины перенесены в проект `PROJECTS/work_hub`:
+
+| Плагин проекта | Назначение | Домены и маршруты |
+|---|---|---|
+| `PROJECTS/work_hub/landing` | Публичный лендинг, личный кабинет, ассеты и витринный блок | `work.odant.org/` |
+| `PROJECTS/work_hub/licensing` | Лицензии Ed25519, ключ `authority-key.json`, заказы, ЮKassa, кабинеты, партнёры | `/api/license`, `/api/orders`, `/api/payments`, `/api/auth`, `/api/cabinet`, `/api/catalog`, `/api/quote`, `/api/oferta`, `/api/partners` |
+| `PROJECTS/work_hub/billing` | Кошельки, двойная запись, холд роялти, выплаты и расширяемые стратегии монетизации | `/api/billing`, `/api/wallet` |
+| `PROJECTS/work_hub/marketplace` | Витрина и каталог 7 видов товаров, потоковая выдача файлов весов, ИИ-модерация | `/api/marketplace`, `market.odant.org` |
+| `PROJECTS/work_hub/support` | Тикеты SLA, ИИ-деск, боты MAX/Telegram/VK, удалённый релей | `/api/support`, `/api/tickets`, `/api/bots`, `/api/remote-relay`, `/api/agent` |
+| `PROJECTS/work_hub/nodes_registry` | Централизованный реестр серверов, видимость, аттестация ключей и заявки `NODES` | `/api/network` |
+
+Единый источник истины — `work.db` проекта (каталоги и счета/операции). Основной хост WORK HUB — `license.odant.org`; `work.odant.org` ведёт на `landing`, алиасы `support.odant.org`, `market.odant.org`, `billing.odant.org` описаны в `#system/http-routes.json`. Временное действие «Миграция WORK HUB» внутри проекта (Система → Действия проекта, метод `work_hub_migrate`) автоматически переносит `store.json` и `authority-key.json`, наполняет `work.db`, включает маршруты и возвращает шаблоны reverse-proxy. Чеклист переключения и отката — `docs/work-hub-cutover.md`, конфиги — `deploy/work-hub.nginx.conf` и `deploy/work-hub.Caddyfile`.
+
+### 8.1. Виды товаров Маркетплейса
+
+| Вид (`kind`) | Пакет | Установка | Права |
+|---|---|---|---|
+| `project` | `.$project` (готовая конфигурация) | `/PROJECTS/<имя>` | только USER корня `/` |
+| `plugin` | `.$plugin` | `/PLUGINS/<id>` | только USER корня `/` |
+| `class` | `.$data` и потомки | целевой проект | босс проекта или корня |
+| `model` | `.$ai` + потоковые файлы `#weights/` | `/MODELS/<провайдер>/<имя>` | только USER корня `/` |
+| `role` | `.$role` без персональных назначений | выбранный проект | босс проекта или корня |
+| `skill` | лёгкий `SKILL.md` | `ai/skills/<id>/` выбранного узла | владелец роли, босс проекта или корня |
+| `agent` | лёгкий `<id>.md` | `ai/agents/<id>.md` выбранного узла | владелец роли, босс проекта или корня |
+
+Зависимости `requires` разрешает граф с автоустановкой бесплатных компонентов и единым чеком/бандлом для платных. Стратегии монетизации: `free`, `one_time`, `subscription`, `usage`, `bundle`, `trial` и расширение через `registerPricingStrategy`. Тяжёлые веса моделей отдаются потоково с `Accept-Ranges`, докачкой `.part` после обрыва и проверкой SHA-256; неизменённые веса при обновлении не перекачиваются.

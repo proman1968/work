@@ -86,6 +86,9 @@ PROJECTS/*/
 !PROJECTS/$domain/**
 !PROJECTS/Маслоторг/
 !PROJECTS/Маслоторг/**
+!PROJECTS/work_hub/
+!PROJECTS/work_hub/**
+PROJECTS/work_hub/**/#system/
 **/logs/
 **/.RAG/
 **/*.webm
