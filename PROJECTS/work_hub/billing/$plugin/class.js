@@ -10,16 +10,32 @@
  *  - подписки на плагины, автопродление и 7-дневный grace-буфер;
  *  - HTTP API `/api/billing/*` и `/api/wallet/*`.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 
 const _hubInstances = new Map();
+
+function readHubPublicKey(metaDir) {
+    const projectDir = path.resolve(metaDir, '..', '..');
+    const keyFile = path.join(projectDir, 'licensing', '$plugin', '#system', 'license-store', 'authority-key.json');
+    try {
+        if (fs.existsSync(keyFile)) {
+            const parsed = JSON.parse(fs.readFileSync(keyFile, 'utf-8'));
+            return String(parsed.publicKey || '');
+        }
+    }
+    catch { /* ignore */ }
+    return '';
+}
 
 async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'billing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'billing');
-    if (_hubInstances.has(dataDir))
-        return _hubInstances.get(dataDir);
+    const trustedOwnerPublicKey = readHubPublicKey(metaDir);
+    const cacheKey = `${dataDir}|${trustedOwnerPublicKey}`;
+    if (_hubInstances.has(cacheKey))
+        return _hubInstances.get(cacheKey);
     const { pathToFileURL } = await import('node:url');
     const rawLib = await modItem?.get_item?.('~/lib/billing.js');
     const libFile = Array.isArray(rawLib) ? rawLib.at(-1) : rawLib;
@@ -33,8 +49,9 @@ async function getHubInstance(modItem) {
         graceDays: Number(modItem?.DATA?.graceDays ?? 7),
         minWithdrawal: Number(modItem?.DATA?.minWithdrawal ?? 1000),
         partnerShareRate: Number(modItem?.DATA?.partnerShareRate ?? 0),
+        trustedOwnerPublicKey,
     });
-    _hubInstances.set(dataDir, inst);
+    _hubInstances.set(cacheKey, inst);
     return inst;
 }
 
@@ -52,7 +69,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Единый расчётный центр WORK: виртуальные кошельки, двойная запись, сплит 70/30, холд роялти, подписки и возвраты',
     icon: 'carbon:wallet',
-    color: '#0f766e',
     excludeFromDistro: true,
     billingHub: true,
     workHub: true,

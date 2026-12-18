@@ -280,7 +280,7 @@ export default {
       this.noticeText = '';
       this.noticeError = false;
       try {
-        const res = await this.$item.fetch('hub_seed_official', {}, JSON.stringify({}));
+        const res = await this.$item.fetch('hub_seed_official', {}, JSON.stringify({ defaultPrice: 0 }));
         this.noticeText = `Официальный каталог ODANT загружен на витрину: опубликовано ${res.seededCount} модулей.`;
         await this.loadDashboard();
       }

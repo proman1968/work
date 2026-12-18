@@ -452,9 +452,9 @@ export function evaluateModuleStatusSync(item, { rootDir = process.cwd(), localE
             if (!f?.id)
                 continue;
             const filled = isStaticFieldFilledSync(item, f, rootDir);
-            if (f.required && !filled)
+            if (f.required && f.optional !== true && !filled)
                 missingFields.push(f.label || f.id);
-            if (!META_UI_FIELDS.has(f.id) && !filled)
+            if (!META_UI_FIELDS.has(f.id) && f.optional !== true && !filled)
                 emptyConfigFields.push(f.label || f.id);
         }
         if (missing.length > 0 || missingFields.length > 0) {

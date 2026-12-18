@@ -17,10 +17,9 @@ async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
-    const secretFile = modItem?.meta_folder?.real_dir
-        ? path.join(modItem.meta_folder.real_dir, '#system', 'class.js')
-        : '';
-    const key = `${dataDir}|${secretFile}`;
+    const projectDir = path.resolve(metaDir, '..', '..');
+    const authorityKeyFile = path.join(projectDir, 'licensing', '$plugin', '#system', 'license-store', 'authority-key.json');
+    const key = `${dataDir}|${authorityKeyFile}`;
     if (_hubInstances.has(key))
         return _hubInstances.get(key);
     const { pathToFileURL } = await import('node:url');
@@ -36,7 +35,7 @@ async function getHubInstance(modItem) {
         requireModeration: modItem?.DATA?.requireModeration !== false,
         aiAutoModeration: modItem?.DATA?.aiAutoModeration !== false,
         trustedPublishers: modItem?.DATA?.trustedPublishers || ['ODANT'],
-        secretFile,
+        authorityKeyFile,
         royaltyHoldDays: Number(modItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(modItem?.DATA?.graceDays ?? 7),
         allowAutoGenerateKey: process.env.NODE_ENV !== 'production',
@@ -59,7 +58,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Центральная витрина плагинов и цифровых товаров WORK (market.odant.org), биллинг work-wallet и выпуск Ed25519-лицензий',
     icon: 'carbon:store',
-    color: '#d97706',
     form: 'marketplace-hub',
     excludeFromDistro: true,
     marketplaceHub: true,
@@ -83,8 +81,6 @@ export default {
             { id: 'royaltyHoldDays', label: 'Холд роялти автора (дней)', type: 'Number', default: 14 },
             { id: 'graceDays', label: 'Grace-период лицензии после истечения (дней)', type: 'Number', default: 7 },
             { id: 'defaultPrice', label: 'Цена плагина по умолчанию (₽)', type: 'Number', default: 100 },
-            { id: 'authorityPrivateKey', label: 'Приватный ключ Ed25519 (PKCS8 base64)', type: 'password', isSecret: true },
-            { id: 'authorityPublicKey', label: 'Публичный ключ Ed25519 (SPKI base64)', type: 'String' },
         ],
     },
     ACCESS: {
@@ -125,7 +121,9 @@ export default {
         return hub.seedOfficialCatalog({
             modulesRootDir,
             absRepoRoot: rootDir,
-            defaultPrice: Number(payload.defaultPrice ?? this.DATA?.defaultPrice ?? 100),
+            defaultPrice: payload.defaultPrice !== undefined
+                ? Number(payload.defaultPrice)
+                : Number(this.DATA?.defaultPrice ?? 0),
         });
     },
 

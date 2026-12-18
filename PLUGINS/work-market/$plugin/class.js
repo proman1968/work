@@ -58,7 +58,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Центральная витрина плагинов и цифровых товаров WORK (market.odant.org), биллинг work-wallet и выпуск Ed25519-лицензий',
     icon: 'carbon:store',
-    color: '#d97706',
     form: 'marketplace-hub',
     excludeFromDistro: true,
     marketplaceHub: true,

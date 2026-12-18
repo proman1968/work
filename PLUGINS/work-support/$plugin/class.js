@@ -35,7 +35,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Хозяйский плагин сервера поддержки ODANT-WORK: лендинг work.odant.org, лицензии Ed25519, биллинг ЮKassa/счета, служба поддержки work-node/2 и автономные роли',
     icon: 'icons:help',
-    color: '#2563eb',
     excludeFromDistro: true,
     supportHub: true,
     publicHost: 'work.odant.org',

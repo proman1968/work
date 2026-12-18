@@ -11,6 +11,7 @@ import {
     readHttpRoutesConfig,
     writeHttpRoutesConfig,
 } from '../../host/http-routes.js';
+import { PORT as WORK_PORT } from '../../host/config.js';
 
 export const WORK_HUB_PROTOCOL = 'WORK-HUB-v1';
 export const WORK_HUB_PRIMARY_HOST = 'license.odant.org';
@@ -202,11 +203,13 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
         routes.push(makeRoute({ id, host, pathPrefix: prefix, target }));
     };
 
-    // Публичный сайт work.odant.org и его API
+    // Публичный сайт work.odant.org: страницы-плагины (handlers/pages/...) и их API.
+    // Корень license.odant.org (интерфейс WORK) публичные страницы не перехватывает:
+    // на нём открываются только API-префиксы и сами WORK-адреса handlers/pages/<page>/.
     add('work', hosts.landing, '/', targets.landing);
+    add('work', hosts.landing, '/cabinet', targets.licensing);
     add('work', hosts.landing, '/market', targets.marketplace);
-    add('work', hosts.landing, '/cabinet', targets.landing);
-    add('primary', hosts.primary, '/market', targets.marketplace);
+    add('work', hosts.landing, '/nodes', targets.nodes);
     for (const [group, prefixes] of Object.entries(API_GROUPS)) {
         for (const prefix of prefixes) {
             if (group === 'billing' && prefix === '/api/wallet' && !targets.billing)
@@ -237,7 +240,13 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
 }
 
 /** Шаблоны reverse-proxy (nginx и Caddy) с сохранением Host, WebSocket и потоковой отдачей. */
-export function buildReverseProxyTemplates({ upstream = '127.0.0.1:8011', primaryHost = WORK_HUB_PRIMARY_HOST } = {}) {
+export function buildReverseProxyTemplates({
+    upstream = `127.0.0.1:${WORK_PORT || 8001}`,
+    primaryHost = WORK_HUB_PRIMARY_HOST,
+    httpPort = 80,
+    httpsPort = 443,
+} = {}) {
+    const hosts = `${primaryHost} work.odant.org market.odant.org support.odant.org billing.odant.org`;
     const nginx = `# WORK HUB reverse-proxy (nginx). Путь: /etc/nginx/sites-available/work-hub.conf
 map $http_upgrade $connection_upgrade_workhub {
     default upgrade;
@@ -245,8 +254,16 @@ map $http_upgrade $connection_upgrade_workhub {
 }
 
 server {
-    listen 443 ssl http2;
-    server_name ${primaryHost} work.odant.org market.odant.org support.odant.org billing.odant.org;
+    listen ${httpPort};
+    listen [::]:${httpPort};
+    server_name ${hosts};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen ${httpsPort} ssl http2;
+    listen [::]:${httpsPort} ssl http2;
+    server_name ${hosts};
     # ssl_certificate / ssl_certificate_key — wildcard-сертификат *.odant.org
 
     client_max_body_size 0;
@@ -270,8 +287,15 @@ server {
     }
 }
 `;
+    const httpHosts = [primaryHost, 'work.odant.org', 'market.odant.org', 'support.odant.org', 'billing.odant.org']
+        .map(h => `http://${h}`)
+        .join(', ');
     const caddy = `# WORK HUB reverse-proxy (Caddyfile)
-${primaryHost}, work.odant.org, market.odant.org, support.odant.org, billing.odant.org {
+${httpHosts} {
+    redir https://{host}{uri} permanent
+}
+
+${hosts.replace(/ /g, ', ')} {
     reverse_proxy ${upstream} {
         header_up Host {host}
         header_up X-Real-IP {remote_host}
@@ -620,6 +644,40 @@ export async function syncWorkHubProjectWorkDb(projectItem, params = {}) {
     return report;
 }
 
+/**
+ * Синхронизировать перенесённые секреты SMTP (`mail.json`) и ЮKassa (`store.json`)
+ * в настройки плагина licensing штатным методом класса (`save()`), без прямой записи `#system/class.js`.
+ * Несекретные поля SMTP/ЮKassa объявлены в METADATA.STATIC как optional; фактические значения
+ * SMTP хранятся в `license-store/mail.json`, ЮKassa — в `store.json`.
+ */
+async function syncLicensingPluginSettings(licensingItem, { mail = null, storeState = {}, session = null } = {}) {
+    if (!licensingItem)
+        return { ok: false, fields: [], error: 'Плагин licensing не найден' };
+    const patch = {};
+    if (mail && typeof mail === 'object') {
+        const pass = mail.auth?.pass || mail.pass || '';
+        if (pass)
+            patch.smtpPass = String(pass);
+    }
+    const yk = storeState?.settings?.yookassa || storeState?.portalSettings?.yookassa || storeState?.yookassa || {};
+    if (yk.shopId)
+        patch.yookassaShopId = String(yk.shopId);
+    if (yk.secretKey)
+        patch.yookassaSecretKey = String(yk.secretKey);
+    const fields = Object.keys(patch).filter(k => String(patch[k] || '').trim() !== '');
+    if (!fields.length)
+        return { ok: true, fields };
+    if (typeof licensingItem.save !== 'function')
+        return { ok: false, fields: [], skipped: 'Метод save() плагина licensing недоступен' };
+    try {
+        await licensingItem.save({ session, post: JSON.stringify(patch) });
+        return { ok: true, fields };
+    }
+    catch (err) {
+        return { ok: false, fields: [], error: String(err?.message || err) };
+    }
+}
+
 /** Записать маршруты WORK HUB в конфигурацию виртуальных хостов. */
 export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) {
     let current = {};
@@ -632,7 +690,8 @@ export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) 
     }
     const routes = await buildWorkHubRoutes(projectItem, params);
     const existing = Array.isArray(current.routes) ? current.routes : [];
-    const byId = new Map(existing.map(r => [r.id, r]));
+    // Прежние маршруты WORK HUB заменяются актуальным набором целиком
+    const byId = new Map(existing.filter(r => !String(r?.id || '').startsWith('workhub-')).map(r => [r.id, r]));
     for (const route of routes)
         byId.set(route.id, route);
     // Убираем прежние дубли по host+pathPrefix, уступившие новым маршрутам
@@ -781,9 +840,11 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
         authorityKeyVerified: false,
         counts: { accounts: 0, servers: 0, licenses: 0, orders: 0, partners: 0, tickets: 0 },
         workDb: null,
+        pluginSettings: null,
+        marketplace: null,
         routes: null,
         selfTest: null,
-        proxy: buildReverseProxyTemplates(),
+        proxy: buildReverseProxyTemplates({ upstream: payload.upstream || undefined }),
     };
 
     report.counts = {
@@ -837,10 +898,31 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
             fs.copyFileSync(srcMailFile, dstMail);
             report.migrated.mail = true;
         }
+        let mailJson = null;
+        try {
+            mailJson = fs.existsSync(dstMail) ? JSON.parse(fs.readFileSync(dstMail, 'utf-8')) : null;
+        }
+        catch { mailJson = null; }
+        const settingsRes = await syncLicensingPluginSettings(licensingItem, { mail: mailJson, storeState, session: params.session });
+        report.pluginSettings = settingsRes;
+        if (settingsRes && settingsRes.ok === false && settingsRes.error)
+            report.warnings.push('Настройки плагина licensing не синхронизированы: ' + settingsRes.error);
         report.workDb = await syncWorkHubProjectWorkDb(projectItem, {
             session: params.session,
             state: storeState,
         });
+        const marketplaceItem = await findProjectHubItem(projectItem, 'marketplaceHub');
+        if (marketplaceItem && typeof marketplaceItem.hub_seed_official === 'function' && payload.seedMarketplace !== false) {
+            try {
+                report.marketplace = await marketplaceItem.hub_seed_official({
+                    session: params.session,
+                    defaultPrice: 0,
+                });
+            }
+            catch (err) {
+                report.warnings.push('Официальный каталог Маркетплейса не наполнен: ' + String(err?.message || err));
+            }
+        }
         const saved = await activateWorkHubRoutes(rootItem, projectItem, {
             session: params.session,
             ...(payload.hosts || {}),

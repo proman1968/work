@@ -1,14 +1,16 @@
-# Маркетплейс WORK (`work-market`)
+# Маркетплейс WORK (`marketplace`)
 
-Хозяйский серверный плагин для сервера поддержки (`https://market.odant.org`, переносится на `https://support.odant.org` через `.zip`).
+Центральная витрина экосистемы ODANT-WORK и движок `work-wallet` (домен `market.odant.org`).
 Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `marketplaceHub: true`).
 
 ## Возможности
-- **Публичная витрина:** `handlers/pages/showcase/index.html` (обслуживается на `https://market.odant.org/` и напрямую по `/PLUGINS/work-market/~/handlers/pages/showcase/index.html`).
-- **Единый формат `.zip`:** хранит и раздаёт плагины в каноническом формате `work-class-archive` с информативными именами файлов (`$plugin-<name>-v<version>-nosecrets.zip`), автопроверкой SHA-256 и отсутствия `#system/`.
-- **Типы товаров (`kind`):** `plugin` (полный цикл на 1-м этапе), `skill`, `template`, `other`.
-- **Открытая публикация и премодерация:** сторонние авторы публикуют плагины со своих серверов WORK по `owk1` + `node-key.json` через премодерацию (`pending` → `hub_moderate_listing` → `active`); доверенные издатели (`ODANT`) публикуются сразу.
-- **Бесплатные и платные товары:** бесплатные (`0 ₽`) устанавливаются и скачиваются сразу по `instanceId` без оплаты и лицензии; платные оплачиваются через `work-wallet` (пополнение через ЮKassa / счёт `work-support`, единый биллинг `work-billing`, сплит **70/30** — 70% автору / 30% платформе, 14-дневный холд роялти автора) с выпуском Ed25519-лицензии `WORK-MOD-LIC-v1`.
+- **7 каноничных видов товаров (`kind`):** готовая конфигурация (`project`), плагин (`plugin`), класс данных (`class`), локальная ИИ-модель (`model`), роль (`role`), навык (`skill`), субагент (`agent`) — в едином формате `work-class-archive` (`work-plugin-package`).
+- **Витрина:** `handlers/pages/showcase/index.html` + `./assets/*` (публично `market.odant.org/` и `work.odant.org/market/`; по WORK-адресу — `PROJECTS/work_hub/marketplace/~/handlers/pages/showcase/`).
+- **Зависимости и монетизация:** `requires` / бандлы (`sources/modules/marketplace/dependencies.js`), модели `free`, `one_time`, `subscription`, `usage`, `bundle`, `trial`; потоковые веса моделей (Range, докачка, SHA-256).
+- **Распределение доходов:** 70% автору / 30% платформе, 14-дневный холд роялти, возвраты только сторно; расчёты через `billing` и `work-wallet`.
+- **Токен владельца `owk1`:** подписывается общим ключом Ed25519 плагина `licensing` (`#system/license-store/authority-key.json`), собственных дублей ключа плагин не хранит.
+- **Официальный каталог:** `hub_seed_official` (кнопка «Загрузить официальный каталог ODANT» в форме `marketplace-hub` и шаг миграции WORK HUB) идемпотентно публикует реальные официальные пакеты репозитория по всем 7 видам: плагины `/PLUGINS` с `excludeFromDistro: true`, навыки, субагентов, классы данных, роли, модели и конфигурацию WORK HUB. Плагин уважает `marketplace.price` пакета и `DATA.defaultPrice`: сторонние авторы публикуются по канону от 100 ₽, а официальные пакеты ODANT с флагом `official: true` допускаются бесплатными (0 ₽ при сиде миграции и кнопке формы).
+- **Премодерация и ИИ-контроль:** секреты, AST-анализ, финансовые сигналы (`sources/modules/marketplace/moderation.js`).
 
-## Активация маршрутов
-Вызовите `hub_activate_routes` на узле `/PLUGINS/work-market` — в `#system/http-routes.json` пропишутся маршруты виртуального хоста `market.odant.org` (`/`), `/api/marketplace` и `/api/wallet` (`isolateSession: true`).
+## HTTP API
+`/api/marketplace/catalog`, `publish`, `unpublish`, `my-stats`, `install`, `buy`, `download/:id` (в т.ч. `download/:id/file?path=…` для весов с Range), `/api/wallet/summary|topup|withdraw`.

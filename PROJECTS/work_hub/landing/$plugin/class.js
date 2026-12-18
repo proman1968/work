@@ -8,7 +8,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Публичный сайт work.odant.org, личный кабинет и витринный блок Маркетплейса',
     icon: 'carbon:web-services',
-    color: '#2563eb',
     excludeFromDistro: true,
     publicPage: true,
     workHub: true,

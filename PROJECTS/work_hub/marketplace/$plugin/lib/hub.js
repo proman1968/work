@@ -11,6 +11,7 @@
  *  - загрузку официального каталога модулей (с флагом `excludeFromDistro: true`) в витрину.
  */
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
@@ -58,6 +59,7 @@ export function resolveHubAuthorityKeys({
     privateKey = '',
     publicKey = '',
     secretFile = '',
+    authorityKeyFile = '',
     allowAutoGenerate = false,
 } = {}) {
     const envPriv = process.env.WORK_AUTHORITY_PRIVATE_KEY || '';
@@ -69,6 +71,18 @@ export function resolveHubAuthorityKeys({
     if (envPriv) {
         const pub = envPub || derivePublicFromPrivate(envPriv);
         return { privateKey: envPriv, publicKey: pub };
+    }
+    if (authorityKeyFile && fs.existsSync(authorityKeyFile)) {
+        try {
+            const parsed = JSON.parse(fs.readFileSync(authorityKeyFile, 'utf-8'));
+            if (parsed?.privateKey) {
+                return {
+                    privateKey: parsed.privateKey,
+                    publicKey: parsed.publicKey || derivePublicFromPrivate(parsed.privateKey),
+                };
+            }
+        }
+        catch { /* ignore */ }
     }
     if (secretFile && fs.existsSync(secretFile)) {
         try {
@@ -120,6 +134,7 @@ export function createMarketplaceHub({
     minWithdrawal = MIN_WITHDRAWAL_AMOUNT,
     authorityPrivateKey = '',
     authorityPublicKey = '',
+    authorityKeyFile = '',
     secretFile = '',
     allowAutoGenerateKey = false,
         aiAutoModeration = false,
@@ -271,6 +286,7 @@ export function createMarketplaceHub({
     const keys = resolveHubAuthorityKeys({
         privateKey: authorityPrivateKey,
         publicKey: authorityPublicKey,
+        authorityKeyFile,
         secretFile,
         allowAutoGenerate: allowAutoGenerateKey,
     });
@@ -1261,22 +1277,54 @@ export function createMarketplaceHub({
     }
 
     /**
-     * Загрузить официальный каталог ODANT на витрину:
-     * сканирует корневой каталог модулей и публикует все модули, помеченные `excludeFromDistro: true`
-     * (кроме самого серверного модуля с `marketplaceHub: true`).
+     * Загрузить официальный каталог ODANT на витрину по всем 7 видам товаров:
+     *  - плагины из корневого /PLUGINS, помеченные `excludeFromDistro: true`;
+     *  - реальные пакеты репозитория: навыки, субагенты, классы данных, роли, модели и конфигурация WORK HUB.
+     * Официальные пакеты бесплатные (цена 0 ₽), повторный запуск идемпотентно обновляет витрину.
      */
     async function seedOfficialCatalog({
         modulesRootDir,
         absRepoRoot = process.cwd(),
         officialAccountId = 'ODANT',
         officialAuthorName = 'ODANT',
-        defaultPrice = DEFAULT_MODULE_PRICE,
+        defaultPrice = 0,
     } = {}) {
         if (!modulesRootDir || !fs.existsSync(modulesRootDir))
             throw new Error('Корневая папка модулей для загрузки официального каталога не найдена');
         const seeded = [];
         const skipped = [];
+        const officialPrice = Math.max(0, Math.round(Number(defaultPrice) || 0));
 
+        const readHeading = (file) => {
+            try {
+                const raw = fs.readFileSync(file, 'utf-8');
+                const m = raw.match(/^\s*#\s+(.+)$/m);
+                return m ? m[1].trim() : '';
+            }
+            catch { return ''; }
+        };
+
+        const publishOne = async ({ absDir, kind, moduleId, label, summary, category, folderName, version = '1.0.0', icon = 'odant:module', provider = '', relLabel = '', price = undefined }) => {
+            const findings = scanDirectoryForSecrets(absDir);
+            if (findings.length > 0) {
+                skipped.push({ rel: relLabel || folderName || moduleId, reason: `Найден секрет в ${findings[0].file}:${findings[0].line}` });
+                return null;
+            }
+            const itemPrice = price !== undefined && price !== null ? Math.max(0, Math.round(Number(price))) : officialPrice;
+            const packed = packModuleZip(absDir, {
+                kind, moduleId, version, label, icon, color: '', category, summary, price: itemPrice,
+                authorAccountId: officialAccountId, authorName: officialAuthorName, official: true, folderName, provider,
+            });
+            const res = publishModule({
+                moduleId, kind, version, label, icon, color: '', category, summary, folderName,
+                archiveFilename: packed.archiveFilename, price: itemPrice, bundleBase64: packed.zipBase64,
+                authorAccountId: officialAccountId, authorName: officialAuthorName, official: true,
+            });
+            seeded.push({ moduleId: res.module.moduleId, kind, label: res.module.label, price: res.module.price });
+            return res;
+        };
+
+        // 1. Официальные плагины из /PLUGINS с флагом excludeFromDistro: true
         const walk = async (curDir, relPrefix, depth) => {
             if (depth > 4) return;
             for (const ent of fs.readdirSync(curDir, { withFileTypes: true })) {
@@ -1291,54 +1339,30 @@ export function createMarketplaceHub({
                     const clsObj = await readClassObject(clsFile);
                     const isContainer = clsObj?.container === true || clsObj?.allowTypes === metaDir;
                     if (!isContainer) {
-                        if (clsObj?.marketplaceHub === true || clsObj?.supportHub === true || clsObj?.billingHub === true) {
+                        if (clsObj?.marketplaceHub === true || clsObj?.supportHub === true || clsObj?.billingHub === true || clsObj?.workHub === true) {
                             skipped.push({ rel, reason: 'Хозяйский плагин сервера поддержки' });
                             continue;
                         }
-                        const findings = scanDirectoryForSecrets(abs);
-                        if (findings.length > 0) {
-                            skipped.push({ rel, reason: `Найден секрет в ${findings[0].file}:${findings[0].line}` });
+                        if (!hasExcludeFromDistroFlagSync(absRepoRoot, relFromRepo)) {
+                            skipped.push({ rel, reason: 'Входит в клиентский дистрибутив' });
                             continue;
                         }
                         const category = clsObj?.category || (rel.includes('/') ? rel.split('/')[0] : '');
                         const moduleId = slugifyModuleId(rel);
                         const mp = clsObj?.marketplace || {};
-                        const clsVer = String(clsObj?.version ?? mp.version ?? 0);
+                        const clsVer = String(clsObj?.version ?? mp.version ?? '1.0.0');
                         const kind = normalizeItemKind(mp.kind || 'plugin');
-                        const itemPrice = mp.price !== undefined ? mp.price : defaultPrice;
-                        const packed = packModuleZip(abs, {
-                            moduleId,
-                            kind,
-                            version: clsVer,
+                        const itemPrice = mp.price !== undefined ? Number(mp.price) : officialPrice;
+                        await publishOne({
+                            absDir: abs, kind, moduleId, version: clsVer,
                             label: clsObj?.label || ent.name,
                             icon: clsObj?.icon || 'odant:module',
-                            color: clsObj?.color || '',
-                            category,
-                            summary: mp.summary || clsObj?.description || `Официальный модуль ODANT (${category || 'WORK'})`,
-                            price: itemPrice,
-                            authorAccountId: officialAccountId,
-                            authorName: officialAuthorName,
-                            official: true,
-                            folderName: ent.name,
-                        });
-                        const res = publishModule({
-                            moduleId,
-                            kind,
-                            version: clsVer,
-                            label: clsObj?.label || ent.name,
-                            icon: clsObj?.icon || 'odant:module',
-                            color: clsObj?.color || '',
                             category,
                             summary: mp.summary || clsObj?.description || `Официальный модуль ODANT (${category || 'WORK'})`,
                             folderName: ent.name,
-                            archiveFilename: packed.archiveFilename,
-                            price: itemPrice,
-                            bundleBase64: packed.zipBase64,
-                            authorAccountId: officialAccountId,
-                            authorName: officialAuthorName,
-                            official: true,
+                            relLabel: rel,
+                            price: mp.price !== undefined ? Number(mp.price) : officialPrice,
                         });
-                        seeded.push({ moduleId: res.module.moduleId, label: res.module.label, price: res.module.price });
                         continue;
                     }
                 }
@@ -1346,6 +1370,135 @@ export function createMarketplaceHub({
             }
         };
         await walk(modulesRootDir, '', 0);
+
+        // 2. Навыки (.$skill) из $server/ai/skills и content-factory
+        const addSkillDirs = async (baseDir, category = 'Навыки') => {
+            if (!fs.existsSync(baseDir))
+                return;
+            for (const ent of fs.readdirSync(baseDir, { withFileTypes: true })) {
+                if (!ent.isDirectory())
+                    continue;
+                const dir = path.join(baseDir, ent.name);
+                const md = path.join(dir, 'SKILL.md');
+                if (!fs.existsSync(md))
+                    continue;
+                const title = readHeading(md) || ent.name;
+                const moduleId = 'skill-' + slugifyModuleId(ent.name);
+                await publishOne({
+                    absDir: dir, kind: 'skill', moduleId, label: title,
+                    summary: `Навык ИИ-агентов WORK: ${title}`, category, folderName: ent.name,
+                    relLabel: path.relative(absRepoRoot, dir).replace(/\\/g, '/'),
+                });
+            }
+        };
+        await addSkillDirs(path.join(absRepoRoot, '$server', 'ai', 'skills'));
+        await addSkillDirs(path.join(modulesRootDir, 'content-factory', '$plugin', 'ai', 'skills'));
+
+        // 3. Субагенты (.$agent) из $server/ai/agents и content-factory (одиночный <id>.md)
+        const addAgentFiles = async (baseDir, category = 'Субагенты') => {
+            if (!fs.existsSync(baseDir))
+                return;
+            for (const ent of fs.readdirSync(baseDir, { withFileTypes: true })) {
+                if (!ent.isFile() || !/\.md$/i.test(ent.name) || /^readme\.md$/i.test(ent.name))
+                    continue;
+                const id = ent.name.replace(/\.md$/i, '');
+                const title = readHeading(path.join(baseDir, ent.name)) || id;
+                const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-agent-'));
+                try {
+                    fs.copyFileSync(path.join(baseDir, ent.name), path.join(tmpDir, ent.name));
+                    await publishOne({
+                        absDir: tmpDir, kind: 'agent', moduleId: 'agent-' + slugifyModuleId(id), label: title,
+                        summary: `Субагент ИИ-агентов WORK: ${title}`, category, folderName: id,
+                        relLabel: path.relative(absRepoRoot, path.join(baseDir, ent.name)).replace(/\\/g, '/'),
+                    });
+                }
+                finally {
+                    fs.rmSync(tmpDir, { recursive: true, force: true });
+                }
+            }
+        };
+        await addAgentFiles(path.join(absRepoRoot, '$server', 'ai', 'agents'));
+        await addAgentFiles(path.join(modulesRootDir, 'content-factory', '$plugin', 'ai', 'agents'));
+
+        // 4. Классы данных, роли и конфигурация из проекта WORK HUB (реальные пакеты, без #system)
+        const hubDir = path.join(absRepoRoot, 'PROJECTS', 'work_hub');
+        if (fs.existsSync(hubDir)) {
+            const classDefs = [
+                ['Клиенты', 'class-clients', 'Классы данных'],
+                ['Серверы', 'class-servers', 'Классы данных'],
+                ['Лицензии', 'class-licenses', 'Классы данных'],
+                ['Заказы', 'class-orders', 'Классы данных'],
+                ['Партнёры', 'class-partners', 'Классы данных'],
+                ['Обращения', 'class-tickets', 'Классы данных'],
+            ];
+            for (const [folder, moduleId, category] of classDefs) {
+                const dir = path.join(hubDir, folder);
+                if (!fs.existsSync(dir) || !findMetaDirName(dir))
+                    continue;
+                const metaDir = findMetaDirName(dir);
+                const clsObj = await readClassObject(path.join(dir, metaDir, 'class.js')) || {};
+                await publishOne({
+                    absDir: dir, kind: 'class', moduleId,
+                    label: clsObj.label || folder,
+                    summary: clsObj.description || `Класс данных WORK: ${folder}`,
+                    category, folderName: folder,
+                    relLabel: `PROJECTS/work_hub/${folder}`,
+                });
+            }
+            const roleDefs = [
+                ['Директор Хаба', 'role-hub-director', 'Роли'],
+                ['Модератор Маркетплейса', 'role-marketplace-moderator', 'Роли'],
+                ['Биллинг и Лицензии', 'role-billing-licensing', 'Роли'],
+                ['Поддержка и Партнёры', 'role-support-partners', 'Роли'],
+            ];
+            for (const [folder, moduleId, category] of roleDefs) {
+                const dir = path.join(hubDir, folder);
+                if (!fs.existsSync(dir) || !findMetaDirName(dir))
+                    continue;
+                const metaDir = findMetaDirName(dir);
+                const clsObj = await readClassObject(path.join(dir, metaDir, 'class.js')) || {};
+                await publishOne({
+                    absDir: dir, kind: 'role', moduleId,
+                    label: clsObj.label || folder,
+                    summary: clsObj.description || `Роль ИИ-агента WORK: ${folder}`,
+                    category, folderName: folder,
+                    relLabel: `PROJECTS/work_hub/${folder}`,
+                });
+            }
+            const projectMeta = path.join(hubDir, '$project', 'class.js');
+            if (fs.existsSync(projectMeta)) {
+                const projObj = await readClassObject(projectMeta) || {};
+                await publishOne({
+                    absDir: hubDir, kind: 'project', moduleId: 'project-work-hub',
+                    label: projObj.label || 'WORK HUB',
+                    summary: projObj.description || 'Готовая конфигурация центра экосистемы ODANT-WORK: 4 ИИ-роли, 6 плагинов, 6 классов данных',
+                    category: 'Конфигурации', folderName: 'work_hub',
+                    relLabel: 'PROJECTS/work_hub',
+                });
+            }
+        }
+
+        // 5. Локальные модели ИИ (.$ai) из /MODELS/odant
+        const modelsBase = path.join(absRepoRoot, 'MODELS', 'odant');
+        if (fs.existsSync(modelsBase)) {
+            for (const ent of fs.readdirSync(modelsBase, { withFileTypes: true })) {
+                if (!ent.isDirectory() || ent.name.startsWith('$'))
+                    continue;
+                const dir = path.join(modelsBase, ent.name);
+                const metaDir = findMetaDirName(dir);
+                if (metaDir !== '$ai')
+                    continue;
+                const clsObj = await readClassObject(path.join(dir, '$ai', 'class.js')) || {};
+                await publishOne({
+                    absDir: dir, kind: 'model', moduleId: 'model-' + slugifyModuleId(ent.name),
+                    label: clsObj.label || ent.name,
+                    summary: clsObj.description || `Локальная модель ИИ ODANT: ${ent.name}`,
+                    category: 'ИИ-модели', folderName: ent.name, provider: 'odant',
+                    relLabel: `MODELS/odant/${ent.name}`,
+                });
+            }
+        }
+
         return { ok: true, seededCount: seeded.length, seeded, skipped };
     }
 

@@ -1,6 +1,10 @@
 # WORK HUB reverse-proxy (Caddyfile)
+http://license.odant.org, http://work.odant.org, http://market.odant.org, http://support.odant.org, http://billing.odant.org {
+    redir https://{host}{uri} permanent
+}
+
 license.odant.org, work.odant.org, market.odant.org, support.odant.org, billing.odant.org {
-    reverse_proxy 127.0.0.1:8011 {
+    reverse_proxy 127.0.0.1:8001 {
         header_up Host {host}
         header_up X-Real-IP {remote_host}
         header_up X-Forwarded-For {remote_host}

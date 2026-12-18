@@ -8,7 +8,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Служба поддержки WORK HUB: тикеты SLA, ИИ-разбор обращений, боты MAX/Telegram/VK, remote-relay',
     icon: 'carbon:headset',
-    color: '#0ea5e9',
     excludeFromDistro: true,
     supportHubPlugin: true,
     workHub: true,

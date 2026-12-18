@@ -50,6 +50,7 @@ export const FIELD_PROPERTY_REGISTRY = Object.freeze({
     table: { category: 'Значение и список', label: 'Табличное (массив строк)', editor: 'boolean', order: 190 },
 
     required: { category: 'Поведение и вычисления', label: 'Обязательное', editor: 'boolean', order: 210 },
+    optional: { category: 'Поведение и вычисления', label: 'Необязательное (не красит статус)', editor: 'boolean', order: 215 },
     readonly: { category: 'Поведение и вычисления', label: 'Только чтение', editor: 'boolean', order: 220 },
     disabled: { category: 'Поведение и вычисления', label: 'Отключено (disabled)', editor: 'boolean', order: 230 },
     enabled: { category: 'Поведение и вычисления', label: 'Включено (enabled)', editor: 'boolean', order: 240 },
@@ -679,6 +680,7 @@ export class FieldMetadataModel {
                     entry.enabled = true;
                 break;
             case 'required':
+            case 'optional':
             case 'readonly':
             case 'disabled':
             case 'multiple':

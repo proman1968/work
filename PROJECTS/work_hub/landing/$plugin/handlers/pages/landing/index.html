@@ -6,12 +6,12 @@
     <title>ODANT-WORK — учёт, документооборот, процессы и приватный ИИ в одном комплексе</title>
     <meta name="description" content="ODANT-WORK — программно-аппаратный комплекс на AMD Ryzen™ AI Max+ PRO 495: встроенная система учёта, документооборот, управление процессами, ИИ-консультант и мультиагентная система, работающие полностью внутри контура предприятия.">
     <meta name="theme-color" content="#04060b">
-    <link rel="icon" type="image/png" href="assets/odant-logo.png">
-    <link rel="apple-touch-icon" href="assets/odant-logo.png">
+    <link rel="icon" type="image/png" href="./assets/odant-logo.png">
+    <link rel="apple-touch-icon" href="./assets/odant-logo.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap">
-    <link rel="stylesheet" href="assets/landing.css">
+    <link rel="stylesheet" href="./assets/landing.css">
     <script>try{var t=localStorage.getItem('odant_work_theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 </head>
 <body>
@@ -23,7 +23,7 @@
     <div class="shell">
         <header class="topbar">
             <button class="brand" data-stage="product" aria-label="ODANT-WORK — на главную">
-                <img src="assets/odant-logo.png" alt="ODANT">
+                <img src="./assets/odant-logo.png" alt="ODANT">
                 <span>
                     <span class="brand-name">ODANT<b>·</b>WORK</span><br>
                     <span class="brand-sub">учёт · документооборот · процессы · приватный ИИ</span>
@@ -33,13 +33,14 @@
             <nav class="tabs" id="tabs" aria-label="Разделы">
                 <span class="tab-ind" id="tabInd"></span>
                 <button class="tab active" data-stage="product">О платформе</button>
-                <button class="tab" data-stage="clients">Клиентам</button>
+                <button class="tab" data-stage="clients">Тарифы и ПАК</button>
                 <button class="tab" data-stage="franchise">Франшиза</button>
-                <button class="tab" id="tileAddons" data-stage="addons" style="display:none;">Личный кабинет</button>
-                <a class="tab" id="tileAdmin" href="/admin" style="display:none;text-decoration:none;">Админ-панель</a>
+                <a class="tab hub-link" id="linkMarket" href="/market/">Маркетплейс</a>
+                <a class="tab hub-link" id="linkNodes" href="/nodes/">Сеть NODES</a>
             </nav>
 
             <div class="top-actions">
+                <a class="btn btn-ghost btn-sm hub-link" id="linkCabinet" href="/cabinet/" style="text-decoration:none">Личный кабинет</a>
                 <button class="icon-btn" id="btnTheme" onclick="toggleTheme()" title="Светлая / тёмная тема" aria-label="Переключить тему"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4"/></svg></button>
                 <button class="btn btn-primary btn-sm" id="btnAuth" data-action="auth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8 M4 21a8 8 0 0 1 16 0"/></svg><span id="btnAuthText">Войти / Регистрация</span></button>
             </div>
@@ -47,6 +48,60 @@
 
         <!-- ============ О ПЛАТФОРМЕ (чистое описание без визуального шума) ============ -->
         <section class="stage active" id="stage-product">
+            <div class="hub-hero">
+                <div class="hub-hero-main">
+                    <span class="kicker">Экосистема ODANT-WORK · WORK HUB</span>
+                    <h1 class="hub-hero-title">Одна платформа. <span class="grad">Приватный ИИ</span>, Маркетплейс и сеть серверов</h1>
+                    <p class="lead">ODANT-WORK — учёт, документооборот, процессы и приватный ИИ в контуре предприятия. Вокруг платформы работает единая экосистема: <b>Маркетплейс</b> из 7 видов товаров, <b>сеть серверов NODES</b> с подписанной Ed25519-аттестацией и <b>4 автономные ИИ-роли</b> операторов Хаба.</p>
+                    <div class="hub-hero-cta">
+                        <button type="button" class="btn btn-primary" data-stage="clients">ПАК и тарифы</button>
+                        <a class="btn btn-ghost hub-link" id="heroLinkMarket" href="/market/" style="text-decoration:none">Маркетплейс · 7 видов</a>
+                        <a class="btn btn-ghost hub-link" id="heroLinkNodes" href="/nodes/" style="text-decoration:none">Сеть NODES</a>
+                        <a class="btn btn-ghost hub-link" id="heroLinkCabinet" href="/cabinet/" style="text-decoration:none">Единый Личный кабинет</a>
+                    </div>
+                    <div class="hub-hero-stats">
+                        <div><b>4</b><span>автономные ИИ-роли</span></div>
+                        <div><b>7</b><span>видов товаров Маркетплейса</span></div>
+                        <div><b>Ed25519</b><span>аттестация узлов NODES</span></div>
+                        <div><b>70/30</b><span>роялти авторам</span></div>
+                    </div>
+                </div>
+                <div class="hub-hero-aside">
+                    <div class="hub-widget" id="hubMarketWidget">
+                        <div class="hub-widget-head"><span>Маркетплейс WORK</span><a class="hub-link" id="heroLinkMarket2" href="/market/">Весь каталог →</a></div>
+                        <div class="hub-widget-body" id="hubMarketPreview"><div class="hub-skeleton">Загрузка витрины…</div></div>
+                    </div>
+                    <div class="hub-widget" id="hubNodesWidget">
+                        <div class="hub-widget-head"><span>Сеть NODES</span><a class="hub-link" id="heroLinkNodes2" href="/nodes/">Каталог →</a></div>
+                        <div class="hub-widget-body" id="hubNodesPreview"><div class="hub-skeleton">Загрузка статистики…</div></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hub-ecosystem">
+                <article class="card spot reveal">
+                    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v4H4z M4 11h16v4H4z M4 17h10v3H4z"/></svg></div>
+                    <span class="kicker">Витрина экосистемы</span>
+                    <h3 class="h3">Маркетплейс WORK</h3>
+                    <p class="note">7 видов цифровых товаров: готовые конфигурации, плагины, классы данных, локальные ИИ-модели с потоковыми весами, роли, навыки и субагенты. Зависимости, бандлы, 6 моделей монетизации, 70% роялти автору и 14-дневный холд.</p>
+                    <a class="btn btn-ghost btn-sm hub-link" href="/market/" style="text-decoration:none">Открыть каталог →</a>
+                </article>
+                <article class="card spot reveal">
+                    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4z M4 14h16v6H4z M8 7h.01 M8 17h.01"/></svg></div>
+                    <span class="kicker">Федерация серверов</span>
+                    <h3 class="h3">Сеть NODES</h3>
+                    <p class="note">Централизованный реестр серверов WORK: видимость private / by_invite / public, поиск партнёров, подписанная Хабом аттестация ключей WORK-NODE-ATTEST-v1 и двусторонние заявки на подключение.</p>
+                    <a class="btn btn-ghost btn-sm hub-link" href="/nodes/" style="text-decoration:none">Каталог серверов →</a>
+                </article>
+                <article class="card spot reveal">
+                    <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M19 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M12 7.5V12 M12 12l-5.6 4.4 M12 12l5.6 4.4"/></svg></div>
+                    <span class="kicker">Автономный хаб</span>
+                    <h3 class="h3">Единый Личный кабинет и 4 ИИ-роли</h3>
+                    <p class="note">В одном кабинете — лицензии и серверы, заказы и документы, покупки и публикации Маркетплейса, кошелёк и роялти, серверы в сети NODES и реквизиты организации. Операции Хаба ведут автономные ИИ-роли.</p>
+                    <a class="btn btn-ghost btn-sm hub-link" href="/cabinet/" style="text-decoration:none">Войти в кабинет →</a>
+                </article>
+            </div>
+
             <div class="sec-head" style="margin-top:4px">
                 <div>
                     <span class="kicker">Платформа цифровой организации</span>
@@ -58,7 +113,7 @@
                         <button type="button" class="btn btn-primary btn-sm" data-action="open-presentation" data-pres-kind="clients" data-slide="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg> Для клиентов</button>
                         <button type="button" class="btn btn-ghost btn-sm" data-action="open-presentation" data-pres-kind="franchise" data-slide="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg> Для франчайзеров</button>
                         <button type="button" class="btn btn-ghost btn-sm" data-action="open-presentation" data-pres-kind="investors" data-slide="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg> Для инвесторов</button>
-                        <a class="btn btn-ghost btn-sm" href="assets/ODANT-WORK-investors-presentation.pdf" download="ODANT-WORK-investors-presentation.pdf" style="text-decoration:none" title="Скачать презентацию для инвесторов в PDF">📥 Инвесторам (PDF)</a>
+                        <a class="btn btn-ghost btn-sm" href="./assets/ODANT-WORK-investors-presentation.pdf" download="ODANT-WORK-investors-presentation.pdf" style="text-decoration:none" title="Скачать презентацию для инвесторов в PDF">📥 Инвесторам (PDF)</a>
                     </div>
                 </div>
             </div>
@@ -261,7 +316,7 @@
                     <p style="margin:0 0 12px">Сразу после установки из <code>npm</code> система работает бесплатно в режиме настройки (1 сессия BOSS, ИИ-агенты отключены). Базовая постоянная лицензия открывает <b>10 вечных одновременных сессий</b> и включает агентскую ИИ-систему.</p>
                     <div style="display:flex;gap:10px;flex-wrap:wrap">
                         <button type="button" class="btn btn-ghost btn-sm" data-action="open-presentation" data-pres-kind="clients" data-slide="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg> Презентация для клиентов</button>
-                        <a class="btn btn-ghost btn-sm" href="assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
+                        <a class="btn btn-ghost btn-sm" href="./assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
                     </div>
                 </div>
             </div>
@@ -296,123 +351,6 @@
             <ul class="list"><li>1 дополнительное конкурентное рабочее место на 1 год</li><li>Безлимитное количество обращений в поддержку</li><li>Критическое время реакции — до 15 минут 24/7</li><li>Выделенный инженер и прямая линия сопровождения</li><li>Помощь с дообучением моделей ИИ под процессы предприятия</li></ul>
             <button class="btn btn-ghost" data-action="pick-tier" data-tier="enterprise">Докупить места Enterprise</button>
         </article></div>
-        </section>
-
-        <!-- ============ ЛИЧНЫЙ КАБИНЕТ: ЛЕВОЕ МЕНЮ РАЗДЕЛОВ + ЧИСТЫЕ РЕЕСТРЫ ============ -->
-        <section class="stage" id="stage-addons">
-            <div class="sec-layout">
-                <aside class="sec-nav" aria-label="Разделы Личного кабинета">
-                    <button type="button" class="sec-nav-item active" data-cab-tab="servers" id="navCabServers">Серверы и устройства (0)</button>
-                    <button type="button" class="sec-nav-item" data-cab-tab="franchises" id="navCabFranchises">Региональные франшизы (0)</button>
-                    <button type="button" class="sec-nav-item" data-cab-tab="tickets" id="navCabTickets">Мои обращения (0)</button>
-                    <div class="sec-nav-sep"></div>
-                    <button type="button" class="sec-nav-item" data-cab-tab="requisites" id="navCabRequisites">Реквизиты организации</button>
-                </aside>
-
-                <div class="sec-main">
-                    <!-- 1.1 РЕЕСТР СЕРВЕРОВ (УСТРОЙСТВ) WORK -->
-                    <div id="cabSecServers">
-                        <div class="sec-bar" style="margin-bottom:12px">
-                            <h2 class="sec-title">Серверы и устройства WORK</h2>
-                            <div class="sec-controls">
-                                <input type="text" id="inpNewServerName" placeholder="Название нового сервера…">
-                                <button type="button" class="btn btn-primary btn-sm" data-action="create-server">+ Добавить сервер</button>
-                            </div>
-                        </div>
-                        <div class="sec-box" id="cabinetServersRegistry"></div>
-                    </div>
-
-                    <!-- 1.2 РЕЕСТР РЕГИОНАЛЬНЫХ ФРАНШИЗ -->
-                    <div id="cabSecFranchises" style="display:none">
-                        <div class="sec-bar" style="margin-bottom:12px">
-                            <h2 class="sec-title">Региональные франшизы</h2>
-                            <div class="sec-controls">
-                                <button type="button" class="btn btn-primary btn-sm" data-stage="franchise">+ Выбрать регион на карте РФ</button>
-                            </div>
-                        </div>
-                        <div class="sec-box" id="cabinetFranchisesRegistry"></div>
-                    </div>
-
-                    <!-- 1.3 МОИ ОБРАЩЕНИЯ В ПОДДЕРЖКУ -->
-                    <div id="cabSecTickets" style="display:none">
-                        <div class="sec-bar" style="margin-bottom:12px">
-                            <h2 class="sec-title">Мои обращения в службу поддержки</h2>
-                            <div class="sec-controls">
-                                <button type="button" class="btn btn-ghost btn-sm" data-action="refresh-cab-tickets">↻ Обновить</button>
-                            </div>
-                        </div>
-                        <div class="sec-box" id="cabinetTicketsRegistry"></div>
-                    </div>
-
-                    <!-- 1.4 РЕКВИЗИТЫ ОРГАНИЗАЦИИ (ЮРЛИЦА / ИП) ДЛЯ СЧЕТОВ И ДОГОВОРОВ -->
-                    <div id="cabSecRequisites" style="display:none">
-                        <div class="sec-bar" style="margin-bottom:12px">
-                            <h2 class="sec-title">Реквизиты организации (Лицензиата)</h2>
-                        </div>
-                        <div class="sec-box">
-                            <div class="sec-item">
-                                <div class="small muted" style="margin-bottom:14px">
-                                    Сохранённые реквизиты автоматически подставляются во все счета-договоры и закрывающие документы в Личном кабинете.
-                                </div>
-                                <div class="grid g2" style="gap:14px">
-                                    <div class="field" style="margin:0">
-                                        <label for="reqCompanyName">Наименование организации / ИП *</label>
-                                        <input type="text" id="reqCompanyName" placeholder="ООО «Маслоторг»">
-                                    </div>
-                                    <div class="req-subgrid">
-                                        <div class="field" style="margin:0">
-                                            <label for="reqInn">ИНН *</label>
-                                            <input type="text" id="reqInn" placeholder="10 или 12 цифр" maxlength="12">
-                                        </div>
-                                        <div class="field" style="margin:0">
-                                            <label for="reqKpp">КПП (для ООО)</label>
-                                            <input type="text" id="reqKpp" placeholder="9 цифр" maxlength="9">
-                                        </div>
-                                    </div>
-                                    <div class="field" style="margin:0;grid-column:1 / -1">
-                                        <label for="reqLegalAddress">Юридический адрес</label>
-                                        <input type="text" id="reqLegalAddress" placeholder="Индекс, город, улица, дом, офис">
-                                    </div>
-                                    <div class="field" style="margin:0">
-                                        <label for="reqSignerPosition">Должность руководителя (подписанта)</label>
-                                        <input type="text" id="reqSignerPosition" placeholder="Генеральный директор">
-                                    </div>
-                                    <div class="field" style="margin:0">
-                                        <label for="reqSignerName">ФИО руководителя (подписанта)</label>
-                                        <input type="text" id="reqSignerName" placeholder="Иванов Иван Иванович">
-                                    </div>
-                                    <div class="field" style="margin:0">
-                                        <label for="reqBankName">Наименование банка</label>
-                                        <input type="text" id="reqBankName" placeholder="ПАО Сбербанк">
-                                    </div>
-                                    <div class="req-subgrid">
-                                        <div class="field" style="margin:0">
-                                            <label for="reqBik">БИК</label>
-                                            <input type="text" id="reqBik" placeholder="9 цифр" maxlength="9">
-                                        </div>
-                                        <div class="field" style="margin:0">
-                                            <label for="reqPhone">Контактный телефон</label>
-                                            <input type="text" id="reqPhone" placeholder="+7 (___) ___-__-__">
-                                        </div>
-                                    </div>
-                                    <div class="field" style="margin:0">
-                                        <label for="reqBankAccount">Расчётный счёт (р/с)</label>
-                                        <input type="text" id="reqBankAccount" placeholder="40702810..." maxlength="20">
-                                    </div>
-                                    <div class="field" style="margin:0">
-                                        <label for="reqCorrAccount">Корреспондентский счёт (к/с)</label>
-                                        <input type="text" id="reqCorrAccount" placeholder="30101810..." maxlength="20">
-                                    </div>
-                                </div>
-                                <div style="display:flex;align-items:center;justify-content:space-between;margin-top:16px;gap:12px;flex-wrap:wrap">
-                                    <div class="small" id="reqSaveStatus" style="color:var(--ok);font-weight:600"></div>
-                                    <button type="button" class="btn btn-primary" data-action="save-requisites">Сохранить реквизиты</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
         </section>
 
         <!-- ============ ФРАНШИЗА: СРАЗУ КАРТА СВЕРХУ, ВСЯ ПРОЧАЯ ИНФОРМАЦИЯ ВНИЗУ ============ -->
@@ -475,7 +413,7 @@
                     <p style="margin:0 0 12px">Число франшиз в субъекте пропорционально населению, паушальный взнос — экономике региона. Франшиза активируется сразу после оплаты невозвратного залога 100 000 ₽ через ЮKassa, остаток паушального взноса погашается в течение 1 года.</p>
                     <div style="display:flex;gap:10px;flex-wrap:wrap">
                         <button type="button" class="btn btn-ghost btn-sm" data-action="open-presentation" data-pres-kind="franchise" data-slide="1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6"/></svg> Презентация для франчайзеров</button>
-                        <a class="btn btn-ghost btn-sm" href="assets/ODANT-WORK-franchise-presentation.pdf" download="ODANT-WORK-franchise-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
+                        <a class="btn btn-ghost btn-sm" href="./assets/ODANT-WORK-franchise-presentation.pdf" download="ODANT-WORK-franchise-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
                     </div>
                 </div>
             </div>
@@ -577,7 +515,7 @@
         <footer>
             <div class="footer">
                 <div>
-                    <div class="brand" style="cursor:default"><img src="assets/odant-logo.png" alt="" style="width:34px;height:34px"><span class="brand-name">ODANT<b>·</b>WORK</span></div>
+                    <div class="brand" style="cursor:default"><img src="./assets/odant-logo.png" alt="" style="width:34px;height:34px"><span class="brand-name">ODANT<b>·</b>WORK</span></div>
                     <p style="margin-top:12px">Программно-аппаратный комплекс: встроенная система учёта, документооборот, управление процессами, ИИ-консультант и мультиагентная система. Интегрированные модели — для базовых операций, более мощные ИИ подключаются через API из любого источника.</p>
                 </div>
                 <div>
@@ -591,7 +529,7 @@
                     <p>390000, г. Рязань, ул. Ленина, 47</p>
                     <p>+7 (4912) 77-70-21, +7 (4912) 77-70-22</p>
                     <p><a href="https://www.odant.ru" target="_blank" rel="noopener">www.odant.ru</a> · <a href="#" data-action="open-oferta">Публичная оферта</a></p>
-                    <p>Презентации: <a href="#" data-action="open-presentation" data-pres-kind="clients" data-slide="1">Клиентам</a> (<a href="assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf">PDF</a>) · <a href="#" data-action="open-presentation" data-pres-kind="franchise" data-slide="1">Франчайзерам</a> (<a href="assets/ODANT-WORK-franchise-presentation.pdf" download="ODANT-WORK-franchise-presentation.pdf">PDF</a>) · <a href="#" data-action="open-presentation" data-pres-kind="investors" data-slide="1">Инвесторам</a> (<a href="assets/ODANT-WORK-investors-presentation.pdf" download="ODANT-WORK-investors-presentation.pdf">PDF</a>)</p>
+                    <p>Презентации: <a href="#" data-action="open-presentation" data-pres-kind="clients" data-slide="1">Клиентам</a> (<a href="./assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf">PDF</a>) · <a href="#" data-action="open-presentation" data-pres-kind="franchise" data-slide="1">Франчайзерам</a> (<a href="./assets/ODANT-WORK-franchise-presentation.pdf" download="ODANT-WORK-franchise-presentation.pdf">PDF</a>) · <a href="#" data-action="open-presentation" data-pres-kind="investors" data-slide="1">Инвесторам</a> (<a href="./assets/ODANT-WORK-investors-presentation.pdf" download="ODANT-WORK-investors-presentation.pdf">PDF</a>)</p>
                 </div>
             </div>
             <div class="footer-bottom">
@@ -605,7 +543,7 @@
     <div class="modal" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
         <div class="card" style="max-width:460px">
             <div class="modal-head">
-                <img src="assets/odant-logo.png" alt="">
+                <img src="./assets/odant-logo.png" alt="">
                 <div>
                     <h3 class="h3" id="authTitle" style="margin:0">Вход / Регистрация</h3>
                     <div class="small muted" id="authSub">На ваш Email придёт одноразовый 6-значный код подтверждения</div>
@@ -623,7 +561,6 @@
                 </div>
                 <div style="display:flex;flex-direction:column;gap:8px">
                     <button type="button" class="btn btn-primary" style="width:100%" data-action="go-cabinet">Перейти в Личный кабинет</button>
-                    <a class="btn btn-ghost" id="btnGoAdminModal" href="/admin" style="width:100%;display:none;text-decoration:none">Открыть Админ-панель</a>
                     <button type="button" class="btn btn-ghost" style="width:100%;color:var(--danger)" data-action="logout">Выйти из аккаунта</button>
                 </div>
             </div>
@@ -670,7 +607,7 @@
     <div class="modal" id="ofertaModal" role="dialog" aria-modal="true" aria-labelledby="ofertaTitle">
         <div class="card" style="max-width:760px">
             <div class="modal-head">
-                <img src="assets/odant-logo.png" alt="">
+                <img src="./assets/odant-logo.png" alt="">
                 <div>
                     <span class="kicker">Редакция ODANT-WORK-OFERTA-2026.1 от 01.11.2026</span>
                     <h3 class="h3" id="ofertaTitle" style="margin:2px 0 0">Публичный договор-оферта на поставку ПАК ODANT-WORK, предоставление неисключительных лицензий, техническую поддержку (SLA) и резервирование региональной франшизы</h3>
@@ -724,7 +661,7 @@
     <div class="modal" id="certModal" role="dialog" aria-modal="true" aria-labelledby="certTitle">
         <div class="card" style="max-width:640px">
             <div class="modal-head">
-                <img src="assets/odant-logo.png" alt="">
+                <img src="./assets/odant-logo.png" alt="">
                 <div><h3 class="h3" id="certTitle" style="margin:0">Сертификат лицензии Ed25519</h3><div class="small muted" id="certSub">WORK-LIC-v1</div></div>
             </div>
             <pre class="console" id="certJsonBox" style="max-height:360px;margin:0"></pre>
@@ -740,7 +677,7 @@
         <div class="card pres-card">
             <div class="pres-top">
                 <div class="pres-title-wrap">
-                    <img src="assets/odant-logo.png" alt="">
+                    <img src="./assets/odant-logo.png" alt="">
                     <div>
                         <b id="presModalTitle">Презентация ODANT-WORK</b>
                         <span class="small muted" id="presModalSub">Для клиентов · ООО «БИС»</span>
@@ -752,8 +689,8 @@
                     <button type="button" class="chip" data-action="pres-kind" data-pres-kind="investors">3. Для инвесторов</button>
                 </div>
                 <div class="pres-actions">
-                    <a class="btn btn-ghost btn-sm" id="presFullLink" href="/presentation/clients" target="_blank" rel="noopener" style="text-decoration:none" title="Открыть в отдельном окне"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5"/></svg> Во весь экран</a>
-                    <a class="btn btn-primary btn-sm" id="presPdfLink" href="assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
+                    <a class="btn btn-ghost btn-sm" id="presFullLink" href="./assets/ODANT-WORK-clients-presentation.html" target="_blank" rel="noopener" style="text-decoration:none" title="Открыть в отдельном окне"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5"/></svg> Во весь экран</a>
+                    <a class="btn btn-primary btn-sm" id="presPdfLink" href="./assets/ODANT-WORK-clients-presentation.pdf" download="ODANT-WORK-clients-presentation.pdf" style="text-decoration:none">📥 Скачать PDF</a>
                     <button type="button" class="icon-btn" data-action="pres-close" aria-label="Закрыть презентацию"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12 M18 6L6 18"/></svg></button>
                 </div>
             </div>
@@ -780,10 +717,10 @@
     </div>
 
     <!-- ИИ-агент лицензионного центра -->
-    <button class="ai-fab" data-action="ai-toggle" aria-controls="aiDrawer"><img src="assets/odant-logo.png" alt=""><span class="t">ИИ-агент ODANT</span><span class="live"></span></button>
+    <button class="ai-fab" data-action="ai-toggle" aria-controls="aiDrawer"><img src="./assets/odant-logo.png" alt=""><span class="t">ИИ-агент ODANT</span><span class="live"></span></button>
     <div class="ai-drawer" id="aiDrawer" aria-live="polite">
         <div class="ai-head">
-            <img src="assets/odant-logo.png" alt="">
+            <img src="./assets/odant-logo.png" alt="">
             <div><b>ИИ-агент ODANT-WORK</b><span>● в сети</span></div>
             <button class="icon-btn" data-action="ai-toggle" aria-label="Закрыть"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12 M18 6L6 18"/></svg></button>
         </div>
@@ -804,6 +741,6 @@
     </div>
 
     <script>window.__ODANT__ = {"product":{"sku":"WORK-PAK-495-192-4T","baseLicenseSku":"WORK-LIC-BASE-10","name":"ODANT-WORK","domain":"work.odant.org","basePriceRub":5000000,"baseLicensePriceRub":4000000,"baseSeats":10,"unlicensedBossSeats":1,"perpetualBase":true,"includedSupportYears":1,"includedSupportTier":"enterprise","includedSupportTierName":"Enterprise","postYearPolicy":"Дальнейшее продление поддержки и докупка мест — по желанию клиента (10 вечных лицензий работают бессрочно)","hardware":{"cpu":"AMD Ryzen™ AI Max+ PRO 495 (Zen 5, 16 ядер / 32 потока, до 5.2 ГГц, кэш 80 МБ)","gpu":"AMD Radeon™ 8065S Graphics (40 ядер, 3000 МГц, до 61 TFLOPS FP16)","aiEngine":"До 132 TOPS (NPU 55 TOPS + 61 TFLOPS FP16 AI Compute)","ram":"192 ГБ 256-bit LPDDR5x-8533 Unified RAM","ramGb":192,"storage":"SSD 4 ТБ NVMe PCIe® 4.0 (поддержка RAID0 / RAID1)","ssdTb":4,"security":"AMD PRO Technologies · AMD Memory Guard · AMD Secure Processor"},"software":{"accounting":"Встроенная система учёта, документооборота, управления процессами и приватный мультимодальный ИИ (справочники, план счетов, двойная запись, оборотно-сальдовая ведомость, анализ счёта, первичные документы и сквозные процессы)","seatModel":"По одновременным активным сессиям (10 вечных лицензий в базовом комплекте + 1 год поддержки Enterprise; дальше — продление и докупка мест по желанию)","hardwareBinding":"Привязка вечной лицензии к Hardware ID материнской платы/CPU AMD Ryzen + криптографическому ключу узла (#system/node-key.json)"},"modelsPolicy":"Интегрированные локальные модели предназначены для базовых ежедневных операций внутри контура. Если требуются более мощные модели ИИ, их можно подключить через стандартный API из любого источника (облачные провайдеры, собственный GPU-кластер или API регионального партнёра).","preinstalledModels":[{"id":"llm-core","type":"Большая языковая модель (LLM)","title":"Базовое текстовое и учётное ядро","badge":"Базовые операции · Учёт · Документы","description":"Выполнение базовых операций: живой диалог, типовые хозяйственные проводки, шаблоны документов и повседневные задачи. Для глубокой аналитики и тяжёлых задач подключаются более мощные модели через API из любого источника.","ramGb":18.5},{"id":"voice-core","type":"Голосовая модель (распознавание и синтез речи)","title":"Полнодуплексный речевой контур","badge":"Голосовой диалог · ASR · TTS","description":"Локальное распознавание устной речи, стенографирование совещаний и синтез естественного голоса с мгновенным откликом и взаимным перебиванием.","ramGb":4.2},{"id":"image-core","type":"Модель генерации изображений","title":"Визуальный и графический синтез","badge":"Иллюстрации · Карточки · Схемы","description":"Локальное создание иллюстраций, визуального оформления карточек номенклатуры, презентационных материалов и графики внутри закрытого контура.","ramGb":12},{"id":"embedding-core","type":"Модель векторных представлений (Embedding)","title":"Семантический поиск и база знаний (RAG)","badge":"Векторный индекс · Поиск по смыслу","description":"Глубокая индексация всех договоров, первичных документов, регламентов, задач и истории переписки предприятия для мгновенного поиска по смыслу.","ramGb":2.5}]},"tiers":[{"id":"start","name":"Start","badge":"Базовый SLA","pricePerUserYearRub":10000,"ticketsLimitPerSeatYear":12,"reactionMinutes":480,"reactionLabel":"до 8 рабочих часов","scheduleLabel":"Пн–Пт, 09:00–18:00 МСК","channels":["MAX","Telegram","VK"],"features":["1 дополнительное конкурентное рабочее место на 1 год","До 12 обращений в техподдержку в год на каждое место","Время реакции инженера — до 8 рабочих часов","Поддержка через боты MAX, Telegram, VK","Доступ ко всем обновлениям ядра ODANT-WORK и встроенной системы учёта"]},{"id":"business","name":"Business","badge":"Рекомендуемый","pricePerUserYearRub":15000,"ticketsLimitPerSeatYear":48,"reactionMinutes":120,"reactionLabel":"до 2 часов","scheduleLabel":"Ежедневно, 08:00–22:00 МСК","channels":["MAX","Telegram","VK"],"features":["1 дополнительное конкурентное рабочее место на 1 год","До 48 обращений в техподдержку в год на каждое место","Приоритетное время реакции — до 2 часов","Консультации по настройке учётных схем, документооборота и процессов","Помощь в администрировании предустановленных локальных моделей ИИ"]},{"id":"enterprise","name":"Enterprise","badge":"Максимальный 24/7","pricePerUserYearRub":20000,"ticketsLimitPerSeatYear":9999,"reactionMinutes":15,"reactionLabel":"до 15 минут (24/7)","scheduleLabel":"Круглосуточно 24/7/365","channels":["MAX","Telegram","VK","Выделенный инженер"],"features":["1 дополнительное конкурентное рабочее место на 1 год","Безлимитное количество обращений в поддержку","Критическое время реакции — до 15 минут 24/7","Выделенный инженер и прямая линия сопровождения","Помощь с дообучением моделей ИИ под процессы предприятия"]}],"discounts":[{"minSeats":100,"discountPercent":25,"label":"Корпоративный пакет (100+ мест): −25%"},{"minSeats":50,"discountPercent":20,"label":"Крупный пакет (50–99 мест): −20%"},{"minSeats":25,"discountPercent":15,"label":"Расширенный пакет (25–49 мест): −15%"},{"minSeats":10,"discountPercent":10,"label":"Командный пакет (10–24 места): −10%"},{"minSeats":5,"discountPercent":5,"label":"Малый пакет (5–9 мест): −5%"},{"minSeats":1,"discountPercent":0,"label":"Стандарт (1–4 места): 0%"}],"franchise":{"baseFranchiseFeeRub":500000,"reservationDepositRub":100000,"fullPaymentPeriodMonths":12,"fullPaymentPeriodYears":1,"partnersPerMillionPopulation":1,"minDiscountPercent":10,"maxDiscountPercent":50,"maxDiscountAnnualSalesRub":100000000,"hardwareWarrantyYears":1,"includedSupportSeats":10,"includedSupportLicenseTitle":"Сервер поддержки франчайзера (10 вечных лицензий)","partnerOperationsModel":["При активации франшизы партнёр автоматически получает базовую вечную лицензию на 10 рабочих мест для своего регионального сервера поддержки в сети WORK (/NODES)","Партнёр самостоятельно закупает аппаратную платформу (AMD Ryzen™ AI Max+ PRO 495 · Radeon™ 8065S · 192 ГБ RAM · SSD 4 ТБ)","Партнёр устанавливает ODANT-WORK, систему учёта, документооборота, процессов и 4 локальные модели ИИ","Партнёр самостоятельно привязывает оборудование (HWID + #system/node-key.json) и выдаёт лицензии клиентам","Партнёр предоставляет клиенту годовую гарантию (1 год) на поставленное оборудование"],"partnerRevenueStreams":[{"id":"pak-license-margin","title":"Продажа комплексов ODANT-WORK и лицензий (скидка 10% → 50%)","share":"Скидка партнёра от 10% до 50% пропорционально годовому объёму продаж + аппаратная маржа сборки","recommendedAvgRub":1500000},{"id":"nas-backup-hardware","title":"Поставка NAS-систем для резервного копирования","share":"100% доход партнёра","description":"Поставка и настройка сетевых хранилищ NAS для автоматической архивации и резервного копирования баз организаций","recommendedAvgRub":350000},{"id":"inference-hardware","title":"Оборудование для инференса и ИИ-кластеров","share":"100% доход партнёра","description":"Поставка дополнительных GPU-серверов, нейроускорителей и вычислительных узлов для масштабирования инференса","recommendedAvgRub":1200000},{"id":"partner-model-api","title":"Собственный платный API партнёра к моделям ИИ","share":"100% регулярный (ARR) доход партнёра","description":"Подключение клиентов к собственному модельному кластеру партнёра по платной подписке (провайдер в /MODELS)","recommendedAvgRub":360000},{"id":"partner-tech-support","title":"Техническая поддержка и сервисное сопровождение","share":"Доход партнёра по договорам SLA и гарантийному обслуживанию","description":"Первая и вторая линия техподдержки предприятий региона, администрирование серверов и регламентное ТО","recommendedAvgRub":240000},{"id":"agent-training-skills","title":"Дообучение ИИ-агентов (LoRA) и разработка навыков (skills)","share":"100% проектный доход партнёра","description":"Сборка датасетов предприятия, дообучение моделей под отраслевую специфику, создание навыков (skills) и процессных схем","recommendedAvgRub":600000}]},"regions":[{"code":"RU-MOW","name":"Москва","district":"ЦФО","populationMillions":13.1,"grpTrillionRub":28.5,"activeEnterprises":620000,"economicIndex":2},{"code":"RU-MOS","name":"Московская область","district":"ЦФО","populationMillions":8.6,"grpTrillionRub":8.4,"activeEnterprises":185000,"economicIndex":1.4},{"code":"RU-BEL","name":"Белгородская область","district":"ЦФО","populationMillions":1.5,"grpTrillionRub":1.4,"activeEnterprises":33000,"economicIndex":0.9},{"code":"RU-BRY","name":"Брянская область","district":"ЦФО","populationMillions":1.15,"grpTrillionRub":0.6,"activeEnterprises":25000,"economicIndex":0.7},{"code":"RU-VLA","name":"Владимирская область","district":"ЦФО","populationMillions":1.33,"grpTrillionRub":0.75,"activeEnterprises":29000,"economicIndex":0.8},{"code":"RU-VOR","name":"Воронежская область","district":"ЦФО","populationMillions":2.3,"grpTrillionRub":1.5,"activeEnterprises":51000,"economicIndex":0.9},{"code":"RU-IVA","name":"Ивановская область","district":"ЦФО","populationMillions":0.91,"grpTrillionRub":0.35,"activeEnterprises":20000,"economicIndex":0.6},{"code":"RU-KLU","name":"Калужская область","district":"ЦФО","populationMillions":1.07,"grpTrillionRub":0.8,"activeEnterprises":24000,"economicIndex":0.8},{"code":"RU-KOS","name":"Костромская область","district":"ЦФО","populationMillions":0.57,"grpTrillionRub":0.3,"activeEnterprises":13000,"economicIndex":0.6},{"code":"RU-KRS","name":"Курская область","district":"ЦФО","populationMillions":1.07,"grpTrillionRub":0.8,"activeEnterprises":24000,"economicIndex":0.8},{"code":"RU-LIP","name":"Липецкая область","district":"ЦФО","populationMillions":1.12,"grpTrillionRub":1,"activeEnterprises":25000,"economicIndex":0.9},{"code":"RU-ORL","name":"Орловская область","district":"ЦФО","populationMillions":0.7,"grpTrillionRub":0.35,"activeEnterprises":15000,"economicIndex":0.6},{"code":"RU-RYA","name":"Рязанская область","district":"ЦФО","populationMillions":1.08,"grpTrillionRub":0.65,"activeEnterprises":24000,"economicIndex":0.8,"headquarters":true},{"code":"RU-SMO","name":"Смоленская область","district":"ЦФО","populationMillions":0.88,"grpTrillionRub":0.45,"activeEnterprises":19000,"economicIndex":0.7},{"code":"RU-TAM","name":"Тамбовская область","district":"ЦФО","populationMillions":0.97,"grpTrillionRub":0.5,"activeEnterprises":21000,"economicIndex":0.7},{"code":"RU-TVE","name":"Тверская область","district":"ЦФО","populationMillions":1.21,"grpTrillionRub":0.7,"activeEnterprises":27000,"economicIndex":0.8},{"code":"RU-TUL","name":"Тульская область","district":"ЦФО","populationMillions":1.5,"grpTrillionRub":1.1,"activeEnterprises":33000,"economicIndex":0.9},{"code":"RU-YAR","name":"Ярославская область","district":"ЦФО","populationMillions":1.2,"grpTrillionRub":0.9,"activeEnterprises":26000,"economicIndex":0.9},{"code":"RU-SPE","name":"Санкт-Петербург","district":"СЗФО","populationMillions":5.6,"grpTrillionRub":11.2,"activeEnterprises":245000,"economicIndex":1.6},{"code":"RU-LEN","name":"Ленинградская область","district":"СЗФО","populationMillions":2,"grpTrillionRub":1.8,"activeEnterprises":44000,"economicIndex":1},{"code":"RU-KGD","name":"Калининградская область","district":"СЗФО","populationMillions":1,"grpTrillionRub":0.9,"activeEnterprises":22000,"economicIndex":0.9},{"code":"RU-MUR","name":"Мурманская область","district":"СЗФО","populationMillions":0.7,"grpTrillionRub":1.2,"activeEnterprises":15000,"economicIndex":1},{"code":"RU-ARK","name":"Архангельская область","district":"СЗФО","populationMillions":0.96,"grpTrillionRub":1.1,"activeEnterprises":21000,"economicIndex":0.9},{"code":"RU-NEN","name":"Ненецкий автономный округ","district":"СЗФО","populationMillions":0.04,"grpTrillionRub":0.35,"activeEnterprises":1000,"economicIndex":0.6},{"code":"RU-VLG","name":"Вологодская область","district":"СЗФО","populationMillions":1.1,"grpTrillionRub":1.1,"activeEnterprises":24000,"economicIndex":0.9},{"code":"RU-KR","name":"Республика Карелия","district":"СЗФО","populationMillions":0.52,"grpTrillionRub":0.45,"activeEnterprises":11000,"economicIndex":0.7},{"code":"RU-KO","name":"Республика Коми","district":"СЗФО","populationMillions":0.72,"grpTrillionRub":0.9,"activeEnterprises":16000,"economicIndex":0.9},{"code":"RU-NGR","name":"Новгородская область","district":"СЗФО","populationMillions":0.58,"grpTrillionRub":0.4,"activeEnterprises":13000,"economicIndex":0.7},{"code":"RU-PSK","name":"Псковская область","district":"СЗФО","populationMillions":0.58,"grpTrillionRub":0.25,"activeEnterprises":13000,"economicIndex":0.6},{"code":"RU-KDA","name":"Краснодарский край","district":"ЮФО","populationMillions":5.8,"grpTrillionRub":4.3,"activeEnterprises":120000,"economicIndex":1.3},{"code":"RU-ROS","name":"Ростовская область","district":"ЮФО","populationMillions":4.2,"grpTrillionRub":2.6,"activeEnterprises":92000,"economicIndex":1},{"code":"RU-VGG","name":"Волгоградская область","district":"ЮФО","populationMillions":2.5,"grpTrillionRub":1.4,"activeEnterprises":55000,"economicIndex":0.9},{"code":"RU-AST","name":"Астраханская область","district":"ЮФО","populationMillions":0.95,"grpTrillionRub":0.6,"activeEnterprises":21000,"economicIndex":0.8},{"code":"RU-AD","name":"Республика Адыгея","district":"ЮФО","populationMillions":0.5,"grpTrillionRub":0.15,"activeEnterprises":11000,"economicIndex":0.6},{"code":"RU-KL","name":"Республика Калмыкия","district":"ЮФО","populationMillions":0.26,"grpTrillionRub":0.1,"activeEnterprises":6000,"economicIndex":0.5},{"code":"RU-CR","name":"Республика Крым","district":"ЮФО","populationMillions":1.91,"grpTrillionRub":0.75,"activeEnterprises":42000,"economicIndex":0.8},{"code":"RU-SEV","name":"Севастополь","district":"ЮФО","populationMillions":0.56,"grpTrillionRub":0.2,"activeEnterprises":12000,"economicIndex":0.8},{"code":"RU-DPR","name":"Донецкая Народная Республика","district":"ЮФО","populationMillions":2.29,"grpTrillionRub":null,"activeEnterprises":50000,"economicIndex":0.6},{"code":"RU-LPR","name":"Луганская Народная Республика","district":"ЮФО","populationMillions":1.32,"grpTrillionRub":null,"activeEnterprises":29000,"economicIndex":0.6},{"code":"RU-ZAP","name":"Запорожская область","district":"ЮФО","populationMillions":0.49,"grpTrillionRub":null,"activeEnterprises":11000,"economicIndex":0.6},{"code":"RU-KHE","name":"Херсонская область","district":"ЮФО","populationMillions":0.36,"grpTrillionRub":null,"activeEnterprises":8000,"economicIndex":0.6},{"code":"RU-STA","name":"Ставропольский край","district":"СКФО","populationMillions":2.9,"grpTrillionRub":1.3,"activeEnterprises":64000,"economicIndex":0.9},{"code":"RU-DA","name":"Республика Дагестан","district":"СКФО","populationMillions":3.2,"grpTrillionRub":1,"activeEnterprises":70000,"economicIndex":0.8},{"code":"RU-CE","name":"Чеченская Республика","district":"СКФО","populationMillions":1.53,"grpTrillionRub":0.35,"activeEnterprises":34000,"economicIndex":0.6},{"code":"RU-KB","name":"Кабардино-Балкарская Республика","district":"СКФО","populationMillions":0.9,"grpTrillionRub":0.25,"activeEnterprises":20000,"economicIndex":0.6},{"code":"RU-SE","name":"Республика Северная Осетия — Алания","district":"СКФО","populationMillions":0.68,"grpTrillionRub":0.2,"activeEnterprises":15000,"economicIndex":0.6},{"code":"RU-IN","name":"Республика Ингушетия","district":"СКФО","populationMillions":0.52,"grpTrillionRub":0.1,"activeEnterprises":11000,"economicIndex":0.5},{"code":"RU-KC","name":"Карачаево-Черкесская Республика","district":"СКФО","populationMillions":0.47,"grpTrillionRub":0.13,"activeEnterprises":10000,"economicIndex":0.5},{"code":"RU-TA","name":"Республика Татарстан","district":"ПФО","populationMillions":4,"grpTrillionRub":4.6,"activeEnterprises":98000,"economicIndex":1.3},{"code":"RU-BA","name":"Республика Башкортостан","district":"ПФО","populationMillions":4.1,"grpTrillionRub":2.4,"activeEnterprises":90000,"economicIndex":1},{"code":"RU-NIZ","name":"Нижегородская область","district":"ПФО","populationMillions":3.1,"grpTrillionRub":2.5,"activeEnterprises":68000,"economicIndex":1.1},{"code":"RU-SAM","name":"Самарская область","district":"ПФО","populationMillions":3.1,"grpTrillionRub":2.6,"activeEnterprises":68000,"economicIndex":1.1},{"code":"RU-PER","name":"Пермский край","district":"ПФО","populationMillions":2.5,"grpTrillionRub":2.1,"activeEnterprises":55000,"economicIndex":1},{"code":"RU-SAR","name":"Саратовская область","district":"ПФО","populationMillions":2.4,"grpTrillionRub":1.3,"activeEnterprises":53000,"economicIndex":0.9},{"code":"RU-ORE","name":"Оренбургская область","district":"ПФО","populationMillions":1.84,"grpTrillionRub":1.6,"activeEnterprises":40000,"economicIndex":0.9},{"code":"RU-UD","name":"Удмуртская Республика","district":"ПФО","populationMillions":1.5,"grpTrillionRub":1,"activeEnterprises":33000,"economicIndex":0.9},{"code":"RU-PNZ","name":"Пензенская область","district":"ПФО","populationMillions":1.24,"grpTrillionRub":0.6,"activeEnterprises":27000,"economicIndex":0.7},{"code":"RU-ULY","name":"Ульяновская область","district":"ПФО","populationMillions":1.18,"grpTrillionRub":0.6,"activeEnterprises":26000,"economicIndex":0.7},{"code":"RU-CU","name":"Чувашская Республика","district":"ПФО","populationMillions":1.17,"grpTrillionRub":0.45,"activeEnterprises":26000,"economicIndex":0.7},{"code":"RU-KIR","name":"Кировская область","district":"ПФО","populationMillions":1.12,"grpTrillionRub":0.5,"activeEnterprises":25000,"economicIndex":0.7},{"code":"RU-MO","name":"Республика Мордовия","district":"ПФО","populationMillions":0.76,"grpTrillionRub":0.3,"activeEnterprises":17000,"economicIndex":0.6},{"code":"RU-ME","name":"Республика Марий Эл","district":"ПФО","populationMillions":0.67,"grpTrillionRub":0.25,"activeEnterprises":15000,"economicIndex":0.6},{"code":"RU-SVE","name":"Свердловская область","district":"УФО","populationMillions":4.2,"grpTrillionRub":4.2,"activeEnterprises":112000,"economicIndex":1.3},{"code":"RU-CHE","name":"Челябинская область","district":"УФО","populationMillions":3.4,"grpTrillionRub":2.5,"activeEnterprises":75000,"economicIndex":1},{"code":"RU-TYU","name":"Тюменская область","district":"УФО","populationMillions":1.6,"grpTrillionRub":1.9,"activeEnterprises":35000,"economicIndex":1.1},{"code":"RU-KHM","name":"ХМАО — Югра","district":"УФО","populationMillions":1.7,"grpTrillionRub":6.9,"activeEnterprises":37000,"economicIndex":1.5},{"code":"RU-YAN","name":"Ямало-Ненецкий автономный округ","district":"УФО","populationMillions":0.5,"grpTrillionRub":5.4,"activeEnterprises":11000,"economicIndex":1.4},{"code":"RU-KGN","name":"Курганская область","district":"УФО","populationMillions":0.76,"grpTrillionRub":0.3,"activeEnterprises":17000,"economicIndex":0.6},{"code":"RU-NVS","name":"Новосибирская область","district":"СФО","populationMillions":2.8,"grpTrillionRub":2.3,"activeEnterprises":82000,"economicIndex":1.1},{"code":"RU-KYA","name":"Красноярский край","district":"СФО","populationMillions":2.9,"grpTrillionRub":3.5,"activeEnterprises":64000,"economicIndex":1.2},{"code":"RU-KEM","name":"Кемеровская область — Кузбасс","district":"СФО","populationMillions":2.6,"grpTrillionRub":2.2,"activeEnterprises":57000,"economicIndex":1},{"code":"RU-IRK","name":"Иркутская область","district":"СФО","populationMillions":2.3,"grpTrillionRub":2.4,"activeEnterprises":51000,"economicIndex":1.1},{"code":"RU-ALT","name":"Алтайский край","district":"СФО","populationMillions":2.1,"grpTrillionRub":1.1,"activeEnterprises":46000,"economicIndex":0.8},{"code":"RU-OMS","name":"Омская область","district":"СФО","populationMillions":1.8,"grpTrillionRub":1.1,"activeEnterprises":40000,"economicIndex":0.9},{"code":"RU-TOM","name":"Томская область","district":"СФО","populationMillions":1.1,"grpTrillionRub":0.9,"activeEnterprises":24000,"economicIndex":0.9},{"code":"RU-KK","name":"Республика Хакасия","district":"СФО","populationMillions":0.53,"grpTrillionRub":0.35,"activeEnterprises":12000,"economicIndex":0.7},{"code":"RU-TY","name":"Республика Тыва","district":"СФО","populationMillions":0.34,"grpTrillionRub":0.1,"activeEnterprises":7000,"economicIndex":0.5},{"code":"RU-AL","name":"Республика Алтай","district":"СФО","populationMillions":0.21,"grpTrillionRub":0.07,"activeEnterprises":5000,"economicIndex":0.5},{"code":"RU-PRI","name":"Приморский край","district":"ДФО","populationMillions":1.8,"grpTrillionRub":1.7,"activeEnterprises":40000,"economicIndex":1},{"code":"RU-KHA","name":"Хабаровский край","district":"ДФО","populationMillions":1.3,"grpTrillionRub":1.3,"activeEnterprises":29000,"economicIndex":1},{"code":"RU-SA","name":"Республика Саха (Якутия)","district":"ДФО","populationMillions":1,"grpTrillionRub":2,"activeEnterprises":22000,"economicIndex":1.1},{"code":"RU-ZAB","name":"Забайкальский край","district":"ДФО","populationMillions":0.98,"grpTrillionRub":0.55,"activeEnterprises":22000,"economicIndex":0.7},{"code":"RU-BU","name":"Республика Бурятия","district":"ДФО","populationMillions":0.97,"grpTrillionRub":0.4,"activeEnterprises":21000,"economicIndex":0.7},{"code":"RU-AMU","name":"Амурская область","district":"ДФО","populationMillions":0.75,"grpTrillionRub":0.6,"activeEnterprises":17000,"economicIndex":0.8},{"code":"RU-SAK","name":"Сахалинская область","district":"ДФО","populationMillions":0.46,"grpTrillionRub":1.6,"activeEnterprises":10000,"economicIndex":1.1},{"code":"RU-KAM","name":"Камчатский край","district":"ДФО","populationMillions":0.29,"grpTrillionRub":0.35,"activeEnterprises":6000,"economicIndex":0.8},{"code":"RU-YEV","name":"Еврейская автономная область","district":"ДФО","populationMillions":0.15,"grpTrillionRub":0.08,"activeEnterprises":3000,"economicIndex":0.5},{"code":"RU-MAG","name":"Магаданская область","district":"ДФО","populationMillions":0.14,"grpTrillionRub":0.4,"activeEnterprises":3000,"economicIndex":0.8},{"code":"RU-CHU","name":"Чукотский автономный округ","district":"ДФО","populationMillions":0.05,"grpTrillionRub":0.15,"activeEnterprises":1000,"economicIndex":0.6},{"code":"RU-REG","name":"Типовой регион РФ (до 1 млн чел.)","district":"РФ","populationMillions":1,"grpTrillionRub":0.9,"activeEnterprises":25000,"economicIndex":0.5,"hidden":true}],"districts":{"ЦФО":"Центральный","СЗФО":"Северо-Западный","ЮФО":"Южный","СКФО":"Северо-Кавказский","ПФО":"Приволжский","УФО":"Уральский","СФО":"Сибирский","ДФО":"Дальневосточный"},"ai":{"consultant":{"title":"ИИ-консультант в каждой форме","features":["Вкладка «ИИ» в проводнике и кнопка «?» в шапке любой формы — вопрос по открытой форме задаётся автоматически","Полнодуплексный голосовой диалог: распознавание и синтез речи с взаимным перебиванием","Действует в рамках роли и прав пользователя (ADMIN · BOSS · USER)","Инструменты учётного ядра: описание класса, поиск объектов, проведение операций, отчёты","Каждая консультация сохраняется задачей в личном кабинете и в ленте пользователя","Базовые операции выполняются интегрированными локальными моделями, а при необходимости более мощных ИИ — подключение через API из любого источника"]},"orchestration":[{"title":"Декомпозиция и параллельное исполнение","description":"Основной агент раскладывает задачу на поручения и запускает независимые субагенты параллельно, собирая их итоговые отчёты."},{"title":"Жёсткие границы прав","description":"Субагент никогда не получает больше инструментов и прав, чем у вызвавшего; аудитор и ревьюер работают строго на чтение — на уровне кода."},{"title":"Изолированные ветки изменений","description":"Параллельные правки готовятся в изолированных ветках и сливаются в оригинал с проверкой конфликтов и единым откатом."},{"title":"Фоновые продолжимые задачи","description":"Долгая работа идёт отдельной задачей в фоне: её можно проверить, дополнить сообщением или остановить."},{"title":"Подтверждение человеком","description":"Значимые изменения агент согласует с ответственным сотрудником в той же задаче — с полным журналом действий."},{"title":"Навыки и самообучение","description":"Удачно выполненная работа сохраняется как навык подразделения и переиспользуется всеми агентами."}],"agents":[{"id":"explore","title":"Разведчик","description":"Исследует дерево организации только на чтение и возвращает отчёт с путями"},{"id":"web","title":"Веб-исследователь","description":"Находит факты в интернете и подтверждает их ссылками"},{"id":"general","title":"Исполнитель","description":"Самостоятельно решает подзадачу со всеми разрешёнными инструментами"},{"id":"analyst","title":"Аналитик","description":"Отчёты и сводки по объектам, лентам и документам, таблицы xlsx / csv"},{"id":"secretary","title":"Секретарь","description":"Входящие, поручения с исполнителями и сроками, контроль исполнения"},{"id":"auditor","title":"Аудитор","description":"Аудит прав доступа и журнала безопасности — строго только чтение"},{"id":"builder","title":"Конструктор","description":"Прикладная модель: типы, поля, роли, зоны доступа и контракты"},{"id":"developer","title":"Разработчик","description":"Код, точечные правки, git, проверки и диагностика"},{"id":"reviewer","title":"Ревьюер","description":"Ревью изменений классов, методов и контрактов"},{"id":"it-admin","title":"ИТ-администратор","description":"Сервер и локальная сеть: здоровье, службы, устройства"},{"id":"integrator","title":"Интегратор","description":"Чтение внешних учётных систем по OData, выгрузка и сверка данных"},{"id":"negotiator","title":"Представитель","description":"Действует от имени компании на серверах-партнёрах федерации"},{"id":"operator","title":"Оператор ПК","description":"Команды, экран и браузер в изолированной песочнице"}],"skills":["Согласование документов","Протокол совещания","Документ по шаблону","Импорт таблиц","Отчёты по расписанию","Делегирование поручений","Контроль качества данных","Онбординг сотрудника","Почта и календарь","Сканирование в систему","Проверка резервных копий","ИИ-триггеры на события","Инвентаризация сети","Восстановление файлов","Офисные документы","Создание новых навыков"],"skillsCount":26},"vendor":{"company":"ООО «БИС»","inn":"6234049193","ogrn":"1076234013712","description":"Разработка и продажа программного обеспечения, автоматизация бизнес-процессов","address":"390000, г. Рязань, ул. Ленина, 47","phones":["+7 (4912) 77-70-21","+7 (4912) 77-70-22"],"site":"https://www.odant.ru","geo":{"lat":54.62795,"lon":39.74585}},"oferta":{"version":"ODANT-WORK-OFERTA-2026.1","updatedAt":"01.11.2026","title":"Публичный договор-оферта на поставку ПАК ODANT-WORK, предоставление неисключительных лицензий, техническую поддержку (SLA) и резервирование региональной франшизы","vendor":{"company":"ООО «БИС»","inn":"6234049193","ogrn":"1076234013712","description":"Разработка и продажа программного обеспечения, автоматизация бизнес-процессов","address":"390000, г. Рязань, ул. Ленина, 47","phones":["+7 (4912) 77-70-21","+7 (4912) 77-70-22"],"site":"https://www.odant.ru","geo":{"lat":54.62795,"lon":39.74585}},"sections":[{"number":"1","title":"Общие положения и предмет Договора-оферты","text":"Настоящий документ является официальным публичным предложением (офертой) ООО «БИС» (ИНН 6234049193, ОГРН 1076234013712, г. Рязань, ул. Ленина, 47), именуемого далее «Правообладатель», заключить договор на поставку программно-аппаратного комплекса ODANT-WORK, предоставление права использования ПО (простой неисключительной лицензии), сопровождение по уровню SLA и/или резервирование и активацию региональной партнёрской франшизы с любым юридическим лицом или индивидуальным предпринимателем («Заказчик / Партнёр»)."},{"number":"2","title":"Комплектация ПАК ODANT-WORK и вечная базовая лицензия","text":"Базовый программно-аппаратный комплекс ODANT-WORK (AMD Ryzen™ AI Max+ PRO 495, Radeon™ 8065S, 192 ГБ Unified RAM, SSD 4 ТБ) стоимостью 5 000 000 ₽ включает бессрочную (вечную) лицензию на 10 одновременных активных пользовательских сессий (привязанную к HWID оборудования и криптографическому ключу узла #system/node-key.json) и 1-й год технической поддержки максимального уровня Enterprise (24/7, время реакции до 15 минут). По истечении первого года продление поддержки и докупка мест осуществляются по желанию Заказчика; 10 базовых вечных лицензий продолжают работать бессрочно."},{"number":"3","title":"Годовые пользовательские лицензии и уровни поддержки (SLA)","text":"Дополнительные конкурентные рабочие места предоставляются сроком от 1 до 5 лет по выбранному тарифу SLA: Start (10 000 ₽/год за место, до 12 обращений, реакция до 8 раб. ч.), Business (15 000 ₽/год, до 48 обращений, реакция до 2 ч.), Enterprise (20 000 ₽/год, безлимит обращений, реакция до 15 мин 24/7). При единовременном заказе от 5 мест применяется объёмная скидка от 5% до 25%. Выпуск и продление лицензий удостоверяются цифровым сертификатом Ed25519 (протокол WORK-LIC-v1)."},{"number":"4","title":"Региональная франшиза, сервер поддержки (10 вечных лицензий) и невозвратный залог","text":"Квота региональных партнёров-франчайзи в каждом субъекте РФ пропорциональна численности населения региона (не более 1 франшизы в одном субъекте РФ на одну компанию). Фиксированный паушальный взнос равен 500 000 ₽, умноженным на экономический индекс выбранного субъекта РФ. При оформлении заявки на резервирование франшизы Партнёр оплачивает невозвратный залог в размере 100 000 ₽ через ЮKassa (срок оплаты резерва — 15 минут). После поступления оплаты невозвратного залога за Партнёром закрепляется региональная квота, автоматически активируется статус партнёра-франчайзера (стартовая скидка 10%), автоматически выпускается базовая вечная лицензия на 10 рабочих мест для развёртывания регионального сервера поддержки Партнёра в сети WORK (/NODES), а сумма 100 000 ₽ засчитывается в счёт паушального взноса. Оставшаяся часть паушального взноса погашается по помесячному графику в течение 12 (двенадцати) месяцев с даты оплаты залога. При отказе Партнёра от франшизы или просрочке оплаты графика квота в регионе освобождается, а уплаченный залог 100 000 ₽ является невозвратным и возврату не подлежит."},{"number":"5","title":"Порядок расчётов и фискализация (ЮKassa · 54-ФЗ)","text":"Все расчёты по настоящему Договору производятся в рублях РФ через авторизованный платёжный шлюз ЮKassa (API v3) с формированием кассового чека в соответствии с 54-ФЗ либо по безналичному счёту для юридических лиц. Исполнение обязательств по выпуску/обновлению сертификата лицензии или закреплению квоты франшизы происходит автоматически в момент подтверждения оплаты."},{"number":"6","title":"Акцепт оферты простой электронной подписью (ПЭП)","text":"В соответствии со ст. 438 ГК РФ и ст. 6 ФЗ № 63-ФЗ «Об электронной подписи», регистрация Заказчика в личном кабинете на сайте work.odant.org с указанием реквизитов организации (наименование, ИНН, корпоративный email, ФИО представителя) и установка отметки о согласии с условиями настоящей Оферты признаются полным и безоговорочным акцептом Договора-оферты простой электронной подписью (ПЭП), равнозначным договору, подписанному собственноручно."}]},"icons":{"ledger":"M4 5h16v14H4z M4 9h16 M9 9v10","docs":"M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6","flow":"M5 4h5v5H5z M14 15h5v5h-5z M7.5 9v3.5a2.5 2.5 0 0 0 2.5 2.5h4","ai":"M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z","agents":"M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M19 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M12 7.5V12 M12 12l-5.6 4.4 M12 12l5.6 4.4","shield":"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z M9 12l2 2 4-4","chip":"M7 7h10v10H7z M10 10h4v4h-4z M9 3v4 M15 3v4 M9 17v4 M15 17v4 M3 9h4 M3 15h4 M17 9h4 M17 15h4","sun":"M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4","moon":"M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z","user":"M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8 M4 21a8 8 0 0 1 16 0","send":"M4 12l16-8-6 16-2-7z","check":"M5 12l5 5L20 7","plus":"M12 5v14 M5 12h14","minus":"M5 12h14","expand":"M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5","close":"M6 6l12 12 M18 6L6 18","phone":"M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2","pin":"M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z M12 11.5a2.5 2.5 0 1 0 0-5a2.5 2.5 0 1 0 0 5","globe":"M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18 M3 12h18 M12 3c3 3.5 3 14.5 0 18 M12 3c-3 3.5-3 14.5 0 18","lock":"M6 11h12v10H6z M8 11V8a4 4 0 0 1 8 0v3","mic":"M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3 M5 11a7 7 0 0 0 14 0 M12 18v3","bolt":"M13 2L4 14h7l-1 8 9-12h-7z","memory":"M3 8h18v8H3z M7 8v8 M11 8v8 M15 8v8 M5 16v3 M19 16v3","disk":"M4 6a8 3 0 1 0 16 0a8 3 0 1 0-16 0 M4 6v12a8 3 0 0 0 16 0V6 M4 12a8 3 0 0 0 16 0","chat":"M4 5h16v11H8l-4 4z","map":"M9 4l-6 2v14l6-2 6 2 6-2V4l-6 2z M9 4v14 M15 6v14","cert":"M12 15a5 5 0 1 0 0-10a5 5 0 1 0 0 10 M8.5 13.5L7 21l5-2.5 5 2.5-1.5-7.5","server":"M4 4h16v6H4z M4 14h16v6H4z M8 7h.01 M8 17h.01","image":"M4 5h16v14H4z M4 16l5-5 4 4 3-3 4 4 M15 9h.01","search":"M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M20 20l-4-4","key":"M8 14a4 4 0 1 0 0-8a4 4 0 1 0 0 8 M11 10h10 M17 10v4 M20 10v3","cart":"M4 5h2l2.4 9.5a2 2 0 0 0 2 1.5h7.2a2 2 0 0 0 1.9-1.4L21 8H7 M9 20a1 1 0 1 0 0-2a1 1 0 1 0 0 2 M18 20a1 1 0 1 0 0-2a1 1 0 1 0 0 2"},"initialStage":""};</script>
-    <script src="assets/landing.js" defer></script>
+    <script src="./assets/landing.js" defer></script>
 </body>
 </html>

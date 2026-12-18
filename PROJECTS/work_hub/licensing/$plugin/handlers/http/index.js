@@ -1,6 +1,7 @@
 /**
- * HTTP-обработчик хозяйского плагина «Лицензирование и поддержка WORK» (`work-support`, канон п. 5.2).
- * Обслуживает домены `work.odant.org` (лендинг и кабинет) и `support.odant.org` (API лицензий, сети, поддержки, ЮKassa, ботов).
+ * HTTP-обработчик хозяйского плагина «Лицензирование и поддержка WORK» (`licensing`, WORK HUB).
+ * Обслуживает единый Личный кабинет (`handlers/pages/cabinet/`), API лицензий, заказов, ЮKassa,
+ * франшиз, поддержки и ботов через единый экземпляр хранилища проекта.
  */
 import path from 'node:path';
 import { createWorkSupportHub } from '../../lib/http-router.js';
@@ -8,11 +9,8 @@ import { createWorkSupportHub } from '../../lib/http-router.js';
 let cachedHub = null;
 let cachedKey = '';
 
-async function findSiblingHub(name, flag) {
-    const project = targetItemForLookup;
-    const projectItem = project?.$parent?.DATA?.workHub === true
-        ? project.$parent
-        : (project?.$parent?.$parent?.DATA?.workHub === true ? project.$parent.$parent : null);
+/** Найти соседний плагин проекта WORK HUB по метаданному признаку. */
+async function findSiblingHub(projectItem, name, flag) {
     if (!projectItem)
         return null;
     const kids = (await Promise.resolve(projectItem.children).catch(() => [])) || [];
@@ -25,14 +23,22 @@ async function findSiblingHub(name, flag) {
     }
     return null;
 }
-let targetItemForLookup = null;
 
-async function creditWorkMarketWallet({ accountId, amount, orderId, topupId }) {
+function projectOfItem(item) {
+    if (item?.$parent?.DATA?.workHub === true)
+        return item.$parent;
+    if (item?.$parent?.$parent?.DATA?.workHub === true)
+        return item.$parent.$parent;
+    return null;
+}
+
+/** Пополнение work-wallet: зачисляем в billing (или marketplace) — единый расчётный центр WORK HUB. */
+async function creditWorkMarketWallet(targetItem, { accountId, amount, orderId, topupId }) {
     const bossUid = globalThis.WORK?.DATA?.['#security']?.USER || '';
     const session = bossUid ? { uid: bossUid } : {};
-    // Единый расчётный центр экосистемы: пополнение зачисляется в billing (кошелёк владельца) проекта WORK HUB.
+    const projectItem = projectOfItem(targetItem);
     try {
-        const billingItem = await findSiblingHub('billing', 'billingHub');
+        const billingItem = await findSiblingHub(projectItem, 'billing', 'billingHub');
         if (billingItem) {
             await billingItem.init?.catch?.(() => null);
             if (typeof billingItem.billing_credit_wallet === 'function') {
@@ -47,30 +53,23 @@ async function creditWorkMarketWallet({ accountId, amount, orderId, topupId }) {
     }
     catch { /* при отсутствии биллинга используем кошелёк витрины */ }
     try {
-        const marketItem = await findSiblingHub('marketplace', 'marketplaceHub');
+        const marketItem = await findSiblingHub(projectItem, 'marketplace', 'marketplaceHub');
         if (!marketItem)
             return null;
         await marketItem.init?.catch?.(() => null);
         if (topupId && typeof marketItem.hub_confirm_topup === 'function')
             return await marketItem.hub_confirm_topup({ session, topupId });
-        if (typeof marketItem.hub_wallet_credit === 'function') {
-            return await marketItem.hub_wallet_credit({
-                session,
-                accountId,
-                amount,
-                title: `Пополнение work-wallet через licensing (${orderId})`,
-            });
-        }
+        if (typeof marketItem.hub_wallet_credit === 'function')
+            return await marketItem.hub_wallet_credit({ session, accountId, amount, title: `Пополнение work-wallet через licensing (${orderId})` });
     }
     catch { /* ignore */ }
     return null;
 }
 
 export async function getWorkSupportHub(targetItem) {
-    targetItemForLookup = targetItem;
-    const rootDir = globalThis.WORK?.real_dir || process.cwd();
-    const fallbackMeta = path.join(rootDir, 'PROJECTS', 'work_hub', 'licensing', '$plugin');
-    const metaDir = targetItem?.meta_folder?.real_dir || fallbackMeta;
+    const metaDir = targetItem?.meta_folder?.real_dir;
+    if (!metaDir)
+        throw new Error('Узел плагина licensing не найден в дереве WORK');
     const dataDir = path.join(metaDir, '#system', 'license-store');
     const publicHost = String(targetItem?.DATA?.publicHost || 'work.odant.org').trim();
     const apiHost = String(targetItem?.DATA?.apiHost || 'license.odant.org').trim();
@@ -81,14 +80,15 @@ export async function getWorkSupportHub(targetItem) {
         dataDir,
         publicOrigin: publicHost.startsWith('http') ? publicHost : `https://${publicHost}`,
         supportOrigin: apiHost.startsWith('http') ? apiHost : `https://${apiHost}`,
-        onWalletTopupPaid: creditWorkMarketWallet,
+        onWalletTopupPaid: (payload) => creditWorkMarketWallet(targetItem, payload),
     });
     cachedKey = key;
     return cachedHub;
 }
 
 export async function handleHttp(req, res, ctx = {}) {
-    const hub = await getWorkSupportHub(ctx.targetItem);
+    const targetItem = ctx.item || ctx.targetItem;
+    const hub = await getWorkSupportHub(targetItem);
     await hub.handleHttpRequest(req, res);
     return true;
 }

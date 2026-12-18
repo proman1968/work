@@ -52,7 +52,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Единый расчётный центр WORK: виртуальные кошельки, двойная запись, сплит 70/30, холд роялти, подписки и возвраты',
     icon: 'carbon:wallet',
-    color: '#0f766e',
     excludeFromDistro: true,
     billingHub: true,
     publicHost: 'billing.odant.org',

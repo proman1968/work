@@ -1,20 +1,24 @@
-# Лицензирование и поддержка WORK (`work-support`)
+# Лицензирование и поддержка WORK (`licensing`)
 
-Хозяйский серверный плагин для сервера поддержки (`https://work.odant.org` и `https://support.odant.org`, переносится через `.zip`).
-Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `supportHub: true`).
+Единое бэкенд-ядро лицензий, заказов, личного кабинета и поддержки WORK HUB.
+Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `licensingHub: true`).
 
-## Возможности
-- **Публичный лендинг и личный кабинет (`https://work.odant.org`):** `handlers/pages/landing/index.html` + `assets/`, каталог ПАК и тарифов, оферта, расчёт КП, регистрация/вход, выпуск токенов `owk1`.
-- **Лицензирование и биллинг (`https://support.odant.org` + обратная совместимость на `work.odant.org`):**
-  - подпись и синхронизация Ed25519-лицензий (`WORK-LIC-v1`, `WORK-LIC-FILE-v1`, `/api/license/sync`, `/api/license/sync-by-token`);
-  - онлайн-оплата через ЮKassa с чеками 54-ФЗ и счета-договоры для юрлиц;
-  - единая касса для пополнения `work-wallet` из плагина `work-market` (`/api/orders/wallet-topup`);
-  - отправка кодов входа и системных писем для подключённых серверов без собственного SMTP;
-  - каталог сети `/api/network/*`, партнёры и франшиза `/api/partners/*`, боты MAX/Telegram/VK и `remote-relay`.
-- **Служба поддержки `work-node/2`:** приём обращений, SLA, операторский пульт удалённого экрана (`handlers/pages/form/support-desk/`).
-- **Штатные классы данных WORK (замена старого `/admin`):** `Клиенты`, `Серверы`, `Лицензии`, `Заказы`, `Партнёры`, `Обращения`.
-- **Штатный ИИ-агент WORK (замена rule-based `agent.js`):** `ai/AGENT.md` + публичный `/api/agent/chat` на активной модели сервера поддержки.
-- **Автономный контур (Этап 4):** метод `support_bootstrap_autonomy` и навык `bootstrap-autonomy` разворачивают 4 роли `$role` с переключаемым шлюзом `autonomyMode` (`hitl` → `autopilot`).
+## Что обслуживает
+- **Единый Личный кабинет:** `handlers/pages/cabinet/index.html` + `./assets/*` (публично `work.odant.org/cabinet/`, по WORK-адресу — `PROJECTS/work_hub/licensing/~/handlers/pages/cabinet/`).
+  - вход по одноразовому коду Email (`/api/auth/send-code`, `/api/auth/verify-code`) или по токену сессии;
+  - лицензии и серверы (`/api/cabinet/servers/*`), реквизиты (`/api/cabinet/profile`), обращения (`/api/cabinet/tickets`);
+  - заказы и счета (`/api/cabinet/orders/draft|pay|cancel`, `/api/orders/:id/invoice`), франшизы (`/api/cabinet/franchises/*`);
+  - токен владельца `owk1` (`/api/cabinet/token`) для Маркетплейса и кошелька.
+- **Лицензии и синхронизация:** `/api/license/*` (`WORK-LIC-v1`, `WORK-LIC-FILE-v1`, `sync`, `sync-by-token`, `send-login-code`, `send-system-email`).
+- **Каталог, оферта, расчёт:** `/api/catalog`, `/api/oferta`, `/api/quote`.
+- **Заказы и платежи:** `/api/orders/*`, `/api/payments/yookassa/webhook`, `/pay/sandbox/:orderId`, `/api/orders/wallet-topup` (пополнение `work-wallet`).
+- **Партнёры и франшиза:** `/api/partners/*`.
+- **Поддержка:** `/api/support/*`, `/api/tickets/:id/reply`, `/api/bots/{max,telegram,vk}/webhook`, `/api/remote-relay/*`, `/api/agent/chat` (штатный ИИ-агент WORK).
+- **Рабочее место поддержки:** `handlers/pages/form/support-desk/`.
 
-## Миграция со старого `license-server/`
-Вызовите метод `support_migrate_legacy_store` (или `node scripts/migrate-license-store.mjs`) — переносятся `store.json`, `authority-key.json` (с криптографической проверкой Ed25519) и `mail.json` в закрытую папку `#system/license-store/`.
+SMTP берётся из `mail.json` (`store.getSmtpConfig()`), env или настроек плагина — встроенных учётных данных в коде нет.
+ЮKassa Shop ID / Secret Key — опциональные поля `METADATA.STATIC` (`optional: true`).
+`/api/network/*` обслуживает плагин `nodes_registry` (дубля в licensing нет). HTML-админка `/admin` удалена — управление через штатные формы WORK HUB.
+
+## Миграция из legacy `license-server/`
+Действие «Миграция WORK HUB» (в проекте `WORK HUB` → Система → Действия) или `support_migrate_legacy_store` переносит `store.json`, `authority-key.json` (с проверкой Ed25519) и `mail.json` в `#system/license-store/` и синхронизирует SMTP/ЮKassa в `#system/class.js` плагина.

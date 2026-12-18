@@ -41,6 +41,11 @@ import {
 } from '../sources/modules/work-hub/index.js';
 import { moderateModuleFiles } from '../sources/modules/marketplace/moderation.js';
 import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
+import { createWorkSupportHub } from '../PROJECTS/work_hub/licensing/$plugin/lib/http-router.js';
+import { evaluateModuleStatusSync } from '../sources/server/class/module-status.js';
+import { handleHttp as landingHttp } from '../PROJECTS/work_hub/landing/$plugin/handlers/http/index.js';
+import { handleHttp as marketHttp } from '../PROJECTS/work_hub/marketplace/$plugin/handlers/http/index.js';
+import { handleHttp as nodesHttp } from '../PROJECTS/work_hub/nodes_registry/$plugin/handlers/http/index.js';
 
 const hubRoot = path.resolve('PROJECTS/work_hub');
 
@@ -67,8 +72,22 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     const rootAction = path.resolve('$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/work-hub-migrate/$handler/class.js');
     assert.equal(fs.existsSync(rootAction), false, 'в корне WORK временного действия миграции быть не должно');
     assert.match(fs.readFileSync(path.join(hubRoot, '$project', 'class.js'), 'utf-8'), /work_hub_migrate/);
-    assert.ok(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', 'landing.html')));
-    assert.ok(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing.html')));
+    // Публичные точки входа — самостоятельные страницы-плагины handlers/pages/<page>/index.html (без SSR-дублей)
+    const pages = [
+        ['landing', 'landing'],
+        ['licensing', 'cabinet'],
+        ['marketplace', 'showcase'],
+        ['nodes_registry', 'catalog'],
+    ];
+    for (const [plugin, page] of pages) {
+        const indexFile = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', page, 'index.html');
+        assert.ok(fs.existsSync(indexFile), `нет страницы ${plugin}/handlers/pages/${page}/index.html`);
+        const html = fs.readFileSync(indexFile, 'utf-8');
+        assert.ok(!/(?:src|href)="\/(?:assets|presentation)\//.test(html), `страница ${page} должна использовать относительные ./assets/`);
+        assert.ok(!html.includes('/admin'), `на странице ${page} не должно быть ссылок на удалённую админку /admin`);
+    }
+    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing.html')), false, 'статические дубли лендинга удалены');
+    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', 'landing.html')), false, 'статические дубли лендинга удалены');
 });
 
 test('2. Маршруты WORK HUB: work.odant.org -> landing, license.odant.org -> API, алиасы прежних доменов', async () => {
@@ -93,11 +112,18 @@ test('2. Маршруты WORK HUB: work.odant.org -> landing, license.odant.org
         assert.ok(routes.some(r => r.host === host), `нет маршрутов для алиаса ${host}`);
     assert.ok(WORK_HUB_ALIAS_HOSTS.includes('work.odant.org'));
     assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/'), undefined, 'корень license.odant.org остаётся интерфейсом WORK');
+    assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/market'), undefined, 'на license.odant.org нет публичного костыля /market');
+    assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/landing'), undefined, 'на license.odant.org нет публичного костыля /landing');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/cabinet')?.target, '/PROJECTS/work_hub/licensing');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/market')?.target, '/PROJECTS/work_hub/marketplace');
+    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/nodes')?.target, '/PROJECTS/work_hub/nodes_registry');
     const proxy = buildReverseProxyTemplates({ upstream: '127.0.0.1:8011' });
     assert.match(proxy.nginx, /proxy_buffering off/);
     assert.match(proxy.nginx, /proxy_request_buffering off/);
     assert.match(proxy.nginx, /work\.odant\.org/);
+    assert.match(proxy.nginx, /return 301 https:\/\/\$host\$request_uri/);
     assert.match(proxy.caddy, /reverse_proxy 127\.0\.0\.1:8011/);
+    assert.match(proxy.caddy, /redir https:\/\/\{host\}\{uri\} permanent/);
 });
 
 test('3. Проекция данных WORK HUB в work.db: клиенты, серверы, лицензии, заказы, партнёры, обращения', () => {
@@ -620,4 +646,191 @@ test('13. Автоматический ИИ-конвейер модерации:
         files: [{ path: '$plugin/handlers/http/index.js', text: 'export function handleHttp(){ return { privateKey: "x", withdraw: true }; }' }],
     });
     assert.equal(financial.decision, 'escalate');
+});
+
+test('14. WORK HUB: цвета плагинов magenta, статус optional, сид Маркетплейса по 7 видам и полный API кабинета', async () => {
+    // Плагины WORK HUB не переопределяют color — наследуют magenta базового $plugin
+    for (const plugin of ['landing', 'licensing', 'billing', 'marketplace', 'support', 'nodes_registry']) {
+        const cls = fs.readFileSync(path.join(hubRoot, plugin, '$plugin', 'class.js'), 'utf-8');
+        assert.ok(!/^\s*color:/m.test(cls), `плагин ${plugin} не должен переопределять color (должен наследовать magenta)`);
+    }
+    // licensing: поля ЮKassa опциональны; marketplace: без дублей ключа Ed25519
+    const licCls = fs.readFileSync(path.join(hubRoot, 'licensing', '$plugin', 'class.js'), 'utf-8');
+    assert.match(licCls, /id: 'yookassaShopId'[^\n]*optional: true/);
+    assert.match(licCls, /id: 'yookassaSecretKey'[^\n]*optional: true/);
+    const mpCls = fs.readFileSync(path.join(hubRoot, 'marketplace', '$plugin', 'class.js'), 'utf-8');
+    assert.ok(!mpCls.includes('authorityPrivateKey'));
+    assert.ok(!mpCls.includes('authorityPublicKey'));
+    // module-status поддерживает декларативный optional: true (поведенческая проверка)
+    const tmpOpt = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-opt-'));
+    try {
+        const optItem = {
+            type: '$plugin',
+            path: '/PROJECTS/work_hub/licensing',
+            meta_folder: { real_dir: tmpOpt },
+            DATA: { METADATA: { STATIC: [{ id: 'yookassaShopId', label: 'ЮKassa Shop ID', optional: true }] } },
+        };
+        const st = evaluateModuleStatusSync(optItem, { rootDir: tmpOpt, localEnabled: true });
+        assert.equal(st.status, 'green', 'незаполненное optional-поле не делает плагин серым');
+    }
+    finally {
+        fs.rmSync(tmpOpt, { recursive: true, force: true });
+    }
+    // Полный API кабинета восстановлен в licensing/http-router (а не урезанная обёртка)
+    const router = fs.readFileSync(path.join(hubRoot, 'licensing', '$plugin', 'lib', 'http-router.js'), 'utf-8');
+    for (const route of ['/api/cabinet/servers/create', '/api/cabinet/profile', '/api/cabinet/orders/draft', '/api/cabinet/franchises/pay-installment', '/api/partners/reserve', '/api/tickets/', '/api/support/tickets/sync']) {
+        assert.ok(router.includes(route), `в http-router licensing нет маршрута ${route}`);
+    }
+    assert.ok(!router.includes('/api/network/servers'), 'дубль /api/network удалён из licensing — его обслуживает nodes_registry');
+    // Нет встроенных SMTP-секретов и небезопасных fallback-входов
+    assert.ok(!/yandex\.ru[\s\S]*zifeomdqijldyece/i.test(router), 'в роутере не должно быть зашитых SMTP-учёток');
+    assert.ok(!router.includes('body.email || body.accountId'), 'нельзя выдавать сессию/токен по одному email из тела запроса');
+    assert.ok(!/console\.log\([^)]*code/i.test(router), 'одноразовые коды не должны писаться в лог');
+
+    // Сид официального каталога: все 7 видов, бесплатно, без excludeFromDistro-пропуска дистрибутивных плагинов
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-seed-'));
+    const mp = createMarketplaceHub({ dataDir: path.join(tmp, 'market'), allowAutoGenerateKey: true, requireModeration: false });
+    try {
+        const res = await mp.seedOfficialCatalog({
+            modulesRootDir: path.resolve('PLUGINS'),
+            absRepoRoot: process.cwd(),
+            defaultPrice: 0,
+        });
+        assert.ok(res.seededCount >= 15, `ожидалось не менее 15 официальных товаров, получено ${res.seededCount}`);
+        const kinds = new Set(res.seeded.map(s => s.kind));
+        for (const kind of MARKETPLACE_ITEM_KINDS)
+            assert.ok(kinds.has(kind), `в стартовом каталоге нет ни одного товара вида ${kind}`);
+        assert.ok(res.seeded.every(s => s.price === 0), 'официальные товары бесплатные (0 ₽)');
+        assert.ok(!res.seeded.some(s => /duckduckgo|^process$|^register$/i.test(s.moduleId)), 'клиентские дистрибутивные плагины не публикуются');
+        assert.ok(res.skipped.some(s => s.reason.includes('дистрибутив')), 'excludeFromDistro фильтр работает');
+        const catalog = mp.listCatalog({});
+        assert.ok(catalog.items.length >= 15);
+    }
+    finally {
+        try { mp.close?.(); } catch { /* ignore */ }
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('15. WORK HUB: страницы-плагины отдают HTML и ассеты, кабинет работает и закрыт от чужого доступа', async () => {
+    const listen = async (handler) => {
+        const server = http.createServer((req, res) => {
+            Promise.resolve(handler(req, res)).catch(e => { res.writeHead(500); res.end(String(e)); });
+        });
+        await new Promise(r => server.listen(0, '127.0.0.1', r));
+        return { server, base: `http://127.0.0.1:${server.address().port}` };
+    };
+
+    // 15.1. Публичные страницы-плагины: относительные ассеты и корректоные редиректы
+    const landingSrv = await listen(landingHttp);
+    try {
+        const html = await fetch(landingSrv.base + '/');
+        assert.equal(html.status, 200);
+        assert.match(html.headers.get('content-type') || '', /text\/html/);
+        const text = await html.text();
+        assert.ok(text.includes('hub-hero') && text.includes('./assets/landing.css'), 'лендинг отдаёт новый первый экран с относительными ассетами');
+        assert.equal((await fetch(landingSrv.base + '/assets/landing.css')).status, 200);
+        assert.equal((await fetch(landingSrv.base + '/assets/landing.js')).status, 200);
+    }
+    finally { landingSrv.server.close(); }
+
+    const marketSrv = await listen(marketHttp);
+    try {
+        const redirect = await fetch(marketSrv.base + '/market', { redirect: 'manual' });
+        assert.equal(redirect.status, 302);
+        assert.equal(redirect.headers.get('location'), '/market/');
+        const page = await fetch(marketSrv.base + '/market/');
+        assert.equal(page.status, 200);
+        const text = await page.text();
+        assert.ok(text.includes('./assets/theme.css') && text.includes('Маркетплейс'), 'витрина Маркетплейса отдаётся из handlers/pages/showcase');
+        assert.equal((await fetch(marketSrv.base + '/market/assets/showcase.js')).status, 200);
+        assert.equal((await fetch(marketSrv.base + '/assets/theme.css')).status, 200);
+    }
+    finally { marketSrv.server.close(); }
+
+    const nodesSrv = await listen(nodesHttp);
+    try {
+        const redirect = await fetch(nodesSrv.base + '/nodes', { redirect: 'manual' });
+        assert.equal(redirect.status, 302);
+        assert.equal(redirect.headers.get('location'), '/nodes/');
+        const page = await fetch(nodesSrv.base + '/nodes/');
+        assert.equal(page.status, 200);
+        assert.ok((await page.text()).includes('Сеть'));
+        assert.equal((await fetch(nodesSrv.base + '/nodes/assets/theme.css')).status, 200);
+    }
+    finally { nodesSrv.server.close(); }
+
+    // 15.2. Кабинет: страница, API, аутентификация и запрет чужого доступа
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-cabinet-'));
+    const hub = createWorkSupportHub({ dataDir: path.join(tmp, 'license-store') });
+    const srv = await listen((req, res) => hub.handleHttpRequest(req, res));
+    try {
+        const { base } = srv;
+        const jsonHeaders = { 'Content-Type': 'application/json' };
+
+        assert.equal((await fetch(base + '/cabinet', { redirect: 'manual' })).status, 302);
+        const cabHtml = await fetch(base + '/cabinet/');
+        assert.equal(cabHtml.status, 200);
+        assert.ok((await cabHtml.text()).includes('./assets/theme.css'), 'cabinet отдаёт страницу handlers/pages/cabinet');
+        assert.equal((await fetch(base + '/cabinet/assets/cabinet.js')).status, 200);
+
+        const cat = await fetch(base + '/api/catalog');
+        const catJson = await cat.json();
+        assert.equal(cat.status, 200);
+        assert.ok(Array.isArray(catJson.regions) && catJson.regions.length > 50);
+
+        // Небезопасные способы входа отключены
+        const directLogin = await fetch(base + '/api/auth/login', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ email: 'owner@example.org' }) });
+        assert.equal(directLogin.status, 410, 'прямой вход по одному email отключён');
+        const byEmail = await fetch(base + '/api/cabinet/token', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ email: 'owner@example.org' }) });
+        assert.equal(byEmail.status, 401, 'токен owk1 не выдаётся по одному email без сессии');
+        const srvNoAuth = await fetch(base + '/api/cabinet/servers/create', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ email: 'owner@example.org', serverName: 'Чужой' }) });
+        assert.equal(srvNoAuth.status, 401);
+        const checkoutNoAuth = await fetch(base + '/api/cabinet/orders/draft', { method: 'POST', headers: jsonHeaders, body: JSON.stringify({ email: 'owner@example.org', ofertaAccepted: true, tier: 'business', addonSeats: 5, years: 1, paymentMethod: 'invoice' }) });
+        assert.equal(checkoutNoAuth.status, 401, 'заказ без сессии невозможен даже с ofertaAccepted');
+
+        // Два пользователя: владелец и посторонний
+        const owner = hub.store.registerOrLoginUser({ email: 'owner@example.org', companyName: 'ООО Владелец', ofertaAccepted: true });
+        const other = hub.store.registerOrLoginUser({ email: 'other@example.org', companyName: 'ООО Чужой', ofertaAccepted: true });
+        const ownerHeaders = { ...jsonHeaders, Authorization: 'Bearer ' + owner.sessionKey };
+        const otherHeaders = { ...jsonHeaders, Authorization: 'Bearer ' + other.sessionKey };
+
+        const me = await fetch(base + '/api/auth/me', { headers: { Authorization: 'Bearer ' + owner.sessionKey } });
+        assert.equal(me.status, 200);
+        assert.equal((await me.json()).user.email, 'owner@example.org');
+
+        const srvCreate = await fetch(base + '/api/cabinet/servers/create', { method: 'POST', headers: ownerHeaders, body: JSON.stringify({ serverName: 'Главный сервер' }) });
+        assert.equal(srvCreate.status, 200);
+        assert.equal((await srvCreate.json()).ok, true);
+
+        const owk = await fetch(base + '/api/cabinet/token', { method: 'POST', headers: ownerHeaders, body: JSON.stringify({}) });
+        const owkJson = await owk.json();
+        assert.equal(owk.status, 200);
+        assert.match(String(owkJson.token || owkJson.hubToken || ''), /^owk1\./);
+
+        const draft = await fetch(base + '/api/cabinet/orders/draft', {
+            method: 'POST', headers: ownerHeaders,
+            body: JSON.stringify({ tier: 'business', addonSeats: 5, years: 1, paymentMethod: 'invoice' }),
+        });
+        const draftJson = await draft.json();
+        assert.equal(draft.status, 200, JSON.stringify(draftJson));
+        const orderId = draftJson.order?.orderId;
+        assert.ok(orderId, 'черновик заказа создан');
+
+        const foreignPay = await fetch(base + '/api/cabinet/orders/pay', { method: 'POST', headers: otherHeaders, body: JSON.stringify({ orderId, paymentMethod: 'invoice' }) });
+        assert.equal(foreignPay.status, 403, 'чужой пользователь не может оплатить заказ владельца');
+        const foreignCancel = await fetch(base + '/api/cabinet/orders/cancel', { method: 'POST', headers: otherHeaders, body: JSON.stringify({ orderId }) });
+        assert.equal(foreignCancel.status, 403, 'чужой пользователь не может отменить заказ владельца');
+        const invoiceNoAuth = await fetch(base + '/api/orders/' + encodeURIComponent(orderId) + '/invoice');
+        assert.equal(invoiceNoAuth.status, 401, 'счёт недоступен без сессии');
+
+        // Дубль /api/network в licensing отсутствует
+        assert.equal((await fetch(base + '/api/network/stats')).status, 404);
+    }
+    finally {
+        srv.server.close();
+        try { hub.store?.close?.(); } catch { /* ignore */ }
+        try { hub.yookassa?.close?.(); } catch { /* ignore */ }
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
 });

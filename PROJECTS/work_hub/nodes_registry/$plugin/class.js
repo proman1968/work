@@ -54,7 +54,6 @@ export default {
     category: 'Сервер поддержки',
     description: 'Централизованный реестр серверов WORK, видимость организаций, подписанная аттестация ключей и подключение партнёров в NODES',
     icon: 'carbon:network-4',
-    color: '#7c3aed',
     excludeFromDistro: true,
     nodesRegistryHub: true,
     workHub: true,
@@ -74,6 +73,7 @@ export default {
         nodes_registry_request: 'admin',
         nodes_registry_confirm: 'admin',
         nodes_registry_links: 'read',
+        nodes_registry_requests: 'admin',
         nodes_registry_verify: 'read',
         nodes_registry_stats: 'read',
         nodes_registry_activate_routes: 'admin',
@@ -117,6 +117,11 @@ export default {
     async nodes_registry_links(params = {}) {
         const hub = await getHub(this);
         return hub.listLinks(parsePostPayload(params));
+    },
+    async nodes_registry_requests(params = {}) {
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
+        const hub = await getHub(this);
+        return hub.listRequests(parsePostPayload(params));
     },
     async nodes_registry_verify(params = {}) {
         const hub = await getHub(this);

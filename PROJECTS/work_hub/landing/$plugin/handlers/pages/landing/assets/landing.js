@@ -38,6 +38,93 @@
         return Boolean(currentUser && currentUser.ofertaAccepted);
     }
 
+    /**
+     * Адрес страницы-плагина WORK HUB: на публичном домене — короткий маршрут,
+     * по WORK-адресу handlers/pages/... — переход к соответствующему плагину проекта.
+     */
+    function hubPageUrl(page, query = '') {
+        const target = String(page || 'landing');
+        const q = query ? (String(query).startsWith('?') ? query : '?' + query) : '';
+        const marker = '/~/handlers/pages/';
+        const idx = location.pathname.indexOf(marker);
+        if (idx >= 0) {
+            const before = location.pathname.slice(0, idx);
+            const projectBase = before.replace(/\/[^/]+$/, '');
+            const map = {
+                landing: 'landing/~/handlers/pages/landing/',
+                cabinet: 'licensing/~/handlers/pages/cabinet/',
+                market: 'marketplace/~/handlers/pages/showcase/',
+                nodes: 'nodes_registry/~/handlers/pages/catalog/',
+            };
+            return `${projectBase}/${map[target] || map.landing}${q}`;
+        }
+        const publicMap = { landing: '/', cabinet: '/cabinet/', market: '/market/', nodes: '/nodes/' };
+        return `${publicMap[target] || '/'}${q}`;
+    }
+    function goCabinet(tab = '') {
+        const q = tab ? '?tab=' + encodeURIComponent(tab) : '';
+        location.href = hubPageUrl('cabinet', q);
+    }
+    window.__hubPageUrl = hubPageUrl;
+
+    /** Проставить ссылки экосистемы (Маркетплейс, NODES, Кабинет) с учётом публичного домена или WORK-адреса. */
+    function applyHubLinks() {
+        const byId = {
+            linkMarket: 'market', heroLinkMarket: 'market', heroLinkMarket2: 'market',
+            linkNodes: 'nodes', heroLinkNodes: 'nodes', heroLinkNodes2: 'nodes',
+            linkCabinet: 'cabinet', heroLinkCabinet: 'cabinet',
+        };
+        for (const [id, page] of Object.entries(byId)) {
+            const el = document.getElementById(id);
+            if (el) el.setAttribute('href', hubPageUrl(page));
+        }
+        $$('a.hub-link').forEach(a => {
+            if (a.id) return;
+            const t = a.textContent || '';
+            if (t.includes('Маркетплейс')) a.setAttribute('href', hubPageUrl('market'));
+            else if (t.includes('NODES')) a.setAttribute('href', hubPageUrl('nodes'));
+            else if (t.includes('кабинет')) a.setAttribute('href', hubPageUrl('cabinet'));
+        });
+    }
+
+    /** Живые виджеты первого экрана: топ Маркетплейса и статистика сети NODES. */
+    async function loadHubWidgets() {
+        const marketBox = $('#hubMarketPreview');
+        const KIND_LABELS = { project: 'Конфигурация', plugin: 'Плагин', class: 'Класс данных', model: 'ИИ-модель', role: 'Роль', skill: 'Навык', agent: 'Субагент' };
+        if (marketBox) {
+            try {
+                const res = await fetch('/api/marketplace/catalog');
+                const data = await res.json();
+                const items = Array.isArray(data?.items) ? data.items.slice(0, 5) : [];
+                if (!items.length) {
+                    marketBox.innerHTML = '<div class="hub-skeleton">Каталог Маркетплейса пока пуст — официальные товары появятся после наполнения витрины.</div>';
+                }
+                else {
+                    marketBox.innerHTML = '<ul class="hub-widget-list">' + items.map(it => {
+                        const price = Number(it.price || 0);
+                        return `<li><span class="hub-kind">${esc(KIND_LABELS[it.kind] || 'Товар')}</span><b>${esc(it.label || it.moduleId)}</b><span class="hub-price">${price === 0 ? 'бесплатно' : price.toLocaleString('ru-RU') + ' ₽'}</span></li>`;
+                    }).join('') + '</ul>';
+                }
+            }
+            catch (err) {
+                marketBox.innerHTML = `<div class="hub-skeleton">Витрина недоступна: ${esc(err?.message || err)}</div>`;
+            }
+        }
+        const nodesBox = $('#hubNodesPreview');
+        if (nodesBox) {
+            try {
+                const res = await fetch('/api/network/stats');
+                const s = await res.json();
+                if (s?.ok === false)
+                    throw new Error(s.error || 'реестр недоступен');
+                nodesBox.innerHTML = `<div class="hub-stats-mini"><div><b>${Number(s.total || 0)}</b><span>узлов в реестре</span></div><div><b>${Number(s.public || 0)}</b><span>публичных</span></div><div><b>${Number(s.links || 0)}</b><span>подключений</span></div></div>`;
+            }
+            catch (err) {
+                nodesBox.innerHTML = `<div class="hub-skeleton">Реестр NODES недоступен: ${esc(err?.message || err)}</div>`;
+            }
+        }
+    }
+
     /* ================= Тема ================= */
     function applyTheme(theme) {
         document.documentElement.setAttribute('data-theme', theme);
@@ -76,8 +163,8 @@
         ind.style.width = width + 'px';
     }
     function switchStage(id, { scroll = true } = {}) {
-        if (id === 'addons' && !isUserReadyForOrders()) {
-            requireAuthAndOferta(() => switchStage('addons'));
+        if (id === 'addons') {
+            goCabinet();
             return;
         }
         if (!$('#stage-' + id)) id = 'product';
@@ -89,7 +176,7 @@
         const active = $('.tab.active');
         if (active) active.scrollIntoView({ block: 'nearest', inline: 'center', behavior: reduceMotion ? 'auto' : 'smooth' });
         if (history.replaceState) {
-            const url = id === 'product' ? '/' : '/#' + id;
+            const url = id === 'product' ? location.pathname : location.pathname + '#' + id;
             history.replaceState(null, '', url);
         }
         if (scroll) window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
@@ -253,7 +340,7 @@
                     ? '<span class="tag ok">Администратор портала</span>'
                     : '<span class="tag">Клиент ODANT-WORK</span>';
             }
-            if ($('#btnGoAdminModal')) $('#btnGoAdminModal').style.display = currentUser.isAdmin ? '' : 'none';
+
         }
         else {
             if ($('#authTitle')) $('#authTitle').textContent = 'Вход / Регистрация';
@@ -359,7 +446,7 @@
                 await nextAction();
             }
             else {
-                switchStage('addons');
+                goCabinet();
             }
         }
         catch (err) {
@@ -376,10 +463,8 @@
         pendingAuthAction = null;
         clearSessionFromBrowser();
         if ($('#tileAddons')) $('#tileAddons').style.display = 'none';
-        if ($('#tileAdmin')) $('#tileAdmin').style.display = 'none';
         if ($('#btnAuthText')) $('#btnAuthText').textContent = 'Войти / Регистрация';
         closeAuth();
-        if (currentStage === 'addons') switchStage('product');
         moveIndicator();
     }
 
@@ -400,10 +485,8 @@
                 currentUser = { ...data.user, sessionKey: data.user.sessionKey || key };
                 persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
                 onAuthenticated();
-                if ((requestedInitialStage === 'addons' || location.hash === '#addons') && isUserReadyForOrders()) {
-                    requestedInitialStage = '';
-                    switchStage('addons', { scroll: false });
-                }
+                if ((requestedInitialStage === 'addons' || location.hash === '#addons') && isUserReadyForOrders())
+                    goCabinet();
             }
         }
         catch { /* сессия отозвана */ }
@@ -504,7 +587,6 @@
     function onAuthenticated() {
         if (!currentUser) return;
         if ($('#tileAddons')) $('#tileAddons').style.display = isUserReadyForOrders() ? '' : 'none';
-        if ($('#tileAdmin')) $('#tileAdmin').style.display = currentUser.isAdmin ? '' : 'none';
         if (currentUser.isAdmin && currentUser.sessionKey) {
             try {
                 localStorage.setItem('odant_work_admin_token', currentUser.sessionKey);
@@ -517,7 +599,7 @@
         if ($('#authOfertaCheck')) $('#authOfertaCheck').checked = Boolean(currentUser.ofertaAccepted);
         if ($('#userBadgeBox')) {
             const orgInfo = comp ? `${esc(comp)}${currentUser.inn ? ' (ИНН ' + esc(currentUser.inn) + ')' : ''} · ` : '';
-            const adminBadge = currentUser.isAdmin ? `<span class="tag ok" style="margin-right:6px">Администратор</span> <a href="/admin" style="font-weight:700;margin-right:8px">Открыть Админ-панель →</a> · ` : '';
+            const adminBadge = currentUser.isAdmin ? `<span class="tag ok" style="margin-right:6px">Администратор</span> ` : '';
             $('#userBadgeBox').innerHTML = `${adminBadge}${orgInfo}Аккаунт: <b>${esc(currentUser.email)}</b> · <a href="#" data-action="logout" style="color:var(--muted)">Выйти</a>`;
         }
         syncClientServerPicker();
@@ -1442,8 +1524,7 @@
                 onAuthenticated();
             }
             if (st) st.textContent = '';
-            switchCabinetTab('servers');
-            switchStage('addons');
+            goCabinet('orders');
         }
         catch (err) {
             if (st) st.textContent = err.message;
@@ -1627,7 +1708,7 @@
             <circle class="core-ring" cx="${C}" cy="${C}" r="92"/>
             ${links}
             <circle cx="${C}" cy="${C}" r="66" fill="var(--panel-solid)" stroke="var(--brand)" stroke-width="1.5"/>
-            <image href="/assets/odant-logo.png" x="${C - 38}" y="${C - 46}" width="76" height="76"/>
+            <image href="./assets/odant-logo.png" x="${C - 38}" y="${C - 46}" width="76" height="76"/>
             <text x="${C}" y="${C + 46}" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700" font-family="Manrope, sans-serif">Основной агент</text>
             ${nodes}`;
         const title = $('#agentTitle'), desc = $('#agentDesc');
@@ -1665,7 +1746,7 @@
         const svg = $('#russiaMapSvg');
         if (!svg) return;
         let geo;
-        try { geo = await (await fetch('/assets/russia-regions.json')).json(); }
+        try { geo = await (await fetch('./assets/russia-regions.json')).json(); }
         catch { $('#mapSource').textContent = 'Не удалось загрузить контуры субъектов'; return; }
         MAP.W = geo.width; MAP.H = geo.height;
         MAP.view = { x: 0, y: 0, w: MAP.W, h: MAP.H };
@@ -1689,7 +1770,7 @@
         const hqGeo = hq && MAP.geo.get(codeOf(hq));
         if (hqGeo) {
             const base = `translate(${hqGeo.cx},${hqGeo.cy})`;
-            $('#mapPins').insertAdjacentHTML('beforeend', `<g class="hq-pin" id="hqPin" data-base="${base}" transform="${base}"><circle class="halo" r="7"/><image href="/assets/odant-logo.png" x="-7" y="-7" width="14" height="14"/></g>`);
+            $('#mapPins').insertAdjacentHTML('beforeend', `<g class="hq-pin" id="hqPin" data-base="${base}" transform="${base}"><circle class="halo" r="7"/><image href="./assets/odant-logo.png" x="-7" y="-7" width="14" height="14"/></g>`);
         }
         $('#mapSource').textContent = 'Границы субъектов: © участники OpenStreetMap';
         MAP.ready = true;
@@ -1951,8 +2032,7 @@
             }
             if (msg) msg.textContent = '';
             refreshCatalogRegions();
-            switchCabinetTab('franchises');
-            switchStage('addons');
+            goCabinet('franchises');
         }
         catch (err) {
             if (msg) msg.textContent = err.message;
@@ -2033,7 +2113,7 @@
                 $$('#segTier button').forEach(b => b.classList.toggle('on', b.dataset.tier === act.tier));
                 if (act.years) $('#inpYears').value = act.years;
                 syncSeats(act.seats);
-                switchStage('addons');
+                switchStage('clients');
             }
             else if (act.type === 'open_auth') {
                 openAuth();
@@ -2214,22 +2294,22 @@
         clients: {
             title: 'Презентация ODANT-WORK для клиентов',
             sub: 'Комплекс, лицензии, ИИ-агенты и тарифы · ООО «БИС»',
-            url: '/presentation/clients',
-            pdf: '/assets/ODANT-WORK-clients-presentation.pdf',
+            url: './assets/ODANT-WORK-clients-presentation.html',
+            pdf: './assets/ODANT-WORK-clients-presentation.pdf',
             slides: 9,
         },
         franchise: {
             title: 'Презентация ODANT-WORK для франчайзеров',
             sub: 'Квоты регионов РФ, невозвратный залог и экономика партнёра · ООО «БИС»',
-            url: '/presentation/franchise',
-            pdf: '/assets/ODANT-WORK-franchise-presentation.pdf',
+            url: './assets/ODANT-WORK-franchise-presentation.html',
+            pdf: './assets/ODANT-WORK-franchise-presentation.pdf',
             slides: 9,
         },
         investors: {
             title: 'Презентация ODANT-WORK для инвесторов',
             sub: 'Актив ООО «БИС», рынок, тройная монетизация и рост сети',
-            url: '/presentation/investors',
-            pdf: '/assets/ODANT-WORK-investors-presentation.pdf',
+            url: './assets/ODANT-WORK-investors-presentation.html',
+            pdf: './assets/ODANT-WORK-investors-presentation.pdf',
             slides: 9,
         },
     };
@@ -2407,7 +2487,7 @@
                     break;
                 case 'go-cabinet':
                     closeAuth();
-                    switchStage('addons');
+                    goCabinet();
                     break;
                 case 'refresh-cab-tickets': refreshCabinetTickets(); break;
                 case 'auth-close': closeAuth(); break;
@@ -2424,8 +2504,7 @@
                     break;
                 case 'addons':
                     e.preventDefault();
-                    if (isUserReadyForOrders()) switchStage('addons');
-                    else requireAuthAndOferta(() => switchStage('addons'));
+                    goCabinet();
                     break;
                 case 'pick-tier':
                     $$('#segPakTier button').forEach(b => b.classList.toggle('on', b.dataset.tier === el.dataset.tier));
@@ -2531,6 +2610,8 @@
 
     function start() {
         applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+        applyHubLinks();
+        loadHubWidgets();
         requestedInitialStage = D.initialStage || location.hash.slice(1);
         hydrateCachedUser();
         bind();
@@ -2557,17 +2638,8 @@
             const res = await api(`/api/orders/${encodeURIComponent(orderId)}/sync-payment`);
             if (res?.status === 'paid') {
                 await refreshCabinetUser();
-                if (isUserReadyForOrders()) {
-                    switchStage('addons', { scroll: false });
-                    if (res.kind === 'franchise_reservation' || res.kind === 'franchise_installment') {
-                        switchCabinetTab('franchises');
-                    }
-                    else {
-                        switchCabinetTab('servers');
-                    }
-                }
-                const cleanUrl = window.location.pathname + (window.location.hash || '#addons');
-                history.replaceState(null, '', cleanUrl);
+                if (isUserReadyForOrders())
+                    goCabinet(res.kind === 'franchise_reservation' || res.kind === 'franchise_installment' ? 'franchises' : 'orders');
             }
         }
         catch { /* ignore */ }

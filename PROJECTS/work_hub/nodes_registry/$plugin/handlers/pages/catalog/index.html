@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Сеть NODES — реестр серверов WORK и аттестация узлов</title>
+    <meta name="description" content="Централизованный реестр серверов WORK: поиск организаций и партнёров, видимость private/by_invite/public, подписанная Хабом Ed25519-аттестация WORK-NODE-ATTEST-v1 и подключение в один клик." />
+    <meta name="theme-color" content="#060814" />
+    <link rel="icon" type="image/png" href="./assets/odant-logo.png" />
+    <link rel="stylesheet" href="./assets/theme.css" />
+    <link rel="stylesheet" href="./assets/catalog.css" />
+    <script>try{var t=localStorage.getItem('odant_work_theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
+</head>
+<body>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="./" id="brandLink">
+                <img src="./assets/odant-logo.png" alt="ODANT" />
+                <span>ODANT<b>·</b>WORK <span class="brand-sep">/</span> Сеть NODES</span>
+            </a>
+            <nav class="nav">
+                <a id="navWork" href="https://work.odant.org/">Платформа</a>
+                <a id="navMarket" href="https://work.odant.org/market/">Маркетплейс</a>
+                <a id="navCabinet" href="https://work.odant.org/cabinet/">Личный кабинет</a>
+            </nav>
+            <div class="top-actions">
+                <button class="icon-btn" id="btnTheme" type="button" title="Светлая / тёмная тема" aria-label="Переключить тему">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4 1.4"/></svg>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <section class="hero">
+            <span class="kicker">WORK HUB · Федерация серверов</span>
+            <h1>Сеть <span class="grad">NODES</span></h1>
+            <p>Централизованный реестр серверов WORK (протокол <code>WORK-NODES-REGISTRY-v1</code>): организации публикуют узлы с публичным ключом Ed25519, Хаб выдаёт подписанную аттестацию <code>WORK-NODE-ATTEST-v1</code>, а подключение партнёров проходит через двусторонние заявки с автодобавлением в <code>/NODES</code>.</p>
+        </section>
+
+        <div class="stats-grid" id="statsGrid">
+            <div class="card stat"><div class="stat-v" id="statTotal">—</div><div class="stat-l">узлов в реестре</div></div>
+            <div class="card stat"><div class="stat-v" id="statPublic">—</div><div class="stat-l">публичных</div></div>
+            <div class="card stat"><div class="stat-v" id="statInvite">—</div><div class="stat-l">по приглашению</div></div>
+            <div class="card stat"><div class="stat-v" id="statPrivate">—</div><div class="stat-l">приватных</div></div>
+            <div class="card stat"><div class="stat-v" id="statPending">—</div><div class="stat-l">заявок в ожидании</div></div>
+            <div class="card stat"><div class="stat-v" id="statLinks">—</div><div class="stat-l">активных связей</div></div>
+        </div>
+
+        <section class="card" style="margin-top:16px">
+            <div class="bar">
+                <div class="search">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14 M20 20l-4-4"/></svg>
+                    <input id="q" type="search" placeholder="Поиск по названию, origin, ИНН или ID узла…" autocomplete="off" />
+                </div>
+                <select id="selVisibility" style="max-width:220px">
+                    <option value="">Все доступные узлы</option>
+                    <option value="public">Публичные</option>
+                    <option value="by_invite">По приглашению</option>
+                </select>
+                <button class="btn btn-primary" id="btnRefresh" type="button">↻ Обновить</button>
+            </div>
+            <div class="nodes-grid" id="nodesGrid">
+                <div class="empty">Загрузка реестра серверов…</div>
+            </div>
+        </section>
+
+        <div class="grid g2" style="margin-top:16px;align-items:start">
+            <section class="card">
+                <span class="kicker">Проверка аттестации</span>
+                <h2 class="sec-title">Проверить подпись Ed25519</h2>
+                <p class="muted small">Вставьте JSON аттестации (поле <code>attestation</code> узла или документ <code>WORK-NODE-ATTEST-v1</code>) и проверьте подпись корневого ключа Хаба <code>license.odant.org</code>.</p>
+                <textarea id="attInput" rows="6" placeholder='{"protocol":"WORK-NODE-ATTEST-v1", ...}'></textarea>
+                <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+                    <button class="btn btn-primary" id="btnVerify" type="button">Проверить подпись</button>
+                    <button class="btn btn-ghost" id="btnClearAtt" type="button">Очистить</button>
+                </div>
+                <div id="verifyResult" class="verify-result"></div>
+            </section>
+
+            <section class="card">
+                <span class="kicker">Как подключиться</span>
+                <h2 class="sec-title">Подключение сервера к сети NODES</h2>
+                <ol class="steps">
+                    <li><b>Зарегистрируйте узел.</b> В WORK вашего сервера откройте <code>/NODES</code> и опубликуйте узел: <code>nodeId</code>, <code>origin</code>, публичный ключ Ed25519 и видимость <code>private</code> / <code>by_invite</code> / <code>public</code>.</li>
+                    <li><b>Получите аттестацию Хаба.</b> Хаб подписывает ключ узла (протокол <code>WORK-NODE-ATTEST-v1</code>) — посторонний сервер не сможет подменить ключ.</li>
+                    <li><b>Отправьте заявку партнёру.</b> В каталоге найдите нужную организацию и отправьте заявку на подключение с сообщением.</li>
+                    <li><b>Подтвердите с обеих сторон.</b> После подтверждения связь активируется, а узел автоматически появляется в <code>/NODES</code> вашего WORK.</li>
+                </ol>
+                <div class="code" style="margin-top:10px">GET /api/network/servers?query=организация · GET /api/network/stats · GET /api/network/verify?attestation=…</div>
+            </section>
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <span>© ODANT-WORK · Реестр NODES WORK HUB</span>
+            <span>Протокол <code>WORK-NODES-REGISTRY-v1</code> · <a id="footLink" href="https://work.odant.org/">work.odant.org</a></span>
+        </div>
+    </footer>
+
+    <script src="./assets/catalog.js" defer></script>
+</body>
+</html>

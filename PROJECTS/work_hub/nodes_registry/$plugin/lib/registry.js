@@ -421,6 +421,13 @@ export function createNodesRegistryHub({
         return { ok: true, links: items };
     }
 
+    function listRequests({ status = '' } = {}) {
+        const items = Object.values(state.requests || {})
+            .filter(r => !status || r.status === status)
+            .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        return { ok: true, requests: items };
+    }
+
     function stats() {
         const nodes = Object.values(state.nodes);
         return {
@@ -448,6 +455,7 @@ export function createNodesRegistryHub({
         requestConnection,
         confirmConnection,
         listLinks,
+        listRequests,
         stats,
         close: () => { /* состояние сохраняется на диск при каждой записи */ },
     };

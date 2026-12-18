@@ -23,6 +23,8 @@ function formatReport(report, title) {
         `Данные: ${formatCounts(report?.counts || {})}`,
         `Перенесено: store=${migration.store ? 'да' : 'нет'}, ключ=${migration.authorityKey ? 'да' : 'нет'}, почта=${migration.mail ? 'да' : 'нет'}, ключ проверен=${report?.authorityKeyVerified ? 'да' : 'нет'}`,
         `work.db: ${Object.entries(wdb).map(([k, v]) => `${k}: +${v.created || v.planned || 0}`).join(', ') || '—'}`,
+        `Настройки плагина licensing: ${(report?.pluginSettings?.fields || []).length ? report.pluginSettings.fields.join(', ') : 'без изменений'}`,
+        `Официальный каталог Маркетплейса: ${report?.marketplace?.seededCount !== undefined ? `опубликовано ${report.marketplace.seededCount} товаров` : 'не запускался'}`,
         `Маршруты: ${report?.routes?.count || 0} (primaryHost: ${report?.routes?.primaryHost || ''}), self-test: ${report?.selfTest?.ok ? 'OK' : 'требует проверки'}`,
     ];
     if (report?.selfTest && !report.selfTest.ok && report.selfTest.missing?.length)
