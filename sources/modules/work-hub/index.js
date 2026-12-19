@@ -739,8 +739,10 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const org = String(a.organization || a.companyName || prev.organization || '').trim();
             const inn = String(a.inn || prev.inn || '').trim();
             const contact = String(a.contactName || a.name || prev.name || '').trim();
+            const prevLabel = String(prev.label || '').trim();
+            const genericLabel = !prevLabel || prevLabel === 'Пользователь' || prevLabel === 'Новый пользователь' || prevLabel === uid;
             const data = {
-                label: prev.label || contact || email,
+                label: genericLabel ? (contact || email) : prevLabel,
                 ...(prev.surname ? { surname: prev.surname } : {}),
                 ...(prev.patronymic ? { patronymic: prev.patronymic } : {}),
                 name: prev.name || contact || '',
@@ -755,6 +757,7 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const changed = !prev.hubAccountId || prev.hubAccountId !== data.hubAccountId
                 || (org && prev.organization !== org) || (inn && prev.inn !== inn)
                 || data.isPartner !== (prev.isPartner === true) || prev.email !== email
+                || prevLabel !== data.label
                 || (data.name && !prev.name) || (data.phone && !prev.phone);
             if (changed && typeof userItem.save === 'function') {
                 await userItem.save({
