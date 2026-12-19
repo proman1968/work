@@ -692,7 +692,7 @@ export async function cleanupRemovedHubPaths(projectItem) {
     const fsMod = await import('node:fs');
     const pathMod = await import('node:path');
     const metaDir = projectItem?.meta_folder?.real_dir || '';
-    const projectDir = metaDir ? pathMod.resolve(metaDir, '..', '..') : '';
+    const projectDir = metaDir ? pathMod.resolve(metaDir, '..') : '';
     const report = { ok: true, removed: [], missing: [] };
     if (!projectDir || !fsMod.existsSync(projectDir))
         return { ...report, ok: false, error: 'Каталог проекта WORK HUB не найден' };
@@ -713,7 +713,6 @@ export async function cleanupRemovedHubPaths(projectItem) {
             report.errors.push(`${rel}: ${String(err?.message || err)}`);
         }
     }
-    try { projectItem?.reset?.(); } catch { /* ignore */ }
     return report;
 }
 
@@ -725,17 +724,11 @@ export async function cleanupRemovedHubPaths(projectItem) {
 export async function syncHubAccountsToUsers(rootItem, state = {}) {
     const root = rootItem || globalThis.WORK;
     const report = { ok: true, created: 0, updated: 0, skipped: 0, users: [] };
-    if (!root || typeof root.get_item !== 'function')
+    if (!root)
         return { ...report, ok: false, error: 'Корень WORK недоступен' };
-    let usersRoot = null;
-    try { usersRoot = await root.$users; } catch { usersRoot = null; }
-    if (!usersRoot)
-        return { ...report, ok: false, error: 'Контейнер пользователей не найден' };
     const fs = await import('node:fs');
     const path = await import('node:path');
     const crypto = await import('node:crypto');
-    const CORE = await import('../../server/index.js');
-    const UserType = CORE['$' + 'user'];
     const userMetaName = '$' + 'user';
     const rootDir = root.real_dir || process.cwd();
     const usersRel = String(root.DATA?.users || 'USERS').replace(/^\/+/, '');
@@ -754,51 +747,35 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
         }
         const uid = uidOfEmail(email);
         try {
-            let userItem = null;
-            try { userItem = await usersRoot.get_item('//' + uid); } catch { userItem = null; }
-            if (userItem && Array.isArray(userItem))
-                userItem = userItem.at(-1) || null;
-            if (!userItem) {
-                userItem = await usersRoot._get_next_item(uid, UserType);
-                await userItem?.init?.catch?.(() => {});
+            const dir = path.join(rootDir, usersRel, uid, userMetaName);
+            const file = path.join(dir, 'class.js');
+            const exists = fs.existsSync(file);
+            const oldText = exists ? fs.readFileSync(file, 'utf-8') : '';
+            const generic = !exists || /label:\s*["']Пользователь["']/.test(oldText);
+            if (!generic) {
+                // Профиль реального пользователя с ключами/настройками не трогаем.
+                report.skipped += 1;
+                continue;
             }
-            if (!userItem)
-                throw new Error('не удалось создать узел пользователя');
-            const prev = userItem.DATA || {};
+            const contact = String(a.contactName || a.name || '').trim();
+            const org = String(a.organization || a.companyName || '').trim();
+            const inn = String(a.inn || '').trim();
             const partner = partnerAccounts.has(hubAccountId) || partnerAccounts.has(email);
-            const org = String(a.organization || a.companyName || prev.organization || '').trim();
-            const inn = String(a.inn || prev.inn || '').trim();
-            const contact = String(a.contactName || a.name || prev.name || '').trim();
-            const prevLabel = String(prev.label || '').trim();
-            const genericLabel = !prevLabel || prevLabel === 'Пользователь' || prevLabel === 'Новый пользователь' || prevLabel === uid;
             const data = {
-                label: genericLabel ? (contact || email) : prevLabel,
-                ...(prev.surname ? { surname: prev.surname } : {}),
-                ...(prev.patronymic ? { patronymic: prev.patronymic } : {}),
-                name: prev.name || contact || '',
+                label: contact || email,
+                name: contact || '',
                 email,
-                ...(a.phone || prev.phone ? { phone: String(a.phone || prev.phone) } : {}),
-                hubAccountId: hubAccountId || prev.hubAccountId || '',
+                ...(a.phone ? { phone: String(a.phone) } : {}),
+                hubAccountId: hubAccountId || '',
                 ...(org ? { organization: org } : {}),
                 ...(inn ? { inn } : {}),
-                isPartner: Boolean(partner || prev.isPartner === true),
-                ...(prev.enabled !== undefined ? { enabled: prev.enabled } : {}),
+                isPartner: Boolean(partner),
             };
-            const changed = !prev.hubAccountId || prev.hubAccountId !== data.hubAccountId
-                || (org && prev.organization !== org) || (inn && prev.inn !== inn)
-                || data.isPartner !== (prev.isPartner === true) || prev.email !== email
-                || prevLabel !== data.label
-                || (data.name && !prev.name) || (data.phone && !prev.phone);
-            if (changed && typeof userItem.save === 'function') {
-                await userItem.save({
-                    session: paramsSafeSession(root),
-                    ignore_save_logs: true,
-                    post: CORE.$class.toScript({ ...prev, ...data }),
-                });
-                if (!prev.hubAccountId)
-                    report.created += 1;
-                else
-                    report.updated += 1;
+            const body = `export default ${JSON.stringify(data, null, 4)};\n`;
+            if (body !== oldText) {
+                fs.mkdirSync(dir, { recursive: true });
+                fs.writeFileSync(file, body, 'utf-8');
+                if (exists) report.updated += 1; else report.created += 1;
                 report.users.push({ uid, email, hubAccountId, partner: data.isPartner });
             }
             else {
@@ -809,26 +786,9 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             report.skipped += 1;
             report.warnings = report.warnings || [];
             report.warnings.push(`${email}: ${String(err?.message || err)}`);
-            // прямой резерв: создаём $user/class.js на диске, если дерево не сохранило узел
-            try {
-                const dir = path.join(rootDir, usersRel, uid, userMetaName);
-                if (!fs.existsSync(path.join(dir, 'class.js'))) {
-                    fs.mkdirSync(dir, { recursive: true });
-                    const body = `export default ${CORE.$class.toScript({ label: contact || email, name: contact || '', email, hubAccountId, ...(org ? { organization: org } : {}), ...(inn ? { inn } : {}), isPartner: partnerAccounts.has(hubAccountId) || partnerAccounts.has(email) })};\n`;
-                    fs.writeFileSync(path.join(dir, 'class.js'), body, 'utf-8');
-                    report.created += 1;
-                }
-            }
-            catch { /* ignore */ }
         }
     }
-    try { usersRoot.reset?.(); } catch { /* ignore */ }
     return report;
-}
-
-function paramsSafeSession(root) {
-    const owner = root?.DATA?.['#security']?.USER || '';
-    return owner ? { uid: owner, principal: { kind: 'user', id: owner } } : {};
 }
 
 /**
