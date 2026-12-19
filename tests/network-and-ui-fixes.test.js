@@ -96,10 +96,10 @@ describe('Сеть (каталог work.odant.org), $user Система, openVi
             const bossNode = await globalThis.WORK.get_item('/USERS/U_BOSS');
             const otherNode = await globalThis.WORK.get_item('/USERS/U_OTHER');
 
-            // 1. Владелец на своей карточке видит profile, settings, tokens, agent, skills, messengers
+            // 1. Владелец на своей карточке видит profile, settings, agent, skills, messengers
             const ownMenu = await otherNode.handlers({ path: '//form/system', role: 'BOSS', session: { uid: 'U_OTHER', $user: otherNode } });
             const ownIds = (ownMenu?.items || []).map(i => i.id);
-            for (const want of ['profile', 'settings', 'tokens', 'agent', 'skills', 'messengers']) {
+            for (const want of ['profile', 'settings', 'agent', 'skills', 'messengers']) {
                 assert.ok(ownIds.includes(want), `владелец видит ${want}`);
             }
 

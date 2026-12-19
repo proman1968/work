@@ -10,6 +10,7 @@
   "$server/$folder/handlers/pages/form/folder",
   "$server/$folder/$file/handlers/pages/form/folder",
   "$server/$folder/$class/handlers/pages/form/folder",
+  "$server/$folder/$class/$structure/$user/handlers/pages/form/system/tokens",
   "$server/$folder/$class/handlers/pages/form/system/folder",
   "$server/$folder/$class/handlers/pages/form/system/actions",
   "$server/$folder/handlers/methods/create",

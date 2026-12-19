@@ -6,10 +6,11 @@
  *
  * Безопасность:
  *   - по умолчанию только с локальных и частных адресов (localhost/LAN) — по адресу соединения И по X-Forwarded-For;
- *     внешний доступ (не LAN) — только по HTTPS (socket.encrypted или X-Forwarded-Proto: https), только для токена
- *     с allowRemote: true и только если на узле его области (или предке) включён mcpRemoteAccess: true;
+ *     внешний доступ (не LAN) — только по HTTPS (socket.encrypted или X-Forwarded-Proto: https) и только токеном
+ *     с allowRemote: true, выпущенным на узле структуры (внешний доступ даётся самим фактом выпуска такого токена);
  *     запросы с чужим Origin (браузер на постороннем сайте) отклоняются; CORS не разрешён;
- *   - Authorization: Bearer wmcp.<uid>.<секрет> (tokens.js; токен выпускает вошедший пользователь); перебор ограничен по IP
+ *   - Authorization: Bearer wmcp2.<base64url(узла)>.<секрет> (новый формат, токены узла) или wmcp.<uid>.<секрет>
+ *     (старый формат); перебор ограничен по IP
  *     (за reverse-proxy — по последнему адресу X-Forwarded-For);
  *   - права — пользователя токена и его роли токена: те же проверки ядра (callAs → assertAccess), что у агента WORK;
  *   - область токена scopePath сужает все пути инструментов до поддерева узла (например, /PROJECTS/work_hub);
@@ -117,28 +118,6 @@ export function isPathInScope(rawPath, scopePath) {
     if (scope === '/')
         return true;
     return p === scope || p.startsWith(scope + '/');
-}
-
-/** Включён ли внешний MCP (mcpRemoteAccess: true) на узле области или его предке (наследование по дереву). */
-export async function scopeRemoteAllowed(scopePath) {
-    const scope = normalizeScopePath(scopePath) || '/';
-    const get = async p => {
-        try { return await globalThis.WORK?.get_item?.(p === '/' ? '' : p); } catch { return null; }
-    };
-    const target = await get(scope);
-    if (!target || Array.isArray(target))
-        return false;
-    let p = scope;
-    let item = target;
-    for (let i = 0; i < 32; i++) {
-        if (item && !Array.isArray(item) && item.DATA?.mcpRemoteAccess === true)
-            return true;
-        if (p === '/')
-            break;
-        p = p.slice(0, p.lastIndexOf('/')) || '/';
-        item = await get(p);
-    }
-    return false;
 }
 
 /** Origin (если есть — запрос из браузера) допустим только от этого же хоста или локального адреса. */
@@ -461,7 +440,7 @@ async function runToolCall(sess, params, io = {}) {
 function newSession(auth, core, params) {
     const id = crypto.randomBytes(24).toString('base64url');
     const sess = {
-        id, uid: auth.uid, role: auth.role, tokenId: auth.tokenId, label: auth.label, core,
+        id, uid: auth.uid, role: auth.role, tokenId: auth.tokenId, label: auth.label, core, nodeKind: auth.nodeKind || '',
         scopePath: normalizeScopePath(auth.scopePath) || '/', readonly: auth.readonly === true,
         caps: params?.capabilities || {}, client: String(params?.clientInfo?.name || '').slice(0, 60) || undefined,
         // F17: заражение живёт на КЛИЕНТА (uid+токен), не на сессию — повторный initialize
@@ -523,19 +502,14 @@ export async function handleMcp(request, response) {
         audit('mcp_reject', { reason: bearer ? 'неверный токен' : 'нет токена', ip });
         return reply(response, 401, 'Нужен заголовок Authorization: Bearer <токен MCP из профиля WORK>', { 'WWW-Authenticate': 'Bearer realm="WORK"' });
     }
-    if (!local) {
-        if (!verified.allowRemote) {
-            audit('mcp_reject', { reason: 'внешний доступ запрещён для токена', ip, token: verified.id });
-            return reply(response, 403, 'Этот токен MCP не разрешён для внешнего доступа');
-        }
-        if (!await scopeRemoteAllowed(verified.scopePath)) {
-            audit('mcp_reject', { reason: 'внешний MCP не разрешён для области ' + verified.scopePath, ip, token: verified.id });
-            return reply(response, 403, 'Внешний доступ MCP не включён для области ' + verified.scopePath);
-        }
+    if (!local && !verified.allowRemote) {
+        audit('mcp_reject', { reason: 'внешний доступ запрещён для токена', ip, token: verified.id });
+        return reply(response, 403, 'Этот токен MCP не разрешён для внешнего доступа');
     }
     const auth = {
         uid: verified.uid, role: verified.role, tokenId: verified.id, label: verified.label,
         scopePath: verified.scopePath || '/', readonly: verified.readonly === true,
+        nodeKind: verified.nodeKind || '',
     };
     gc();
 

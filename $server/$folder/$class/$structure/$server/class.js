@@ -11,12 +11,6 @@ export default {
     METADATA: {
         STATIC: [
             {
-                id: 'mcpRemoteAccess',
-                label: 'Внешний доступ MCP (только HTTPS)',
-                type: 'Boolean',
-                description: 'Разрешить внешний HTTPS-доступ к /mcp для токенов, ограниченных этим сервером или его поддеревом (по умолчанию доступ только из локальной сети)',
-            },
-            {
                 id: 'publicUrl',
                 label: 'Публичный URL хоста',
                 type: 'string',

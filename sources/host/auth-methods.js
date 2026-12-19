@@ -8,6 +8,7 @@ import { notifyUserOnline } from './websocket.js';
 import { audit } from '../server/access/audit.js';
 import { inspectInvite, consumeInvite } from '../server/access/invites.js';
 import { assertWorkplaceAvailableForLogin, sendLoginCodeViaLicenseHub } from '../modules/license/index.js';
+import { normalizeScopePath, nodeKindOf, issueNodeToken, listNodeTokens, revokeNodeToken, listUserTokens } from '../modules/mcp/tokens.js';
 import {
     normalizePhone,
     uidOfPhone,
@@ -137,6 +138,101 @@ function mcpUser(params = {}) {
     if (!s?.uid || s.ephemeral || s.principal?.kind !== 'user')
         throw new Error('Доступ запрещён');
     return s.uid;
+}
+
+/** WORK-путь личного кабинета пользователя (по данным корня, без жёсткого имени ветки). */
+function userNodePath(uid) {
+    const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+    return '/' + usersRel + '/' + uid;
+}
+
+/** Параметры запроса токенов: post (JSON) или query. */
+function mcpTokenParams(params = {}) {
+    const post = params?.post && typeof params.post === 'object' && !Array.isArray(params.post)
+        ? params.post
+        : (() => {
+            if (typeof params?.post === 'string' && params.post.trim()) {
+                try { return JSON.parse(params.post); } catch { /* ignore */ }
+            }
+            return {};
+        })();
+    return {
+        nodePath: post.nodePath ?? params.nodePath ?? post.scopePath ?? params.scopePath ?? '',
+        label: post.label ?? params.label,
+        days: post.days ?? params.days,
+        readonly: post.readonly ?? params.readonly,
+        allowRemote: post.allowRemote ?? params.allowRemote,
+        id: post.id ?? params.id,
+        all: post.all ?? params.all,
+        mine: post.mine ?? params.mine,
+    };
+}
+
+/** Найти узел для токенов MCP и проверить, что это узел структуры. */
+async function resolveTokenNode(rawNode, uid) {
+    const scope = normalizeScopePath(rawNode || userNodePath(uid));
+    if (scope == null)
+        throw new Error('область токена: недопустимый WORK-путь');
+    await globalThis.WORK?.init?.catch?.(() => {});
+    const node = scope === '/' ? globalThis.WORK : await globalThis.WORK?.get_item?.(scope).catch(() => null);
+    if (!node || Array.isArray(node))
+        throw new Error('область токена не найдена: ' + scope);
+    const kind = nodeKindOf(node);
+    if (!kind)
+        throw new Error('токены MCP можно выпускать только на узле структуры (сервер, проект, роль, пользователь)');
+    return { scope, node, kind };
+}
+
+/** Может ли пользователь управлять токенами узла: постоянный USER узла (без заместителей) или вышестоящий BOSS. */
+async function isTokenNodeManager(node, params, uid, kind) {
+    if (!node || !uid)
+        return false;
+    if (kind === 'user') {
+        if (String(node.id || '') === uid)
+            return true;
+    }
+    else {
+        const eff = await node.effectiveOwner?.().catch(() => null);
+        if (eff?.uid && eff.uid === uid)
+            return true;
+    }
+    try {
+        const { assertRealBoss } = await import('../server/class/archive.js');
+        await assertRealBoss(node, params);
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+
+async function requireTokenNodeManager(node, params, uid, kind) {
+    if (await isTokenNodeManager(node, params, uid, kind))
+        return true;
+    throw new Error('Доступ запрещён: управлять токенами узла может только владелец узла (USER) или вышестоящий руководитель');
+}
+
+/** Подставить человекочитаемое имя выпустившего токен пользователя. */
+async function withIssuerLabels(list) {
+    const cache = new Map();
+    const labelOf = async (uid) => {
+        if (!uid)
+            return '';
+        if (cache.has(uid))
+            return cache.get(uid);
+        let name = uid;
+        try {
+            const u = await globalThis.WORK?.get_item?.(userNodePath(uid));
+            name = u?.DATA?.label || u?.label || uid;
+        }
+        catch { /* оставляем uid */ }
+        cache.set(uid, name);
+        return name;
+    };
+    const out = [];
+    for (const t of (Array.isArray(list) ? list : []))
+        out.push(t?.uid ? { ...t, issuerLabel: await labelOf(t.uid) } : t);
+    return out;
 }
 
 /**
@@ -828,40 +924,62 @@ export const authMethods = {
     },
 
     /**
-     * Токены доступа внешних ИИ-клиентов по MCP (modules/mcp). Только вошедший пользователь — не сессия самого MCP.
-     * mcp_token_create({ role?, label?, days?, scopePath?, readonly?, allowRemote? }) → { token, id, role, label, scopePath, readonly, allowRemote }.
-     * scopePath — WORK-путь области (например /PROJECTS/work_hub или /USERS/<uid>; '/' — весь сервер).
+     * Токены входящего доступа по MCP (modules/mcp) выпускаются на узле структуры
+     * (`$server`/`/`, `$project`, `$role`, `$user`) и действуют от имени выпустившего пользователя
+     * строго в поддереве этого узла. Только вошедший пользователь — не сессия самого MCP.
+     * Управлять токенами узла (выпуск, просмотр всех, отзыв любого) могут постоянный USER узла
+     * и вышестоящий BOSS (заместители — нет).
+     *
+     * mcp_token_create({ nodePath, label?, days?, readonly?, allowRemote? }) → { token, id, uid, label, scopePath, nodeKind, readonly, allowRemote, expires, endpoint }.
+     * nodePath — WORK-путь узла (по умолчанию личный кабинет /USERS/<uid>).
      */
     async mcp_token_create(params = {}) {
         const uid = mcpUser(params);
-        const { role, label, days, scopePath, readonly, allowRemote } = params.post || {};
-        const { issueToken, normalizeScopePath } = await import('../modules/mcp/tokens.js');
-        const scope = normalizeScopePath(scopePath);
-        if (scope == null)
-            throw new Error('область токена: недопустимый WORK-путь');
-        if (scope !== '/') {
-            await WORK.init;
-            const node = await WORK.get_item(scope).catch(() => null);
-            if (!node || Array.isArray(node))
-                throw new Error('область токена не найдена: ' + scope);
-        }
-        const rec = await issueToken(uid, { role, label, days, scopePath: scope, readonly, allowRemote });
-        audit('mcp_token', { action: 'create', id: rec.id, role: rec.role, scopePath: rec.scopePath, readonly: rec.readonly, allowRemote: rec.allowRemote, params });
+        const p = mcpTokenParams(params);
+        const { scope, node, kind } = await resolveTokenNode(p.nodePath, uid);
+        await requireTokenNodeManager(node, params, uid, kind);
+        const rec = await issueNodeToken(scope, uid, {
+            label: p.label, days: p.days, readonly: p.readonly, allowRemote: p.allowRemote,
+        });
+        audit('mcp_token', { action: 'create', id: rec.id, uid, scopePath: rec.scopePath, nodeKind: kind, readonly: rec.readonly, allowRemote: rec.allowRemote, params });
         return { ...rec, endpoint: '/mcp' };
     },
 
+    /**
+     * Список токенов узла: { nodePath, nodeKind, canManage, tokens, mine }.
+     * Без nodePath — все токены, выпущенные текущим пользователем.
+     */
     async mcp_token_list(params = {}) {
-        const { listTokens } = await import('../modules/mcp/tokens.js');
-        return listTokens(mcpUser(params));
+        const uid = mcpUser(params);
+        const p = mcpTokenParams(params);
+        if (!p.nodePath) {
+            return withIssuerLabels(await listUserTokens(uid));
+        }
+        const { scope, node, kind } = await resolveTokenNode(p.nodePath, uid);
+        const canManage = await isTokenNodeManager(node, params, uid, kind);
+        const needMine = kind === 'user' || p.mine === true || p.mine === '1' || p.mine === 'true';
+        const tokens = canManage ? await withIssuerLabels(await listNodeTokens(scope)) : [];
+        const mine = needMine ? await withIssuerLabels(await listUserTokens(uid)) : [];
+        return { nodePath: scope, nodeKind: kind, canManage, tokens, mine };
     },
 
-    /** mcp_token_revoke({ id }) | ({ all: true }) → сколько токенов отозвано. */
+    /** mcp_token_revoke({ nodePath, id }) | ({ nodePath, all: true }); с nodePath узла — отзыв токена узла. */
     async mcp_token_revoke(params = {}) {
         const uid = mcpUser(params);
-        const { id, all } = params.post || {};
-        const { revokeToken } = await import('../modules/mcp/tokens.js');
-        const count = await revokeToken(uid, all ? 'all' : String(id || ''));
-        audit('mcp_token', { action: 'revoke', id: all ? 'all' : String(id || ''), count, params });
+        const p = mcpTokenParams(params);
+        const id = p.all ? 'all' : String(p.id || '');
+        if (!p.nodePath) {
+            const { revokeToken } = await import('../modules/mcp/tokens.js');
+            const count = await revokeToken(uid, p.all ? 'all' : id);
+            audit('mcp_token', { action: 'revoke', id, count, params });
+            return { revoked: count };
+        }
+        const { scope, node, kind } = await resolveTokenNode(p.nodePath, uid);
+        const manager = await isTokenNodeManager(node, params, uid, kind);
+        if (id === 'all')
+            await requireTokenNodeManager(node, params, uid, kind);
+        const count = await revokeNodeToken(scope, id, { actorUid: uid, manager });
+        audit('mcp_token', { action: 'revoke', id, nodePath: scope, nodeKind: kind, count, params });
         return { revoked: count };
     },
 

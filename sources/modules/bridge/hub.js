@@ -340,7 +340,13 @@ export async function handleBridgeHttp(req, res) {
     const rawToken = /^Bearer\s+(\S+)$/i.exec(hdr)?.[1] || '';
     const auth = await verifyToken(rawToken);
     if (!auth) {
-        replyJson(res, 401, { error: 'Нужен токен Authorization: Bearer wmcp.<uid>.<секрет>' });
+        replyJson(res, 401, { error: 'Нужен действующий токен подключения WORK' });
+        return true;
+    }
+    // Chrome Bridge принимает только локальные токены, выпущенные в личном кабинете ($user) или на сервере (/):
+    // токены проектов и ролей работают только по MCP/A2A в своём узле, внешние (allowRemote) — только по HTTPS MCP.
+    if (auth.allowRemote === true || !(auth.nodeKind === 'user' || auth.nodeKind === 'server')) {
+        replyJson(res, 403, { error: 'Chrome Bridge принимает только локальные токены личного кабинета или сервера' });
         return true;
     }
 
