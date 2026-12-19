@@ -439,14 +439,21 @@ export async function fetchRemoteLicenseBackup({
 }
 
 function keyOfEntity(entity, record, index = 0) {
+    if (!record || typeof record !== 'object')
+        return String(index);
+    // У объектов из work.db бизнес-поля лежат в body; у плоских записей проекции — на верхнем уровне.
+    const body = record.body && typeof record.body === 'object' && !Array.isArray(record.body) ? record.body : null;
+    const r = body
+        ? { ...body, ...Object.fromEntries(Object.entries(record).filter(([k, v]) => k !== 'body' && v !== undefined && v !== null && v !== '')) }
+        : record;
     switch (entity) {
-        case 'clients': return String(record.accountId || record.id || record.email || index);
-        case 'servers': return String(record.serverId || record.id || record.nodeFingerprint || index);
-        case 'licenses': return String(record.licenseId || record.id || index);
-        case 'orders': return String(record.orderId || record.id || index);
-        case 'partners': return String(record.partnerId || record.id || index);
-        case 'tickets': return String(record.ticketId || record.id || index);
-        default: return String(record.id || record.accountId || record.moduleId || index);
+        case 'clients': return String(r.accountId || r.email || record.id || index);
+        case 'servers': return String(r.serverId || r.licenseId || r.nodeFingerprint || record.id || index);
+        case 'licenses': return String(r.licenseId || r.id || index);
+        case 'orders': return String(r.orderId || r.id || index);
+        case 'partners': return String(r.partnerId || r.id || index);
+        case 'tickets': return String(r.ticketId || r.id || index);
+        default: return String(r.id || r.accountId || r.moduleId || index);
     }
 }
 

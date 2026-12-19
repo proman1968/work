@@ -34,6 +34,7 @@ import {
     buildWorkHubRoutes,
     buildReverseProxyTemplates,
     mapHubStateToWorkDbRecords,
+    syncWorkHubProjectWorkDb,
     runWorkHubMigration,
     fetchRemoteLicenseBackup,
     WORK_HUB_PRIMARY_HOST,
@@ -185,6 +186,36 @@ test('3. Проекция данных WORK HUB в work.db: клиенты, се
     assert.equal(records.orders[0].amount, 5000000);
     assert.equal(records.partners[0].company, 'Партнёр');
     assert.equal(records.tickets[0].channel, 'telegram');
+});
+
+test('3.1. Синхронизация work.db идемпотентна: существующие объекты с полями в body не дублируются', async () => {
+    const created = [];
+    const makeClass = (entity, existing) => ({
+        path: `/PROJECTS/work_hub/${entity}`,
+        DATA: { hubEntity: entity },
+        children: [],
+        async db_query() { return { items: existing }; },
+        async db_create(p) { created.push({ entity, p }); return { ok: true }; },
+    });
+    const project = {
+        path: '/PROJECTS/work_hub',
+        DATA: { workHub: true },
+        children: [
+            makeClass('clients', [{ id: 'sys-1', cid: '/PROJECTS/work_hub/Клиенты', body: { accountId: 'ACC-1', email: 'a@b.ru' }, title: 'a@b.ru' }]),
+            makeClass('servers', [{ id: 'sys-2', cid: '/PROJECTS/work_hub/Серверы', body: { serverId: 'LIC-1', label: 'Сервер 1' }, title: 'Сервер 1' }]),
+        ],
+    };
+    const report = await syncWorkHubProjectWorkDb(project, {
+        state: {
+            accounts: { 'ACC-1': { accountId: 'ACC-1', email: 'a@b.ru' } },
+            licenses: { 'LIC-1': { licenseId: 'LIC-1', serverName: 'Сервер 1', ownerAccountId: 'ACC-1' } },
+        },
+    });
+    assert.equal(report.collections.clients.created, 0);
+    assert.equal(report.collections.clients.existing, 1);
+    assert.equal(report.collections.servers.created, 0);
+    assert.equal(report.collections.servers.existing, 1);
+    assert.equal(created.length, 0, 'повторный проход не должен создавать дубли');
 });
 
 test('4. Маркетплейс: 7 видов товаров, матрица прав и целевые пути установки', () => {
