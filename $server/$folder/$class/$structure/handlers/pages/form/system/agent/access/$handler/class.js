@@ -15,7 +15,7 @@ export default {
                 overflow: hidden;
             }
         </style>
-        <user-tokens :$item flex></user-tokens>
+        <user-tokens :$item="$item || $context" flex></user-tokens>
     `
   }
 };

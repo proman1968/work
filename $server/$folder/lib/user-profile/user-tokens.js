@@ -459,6 +459,13 @@ ODA({ is: 'user-tokens',
     </div>
     `,
     $item: null,
+    $context: null,
+    $observers: {
+        onItem($item) {
+            if (this._attached && $item)
+                this.loadTokens();
+        },
+    },
     tokens: null,
     mine: null,
     loadedOnce: false,
@@ -504,7 +511,8 @@ ODA({ is: 'user-tokens',
     },
     attached() {
         this._attached = true;
-        this.loadTokens();
+        if (this.$item)
+            this.loadTokens();
     },
     detached() {
         this._attached = false;
@@ -522,8 +530,14 @@ ODA({ is: 'user-tokens',
         catch { /* ignore */ }
     },
     async loadTokens() {
-        const item = this.$item;
-        const nodePath = item?.path || '/';
+        let item = this.$item;
+        if (!item)
+            item = this.$context;
+        if (item && typeof item.then === 'function')
+            item = await item.catch?.(() => null) || null;
+        if (!item)
+            return;
+        const nodePath = String(item.path || item.short || '/').replace(/\/+$/, '') || '/';
         this.nodePath = nodePath;
         this.nodeTitle = item?.DATA?.label || item?.label || (nodePath === '/' ? 'WORK' : nodePath);
         this.loading = true;
@@ -561,7 +575,7 @@ ODA({ is: 'user-tokens',
         this.error = false;
         this.text = '';
         try {
-            const nodePath = this.$item?.path || '/';
+            const nodePath = this.nodePath || '/';
             const label = String(this.newLabel || '').trim() || 'MCP-клиент';
             const r = await WORK.fetch('/', 'mcp_token_create', {}, {
                 nodePath,
@@ -593,7 +607,7 @@ ODA({ is: 'user-tokens',
         catch { return; }
         this.error = false;
         try {
-            await WORK.fetch('/', 'mcp_token_revoke', {}, { nodePath: storageScope || this.$item?.path || '/', id });
+            await WORK.fetch('/', 'mcp_token_revoke', {}, { nodePath: storageScope || this.nodePath || '/', id });
             await this.loadTokens();
             this.text = 'Токен отозван';
         }
@@ -609,7 +623,7 @@ ODA({ is: 'user-tokens',
         catch { return; }
         this.error = false;
         try {
-            const r = await WORK.fetch('/', 'mcp_token_revoke', {}, { nodePath: this.$item?.path || '/', all: true });
+            const r = await WORK.fetch('/', 'mcp_token_revoke', {}, { nodePath: this.nodePath || '/', all: true });
             this.createdToken = null;
             await this.loadTokens();
             this.text = 'Токенов отозвано: ' + (r?.revoked ?? 0);
