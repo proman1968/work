@@ -34,6 +34,7 @@ async function getHub(modItem) {
     const mod = await loadRegistryModule(modItem);
     _hub = mod.createNodesRegistryHub({
         dataDir,
+        dbPath: path.join(projectDir, '$project', '#system', 'work.db'),
         projectDir,
         authorityKeyFile,
         issuer: String(modItem?.DATA?.issuer || 'license.odant.org'),

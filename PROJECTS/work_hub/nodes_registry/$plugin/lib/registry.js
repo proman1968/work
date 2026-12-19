@@ -10,6 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 
 export const NODES_REGISTRY_PROTOCOL = 'WORK-NODES-REGISTRY-v1';
 export const NODES_ATTEST_PROTOCOL = 'WORK-NODE-ATTEST-v1';
@@ -187,24 +188,45 @@ export function verifyNodeAttestation(attestation, issuerPublicKeyB64 = '') {
 
 export function createNodesRegistryHub({
     dataDir,
+    dbPath = '',
     projectDir = '',
     authorityKeyFile = '',
     issuer = 'license.odant.org',
     now = () => Date.now(),
 } = {}) {
-    if (!dataDir)
+    if (!dataDir && !dbPath)
         throw new Error('Не указана директория реестра узлов (dataDir)');
-    fs.mkdirSync(dataDir, { recursive: true });
-    const stateFile = path.join(dataDir, 'nodes-registry.json');
+    if (dataDir)
+        fs.mkdirSync(dataDir, { recursive: true });
+    const stateFile = dataDir ? path.join(dataDir, 'nodes-registry.json') : '';
+    let db = null;
+    if (dbPath) {
+        fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+        db = new DatabaseSync(dbPath);
+        db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+        db.exec('CREATE TABLE IF NOT EXISTS hub_nodes_registry_state (id INTEGER PRIMARY KEY CHECK (id = 1), state_json TEXT NOT NULL, updated_at INTEGER NOT NULL)');
+    }
 
     let state = { nodes: {}, requests: {}, links: {} };
     try {
-        if (fs.existsSync(stateFile))
+        if (db) {
+            const row = db.prepare('SELECT state_json FROM hub_nodes_registry_state WHERE id = 1').get();
+            if (row?.state_json)
+                state = { nodes: {}, requests: {}, links: {}, ...JSON.parse(row.state_json) };
+            else if (stateFile && fs.existsSync(stateFile))
+                state = { nodes: {}, requests: {}, links: {}, ...JSON.parse(fs.readFileSync(stateFile, 'utf-8')) };
+        }
+        else if (stateFile && fs.existsSync(stateFile))
             state = { nodes: {}, requests: {}, links: {}, ...JSON.parse(fs.readFileSync(stateFile, 'utf-8')) };
     }
     catch { /* начинаем с пустого реестра */ }
 
     function save() {
+        if (db) {
+            db.prepare('INSERT INTO hub_nodes_registry_state (id, state_json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at')
+                .run(JSON.stringify(state), now());
+            return;
+        }
         const tmp = `${stateFile}.tmp-${process.pid}-${Date.now()}`;
         fs.writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
         fs.renameSync(tmp, stateFile);
