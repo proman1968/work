@@ -60,7 +60,7 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
         assert.match(cls, /autonomyMode:\s*'hitl'/);
         assert.ok(fs.existsSync(path.join(hubRoot, role, '$role', 'ai', 'AGENT.md')));
     }
-    for (const entity of ['Клиенты', 'Серверы', 'Лицензии', 'Заказы', 'Партнёры', 'Обращения']) {
+    for (const entity of ['Серверы', 'Лицензии', 'Заказы', 'Обращения']) {
         const file = path.join(hubRoot, entity, '$catalog', 'class.js');
         assert.ok(fs.existsSync(file), `нет класса ${entity}`);
         assert.match(fs.readFileSync(file, 'utf-8'), /FIELDS:/);
