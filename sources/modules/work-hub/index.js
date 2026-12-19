@@ -687,6 +687,36 @@ export async function syncWorkHubProjectWorkDb(projectItem, params = {}) {
     return report;
 }
 
+/** Удалить лишние узлы WORK HUB (каталоги Клиенты/Партнёры и дубли счетов REGISTER) при обновлении проекта. */
+export async function cleanupRemovedHubPaths(projectItem) {
+    const fsMod = await import('node:fs');
+    const pathMod = await import('node:path');
+    const metaDir = projectItem?.meta_folder?.real_dir || '';
+    const projectDir = metaDir ? pathMod.resolve(metaDir, '..', '..') : '';
+    const report = { ok: true, removed: [], missing: [] };
+    if (!projectDir || !fsMod.existsSync(projectDir))
+        return { ...report, ok: false, error: 'Каталог проекта WORK HUB не найден' };
+    const stale = ['Клиенты', 'Партнёры', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса'];
+    for (const rel of stale) {
+        const abs = pathMod.join(projectDir, ...rel.split('/'));
+        if (!fsMod.existsSync(abs)) {
+            report.missing.push(rel);
+            continue;
+        }
+        try {
+            fsMod.rmSync(abs, { recursive: true, force: true });
+            report.removed.push(rel);
+        }
+        catch (err) {
+            report.ok = false;
+            report.errors = report.errors || [];
+            report.errors.push(`${rel}: ${String(err?.message || err)}`);
+        }
+    }
+    try { projectItem?.reset?.(); } catch { /* ignore */ }
+    return report;
+}
+
 /**
  * Перенести клиентов и партнёров WORK HUB в штатные узлы `$user` в /USERS/:
  * uid = первые 16 hex SHA-256 от email (как при входе WORK); существующие профили не затираются,
@@ -1069,6 +1099,7 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
             state: storeState,
         });
         report.users = await syncHubAccountsToUsers(rootItem, storeState);
+        report.cleanup = await cleanupRemovedHubPaths(projectItem);
         const marketplaceItem = await findProjectHubItem(projectItem, 'marketplaceHub');
         if (marketplaceItem && typeof marketplaceItem.hub_seed_official === 'function' && payload.seedMarketplace !== false) {
             try {
