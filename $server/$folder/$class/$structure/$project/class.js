@@ -176,6 +176,12 @@ export default {
     },
     METADATA: {
         STATIC: [
+            {
+                id: 'mcpRemoteAccess',
+                label: 'Внешний доступ MCP (только HTTPS)',
+                type: 'Boolean',
+                description: 'Разрешить внешний HTTPS-доступ к /mcp для токенов с областью этого проекта (и его поддеревьев)',
+            },
             { id: 'full_name', label: 'Полное наименование', type: 'string' },
             { id: 'inn', label: 'ИНН', type: 'string' },
             { id: 'kpp', label: 'КПП', type: 'string' },

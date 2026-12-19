@@ -31,6 +31,7 @@ export const search = {
                 k: Math.min(30, Number(args.k) || 8),
                 kinds: args.kinds || undefined,
                 rings: args.rings,
+                includeCabinet: ctx?.scopePath ? false : undefined,
                 contextPoint: ctx?.place?.path,
             }, ctx);
             const rows = res?.results || [];
@@ -268,6 +269,7 @@ export const query = {
             const offset = Math.max(0, Number(args.offset) || 0);
             const rows = await callAs(point, 'query_objects', {
                 type: args.type, where: args.where, rings: args.rings, limit, offset,
+                includeCabinet: ctx?.scopePath ? false : undefined,
                 contextPoint: ctx?.place?.path,
             }, ctx);
             if (!rows?.length)

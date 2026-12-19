@@ -36,6 +36,29 @@ ODA({ is: 'user-tokens',
             gap: 10px;
             flex-wrap: wrap;
         }
+        .opts-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .opts-row .input {
+            flex: 1 1 260px;
+        }
+        .check-row {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            cursor: pointer;
+            user-select: none;
+            white-space: nowrap;
+        }
+        .hint {
+            font-size: 12px;
+            line-height: 1.35;
+            opacity: 0.72;
+        }
         .input {
             flex: 1 1 260px;
             min-width: 200px;
@@ -277,6 +300,20 @@ ODA({ is: 'user-tokens',
                         <span>{{creating ? 'Выпуск…' : 'Выпустить токен'}}</span>
                     </button>
                 </div>
+                <div class="opts-row">
+                    <input class="input" type="text" placeholder="Область MCP: / (весь сервер) или WORK-путь узла (проект, кабинет)" ::value="newScope">
+                    <label class="check-row">
+                        <input type="checkbox" :checked="newReadonly" @change="newReadonly = $event.target.checked">
+                        <span>Только чтение (аудит)</span>
+                    </label>
+                    <label class="check-row">
+                        <input type="checkbox" :checked="newAllowRemote" @change="newAllowRemote = $event.target.checked">
+                        <span>Внешний доступ (HTTPS)</span>
+                    </label>
+                </div>
+                <div class="hint">
+                    Область ограничивает инструменты MCP выбранным узлом дерева и его потомками (например, узлом проекта или собственным личным кабинетом). Внешний доступ работает только по HTTPS и только если на узле области включено свойство «Внешний доступ MCP (только HTTPS)».
+                </div>
             </div>
 
             <div class="secret-banner" ~if="createdToken">
@@ -335,6 +372,9 @@ ODA({ is: 'user-tokens',
                                 <div class="token-name-line">
                                     <span class="token-name">{{$for.item.label || 'Персональный токен'}}</span>
                                     <span ~if="$for.item.role" class="badge">{{$for.item.role}}</span>
+                                    <span ~if="tokenScope($for.item)" class="badge">{{tokenScope($for.item)}}</span>
+                                    <span ~if="$for.item.readonly" class="badge">только чтение</span>
+                                    <span ~if="$for.item.allowRemote" class="badge">внешний</span>
                                     <span class="badge" :class="$for.item.expired ? 'expired' : 'ok'">{{$for.item.expired ? 'Истёк' : 'Активен'}}</span>
                                 </div>
                                 <div class="token-meta">
@@ -354,6 +394,9 @@ ODA({ is: 'user-tokens',
     loading: false,
     creating: false,
     newLabel: '',
+    newScope: '/',
+    newReadonly: false,
+    newAllowRemote: false,
     createdToken: null,
     copiedKey: '',
     text: '',
@@ -393,6 +436,10 @@ ODA({ is: 'user-tokens',
     fmtDate(ms) {
         return ms ? new Date(ms).toLocaleDateString() : '—';
     },
+    tokenScope(t) {
+        const scope = String(t?.scopePath || '/');
+        return scope && scope !== '/' ? scope : '';
+    },
     async copyText(val, key) {
         try {
             await navigator.clipboard?.writeText?.(String(val || ''));
@@ -427,9 +474,15 @@ ODA({ is: 'user-tokens',
         this.text = '';
         try {
             const label = String(this.newLabel || '').trim() || 'Подключение (MCP / Chrome)';
-            const r = await WORK.fetch('/', 'mcp_token_create', {}, { label });
+            const scopePath = String(this.newScope || '/').trim() || '/';
+            const r = await WORK.fetch('/', 'mcp_token_create', {}, {
+                label, scopePath, readonly: !!this.newReadonly, allowRemote: !!this.newAllowRemote,
+            });
             this.newLabel = '';
-            this.createdToken = r?.token ? { token: r.token, label } : null;
+            this.createdToken = r?.token ? {
+                token: r.token, label, scopePath: r.scopePath || scopePath,
+                readonly: r.readonly === true, allowRemote: r.allowRemote === true,
+            } : null;
             await this.loadTokens();
         }
         catch (e) {

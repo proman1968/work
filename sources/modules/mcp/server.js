@@ -5,10 +5,15 @@
  *   DELETE /mcp   закрыть сессию (заголовок Mcp-Session-Id)
  *
  * Безопасность:
- *   - только с локальных и частных адресов (localhost/LAN) — по адресу соединения И по X-Forwarded-For, если он есть;
+ *   - по умолчанию только с локальных и частных адресов (localhost/LAN) — по адресу соединения И по X-Forwarded-For;
+ *     внешний доступ (не LAN) — только по HTTPS (socket.encrypted или X-Forwarded-Proto: https), только для токена
+ *     с allowRemote: true и только если на узле его области (или предке) включён mcpRemoteAccess: true;
  *     запросы с чужим Origin (браузер на постороннем сайте) отклоняются; CORS не разрешён;
- *   - Authorization: Bearer wmcp.<uid>.<секрет> (tokens.js; токен выпускает вошедший пользователь); перебор ограничен по IP;
+ *   - Authorization: Bearer wmcp.<uid>.<секрет> (tokens.js; токен выпускает вошедший пользователь); перебор ограничен по IP
+ *     (за reverse-proxy — по последнему адресу X-Forwarded-For);
  *   - права — пользователя токена и его роли токена: те же проверки ядра (callAs → assertAccess), что у агента WORK;
+ *   - область токена scopePath сужает все пути инструментов до поддерева узла (например, /PROJECTS/work_hub);
+ *     readonly: true — только чтение (инструменты readonly и READ-вызовы), запись запрещена;
  *   - каждый вызов проходит политику permissions.js (decide), хуки организации (pre_tool/post_tool места), заражение
  *     чужим содержимым (письма и т.п. оборачиваются в <untrusted>, внешние действия — только с подтверждением);
  *   - подтверждение человека — elicitation/create по SSE (клиент должен объявить capabilities.elicitation); иначе вызов
@@ -18,7 +23,7 @@
  */
 import net from 'node:net';
 import crypto from 'node:crypto';
-import { workTools, getItem, absPath } from '../agent/tools/work.js';
+import { workTools, getItem, absPath, isReadOnlyAction } from '../agent/tools/work.js';
 import { devSearchTools } from '../agent/tools/dev/search.js';
 import { devPatchTools } from '../agent/tools/dev/patch.js';
 import { devGitTools } from '../agent/tools/dev/git.js';
@@ -30,7 +35,7 @@ import { runPreTool, runAppend } from '../agent/hooks.js';
 import { newNonce, wrapUntrusted } from '../agent/taint.js';
 import { clip, resultText } from '../agent/util.js';
 import { audit } from '../../server/access/audit.js';
-import { verifyToken } from './tokens.js';
+import { verifyToken, normalizeScopePath } from './tokens.js';
 
 export const SERVER_INFO = { name: 'work', version: '1.0.0' };
 export const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
@@ -88,6 +93,52 @@ export function clientAllowed(request) {
         return false;
     const fwd = String(request.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
     return fwd.every(isLanAddress);
+}
+
+/** Реальный адрес клиента для ограничения перебора: за reverse-proxy — последний адрес X-Forwarded-For (добавил прокси). */
+export function clientIp(request) {
+    const fwd = String(request?.headers?.['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (fwd.length)
+        return fwd[fwd.length - 1];
+    return String(request?.socket?.remoteAddress || '');
+}
+
+/** Запрос пришёл по HTTPS: напрямую TLS или через reverse-proxy с X-Forwarded-Proto: https. */
+export function requestIsSecure(request) {
+    return !!request?.socket?.encrypted || String(request?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+}
+
+/** Путь лежит строго внутри области токена (scope '/' — без ограничения); выход за корень запрещён. */
+export function isPathInScope(rawPath, scopePath) {
+    const scope = normalizeScopePath(scopePath) || '/';
+    const p = normalizeScopePath(rawPath);
+    if (p == null)
+        return false;
+    if (scope === '/')
+        return true;
+    return p === scope || p.startsWith(scope + '/');
+}
+
+/** Включён ли внешний MCP (mcpRemoteAccess: true) на узле области или его предке (наследование по дереву). */
+export async function scopeRemoteAllowed(scopePath) {
+    const scope = normalizeScopePath(scopePath) || '/';
+    const get = async p => {
+        try { return await globalThis.WORK?.get_item?.(p === '/' ? '' : p); } catch { return null; }
+    };
+    const target = await get(scope);
+    if (!target || Array.isArray(target))
+        return false;
+    let p = scope;
+    let item = target;
+    for (let i = 0; i < 32; i++) {
+        if (item && !Array.isArray(item) && item.DATA?.mcpRemoteAccess === true)
+            return true;
+        if (p === '/')
+            break;
+        p = p.slice(0, p.lastIndexOf('/')) || '/';
+        item = await get(p);
+    }
+    return false;
 }
 
 /** Origin (если есть — запрос из браузера) допустим только от этого же хоста или локального адреса. */
@@ -220,6 +271,49 @@ function toolList() {
 
 const textResult = (text, isError = false) => ({ content: [{ type: 'text', text: String(text) }], isError });
 
+// ── область токена (scopePath) и режим только чтения ────────────────────────
+const SERVER_ONLY_TOOLS = new Set(['git_status', 'git_diff', 'git_log', 'git_show', 'git_blame', 'git_branch', 'git_commit', 'run_checks']);
+const ARENA_TOOLS = new Set(['grep', 'glob', 'apply_patch', 'lsp_diagnostics', 'lsp_definition', 'lsp_references', 'lsp_rename', ...SERVER_ONLY_TOOLS]);
+
+function patchFilePaths(patch, ctx) {
+    const out = [];
+    if (typeof patch !== 'string')
+        return out;
+    for (const m of patch.matchAll(/^\*\*\* (?:Add|Update|Delete|Move)(?: File)?:[ \t]*(.+)$/gm))
+        out.push(absPath(m[1], ctx));
+    for (const m of patch.matchAll(/^\*\*\* Move to:[ \t]*(.+)$/gm))
+        out.push(absPath(m[1], ctx));
+    return out;
+}
+
+function scopeTargetsOf(name, args, ctx) {
+    const out = [];
+    const add = v => { if (v != null && v !== '') out.push(absPath(v, ctx)); };
+    add(args?.path);
+    if (name === 'send' && Array.isArray(args?.includes))
+        for (const p of args.includes) add(p);
+    if (name === 'apply_patch')
+        out.push(...patchFilePaths(args?.patch, ctx));
+    if (name === 'call' && args?.args && typeof args.args === 'object')
+        add(args.args.path);
+    return out;
+}
+
+/** Проверка области токена перед вызовом инструмента. Возвращает текст отказа или null. */
+function scopeGuard(scope, name, args, ctx) {
+    if (scope === '/')
+        return null;
+    if (SERVER_ONLY_TOOLS.has(name))
+        return `Инструмент ${name} недоступен для токена с областью ${scope}: он работает с сервером WORK целиком`;
+    if (ARENA_TOOLS.has(name) && args?.where === 'sandbox')
+        return `Песочница недоступна для токена с областью ${scope}`;
+    for (const p of scopeTargetsOf(name, args, ctx)) {
+        if (!isPathInScope(p, scope))
+            return `Вне области токена ${scope}: путь ${p} запрещён`;
+    }
+    return null;
+}
+
 function auditCall(sess, name, args, verdict, outcome, extra = {}) {
     let target;
     try { const t = tools.get(name)?.target?.(args); target = Array.isArray(t) ? String(t[0]) : (t != null ? String(t) : args?.path); } catch { target = args?.path; }
@@ -263,10 +357,27 @@ async function runToolCall(sess, params, io = {}) {
     if (missing.length)
         return textResult('Нет обязательных аргументов: ' + missing.join(', '), true);
 
+    const scope = normalizeScopePath(sess.scopePath) || '/';
     const ctx = {
         session: sess.core, role: sess.role || undefined, host: { mode: 'auto', allowed: new Set() },
         entry: {}, depth: 0, tools: [...tools.values()], tainted: sess.taint.size ? [...sess.taint] : null,
+        ...(scope !== '/' ? { place: { path: scope }, scopePath: scope } : {}),
     };
+    if (scope !== '/') {
+        const denied = scopeGuard(scope, name, args, ctx);
+        if (denied) {
+            auditCall(sess, name, args, 'deny', 'scope', { reason: denied });
+            return textResult(denied, true);
+        }
+        // RAG-поиск/запрос внутри области — без колец по дереву и без ленты личного кабинета
+        if (name === 'search' || name === 'query')
+            args = { ...args, rings: 0 };
+    }
+    if (sess.readonly && !(await isReadOnlyAction(tool, args, ctx))) {
+        const reason = 'токен MCP только для чтения (аудит): запись и опасные вызовы запрещены';
+        auditCall(sess, name, args, 'deny', 'readonly', { reason });
+        return textResult(reason, true);
+    }
     const hooks = await hooksFor(args.path, ctx);
 
     // правила организации (hooks.js): запретить, потребовать подтверждение, поправить аргументы
@@ -351,6 +462,7 @@ function newSession(auth, core, params) {
     const id = crypto.randomBytes(24).toString('base64url');
     const sess = {
         id, uid: auth.uid, role: auth.role, tokenId: auth.tokenId, label: auth.label, core,
+        scopePath: normalizeScopePath(auth.scopePath) || '/', readonly: auth.readonly === true,
         caps: params?.capabilities || {}, client: String(params?.clientInfo?.name || '').slice(0, 60) || undefined,
         // F17: заражение живёт на КЛИЕНТА (uid+токен), не на сессию — повторный initialize
         // не отмывает контекст: чистым его делает только подтверждение человека (elicitation)
@@ -389,10 +501,12 @@ function handleInitialize(auth, core, params) {
 export async function handleMcp(request, response) {
     if (process.env.WORK_MCP === '0')
         return reply(response, 404, 'MCP отключён (WORK_MCP=0)');
-    const ip = request.socket?.remoteAddress;
-    if (!clientAllowed(request)) {
-        audit('mcp_reject', { reason: 'не локальный адрес', ip });
-        return reply(response, 403, 'MCP доступен только с localhost и из локальной сети');
+    const ip = clientIp(request);
+    const local = clientAllowed(request);
+    const secure = requestIsSecure(request);
+    if (!local && !secure) {
+        audit('mcp_reject', { reason: 'не локальный адрес и не HTTPS', ip });
+        return reply(response, 403, 'MCP доступен только с localhost/локальной сети или по HTTPS с разрешённым токеном');
     }
     if (!originAllowed(request))
         return reply(response, 403, 'Недопустимый Origin');
@@ -409,7 +523,20 @@ export async function handleMcp(request, response) {
         audit('mcp_reject', { reason: bearer ? 'неверный токен' : 'нет токена', ip });
         return reply(response, 401, 'Нужен заголовок Authorization: Bearer <токен MCP из профиля WORK>', { 'WWW-Authenticate': 'Bearer realm="WORK"' });
     }
-    const auth = { uid: verified.uid, role: verified.role, tokenId: verified.id, label: verified.label };
+    if (!local) {
+        if (!verified.allowRemote) {
+            audit('mcp_reject', { reason: 'внешний доступ запрещён для токена', ip, token: verified.id });
+            return reply(response, 403, 'Этот токен MCP не разрешён для внешнего доступа');
+        }
+        if (!await scopeRemoteAllowed(verified.scopePath)) {
+            audit('mcp_reject', { reason: 'внешний MCP не разрешён для области ' + verified.scopePath, ip, token: verified.id });
+            return reply(response, 403, 'Внешний доступ MCP не включён для области ' + verified.scopePath);
+        }
+    }
+    const auth = {
+        uid: verified.uid, role: verified.role, tokenId: verified.id, label: verified.label,
+        scopePath: verified.scopePath || '/', readonly: verified.readonly === true,
+    };
     gc();
 
     const sid = String(request.headers['mcp-session-id'] || '');

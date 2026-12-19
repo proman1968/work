@@ -17,6 +17,12 @@ export default{
     },
     METADATA: {
         STATIC: [
+            {
+                id: 'mcpRemoteAccess',
+                label: 'Внешний доступ MCP (только HTTPS)',
+                type: 'Boolean',
+                description: 'Разрешить внешний HTTPS-доступ к /mcp для токенов с областью этого личного кабинета',
+            },
             { id: 'surname', label: 'Фамилия', type: 'String' },
             { id: 'name', label: 'Имя', type: 'String' },
             { id: 'patronymic', label: 'Отчество', type: 'String' },

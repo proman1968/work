@@ -829,14 +829,24 @@ export const authMethods = {
 
     /**
      * Токены доступа внешних ИИ-клиентов по MCP (modules/mcp). Только вошедший пользователь — не сессия самого MCP.
-     * mcp_token_create({ role?, label? }) → { token, id, role, label }: токен показывается один раз.
+     * mcp_token_create({ role?, label?, days?, scopePath?, readonly?, allowRemote? }) → { token, id, role, label, scopePath, readonly, allowRemote }.
+     * scopePath — WORK-путь области (например /PROJECTS/work_hub или /USERS/<uid>; '/' — весь сервер).
      */
     async mcp_token_create(params = {}) {
         const uid = mcpUser(params);
-        const { role, label, days } = params.post || {};
-        const { issueToken } = await import('../modules/mcp/tokens.js');
-        const rec = await issueToken(uid, { role, label, days });
-        audit('mcp_token', { action: 'create', id: rec.id, role: rec.role, params });
+        const { role, label, days, scopePath, readonly, allowRemote } = params.post || {};
+        const { issueToken, normalizeScopePath } = await import('../modules/mcp/tokens.js');
+        const scope = normalizeScopePath(scopePath);
+        if (scope == null)
+            throw new Error('область токена: недопустимый WORK-путь');
+        if (scope !== '/') {
+            await WORK.init;
+            const node = await WORK.get_item(scope).catch(() => null);
+            if (!node || Array.isArray(node))
+                throw new Error('область токена не найдена: ' + scope);
+        }
+        const rec = await issueToken(uid, { role, label, days, scopePath: scope, readonly, allowRemote });
+        audit('mcp_token', { action: 'create', id: rec.id, role: rec.role, scopePath: rec.scopePath, readonly: rec.readonly, allowRemote: rec.allowRemote, params });
         return { ...rec, endpoint: '/mcp' };
     },
 
