@@ -859,11 +859,14 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
         ? (lic.signatureValid === true || verifyLicenseCertificate(lic, trustedPublicKey) || verifyLicenseFile(lic, trustedPublicKey))
         : false;
     // Если сертификат подписан, но подпись не принадлежит доверенному центру сертификации ODANT — лицензия отвергается
+    const unlimited = lic.unlimited === true || lic.unlimitedSeats === true;
     const isBaseLicensed = (!signed || signatureValid)
         && lic.baseActivated !== false
         && !lic.unlicensed
-        && Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats) > 0;
-    const baseSeats = isBaseLicensed ? Math.max(0, Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats)) : 0;
+        && (unlimited || Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats) > 0);
+    const baseSeats = unlimited
+        ? Number.MAX_SAFE_INTEGER
+        : (isBaseLicensed ? Math.max(0, Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats)) : 0);
     const unlicensedBossSeats = isBaseLicensed ? 0 : PAK_HARDWARE_SPEC.unlicensedBossSeats;
     const solopreneurMode = !isBaseLicensed;
     const aiAgentsEnabled = true;
@@ -923,13 +926,16 @@ export function evaluateLicenseState(lic = loadLocalLicense(), now = Date.now(),
     const hardwareMatch = (!lic.hardware?.hwid || lic.hardware.hwid === hw.hwid)
         && (!lic.hardware?.nodeFingerprint || lic.hardware.nodeFingerprint === hw.nodeFingerprint);
 
-    const totalSeats = isBaseLicensed ? (baseSeats + addonSeats) : unlicensedBossSeats;
+    const totalSeats = unlimited
+        ? Number.MAX_SAFE_INTEGER
+        : (isBaseLicensed ? (baseSeats + addonSeats) : unlicensedBossSeats);
 
     return {
         licenseId: lic.licenseId,
         ownerAccountId: lic.ownerAccountId || '',
         ownerEmail: lic.ownerEmail || '',
         baseLicensed: isBaseLicensed,
+        unlimited,
         solopreneurMode,
         aiAgentsEnabled,
         issuer: lic.issuer || 'work.odant.org',

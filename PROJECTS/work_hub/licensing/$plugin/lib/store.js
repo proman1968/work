@@ -1727,6 +1727,7 @@ export class LicenseStore {
         hardwareWarrantyYears = 1,
         partnerAddons = {},
         baseSeats = PAK_PRODUCT.baseSeats,
+        unlimited = undefined,
         baseActivated = undefined,
         baseSku = '',
         includedSupportTier = PAK_PRODUCT.includedSupportTier,
@@ -1758,7 +1759,7 @@ export class LicenseStore {
             : null;
         const resolvedOwnerAccountId = String(ownerAccountId || existing?.ownerAccountId || matchedUser?.userId || '');
         const resolvedServerName = String(serverName || existing?.serverName || 'Сервер WORK #1').trim();
-        const resolvedHubUrl = String(hubUrl || existing?.hubUrl || 'https://work.odant.org').replace(/\/+$/, '');
+        const resolvedHubUrl = String(hubUrl || existing?.hubUrl || 'https://license.odant.org').replace(/\/+$/, '');
 
         let hubToken = existing?.hubToken || '';
         let hubTokenId = existing?.hubTokenId || '';
@@ -1827,6 +1828,7 @@ export class LicenseStore {
                 },
             } : (existing?.partner || null),
             baseSeats: Number(baseSeats ?? existing?.baseSeats ?? PAK_PRODUCT.baseSeats),
+            ...((unlimited !== undefined || existing?.unlimited !== undefined) ? { unlimited: Boolean(unlimited ?? existing?.unlimited) } : {}),
             perpetualBase: true,
             addonSubscriptions: Array.isArray(existing?.addonSubscriptions) ? existing.addonSubscriptions : [],
             support: {

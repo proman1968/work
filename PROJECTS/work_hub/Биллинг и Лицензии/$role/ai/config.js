@@ -1,4 +1,4 @@
 export default {
     private: false,
-    autonomyMode: 'autopilot',
+    autonomyMode: 'hitl',
 };

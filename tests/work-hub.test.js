@@ -57,7 +57,7 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     }
     for (const role of ['Директор Хаба', 'Модератор Маркетплейса', 'Биллинг и Лицензии', 'Поддержка и Партнёры']) {
         const cls = fs.readFileSync(path.join(hubRoot, role, '$role', 'class.js'), 'utf-8');
-        assert.match(cls, /autopilot/);
+        assert.match(cls, /autonomyMode:\s*'hitl'/);
         assert.ok(fs.existsSync(path.join(hubRoot, role, '$role', 'ai', 'AGENT.md')));
     }
     for (const entity of ['Клиенты', 'Серверы', 'Лицензии', 'Заказы', 'Партнёры', 'Обращения']) {

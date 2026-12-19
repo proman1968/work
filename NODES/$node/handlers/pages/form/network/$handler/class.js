@@ -451,7 +451,7 @@ export default {
       }
     },
     isBoss: false,
-    hubUrl: 'https://work.odant.org',
+    hubUrl: 'https://license.odant.org',
     publicOrigin: '',
     selfPublished: false,
     searchQuery: '',
@@ -470,9 +470,9 @@ export default {
     svgHtml: '<div class="empty">Загрузка графа…</div>',
     get hubHostLabel() {
       try {
-        return new URL(this.hubUrl || 'https://work.odant.org').host;
+        return new URL(this.hubUrl || 'https://license.odant.org').host;
       } catch {
-        return 'work.odant.org';
+        return 'license.odant.org';
       }
     },
     attached() {
