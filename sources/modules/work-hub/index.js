@@ -751,7 +751,9 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const file = path.join(dir, 'class.js');
             const exists = fs.existsSync(file);
             const oldText = exists ? fs.readFileSync(file, 'utf-8') : '';
-            const generic = !exists || /label:\s*["']Пользователь["']/.test(oldText);
+            const hasKeys = /\bkeys\s*:/.test(oldText);
+            const hasLabel = /(^|[,{\s])label\s*:/.test(oldText);
+            const generic = !exists || (!hasKeys && (!hasLabel || /label:\s*["']Пользователь["']/.test(oldText)));
             if (!generic) {
                 // Профиль реального пользователя с ключами/настройками не трогаем.
                 report.skipped += 1;
@@ -761,22 +763,35 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const org = String(a.organization || a.companyName || '').trim();
             const inn = String(a.inn || '').trim();
             const partner = partnerAccounts.has(hubAccountId) || partnerAccounts.has(email);
-            const data = {
-                label: contact || email,
-                name: contact || '',
-                email,
-                ...(a.phone ? { phone: String(a.phone) } : {}),
-                hubAccountId: hubAccountId || '',
-                ...(org ? { organization: org } : {}),
-                ...(inn ? { inn } : {}),
-                isPartner: Boolean(partner),
-            };
-            const body = `export default ${JSON.stringify(data, null, 4)};\n`;
-            if (body !== oldText) {
+            const labelValue = contact || email;
+            let body = '';
+            if (exists && oldText && !hasLabel) {
+                // Добавляем подпись в существующий профиль, сохраняя его поля (name/email/hubAccountId и т. д.).
+                body = oldText.replace(/(export\s+default\s*\{)/, `$1\n    label: ${JSON.stringify(labelValue)},`);
+                if (!/(^|[,{\s])name\s*:/.test(body) && contact)
+                    body = body.replace(/(export\s+default\s*\{)/, `$1\n    name: ${JSON.stringify(contact)},`);
+            }
+            else if (exists && /label:\s*["']Пользователь["']/.test(oldText)) {
+                body = oldText.replace(/label:\s*["']Пользователь["']/, `label: ${JSON.stringify(labelValue)}`);
+            }
+            else {
+                const data = {
+                    label: labelValue,
+                    name: contact || '',
+                    email,
+                    ...(a.phone ? { phone: String(a.phone) } : {}),
+                    hubAccountId: hubAccountId || '',
+                    ...(org ? { organization: org } : {}),
+                    ...(inn ? { inn } : {}),
+                    isPartner: Boolean(partner),
+                };
+                body = `export default ${JSON.stringify(data, null, 4)};\n`;
+            }
+            if (body && body !== oldText) {
                 fs.mkdirSync(dir, { recursive: true });
                 fs.writeFileSync(file, body, 'utf-8');
                 if (exists) report.updated += 1; else report.created += 1;
-                report.users.push({ uid, email, hubAccountId, partner: data.isPartner });
+                report.users.push({ uid, email, hubAccountId, partner });
             }
             else {
                 report.skipped += 1;
@@ -1059,7 +1074,6 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
             state: storeState,
         });
         report.users = await syncHubAccountsToUsers(rootItem, storeState);
-        report.cleanup = await cleanupRemovedHubPaths(projectItem);
         const marketplaceItem = await findProjectHubItem(projectItem, 'marketplaceHub');
         if (marketplaceItem && typeof marketplaceItem.hub_seed_official === 'function' && payload.seedMarketplace !== false) {
             try {
