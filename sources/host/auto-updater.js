@@ -980,7 +980,9 @@ export async function checkAndApplyNpmUpdate({
         throw new Error(`В ответе npm registry отсутствует ссылка на архив релиза ${check.latestVersion}`);
     }
 
-    const tgzRes = await fetchImpl(check.tarballUrl);
+    const cacheBust = (Date.now().toString(36));
+    const tgzUrl = check.tarballUrl + (check.tarballUrl.includes('?') ? '&' : '?') + 't=' + cacheBust;
+    const tgzRes = await fetchImpl(tgzUrl);
     if (!tgzRes.ok) {
         throw new Error(`Не удалось скачать пакет обновления (${check.tarballUrl}): HTTP ${tgzRes.status}`);
     }
