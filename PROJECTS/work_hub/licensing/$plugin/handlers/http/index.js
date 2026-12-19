@@ -67,6 +67,35 @@ async function creditWorkMarketWallet(targetItem, { accountId, amount, orderId, 
     return null;
 }
 
+/** Применить настройки плагина licensing (Реквизиты → поля SMTP/ЮKassa) к runtime-хранилищу. */
+function applyPluginSettings(hub, targetItem) {
+    const d = targetItem?.DATA || {};
+    const store = hub?.store;
+    if (!store)
+        return;
+    try {
+        const smtp = store.state?.settings?.smtp || {};
+        const smtpPatch = {};
+        if (d.smtpHost !== undefined && String(d.smtpHost || '').trim() && String(d.smtpHost).trim() !== String(smtp.host || ''))
+            smtpPatch.host = String(d.smtpHost).trim();
+        if (d.smtpUser !== undefined && String(d.smtpUser || '').trim() && String(d.smtpUser).trim() !== String(smtp.user || ''))
+            smtpPatch.user = String(d.smtpUser).trim();
+        if (d.smtpPass !== undefined && String(d.smtpPass || '').trim() && String(d.smtpPass) !== String(smtp.pass || ''))
+            smtpPatch.pass = String(d.smtpPass);
+        if (Object.keys(smtpPatch).length && typeof store.updateSmtpSettings === 'function')
+            store.updateSmtpSettings(smtpPatch);
+        const yk = store.state?.settings?.yookassa || {};
+        const ykPatch = {};
+        if (d.yookassaShopId !== undefined && String(d.yookassaShopId || '').trim() && String(d.yookassaShopId).trim() !== String(yk.shopId || ''))
+            ykPatch.shopId = String(d.yookassaShopId).trim();
+        if (d.yookassaSecretKey !== undefined && String(d.yookassaSecretKey || '').trim() && String(d.yookassaSecretKey) !== String(yk.secretKey || ''))
+            ykPatch.secretKey = String(d.yookassaSecretKey);
+        if (Object.keys(ykPatch).length && typeof store.updateYooKassaSettings === 'function')
+            store.updateYooKassaSettings(ykPatch);
+    }
+    catch { /* настройки не должны ломать обработку API */ }
+}
+
 export async function getWorkSupportHub(targetItem) {
     const metaDir = targetItem?.meta_folder?.real_dir;
     if (!metaDir)
@@ -75,8 +104,10 @@ export async function getWorkSupportHub(targetItem) {
     const publicHost = String(targetItem?.DATA?.publicHost || 'work.odant.org').trim();
     const apiHost = String(targetItem?.DATA?.apiHost || 'license.odant.org').trim();
     const key = `${dataDir}|${publicHost}|${apiHost}`;
-    if (cachedHub && cachedKey === key)
+    if (cachedHub && cachedKey === key) {
+        applyPluginSettings(cachedHub, targetItem);
         return cachedHub;
+    }
     cachedHub = createWorkSupportHub({
         dataDir,
         publicOrigin: publicHost.startsWith('http') ? publicHost : `https://${publicHost}`,
@@ -84,6 +115,7 @@ export async function getWorkSupportHub(targetItem) {
         onWalletTopupPaid: (payload) => creditWorkMarketWallet(targetItem, payload),
     });
     cachedKey = key;
+    applyPluginSettings(cachedHub, targetItem);
     return cachedHub;
 }
 

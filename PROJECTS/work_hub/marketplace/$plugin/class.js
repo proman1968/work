@@ -352,7 +352,7 @@ export default {
         });
     },
 
-    /** Активировать виртуальный хост `market.odant.org` и HTTP-маршруты `/api/marketplace`, `/api/wallet`. */
+    /** Активировать виртуальный хост `market.odant.org` и HTTP-маршрут `/api/marketplace`. */
     async hub_activate_routes(params = {}) {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
@@ -375,7 +375,6 @@ export default {
         };
         ensureRoute('marketplace-showcase', marketHost, '/', 'showcase');
         ensureRoute('marketplace-api', '*', '/api/marketplace');
-        ensureRoute('wallet-api', '*', '/api/wallet');
         const saved = await globalThis.WORK.http_routes_save({
             ...params,
             post: { ...cur, routes },

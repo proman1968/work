@@ -108,7 +108,7 @@ export default {
           </button>
           <button class="hub-btn" :disabled="busy" @tap="activateRoutes">
             <oda-icon icon="carbon:api" :size="16"></oda-icon>
-            <span>Активировать HTTP-маршруты (/api/marketplace, /api/wallet)</span>
+            <span>Активировать HTTP-маршрут /api/marketplace</span>
           </button>
         </div>
         <button class="hub-btn" :disabled="loading" @tap="loadDashboard">
@@ -299,7 +299,7 @@ export default {
       this.noticeError = false;
       try {
         await this.$item.fetch('hub_activate_routes', {}, JSON.stringify({}));
-        this.noticeText = 'HTTP-маршруты /api/marketplace и /api/wallet активированы на корневом сервере.';
+        this.noticeText = 'HTTP-маршрут /api/marketplace активирован на корневом сервере (кошелёк /api/wallet обслуживает billing).';
       }
       catch (e) {
         this.noticeError = true;

@@ -36,7 +36,7 @@ export default {
     version: '1.0.0',
     category: 'Сервер поддержки',
     description: 'Хозяйский плагин сервера поддержки ODANT-WORK: лендинг work.odant.org, лицензии Ed25519, биллинг ЮKassa/счета, служба поддержки work-node/2 и автономные роли',
-    icon: 'icons:help',
+    icon: 'carbon:certificate',
     excludeFromDistro: true,
     supportHub: true,
     licensingHub: true,
@@ -57,6 +57,7 @@ export default {
     },
     ACCESS: {
         licensing_hub_public_key: 'read',
+        licensing_hub_signing_key: 'admin',
         support_overview: 'admin',
         support_activate_routes: 'admin',
         support_confirm_invoice: 'admin',
@@ -111,7 +112,7 @@ export default {
             apiHost: this.DATA?.apiHost || 'support.odant.org',
             counts: {
                 accounts: Object.keys(st.accounts || st.users || {}).length,
-                servers: Object.keys(st.networkServers || st.servers || {}).length,
+                servers: Math.max(Object.keys(st.networkServers || st.servers || {}).length, Object.keys(st.licenses || {}).length),
                 licenses: Object.keys(st.licenses || {}).length,
                 orders: Object.keys(st.orders || {}).length,
                 partners: Object.keys(st.partners || {}).length,

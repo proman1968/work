@@ -180,6 +180,7 @@ test('3. Проекция данных WORK HUB в work.db: клиенты, се
     });
     assert.equal(records.clients.length, 1);
     assert.equal(records.servers[0].serverId, 'srv1');
+    assert.ok(records.servers.some(s => s.serverId === 'lic1' && s.label === 'lic1'), 'сервер из лицензии попадает в каталог «Серверы»');
     assert.equal(records.licenses[0].seats, 10);
     assert.equal(records.orders[0].amount, 5000000);
     assert.equal(records.partners[0].company, 'Партнёр');

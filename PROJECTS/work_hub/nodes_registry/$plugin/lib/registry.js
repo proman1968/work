@@ -221,7 +221,8 @@ export function createNodesRegistryHub({
                 return authorityCache;
             }
         }
-        authorityCache = loadAuthorityKeyPair({ projectDir, dataDir });
+        // В боевом проекте ключ аттестации — единый ключ плагина licensing; локальную генерацию не допускаем.
+        authorityCache = loadAuthorityKeyPair({ projectDir, dataDir, autoGenerate: !projectDir });
         return authorityCache;
     }
 
@@ -292,6 +293,8 @@ export function createNodesRegistryHub({
             publicKey,
             fingerprint,
             label: String(input.label || input.serverName || existing?.label || nodeId).trim(),
+            ownerAccountId: String(input.ownerAccountId || existing?.ownerAccountId || '').trim(),
+            licenseId: String(input.licenseId || existing?.licenseId || '').trim(),
             inn: String(input.inn || existing?.inn || '').trim(),
             scope: String(input.scope || existing?.scope || '').trim(),
             contact: String(input.contact || existing?.contact || '').trim(),
@@ -383,7 +386,10 @@ export function createNodesRegistryHub({
         const request = state.requests[String(requestId || '').trim()];
         if (!request)
             throw new Error(`Заявка «${requestId}» не найдена`);
-        if (nodeId && request.toNodeId !== String(nodeId).trim())
+        const callerNodeId = String(nodeId || '').trim();
+        if (!callerNodeId)
+            throw new Error('Не указан nodeId подтверждающего узла');
+        if (request.toNodeId !== callerNodeId)
             throw new Error('Подтвердить заявку может только принимающий узел');
         if (request.status !== 'pending')
             throw new Error(`Заявка уже в статусе «${request.status}»`);

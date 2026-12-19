@@ -71,10 +71,10 @@ export function mountPage(host) {
     let selectedCode = null;
     let pendingAuthAction = null;
 
-    async function api(path, body, method) {
-        const headers = {};
+    async function api(path, body, method, extraHeaders) {
+        const headers = { ...(extraHeaders || {}) };
         if (body) headers['Content-Type'] = 'application/json';
-        if (currentUser?.sessionKey) headers['Authorization'] = 'Bearer ' + currentUser.sessionKey;
+        if (!headers.Authorization && currentUser?.sessionKey) headers['Authorization'] = 'Bearer ' + currentUser.sessionKey;
         const res = await fetch(path, {
             method: method || (body ? 'POST' : 'GET'),
             headers: Object.keys(headers).length ? headers : undefined,
@@ -529,7 +529,7 @@ export function mountPage(host) {
         catch { key = readCookieSession(); }
         if (!key) return;
         try {
-            const data = await api('/api/auth/me?sessionKey=' + encodeURIComponent(key));
+            const data = await api('/api/auth/me', null, undefined, { Authorization: 'Bearer ' + key });
             if (data.authenticated && data.user) {
                 currentUser = { ...data.user, sessionKey: data.user.sessionKey || key };
                 persistSessionInBrowser(currentUser.sessionKey, currentUser.email, currentUser.isAdmin, currentUser);
@@ -1188,7 +1188,7 @@ export function mountPage(host) {
     async function refreshCabinetTickets() {
         if (!currentUser?.sessionKey) return;
         try {
-            const res = await api('/api/cabinet/tickets?sessionKey=' + encodeURIComponent(currentUser.sessionKey));
+            const res = await api('/api/cabinet/tickets');
             if (Array.isArray(res.tickets)) {
                 currentUser.tickets = res.tickets;
                 renderCabinetTickets();
@@ -1218,7 +1218,7 @@ export function mountPage(host) {
     async function refreshCabinetUser() {
         if (!currentUser?.sessionKey) return;
         try {
-            const data = await api('/api/auth/me?sessionKey=' + encodeURIComponent(currentUser.sessionKey));
+            const data = await api('/api/auth/me');
             if (data.authenticated && data.user) {
                 currentUser = { ...data.user, sessionKey: currentUser.sessionKey };
                 onAuthenticated();
@@ -2103,7 +2103,7 @@ export function mountPage(host) {
         catch (err) { box.textContent = err.message; }
         if (currentUser?.sessionKey) {
             try {
-                const me = await api('/api/auth/me?sessionKey=' + encodeURIComponent(currentUser.sessionKey));
+                const me = await api('/api/auth/me');
                 if (me.authenticated && me.user) {
                     currentUser = { ...me.user, sessionKey: currentUser.sessionKey };
                     updateClientSupportCard();

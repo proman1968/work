@@ -212,7 +212,7 @@ export function mountPage(host) {
             return;
         }
         try {
-            const data = await api('/api/auth/me?sessionKey=' + encodeURIComponent(token), { headers: { Authorization: 'Bearer ' + token } });
+            const data = await api('/api/auth/me', { headers: { Authorization: 'Bearer ' + token } });
             if (!data.authenticated || !data.user)
                 throw new Error('Сессия не найдена или истекла');
             currentUser = { ...data.user, sessionKey: data.user.sessionKey || token };
@@ -234,7 +234,7 @@ export function mountPage(host) {
         const key = currentUser?.sessionKey || getSessionKey();
         if (!key) return false;
         try {
-            const data = await api('/api/auth/me?sessionKey=' + encodeURIComponent(key));
+            const data = await api('/api/auth/me');
             if (!data.authenticated || !data.user) return false;
             currentUser = { ...data.user, sessionKey: data.user.sessionKey || key };
             hubToken = currentUser.hubToken || hubToken;

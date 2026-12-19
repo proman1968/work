@@ -10,6 +10,80 @@
  *   GET  /api/network/stats                       — сводка реестра.
  * Публичный каталог сети — $handler-страница `handlers/pages/catalog/` (public: true, маршрут с page: 'catalog').
  */
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** Найти соседний плагин licensing проекта WORK HUB. */
+async function findLicensingItem(item) {
+    let project = item;
+    while (project && project.DATA?.workHub !== true && project.$parent)
+        project = project.$parent;
+    if (!project || project.DATA?.workHub !== true)
+        return null;
+    const kids = (await Promise.resolve(project.children).catch(() => [])) || [];
+    for (const kid of kids) {
+        if (!kid)
+            continue;
+        await kid.init?.catch?.(() => null);
+        if (kid.DATA?.licensingHub === true || kid.id === 'licensing')
+            return kid;
+    }
+    return null;
+}
+
+/** Проверить токен владельца owk1 из запроса публикации и принадлежность лицензии/аккаунта. */
+async function verifyPublishOwner(item, token, body = {}) {
+    const raw = String(token || '').trim();
+    if (!raw)
+        throw Object.assign(new Error('Для публикации нужен токен владельца (owk1…)'), { statusCode: 401 });
+    const licensing = await findLicensingItem(item);
+    const metaDir = licensing?.meta_folder?.real_dir;
+    if (!metaDir)
+        throw Object.assign(new Error('Плагин licensing не найден — проверка владельца невозможна'), { statusCode: 503 });
+    const dir = path.join(metaDir, '#system', 'license-store');
+    const libDir = path.join(metaDir, 'lib');
+    const cryptoMod = await import(pathToFileURL(path.join(libDir, 'crypto.js')).href);
+    const storeMod = await import(pathToFileURL(path.join(libDir, 'store.js')).href);
+    const store = new storeMod.LicenseStore({ dataDir: dir, autoRecover: false });
+    let parsed;
+    try { parsed = cryptoMod.parseOwnerAccessToken(raw); }
+    catch (err) { throw Object.assign(new Error(String(err?.message || err)), { statusCode: 401 }); }
+    if (!cryptoMod.verifyOwnerAccessToken(raw, store.authorityKeys?.publicKey || '')) {
+        throw Object.assign(new Error('Токен владельца недействителен (подпись не совпала)'), { statusCode: 401 });
+    }
+    const payload = parsed.payload || {};
+    const accountId = String(payload.accountId || '');
+    const email = String(payload.email || '').toLowerCase();
+    const owner = Object.values(store.state?.users || {}).find(u => u
+        && ((accountId && String(u.userId || '') === accountId)
+            || (email && String(u.email || '').toLowerCase() === email)));
+    if (!owner) {
+        throw Object.assign(new Error('Владелец из токена не найден в личном кабинете'), { statusCode: 403 });
+    }
+    const licId = String(body.licenseId || payload.licenseId || '').trim();
+    if (licId) {
+        const lic = store.state?.licenses?.[licId];
+        if (!lic) {
+            throw Object.assign(new Error(`Лицензия ${licId} не найдена`), { statusCode: 404 });
+        }
+        const licAccount = String(lic.ownerAccountId || '');
+        const licEmail = String(lic.ownerEmail || '').toLowerCase();
+        if ((accountId && licAccount && licAccount !== accountId)
+            || (email && licEmail && licEmail !== email)
+            || (!licAccount && !licEmail && licAccount !== accountId)) {
+            throw Object.assign(new Error('Лицензия принадлежит другому владельцу'), { statusCode: 403 });
+        }
+        if (body.nodeFingerprint && lic.nodeFingerprint
+            && String(lic.nodeFingerprint).toUpperCase() !== String(body.nodeFingerprint).toUpperCase()) {
+            throw Object.assign(new Error('Отпечаток узла не совпадает с привязанной лицензией'), { statusCode: 403 });
+        }
+        if (body.nodePublicKey && lic.nodePublicKey && String(lic.nodePublicKey) !== String(body.nodePublicKey)) {
+            throw Object.assign(new Error('Публичный ключ узла не совпадает с привязанной лицензией'), { statusCode: 403 });
+        }
+    }
+    return { ownerAccountId: accountId || String(owner.userId || ''), licenseId: licId };
+}
+
 function sendJson(res, status, data) {
     res.writeHead(status, {
         'Content-Type': 'application/json; charset=utf-8',
@@ -53,15 +127,20 @@ export async function handleHttp(req, res, ctx = {}) {
         const hub = await getHub(item);
         if ((method === 'GET' || method === 'POST') && pathname === '/api/network/servers') {
             const body = method === 'POST' ? await readJsonBody(req) : {};
+            // Приватные узлы не отдаём анонимному HTTP-каталогу (all=1/includePrivate игнорируются).
             return sendJson(res, 200, hub.searchNodes({
                 query: body.query || url.searchParams.get('query') || url.searchParams.get('q') || '',
                 visibility: body.visibility || url.searchParams.get('visibility') || '',
                 requesterNodeId: body.nodeId || body.serverId || url.searchParams.get('nodeId') || '',
-                includePrivate: body.all === true || url.searchParams.get('all') === '1',
+                includePrivate: false,
             }));
         }
         if (method === 'POST' && (pathname === '/api/network/publish' || pathname === '/api/network/register')) {
             const body = await readJsonBody(req);
+            const authHdr = String(req.headers.authorization || '');
+            const bearer = authHdr.toLowerCase().startsWith('bearer ') ? authHdr.slice(7).trim() : '';
+            const token = bearer || req.headers['x-work-owner-token'] || body.token || body.ownerToken || '';
+            const owner = await verifyPublishOwner(item, token, body);
             return sendJson(res, 200, hub.registerNode({
                 nodeId: body.nodeId || body.serverId,
                 origin: body.origin || body.publicOrigin,
@@ -72,6 +151,8 @@ export async function handleHttp(req, res, ctx = {}) {
                 scope: body.scope,
                 visibility: body.visibility || (body.discoverable === true ? 'public' : undefined),
                 heartbeat: body.heartbeat === true,
+                ownerAccountId: owner.ownerAccountId,
+                licenseId: owner.licenseId,
             }));
         }
         if (method === 'POST' && pathname === '/api/network/heartbeat') {
@@ -105,6 +186,6 @@ export async function handleHttp(req, res, ctx = {}) {
         return sendJson(res, 404, { ok: false, error: 'Метод реестра NODES не найден' });
     }
     catch (err) {
-        return sendJson(res, 400, { ok: false, error: String(err?.message || err) });
+        return sendJson(res, err?.statusCode || 400, { ok: false, error: String(err?.message || err) });
     }
 }

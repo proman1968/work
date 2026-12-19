@@ -450,6 +450,49 @@ function keyOfEntity(entity, record, index = 0) {
     }
 }
 
+/** Записи каталога «Серверы»: явные записи каталога сети + серверы из лицензий (каждый сервер — лицензия с serverName). */
+export function mapHubStateToServers(state = {}) {
+    const out = new Map();
+    const push = (id, rec) => {
+        const key = String(id || '').trim();
+        if (!key)
+            return;
+        if (!out.has(key))
+            out.set(key, { ...rec, serverId: key });
+    };
+    for (const s of Object.values(state.networkServers || state.servers || {})) {
+        if (!s || typeof s !== 'object')
+            continue;
+        const id = String(s.serverId || s.id || s.nodeFingerprint || s.licenseId || '');
+        push(id, {
+            label: String(s.label || s.title || s.serverName || id || ''),
+            accountId: String(s.accountId || s.ownerAccountId || ''),
+            publicOrigin: String(s.publicOrigin || s.origin || ''),
+            nodeFingerprint: String(s.nodeFingerprint || s.fingerprint || ''),
+            hwid: String(s.hwid || ''),
+            status: String(s.status || 'active'),
+            lastSeenAt: String(s.lastSeenAt || s.updatedAt || ''),
+        });
+    }
+    for (const l of Object.values(state.licenses || {})) {
+        if (!l || typeof l !== 'object')
+            continue;
+        const id = String(l.serverId || l.licenseId || '');
+        if (!id || out.has(id))
+            continue;
+        push(id, {
+            label: String(l.serverName || l.label || id),
+            accountId: String(l.ownerAccountId || l.accountId || ''),
+            publicOrigin: String(l.network?.publicOrigin || l.publicOrigin || l.hubUrl || ''),
+            nodeFingerprint: String(l.nodeFingerprint || ''),
+            hwid: String(l.hwid || ''),
+            status: String(l.status || 'active'),
+            lastSeenAt: String(l.lastSeenAt || l.updatedAt || l.issuedAt || ''),
+        });
+    }
+    return [...out.values()];
+}
+
 /** Преобразовать состояние хранилища лицензионного сервера в записи каталогов/счетов work.db проекта. */
 export function mapHubStateToWorkDbRecords(state = {}) {
     const accounts = Object.values(state.accounts || state.users || {}).map(a => ({
@@ -463,16 +506,7 @@ export function mapHubStateToWorkDbRecords(state = {}) {
         createdAt: String(a.createdAt || ''),
     })).filter(r => r.accountId);
 
-    const servers = Object.values(state.networkServers || state.servers || {}).map(s => ({
-        serverId: String(s.serverId || s.id || s.nodeFingerprint || ''),
-        label: String(s.label || s.title || s.serverId || ''),
-        accountId: String(s.accountId || ''),
-        publicOrigin: String(s.publicOrigin || s.origin || ''),
-        nodeFingerprint: String(s.nodeFingerprint || s.fingerprint || ''),
-        hwid: String(s.hwid || ''),
-        status: String(s.status || 'active'),
-        lastSeenAt: String(s.lastSeenAt || s.updatedAt || ''),
-    })).filter(r => r.serverId);
+    const servers = mapHubStateToServers(state);
 
     const licenses = Object.values(state.licenses || {}).map(l => ({
         licenseId: String(l.licenseId || l.id || ''),
@@ -851,7 +885,7 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
 
     report.counts = {
         accounts: Object.keys(storeState.accounts || storeState.users || {}).length,
-        servers: Object.keys(storeState.networkServers || storeState.servers || {}).length,
+        servers: mapHubStateToServers(storeState).length,
         licenses: Object.keys(storeState.licenses || {}).length,
         orders: Object.keys(storeState.orders || {}).length,
         partners: Object.keys(storeState.partners || {}).length,

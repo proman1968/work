@@ -244,9 +244,11 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
         assert.equal(mig.migratedAuthorityKey, true);
         assert.equal(mig.authorityKeyVerified, true);
         assert.equal(mig.counts.licenses, 1);
+        assert.equal(mig.counts.servers, 1, 'серверы считаются из лицензий, а не из отсутствующего networkServers');
 
         const records = buildCatalogRecordsFromStore(JSON.parse(fs.readFileSync(path.join(migTarget, 'store.json'), 'utf-8')));
         assert.equal(records['Клиенты'].length, 1);
+        assert.equal(records['Серверы'].length, 1);
         assert.equal(records['Лицензии'].length, 1);
         assert.equal(records['Заказы'].length, 1);
         assert.equal(records['Обращения'].length, 1);

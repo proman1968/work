@@ -73,7 +73,7 @@ export function migrateLegacyLicenseStore({
         report.counts.orders = Object.keys(parsed?.orders || {}).length;
         report.counts.tickets = Object.keys(parsed?.tickets || {}).length;
         report.counts.partners = Object.keys(parsed?.partners || {}).length;
-        report.counts.servers = Object.keys(parsed?.networkServers || parsed?.servers || {}).length;
+        report.counts.servers = buildServerRecords(parsed).length;
         fs.copyFileSync(srcStore, dstStore);
         report.migratedStore = true;
     }
@@ -98,6 +98,46 @@ export function migrateLegacyLicenseStore({
     return report;
 }
 
+/** Серверы WORK HUB: явные записи каталога сети + серверы из лицензий (каждый сервер — лицензия с serverName). */
+export function buildServerRecords(storeState = {}) {
+    const out = new Map();
+    for (const s of Object.values(storeState.networkServers || storeState.servers || {})) {
+        if (!s || typeof s !== 'object')
+            continue;
+        const id = String(s.serverId || s.id || s.nodeFingerprint || s.licenseId || '');
+        if (!id || out.has(id))
+            continue;
+        out.set(id, {
+            id, serverId: id,
+            label: String(s.label || s.title || s.serverName || id),
+            accountId: String(s.accountId || s.ownerAccountId || ''),
+            publicOrigin: String(s.publicOrigin || s.origin || ''),
+            nodeFingerprint: String(s.nodeFingerprint || s.fingerprint || ''),
+            hwid: String(s.hwid || ''),
+            status: String(s.status || 'active'),
+            lastSeenAt: String(s.lastSeenAt || s.updatedAt || ''),
+        });
+    }
+    for (const l of Object.values(storeState.licenses || {})) {
+        if (!l || typeof l !== 'object')
+            continue;
+        const id = String(l.serverId || l.licenseId || '');
+        if (!id || out.has(id))
+            continue;
+        out.set(id, {
+            id, serverId: id,
+            label: String(l.serverName || l.label || id),
+            accountId: String(l.ownerAccountId || l.accountId || ''),
+            publicOrigin: String(l.network?.publicOrigin || l.publicOrigin || l.hubUrl || ''),
+            nodeFingerprint: String(l.nodeFingerprint || ''),
+            hwid: String(l.hwid || ''),
+            status: String(l.status || 'active'),
+            lastSeenAt: String(l.lastSeenAt || l.updatedAt || l.issuedAt || ''),
+        });
+    }
+    return [...out.values()];
+}
+
 /**
  * Сформировать плоскую проекцию сущностей `LicenseStore` для 6 штатных каталогов WORK.
  */
@@ -114,17 +154,7 @@ export function buildCatalogRecordsFromStore(storeState = {}) {
         createdAt: String(a.createdAt || ''),
     })).filter(r => r.id);
 
-    const servers = Object.values(storeState.networkServers || storeState.servers || {}).map(s => ({
-        id: String(s.serverId || s.id || s.nodeFingerprint || ''),
-        serverId: String(s.serverId || s.id || ''),
-        label: String(s.label || s.title || s.serverId || ''),
-        accountId: String(s.accountId || ''),
-        publicOrigin: String(s.publicOrigin || s.origin || ''),
-        nodeFingerprint: String(s.nodeFingerprint || s.fingerprint || ''),
-        hwid: String(s.hwid || ''),
-        status: String(s.status || 'active'),
-        lastSeenAt: String(s.lastSeenAt || s.updatedAt || ''),
-    })).filter(r => r.id);
+    const servers = buildServerRecords(storeState);
 
     const licenses = Object.values(storeState.licenses || {}).map(l => ({
         id: String(l.licenseId || l.id || ''),

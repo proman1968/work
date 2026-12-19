@@ -90,7 +90,7 @@ function extractBearerToken(req, body = null, url = null) {
             try { cookieTok = decodeURIComponent(m[1].trim()); } catch { cookieTok = m[1].trim(); }
         }
     }
-    return authHeader || xAdmin || (body && (body.adminToken || body.sessionKey)) || url?.searchParams?.get('sessionKey') || cookieTok || '';
+    return authHeader || xAdmin || (body && (body.adminToken || body.sessionKey)) || cookieTok || '';
 }
 
 /** Загрузить SMTP-настройки: store (mail.json/settings) → env → mail.json в dataDir. Без встроенных секретов. */
