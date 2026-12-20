@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import {
     PAK_PRODUCT,
@@ -641,6 +642,7 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
 export class LicenseStore {
     constructor({
         dataDir = '',
+        dbPath = '',
         adminLogin = '',
         adminPassword = '',
         publicOrigin = 'https://work.odant.org',
@@ -665,6 +667,18 @@ export class LicenseStore {
         this.prevStateFile = path.join(this.dataDir, 'store.prev.json');
         this.keyFile = path.join(this.dataDir, 'authority-key.json');
         this.mailFile = path.join(this.dataDir, 'mail.json');
+
+        // Единая база проекта WORK HUB (`$project/#system/work.db`): состояние хранится в таблице
+        // hub_licensing_state; store.json в #system плагина остаётся только источником первичной миграции.
+        this.dbPath = dbPath ? path.resolve(dbPath) : '';
+        this.dbTable = 'hub_licensing_state';
+        this.db = null;
+        if (this.dbPath) {
+            fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
+            this.db = new DatabaseSync(this.dbPath);
+            this.db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+            this.db.exec(`CREATE TABLE IF NOT EXISTS ${this.dbTable} (id INTEGER PRIMARY KEY CHECK (id = 1), state_json TEXT NOT NULL, updated_at INTEGER NOT NULL)`);
+        }
 
         // Если в новой постоянной папке ещё нет authority-key.json, восстанавливаем его из прежних папок / кэша npx
         if (this.autoRecover && !fs.existsSync(this.keyFile)) {
@@ -695,6 +709,12 @@ export class LicenseStore {
         };
         this._load();
         this._loadOrSyncMailFile();
+    }
+
+    /** Закрыть соединение с единой work.db (graceful shutdown и тесты). */
+    close() {
+        try { this.db?.close(); } catch { /* ignore */ }
+        this.db = null;
     }
 
     /**
@@ -901,7 +921,7 @@ export class LicenseStore {
                 if (j?.fromEmail) s.smtp.fromEmail = String(j.fromEmail).trim();
                 if (j?.senderName) s.smtp.senderName = String(j.senderName).trim();
             }
-            else {
+            else if (!this.db) {
                 this._writeMailFile();
             }
         }
@@ -909,6 +929,8 @@ export class LicenseStore {
     }
 
     _writeMailFile() {
+        if (this.db)
+            return;
         try {
             const smtp = this._ensureSettingsObject().smtp;
             const payload = {
@@ -1414,7 +1436,23 @@ export class LicenseStore {
     }
 
     _load() {
-        let loaded = this._tryParseStateFile(this.stateFile);
+        let loaded = null;
+        let loadedFromDb = false;
+        if (this.db) {
+            try {
+                const row = this.db.prepare(`SELECT state_json FROM ${this.dbTable} WHERE id = 1`).get();
+                if (row?.state_json) {
+                    const parsed = JSON.parse(row.state_json);
+                    if (parsed && typeof parsed === 'object') {
+                        loaded = parsed;
+                        loadedFromDb = true;
+                    }
+                }
+            }
+            catch { loaded = null; loadedFromDb = false; }
+        }
+        if (!loadedFromDb)
+            loaded = this._tryParseStateFile(this.stateFile);
         const mainExistsNonEmpty = fs.existsSync(this.stateFile) && fs.statSync(this.stateFile).size > 50;
 
         if (!loaded && mainExistsNonEmpty) {
@@ -1445,7 +1483,17 @@ export class LicenseStore {
             this.state = mergeStoreStates(this.state, loaded);
         }
 
-        if (this.autoRecover) {
+        if (this.db) {
+            // Единая work.db — источник истины: внешнее автовосстановление из кэша npx не запускаем.
+            if (loaded) {
+                this._ensureBootstrapAdmin();
+                this._resignAllWithAuthority();
+            }
+            if (!loadedFromDb && (loaded || fs.existsSync(this.stateFile))) {
+                try { this._save(); } catch { /* перенесётся при следующем сохранении */ }
+            }
+        }
+        else if (this.autoRecover) {
             this.recoverFromExternalLocations({ silentIfZero: true });
         }
         else if (loaded) {
@@ -1658,6 +1706,17 @@ export class LicenseStore {
 
         // Защита от перезаписи непустого файла пустым состоянием при сбое чтения
         if (this._readFailedGuard && totalEntities === 0) {
+            return;
+        }
+
+        if (this.db) {
+            try {
+                this.db.prepare(`INSERT INTO ${this.dbTable} (id, state_json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at`)
+                    .run(JSON.stringify(this.state), Date.now());
+            }
+            catch (err) {
+                console.error('[work.odant.org] Не удалось сохранить состояние в work.db:', String(err?.message || err));
+            }
             return;
         }
 

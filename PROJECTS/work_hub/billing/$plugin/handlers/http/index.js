@@ -43,8 +43,12 @@ async function getHub(targetItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = targetItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'billing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'billing');
+    const projectItem = targetItem?.$parent?.DATA?.workHub === true ? targetItem.$parent : null;
+    const dbPath = projectItem?.meta_folder?.real_dir
+        ? path.join(projectItem.meta_folder.real_dir, '#system', 'work.db')
+        : '';
     const trustedOwnerPublicKey = await resolveLicensingPublicKey(targetItem);
-    const key = `${dataDir}|${trustedOwnerPublicKey}`;
+    const key = `${dataDir}|${dbPath}|${trustedOwnerPublicKey}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
     const rawLib = await targetItem?.get_item?.('~/lib/billing.js');
@@ -53,6 +57,8 @@ async function getHub(targetItem) {
     const mod = await import(pathToFileURL(libPath).href);
     cachedHub = mod.createBillingHub({
         dataDir,
+        dbPath,
+        tablePrefix: 'hub_billing_',
         commissionRate: Number(targetItem?.DATA?.commissionRate ?? 0.30),
         royaltyHoldDays: Number(targetItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(targetItem?.DATA?.graceDays ?? 7),

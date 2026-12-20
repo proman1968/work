@@ -14,6 +14,38 @@ import path from 'node:path';
 
 const _hubInstances = new Map();
 
+/** Аккаунт клиента по сессии WORK: uid → профиль $user (email, hubAccountId). */
+async function resolveClientAccountId(params = {}) {
+    const uid = String(params?.session?.uid || '').trim();
+    if (!uid)
+        throw new Error('Требуется вход в учётную запись WORK');
+    const userMetaName = '$' + 'user';
+    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+    const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+    const file = path.join(rootDir, usersRel, uid, userMetaName, 'class.js');
+    let email = '';
+    let hubAccountId = '';
+    try {
+        if (fs.existsSync(file)) {
+            const txt = fs.readFileSync(file, 'utf-8');
+            const m = /email\s*:\s*["']([^"']+)["']/.exec(txt);
+            if (m) email = m[1].trim().toLowerCase();
+            const m2 = /hubAccountId\s*:\s*["']([^"']+)["']/.exec(txt);
+            if (m2) hubAccountId = m2[1].trim();
+        }
+    }
+    catch { /* профиль не прочитан */ }
+    if (!email && params?.session?.email)
+        email = String(params.session.email).trim().toLowerCase();
+    if (!hubAccountId && email) {
+        const { createHash } = await import('node:crypto');
+        hubAccountId = 'USR-' + createHash('sha256').update(email).digest('hex').slice(0, 10).toUpperCase();
+    }
+    if (!hubAccountId)
+        throw new Error('Профиль пользователя не привязан к аккаунту WORK HUB');
+    return { uid, email, accountId: hubAccountId };
+}
+
 function readMarkdownHeading(file) {
     try {
         const m = fs.readFileSync(file, 'utf-8').match(/^\s*#\s+(.+)$/m);
@@ -196,8 +228,12 @@ async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
+    const projectItem = modItem?.$parent?.DATA?.workHub === true ? modItem.$parent : null;
+    const dbPath = projectItem?.meta_folder?.real_dir
+        ? path.join(projectItem.meta_folder.real_dir, '#system', 'work.db')
+        : '';
     const auth = await resolveLicensingAuthorityKey(modItem);
-    const key = `${dataDir}|${auth.publicKey}`;
+    const key = `${dataDir}|${dbPath}|${auth.publicKey}`;
     if (_hubInstances.has(key))
         return _hubInstances.get(key);
     const { pathToFileURL } = await import('node:url');
@@ -210,6 +246,8 @@ async function getHubInstance(modItem) {
     const hubMod = await import(pathToFileURL(hubPath).href);
     const inst = hubMod.createMarketplaceHub({
         dataDir,
+        dbPath,
+        tablePrefix: 'hub_marketplace_',
         commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.30),
         minWithdrawal: Number(modItem?.DATA?.minWithdrawal ?? 1000),
         requireModeration: modItem?.DATA?.requireModeration !== false,
@@ -273,6 +311,8 @@ export default {
         hub_confirm_topup: 'admin',
         hub_resolve_withdrawal: 'admin',
         hub_activate_routes: 'admin',
+        client_marketplace_catalog: 'user',
+        client_marketplace_buy: 'user',
     },
 
     /** Полная сводка витрины, очереди модерации, кошельков work-wallet и заявок на вывод. */
@@ -395,5 +435,51 @@ export default {
             post: { ...cur, routes },
         });
         return { ok: true, routes: saved?.routes || routes };
+    },
+
+    /** Витрина Маркетплейса для клиента: активные товары (без служебных полей). */
+    async client_marketplace_catalog(params = {}) {
+        const who = await resolveClientAccountId(params);
+        const hub = await getHubInstance(this);
+        const payload = parsePostPayload(params);
+        const res = hub.listCatalog({ query: payload.query || '', category: payload.category || '', kind: payload.kind || '', includeHidden: false });
+        const items = (res?.items || []).map(m => ({
+            moduleId: m.moduleId,
+            kind: m.kind,
+            label: m.label,
+            icon: m.icon || '',
+            category: m.category || '',
+            summary: m.summary || '',
+            tags: Array.isArray(m.tags) ? m.tags : [],
+            authorName: m.authorName || '',
+            price: Number(m.price || 0),
+            version: m.version || '',
+            official: Boolean(m.official),
+            pricing: m.pricing || null,
+            requires: Array.isArray(m.requires) ? m.requires : [],
+        }));
+        return { ok: true, accountId: who.accountId, items };
+    },
+
+    /** Купить (или получить бесплатно по слотам) товар Маркетплейса со своего кошелька. */
+    async client_marketplace_buy(params = {}, post = {}) {
+        const who = await resolveClientAccountId(params);
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const moduleId = String(body.moduleId || '').trim();
+        if (!moduleId)
+            throw new Error('Не указан товар Маркетплейса');
+        const hub = await getHubInstance(this);
+        const res = hub.buyModule({ moduleId, buyerAccountId: who.accountId, projects: Math.max(1, Number(body.projects) || 1) });
+        return {
+            ok: true,
+            moduleId,
+            purchaseId: res.purchaseId || '',
+            alreadyOwned: Boolean(res.alreadyOwned),
+            walletBalance: res.walletBalance ?? null,
+            amount: Number(res.commissionAmount || 0) + Number(res.authorAmount || 0),
+            price: Number(res.module?.price ?? 0),
+            licenseType: res.license?.licenseType || '',
+            maxProjects: res.license?.maxProjects ?? 0,
+        };
     },
 };

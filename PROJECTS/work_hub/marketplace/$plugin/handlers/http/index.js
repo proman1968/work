@@ -47,12 +47,18 @@ async function getHub(targetItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = targetItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'marketplace', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'marketplace');
+    const projectItem = targetItem?.$parent?.DATA?.workHub === true ? targetItem.$parent : null;
+    const dbPath = projectItem?.meta_folder?.real_dir
+        ? path.join(projectItem.meta_folder.real_dir, '#system', 'work.db')
+        : '';
     const auth = await resolveLicensingAuthorityKey(targetItem);
-    const key = `${dataDir}|${auth.publicKey}`;
+    const key = `${dataDir}|${dbPath}|${auth.publicKey}`;
     if (cachedHub && cachedKey === key)
         return cachedHub;
     cachedHub = createMarketplaceHub({
         dataDir,
+        dbPath,
+        tablePrefix: 'hub_marketplace_',
         commissionRate: Number(targetItem?.DATA?.commissionRate ?? 0.30),
         minWithdrawal: Number(targetItem?.DATA?.minWithdrawal ?? 1000),
         requireModeration: targetItem?.DATA?.requireModeration !== false,

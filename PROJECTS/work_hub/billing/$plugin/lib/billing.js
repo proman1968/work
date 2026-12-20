@@ -54,9 +54,65 @@ export function evaluateSubscriptionGrace({ expiresAt = 0, graceUntil = 0, now =
     return { valid: false, grace: false, expired: true, graceUntil: limit };
 }
 
+const BILLING_TABLES = ['ledger_entries', 'topups', 'withdrawals', 'charges', 'royalty_holds', 'subscriptions'];
+const BILLING_INDEXES = ['idx_ledger_debit', 'idx_ledger_credit'];
+
+/** Обёртка DatabaseSync: таблицы и индексы биллинга переписываются с префиксом (единая work.db проекта). */
+function namespaceBillingDb(rawDb, prefix) {
+    if (!prefix)
+        return rawDb;
+    const names = [...BILLING_TABLES, ...BILLING_INDEXES].join('|');
+    const re = new RegExp(`\\b(${names})\\b`, 'g');
+    const rewrite = (sql) => String(sql).replace(re, (m) => prefix + m);
+    return {
+        prepare: (sql) => rawDb.prepare(rewrite(sql)),
+        exec: (sql) => rawDb.exec(rewrite(sql)),
+        close: () => rawDb.close(),
+    };
+}
+
+/** Перенести строки из прежней отдельной billing.db в таблицы единой work.db (идемпотентно). */
+function migrateLegacyBillingDb(rawTarget, legacyFile, prefix) {
+    if (!legacyFile || !prefix || !fs.existsSync(legacyFile))
+        return { rows: 0 };
+    let legacy = null;
+    let rows = 0;
+    try {
+        legacy = new DatabaseSync(legacyFile, { readOnly: true });
+        const existing = new Set(legacy.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name));
+        for (const table of BILLING_TABLES) {
+            if (!existing.has(table))
+                continue;
+            const targetTable = prefix + table;
+            const legacyCols = legacy.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+            const targetCols = new Set(rawTarget.prepare(`PRAGMA table_info(${targetTable})`).all().map(c => c.name));
+            const cols = legacyCols.filter(c => targetCols.has(c));
+            if (!cols.length)
+                continue;
+            const rowsList = legacy.prepare(`SELECT ${cols.join(', ')} FROM ${table}`).all();
+            if (!rowsList.length)
+                continue;
+            const ins = rawTarget.prepare(`INSERT OR IGNORE INTO ${targetTable} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
+            for (const row of rowsList) {
+                ins.run(...cols.map(c => row[c]));
+                rows += 1;
+            }
+        }
+        return { rows };
+    }
+    catch (err) {
+        return { rows, error: String(err?.message || err) };
+    }
+    finally {
+        try { legacy?.close(); } catch { /* ignore */ }
+    }
+}
+
 /** Создать экземпляр единого расчётного центра `work-billing`. */
 export function createBillingHub({
     dataDir,
+    dbPath = '',
+    tablePrefix = 'hub_billing_',
     commissionRate = DEFAULT_COMMISSION_RATE,
     royaltyHoldDays = 14,
     graceDays = 7,
@@ -64,13 +120,18 @@ export function createBillingHub({
     partnerShareRate = 0,
     trustedOwnerPublicKey = '',
 } = {}) {
-    if (!dataDir)
+    if (!dataDir && !dbPath)
         throw new Error('Не указана директория хранения биллинга (dataDir)');
-    const absDataDir = path.resolve(dataDir);
+    const absDataDir = path.resolve(dataDir || path.dirname(dbPath));
     fs.mkdirSync(absDataDir, { recursive: true });
-    const dbPath = path.join(absDataDir, 'billing.db');
-    const db = new DatabaseSync(dbPath);
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    const legacyDbFile = path.join(absDataDir, 'billing.db');
+    const shared = Boolean(dbPath);
+    const absDbPath = shared ? path.resolve(dbPath) : legacyDbFile;
+    fs.mkdirSync(path.dirname(absDbPath), { recursive: true });
+    const rawDb = new DatabaseSync(absDbPath);
+    rawDb.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    const prefix = shared ? String(tablePrefix || 'hub_billing_') : '';
+    const db = namespaceBillingDb(rawDb, prefix);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS ledger_entries (
@@ -156,6 +217,10 @@ export function createBillingHub({
             UNIQUE(account_id, module_id)
         );
     `);
+
+    // Разовая идемпотентная миграция данных прежней billing.db в таблицы единой work.db
+    if (prefix)
+        migrateLegacyBillingDb(rawDb, legacyDbFile, prefix);
 
     const rate = clampRate(commissionRate);
     const holdDays = Math.max(0, Math.round(Number(royaltyHoldDays) || 0));
@@ -880,7 +945,7 @@ export function createBillingHub({
     }
 
     return {
-        dbPath,
+        dbPath: absDbPath,
         getWalletBalance,
         getHeldBalance,
         getPlatformCommissionTotal,

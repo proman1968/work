@@ -77,6 +77,15 @@ export default {
         support_desk_ai_analyze: 'user',
         support_desk_ai_config_get: 'admin',
         support_desk_ai_config_save: 'admin',
+        client_profile: 'user',
+        client_my_licenses: 'user',
+        client_my_servers: 'user',
+        client_server_create: 'user',
+        client_server_rename: 'user',
+        client_server_delete: 'user',
+        client_my_tickets: 'user',
+        client_ticket_create: 'user',
+        client_ticket_reply: 'user',
     },
 
     /** Публичный ключ Ed25519 Хаба для проверки owk1-токенов и подписанных аттестаций соседними плагинами WORK HUB. */
@@ -289,5 +298,196 @@ export default {
     async support_desk_ai_config_save(p = {}, post) {
         const d = await loadWorkSupportModule(this, 'lib/desk.js');
         return { ok: true, config: d.saveDeskAiConfig(this, d.parseJsonBody(p, post)) };
+    },
+
+    // ===== Личный кабинет клиента (роль «Личный кабинет»): только свои данные по сессии WORK =====
+
+    /** Найти клиента по сессии WORK (uid → профиль $user → email/аккаунт Хаба). */
+    async _clientContext(params = {}) {
+        const uid = String(params?.session?.uid || '').trim();
+        if (!uid)
+            throw new Error('Требуется вход в учётную запись WORK');
+        const userMetaName = '$' + 'user';
+        const rootDir = globalThis.WORK?.real_dir || process.cwd();
+        const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+        const file = path.join(rootDir, usersRel, uid, userMetaName, 'class.js');
+        let email = '';
+        let hubAccountId = '';
+        try {
+            if (fs.existsSync(file)) {
+                const txt = fs.readFileSync(file, 'utf-8');
+                const m = /email\s*:\s*["']([^"']+)["']/.exec(txt);
+                if (m) email = m[1].trim().toLowerCase();
+                const m2 = /hubAccountId\s*:\s*["']([^"']+)["']/.exec(txt);
+                if (m2) hubAccountId = m2[1].trim();
+            }
+        }
+        catch { /* профиль не прочитан */ }
+        if (!email && params?.session?.email)
+            email = String(params.session.email).trim().toLowerCase();
+        if (!hubAccountId && email) {
+            const crypto = await import('node:crypto');
+            hubAccountId = 'USR-' + crypto.createHash('sha256').update(email).digest('hex').slice(0, 10).toUpperCase();
+        }
+        const { getWorkSupportHub } = await loadWorkSupportModule(this, 'handlers/http/index.js');
+        const hub = await getWorkSupportHub(this);
+        const store = hub.store;
+        const users = Object.values(store.state.users || {});
+        let user = email ? (store.state.users?.[email] || null) : null;
+        if (!user && hubAccountId)
+            user = users.find(u => String(u.userId || '') === hubAccountId) || null;
+        if (!user && email)
+            user = users.find(u => String(u.email || '').toLowerCase() === email) || null;
+        const accountId = String(user?.userId || hubAccountId || '');
+        const resolvedEmail = String(user?.email || email || '').toLowerCase();
+        return { uid, email: resolvedEmail, accountId, user, store, hub };
+    },
+
+    async client_profile(params = {}) {
+        const ctx = await this._clientContext(params);
+        const u = ctx.user || {};
+        return {
+            ok: true,
+            uid: ctx.uid,
+            email: ctx.email,
+            accountId: ctx.accountId,
+            name: u.name || '',
+            companyName: u.companyName || '',
+            phone: u.phone || '',
+            inn: u.inn || '',
+            hubUrl: u.hubUrl || '',
+        };
+    },
+
+    /** Свои лицензии и серверы (краткая сводка без секретов). */
+    async client_my_licenses(params = {}) {
+        const ctx = await this._clientContext(params);
+        let servers = [];
+        if (ctx.user && typeof ctx.store.listUserServers === 'function')
+            servers = ctx.store.listUserServers(ctx.user);
+        else {
+            const list = Object.values(ctx.store.state.licenses || {}).filter(l => l && ((ctx.accountId && l.ownerAccountId === ctx.accountId) || (ctx.email && String(l.ownerEmail || l.customer?.email || '').toLowerCase() === ctx.email)));
+            servers = list.map(l => ctx.store.getLicenseSummary(l.licenseId)).filter(Boolean);
+        }
+        const licenses = servers.map(s => ({
+            licenseId: s.licenseId,
+            serverName: s.serverName || '',
+            sku: s.baseSku || '',
+            baseSeats: Number(s.baseSeats || 0),
+            addonSeats: Number(s.addonSeats || 0),
+            totalSeats: Number(s.totalSeats || 0),
+            baseActivated: s.baseActivated !== false,
+            unlimited: s.certificate?.unlimited === true,
+            issuedAt: s.issuedAt || 0,
+            supportActive: Boolean(s.support?.active),
+            supportTier: s.support?.tierName || '',
+            supportUntil: s.baseSupportUntil || 0,
+            supportRemaining: Number(s.support?.ticketsRemaining || 0),
+            customerName: s.customer?.name || '',
+        }));
+        return { ok: true, email: ctx.email, accountId: ctx.accountId, licenses };
+    },
+
+    /** Свои серверы (устройства) для привязки лицензии. */
+    async client_my_servers(params = {}) {
+        const ctx = await this._clientContext(params);
+        const list = ctx.user ? ctx.store.listUserServers(ctx.user) : [];
+        const servers = list.map(s => ({
+            licenseId: s.licenseId,
+            serverName: s.serverName || '',
+            hwid: s.hardware?.hwid || '',
+            hwidBound: Boolean(s.hwidBound),
+            baseActivated: s.baseActivated !== false,
+            totalSeats: Number(s.totalSeats || 0),
+            baseSupportUntil: s.baseSupportUntil || 0,
+            supportTier: s.support?.tierName || '',
+            hubUrl: s.hubUrl || '',
+            hubToken: s.hubToken || '',
+        }));
+        return { ok: true, email: ctx.email, accountId: ctx.accountId, servers };
+    },
+
+    async client_server_create(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        if (!ctx.user)
+            throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        return ctx.store.createUserServer(ctx.user.email, { serverName: body.serverName || '', hwid: body.hwid || '', hubUrl: body.hubUrl || ctx.user.hubUrl || 'https://work.odant.org' });
+    },
+
+    async client_server_rename(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        if (!ctx.user)
+            throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const owned = ctx.store.listUserServers(ctx.user).some(s => s.licenseId === body.licenseId);
+        if (!owned)
+            throw new Error('Сервер не найден среди ваших серверов');
+        return ctx.store.renameUserServer(ctx.user.email, { licenseId: body.licenseId || '', serverName: body.serverName || '' });
+    },
+
+    async client_server_delete(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        if (!ctx.user)
+            throw new Error('Аккаунт клиента не найден в лицензионном хранилище Хаба');
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const owned = ctx.store.listUserServers(ctx.user).some(s => s.licenseId === body.licenseId);
+        if (!owned)
+            throw new Error('Сервер не найден среди ваших серверов');
+        return ctx.store.deleteUserServer(ctx.user.email, { licenseId: body.licenseId || '' });
+    },
+
+    /** Свои обращения в поддержку. */
+    async client_my_tickets(params = {}) {
+        const ctx = await this._clientContext(params);
+        const list = ctx.user && typeof ctx.store.listTicketsForCabinet === 'function'
+            ? ctx.store.listTicketsForCabinet(ctx.user)
+            : Object.values(ctx.store.state.tickets || {}).filter(t => t && ((ctx.accountId && t.ownerAccountId === ctx.accountId) || (ctx.email && String(t.userEmail || '').toLowerCase() === ctx.email)));
+        const tickets = (list || []).map(t => ({
+            ticketId: t.ticketId,
+            subject: t.subject || t.title || '',
+            status: t.status || 'open',
+            tierName: t.tierName || '',
+            createdAt: t.createdAt || 0,
+            updatedAt: t.updatedAt || t.lastMessageAt || 0,
+            messages: (t.messages || []).map(m => ({ from: m.from || 'client', author: m.author || '', text: m.text || '', time: m.time || 0 })),
+        }));
+        return { ok: true, email: ctx.email, tickets };
+    },
+
+    async client_ticket_create(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const text = String(body.text || body.message || '').trim();
+        if (!text)
+            throw new Error('Опишите вопрос в обращении');
+        const res = ctx.store.createWorkSupportTicket({
+            licenseId: String(body.licenseId || ctx.user?.licenseId || ''),
+            ownerToken: '',
+            userId: ctx.uid,
+            userName: ctx.user?.name || ctx.email,
+            userEmail: ctx.email,
+            customerName: ctx.user?.companyName || ctx.user?.name || ctx.email,
+            text,
+        });
+        const t = res?.ticket || {};
+        return { ok: true, ticket: { ticketId: t.ticketId, subject: t.subject || String(body.subject || text.slice(0, 60)), status: t.status || 'open', createdAt: t.createdAt || Date.now() } };
+    },
+
+    async client_ticket_reply(params = {}, post = {}) {
+        const ctx = await this._clientContext(params);
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const ticketId = String(body.ticketId || '').trim();
+        const ticket = ctx.store.state.tickets?.[ticketId];
+        if (!ticket)
+            throw new Error('Обращение не найдено');
+        const owned = (ctx.accountId && ticket.ownerAccountId === ctx.accountId) || (ctx.email && String(ticket.userEmail || ticket.userEmail || '').toLowerCase() === ctx.email);
+        if (!owned)
+            throw new Error('Обращение не найдено среди ваших обращений');
+        const text = String(body.text || '').trim();
+        if (!text)
+            throw new Error('Введите текст сообщения');
+        ctx.store.addClientTicketMessage(ticketId, { author: ctx.user?.name || ctx.email, userId: ctx.uid, text });
+        return { ok: true, ticketId };
     },
 };

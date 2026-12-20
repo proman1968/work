@@ -24,6 +24,38 @@ test('Роль «Личный кабинет»: штатная роль клие
     assert.equal(fs.existsSync(path.join(hubRoot, 'Клиент')), false, 'прежняя роль «Клиент» переименована');
 });
 
+test('Клиентские формы роли «Личный кабинет»: 5 форм и клиентские методы плагинов', () => {
+    const roleDir = path.join(hubRoot, 'Личный кабинет', '$role');
+    const roleSrc = fs.readFileSync(path.join(roleDir, 'class.js'), 'utf-8');
+    const forms = [
+        ['my-licenses', 'client_my_licenses'],
+        ['my-servers', 'client_my_servers'],
+        ['my-wallet', 'client_wallet'],
+        ['my-support', 'client_my_tickets'],
+        ['marketplace-client', 'client_marketplace_catalog'],
+    ];
+    for (const [name, method] of forms) {
+        const file = path.join(roleDir, 'handlers', 'pages', 'form', name, '$handler', 'class.js');
+        assert.ok(fs.existsSync(file), `есть клиентская форма ${name}`);
+        const src = fs.readFileSync(file, 'utf-8');
+        assert.match(src, /component:\s*\{/);
+        assert.match(src, new RegExp(`${method}|client_`), `форма ${name} вызывает клиентский метод`);
+        assert.match(roleSrc, new RegExp(`client_[a-z_]+:\\s*'user'`), 'методы роли объявлены с доступом user');
+    }
+    const checks = [
+        ['licensing', ['client_my_licenses', 'client_my_servers', 'client_my_tickets', 'client_profile']],
+        ['billing', ['client_wallet', 'client_wallet_topup', 'client_wallet_withdraw']],
+        ['marketplace', ['client_marketplace_catalog', 'client_marketplace_buy']],
+    ];
+    for (const [plugin, methods] of checks) {
+        const src = fs.readFileSync(path.join(hubRoot, plugin, '$plugin', 'class.js'), 'utf-8');
+        for (const m of methods) {
+            assert.match(src, new RegExp(`${m}:\\s*'user'`), `плагин ${plugin} объявляет ${m} с доступом user`);
+            assert.match(src, new RegExp(`async\\s+${m}\\s*\\(`), `плагин ${plugin} реализует ${m}`);
+        }
+    }
+});
+
 test('ensureSelfUnlimitedLicense: подписывает и сохраняет безлимитную лицензию сервера', async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-self-'));
     const prev = process.cwd();

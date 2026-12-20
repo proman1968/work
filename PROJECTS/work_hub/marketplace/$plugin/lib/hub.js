@@ -127,9 +127,65 @@ function derivePublicFromPrivate(privateKeyB64) {
     return pub.export({ type: 'spki', format: 'der' }).toString('base64');
 }
 
+const MARKETPLACE_TABLES = ['modules', 'module_versions', 'purchases', 'ledger_entries', 'topups', 'withdrawals', 'royalty_holds'];
+const MARKETPLACE_INDEXES = ['idx_ledger_debit', 'idx_ledger_credit'];
+
+/** Обёртка DatabaseSync: таблицы и индексы витрины переписываются с префиксом (единая work.db проекта). */
+function namespaceMarketplaceDb(rawDb, prefix) {
+    if (!prefix)
+        return rawDb;
+    const names = [...MARKETPLACE_TABLES, ...MARKETPLACE_INDEXES].join('|');
+    const re = new RegExp(`\\b(${names})\\b`, 'g');
+    const rewrite = (sql) => String(sql).replace(re, (m) => prefix + m);
+    return {
+        prepare: (sql) => rawDb.prepare(rewrite(sql)),
+        exec: (sql) => rawDb.exec(rewrite(sql)),
+        close: () => rawDb.close(),
+    };
+}
+
+/** Перенести строки из прежней отдельной marketplace.db в таблицы единой work.db (идемпотентно). */
+function migrateLegacyMarketplaceDb(rawTarget, legacyFile, prefix) {
+    if (!legacyFile || !prefix || !fs.existsSync(legacyFile))
+        return { rows: 0 };
+    let legacy = null;
+    let rows = 0;
+    try {
+        legacy = new DatabaseSync(legacyFile, { readOnly: true });
+        const existing = new Set(legacy.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name));
+        for (const table of MARKETPLACE_TABLES) {
+            if (!existing.has(table))
+                continue;
+            const targetTable = prefix + table;
+            const legacyCols = legacy.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
+            const targetCols = new Set(rawTarget.prepare(`PRAGMA table_info(${targetTable})`).all().map(c => c.name));
+            const cols = legacyCols.filter(c => targetCols.has(c));
+            if (!cols.length)
+                continue;
+            const rowsList = legacy.prepare(`SELECT ${cols.join(', ')} FROM ${table}`).all();
+            if (!rowsList.length)
+                continue;
+            const ins = rawTarget.prepare(`INSERT OR IGNORE INTO ${targetTable} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
+            for (const row of rowsList) {
+                ins.run(...cols.map(c => row[c]));
+                rows += 1;
+            }
+        }
+        return { rows };
+    }
+    catch (err) {
+        return { rows, error: String(err?.message || err) };
+    }
+    finally {
+        try { legacy?.close(); } catch { /* ignore */ }
+    }
+}
+
 /** Создать экземпляр серверного хранилища Маркетплейса WORK и work-wallet. */
 export function createMarketplaceHub({
     dataDir,
+    dbPath = '',
+    tablePrefix = 'hub_marketplace_',
     commissionRate = DEFAULT_COMMISSION_RATE,
     minWithdrawal = MIN_WITHDRAWAL_AMOUNT,
     authorityPrivateKey = '',
@@ -156,9 +212,14 @@ export function createMarketplaceHub({
     );
     const moderationEnabled = Boolean(requireModeration);
 
-    const dbPath = path.join(absDataDir, 'marketplace.db');
-    const db = new DatabaseSync(dbPath);
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    const legacyDbFile = path.join(absDataDir, 'marketplace.db');
+    const shared = Boolean(dbPath);
+    const absDbPath = shared ? path.resolve(dbPath) : legacyDbFile;
+    fs.mkdirSync(path.dirname(absDbPath), { recursive: true });
+    const rawDb = new DatabaseSync(absDbPath);
+    rawDb.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    const prefix = shared ? String(tablePrefix || 'hub_marketplace_') : '';
+    const db = namespaceMarketplaceDb(rawDb, prefix);
 
     db.exec(`
         CREATE TABLE IF NOT EXISTS modules (
@@ -260,6 +321,9 @@ export function createMarketplaceHub({
             released_at INTEGER
         );
     `);
+
+    if (prefix)
+        migrateLegacyMarketplaceDb(rawDb, legacyDbFile, prefix);
 
     // Безопасная эволюция схемы для уже существующих БД (kind, archive_filename, moderation_note)
     const modCols = new Set(db.prepare('PRAGMA table_info(modules)').all().map(c => c.name));
@@ -1667,7 +1731,7 @@ export function createMarketplaceHub({
     }
 
     return {
-        dbPath,
+        dbPath: absDbPath,
         getKeys,
         getWalletBalance,
         getHeldBalance,

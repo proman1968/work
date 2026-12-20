@@ -10,9 +10,42 @@
  *  - подписки на плагины, автопродление и 7-дневный grace-буфер;
  *  - HTTP API `/api/billing/*` и `/api/wallet/*`.
  */
+import fs from 'node:fs';
 import path from 'node:path';
 
 const _hubInstances = new Map();
+
+/** Аккаунт клиента по сессии WORK: uid → профиль $user (email, hubAccountId). */
+async function resolveClientAccountId(params = {}) {
+    const uid = String(params?.session?.uid || '').trim();
+    if (!uid)
+        throw new Error('Требуется вход в учётную запись WORK');
+    const userMetaName = '$' + 'user';
+    const rootDir = globalThis.WORK?.real_dir || process.cwd();
+    const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+    const file = path.join(rootDir, usersRel, uid, userMetaName, 'class.js');
+    let email = '';
+    let hubAccountId = '';
+    try {
+        if (fs.existsSync(file)) {
+            const txt = fs.readFileSync(file, 'utf-8');
+            const m = /email\s*:\s*["']([^"']+)["']/.exec(txt);
+            if (m) email = m[1].trim().toLowerCase();
+            const m2 = /hubAccountId\s*:\s*["']([^"']+)["']/.exec(txt);
+            if (m2) hubAccountId = m2[1].trim();
+        }
+    }
+    catch { /* профиль не прочитан */ }
+    if (!email && params?.session?.email)
+        email = String(params.session.email).trim().toLowerCase();
+    if (!hubAccountId && email) {
+        const { createHash } = await import('node:crypto');
+        hubAccountId = 'USR-' + createHash('sha256').update(email).digest('hex').slice(0, 10).toUpperCase();
+    }
+    if (!hubAccountId)
+        throw new Error('Профиль пользователя не привязан к аккаунту WORK HUB');
+    return { uid, email, accountId: hubAccountId };
+}
 
 /** Публичный ключ Хаба для проверки owk1-токенов — через объявленный метод соседнего плагина licensing. */
 async function resolveLicensingPublicKey(modItem) {
@@ -49,8 +82,12 @@ async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'billing', '$plugin');
     const dataDir = path.join(metaDir, '#system', 'billing');
+    const projectItem = modItem?.$parent?.DATA?.workHub === true ? modItem.$parent : null;
+    const dbPath = projectItem?.meta_folder?.real_dir
+        ? path.join(projectItem.meta_folder.real_dir, '#system', 'work.db')
+        : '';
     const trustedOwnerPublicKey = await resolveLicensingPublicKey(modItem);
-    const cacheKey = `${dataDir}|${trustedOwnerPublicKey}`;
+    const cacheKey = `${dataDir}|${dbPath}|${trustedOwnerPublicKey}`;
     if (_hubInstances.has(cacheKey))
         return _hubInstances.get(cacheKey);
     const { pathToFileURL } = await import('node:url');
@@ -63,6 +100,8 @@ async function getHubInstance(modItem) {
     const mod = await import(pathToFileURL(libPath).href);
     const inst = mod.createBillingHub({
         dataDir,
+        dbPath,
+        tablePrefix: 'hub_billing_',
         commissionRate: Number(modItem?.DATA?.commissionRate ?? 0.30),
         royaltyHoldDays: Number(modItem?.DATA?.royaltyHoldDays ?? 14),
         graceDays: Number(modItem?.DATA?.graceDays ?? 7),
@@ -118,6 +157,9 @@ export default {
         billing_confirm_topup: 'admin',
         billing_resolve_withdrawal: 'admin',
         billing_activate_routes: 'admin',
+        client_wallet: 'user',
+        client_wallet_topup: 'user',
+        client_wallet_withdraw: 'user',
     },
 
     async billing_dashboard(params = {}) {
@@ -208,5 +250,37 @@ export default {
         ensureRoute('wallet-api', '*', '/api/wallet');
         const saved = await globalThis.WORK.http_routes_save({ ...params, post: { ...cur, routes } });
         return { ok: true, routes: saved?.routes || routes };
+    },
+
+    /** Кошелёк клиента: баланс, холд, операции, выводы, списания и подписки (только свой аккаунт). */
+    async client_wallet(params = {}) {
+        const who = await resolveClientAccountId(params);
+        const hub = await getHubInstance(this);
+        const summary = hub.getWalletSummary(who.accountId);
+        return { ...summary, email: who.email, accountId: who.accountId };
+    },
+
+    /** Заказать пополнение кошелька (счёт/ЮKassa) на свой аккаунт. */
+    async client_wallet_topup(params = {}, post = {}) {
+        const who = await resolveClientAccountId(params);
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const hub = await getHubInstance(this);
+        return hub.createTopupOrder({
+            accountId: who.accountId,
+            amount: Number(body.amount),
+            paymentMethod: String(body.paymentMethod || 'invoice'),
+        });
+    },
+
+    /** Создать заявку на вывод средств из своего кошелька. */
+    async client_wallet_withdraw(params = {}, post = {}) {
+        const who = await resolveClientAccountId(params);
+        const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };
+        const hub = await getHubInstance(this);
+        return hub.createWithdrawal({
+            accountId: who.accountId,
+            amount: Number(body.amount),
+            requisites: { details: String(body.requisites || body.details || '').trim() },
+        });
     },
 };

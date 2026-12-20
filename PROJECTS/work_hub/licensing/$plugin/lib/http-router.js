@@ -252,6 +252,7 @@ async function answerViaWorkAiAgent(question = '', context = {}) {
  */
 export function createWorkSupportHub({
     dataDir,
+    dbPath = '',
     publicOrigin = 'https://work.odant.org',
     supportOrigin = 'https://license.odant.org',
     onWalletTopupPaid = null,
@@ -263,6 +264,7 @@ export function createWorkSupportHub({
 
     const store = new LicenseStore({
         dataDir,
+        dbPath,
         publicOrigin,
     });
     const initSettings = typeof store._ensureSettingsObject === 'function' ? store._ensureSettingsObject() : {};

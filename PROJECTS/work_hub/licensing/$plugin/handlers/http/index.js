@@ -101,15 +101,20 @@ export async function getWorkSupportHub(targetItem) {
     if (!metaDir)
         throw new Error('Узел плагина licensing не найден в дереве WORK');
     const dataDir = path.join(metaDir, '#system', 'license-store');
+    const projectItem = projectOfItem(targetItem);
+    const dbPath = projectItem?.meta_folder?.real_dir
+        ? path.join(projectItem.meta_folder.real_dir, '#system', 'work.db')
+        : '';
     const publicHost = String(targetItem?.DATA?.publicHost || 'work.odant.org').trim();
     const apiHost = String(targetItem?.DATA?.apiHost || 'license.odant.org').trim();
-    const key = `${dataDir}|${publicHost}|${apiHost}`;
+    const key = `${dataDir}|${dbPath}|${publicHost}|${apiHost}`;
     if (cachedHub && cachedKey === key) {
         applyPluginSettings(cachedHub, targetItem);
         return cachedHub;
     }
     cachedHub = createWorkSupportHub({
         dataDir,
+        dbPath,
         publicOrigin: publicHost.startsWith('http') ? publicHost : `https://${publicHost}`,
         supportOrigin: apiHost.startsWith('http') ? apiHost : `https://${apiHost}`,
         onWalletTopupPaid: (payload) => creditWorkMarketWallet(targetItem, payload),
