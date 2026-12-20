@@ -231,6 +231,81 @@ export async function ensureNodeInRegistry(card = {}, {
     return await findNode(hostId);
 }
 
+/**
+ * Автоузел локального Хаба в /NODES («WORK HUB»): сам сервер с публичной карточкой и ключом
+ * (нужен для аттестаций и графа сети). Идемпотентно: повторный вызов обновляет запись.
+ */
+export async function ensureSelfNodeInRegistry({ label = 'WORK HUB', origin = '', announce = true } = {}) {
+    const root = await registryRoot();
+    if (!root)
+        return { ok: false, skipped: true, reason: 'Контейнер узлов сети не найден' };
+    const pub = serverKeys().publicKey;
+    const fp = fingerprint(pub);
+    const sid = String(serverId || '').toUpperCase();
+    let cleanOrigin = '';
+    try { cleanOrigin = origin ? new URL(origin).origin : ''; }
+    catch { cleanOrigin = ''; }
+    const { $class } = (await import('../../server/index.js')).FS;
+    const existing = await findNode(sid);
+    if (existing) {
+        await existing.item.init;
+        const d = existing.item.DATA || {};
+        const next = {
+            ...d,
+            label: d.label || label,
+            origin: cleanOrigin || d.origin || '',
+            publicKey: pub,
+            fingerprint: fp,
+            status: d.status || 'active',
+            announce: d.announce ?? Boolean(announce),
+            self: true,
+        };
+        const changed = next.origin !== d.origin || next.publicKey !== d.publicKey || next.fingerprint !== d.fingerprint
+            || next.announce !== d.announce || next.label !== d.label;
+        if (changed) {
+            delete next.id;
+            await existing.item.save({ post: $class.toScript(next) });
+            invalidateRegistry();
+        }
+        return { ok: true, path: existing.item.path, created: false, updated: changed, hostId: sid, fingerprint: fp };
+    }
+    const { safeNodeName } = await import('../../server/safe-node-name.js');
+    const id = safeNodeName(label) || sid;
+    const kids = (await Promise.resolve(root.items).catch(() => [])) || [];
+    const sameId = kids.find(k => k?.id === id);
+    if (sameId) {
+        await sameId.init;
+        const next = {
+            ...(sameId.DATA || {}),
+            label,
+            host_id: sid,
+            origin: cleanOrigin,
+            publicKey: pub,
+            fingerprint: fp,
+            status: 'active',
+            announce: Boolean(announce),
+            self: true,
+            added: sameId.DATA?.added || Date.now(),
+        };
+        delete next.id;
+        await sameId.save({ post: $class.toScript(next) });
+        invalidateRegistry();
+        return { ok: true, path: sameId.path, created: false, updated: true, hostId: sid, fingerprint: fp };
+    }
+    await createNodeRecord(root, id, {
+        label,
+        host_id: sid,
+        origin: cleanOrigin,
+        publicKey: pub,
+        fingerprint: fp,
+        status: 'active',
+        announce: Boolean(announce),
+        self: true,
+        added: Date.now(),
+    });
+    return { ok: true, path: `${root.path || ''}/${id}`, created: true, updated: false, hostId: sid, fingerprint: fp };
+}
+
 function canonicalJson(value) {
     if (value === null || typeof value !== 'object')
         return JSON.stringify(value);

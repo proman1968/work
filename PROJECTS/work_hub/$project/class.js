@@ -26,6 +26,7 @@ export default {
     supportHost: 'support.odant.org',
     billingHost: 'billing.odant.org',
     ACCESS: {
+        diagnose: 'read',
         work_hub_health: 'read',
         work_hub_migrate: 'admin',
         work_hub_sync_work_db: 'admin',
@@ -34,6 +35,11 @@ export default {
     async work_hub_health(params = {}) {
         const mod = await loadWorkHubSource('modules/work-hub/index.js');
         return mod.getWorkHubStatus(this, params);
+    },
+    /** Единый контракт диагностики: плагины, маршруты, work.db, пользователи и лишние каталоги. */
+    async diagnose(params = {}) {
+        const mod = await loadWorkHubSource('modules/work-hub/index.js');
+        return mod.diagnoseWorkHub(this, params);
     },
     async work_hub_migrate(params = {}) {
         const archive = await loadWorkHubSource('server/class/archive.js');

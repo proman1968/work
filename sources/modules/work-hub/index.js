@@ -11,6 +11,7 @@ import {
     readHttpRoutesConfig,
     writeHttpRoutesConfig,
 } from '../../host/http-routes.js';
+
 import { PORT as WORK_PORT } from '../../host/config.js';
 
 export const WORK_HUB_PROTOCOL = 'WORK-HUB-v1';
@@ -690,7 +691,10 @@ export async function syncWorkHubProjectWorkDb(projectItem, params = {}) {
     return report;
 }
 
-/** Удалить лишние узлы WORK HUB (каталоги Клиенты/Партнёры и дубли счетов REGISTER) при обновлении проекта. */
+/**
+ * Удалить лишние узлы WORK HUB (каталоги Клиенты/Партнёры, дубли счетов REGISTER
+ * и прежнюю папку роли «Клиент» после переименования в «Личный кабинет») и уведомить клиентов.
+ */
 export async function cleanupRemovedHubPaths(projectItem) {
     const fsMod = await import('node:fs');
     const pathMod = await import('node:path');
@@ -699,7 +703,8 @@ export async function cleanupRemovedHubPaths(projectItem) {
     const report = { ok: true, removed: [], missing: [] };
     if (!projectDir || !fsMod.existsSync(projectDir))
         return { ...report, ok: false, error: 'Каталог проекта WORK HUB не найден' };
-    const stale = ['Клиенты', 'Партнёры', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса'];
+    const projectPath = String(projectItem?.path || '').replace(/\/+$/, '');
+    const stale = ['Клиенты', 'Партнёры', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса', 'Клиент'];
     for (const rel of stale) {
         const abs = pathMod.join(projectDir, ...rel.split('/'));
         if (!fsMod.existsSync(abs)) {
@@ -709,12 +714,22 @@ export async function cleanupRemovedHubPaths(projectItem) {
         try {
             fsMod.rmSync(abs, { recursive: true, force: true });
             report.removed.push(rel);
+            const workPath = `${projectPath}/${rel}`;
+            const parentPath = workPath.split('/').slice(0, -1).join('/') || '/';
+            try {
+                const ws = await import('../../host/websocket.js');
+                ws.broadcastNodeDeleted?.(workPath, parentPath);
+            }
+            catch { /* сокеты недоступны */ }
         }
         catch (err) {
             report.ok = false;
             report.errors = report.errors || [];
             report.errors.push(`${rel}: ${String(err?.message || err)}`);
         }
+    }
+    if (report.removed.length) {
+        try { projectItem?.reset?.(); } catch { /* ignore */ }
     }
     return report;
 }
@@ -740,6 +755,7 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
     const accounts = Object.values(accountsMap);
     const partners = Object.values(state.partners || {});
     const partnerAccounts = new Set(partners.map(p => String(p?.accountId || '').trim()).filter(Boolean));
+    const writtenUids = new Set();
     for (const a of accounts) {
         if (!a || typeof a !== 'object')
             continue;
@@ -794,6 +810,7 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             if (body && body !== oldText) {
                 fs.mkdirSync(dir, { recursive: true });
                 fs.writeFileSync(file, body, 'utf-8');
+                writtenUids.add(uid);
                 if (exists) report.updated += 1; else report.created += 1;
                 report.users.push({ uid, email, hubAccountId, partner });
             }
@@ -806,6 +823,19 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             report.warnings = report.warnings || [];
             report.warnings.push(`${email}: ${String(err?.message || err)}`);
         }
+    }
+    // Сбросить кэши сборки слоёв и живые узлы /USERS/<uid>, чтобы подписи обновились без перезапуска сервера
+    if (writtenUids.size) {
+        try {
+            const { invalidateWorkCaches } = await import('../../host/watch.js');
+            for (const uid of writtenUids) {
+                try {
+                    await invalidateWorkCaches(`/${usersRel}/${uid}`);
+                }
+                catch { /* следующий запрос перечитает узел */ }
+            }
+        }
+        catch { /* вне сервера (тесты) кэши не подняты */ }
     }
     return report;
 }
@@ -915,6 +945,78 @@ function selfTestRoutes(rootDir, routes) {
 }
 
 /**
+ * Выдать самому серверу Хаба безлимитную Ed25519-лицензию (`unlimited: true`) в `#system/license.json`:
+ * свободная регистрация клиентов на витрине не расходует рабочие места, ключ подписи — ключ Хаба.
+ * Идемпотентно: если в `#system/license.json` уже действует безлимитная лицензия, файл не перезаписывается.
+ */
+export async function ensureSelfUnlimitedLicense(rootItem, licensingItem) {
+    const rootDir = rootItem?.real_dir || globalThis.WORK?.real_dir || process.cwd();
+    const sysDir = path.join(rootDir, '#system');
+    const licenseFile = path.join(sysDir, 'license.json');
+    const out = { ok: false, written: false, already: false, licenseId: '', error: '' };
+    try {
+        if (!licensingItem || typeof licensingItem.licensing_hub_signing_key !== 'function')
+            throw new Error('Плагин licensing недоступен');
+        const keyRes = await licensingItem.licensing_hub_signing_key();
+        const privateKey = String(keyRes?.privateKey || '');
+        const publicKey = String(keyRes?.publicKey || '');
+        if (!privateKey || !publicKey)
+            throw new Error('Ключ подписи Хаба не найден');
+        const licMod = await import('../license/index.js');
+        const now = Date.now();
+        const current = licMod.loadLocalLicense(licenseFile, { systemDir: sysDir, trustedPublicKey: publicKey });
+        if (current?.unlimited === true && current?.baseActivated !== false) {
+            const st = licMod.evaluateLicenseState(current, now, { trustedPublicKey: publicKey });
+            if (st?.baseLicensed)
+                return { ...out, ok: true, already: true, licenseId: String(current.licenseId || '') };
+        }
+        let ownerEmail = '';
+        try {
+            const userMetaName = '$' + 'user';
+            const usersRel = String(rootItem?.DATA?.users || 'USERS').replace(/^\/+/, '');
+            const uid = String(rootItem?.DATA?.['#security']?.USER || '').trim();
+            const uf = uid ? path.join(rootDir, usersRel, uid, userMetaName, 'class.js') : '';
+            if (uf && fs.existsSync(uf)) {
+                const txt = fs.readFileSync(uf, 'utf-8');
+                const m = /email\s*:\s*["']([^"']+)["']/.exec(txt);
+                if (m)
+                    ownerEmail = m[1];
+            }
+        }
+        catch { /* email владельца необязателен */ }
+        const hw = licMod.getHardwareIdentity();
+        const license = {
+            protocol: licMod.LICENSE_PROTOCOL,
+            licenseId: 'WORK-PAK-HUB-SELF',
+            issuedAt: now,
+            issuer: 'work.odant.org',
+            customer: { name: 'WORK HUB', inn: '', email: ownerEmail },
+            hardware: { hwid: hw.hwid, nodeFingerprint: hw.nodeFingerprint, sku: licMod.PAK_HARDWARE_SPEC.sku },
+            baseSeats: 0,
+            unlimited: true,
+            baseActivated: true,
+            perpetualBase: true,
+            addonSubscriptions: [],
+            support: {
+                tier: 'enterprise',
+                includedUntil: now + 365 * 24 * 3600_000,
+                ticketsUsed: 0,
+                bindCode: '',
+            },
+            hubUrl: `https://${WORK_HUB_PRIMARY_HOST}`,
+            ownerAccountId: '',
+            ownerEmail,
+        };
+        const signed = licMod.signLicenseCertificate(license, privateKey, publicKey);
+        licMod.saveLocalLicense(signed, licenseFile);
+        return { ...out, ok: true, written: true, licenseId: license.licenseId };
+    }
+    catch (err) {
+        return { ...out, error: String(err?.message || err) };
+    }
+}
+
+/**
  * Временное действие «Миграция WORK HUB»: одним вызовом переносит данные и ключ
  * исходного лицензионного сервера в проект WORK HUB, заполняет work.db, включает маршруты
  * и возвращает шаблоны reverse-proxy и отчёт сверки.
@@ -1010,6 +1112,9 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
         marketplace: null,
         routes: null,
         selfTest: null,
+        hubAuthorityKey: false,
+        selfLicense: null,
+        selfNode: null,
         proxy: buildReverseProxyTemplates({ upstream: payload.upstream || undefined }),
     };
 
@@ -1060,6 +1165,20 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
                 fs.writeFileSync(dstKey, JSON.stringify(srcKeyObj, null, 2), 'utf-8');
             report.migrated.authorityKey = true;
         }
+        // Публичный ключ Хаба для ядра: им проверяются локальные безлимитная лицензия и токены owk1
+        let hubPublicKey = String(srcKeyObj?.publicKey || '');
+        if (!hubPublicKey && fs.existsSync(dstKey)) {
+            try {
+                hubPublicKey = String(JSON.parse(fs.readFileSync(dstKey, 'utf-8'))?.publicKey || '');
+            }
+            catch { hubPublicKey = ''; }
+        }
+        if (hubPublicKey) {
+            const hubKeyFile = path.join(rootDir, '#system', 'hub-authority.json');
+            fs.mkdirSync(path.dirname(hubKeyFile), { recursive: true });
+            fs.writeFileSync(hubKeyFile, JSON.stringify({ publicKey: hubPublicKey, updatedAt: Date.now() }, null, 2), 'utf-8');
+            report.hubAuthorityKey = true;
+        }
         if (srcMailFile && fs.existsSync(srcMailFile) && (!fs.existsSync(dstMail) || overwrite)) {
             fs.copyFileSync(srcMailFile, dstMail);
             report.migrated.mail = true;
@@ -1078,6 +1197,20 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
             state: storeState,
         });
         report.users = await syncHubAccountsToUsers(rootItem, storeState);
+        report.cleanup = await cleanupRemovedHubPaths(projectItem);
+        report.selfLicense = await ensureSelfUnlimitedLicense(rootItem, licensingItem);
+        if (!report.selfLicense.ok)
+            report.warnings.push('Безлимитная лицензия сервера не выдана: ' + report.selfLicense.error);
+        try {
+            const nodesMod = await import('../nodes/registry.js');
+            report.selfNode = await nodesMod.ensureSelfNodeInRegistry({
+                label: 'WORK HUB',
+                origin: `https://${WORK_HUB_PRIMARY_HOST}`,
+            });
+        }
+        catch (err) {
+            report.warnings.push('Автоузел NODES «WORK HUB» не создан: ' + String(err?.message || err));
+        }
         const marketplaceItem = await findProjectHubItem(projectItem, 'marketplaceHub');
         if (marketplaceItem && typeof marketplaceItem.hub_seed_official === 'function' && payload.seedMarketplace === true) {
             try {
@@ -1108,6 +1241,122 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
         };
     }
     return report;
+}
+
+/**
+ * Диагностика WORK HUB для единого контура `diagnose()`: неработающие плагины, маршруты,
+ * единая база work.db, остатки прежних каталогов и несинхронизированные пользователи.
+ */
+export async function diagnoseWorkHub(projectItem, params = {}) {
+    const nodePath = projectItem?.path || '';
+    const findings = [];
+    const projectDir = projectItem?.meta_folder?.real_dir ? path.resolve(projectItem.meta_folder.real_dir, '..') : '';
+    try {
+        const children = await childrenOf(projectItem);
+        const targets = await resolveHubTargets(projectItem);
+        for (const kid of children) {
+            if (!kid)
+                continue;
+            await initItem(kid);
+            if (kid.DATA?.workHub !== true || kid.DATA?.disabled === true)
+                continue;
+            if (kid.moduleStatus === 'red') {
+                findings.push({
+                    code: 'hub_plugin_red_' + String(kid.id || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+                    kind: 'defect',
+                    severity: 'critical',
+                    path: kid.path || nodePath,
+                    message: `Плагин WORK HUB «${kid.DATA?.label || kid.id}» включён, но не работает${kid.moduleStatusReason ? ': ' + kid.moduleStatusReason : ''}.`,
+                });
+            }
+        }
+        const cfg = readHttpRoutesConfig();
+        const hubRoutes = (cfg.routes || []).filter(r => String(r.id || '').startsWith('workhub-'));
+        if (!hubRoutes.length || cfg.primaryHost !== WORK_HUB_PRIMARY_HOST) {
+            findings.push({
+                code: 'hub_routes_inactive',
+                kind: 'defect',
+                severity: 'normal',
+                path: nodePath,
+                message: 'Маршруты WORK HUB не активированы в #system/http-routes.json — выполните «Миграция WORK HUB».',
+                fix: { method: 'work_hub_activate_routes', args: {}, safe: true },
+            });
+        }
+        if (projectDir) {
+            if (!fs.existsSync(path.join(projectDir, '#system', 'work.db'))) {
+                findings.push({
+                    code: 'hub_work_db_missing',
+                    kind: 'defect',
+                    severity: 'normal',
+                    path: nodePath,
+                    message: 'Не найдена единая база проекта WORK HUB (#system/work.db).',
+                });
+            }
+            for (const rel of ['Клиенты', 'Партнёры', 'Клиент', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса']) {
+                if (fs.existsSync(path.join(projectDir, ...rel.split('/')))) {
+                    findings.push({
+                        code: 'hub_stale_path_' + rel.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+                        kind: 'anomaly',
+                        severity: 'low',
+                        path: nodePath,
+                        message: `В проекте WORK HUB остался лишний каталог «${rel}» — выполните «Миграция WORK HUB» для очистки.`,
+                    });
+                }
+            }
+        }
+        try {
+            const rootDir = globalThis.WORK?.real_dir || process.cwd();
+            const licensingItem = targets.licensing
+                ? await globalThis.WORK?.get_item?.(targets.licensing).catch(() => null)
+                : null;
+            const dataDir = licensingItem?.meta_folder?.real_dir
+                ? path.join(licensingItem.meta_folder.real_dir, '#system', 'license-store')
+                : '';
+            const state = dataDir ? safeReadJson(path.join(dataDir, 'store.json')) : null;
+            if (state) {
+                const accounts = Object.values((state.accounts && Object.keys(state.accounts).length) ? state.accounts : (state.users || {}));
+                const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+                const userMetaName = '$' + 'user';
+                let missing = 0;
+                let generic = 0;
+                for (const a of accounts) {
+                    const email = String(a?.email || '').trim().toLowerCase();
+                    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+                        continue;
+                    const uid = crypto.createHash('sha256').update(email, 'utf8').digest('hex').slice(0, 16).toUpperCase();
+                    const file = path.join(rootDir, usersRel, uid, userMetaName, 'class.js');
+                    if (!fs.existsSync(file)) {
+                        missing += 1;
+                        continue;
+                    }
+                    const txt = fs.readFileSync(file, 'utf-8');
+                    if (!/(^|[,{\s])label\s*:/.test(txt) || /label:\s*["']Пользователь["']/.test(txt))
+                        generic += 1;
+                }
+                if (missing || generic) {
+                    findings.push({
+                        code: 'hub_users_not_synced',
+                        kind: 'defect',
+                        severity: 'normal',
+                        path: nodePath,
+                        message: `Профили клиентов в контейнере пользователей не синхронизированы (нет: ${missing}, без подписи: ${generic}) — выполните «Миграция WORK HUB».`,
+                        fix: { method: 'work_hub_migrate', args: { dryRun: false }, safe: false },
+                    });
+                }
+            }
+        }
+        catch { /* проверка пользователей необязательна */ }
+    }
+    catch (err) {
+        findings.push({
+            code: 'hub_diagnose_error',
+            kind: 'defect',
+            severity: 'low',
+            path: nodePath,
+            message: 'Ошибка диагностики WORK HUB: ' + String(err?.message || err),
+        });
+    }
+    return { ok: true, path: nodePath, findings };
 }
 
 /** Сводка состояния WORK HUB (для автономных ИИ-ролей и диагностики). */

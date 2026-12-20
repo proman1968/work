@@ -63,11 +63,35 @@ export function resolveTrustedAuthorityKeys(trustedPublicKeyB64 = '') {
         keys.push(String(trustedPublicKeyB64).trim());
     if (process.env.WORK_LICENSE_PUBLIC_KEY)
         keys.push(String(process.env.WORK_LICENSE_PUBLIC_KEY).trim());
+    // Ключ установленного локально Хаба (`authority-key.json` плагина licensing, перенесённый миграцией):
+    // ядро доверяет подписанным им локальным лицензиям и токенам, не ослабляя пиннинг для клиентов.
+    for (const k of readLocalHubAuthorityKeys()) {
+        if (!keys.includes(k))
+            keys.push(k);
+    }
     for (const k of TRUSTED_AUTHORITY_PUBLIC_KEYS) {
         if (!keys.includes(k))
             keys.push(k);
     }
     return keys.filter(Boolean);
+}
+
+function readLocalHubAuthorityKeys() {
+    const out = [];
+    const envKey = String(process.env.WORK_HUB_LICENSE_PUBLIC_KEY || '').trim();
+    if (envKey)
+        out.push(envKey);
+    try {
+        const file = path.join(rootSystemDir(process.cwd()), 'hub-authority.json');
+        if (fs.existsSync(file)) {
+            const raw = JSON.parse(fs.readFileSync(file, 'utf-8'));
+            const pub = String(raw?.publicKey || '').trim();
+            if (pub && !out.includes(pub))
+                out.push(pub);
+        }
+    }
+    catch { /* локальный ключ Хаба не установлен */ }
+    return out;
 }
 
 const defaultSystemDir = () => rootSystemDir(process.cwd());
@@ -189,6 +213,7 @@ export function canonicalLicenseString(lic = {}) {
             sku: String(lic.hardware?.sku || PAK_HARDWARE_SPEC.sku),
         },
         baseSeats: Number(lic.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats),
+        ...(lic.unlimited === true ? { unlimited: true } : {}),
         perpetualBase: lic.perpetualBase !== false,
         addonSubscriptions: Array.isArray(lic.addonSubscriptions)
             ? lic.addonSubscriptions.map(sub => ({
@@ -782,6 +807,7 @@ export function loadLocalLicense(customPath, { systemDir, trustedPublicKey = '' 
                 sku: PAK_HARDWARE_SPEC.sku,
             },
             baseSeats: baseActivated ? Number(baseFile?.seats ?? certFromJson?.baseSeats ?? PAK_HARDWARE_SPEC.baseSeats) : 0,
+            unlimited: certFromJson?.unlimited === true || baseFile?.unlimited === true,
             perpetualBase: baseActivated,
             addonSubscriptions: [...mergedAddonsMap.values()],
             support: certFromJson?.support || {

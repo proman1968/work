@@ -1,7 +1,7 @@
 export default {
-    label: 'Клиент',
+    label: 'Личный кабинет',
     icon: 'carbon:user-multiple',
-    description: 'Роль клиента WORK HUB: личный кабинет, кошелёк, маркетплейс, поддержка и сеть NODES (только свои данные)',
+    description: 'Личный кабинет клиента WORK HUB: кошелёк, маркетплейс, поддержка и сеть NODES (только свои данные)',
     '#security': {
         USER: 'USERS',
         LINKS: [

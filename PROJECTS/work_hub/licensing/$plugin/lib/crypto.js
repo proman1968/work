@@ -112,6 +112,7 @@ export function canonicalLicenseString(lic = {}) {
             sku: String(lic.hardware?.sku || PAK_PRODUCT.sku),
         },
         baseSeats: Number(lic.baseSeats ?? PAK_PRODUCT.baseSeats),
+        ...(lic.unlimited === true ? { unlimited: true } : {}),
         perpetualBase: lic.perpetualBase !== false,
         addonSubscriptions: Array.isArray(lic.addonSubscriptions)
             ? lic.addonSubscriptions.map(sub => ({
