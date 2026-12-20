@@ -53,6 +53,7 @@ async function yaDiskFetch(service, endpoint, { method = 'GET', query = {}, body
 export default {
     excludeFromDistro: true,
     category: "Коннекторы",
+    disabled: true,
     icon: 'carbon:cloud-upload',
     label: 'Яндекс 360 / Яндекс.Диск',
     description: 'Доступ к документам, папкам и публикациям на корпоративном Яндекс.Диске через официальный REST API',

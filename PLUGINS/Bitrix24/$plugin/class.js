@@ -45,6 +45,7 @@ async function callBitrix(service, method, payload = {}) {
 export default {
     excludeFromDistro: true,
     category: "Коннекторы",
+    disabled: true,
     icon: 'carbon:collaborate',
     label: 'Битрикс24 CRM',
     description: 'Работа с лидами, сделками, клиентами и задачами в корпоративном портале Битрикс24 через входящий вебхук',

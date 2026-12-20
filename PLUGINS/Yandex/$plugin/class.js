@@ -62,7 +62,7 @@ export default {
     baseUrl: DEFAULT_BASE,
     folderId: '',
     capabilities: ['search'],
-    enabled: true,
+    disabled: true,
     excludeFromDistro: true,
     METADATA: {
         STATIC: [

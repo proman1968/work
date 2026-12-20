@@ -10,5 +10,5 @@ export default {
     label: 'Яндекс Маркет MCP',
     description: 'Магазины, товары/офферы, остатки, цены, заказы и отчёты через Yandex Market Partner API',
     capabilities: ['marketplace', 'yandex-market', 'ecommerce'],
-    enabled: true,
+    disabled: true,
 };

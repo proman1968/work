@@ -75,8 +75,9 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     const rootAction = path.resolve('$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/work-hub-migrate/$handler/class.js');
     assert.equal(fs.existsSync(rootAction), false, 'в корне WORK временного действия миграции быть не должно');
     assert.match(fs.readFileSync(path.join(hubRoot, '$project', 'class.js'), 'utf-8'), /work_hub_migrate/);
-    // Публичным остаётся только landing — самостоятельная $handler-страница WORK.
-    const landingDir = path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', '$handler');
+    // Публичным остаётся только landing — $handler-страница в ветке `$plugin/$folder/...` (приходит в проект/роли через ~).
+    const landingPagesDir = path.join(hubRoot, 'landing', '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'landing');
+    const landingDir = path.join(landingPagesDir, '$handler');
     const landingClass = path.join(landingDir, 'class.js');
     assert.ok(fs.existsSync(landingClass), 'нет $handler-страницы landing/$handler/class.js');
     const landingSrc = fs.readFileSync(landingClass, 'utf-8');
@@ -85,36 +86,43 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     assert.match(landingSrc, /component:/);
     assert.ok(fs.existsSync(path.join(landingDir, 'page.js')), 'страница landing: нет page.js');
     assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'odant-logo.png')), 'страница landing: нет assets/odant-logo.png');
-    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', 'index.html')), false, 'старая статика landing/index.html удалена');
-    // Публичные страницы cabinet/showcase/catalog удалены везде (плагины, проект, роли)
+    assert.equal(fs.existsSync(path.join(landingPagesDir, 'index.html')), false, 'старая статика landing/index.html удалена');
+    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing')), false, 'корневая старая страница landing плагина удалена (переехала в $folder)');
+    // Публичные страницы cabinet/showcase/catalog и ручные заглушки landing удалены везде (плагины, проект, роли)
     for (const rel of [
         'licensing/$plugin/handlers/pages/cabinet',
         'marketplace/$plugin/handlers/pages/showcase',
         'nodes_registry/$plugin/handlers/pages/catalog',
         '$project/handlers/pages/cabinet', '$project/handlers/pages/catalog', '$project/handlers/pages/showcase',
+        '$project/handlers/pages/landing',
         'Директор Хаба/$role/handlers/pages/cabinet', 'Директор Хаба/$role/handlers/pages/catalog', 'Директор Хаба/$role/handlers/pages/showcase',
+        'Директор Хаба/$role/handlers/pages/landing',
         'Модератор Маркетплейса/$role/handlers/pages/showcase',
         'Биллинг и Лицензии/$role/handlers/pages/cabinet',
         'Поддержка и Партнёры/$role/handlers/pages/catalog',
     ]) {
-        assert.equal(fs.existsSync(path.join(hubRoot, rel)), false, `удалённая публичная страница ${rel}`);
+        assert.equal(fs.existsSync(path.join(hubRoot, rel)), false, `удалённый/устаревший путь ${rel}`);
     }
-    // На проекте WORK HUB и у роли «Директор Хаба» остаётся тонкая копия landing через ancestor
-    const landingAnc = '/PROJECTS/work_hub/landing/$plugin/handlers/pages/landing';
-    for (const rel of ['$project/handlers/pages/landing/$handler/class.js', 'Директор Хаба/$role/handlers/pages/landing/$handler/class.js']) {
-        const file = path.join(hubRoot, rel);
-        assert.ok(fs.existsSync(file), `нет страницы landing: ${rel}`);
-        assert.match(fs.readFileSync(file, 'utf-8'), new RegExp(`ancestor:\\s*'${landingAnc.replace(/[$/]/g, '\\$&')}'`), `landing: ancestor на плагин (${rel})`);
-    }
-    // «Личный кабинет» — плагин cabinet с декларативным контейнером и 5 клиентскими суб-формами
-    const cabinetForm = path.join(hubRoot, 'cabinet', '$plugin', 'handlers', 'pages', 'form', 'cabinet');
+    // «Личный кабинет» — плагин cabinet: контейнер и 5 субформ в `$plugin/$folder/...` (наследуются ролью «Клиент» по LINKS)
+    const cabinetForm = path.join(hubRoot, 'cabinet', '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'cabinet');
     assert.ok(fs.existsSync(path.join(hubRoot, 'cabinet', '$plugin', 'class.js')), 'нет плагина cabinet');
     const containerSrc = fs.readFileSync(path.join(cabinetForm, '$handler', 'class.js'), 'utf-8');
     assert.match(containerSrc, /layout:\s*'sidebar'/);
     assert.doesNotMatch(containerSrc, /component:/);
     for (const sub of ['my-licenses', 'my-servers', 'my-wallet', 'my-support', 'marketplace-client'])
         assert.ok(fs.existsSync(path.join(cabinetForm, sub, '$handler', 'class.js')), `нет суб-формы cabinet/${sub}`);
+    assert.equal(fs.existsSync(path.join(hubRoot, 'cabinet', '$plugin', 'handlers', 'pages', 'form', 'cabinet')), false, 'корневая старая форма cabinet удалена');
     assert.equal(fs.existsSync(path.join(hubRoot, 'Личный кабинет')), false, 'прежняя роль «Личный кабинет» удалена');
+    // Клиентская роль: allowAllUsers, portalRole и LINKS на cabinet; у админ-плагинов — общий контейнер form/admin
+    const clientRole = fs.readFileSync(path.join(hubRoot, 'Клиент', '$role', 'class.js'), 'utf-8');
+    assert.match(clientRole, /allowAllUsers:\s*true/);
+    assert.match(clientRole, /portalRole:\s*true/);
+    assert.match(clientRole, /\/PROJECTS\/work_hub\/cabinet/);
+    for (const plugin of ['billing', 'licensing', 'nodes_registry', 'marketplace']) {
+        const container = path.join(hubRoot, plugin, '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'admin', '$handler', 'class.js');
+        assert.ok(fs.existsSync(container), `нет контейнера Админки в плагине ${plugin}`);
+        assert.match(fs.readFileSync(container, 'utf-8'), /layout:\s*'sidebar'/);
+    }
     // Страница «Сайт» удалена полностью (вместе с site-user/site-loc)
     for (const rel of [
         '$server/$folder/$class/$structure/handlers/pages/site',
@@ -912,9 +920,9 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
 });
 
 test('15. WORK HUB: HTTP-обработчики плагинов обслуживают API, а публичные страницы — это $handler-страницы', async () => {
-    // 15.0. Внутренние рабочие места WORK HUB: формы с ролями BOSS и корректными тегами oda-icon
+    // 15.0. Внутренние рабочие места WORK HUB: субформы «Админки» (`$plugin/$folder/.../form/admin/<form>`) с ролями BOSS
     for (const [plugin, form] of [['billing', 'billing-desk'], ['nodes_registry', 'nodes-desk'], ['marketplace', 'marketplace-hub']]) {
-        const file = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', 'form', form, '$handler', 'class.js');
+        const file = path.join(hubRoot, plugin, '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'admin', form, '$handler', 'class.js');
         assert.ok(fs.existsSync(file), `нет формы ${form} в плагине ${plugin}`);
         const src = fs.readFileSync(file, 'utf-8');
         assert.match(src, /roles:\s*\['BOSS'\]/, `форма ${form} доступна только BOSS`);

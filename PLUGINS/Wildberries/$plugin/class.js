@@ -10,5 +10,5 @@ export default {
     label: 'Wildberries Seller MCP',
     description: 'Карточки товаров, цены и скидки, склады, остатки FBS, заказы и статистика продаж Wildberries',
     capabilities: ['marketplace', 'wildberries', 'wb', 'ecommerce'],
-    enabled: true,
+    disabled: true,
 };

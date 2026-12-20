@@ -132,7 +132,7 @@ export default {
     baseUrl: DADATA_BASE,
     apiKey: '',
     capabilities: ['egrul', 'inn', 'bik', 'fias', 'dadata'],
-    enabled: true,
+    disabled: true,
     METADATA: {
         STATIC: [
             { id: 'baseUrl', type: 'String', placeholder: 'https://suggestions.dadata.ru/suggestions/api/4_1/rs' },

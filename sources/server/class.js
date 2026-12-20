@@ -69,6 +69,7 @@ import {
     seedBaseTemplateDemoData,
 } from './class/base-template.js';
 import { classScriptStatics } from './class/script.js';
+import { activePluginsFor, getActivePlugin } from './class/plugin-layers.js';
 import { classFeedMethods } from './class/feed.js';
 import { classSecurityMethods, parseStaticSecretSpec, resolveStaticSecretSpec } from './class/security.js';
 import { classSearchMethods } from './class/search.js';
@@ -128,6 +129,39 @@ async function collectTypeOwners(cls, includeSelf = false) {
             }
         }
     }
+    // Активные для точки плагины объявляют типы в своей ветке `$folder/$class` (канон 5.1):
+    // ставим их после `$server` и до проектов/ролей/данных — проект остаётся сильнее своих плагинов.
+    try {
+        const active = await activePluginsFor(cls);
+        if (active.length) {
+            const pluginNodes = [];
+            const seen = new Set();
+            const addPlugin = async (node) => {
+                if (!node || seen.has(node))
+                    return;
+                seen.add(node);
+                const rawAnc = readOwnAncestorSync(node?.meta_folder?.real_dir);
+                if (rawAnc && globalThis.WORK) {
+                    let target = await globalThis.WORK.get_item(rawAnc).catch(() => null);
+                    if (Array.isArray(target))
+                        target = target.at(-1);
+                    if (target && target !== node && isModuleType(target?.type))
+                        await addPlugin(target);
+                }
+                pluginNodes.push(node);
+            };
+            for (const entry of active)
+                await addPlugin(entry.plugin);
+            if (pluginNodes.length) {
+                // Слои плагинов — после корня WORK (`$server`) и до проектов/ролей/данных:
+                // проект остаётся сильнее своих плагинов.
+                const rootIdx = chain.indexOf(globalThis.WORK);
+                const at = rootIdx >= 0 ? rootIdx + 1 : 0;
+                chain.splice(at, 0, ...pluginNodes);
+            }
+        }
+    }
+    catch { /* без плагинных типов */ }
     return chain;
 }
 
@@ -358,7 +392,7 @@ export class $class extends $folder {
         if (this.DATA)
             this.DATA.objectCount = cnt > 0 ? cnt : undefined;
         const rootDir = globalThis.WORK?.real_dir || process.cwd();
-        const disState = await this._syncDisabledState();
+        const disState = await this._syncDisabledState(p);
         this._syncInstanceLabel?.();
         if (isModuleType(this.type) && this.DATA) {
             const st = evaluateModuleStatusSync(this, {
@@ -543,6 +577,11 @@ export class $class extends $folder {
         return this[R].cache.type_chain ??= new AsyncPromise(async () => {
             return $class.resolveTypeChain(this, this.type);
         });
+    }
+
+    /** Найти активный для этой точки экземпляр плагина по id или WORK-пути (`getPlugin('DuckDuckGo')`). */
+    async getPlugin(pluginId) {
+        return getActivePlugin(this, pluginId);
     }
 
     get $distr_folder() {
@@ -976,8 +1015,12 @@ export class $class extends $folder {
     }
 
     /** Деактивирован ли какой-либо из родительских классов вверх по дереву (каскадная деактивация). */
-    _parentClassDisabledSync() {
+    _parentClassDisabledSync(opts = {}) {
         for (let p = this.$parent; p && p !== globalThis.WORK; p = p.$parent) {
+            // Слой, пришедший из активного плагина в другую точку (`$project`/`$role`),
+            // уже отобран резолвером плагинов: `disabled` исходного плагина не должен гасить форму.
+            if (opts?._ignorePluginParents && isModuleType(p.type))
+                continue;
             if (p.DATA?.allowDisable === false)
                 continue;
             if (typeof p._ownClassDisabledSync === 'function' && p._ownClassDisabledSync())
@@ -1012,42 +1055,12 @@ export class $class extends $folder {
         return !this._parentClassDisabledSync();
     }
 
-    /** Заблокирован ли одноимённый эталонный модуль на уровне всей системы WORK (/MODULES/...). */
+    /**
+     * Системная блокировка модуля снята: активность плагина определяется его `disabled`
+     * в каждой точке — `disabled: true` в `/PLUGINS` («спящая библиотека») не гасит копию,
+     * подключённую в проекте.
+     */
     async isSystemModuleBlocked() {
-        const mod = this._enclosingModule();
-        if (!mod || !mod.id)
-            return false;
-        if (String(mod.path || '').startsWith('/PLUGINS/') || String(mod.path || '').startsWith('/MODULES/'))
-            return false;
-        const now = Date.now();
-        if (mod._sysBlockedCache && now - mod._sysBlockedCache.ts < 1500)
-            return mod._sysBlockedCache.val;
-        const rootDir = globalThis.WORK?.real_dir || '.';
-        const sysEntry = resolveSystemModuleEntrySync(rootDir, mod);
-        if (sysEntry?.metaDir) {
-            const sysFile = path.join(sysEntry.metaDir, 'class.js');
-            if (fs.existsSync(sysFile)) {
-                try {
-                    const txt = fs.readFileSync(sysFile, 'utf-8');
-                    const val = $class.parseOwnClassDisabledText(txt) === true;
-                    mod._sysBlockedCache = { val, ts: now };
-                    return val;
-                }
-                catch { /* ignore */ }
-            }
-            try {
-                const sysMod = await globalThis.WORK?.get_item(sysEntry.workPath);
-                if (sysMod) {
-                    await sysMod.init;
-                    if (sysMod._ownClassDisabledSync() || sysMod._parentClassDisabledSync()) {
-                        mod._sysBlockedCache = { val: true, ts: now };
-                        return true;
-                    }
-                }
-            }
-            catch { /* ignore */ }
-        }
-        mod._sysBlockedCache = { val: false, ts: now };
         return false;
     }
 
@@ -1068,9 +1081,9 @@ export class $class extends $folder {
     }
 
     /** Синхронизировать поля disabled / enabled / localDisabled / parentDisabled / systemBlocked в this.DATA. */
-    async _syncDisabledState() {
+    async _syncDisabledState(opts = {}) {
         const localDisabled = this._ownClassDisabledSync();
-        const parentDisabled = this._parentClassDisabledSync();
+        const parentDisabled = this._parentClassDisabledSync(opts);
         const sysBlocked = isModuleType(this.type) ? await this.isSystemModuleBlocked() : false;
         const disabled = Boolean(localDisabled || parentDisabled || sysBlocked);
         const localEnabled = !localDisabled;
@@ -1143,6 +1156,7 @@ export class $class extends $folder {
         clearModuleConnectState(this.path);
         if (isModuleType(this.type))
             clearModulesScanCache();
+        resetMergeCaches();
         this._clearDisabledCachesDeep();
         this.reset();
         await this.init;
@@ -1316,6 +1330,11 @@ export class $class extends $folder {
                     add(readDeclaredChildTypesSync(dir));
             }
             catch { /* без типизатора */ }
+            try {
+                for (const entry of await activePluginsFor(this))
+                    add(readDeclaredChildTypesSync(ownerClassBranchDir(entry.plugin)));
+            }
+            catch { /* без плагинных типов */ }
             try {
                 const kids = (await Promise.resolve(this.children).catch(() => [])) || [];
                 for (const kid of kids) {

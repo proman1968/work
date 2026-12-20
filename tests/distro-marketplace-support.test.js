@@ -196,7 +196,7 @@ test('4. work-support: лендинг, ЮKassa -> автозачисление w
         const homeRes = await fetch(`${baseUrl}/`, { redirect: 'manual' });
         assert.equal(homeRes.status, 302);
         assert.equal(homeRes.headers.get('location'), 'https://work.odant.org/');
-        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/landing/$plugin/handlers/pages/landing/$handler/class.js')));
+        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/landing/$plugin/$folder/$class/$structure/handlers/pages/landing/$handler/class.js')));
 
         // 4.2. Каталог отдаёт publicOrigin и supportOrigin
         const catRes = await fetch(`${baseUrl}/api/catalog`);

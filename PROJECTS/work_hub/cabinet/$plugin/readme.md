@@ -1,6 +1,6 @@
 # Личный кабинет WORK HUB (`cabinet`)
 
-Плагин «Личный кабинет» проекта WORK HUB: единая форма-контейнер `handlers/pages/form/cabinet/`
+Плагин «Личный кабинет» проекта WORK HUB: единая форма-контейнер `$plugin/$folder/$class/$structure/handlers/pages/form/cabinet/`
 (`layout: 'sidebar'`) с пятью клиентскими суб-формами рядом с `$handler`:
 
 - `my-licenses` — мои лицензии и серверы (`client_my_licenses` / `client_profile`);

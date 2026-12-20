@@ -17,6 +17,7 @@
 export default {
     excludeFromDistro: true,
     category: "Коннекторы",
+    disabled: true,
     mcp: true,
     icon: 'carbon:map',
     label: '2ГИС (Карты, Поиск, Маршруты)',

@@ -10,5 +10,5 @@ export default {
     label: 'Ozon Seller MCP',
     description: 'Товары, цены, остатки, заказы FBS/FBO, аналитика и финансы через Ozon Seller API',
     capabilities: ['marketplace', 'ozon', 'ecommerce'],
-    enabled: true,
+    disabled: true,
 };

@@ -15,6 +15,7 @@ import nodePath from 'node:path';
 export default {
     excludeFromDistro: true,
     category: "Коннекторы",
+    disabled: true,
     icon: 'bootstrap:telegram',
     label: 'Telegram и MAX (Уведомления и каналы)',
     description: 'Отправка сообщений и медиа в чаты/каналы Telegram и MAX, а также приём входящих голосовых/заметок',

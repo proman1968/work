@@ -18,7 +18,8 @@ export default {
     label: '1С:Предприятие (MCP OData)',
     description: 'Подключение к облачной или локальной 1С (Бухгалтерия 3.0, УТ 11, УНФ, ERP) через MCP OData по URL, логину и паролю.',
     capabilities: ['1c', 'erp', 'odata', 'accounting'],
-    enabled: true,
+    // Спящая библиотека: прикладной коннектор включается в проекте копией с ancestor (disabled: false)
+    disabled: true,
 
     METADATA: {
         STATIC: [

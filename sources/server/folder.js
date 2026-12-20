@@ -12,6 +12,7 @@ import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
 import { roleMetaNameSync } from './class/scaffold.js';
+import { isInsidePlugin, isPluginItem, isPluginTypeName, isProjectNode, isRoleNode, isServerNode, isUserNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -66,6 +67,7 @@ function readOwnTypeRefsSync(metaRealDir) {
  * load/import/tilde собрал слои из новых файлов, а не из закэшированного merge.
  */
 export function resetMergeCaches() {
+    resetPluginLayersCache();
     try {
         const S = globalThis.$server;
         if (S) {
@@ -82,6 +84,27 @@ export function resetMergeCaches() {
     catch { /* кэши пересоберутся лениво */ }
     import('./class/create-helpers.js').then(m => m.resetCreateHelpersCache?.()).catch(() => {});
     markClassesDirty();
+    // Смена `disabled`/`LINKS`/состава плагинов меняет слои `~` у потомков: сбрасываем
+    // закэшированные сборки (init/type_chain/_tilde_layers) живого дерева.
+    try {
+        const RSYM = globalThis.R || Symbol.for('R');
+        const seen = new WeakSet();
+        const drop = (node) => {
+            if (!node || typeof node !== 'object' || seen.has(node))
+                return;
+            seen.add(node);
+            const cache = node[RSYM]?.cache;
+            if (cache && typeof cache === 'object') {
+                delete cache._tilde_layers;
+                delete cache._tilde_layersVersion;
+                delete cache.type_chain;
+            }
+            for (const ch of Object.values(node.__items__ || {}))
+                drop(ch);
+        };
+        drop(globalThis.WORK);
+    }
+    catch { /* кэши пересоберутся лениво */ }
 }
 
 /**
@@ -493,6 +516,16 @@ export class $folder extends $item{
         // (текущему типу): raw ~ может отдавать слои файлов в обратном порядке.
         const layerInfos = [];
         const layerByKey = new Map();
+        // Источник слоя-плагина: WORK-путь экземпляра плагина (например `/PROJECTS/work_hub/billing`).
+        const pluginOfLayerDir = (dir) => {
+            let s = String(dir || '').replace(/\\/g, '/').trim();
+            s = s.replace(/^\.?\//, '');
+            const segs = s.split('/');
+            const i = segs.findIndex(seg => isPluginTypeName(seg));
+            if (i <= 0)
+                return '';
+            return '/' + segs.slice(0, i).join('/');
+        };
         for (const el of tree.filter(Boolean)) {
             const key = layerKeyOf(el, layerInfos.length);
             if (!key || layerByKey.has(key))
@@ -554,6 +587,11 @@ export class $folder extends $item{
         const mergeParams = Object.assign({}, p, { _forHandlersMerge: true });
         const declarationMap = new Map();
         let lastLayerKey = '';
+        let firstPluginLayerIndex = Number.MAX_SAFE_INTEGER;
+        layerElements.forEach((el, index) => {
+            if (pluginOfLayerDir(el?.real_dir) && index < firstPluginLayerIndex)
+                firstPluginLayerIndex = index;
+        });
         const layerHasMeta = (dir) => {
             try {
                 return fs.readdirSync(dir, { withFileTypes: true }).some(e => e.name?.[0] === '$');
@@ -566,13 +604,21 @@ export class $folder extends $item{
             const rootDir = el?.real_dir;
             if (!rootDir)
                 return;
+            const layerPluginPath = pluginOfLayerDir(rootDir);
+            const markDeclared = (rel) => {
+                const prev = declarationMap.get(rel);
+                if (!prev)
+                    declarationMap.set(rel, { index, key: layerKey, pluginPath: layerPluginPath });
+                else if (layerPluginPath)
+                    prev.pluginPath = layerPluginPath;
+            };
             let isDir = false;
             try { isDir = fs.existsSync(rootDir) && fs.statSync(rootDir).isDirectory(); }
             catch { isDir = false; }
             if (!isDir)
                 return;
-            if (layerHasMeta(rootDir) && !declarationMap.has(''))
-                declarationMap.set('', { index, key: layerKey });
+            if (layerHasMeta(rootDir))
+                markDeclared('');
             const scan = (dir, rel) => {
                 let entries = [];
                 try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
@@ -583,8 +629,8 @@ export class $folder extends $item{
                         continue;
                     const childDir = path.join(dir, name);
                     const childRel = rel ? `${rel}/${name}` : name;
-                    if (layerHasMeta(childDir) && !declarationMap.has(childRel))
-                        declarationMap.set(childRel, { index, key: layerKey });
+                    if (layerHasMeta(childDir))
+                        markDeclared(childRel);
                     scan(childDir, childRel);
                 }
             };
@@ -594,8 +640,11 @@ export class $folder extends $item{
             if (!node || typeof node !== 'object')
                 return;
             const hit = declarationMap.get(rel);
-            node._firstGroupIndex = hit ? hit.index : Number.MAX_SAFE_INTEGER;
-            node._firstGroupKey = hit ? hit.key : lastLayerKey;
+            const fromPlugin = Boolean(hit?.pluginPath);
+            node._firstGroupIndex = hit ? (fromPlugin ? firstPluginLayerIndex : hit.index) : Number.MAX_SAFE_INTEGER;
+            node._firstGroupKey = hit ? (fromPlugin ? 'plugins' : hit.key) : lastLayerKey;
+            if (fromPlugin)
+                node.pluginPath = hit.pluginPath;
             if (Array.isArray(node.items)) {
                 for (const ch of node.items) {
                     if (!ch || typeof ch !== 'object')
@@ -605,7 +654,12 @@ export class $folder extends $item{
                 }
             }
         };
-        tree = await Promise.all(tree.filter(Boolean).map(el => el.info(mergeParams)));
+        tree = await Promise.all(tree.filter(Boolean).map(el => {
+            // Слой из активного плагина (форма/субформа): `disabled` исходного плагина не гасит
+            // узел в точке установки — активность уже определена резолвером слоёв плагинов.
+            const fromPlugin = Boolean(pluginOfLayerDir(el?.real_dir)) || Boolean(isInsidePlugin(el));
+            return el.info(fromPlugin ? { ...mergeParams, _ignorePluginParents: true } : mergeParams);
+        }));
         const deepCollapseTree = (list) => {
             if (!list) return;
             let result = (list || []).reduce((res, rawEl) => {
@@ -1263,8 +1317,14 @@ export class $folder extends $item{
      */
     async _tilde_layers(p = {}){
         const { inherit, _visited } = p;
-        if (!inherit && !_visited && this[R]?.cache?._tilde_layers)
-            return this[R].cache._tilde_layers;
+        const cacheable = !inherit && !_visited && Boolean(this[R]?.cache);
+        let layersVer = 0;
+        if (cacheable) {
+            layersVer = pluginLayersVersion();
+            const cached = this[R].cache._tilde_layers;
+            if (cached && this[R].cache._tilde_layersVersion === layersVer)
+                return cached;
+        }
         const compute = async () => {
             const steps = await this.type_chain;
             const hasOwnPayload = (dir) => {
@@ -1300,6 +1360,47 @@ export class $folder extends $item{
                     if (step === inherit)
                         break;
                 }
+                return out;
+            };
+            // Сам плагин на себе видит все ветки своего `$folder/$class/...` (страницы, формы,
+            // субформы), объявленные для структуры установки: в качестве слоёв — папки-типы
+            // с собственным содержимым (handlers/ai/class.js), не только по steps типа `$plugin`.
+            const collectPluginOwnBranches = async (plugin) => {
+                const out = [];
+                const start = plugin?.$folder;
+                if (!start?.dir || !fs.existsSync(start.dir))
+                    return out;
+                const seen = new Set();
+                const walk = async (folder, depth) => {
+                    if (!folder?.dir || depth > 6)
+                        return;
+                    const key = folder.real_dir || folder.dir;
+                    if (!key || seen.has(key))
+                        return;
+                    seen.add(key);
+                    let ents = [];
+                    try { ents = fs.readdirSync(folder.dir, { withFileTypes: true }); }
+                    catch { return; }
+                    for (const e of ents) {
+                        if (!e.isDirectory() || e.name[0] === '.' || e.name[0] === '#' || e.name === '$file')
+                            continue;
+                        let child = null;
+                        try { child = await folder._get_next_item(e.name, FS.$folder); }
+                        catch { child = null; }
+                        if (!child)
+                            continue;
+                        if (e.name[0] === '$' && e.name !== '$class' && e.name !== '$folder') {
+                            let cEnts = [];
+                            try { cEnts = fs.readdirSync(child.dir, { withFileTypes: true }); }
+                            catch { cEnts = []; }
+                            if (cEnts.some(x => x.name[0] !== '$'))
+                                out.push(child);
+                        }
+                        if (e.name[0] === '$' && e.name !== '$folder' && e.name !== '$file')
+                            await walk(child, depth + 1);
+                    }
+                };
+                await walk(start, 0);
                 return out;
             };
 
@@ -1386,11 +1487,25 @@ export class $folder extends $item{
                 }
             }
 
-            // 2. Ветки $folder предков самого узла (от корня WORK к родителю; локальный предок перекрывает ancestor-предка)
-            for (const par of parentChain(this)) {
+            // 2. Ветки $folder предков самого узла (от корня WORK к родителю; локальный предок перекрывает ancestor-предка).
+            //    Слои активных плагинов: `/PLUGINS` после `$server/$folder`, плагины проекта — перед `$project/$folder`.
+            //    Действуют только для структурных точек (корень, проект, роль, пользователь и их потомки),
+            //    но не для разделов-контейнеров (`/PLUGINS`, `/PROJECTS`).
+            const chainPre = parentChain(this);
+            const isStructuralTarget = !isInsidePlugin(this) && (
+                isServerNode(this) || isProjectNode(this) || isRoleNode(this) || isUserNode(this)
+                || chainPre.some(p => isProjectNode(p) || isRoleNode(p) || isUserNode(p))
+            );
+            for (const par of chainPre) {
+                const isServerLevel = par === globalThis.WORK || !par.path || isServerNode(par);
+                const isProjectLevel = !isServerLevel && isProjectNode(par);
                 for (const parAnc of await resolveAncChain(par))
                     folders.push(...await collectOwnBranch(parAnc, steps));
+                if (isProjectLevel && isStructuralTarget)
+                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch }));
                 folders.push(...await collectOwnBranch(par, steps));
+                if (isServerLevel && isStructuralTarget)
+                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch }));
             }
 
             // 3. Примеси types (из цепочки ancestor и самого узла)
@@ -1518,14 +1633,29 @@ export class $folder extends $item{
                 }
             }
 
-            // 5. Собственная ветка $folder узла (действует на сам узел и потомков) и SELF (meta_folder)
-            folders.push(...await collectOwnBranch(this, steps));
+            // 5. Собственная ветка $folder узла (действует на сам узел и потомков) и SELF (meta_folder).
+            //    Корень WORK: активные `/PLUGINS` — после `$server/$folder`; сам `$project`: его плагины — до `$project/$folder`.
+            if (this === globalThis.WORK) {
+                folders.push(...await collectOwnBranch(this, steps));
+                folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch }));
+            }
+            else {
+                if (!isInsidePlugin(this) && isProjectNode(this))
+                    folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch }));
+                folders.push(...await collectOwnBranch(this, steps));
+                if (isPluginItem(this))
+                    folders.push(...await collectPluginOwnBranches(this));
+            }
             folders.push(this.meta_folder);
 
             return this._dedupLayerFolders(folders);
         };
-        if (!inherit && !_visited && this[R]?.cache)
-            return this[R].cache._tilde_layers ??= compute();
+        if (cacheable) {
+            const cache = this[R].cache;
+            cache._tilde_layersVersion = layersVer;
+            cache._tilde_layers = compute();
+            return cache._tilde_layers;
+        }
         return compute();
     }
 

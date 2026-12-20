@@ -416,12 +416,13 @@ describe('методы учётного ядра у классов', () => {
         assert.equal((await orgNewItems.info()).disabled, false);
         assert.equal((await invoke(orgNewItems, 'db_query', as(ADMIN))).total, 1);
 
-        // Полная блокировка на уровне WORK (/MODULES/MiniReg) блокирует модуль и внутри базы
+        // Выключение оригинала в /PLUGINS («спящая библиотека») не блокирует копию в проекте:
+        // активность в точке определяется `disabled` самой копии.
         const disSys = await invoke(sysMod, 'set_enabled', { enabled: false, ...as(ADMIN) });
         assert.equal(disSys.enabled, false);
-        assert.equal(await baseMod.isSystemModuleBlocked(), true);
-        assert.equal(await baseMod.isModuleBlocked(), true);
-        await assert.rejects(invoke(orgNewItems, 'db_query', as(ADMIN)), /Модуль заблокирован/);
+        assert.equal(await baseMod.isSystemModuleBlocked(), false);
+        assert.equal(await baseMod.isModuleBlocked(), false);
+        assert.equal((await invoke(orgNewItems, 'db_query', as(ADMIN))).total, 1, 'копия в проекте продолжает работать');
 
         await invoke(sysMod, 'set_enabled', { enabled: true, ...as(ADMIN) });
         assert.equal(await baseMod.isModuleBlocked(), false);

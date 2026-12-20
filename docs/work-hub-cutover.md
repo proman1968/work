@@ -4,8 +4,8 @@
 
 Хозяйские плагины и «Личный кабинет» находятся в проекте `PROJECTS/work_hub`:
 
-- `PROJECTS/work_hub/landing` — **единственная публичная страница** `work.odant.org/` (`$handler`-страница `handlers/pages/landing/`, `public: true`);
-- `PROJECTS/work_hub/cabinet` — плагин **«Личный кабинет»** (`allowAllUsers: true`): общая форма-контейнер `handlers/pages/form/cabinet/` (`layout: 'sidebar'`) с пятью клиентскими суб-формами — `my-licenses`, `my-servers`, `my-wallet`, `my-support`, `marketplace-client`. Методы `client_*` делегируют профильным плагинам и работают только с данными текущей сессии WORK; при первом входе нового пользователя автоматически создаётся пустой клиентский профиль и кошелёк `0 ₽`;
+- `PROJECTS/work_hub/landing` — **единственная публичная страница** `work.odant.org/` (`$handler`-страница `$plugin/$folder/$class/$structure/handlers/pages/landing/`, `public: true`);
+- `PROJECTS/work_hub/cabinet` — плагин **«Личный кабинет»** (клиентская роль `PROJECTS/work_hub/Клиент` с `portalRole: true` и `allowAllUsers: true` получает его форму по `LINKS`) (`allowAllUsers: true`): общая форма-контейнер `$plugin/$folder/$class/$structure/handlers/pages/form/cabinet/` (`layout: 'sidebar'`) с пятью клиентскими суб-формами — `my-licenses`, `my-servers`, `my-wallet`, `my-support`, `marketplace-client`. Методы `client_*` делегируют профильным плагинам и работают только с данными текущей сессии WORK; при первом входе нового пользователя автоматически создаётся пустой клиентский профиль и кошелёк `0 ₽`;
 - `PROJECTS/work_hub/licensing` — лицензии, ключи Ed25519, ЮKassa, заказы, франшизы, API `/api/license`, `/api/cabinet` и др., рабочее место `support-desk`;
 - `PROJECTS/work_hub/billing` — кошельки, двойная запись, роялти, выплаты и рабочее место `billing-desk`, API `/api/billing`, `/api/wallet`;
 - `PROJECTS/work_hub/marketplace` — API Маркетплейса `/api/marketplace` и рабочее место `marketplace-hub` (публичной витрины `showcase` больше нет);
@@ -19,7 +19,7 @@
 - `license.odant.org` — интерфейс WORK и API Хаба (`/api/*`).
 - `work.odant.org/` — только публичный лендинг (`page: 'landing'`); никаких `/cabinet`, `/market`, `/nodes` больше нет.
 - `support.odant.org`, `market.odant.org`, `billing.odant.org` — тихие алиасы **только API-маршрутов** `/api/*` (без публичных HTML-страниц); уже выданные токены `owk1` и вебхуки продолжают работать.
-- Вход клиента: пользователь без назначений в дереве структур (`isUnassigned`) входит в explorer на `license.odant.org`; explorer автоматически открывает портальную форму из `portalPath` (`/PROJECTS/work_hub/cabinet`) как вкладку, дерево свёрнуто, в левой полосе — кнопка «Личный кабинет» и штатный личный раздел `/USERS/<uid>` («Профиль», «Настройки», «Выйти»). Чужие пользователи в `/USERS` клиенту не видны.
+- Вход клиента: пользователь без назначений в дереве структур (`isUnassigned`) входит в explorer на `license.odant.org`; explorer автоматически открывает портальную роль из `portalPath` (`/PROJECTS/work_hub/Клиент`), форма `cabinet` приходит в неё из плагина `cabinet` по `LINKS` как вкладку, дерево свёрнуто, в левой полосе — кнопка «Личный кабинет» и штатный личный раздел `/USERS/<uid>` («Профиль», «Настройки», «Выйти»). Чужие пользователи в `/USERS` клиенту не видны.
 - Все маршруты виртуальных хостов записываются в `#system/http-routes.json` действием «Миграция WORK HUB» (или методами `*_activate_routes`) с `isolateSession: true`. Ядро анонимно отдаёт только `public: true` `$handler` лендинга и его `$handler/assets/*`.
 
 ## Порядок обновления и переключения
@@ -29,8 +29,8 @@
    - переносит `store.json`, `authority-key.json`, `mail.json` в `PROJECTS/work_hub/licensing/#system/license-store/`;
    - проверяет пару Ed25519, синхронизирует SMTP/ЮKassa в `#system/class.js` плагина `licensing`;
    - идемпотентно наполняет `work.db` проекта и официальный каталог Маркетплейса по 7 видам (нажмите «Проверить (dry-run)», затем «Переехать»);
-   - удаляет устаревшие узлы (`Клиенты`, `Партнёры`, старую роль `Личный кабинет`, публичные страницы `cabinet`/`showcase`/`catalog` и их `ancestor`-копии);
-   - записывает актуальную таблицу маршрутов (только `landing` + API-алиасы, старые `workhub-*` заменяются целиком), `portalPath: /PROJECTS/work_hub/cabinet`, и возвращает шаблоны reverse-proxy.
+   - удаляет устаревшие узлы (`Клиенты`, `Партнёры`, старую роль `Личный кабинет`, публичные страницы `cabinet`/`showcase`/`catalog`, прежние корневые формы плагинов и ручные заглушки `landing`);
+   - записывает актуальную таблицу маршрутов (только `landing` + API-алиасы, старые `workhub-*` заменяются целиком), `portalPath: /PROJECTS/work_hub/Клиент`, и возвращает шаблоны reverse-proxy.
 3. Установить шаблон reverse-proxy (`deploy/work-hub.nginx.conf` или `deploy/work-hub.Caddyfile`), проверить потоковую отдачу без буферизации (`proxy_buffering off`, `proxy_request_buffering off`, `client_max_body_size 0`) и HTTP→HTTPS редирект.
 4. Переключить DNS/прокси `work.odant.org`, `support.odant.org`, `market.odant.org`, `billing.odant.org` на `license.odant.org`.
 5. Проверить: `GET https://work.odant.org/` (лендинг), `GET https://license.odant.org/api/marketplace/catalog`, удалённые страницы `/cabinet`, `/market`, `/nodes` на `work.odant.org` больше не отдают публичных страниц, API-алиасы `/api/*` на `support.odant.org`/`market.odant.org`/`billing.odant.org` отвечают, вход клиента на `license.odant.org` сразу открывает «Личный кабинет» с 5 суб-формами (лицензии, серверы, кошелёк, поддержка, маркетплейс), синхронизацию лицензии, вебхук ЮKassa.

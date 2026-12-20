@@ -728,16 +728,26 @@ function removedHubStalePaths(fsMod, pathMod, projectDir, metaDir) {
     const rolePath = (roleName, sub) => (roleMeta ? `${roleName}/${roleMeta}/${sub}` : '');
     return [
         'Клиенты', 'Партнёры', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса',
-        'Клиент', 'Личный кабинет',
+        'Личный кабинет',
         projectMeta && `${projectMeta}/handlers/pages/cabinet`,
         projectMeta && `${projectMeta}/handlers/pages/catalog`,
         projectMeta && `${projectMeta}/handlers/pages/showcase`,
+        projectMeta && `${projectMeta}/handlers/pages/landing`,
         pluginMeta('licensing') && `${pluginMeta('licensing')}/handlers/pages/cabinet`,
         pluginMeta('marketplace') && `${pluginMeta('marketplace')}/handlers/pages/showcase`,
         pluginMeta('nodes_registry') && `${pluginMeta('nodes_registry')}/handlers/pages/catalog`,
+        // Прежние рабочие места и «Личный кабинет» лежали в корне метапапки плагина;
+        // после переезда в `$plugin/$folder/...` старые пути удаляются.
+        pluginMeta('billing') && `${pluginMeta('billing')}/handlers/pages/form/billing-desk`,
+        pluginMeta('licensing') && `${pluginMeta('licensing')}/handlers/pages/form/support-desk`,
+        pluginMeta('nodes_registry') && `${pluginMeta('nodes_registry')}/handlers/pages/form/nodes-desk`,
+        pluginMeta('marketplace') && `${pluginMeta('marketplace')}/handlers/pages/form/marketplace-hub`,
+        pluginMeta('cabinet') && `${pluginMeta('cabinet')}/handlers/pages/form/cabinet`,
+        pluginMeta('landing') && `${pluginMeta('landing')}/handlers/pages/landing`,
         rolePath('Директор Хаба', 'handlers/pages/cabinet'),
         rolePath('Директор Хаба', 'handlers/pages/catalog'),
         rolePath('Директор Хаба', 'handlers/pages/showcase'),
+        rolePath('Директор Хаба', 'handlers/pages/landing'),
         rolePath('Модератор Маркетплейса', 'handlers/pages/showcase'),
         rolePath('Биллинг и Лицензии', 'handlers/pages/cabinet'),
         rolePath('Поддержка и Партнёры', 'handlers/pages/catalog'),
@@ -961,10 +971,13 @@ export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) 
         else if (!dedup.has(key))
             dedup.set(key, route);
     }
-    // Портальная форма клиента без назначений (explorer открывает её автоматически как вкладку)
-    const cabinetItem = await findProjectHubItem(projectItem, 'cabinetHub');
+    // Портальная точка клиента без назначений: клиентская роль (`portalRole`), в которую форма
+    // «Личный кабинет» приходит из плагина `cabinet` через `LINKS`; explorer открывает её вкладкой.
+    const portalRole = await findProjectHubItem(projectItem, 'portalRole');
+    const cabinetItem = portalRole ? null : await findProjectHubItem(projectItem, 'cabinetHub');
     const portalPath = String(
         params.portalPath
+        || portalRole?.path
         || cabinetItem?.path
         || (projectItem?.path ? `${String(projectItem.path).replace(/\/+$/, '')}/cabinet` : '')
     ).trim();

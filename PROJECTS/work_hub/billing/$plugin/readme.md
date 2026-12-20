@@ -10,7 +10,7 @@
 - 14-дневный холд роялти автора, возвраты, вывод средств от 1 000 ₽ (HITL).
 - Подписки, автопродление и 7-дневный `grace`-буфер.
 - Проверка токена владельца `owk1` общим публичным ключом Ed25519 плагина `licensing`.
-- Внутреннее рабочее место `handlers/pages/form/billing-desk/` (кошельки, начисления/сторно, холды, подписки, заявки на вывод).
+- Внутреннее рабочее место `$plugin/$folder/$class/$structure/handlers/pages/form/admin/billing-desk/` (кошельки, начисления/сторно, холды, подписки, заявки на вывод).
 
 ## HTTP API
 `GET /api/wallet/summary`, `/api/billing/summary|dashboard`; `POST /api/wallet/topup|withdraw`, `/api/billing/credit|charge|refund|release-holds|subscriptions|renewals`.

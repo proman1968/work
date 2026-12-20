@@ -21,14 +21,20 @@ test('Плагин «Личный кабинет»: доступен всем в
     assert.match(src, /label:\s*'Личный кабинет'/);
     assert.match(src, /allowAllUsers:\s*true/);
     assert.match(src, /cabinetHub:\s*true/);
-    const container = path.join(pluginDir, 'handlers', 'pages', 'form', 'cabinet', '$handler', 'class.js');
-    assert.ok(fs.existsSync(container), 'есть форма-контейнер cabinet');
+    const formRoot = path.join(pluginDir, '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'cabinet');
+    const container = path.join(formRoot, '$handler', 'class.js');
+    assert.ok(fs.existsSync(container), 'есть форма-контейнер cabinet в ветке $plugin/$folder');
+    assert.equal(fs.existsSync(path.join(pluginDir, 'handlers', 'pages', 'form', 'cabinet')), false, 'старая форма в корне плагина удалена');
     const contSrc = fs.readFileSync(container, 'utf-8');
     assert.match(contSrc, /layout:\s*'sidebar'/);
     assert.match(contSrc, /default:\s*true/);
     assert.doesNotMatch(contSrc, /component:/, 'контейнер декларативный (work-subview-container)');
     assert.equal(fs.existsSync(path.join(hubRoot, 'Личный кабинет')), false, 'прежняя общая роль «Личный кабинет» удалена');
-    assert.equal(fs.existsSync(path.join(hubRoot, 'Клиент')), false, 'прежняя роль «Клиент» удалена');
+    // Роль «Клиент» — новая клиентская точка входа клиента (allowAllUsers + portalRole + LINKS на cabinet)
+    const clientRole = fs.readFileSync(path.join(hubRoot, 'Клиент', '$role', 'class.js'), 'utf-8');
+    assert.match(clientRole, /allowAllUsers:\s*true/);
+    assert.match(clientRole, /portalRole:\s*true/);
+    assert.match(clientRole, /\/PROJECTS\/work_hub\/cabinet/);
 });
 
 test('Клиентские формы «Личного кабинета»: 5 суб-форм, headerActions и клиентские методы плагинов', () => {
@@ -42,7 +48,7 @@ test('Клиентские формы «Личного кабинета»: 5 с�
         ['marketplace-client', 'client_marketplace_catalog'],
     ];
     for (const [name, method] of forms) {
-        const file = path.join(pluginDir, 'handlers', 'pages', 'form', 'cabinet', name, '$handler', 'class.js');
+        const file = path.join(pluginDir, '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'cabinet', name, '$handler', 'class.js');
         assert.ok(fs.existsSync(file), `есть клиентская суб-форма ${name}`);
         const src = fs.readFileSync(file, 'utf-8');
         assert.match(src, /component:\s*\{/);
@@ -125,9 +131,9 @@ test('cleanupRemovedHubPaths: убирает прежние каталоги и 
         };
         const res = await cleanupRemovedHubPaths(projectItem);
         assert.equal(res.ok, true);
-        assert.equal(res.removed.length, 9);
+        assert.equal(res.removed.length, 8, 'удалены прежние каталоги/страницы; новая роль «Клиент» не трогается');
         assert.equal(fs.existsSync(path.join(projectDir, 'Клиенты')), false);
-        assert.equal(fs.existsSync(path.join(projectDir, 'Клиент')), false);
+        assert.ok(fs.existsSync(path.join(projectDir, 'Клиент')), 'роль «Клиент» (portalRole) остаётся');
         assert.equal(fs.existsSync(path.join(projectDir, 'Личный кабинет')), false, 'старая роль «Личный кабинет» удалена');
         assert.equal(fs.existsSync(path.join(projectDir, '$project', 'handlers', 'pages', 'showcase')), false, 'публичная страница проекта удалена');
         assert.equal(fs.existsSync(path.join(projectDir, 'licensing', '$plugin', 'handlers', 'pages', 'cabinet')), false, 'публичная страница плагина удалена');

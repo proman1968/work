@@ -20,17 +20,10 @@ let basePort = 0;
 let closeDataDb = null;
 let closeIndexDb = null;
 
+// Публичные страницы — прямые $handler-ы в pages (вложенные form/* — рабочие места, не страницы).
 const pagesOf = (handlersRoot) => {
-    const out = [];
-    const walk = (node) => {
-        for (const ch of node?.items || []) {
-            if (ch.type === '$handler')
-                out.push(ch.id);
-            walk(ch);
-        }
-    };
-    walk(handlersRoot?.items?.find(x => x.id === 'pages'));
-    return out;
+    const pages = handlersRoot?.items?.find(x => x.id === 'pages');
+    return (pages?.items || []).filter(ch => ch.type === '$handler').map(ch => ch.id);
 };
 
 function httpReq(host, reqPath, { method = 'GET' } = {}) {
@@ -279,4 +272,59 @@ test('WORK HUB pages: активаторы маршрутов плагинов �
     assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/license'), 'API лицензий сохранён');
     assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/network'), 'API NODES сохранён');
     assert.ok(saves.some(s => s.portalPath === '/PROJECTS/work_hub/cabinet'), 'portalPath ведёт в «Личный кабинет»');
+});
+
+test('WORK HUB: «Админка» и «Личный кабинет» собираются через слои плагинов; роль «Клиент» — portalRole', async () => {
+    const findNode = (node, id) => {
+        if (!node || typeof node !== 'object')
+            return null;
+        if (node.id === id)
+            return node;
+        for (const ch of node.items || []) {
+            const hit = findNode(ch, id);
+            if (hit)
+                return hit;
+        }
+        return null;
+    };
+    const project = await WORK.get_item('/PROJECTS/work_hub');
+    const formTree = await project.handlers({ path: '//form', role: 'BOSS' });
+    const admin = findNode(formTree, 'admin');
+    assert.ok(admin, 'на проекте WORK HUB есть контейнер «Админка»');
+    assert.equal(admin.group, 'plugins', 'формы плагинов — единая группа plugins');
+    const adminSubs = (admin.items || []).map(i => i.id);
+    for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'marketplace-hub'])
+        assert.ok(adminSubs.includes(sub), `в «Админке» проекта нет субформы ${sub}: ${adminSubs.join(', ')}`);
+    const cabinet = findNode(formTree, 'cabinet');
+    assert.ok(cabinet, 'на проекте WORK HUB есть «Личный кабинет»');
+    const cabSubs = (cabinet.items || []).map(i => i.id);
+    for (const sub of ['my-licenses', 'my-servers', 'my-wallet', 'my-support', 'marketplace-client'])
+        assert.ok(cabSubs.includes(sub), `в «Личном кабинете» нет субформы ${sub}: ${cabSubs.join(', ')}`);
+
+    // Роль «Биллинг и Лицензии» видит только делегированные ей плагины (billing + licensing)
+    const billingRole = await WORK.get_item('/PROJECTS/work_hub/Биллинг и Лицензии');
+    const billingForm = await billingRole.handlers({ path: '//form', role: 'BOSS' });
+    const billingAdmin = findNode(billingForm, 'admin');
+    assert.ok(billingAdmin, 'у роли с LINKS есть «Админка»');
+    const billingSubs = (billingAdmin.items || []).map(i => i.id);
+    assert.ok(billingSubs.includes('billing-desk') && billingSubs.includes('support-desk'), `делегированные субформы billing/licensing: ${billingSubs.join(', ')}`);
+    assert.ok(!billingSubs.includes('nodes-desk') && !billingSubs.includes('marketplace-hub'), 'неделегированные субформы скрыты от роли');
+
+    // Клиентская роль: allowAllUsers, portalRole и форма cabinet из плагина по LINKS
+    const clientRole = await WORK.get_item('/PROJECTS/work_hub/Клиент');
+    assert.equal(clientRole?.DATA?.portalRole, true, 'роль «Клиент» помечена portalRole');
+    const clientForm = await clientRole.handlers({ path: '//form', role: 'USER' });
+    assert.ok(findNode(clientForm, 'cabinet'), 'роль «Клиент» получает «Личный кабинет» из плагина cabinet');
+    assert.ok(!findNode(clientForm, 'admin'), '«Админка» клиенту не видна');
+
+    // activateWorkHubRoutes направляет portalPath на роль «Клиент»
+    const saved = [];
+    const rootMock = {
+        assertAccess: async () => true,
+        http_routes_get: async () => ({ routes: [] }),
+        http_routes_save: async ({ post }) => { saved.push(post); return post; },
+    };
+    const { activateWorkHubRoutes } = await import(pathToFileURL(path.join(ROOT, 'sources/modules/work-hub/index.js')).href);
+    await activateWorkHubRoutes(rootMock, project, {});
+    assert.equal(saved.at(-1)?.portalPath, '/PROJECTS/work_hub/Клиент', 'portalPath ведёт в клиентскую роль');
 });

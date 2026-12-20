@@ -4,7 +4,7 @@
 Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `licensingHub: true`).
 
 ## Что обслуживает
-- **API Личного кабинета:** публичной страницы `cabinet` больше нет — «Личный кабинет» открывается в интерфейсе WORK (плагин `PROJECTS/work_hub/cabinet`, `portalPath`) через делегирующие методы `client_*` и профильные API:
+- **API Личного кабинета:** публичной страницы `cabinet` больше нет — «Личный кабинет» открывается в интерфейсе WORK (плагин `PROJECTS/work_hub/Клиент`, `portalPath`) через делегирующие методы `client_*` и профильные API:
   - вход по одноразовому коду Email (`/api/auth/send-code`, `/api/auth/verify-code`) или по токену сессии;
   - лицензии и серверы (`/api/cabinet/servers/*`), реквизиты (`/api/cabinet/profile`), обращения (`/api/cabinet/tickets`);
   - заказы и счета (`/api/cabinet/orders/draft|pay|cancel`, `/api/orders/:id/invoice`), франшизы (`/api/cabinet/franchises/*`);
@@ -14,7 +14,7 @@
 - **Заказы и платежи:** `/api/orders/*`, `/api/payments/yookassa/webhook`, `/pay/sandbox/:orderId`, `/api/orders/wallet-topup` (пополнение `work-wallet`).
 - **Партнёры и франшиза:** `/api/partners/*`.
 - **Поддержка:** `/api/support/*`, `/api/tickets/:id/reply`, `/api/bots/{max,telegram,vk}/webhook`, `/api/remote-relay/*`, `/api/agent/chat` (штатный ИИ-агент WORK).
-- **Рабочее место поддержки:** `handlers/pages/form/support-desk/`.
+- **Рабочее место поддержки:** `$plugin/$folder/$class/$structure/handlers/pages/form/admin/support-desk/`.
 
 SMTP берётся из `mail.json` (`store.getSmtpConfig()`), env или настроек плагина — встроенных учётных данных в коде нет.
 ЮKassa Shop ID / Secret Key — опциональные поля `METADATA.STATIC` (`optional: true`).

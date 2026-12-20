@@ -11,6 +11,7 @@ async function loadKladrLib(item) {
 export default {
     excludeFromDistro: true,
     category: 'Данные',
+    disabled: true,
     label: 'КЛАДР и МВД',
     icon: 'carbon:map-boundary',
     ACCESS: {

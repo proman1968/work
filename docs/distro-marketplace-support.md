@@ -58,7 +58,7 @@
 
 | Домен | Плагин / узел | Назначение и маршруты |
 |---|---|---|
-| `https://work.odant.org` | `PROJECTS/work_hub/landing` + `PROJECTS/work_hub/licensing` | Единственная публичная страница — лендинг (`$handler` `handlers/pages/landing/`, `public: true`) и API Хаба (`/api/catalog`, `/api/oferta`, `/api/quote`, `/api/cabinet/*`, `/api/orders/*`, `/api/payments/*`, `/api/license/*`). «Личный кабинет» открывается в интерфейсе WORK на `license.odant.org` (плагин `PROJECTS/work_hub/cabinet`, `portalPath`) |
+| `https://work.odant.org` | `PROJECTS/work_hub/landing` + `PROJECTS/work_hub/licensing` | Единственная публичная страница — лендинг (`$handler` `$plugin/$folder/$class/$structure/handlers/pages/landing/`, `public: true`) и API Хаба (`/api/catalog`, `/api/oferta`, `/api/quote`, `/api/cabinet/*`, `/api/orders/*`, `/api/payments/*`, `/api/license/*`). «Личный кабинет» открывается в интерфейсе WORK на `license.odant.org` (плагин `PROJECTS/work_hub/Клиент`, `portalPath`) |
 | `https://market.odant.org` | `PROJECTS/work_hub/marketplace` | Тихий API-алиас маркетплейса (`/api/marketplace/*`, `/api/wallet/*`); публичной витрины `showcase` больше нет. Значение по умолчанию `DEFAULT_MARKETPLACE_HUB_URL` |
 | `https://support.odant.org` | Корень сервера WORK + `PROJECTS/work_hub/licensing` | Тихий API-алиас лицензий, сети, поддержки, ботов и релея (`/api/license/*`, `/api/network/*`, `/api/support/*`, `/api/tickets/*`, `/api/bots/*`, `/api/remote-relay/*`). Значение по умолчанию `DEFAULT_LICENSE_HUB_URL` |
 
@@ -80,7 +80,7 @@
 ## 5. Хозяйские и публичные плагины экосистемы
 
 ### 5.1. `PROJECTS/work_hub/marketplace` («Маркетплейс WORK», хозяйский)
-- **Каталог:** публичной витрины `showcase` больше нет — HTTP API `/api/marketplace/*`, `/api/wallet/*`, клиентская суб-форма «Маркетплейс» в «Личном кабинете» (`PROJECTS/work_hub/cabinet`) и рабочее место `handlers/pages/form/marketplace-hub/`.
+- **Каталог:** публичной витрины `showcase` больше нет — HTTP API `/api/marketplace/*`, `/api/wallet/*`, клиентская суб-форма «Маркетплейс» в «Личном кабинете» (`PROJECTS/work_hub/Клиент`) и рабочее место `$plugin/$folder/$class/$structure/handlers/pages/form/admin/marketplace-hub/`.
 - **Типы товаров (`kind`):** в схеме сразу заложено поле `kind: 'plugin' | 'skill' | 'template' | 'other'`; на 1-м этапе полный цикл публикации, покупки и установки в один клик реализован для `$plugin`.
 - **Публикация и модерация:**
   - публиковать плагины может любой пользователь WORK со своей машины (подпись `owk1` + `node-key.json`, проверка секретов и SHA-256);
@@ -96,7 +96,7 @@
 
 ### 5.2. `PROJECTS/work_hub/licensing` («Лицензирование и поддержка WORK», хозяйский)
 Объединяет прежний плагин службы поддержки (федерация `work-node/2`, SLA, удалённый экран, доставка обновлений) и полный боевой контур `license-server/`:
-- **Публичный лендинг и API кабинета:** публичная страница лендинга `handlers/pages/landing/` (`public: true`, плагин `landing`) с ресурсами в `$handler/assets/`; «Личный кабинет» — плагин `PROJECTS/work_hub/cabinet` (форма-контейнер `cabinet` с 5 клиентскими суб-формами), открывается в интерфейсе WORK по `portalPath`.
+- **Публичный лендинг и API кабинета:** публичная страница лендинга `$plugin/$folder/$class/$structure/handlers/pages/landing/` (`public: true`, плагин `landing`) с ресурсами в `$handler/assets/`; «Личный кабинет» — плагин `PROJECTS/work_hub/Клиент` (форма-контейнер `cabinet` с 5 клиентскими суб-формами), открывается в интерфейсе WORK по `portalPath`.
 - **Классы данных WORK (`$catalog`):** `Клиенты`, `Серверы`, `Лицензии`, `Заказы`, `Партнёры`, `Обращения`.
 - **Криптография и миграция:** приватный ключ ЦС (`authority-key.json`, Ed25519) хранится в закрытой `#system/` плагина; реализована разовая миграция из боевого `store.json` (`scripts/migrate-license-store.mjs` и метод `support_migrate_legacy_store`) с проверкой целостности подписей.
 - **Замена легаси-модулей:**
@@ -151,7 +151,7 @@
 | Плагин проекта | Назначение | Домены и маршруты |
 |---|---|---|
 | `PROJECTS/work_hub/landing` | Публичный лендинг (единственная публичная страница) | `work.odant.org/` |
-| `PROJECTS/work_hub/cabinet` | «Личный кабинет» клиента (`allowAllUsers: true`): форма-контейнер `cabinet` (`layout: 'sidebar'`) и 5 суб-форм — лицензии, серверы, кошелёк, поддержка, маркетплейс | `portalPath` интерфейса WORK (`license.odant.org`) |
+| `PROJECTS/work_hub/Клиент` | «Личный кабинет» клиента (`allowAllUsers: true`): форма-контейнер `cabinet` (`layout: 'sidebar'`) и 5 суб-форм — лицензии, серверы, кошелёк, поддержка, маркетплейс | `portalPath` интерфейса WORK (`license.odant.org`) |
 | `PROJECTS/work_hub/licensing` | Лицензии Ed25519, ключ `authority-key.json`, заказы, ЮKassa, API кабинета, партнёры | `/api/license`, `/api/orders`, `/api/payments`, `/api/auth`, `/api/cabinet`, `/api/catalog`, `/api/quote`, `/api/oferta`, `/api/partners` |
 | `PROJECTS/work_hub/billing` | Кошельки, двойная запись, холд роялти, выплаты и расширяемые стратегии монетизации | `/api/billing`, `/api/wallet` |
 | `PROJECTS/work_hub/marketplace` | Каталог 7 видов товаров (API), потоковая выдача файлов весов, ИИ-модерация | `/api/marketplace` |
