@@ -177,6 +177,51 @@ describe('requisites: режим «Поля», кнопки и сохранен�
     });
 });
 
+describe('requisites: исходное состояние не взводит Save', () => {
+    const schema = {
+        FIELDS: [
+            { id: 'label', type: 'string' },
+            { id: 'tags', type: 'string', multiple: true },
+            { id: 'bank_accounts', type: 'table', fields: [{ id: 'bank', type: 'string' }] },
+        ],
+    };
+
+    it('снимок канонизирует многозначные поля и пустую таблицу', () => {
+        const vm = makeVm({ schema });
+        const a = vm._snapOf({ label: 'X', tags: ['A', 'B'], bank_accounts: [] });
+        const b = vm._snapOf({ label: 'X', tags: 'A, B' });
+        assert.equal(a, b, 'массив/строка multiple и отсутствующая таблица дают одинаковый снимок');
+    });
+
+    it('onLayoutChanged игнорирует чужое bubbling-событие layout-changed и читает detail.value.dirty', () => {
+        const vm = makeVm({ schema, editing: { label: 'X', tags: 'A, B', bank_accounts: [] } });
+        vm._initialSnap = vm._snapOf(vm.editing);
+        vm.onLayoutChanged({ detail: { value: { headers: [[1, 2, 3]] } } });
+        assert.equal(vm._layoutDirty, false, 'событие от вложенного компонента (его свойство layout) не взводит dirty');
+        assert.equal(vm.isDirty(), false, 'Save остаётся неактивен после открытия');
+        vm.onLayoutChanged({ detail: { value: { dirty: true } } });
+        assert.equal(vm._layoutDirty, true, 'событие самой формы с dirty=true взводит dirty');
+        assert.equal(vm.isDirty(), true);
+        vm.onLayoutChanged({ detail: { value: { dirty: false } } });
+        assert.equal(vm._layoutDirty, false, 'событие самой формы с dirty=false снимает dirty');
+    });
+
+    it('onFormInput сверяет снимок: начальное заполнение не dirty, правка и возврат значения работают', () => {
+        const vm = makeVm({ schema, editing: { label: 'X', tags: ['A', 'B'], bank_accounts: [] } });
+        vm._initialSnap = vm._snapOf(vm.editing);
+        vm.onFormInput();
+        assert.equal(vm._dirty, false, 'служебное событие без отличий от снимка не активирует Save');
+        vm.editing.label = 'Y';
+        vm.onFormInput();
+        assert.equal(vm._dirty, true, 'реальное изменение активирует Save');
+        assert.equal(vm.isDirty(), true);
+        vm.editing.label = 'X';
+        vm.onFormInput();
+        assert.equal(vm._dirty, false, 'возврат к исходному значению гасит Save');
+        assert.equal(vm.isDirty(), false);
+    });
+});
+
 describe('requisites: браузерная загрузка обработчика', () => {
     it('field-designer импортируется абсолютным путём /~/lib/..., доступным по HTTP', () => {
         const src = fs.readFileSync(

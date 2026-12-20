@@ -823,7 +823,12 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
     this._notifyForm();
   },
   onLayoutChanged(e) {
-    this._layoutDirty = Boolean(e?.detail?.dirty ?? true);
+    // Событие layout-changed всплывает и от вложенных компонентов (смена их свойства layout) —
+    // реагируем только на событие самой формы с признаком dirty (ODA упаковывает detail в detail.value).
+    const detail = e?.detail?.value;
+    if (!detail || typeof detail !== 'object' || !Object.prototype.hasOwnProperty.call(detail, 'dirty'))
+      return;
+    this._layoutDirty = Boolean(detail.dirty);
     this._dirtyTick++;
     this._notifyForm();
   },

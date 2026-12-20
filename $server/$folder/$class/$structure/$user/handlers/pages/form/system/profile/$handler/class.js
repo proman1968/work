@@ -4,7 +4,6 @@ export default {
   description: 'Личные данные, фотография и контактный e-mail учётной записи',
   icon: 'icons:account-circle',
   order: 15,
-  default: true,
   allowUse($context) {
     return !$context?.DATA?.usersContainer;
   },

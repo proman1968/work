@@ -1,7 +1,6 @@
 export default {
   label: 'Установка моделей',
   description: 'Локальные модели ИИ, каталог загрузки, память и статус рантайма',
-  default: true,
   icon: 'carbon:chip',
   order: 5,
   tag: 'system-tab-ai-local-models',

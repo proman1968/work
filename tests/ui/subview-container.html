@@ -341,6 +341,7 @@ await test('work-subview-container: единый заголовок суб-фо�
             return Promise.resolve({
                 STATIC: [
                     { id: 'label', label: 'Название', type: 'string', required: true },
+                    { id: 'region', label: 'Регион', type: 'string', expression: '"77"' },
                     { id: 'inn', label: 'ИНН', type: 'string' },
                     {
                         id: 'bank_accounts',
@@ -386,6 +387,15 @@ await test('work-subview-container: единый заголовок суб-фо�
     const bankField = (ef?.getFieldComponents?.() || [...(ef?.$$('oda-editor-form-field') || [])]).find(f => f.field?.id === 'bank_accounts');
     assert(bankField?.$('oda-table-input'), 'поле bank_accounts рендерится как oda-table-input');
     eq(bankField.$('oda-table-input').tableColumns?.length, 5, 'в таблице bank_accounts 5 колонок');
+    eq(reqView.editing?.region, '77', 'значение по умолчанию (expression) применено при открытии');
+    eq(reqView.isDirty(), false, 'после открытия Реквизиты/Свойства Save неактивен: layout-changed вложенной таблицы и начальное заполнение не взводят dirty');
+    eq(reqView.isChanged, false, 'isChanged делегирует неактивное состояние в work-form');
+    reqView.editing.inn = '7701000001';
+    reqView.onFormInput();
+    eq(reqView.isDirty(), true, 'реальное изменение поля активирует Save');
+    reqView.editing.inn = '7701000000';
+    reqView.onFormInput();
+    eq(reqView.isDirty(), false, 'возврат значения к исходному снова гасит Save');
 
     el.remove();
 });
@@ -670,7 +680,7 @@ await test('Режим дизайна формы: геометрия 1-в-1, с�
     ef.remove();
 });
 
-await test('work-subview-container: группы от $folder к текущему типу, разделители и default ближайшей группы', async () => {
+await test('work-subview-container: группы от $folder к текущему типу, разделители и первая видимая субформа по умолчанию', async () => {
     await ODA.waitReg('work-subview-container');
     const mk = (id, label, order, group, isDefault = false) => ({
         id, label, type: '$handler', order, group, default: Boolean(isDefault),
@@ -696,10 +706,13 @@ await test('work-subview-container: группы от $folder к текущем�
     document.body.appendChild(el);
     try {
         await tick(250);
-        eq(el.activeId, 'requisites', 'default выбирается из ближайшей к типу группы ($class), а не из $folder');
+        eq(el.activeId, 'actions', 'без явной вкладки выбирается первая видимая субформа в порядке сайдбара, флаги default не важны');
         const entries = el.groupedItems;
         eq(entries.filter(e => e.isSep).length, 1, 'между группами один разделитель');
         eq(entries.map(e => e.isSep ? '|' : e.id).join(','), 'actions,folder,|,requisites,structure', 'порядок: $folder → $class, внутри группы order → label');
+        el.subViewPath = 'structure';
+        await tick(150);
+        eq(el.activeId, 'structure', 'явно указанная субформа важнее правила первой видимой');
     }
     finally {
         el.remove();

@@ -399,7 +399,7 @@ await test('Система: левое боковое меню .sys-sidebar бе
         assert(modIds.includes('modules') && modIds.includes('agent') && !modIds.includes('files') && !modIds.includes('staff'), 'у $module в system есть Классы и Агент без Файлов и Пользователей: ' + modIds.join(', '));
 
         const provTabs = await tabsOf('/MODELS/Local');
-        assert(provTabs.activeId === 'models' && provTabs.tabLabels.includes('Установка моделей') && provTabs.tabLabels.includes('Агент') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODELS/Local открывается Установка моделей и Агент (без Агент и правила): ' + provTabs.tabLabels.join(', '));
+        assert(provTabs.activeId === 'actions' && provTabs.tabLabels[0] === 'Действия' && provTabs.tabLabels.includes('Установка моделей') && provTabs.tabLabels.includes('Агент') && !provTabs.tabLabels.includes('Агент и правила'), 'у /MODELS/Local стартует первая видимая субформа Действия, есть Установка моделей и Агент (без Агент и правила): ' + provTabs.tabLabels.join(', '));
 
         const srvItem = await WORK.get_item('/MODULES/Коннекторы/2GIS');
         const srvSys = await srvItem.fetch('handlers', { path: '//form/system' });
@@ -438,7 +438,12 @@ await test('form/system: карточка модели — Модели ИИ, С
         }, 'меню Системы у модели');
         const labels = [...navEl.querySelectorAll('.sub-btn')].map(b => b.textContent.trim());
         assert(labels.includes('Свойства') && labels.includes('Файлы') && labels.includes('Агент') && !labels.includes('Описание и тестирование') && !labels.includes('Реквизиты') && !labels.includes('Агент и правила'), 'у модели Свойства, Файлы и Агент: ' + labels.join(', '));
-        const card = await waitFor(() => node.$('#subBody')?.firstElementChild, 'смонтирована вкладка Свойства модели');
+        await waitFor(() => node.activeId === 'actions', 'по умолчанию открыта первая видимая субформа Действия');
+        await node.selectTab('requisites');
+        const card = await waitFor(() => {
+            const c = node.activeControl;
+            return c && c.editing && c.schema ? c : null;
+        }, 'явный переход на вкладку Свойства модели загрузил схему и данные');
         await waitFor(() => card.editing && card.schema, 'форма свойств модели загрузила схему и данные');
         assert(card.schema.FIELDS.some(f => f.id === 'btn_test_model' && f.type === 'Button'), 'в свойствах модели есть поле-кнопка Проверить модель');
         node.remove();

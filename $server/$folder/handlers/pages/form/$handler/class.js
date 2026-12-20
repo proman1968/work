@@ -1030,8 +1030,10 @@ ODA({
         }
         let chosen = firstSeg ? list.find(t => t.id === firstSeg) : null;
         if (!chosen) {
+            // Для субформ без явно указанной вкладки стартует первая видимая
+            // в порядке сайдбара (флаги default: true у субформ не учитываются).
             const visible = list.filter(t => t.type === '$handler' && !(t.hidden || t.DATA?.hidden));
-            chosen = pickDefaultView(visible) || visible[0] || list[0] || null;
+            chosen = visible[0] || list[0] || null;
         }
         if (chosen)
             await this.selectTab(chosen.id, restSegs.join('/'));

@@ -92,7 +92,6 @@ export default {
   description: 'Название, статические свойства, секретные параметры и раскладка формы узла',
   icon: 'editor:mode-edit',
   order: 10,
-  default: true,
   allowSave: true,
   hasSettings: true,
   async allowUse() {
@@ -655,12 +654,21 @@ export default {
     _isNonSavedField(f) {
       return Boolean(f?.readonly === true || String(f?.type || '').trim().toLowerCase() === 'button');
     },
+    _snapValueOf(f, obj) {
+      const raw = obj?.[f?.id];
+      if (f?.multiple === true)
+        return parseListTokens(raw).join(', ');
+      const type = String(f?.type || '').trim().toLowerCase();
+      if (type === 'table' || type === 'array')
+        return Array.isArray(raw) ? raw : (raw == null || raw === '' ? [] : raw);
+      return raw ?? '';
+    },
     _snapOf(obj) {
       const fields = this.schema?.FIELDS || [];
       const out = {};
       for (const f of fields) {
         if (f?.id && !this._isNonSavedField(f))
-          out[f.id] = obj?.[f.id] ?? '';
+          out[f.id] = this._snapValueOf(f, obj);
       }
       return JSON.stringify(out);
     },
@@ -672,7 +680,7 @@ export default {
       const out = {};
       for (const f of fields) {
         if (f?.id && !this._isSecretField(f) && !this._isNonSavedField(f))
-          out[f.id] = obj?.[f.id] ?? '';
+          out[f.id] = this._snapValueOf(f, obj);
       }
       return JSON.stringify(out);
     },
@@ -1014,7 +1022,12 @@ export default {
       this.$subviewHost?.refreshHeader?.();
     },
     onLayoutChanged(e) {
-      this._layoutDirty = Boolean(e?.detail?.dirty ?? true);
+      // Событие layout-changed всплывает и от вложенных компонентов (смена их свойства layout) —
+      // реагируем только на событие самой формы с признаком dirty (ODA упаковывает detail в detail.value).
+      const detail = e?.detail?.value;
+      if (!detail || typeof detail !== 'object' || !Object.prototype.hasOwnProperty.call(detail, 'dirty'))
+        return;
+      this._layoutDirty = Boolean(detail.dirty);
       this.reqStatus = '';
       this._notifyForm();
     },
@@ -1098,6 +1111,8 @@ export default {
         this.editing = null;
         this.hasConnectionTest = false;
         this._dirty = false;
+        this._layoutDirty = false;
+        this._pendingInitialSnap = false;
         this._initialSnap = '';
         this._initialClassSnap = '';
         this._notifyForm();
@@ -1118,6 +1133,7 @@ export default {
         if (!list.length) {
           this.schema = null;
           this.editing = null;
+          this._pendingInitialSnap = false;
           this._initialSnap = '{}';
           this._initialClassSnap = '{}';
           this._notifyForm();
@@ -1212,18 +1228,41 @@ export default {
         this._layoutDirty = false;
         this._initialSnap = this._snapOf(ed);
         this._initialClassSnap = this._nonSecretSnapOf(ed);
+        this._pendingInitialSnap = true;
         this._notifyForm();
       } catch (e) {
         if (!preserveUi) {
           this.reqStatus = String(e?.message || e || 'Ошибка загрузки свойств');
           this.schema = null;
           this.editing = null;
+          this._pendingInitialSnap = false;
         }
       }
     },
+    onRender() {
+      if (!this._pendingInitialSnap)
+        return;
+      const edForm = this.$?.('oda-editor-form');
+      if (!edForm)
+        return;
+      this._pendingInitialSnap = false;
+      if (this._dirty || this._layoutDirty)
+        return;
+      // Первичная отрисовка редактора могла применить значения по умолчанию/выражения —
+      // они входят в исходный снимок и не активируют Save.
+      try { void edForm.computedValues; } catch { /* ignore */ }
+      if (!this.editing || !this.schema)
+        return;
+      this._initialSnap = this._snapOf(this.editing);
+      this._initialClassSnap = this._nonSecretSnapOf(this.editing);
+      if (typeof this.async === 'function')
+        this.async(() => this._notifyForm(), 0);
+    },
     onFormInput() {
-      this._dirty = true;
       this.reqStatus = '';
+      // Грязным считаем только реальное отличие от исходного снимка:
+      // начальное заполнение и служебные события не активируют Save.
+      this._dirty = Boolean(this.editing && this.schema && this._snapOf(this.editing) !== this._initialSnap);
       this._notifyForm();
     },
     async onFieldAction(e) {
@@ -1802,6 +1841,7 @@ export default {
           this._initialSnap = this._snapOf(this.editing);
           this._initialClassSnap = this._nonSecretSnapOf(this.editing);
           this._dirty = false;
+          this._pendingInitialSnap = false;
         }
         this.reqStatus = 'Сохранено';
         this._notice('Свойства сохранены.');

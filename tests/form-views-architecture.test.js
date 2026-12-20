@@ -71,7 +71,7 @@ describe('архитектура form|view: единый class.js, дерево 
             const plainForm = await plainFolder.handlers({ path: '//form', role: 'BOSS' });
             const plainSys = (plainForm?.items || []).find(i => i.id === 'system');
             assert.ok(plainSys, 'у обычной папки $folder есть представление system');
-            assert.ok((plainSys?.items || []).some(i => i.id === 'folder' && i.default === true), 'у обычной папки $folder в Системе есть Файлы (default: true)');
+            assert.ok((plainSys?.items || []).some(i => i.id === 'folder' && i.default !== true), 'у обычной папки $folder в Системе есть Файлы (без default: старт — первая видимая субформа)');
             assert.ok((plainSys?.items || []).some(i => i.id === 'actions' && i.layout === 'actions'), 'у обычной папки $folder в Системе есть Действия');
             // Без роли BOSS/USER на обычной папке: Файлы доступны, а пустой контейнер actions скрывается сервером
             const plainGuestSys = await plainFolder.handlers({ path: '//form/system', role: 'READ' });

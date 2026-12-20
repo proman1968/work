@@ -1403,6 +1403,27 @@ describe('архитектура представлений формы (VIEW п�
         assert.equal(h.packetsStart, h.packetsEnd);
     });
 
+    it('form/object: onLayoutChanged игнорирует bubbling layout-changed вложенных компонентов и читает detail.value.dirty', async () => {
+        const objectMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js')).default;
+        const vm = {
+            _layoutDirty: false,
+            _dirtyTick: 0,
+            notified: 0,
+            _notifyForm() { this.notified++; },
+        };
+        objectMeta.component.onLayoutChanged.call(vm, { detail: { value: { headers: [[1, 2, 3]], tracks: '150px' } } });
+        assert.equal(vm._layoutDirty, false, 'событие вложенного компонента (его свойство layout) не взводит dirty');
+        assert.equal(vm._dirtyTick, 0, 'чужое событие не перерисовывает форму');
+        assert.equal(vm.notified, 0);
+        objectMeta.component.onLayoutChanged.call(vm, { detail: { value: { dirty: true } } });
+        assert.equal(vm._layoutDirty, true, 'событие самой формы с dirty=true взводит dirty');
+        assert.equal(vm._dirtyTick, 1);
+        assert.equal(vm.notified, 1);
+        objectMeta.component.onLayoutChanged.call(vm, { detail: { value: { dirty: false } } });
+        assert.equal(vm._layoutDirty, false, 'событие самой формы с dirty=false снимает dirty');
+        assert.equal(vm._dirtyTick, 2);
+    });
+
     it('системность UI: allowSave по активному виду, верхняя кнопка Save, незастревающие кнопки внизу, кликабельные ссылки, контекстное меню объекта и вкладки проводника', async () => {
         const objectsMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/$handler/class.js')).default;
         const objectMeta = (await import('../$server/$folder/$class/$data/handlers/pages/form/objects/object/$handler/class.js')).default;
