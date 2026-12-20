@@ -81,6 +81,11 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
     const visit = async (node, depth) => {
         if (!node || depth > 5)
             return;
+        const nodeId = String(node.id || '');
+        if (!nodeId || nodeId[0] === '$' || nodeId[0] === '.' || nodeId[0] === '#' || nodeId === 'node_modules')
+            return;
+        if (node.type === '$file')
+            return;
         await node.init?.catch?.(() => null);
         const data = node.DATA || {};
         scanAi(node);
@@ -109,6 +114,11 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
         for (const kid of kids) {
             if (!kid)
                 continue;
+            const kidId = String(kid.id || '');
+            if (!kidId || kidId[0] === '$' || kidId[0] === '.' || kidId[0] === '#' || kidId === 'node_modules')
+                continue;
+            if (kid.type === '$file')
+                continue;
             await kid.init?.catch?.(() => null);
             const kd = kid.DATA || {};
             // Хозяйские плагины самого проекта WORK HUB и пользователи не публикуются как отдельные товары
@@ -123,15 +133,18 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
     for (const root of roots) {
         if (!root)
             continue;
+        const rootId = String(root.id || '');
+        if (!rootId || rootId[0] === '.' || rootId[0] === '#' || rootId === 'node_modules')
+            continue;
+        if (root.type === '$file' || root.type === '$server')
+            continue; // пакеты ai/ у сервера уже собраны; служебные файлы/скрытые папки не обходим
         await root.init?.catch?.(() => null);
         const data = root.DATA || {};
         scanAi(root);
-        if (root.type === '$server')
-            continue; // пакеты ai/ у сервера уже собраны
         if (data.modulesContainer === true) {
             const kids = (await Promise.resolve(root.children).catch(() => [])) || [];
             for (const kid of kids) {
-                if (!kid)
+                if (!kid || kid.type === '$file')
                     continue;
                 await kid.init?.catch?.(() => null);
                 scanAi(kid);
@@ -139,6 +152,8 @@ export async function collectOfficialSeedItems({ rootDir = globalThis.WORK?.real
             continue;
         }
         if (data.usersContainer === true)
+            continue;
+        if (root.type !== '$domain')
             continue;
         await visit(root, 1);
     }

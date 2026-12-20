@@ -76,7 +76,6 @@ export function resetMergeCaches() {
     }
     catch { /* кэши пересоберутся лениво */ }
     try {
-        FS.$folder?.__script_cache__?.clear?.();
         FS.$file.__ext_scripts__ = Object.create(null);
         FS.$file.__type_data__ = Object.create(null);
     }
@@ -174,6 +173,11 @@ export class $folder extends $item{
                     console.error(err, code);
                     return null;
                 });
+            if (this.__script_cache__.size >= 512) {
+                const oldest = this.__script_cache__.keys().next().value;
+                if (oldest !== undefined)
+                    this.__script_cache__.delete(oldest);
+            }
             this.__script_cache__.set(clean, protoPromise);
         }
         const proto = await protoPromise;

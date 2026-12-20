@@ -635,6 +635,11 @@ export class $server extends $class {
         let key = dirs.join(';');
         if (reset)
             delete this.merges[key];
+        if (!this.merges[key] && Object.keys(this.merges || {}).length >= 256) {
+            const oldest = Object.keys(this.merges)[0];
+            if (oldest)
+                delete this.merges[oldest];
+        }
 
         return this.merges[key] ??= new AsyncPromise(async () => {
             let body = '';
@@ -678,6 +683,11 @@ export class $server extends $class {
         let result = this.__merge_pairs__.get(key);
         if (result === undefined) {
             result = MERGE.mergeScripts(code1, code2);
+            if (this.__merge_pairs__.size >= 512) {
+                const oldest = this.__merge_pairs__.keys().next().value;
+                if (oldest !== undefined)
+                    this.__merge_pairs__.delete(oldest);
+            }
             this.__merge_pairs__.set(key, result);
         }
         return result;

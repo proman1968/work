@@ -42,9 +42,13 @@ export class $item extends Reactor {
     }
     get ext() {
         if (this.type === '$file') {
-            let idx = this.path.lastIndexOf('.');
-            if (idx > -1)
-                return this.path.substring(idx + 1).toLowerCase();
+            const leaf = String(this.id || this.path || '').split('/').pop();
+            const idx = leaf.lastIndexOf('.');
+            if (idx > 0) {
+                const e = leaf.substring(idx + 1).toLowerCase();
+                if (/^[a-z0-9_-]{1,16}$/.test(e))
+                    return e;
+            }
         }
         return '';
     }

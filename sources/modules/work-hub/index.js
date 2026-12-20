@@ -596,6 +596,9 @@ async function collectDataItems(parent, out = new Map()) {
     for (const kid of kids) {
         if (!kid)
             continue;
+        const kidId = String(kid.id || '');
+        if ((kidId && (kidId[0] === '$' || kidId[0] === '.' || kidId[0] === '#' || kidId === 'node_modules')) || kid.type === '$file')
+            continue;
         await initItem(kid);
         const entity = kid.DATA?.hubEntity;
         if (entity && !out.has(entity))
@@ -733,7 +736,8 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
     const rootDir = root.real_dir || process.cwd();
     const usersRel = String(root.DATA?.users || 'USERS').replace(/^\/+/, '');
     const uidOfEmail = email => crypto.createHash('sha256').update(String(email || '').trim().toLowerCase(), 'utf8').digest('hex').slice(0, 16).toUpperCase();
-    const accounts = Object.values(state.accounts || state.users || {});
+    const accountsMap = (state.accounts && Object.keys(state.accounts).length) ? state.accounts : (state.users || {});
+    const accounts = Object.values(accountsMap);
     const partners = Object.values(state.partners || {});
     const partnerAccounts = new Set(partners.map(p => String(p?.accountId || '').trim()).filter(Boolean));
     for (const a of accounts) {
@@ -1075,7 +1079,7 @@ export async function runWorkHubMigration(rootItem = globalThis.WORK, params = {
         });
         report.users = await syncHubAccountsToUsers(rootItem, storeState);
         const marketplaceItem = await findProjectHubItem(projectItem, 'marketplaceHub');
-        if (marketplaceItem && typeof marketplaceItem.hub_seed_official === 'function' && payload.seedMarketplace !== false) {
+        if (marketplaceItem && typeof marketplaceItem.hub_seed_official === 'function' && payload.seedMarketplace === true) {
             try {
                 report.marketplace = await marketplaceItem.hub_seed_official({
                     session: params.session,

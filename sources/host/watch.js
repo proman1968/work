@@ -40,11 +40,12 @@ export async function invalidateWorkCaches(workPath) {
         if (!rel || key.includes(rel) || norm.startsWith('/$server') || norm.startsWith('/PLUGINS') || norm.startsWith('/MODELS') || /class\.js$/i.test(norm))
             srv.merges[key] = undefined;
     }
-    FS.$folder?.__script_cache__?.clear?.();
     if (srv.__merge_pairs__ instanceof Map)
         srv.__merge_pairs__.clear();
-    FS.$file.__ext_scripts__ = Object.create(null);
-    FS.$file.__type_data__ = Object.create(null);
+    if (norm.startsWith('/' + ROOTS[0])) {
+        FS.$file.__ext_scripts__ = Object.create(null);
+        FS.$file.__type_data__ = Object.create(null);
+    }
     markClassesDirty();
     clearModulesScanCache();
     const segs = norm.split('/').filter(Boolean);
@@ -82,11 +83,15 @@ function flush($server) {
         }
     }
     if (files.some(f => /class\.js$/i.test(f))) {
-        FS.$folder?.__script_cache__?.clear?.();
         if ($server.__merge_pairs__ instanceof Map)
             $server.__merge_pairs__.clear();
-        FS.$file.__ext_scripts__ = Object.create(null);
-        FS.$file.__type_data__ = Object.create(null);
+        if (files.some(f => {
+            const rel = path.relative(process.cwd(), f).replace(/\\/g, '/');
+            return rel === ROOTS[0] || rel.startsWith(ROOTS[0] + '/');
+        })) {
+            FS.$file.__ext_scripts__ = Object.create(null);
+            FS.$file.__type_data__ = Object.create(null);
+        }
         markClassesDirty();
         clearModulesScanCache();
         Promise.resolve(globalThis.WORK_AGENT_CORE?.()).then(c => c?.voice?.resetVoiceProbes?.()).catch(() => {});

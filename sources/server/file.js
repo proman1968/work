@@ -261,7 +261,14 @@ export class $file extends $folder{
      */
     static extOverlay(file) {
         const key = String(file.ext || file.type || '').toLowerCase();
-        return $file.__ext_scripts__[key] ??= new AsyncPromise(async () => {
+        if (!key)
+            return Promise.resolve(null);
+        const cache = $file.__ext_scripts__ ||= Object.create(null);
+        if (cache[key])
+            return cache[key];
+        if (Object.keys(cache).length >= 128)
+            return Promise.resolve(null);
+        return cache[key] = new AsyncPromise(async () => {
             let files = await file.tilde;
             files = files.filter(f => f.id === 'class.js');
             if (!files.length)
@@ -280,7 +287,12 @@ export class $file extends $folder{
     }
     get type_chain(){
         let type = this.ext ? '$' + String(this.ext).toLowerCase() : this.type;
-        return this.constructor.type_chain[type] ??= new AsyncPromise(async ()=>{
+        const cache = this.constructor.type_chain;
+        if (cache[type])
+            return cache[type];
+        if (Object.keys(cache).length >= 128)
+            return Promise.resolve([this.constructor.name, type]);
+        return cache[type] = new AsyncPromise(async ()=>{
             let folder = await WORK.$folder.children;
             folder = folder.find(f=>f.id === '$file');
             folder = await folder.find_item(type, item => item.id?.[0] === '$');
@@ -289,7 +301,7 @@ export class $file extends $folder{
             // Возвращаем путь относительно WORK.$folder: ['$file', '$prompt']
             // Полный путь /$server/$folder/$file/$prompt — отрезаем первые 3 части
             return folder.path.split('/').slice(3);
-        })
+        });
     }
     /** Расширение из имени или пути (`Исходящие/Письмо.eml` → `eml`). */
     static fileExt(filename) {
