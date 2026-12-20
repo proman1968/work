@@ -494,23 +494,6 @@ export async function dispatchModuleUpgrade(request, socket, head, opts = {}) {
     return { handled: false, blocked: false, match };
 }
 
-/**
- * Портальный редирект для вошедшего пользователя без назначений в дереве структур.
- * Не использует встроенных ролей — опирается только на штатный `my_scope`.
- */
-export async function resolvePortalRedirect(session, opts = {}) {
-    const config = opts.config || readHttpRoutesConfig();
-    if (!config?.portalPath || !session?.uid)
-        return '';
-    const rootItem = opts.rootItem || globalThis.WORK;
-    if (typeof rootItem?.my_scope !== 'function')
-        return '';
-    const scope = await rootItem.my_scope({ session }).catch(() => null);
-    if (scope?.isUnassigned === true)
-        return config.portalPath;
-    return '';
-}
-
 export const HTTP_ROUTE_METHODS = Object.freeze({
     http_routes_get: { level: 'admin' },
     http_routes_save: { level: 'admin' },

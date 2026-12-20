@@ -4,7 +4,7 @@
 Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `licensingHub: true`).
 
 ## Что обслуживает
-- **Единый Личный кабинет:** `$handler/class.js` (`public: true`) в `handlers/pages/cabinet/` + `$handler/page.js` и `$handler/assets/*` (публично `work.odant.org/cabinet/` и `support.odant.org/` по маршруту с `page: 'cabinet'`, по WORK-адресу — `PROJECTS/work_hub/licensing/~/handlers/pages/cabinet/` и через меню `pages`).
+- **API Личного кабинета:** публичной страницы `cabinet` больше нет — «Личный кабинет» открывается в интерфейсе WORK (плагин `PROJECTS/work_hub/cabinet`, `portalPath`) через делегирующие методы `client_*` и профильные API:
   - вход по одноразовому коду Email (`/api/auth/send-code`, `/api/auth/verify-code`) или по токену сессии;
   - лицензии и серверы (`/api/cabinet/servers/*`), реквизиты (`/api/cabinet/profile`), обращения (`/api/cabinet/tickets`);
   - заказы и счета (`/api/cabinet/orders/draft|pay|cancel`, `/api/orders/:id/invoice`), франшизы (`/api/cabinet/franchises/*`);

@@ -8,7 +8,7 @@
  *   POST /api/network/confirm                     — подтверждение заявки;
  *   GET  /api/network/links/:nodeId               — активные связи узла;
  *   GET  /api/network/stats                       — сводка реестра.
- * Публичный каталог сети — $handler-страница `handlers/pages/catalog/` (public: true, маршрут с page: 'catalog').
+ * Публичного каталога `catalog` больше нет — реестр доступен через этот API и рабочее место `nodes-desk`.
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';

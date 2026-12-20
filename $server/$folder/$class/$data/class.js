@@ -10,4 +10,10 @@ export default {
     treeOrder: 40,
     abstract: false,
     objects: true,
+    byOwner: false,
+    METADATA: {
+        STATIC: [
+            { id: 'byOwner', label: 'Только свои объекты (по владельцу)', type: 'Boolean' },
+        ],
+    },
 }

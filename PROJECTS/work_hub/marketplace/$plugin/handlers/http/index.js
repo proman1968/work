@@ -1,9 +1,8 @@
 /**
  * HTTP-обработчик хозяйского плагина «Маркетплейс WORK» (WORK HUB).
- * Обслуживает HTTP API `/api/marketplace/*`, `/api/wallet/*`.
- * Публичная витрина `handlers/pages/showcase/` — $handler-страница:
- * на market.odant.org/ и work.odant.org/market/ — через маршрут http-routes.json (page: 'showcase'),
- * внутри WORK — из меню pages.
+ * Обслуживает HTTP API `/api/marketplace/*`, `/api/wallet/*` (тихие алиасы на license.odant.org
+ * и прежних доменах); публичной витрины showcase больше нет — каталог и покупки доступны
+ * через API и суб-форму «Маркетплейс» в «Личном кабинете» (`PROJECTS/work_hub/cabinet`).
  */
 import path from 'node:path';
 import { createMarketplaceHub } from '../../lib/hub.js';

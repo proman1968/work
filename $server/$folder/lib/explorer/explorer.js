@@ -575,7 +575,22 @@ export default {
                 },
             });
         }
-        if (WORK?.uid) {
+        if (WORK?.uid && this._unassigned && this._portalPath) {
+            buttons.push({
+                round: true,
+                icon: 'carbon:user-avatar',
+                default: 'carbon:user-avatar',
+                title: 'Личный кабинет',
+                rainbow: false,
+                errorInvert: false,
+                style: '',
+                click: () => {
+                    this._autoOpenedLogin = false;
+                    this.openPortal?.();
+                },
+            });
+        }
+        if (WORK?.uid && !this._unassigned) {
             const supPending = Number(this._supportUnread || 0) + Number(this._supportRemotePending || 0);
             buttons.push({
                 round: true,
@@ -650,6 +665,37 @@ export default {
     },
     _supportUnread: 0,
     _supportRemotePending: 0,
+    _portalPath: '',
+    _unassigned: false,
+    /** Ролевой контекст: пользователь без назначений получает портальную форму (`portalPath`). */
+    async _loadPortalScope() {
+        this._portalPath = '';
+        this._unassigned = false;
+        if (!WORK?.uid || WORK?.DEV_MODE || typeof WORK?.fetch !== 'function')
+            return null;
+        const scope = await WORK.fetch('/', 'my_scope').catch(() => null);
+        if (!scope || scope.isUnassigned !== true)
+            return scope;
+        this._unassigned = true;
+        this._portalPath = String(scope.portalPath || '').trim();
+        return scope;
+    },
+    /** Открыть портальную форму (`portalPath`) во вкладке explorer. */
+    async openPortal() {
+        const raw = String(this._portalPath || '').trim();
+        if (!raw)
+            return false;
+        const clean = raw.split(/[?#]/)[0].replace(/\/index\.html$/, '').replace(/\/+$/, '') || '/';
+        let item = null;
+        try { item = await WORK.get_item(clean); } catch { item = null; }
+        if (!item)
+            return false;
+        const query = raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '';
+        const view = new URLSearchParams(query).get('view') || '';
+        if (typeof window !== 'undefined' && typeof window.execute === 'function')
+            await window.execute(item, view ? { view } : undefined);
+        return true;
+    },
     async _refreshSupportBadge() {
         if (!WORK?.uid || typeof WORK?.fetch !== 'function') return;
         try {
@@ -1799,6 +1845,12 @@ export default {
                     this.left_drawer.closed = true;
             }
             await this._syncExplorerTreeScope();
+            await this._loadPortalScope();
+            if (this._unassigned && this.left_drawer) {
+                this._leftTreeCollapsedByPortal = true;
+                this.left_drawer.closed = true;
+            }
+            this._refreshLeftButtons(true);
         })
         window.explorer = this;
         if (this.$item?.listen && !this._onRootChanged) {
@@ -1897,20 +1949,32 @@ export default {
                 this.invalidate?.('available');
                 this.$('#consultant')?._refreshUserScope?.();
                 if (WORK.uid || WORK.DEV_MODE) {
-                    if (uidTransitioned && this.pages?.length) {
-                        for (const f of this.$$?.('iframe') || []) {
-                            try { f.contentWindow?.location?.reload?.(); }
-                            catch { f.src = f.src; }
+                    this.async(async () => {
+                        await this._loadPortalScope();
+                        if (this._unassigned && this.left_drawer)
+                            this.left_drawer.closed = true;
+                        this._refreshLeftButtons(true);
+                        if (uidTransitioned && this._unassigned && this._portalPath) {
+                            this._autoOpenedLogin = false;
+                            this.visibleMode = 'main';
+                            await this.openPortal();
+                            return;
                         }
-                        this._errorPages?.clear?.();
-                    }
-                    else if (this._errorPages?.size) {
-                        this._reloadErrorIframes();
-                    }
-                    if (!this.bookmarks?.length && !this.focusedPage)
-                        this._restoreInitialRoute?.();
-                    else
-                        this._verifyBookmarksAlive();
+                        if (uidTransitioned && this.pages?.length) {
+                            for (const f of this.$$?.('iframe') || []) {
+                                try { f.contentWindow?.location?.reload?.(); }
+                                catch { f.src = f.src; }
+                            }
+                            this._errorPages?.clear?.();
+                        }
+                        else if (this._errorPages?.size) {
+                            this._reloadErrorIframes();
+                        }
+                        if (!this.bookmarks?.length && !this.focusedPage)
+                            this._restoreInitialRoute?.();
+                        else
+                            this._verifyBookmarksAlive();
+                    }, 0);
                 }
                 this.render?.();
             };
@@ -2069,9 +2133,16 @@ export default {
             this._restoreInitialRoute();
         }
     },
-    _restoreInitialRoute() {
+    async _restoreInitialRoute() {
         if (!WORK.uid && !WORK.DEV_MODE)
             return;
+        await this._loadPortalScope();
+        this._refreshLeftButtons(true);
+        const hasExplicitHash = Boolean(window.location.hash && window.location.hash !== '#');
+        if (this._unassigned && this._portalPath && !hasExplicitHash) {
+            if (await this.openPortal())
+                return;
+        }
         const restored = this._restoreBookmarksState();
         const hasInitialHash = Boolean(window.location.hash && window.location.hash !== '#');
         if (!hasInitialHash && restored?.activeUrl) {

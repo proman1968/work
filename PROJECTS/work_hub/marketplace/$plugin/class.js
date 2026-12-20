@@ -3,7 +3,7 @@
  * Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `marketplaceHub: true`).
  *
  * Объединяет:
- *  - публичную $handler-витрину `handlers/pages/showcase/` (public: true) и API `/api/marketplace/*`, `/api/wallet/*`;
+ *  - HTTP API `/api/marketplace/*`, `/api/wallet/*` и клиентские методы «Личного кабинета» (`client_marketplace_*`);
  *  - публикацию цифровых товаров 7 каноничных видов (`project|plugin|class|model|role|skill|agent`) в едином `.zip` (`work-class-archive`);
  *  - премодерацию сторонних авторов и автопубликацию доверенных издателей;
  *  - бесплатную установку (`0 ₽`) по `instanceId` и платные покупки через `work-wallet` (70/30) + Ed25519 `WORK-MOD-LIC-v1`;
@@ -275,7 +275,7 @@ export default {
     label: 'Маркетплейс WORK',
     version: '1.0.0',
     category: 'Сервер поддержки',
-    description: 'Центральная витрина плагинов и цифровых товаров WORK (market.odant.org), биллинг work-wallet и выпуск Ed25519-лицензий',
+    description: 'Каталог плагинов и цифровых товаров WORK (API /api/marketplace), биллинг work-wallet и выпуск Ed25519-лицензий',
     icon: 'carbon:store',
     form: 'marketplace-hub',
     excludeFromDistro: true,
@@ -292,7 +292,7 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'String' },
-            { id: 'publicHost', label: 'Публичный домен витрины', type: 'String', default: 'market.odant.org' },
+            { id: 'publicHost', label: 'Домен API-алиаса маркетплейса', type: 'String', default: 'market.odant.org' },
             { id: 'requireModeration', label: 'Премодерация сторонних публикаций', type: 'Boolean', default: true },
             { id: 'trustedPublishers', label: 'Доверенные издатели (через запятую)', type: 'String', default: 'ODANT' },
             { id: 'commissionRate', label: 'Комиссия платформы (доля, напр. 0.3)', type: 'Number', default: 0.3 },
@@ -407,29 +407,25 @@ export default {
         });
     },
 
-    /** Активировать виртуальный хост `market.odant.org` и HTTP-маршрут `/api/marketplace`. */
+    /** Активировать API-маршрут `/api/marketplace` (публичной витрины showcase больше нет — только API-алиас). */
     async hub_activate_routes(params = {}) {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
-        const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
-        const marketHost = String(this.DATA?.publicHost || 'market.odant.org').trim().toLowerCase();
-        const ensureRoute = (id, host, pathPrefix, page = '') => {
-            const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
-            const entry = {
-                id,
-                host,
-                pathPrefix,
-                target: this.path,
-                ...(page ? { page } : {}),
-                handler: 'handlers/http/index.js',
-                enabled: true,
-                isolateSession: true,
-            };
-            if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
-            else routes.push(entry);
+        // Публичная витрина showcase удалена: оставляем только тихий API-маршрут
+        const routes = (Array.isArray(cur?.routes) ? [...cur.routes] : [])
+            .filter(r => r.id !== 'marketplace-showcase' && r.id !== 'market-root' && r.page !== 'showcase');
+        const entry = {
+            id: 'marketplace-api',
+            host: '*',
+            pathPrefix: '/api/marketplace',
+            target: this.path,
+            handler: 'handlers/http/index.js',
+            enabled: true,
+            isolateSession: true,
         };
-        ensureRoute('marketplace-showcase', marketHost, '/', 'showcase');
-        ensureRoute('marketplace-api', '*', '/api/marketplace');
+        const idx = routes.findIndex(r => r.id === entry.id || (r.host === entry.host && r.pathPrefix === entry.pathPrefix));
+        if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
+        else routes.push(entry);
         const saved = await globalThis.WORK.http_routes_save({
             ...params,
             post: { ...cur, routes },

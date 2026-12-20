@@ -81,7 +81,7 @@ before(async () => {
     const routes = await buildWorkHubRoutes(projectItem);
     const routesFile = path.join(tmp, '$server', '#system', 'http-routes.json');
     fs.mkdirSync(path.dirname(routesFile), { recursive: true });
-    fs.writeFileSync(routesFile, JSON.stringify({ primaryHost: 'license.odant.org', portalPath: '', routes }, null, 2), 'utf8');
+    fs.writeFileSync(routesFile, JSON.stringify({ primaryHost: 'license.odant.org', portalPath: '/PROJECTS/work_hub/cabinet', routes }, null, 2), 'utf8');
     routesMod.resetHttpRoutesCache();
 
     const { createRequestHandler } = await import(pathToFileURL(path.join(ROOT, 'sources/host/http-server.js')).href);
@@ -104,11 +104,12 @@ after(async () => {
         await fsp.rm(tmp, { recursive: true, force: true }).catch(() => {});
 });
 
-test('WORK HUB pages: меню pages проекта, плагинов и ролей; «Сайт» удалён', async () => {
+test('WORK HUB pages: меню pages — только landing; cabinet/showcase/catalog удалены', async () => {
     const project = await WORK.get_item('/PROJECTS/work_hub');
     const projectPages = pagesOf(await project.handlers());
-    for (const name of ['landing', 'showcase', 'cabinet', 'catalog'])
-        assert.ok(projectPages.includes(name), `на проекте WORK HUB нет страницы ${name} в pages`);
+    assert.ok(projectPages.includes('landing'), 'на проекте WORK HUB есть страница landing в pages');
+    for (const name of ['showcase', 'cabinet', 'catalog'])
+        assert.ok(!projectPages.includes(name), `страница ${name} должна исчезнуть из меню pages`);
     assert.ok(!projectPages.includes('site'), 'страница site должна исчезнуть из меню pages');
 
     const landingPlugin = await WORK.get_item('/PROJECTS/work_hub/landing');
@@ -117,12 +118,18 @@ test('WORK HUB pages: меню pages проекта, плагинов и рол�
     const pluginPagesNode = (await landingPlugin.handlers()).items.find(x => x.id === 'pages');
     const landingNode = pluginPagesNode.items.find(x => x.id === 'landing');
     assert.ok(!(landingNode.items || []).some(x => x.id === 'assets'), 'assets не должен попадать в меню pages как отдельный пункт');
+    for (const plugin of ['licensing', 'marketplace', 'nodes_registry']) {
+        const item = await WORK.get_item(`/PROJECTS/work_hub/${plugin}`);
+        const list = pagesOf(await item.handlers());
+        for (const name of ['showcase', 'cabinet', 'catalog'])
+            assert.ok(!list.includes(name), `у плагина ${plugin} не осталось публичной страницы ${name}`);
+    }
 
     const rolePages = {
-        'Директор Хаба': { has: ['landing', 'showcase', 'cabinet', 'catalog'], not: [] },
-        'Модератор Маркетплейса': { has: ['showcase'], not: ['landing', 'cabinet', 'catalog'] },
-        'Биллинг и Лицензии': { has: ['cabinet'], not: ['landing', 'showcase', 'catalog'] },
-        'Поддержка и Партнёры': { has: ['catalog'], not: ['landing', 'showcase', 'cabinet'] },
+        'Директор Хаба': { has: ['landing'], not: ['showcase', 'cabinet', 'catalog'] },
+        'Модератор Маркетплейса': { has: [], not: ['landing', 'showcase', 'cabinet', 'catalog'] },
+        'Биллинг и Лицензии': { has: [], not: ['landing', 'showcase', 'cabinet', 'catalog'] },
+        'Поддержка и Партнёры': { has: [], not: ['landing', 'showcase', 'cabinet', 'catalog'] },
     };
     for (const [roleId, { has, not }] of Object.entries(rolePages)) {
         const role = await WORK.get_item(`/PROJECTS/work_hub/${roleId}`);
@@ -135,14 +142,9 @@ test('WORK HUB pages: меню pages проекта, плагинов и рол�
     }
 });
 
-test('WORK HUB pages: http-routes.json с page отдаёт page.html и открывает public: true $handler анонимно', async () => {
+test('WORK HUB pages: http-routes.json отдаёт page.html только для landing; публичные API-алиасы работают', async () => {
     const cases = [
         ['work.odant.org', '/', 'landing', '/PROJECTS/work_hub/landing'],
-        ['work.odant.org', '/market/', 'showcase', '/PROJECTS/work_hub/marketplace'],
-        ['work.odant.org', '/cabinet/', 'cabinet', '/PROJECTS/work_hub/licensing'],
-        ['work.odant.org', '/nodes/', 'catalog', '/PROJECTS/work_hub/nodes_registry'],
-        ['market.odant.org', '/', 'showcase', '/PROJECTS/work_hub/marketplace'],
-        ['support.odant.org', '/', 'cabinet', '/PROJECTS/work_hub/licensing'],
     ];
     for (const [host, p, handler, itemPath] of cases) {
         const res = await httpReq(host, p);
@@ -153,8 +155,20 @@ test('WORK HUB pages: http-routes.json с page отдаёт page.html и отк�
         assert.ok(html.includes(`const item_path = "${itemPath}";`), `${host}${p}: item_path=${itemPath}`);
         assert.ok(!html.includes('{public_page}') && !html.includes('{title}') && !html.includes('{description}'), `${host}${p}: плейсхолдеры page.html заменены`);
     }
-    assert.equal((await httpReq('work.odant.org', '/market')).status, 302);
-    assert.equal((await httpReq('work.odant.org', '/nodes')).status, 302);
+    // /index.html всегда ведёт в explorer (портальную форму откроет сам explorer по portalPath из my_scope)
+    const idx = await httpReq('license.odant.org', '/index.html');
+    assert.equal(idx.status, 302);
+    const idxLoc = decodeURI(String(idx.headers.location || ''));
+    assert.ok(idxLoc.includes('/~/handlers//explorer/index.html'), '/index.html ведёт в explorer');
+    assert.ok(!idxLoc.includes('cabinet'), 'portalPath не подменяет explorer HTTP-редиректом');
+    // Удалённых публичных страниц cabinet/showcase/catalog больше нет (ни редиректов, ни 200 page.html)
+    for (const [host, p] of [
+        ['work.odant.org', '/market'], ['work.odant.org', '/cabinet'], ['work.odant.org', '/nodes'],
+        ['market.odant.org', '/'], ['support.odant.org', '/'], ['support.odant.org', '/cabinet'],
+    ]) {
+        const res = await httpReq(host, p);
+        assert.notEqual(res.text().includes('const PUBLIC_PAGE = true;'), true, `${host}${p}: публичная страница удалена`);
+    }
 
     // Анонимный доступ к public: true странице (плагин и проект-копия ancestor) и её ресурсам
     for (const infoPath of [
@@ -173,28 +187,35 @@ test('WORK HUB pages: http-routes.json с page отдаёт page.html и отк�
         '/PROJECTS/work_hub/landing/~/handlers//landing/~/page-data.js',
         '/PROJECTS/work_hub/landing/~/handlers//landing/~/assets/odant-logo.png',
         '/PROJECTS/work_hub/landing/~/handlers//landing/~/assets/russia-regions.json',
-        '/PROJECTS/work_hub/licensing/~/handlers//cabinet/~/class.js',
-        '/PROJECTS/work_hub/marketplace/~/handlers//showcase/~/assets/odant-logo.png',
-        '/PROJECTS/work_hub/nodes_registry/~/handlers//catalog/~/class.js',
     ]) {
         const res = await httpReq('work.odant.org', assetPath);
         assert.equal(res.status, 200, assetPath);
     }
-    // Те же страницы открываются по WORK-адресам (проект, плагин, профильная роль) через системный page.html
-    for (const [reqPath, handler] of [
-        ['/PROJECTS/work_hub/~/handlers/pages/landing/', 'landing'],
-        ['/PROJECTS/work_hub/landing/~/handlers/pages/landing/', 'landing'],
-        ['/PROJECTS/work_hub/~/handlers/pages/showcase/', 'showcase'],
-        ['/PROJECTS/work_hub/Модератор Маркетплейса/~/handlers/pages/showcase/', 'showcase'],
-        ['/PROJECTS/work_hub/Биллинг и Лицензии/~/handlers/pages/cabinet/', 'cabinet'],
-        ['/PROJECTS/work_hub/Поддержка и Партнёры/~/handlers/pages/catalog/', 'catalog'],
+    for (const gone of [
+        '/PROJECTS/work_hub/licensing/~/handlers//cabinet/~/class.js',
+        '/PROJECTS/work_hub/marketplace/~/handlers//showcase/~/assets/odant-logo.png',
+        '/PROJECTS/work_hub/nodes_registry/~/handlers//catalog/~/class.js',
+    ]) {
+        const res = await httpReq('work.odant.org', gone);
+        assert.notEqual(res.status, 200, `удалённый ресурс ${gone} недоступен`);
+    }
+    // Страница landing открывается по WORK-адресам (проект и плагин) через системный page.html
+    for (const reqPath of [
+        '/PROJECTS/work_hub/~/handlers/pages/landing/',
+        '/PROJECTS/work_hub/landing/~/handlers/pages/landing/',
     ]) {
         const res = await httpReq('license.odant.org', reqPath);
         assert.equal(res.status, 200, `WORK ${reqPath}`);
-        assert.ok(res.text().includes(`const page_handler = "${handler}";`), `WORK ${reqPath}: page_handler=${handler}`);
+        assert.ok(res.text().includes('const page_handler = "landing";'), `WORK ${reqPath}: page_handler=landing`);
     }
-    const roleAsset = await httpReq('license.odant.org', '/PROJECTS/work_hub/Модератор Маркетплейса/~/handlers/pages/showcase/~/assets/odant-logo.png');
-    assert.equal(roleAsset.status, 200, 'ресурсы страницы роли берутся через ancestor-слой');
+    for (const reqPath of [
+        '/PROJECTS/work_hub/~/handlers/pages/showcase/',
+        '/PROJECTS/work_hub/Биллинг и Лицензии/~/handlers/pages/cabinet/',
+        '/PROJECTS/work_hub/Поддержка и Партнёры/~/handlers/pages/catalog/',
+    ]) {
+        const res = await httpReq('license.odant.org', reqPath);
+        assert.notEqual(res.text().includes('const page_handler = "'), true, `удалённая страница ${reqPath} не отдаётся`);
+    }
 
     // Сам плагин (контекст) анониму не раскрывается
     assert.equal((await httpReq('work.odant.org', '/PROJECTS/work_hub/landing?info')).status, 400);
@@ -243,14 +264,19 @@ test('WORK HUB pages: активаторы маршрутов плагинов �
     const find = (host, prefix) => currentRoutes.find(r => r.host === host && r.pathPrefix === prefix);
     assert.equal(find('work.odant.org', '/')?.page, 'landing');
     assert.equal(find('work.odant.org', '/')?.target, '/PROJECTS/work_hub/landing', 'support_activate_routes не перетирает корень work.odant.org на licensing');
-    assert.equal(find('work.odant.org', '/cabinet')?.page, 'cabinet');
-    assert.equal(find('work.odant.org', '/cabinet')?.target, '/PROJECTS/work_hub/licensing');
-    assert.equal(find('market.odant.org', '/')?.page, 'showcase');
-    assert.equal(find('market.odant.org', '/')?.target, '/PROJECTS/work_hub/marketplace');
-    assert.equal(find('support.odant.org', '/')?.page, 'cabinet');
-    assert.equal(find('support.odant.org', '/')?.target, '/PROJECTS/work_hub/licensing');
-    assert.equal(find('work.odant.org', '/nodes')?.page, 'catalog');
-    assert.equal(find('work.odant.org', '/nodes')?.target, '/PROJECTS/work_hub/nodes_registry');
-    for (const r of currentRoutes.filter(r => r.page))
-        assert.ok(r.target && r.target.startsWith('/PROJECTS/work_hub/'), `${r.id}: page-маршрут ведёт на узел плагина`);
+    // Публичных страниц cabinet/showcase/catalog больше нет — только landing и API-алиасы
+    for (const r of currentRoutes) {
+        if (r.page)
+            assert.equal(r.page, 'landing', `единственная публичная страница — landing (${r.id})`);
+    }
+    for (const [host, prefix] of [
+        ['work.odant.org', '/cabinet'], ['work.odant.org', '/market'], ['work.odant.org', '/nodes'],
+        ['market.odant.org', '/'], ['support.odant.org', '/'], ['support.odant.org', '/cabinet'],
+    ]) {
+        assert.equal(find(host, prefix), undefined, `удалён маршрут публичной страницы ${host}${prefix}`);
+    }
+    assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/marketplace'), 'API Маркетплейса сохранён');
+    assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/license'), 'API лицензий сохранён');
+    assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/network'), 'API NODES сохранён');
+    assert.ok(saves.some(s => s.portalPath === '/PROJECTS/work_hub/cabinet'), 'portalPath ведёт в «Личный кабинет»');
 });

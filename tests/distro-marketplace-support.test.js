@@ -156,8 +156,9 @@ test('3. work-market: единый .zip, kind, премодерация стор
         const unp = unpackModuleBundle(rawBuf, unpackDir);
         assert.ok(unp.writtenFiles.includes('$plugin/class.js'));
 
-        // 3.6. Публичная витрина — $handler-страница showcase/$handler/class.js
-        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase/$handler/class.js')));
+        // 3.6. Публичная витрина showcase удалена: каталог доступен только через API Маркетплейса
+        assert.equal(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase')), false, 'публичная страница showcase удалена');
+        assert.ok(fs.existsSync(path.resolve('PROJECTS/work_hub/marketplace/$plugin/handlers/http/index.js')), 'API Маркетплейса на месте');
     }
     finally {
         server.close();

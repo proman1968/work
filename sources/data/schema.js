@@ -464,7 +464,7 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
 
     const NUM_FIELD_CANDIDATES = ['num', 'doc_number', 'order_number', 'number', 'doc_num'];
     let fields = [], postings = [], overlay = [], staticFields = [];
-    let autoRegister = false, source = null, norms = null, numerator = null, layout = null, icon = '';
+    let autoRegister = false, source = null, norms = null, numerator = null, layout = null, icon = '', byOwner = false;
     for (const layer of sequence) {
         const own = layer.own || {};
         const meta = own.METADATA || {};
@@ -475,6 +475,8 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
             staticFields = mergeById(staticFields, meta.STATIC, false, mergeField);
         if (typeof own.AUTO_REGISTER === 'boolean')
             autoRegister = own.AUTO_REGISTER;
+        if (typeof own.byOwner === 'boolean')
+            byOwner = own.byOwner;
         if (own.SOURCE && typeof own.SOURCE === 'object')
             source = { ...(source || {}), ...clone(own.SOURCE) };
         if (own.NORMS !== undefined)
@@ -579,6 +581,7 @@ export function classSchema(db, ref, seenStructs = new Set(), seenMixins = new S
         icon,
         leaf,
         abstract: Boolean(cls.own?.abstract),
+        byOwner,
         ancestor: directAnc ? directAnc.cid : null,
         types: typeRefs,
         fields: fields.map(f => normalizeField(db, f, basePath, seenStructs)),

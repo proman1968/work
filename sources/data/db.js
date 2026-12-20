@@ -313,6 +313,12 @@ export const MIGRATIONS = [
     ) WITHOUT ROWID;
     CREATE INDEX IF NOT EXISTS task_pins_node ON task_pins(node_path, created DESC);
     `,
+    // 11 — владелец объекта (режим byOwner классов данных): отдельный от автора атрибут owner
+    `
+    ALTER TABLE objects ADD COLUMN owner TEXT;
+    UPDATE objects SET owner = author WHERE owner IS NULL;
+    CREATE INDEX IF NOT EXISTS objects_cid_owner ON objects(cid, owner);
+    `,
 ];
 
 /** Применить недостающие миграции. @returns {number} версия схемы после миграции */

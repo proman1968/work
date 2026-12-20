@@ -75,9 +75,9 @@ export async function handleHttp(req, res, ctx = {}) {
     const url = new URL(`https://localhost${req.url || '/'}`);
     const pathname = decodeURIComponent(url.pathname).replace(/\/+$/, '') || '/';
     const method = String(req.method || 'GET').toUpperCase();
-    // Публичный корень billing.odant.org — редирект в единый Личный кабинет (раздел «Кошелёк и роялти»)
+    // Публичный корень billing.odant.org — редирект в интерфейс WORK (клиент без ролей попадает в «Личный кабинет» по portalPath)
     if ((method === 'GET' || method === 'HEAD') && (pathname === '/' || pathname === '/index.html'))
-        return sendRedirect(res, 'https://work.odant.org/cabinet/?tab=wallet'), true;
+        return sendRedirect(res, 'https://license.odant.org/'), true;
     const hub = await getHub(targetItem);
     await hub.handleHttpRequest(req, res, {
         allowDevHeaderAccount: Boolean(globalThis.DEV_MODE || process.env.WORK_DEV === '1'),

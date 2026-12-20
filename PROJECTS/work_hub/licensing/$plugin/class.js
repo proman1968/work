@@ -46,7 +46,7 @@ export default {
     METADATA: {
         STATIC: [
             { id: 'label', label: 'Название', type: 'String' },
-            { id: 'publicHost', label: 'Домен лендинга и кабинета', type: 'String', default: 'work.odant.org' },
+            { id: 'publicHost', label: 'Домен лендинга (work.odant.org)', type: 'String', default: 'work.odant.org' },
             { id: 'apiHost', label: 'Домен API и сервера поддержки', type: 'String', default: 'license.odant.org' },
             { id: 'yookassaShopId', label: 'ЮKassa Shop ID', type: 'String', isSecret: true, optional: true },
             { id: 'yookassaSecretKey', label: 'ЮKassa Secret Key', type: 'password', isSecret: true, optional: true },
@@ -179,17 +179,25 @@ export default {
         return { ok: true, summary, records };
     },
 
-    /** Активировать виртуальные хосты `work.odant.org` (лендинг/кабинет) и `support.odant.org` (API) в `#system/http-routes.json`. */
+    /**
+     * Активировать виртуальные хосты: `work.odant.org/` — только лендинг, `support.odant.org` и
+     * `work.odant.org` — тихие API-алиасы `/api/*`; `portalPath` ведёт клиента в «Личный кабинет».
+     */
     async support_activate_routes(params = {}) {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
-        const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
+        // Удаляем устаревшие публичные страницы кабинета/витрины/каталога (остаётся только landing)
+        const obsoletePages = new Set(['cabinet', 'showcase', 'catalog']);
+        const obsoleteIds = new Set(['work-cabinet', 'support-root', 'support-cabinet']);
+        const routes = (Array.isArray(cur?.routes) ? [...cur.routes] : [])
+            .filter(r => !obsoleteIds.has(r.id) && !obsoletePages.has(r.page));
         const landingHost = String(this.DATA?.publicHost || 'work.odant.org').trim().toLowerCase();
         const apiHost = String(this.DATA?.apiHost || 'support.odant.org').trim().toLowerCase();
 
         const selfPath = String(this.path || '').replace(/\/+$/, '');
         const projectPath = String(this.DATA?.projectPath || '').trim() || selfPath.replace(/\/[^/]+$/, '');
         const landingTarget = String(this.DATA?.landingTarget || '').trim() || `${projectPath}/landing`;
+        const portalPath = String(this.DATA?.portalPath || `${projectPath}/cabinet`).trim();
 
         const ensureRoute = (id, host, pathPrefix, opts = {}) => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
@@ -208,9 +216,6 @@ export default {
         };
 
         ensureRoute('work-landing', landingHost, '/', { target: landingTarget, page: 'landing' });
-        ensureRoute('work-cabinet', landingHost, '/cabinet', { page: 'cabinet' });
-        ensureRoute('support-root', apiHost, '/', { page: 'cabinet' });
-        ensureRoute('support-cabinet', apiHost, '/cabinet', { page: 'cabinet' });
         for (const pfx of ['/api/license', '/api/orders', '/api/payments', '/api/auth', '/api/cabinet', '/api/catalog', '/api/quote', '/api/oferta', '/api/partners', '/pay/sandbox']) {
             const rid = 'support-' + pfx.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '');
             ensureRoute(rid, apiHost, pfx);
@@ -219,9 +224,9 @@ export default {
 
         const saved = await globalThis.WORK.http_routes_save({
             ...params,
-            post: { ...cur, primaryHost: apiHost, routes },
+            post: { ...cur, primaryHost: apiHost, portalPath, routes },
         });
-        return { ok: true, primaryHost: apiHost, landingHost, routes: saved?.routes || routes };
+        return { ok: true, primaryHost: apiHost, landingHost, portalPath, routes: saved?.routes || routes };
     },
 
     /**
@@ -302,25 +307,25 @@ export default {
 
     // ===== Личный кабинет клиента (роль «Личный кабинет»): только свои данные по сессии WORK =====
 
-    /** Найти клиента по сессии WORK (uid → профиль $user → email/аккаунт Хаба). */
+    /** Найти клиента по сессии WORK (uid → штатный профиль $user → email/аккаунт Хаба). */
     async _clientContext(params = {}) {
         const uid = String(params?.session?.uid || '').trim();
         if (!uid)
             throw new Error('Требуется вход в учётную запись WORK');
-        const userMetaName = '$' + 'user';
-        const rootDir = globalThis.WORK?.real_dir || process.cwd();
         const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
-        const file = path.join(rootDir, usersRel, uid, userMetaName, 'class.js');
         let email = '';
         let hubAccountId = '';
+        const profile = { name: '', companyName: '', inn: '', phone: '' };
         try {
-            if (fs.existsSync(file)) {
-                const txt = fs.readFileSync(file, 'utf-8');
-                const m = /email\s*:\s*["']([^"']+)["']/.exec(txt);
-                if (m) email = m[1].trim().toLowerCase();
-                const m2 = /hubAccountId\s*:\s*["']([^"']+)["']/.exec(txt);
-                if (m2) hubAccountId = m2[1].trim();
-            }
+            const found = await globalThis.WORK?.get_item?.(`/${usersRel}/${uid}`);
+            const userItem = Array.isArray(found) ? found.at(-1) : found;
+            const u = userItem?.DATA || {};
+            email = String(u.email || '').trim().toLowerCase();
+            hubAccountId = String(u.hubAccountId || '').trim();
+            profile.name = [u.name, u.surname].filter(Boolean).join(' ').trim();
+            profile.companyName = String(u.organization || u.companyName || '').trim();
+            profile.inn = String(u.inn || '').trim();
+            profile.phone = String(u.phone || '').trim();
         }
         catch { /* профиль не прочитан */ }
         if (!email && params?.session?.email)
@@ -340,7 +345,20 @@ export default {
             user = users.find(u => String(u.email || '').toLowerCase() === email) || null;
         const accountId = String(user?.userId || hubAccountId || '');
         const resolvedEmail = String(user?.email || email || '').toLowerCase();
-        return { uid, email: resolvedEmail, accountId, user, store, hub };
+        // Первый вход нового пользователя WORK: автоматически создаём пустой клиентский профиль
+        // (привязанный по email / hubAccountId), чтобы сразу работали серверы, обращения и кошелёк.
+        if (!user && typeof store.ensureClientAccount === 'function') {
+            user = store.ensureClientAccount({
+                email: resolvedEmail || email,
+                hubAccountId,
+                name: profile.name,
+                companyName: profile.companyName,
+                inn: profile.inn,
+                phone: profile.phone,
+                hubUrl: 'https://work.odant.org',
+            });
+        }
+        return { uid, email: resolvedEmail, accountId: accountId || String(user?.userId || ''), user, store, hub };
     },
 
     async client_profile(params = {}) {

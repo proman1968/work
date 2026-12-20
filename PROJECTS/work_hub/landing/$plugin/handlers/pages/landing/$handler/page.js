@@ -91,31 +91,36 @@ export function mountPage(host) {
         return Boolean(currentUser && currentUser.ofertaAccepted);
     }
 
+    /** Основной хост WORK: клиентский «Личный кабинет» открывается в интерфейсе WORK по portalPath. */
+    const WORK_ENTRY = (String(location.hostname || '').startsWith('localhost') || String(location.hostname || '') === '127.0.0.1')
+        ? `${location.protocol}//${location.hostname}:8011/`
+        : 'https://license.odant.org/';
     /**
-     * Адрес страницы-плагина WORK HUB: на публичном домене — короткий маршрут,
-     * по WORK-адресу handlers/pages/... — переход к соответствующему плагину проекта.
+     * Адрес страницы лендинга или входа в WORK: публичным остаётся только лендинг,
+     * кабинет, Маркетплейс и сеть NODES открываются в едином интерфейсе WORK (`license.odant.org`,
+     * для клиента без ролей explorer сам открывает форму «Личный кабинет» по `portalPath`).
      */
     function hubPageUrl(page, query = '') {
         const target = String(page || 'landing');
         const q = query ? (String(query).startsWith('?') ? query : '?' + query) : '';
+        if (target !== 'landing')
+            return WORK_ENTRY + q;
         if (location.pathname.includes('/~/handlers/')) {
             const segs = location.pathname.split('/').filter(Boolean);
             const projectBase = segs[0] === 'PROJECTS' && segs.length >= 2
                 ? '/' + segs.slice(0, 2).join('/')
                 : location.pathname.slice(0, location.pathname.indexOf('/~/handlers/'));
-            const mapNames = { landing: 'landing', cabinet: 'cabinet', market: 'showcase', nodes: 'catalog' };
-            return `${projectBase}/~/handlers/pages/${mapNames[target] || 'landing'}/${q}`;
+            return `${projectBase}/~/handlers/pages/landing/${q}`;
         }
-        const publicMap = { landing: '/', cabinet: '/cabinet/', market: '/market/', nodes: '/nodes/' };
-        return `${publicMap[target] || '/'}${q}`;
+        return `/${q}`;
     }
-    function goCabinet(tab = '') {
-        const q = tab ? '?tab=' + encodeURIComponent(tab) : '';
-        location.href = hubPageUrl('cabinet', q);
+    function goCabinet() {
+        // Единый интерфейс WORK: клиент входит и автоматически попадает в «Личный кабинет» (portalPath)
+        location.href = hubPageUrl('cabinet');
     }
     window.__hubPageUrl = hubPageUrl;
 
-    /** Проставить ссылки экосистемы (Маркетплейс, NODES, Кабинет) с учётом публичного домена или WORK-адреса. */
+    /** Проставить ссылки экосистемы (Маркетплейс, NODES, Кабинет) на единый интерфейс WORK. */
     function applyHubLinks() {
         const byId = {
             linkMarket: 'market', heroLinkMarket: 'market', heroLinkMarket2: 'market',
@@ -129,9 +134,8 @@ export function mountPage(host) {
         $$('a.hub-link').forEach(a => {
             if (a.id) return;
             const t = a.textContent || '';
-            if (t.includes('Маркетплейс')) a.setAttribute('href', hubPageUrl('market'));
-            else if (t.includes('NODES')) a.setAttribute('href', hubPageUrl('nodes'));
-            else if (t.includes('кабинет')) a.setAttribute('href', hubPageUrl('cabinet'));
+            if (t.includes('Маркетплейс') || t.includes('NODES') || t.includes('кабинет'))
+                a.setAttribute('href', hubPageUrl('cabinet'));
         });
     }
 

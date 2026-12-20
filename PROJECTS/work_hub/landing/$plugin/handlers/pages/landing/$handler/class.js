@@ -1303,12 +1303,12 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                 <button class="tab active" data-stage="product">О платформе</button>
                 <button class="tab" data-stage="clients">Тарифы и ПАК</button>
                 <button class="tab" data-stage="franchise">Франшиза</button>
-                <a class="tab hub-link" id="linkMarket" href="/market/">Маркетплейс</a>
-                <a class="tab hub-link" id="linkNodes" href="/nodes/">Сеть NODES</a>
+                <a class="tab hub-link" id="linkMarket" href="https://license.odant.org/">Маркетплейс</a>
+                <a class="tab hub-link" id="linkNodes" href="https://license.odant.org/">Сеть NODES</a>
             </nav>
 
             <div class="top-actions">
-                <a class="btn btn-ghost btn-sm hub-link" id="linkCabinet" href="/cabinet/" style="text-decoration:none">Личный кабинет</a>
+                <a class="btn btn-ghost btn-sm hub-link" id="linkCabinet" href="https://license.odant.org/" style="text-decoration:none">Личный кабинет</a>
                 <button class="icon-btn" id="btnTheme" title="Светлая / тёмная тема" aria-label="Переключить тему"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8 M12 2v2 M12 20v2 M4.9 4.9l1.4 1.4 M17.7 17.7l1.4 1.4 M2 12h2 M20 12h2 M4.9 19.1l1.4-1.4 M17.7 6.3l1.4-1.4"/></svg></button>
                 <button class="btn btn-primary btn-sm" id="btnAuth" data-action="auth"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8 M4 21a8 8 0 0 1 16 0"/></svg><span id="btnAuthText">Войти / Регистрация</span></button>
             </div>
@@ -1323,9 +1323,9 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                     <p class="lead">ODANT-WORK — учёт, документооборот, процессы и приватный ИИ в контуре предприятия. Вокруг платформы работает единая экосистема: <b>Маркетплейс</b> из 7 видов товаров, <b>сеть серверов NODES</b> с подписанной Ed25519-аттестацией и <b>4 автономные ИИ-роли</b> операторов Хаба.</p>
                     <div class="hub-hero-cta">
                         <button type="button" class="btn btn-primary" data-stage="clients">ПАК и тарифы</button>
-                        <a class="btn btn-ghost hub-link" id="heroLinkMarket" href="/market/" style="text-decoration:none">Маркетплейс · 7 видов</a>
-                        <a class="btn btn-ghost hub-link" id="heroLinkNodes" href="/nodes/" style="text-decoration:none">Сеть NODES</a>
-                        <a class="btn btn-ghost hub-link" id="heroLinkCabinet" href="/cabinet/" style="text-decoration:none">Единый Личный кабинет</a>
+                        <a class="btn btn-ghost hub-link" id="heroLinkMarket" href="https://license.odant.org/" style="text-decoration:none">Маркетплейс · 7 видов</a>
+                        <a class="btn btn-ghost hub-link" id="heroLinkNodes" href="https://license.odant.org/" style="text-decoration:none">Сеть NODES</a>
+                        <a class="btn btn-ghost hub-link" id="heroLinkCabinet" href="https://license.odant.org/" style="text-decoration:none">Единый Личный кабинет</a>
                     </div>
                     <div class="hub-hero-stats">
                         <div><b>4</b><span>автономные ИИ-роли</span></div>
@@ -1336,11 +1336,11 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                 </div>
                 <div class="hub-hero-aside">
                     <div class="hub-widget" id="hubMarketWidget">
-                        <div class="hub-widget-head"><span>Маркетплейс WORK</span><a class="hub-link" id="heroLinkMarket2" href="/market/">Весь каталог →</a></div>
+                        <div class="hub-widget-head"><span>Маркетплейс WORK</span><a class="hub-link" id="heroLinkMarket2" href="https://license.odant.org/">Весь каталог →</a></div>
                         <div class="hub-widget-body" id="hubMarketPreview"><div class="hub-skeleton">Загрузка витрины…</div></div>
                     </div>
                     <div class="hub-widget" id="hubNodesWidget">
-                        <div class="hub-widget-head"><span>Сеть NODES</span><a class="hub-link" id="heroLinkNodes2" href="/nodes/">Каталог →</a></div>
+                        <div class="hub-widget-head"><span>Сеть NODES</span><a class="hub-link" id="heroLinkNodes2" href="https://license.odant.org/">Каталог →</a></div>
                         <div class="hub-widget-body" id="hubNodesPreview"><div class="hub-skeleton">Загрузка статистики…</div></div>
                     </div>
                 </div>
@@ -1352,21 +1352,21 @@ table.t { width: 100%; border-collapse: collapse; font-size: 13.5px; }
                     <span class="kicker">Витрина экосистемы</span>
                     <h3 class="h3">Маркетплейс WORK</h3>
                     <p class="note">7 видов цифровых товаров: готовые конфигурации, плагины, классы данных, локальные ИИ-модели с потоковыми весами, роли, навыки и субагенты. Зависимости, бандлы, 6 моделей монетизации, 70% роялти автору и 14-дневный холд.</p>
-                    <a class="btn btn-ghost btn-sm hub-link" href="/market/" style="text-decoration:none">Открыть каталог →</a>
+                    <a class="btn btn-ghost btn-sm hub-link" href="https://license.odant.org/" style="text-decoration:none">Открыть каталог →</a>
                 </article>
                 <article class="card spot reveal">
                     <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v6H4z M4 14h16v6H4z M8 7h.01 M8 17h.01"/></svg></div>
                     <span class="kicker">Федерация серверов</span>
                     <h3 class="h3">Сеть NODES</h3>
                     <p class="note">Централизованный реестр серверов WORK: видимость private / by_invite / public, поиск партнёров, подписанная Хабом аттестация ключей WORK-NODE-ATTEST-v1 и двусторонние заявки на подключение.</p>
-                    <a class="btn btn-ghost btn-sm hub-link" href="/nodes/" style="text-decoration:none">Каталог серверов →</a>
+                    <a class="btn btn-ghost btn-sm hub-link" href="https://license.odant.org/" style="text-decoration:none">Каталог серверов →</a>
                 </article>
                 <article class="card spot reveal">
                     <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M5 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M19 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4 M12 7.5V12 M12 12l-5.6 4.4 M12 12l5.6 4.4"/></svg></div>
                     <span class="kicker">Автономный хаб</span>
                     <h3 class="h3">Единый Личный кабинет и 4 ИИ-роли</h3>
                     <p class="note">В одном кабинете — лицензии и серверы, заказы и документы, покупки и публикации Маркетплейса, кошелёк и роялти, серверы в сети NODES и реквизиты организации. Операции Хаба ведут автономные ИИ-роли.</p>
-                    <a class="btn btn-ghost btn-sm hub-link" href="/cabinet/" style="text-decoration:none">Войти в кабинет →</a>
+                    <a class="btn btn-ghost btn-sm hub-link" href="https://license.odant.org/" style="text-decoration:none">Войти в кабинет →</a>
                 </article>
             </div>
 

@@ -25,6 +25,23 @@ export const WORK_HUB_ALIAS_HOSTS = Object.freeze([
     'billing.odant.org',
 ]);
 
+const HUB_OBSOLETE_PAGES = new Set(['cabinet', 'showcase', 'catalog']);
+const HUB_OBSOLETE_ROUTE_IDS = new Set([
+    'work-cabinet', 'support-root', 'support-cabinet', 'marketplace-showcase', 'market-root',
+    'nodes-registry-catalog', 'billing-host', 'billing-root',
+]);
+const HUB_ALIAS_API_HOSTS = new Set(['support.odant.org', 'market.odant.org', 'billing.odant.org']);
+
+/** Маршрут удалённой публичной страницы/прежнего активатора, подлежащий очистке при миграции. */
+function isObsoleteHubRoute(route) {
+    const id = String(route?.id || '');
+    if (HUB_OBSOLETE_ROUTE_IDS.has(id) || HUB_OBSOLETE_PAGES.has(String(route?.page || '')))
+        return true;
+    // Корневые HTML-маршруты прежних алиас-доменов (кроме landing) больше не публикуются
+    const host = String(route?.host || '').trim().toLowerCase();
+    return HUB_ALIAS_API_HOSTS.has(host) && String(route?.pathPrefix || '/') === '/' && route?.page !== 'landing';
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function safeReadJson(file) {
@@ -205,13 +222,10 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
         routes.push(makeRoute({ id, host, pathPrefix: prefix, target, page }));
     };
 
-    // Публичный сайт work.odant.org: публичные $handler-страницы WORK HUB и их API.
+    // Публичным остаётся только landing (work.odant.org) и API-алиасы /api/*.
     // Корень license.odant.org (интерфейс WORK) публичные страницы не перехватывает:
-    // на нём открываются только API-префиксы и сами WORK-адреса handlers/pages/<page>/.
+    // на нём открывается интерфейс WORK, в том числе «Личный кабинет» через portalPath.
     add('work', hosts.landing, '/', targets.landing, 'landing');
-    add('work', hosts.landing, '/cabinet', targets.licensing, 'cabinet');
-    add('work', hosts.landing, '/market', targets.marketplace, 'showcase');
-    add('work', hosts.landing, '/nodes', targets.nodes, 'catalog');
     for (const [group, prefixes] of Object.entries(API_GROUPS)) {
         for (const prefix of prefixes) {
             if (group === 'billing' && prefix === '/api/wallet' && !targets.billing)
@@ -224,19 +238,15 @@ export async function buildWorkHubRoutes(projectItem, opts = {}) {
         for (const prefix of prefixes)
             add('primary', hosts.primary, prefix, targets[group]);
     }
-    // Алиасы прежних доменов
-    add('support-root', hosts.support, '/', targets.licensing, 'cabinet');
-    add('support-page', hosts.support, '/cabinet', targets.licensing, 'cabinet');
+    // Алиасы прежних доменов — только тихие API-маршруты, без публичных страниц
     for (const prefix of API_GROUPS.licensing)
         add('support', hosts.support, prefix, targets.licensing);
     for (const prefix of [...API_GROUPS.support, ...API_GROUPS.billing, ...API_GROUPS.marketplace, ...API_GROUPS.nodes])
         add('support', hosts.support, prefix, targets[prefix === '/api/network' ? 'nodes' : prefix === '/api/marketplace' ? 'marketplace' : prefix === '/api/billing' || prefix === '/api/wallet' ? 'billing' : 'support']);
-    add('market-root', hosts.marketplace, '/', targets.marketplace, 'showcase');
     for (const prefix of API_GROUPS.marketplace)
         add('market', hosts.marketplace, prefix, targets.marketplace);
     for (const prefix of ['/api/wallet', '/api/billing'])
         add('market', hosts.marketplace, prefix, targets.billing);
-    add('billing-root', hosts.billing, '/', targets.billing);
     for (const prefix of API_GROUPS.billing)
         add('billing', hosts.billing, prefix, targets.billing);
     return routes;
@@ -692,8 +702,51 @@ export async function syncWorkHubProjectWorkDb(projectItem, params = {}) {
 }
 
 /**
- * Удалить лишние узлы WORK HUB (каталоги Клиенты/Партнёры, дубли счетов REGISTER
- * и прежнюю папку роли «Клиент» после переименования в «Личный кабинет») и уведомить клиентов.
+ * Лишние узлы WORK HUB: прежние каталоги Клиенты/Партнёры, старые счета, прежняя роль
+ * «Личный кабинет»/«Клиент» и удалённые публичные страницы (cabinet/showcase/catalog) в плагинах,
+ * проекте и ролях. Имена метапапок ($project/$plugin/$role) определяются по самому дереву.
+ */
+function removedHubStalePaths(fsMod, pathMod, projectDir, metaDir) {
+    const projectMeta = pathMod.basename(String(metaDir || '').replace(/[\\/]+$/, ''));
+    const metaOf = (nodeDir, fallback = '') => {
+        try {
+            return fsMod.readdirSync(nodeDir, { withFileTypes: true })
+                .find(e => e.isDirectory() && e.name.startsWith('$') && e.name !== '$folder' && e.name !== '$file')?.name || fallback;
+        }
+        catch { return fallback; }
+    };
+    const pluginMeta = name => {
+        const meta = metaOf(pathMod.join(projectDir, name));
+        return meta ? `${name}/${meta}` : '';
+    };
+    let roleMeta = '';
+    for (const roleName of ['Директор Хаба', 'Модератор Маркетплейса', 'Биллинг и Лицензии', 'Поддержка и Партнёры', 'Личный кабинет']) {
+        roleMeta = metaOf(pathMod.join(projectDir, roleName));
+        if (roleMeta)
+            break;
+    }
+    const rolePath = (roleName, sub) => (roleMeta ? `${roleName}/${roleMeta}/${sub}` : '');
+    return [
+        'Клиенты', 'Партнёры', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса',
+        'Клиент', 'Личный кабинет',
+        projectMeta && `${projectMeta}/handlers/pages/cabinet`,
+        projectMeta && `${projectMeta}/handlers/pages/catalog`,
+        projectMeta && `${projectMeta}/handlers/pages/showcase`,
+        pluginMeta('licensing') && `${pluginMeta('licensing')}/handlers/pages/cabinet`,
+        pluginMeta('marketplace') && `${pluginMeta('marketplace')}/handlers/pages/showcase`,
+        pluginMeta('nodes_registry') && `${pluginMeta('nodes_registry')}/handlers/pages/catalog`,
+        rolePath('Директор Хаба', 'handlers/pages/cabinet'),
+        rolePath('Директор Хаба', 'handlers/pages/catalog'),
+        rolePath('Директор Хаба', 'handlers/pages/showcase'),
+        rolePath('Модератор Маркетплейса', 'handlers/pages/showcase'),
+        rolePath('Биллинг и Лицензии', 'handlers/pages/cabinet'),
+        rolePath('Поддержка и Партнёры', 'handlers/pages/catalog'),
+    ].filter(Boolean);
+}
+
+/**
+ * Удалить лишние узлы WORK HUB (каталоги Клиенты/Партнёры, дубли счетов REGISTER,
+ * прежнюю роль «Личный кабинет» и удалённые публичные страницы) и уведомить клиентов.
  */
 export async function cleanupRemovedHubPaths(projectItem) {
     const fsMod = await import('node:fs');
@@ -704,7 +757,7 @@ export async function cleanupRemovedHubPaths(projectItem) {
     if (!projectDir || !fsMod.existsSync(projectDir))
         return { ...report, ok: false, error: 'Каталог проекта WORK HUB не найден' };
     const projectPath = String(projectItem?.path || '').replace(/\/+$/, '');
-    const stale = ['Клиенты', 'Партнёры', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса', 'Клиент'];
+    const stale = removedHubStalePaths(fsMod, pathMod, projectDir, metaDir);
     for (const rel of stale) {
         const abs = pathMod.join(projectDir, ...rel.split('/'));
         if (!fsMod.existsSync(abs)) {
@@ -729,6 +782,12 @@ export async function cleanupRemovedHubPaths(projectItem) {
         }
     }
     if (report.removed.length) {
+        try {
+            const kids = await Promise.resolve(projectItem?.children || projectItem?.items || []).catch(() => []) || [];
+            for (const kid of kids)
+                kid?.reset?.();
+        }
+        catch { /* ignore */ }
         try { projectItem?.reset?.(); } catch { /* ignore */ }
     }
     return report;
@@ -886,8 +945,11 @@ export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) 
     }
     const routes = await buildWorkHubRoutes(projectItem, params);
     const existing = Array.isArray(current.routes) ? current.routes : [];
-    // Прежние маршруты WORK HUB заменяются актуальным набором целиком
-    const byId = new Map(existing.filter(r => !String(r?.id || '').startsWith('workhub-')).map(r => [r.id, r]));
+    // Прежние маршруты WORK HUB и удалённые публичные страницы (cabinet/showcase/catalog)
+    // заменяются актуальным набором целиком — публичным остаётся только landing и API-алиасы
+    const byId = new Map(existing
+        .filter(r => !String(r?.id || '').startsWith('workhub-') && !isObsoleteHubRoute(r))
+        .map(r => [r.id, r]));
     for (const route of routes)
         byId.set(route.id, route);
     // Убираем прежние дубли по host+pathPrefix, уступившие новым маршрутам
@@ -899,9 +961,17 @@ export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) 
         else if (!dedup.has(key))
             dedup.set(key, route);
     }
+    // Портальная форма клиента без назначений (explorer открывает её автоматически как вкладку)
+    const cabinetItem = await findProjectHubItem(projectItem, 'cabinetHub');
+    const portalPath = String(
+        params.portalPath
+        || cabinetItem?.path
+        || (projectItem?.path ? `${String(projectItem.path).replace(/\/+$/, '')}/cabinet` : '')
+    ).trim();
     const next = {
         ...current,
         primaryHost: params.primaryHost || WORK_HUB_PRIMARY_HOST,
+        ...(portalPath ? { portalPath } : {}),
         routes: [...dedup.values()],
     };
     try {
@@ -1282,6 +1352,16 @@ export async function diagnoseWorkHub(projectItem, params = {}) {
                 fix: { method: 'work_hub_activate_routes', args: {}, safe: true },
             });
         }
+        if ((cfg.routes || []).some(r => isObsoleteHubRoute(r))) {
+            findings.push({
+                code: 'hub_old_page_routes',
+                kind: 'anomaly',
+                severity: 'normal',
+                path: nodePath,
+                message: 'В #system/http-routes.json остались маршруты удалённых публичных страниц или корней алиас-доменов — публичным остаётся только landing и API /api/*; выполните «Миграция WORK HUB».',
+                fix: { method: 'work_hub_activate_routes', args: {}, safe: true },
+            });
+        }
         if (projectDir) {
             if (!fs.existsSync(path.join(projectDir, '#system', 'work.db'))) {
                 findings.push({
@@ -1292,14 +1372,17 @@ export async function diagnoseWorkHub(projectItem, params = {}) {
                     message: 'Не найдена единая база проекта WORK HUB (#system/work.db).',
                 });
             }
-            for (const rel of ['Клиенты', 'Партнёры', 'Клиент', 'REGISTER/Кошельки work-wallet', 'REGISTER/Комиссия маркетплейса']) {
+            const stalePaths = removedHubStalePaths(fs, path, projectDir, projectItem?.meta_folder?.real_dir || '');
+            let staleIndex = 0;
+            for (const rel of stalePaths) {
                 if (fs.existsSync(path.join(projectDir, ...rel.split('/')))) {
+                    staleIndex += 1;
                     findings.push({
-                        code: 'hub_stale_path_' + rel.toLowerCase().replace(/[^a-z0-9_]+/g, '_'),
+                        code: 'hub_stale_path_' + rel.toLowerCase().replace(/[^a-z0-9_]+/g, '_') + '_' + staleIndex,
                         kind: 'anomaly',
                         severity: 'low',
                         path: nodePath,
-                        message: `В проекте WORK HUB остался лишний каталог «${rel}» — выполните «Миграция WORK HUB» для очистки.`,
+                        message: `В проекте WORK HUB остался лишний узел «${rel}» — выполните «Миграция WORK HUB» для очистки.`,
                     });
                 }
             }

@@ -2,30 +2,77 @@
  * Видимость данных по `scope` ссылок рабочих мест (docs/architecture-v2.md, Р8).
  *
  * Ссылка подразделения на класс (`#security.LINKS` места или общая) несёт `scope`:
- * `own` — свои объекты (автор), `place` — объекты своего места, `unit` — подразделения
+ * `own` — свои объекты (владелец `owner`), `place` — объекты своего места, `unit` — подразделения
  * с вложенными, `all` — все. Без `scope`: справочники — `all`, операции и счета — `unit`.
  * Отношение пользователя к ссылке (`scopeLinks` в sources/server/access/links.js):
  * `member` — scope ссылки; `ancestor` (вышестоящее место видит ссылки вложенных) — то же,
  * но «свои» и «место» — объекты вложенного места; `boss` — подразделение с вложенными
  * (`all` остаётся `all`); `admin` — всё.
  *
+ * Режим `byOwner` класса данных (`$data/class.js`, свойство `byOwner: true`, наследуется
+ * подклассами): обычный пользователь видит и меняет только объекты со своим `owner = uid`
+ * (независимо от `scope` ссылки, кроме явного `scope: 'all'` / `admin`); полный обзор —
+ * у BOSS/администратора (`fullAccess`, grants === null), а назначать и передавать владельца
+ * может BOSS/админ или роль с явным `scope: 'all'` и правом записи (`hasExplicitAllScope`).
+ *
  * Ссылка на класс вызова или его предка открывает всё поддерево класса, ссылка ниже —
  * только свою ветку: сводный отчёт предка строится по видимым веткам.
  *
- * Право (grant) — `{ cids?, units?, places?, author? }`: ветка классов, подразделения,
- * пары [подразделение, место], автор. Условия права — И, права между собой — ИЛИ.
- * Список прав `null` — видно всё, `[]` — ничего. Для проводок ветка становится
- * счетами (`accounts`) или классами операций (`ops`) — `entryGrants`.
+ * Право (grant) — `{ cids?, excludeCids?, units?, places?, owner? }`: ветка классов,
+ * подразделения, пары [подразделение, место], владелец объекта/операции. Условия права — И,
+ * права между собой — ИЛИ. Список прав `null` — видно всё, `[]` — ничего. Для проводок ветка
+ * становится счетами (`accounts`) или классами операций (`ops`) — `entryGrants`;
+ * проводки и отчёты в режиме `owner` фильтруются по владельцу операции (`op_id → objects.owner`).
  *
  * Место хранится путём в дереве ROLES подразделения ('heads/ceo') и имеет смысл только
  * вместе с подразделением (`unit` — cid структуры).
  */
 import { getClass, descendants } from './classes.js';
-import { FAMILY } from './schema.js';
+import { FAMILY, classSchema } from './schema.js';
 import { DataError } from './errors.js';
 import { hasAccess } from '../server/access/workplaces.js';
 
 export const SCOPES = Object.freeze(['own', 'place', 'unit', 'all']);
+
+/** Режим byOwner: класс данных (или его предок) ограничивает объекты своими (owner === uid). */
+export function classByOwner(db, cls) {
+    if (!cls)
+        return false;
+    const cid = typeof cls === 'string' ? cls : cls.cid;
+    if (cid) {
+        try {
+            const schema = classSchema(db, cid);
+            if (schema && typeof schema.byOwner === 'boolean')
+                return schema.byOwner;
+        }
+        catch { /* fallback на own */ }
+    }
+    return (typeof cls === 'object' ? cls.own?.byOwner : false) === true;
+}
+
+/**
+ * Есть ли у пользователя явная ссылка `scope: 'all'` (или `admin`) с требуемым уровнем,
+ * покрывающая класс или его ветку: только такой роли (и BOSS/админу) разрешено
+ * задавать и передавать `owner` объекта в режиме byOwner.
+ */
+export function hasExplicitAllScope(db, cls, links, minAccess = 'read') {
+    if (!cls)
+        return false;
+    for (const l of links || []) {
+        if (!hasAccess(l.access, minAccess))
+            continue;
+        if (l.relation !== 'admin' && l.scope !== 'all')
+            continue;
+        if (under(cls.path, l.id))
+            return true;
+        if (String(l.id || '').startsWith(cls.path + '/')) {
+            const c = getClass(db, l.id);
+            if (c && descendants(db, cls.cid).includes(c.cid))
+                return true;
+        }
+    }
+    return false;
+}
 
 const isEmpty = v => v === undefined || v === null || v === '';
 const under = (path, id) => path === id || path.startsWith(id + '/');
@@ -59,7 +106,7 @@ function rowsOf(db, link, scope, uid) {
         if (places.length)
             return { places: places.map(p => [unit, p]) };
     }
-    return { author: uid ?? '' };
+    return { owner: uid ?? '' };
 }
 
 /**
@@ -71,6 +118,7 @@ function rowsOf(db, link, scope, uid) {
  */
 export function scopeGrants(db, cls, links, { uid, write = false, minAccess = null } = {}) {
     const req = minAccess || (write ? 'write' : 'read');
+    const byOwner = classByOwner(db, cls);
     const grants = new Map();
     for (const l of links || []) {
         if (!hasAccess(l.access, req))
@@ -100,7 +148,13 @@ export function scopeGrants(db, cls, links, { uid, write = false, minAccess = nu
                 continue;
         }
         const defScope = l.external ? 'own' : defaultScope(type);
-        const rows = rowsOf(db, l, SCOPES.includes(l.scope) ? l.scope : defScope, uid);
+        const effScope = SCOPES.includes(l.scope) ? l.scope : defScope;
+        // byOwner: явный scope all (или admin) открывает всё, иначе — только свои объекты (owner === uid);
+        // scope ссылки по умолчанию (all для справочников) в режиме byOwner не расширяет видимость
+        const explicitAll = l.relation === 'admin' || l.scope === 'all';
+        const rows = (byOwner && !explicitAll)
+            ? { owner: uid ?? '' }
+            : rowsOf(db, l, effScope, uid);
         const excludeCids = !branch && excludeSet.size ? [...excludeSet] : null;
         if (!branch && !excludeCids && !Object.keys(rows).length)
             return null;
@@ -164,11 +218,11 @@ function rowParts(g, alias, entries) {
         parts.push(g.places.length
             ? [`(${g.places.map(() => `(${alias}.unit = ? AND ${alias}.place = ?)`).join(' OR ')})`, g.places.flat().map(String)]
             : ['0', []]);
-    if (g.author !== undefined) {
-        // проводку «свою» делает и своя операция, и своё действие (регистрация, исправление)
+    if (g.owner !== undefined) {
+        // владелец объекта (byOwner / scope own); проводки и отчёты — по владельцу операции
         parts.push(entries
-            ? [`(${alias}.author = ? OR EXISTS (SELECT 1 FROM objects x WHERE x.id = ${alias}.op_id AND x.author = ?))`, [g.author, g.author]]
-            : [`${alias}.author = ?`, [g.author]]);
+            ? [`EXISTS (SELECT 1 FROM objects x WHERE x.id = ${alias}.op_id AND x.owner = ?)`, [g.owner]]
+            : [`${alias}.owner = ?`, [g.owner]]);
     }
     return parts;
 }

@@ -31,7 +31,7 @@ export const STATUSES = Object.freeze({
 });
 
 /** Системные колонки, доступные в фильтрах и сортировке наравне с полями. */
-const COLUMNS = new Set(['id', 'cid', 'status', 'time', 'author', 'place', 'unit', 'ext_of', 'version', 'created', 'updated']);
+const COLUMNS = new Set(['id', 'cid', 'status', 'time', 'author', 'owner', 'place', 'unit', 'ext_of', 'version', 'created', 'updated']);
 
 const MAX_LIMIT = 500;
 
@@ -337,7 +337,7 @@ function toObject(row, schema) {
     return { ...row, body, title: objectTitle(schema, body) };
 }
 
-const SELECT = 'SELECT id, cid, status, time, author, place, unit, ext_of, version, created, updated, body FROM objects';
+const SELECT = 'SELECT id, cid, status, time, author, owner, place, unit, ext_of, version, created, updated, body FROM objects';
 
 /**
  * Объект по id. С `at` — состояние версии, действовавшей в этот момент
@@ -463,6 +463,7 @@ export function nextOperationNumber(db, schemaOrCid, time) {
  * @param {object} [p.body] Значения полей
  * @param {*} [p.time] Дата объекта/операции (по умолчанию — сейчас)
  * @param {string} [p.author] uid автора
+ * @param {string} [p.owner] uid владельца (по умолчанию — автор; режим byOwner)
  * @param {string} [p.place] Рабочее место
  * @param {string} [p.unit] Подразделение (cid структуры)
  * @param {string} [p.ext_of] Для виртуального справочника — id реального объекта
@@ -498,10 +499,11 @@ export function createObject(db, p) {
     const body = validateBody(db, schema, rawBody);
     const validFrom = isEmpty(p.valid_from) ? (schema.family === 'catalog' ? 0 : now) : parseTime(p.valid_from, 'начало действия');
     const id = newId(now);
+    const owner = isEmpty(p.owner) ? (p.author ?? null) : String(p.owner).trim();
     tx(db, () => {
-        db.prepare(`INSERT INTO objects (id, cid, status, time, author, place, unit, ext_of, version, created, updated, body)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`)
-            .run(id, schema.cid, status, time, p.author ?? null, p.place ?? null, unit, extOf, now, now, JSON.stringify(body));
+        db.prepare(`INSERT INTO objects (id, cid, status, time, author, owner, place, unit, ext_of, version, created, updated, body)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`)
+            .run(id, schema.cid, status, time, p.author ?? null, owner, p.place ?? null, unit, extOf, now, now, JSON.stringify(body));
         db.prepare('INSERT INTO object_versions (id, version, valid_from, author, status, body) VALUES (?, 1, ?, ?, ?, ?)')
             .run(id, validFrom, p.author ?? null, status, JSON.stringify(body));
         writeDerived(db, schema, id, body);
@@ -526,7 +528,7 @@ export function createObject(db, p) {
  * Внутренний вход для проведения: опция `system` разрешает менять зарегистрированную операцию.
  * @returns {object} объект после записи
  */
-export function writeVersion(db, id, { body, status, time, author, valid_from, version, system = false, force = false } = {}) {
+export function writeVersion(db, id, { body, status, time, author, owner, valid_from, version, system = false, force = false } = {}) {
     const cur = readObject(db, id);
     if (!cur)
         throw new DataError(`объект ${id} не найден`);
@@ -540,7 +542,10 @@ export function writeVersion(db, id, { body, status, time, author, valid_from, v
         throw new DataError(`статус «${nextStatus}» недопустим для ${schema.label}`);
     const nextBody = body === undefined ? cur.body : validateBody(db, schema, body);
     const nextTime = isEmpty(time) ? cur.time : parseTime(time, 'дата объекта');
-    if (!force && nextStatus === cur.status && nextTime === cur.time && JSON.stringify(nextBody) === JSON.stringify(cur.body))
+    const hasOwner = owner !== undefined;
+    const nextOwner = hasOwner ? (isEmpty(owner) ? null : String(owner).trim()) : cur.owner;
+    const ownerChanged = hasOwner && nextOwner !== (cur.owner ?? null);
+    if (!force && !ownerChanged && nextStatus === cur.status && nextTime === cur.time && JSON.stringify(nextBody) === JSON.stringify(cur.body))
         return cur;
     const now = Date.now();
     const last = db.prepare('SELECT max(valid_from) v FROM object_versions WHERE id = ?').get(cur.id).v;
@@ -549,8 +554,8 @@ export function writeVersion(db, id, { body, status, time, author, valid_from, v
         throw new DataError(`начало действия версии раньше предыдущей (${localDay(last)})`);
     const v = cur.version + 1;
     tx(db, () => {
-        db.prepare('UPDATE objects SET status = ?, time = ?, version = ?, updated = ?, body = ? WHERE id = ?')
-            .run(nextStatus, nextTime, v, now, JSON.stringify(nextBody), cur.id);
+        db.prepare('UPDATE objects SET status = ?, time = ?, version = ?, updated = ?, owner = ?, body = ? WHERE id = ?')
+            .run(nextStatus, nextTime, v, now, nextOwner, JSON.stringify(nextBody), cur.id);
         db.prepare('INSERT INTO object_versions (id, version, valid_from, author, status, body) VALUES (?, ?, ?, ?, ?, ?)')
             .run(cur.id, v, validFrom, author ?? null, nextStatus, JSON.stringify(nextBody));
         if (nextBody !== cur.body)
@@ -562,7 +567,8 @@ export function writeVersion(db, id, { body, status, time, author, valid_from, v
 /**
  * Изменить поля объекта.
  * @param {object} p { id, body — изменяемые поля (null — очистить), replace? — тело целиком,
- *                     time?, author?, valid_from? — с какого момента действует, version? — ожидаемая версия }
+ *                     time?, author?, owner? — владелец (режим byOwner), valid_from? — с какого момента действует,
+ *                     version? — ожидаемая версия }
  */
 export function updateObject(db, p) {
     const cur = readObject(db, p.id);
@@ -570,7 +576,7 @@ export function updateObject(db, p) {
         throw new DataError(`объект ${p.id} не найден`);
     if (cur.status === 'deleted')
         throw new DataError(`объект «${cur.title || p.id}» удалён`);
-    return writeVersion(db, cur.id, { body: mergeBody(cur.body, p), time: p.time, author: p.author, valid_from: p.valid_from, version: p.version });
+    return writeVersion(db, cur.id, { body: mergeBody(cur.body, p), time: p.time, author: p.author, owner: p.owner, valid_from: p.valid_from, version: p.version });
 }
 
 /** Тело после правки: изменяемые поля поверх текущих (null — очистить) или целиком при replace. */
@@ -675,6 +681,7 @@ function sqlLowerCaseVariants(token) {
  * @param {string} [q.unit] Подразделение с вложенными
  * @param {Array<object>|null} [q.visible] Права видимости (scope.js, scopeGrants): null — без ограничений
  * @param {string} [q.author] Только автор
+ * @param {string} [q.owner] Только владелец (byOwner)
  * @param {string} [q.ext_of] Записи-расширения объекта
  * @param {string} [q.order='-time'] Поле или колонка; «-» — по убыванию
  * @param {number} [q.limit=50]
@@ -730,6 +737,10 @@ export function queryObjects(db, q) {
     if (!isEmpty(q.author)) {
         where.push('o.author = ?');
         args.push(String(q.author));
+    }
+    if (!isEmpty(q.owner)) {
+        where.push('o.owner = ?');
+        args.push(String(q.owner));
     }
     if (!isEmpty(q.ext_of)) {
         where.push('o.ext_of = ?');

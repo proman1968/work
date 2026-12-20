@@ -38,7 +38,7 @@ import {
 import { linkChoices } from './choices.js';
 import { printTemplates, renderPrint, savePrintTemplate, deletePrintTemplate } from './print.js';
 import {
-    scopeGrants, entryGrants, withoutBranches, objectCond, visibleUnits, writeContexts, resolvePlace,
+    scopeGrants, hasExplicitAllScope, entryGrants, withoutBranches, objectCond, visibleUnits, writeContexts, resolvePlace,
 } from './scope.js';
 import { DataError } from './errors.js';
 import { localDay } from './time.js';
@@ -429,7 +429,13 @@ async function scopeOf(item, p, db, cls, requiredLevel = 'read') {
     const full = await fullAccess(item, p, req);
     const uid = item.constructor.resolveUid?.(p);
     const links = await (await linksModule()).scopeLinks(item, p, req).catch(() => []);
-    return { full, links, grants: full ? null : scopeGrants(db, cls, links, { uid, minAccess: req }) };
+    return {
+        full,
+        links,
+        grants: full ? null : scopeGrants(db, cls, links, { uid, minAccess: req }),
+        // назначать/передавать owner может только BOSS/админ или роль с явным scope 'all'
+        canAssignOwner: full || hasExplicitAllScope(db, cls, links, req),
+    };
 }
 
 const admin = async (item, p) => item.assertAccess(p, item.constructor.ACCESS_LEVEL.BOSS);
@@ -782,6 +788,8 @@ async function writePlace(db, cls, p, scope) {
 function buildScopeInfo(db, cls, scope) {
     return {
         all: scope.grants === null,
+        byOwner: Boolean(classSchema(db, cls.cid)?.byOwner),
+        canAssignOwner: scope.canAssignOwner === true,
         units: (visibleUnits(scope.grants) ?? classesOfType(db, STRUCTURE_TYPES).map(c => c.cid)).map(cid => {
             const c = getClass(db, cid);
             return { cid, path: c?.path ?? cid, label: c?.label ?? cid };
@@ -819,8 +827,10 @@ export const DATA_METHODS = Object.freeze({
     }) },
 
     /**
-     * Видимость и места записи пользователя в классе: { all, units, contexts }.
-     * all — видны все данные; units — подразделения для фильтра отчётов и выборок
+     * Видимость и места записи пользователя в классе: { all, byOwner, canAssignOwner, units, contexts }.
+     * all — видны все данные; byOwner — класс ограничивает объекты своими (owner === uid);
+     * canAssignOwner — пользователь (BOSS/админ или роль с явным scope 'all' и правом записи)
+     * может назначать и передавать владельца; units — подразделения для фильтра отчётов и выборок
      * ({ cid, path, label }; при all — все подразделения); contexts — подразделения и места,
      * от которых можно создать объект ({ unit, unit_label, place, place_label, any? }).
      */
@@ -855,14 +865,17 @@ export const DATA_METHODS = Object.freeze({
     } },
 
     /**
-     * Создать объект в листе: { post|body, time?, unit?, place?, ext_of?, valid_from? }.
-     * Требует уровень C (create) или выше.
+     * Создать объект в листе: { post|body, time?, unit?, place?, ext_of?, valid_from?, owner? }.
+     * Требует уровень C (create) или выше. В режиме byOwner (и scope own) обычный пользователь
+     * создаёт объект только со своим `owner = uid`; назначить чужого владельца может BOSS/админ
+     * или роль с явным `scope: 'all'`.
      */
     db_create: { level: 'write', fn: method('create', async ({ db, cls, item, p, uid, scope }) => {
         const at = await writePlace(db, cls, p, scope);
+        const owner = scope.canAssignOwner ? (isEmpty(p.owner) ? undefined : String(p.owner).trim()) : uid;
         const obj = createObject(db, {
             cid: cls.cid, body: bodyOf(p) ?? {}, time: p.time, unit: at.unit, place: at.place,
-            ext_of: p.ext_of, valid_from: p.valid_from, basis_id: p.basis_id, basis_note: p.basis_note, author: uid,
+            ext_of: p.ext_of, valid_from: p.valid_from, basis_id: p.basis_id, basis_note: p.basis_note, author: uid, owner,
         });
         if (obj) {
             await logOperationFact(db, item, obj, obj.status === 'registered' ? 'Проведено' : 'Создано', uid, p);
@@ -883,11 +896,15 @@ export const DATA_METHODS = Object.freeze({
     /** Версии объекта: { id }. */
     db_versions: { level: 'read', fn: method('read', async ({ db, cls, p, vis }) => objectVersions(db, await visibleObject(db, cls, p.id, vis, p))) },
 
-    /** Изменить объект (уровень W и выше): { id, post|body, replace?, time?, valid_from?, version? }. */
-    db_update: { level: 'write', fn: method('write', ({ db, cls, item, p, uid, vis }) => {
+    /**
+     * Изменить объект (уровень W и выше): { id, post|body, replace?, time?, valid_from?, version?, owner? }.
+     * Сменить владельца (`owner`) может только BOSS/админ или роль с явным `scope: 'all'`.
+     */
+    db_update: { level: 'write', fn: method('write', ({ db, cls, item, p, uid, vis, scope }) => {
+        const owner = scope.canAssignOwner ? p.owner : undefined;
         const obj = updateObject(db, {
             id: ownObject(db, cls, p.id, vis), body: bodyOf(p), replace: flag(p.replace), time: p.time,
-            valid_from: p.valid_from, version: p.version, author: uid,
+            valid_from: p.valid_from, version: p.version, author: uid, owner,
         });
         if (obj)
             emitDbTrigger('db:update', { basePath: resolveBasePath(item.path), cls, obj, params: p });
@@ -904,7 +921,7 @@ export const DATA_METHODS = Object.freeze({
     db_query: { level: 'read', fn: method('read', ({ db, cls, p, vis }) => {
         const res = queryObjects(db, {
             cid: cls.cid, deep: optFlag(p.deep), status: list(p.status, 'status'), where: json(p.where, 'where'),
-            search: p.search, from: p.from, to: p.to, units: list(p.units, 'units'), unit: p.unit, author: p.author,
+            search: p.search, from: p.from, to: p.to, units: list(p.units, 'units'), unit: p.unit, author: p.author, owner: p.owner,
             ext_of: p.ext_of, order: p.order, limit: p.limit, offset: p.offset, visible: vis,
         });
         return { ...res, names: linkNames(db, res.items.map(o => o.id)) };

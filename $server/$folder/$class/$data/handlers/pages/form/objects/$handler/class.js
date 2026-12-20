@@ -199,6 +199,13 @@ ODA({
                 :selected="owner.contextKeyOf($for.item) === owner.contextKeyOf(owner.context)">{{owner.contextTitle($for.item)}}</option>
         </select>
     </label>
+    <label class="context" ~if="owner.showOwnerRow">
+        <span>Владелец: <b>{{owner.ownerLabel}}</b></span>
+        <select ~if="owner.canAssignOwner" @change="owner.setOwner($this.value)">
+            <option ~for="owner.ownerUsers" :value="$for.item.id"
+                :selected="$for.item.id === owner.ownerValue">{{$for.item.label}}</option>
+        </select>
+    </label>
     <oda-editor-form :metadata="owner.activeSchema" :data="owner.editing" :field-errors="owner.fieldErrors" :context="owner.activeContext" @input="onFormInput" @change="onFormInput" @cell-changed="onFormInput"></oda-editor-form>
     <div class="entries" ~if="owner.entries?.length">
         <div class="entry" ~for="owner.entries">{{owner.entryText($for.item)}}</div>
@@ -446,6 +453,10 @@ export default {
     leafCid: '',
     leafSchema: null,
     editing: null,
+    /** режим byOwner: класс показывает владельца (owner) и (при полном обзоре) даёт выбрать его */
+    byOwner: false,
+    scopeAll: false,
+    ownerUsers: [],
     /** проводки редактируемой операции: действующие или предпросмотр черновика */
     entries: [],
     /** названия счетов и аналитик для предпросмотра проводок (db_preview.names) */
@@ -904,6 +915,49 @@ export default {
     get activeContext() {
       return { $static: this.activeSchema?.staticValues || {} };
     },
+    /** Показывать владельца объекта: класс в режиме byOwner и объект открыт в редакторе. */
+    get showOwnerRow() {
+      return Boolean((this.byOwner || this.activeSchema?.byOwner) && this.editing);
+    },
+    /** Выбирать/передавать владельца может только пользователь с полным обзором (BOSS/админ/scope all). */
+    get canAssignOwner() {
+      return Boolean(this.showOwnerRow && this.scopeAll && this.canSave);
+    },
+    /** Владелец в редакторе: у нового объекта по умолчанию — текущий пользователь. */
+    get ownerValue() {
+      const uid = String(this.editing?.owner ?? '').trim();
+      if (uid) return uid;
+      return this.editing?.id ? '' : String(globalThis.WORK?.uid || '');
+    },
+    get ownerLabel() {
+      const uid = this.ownerValue;
+      if (!uid) return '—';
+      const hit = (this.ownerUsers || []).find(u => u.id === uid);
+      if (hit) return hit.label;
+      if (uid === String(globalThis.WORK?.uid || '')) return globalThis.WORK?.USER?.label || globalThis.WORK?.USER?.DATA?.label || uid;
+      return uid;
+    },
+    setOwner(uid) {
+      if (!this.canAssignOwner || !this.editing) return;
+      const next = String(uid || '').trim();
+      if (!next || next === this.ownerValue) return;
+      this.editing = { ...this.editing, owner: next };
+      this._dirtyTick = (this._dirtyTick || 0) + 1;
+      this._notifyForm?.();
+    },
+    async loadOwnerUsers() {
+      try {
+        const usersRel = String(globalThis.WORK?.DATA?.users || 'USERS').replace(/^\/+/, '');
+        const root = await globalThis.WORK?.get_item?.('/' + usersRel);
+        const items = Array.isArray(root?.items) ? await Promise.resolve(root.items) : [];
+        this.ownerUsers = (items || []).filter(u => u && (u.isUser === true || u.DATA?.isUser === true)).map(u => ({
+          id: u.id,
+          label: u.label || u.DATA?.label || u.DATA?.email || u.id
+        })).sort((a, b) => String(a.label).localeCompare(String(b.label), 'ru'));
+      } catch {
+        this.ownerUsers = [];
+      }
+    },
     get isOperation() {
       return this.schema?.family === 'operation';
     },
@@ -1092,10 +1146,11 @@ export default {
       }
       return v;
     },
-    /** Отпечаток только полей редактора: служебные id/status/version в dirty не входят. */
+    /** Отпечаток полей редактора (и владельца в режиме byOwner): служебные id/status/version в dirty не входят. */
     fingerprint(data) {
       const out = {};
       for (const f of this.fieldList()) out[f.id] = this._value(data?.[f.id]);
+      if (this.byOwner || this.activeSchema?.byOwner) out.__owner = this._value(data?.owner);
       return JSON.stringify(out);
     },
     /** Запомнить текущее состояние как чистое (открытие, сохранение, проведение). */
@@ -1127,6 +1182,7 @@ export default {
         family: s?.family || '',
         type: s?.type || '',
         leaf: !!s?.leaf,
+        byOwner: s?.byOwner === true,
         autoRegister: !!s?.autoRegister,
         numerator: s?.numerator || null,
         POSTINGS: Array.isArray(s?.postings) ? s.postings : [],
@@ -1145,6 +1201,7 @@ export default {
       this.classes = res?.classes && typeof res.classes === 'object' ? res.classes : {};
       this._hasServerDays = Array.isArray(res?.days);
       this.packetsDays = this._hasServerDays ? res.days : [];
+      if (built.byOwner) this.byOwner = true;
       this.schema = {
         cid: built.cid,
         path: built.path,
@@ -1152,6 +1209,7 @@ export default {
         family: built.family,
         type: built.type,
         leaf: built.leaf,
+        byOwner: built.byOwner,
         autoRegister: built.autoRegister,
         numerator: built.numerator,
         POSTINGS: built.POSTINGS,
@@ -1187,6 +1245,7 @@ export default {
             family: b.family,
             type: b.type,
             leaf: b.leaf,
+            byOwner: b.byOwner,
             autoRegister: b.autoRegister,
             numerator: b.numerator,
             POSTINGS: b.POSTINGS,
@@ -1326,6 +1385,9 @@ export default {
         const s = await this.$item?.fetch('db_scope');
         this.units = Array.isArray(s?.units) && !s.all ? s.units : [];
         this.contexts = Array.isArray(s?.contexts) ? s.contexts : [];
+        this.scopeAll = s?.canAssignOwner === true;
+        if (s?.byOwner === true) this.byOwner = true;
+        if (this.byOwner && this.scopeAll && !this.ownerUsers?.length) await this.loadOwnerUsers();
       } catch {
         this.units = [];
         this.contexts = [];
@@ -1389,6 +1451,8 @@ export default {
         status: o.status,
         version: o.version
       };
+      if (o?.owner !== undefined) row.owner = o.owner ?? '';
+      if (o?.author !== undefined) row.author = o.author ?? '';
       if (o?.cid) row.cid = o.cid;
       if (this.isOperation) {
         row.time = o.time ? _day(new Date(o.time)) : '';
@@ -1900,6 +1964,7 @@ export default {
         if (this.context.place) p.place = this.context.place;
       }
       if (this.isOperation && this.editing?.time) p.time = this.editing.time;
+      if (this.canAssignOwner && this.ownerValue) p.owner = this.ownerValue;
       return p;
     },
     /** Ответ записи: id, статус и версия — для следующего действия в том же окне. */
@@ -1909,6 +1974,7 @@ export default {
         status: res.status,
         version: res.version
       });
+      if (res?.owner !== undefined && this.editing) this.editing.owner = res.owner ?? '';
     },
     hasPendingUploads() {
       if (!this.editing || typeof this.editing !== 'object' || typeof File === 'undefined') return false;
@@ -1933,6 +1999,7 @@ export default {
         // снимок отправленного, а не текущего: ввод во время запроса остаётся dirty
         const saved = this.fingerprint({
           ...data,
+          ...(this.showOwnerRow ? { owner: this.ownerValue } : {}),
           time: this.editing.time
         });
         const target = await this.targetItem();

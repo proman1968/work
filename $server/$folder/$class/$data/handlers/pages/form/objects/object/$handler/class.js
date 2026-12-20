@@ -264,6 +264,13 @@ Object.defineProperties(proto, Object.getOwnPropertyDescriptors({
                         :selected="contextKeyOf($for.item) === contextKeyOf(context)">{{contextTitle($for.item)}}</option>
                 </select>
             </label>
+            <label class="context" ~if="showOwnerRow">
+                <span>Владелец: <b>{{ownerLabel}}</b></span>
+                <select ~if="canAssignOwner" @change="setOwner($this.value)">
+                    <option ~for="ownerUsers" :value="$for.item.id"
+                        :selected="$for.item.id === ownerValue">{{$for.item.label}}</option>
+                </select>
+            </label>
             <button type="button" class="design-toggle-btn" ~if="canDesign" ~class="{active: designMode}" title="Дизайн расположения и кастомизация полей формы" @tap="toggleDesignMode()">
                 <oda-icon icon="icons:settings" icon-size="15"></oda-icon>
                 <span>{{designMode ? 'Готово' : 'Поля'}}</span>

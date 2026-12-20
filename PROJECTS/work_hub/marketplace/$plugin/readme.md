@@ -5,7 +5,7 @@
 
 ## Возможности
 - **7 каноничных видов товаров (`kind`):** готовая конфигурация (`project`), плагин (`plugin`), класс данных (`class`), локальная ИИ-модель (`model`), роль (`role`), навык (`skill`), субагент (`agent`) — в едином формате `work-class-archive` (`work-plugin-package`).
-- **Витрина:** `$handler/class.js` (`public: true`) в `handlers/pages/showcase/` + `$handler/page.js` и `$handler/assets/*` (публично `market.odant.org/` и `work.odant.org/market/` по маршруту с `page: 'showcase'`; по WORK-адресу — `PROJECTS/work_hub/marketplace/~/handlers/pages/showcase/` и через меню `pages`).
+- **Каталог:** публичной витрины `showcase` больше нет — каталог доступен через API `/api/marketplace/*` и клиентскую суб-форму «Маркетплейс» в «Личном кабинете» (`client_marketplace_catalog` / `client_marketplace_buy`); рабочее место оператора — `handlers/pages/form/marketplace-hub/`.
 - **Зависимости и монетизация:** `requires` / бандлы (`sources/modules/marketplace/dependencies.js`), модели `free`, `one_time`, `subscription`, `usage`, `bundle`, `trial`; потоковые веса моделей (Range, докачка, SHA-256).
 - **Распределение доходов:** 70% автору / 30% платформе, 14-дневный холд роялти, возвраты только сторно; расчёты через `billing` и `work-wallet`.
 - **Токен владельца `owk1`:** подписывается общим ключом Ed25519 плагина `licensing` (`#system/license-store/authority-key.json`), собственных дублей ключа плагин не хранит.

@@ -139,15 +139,16 @@ export default {
     async nodes_registry_activate_routes(params = {}) {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
-        const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
-        const ensureRoute = (id, host, pathPrefix, page = '') => {
+        // Публичный каталог catalog удалён: остаются только API-алиасы /api/network
+        const routes = (Array.isArray(cur?.routes) ? [...cur.routes] : [])
+            .filter(r => r.id !== 'nodes-registry-catalog' && r.page !== 'catalog');
+        const ensureRoute = (id, host, pathPrefix) => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
             const entry = {
                 id,
                 host,
                 pathPrefix,
                 target: this.path,
-                ...(page ? { page } : {}),
                 handler: 'handlers/http/index.js',
                 enabled: true,
                 isolateSession: true,
@@ -157,7 +158,6 @@ export default {
         };
         ensureRoute('nodes-registry-api', 'license.odant.org', '/api/network');
         ensureRoute('nodes-registry-public-api', 'work.odant.org', '/api/network');
-        ensureRoute('nodes-registry-catalog', 'work.odant.org', '/nodes', 'catalog');
         const saved = await globalThis.WORK.http_routes_save({ ...params, post: { ...cur, routes } });
         return { ok: true, routes: saved?.routes || routes };
     },

@@ -36,10 +36,13 @@ import {
     mapHubStateToWorkDbRecords,
     syncWorkHubProjectWorkDb,
     runWorkHubMigration,
+    activateWorkHubRoutes,
+    diagnoseWorkHub,
     fetchRemoteLicenseBackup,
     WORK_HUB_PRIMARY_HOST,
     WORK_HUB_ALIAS_HOSTS,
 } from '../sources/modules/work-hub/index.js';
+import { setHttpRoutesConfigPath, resetHttpRoutesCache } from '../sources/host/http-routes.js';
 import { moderateModuleFiles } from '../sources/modules/marketplace/moderation.js';
 import { createMarketplaceHub } from '../PROJECTS/work_hub/marketplace/$plugin/lib/hub.js';
 import { collectOfficialSeedItems } from '../PROJECTS/work_hub/marketplace/$plugin/class.js';
@@ -72,50 +75,46 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     const rootAction = path.resolve('$server/$folder/$class/$structure/$server/handlers/pages/form/system/actions/work-hub-migrate/$handler/class.js');
     assert.equal(fs.existsSync(rootAction), false, 'в корне WORK временного действия миграции быть не должно');
     assert.match(fs.readFileSync(path.join(hubRoot, '$project', 'class.js'), 'utf-8'), /work_hub_migrate/);
-    // Публичные точки входа — самостоятельные $handler-страницы WORK (каждый отвечает за свою).
-    const pages = [
-        ['landing', 'landing', 'Лендинг WORK'],
-        ['licensing', 'cabinet', 'Личный кабинет'],
-        ['marketplace', 'showcase', 'Маркетплейс WORK'],
-        ['nodes_registry', 'catalog', 'Каталог NODES'],
-    ];
-    for (const [plugin, page, label] of pages) {
-        const handlerDir = path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', page, '$handler');
-        const classFile = path.join(handlerDir, 'class.js');
-        assert.ok(fs.existsSync(classFile), `нет $handler-страницы ${plugin}/handlers/pages/${page}/$handler/class.js`);
-        const src = fs.readFileSync(classFile, 'utf-8');
-        assert.ok(src.includes(label), `страница ${page}: label «${label}»`);
-        assert.match(src, /public:\s*true/, `страница ${page} должна быть public: true`);
-        assert.match(src, /component:/, `страница ${page} должна описывать component`);
-        assert.ok(fs.existsSync(path.join(handlerDir, 'page.js')), `страница ${page}: нет page.js`);
-        assert.ok(fs.existsSync(path.join(handlerDir, 'assets', 'odant-logo.png')), `страница ${page}: нет assets/odant-logo.png`);
-        assert.equal(fs.existsSync(path.join(hubRoot, plugin, '$plugin', 'handlers', 'pages', page, 'index.html')), false, `старая статика ${plugin}/handlers/pages/${page}/index.html удалена`);
+    // Публичным остаётся только landing — самостоятельная $handler-страница WORK.
+    const landingDir = path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', '$handler');
+    const landingClass = path.join(landingDir, 'class.js');
+    assert.ok(fs.existsSync(landingClass), 'нет $handler-страницы landing/$handler/class.js');
+    const landingSrc = fs.readFileSync(landingClass, 'utf-8');
+    assert.ok(landingSrc.includes('Лендинг WORK'), 'страница landing: label «Лендинг WORK»');
+    assert.match(landingSrc, /public:\s*true/);
+    assert.match(landingSrc, /component:/);
+    assert.ok(fs.existsSync(path.join(landingDir, 'page.js')), 'страница landing: нет page.js');
+    assert.ok(fs.existsSync(path.join(landingDir, 'assets', 'odant-logo.png')), 'страница landing: нет assets/odant-logo.png');
+    assert.equal(fs.existsSync(path.join(hubRoot, 'landing', '$plugin', 'handlers', 'pages', 'landing', 'index.html')), false, 'старая статика landing/index.html удалена');
+    // Публичные страницы cabinet/showcase/catalog удалены везде (плагины, проект, роли)
+    for (const rel of [
+        'licensing/$plugin/handlers/pages/cabinet',
+        'marketplace/$plugin/handlers/pages/showcase',
+        'nodes_registry/$plugin/handlers/pages/catalog',
+        '$project/handlers/pages/cabinet', '$project/handlers/pages/catalog', '$project/handlers/pages/showcase',
+        'Директор Хаба/$role/handlers/pages/cabinet', 'Директор Хаба/$role/handlers/pages/catalog', 'Директор Хаба/$role/handlers/pages/showcase',
+        'Модератор Маркетплейса/$role/handlers/pages/showcase',
+        'Биллинг и Лицензии/$role/handlers/pages/cabinet',
+        'Поддержка и Партнёры/$role/handlers/pages/catalog',
+    ]) {
+        assert.equal(fs.existsSync(path.join(hubRoot, rel)), false, `удалённая публичная страница ${rel}`);
     }
-    // На проекте WORK HUB и профильных ролях — тонкие копии через ancestor (без дублей файлов)
-    const pageAncestors = {
-        landing: '/PROJECTS/work_hub/landing/$plugin/handlers/pages/landing',
-        showcase: '/PROJECTS/work_hub/marketplace/$plugin/handlers/pages/showcase',
-        cabinet: '/PROJECTS/work_hub/licensing/$plugin/handlers/pages/cabinet',
-        catalog: '/PROJECTS/work_hub/nodes_registry/$plugin/handlers/pages/catalog',
-    };
-    const rolePages = {
-        'Директор Хаба': Object.keys(pageAncestors),
-        'Модератор Маркетплейса': ['showcase'],
-        'Биллинг и Лицензии': ['cabinet'],
-        'Поддержка и Партнёры': ['catalog'],
-    };
-    for (const [name, anc] of Object.entries(pageAncestors)) {
-        const file = path.join(hubRoot, '$project', 'handlers', 'pages', name, '$handler', 'class.js');
-        assert.ok(fs.existsSync(file), `нет страницы ${name} на проекте WORK HUB`);
-        assert.match(fs.readFileSync(file, 'utf-8'), new RegExp(`ancestor:\\s*'${anc.replace(/[$/]/g, '\\$&')}'`), `страница ${name}: ancestor на плагин`);
+    // На проекте WORK HUB и у роли «Директор Хаба» остаётся тонкая копия landing через ancestor
+    const landingAnc = '/PROJECTS/work_hub/landing/$plugin/handlers/pages/landing';
+    for (const rel of ['$project/handlers/pages/landing/$handler/class.js', 'Директор Хаба/$role/handlers/pages/landing/$handler/class.js']) {
+        const file = path.join(hubRoot, rel);
+        assert.ok(fs.existsSync(file), `нет страницы landing: ${rel}`);
+        assert.match(fs.readFileSync(file, 'utf-8'), new RegExp(`ancestor:\\s*'${landingAnc.replace(/[$/]/g, '\\$&')}'`), `landing: ancestor на плагин (${rel})`);
     }
-    for (const [role, names] of Object.entries(rolePages)) {
-        for (const name of names) {
-            const file = path.join(hubRoot, role, '$role', 'handlers', 'pages', name, '$handler', 'class.js');
-            assert.ok(fs.existsSync(file), `нет страницы ${name} у роли ${role}`);
-            assert.match(fs.readFileSync(file, 'utf-8'), /ancestor:/, `страница ${name} у роли ${role}: ancestor`);
-        }
-    }
+    // «Личный кабинет» — плагин cabinet с декларативным контейнером и 5 клиентскими суб-формами
+    const cabinetForm = path.join(hubRoot, 'cabinet', '$plugin', 'handlers', 'pages', 'form', 'cabinet');
+    assert.ok(fs.existsSync(path.join(hubRoot, 'cabinet', '$plugin', 'class.js')), 'нет плагина cabinet');
+    const containerSrc = fs.readFileSync(path.join(cabinetForm, '$handler', 'class.js'), 'utf-8');
+    assert.match(containerSrc, /layout:\s*'sidebar'/);
+    assert.doesNotMatch(containerSrc, /component:/);
+    for (const sub of ['my-licenses', 'my-servers', 'my-wallet', 'my-support', 'marketplace-client'])
+        assert.ok(fs.existsSync(path.join(cabinetForm, sub, '$handler', 'class.js')), `нет суб-формы cabinet/${sub}`);
+    assert.equal(fs.existsSync(path.join(hubRoot, 'Личный кабинет')), false, 'прежняя роль «Личный кабинет» удалена');
     // Страница «Сайт» удалена полностью (вместе с site-user/site-loc)
     for (const rel of [
         '$server/$folder/$class/$structure/handlers/pages/site',
@@ -152,15 +151,29 @@ test('2. Маршруты WORK HUB: work.odant.org -> landing, license.odant.org
     assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/'), undefined, 'корень license.odant.org остаётся интерфейсом WORK');
     assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/market'), undefined, 'на license.odant.org нет публичного костыля /market');
     assert.equal(routes.find(r => r.host === 'license.odant.org' && r.pathPrefix === '/landing'), undefined, 'на license.odant.org нет публичного костыля /landing');
-    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/cabinet')?.target, '/PROJECTS/work_hub/licensing');
-    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/market')?.target, '/PROJECTS/work_hub/marketplace');
-    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/nodes')?.target, '/PROJECTS/work_hub/nodes_registry');
+    // Публичным остаётся только landing и тихие API-алиасы /api/*
+    for (const r of routes) {
+        if (r.page)
+            assert.equal(r.page, 'landing', `единственная публичная страница — landing (${r.host}${r.pathPrefix})`);
+        if (r.pathPrefix !== '/' || r.host !== 'work.odant.org')
+            assert.notEqual(r.page, 'cabinet');
+    }
+    for (const [host, prefix] of [
+        ['work.odant.org', '/cabinet'], ['work.odant.org', '/market'], ['work.odant.org', '/nodes'],
+        ['market.odant.org', '/'], ['support.odant.org', '/'], ['support.odant.org', '/cabinet'], ['billing.odant.org', '/'],
+    ]) {
+        assert.equal(routes.find(r => r.host === host && r.pathPrefix === prefix), undefined, `удалён маршрут публичной страницы ${host}${prefix}`);
+    }
     assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/')?.page, 'landing');
-    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/cabinet')?.page, 'cabinet');
-    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/market')?.page, 'showcase');
-    assert.equal(routes.find(r => r.host === 'work.odant.org' && r.pathPrefix === '/nodes')?.page, 'catalog');
-    assert.equal(routes.find(r => r.host === 'market.odant.org' && r.pathPrefix === '/')?.page, 'showcase');
-    assert.equal(routes.find(r => r.host === 'support.odant.org' && r.pathPrefix === '/')?.page, 'cabinet');
+    for (const [host, prefix] of [
+        ['license.odant.org', '/api/license'], ['license.odant.org', '/api/billing'], ['license.odant.org', '/api/wallet'],
+        ['license.odant.org', '/api/marketplace'], ['license.odant.org', '/api/network'],
+        ['market.odant.org', '/api/marketplace'], ['market.odant.org', '/api/wallet'], ['market.odant.org', '/api/billing'],
+        ['support.odant.org', '/api/license'], ['support.odant.org', '/api/support'], ['support.odant.org', '/api/network'],
+        ['billing.odant.org', '/api/billing'],
+    ]) {
+        assert.ok(routes.some(r => r.host === host && r.pathPrefix === prefix), `тихий API-алиас ${host}${prefix}`);
+    }
     const proxy = buildReverseProxyTemplates({ upstream: '127.0.0.1:8011' });
     assert.match(proxy.nginx, /proxy_buffering off/);
     assert.match(proxy.nginx, /proxy_request_buffering off/);
@@ -513,7 +526,18 @@ test('10. Действие «Миграция WORK HUB»: перенос store/k
                 if (p === project.path) return project;
                 return null;
             },
-            async http_routes_get() { return { primaryHost: '', routes: [] }; },
+            async http_routes_get() {
+                return {
+                    primaryHost: '',
+                    routes: [
+                        { id: 'work-cabinet', host: 'work.odant.org', pathPrefix: '/cabinet', target: '/PROJECTS/work_hub/licensing', page: 'cabinet', enabled: true, isolateSession: true },
+                        { id: 'marketplace-showcase', host: 'market.odant.org', pathPrefix: '/', target: '/PROJECTS/work_hub/marketplace', page: 'showcase', enabled: true, isolateSession: true },
+                        { id: 'nodes-registry-catalog', host: 'work.odant.org', pathPrefix: '/nodes', target: '/PROJECTS/work_hub/nodes_registry', page: 'catalog', enabled: true, isolateSession: true },
+                        { id: 'billing-host', host: 'billing.odant.org', pathPrefix: '/', target: '/PROJECTS/work_hub/billing', enabled: true, isolateSession: true },
+                        { id: 'custom-keep', host: 'example.org', pathPrefix: '/keep', target: '/PROJECTS/work_hub/landing', enabled: true },
+                    ],
+                };
+            },
             async http_routes_save(params) { savedRoutes = params.post; return params.post; },
         };
         const dry = await runWorkHubMigration(root, { sourceDir, dryRun: true });
@@ -531,8 +555,19 @@ test('10. Действие «Миграция WORK HUB»: перенос store/k
         assert.equal(result.counts.clients ?? result.counts.accounts, 1);
         assert.ok(savedRoutes, 'маршруты сохранены');
         assert.equal(savedRoutes.primaryHost, WORK_HUB_PRIMARY_HOST);
+        assert.equal(savedRoutes.portalPath, '/PROJECTS/work_hub/cabinet', 'portalPath ведёт клиента в «Личный кабинет»');
         assert.ok(savedRoutes.routes.some(r => r.host === 'work.odant.org' && r.pathPrefix === '/'));
         assert.ok(savedRoutes.routes.some(r => r.host === 'license.odant.org' && r.pathPrefix === '/api/license'));
+        // Прежние page-маршруты cabinet/showcase/catalog удаляются, посторонние маршруты сохраняются
+        for (const id of ['work-cabinet', 'marketplace-showcase', 'nodes-registry-catalog', 'billing-host'])
+            assert.equal(savedRoutes.routes.some(r => r.id === id), false, `старый маршрут ${id} удалён активацией`);
+        for (const r of savedRoutes.routes) {
+            if (r.page)
+                assert.equal(r.page, 'landing', `публичной страницей остаётся только landing (${r.id})`);
+        }
+        assert.ok(savedRoutes.routes.some(r => r.id === 'custom-keep'), 'посторонний маршрут не затронут');
+        assert.ok(savedRoutes.routes.some(r => r.pathPrefix === '/api/marketplace'), 'API Маркетплейса сохранён');
+        assert.ok(savedRoutes.routes.some(r => r.pathPrefix === '/api/network'), 'API NODES сохранён');
         assert.equal(result.selfTest.ok, true);
         const targetStore = path.join(projectMeta, 'licensing', '#system', 'license-store', 'store.json');
         assert.equal(fs.existsSync(targetStore), true);
@@ -541,6 +576,52 @@ test('10. Действие «Миграция WORK HUB»: перенос store/k
         assert.ok(repeat.skipped.some(s => s.includes('store.json')));
     }
     finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('10.1. diagnoseWorkHub находит старые маршруты (billing-host и page cabinet/showcase/catalog), а work_hub_activate_routes их устраняет', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-diag-routes-'));
+    const cfgFile = path.join(tmp, 'http-routes.json');
+    const project = { id: 'work_hub', path: '/PROJECTS/work_hub', DATA: { workHub: true }, children: [] };
+    const initial = {
+        primaryHost: WORK_HUB_PRIMARY_HOST,
+        portalPath: '/PROJECTS/work_hub/cabinet',
+        routes: [
+            { id: 'workhub-work', host: 'work.odant.org', pathPrefix: '/', target: '/PROJECTS/work_hub/landing', page: 'landing', enabled: true, isolateSession: true },
+            { id: 'billing-host', host: 'billing.odant.org', pathPrefix: '/', target: '/PROJECTS/work_hub/billing', enabled: true, isolateSession: true },
+            { id: 'work-cabinet', host: 'work.odant.org', pathPrefix: '/cabinet', target: '/PROJECTS/work_hub/licensing', page: 'cabinet', enabled: true, isolateSession: true },
+        ],
+    };
+    fs.writeFileSync(cfgFile, JSON.stringify(initial, null, 2), 'utf-8');
+    setHttpRoutesConfigPath(cfgFile);
+    resetHttpRoutesCache();
+    try {
+        const before = await diagnoseWorkHub(project, {});
+        const finding = before.findings.find(f => f.code === 'hub_old_page_routes');
+        assert.ok(finding, 'диагностика видит устаревшие маршруты');
+        assert.equal(finding.fix?.method, 'work_hub_activate_routes');
+        assert.equal(finding.fix?.safe, true);
+
+        let saved = null;
+        const root = {
+            async http_routes_get() { return JSON.parse(fs.readFileSync(cfgFile, 'utf-8')); },
+            async http_routes_save({ post }) { saved = post; return post; },
+        };
+        await activateWorkHubRoutes(root, project, {});
+        assert.ok(saved, 'маршруты сохранены');
+        assert.equal(saved.routes.some(r => r.id === 'billing-host'), false, 'billing-host удалён');
+        assert.equal(saved.routes.some(r => r.id === 'work-cabinet'), false, 'старый page-маршрут удалён');
+        assert.equal(saved.routes.some(r => r.host === 'billing.odant.org' && r.pathPrefix === '/'), false, 'корень billing.odant.org больше не публикуется');
+        assert.ok(saved.routes.some(r => r.host === 'work.odant.org' && r.pathPrefix === '/' && r.page === 'landing'), 'landing сохранён');
+        fs.writeFileSync(cfgFile, JSON.stringify(saved, null, 2), 'utf-8');
+        resetHttpRoutesCache();
+        const after = await diagnoseWorkHub(project, {});
+        assert.equal(after.findings.some(f => f.code === 'hub_old_page_routes'), false, 'после активации находка исчезает');
+    }
+    finally {
+        setHttpRoutesConfigPath('');
+        resetHttpRoutesCache();
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });

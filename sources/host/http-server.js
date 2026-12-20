@@ -13,7 +13,7 @@ import * as CORE from '../server/index.js';
 import { $server } from '../server/server.js';
 import * as GATEWAY from '../server/access/gateway.js';
 import { markUpload } from '../server/upload-mark.js';
-import { dispatchModuleHttp, isSessionAllowedForHost, resolvePortalRedirect } from './http-routes.js';
+import { dispatchModuleHttp, isSessionAllowedForHost } from './http-routes.js';
 import { rememberTrustedOrigin } from './websocket.js';
 
 /** Активное содержимое из пользовательских зон (html/svg/xml/js) — в песочнице: нельзя исполнить на нашем домене. */
@@ -554,9 +554,10 @@ export function createRequestHandler() {
         if (item == null){
             if(!path.includes('/@')){
                 if(path === '/index.html'){
-                    const portal = await resolvePortalRedirect(session);
+                    // explorer сам открывает портальную форму (`portalPath` из my_scope) для
+                    // пользователя без назначений: сохраняются левая панель, профиль и выход
                     response.writeHead(302, {
-                        Location: encodeURI(portal || `/~/handlers//${'explorer'}/index.html`),
+                        Location: encodeURI(`/~/handlers//${'explorer'}/index.html`),
                     });
                     response.end();
                     return;

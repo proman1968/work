@@ -225,12 +225,11 @@ export default {
         });
     },
 
-    /** Активировать HTTP-маршруты `/api/billing/*` и `/api/wallet/*`. */
+    /** Активировать HTTP-маршруты `/api/billing/*` и `/api/wallet/*` (без публичной страницы на корне). */
     async billing_activate_routes(params = {}) {
         await globalThis.WORK.assertAccess(params, this.constructor.ACCESS_LEVEL.BOSS);
         const cur = await globalThis.WORK.http_routes_get(params);
-        const routes = Array.isArray(cur?.routes) ? [...cur.routes] : [];
-        const host = String(this.DATA?.publicHost || 'billing.odant.org').trim().toLowerCase();
+        const routes = (Array.isArray(cur?.routes) ? [...cur.routes] : []).filter(r => r.id !== 'billing-host');
         const ensureRoute = (id, routeHost, pathPrefix) => {
             const idx = routes.findIndex(r => r.id === id || (r.host === routeHost && r.pathPrefix === pathPrefix));
             const entry = {
@@ -245,7 +244,6 @@ export default {
             if (idx >= 0) routes[idx] = { ...routes[idx], ...entry };
             else routes.push(entry);
         };
-        ensureRoute('billing-host', host, '/');
         ensureRoute('billing-api', '*', '/api/billing');
         ensureRoute('wallet-api', '*', '/api/wallet');
         const saved = await globalThis.WORK.http_routes_save({ ...params, post: { ...cur, routes } });

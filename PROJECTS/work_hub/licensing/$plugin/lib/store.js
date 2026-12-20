@@ -3695,6 +3695,72 @@ export class LicenseStore {
     }
 
     /**
+     * Гарантировать минимальный клиентский профиль для вошедшего пользователя WORK
+     * (по email / hubAccountId) при первом входе в «Личный кабинет» — без выпуска лицензии
+     * и токенов. Существующий профиль возвращается как есть; кошелёк work-wallet
+     * для нового аккаунта открывается автоматически с нулевым балансом.
+     */
+    ensureClientAccount({
+        email = '',
+        hubAccountId = '',
+        name = '',
+        companyName = '',
+        inn = '',
+        phone = '',
+        hubUrl = 'https://work.odant.org',
+    } = {}) {
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        const cleanAcc = String(hubAccountId || '').trim();
+        if (!cleanEmail && !cleanAcc)
+            return null;
+        let user = cleanEmail ? (this.state.users?.[cleanEmail] || null) : null;
+        if (!user && cleanAcc)
+            user = Object.values(this.state.users || {}).find(u => String(u?.userId || '') === cleanAcc) || null;
+        if (user)
+            return user;
+        const userId = cleanAcc || ('USR-' + crypto.createHash('sha256').update(cleanEmail).digest('hex').slice(0, 10).toUpperCase());
+        const storeEmail = cleanEmail || `${userId.toLowerCase()}@hub.odant.org`;
+        const safeCompany = (companyName && !String(companyName).includes('@')) ? String(companyName).trim() : '';
+        const now = Date.now();
+        user = {
+            userId,
+            email: storeEmail,
+            authProvider: 'work',
+            name: String(name || safeCompany || (cleanEmail ? cleanEmail.split('@')[0] : userId)).trim(),
+            position: '',
+            companyName: safeCompany,
+            inn: String(inn || '').trim(),
+            kpp: '',
+            legalAddress: '',
+            signerName: '',
+            signerPosition: '',
+            bankName: '',
+            bik: '',
+            bankAccount: '',
+            corrAccount: '',
+            phone: String(phone || '').trim(),
+            licenseId: '',
+            sessionKey: '',
+            hubToken: '',
+            hubTokenId: '',
+            hubTokenSecret: '',
+            hubUrl: String(hubUrl || 'https://work.odant.org').replace(/\/+$/, ''),
+            ofertaAccepted: false,
+            ofertaAcceptedAt: null,
+            ofertaVersion: '',
+            ofertaSignerName: '',
+            ofertaSignatureId: '',
+            isAdmin: false,
+            role: 'CLIENT',
+            createdAt: now,
+            lastLoginAt: now,
+        };
+        this.state.users[storeEmail] = user;
+        this._save();
+        return user;
+    }
+
+    /**
      * Сгенерировать (или перевыпустить) токен привязки сервера (или владельца) в личном кабинете (содержит URL сервера поддержки и ID сервера).
      */
     generateUserHubToken(sessionKeyOrEmail = '', { licenseId = '', hubUrl = 'https://work.odant.org' } = {}) {

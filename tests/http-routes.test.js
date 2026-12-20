@@ -20,7 +20,6 @@ import {
     isSessionAllowedForHost,
     dispatchModuleHttp,
     dispatchModuleUpgrade,
-    resolvePortalRedirect,
 } from '../sources/host/http-routes.js';
 
 let tmpDir = '';
@@ -296,15 +295,4 @@ export async function handleUpgrade(req, socket, head, ctx) {
         assert.equal(res.handled, false);
     });
 
-    it('resolvePortalRedirect перенаправляет только неназначенных пользователей без ролей и прав BOSS', async () => {
-        const cfg = normalizeHttpRoutesConfig({ portalPath: '/cabinet' });
-        const rootUnassigned = { async my_scope() { return { uid: 'U1', isUnassigned: true, hasAnyRole: false, isWorkBoss: false }; } };
-        const rootStaff = { async my_scope() { return { uid: 'U2', isUnassigned: false, hasAnyRole: true, isWorkBoss: false }; } };
-        const rootBoss = { async my_scope() { return { uid: 'U3', isUnassigned: false, hasAnyRole: false, isWorkBoss: true }; } };
-
-        assert.equal(await resolvePortalRedirect({ uid: 'U1' }, { config: cfg, rootItem: rootUnassigned }), '/cabinet');
-        assert.equal(await resolvePortalRedirect({ uid: 'U2' }, { config: cfg, rootItem: rootStaff }), '');
-        assert.equal(await resolvePortalRedirect({ uid: 'U3' }, { config: cfg, rootItem: rootBoss }), '');
-        assert.equal(await resolvePortalRedirect({ uid: '' }, { config: cfg, rootItem: rootUnassigned }), '');
-    });
 });

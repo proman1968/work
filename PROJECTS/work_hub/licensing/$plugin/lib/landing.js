@@ -62,7 +62,7 @@ export function renderSandboxPaymentPage(order) {
             const data = await res.json();
             document.getElementById('st').textContent = data.status || event;
             document.getElementById('msg').innerHTML = data.status === 'paid'
-                ? 'Оплата успешно проведена! Файлы лицензий выпущены в вашем Личном кабинете.<br><button class="btn cancel" style="margin-top:10px" onclick="if(window.opener){window.opener.postMessage({type:\\'odant:order-paid\\'},\\'*\\');window.close();}else{location.href=\\'/cabinet/\\';}">Вернуться в Личный кабинет →</button>'
+                ? 'Оплата успешно проведена! Файлы лицензий выпущены в вашем Личном кабинете.<br><button class="btn cancel" style="margin-top:10px" onclick="if(window.opener){window.opener.postMessage({type:\\'odant:order-paid\\'},\\'*\\');window.close();}else{location.href=\\'https://license.odant.org/\\';}">Вернуться в Личный кабинет →</button>'
                 : 'Платёж отменён.';
             if (data.status === 'paid' && window.opener) {
                 try { window.opener.postMessage({ type: 'odant:order-paid', orderId: ORDER.orderId }, '*'); } catch {}

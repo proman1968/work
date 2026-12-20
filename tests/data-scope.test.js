@@ -113,7 +113,7 @@ describe('scope: правила без сервера', () => {
     it('scope ссылки и отношение пользователя → права', () => {
         assert.deepEqual(scopeGrants(db, op, [link()], { uid: 'u' }), [{ units: ['/BASE/N'] }], 'операции по умолчанию — подразделение');
         assert.deepEqual(scopeGrants(db, op, [link({ scope: 'place' })], { uid: 'u' }), [{ places: [['/BASE/N', 'sales']] }]);
-        assert.deepEqual(scopeGrants(db, op, [link({ scope: 'own' })], { uid: 'u' }), [{ author: 'u' }]);
+        assert.deepEqual(scopeGrants(db, op, [link({ scope: 'own' })], { uid: 'u' }), [{ owner: 'u' }]);
         assert.deepEqual(scopeGrants(db, op, [link({ scope: 'own', relation: 'ancestor', place: 'sales/junior' })], { uid: 'u' }),
             [{ places: [['/BASE/N', 'sales/junior']] }], 'вышестоящее место видит вложенное место');
         assert.deepEqual(scopeGrants(db, op, [link({ scope: 'own', relation: 'boss' })], { uid: 'u' }), [{ units: ['/BASE/N'] }]);

@@ -2186,14 +2186,28 @@ export const classSecurityMethods = {
         return Boolean(uid);
     },
 
-    /** Сводка ролевого контекста текущего пользователя (для UI профиля и Консультанта). */
+    /**
+     * Сводка ролевого контекста текущего пользователя (для UI профиля, Консультанта и explorer).
+     * Для пользователя без назначений (`isUnassigned`) возвращает `portalPath` из
+     * `#system/http-routes.json` — форму, которую explorer открывает автоматически вместо пустого дерева.
+     */
     async my_scope(params = {}) {
         const uid = this.constructor.resolveUid(params);
         const sum = await this._roleSummary(params);
+        const isUnassigned = Boolean(uid && !sum.hasAnyRole && !sum.isWorkBoss);
+        let portalPath = '';
+        if (isUnassigned) {
+            try {
+                const { readHttpRoutesConfig } = await import('../../host/http-routes.js');
+                portalPath = String(readHttpRoutesConfig()?.portalPath || '').trim();
+            }
+            catch { portalPath = ''; }
+        }
         return {
             uid: uid || '',
             ...sum,
-            isUnassigned: Boolean(uid && !sum.hasAnyRole && !sum.isWorkBoss),
+            isUnassigned,
+            ...(portalPath ? { portalPath } : {}),
         };
     },
 
