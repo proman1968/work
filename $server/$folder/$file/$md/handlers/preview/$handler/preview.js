@@ -15,7 +15,7 @@ const { fixWorkMdLinks, fixMdHistoryLinks, enhanceWorkLinks, parseWorkLinkHref }
 const { openInExplorerTab } = openTab;
 
 export default {
-    imports: '/oda//markdown-viewer/markdown-viewer.js, /$server/$folder/lib/collapsible/collapsible.js',
+    imports: '/oda//markdown-viewer/markdown-viewer.js',
     template: /* html */`
         <style>
             :host{
@@ -28,17 +28,12 @@ export default {
                 box-sizing: border-box;
                 overflow: auto;
             }
-            work-collapsible{
-                min-width: 0;
-            }
             oda-markdown-viewer{
                 max-width: 100%;
                 overflow-x: auto;
             }
         </style>
-        <work-collapsible :disabled="fullHeight" :max-height="120">
-            <oda-markdown-viewer :value class="flex" @md-link="_onMdLink($event)"></oda-markdown-viewer>
-        </work-collapsible>
+        <oda-markdown-viewer :value class="flex" @md-link="_onMdLink($event)"></oda-markdown-viewer>
     `,
     fullHeight: { $attr: true, $def: false, $type: Boolean },
     attached(){

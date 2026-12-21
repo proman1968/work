@@ -226,6 +226,8 @@ export class $handler extends $class {
             data.chatPreview = Boolean(this.DATA.chatPreview);
         if (this.DATA?.chatWide != null)
             data.chatWide = Boolean(this.DATA.chatWide);
+        if (this.DATA?.chatCollapsible != null)
+            data.chatCollapsible = Boolean(this.DATA.chatCollapsible);
         if (typeof this.DATA?.detailView === 'string' && this.DATA.detailView)
             data.detailView = this.DATA.detailView;
         if (typeof this.DATA?.mode === 'string' && this.DATA.mode)

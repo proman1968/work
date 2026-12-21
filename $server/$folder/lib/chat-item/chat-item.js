@@ -1,6 +1,7 @@
 import { linkifyWork, parseWorkLinkHref } from '/~/lib/work-links.js';
 import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
+import '/$server/$folder/lib/collapsible/collapsible.js';
 
 function attachmentMediaKind(att, cached) {
     const kind = cached?.DATA?.mediaKind || cached?.mediaKind || att?.mediaKind || '';
@@ -364,6 +365,20 @@ ODA({is: 'chat-item',
                 flex-direction: column;
                 gap: 6px;
                 margin: 2px 0;
+                min-width: 0;
+            }
+            .bubble-media {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                min-width: 0;
+            }
+            .bubble-files {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: flex-start;
+                gap: 6px;
+                min-width: 0;
             }
             .att-img {
                 display: block;
@@ -394,22 +409,34 @@ ODA({is: 'chat-item',
                 background: color-mix(in oklch, var(--content-background, #fff) 75%, var(--subtle-background, #f1f5f9));
                 border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
                 cursor: pointer;
-                min-width: 180px;
-                max-width: 100%;
+                flex: 0 1 auto;
+                min-width: 0;
+                max-width: 240px;
                 box-sizing: border-box;
                 overflow: hidden;
             }
             .att-node:hover {
                 border-color: var(--accent-color, #4f46e5);
             }
-            .att-act {
-                border-radius: 50%;
-                flex-shrink: 0;
-                opacity: .72;
+            .bubble-collapsible {
+                --collapsible-fade-bg: var(--content-background, #ffffff);
+                min-width: 0;
             }
-            .att-act:hover {
-                opacity: 1;
-                @apply --hover;
+            .bubble.own .bubble-collapsible {
+                --collapsible-fade-bg: color-mix(in oklch, var(--accent-color, #4f46e5) 14%, var(--content-background, #ffffff));
+            }
+            .preview-collapsible,
+            .card-text-collapsible {
+                min-width: 0;
+                width: 100%;
+            }
+            .include-files {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: flex-start;
+                gap: 6px;
+                padding: 8px;
+                min-width: 0;
             }
             .bubble-body-line {
                 display: flex;
@@ -553,27 +580,31 @@ ODA({is: 'chat-item',
             <item-icon class="sender" icon-size="28" :$item="sender" :icon="isAgentSender ? 'bootstrap:robot' : ''" :title="isAgentSender ? agentSenderTitle : ''" :default="isAgentSender ? 'bootstrap:robot' : ''"></item-icon>
         </div>
         <div class="bubble-row" ~if="isBubble" ~class="{ own: isSender, peer: !isSender, 'with-avatar': !isSender && !isDm && hasSenderAvatar, 'no-actions': isPending || sendError, 'menu-open': _menuOpen }" ~style="cardLayoutStyle">
-            <div class="bubble" ~class="{ own: isSender, peer: !isSender, 'grp-first': groupFirst, 'grp-last': groupLast, pending: isPending, 'send-error': Boolean(sendError) }" @contextmenu.prevent.stop="openMessageMenu($event)">
+            <div class="bubble" ~class="{ own: isSender, peer: !isSender, 'grp-first': groupFirst, 'grp-last': groupLast, pending: isPending, 'send-error': Boolean(sendError) }" @contextmenu.prevent.stop="openMessageMenu($event)" @collapsible-collapse="onCollapsibleCollapse($event)">
                 <div class="bubble-author" ~if="!isDm && !isSender && groupFirst && senderDisplayName" ~style="{ color: authorColor }">{{senderDisplayName}}</div>
                 <div class="reply-quote" ~if="replyInfo" @tap.stop="scrollToReply($event)">
                     <div class="reply-quote-author">{{replyInfo.senderLabel || replyInfo.sender || 'Сообщение'}}</div>
                     <div class="reply-quote-text">{{replyInfo.preview}}</div>
                 </div>
                 <div class="bubble-atts" ~if="attachmentItems.length">
-                    <div ~for="attachmentItems" style="display: contents;">
-                        <img ~if="$for.item.isImage" class="att-img" loading="lazy" :src="$for.item.url" :alt="$for.item.name" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
-                        <video ~if="$for.item.isVideo" class="att-video" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></video>
-                        <audio ~if="$for.item.isAudio" class="att-audio" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></audio>
-                        <item-node ~if="!$for.item.isImage && !$for.item.isVideo && !$for.item.isAudio" class="att-node" :$item="$for.item.item" :label="$for.item.name" :icon="$for.item.icon" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
-                            <oda-button class="att-act" icon="icons:file-download" :icon-size="16" title="Скачать" @down.stop @tap.stop="downloadAttachment($for.item, $event)"></oda-button>
-                            <oda-button class="att-act" icon="icons:more-vert" :icon-size="16" title="Меню файла" @down.stop @tap.stop="openAttachmentMenu($for.item, $event)"></oda-button>
-                        </item-node>
+                    <div class="bubble-media" ~if="attachmentMedia.length">
+                        <div ~for="attachmentMedia" style="display: contents;">
+                            <img ~if="$for.item.isImage" class="att-img" loading="lazy" :src="$for.item.url" :alt="$for.item.name" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)">
+                            <video ~if="$for.item.isVideo" class="att-video" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></video>
+                            <audio ~if="$for.item.isAudio" class="att-audio" controls preload="metadata" :src="$for.item.url" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></audio>
+                        </div>
+                    </div>
+                    <!-- файлы в пузыре — компактные чипы item-node; скачать/меню — по ПКМ (openAttachmentMenu) -->
+                    <div class="bubble-files" ~if="attachmentFiles.length">
+                        <item-node class="att-node" ~for="attachmentFiles" :$item="$for.item.item" :label="$for.item.name" :icon="$for.item.icon" @tap.stop="openAttachment($for.item, $event)" @contextmenu.prevent.stop="openAttachmentMenu($for.item, $event)"></item-node>
                     </div>
                 </div>
-                <div class="bubble-body-line" ~if="logContent">
-                    <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
-                    <div ~if="!isAgentSender" class="bubble-text">{{logContent}}</div>
-                </div>
+                <work-collapsible class="bubble-collapsible" ~if="logContent" :max-height="120">
+                    <div class="bubble-body-line">
+                        <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
+                        <div ~if="!isAgentSender" class="bubble-text">{{logContent}}</div>
+                    </div>
+                </work-collapsible>
                 <div class="approval-box" ~if="log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 0 2px;">
                     <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
                     <span ~if="approvalStatus === 'rejected'" style="font-size: 12px; font-weight: 700; color: #dc2626;">✕ Отклонено</span>
@@ -633,10 +664,14 @@ ODA({is: 'chat-item',
                 </div>
                 <oda-button ~if="isAdminRole" class="delete-log-btn" error-invert icon="icons:delete" :icon-size="16" label="Удалить лог" title="Удалить запись лога об отсутствующем файле" @down.stop @tap.stop="deleteMissingLog($event)" style="border-radius: 6px; padding: 3px 10px; scale: 1; flex-shrink: 0;"></oda-button>
             </div>
-            <div class="preview" ~if="!compact && !expanded && !missingTargetPath && hasPreview && $file" ~is="previewTag" flex :$item="$file" :log="log" :log-content="logContent" style="user-select: text;" @expand-card.stop="expanded = true"></div>
+            <work-collapsible class="preview-collapsible" ~if="!compact && !expanded && !missingTargetPath && hasPreview && $file" :disabled="!chatCollapsible" :max-height="120">
+                <div class="preview" ~is="previewTag" flex :$item="$file" :log="log" :log-content="logContent" style="user-select: text;" @expand-card.stop="expanded = true"></div>
+            </work-collapsible>
             <div class="preview" ~if="!compact && !expanded && !missingTargetPath && !$file && !hasTargetFilePath && logContent" flex style="padding: 6px 12px; user-select: text;">
-                <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
-                <div ~if="!isAgentSender" style="white-space: pre-wrap;">{{logContent}}</div>
+                <work-collapsible class="card-text-collapsible" :max-height="120">
+                    <oda-markdown-viewer ~if="isAgentSender" class="bubble-md" vertical :value="agentMarkdown" @md-link="_onAgentMdLink($event)"></oda-markdown-viewer>
+                    <div ~if="!isAgentSender" style="white-space: pre-wrap;">{{logContent}}</div>
+                </work-collapsible>
             </div>
             <div class="approval-box" ~if="!compact && !expanded && log?.chatMessage?.kind === 'approval'" horizontal style="align-items: center; gap: 8px; padding: 4px 12px 8px;">
                 <span ~if="approvalStatus === 'approved'" style="font-size: 12px; font-weight: 700; color: #059669;">✓ Утверждено</span>
@@ -644,8 +679,8 @@ ODA({is: 'chat-item',
                 <oda-button ~if="approvalStatus === 'pending'" icon="icons:check" info-invert label="Утвердить" @down.stop @tap.stop="_resolveChatApproval('approve')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
                 <oda-button ~if="approvalStatus === 'pending'" icon="icons:close" label="Отклонить" @down.stop @tap.stop="_resolveChatApproval('reject')" style="border-radius: 6px; padding: 3px 10px; scale: 1;"></oda-button>
             </div>
-            <div header ~if="!expanded && !missingTargetPath && includeFiles?.length" vertical style="padding: 8px; gap: 8px;">
-                <chat-item ~for="includeFiles" visible history compact :$file="$for.item"></chat-item>
+            <div header class="include-files" ~if="!expanded && !missingTargetPath && includeFiles?.length">
+                <item-node class="att-node" ~for="includeFiles" :$item="$for.item" @tap.stop="openIncludeFile($for.item, $event)" @contextmenu.prevent.stop="openIncludeFileMenu($for.item, $event)"></item-node>
             </div>
             <div class="body" flex vertical ~if="expanded && !missingTargetPath">
                 <div ~is="formTag" flex modal :$item="activeCardFile" @own-header="bodyHeader = true" @close-view="expanded = false"></div>
@@ -792,7 +827,7 @@ ODA({is: 'chat-item',
                 WORK.get_item(norm, 'info').then(it => {
                     if (it && (it.path || it.id || it.type)) {
                         (this._attCache ??= {})[norm] = it;
-                        this.invalidate?.('attachmentItems');
+                        this.invalidate?.('attachmentItems', 'attachmentMedia', 'attachmentFiles');
                         this.render?.();
                     }
                 }).catch(() => {});
@@ -817,6 +852,12 @@ ODA({is: 'chat-item',
         if (this.hasTargetFilePath && this.log?.path)
             add(this.log.path);
         return list;
+    },
+    get attachmentMedia() {
+        return this.attachmentItems.filter(it => it.isImage || it.isVideo || it.isAudio);
+    },
+    get attachmentFiles() {
+        return this.attachmentItems.filter(it => !it.isImage && !it.isVideo && !it.isAudio);
     },
     async _ensureAttItem(att) {
         if (att?.item) return att.item;
@@ -850,6 +891,25 @@ ODA({is: 'chat-item',
             a.download = att.name || 'file';
             a.click();
         }
+    },
+    async openIncludeFile(item, e) {
+        e?.stopPropagation?.();
+        const it = await Promise.resolve(item).catch(() => null);
+        if (it)
+            await openInExplorerTab(it);
+    },
+    async openIncludeFileMenu(item, e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const it = await Promise.resolve(item).catch(() => null);
+        if (!it)
+            return;
+        await this.openAttachmentMenu({
+            path: it.path || it.short || '',
+            name: it.label || it.id || '',
+            url: it.url || '',
+            item: it,
+        }, e);
     },
     async openAttachmentMenu(att, e) {
         e?.preventDefault?.();
@@ -1389,6 +1449,7 @@ ODA({is: 'chat-item',
     previewTag: 'item-node',
     hasPreview: false,
     chatPreviewActive: false,
+    chatCollapsible: false,
     previewWide: false,
     missingTargetPath: '',
     get hasTargetFilePath() {
@@ -1474,7 +1535,7 @@ ODA({is: 'chat-item',
             console.warn('[chat-item] delete_log_entry:', err);
         }
     },
-    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'previewWide', 'chatPreviewActive', 'hideAvatar', 'attachmentItems', 'replyInfo', 'isBubble', 'hasLinkedTask', 'isReadByPeer'],
+    _bodyCacheKeys: ['itemBody', 'fileLabel', 'fileTime', 'shortTime', 'sender', 'senderDisplayName', 'log', 'logContent', 'agentMarkdown', 'isAgentSender', 'previewWide', 'chatPreviewActive', 'chatCollapsible', 'hideAvatar', 'attachmentItems', 'attachmentMedia', 'attachmentFiles', 'replyInfo', 'isBubble', 'hasLinkedTask', 'isReadByPeer'],
     _resetBodyCache() {
         this.invalidate(...this._bodyCacheKeys);
     },
@@ -1682,6 +1743,7 @@ ODA({is: 'chat-item',
         if (!$file) {
             this.hasPreview = !this.compact;
             this.chatPreviewActive = false;
+            this.chatCollapsible = false;
             this.previewWide = false;
             this.previewIsReady = true;
             this.render();
@@ -1690,6 +1752,7 @@ ODA({is: 'chat-item',
         if (this.compact) {
             this.hasPreview = false;
             this.chatPreviewActive = false;
+            this.chatCollapsible = false;
             this.previewWide = false;
             this.previewTag = 'item-node';
             this.previousElementSibling?.invalidate?.('hideAvatar');
@@ -1706,9 +1769,11 @@ ODA({is: 'chat-item',
         catch { /* нет метаданных предпросмотра */ }
         const chatPreview = Boolean(meta?.chatPreview);
         this.previewWide = chatPreview && Boolean(meta?.chatWide);
+        this.chatCollapsible = chatPreview && Boolean(meta?.chatCollapsible);
         if (!chatPreview) {
             this.hasPreview = false;
             this.chatPreviewActive = false;
+            this.chatCollapsible = false;
             this.previewWide = false;
             this.previewTag = 'item-node';
             this.previousElementSibling?.invalidate?.('hideAvatar');
@@ -1740,7 +1805,7 @@ ODA({is: 'chat-item',
         }
     },
     onCollapsibleCollapse() {
-        const card = this.$('.card');
+        const card = this.$('.card') || this.$('.bubble');
         if (!card)
             return;
         const rect = card.getBoundingClientRect();
@@ -1891,7 +1956,7 @@ ODA({is: 'chat-item',
                 const nextRow = n?.logRow || n?.DATA?.logRow;
                 if (nextRow && typeof nextRow === 'object' && typeof nextRow.then !== 'function') {
                     this.log = { ...nextRow };
-                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'isBubble');
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'attachmentMedia', 'attachmentFiles', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'isBubble');
                     this.render?.();
                 }
                 return;
@@ -1915,7 +1980,7 @@ ODA({is: 'chat-item',
             if (logRow && typeof logRow === 'object' && typeof logRow.then !== 'function') {
                 const data = { ...logRow };
                 this.log = data;
-                this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
+                this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'attachmentMedia', 'attachmentFiles', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'isReadByPeer', 'cmId', 'isBubble');
                 if (data.sender && !this.senderIsReady)
                     this.senderId = data.sender;
                 else if (!this.senderIsReady)
@@ -1930,7 +1995,7 @@ ODA({is: 'chat-item',
                     if (!data?.time)
                         return;
                     this.log = { ...data };
-                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'isBubble');
+                    this.invalidate('sender', 'isAgentSender', 'isTask', 'isCall', 'fileLabel', 'fileTime', 'shortTime', 'logContent', 'attachmentItems', 'attachmentMedia', 'attachmentFiles', 'replyInfo', 'isPending', 'sendError', 'isEdited', 'hasLinkedTask', 'isReadByPeer', 'cmId', 'isBubble');
                     if (data.sender && !this.senderIsReady)
                         this.senderId = data.sender;
                     else if (!this.senderIsReady)

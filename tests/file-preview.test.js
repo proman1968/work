@@ -119,17 +119,21 @@ describe('preview: цепочка class.js → $handler.info() → $file.preview
         const md = await handlerOf('doc.md');
         assert.equal(md.info.chatPreview, true, 'md: chatPreview');
         assert.equal(md.info.chatWide, true, 'md: chatWide');
+        assert.equal(md.info.chatCollapsible, true, 'md: chatCollapsible');
         const txt = await handlerOf('note.txt');
         assert.equal(txt.info.chatPreview, true, 'txt: chatPreview');
         assert.equal(txt.info.chatWide, true, 'txt: chatWide');
+        assert.equal(txt.info.chatCollapsible, true, 'txt: chatCollapsible');
         for (const [name, label] of [['task1.task', 'task'], ['call1.call', 'call'], ['photo.png', 'png'], ['icon.svg', 'svg'], ['clip.mp4', 'mp4'], ['voice.mp3', 'mp3']]) {
             const { info } = await handlerOf(name);
             assert.equal(info?.chatPreview, true, `${label}: chatPreview`);
             assert.ok(!info.chatWide, `${label}: без chatWide`);
+            assert.ok(!info.chatCollapsible, `${label}: без chatCollapsible`);
         }
         const html = await handlerOf('page.html');
         assert.equal(html.info?.chatPreview, true, 'html: chatPreview включён — работа показывает страницу');
         assert.equal(html.info?.chatWide, true, 'html: chatWide');
+        assert.equal(html.info?.chatCollapsible, true, 'html: chatCollapsible');
         const bin = await handlerOf('data.bin');
         assert.equal(bin.handler, null, 'bin: обработчика превью нет');
         assert.ok(md.info.layerPath.endsWith('/$file/$md/handlers/preview'), 'layerPath: md — фактический слой');
@@ -169,6 +173,7 @@ describe('preview: цепочка class.js → $handler.info() → $file.preview
         const clientHandler = new ClientHandler(md.info);
         assert.equal(clientHandler.chatPreview, true);
         assert.equal(clientHandler.chatWide, true);
+        assert.equal(clientHandler.chatCollapsible, true);
         const mdStub = {
             ext: 'md',
             path: '/doc.md',
@@ -179,6 +184,7 @@ describe('preview: цепочка class.js → $handler.info() → $file.preview
         const mdMetaFromClient = await ClientFile.previewMeta(mdStub);
         assert.equal(mdMetaFromClient.chatPreview, true, 'previewMeta: md chatPreview');
         assert.equal(mdMetaFromClient.chatWide, true, 'previewMeta: md chatWide');
+        assert.equal(mdMetaFromClient.chatCollapsible, true, 'previewMeta: md chatCollapsible');
         assert.equal(ClientFile.previewTag(mdStub), 'md-preview-' + hashPath(md.info.layerPath), 'md: тег по слою обработчика');
 
         const png = await handlerOf('photo.png');
@@ -206,6 +212,7 @@ describe('preview: цепочка class.js → $handler.info() → $file.preview
         const htmlMetaFromClient = await ClientFile.previewMeta(htmlStub);
         assert.equal(htmlMetaFromClient.chatPreview, true, 'previewMeta: html chatPreview включён');
         assert.equal(htmlMetaFromClient.chatWide, true, 'previewMeta: html chatWide');
+        assert.equal(htmlMetaFromClient.chatCollapsible, true, 'previewMeta: html chatCollapsible');
     });
 
     it('кэш превью привязан к файлу и слою обработчика, а не к сегментам пути', async () => {

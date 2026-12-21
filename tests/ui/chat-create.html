@@ -933,20 +933,29 @@ await test('мессенджер: даты всегда открыты, точе
         const rightGap = Math.round(feedRect.right - bubbleRect.right);
 
         assert(bubbleRect.width > 950, 'входящее md-сообщение растянулось шире прежних 640px/78%: ' + Math.round(bubbleRect.width));
-        assert(attRect.width > 420, 'вложение-документ .md не обрезано по 340px: ' + Math.round(attRect.width));
+        assert(attRect.width <= 240, 'вложение-документ .md показано компактным чипом (max-width: 240px): ' + Math.round(attRect.width));
+        eq(getComputedStyle(widePeer.$('.bubble-files')).flexWrap, 'wrap', 'список файлов пузыря переносится по строкам (flex-wrap: wrap)');
+        const bubbleCol = await waitFor(() => widePeer.$('.bubble work-collapsible'), 'длинное сообщение в пузыре обёрнуто work-collapsible');
+        await waitFor(() => bubbleCol.overflowing && bubbleCol.$('.more-btn'), 'длинный текст пузыря свёрнут с кнопкой «Показать больше…»');
+        eq(getComputedStyle(bubbleCol.$('.viewport')).maxHeight, '120px', 'тело пузыря ограничено 120px');
         assert(Math.abs(leftGap - 38) <= 2, 'левый отступ слота иконки = 38px: ' + leftGap);
         assert(rightGap >= 36 && rightGap <= 42, 'правый отступ входящего сообщения равен ширине слота иконки (~38px): ' + rightGap);
         eq(actionsStyle.flexDirection, 'column', 'меню ответа вертикальное');
         eq(actionsStyle.position, 'sticky', 'меню ответа использует position: sticky');
         assert(actionsEl.getBoundingClientRect().width <= 34, 'вертикальное меню компактно помещается в правом отступе: ' + actionsEl.getBoundingClientRect().width);
 
-        // Проверка sticky-подъезда меню при прокрутке длинного топика
+        // Проверка sticky-подъезда меню при прокрутке длинного топика.
+        // Компактная карточка короче — добавляем запас прокрутки, чтобы её верх ушёл выше видимой зоны.
+        const tailSpacer = document.createElement('div');
+        tailSpacer.style.cssText = 'flex:0 0 240px;';
+        feedBox.appendChild(tailSpacer);
         const topicTopBefore = widePeer.getBoundingClientRect().top;
-        feedBox.scrollTop = Math.max(120, widePeer.offsetTop + 140);
+        const scrollBy = Math.min(100, Math.max(40, Math.round(widePeer.offsetHeight / 2)));
+        feedBox.scrollTop = Math.max(40, widePeer.offsetTop + scrollBy);
         await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         const actionsRectScrolled = actionsEl.getBoundingClientRect();
         const wideRectScrolled = widePeer.getBoundingClientRect();
-        assert(wideRectScrolled.top < feedRect.top && wideRectScrolled.bottom > feedRect.top + 80, 'верх топика прокручен выше видимой зоны, сам топик ещё виден');
+        assert(wideRectScrolled.top < feedRect.top && wideRectScrolled.bottom > feedRect.top + 80, 'верх топика прокручен выше видимой зоны, сам топик ещё виден: top=' + Math.round(wideRectScrolled.top - feedRect.top) + ' bottom=' + Math.round(wideRectScrolled.bottom - feedRect.top) + ' h=' + Math.round(wideRectScrolled.height) + ' scrollTop=' + Math.round(feedBox.scrollTop) + ' offsetTop=' + Math.round(widePeer.offsetTop));
         assert(actionsRectScrolled.top >= feedRect.top && actionsRectScrolled.top <= feedRect.top + 24, 'менюшка подъехала в видимую зону сверху: ' + Math.round(actionsRectScrolled.top - feedRect.top));
         assert(actionsRectScrolled.bottom <= wideRectScrolled.bottom + 1, 'менюшка не выходит за нижнюю границу своего топика');
 
@@ -1099,7 +1108,7 @@ await test('компактный вид карточек: work-collapsible, .tas
             body: {
                 status: 'needs_review', created: Date.now() - 1000,
                 items: [
-                    { type: 'user', content: 'Сделай отчёт', time: Date.now() - 1000 },
+                    { type: 'user', content: 'Сделай отчёт', time: Date.now() - 1000, attachments: [{ path: '/AGENTS.md', name: 'AGENTS.md' }] },
                     { type: 'assistant', content: longAnswer, time: Date.now() - 500 },
                 ],
             },
@@ -1122,6 +1131,10 @@ await test('компактный вид карточек: work-collapsible, .tas
         feed.appendChild(taskCard);
         await waitFor(() => taskCard.$('.card.task-card'), 'карточка .task отрендерена');
         const tp = await waitFor(() => taskCard.$('task-preview'), 'task-preview внутри карточки');
+        const tchip = await waitFor(() => tp.$('item-node.file-chip'), 'файлы задачи в превью показаны компактными item-node-чипами');
+        eq(getComputedStyle(tp.$('.files-list')).flexWrap, 'wrap', 'список файлов задачи переносится по строкам (flex-wrap: wrap)');
+        assert(tchip.getBoundingClientRect().width <= 240, 'чип файла задачи не шире 240px');
+        await waitFor(() => /AGENTS\.md/.test(tchip.$('label')?.textContent || ''), 'чип показывает человекочитаемое имя файла');
         const tcol = await waitFor(() => tp.$('work-collapsible'), 'work-collapsible внутри task-preview');
         await waitFor(() => tcol.overflowing && tcol.$('.more-btn'), 'длинный ответ .task свёрнут с кнопкой');
         assert(tp.$('.bar'), 'полоса статуса задачи остаётся вне сворачиваемого блока');
@@ -1151,7 +1164,7 @@ await test('компактный вид карточек: work-collapsible, .tas
         // 3. Отдельные карточки .md и .txt в ленте: инлайн-превью с нормальной шириной
         await registerPreview('md', '/$server/$folder/$file/$md/handlers/preview/$handler/preview.js');
         await registerPreview('txt', '/$server/$folder/$file/$txt/handlers/preview/$handler/preview.js');
-        cardMeta = { chatPreview: true, chatWide: true };
+        cardMeta = { chatPreview: true, chatWide: true, chatCollapsible: true };
         const longMd = Array.from({ length: 30 }, (_, i) => `## Раздел ${i + 1}\n\nОчень длинный текст markdown-документа для проверки компактного превью карточки в ленте чата.`).join('\n\n');
         const mdFile = {
             id: 'doc.md', path: '/BASE/doc.md', short: '/BASE/doc.md', ext: 'md', type: '$file',
@@ -1165,8 +1178,10 @@ await test('компактный вид карточек: work-collapsible, .tas
         await waitFor(() => mdCard.$('.card.wide-card'), 'отдельная .md-карточка стала широкой карточкой, а не пузырём');
         assert(!mdCard.$('.bubble'), '.md-документ в ленте не пузырь');
         const mdPreview = await waitFor(() => mdCard.$('md-preview'), 'md-preview внутри карточки');
-        const mdCol = await waitFor(() => mdPreview.$('work-collapsible'), 'work-collapsible внутри md-preview');
+        assert(mdCard.chatCollapsible, 'md: chatCollapsible из метаданных обработчика');
+        const mdCol = await waitFor(() => mdCard.$('work-collapsible.preview-collapsible'), 'work-collapsible на карточке вокруг md-превью');
         await waitFor(() => mdCol.overflowing && mdCol.$('.more-btn'), 'длинный .md свёрнут с кнопкой');
+        assert(!mdPreview.$('work-collapsible'), 'внутри md-preview нет дублирующего сворачивания — им управляет карточка');
         assert(mdCard.$('.card.wide-card').getBoundingClientRect().width > 300, 'ширина .md-карточки читаемая, как у .task');
         mdCard.remove();
 
@@ -1182,20 +1197,54 @@ await test('компактный вид карточек: work-collapsible, .tas
         feed.appendChild(txtCard);
         await waitFor(() => txtCard.$('.card.wide-card'), '.txt-карточка в ленте — широкая карточка');
         const txtPreview = await waitFor(() => txtCard.$('txt-preview'), 'txt-preview внутри карточки');
-        const txtCol = await waitFor(() => txtPreview.$('work-collapsible'), 'work-collapsible внутри txt-preview');
+        const txtCol = await waitFor(() => txtCard.$('work-collapsible.preview-collapsible'), 'work-collapsible на карточке вокруг txt-превью');
         await waitFor(() => txtCol.overflowing && txtCol.$('.more-btn'), 'длинный .txt свёрнут с кнопкой');
+        assert(!txtPreview.$('work-collapsible'), 'внутри txt-preview нет дублирующего сворачивания');
         txtCard.remove();
 
-        // 4. full-height (проводник): сворачивание отключено
+        // .html-карточка тоже сворачивается на уровне карточки; iframe раскрывается до 420px
+        await registerPreview('html', '/$server/$folder/$file/$html/handlers/preview/$handler/preview.js');
+        const htmlFile = {
+            id: 'page.html', path: '/BASE/page.html', short: '/BASE/page.html', ext: 'html', type: '$file',
+            url: '/BASE/page.html', load: async () => '<p>html</p>',
+        };
+        const htmlCard = document.createElement('chat-item');
+        htmlCard.visible = true;
+        htmlCard.$file = htmlFile;
+        htmlCard.log = { path: htmlFile.path, ext: 'html', sender: 'U1', time: Date.now() };
+        feed.appendChild(htmlCard);
+        await waitFor(() => htmlCard.$('html-preview'), 'html-preview внутри карточки');
+        const htmlCol = await waitFor(() => htmlCard.$('work-collapsible.preview-collapsible'), 'work-collapsible на карточке вокруг html-превью');
+        await waitFor(() => htmlCol.overflowing && htmlCol.$('.more-btn'), 'html-превью свёрнуто с кнопкой');
+        const htmlFrame = htmlCard.$('html-preview').$('iframe');
+        eq(getComputedStyle(htmlFrame).height, '420px', 'iframe html в раскрытой карточке — 420px');
+        assert(!htmlCard.$('html-preview').$('work-collapsible'), 'внутри html-preview нет дублирующего сворачивания');
+        htmlCard.remove();
+
+        // 4. full-height (проводник): документ показывается целиком без сворачивания
         const fh = document.createElement('md-preview');
         fh.setAttribute('full-height', '');
         document.body.appendChild(fh);
         fh.$item = mdFile;
         await waitFor(() => fh.fullHeight === true, 'атрибут full-height включает полноразмерный режим');
-        const fhCol = await waitFor(() => fh.$('work-collapsible'), 'work-collapsible в full-height превью');
+        await waitFor(() => fh.$('oda-markdown-viewer'), 'full-height md-preview рендерит markdown-viewer');
         await sleepMs(80);
-        assert(!fhCol.overflowing && !fhCol.$('.more-btn'), 'в полноразмерном превью сворачивание отключено');
+        assert(!fh.$('work-collapsible'), 'в полноразмерном превью сворачивания нет — контент открыт целиком');
         fh.remove();
+
+        // 5. Чип вложения в композере — стандартный item-node с кнопкой удаления
+        await import('/$server/$folder/lib/prompt-bar/prompt-bar.js');
+        await ODA.waitReg('work-prompt-bar');
+        const bar = document.createElement('work-prompt-bar');
+        bar.files = [{ name: 'report.pdf', type: 'application/pdf' }];
+        document.body.appendChild(bar);
+        try {
+            const chip = await waitFor(() => bar.$('.chips item-node.file'), 'чип файла композера — стандартный item-node');
+            await waitFor(() => /report\.pdf/.test(chip.$('label')?.textContent || ''), 'чип композера показывает имя файла');
+            assert(chip.getBoundingClientRect().width <= 240, 'чип композера не шире 240px');
+            chip.querySelector('oda-button')?.click();
+            await waitFor(() => !bar.files.length, 'крестик на чипе удаляет файл из композера');
+        } finally { bar.remove(); }
         feed.remove();
     }
     finally {
@@ -1212,6 +1261,7 @@ await test('реальная цепочка превью и вложения п�
         const mdMeta = await CORE.$file.previewMeta(mdFile);
         eq(Boolean(mdMeta?.chatPreview), true, 'md: chatPreview из class.js');
         eq(Boolean(mdMeta?.chatWide), true, 'md: chatWide из class.js');
+        eq(Boolean(mdMeta?.chatCollapsible), true, 'md: chatCollapsible из class.js');
         const mdTag = CORE.$file.previewTag(mdFile);
         assert(/^md-preview-[a-z0-9]+$/.test(mdTag), 'md: тег компонента по слою обработчика: ' + mdTag);
         eq(await CORE.$file.loadPreview(mdFile), true, 'md: превью загружено');
@@ -1223,6 +1273,7 @@ await test('реальная цепочка превью и вложения п�
         try {
             await waitFor(() => mdCard.chatPreviewActive && mdCard.previewIsReady && mdCard.$(mdTag), 'chat-item показывает реальное md-превью');
             eq(mdCard.previewWide, true, 'md-карточка широкая');
+            eq(mdCard.chatCollapsible, true, 'chat-item получил chatCollapsible из previewMeta');
             eq(mdCard.previewTag, mdTag, 'chat-item взял тег из CORE.$file.previewTag');
         } finally { mdCard.remove(); }
 
@@ -1284,6 +1335,18 @@ await test('реальная цепочка превью и вложения п�
             await waitFor(() => single.chatPreviewActive && /^png-preview/.test(String(single.previewTag || '')), 'медиа-вложение показано превью в карточке');
             assert(single.$('.preview'), 'у карточки одиночного медиа есть плотный блок .preview');
         } finally { single.remove(); }
+
+        // includes карточки (не сообщения) — компактные чипы item-node с человекочитаемым именем
+        const includeCard = document.createElement('chat-item');
+        includeCard.visible = true;
+        includeCard.$file = mdFile;
+        includeCard.log = { path: '/BASE/note.txt', ext: 'txt', sender: 'U1', time: Date.now(), includes: ['/logo.png'] };
+        document.body.appendChild(includeCard);
+        try {
+            const incChip = await waitFor(() => includeCard.$('.include-files item-node'), 'includes карточки показаны item-node-чипами');
+            await waitFor(() => /logo\.png/.test(incChip.$('label')?.textContent || ''), 'чип includes показывает имя файла');
+            eq(getComputedStyle(includeCard.$('.include-files')).flexWrap, 'wrap', 'чипы includes переносятся по строкам');
+        } finally { includeCard.remove(); }
     }
     finally {
         CORE.$file.clearPreviewCache?.();

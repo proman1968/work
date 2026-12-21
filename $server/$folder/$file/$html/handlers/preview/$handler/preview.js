@@ -22,7 +22,8 @@ export default {
             }
             iframe {
                 width: 100%;
-                height: 220px;
+                /* в карточке чата высота обрезается work-collapsible (120px), при раскрытии — 420px */
+                height: 420px;
                 border: none;
                 border-radius: 0;
                 background: white;

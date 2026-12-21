@@ -53,6 +53,9 @@ export class $handler extends $class{
     get chatWide(){
         return Boolean(this.DATA?.chatWide);
     }
+    get chatCollapsible(){
+        return Boolean(this.DATA?.chatCollapsible);
+    }
     get consultantHint(){
         return this.DATA?.consultantHint || '';
     }

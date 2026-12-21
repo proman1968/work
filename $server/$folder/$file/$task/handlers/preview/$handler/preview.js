@@ -1,7 +1,6 @@
 import { parseWorkLinkHref, linkifyWork } from '/~/lib/work-links.js';
 import { toolMeta, toolTarget, approvalDetailsOf, fileItemOf } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/util.js';
 import { taskFiles } from '/$server/$folder/$file/$task/handlers/pages/form/file/$handler/ui/docs.js';
-import '/$server/$folder/lib/chat-item/chat-item.js';
 import { isWorkFileItem } from '/$server/$folder/lib/modal-form.js';
 import { openInExplorerTab } from '/$server/$folder/lib/open-tab.js';
 import '/$server/$folder/lib/dot/dot.js';
@@ -36,7 +35,7 @@ function fmtElapsed(ms) {
 }
 
 export default {
-    imports: 'oda//icon, oda//markdown//markdown-viewer',
+    imports: 'oda//icon, oda//markdown//markdown-viewer, ~/lib//node',
     template: /*html*/ `
         <style>
             :host { @apply --vertical; padding: 8px 10px; min-width: 0; overflow: hidden; }
@@ -68,8 +67,20 @@ export default {
             .body oda-markdown-viewer { max-width: 100%; overflow-x: auto; }
             .muted { @apply --muted; font-size: small; }
             .files { @apply --vertical; gap: 4px; flex-shrink: 0; }
-            .files-list { @apply --vertical; gap: 6px; }
-            .files-list chat-item { cursor: pointer; }
+            .files-list { @apply --horizontal; flex-wrap: wrap; align-items: flex-start; gap: 6px; min-width: 0; }
+            .file-chip {
+                flex: 0 1 auto;
+                min-width: 0;
+                max-width: 240px;
+                padding: 3px 8px;
+                border-radius: 10px;
+                background: color-mix(in oklch, var(--content-background, #fff) 75%, var(--subtle-background, #f1f5f9));
+                border: 1px solid color-mix(in oklch, var(--border-color, #cbd5e1) 70%, transparent);
+                cursor: pointer;
+                box-sizing: border-box;
+                overflow: hidden;
+            }
+            .file-chip:hover { border-color: var(--accent-color, #4f46e5); }
         </style>
         <div class="bar" ~if="meta" :kind="meta.kind" :title="what">
             <work-dot no-flex :size="24" :state="dotState" :title="meta.label"></work-dot>
@@ -86,7 +97,7 @@ export default {
         </work-collapsible>
         <div class="files" ~if="files.length">
             <div class="files-list">
-                <chat-item ~for="files" visible history compact :$file="itemOf($for.item)" :title="$for.item.source === 'user' ? 'Ваше вложение' : 'Создано агентом'"></chat-item>
+                <item-node class="file-chip" ~for="files" :$item="itemOf($for.item)" @tap.stop="openFile($for.item, $event)" @contextmenu.prevent.stop="openFileMenu($for.item, $event)"></item-node>
             </div>
         </div>
         <div class="muted" ~if="!answer && !meta">{{hint}}</div>
@@ -335,6 +346,19 @@ export default {
     /** Все файлы задачи: ваши вложения и созданное агентом — как на вкладке «Файлы» задачи. */
     get files() { return taskFiles(this.items, this.task?.results || []); },
     itemOf(f) { return fileItemOf(f.real || f.path); },
+    async openFile(f, e) {
+        e?.stopPropagation?.();
+        const item = await this.itemOf(f).catch(() => null);
+        if (item && isWorkFileItem(item))
+            await openInExplorerTab(item);
+    },
+    async openFileMenu(f, e) {
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        const item = await this.itemOf(f).catch(() => null);
+        if (item && typeof WORK?.showMenu === 'function')
+            await WORK.showMenu({ $item: item, mode: 'both' }, e).catch(() => {});
+    },
     get answerMd() { return linkifyWork(this.answer); },
     get hint() {
         const u = this.items.find(i => i.type === 'user');

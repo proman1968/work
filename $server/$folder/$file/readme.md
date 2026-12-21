@@ -23,7 +23,7 @@
 - `can_write()` — есть ли право записи в файл (включение штатной кнопки «Сохранить»)
 - `info().isTextFile`, `info().editorMode`, `info().opensInBottomTabs`, `info().workspaceGroup`, `info().workspaceStack` — метаданные из `$file/class.js` (`textExtensions`, `editorModes`) для универсального редактора и нижних вкладок проводника; `workspaceStack` для файлов строится строго по расширению (`file:<ext>`, подпись `Файлы .<ext>`, без расширения — `Файлы без расширения`)
 - `info().mediaKind` (`image` / `video` / `audio`) — декларативные метаданные типов `$image`, `$video`, `$audio` для вложений и медиа; расширения объявлены файловыми типами внутри группы (`$image/$png`, `$video/$mp4`, `$audio/$mp3` и т. п.) и наследуют её по `type_chain`
-- `handlers/preview/$handler/class.js`: `chatPreview` — показывать превью в ленте чата, `chatWide` — широкая карточка в ленте (`info()` обработчика пробрасывает оба признака)
+- `handlers/preview/$handler/class.js`: `chatPreview` — показывать превью в ленте чата, `chatWide` — широкая карточка в ленте, `chatCollapsible` — сворачивать документное превью в карточке чата (`work-collapsible`, 120px) (`info()` обработчика пробрасывает все три признака)
 
 ## Файлы данных
 

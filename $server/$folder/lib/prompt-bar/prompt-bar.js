@@ -1,5 +1,5 @@
 export default {
-    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker',
+    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker, ~/lib//node',
 }
 
 /**
@@ -257,7 +257,7 @@ async function fetchServerMentionsCatalog() {
 }
 
 ODA({ is: 'work-prompt-bar',
-    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker',
+    imports: 'oda//button, oda//icon, ~/lib//tree, ~/lib//class-picker, ~/lib//node',
     template: /* html */`
         <style>
             :host { @apply --vertical; position: relative; }
@@ -333,8 +333,7 @@ ODA({ is: 'work-prompt-bar',
             .box[drag] { border-color: var(--accent-color); background: var(--accent-soft); }
             .box[error] { border-color: var(--error-color); }
             .chips { @apply --horizontal; flex-wrap: wrap; gap: 6px; padding: 10px 12px 0; }
-            .file { @apply --chip; font-size: small; padding: 3px 4px 3px 10px; max-width: 220px; background: var(--subtle-background); }
-            .file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .file { @apply --chip; flex: 0 1 auto; min-width: 0; font-size: small; padding: 2px 4px 2px 10px; max-width: 240px; background: var(--subtle-background); }
             .file oda-button { padding: 0; border-radius: 50%; }
             textarea {
                 border: none; outline: none; resize: none; background: transparent; color: inherit;
@@ -395,11 +394,9 @@ ODA({ is: 'work-prompt-bar',
         </div>
         <div class="box" :error :drag @dragover="onDragOver" @dragleave="drag = false" @drop="onDrop">
             <div class="chips" ~if="files.length">
-                <div class="file" ~for="files" :title="$for.item.name">
-                    <oda-icon :icon="fileIcon($for.item)" :icon-size="14"></oda-icon>
-                    <span>{{$for.item.name}}</span>
-                    <oda-button icon="carbon:close" :icon-size="14" @tap="removeFile($for.index)"></oda-button>
-                </div>
+                <item-node class="file" ~for="files" :label="$for.item.name" :icon="fileIcon($for.item)" :title="$for.item.name">
+                    <oda-button icon="carbon:close" :icon-size="14" title="Убрать" @down.stop @tap.stop="removeFile($for.index)"></oda-button>
+                </item-node>
             </div>
             <textarea id="text" rows="1" :placeholder="recording ? 'Говорите…' : placeholder" :value="value" :readonly="recording"
                 @input="onInput" @keydown="_onKeydown" @click="_onCaretMove" @keyup="_onCaretMove" @blur="_onBlur" @paste="_onPaste"></textarea>

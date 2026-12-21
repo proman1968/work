@@ -35,7 +35,7 @@ ODA({
                 bottom: 0;
                 height: 64px;
                 pointer-events: none;
-                background: linear-gradient(to bottom, transparent, var(--content-background, #ffffff));
+                background: linear-gradient(to bottom, transparent, var(--collapsible-fade-bg, var(--content-background, #ffffff)));
             }
             .controls {
                 display: flex;
