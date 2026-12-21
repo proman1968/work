@@ -29,6 +29,8 @@ describe('preview $md', () => {
 describe('preview $html', () => {
     it('изолированный iframe с url файла, без доступа к родителю', () => {
         assert.ok(htmlMeta && typeof htmlMeta === 'object');
+        assert.equal(htmlMeta.chatPreview, true, 'html показываем в работе/чате как страницу');
+        assert.equal(htmlMeta.chatWide, true);
         assert.match(htmlPreview.template, /<iframe/);
         assert.match(htmlPreview.template, /:src/);
         assert.match(htmlPreview.template, /sandbox="allow-scripts"/);
@@ -37,6 +39,17 @@ describe('preview $html', () => {
         assert.equal(typeof get, 'function');
         assert.equal(get.call({}), '');
         assert.equal(get.call({ $item: { url: '/f/x.html' } }), 'http://localhost/f/x.html');
+    });
+
+    it('форма html открывает страницу в работе, а Ace — только в режиме редактирования', () => {
+        const root = path.resolve(import.meta.dirname, '..');
+        const src = fs.readFileSync(path.join(root, '$server/$folder/$file/$html/handlers/pages/form/file/$handler/class.js'), 'utf-8');
+        assert.match(src, /fileControl:\s*'oda-html-viewer'/);
+        assert.match(src, /<iframe/);
+        assert.match(src, /sandbox="allow-scripts"/);
+        assert.match(src, /oda-code-editor/);
+        assert.match(src, /toggleEditMode/);
+        assert.match(src, /editMode:\s*false/);
     });
 });
 
@@ -115,7 +128,8 @@ describe('preview: цепочка class.js → $handler.info() → $file.preview
             assert.ok(!info.chatWide, `${label}: без chatWide`);
         }
         const html = await handlerOf('page.html');
-        assert.ok(!html.info?.chatPreview, 'html: chatPreview выключен');
+        assert.equal(html.info?.chatPreview, true, 'html: chatPreview включён — работа показывает страницу');
+        assert.equal(html.info?.chatWide, true, 'html: chatWide');
         const bin = await handlerOf('data.bin');
         assert.equal(bin.handler, null, 'bin: обработчика превью нет');
         assert.ok(md.info.layerPath.endsWith('/$file/$md/handlers/preview'), 'layerPath: md — фактический слой');
@@ -190,7 +204,8 @@ describe('preview: цепочка class.js → $handler.info() → $file.preview
             get_item: async () => ({ DATA: html.info, path: html.handler.path }),
         };
         const htmlMetaFromClient = await ClientFile.previewMeta(htmlStub);
-        assert.ok(!htmlMetaFromClient.chatPreview, 'previewMeta: html chatPreview выключен');
+        assert.equal(htmlMetaFromClient.chatPreview, true, 'previewMeta: html chatPreview включён');
+        assert.equal(htmlMetaFromClient.chatWide, true, 'previewMeta: html chatWide');
     });
 
     it('кэш превью привязан к файлу и слою обработчика, а не к сегментам пути', async () => {
