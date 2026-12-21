@@ -8,7 +8,7 @@ export default {
     description: 'Единый расчётный центр экосистемы: кошельки, двойная запись, 14-дневные холды роялти, сплит 70/30, подписки и выплаты',
     icon: 'carbon:wallet',
     order: 10,
-    roles: ['BOSS', 'USER'],
+    roles: ['BOSS'],
     component: {
         imports: 'oda//icon',
         template: /* html */`
@@ -143,7 +143,7 @@ export default {
         </div>
         `,
         $item: { $def: null, set(n) { /* загрузка в attached() */ } },
-        $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
+        pluginSource: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         loading: false,
         busy: false,
         dash: null,
@@ -153,11 +153,11 @@ export default {
         creditAmount: 1000,
         creditTitle: 'Пополнение кошелька WORK по счёту',
         async attached() {
-            if ((this.$plugin || this.$item) && !this.dash)
-                await this.loadDashboard(this.$plugin || this.$item);
+            if ((this.pluginSource || this.$item) && !this.dash)
+                await this.loadDashboard(this.pluginSource || this.$item);
         },
         async loadDashboard(item) {
-            const target = item || this.$plugin || this.$item;
+            const target = item || this.pluginSource || this.$item;
             if (!target?.fetch) return;
             this.loading = true;
             try {
@@ -172,7 +172,7 @@ export default {
             }
         },
         async runAction(method, payload, okText) {
-            const api = this.$plugin || this.$item;
+            const api = this.pluginSource || this.$item;
             if (!api?.fetch || this.busy) return;
             this.busy = true;
             this.noticeText = '';

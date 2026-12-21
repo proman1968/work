@@ -845,12 +845,18 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const hasKeys = hasProp(oldText, 'keys');
             const hasLabel = hasProp(oldText, 'label');
             const emailPrefix = email.includes('@') ? email.split('@')[0].toLowerCase() : '';
-            const anonymousName = (val) => {
+            const genericLabel = (val) => {
                 const s = String(val || '').trim();
                 if (!s)
                     return true;
                 const low = s.toLowerCase();
-                return low === 'пользователь' || low === email || (emailPrefix && low === emailPrefix);
+                return low === 'пользователь' || (emailPrefix && low === emailPrefix);
+            };
+            const anonymousName = (val) => {
+                const s = String(val || '').trim();
+                if (!s)
+                    return true;
+                return s.toLowerCase() === email || genericLabel(s);
             };
             const readProp = (txt, key) => {
                 const m = propRe(key).exec(txt);
@@ -864,7 +870,7 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const inn = String(a.inn || '').trim();
             const partner = partnerAccounts.has(hubAccountId) || partnerAccounts.has(email);
             const labelValue = contact || (!anonymousName(oldName) ? oldName.trim() : '') || email;
-            const needsLabelFix = !hasLabel || anonymousName(oldLabel);
+            const needsLabelFix = !hasLabel || genericLabel(oldLabel);
             const needsNameFix = Boolean(oldName) && anonymousName(oldName);
             if (exists && hasKeys && !needsLabelFix && !needsNameFix) {
                 // Профиль реального пользователя с ключами/настройками и нормальным именем не трогаем.
@@ -881,14 +887,11 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
                 }
                 if (needsNameFix) {
                     const hasName = hasProp(body, 'name');
-                    if (contact) {
-                        body = hasName
-                            ? body.replace(propRe('name'), (m, pre) => `${pre}${JSON.stringify(contact)}`)
-                            : body.replace(/(export\s+default\s*\{)/, `$1\n    name: ${JSON.stringify(contact)},`);
-                    }
-                    else if (hasName) {
-                        body = body.replace(new RegExp(`(?:^|[,{\\s])["']?name["']?\\s*:\\s*(["'])(?:\\\\.|(?!\\1).)*\\1\\s*,?\\s*`, 'm'), '');
-                    }
+                    const nameValue = contact || '';
+                    if (hasName)
+                        body = body.replace(propRe('name'), (m, pre) => `${pre}${JSON.stringify(nameValue)}`);
+                    else if (contact)
+                        body = body.replace(/(export\s+default\s*\{)/, `$1\n    name: ${JSON.stringify(contact)},`);
                 }
                 if (body === oldText)
                     body = '';
@@ -1006,8 +1009,9 @@ export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) 
     // через `LINKS`; explorer открывает её вкладкой.
     const portalRole = await findProjectHubItem(projectItem, 'portalRole');
     const portalPath = String(params.portalPath || portalRole?.path || '').trim();
+    const { portalPath: _prevPortalPath, ...baseCurrent } = (current && typeof current === 'object') ? current : {};
     const next = {
-        ...current,
+        ...baseCurrent,
         primaryHost: params.primaryHost || WORK_HUB_PRIMARY_HOST,
         ...(portalPath ? { portalPath } : {}),
         routes: [...dedup.values()],
@@ -1400,6 +1404,19 @@ export async function diagnoseWorkHub(projectItem, params = {}) {
                 fix: { method: 'work_hub_activate_routes', args: {}, safe: true },
             });
         }
+        const portalRole = await findProjectHubItem(projectItem, 'portalRole');
+        const expectedPortalPath = String(portalRole?.path || '').trim();
+        const cfgPortalPath = String(cfg.portalPath || '').trim();
+        if (cfgPortalPath && (cfgPortalPath.endsWith('/cabinet') || (expectedPortalPath && cfgPortalPath !== expectedPortalPath))) {
+            findings.push({
+                code: 'hub_old_portal_path',
+                kind: 'anomaly',
+                severity: 'normal',
+                path: nodePath,
+                message: 'В #system/http-routes.json portalPath ведёт в удалённый плагин cabinet — портальная точка клиента должна быть ролью «Клиент»; выполните «Миграция WORK HUB».',
+                fix: { method: 'work_hub_activate_routes', args: {}, safe: true },
+            });
+        }
         if (projectDir) {
             if (!fs.existsSync(path.join(projectDir, '#system', 'work.db'))) {
                 findings.push({
@@ -1454,7 +1471,8 @@ export async function diagnoseWorkHub(projectItem, params = {}) {
                     const lm = /(^|[,{\s])["']?label["']?\s*:\s*(["'])((?:\\.|(?!\2).)*)\2/m.exec(txt);
                     const labelVal = lm ? lm[3].trim().toLowerCase() : '';
                     const prefix = email.includes('@') ? email.split('@')[0].toLowerCase() : '';
-                    if (!lm || !labelVal || labelVal === 'пользователь' || labelVal === email || (prefix && labelVal === prefix))
+                    // Полный e-mail — штатная подпись неназванного пользователя; «без подписи» — пусто, 'Пользователь' или обрезок до @.
+                    if (!lm || !labelVal || labelVal === 'пользователь' || (prefix && labelVal === prefix))
                         generic += 1;
                 }
                 if (missing || generic) {

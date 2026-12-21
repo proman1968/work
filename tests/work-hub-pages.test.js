@@ -309,7 +309,7 @@ test('WORK HUB: «Админка» и «Личный кабинет» собир
 
     // Роль «Биллинг и Лицензии» видит только делегированные ей плагины (billing + licensing)
     const billingRole = await WORK.get_item('/PROJECTS/work_hub/Биллинг и Лицензии');
-    const billingForm = await billingRole.handlers({ path: '//form', role: 'USER' });
+    const billingForm = await billingRole.handlers({ path: '//form', role: 'BOSS' });
     const billingAdmin = findNode(billingForm, 'admin');
     assert.ok(billingAdmin, 'у роли с LINKS есть «Админка»');
     const billingSubs = (billingAdmin.items || []).map(i => i.id);
@@ -335,7 +335,7 @@ test('WORK HUB: «Админка» и «Личный кабинет» собир
     assert.equal(byPlugin['marketplace-client'], '/PROJECTS/work_hub/marketplace', 'marketplace-client приходит из плагина marketplace');
 
     // Портальный клиент без назначений (сессия без ролей): кабинет виден, «Админка» скрыта,
-    // а плагины из LINKS портальной роли читаются для передачи $plugin в формы.
+    // а плагины из LINKS портальной роли читаются для передачи pluginSource в формы.
     const clientSess = { uid: 'UCLIENT000000001', principal: { kind: 'user', id: 'UCLIENT000000001' } };
     const clientFormSession = await clientRole.handlers({ path: '//form', session: clientSess });
     const cabinetSession = findNode(clientFormSession, 'cabinet');
@@ -354,6 +354,12 @@ test('WORK HUB: «Админка» и «Личный кабинет» собир
         /Доступ запрещён/,
         'операторский метод поддержки недоступен клиенту с правом read',
     );
+    const portalLinksTree = await clientRole.link_tree({ session: clientSess });
+    assert.ok(Array.isArray(portalLinksTree) && portalLinksTree.length > 0, 'link_tree портальной роли отдаёт LINKS для вошедшего клиента');
+    const linksMod = await import(pathToFileURL(path.join(ROOT, 'sources/server/access/links.js')).href);
+    // Ссылки ролей относятся к прикладным узлам (не к самому $plugin-корню): проверяем путь плагина как прикладной класс.
+    const scoped = await linksMod.scopeLinks({ path: '/PROJECTS/work_hub/licensing', type: '$handler', DATA: {} }, { session: clientSess });
+    assert.ok(scoped.length > 0 && scoped.every(l => l.access === 'read'), 'scopeLinks портальной роли даёт только чтение');
 
     // activateWorkHubRoutes направляет portalPath на роль «Клиент»
     const saved = [];

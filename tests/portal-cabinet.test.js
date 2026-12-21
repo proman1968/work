@@ -186,6 +186,16 @@ test('userDisplayLabel: неназванный пользователь пока
     assert.equal(userDisplayLabel({ DATA: { label: 'Иван Петров', email: 'ivan@example.ru' } }), 'Иван Петров');
     assert.equal(userDisplayLabel({ DATA: { label: 'ivan', surname: 'Петров', name: 'Иван', email: 'ivan@example.ru' } }), 'Петров Иван');
     assert.equal(userDisplayLabel({ DATA: { label: 'Помощник', email: 'help@example.ru' } }), 'Помощник', 'реальное имя не подменяется');
+    const { userDisplayLabel: clientLabel } = await import('../sources/client/user.js');
+    for (const u of [
+        { DATA: { label: 'g.shmonov', email: 'g.shmonov@example.ru' } },
+        { DATA: { label: 'Пользователь', name: 'g.shmonov', email: 'g.shmonov@example.ru' } },
+        { DATA: { label: 'Иван Петров', email: 'ivan@example.ru' } },
+        { DATA: { label: 'ivan', surname: 'Петров', name: 'Иван', email: 'ivan@example.ru' } },
+        { DATA: { label: '', name: '', email: 'noname@example.ru' } },
+        { DATA: { label: 'Пользователи', usersContainer: true } },
+    ])
+        assert.equal(clientLabel(u), userDisplayLabel(u), 'клиентское правило подписи совпадает с серверным');
     const user = await globalThis.WORK.get_item('/USERS/' + U1);
     const info = await user.info();
     assert.equal(info.label, 'g.shmonov@example.ru', '$user.info отдаёт полный e-mail вместо обрезка до @');

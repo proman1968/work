@@ -3,7 +3,7 @@
  * 1-й слой: аккаунт, добавление сервера и список серверов.
  * 2-й слой: карточка сервера и его лицензии (второй слой внутри «Моих серверов»),
  * привязка HWID, токен owk1, переименование/удаление и обращение в поддержку по серверу.
- * Все методы вызываются на плагине-источнике (`$plugin`), работают только со своей сессией.
+ * Все методы вызываются на плагине-источнике (pluginSource), работают только со своей сессией.
  */
 export default {
     label: 'Мои серверы',
@@ -123,7 +123,7 @@ export default {
         </div>
         `,
         $item: { $def: null, set(n) { /* загрузка в attached() */ } },
-        $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
+        pluginSource: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         loading: false,
         busy: false,
         loaded: false,
@@ -144,7 +144,7 @@ export default {
                 await this.load();
         },
         api() {
-            return this.$plugin || this.$item;
+            return this.pluginSource || this.$item;
         },
         setNotice(text, error = false) {
             this.noticeText = text;

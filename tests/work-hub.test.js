@@ -622,6 +622,7 @@ test('10.1. diagnoseWorkHub находит старые маршруты (billin
         assert.ok(finding, 'диагностика видит устаревшие маршруты');
         assert.equal(finding.fix?.method, 'work_hub_activate_routes');
         assert.equal(finding.fix?.safe, true);
+        assert.ok(before.findings.some(f => f.code === 'hub_old_portal_path'), 'диагностика видит старый portalPath в cabinet');
 
         let saved = null;
         const root = {
@@ -634,10 +635,12 @@ test('10.1. diagnoseWorkHub находит старые маршруты (billin
         assert.equal(saved.routes.some(r => r.id === 'work-cabinet'), false, 'старый page-маршрут удалён');
         assert.equal(saved.routes.some(r => r.host === 'billing.odant.org' && r.pathPrefix === '/'), false, 'корень billing.odant.org больше не публикуется');
         assert.ok(saved.routes.some(r => r.host === 'work.odant.org' && r.pathPrefix === '/' && r.page === 'landing'), 'landing сохранён');
+        assert.equal(saved.portalPath, undefined, 'устаревший portalPath в cabinet очищен, если роль ещё не найдена');
         fs.writeFileSync(cfgFile, JSON.stringify(saved, null, 2), 'utf-8');
         resetHttpRoutesCache();
         const after = await diagnoseWorkHub(project, {});
         assert.equal(after.findings.some(f => f.code === 'hub_old_page_routes'), false, 'после активации находка исчезает');
+        assert.equal(after.findings.some(f => f.code === 'hub_old_portal_path'), false, 'после активации старый portalPath исчезает');
     }
     finally {
         setHttpRoutesConfigPath('');
@@ -933,12 +936,12 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
 
 test('15. WORK HUB: HTTP-обработчики плагинов обслуживают API, а публичные страницы — это $handler-страницы', async () => {
     // 15.0. Внутренние рабочие места WORK HUB: субформы «Админки» (`$plugin/$folder/.../form/admin/<form>`)
-    // с ролями BOSS/USER (пользователь делегированной роли); от портального клиента их скрывает allowUse контейнера.
+    // с ролью BOSS; от портального клиента их дополнительно скрывает allowUse контейнера.
     for (const [plugin, form] of [['billing', 'billing-desk'], ['nodes_registry', 'nodes-desk'], ['marketplace', 'marketplace-hub']]) {
         const file = path.join(hubRoot, plugin, '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'admin', form, '$handler', 'class.js');
         assert.ok(fs.existsSync(file), `нет формы ${form} в плагине ${plugin}`);
         const src = fs.readFileSync(file, 'utf-8');
-        assert.match(src, /roles:\s*\['BOSS',\s*'USER'\]/, `форма ${form} доступна BOSS и пользователю роли`);
+        assert.match(src, /roles:\s*\['BOSS'\]/, `форма ${form} доступна только BOSS`);
         assert.ok(!/<\/oa-icon>|<\/odant-icon>/.test(src), `в форме ${form} корректные парные теги <oda-icon>…</oda-icon>`);
     }
 

@@ -573,8 +573,8 @@ export function buildSubject(uid, params = {}) {
     const nodeOnly = Boolean(params?.session?.twinRoleOnly);
     const principal = params?.session?.principal;
     if (principal?.kind === 'node') {
-        const remoteActor = principal.actorId
-            || (typeof principal.actor === 'string' ? principal.actor.trim() : '');
+        const remoteActor = String(principal.actorId || '').trim()
+            || (typeof principal.actor === 'string' ? principal.actor.trim().split('@')[0] : '');
         return {
             uid,
             nodePath: twinFrom,

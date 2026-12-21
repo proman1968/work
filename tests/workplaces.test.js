@@ -186,4 +186,15 @@ describe('роли ($role): делегирование #security (USER + LINKS)'
         assert.equal(WORKPLACES.matchesUserList(['/NODES/Partner/USERS/U42'], { remoteNodePath: '/NODES/Partner', remoteActor: 'U99' }), false);
         assert.equal(WORKPLACES.matchesUserList(['/NODES/Partner/PROJECTS/OrgX/sales'], { remoteNodePath: '/NODES/Partner', remoteFromPath: '/PROJECTS/OrgX/sales/cashier' }), true);
     });
+
+    it('buildSubject: actorId удалённого узла имеет приоритет, actor «uid@node» даёт uid', () => {
+        const withId = WORKPLACES.buildSubject('', {
+            session: { principal: { kind: 'node', id: 'N1', nodePath: '/NODES/N1', actorId: 'U7', actor: 'U7@N1' } },
+        });
+        assert.equal(withId.remoteActor, 'U7', 'actorId — канонический идентификатор субъекта');
+        const onlyActor = WORKPLACES.buildSubject('', {
+            session: { principal: { kind: 'node', id: 'N1', actor: 'U8@N1' } },
+        });
+        assert.equal(onlyActor.remoteActor, 'U8', 'fallback actor срезает суффикс @node для сопоставления с /NODES/.../USERS');
+    });
 });

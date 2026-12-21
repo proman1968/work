@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { cleanupRemovedHubPaths, ensureSelfUnlimitedLicense, syncHubAccountsToUsers } from '../sources/modules/work-hub/index.js';
+import { cleanupRemovedHubPaths, diagnoseWorkHub, ensureSelfUnlimitedLicense, syncHubAccountsToUsers } from '../sources/modules/work-hub/index.js';
 import { evaluateLicenseState, loadLocalLicense } from '../sources/modules/license/index.js';
+import { setHttpRoutesConfigPath, resetHttpRoutesCache } from '../sources/host/http-routes.js';
 
 const hubRoot = path.resolve('PROJECTS/work_hub');
 
@@ -35,7 +36,7 @@ test('Личный кабинет: плагин-прослойка упразд�
     assert.doesNotMatch(clientRole, /\/PROJECTS\/work_hub\/cabinet(?:['"]|\s|$)/);
 });
 
-test('Клиентские формы кабинета: 3 суб-формы в профильных плагинах, $plugin и клиентские методы', () => {
+test('Клиентские формы кабинета: 3 суб-формы в профильных плагинах, pluginSource и клиентские методы', () => {
     const forms = [
         ['licensing', 'my-servers', 'client_my_servers'],
         ['billing', 'my-wallet', 'client_wallet'],
@@ -48,7 +49,7 @@ test('Клиентские формы кабинета: 3 суб-формы в �
         assert.match(src, /component:\s*\{/);
         assert.match(src, /get headerActions\(\)/, `суб-форма ${name} отдаёт действия в единый заголовок контейнера`);
         assert.doesNotMatch(src, /class="bar"/, `суб-форма ${name} без собственной шапки`);
-        assert.match(src, /\$plugin/, `форма ${name} работает через плагин-источник ($plugin)`);
+        assert.match(src, /pluginSource/, `форма ${name} работает через плагин-источник (pluginSource)`);
         assert.match(src, new RegExp(`${method}|client_`), `форма ${name} вызывает клиентский метод`);
     }
     const serversSrc = fs.readFileSync(path.join(hubRoot, 'licensing', '$plugin', '$folder', '$class', '$structure', '$role', 'handlers', 'pages', 'form', 'cabinet', 'my-servers', '$handler', 'class.js'), 'utf-8');
@@ -98,8 +99,86 @@ test('syncHubAccountsToUsers: обрубок e-mail до @ не попадает
         const txt2 = fs.readFileSync(path.join(tmp, 'USERS', uid2, '$user', 'class.js'), 'utf-8');
         assert.match(txt2, new RegExp(`["']?label["']?\\s*:\\s*["']${email2.replace(/\./g, '\\.')}["']`), 'новый профиль подписан полным e-mail');
         assert.doesNotMatch(txt2, /["']?name["']?\s*:\s*["']bpyu["']/, 'суррогатный name не записан');
+        // Существующий однострочный профиль с keys не ломается при замене label/name
+        const email3 = 'one.line@example.ru';
+        const uid3 = crypto.createHash('sha256').update(email3, 'utf8').digest('hex').slice(0, 16).toUpperCase();
+        const dir3 = path.join(tmp, 'USERS', uid3, '$user');
+        fs.mkdirSync(dir3, { recursive: true });
+        fs.writeFileSync(path.join(dir3, 'class.js'),
+            `export default { label: 'one.line', name: 'one.line', email: '${email3}', keys: { '1': 'PUB' } };\n`, 'utf-8');
+        await syncHubAccountsToUsers(root, { accounts: { 'ACC-3': { accountId: 'ACC-3', email: email3, name: 'one.line' } } });
+        const txt3 = fs.readFileSync(path.join(dir3, 'class.js'), 'utf-8');
+        assert.match(txt3, new RegExp(`["']?label["']?\\s*:\\s*["']${email3.replace(/\./g, '\\.')}["']`));
+        assert.match(txt3, /keys\s*:\s*\{\s*'1'\s*:\s*'PUB'\s*\}/, 'keys сохранены');
+        const mod = await import('data:text/javascript;base64,' + Buffer.from(txt3, 'utf-8').toString('base64'));
+        assert.equal(mod.default.label, email3);
+        assert.equal(mod.default.keys['1'], 'PUB');
     }
     finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test('diagnoseWorkHub: полный e-mail в label — штатная подпись; синхронизация идемпотентна и снимает находку', async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'work-hub-diag-users-'));
+    const prevWork = globalThis.WORK;
+    const cfgFile = path.join(tmp, 'http-routes.json');
+    fs.writeFileSync(cfgFile, JSON.stringify({ primaryHost: 'license.odant.org', routes: [] }), 'utf-8');
+    setHttpRoutesConfigPath(cfgFile);
+    resetHttpRoutesCache();
+    try {
+        const email = 'diag.user@example.ru';
+        const uid = crypto.createHash('sha256').update(email, 'utf8').digest('hex').slice(0, 16).toUpperCase();
+        const userDir = path.join(tmp, 'USERS', uid, '$user');
+        fs.mkdirSync(userDir, { recursive: true });
+        fs.writeFileSync(path.join(userDir, 'class.js'), `export default {\n    label: 'diag.user',\n    name: 'diag.user',\n    email: '${email}',\n};\n`, 'utf-8');
+        const licensingDir = path.join(tmp, 'work_hub', 'licensing', '$plugin');
+        const storeDir = path.join(licensingDir, '#system', 'license-store');
+        fs.mkdirSync(storeDir, { recursive: true });
+        fs.writeFileSync(path.join(storeDir, 'store.json'), JSON.stringify({
+            accounts: { 'ACC-DIAG': { accountId: 'ACC-DIAG', email, name: 'diag.user' } },
+        }), 'utf-8');
+        const licensingItem = {
+            id: 'licensing',
+            path: '/PROJECTS/work_hub/licensing',
+            DATA: { licensingHub: true },
+            meta_folder: { real_dir: licensingDir },
+        };
+        const projectMeta = path.join(tmp, 'work_hub', '$project');
+        fs.mkdirSync(path.join(tmp, 'work_hub', '#system'), { recursive: true });
+        fs.writeFileSync(path.join(tmp, 'work_hub', '#system', 'work.db'), '');
+        const projectItem = {
+            id: 'work_hub',
+            path: '/PROJECTS/work_hub',
+            DATA: { workHub: true },
+            meta_folder: { real_dir: projectMeta },
+            children: [licensingItem],
+        };
+        const rootItem = { real_dir: tmp, DATA: { users: 'USERS' } };
+        globalThis.WORK = { ...rootItem, get_item: async p => (p === licensingItem.path ? licensingItem : null) };
+
+        const before = await diagnoseWorkHub(projectItem, {});
+        assert.ok(before.findings.some(f => f.code === 'hub_users_not_synced'), 'обрезок до @ диагностируется как отсутствие подписи');
+        const first = await syncHubAccountsToUsers(rootItem, {
+            accounts: { 'ACC-DIAG': { accountId: 'ACC-DIAG', email, name: 'diag.user' } },
+        });
+        assert.equal(first.updated, 1);
+        const profileFile = path.join(userDir, 'class.js');
+        const afterSync = fs.readFileSync(profileFile, 'utf-8');
+        assert.match(afterSync, new RegExp(`["']?label["']?\\s*:\\s*["']${email.replace(/\./g, '\\.')}["']`));
+        const second = await syncHubAccountsToUsers(rootItem, {
+            accounts: { 'ACC-DIAG': { accountId: 'ACC-DIAG', email, name: 'diag.user' } },
+        });
+        assert.equal(second.updated, 0, 'повторная синхронизация не перезаписывает профиль');
+        assert.equal(second.created, 0);
+        assert.equal(fs.readFileSync(profileFile, 'utf-8'), afterSync, 'профиль после повторной синхронизации не меняется');
+        const after = await diagnoseWorkHub(projectItem, {});
+        assert.equal(after.findings.some(f => f.code === 'hub_users_not_synced'), false, 'полный e-mail — валидная подпись, находка снята');
+    }
+    finally {
+        globalThis.WORK = prevWork;
+        setHttpRoutesConfigPath('');
+        resetHttpRoutesCache();
         fs.rmSync(tmp, { recursive: true, force: true });
     }
 });

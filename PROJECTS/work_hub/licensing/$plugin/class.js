@@ -212,7 +212,7 @@ export default {
             }
         }
         catch { /* роль ещё не создана */ }
-        const portalPath = String(this.DATA?.portalPath || portalRolePath || cur?.portalPath || '').trim();
+        const portalPath = String(this.DATA?.portalPath || portalRolePath || '').trim();
 
         const ensureRoute = (id, host, pathPrefix, opts = {}) => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
@@ -409,7 +409,7 @@ export default {
         };
     },
 
-    /** Свои лицензии и серверы (краткая сводка без секретов). */
+    /** Свои лицензии и серверы (краткая сводка без секретов). API для внешних клиентов: в UI лицензия открывается вторым слоем «Моих серверов». */
     async client_my_licenses(params = {}) {
         const ctx = await this._clientContext(params);
         let servers = [];
@@ -496,7 +496,7 @@ export default {
         return ctx.store.deleteUserServer(ctx.user.email, { licenseId: body.licenseId || '' });
     },
 
-    /** Свои обращения в поддержку. */
+    /** Свои обращения в поддержку. API для внешних клиентов: в UI вкладки «Поддержка» нет, обращения создаются контекстно. */
     async client_my_tickets(params = {}) {
         const ctx = await this._clientContext(params);
         const list = ctx.user && typeof ctx.store.listTicketsForCabinet === 'function'
@@ -533,6 +533,7 @@ export default {
         return { ok: true, ticket: { ticketId: t.ticketId, subject: t.subject || String(body.subject || text.slice(0, 60)), status: t.status || 'open', createdAt: t.createdAt || Date.now() } };
     },
 
+    /** Ответ клиента в своём обращении (API для внешних клиентов; в UI — переписка в «Рабочем месте поддержки»). */
     async client_ticket_reply(params = {}, post = {}) {
         const ctx = await this._clientContext(params);
         const body = { ...parsePostPayload(params), ...(post && typeof post === 'object' ? post : {}) };

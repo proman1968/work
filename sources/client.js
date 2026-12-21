@@ -25,8 +25,8 @@ ODA({is: 'item-control',
         // }
         set(n) { /* значение кэширует Reactor.set; подписка на изменения — в attached() */ },
     },
-    /** Плагин-источник формы (передаётся work-form/work-subview-container; имя свойства — без литерала типа в ядре). */
-    ['$' + 'plugin']: {
+    /** Плагин-источник формы (передаётся work-form/work-subview-container по pluginPath). */
+    pluginSource: {
         $def: null,
         set(n) { /* значение кэширует Reactor.set */ },
     },

@@ -153,6 +153,15 @@ function takeRank(best, level) {
     return (rank[level] || 0) > (rank[best] || 0) ? level : best;
 }
 
+/** Портальная роль (`allowAllUsers: true`, `portalRole: true`): её LINKS действуют для любого вошедшего пользователя (только чтение). */
+export function isPublicPortalRole(item, params = {}) {
+    return Boolean(item?.DATA?.isRole === true
+        && item.DATA.allowAllUsers === true
+        && item.DATA.portalRole === true
+        && params?.session?.uid
+        && params?.session?.principal?.kind !== 'node');
+}
+
 /**
  * Уровень доступа по ссылкам ролей (без прямых назначений):
  * 'read' | 'write' | 'create' | 'delete' | 'admin' | null.
@@ -184,13 +193,9 @@ export async function linkLevel(cls, params = {}) {
                     return null;
                 await g.init?.catch?.(() => null);
                 let roles = await g.roles(params).catch(() => []);
-                // Портальная роль (`allowAllUsers: true` на `$role`): её LINKS действуют для любого
-                // вошедшего пользователя (клиент без назначений в дереве структур).
-                const publicRole = !roles.length
-                    && g.DATA?.isRole === true
-                    && g.DATA?.allowAllUsers === true
-                    && Boolean(params?.session?.uid)
-                    && params?.session?.principal?.kind !== 'node';
+                // Портальная роль: её LINKS действуют для любого вошедшего пользователя
+                // (клиент без назначений в дереве структур).
+                const publicRole = !roles.length && isPublicPortalRole(g, params);
                 if (publicRole)
                     roles = ['USER'];
                 if (!roles.length)
@@ -283,14 +288,20 @@ export async function scopeLinks(cls, params = {}, minAccessLevel = 'read') {
         if (!seen.has(set.structure)) {
             seen.set(set.structure, (async () => {
                 const g = await structureItem(set.structure);
-                const roles = g ? await g.roles(params).catch(() => []) : [];
+                if (!g)
+                    return null;
+                await g.init?.catch?.(() => null);
+                let roles = await g.roles(params).catch(() => []);
+                const publicRole = !roles.length && isPublicPortalRole(g, params);
+                if (publicRole)
+                    roles = ['USER'];
                 if (!roles.length)
                     return null;
                 const directUser = typeof g.isDirectRoleUser === 'function'
                     ? await g.isDirectRoleUser(params).catch(() => false)
                     : false;
                 const vacant = g.DATA?.isRole === true && !WORKPLACES.hasRoleUser(g.DATA?.['#security']);
-                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true };
+                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true, publicRole };
             })());
         }
         const s = await seen.get(set.structure);
@@ -298,7 +309,9 @@ export async function scopeLinks(cls, params = {}, minAccessLevel = 'read') {
             continue;
 
         const relations = [];
-        if (s.roles.includes('BOSS'))
+        if (s.publicRole)
+            relations.push({ relation: 'member', downgrade: true });
+        else if (s.roles.includes('BOSS'))
             relations.push({ relation: 'boss', downgrade: false });
         else if (!s.isRole || s.directUser || s.vacant)
             relations.push({ relation: 'member', downgrade: false });
@@ -398,7 +411,8 @@ export async function isLinkAncestor(clsPath, params = {}, itemPath = null) {
         if (!g)
             continue;
         try {
-            if ((await g.roles(params)).length)
+            await g.init?.catch?.(() => null);
+            if ((await g.roles(params)).length || isPublicPortalRole(g, params))
                 return true;
         }
         catch { /* нет */ }
@@ -443,7 +457,8 @@ export async function isStructureAncestor(cls, item, params = {}) {
         if (!g)
             continue;
         try {
-            if ((await g.roles(params)).length)
+            await g.init?.catch?.(() => null);
+            if ((await g.roles(params)).length || isPublicPortalRole(g, params))
                 return true;
         }
         catch { /* нет */ }

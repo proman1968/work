@@ -52,7 +52,7 @@ export default {
         </div>
         `,
         $item: { $def: null, set(n) { /* загрузка в attached() */ } },
-        $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
+        pluginSource: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         loading: false,
         busy: false,
         loaded: false,
@@ -68,7 +68,7 @@ export default {
                 await this.load();
         },
         api() {
-            return this.$plugin || this.$item;
+            return this.pluginSource || this.$item;
         },
         setNotice(text, error = false) {
             this.noticeText = text;

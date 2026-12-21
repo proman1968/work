@@ -715,8 +715,8 @@ export const classSecurityMethods = {
         await this.init;
         if (this.id === uid || this.DATA?.usersContainer === true || this.DATA?.isUser === true)
             return false;
-        // Портальная структура/роль (`allowAllUsers: true`) — цель входа клиента, а не транзитный узел.
-        if (this.DATA?.allowAllUsers === true)
+        // Портальная роль (`portalRole: true`) — цель входа клиента, а не транзитный узел.
+        if (this.DATA?.portalRole === true)
             return false;
         const isStruct = await this._isStructure();
         const isContainer = this.DATA?.container === true;
@@ -768,7 +768,8 @@ export const classSecurityMethods = {
         await this.init;
         const roles = await this.roles(params).catch(() => []);
         const boss = DEV_MODE || roles.includes('BOSS') || await this._isWorkBoss(params).catch(() => false);
-        if (!roles.length && !boss)
+        const publicRole = LINKS.isPublicPortalRole(this, params);
+        if (!roles.length && !boss && !publicRole)
             return [];
         const eff = new Map();
         const rank = WORKPLACES.ACCESS_RANK;
