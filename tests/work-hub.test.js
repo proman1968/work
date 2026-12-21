@@ -103,25 +103,36 @@ test('1. Проект WORK HUB: 6 плагинов, 4 автономные ИИ-
     ]) {
         assert.equal(fs.existsSync(path.join(hubRoot, rel)), false, `удалённый/устаревший путь ${rel}`);
     }
-    // «Личный кабинет» — плагин cabinet: контейнер и 5 субформ в `$plugin/$folder/...` (наследуются ролью «Клиент» по LINKS)
-    const cabinetForm = path.join(hubRoot, 'cabinet', '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'cabinet');
-    assert.ok(fs.existsSync(path.join(hubRoot, 'cabinet', '$plugin', 'class.js')), 'нет плагина cabinet');
-    const containerSrc = fs.readFileSync(path.join(cabinetForm, '$handler', 'class.js'), 'utf-8');
-    assert.match(containerSrc, /layout:\s*'sidebar'/);
-    assert.doesNotMatch(containerSrc, /component:/);
-    for (const sub of ['my-licenses', 'my-servers', 'my-wallet', 'my-support', 'marketplace-client'])
-        assert.ok(fs.existsSync(path.join(cabinetForm, sub, '$handler', 'class.js')), `нет суб-формы cabinet/${sub}`);
-    assert.equal(fs.existsSync(path.join(hubRoot, 'cabinet', '$plugin', 'handlers', 'pages', 'form', 'cabinet')), false, 'корневая старая форма cabinet удалена');
+    // «Личный кабинет» собирается из профильных плагинов (model: один домен = один плагин):
+    // плагин-прослойка cabinet упразднён, клиентские субформы лежат в ветке `$role` своих плагинов.
+    assert.equal(fs.existsSync(path.join(hubRoot, 'cabinet')), false, 'плагин-прослойка cabinet упразднён');
     assert.equal(fs.existsSync(path.join(hubRoot, 'Личный кабинет')), false, 'прежняя роль «Личный кабинет» удалена');
-    // Клиентская роль: allowAllUsers, portalRole и LINKS на cabinet; у админ-плагинов — общий контейнер form/admin
+    const roleBranch = (plugin, ...rest) => path.join(hubRoot, plugin, '$plugin', '$folder', '$class', '$structure', '$role', 'handlers', 'pages', 'form', ...rest);
+    for (const plugin of ['licensing', 'billing', 'marketplace']) {
+        const container = path.join(roleBranch(plugin, 'cabinet', '$handler'), 'class.js');
+        assert.ok(fs.existsSync(container), `нет контейнера cabinet в ветке $role плагина ${plugin}`);
+        const src = fs.readFileSync(container, 'utf-8');
+        assert.match(src, /layout:\s*'sidebar'/);
+        assert.match(src, /portalRole/);
+        assert.doesNotMatch(src, /component:/);
+    }
+    for (const [plugin, sub] of [['licensing', 'my-servers'], ['billing', 'my-wallet'], ['marketplace', 'marketplace-client']])
+        assert.ok(fs.existsSync(path.join(roleBranch(plugin, 'cabinet', sub, '$handler'), 'class.js')), `нет суб-формы cabinet/${sub} в плагине ${plugin}`);
+    for (const old of ['my-licenses', 'my-support'])
+        assert.ok(!fs.existsSync(path.join(hubRoot, 'licensing', '$plugin', '$folder', '$class', '$structure', '$role', 'handlers', 'pages', 'form', 'cabinet', old)), `устаревшая суб-форма ${old} удалена`);
+    // Клиентская роль: allowAllUsers, portalRole и LINKS на профильные плагины; у админ-плагинов — общий контейнер form/admin
     const clientRole = fs.readFileSync(path.join(hubRoot, 'Клиент', '$role', 'class.js'), 'utf-8');
     assert.match(clientRole, /allowAllUsers:\s*true/);
     assert.match(clientRole, /portalRole:\s*true/);
-    assert.match(clientRole, /\/PROJECTS\/work_hub\/cabinet/);
+    for (const plugin of ['licensing', 'billing', 'marketplace'])
+        assert.match(clientRole, new RegExp(`/PROJECTS/work_hub/${plugin}`), `LINKS роли «Клиент» ведёт на ${plugin}`);
+    assert.doesNotMatch(clientRole, /\/PROJECTS\/work_hub\/cabinet(?:['"]|\s|$)/, 'LINKS роли «Клиент» больше не ведёт на удалённый плагин cabinet');
     for (const plugin of ['billing', 'licensing', 'nodes_registry', 'marketplace']) {
         const container = path.join(hubRoot, plugin, '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'admin', '$handler', 'class.js');
         assert.ok(fs.existsSync(container), `нет контейнера Админки в плагине ${plugin}`);
-        assert.match(fs.readFileSync(container, 'utf-8'), /layout:\s*'sidebar'/);
+        const src = fs.readFileSync(container, 'utf-8');
+        assert.match(src, /layout:\s*'sidebar'/);
+        assert.match(src, /allowUse/, `Админка плагина ${plugin} скрыта от портальной роли через allowUse`);
     }
     // Страница «Сайт» удалена полностью (вместе с site-user/site-loc)
     for (const rel of [
@@ -524,7 +535,8 @@ test('10. Действие «Миграция WORK HUB»: перенос store/k
             fs.writeFileSync(path.join(full, '$plugin', 'handlers', 'http', 'index.js'), 'export async function handleHttp() { return true; }\n');
             return { id: folder, path: `/PROJECTS/work_hub/${folder}`, DATA: { [flag]: true, workHub: true }, meta_folder: { real_dir: metaDir }, children: [] };
         });
-        const project = { id: 'work_hub', path: '/PROJECTS/work_hub', DATA: { workHub: true }, meta_folder: { real_dir: projectMeta }, children };
+        const portalRole = { id: 'Клиент', path: '/PROJECTS/work_hub/Клиент', DATA: { portalRole: true }, meta_folder: { real_dir: path.join(tmp, 'project-meta', 'Клиент') }, children: [], init: Promise.resolve() };
+        const project = { id: 'work_hub', path: '/PROJECTS/work_hub', DATA: { workHub: true }, meta_folder: { real_dir: projectMeta }, children: [...children, portalRole] };
         let savedRoutes = null;
         const root = {
             real_dir: tmp,
@@ -563,7 +575,7 @@ test('10. Действие «Миграция WORK HUB»: перенос store/k
         assert.equal(result.counts.clients ?? result.counts.accounts, 1);
         assert.ok(savedRoutes, 'маршруты сохранены');
         assert.equal(savedRoutes.primaryHost, WORK_HUB_PRIMARY_HOST);
-        assert.equal(savedRoutes.portalPath, '/PROJECTS/work_hub/cabinet', 'portalPath ведёт клиента в «Личный кабинет»');
+        assert.equal(savedRoutes.portalPath, '/PROJECTS/work_hub/Клиент', 'portalPath ведёт клиента в роль «Клиент»');
         assert.ok(savedRoutes.routes.some(r => r.host === 'work.odant.org' && r.pathPrefix === '/'));
         assert.ok(savedRoutes.routes.some(r => r.host === 'license.odant.org' && r.pathPrefix === '/api/license'));
         // Прежние page-маршруты cabinet/showcase/catalog удаляются, посторонние маршруты сохраняются
@@ -920,12 +932,13 @@ test('14. WORK HUB: цвета плагинов magenta, статус optional, 
 });
 
 test('15. WORK HUB: HTTP-обработчики плагинов обслуживают API, а публичные страницы — это $handler-страницы', async () => {
-    // 15.0. Внутренние рабочие места WORK HUB: субформы «Админки» (`$plugin/$folder/.../form/admin/<form>`) с ролями BOSS
+    // 15.0. Внутренние рабочие места WORK HUB: субформы «Админки» (`$plugin/$folder/.../form/admin/<form>`)
+    // с ролями BOSS/USER (пользователь делегированной роли); от портального клиента их скрывает allowUse контейнера.
     for (const [plugin, form] of [['billing', 'billing-desk'], ['nodes_registry', 'nodes-desk'], ['marketplace', 'marketplace-hub']]) {
         const file = path.join(hubRoot, plugin, '$plugin', '$folder', '$class', '$structure', 'handlers', 'pages', 'form', 'admin', form, '$handler', 'class.js');
         assert.ok(fs.existsSync(file), `нет формы ${form} в плагине ${plugin}`);
         const src = fs.readFileSync(file, 'utf-8');
-        assert.match(src, /roles:\s*\['BOSS'\]/, `форма ${form} доступна только BOSS`);
+        assert.match(src, /roles:\s*\['BOSS',\s*'USER'\]/, `форма ${form} доступна BOSS и пользователю роли`);
         assert.ok(!/<\/oa-icon>|<\/odant-icon>/.test(src), `в форме ${form} корректные парные теги <oda-icon>…</oda-icon>`);
     }
 

@@ -1,12 +1,12 @@
 /**
- * Суб-форма «Маркетплейс» личного кабинета WORK HUB.
- * Плагин marketplace → client_marketplace_catalog / client_marketplace_buy (покупка со своего кошелька).
+ * Суб-форма «Маркетплейс» личного кабинета WORK HUB (плагин marketplace).
+ * Витрина товаров Маркетплейса WORK и покупка со своего кошелька work-wallet.
  */
 export default {
     label: 'Маркетплейс',
     description: 'Витрина товаров Маркетплейса WORK: плагины, классы, модели, роли, навыки и проекты',
     icon: 'carbon:store',
-    order: 50,
+    order: 30,
     component: {
         imports: 'oda//icon',
         template: /* html */`
@@ -51,12 +51,11 @@ export default {
             </div>
         </div>
         `,
-        $item: {
-            $def: null,
-            set(n) { if (n) this.load(n); },
-        },
+        $item: { $def: null, set(n) { /* загрузка в attached() */ } },
+        $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         loading: false,
         busy: false,
+        loaded: false,
         items: [],
         query: '',
         noticeText: '',
@@ -65,37 +64,42 @@ export default {
             return [{ id: 'refresh', icon: 'icons:refresh', label: 'Обновить', disabled: Boolean(this.loading || this.busy), onClick: () => this.load() }];
         },
         async attached() {
-            if (this.$item && !this.items.length)
-                await this.load(this.$item);
+            if (!this.loaded)
+                await this.load();
         },
-        notify(text, error = false) {
+        api() {
+            return this.$plugin || this.$item;
+        },
+        setNotice(text, error = false) {
             this.noticeText = text;
             this.noticeError = Boolean(error);
         },
-        async load(item) {
-            const target = item || this.$item;
-            if (!target?.fetch) return;
+        async load() {
+            const api = this.api();
+            if (!api?.fetch) return;
             this.loading = true;
             try {
-                const res = await target.fetch('client_marketplace_catalog', {}, JSON.stringify({ query: String(this.query || '').trim() }));
+                const res = await api.fetch('client_marketplace_catalog', {}, JSON.stringify({ query: String(this.query || '').trim() }));
                 this.items = Array.isArray(res?.items) ? res.items : [];
+                this.loaded = true;
             }
-            catch (e) { this.notify(String(e?.message || e), true); }
+            catch (e) { this.setNotice(String(e?.message || e), true); }
             finally { this.loading = false; }
         },
         async buy(moduleId) {
-            if (!moduleId || !this.$item?.fetch || this.busy) return;
+            const api = this.api();
+            if (!moduleId || !api?.fetch || this.busy) return;
             if (!window.confirm(`Купить товар «${moduleId}» и списать стоимость с кошелька?`)) return;
             this.busy = true;
             try {
-                const res = await this.$item.fetch('client_marketplace_buy', {}, JSON.stringify({ moduleId }));
+                const res = await api.fetch('client_marketplace_buy', {}, JSON.stringify({ moduleId }));
                 const price = Number(res?.price || 0);
-                this.notify(res?.alreadyOwned
+                this.setNotice(res?.alreadyOwned
                     ? `Товар «${moduleId}» уже приобретён.`
                     : `Товар «${moduleId}» приобретён${price ? ` за ${price} ₽` : ' бесплатно'}. Баланс кошелька: ${res?.walletBalance ?? 0} ₽.`);
                 await this.load();
             }
-            catch (e) { this.notify(String(e?.message || e), true); }
+            catch (e) { this.setNotice(String(e?.message || e), true); }
             finally { this.busy = false; }
         },
     },

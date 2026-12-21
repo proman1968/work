@@ -5,7 +5,7 @@
 
 ## Возможности
 - **7 каноничных видов товаров (`kind`):** готовая конфигурация (`project`), плагин (`plugin`), класс данных (`class`), локальная ИИ-модель (`model`), роль (`role`), навык (`skill`), субагент (`agent`) — в едином формате `work-class-archive` (`work-plugin-package`).
-- **Каталог:** публичной витрины `showcase` больше нет — каталог доступен через API `/api/marketplace/*` и клиентскую суб-форму «Маркетплейс» в «Личном кабинете» (`client_marketplace_catalog` / `client_marketplace_buy`); рабочее место оператора — `$plugin/$folder/$class/$structure/handlers/pages/form/admin/marketplace-hub/`.
+- **Каталог:** публичной витрины `showcase` больше нет — каталог доступен через API `/api/marketplace/*` и клиентскую суб-форму «Маркетплейс» в «Личном кабинете» (`$plugin/$folder/$class/$structure/$role/handlers/pages/form/cabinet/marketplace-client/`; `client_marketplace_catalog` / `client_marketplace_buy`); рабочее место оператора — `$plugin/$folder/$class/$structure/handlers/pages/form/admin/marketplace-hub/`.
 - **Зависимости и монетизация:** `requires` / бандлы (`sources/modules/marketplace/dependencies.js`), модели `free`, `one_time`, `subscription`, `usage`, `bundle`, `trial`; потоковые веса моделей (Range, докачка, SHA-256).
 - **Распределение доходов:** 70% автору / 30% платформе, 14-дневный холд роялти, возвраты только сторно; расчёты через `billing` и `work-wallet`.
 - **Токен владельца `owk1`:** подписывается общим ключом Ed25519 плагина `licensing` (`#system/license-store/authority-key.json`), собственных дублей ключа плагин не хранит.

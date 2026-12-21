@@ -8,7 +8,7 @@ export default {
     description: 'Единый расчётный центр экосистемы: кошельки, двойная запись, 14-дневные холды роялти, сплит 70/30, подписки и выплаты',
     icon: 'carbon:wallet',
     order: 10,
-    roles: ['BOSS'],
+    roles: ['BOSS', 'USER'],
     component: {
         imports: 'oda//icon',
         template: /* html */`
@@ -142,12 +142,8 @@ export default {
             </table>
         </div>
         `,
-        $item: {
-            $def: null,
-            set(n) {
-                if (n) this.loadDashboard(n);
-            }
-        },
+        $item: { $def: null, set(n) { /* загрузка в attached() */ } },
+        $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         loading: false,
         busy: false,
         dash: null,
@@ -157,11 +153,11 @@ export default {
         creditAmount: 1000,
         creditTitle: 'Пополнение кошелька WORK по счёту',
         async attached() {
-            if (this.$item && !this.dash)
-                await this.loadDashboard(this.$item);
+            if ((this.$plugin || this.$item) && !this.dash)
+                await this.loadDashboard(this.$plugin || this.$item);
         },
         async loadDashboard(item) {
-            const target = item || this.$item;
+            const target = item || this.$plugin || this.$item;
             if (!target?.fetch) return;
             this.loading = true;
             try {
@@ -176,12 +172,13 @@ export default {
             }
         },
         async runAction(method, payload, okText) {
-            if (!this.$item?.fetch || this.busy) return;
+            const api = this.$plugin || this.$item;
+            if (!api?.fetch || this.busy) return;
             this.busy = true;
             this.noticeText = '';
             this.noticeError = false;
             try {
-                await this.$item.fetch(method, {}, JSON.stringify(payload || {}));
+                await api.fetch(method, {}, JSON.stringify(payload || {}));
                 this.noticeText = okText;
                 await this.loadDashboard();
             }

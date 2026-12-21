@@ -574,7 +574,7 @@ export function buildSubject(uid, params = {}) {
     const principal = params?.session?.principal;
     if (principal?.kind === 'node') {
         const remoteActor = principal.actorId
-            || (typeof principal.actor === 'string' && principal.actor.includes('@') ? principal.actor.split('@')[0] : '');
+            || (typeof principal.actor === 'string' ? principal.actor.trim() : '');
         return {
             uid,
             nodePath: twinFrom,

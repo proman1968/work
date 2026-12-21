@@ -8,7 +8,7 @@ export default {
     description: 'Централизованный реестр серверов WORK: узлы, видимость, подписанная Ed25519-аттестация и заявки на подключение партнёров',
     icon: 'carbon:network-4',
     order: 15,
-    roles: ['BOSS'],
+    roles: ['BOSS', 'USER'],
     component: {
         imports: 'oda//icon',
         template: /* html */`
@@ -121,12 +121,8 @@ export default {
             <pre ~if="verifyResult" class="json">{{verifyResult}}</pre>
         </div>
         `,
-        $item: {
-            $def: null,
-            set(n) {
-                if (n) this.loadAll(n);
-            }
-        },
+        $item: { $def: null, set(n) { /* загрузка в attached() */ } },
+        $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
         busy: false,
         noticeText: '',
         noticeError: false,
@@ -144,11 +140,11 @@ export default {
         verifyInput: '',
         verifyResult: '',
         async attached() {
-            if (this.$item && !this.stats)
-                await this.loadAll(this.$item);
+            if ((this.$plugin || this.$item) && !this.stats)
+                await this.loadAll(this.$plugin || this.$item);
         },
         async loadAll(item) {
-            const target = item || this.$item;
+            const target = item || this.$plugin || this.$item;
             if (!target?.fetch) return;
             this.busy = true;
             try {
@@ -170,12 +166,13 @@ export default {
             }
         },
         async runAction(method, payload, okText) {
-            if (!this.$item?.fetch || this.busy) return;
+            const api = this.$plugin || this.$item;
+            if (!api?.fetch || this.busy) return;
             this.busy = true;
             this.noticeText = '';
             this.noticeError = false;
             try {
-                await this.$item.fetch(method, {}, JSON.stringify(payload || {}));
+                await api.fetch(method, {}, JSON.stringify(payload || {}));
                 this.noticeText = okText;
                 await this.loadAll();
             }
@@ -189,9 +186,10 @@ export default {
         },
         async activateRoutes() { await this.runAction('nodes_registry_activate_routes', {}, 'HTTP-маршруты реестра NODES активированы.'); },
         async showAttestation(n) {
-            if (!this.$item?.fetch) return;
+            const api = this.$plugin || this.$item;
+            if (!api?.fetch) return;
             try {
-                const res = await this.$item.fetch('nodes_registry_attest', {}, JSON.stringify({ nodeId: n.nodeId }));
+                const res = await api.fetch('nodes_registry_attest', {}, JSON.stringify({ nodeId: n.nodeId }));
                 this.selectedNodeId = n.nodeId || n.label || '';
                 this.selectedAttestation = JSON.stringify(res?.attestation || res, null, 2);
             }
@@ -219,7 +217,8 @@ export default {
         async verifyAttestation() {
             try {
                 const parsed = JSON.parse(String(this.verifyInput || '{}'));
-                const res = await this.$item.fetch('nodes_registry_verify', {}, JSON.stringify({ attestation: parsed }));
+                const api = this.$plugin || this.$item;
+                const res = await api.fetch('nodes_registry_verify', {}, JSON.stringify({ attestation: parsed }));
                 this.verifyResult = JSON.stringify(res, null, 2);
             }
             catch (e) {

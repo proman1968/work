@@ -5,4 +5,7 @@ export default {
     order: 30,
     layout: 'sidebar',
     allowSave: false,
+    allowUse($context) {
+        return $context?.DATA?.portalRole !== true;
+    },
 };

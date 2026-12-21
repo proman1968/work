@@ -1,8 +1,8 @@
 /**
  * HTTP-обработчик хозяйского плагина «Лицензирование и поддержка WORK» (`licensing`, WORK HUB).
  * Обслуживает API лицензий, заказов, ЮKassa, франшиз, поддержки и ботов через единый экземпляр хранилища проекта.
- * Публичной страницы `cabinet` больше нет: «Личный кабинет» — плагин `PROJECTS/work_hub/cabinet`
- * (форма-контейнер `cabinet` с 5 суб-формами), открывается в интерфейсе WORK по `portalPath`.
+ * Публичной страницы `cabinet` больше нет: «Личный кабинет» собирается из профильных плагинов
+ * в портальной роли `PROJECTS/work_hub/Клиент` (`$plugin/$folder/$class/$structure/$role/.../form/cabinet/`).
  */
 import path from 'node:path';
 import { createWorkSupportHub } from '../../lib/http-router.js';

@@ -736,13 +736,13 @@ function removedHubStalePaths(fsMod, pathMod, projectDir, metaDir) {
         pluginMeta('licensing') && `${pluginMeta('licensing')}/handlers/pages/cabinet`,
         pluginMeta('marketplace') && `${pluginMeta('marketplace')}/handlers/pages/showcase`,
         pluginMeta('nodes_registry') && `${pluginMeta('nodes_registry')}/handlers/pages/catalog`,
-        // Прежние рабочие места и «Личный кабинет» лежали в корне метапапки плагина;
-        // после переезда в `$plugin/$folder/...` старые пути удаляются.
+        // Прежние рабочие места лежали в корне метапапки плагина — после переезда в `$plugin/$folder/...` удаляются.
         pluginMeta('billing') && `${pluginMeta('billing')}/handlers/pages/form/billing-desk`,
         pluginMeta('licensing') && `${pluginMeta('licensing')}/handlers/pages/form/support-desk`,
         pluginMeta('nodes_registry') && `${pluginMeta('nodes_registry')}/handlers/pages/form/nodes-desk`,
         pluginMeta('marketplace') && `${pluginMeta('marketplace')}/handlers/pages/form/marketplace-hub`,
-        pluginMeta('cabinet') && `${pluginMeta('cabinet')}/handlers/pages/form/cabinet`,
+        // Плагин-прослойка «Личный кабинет» упразднён: кабинет собирается из профильных плагинов по `LINKS`.
+        'cabinet',
         pluginMeta('landing') && `${pluginMeta('landing')}/handlers/pages/landing`,
         rolePath('Директор Хаба', 'handlers/pages/cabinet'),
         rolePath('Директор Хаба', 'handlers/pages/catalog'),
@@ -840,28 +840,58 @@ export async function syncHubAccountsToUsers(rootItem, state = {}) {
             const file = path.join(dir, 'class.js');
             const exists = fs.existsSync(file);
             const oldText = exists ? fs.readFileSync(file, 'utf-8') : '';
-            const hasKeys = /\bkeys\s*:/.test(oldText);
-            const hasLabel = /(^|[,{\s])label\s*:/.test(oldText);
-            const generic = !exists || (!hasKeys && (!hasLabel || /label:\s*["']Пользователь["']/.test(oldText)));
-            if (!generic) {
-                // Профиль реального пользователя с ключами/настройками не трогаем.
-                report.skipped += 1;
-                continue;
-            }
-            const contact = String(a.contactName || a.name || '').trim();
+            const propRe = (key) => new RegExp(`((?:^|[,{\\s])["']?${key}["']?\\s*:\\s*)(["'])((?:\\\\.|(?!\\2).)*)\\2`, 'm');
+            const hasProp = (txt, key) => new RegExp(`(?:^|[,{\\s])["']?${key}["']?\\s*:`).test(txt);
+            const hasKeys = hasProp(oldText, 'keys');
+            const hasLabel = hasProp(oldText, 'label');
+            const emailPrefix = email.includes('@') ? email.split('@')[0].toLowerCase() : '';
+            const anonymousName = (val) => {
+                const s = String(val || '').trim();
+                if (!s)
+                    return true;
+                const low = s.toLowerCase();
+                return low === 'пользователь' || low === email || (emailPrefix && low === emailPrefix);
+            };
+            const readProp = (txt, key) => {
+                const m = propRe(key).exec(txt);
+                return m ? m[3] : '';
+            };
+            const oldLabel = readProp(oldText, 'label');
+            const oldName = readProp(oldText, 'name');
+            const rawContact = String(a.contactName || a.name || '').trim();
+            const contact = anonymousName(rawContact) ? '' : rawContact;
             const org = String(a.organization || a.companyName || '').trim();
             const inn = String(a.inn || '').trim();
             const partner = partnerAccounts.has(hubAccountId) || partnerAccounts.has(email);
-            const labelValue = contact || email;
-            let body = '';
-            if (exists && oldText && !hasLabel) {
-                // Добавляем подпись в существующий профиль, сохраняя его поля (name/email/hubAccountId и т. д.).
-                body = oldText.replace(/(export\s+default\s*\{)/, `$1\n    label: ${JSON.stringify(labelValue)},`);
-                if (!/(^|[,{\s])name\s*:/.test(body) && contact)
-                    body = body.replace(/(export\s+default\s*\{)/, `$1\n    name: ${JSON.stringify(contact)},`);
+            const labelValue = contact || (!anonymousName(oldName) ? oldName.trim() : '') || email;
+            const needsLabelFix = !hasLabel || anonymousName(oldLabel);
+            const needsNameFix = Boolean(oldName) && anonymousName(oldName);
+            if (exists && hasKeys && !needsLabelFix && !needsNameFix) {
+                // Профиль реального пользователя с ключами/настройками и нормальным именем не трогаем.
+                report.skipped += 1;
+                continue;
             }
-            else if (exists && /label:\s*["']Пользователь["']/.test(oldText)) {
-                body = oldText.replace(/label:\s*["']Пользователь["']/, `label: ${JSON.stringify(labelValue)}`);
+            let body = '';
+            if (exists && oldText) {
+                body = oldText;
+                if (needsLabelFix) {
+                    body = hasLabel
+                        ? body.replace(propRe('label'), (m, pre) => `${pre}${JSON.stringify(labelValue)}`)
+                        : body.replace(/(export\s+default\s*\{)/, `$1\n    label: ${JSON.stringify(labelValue)},`);
+                }
+                if (needsNameFix) {
+                    const hasName = hasProp(body, 'name');
+                    if (contact) {
+                        body = hasName
+                            ? body.replace(propRe('name'), (m, pre) => `${pre}${JSON.stringify(contact)}`)
+                            : body.replace(/(export\s+default\s*\{)/, `$1\n    name: ${JSON.stringify(contact)},`);
+                    }
+                    else if (hasName) {
+                        body = body.replace(new RegExp(`(?:^|[,{\\s])["']?name["']?\\s*:\\s*(["'])(?:\\\\.|(?!\\1).)*\\1\\s*,?\\s*`, 'm'), '');
+                    }
+                }
+                if (body === oldText)
+                    body = '';
             }
             else {
                 const data = {
@@ -971,16 +1001,11 @@ export async function activateWorkHubRoutes(rootItem, projectItem, params = {}) 
         else if (!dedup.has(key))
             dedup.set(key, route);
     }
-    // Портальная точка клиента без назначений: клиентская роль (`portalRole`), в которую форма
-    // «Личный кабинет» приходит из плагина `cabinet` через `LINKS`; explorer открывает её вкладкой.
+    // Портальная точка клиента без назначений: клиентская роль (`portalRole`), в которую
+    // форма «Личный кабинет» приходит из профильных плагинов (licensing, billing, marketplace)
+    // через `LINKS`; explorer открывает её вкладкой.
     const portalRole = await findProjectHubItem(projectItem, 'portalRole');
-    const cabinetItem = portalRole ? null : await findProjectHubItem(projectItem, 'cabinetHub');
-    const portalPath = String(
-        params.portalPath
-        || portalRole?.path
-        || cabinetItem?.path
-        || (projectItem?.path ? `${String(projectItem.path).replace(/\/+$/, '')}/cabinet` : '')
-    ).trim();
+    const portalPath = String(params.portalPath || portalRole?.path || '').trim();
     const next = {
         ...current,
         primaryHost: params.primaryHost || WORK_HUB_PRIMARY_HOST,
@@ -1426,7 +1451,10 @@ export async function diagnoseWorkHub(projectItem, params = {}) {
                         continue;
                     }
                     const txt = fs.readFileSync(file, 'utf-8');
-                    if (!/(^|[,{\s])label\s*:/.test(txt) || /label:\s*["']Пользователь["']/.test(txt))
+                    const lm = /(^|[,{\s])["']?label["']?\s*:\s*(["'])((?:\\.|(?!\2).)*)\2/m.exec(txt);
+                    const labelVal = lm ? lm[3].trim().toLowerCase() : '';
+                    const prefix = email.includes('@') ? email.split('@')[0].toLowerCase() : '';
+                    if (!lm || !labelVal || labelVal === 'пользователь' || labelVal === email || (prefix && labelVal === prefix))
                         generic += 1;
                 }
                 if (missing || generic) {

@@ -715,6 +715,9 @@ export const classSecurityMethods = {
         await this.init;
         if (this.id === uid || this.DATA?.usersContainer === true || this.DATA?.isUser === true)
             return false;
+        // Портальная структура/роль (`allowAllUsers: true`) — цель входа клиента, а не транзитный узел.
+        if (this.DATA?.allowAllUsers === true)
+            return false;
         const isStruct = await this._isStructure();
         const isContainer = this.DATA?.container === true;
         if (!isStruct && !isContainer)

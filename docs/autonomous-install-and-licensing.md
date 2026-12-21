@@ -91,7 +91,7 @@ npx odant-work
 ## 5. Токен владельца с URL сервера поддержки и файлы лицензий в `#system`
 
 ### 5.1. Самодостаточный токен владельца (`owk1.<payload>.<signature>`)
-В «Личном кабинете» WORK (`license.odant.org`, плагин `PROJECTS/work_hub/cabinet`) или через API Хаба (`POST /api/cabinet/token`) владелец генерирует **токен привязки**.
+В «Личном кабинете» WORK (`license.odant.org`, клиентская роль `PROJECTS/work_hub/Клиент`, вкладка «Мои серверы») или через API Хаба (`POST /api/cabinet/token`) владелец генерирует **токен привязки**.
 Формат токена:
 ```text
 owk1.<base64url(JSON_payload)>.<base64url(Ed25519_signature)>

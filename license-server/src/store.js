@@ -487,10 +487,10 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
             continue;
         }
 
-        const emailPrefix = email.split('@')[0];
+        const emailPrefix = email.includes('@') ? email.split('@')[0].toLowerCase() : '';
         const isRealName = (val) => {
             const s = String(val || '').trim();
-            return Boolean(s && s.toLowerCase() !== emailPrefix && s !== 'Организация ODANT-WORK' && !s.includes('@'));
+            return Boolean(s && s.toLowerCase() !== emailPrefix && s.toLowerCase() !== email && s !== 'Организация ODANT-WORK' && !s.includes('@'));
         };
 
         const curCreated = Number(curUser.createdAt || Date.now());
@@ -513,7 +513,7 @@ export function mergeStoreStates(baseState = {}, incomingState = {}) {
             ])),
             createdAt: Math.min(curCreated, incCreated),
             lastLoginAt: Math.max(Number(curUser.lastLoginAt || 0), Number(incUser.lastLoginAt || 0)),
-            name: isRealName(newerU.name) ? newerU.name : (isRealName(olderU.name) ? olderU.name : (newerU.name || olderU.name || emailPrefix)),
+            name: isRealName(newerU.name) ? newerU.name : (isRealName(olderU.name) ? olderU.name : email),
             companyName: isRealName(newerU.companyName) ? newerU.companyName : (isRealName(olderU.companyName) ? olderU.companyName : (newerU.companyName || olderU.companyName || '')),
             hubToken: olderU.hubToken || newerU.hubToken || '',
             hubTokenId: olderU.hubTokenId || newerU.hubTokenId || '',
@@ -3538,7 +3538,7 @@ export class LicenseStore {
                 userId,
                 email: cleanEmail,
                 authProvider: cleanProvider,
-                name: String(name || safeCompany || cleanEmail.split('@')[0]).trim(),
+                name: String(name || safeCompany || cleanEmail || '').trim(),
                 position: String(position || '').trim(),
                 companyName: safeCompany,
                 inn: String(inn || '').trim(),

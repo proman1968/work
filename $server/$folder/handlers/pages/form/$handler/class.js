@@ -1,5 +1,19 @@
 import { openInExplorerTab } from '/~/lib/open-tab.js';
 
+/**
+ * Узел плагина-источника формы (из ветки `$plugin/$folder/...`): резолвит `pluginPath`
+ * из метаданных handler'а. Для обычных форм возвращает сам элемент (`$item`).
+ */
+async function resolveHandlerPlugin(handler, fallbackItem) {
+    const pluginPath = String(handler?.pluginPath || handler?.DATA?.pluginPath || '').trim();
+    if (pluginPath && typeof globalThis.WORK?.get_item === 'function') {
+        const item = await globalThis.WORK.get_item(pluginPath).catch(() => null);
+        if (item)
+            return Array.isArray(item) ? item.at(-1) : item;
+    }
+    return fallbackItem || null;
+}
+
 export default {
     label: 'Формы',
     icon: 'icons:dashboard',
@@ -1093,8 +1107,12 @@ ODA({
             }
             if (seq !== this._mountSeq || this.activeId !== tab.id)
                 return;
+            const pluginItem = await resolveHandlerPlugin(tab, this.$plugin || this.$item);
+            if (seq !== this._mountSeq || this.activeId !== tab.id)
+                return;
             if (mod && mod.is) {
                 el = ODA.createComponent(mod.is, {
+                    $plugin: pluginItem,
                     $item: this.$item,
                     $context: this.$item,
                     $handler: tab,
@@ -1106,6 +1124,7 @@ ODA({
                     layout: tab.layout || tab.DATA?.layout || 'sidebar',
                     role: this.role,
                     depth: (this.depth || 0) + 1,
+                    $plugin: pluginItem,
                     $handler: tab,
                     $item: this.$item,
                     $context: this.$item,
@@ -3265,12 +3284,15 @@ ODA({is: 'work-form',
             el = this.controls[cacheKey];
             if (!el) {
                 isNewEl = true;
+                const pluginItem = await resolveHandlerPlugin(n, this.$plugin || tabItem);
+                if (seq !== this._mountSeq || this.view !== n)
+                    return;
                 if (mod && mod.is) {
                     if (!customElements.get(mod.is)) {
                         console.error(`[work-form] вид '${n.id}' не зарегистрирован как <${mod.is}>`);
                         return;
                     }
-                    el = ODA.createComponent(mod.is, { $item: tabItem, $context: tabItem, slot: 'main', $handler: n });
+                    el = ODA.createComponent(mod.is, { $plugin: pluginItem, $item: tabItem, $context: tabItem, slot: 'main', $handler: n });
                 }
                 else if (n.layout || n.DATA?.layout || (Array.isArray(n.DATA?.items) && n.DATA.items.length)) {
                     el = ODA.createComponent('work-subview-container', {
@@ -3280,6 +3302,7 @@ ODA({is: 'work-form',
                         role: this.activeRole,
                         depth: 0,
                         slot: 'main',
+                        $plugin: pluginItem,
                         $handler: n,
                         $item: tabItem,
                         $context: tabItem,

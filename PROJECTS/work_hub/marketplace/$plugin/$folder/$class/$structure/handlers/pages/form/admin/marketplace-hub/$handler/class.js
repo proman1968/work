@@ -4,7 +4,7 @@ export default {
   icon: 'carbon:store',
   order: 5,
   default: true,
-  roles: ['BOSS'],
+  roles: ['BOSS', 'USER'],
   component: {
     imports: 'oda//icon, oda//button',
     template: /* html */`
@@ -241,12 +241,8 @@ export default {
         <div ~if="!(dash.withdrawals || []).length" style="opacity:.65;font-size:12.5px;">Заявок на вывод пока нет.</div>
       </div>
     `,
-    $item: {
-      $def: null,
-      set(n) {
-        if (n) this.loadDashboard(n);
-      }
-    },
+    $item: { $def: null, set(n) { /* загрузка в attached() */ } },
+    $plugin: { $def: null, set(n) { /* значение кэширует Reactor.set */ } },
     loading: false,
     busy: false,
     dash: null,
@@ -256,11 +252,11 @@ export default {
     creditAmount: 1000,
     creditTitle: 'Пополнение work-wallet по счёту',
     async attached() {
-      if (this.$item && !this.dash)
-        await this.loadDashboard(this.$item);
+      if ((this.$plugin || this.$item) && !this.dash)
+        await this.loadDashboard(this.$plugin || this.$item);
     },
     async loadDashboard(item) {
-      const target = item || this.$item;
+      const target = item || this.$plugin || this.$item;
       if (!target?.fetch) return;
       this.loading = true;
       try {
@@ -275,12 +271,12 @@ export default {
       }
     },
     async seedOfficial() {
-      if (!this.$item?.fetch || this.busy) return;
+      if (!(this.$plugin || this.$item)?.fetch || this.busy) return;
       this.busy = true;
       this.noticeText = '';
       this.noticeError = false;
       try {
-        const res = await this.$item.fetch('hub_seed_official', {}, JSON.stringify({ defaultPrice: 0 }));
+        const res = await (this.$plugin || this.$item).fetch('hub_seed_official', {}, JSON.stringify({ defaultPrice: 0 }));
         this.noticeText = `Официальный каталог ODANT загружен на витрину: опубликовано ${res.seededCount} модулей.`;
         await this.loadDashboard();
       }
@@ -293,12 +289,12 @@ export default {
       }
     },
     async activateRoutes() {
-      if (!this.$item?.fetch || this.busy) return;
+      if (!(this.$plugin || this.$item)?.fetch || this.busy) return;
       this.busy = true;
       this.noticeText = '';
       this.noticeError = false;
       try {
-        await this.$item.fetch('hub_activate_routes', {}, JSON.stringify({}));
+        await (this.$plugin || this.$item).fetch('hub_activate_routes', {}, JSON.stringify({}));
         this.noticeText = 'HTTP-маршрут /api/marketplace активирован на корневом сервере (кошелёк /api/wallet обслуживает billing).';
       }
       catch (e) {
@@ -314,7 +310,7 @@ export default {
       if (val == null) return;
       this.busy = true;
       try {
-        await this.$item.fetch('hub_update_listing', {}, JSON.stringify({ moduleId: m.moduleId, price: Number(val) }));
+        await (this.$plugin || this.$item).fetch('hub_update_listing', {}, JSON.stringify({ moduleId: m.moduleId, price: Number(val) }));
         this.noticeError = false;
         this.noticeText = `Цена модуля «${m.label}» обновлена до ${val} ₽.`;
         await this.loadDashboard();
@@ -331,7 +327,7 @@ export default {
       this.busy = true;
       try {
         const nextStatus = m.status === 'active' ? 'hidden' : 'active';
-        await this.$item.fetch('hub_update_listing', {}, JSON.stringify({ moduleId: m.moduleId, status: nextStatus }));
+        await (this.$plugin || this.$item).fetch('hub_update_listing', {}, JSON.stringify({ moduleId: m.moduleId, status: nextStatus }));
         this.noticeError = false;
         this.noticeText = `Статус модуля «${m.label}» изменён на ${nextStatus}.`;
         await this.loadDashboard();
@@ -348,7 +344,7 @@ export default {
       if (!this.creditAccountId.trim()) return;
       this.busy = true;
       try {
-        const res = await this.$item.fetch('hub_wallet_credit', {}, JSON.stringify({
+        const res = await (this.$plugin || this.$item).fetch('hub_wallet_credit', {}, JSON.stringify({
           accountId: this.creditAccountId.trim(),
           amount: Number(this.creditAmount),
           title: this.creditTitle,
@@ -368,7 +364,7 @@ export default {
     async resolveWithdrawal(w, approve) {
       this.busy = true;
       try {
-        await this.$item.fetch('hub_resolve_withdrawal', {}, JSON.stringify({
+        await (this.$plugin || this.$item).fetch('hub_resolve_withdrawal', {}, JSON.stringify({
           withdrawalId: w.withdrawalId,
           approve,
         }));

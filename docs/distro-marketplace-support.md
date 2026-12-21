@@ -62,7 +62,7 @@
 | `https://market.odant.org` | `PROJECTS/work_hub/marketplace` | Тихий API-алиас маркетплейса (`/api/marketplace/*`, `/api/wallet/*`); публичной витрины `showcase` больше нет. Значение по умолчанию `DEFAULT_MARKETPLACE_HUB_URL` |
 | `https://support.odant.org` | Корень сервера WORK + `PROJECTS/work_hub/licensing` | Тихий API-алиас лицензий, сети, поддержки, ботов и релея (`/api/license/*`, `/api/network/*`, `/api/support/*`, `/api/tickets/*`, `/api/bots/*`, `/api/remote-relay/*`). Значение по умолчанию `DEFAULT_LICENSE_HUB_URL` |
 
-*Все домены переопределяются переменными окружения (`WORK_MARKETPLACE_HUB_URL`, `WORK_LICENSE_HUB_URL`, `WORK_LANDING_URL`) и настройками `#system/http-routes.json` (запись публичной страницы: `target` плагина + `page` — имя `$handler`). Публичным остаётся только `work.odant.org/` → `landing` и тихие API-алиасы `/api/*`; прямые WORK-адреса `localhost:8001/PROJECTS/work_hub/landing/~/handlers/pages/landing/` и `/PROJECTS/work_hub/cabinet/~/handlers/pages/form/` также работают через reverse proxy.*
+*Все домены переопределяются переменными окружения (`WORK_MARKETPLACE_HUB_URL`, `WORK_LICENSE_HUB_URL`, `WORK_LANDING_URL`) и настройками `#system/http-routes.json` (запись публичной страницы: `target` плагина + `page` — имя `$handler`). Публичным остаётся только `work.odant.org/` → `landing` и тихие API-алиасы `/api/*`; прямой WORK-адрес `localhost:8001/PROJECTS/work_hub/landing/~/handlers/pages/landing/` также работает через reverse proxy.*
 
 ---
 
@@ -80,7 +80,7 @@
 ## 5. Хозяйские и публичные плагины экосистемы
 
 ### 5.1. `PROJECTS/work_hub/marketplace` («Маркетплейс WORK», хозяйский)
-- **Каталог:** публичной витрины `showcase` больше нет — HTTP API `/api/marketplace/*`, `/api/wallet/*`, клиентская суб-форма «Маркетплейс» в «Личном кабинете» (`PROJECTS/work_hub/Клиент`) и рабочее место `$plugin/$folder/$class/$structure/handlers/pages/form/admin/marketplace-hub/`.
+- **Каталог:** публичной витрины `showcase` больше нет — HTTP API `/api/marketplace/*`, `/api/wallet/*`, клиентская суб-форма «Маркетплейс» в «Личном кабинете» (роль `PROJECTS/work_hub/Клиент`, собирается из профильных плагинов по `LINKS`) и рабочее место `$plugin/$folder/$class/$structure/handlers/pages/form/admin/marketplace-hub/`.
 - **Типы товаров (`kind`):** в схеме сразу заложено поле `kind: 'plugin' | 'skill' | 'template' | 'other'`; на 1-м этапе полный цикл публикации, покупки и установки в один клик реализован для `$plugin`.
 - **Публикация и модерация:**
   - публиковать плагины может любой пользователь WORK со своей машины (подпись `owk1` + `node-key.json`, проверка секретов и SHA-256);
@@ -96,7 +96,7 @@
 
 ### 5.2. `PROJECTS/work_hub/licensing` («Лицензирование и поддержка WORK», хозяйский)
 Объединяет прежний плагин службы поддержки (федерация `work-node/2`, SLA, удалённый экран, доставка обновлений) и полный боевой контур `license-server/`:
-- **Публичный лендинг и API кабинета:** публичная страница лендинга `$plugin/$folder/$class/$structure/handlers/pages/landing/` (`public: true`, плагин `landing`) с ресурсами в `$handler/assets/`; «Личный кабинет» — плагин `PROJECTS/work_hub/Клиент` (форма-контейнер `cabinet` с 5 клиентскими суб-формами), открывается в интерфейсе WORK по `portalPath`.
+- **Публичный лендинг и API кабинета:** публичная страница лендинга `$plugin/$folder/$class/$structure/handlers/pages/landing/` (`public: true`, плагин `landing`) с ресурсами в `$handler/assets/`; «Личный кабинет» — портальная роль `PROJECTS/work_hub/Клиент`, собирающая контейнер `cabinet` из `$role`-веток профильных плагинов `licensing` («Мои серверы»), `billing` («Кошелёк») и `marketplace` («Маркетплейс»), открывается в интерфейсе WORK по `portalPath`.
 - **Классы данных WORK (`$catalog`):** `Клиенты`, `Серверы`, `Лицензии`, `Заказы`, `Партнёры`, `Обращения`.
 - **Криптография и миграция:** приватный ключ ЦС (`authority-key.json`, Ed25519) хранится в закрытой `#system/` плагина; реализована разовая миграция из боевого `store.json` (`scripts/migrate-license-store.mjs` и метод `support_migrate_legacy_store`) с проверкой целостности подписей.
 - **Замена легаси-модулей:**
@@ -151,14 +151,14 @@
 | Плагин проекта | Назначение | Домены и маршруты |
 |---|---|---|
 | `PROJECTS/work_hub/landing` | Публичный лендинг (единственная публичная страница) | `work.odant.org/` |
-| `PROJECTS/work_hub/Клиент` | «Личный кабинет» клиента (`allowAllUsers: true`): форма-контейнер `cabinet` (`layout: 'sidebar'`) и 5 суб-форм — лицензии, серверы, кошелёк, поддержка, маркетплейс | `portalPath` интерфейса WORK (`license.odant.org`) |
+| `PROJECTS/work_hub/Клиент` | «Личный кабинет» клиента (`allowAllUsers: true`, `portalRole: true`, `LINKS` read на licensing/billing/marketplace): контейнер `cabinet` (`layout: 'sidebar'`) и 3 суб-формы — «Мои серверы» (лицензия вторым слоем), «Кошелёк», «Маркетплейс» | `portalPath` интерфейса WORK (`license.odant.org`) |
 | `PROJECTS/work_hub/licensing` | Лицензии Ed25519, ключ `authority-key.json`, заказы, ЮKassa, API кабинета, партнёры | `/api/license`, `/api/orders`, `/api/payments`, `/api/auth`, `/api/cabinet`, `/api/catalog`, `/api/quote`, `/api/oferta`, `/api/partners` |
 | `PROJECTS/work_hub/billing` | Кошельки, двойная запись, холд роялти, выплаты и расширяемые стратегии монетизации | `/api/billing`, `/api/wallet` |
 | `PROJECTS/work_hub/marketplace` | Каталог 7 видов товаров (API), потоковая выдача файлов весов, ИИ-модерация | `/api/marketplace` |
 | `PROJECTS/work_hub/support` | Тикеты SLA, ИИ-деск, боты MAX/Telegram/VK, удалённый релей | `/api/support`, `/api/tickets`, `/api/bots`, `/api/remote-relay`, `/api/agent` |
 | `PROJECTS/work_hub/nodes_registry` | Централизованный реестр серверов, видимость, аттестация ключей и заявки `NODES` | `/api/network` |
 
-Единый источник истины — `work.db` проекта (каталоги и счета/операции). Основной хост WORK HUB — `license.odant.org`; публичным остаётся только `landing` на `work.odant.org`, алиасы `support.odant.org`, `market.odant.org`, `billing.odant.org` — тихие API-маршруты `/api/*`, описанные в `#system/http-routes.json`. Временное действие «Миграция WORK HUB» внутри проекта (Система → Действия проекта, метод `work_hub_migrate`) автоматически переносит `store.json` и `authority-key.json`, наполняет `work.db`, удаляет устаревшие узлы/публичные страницы, включает маршруты (`portalPath: /PROJECTS/work_hub/cabinet`) и возвращает шаблоны reverse-proxy. Чеклист переключения и отката — `docs/work-hub-cutover.md`, конфиги — `deploy/work-hub.nginx.conf` и `deploy/work-hub.Caddyfile`.
+Единый источник истины — `work.db` проекта (каталоги и счета/операции). Основной хост WORK HUB — `license.odant.org`; публичным остаётся только `landing` на `work.odant.org`, алиасы `support.odant.org`, `market.odant.org`, `billing.odant.org` — тихие API-маршруты `/api/*`, описанные в `#system/http-routes.json`. Временное действие «Миграция WORK HUB» внутри проекта (Система → Действия проекта, метод `work_hub_migrate`) автоматически переносит `store.json` и `authority-key.json`, наполняет `work.db`, удаляет устаревшие узлы/публичные страницы и упразднённый плагин-прослойку `cabinet`, включает маршруты (`portalPath: /PROJECTS/work_hub/Клиент`) и возвращает шаблоны reverse-proxy. Чеклист переключения и отката — `docs/work-hub-cutover.md`, конфиги — `deploy/work-hub.nginx.conf` и `deploy/work-hub.Caddyfile`.
 
 ### 8.1. Виды товаров Маркетплейса
 

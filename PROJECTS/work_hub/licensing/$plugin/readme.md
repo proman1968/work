@@ -4,7 +4,7 @@
 Не входит в клиентский дистрибутив (`excludeFromDistro: true`, `licensingHub: true`).
 
 ## Что обслуживает
-- **API Личного кабинета:** публичной страницы `cabinet` больше нет — «Личный кабинет» открывается в интерфейсе WORK (плагин `PROJECTS/work_hub/Клиент`, `portalPath`) через делегирующие методы `client_*` и профильные API:
+- **Личный кабинет:** публичной страницы `cabinet` больше нет — портальная роль `PROJECTS/work_hub/Клиент` (`portalPath`) собирает контейнер `cabinet` из `$role`-веток профильных плагинов; вкладка **«Мои серверы»** и её методы (`client_my_servers`, `client_server_*`, `client_profile`, `client_ticket_create`) принадлежат этому плагину (`$plugin/$folder/$class/$structure/$role/handlers/pages/form/cabinet/my-servers/`). `client_my_servers` отдаёт сервер вместе с полями лицензии для второго слоя, а операторские методы поддержки требуют права записи (`assertAccess WRITE`):
   - вход по одноразовому коду Email (`/api/auth/send-code`, `/api/auth/verify-code`) или по токену сессии;
   - лицензии и серверы (`/api/cabinet/servers/*`), реквизиты (`/api/cabinet/profile`), обращения (`/api/cabinet/tickets`);
   - заказы и счета (`/api/cabinet/orders/draft|pay|cancel`, `/api/orders/:id/invoice`), франшизы (`/api/cabinet/franchises/*`);

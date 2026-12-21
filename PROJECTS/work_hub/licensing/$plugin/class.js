@@ -197,7 +197,22 @@ export default {
         const selfPath = String(this.path || '').replace(/\/+$/, '');
         const projectPath = String(this.DATA?.projectPath || '').trim() || selfPath.replace(/\/[^/]+$/, '');
         const landingTarget = String(this.DATA?.landingTarget || '').trim() || `${projectPath}/landing`;
-        const portalPath = String(this.DATA?.portalPath || `${projectPath}/cabinet`).trim();
+        // Портальная точка клиента — роль проекта с признаком portalRole (а не удалённый плагин cabinet).
+        let portalRolePath = '';
+        try {
+            const siblings = (await Promise.resolve(this.$parent?.children || this.$parent?.items || []).catch(() => [])) || [];
+            for (const k of siblings) {
+                if (!k)
+                    continue;
+                await k.init?.catch?.(() => null);
+                if (k.DATA?.portalRole === true) {
+                    portalRolePath = String(k.path || '').trim();
+                    break;
+                }
+            }
+        }
+        catch { /* роль ещё не создана */ }
+        const portalPath = String(this.DATA?.portalPath || portalRolePath || cur?.portalPath || '').trim();
 
         const ensureRoute = (id, host, pathPrefix, opts = {}) => {
             const idx = routes.findIndex(r => r.id === id || (r.host === host && r.pathPrefix === pathPrefix));
@@ -262,34 +277,51 @@ export default {
         return { ok: true, projectPath, roles: created };
     },
 
+    /** Операторские методы поддержки: только с правом записи в плагин (клиент с read получает отказ; подписанные узлы сети — доверенные). */
+    async _assertSupportDeskAccess(params = {}) {
+        if (params?.session?.principal?.kind === 'node')
+            return;
+        await this.assertAccess(params, this.constructor.ACCESS_LEVEL.WRITE);
+    },
+
     async support_desk_ingest(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).ingestDeskTicket(this, p, post);
     },
     async support_desk_list(p = {}) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).listDeskTickets(this, p);
     },
     async support_desk_take(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).takeDeskTicket(this, p, post);
     },
     async support_desk_reply(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).replyDeskTicket(this, p, post);
     },
     async support_desk_close(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).closeDeskTicket(this, p, post);
     },
     async support_desk_escalate(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).escalateDeskTicket(this, p, post);
     },
     async support_desk_delta(p = {}) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).getDeskDelta(this, p);
     },
     async support_desk_media(p = {}) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).getDeskMedia(this, p);
     },
     async support_desk_remote(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         return (await loadWorkSupportModule(this, 'lib/desk.js')).deskRemoteSignal(this, p, post);
     },
     async support_desk_ai_analyze(p = {}, post) {
+        await this._assertSupportDeskAccess(p);
         const d = await loadWorkSupportModule(this, 'lib/desk.js');
         const b = d.parseJsonBody(p, post);
         const t = await d.analyzeTicketWithAi(this, String(b.ticketId || p.ticketId || ''));
@@ -406,19 +438,28 @@ export default {
         return { ok: true, email: ctx.email, accountId: ctx.accountId, licenses };
     },
 
-    /** Свои серверы (устройства) для привязки лицензии. */
+    /** Свои серверы (устройства) и их лицензии — единый источник для «Моих серверов» и второго слоя лицензии. */
     async client_my_servers(params = {}) {
         const ctx = await this._clientContext(params);
         const list = ctx.user ? ctx.store.listUserServers(ctx.user) : [];
         const servers = list.map(s => ({
             licenseId: s.licenseId,
             serverName: s.serverName || '',
-            hwid: s.hardware?.hwid || '',
-            hwidBound: Boolean(s.hwidBound),
-            baseActivated: s.baseActivated !== false,
+            sku: s.baseSku || s.sku || '',
+            baseSeats: Number(s.baseSeats || 0),
+            addonSeats: Number(s.addonSeats || 0),
             totalSeats: Number(s.totalSeats || 0),
+            unlimited: s.certificate?.unlimited === true || s.unlimited === true,
+            baseActivated: s.baseActivated !== false,
+            issuedAt: s.issuedAt || 0,
+            hwid: s.hardware?.hwid || s.hwid || '',
+            hwidBound: Boolean(s.hwidBound),
             baseSupportUntil: s.baseSupportUntil || 0,
-            supportTier: s.support?.tierName || '',
+            supportActive: Boolean(s.support?.active ?? s.supportActive),
+            supportTier: s.support?.tierName || s.supportTier || '',
+            supportUntil: s.support?.until || s.baseSupportUntil || s.supportUntil || 0,
+            supportRemaining: Number(s.support?.ticketsRemaining ?? s.supportRemaining ?? 0),
+            customerName: s.customer?.name || s.customerName || '',
             hubUrl: s.hubUrl || '',
             hubToken: s.hubToken || '',
         }));

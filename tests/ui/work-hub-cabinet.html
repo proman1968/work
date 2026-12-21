@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head><meta charset="UTF-8"><title>WORK HUB: кабинет и $plugin (UI-тесты)</title></head>
+<body>
+<script type="module">
+await import('/sources/client.js');
+await import('/oda/components/icon/icon.js');
+await import('/$server/$folder/handlers/pages/form/$handler/class.js');
+await ODA.waitReg('work-subview-container');
+await ODA.waitReg('oda-icon');
+
+const results = [];
+window.__results = results;
+async function test(name, fn) {
+    try { await fn(); results.push({ name, ok: true }); }
+    catch (e) { results.push({ name, ok: false, error: String(e?.stack || e) }); }
+}
+const assert = (v, msg) => { if (!v) throw new Error(msg || 'assert'); };
+const eq = (a, b, msg) => { if (a !== b) throw new Error((msg || 'eq') + ': ' + JSON.stringify(a) + ' !== ' + JSON.stringify(b)); };
+const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
+
+await test('$user: неназванный пользователь отображается полным e-mail, а не обрезком до @', async () => {
+    const bound = WORK.__bind({ id: 'U1', path: '/USERS/U1', type: '$user', label: 'g.shmonov', email: 'g.shmonov@example.ru' }, '/USERS/U1');
+    eq(bound.label, 'g.shmonov@example.ru', 'label неназванного пользователя — полный e-mail');
+    const named = WORK.__bind({ id: 'U2', path: '/USERS/U2', type: '$user', label: 'Иван Петров', email: 'ivan@example.ru' }, '/USERS/U2');
+    eq(named.label, 'Иван Петров', 'реальное имя не подменяется');
+});
+
+await test('work-subview-container: передаёт $plugin из pluginPath субформы и сохраняет $item роли', async () => {
+    if (!customElements.get('test-plugin-host')) {
+        WORK({
+            is: 'test-plugin-host',
+            $item: { $def: null, set(n) {} },
+            $plugin: { $def: null, set(n) {} },
+            template: `<div class="plugin-host">host</div>`,
+        });
+    }
+    await ODA.waitReg('test-plugin-host');
+    const host = { path: '/PROJECTS/work_hub/licensing' };
+    const tab = {
+        id: 'my-servers',
+        label: 'Мои серверы',
+        type: '$handler',
+        order: 1,
+        pluginPath: host.path,
+        DATA: { label: 'Мои серверы', pluginPath: host.path },
+        async importView() { return { is: 'test-plugin-host' }; },
+    };
+    const handler = {
+        id: 'cabinet', type: '$handler', layout: 'sidebar',
+        items: [tab], DATA: { layout: 'sidebar', items: [tab] },
+    };
+    const roleItem = { id: 'Клиент', path: '/PROJECTS/work_hub/Клиент', type: '$role', async fetch() { return { items: [tab] }; } };
+    const prevGet = WORK.get_item;
+    WORK.get_item = async (p) => (p === host.path ? host : null);
+    const el = ODA.createComponent('work-subview-container', {
+        $item: roleItem, $context: roleItem, $handler: handler, layout: 'sidebar', depth: 0,
+    });
+    el.style.cssText = 'width:800px;height:400px;';
+    document.body.appendChild(el);
+    try {
+        await tick(250);
+        const ctrl = el.activeControl;
+        assert(ctrl, 'субформа смонтирована');
+        eq(ctrl.$plugin?.path, host.path, 'субформа получила $plugin по pluginPath');
+        eq(ctrl.$item?.path, '/PROJECTS/work_hub/Клиент', '$item субформы — роль, а не плагин');
+    }
+    finally {
+        WORK.get_item = prevGet;
+        el.remove();
+    }
+});
+
+await test('my-servers: лицензия открывается вторым слоем внутри «Моих серверов» (через $plugin)', async () => {
+    const mod = (await import('/PROJECTS/work_hub/licensing/$plugin/$folder/$class/$structure/$role/handlers/pages/form/cabinet/my-servers/$handler/class.js')).default;
+    const comp = mod.component;
+    const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
+    proto.is = 'test-my-servers';
+    if (!customElements.get(proto.is))
+        await ODA(proto);
+    await ODA.waitReg(proto.is);
+
+    const calls = [];
+    const fakePlugin = {
+        path: '/PROJECTS/work_hub/licensing',
+        async fetch(method, params, post) {
+            calls.push(method);
+            if (method === 'client_profile')
+                return { email: 'client@example.ru', companyName: 'ООО Клиент', accountId: 'ACC-1' };
+            if (method === 'client_my_servers')
+                return {
+                    ok: true,
+                    servers: [{
+                        licenseId: 'LIC-1', serverName: 'Офис Москва', sku: 'PAK', baseSeats: 10, addonSeats: 2,
+                        totalSeats: 12, unlimited: false, baseActivated: true, issuedAt: 1700000000000,
+                        supportActive: true, supportTier: 'Бизнес', supportUntil: 1800000000000, supportRemaining: 5,
+                        customerName: 'ООО Клиент', hwidBound: true, hwid: 'HW-1',
+                        hubToken: 'owk1.test-token', hubUrl: 'https://work.odant.org',
+                    }],
+                };
+            return { ok: true };
+        },
+    };
+    const el = ODA.createComponent(proto.is, { $plugin: fakePlugin, $item: { path: '/PROJECTS/work_hub/Клиент' } });
+    el.style.cssText = 'width:900px;height:600px;';
+    document.body.appendChild(el);
+    const text = () => String(el.__shadowRoot__?.textContent || '');
+    try {
+        await tick(300);
+        assert(calls.includes('client_profile') && calls.includes('client_my_servers'), 'данные загружаются через методы плагина licensing');
+        assert(text().includes('Офис Москва'), 'первый слой показывает список серверов');
+        assert(text().includes('Лицензия LIC-1'), 'в списке серверов указана лицензия');
+        el.serverName = 'Новый сервер';
+        const addBtn = [...el.__shadowRoot__.querySelectorAll('button')].find(b => b.textContent.includes('Добавить сервер'));
+        assert(addBtn, 'кнопка Добавить сервер существует');
+        addBtn.click();
+        await tick(200);
+        assert(calls.includes('client_server_create'), 'клик по кнопке вызывает метод плагина');
+        const row = el.__shadowRoot__.querySelector('div.srv');
+        assert(row, 'строка сервера кликабельна');
+        row.click();
+        await tick(200);
+        assert(el.selected?.licenseId === 'LIC-1', 'клик по серверу открывает его карточку');
+        assert(text().includes('← Мои серверы'), 'второй слой имеет возврат к списку серверов');
+        assert(text().includes('PAK'), 'второй слой показывает тариф лицензии');
+        assert(text().includes('Бизнес'), 'второй слой показывает поддержку лицензии');
+        assert(text().includes('HW-1'), 'второй слой показывает HWID сервера');
+        assert(text().includes('owk1.test-token'), 'второй слой показывает токен привязки');
+        assert(text().includes('Сообщить о проблеме'), 'второй слой содержит обращение в поддержку');
+    }
+    finally {
+        el.remove();
+    }
+});
+
+await test('my-wallet: кошелёк и обращение в поддержку через $plugin (billing)', async () => {
+    const mod = (await import('/PROJECTS/work_hub/billing/$plugin/$folder/$class/$structure/$role/handlers/pages/form/cabinet/my-wallet/$handler/class.js')).default;
+    const comp = mod.component;
+    const proto = Object.defineProperties(Object.create(Object.getPrototypeOf(comp)), Object.getOwnPropertyDescriptors(comp));
+    proto.is = 'test-my-wallet';
+    if (!customElements.get(proto.is))
+        await ODA(proto);
+    await ODA.waitReg(proto.is);
+    const calls = [];
+    const fakePlugin = {
+        path: '/PROJECTS/work_hub/billing',
+        async fetch(method) {
+            calls.push(method);
+            if (method === 'client_wallet')
+                return { balance: 500, heldBalance: 50, transactions: [], withdrawals: [] };
+            return { ok: true };
+        },
+    };
+    const el = ODA.createComponent(proto.is, { $plugin: fakePlugin, $item: { path: '/PROJECTS/work_hub/Клиент' } });
+    el.style.cssText = 'width:900px;height:600px;';
+    document.body.appendChild(el);
+    const text = () => String(el.__shadowRoot__?.textContent || '');
+    try {
+        await tick(250);
+        assert(calls.includes('client_wallet'), 'кошелёк загружается через метод плагина billing');
+        assert(text().includes('500'), 'баланс кошелька отображается');
+        const btn = [...el.__shadowRoot__.querySelectorAll('button')].find(b => b.textContent.includes('Сообщить о проблеме'));
+        assert(btn, 'кнопка обращения в поддержку существует');
+        btn.click();
+        await tick(80);
+        eq(el.ticketOpen, true, 'кнопка открывает форму обращения');
+    }
+    finally {
+        el.remove();
+    }
+});
+window.__done = true;
+</script>
+</body>
+</html>

@@ -78,6 +78,25 @@ async function resolveLicensingPublicKey(modItem) {
     return '';
 }
 
+/** Найти соседний плагин проекта WORK HUB по метаданному признаку. */
+async function findSiblingPlugin(modItem, flag) {
+    const projectItem = modItem?.$parent?.DATA?.workHub === true ? modItem.$parent : null;
+    if (!projectItem)
+        return null;
+    try {
+        const kids = (await Promise.resolve(projectItem.children || projectItem.items || []).catch(() => [])) || [];
+        for (const k of kids) {
+            if (!k)
+                continue;
+            await k.init?.catch?.(() => null);
+            if (k.DATA?.[flag] === true)
+                return k;
+        }
+    }
+    catch { /* нет доступа */ }
+    return null;
+}
+
 async function getHubInstance(modItem) {
     const rootDir = globalThis.WORK?.real_dir || process.cwd();
     const metaDir = modItem?.meta_folder?.real_dir || path.join(rootDir, 'PROJECTS', 'work_hub', 'billing', '$plugin');
@@ -160,6 +179,7 @@ export default {
         client_wallet: 'user',
         client_wallet_topup: 'user',
         client_wallet_withdraw: 'user',
+        client_ticket_create: 'user',
     },
 
     async billing_dashboard(params = {}) {
@@ -280,5 +300,13 @@ export default {
             amount: Number(body.amount),
             requisites: { details: String(body.requisites || body.details || '').trim() },
         });
+    },
+
+    /** Обращение в поддержку из «Кошелька»: делегирует профильному плагину licensing (своя сессия). */
+    async client_ticket_create(params = {}, post = {}) {
+        const licensingItem = await findSiblingPlugin(this, 'licensingHub');
+        if (!licensingItem || typeof licensingItem.client_ticket_create !== 'function')
+            throw new Error('Плагин лицензирования и поддержки недоступен');
+        return licensingItem.client_ticket_create(params || {}, post);
     },
 };

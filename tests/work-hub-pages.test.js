@@ -74,7 +74,7 @@ before(async () => {
     const routes = await buildWorkHubRoutes(projectItem);
     const routesFile = path.join(tmp, '$server', '#system', 'http-routes.json');
     fs.mkdirSync(path.dirname(routesFile), { recursive: true });
-    fs.writeFileSync(routesFile, JSON.stringify({ primaryHost: 'license.odant.org', portalPath: '/PROJECTS/work_hub/cabinet', routes }, null, 2), 'utf8');
+    fs.writeFileSync(routesFile, JSON.stringify({ primaryHost: 'license.odant.org', portalPath: '/PROJECTS/work_hub/Клиент', routes }, null, 2), 'utf8');
     routesMod.resetHttpRoutesCache();
 
     const { createRequestHandler } = await import(pathToFileURL(path.join(ROOT, 'sources/host/http-server.js')).href);
@@ -185,9 +185,9 @@ test('WORK HUB pages: http-routes.json отдаёт page.html только дл�
         assert.equal(res.status, 200, assetPath);
     }
     for (const gone of [
-        '/PROJECTS/work_hub/licensing/~/handlers//cabinet/~/class.js',
-        '/PROJECTS/work_hub/marketplace/~/handlers//showcase/~/assets/odant-logo.png',
-        '/PROJECTS/work_hub/nodes_registry/~/handlers//catalog/~/class.js',
+        '/PROJECTS/work_hub/licensing/~/handlers/pages/cabinet/~/class.js',
+        '/PROJECTS/work_hub/marketplace/~/handlers/pages/showcase/~/assets/odant-logo.png',
+        '/PROJECTS/work_hub/nodes_registry/~/handlers/pages/catalog/~/class.js',
     ]) {
         const res = await httpReq('work.odant.org', gone);
         assert.notEqual(res.status, 200, `удалённый ресурс ${gone} недоступен`);
@@ -238,6 +238,16 @@ test('WORK HUB pages: активаторы маршрутов плагинов �
         path: p,
         DATA: {},
         constructor: { ACCESS_LEVEL: { BOSS: 100 } },
+        ...(p.endsWith('/licensing') ? {
+            $parent: {
+                children: [{
+                    id: 'Клиент',
+                    path: '/PROJECTS/work_hub/Клиент',
+                    DATA: { portalRole: true },
+                    init: Promise.resolve(),
+                }],
+            },
+        } : {}),
     });
     try {
         const load = async (rel) => (await import(pathToFileURL(path.join(ROOT, rel)).href)).default;
@@ -271,7 +281,7 @@ test('WORK HUB pages: активаторы маршрутов плагинов �
     assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/marketplace'), 'API Маркетплейса сохранён');
     assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/license'), 'API лицензий сохранён');
     assert.ok(currentRoutes.some(r => r.pathPrefix === '/api/network'), 'API NODES сохранён');
-    assert.ok(saves.some(s => s.portalPath === '/PROJECTS/work_hub/cabinet'), 'portalPath ведёт в «Личный кабинет»');
+    assert.ok(saves.some(s => s.portalPath === '/PROJECTS/work_hub/Клиент'), 'portalPath ведёт в клиентскую роль');
 });
 
 test('WORK HUB: «Админка» и «Личный кабинет» собираются через слои плагинов; роль «Клиент» — portalRole', async () => {
@@ -295,27 +305,55 @@ test('WORK HUB: «Админка» и «Личный кабинет» собир
     const adminSubs = (admin.items || []).map(i => i.id);
     for (const sub of ['billing-desk', 'support-desk', 'nodes-desk', 'marketplace-hub'])
         assert.ok(adminSubs.includes(sub), `в «Админке» проекта нет субформы ${sub}: ${adminSubs.join(', ')}`);
-    const cabinet = findNode(formTree, 'cabinet');
-    assert.ok(cabinet, 'на проекте WORK HUB есть «Личный кабинет»');
-    const cabSubs = (cabinet.items || []).map(i => i.id);
-    for (const sub of ['my-licenses', 'my-servers', 'my-wallet', 'my-support', 'marketplace-client'])
-        assert.ok(cabSubs.includes(sub), `в «Личном кабинете» нет субформы ${sub}: ${cabSubs.join(', ')}`);
+    assert.ok(!findNode(formTree, 'cabinet'), 'на проекте WORK HUB нет клиентского «Личного кабинета»');
 
     // Роль «Биллинг и Лицензии» видит только делегированные ей плагины (billing + licensing)
     const billingRole = await WORK.get_item('/PROJECTS/work_hub/Биллинг и Лицензии');
-    const billingForm = await billingRole.handlers({ path: '//form', role: 'BOSS' });
+    const billingForm = await billingRole.handlers({ path: '//form', role: 'USER' });
     const billingAdmin = findNode(billingForm, 'admin');
     assert.ok(billingAdmin, 'у роли с LINKS есть «Админка»');
     const billingSubs = (billingAdmin.items || []).map(i => i.id);
     assert.ok(billingSubs.includes('billing-desk') && billingSubs.includes('support-desk'), `делегированные субформы billing/licensing: ${billingSubs.join(', ')}`);
     assert.ok(!billingSubs.includes('nodes-desk') && !billingSubs.includes('marketplace-hub'), 'неделегированные субформы скрыты от роли');
+    assert.ok(!findNode(billingForm, 'cabinet'), 'клиентский кабинет не виден рабочей роли');
 
-    // Клиентская роль: allowAllUsers, portalRole и форма cabinet из плагина по LINKS
+    // Клиентская роль: allowAllUsers, portalRole и «Личный кабинет» из трёх профильных плагинов по LINKS
     const clientRole = await WORK.get_item('/PROJECTS/work_hub/Клиент');
     assert.equal(clientRole?.DATA?.portalRole, true, 'роль «Клиент» помечена portalRole');
     const clientForm = await clientRole.handlers({ path: '//form', role: 'USER' });
-    assert.ok(findNode(clientForm, 'cabinet'), 'роль «Клиент» получает «Личный кабинет» из плагина cabinet');
+    const cabinet = findNode(clientForm, 'cabinet');
+    assert.ok(cabinet, 'роль «Клиент» получает «Личный кабинет» из профильных плагинов');
+    const cabSubs = (cabinet.items || []).map(i => i.id);
+    for (const sub of ['my-servers', 'my-wallet', 'marketplace-client'])
+        assert.ok(cabSubs.includes(sub), `в «Личном кабинете» нет субформы ${sub}: ${cabSubs.join(', ')}`);
+    for (const old of ['my-licenses', 'my-support'])
+        assert.ok(!cabSubs.includes(old), `устаревшая субформа ${old} должна отсутствовать`);
     assert.ok(!findNode(clientForm, 'admin'), '«Админка» клиенту не видна');
+    const byPlugin = Object.fromEntries((cabinet.items || []).map(i => [i.id, i.pluginPath]));
+    assert.equal(byPlugin['my-servers'], '/PROJECTS/work_hub/licensing', 'my-servers приходит из плагина licensing');
+    assert.equal(byPlugin['my-wallet'], '/PROJECTS/work_hub/billing', 'my-wallet приходит из плагина billing');
+    assert.equal(byPlugin['marketplace-client'], '/PROJECTS/work_hub/marketplace', 'marketplace-client приходит из плагина marketplace');
+
+    // Портальный клиент без назначений (сессия без ролей): кабинет виден, «Админка» скрыта,
+    // а плагины из LINKS портальной роли читаются для передачи $plugin в формы.
+    const clientSess = { uid: 'UCLIENT000000001', principal: { kind: 'user', id: 'UCLIENT000000001' } };
+    const clientFormSession = await clientRole.handlers({ path: '//form', session: clientSess });
+    const cabinetSession = findNode(clientFormSession, 'cabinet');
+    assert.ok(cabinetSession, 'портальный клиент получает «Личный кабинет»');
+    const sessionSubs = (cabinetSession.items || []).map(i => i.id);
+    for (const sub of ['my-servers', 'my-wallet', 'marketplace-client'])
+        assert.ok(sessionSubs.includes(sub), `у портального клиента нет субформы ${sub}: ${sessionSubs.join(', ')}`);
+    assert.ok(!findNode(clientFormSession, 'admin'), '«Админка» скрыта от портального клиента');
+    for (const plugin of ['licensing', 'billing', 'marketplace']) {
+        const item = await WORK.get_item(`/PROJECTS/work_hub/${plugin}`, 0, undefined, { session: clientSess });
+        assert.equal(item?.path, `/PROJECTS/work_hub/${plugin}`, `портальному клиенту доступен плагин ${plugin} по LINKS`);
+    }
+    const licForClient = await WORK.get_item('/PROJECTS/work_hub/licensing', 0, undefined, { session: clientSess });
+    await assert.rejects(
+        () => licForClient.support_desk_list({ session: clientSess }),
+        /Доступ запрещён/,
+        'операторский метод поддержки недоступен клиенту с правом read',
+    );
 
     // activateWorkHubRoutes направляет portalPath на роль «Клиент»
     const saved = [];

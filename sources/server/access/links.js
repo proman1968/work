@@ -182,14 +182,24 @@ export async function linkLevel(cls, params = {}) {
                 const g = await structureItem(structure);
                 if (!g)
                     return null;
-                const roles = await g.roles(params).catch(() => []);
+                await g.init?.catch?.(() => null);
+                let roles = await g.roles(params).catch(() => []);
+                // Портальная роль (`allowAllUsers: true` на `$role`): её LINKS действуют для любого
+                // вошедшего пользователя (клиент без назначений в дереве структур).
+                const publicRole = !roles.length
+                    && g.DATA?.isRole === true
+                    && g.DATA?.allowAllUsers === true
+                    && Boolean(params?.session?.uid)
+                    && params?.session?.principal?.kind !== 'node';
+                if (publicRole)
+                    roles = ['USER'];
                 if (!roles.length)
                     return null;
                 const directUser = typeof g.isDirectRoleUser === 'function'
                     ? await g.isDirectRoleUser(params).catch(() => false)
                     : false;
                 const vacant = g.DATA?.isRole === true && !WORKPLACES.hasRoleUser(g.DATA?.['#security']);
-                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true };
+                return { roles, directUser, vacant, isRole: g.DATA?.isRole === true, publicRole };
             })());
         }
         const s = await seenStruct.get(structure);
@@ -199,7 +209,8 @@ export async function linkLevel(cls, params = {}) {
             best = takeRank(best, WORKPLACES.hasAccess(access, 'write') ? 'admin' : access);
         }
         else if (!s.isRole || s.directUser || s.vacant) {
-            best = takeRank(best, access);
+            // Портальная роль даёт только чтение (клиентский доступ к делегированным плагинам).
+            best = takeRank(best, s.publicRole ? 'read' : access);
         }
         else if (s.roles.length) {
             // Вышестоящий USER родительской роли видит подчинённую роль (как минимум чтение)

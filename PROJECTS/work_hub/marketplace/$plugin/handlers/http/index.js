@@ -2,7 +2,7 @@
  * HTTP-обработчик хозяйского плагина «Маркетплейс WORK» (WORK HUB).
  * Обслуживает HTTP API `/api/marketplace/*`, `/api/wallet/*` (тихие алиасы на license.odant.org
  * и прежних доменах); публичной витрины showcase больше нет — каталог и покупки доступны
- * через API и суб-форму «Маркетплейс» в «Личном кабинете» (`PROJECTS/work_hub/cabinet`).
+ * через API и суб-форму «Маркетплейс» в «Личном кабинете» (роль `PROJECTS/work_hub/Клиент`).
  */
 import path from 'node:path';
 import { createMarketplaceHub } from '../../lib/hub.js';

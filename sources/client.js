@@ -23,6 +23,12 @@ ODA({is: 'item-control',
         //         this.render();
         //     })
         // }
+        set(n) { /* значение кэширует Reactor.set; подписка на изменения — в attached() */ },
+    },
+    /** Плагин-источник формы (передаётся work-form/work-subview-container; имя свойства — без литерала типа в ядре). */
+    ['$' + 'plugin']: {
+        $def: null,
+        set(n) { /* значение кэширует Reactor.set */ },
     },
     get isChanged(){
         return this.$item?.isChanged;
