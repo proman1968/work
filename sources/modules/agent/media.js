@@ -9,6 +9,7 @@
 import sharp from 'sharp';
 import { getDocumentProxy, extractText as extractPdfViaUnpdf, renderPageAsImage } from 'unpdf';
 import { log } from './log.js';
+import { runtimeScheduler } from './runtime-scheduler.js';
 
 export const IMAGE_MAX = 5 * 1024 * 1024;
 export const GIF_MAX_FRAMES = 6;
@@ -104,8 +105,12 @@ function decodeBmpToRgba(buf) {
     return { rgba, width, height };
 }
 
-/** Привести изображение (Buffer или sharp-экземпляр) к валидному PNG/JPEG/WebP <= maxBytes. */
-export async function fitVisionBuffer(input, {
+/** Привести изображение (Buffer или sharp-экземпляр) к валидному PNG/JPEG/WebP <= maxBytes и maxDim. */
+export async function fitVisionBuffer(input, opts = {}) {
+    return runtimeScheduler.withMediaSlot(() => fitVisionBufferInner(input, opts), { weight: 1 });
+}
+
+async function fitVisionBufferInner(input, {
     rawInfo = null,
     preferredFormat = 'png',
     forcePng = false,
@@ -130,8 +135,13 @@ export async function fitVisionBuffer(input, {
     const isDirectVision = forcePng ? fmt === 'png' : ['png', 'jpeg', 'webp'].includes(fmt);
     const isStandardSpace = !space || ['srgb', 'b-w', 'grey16', 'rgb'].includes(space);
 
-    // Если исходный Buffer уже в PNG/JPEG/WebP стандартного цветового пространства и укладывается в лимит — отдаём как есть
-    if (!rawInfo && Buffer.isBuffer(input) && isDirectVision && isStandardSpace && input.length <= maxBytes && !meta.orientation) {
+    // Если исходный Buffer уже в PNG/JPEG/WebP стандартного цветового пространства,
+    // укладывается в лимит байт и пикселей и не требует поворота — отдаём как есть.
+    // Проверка размеров обязательна и без EXIF: сырые 4000×3000 JPEG нельзя гнать в модель как есть.
+    const width = Number(meta?.width || rawInfo?.width) || 0;
+    const height = Number(meta?.height || rawInfo?.height) || 0;
+    const withinDim = !(Number(maxDim) > 0) || !width || !height || (width <= maxDim && height <= maxDim);
+    if (!rawInfo && Buffer.isBuffer(input) && isDirectVision && isStandardSpace && input.length <= maxBytes && withinDim && !meta.orientation) {
         return { buffer: input, mime: 'image/' + fmt, resized: false };
     }
 
@@ -166,8 +176,9 @@ export async function fitVisionBuffer(input, {
             [1280, 'jpeg', 74],
             [1024, 'jpeg', 62],
         ];
-    // Для слишком тяжёлого исходника пропускаем попытку без ресайза
-    const startIdx = (Buffer.isBuffer(input) && input.length > maxBytes) ? 1 : 0;
+    // Для слишком тяжёлого исходника или картинки сверх maxDim пропускаем попытку без ресайза
+    const needResize = !withinDim || !!meta?.orientation;
+    const startIdx = (Buffer.isBuffer(input) && (input.length > maxBytes || needResize)) ? 1 : 0;
     for (let i = startIdx; i < attempts.length; i++) {
         const [dim, tfmt, q] = attempts[i];
         try {
@@ -194,12 +205,12 @@ export async function extractGifFrames(buf, {
     maxDim = 1280,
     forcePng = false,
 } = {}) {
-    const meta = await sharp(buf, { animated: true, failOn: 'none' }).metadata();
+    const meta = await runtimeScheduler.withMediaSlot(() => sharp(buf, { animated: true, failOn: 'none' }).metadata(), { weight: 1 });
     const pages = Math.max(1, Number(meta?.pages) || 1);
     const delays = Array.isArray(meta?.delay) ? meta.delay : [];
 
     if (pages <= 1) {
-        const rawPng = await sharp(buf, { page: 0, failOn: 'none' }).png().toBuffer();
+        const rawPng = await runtimeScheduler.withMediaSlot(() => sharp(buf, { page: 0, failOn: 'none' }).png().toBuffer(), { weight: 1 });
         const fitted = await fitVisionBuffer(rawPng, { preferredFormat: 'png', forcePng, maxBytes: maxBytesPerFrame, maxDim });
         if (!fitted)
             return [];
@@ -229,10 +240,10 @@ export async function extractGifFrames(buf, {
     for (let k = 0; k < indices.length; k++) {
         const idx = indices[k];
         try {
-            const rawPng = await sharp(buf, { page: idx, failOn: 'none' })
+            const rawPng = await runtimeScheduler.withMediaSlot(() => sharp(buf, { page: idx, failOn: 'none' })
                 .resize({ width: maxDim, height: maxDim, fit: 'inside', withoutEnlargement: true })
                 .png({ compressionLevel: 9 })
-                .toBuffer();
+                .toBuffer(), { weight: 1 });
             const fitted = await fitVisionBuffer(rawPng, { preferredFormat: 'png', forcePng, maxBytes: maxBytesPerFrame, maxDim });
             if (!fitted)
                 continue;
@@ -287,6 +298,7 @@ export async function extractPdfVisionPages(buf, {
     pageNumbers = null,
     force = false,
     forcePng = false,
+    maxDim = 1600,
 } = {}) {
     if (!Buffer.isBuffer(buf) || buf.length < 8)
         return { isScan: false, totalPages: 0, images: [] };
@@ -322,16 +334,16 @@ export async function extractPdfVisionPages(buf, {
         const images = [];
         for (const p of targetPages) {
             try {
-                const pngRaw = await renderPageAsImage(pdf, p, {
+                const pngRaw = await runtimeScheduler.withMediaSlot(() => renderPageAsImage(pdf, p, {
                     canvasImport: canvasImporter,
                     scale: 1.5,
                     format: 'png',
-                });
+                }), { weight: 1 });
                 const fitted = await fitVisionBuffer(Buffer.from(pngRaw), {
                     preferredFormat: 'png',
                     forcePng,
                     maxBytes: maxBytesPerPage,
-                    maxDim: 1600,
+                    maxDim,
                 });
                 if (!fitted)
                     continue;
@@ -372,6 +384,7 @@ export async function prepareAttachmentMedia(buf, path, {
     gifMaxFrames = GIF_MAX_FRAMES,
     pdfMaxPages = PDF_VISION_MAX_PAGES,
     forcePng = false,
+    maxDim = 2048,
 } = {}) {
     const ext = String(path || '').split('.').pop().toLowerCase();
     const looksLikeImage = IMAGE_EXT_HINT.has(ext);
@@ -383,7 +396,7 @@ export async function prepareAttachmentMedia(buf, path, {
 
     const sniff = sniffMediaKind(buf);
     if (sniff === 'application/pdf' || (!sniff && ext === 'pdf')) {
-        const pdfRes = await extractPdfVisionPages(buf, { maxPages: pdfMaxPages, forcePng });
+        const pdfRes = await extractPdfVisionPages(buf, { maxPages: pdfMaxPages, forcePng, maxDim });
         if (pdfRes.isScan && pdfRes.images.length) {
             return {
                 kind: 'pdf-scan',
@@ -403,7 +416,7 @@ export async function prepareAttachmentMedia(buf, path, {
 
     if (sniff === 'image/gif') {
         try {
-            const frames = await extractGifFrames(buf, { maxFrames: gifMaxFrames, forcePng });
+            const frames = await extractGifFrames(buf, { maxFrames: gifMaxFrames, forcePng, maxDim: Math.min(1280, maxDim) });
             if (frames.length) {
                 const note = frames.length > 1
                     ? `GIF (${frames.length} ключевых кадров: ${frames.map(f => f.label).join(', ')})`
@@ -426,6 +439,7 @@ export async function prepareAttachmentMedia(buf, path, {
             preferredFormat: 'png',
             forcePng,
             maxBytes,
+            maxDim,
         });
         if (!fitted)
             return { kind: 'error', images: [], warning: 'не удалось преобразовать BMP в PNG ≤ 5 МБ' };
@@ -450,6 +464,7 @@ export async function prepareAttachmentMedia(buf, path, {
             preferredFormat: sniff === 'image/jpeg' ? 'jpeg' : 'png',
             forcePng,
             maxBytes,
+            maxDim,
         });
         if (!fitted) {
             return {

@@ -11,7 +11,6 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
-import { parse as parseJsAst } from '@babel/parser';
 import { FS } from './index.js';
 import {
     nextClassVersion,
@@ -60,6 +59,8 @@ import {
     parseCreateDevice,
     findChildWithModel,
     roleMetaNameSync,
+    readMetaClassPropsSync,
+    inspectTopLevelClassScript,
 } from './class/scaffold.js';
 import {
     buildBasePassportClassJs,
@@ -69,7 +70,7 @@ import {
     seedBaseTemplateDemoData,
 } from './class/base-template.js';
 import { classScriptStatics } from './class/script.js';
-import { activePluginsFor, getActivePlugin } from './class/plugin-layers.js';
+import { activePluginsFor, getActivePlugin, pluginLayersVersion } from './class/plugin-layers.js';
 import { classFeedMethods } from './class/feed.js';
 import { classSecurityMethods, parseStaticSecretSpec, resolveStaticSecretSpec } from './class/security.js';
 import { classSearchMethods } from './class/search.js';
@@ -85,6 +86,7 @@ import {
 } from './class/module-status.js';
 import * as LOGS from './logs.js';
 import { getCachedPluginUpdateInfo } from '../modules/marketplace/index.js';
+import { runtimeScheduler } from '../modules/agent/runtime-scheduler.js';
 
 export { looksLikeFileId };
 
@@ -513,6 +515,13 @@ export class $class extends $folder {
             return ['$class'];
         if (type === '$class')
             return ['$class'];
+        // Быстрый путь: базовые типы объявлены в ветке корня WORK — плагины не нужны.
+        const rootBranch = ownerClassBranchDir(globalThis.WORK);
+        if (rootBranch) {
+            const base = findTypePathOnDisk(rootBranch, type);
+            if (base)
+                return base;
+        }
         const owners = await collectTypeOwners(cls, includeSelf);
         for (const owner of owners) {
             const branchDir = ownerClassBranchDir(owner);
@@ -532,6 +541,12 @@ export class $class extends $folder {
     static async isAbstractType(cls, type) {
         if (!type || type === '$class')
             return true;
+        const rootBranch = ownerClassBranchDir(globalThis.WORK);
+        if (rootBranch) {
+            const base = findTypePathOnDisk(rootBranch, type);
+            if (base)
+                return isTypeAbstractInBranch(rootBranch, base);
+        }
         const owners = await collectTypeOwners(cls, true);
         for (const owner of owners) {
             const branchDir = ownerClassBranchDir(owner);
@@ -574,7 +589,12 @@ export class $class extends $folder {
     }
 
     get type_chain() {
-        return this[R].cache.type_chain ??= new AsyncPromise(async () => {
+        const ver = pluginLayersVersion();
+        const cache = this[R].cache;
+        if (cache._typeChain && cache._typeChainVersion === ver)
+            return cache._typeChain;
+        cache._typeChainVersion = ver;
+        return cache._typeChain = new AsyncPromise(async () => {
             return $class.resolveTypeChain(this, this.type);
         });
     }
@@ -730,7 +750,8 @@ export class $class extends $folder {
         if (!hasNonSecretProps && secretsSaved) {
             if (isModuleType(this.type))
                 clearModuleConnectState(this.path);
-            resetMergeCaches();
+            // Секреты живут в #system/class.js и не входят в merge-цепочку class.js.
+            resetMergeCaches({ files: [] });
             this.reset(undefined, { localOnly: true });
             this.DATA = await this.import();
             if (await this._isStructure())
@@ -773,6 +794,7 @@ export class $class extends $folder {
         const writes = [
             self_folder.save_file(Object.assign({}, fileParams, { post: toDataScript(self_to_save) })),
         ];
+        const changedClassJs = [ownClassJsPath].filter(Boolean);
         const hasInherit = Array.isArray(inherit_data)
             ? inherit_data.length > 0
             : inherit_data && Object.keys(inherit_data).length > 0;
@@ -785,13 +807,15 @@ export class $class extends $folder {
                 writes.push(distributed_folder.save_file(Object.assign({}, fileParams, {
                     post: toDataScript(dist_to_save),
                 })));
+                if (distributed_folder?.real_dir)
+                    changedClassJs.push(path.join(distributed_folder.real_dir, 'class.js'));
             }
         }
         await Promise.all(writes);
 
         if (isModuleType(this.type))
             clearModuleConnectState(this.path);
-        resetMergeCaches();
+        resetMergeCaches({ files: changedClassJs });
         this.reset(undefined, { localOnly: true });
         this.DATA = await this.import();
         if (await this._isStructure())
@@ -807,9 +831,10 @@ export class $class extends $folder {
         const metaDir = this.meta_folder?.real_dir;
         if (!metaDir)
             return null;
-        const nextVer = await bumpClassVersionFile(path.join(metaDir, 'class.js'));
+        const classFile = path.join(metaDir, 'class.js');
+        const nextVer = await bumpClassVersionFile(classFile);
         if (nextVer != null) {
-            resetMergeCaches();
+            resetMergeCaches({ files: [classFile] });
             this.reset(undefined, { localOnly: true });
             this.DATA = await this.import().catch(() => this.DATA);
             this.reset();
@@ -880,49 +905,7 @@ export class $class extends $folder {
 
     /** Проверить свойства верхнего уровня в `export default { ... }` по AST (без ложных срабатываний на METADATA и вложенные объекты). */
     static _inspectTopLevelClassScript(txt) {
-        const res = { disabled: null, hasLabel: false };
-        if (typeof txt !== 'string' || !txt)
-            return res;
-        const mayHaveDisable = /\b(?:disabled|enabled|blocked)\b/.test(txt);
-        const mayHaveLabel = /\blabel\b/.test(txt);
-        if (!mayHaveDisable && !mayHaveLabel)
-            return res;
-        try {
-            const ast = parseJsAst(txt, { sourceType: 'module', errorRecovery: true });
-            const body = ast?.program?.body || [];
-            const exp = body.find(n => n.type === 'ExportDefaultDeclaration');
-            let decl = exp?.declaration;
-            while (decl && (decl.type === 'ParenthesizedExpression' || decl.type === 'TSAsExpression'))
-                decl = decl.expression;
-            if (!decl || decl.type !== 'ObjectExpression')
-                return res;
-            for (const prop of decl.properties || []) {
-                if (prop.type !== 'ObjectProperty' || prop.computed)
-                    continue;
-                const key = prop.key?.type === 'Identifier'
-                    ? prop.key.name
-                    : (prop.key?.type === 'StringLiteral' ? prop.key.value : '');
-                if (!key)
-                    continue;
-                if (key === 'label') {
-                    if (prop.value?.type === 'StringLiteral' && prop.value.value.trim())
-                        res.hasLabel = true;
-                    continue;
-                }
-                if (prop.value?.type !== 'BooleanLiteral')
-                    continue;
-                if (key === 'disabled')
-                    res.disabled = prop.value.value === true;
-                else if (key === 'enabled' && res.disabled === null)
-                    res.disabled = prop.value.value === false;
-                else if (key === 'blocked' && prop.value.value === true && res.disabled === null)
-                    res.disabled = true;
-            }
-            return res;
-        }
-        catch {
-            return res;
-        }
+        return inspectTopLevelClassScript(txt);
     }
 
     /** Распознать признак деактивации на верхнем уровне локального class.js (`disabled: true`, `enabled: false`, `blocked: true`). */
@@ -932,8 +915,6 @@ export class $class extends $folder {
 
     /** Есть ли явный `label` у самого экземпляра (или его `ancestor`) на диске. */
     _hasOwnOrAncestorLabelSync() {
-        if (typeof this._ownHasLabelCache === 'boolean')
-            return this._ownHasLabelCache;
         let found = false;
         try {
             const seen = new Set();
@@ -941,17 +922,18 @@ export class $class extends $folder {
             let curType = this.type;
             const rootDir = path.resolve(globalThis.WORK?.real_dir || process.cwd());
             for (let hops = 0; curDir && curType && hops < 6; hops++) {
-                const clsFile = path.join(curDir, curType, 'class.js');
+                const metaDir = path.join(curDir, curType);
+                const clsFile = path.join(metaDir, 'class.js');
                 if (seen.has(clsFile))
                     break;
                 seen.add(clsFile);
-                if (fs.existsSync(clsFile)) {
-                    const txt = fs.readFileSync(clsFile, 'utf-8');
-                    if ($class._inspectTopLevelClassScript(txt).hasLabel) {
+                const props = readMetaClassPropsSync(metaDir);
+                if (props.exists) {
+                    if (props.hasLabel) {
                         found = true;
                         break;
                     }
-                    const anc = readOwnAncestorSync(path.join(curDir, curType));
+                    const anc = props.ancestor;
                     if (!anc)
                         break;
                     const ancDir = path.resolve(rootDir, ...anc.replace(/^\/+/, '').split('/').filter(Boolean));
@@ -986,9 +968,6 @@ export class $class extends $folder {
     _ownClassDisabledSync() {
         if (this.DATA?.allowDisable === false)
             return false;
-        const now = Date.now();
-        if (this._ownDisabledCache && now - this._ownDisabledCache.ts < 1500)
-            return this._ownDisabledCache.val;
         let val = Boolean(
             this.DATA?.localDisabled === true
             || this.DATA?.localEnabled === false
@@ -997,20 +976,13 @@ export class $class extends $folder {
         );
         try {
             if (this.real_dir && this.type) {
-                const ownFile = path.join(this.real_dir, this.type, 'class.js');
-                if (fs.existsSync(ownFile)) {
-                    const txt = fs.readFileSync(ownFile, 'utf-8');
-                    const parsed = $class.parseOwnClassDisabledText(txt);
-                    val = parsed === true;
-                }
-                else {
-                    val = false;
-                }
+                const props = readMetaClassPropsSync(path.join(this.real_dir, this.type));
+                val = props.exists ? props.disabled === true : false;
             }
         }
         catch { /* ignore */ }
-        this._ownDisabledCache = { val, ts: now };
-        this._ownEnabledCache = { val: !val, ts: now };
+        this._ownDisabledCache = { val };
+        this._ownEnabledCache = { val: !val };
         return val;
     }
 
@@ -1156,7 +1128,7 @@ export class $class extends $folder {
         clearModuleConnectState(this.path);
         if (isModuleType(this.type))
             clearModulesScanCache();
-        resetMergeCaches();
+        resetMergeCaches({ files: [ownFile] });
         this._clearDisabledCachesDeep();
         this.reset();
         await this.init;
@@ -1877,6 +1849,11 @@ Object.defineProperty($class.prototype, 'messengerBot', {
 });
 Object.defineProperty($class.prototype, 'localStreamChat', {
     value: localStreamChat,
+    writable: true,
+    configurable: true,
+});
+Object.defineProperty($class.prototype, 'runtimeScheduler', {
+    value: runtimeScheduler,
     writable: true,
     configurable: true,
 });

@@ -459,7 +459,13 @@ export default {
         const streamSelf = this.streamChat;
         if (typeof WORK === 'object' && WORK && typeof WORK.streamAiHttpChat !== 'function' && typeof streamSelf === 'function')
             WORK.streamAiHttpChat = (httpAi, mergedParams) => streamSelf.call(httpAi, mergedParams, {});
-        return (async function* () {
+        const rawOptsForPriority = typeof post === 'string'
+            ? (() => { try { return JSON.parse(post); } catch { return {}; } })()
+            : (post && typeof post === 'object' && Object.keys(post).length ? post : params);
+        const priority = String(rawOptsForPriority?.priority || params?.priority || 'interactive');
+        const signal = rawOptsForPriority?.signal || params?.signal;
+        const alreadyScheduled = Boolean(rawOptsForPriority?.__runtimeScheduled || params?.__runtimeScheduled);
+        const run = (async function* () {
         const rawOptions = typeof post === 'string'
             ? JSON.parse(post)
             : (post && typeof post === 'object' && Object.keys(post).length ? post : params);
@@ -540,7 +546,7 @@ export default {
         const isLocalNode = isLocalDirectModel(ai);
         if (!isHalogenNode && !isGgufOrBubo && isLocalNode && typeof WORK?.localStreamChat === 'function') {
             const localOpts = typeof streamSelf === 'function'
-                ? { ...options, streamHttp: (httpAi, mergedParams) => streamSelf.call(httpAi, mergedParams, {}) }
+                ? { ...options, streamHttp: (httpAi, mergedParams) => streamSelf.call(httpAi, { ...(mergedParams || {}), __runtimeScheduled: true }, {}) }
                 : options;
             yield* WORK.localStreamChat(ai, body, localOpts);
             return;
@@ -642,23 +648,42 @@ export default {
         });
 
         let res = await doRequest();
+        let backendInfo = null;
         if (res?.__localFallback && typeof WORK?.ensureHalogenBackendRunning === 'function') {
             _engineEnsurePromises.delete(ensureKey);
-            const backend = await WORK.ensureHalogenBackendRunning({ baseUrl: effectiveBaseUrl, ai, waitTimeoutMs: 240000 });
-            if (backend?.ready) {
+            backendInfo = await WORK.ensureHalogenBackendRunning({ baseUrl: effectiveBaseUrl, ai, waitTimeoutMs: 240000 });
+            if (backendInfo?.ready) {
                 res = await doRequest();
             }
-            else if (isHalogenNode || backend?.code === 'INCOMPATIBLE_FORMAT' || typeof WORK?.localStreamChat !== 'function') {
-                throw new Error(backend?.reason || 'Встроенный локальный движок ИИ не запущен.');
+            else if (isHalogenNode || backendInfo?.code === 'INCOMPATIBLE_FORMAT' || typeof WORK?.localStreamChat !== 'function') {
+                throw new Error(backendInfo?.reason || 'Встроенный локальный движок ИИ не запущен.');
             }
         }
 
         if (res?.__localFallback) {
             if (isHalogenNode || typeof WORK?.localStreamChat !== 'function') {
                 const errDetail = res.err?.message || res.err?.code || 'соединение отклонено';
-                throw new Error(`Не удалось подключиться к встроенному движку ${url.origin} по HTTP (${errDetail}).`);
+                const payloadBytes = Buffer.byteLength(payload);
+                const payloadMb = (payloadBytes / 1024 / 1024).toFixed(1);
+                const msgCount = Array.isArray(body.messages) ? body.messages.length : 0;
+                if (backendInfo?.ready) {
+                    // Движок жив и отвечает на probe, но сбросил/не принял сам запрос: не путать с «не удалось подключиться».
+                    const err = new Error(`Встроенный движок ${url.origin} оборвал запрос (${errDetail}; тело запроса ${payloadMb} МБ, сообщений ${msgCount}). Вероятно, превышен лимит размера запроса или движок перегружен.`);
+                    err.code = 'ENGINE_REQUEST_RESET';
+                    err.transient = true;
+                    err.payloadBytes = payloadBytes;
+                    throw err;
+                }
+                const err = new Error(`Не удалось подключиться к встроенному движку ${url.origin} по HTTP (${errDetail}).`);
+                err.code = 'ENGINE_UNAVAILABLE';
+                err.transient = true;
+                err.payloadBytes = payloadBytes;
+                throw err;
             }
-            yield* WORK.localStreamChat(ai, body, options);
+            const localFallbackOpts = typeof streamSelf === 'function'
+                ? { ...options, streamHttp: (httpAi, mergedParams) => streamSelf.call(httpAi, { ...(mergedParams || {}), __runtimeScheduled: true }, {}) }
+                : { ...options, __runtimeScheduled: true };
+            yield* WORK.localStreamChat(ai, body, localFallbackOpts);
             return;
         }
 
@@ -850,6 +875,10 @@ export default {
             };
         yield { type: 'finish', reason: finishReason, done: sawDone, dropped: calls.filter(c => c && !c.name).length || undefined };
         })();
+        const scheduler = typeof WORK === 'object' && WORK && WORK.runtimeScheduler;
+        if (typeof scheduler?.scheduleStream === 'function' && !alreadyScheduled)
+            return scheduler.scheduleStream(priority, { ai, signal }, run);
+        return run;
     },
 
     /**

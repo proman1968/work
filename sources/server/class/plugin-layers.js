@@ -13,14 +13,21 @@
  *    `#security.LINKS` (доступ ≠ `none`), либо явно помеченные `allowAllUsers: true`;
  *  - внутри самого плагина (и его ветвей) соседние плагины не подмешиваются — защита от циклов.
  *
- * Модуль не импортирует `folder.js`/`class.js` (только `fs`, `path` и лениво `access/*`),
+ * Кэширование:
+ *  - собственные свойства `class.js` читаются через единый `mtime`-кэш `scaffold.js`;
+ *  - список плагинов уровня кэшируется по каталогу уровня и `mtime` контейнеров/плагинов;
+ *  - `activePluginsFor` кэшируется по структурному контексту (уровни + роль) и
+ *    инвалидируется версией слоёв (`pluginLayersVersion`) и `mtime` файлов/каталогов;
+ *  - `LINKS` ролей читаются с диска/компилируются один раз на неизменённый `class.js`.
+ *
+ * Модуль не импортирует `folder.js`/`class.js` (только `fs`, `path`, `scaffold` и лениво `access/*`),
  * чтобы не создавать циклических зависимостей ядра.
  */
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import path from 'node:path';
 import { isModuleType } from './module-status.js';
-import { readTypePropSync, rootClassBranchSync, roleMetaNameSync } from './scaffold.js';
+import { readMetaClassPropsSync, readOwnAncestorSync, readTypePropSync, rootClassBranchSync, roleMetaNameSync } from './scaffold.js';
 
 let _layersVersion = 1;
 let _linksMod = null;
@@ -28,11 +35,38 @@ let _workplacesMod = null;
 let _typePropCache = new Map();
 let _roleNameCache = { dir: '', name: '' };
 
+const _levelPluginsCache = new Map();
+const _activePluginsCache = new Map();
+const _roleOwnLinksCache = new Map();
+const _roleChainCache = new Map();
+let _cacheWork = null;
+let _cacheRoot = '';
+
+function clearPluginCaches() {
+    _levelPluginsCache.clear();
+    _activePluginsCache.clear();
+    _roleOwnLinksCache.clear();
+    _roleChainCache.clear();
+}
+
+function ensureCacheScope() {
+    const work = globalThis.WORK || null;
+    const root = rootDirOf();
+    if (work !== _cacheWork || root !== _cacheRoot) {
+        _cacheWork = work;
+        _cacheRoot = root;
+        clearPluginCaches();
+        _typePropCache = new Map();
+        _roleNameCache = { dir: '', name: '' };
+    }
+}
+
 /** Увеличить версию слоёв плагинов (инвалидация кэша `_tilde_layers` и типов). */
 export function bumpPluginLayersVersion() {
     _layersVersion++;
     _typePropCache = new Map();
     _roleNameCache = { dir: '', name: '' };
+    clearPluginCaches();
     return _layersVersion;
 }
 
@@ -65,23 +99,76 @@ function normPath(p) {
     return s.startsWith('/') ? (s.replace(/\/+$/, '') || '/') : ('/' + s.replace(/\/+$/, ''));
 }
 
+function joinWorkPath(basePath, rel) {
+    const b = normPath(basePath || '');
+    const r = String(rel || '').replace(/^\/+|\/+$/g, '');
+    if (!r)
+        return b || '/';
+    if (!b || b === '/')
+        return '/' + r;
+    return b + '/' + r;
+}
+
+/** Узел WORK по пути без вызова init (лёгкий обход `_get_next_item`). */
+async function getNodeByWorkPath(p) {
+    const root = globalThis.WORK;
+    const np = normPath(p);
+    if (!root || !np)
+        return null;
+    const segs = np.split('/').filter(Boolean);
+    let cur = root;
+    for (const seg of segs) {
+        if (!cur)
+            return null;
+        let next = null;
+        try {
+            next = typeof cur._get_next_item === 'function' ? await cur._get_next_item(seg) : null;
+        }
+        catch { next = null; }
+        if (!next) {
+            try {
+                const kids = (await Promise.resolve(cur.children || [])) || [];
+                next = kids.find(k => k?.id === seg) || null;
+            }
+            catch { next = null; }
+        }
+        if (!next)
+            return null;
+        cur = next;
+    }
+    return cur;
+}
+
 async function getItemByPath(p) {
-    const W = globalThis.WORK;
-    if (!W || !p || typeof W.get_item !== 'function')
-        return null;
-    try {
-        let it = await W.get_item(p);
-        if (Array.isArray(it))
-            it = it.at(-1);
-        return it || null;
-    }
-    catch {
-        return null;
-    }
+    return getNodeByWorkPath(p);
 }
 
 function rootDirOf() {
     return globalThis.WORK?.real_dir || process.cwd();
+}
+
+function dirStatSig(absDir) {
+    if (!absDir)
+        return '-';
+    try {
+        const st = fs.statSync(absDir);
+        return st.isDirectory() ? String(st.mtimeMs) : '-';
+    }
+    catch {
+        return '-';
+    }
+}
+
+function fileStatSig(absFile) {
+    if (!absFile)
+        return '-';
+    try {
+        const st = fs.statSync(absFile);
+        return st.isFile() ? `${st.mtimeMs}:${st.size}` : '-';
+    }
+    catch {
+        return '-';
+    }
 }
 
 /** Свойство типизатора из системного типизатора (`true` | `false` | `undefined`). */
@@ -202,21 +289,7 @@ export function isInsidePlugin(item) {
 }
 
 /** Прочитать собственное поле `ancestor` из `<metaRealDir>/class.js` без init. */
-export function readOwnAncestorSync(metaRealDir) {
-    if (!metaRealDir)
-        return '';
-    try {
-        const file = path.join(String(metaRealDir), 'class.js');
-        if (!fs.existsSync(file))
-            return '';
-        const src = fs.readFileSync(file, 'utf-8');
-        const m = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(src);
-        return m ? m[2].trim() : '';
-    }
-    catch {
-        return '';
-    }
-}
+export { readOwnAncestorSync };
 
 /** Собственное объявление `ancestor` плагина (без учёта наследования через `~`). */
 export function ownAncestorOf(item) {
@@ -225,31 +298,13 @@ export function ownAncestorOf(item) {
     return readOwnAncestorSync(metaDir);
 }
 
-/** Собственный признак `disabled` из `<meta>/class.js`: true | false | null (не задан). */
-function ownDisabledState(item) {
-    const metaDir = item?.meta_folder?.real_dir;
-    if (!metaDir)
-        return null;
-    const file = path.join(metaDir, 'class.js');
-    if (!fs.existsSync(file))
-        return null;
-    try {
-        const txt = fs.readFileSync(file, 'utf-8');
-        const parse = item?.constructor?.parseOwnClassDisabledText;
-        if (typeof parse === 'function') {
-            const val = parse.call(item.constructor, txt);
-            return val === true ? true : (val === false ? false : null);
-        }
-        // Резервный разбор без Babel: верхнеуровневые литералы в теле `export default { ... }`.
-        if (/\bdisabled\s*:\s*true\b/.test(txt) || /\benabled\s*:\s*false\b/.test(txt) || /\bblocked\s*:\s*true\b/.test(txt))
-            return true;
-        if (/\bdisabled\s*:\s*false\b/.test(txt) || /\benabled\s*:\s*true\b/.test(txt))
-            return false;
-        return null;
-    }
-    catch {
-        return null;
-    }
+function metaDirOfNode(item) {
+    return item?.meta_folder?.real_dir
+        || (item?.real_dir && item?.type ? path.join(item.real_dir, item.type) : '');
+}
+
+function propsOfNode(item) {
+    return readMetaClassPropsSync(metaDirOfNode(item));
 }
 
 /**
@@ -260,35 +315,30 @@ function ownDisabledState(item) {
 export async function effectivePluginDisabled(plugin) {
     if (!plugin)
         return false;
-    if (ownFlag(plugin, 'allowDisable') === false)
+    const props = propsOfNode(plugin);
+    if (props.allowDisable === false)
         return false;
-    return ownDisabledState(plugin) === true;
+    return props.disabled === true;
 }
 
 /** Прочитать простое скалярное свойство из собственного `class.js` плагина без его `init`. */
 function ownFlag(plugin, key) {
     if (!plugin)
         return undefined;
-    if (plugin.DATA && Object.prototype.hasOwnProperty.call(plugin.DATA, key))
-        return plugin.DATA[key];
-    const metaDir = plugin.meta_folder?.real_dir;
-    if (!metaDir)
-        return undefined;
-    try {
-        const file = path.join(metaDir, 'class.js');
-        if (!fs.existsSync(file))
+    const props = propsOfNode(plugin);
+    const own = key === 'order' ? props.order : props[key];
+    if (props.exists) {
+        if (own !== undefined)
+            return own;
+        // У копии с `ancestor` незаданное собственное поле может наследоваться
+        // от оригинала (в уже собранных DATA); без ancestor собственный слой — истина.
+        if (!props.ancestor)
             return undefined;
-        const txt = fs.readFileSync(file, 'utf-8');
-        if (key === 'order') {
-            const m = /\border\s*:\s*(-?\d+(?:\.\d+)?)\b/.exec(txt);
-            return m ? Number(m[1]) : undefined;
-        }
-        const m = new RegExp('\\b' + key + '\\s*:\\s*(true|false)\\b').exec(txt);
-        return m ? m[1] === 'true' : undefined;
     }
-    catch {
-        return undefined;
-    }
+    const data = plugin.DATA;
+    if (data && Object.prototype.hasOwnProperty.call(data, key))
+        return data[key];
+    return own;
 }
 
 /** Канонический ключ плагина: путь корневого оригинала (через цепочку `ancestor`). */
@@ -336,55 +386,221 @@ async function childrenOf(item) {
     }
 }
 
-/** Прямые плагины уровня: дети контейнера плагинов (`modulesContainer`) у корня, либо прямые дети проекта. */
-async function listLevelPlugins(levelNode) {
-    if (!levelNode)
+function listSubDirs(absDir) {
+    let entries = [];
+    try {
+        entries = fs.readdirSync(absDir, { withFileTypes: true });
+    }
+    catch {
         return [];
-    const isRoot = isServerNode(levelNode);
+    }
     const out = [];
-    const seen = new Set();
-    const addKids = async (folder) => {
-        for (const kid of await childrenOf(folder)) {
-            if (!kid || seen.has(kid))
-                continue;
-            try {
-                if (isPluginItem(kid)) {
-                    seen.add(kid);
-                    out.push(kid);
-                }
-            }
-            catch { /* пропуск битого узла */ }
-        }
-    };
-    for (const kid of await childrenOf(levelNode)) {
-        if (!kid)
+    for (const e of entries) {
+        if (!e?.name || e.name[0] === '.' || e.name[0] === '#')
             continue;
         try {
-            if (isPluginItem(kid)) {
-                if (!seen.has(kid)) {
-                    seen.add(kid);
-                    out.push(kid);
-                }
-            }
-            else if (isRoot) {
-                // Контейнер плагинов определяем по его детям (без init — иначе возможен
-                // взаимный вызов init контейнера и сбора его `~`).
-                const sub = await childrenOf(kid);
-                let hasPlugins = false;
-                for (const s of sub) {
-                    if (isPluginItem(s))
-                        hasPlugins = true;
-                }
-                if (hasPlugins)
-                    await addKids(kid);
-                // Не оставляем кэш собственных детей контейнера: плагины могут появиться позже.
-                try { kid.reset?.(undefined, { localOnly: true }); }
-                catch { /* ignore */ }
-            }
+            if (e.isDirectory() || (e.isSymbolicLink() && fs.statSync(path.join(absDir, e.name)).isDirectory()))
+                out.push(e.name);
         }
-        catch { /* ignore */ }
+        catch { /* битый/недоступный элемент */ }
     }
     return out;
+}
+
+/** Прямые метапапки WORK-класса (`$*`, кроме `$folder`/`$file`). */
+function metaDirsOf(absDir) {
+    let entries = [];
+    try {
+        entries = fs.readdirSync(absDir, { withFileTypes: true });
+    }
+    catch {
+        return [];
+    }
+    const out = [];
+    for (const e of entries) {
+        if (!e?.isDirectory() || e.name[0] !== '$' || e.name === '$folder' || e.name === '$file')
+            continue;
+        out.push({ name: e.name, abs: path.join(absDir, e.name) });
+    }
+    return out;
+}
+
+/** Метапапка плагина среди прямых `$`-подпапок каталога. */
+function findPluginMetaDirSync(absDir) {
+    for (const md of metaDirsOf(absDir)) {
+        if (!isModuleType(md.name))
+            continue;
+        if (typeProp(md.name, 'allowDisable') === false)
+            continue;
+        return md;
+    }
+    return null;
+}
+
+function dirsSignature(watched) {
+    return watched.map(d => dirStatSig(d)).join('|');
+}
+
+function scanRootLevel(rootDir) {
+    const items = [];
+    const watched = [rootDir];
+    for (const topName of listSubDirs(rootDir)) {
+        if (topName[0] === '$')
+            continue;
+        const topDir = path.join(rootDir, topName);
+        watched.push(topDir);
+        const metaDirs = metaDirsOf(topDir);
+        let isContainer = false;
+        for (const md of metaDirs) {
+            if (readMetaClassPropsSync(md.abs).modulesContainer === true) {
+                isContainer = true;
+                break;
+            }
+        }
+        if (!isContainer) {
+            // WORK-класс без modulesContainer (PROJECTS/MODELS/USERS/NODES) не является
+            // контейнером плагинов. Папка без WORK-метапапки допускается как «голый»
+            // контейнер (например, минимальная фикстура /PLUGINS без $domain) — но
+            // проверяем только небольшие каталоги, чтобы не сканировать node_modules.
+            if (metaDirs.length)
+                continue;
+            const subs = listSubDirs(topDir).filter(n => n[0] !== '$');
+            if (!subs.length || subs.length > 40)
+                continue;
+            const found = [];
+            for (const sub of subs) {
+                const pluginDir = path.join(topDir, sub);
+                const pm = findPluginMetaDirSync(pluginDir);
+                if (pm)
+                    found.push({ sub, pluginDir, pm });
+            }
+            if (!found.length)
+                continue;
+            for (const { sub, pluginDir, pm } of found) {
+                watched.push(pluginDir);
+                items.push({
+                    pluginPath: '/' + topName + '/' + sub,
+                    pluginDir,
+                    metaDir: pm.abs,
+                    metaName: pm.name,
+                    containerName: topName,
+                    containerDir: topDir,
+                });
+            }
+            continue;
+        }
+        for (const sub of listSubDirs(topDir)) {
+            if (sub[0] === '$')
+                continue;
+            const pluginDir = path.join(topDir, sub);
+            const pm = findPluginMetaDirSync(pluginDir);
+            if (!pm)
+                continue;
+            watched.push(pluginDir);
+            items.push({
+                pluginPath: '/' + topName + '/' + sub,
+                pluginDir,
+                metaDir: pm.abs,
+                metaName: pm.name,
+                containerName: topName,
+                containerDir: topDir,
+            });
+        }
+    }
+    return { items, watched, levelDir: rootDir, kind: 'root' };
+}
+
+function scanProjectLevel(levelNode, levelDir) {
+    const items = [];
+    const watched = [levelDir];
+    for (const sub of listSubDirs(levelDir)) {
+        if (sub[0] === '$')
+            continue;
+        const pluginDir = path.join(levelDir, sub);
+        const pm = findPluginMetaDirSync(pluginDir);
+        if (!pm)
+            continue;
+        watched.push(pluginDir);
+        items.push({
+            pluginPath: joinWorkPath(levelNode.path, sub),
+            pluginDir,
+            metaDir: pm.abs,
+            metaName: pm.name,
+        });
+    }
+    return { items, watched, levelDir, kind: 'project' };
+}
+
+async function scanLevelFallback(levelNode) {
+    const items = [];
+    const addKid = (kid) => {
+        if (!kid || !isPluginItem(kid))
+            return;
+        const mp = normPath(kid.path) || normPath(path.relative(rootDirOf(), kid.real_dir || ''));
+        if (!mp)
+            return;
+        items.push({
+            pluginPath: mp,
+            pluginDir: kid.real_dir || '',
+            metaDir: kid.meta_folder?.real_dir || '',
+            metaName: kid.type,
+            node: kid,
+        });
+    };
+    const kids = await childrenOf(levelNode);
+    if (isServerNode(levelNode)) {
+        for (const kid of kids) {
+            if (isPluginItem(kid)) {
+                addKid(kid);
+                continue;
+            }
+            for (const s of await childrenOf(kid)) {
+                if (isPluginItem(s)) {
+                    addKid(s);
+                    continue;
+                }
+                for (const ss of await childrenOf(s))
+                    addKid(ss);
+            }
+        }
+    }
+    else {
+        for (const kid of kids)
+            addKid(kid);
+    }
+    return { items, watched: [], levelDir: '', kind: 'fallback' };
+}
+
+function levelCacheKey(levelNode) {
+    const root = globalThis.WORK;
+    if (levelNode === root || (!levelNode?.parent && isServerNode(levelNode)))
+        return '__root__';
+    return normPath(levelNode?.path) || normPath(path.relative(rootDirOf(), levelNode?.real_dir || '')) || levelNode?.real_dir || '';
+}
+
+async function getLevelPluginsSnapshot(levelNode) {
+    ensureCacheScope();
+    const key = levelCacheKey(levelNode);
+    const isRoot = key === '__root__';
+    const levelDir = isRoot ? rootDirOf() : (levelNode?.real_dir || '');
+    const fallback = !levelDir || !fs.existsSync(levelDir);
+    if (fallback) {
+        const hit = _levelPluginsCache.get(key);
+        if (hit && hit.fallback)
+            return hit;
+        const snap = await scanLevelFallback(levelNode);
+        snap.fallback = true;
+        snap.sig = 'fallback';
+        _levelPluginsCache.set(key, snap);
+        return snap;
+    }
+    const hit = _levelPluginsCache.get(key);
+    if (hit && !hit.fallback && hit.levelDir === levelDir && dirsSignature(hit.watched) === hit.sig)
+        return hit;
+    const snap = isRoot ? scanRootLevel(levelDir) : scanProjectLevel(levelNode, levelDir);
+    snap.sig = dirsSignature(snap.watched);
+    _levelPluginsCache.set(key, snap);
+    return snap;
 }
 
 /** Ближайшая роль-предок точки (включая саму точку, если это роль). */
@@ -400,11 +616,27 @@ function nearestRole(node) {
     return null;
 }
 
+function roleMetaDir(role) {
+    return role?.meta_folder?.real_dir || '';
+}
+
+function roleFilesSig(role) {
+    const metaDir = roleMetaDir(role);
+    if (!metaDir)
+        return '';
+    return fileStatSig(path.join(metaDir, 'class.js')) + '+' + fileStatSig(path.join(metaDir, '#system', 'class.js'));
+}
+
 /** Собственные линки роли с диска (открытый `class.js` + `#system/class.js`), без init. */
 async function readRoleOwnLinks(role) {
-    const metaDir = role?.meta_folder?.real_dir;
+    ensureCacheScope();
+    const metaDir = roleMetaDir(role);
     if (!metaDir)
         return [];
+    const sig = roleFilesSig(role);
+    const hit = _roleOwnLinksCache.get(metaDir);
+    if (hit && hit.sig === sig)
+        return hit.links;
     let sec = {};
     for (const file of [path.join(metaDir, 'class.js'), path.join(metaDir, '#system', 'class.js')]) {
         if (!fs.existsSync(file))
@@ -418,11 +650,12 @@ async function readRoleOwnLinks(role) {
         catch { /* битый слой — пропуск */ }
     }
     const { normalizeLinks } = await workplacesMod();
-    return normalizeLinks(sec.LINKS);
+    const links = normalizeLinks(sec.LINKS);
+    _roleOwnLinksCache.set(metaDir, { sig, links });
+    return links;
 }
 
-/** Цепочка `LINKS` от верхней роли до данной (монотонное сужение), без init. */
-async function roleLinksChainFromDisk(role) {
+function roleChainRoles(role) {
     const chain = [];
     const seen = new Set();
     let cur = role;
@@ -430,11 +663,28 @@ async function roleLinksChainFromDisk(role) {
         seen.add(cur);
         if (!isRoleNode(cur))
             break;
-        const links = await readRoleOwnLinks(cur);
-        chain.unshift(links);
+        chain.unshift(cur);
         cur = cur.$parent || cur.parent;
     }
     return chain;
+}
+
+/** Цепочка `LINKS` от верхней роли до данной (монотонное сужение), без init. */
+async function roleLinksChainFromDisk(role) {
+    ensureCacheScope();
+    const roles = roleChainRoles(role);
+    if (!roles.length)
+        return [];
+    const key = roles.map(r => normPath(r.path) || r.real_dir || roleMetaDir(r)).join('|');
+    const sig = roles.map(r => roleFilesSig(r)).join('~');
+    const hit = _roleChainCache.get(key);
+    if (hit && hit.sig === sig)
+        return hit.links;
+    const links = [];
+    for (const r of roles)
+        links.push(await readRoleOwnLinks(r));
+    _roleChainCache.set(key, { sig, links });
+    return links;
 }
 
 async function pluginPathsForLinks(entry) {
@@ -486,34 +736,96 @@ function collectStructureLevels(node, root) {
     return levels;
 }
 
+/** Применимы ли слои активных плагинов к этой точке (структурная точка или её потомок). */
+export function isPluginLayersTarget(node) {
+    if (!node || !globalThis.WORK || isInsidePlugin(node))
+        return false;
+    try {
+        if (isServerNode(node) || isProjectNode(node) || isRoleNode(node) || isUserNode(node))
+            return true;
+        for (let par = node.$parent; par; par = par.$parent) {
+            if (isProjectNode(par) || isRoleNode(par) || isUserNode(par))
+                return true;
+        }
+    }
+    catch { /* ignore */ }
+    return false;
+}
+
 function orderOf(plugin) {
     const v = ownFlag(plugin, 'order');
     const n = typeof v === 'number' ? v : Number(v);
     return Number.isFinite(n) ? n : 99;
 }
 
+async function resolvePluginNode(levelNode, item) {
+    if (item.node)
+        return item.node;
+    let node = await getNodeByWorkPath(item.pluginPath);
+    if (node)
+        return node;
+    // Внешнее изменение состава плагинов при закэшированных `_own_files` контейнера:
+    // сбрасываем локальный кэш только этого контейнера/уровня (один раз на изменение).
+    try {
+        let owner = null;
+        if (item.containerName)
+            owner = await getNodeByWorkPath('/' + item.containerName);
+        if (!owner && item.containerName)
+            owner = globalThis.WORK;
+        if (!owner)
+            owner = levelNode;
+        owner?.reset?.(undefined, { localOnly: true });
+    }
+    catch { /* ignore */ }
+    node = await getNodeByWorkPath(item.pluginPath);
+    return node || null;
+}
+
 /**
- * Активные для точки плагины в порядке от слабого к сильному:
- * уровень (`WORK` → родительские `$project` → текущий `$project`), затем `order` → `id`.
- * Копия плагина перекрывает оригинал по каноническому ключу; выключенная копия
- * исключает оригинал для данной точки.
- * @returns {Promise<Array<{ plugin: object, key: string, path: string, id: string, levelNode: object, levelIndex: number }>>}
+ * Состояние активных плагинов точки: `{ sig, entries }`.
+ * `sig` — подпись слоёв (уровни, mtime class.js плагинов, LINKS ролей) для кэша `_tilde_layers`.
  */
-export async function activePluginsFor(node) {
+export async function activePluginsStateFor(node) {
     const root = globalThis.WORK;
-    if (!node || !root || isInsidePlugin(node))
-        return [];
+    if (!node || !root || !isPluginLayersTarget(node))
+        return { sig: '', entries: [] };
+    ensureCacheScope();
     const levels = collectStructureLevels(node, root);
+    const role = nearestRole(node);
+    const snapshots = [];
+    const sigParts = [];
+    for (const levelNode of levels) {
+        const snap = await getLevelPluginsSnapshot(levelNode);
+        snapshots.push({ levelNode, snap });
+        sigParts.push(snap.sig);
+        for (const item of snap.items) {
+            const props = readMetaClassPropsSync(item.metaDir);
+            sigParts.push(`${item.pluginPath}:${props.sig}:${props.ancestor || ''}`);
+        }
+    }
+    if (role) {
+        sigParts.push('role:' + roleFilesSig(role));
+        const roles = roleChainRoles(role);
+        for (const r of roles)
+            sigParts.push('roleChain:' + roleFilesSig(r));
+    }
+    const sig = sigParts.join('|');
+    const cacheKey = levels.map(l => levelCacheKey(l)).join('||') + '::' + (role ? (normPath(role.path) || roleMetaDir(role)) : '');
+    const hit = _activePluginsCache.get(cacheKey);
+    if (hit && hit.sig === sig)
+        return hit.state;
+
     const byKey = new Map();
-    for (let li = 0; li < levels.length; li++) {
-        const levelNode = levels[li];
-        const candidates = await listLevelPlugins(levelNode);
-        for (const plugin of candidates) {
+    for (let li = 0; li < snapshots.length; li++) {
+        const { levelNode, snap } = snapshots[li];
+        for (const item of snap.items) {
+            const plugin = await resolvePluginNode(levelNode, item);
+            if (!plugin || !isPluginItem(plugin))
+                continue;
             const key = await canonicalPluginKey(plugin);
             if (!key)
                 continue;
-            const disabled = await effectivePluginDisabled(plugin);
-            if (disabled) {
+            if (await effectivePluginDisabled(plugin)) {
                 byKey.set(key, null);
                 continue;
             }
@@ -537,7 +849,6 @@ export async function activePluginsFor(node) {
         || (orderOf(a.plugin) - orderOf(b.plugin))
         || a.id.localeCompare(b.id, 'ru'));
 
-    const role = nearestRole(node);
     if (role) {
         const linksChain = await roleLinksChainFromDisk(role);
         const filtered = [];
@@ -551,7 +862,20 @@ export async function activePluginsFor(node) {
         }
         entries = filtered;
     }
-    return entries;
+    const state = { sig, entries };
+    _activePluginsCache.set(cacheKey, { sig, state });
+    return state;
+}
+
+/**
+ * Активные для точки плагины в порядке от слабого к сильному:
+ * уровень (`WORK` → родительские `$project` → текущий `$project`), затем `order` → `id`.
+ * Копия плагина перекрывает оригинал по каноническому ключу; выключенная копия
+ * исключает оригинал для данной точки.
+ * @returns {Promise<Array<{ plugin: object, key: string, path: string, id: string, levelNode: object, levelIndex: number }>>}
+ */
+export async function activePluginsFor(node) {
+    return (await activePluginsStateFor(node)).entries;
 }
 
 /** Найти активный для точки плагин по id, WORK-пути или ключу оригинала. */
@@ -574,15 +898,15 @@ export async function getActivePlugin(node, ref) {
 
 /**
  * Слои `$folder` активных плагинов, относящихся к уровню `levelNode` (часть `_tilde_layers`).
- * Использует переданные колбэки `_tilde_layers` (`collectOwnBranch`, `resolveAncChain`),
- * чтобы не дублировать логику обхода веток `$folder`.
+ * Использует переданные колбэки `_tilde_layers` (`collectOwnBranch`), чтобы не дублировать
+ * логику обхода веток `$folder`.
  */
-export async function pluginFoldersForLevel(target, levelNode, steps, { collectOwnBranch } = {}) {
+export async function pluginFoldersForLevel(target, levelNode, steps, { collectOwnBranch, activeEntries } = {}) {
     if (!target || !levelNode || isInsidePlugin(target) || typeof collectOwnBranch !== 'function')
         return [];
-    const entries = await activePluginsFor(target);
+    const entries = Array.isArray(activeEntries) ? activeEntries : await activePluginsFor(target);
     const wantedLevel = normPath(levelNode.path);
-    const mine = entries.filter(e => e.levelPath === wantedLevel);
+    const mine = entries.filter(e => e.levelNode === levelNode || e.levelPath === wantedLevel);
     const out = [];
     for (const entry of mine) {
         for (const p of await pluginAncestorChain(entry.plugin))

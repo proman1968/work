@@ -4,8 +4,193 @@
  */
 import * as fs from 'node:fs';
 import path from 'node:path';
+import { parse as parseJsAst } from '@babel/parser';
 import { safeNodeName } from '../safe-node-name.js';
 import { MODULE_META_NAMES } from './module-status.js';
+
+// var, а не const: scaffold.js участвует в циклическом импорте (module-status → trainer →
+// data/classes → scaffold), и функции могут вызываться до выполнения тела модуля.
+var _classPropsCache;
+var _typeBranchCache;
+var EMPTY_CLASS_PROPS;
+
+function classPropsCache() {
+    if (!_classPropsCache)
+        _classPropsCache = new Map();
+    return _classPropsCache;
+}
+
+function typeBranchCache() {
+    if (!_typeBranchCache)
+        _typeBranchCache = new Map();
+    return _typeBranchCache;
+}
+
+function emptyClassProps() {
+    if (!EMPTY_CLASS_PROPS) {
+        EMPTY_CLASS_PROPS = Object.freeze({
+            exists: false,
+            sig: '',
+            mtimeMs: 0,
+            size: 0,
+            disabled: null,
+            hasLabel: false,
+            ancestor: '',
+            order: undefined,
+            typeRefs: Object.freeze([]),
+            allowDisable: undefined,
+            allowAllUsers: undefined,
+            modulesContainer: undefined,
+            abstract: undefined,
+            isStructure: undefined,
+            isProject: undefined,
+            isServer: undefined,
+            isRole: undefined,
+            isUser: undefined,
+        });
+    }
+    return EMPTY_CLASS_PROPS;
+}
+
+/** Сбросить кэши разбора собственных свойств class.js и снимков веток типов (вызывается из resetMergeCaches). */
+export function resetScaffoldCaches() {
+    _classPropsCache?.clear();
+    _typeBranchCache?.clear();
+}
+
+/** Проверить свойства верхнего уровня в `export default { ... }` по AST (без ложных срабатываний на METADATA и вложенные объекты). */
+export function inspectTopLevelClassScript(txt) {
+    const res = { disabled: null, hasLabel: false };
+    if (typeof txt !== 'string' || !txt)
+        return res;
+    const mayHaveDisable = /\b(?:disabled|enabled|blocked)\b/.test(txt);
+    const mayHaveLabel = /\blabel\b/.test(txt);
+    if (!mayHaveDisable && !mayHaveLabel)
+        return res;
+    try {
+        const ast = parseJsAst(txt, { sourceType: 'module', errorRecovery: true });
+        const body = ast?.program?.body || [];
+        const exp = body.find(n => n.type === 'ExportDefaultDeclaration');
+        let decl = exp?.declaration;
+        while (decl && (decl.type === 'ParenthesizedExpression' || decl.type === 'TSAsExpression'))
+            decl = decl.expression;
+        if (!decl || decl.type !== 'ObjectExpression')
+            return res;
+        for (const prop of decl.properties || []) {
+            if (prop.type !== 'ObjectProperty' || prop.computed)
+                continue;
+            const key = prop.key?.type === 'Identifier'
+                ? prop.key.name
+                : (prop.key?.type === 'StringLiteral' ? prop.key.value : '');
+            if (!key)
+                continue;
+            if (key === 'label') {
+                if (prop.value?.type === 'StringLiteral' && prop.value.value.trim())
+                    res.hasLabel = true;
+                continue;
+            }
+            if (prop.value?.type !== 'BooleanLiteral')
+                continue;
+            if (key === 'disabled')
+                res.disabled = prop.value.value === true;
+            else if (key === 'enabled' && res.disabled === null)
+                res.disabled = prop.value.value === false;
+            else if (key === 'blocked' && prop.value.value === true && res.disabled === null)
+                res.disabled = true;
+        }
+        return res;
+    }
+    catch {
+        return res;
+    }
+}
+
+function parseOwnClassProps(txt) {
+    const inspect = inspectTopLevelClassScript(txt);
+    const boolOf = (key) => {
+        const m = new RegExp('\\b' + key + '\\s*:\\s*(true|false)\\b').exec(txt);
+        return m ? m[1] === 'true' : undefined;
+    };
+    let ancestor = '';
+    const ancMatch = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(txt);
+    if (ancMatch)
+        ancestor = ancMatch[2].trim();
+    let order;
+    const orderMatch = /\border\s*:\s*(-?\d+(?:\.\d+)?)\b/.exec(txt);
+    if (orderMatch)
+        order = Number(orderMatch[1]);
+    const typeRefs = [];
+    const typesMatch = /\b(?:types|TYPES)\s*:\s*\[([^\]]*)\]/.exec(txt);
+    if (typesMatch) {
+        for (const q of typesMatch[1].matchAll(/(['"])((?:\\.|(?!\1).)*)\1/g)) {
+            const s = q[2].trim();
+            if (s && !typeRefs.includes(s))
+                typeRefs.push(s);
+        }
+    }
+    return {
+        exists: true,
+        disabled: inspect.disabled,
+        hasLabel: inspect.hasLabel,
+        ancestor,
+        order,
+        typeRefs: Object.freeze(typeRefs),
+        allowDisable: boolOf('allowDisable'),
+        allowAllUsers: boolOf('allowAllUsers'),
+        modulesContainer: boolOf('modulesContainer'),
+        abstract: boolOf('abstract'),
+        isStructure: boolOf('isStructure'),
+        isProject: boolOf('isProject'),
+        isServer: boolOf('isServer'),
+        isRole: boolOf('isRole'),
+        isUser: boolOf('isUser'),
+    };
+}
+
+/** Собственные свойства `class.js` с кэшем по абсолютному пути и (mtimeMs, size). */
+export function readClassFilePropsSync(classFile) {
+    if (!classFile)
+        return emptyClassProps();
+    const abs = path.resolve(String(classFile));
+    let st;
+    try {
+        st = fs.statSync(abs);
+    }
+    catch {
+        _classPropsCache?.delete(abs);
+        return emptyClassProps();
+    }
+    if (!st.isFile())
+        return emptyClassProps();
+    const sig = `${st.mtimeMs}:${st.size}`;
+    const cache = classPropsCache();
+    const hit = cache.get(abs);
+    if (hit && hit.sig === sig)
+        return hit.props;
+    let txt = '';
+    try {
+        txt = fs.readFileSync(abs, 'utf-8');
+    }
+    catch {
+        return emptyClassProps();
+    }
+    const parsed = parseOwnClassProps(txt);
+    const props = Object.freeze({
+        ...parsed,
+        sig,
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+    });
+    cache.set(abs, { sig, props });
+    return props;
+}
+
+/** Собственные свойства `class.js` из метапапки `<metaRealDir>/class.js`. */
+export function readMetaClassPropsSync(metaRealDir) {
+    if (!metaRealDir)
+        return emptyClassProps();
+    return readClassFilePropsSync(path.join(String(metaRealDir), 'class.js'));
+}
 
 /** id похож на имя файла (readme.md), а не на класс (MARKET, Exaone3.5 7.8b). */
 export function looksLikeFileId(id) {
@@ -21,6 +206,9 @@ function readOwnBoolSync(classFile, key) {
     try {
         if (!fs.existsSync(classFile))
             return undefined;
+        const props = readClassFilePropsSync(classFile);
+        if (props.exists && Object.prototype.hasOwnProperty.call(props, key))
+            return props[key];
         const src = fs.readFileSync(classFile, 'utf-8');
         const m = new RegExp('\\b' + key + '\\s*:\\s*(true|false)\\b').exec(src);
         return m ? m[1] === 'true' : undefined;
@@ -32,28 +220,53 @@ function readOwnBoolSync(classFile, key) {
 
 /** Прочитать собственное поле ancestor из <metaRealDir>/class.js без вызова init. */
 export function readOwnAncestorSync(metaRealDir) {
-    if (!metaRealDir)
-        return '';
+    return readMetaClassPropsSync(metaRealDir).ancestor || '';
+}
+
+function dirSig(absDir) {
     try {
-        const file = path.join(String(metaRealDir), 'class.js');
-        if (!fs.existsSync(file))
-            return '';
-        const src = fs.readFileSync(file, 'utf-8');
-        const m = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(src);
-        return m ? m[2].trim() : '';
+        const st = fs.statSync(absDir);
+        return st.isDirectory() ? String(st.mtimeMs) : '-';
     }
     catch {
-        return '';
+        return '-';
     }
 }
 
-/** Найти первое объявление `type` внутри ветки `$folder/$class` на диске (BFS), не заходя в `$folder`/`$file`. */
-export function findTypePathOnDisk(classBranchDir, type) {
-    if (!classBranchDir || !type || !fs.existsSync(classBranchDir))
-        return null;
-    const queue = [{ dir: classBranchDir, chain: ['$class'] }];
+function fileSig(absFile) {
+    try {
+        const st = fs.statSync(absFile);
+        return st.isFile() ? `${st.mtimeMs}:${st.size}` : '-';
+    }
+    catch {
+        return '-';
+    }
+}
+
+function isSnapshotValid(snap) {
+    for (const w of snap.watchedDirs) {
+        if (dirSig(w.path) !== w.sig)
+            return false;
+    }
+    for (const w of snap.watchedFiles) {
+        if (fileSig(w.path) !== w.sig)
+            return false;
+    }
+    return true;
+}
+
+function buildTypeBranchSnapshot(branchDir) {
+    const absRoot = path.resolve(String(branchDir));
+    const watchedDirsMap = new Map();
+    const watchedFilesMap = new Map();
+    const findMap = new Map();
+    const queue = [{ dir: absRoot, chain: ['$class'] }];
     while (queue.length) {
         const { dir, chain } = queue.shift();
+        const mtime = dirSig(dir);
+        if (mtime === '-')
+            continue;
+        watchedDirsMap.set(dir, mtime);
         let entries;
         try {
             entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -66,28 +279,17 @@ export function findTypePathOnDisk(classBranchDir, type) {
             .sort((a, b) => a.name.localeCompare(b.name));
         for (const ent of subDirs) {
             const nextChain = [...chain, ent.name];
-            if (ent.name === type)
-                return nextChain;
+            if (!findMap.has(ent.name))
+                findMap.set(ent.name, nextChain);
             queue.push({ dir: path.join(dir, ent.name), chain: nextChain });
         }
     }
-    return null;
-}
-
-/** Проверить, отмечен ли тип `abstract: true` по пути объявления в ветке `$folder/$class`. */
-export function isTypeAbstractInBranch(classBranchDir, chain) {
-    if (!classBranchDir || !Array.isArray(chain) || chain.length < 2)
-        return false;
-    const clsFile = path.join(classBranchDir, ...chain.slice(1), 'class.js');
-    return readOwnBoolSync(clsFile, 'abstract') === true;
-}
-
-/** Собрать допустимые дочерние $-типы из ветки `$folder/$class` (с `class.js` и без `abstract: true`). */
-export function readDeclaredChildTypesSync(branchDir) {
-    if (!branchDir || !fs.existsSync(branchDir))
-        return [];
-    const out = [];
+    const childTypes = [];
     const walk = (dir) => {
+        const mtime = dirSig(dir);
+        if (mtime === '-')
+            return;
+        watchedDirsMap.set(dir, mtime);
         let entries;
         try {
             entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -100,15 +302,62 @@ export function readDeclaredChildTypesSync(branchDir) {
                 continue;
             const sub = path.join(dir, d.name);
             const clsFile = path.join(sub, 'class.js');
-            if (fs.existsSync(clsFile) && readOwnBoolSync(clsFile, 'abstract') !== true) {
-                if (!out.includes(d.name))
-                    out.push(d.name);
+            const props = readClassFilePropsSync(clsFile);
+            if (props.exists) {
+                watchedFilesMap.set(clsFile, props.sig);
+                if (props.abstract !== true && !childTypes.includes(d.name))
+                    childTypes.push(d.name);
             }
             walk(sub);
         }
     };
-    walk(branchDir);
-    return out;
+    walk(absRoot);
+    return {
+        findMap,
+        childTypes,
+        watchedDirs: [...watchedDirsMap.entries()].map(([p, sig]) => ({ path: p, sig })),
+        watchedFiles: [...watchedFilesMap.entries()].map(([p, sig]) => ({ path: p, sig })),
+    };
+}
+
+function getTypeBranchSnapshot(branchDir) {
+    const abs = path.resolve(String(branchDir));
+    const cache = typeBranchCache();
+    const hit = cache.get(abs);
+    if (hit && isSnapshotValid(hit))
+        return hit;
+    const snap = buildTypeBranchSnapshot(abs);
+    cache.set(abs, snap);
+    return snap;
+}
+
+/** Найти первое объявление `type` внутри ветки `$folder/$class` на диске (BFS), не заходя в `$folder`/`$file`. */
+export function findTypePathOnDisk(classBranchDir, type) {
+    if (!classBranchDir || !type)
+        return null;
+    if (dirSig(classBranchDir) === '-')
+        return null;
+    const snap = getTypeBranchSnapshot(classBranchDir);
+    const chain = snap.findMap.get(type);
+    return chain ? [...chain] : null;
+}
+
+/** Проверить, отмечен ли тип `abstract: true` по пути объявления в ветке `$folder/$class`. */
+export function isTypeAbstractInBranch(classBranchDir, chain) {
+    if (!classBranchDir || !Array.isArray(chain) || chain.length < 2)
+        return false;
+    const clsFile = path.join(classBranchDir, ...chain.slice(1), 'class.js');
+    return readClassFilePropsSync(clsFile).abstract === true;
+}
+
+/** Собрать допустимые дочерние $-типы из ветки `$folder/$class` (с `class.js` и без `abstract: true`). */
+export function readDeclaredChildTypesSync(branchDir) {
+    if (!branchDir)
+        return [];
+    if (dirSig(branchDir) === '-')
+        return [];
+    const snap = getTypeBranchSnapshot(branchDir);
+    return [...snap.childTypes];
 }
 
 export function rootClassBranchSync(rootDir = process.cwd()) {

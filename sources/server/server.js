@@ -593,7 +593,143 @@ export class $server extends $class {
         const sessions = Object.values(this.sessions).filter(s => s.uid === uid);
         this.broadcastAuthChanged(payload, sessions);
     }
+    /** Кэш готовых строковых результатов сборки по списку слоёв (`real_dir` через `;`). */
     static merges = {};
+    /** LRU-кэш разобранных AST файлов слоёв (`class.js`): absPath → { sig, ast }. */
+    static __file_ast_cache__ = new Map();
+    /** LRU-кэш префиксных сборок AST сверху вниз: absPaths.join(';') → { paths, sigs, ast, code? }. */
+    static __merge_prefix_cache__ = new Map();
+    /** LRU-кэш попарных merge по хэшам содержимого (прямые вызовы mergeScripts). */
+    static __merge_pairs__ = new Map();
+    static MERGE_FILE_AST_LIMIT = 2048;
+    static MERGE_PREFIX_LIMIT = 2048;
+    static MERGE_PAIR_LIMIT = 1024;
+    static MERGE_CHAIN_LIMIT = 256;
+
+    static _mergeLruGet(map, key) {
+        if (!(map instanceof Map) || !map.has(key))
+            return undefined;
+        const val = map.get(key);
+        map.delete(key);
+        map.set(key, val);
+        return val;
+    }
+
+    static _mergeLruSet(map, key, val, limit) {
+        if (!(map instanceof Map))
+            return val;
+        if (map.has(key))
+            map.delete(key);
+        map.set(key, val);
+        const max = Number(limit) || 0;
+        while (max > 0 && map.size > max) {
+            const oldest = map.keys().next().value;
+            if (oldest === undefined)
+                break;
+            map.delete(oldest);
+        }
+        return val;
+    }
+
+    static _mergeFileSig(abs) {
+        try {
+            const st = fs.statSync(abs);
+            return st.isFile() ? `${st.mtimeMs}:${st.size}` : null;
+        }
+        catch {
+            return null;
+        }
+    }
+
+    static _rememberChainMerge(key, code) {
+        if (!this.merges || typeof this.merges !== 'object')
+            this.merges = {};
+        if (!Object.prototype.hasOwnProperty.call(this.merges, key)
+            && Object.keys(this.merges).length >= this.MERGE_CHAIN_LIMIT) {
+            const oldest = Object.keys(this.merges)[0];
+            if (oldest)
+                delete this.merges[oldest];
+        }
+        this.merges[key] = code;
+    }
+
+    /** Путь затронут изменением: сам файл или любой файл внутри удалённого каталога. */
+    static _mergeTargetHit(targets, p) {
+        const abs = path.resolve(p);
+        if (targets.has(abs))
+            return true;
+        for (const target of targets) {
+            const prefix = target.endsWith(path.sep) ? target : target + path.sep;
+            if (abs.startsWith(prefix))
+                return true;
+        }
+        return false;
+    }
+
+    /**
+     * Точечная инвалидация кэшей сборки слоёв по изменившимся файлам/каталогам.
+     * Без аргументов (undefined/null) — полный сброс всех merge-хранилищ.
+     * Пустой массив — merge-хранилища не трогаются (вызывающий сам сбрасывает
+     * только побочные кэши, например при сохранении секретов).
+     * @param {string|object|Array<string|object>} [files]
+     * @returns {number} сколько записей удалено
+     */
+    static invalidateMergeCaches(files) {
+        const rawList = Array.isArray(files) ? files : (files === undefined || files === null ? null : [files]);
+        // undefined/null — полный сброс; пустой массив — только побочные кэши, без merge-хранилищ.
+        if (Array.isArray(rawList) && rawList.length === 0)
+            return 0;
+        const targets = rawList
+            ? new Set(rawList
+                .map(f => typeof f === 'string' ? f : (f?.real_dir || f?.path || ''))
+                .filter(Boolean)
+                .map(f => path.resolve(f)))
+            : null;
+        let removed = 0;
+        if (!targets) {
+            removed += Object.keys(this.merges || {}).length;
+            removed += this.__merge_pairs__?.size || 0;
+            removed += this.__file_ast_cache__?.size || 0;
+            removed += this.__merge_prefix_cache__?.size || 0;
+            this.merges = {};
+            this.__merge_pairs__?.clear?.();
+            this.__file_ast_cache__?.clear?.();
+            this.__merge_prefix_cache__?.clear?.();
+            return removed;
+        }
+        if (this.__file_ast_cache__ instanceof Map) {
+            for (const key of [...this.__file_ast_cache__.keys()]) {
+                if (this._mergeTargetHit(targets, key)) {
+                    this.__file_ast_cache__.delete(key);
+                    removed++;
+                }
+            }
+        }
+        if (this.__merge_prefix_cache__ instanceof Map) {
+            for (const [key, rec] of [...this.__merge_prefix_cache__.entries()]) {
+                const paths = Array.isArray(rec?.paths) ? rec.paths : key.split(';').map(p => path.resolve(p));
+                if (paths.some(p => this._mergeTargetHit(targets, p))) {
+                    this.__merge_prefix_cache__.delete(key);
+                    removed++;
+                }
+            }
+        }
+        if (this.merges && typeof this.merges === 'object') {
+            for (const key of Object.keys(this.merges)) {
+                if (!this.merges[key]) {
+                    delete this.merges[key];
+                    continue;
+                }
+                const parts = key.split(';').filter(Boolean);
+                if (parts.some(p => this._mergeTargetHit(targets, p))) {
+                    delete this.merges[key];
+                    removed++;
+                }
+            }
+        }
+        return removed;
+    }
+
     /**
      * Сборка наследных readme.md по ~ (как class.js, но конкатенацией, без babel):
      * свой слой первым, дальше маркер и предки от ближнего к корню.
@@ -624,72 +760,133 @@ export class $server extends $class {
         const mark = '\n\n---\n\nНАСЛЕДУЕТСЯ ОТ\n===\n\n---\n\n';
         return self + mark + ancestors.join(mark);
     }
+
+    static async _fallbackMergeFiles(entries, chainKey, reset = false) {
+        if (reset && this.merges && Object.prototype.hasOwnProperty.call(this.merges, chainKey))
+            delete this.merges[chainKey];
+        let body = '';
+        for (const file of entries) {
+            let next = await fsp.readFile(file.real_dir, { encoding: 'utf-8' });
+            if (body)
+                next = this.mergeScripts(body, next);
+            body = next;
+        }
+        this._rememberChainMerge(chainKey, body);
+        return body;
+    }
+
     static async mergeFiles(files = [], reset = false){
-        const {dirs, unique_files} = files.reduce((res, file) => {
-            if (!res.dirs.includes(file.real_dir)) {
-                res.unique_files.push(file);
-                res.dirs.push(file.real_dir);
-            }
-            return res;
-        }, {dirs:[], unique_files: []});
-        let key = dirs.join(';');
+        const entries = [];
+        const seen = new Set();
+        for (const file of files || []) {
+            const raw = file?.real_dir;
+            if (!raw || seen.has(raw))
+                continue;
+            seen.add(raw);
+            entries.push(file);
+        }
+        if (!entries.length)
+            return '';
+        const chainKey = entries.map(f => f.real_dir).join(';');
+        if (entries[0].ext !== 'js')
+            return '';
+        const absPaths = entries.map(f => path.resolve(f.real_dir));
         if (reset)
-            delete this.merges[key];
-        if (!this.merges[key] && Object.keys(this.merges || {}).length >= 256) {
-            const oldest = Object.keys(this.merges)[0];
-            if (oldest)
-                delete this.merges[oldest];
+            this.invalidateMergeCaches(absPaths);
+        const sigs = [];
+        for (const abs of absPaths) {
+            const sig = this._mergeFileSig(abs);
+            if (!sig)
+                return this._fallbackMergeFiles(entries, chainKey, reset);
+            sigs.push(sig);
         }
 
-        return this.merges[key] ??= new AsyncPromise(async () => {
-            let body = '';
-            if (!files?.length || !files[0])
-                return body;
-            switch(files[0].ext){
-                case 'js':{
-                    for (const file of unique_files) {
-                        let next = await fsp.readFile(file.real_dir, {encoding: 'utf-8'});
-                        if (body)
-                            next = this.mergeScripts(body, next);
-                        body = next;
-                    }
-                } break;
-                case 'json':{
-
-                } break;
-                case 'docx':{
-
-                } break;
-                case 'pptx':{
-
-                } break;
-                case 'xlsx':{
-
-                } break;
+        // 1. Ищем самый длинный валидный префикс цепочки сверху вниз.
+        let prefixLen = 0;
+        let baseAst = null;
+        for (let k = absPaths.length; k >= 1; k--) {
+            const keyK = absPaths.slice(0, k).join(';');
+            const rec = this._mergeLruGet(this.__merge_prefix_cache__, keyK);
+            if (!rec || !Array.isArray(rec.paths) || rec.paths.length !== k || !Array.isArray(rec.sigs))
+                continue;
+            let valid = true;
+            for (let i = 0; i < k; i++) {
+                if (rec.paths[i] !== absPaths[i] || rec.sigs[i] !== sigs[i]) {
+                    valid = false;
+                    break;
+                }
             }
-            return body;
-        })
+            if (!valid)
+                continue;
+            if (k === absPaths.length) {
+                let code = rec.code;
+                if (code === undefined) {
+                    try {
+                        code = MERGE.generateAst(rec.ast);
+                    }
+                    catch {
+                        return this._fallbackMergeFiles(entries, chainKey, false);
+                    }
+                    rec.code = code;
+                }
+                this._rememberChainMerge(chainKey, code);
+                return code;
+            }
+            prefixLen = k;
+            baseAst = rec.ast;
+            break;
+        }
 
+        // 2. Домерживаем только хвост цепочки на уровне AST.
+        try {
+            let ast = baseAst;
+            for (let i = prefixLen; i < absPaths.length; i++) {
+                const abs = absPaths[i];
+                let fileRec = this._mergeLruGet(this.__file_ast_cache__, abs);
+                if (!fileRec || fileRec.sig !== sigs[i]) {
+                    const raw = await fsp.readFile(abs, 'utf-8');
+                    const parsed = MERGE.parseScriptAst(raw);
+                    fileRec = { sig: sigs[i], ast: parsed };
+                    this._mergeLruSet(this.__file_ast_cache__, abs, fileRec, this.MERGE_FILE_AST_LIMIT);
+                }
+                ast = ast ? MERGE.mergeAsts(ast, fileRec.ast) : fileRec.ast;
+                if (i < absPaths.length - 1) {
+                    const keyI = absPaths.slice(0, i + 1).join(';');
+                    this._mergeLruSet(this.__merge_prefix_cache__, keyI, {
+                        paths: absPaths.slice(0, i + 1),
+                        sigs: sigs.slice(0, i + 1),
+                        ast,
+                    }, this.MERGE_PREFIX_LIMIT);
+                }
+            }
+            const code = MERGE.generateAst(ast);
+            this._mergeLruSet(this.__merge_prefix_cache__, absPaths.join(';'), {
+                paths: [...absPaths],
+                sigs: [...sigs],
+                ast,
+                code,
+            }, this.MERGE_PREFIX_LIMIT);
+            this._rememberChainMerge(chainKey, code);
+            return code;
+        }
+        catch {
+            return this._fallbackMergeFiles(entries, chainKey, false);
+        }
     }
+
     /**
-     * Кэш попарных merge по хэшам содержимого.
+     * Кэш попарных merge по хэшам содержимого (LRU).
      * Цепочки разных классов делят общий префикс глобальных слоёв —
      * с кэшем пар babel-парсинг префикса выполняется один раз,
      * для конкретного класса парсится только финальная пара (префикс + SELF).
      */
-    static __merge_pairs__ = new Map();
     static mergeScripts(code1, code2) {
         const key = createHash('sha1').update(code1).update('\u0000').update(code2).digest('base64');
-        let result = this.__merge_pairs__.get(key);
-        if (result === undefined) {
-            result = MERGE.mergeScripts(code1, code2);
-            if (this.__merge_pairs__.size >= 512) {
-                const oldest = this.__merge_pairs__.keys().next().value;
-                if (oldest !== undefined)
-                    this.__merge_pairs__.delete(oldest);
-            }
-            this.__merge_pairs__.set(key, result);
-        }
+        const hit = this._mergeLruGet(this.__merge_pairs__, key);
+        if (hit !== undefined)
+            return hit;
+        const result = MERGE.mergeScripts(code1, code2);
+        this._mergeLruSet(this.__merge_pairs__, key, result, this.MERGE_PAIR_LIMIT);
         return result;
     }
     static getSettings(item){

@@ -36,12 +36,21 @@ export async function invalidateWorkCaches(workPath) {
         return;
     const norm = '/' + String(workPath || '').replace(/\\/g, '/').split('/').filter(Boolean).join('/');
     const rel = norm.slice(1);
-    for (const key of Object.keys(srv.merges || {})) {
-        if (!rel || key.includes(rel) || norm.startsWith('/$server') || norm.startsWith('/PLUGINS') || norm.startsWith('/MODELS') || /class\.js$/i.test(norm))
-            srv.merges[key] = undefined;
+    const classRef = srv?.constructor;
+    if (typeof classRef?.invalidateMergeCaches === 'function') {
+        if (rel)
+            classRef.invalidateMergeCaches([path.resolve(process.cwd(), rel)]);
+        else
+            classRef.invalidateMergeCaches();
     }
-    if (srv.__merge_pairs__ instanceof Map)
-        srv.__merge_pairs__.clear();
+    else {
+        for (const key of Object.keys(srv.merges || {})) {
+            if (!rel || key.includes(rel) || norm.startsWith('/$server') || norm.startsWith('/PLUGINS') || norm.startsWith('/MODELS') || /class\.js$/i.test(norm))
+                delete srv.merges[key];
+        }
+        if (srv.__merge_pairs__ instanceof Map)
+            srv.__merge_pairs__.clear();
+    }
     if (norm.startsWith('/' + ROOTS[0])) {
         FS.$file.__ext_scripts__ = Object.create(null);
         FS.$file.__type_data__ = Object.create(null);
@@ -70,21 +79,27 @@ export async function invalidateWorkCaches(workPath) {
     }
 }
 
-function flush($server) {
+function flush(srv) {
     timer = null;
     const files = [...pending];
     pending.clear();
     const abs = new Set(files.map(f => path.resolve(f)));
+    const classRef = typeof srv?.invalidateMergeCaches === 'function' ? srv : srv?.constructor;
     let dropped = 0;
-    for (const key of Object.keys($server.merges || {})) {
-        if (key.split(';').some(d => abs.has(path.resolve(d)))) {
-            $server.merges[key] = undefined;
-            dropped++;
+    if (typeof classRef?.invalidateMergeCaches === 'function') {
+        dropped = classRef.invalidateMergeCaches(files);
+    }
+    else {
+        for (const key of Object.keys(srv.merges || {})) {
+            if (key.split(';').some(d => abs.has(path.resolve(d)))) {
+                delete srv.merges[key];
+                dropped++;
+            }
         }
     }
     if (files.some(f => /class\.js$/i.test(f))) {
-        if ($server.__merge_pairs__ instanceof Map)
-            $server.__merge_pairs__.clear();
+        if (typeof classRef?.invalidateMergeCaches !== 'function' && srv.__merge_pairs__ instanceof Map)
+            srv.__merge_pairs__.clear();
         if (files.some(f => {
             const rel = path.relative(process.cwd(), f).replace(/\\/g, '/');
             return rel === ROOTS[0] || rel.startsWith(ROOTS[0] + '/');

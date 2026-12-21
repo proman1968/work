@@ -326,8 +326,21 @@ export async function decide(tool, args, ctx) {
                 + (own?.reason ? ': ' + own.reason : ''),
         };
     }
-    if (tool.planSafe)
+    if (tool.planSafe) {
+        // planSafe-инструмент тоже может иметь собственное ограничение (например, платный облачный пакетный разбор):
+        // allow по умолчанию не должен отменять явный ask/deny из permission.
+        if (typeof tool.permission === 'function') {
+            try {
+                const own = await tool.permission(args, ctx);
+                if (own?.verdict)
+                    return own;
+            }
+            catch {
+                return { verdict: 'ask', reason: 'не удалось проверить ограничения инструмента — требуется подтверждение человека' };
+            }
+        }
         return { verdict: 'allow' };
+    }
     // Декларативный безопасный autoFix (AUTO_FIX в class.js): в режиме auto без tainted проходит без подтверждения
     if (mode === 'auto' && !ctx.tainted?.length && autoFixInfo.safe && autoFixInfo.allowed)
         return { verdict: 'allow', autoFix: true };

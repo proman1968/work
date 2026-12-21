@@ -162,6 +162,27 @@ export function stringifyFrontmatter(meta, body) {
     return '---\n' + lines.join('\n') + '\n---\n\n' + String(body || '').trim() + '\n';
 }
 
+/** Экранировать литеральный закрывающий тег внутри данных <transcript>…</transcript>. */
+export function escapeTranscriptText(text) {
+    return String(text ?? '').replace(/<\/transcript/gi, '&lt;/transcript');
+}
+
+/** Адрес локальный (данные не покидают сервер): пустой baseUrl или localhost/LAN. */
+export function isLocalBaseUrl(url) {
+    const s = String(url || '').trim();
+    if (!s)
+        return true; // встроенная/локальная модель без baseUrl
+    try {
+        const host = new URL(s).hostname.toLowerCase();
+        return host === 'localhost' || host === '::1' || host === '[::1]'
+            || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)
+            || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host);
+    }
+    catch {
+        return false; // кривой адрес — не признаём локальным (fail-closed)
+    }
+}
+
 /** Ошибка отказа в доступе (текст ядра WORK). */
 /** Ошибка «Доступ запрещён» (права ядра).
  * @param {any} e
@@ -169,6 +190,28 @@ export function stringifyFrontmatter(meta, body) {
  */
 export function isAccessDenied(e) {
     return /access denied|доступ|ACCESS_DENIED|forbidden/i.test(String(e?.message || e));
+}
+
+/**
+ * Ошибка авторизации/API-ключа (401/403/virtual key/api key/неверный ключ).
+ * Важно: не ловит русское «подключиться»/«подключение» — там «ключ» внутри слова.
+ */
+export function isAuthErrorMessage(err) {
+    const msg = String(err?.message || err || '');
+    return /401|403|virtual key|api[\s_-]?key|invalid[\s_-]?key|(?:^|[^a-zа-яё])ключ(?:[^a-zа-яё]|$)/iu.test(msg);
+}
+
+/** Временная сетевая/транспортная/ресурсная ошибка (движок оборвал запрос, таймаут, 413 и т.п.). */
+export function isTransientEngineError(err) {
+    const text = String(err?.message || err?.code || err || '');
+    return Boolean(err?.transient)
+        || /ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|ENOTFOUND|fetch failed|socket hang up|network|timeout|таймаут|413|payload too large|request entity too large|too large|ENGINE_REQUEST_RESET|context.{0,20}(exceed|overflow|too long)|memory|heap|out of memory|ENOMEM/i.test(text);
+}
+
+/** Временная перегрузка/rate limit провайдера. */
+export function isRateLimitError(err) {
+    const text = String(err?.message || err?.code || err || '');
+    return /429|rate.?limit|too many requests|overloaded|503|service unavailable/i.test(text);
 }
 
 /** Отмена по сигналу стопа. */

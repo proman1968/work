@@ -96,135 +96,151 @@ function dedupeAstComments(ast) {
 
 export const MERGE =
 {
-    mergeScripts(code1, code2) {
-        try {
-            const ast1 = parser.parse(code1, { sourceType: 'module' });
-            const ast2 = parser.parse(code2, { sourceType: 'module' });
-            dedupeAstComments(ast1);
-            dedupeAstComments(ast2);
+    /** Разобрать `class.js` в AST и убрать дублированные комментарии (без мутации кода). */
+    parseScriptAst(code) {
+        const ast = parser.parse(code, { sourceType: 'module' });
+        dedupeAstComments(ast);
+        return ast;
+    },
 
-            let exportDefault1 = null;
-            let exportDefault2 = null;
-            const imports1 = [];
-            const imports2 = [];
-            const body1 = [];
-            const body2 = [];
+    /**
+     * Иммутабельно слить два AST слоёв: входные AST не изменяются и могут
+     * кэшироваться и переиспользоваться разными ветками наследования.
+     */
+    mergeAsts(ast1, ast2) {
+        let exportDefault1 = null;
+        let exportDefault2 = null;
+        const imports1 = [];
+        const imports2 = [];
+        const body1 = [];
+        const body2 = [];
 
-            for (const node of ast1.program.body) {
-                if (t.isExportDefaultDeclaration(node))
-                    exportDefault1 = node;
-                else if (t.isImportDeclaration(node))
-                    imports1.push(node);
-                else
-                    body1.push(node);
-            }
-            for (const node of ast2.program.body) {
-                if (t.isExportDefaultDeclaration(node))
-                    exportDefault2 = node;
-                else if (t.isImportDeclaration(node))
-                    imports2.push(node);
-                else
-                    body2.push(node);
-            }
+        for (const node of ast1.program.body) {
+            if (t.isExportDefaultDeclaration(node))
+                exportDefault1 = node;
+            else if (t.isImportDeclaration(node))
+                imports1.push(node);
+            else
+                body1.push(node);
+        }
+        for (const node of ast2.program.body) {
+            if (t.isExportDefaultDeclaration(node))
+                exportDefault2 = node;
+            else if (t.isImportDeclaration(node))
+                imports2.push(node);
+            else
+                body2.push(node);
+        }
 
-            // Собираем имена верхнего уровня, объявленные в более сильном слое (ast2),
-            // чтобы не получить SyntaxError от дублей при наследовании class.js с компонентами.
-            const collectDeclaredNames = (nodes, imps) => {
-                const names = new Set();
-                for (const imp of imps) {
-                    for (const spec of imp.specifiers || []) {
-                        if (spec.local?.name)
-                            names.add(spec.local.name);
-                    }
+        // Собираем имена верхнего уровня, объявленные в более сильном слое (ast2),
+        // чтобы не получить SyntaxError от дублей при наследовании class.js с компонентами.
+        const collectDeclaredNames = (nodes, imps) => {
+            const names = new Set();
+            for (const imp of imps) {
+                for (const spec of imp.specifiers || []) {
+                    if (spec.local?.name)
+                        names.add(spec.local.name);
                 }
-                for (const node of nodes) {
-                    if ((t.isFunctionDeclaration(node) || t.isClassDeclaration(node)) && node.id?.name)
-                        names.add(node.id.name);
-                    else if (t.isVariableDeclaration(node)) {
-                        for (const decl of node.declarations) {
-                            if (t.isIdentifier(decl.id))
-                                names.add(decl.id.name);
-                            else if (t.isObjectPattern(decl.id) || t.isArrayPattern(decl.id)) {
-                                const collectPat = (pat) => {
-                                    if (!pat) return;
-                                    if (t.isIdentifier(pat)) names.add(pat.name);
-                                    else if (t.isAssignmentPattern(pat)) collectPat(pat.left);
-                                    else if (t.isRestElement(pat)) collectPat(pat.argument);
-                                    else if (t.isObjectPattern(pat)) pat.properties.forEach(p => collectPat(t.isRestElement(p) ? p.argument : p.value));
-                                    else if (t.isArrayPattern(pat)) pat.elements.forEach(collectPat);
-                                };
-                                collectPat(decl.id);
-                            }
+            }
+            for (const node of nodes) {
+                if ((t.isFunctionDeclaration(node) || t.isClassDeclaration(node)) && node.id?.name)
+                    names.add(node.id.name);
+                else if (t.isVariableDeclaration(node)) {
+                    for (const decl of node.declarations) {
+                        if (t.isIdentifier(decl.id))
+                            names.add(decl.id.name);
+                        else if (t.isObjectPattern(decl.id) || t.isArrayPattern(decl.id)) {
+                            const collectPat = (pat) => {
+                                if (!pat) return;
+                                if (t.isIdentifier(pat)) names.add(pat.name);
+                                else if (t.isAssignmentPattern(pat)) collectPat(pat.left);
+                                else if (t.isRestElement(pat)) collectPat(pat.argument);
+                                else if (t.isObjectPattern(pat)) pat.properties.forEach(p => collectPat(t.isRestElement(p) ? p.argument : p.value));
+                                else if (t.isArrayPattern(pat)) pat.elements.forEach(collectPat);
+                            };
+                            collectPat(decl.id);
                         }
                     }
                 }
-                return names;
-            };
+            }
+            return names;
+        };
 
-            const strongerNames = collectDeclaredNames(body2, imports2);
-            const strongerSideEffectImports = new Set(
-                imports2.filter(n => !n.specifiers?.length).map(n => n.source?.value)
-            );
+        const strongerNames = collectDeclaredNames(body2, imports2);
+        const strongerSideEffectImports = new Set(
+            imports2.filter(n => !n.specifiers?.length).map(n => n.source?.value)
+        );
 
-            const mergedImports = [];
-            for (const imp of imports1) {
-                if (!imp.specifiers?.length) {
-                    if (!strongerSideEffectImports.has(imp.source?.value))
-                        mergedImports.push(t.cloneNode(imp, true));
+        const mergedImports = [];
+        for (const imp of imports1) {
+            if (!imp.specifiers?.length) {
+                if (!strongerSideEffectImports.has(imp.source?.value))
+                    mergedImports.push(t.cloneNode(imp, true));
+                continue;
+            }
+            const keptSpecs = imp.specifiers.filter(s => !strongerNames.has(s.local?.name));
+            if (keptSpecs.length) {
+                const cloned = t.cloneNode(imp, true);
+                cloned.specifiers = keptSpecs.map(s => t.cloneNode(s, true));
+                mergedImports.push(cloned);
+            }
+        }
+        for (const imp of imports2)
+            mergedImports.push(t.cloneNode(imp, true));
+
+        const filteredBody1 = [];
+        for (const node of body1) {
+            if ((t.isFunctionDeclaration(node) || t.isClassDeclaration(node)) && node.id?.name && strongerNames.has(node.id.name))
+                continue;
+            if (t.isVariableDeclaration(node)) {
+                const keptDecls = node.declarations.filter(d => !(t.isIdentifier(d.id) && strongerNames.has(d.id.name)));
+                if (!keptDecls.length)
+                    continue;
+                if (keptDecls.length !== node.declarations.length) {
+                    const cloned = t.cloneNode(node, true);
+                    cloned.declarations = keptDecls.map(d => t.cloneNode(d, true));
+                    filteredBody1.push(cloned);
                     continue;
                 }
-                const keptSpecs = imp.specifiers.filter(s => !strongerNames.has(s.local?.name));
-                if (keptSpecs.length) {
-                    const cloned = t.cloneNode(imp, true);
-                    cloned.specifiers = keptSpecs.map(s => t.cloneNode(s, true));
-                    mergedImports.push(cloned);
-                }
             }
-            for (const imp of imports2)
-                mergedImports.push(t.cloneNode(imp, true));
+            filteredBody1.push(t.cloneNode(node, true));
+        }
 
-            const filteredBody1 = [];
-            for (const node of body1) {
-                if ((t.isFunctionDeclaration(node) || t.isClassDeclaration(node)) && node.id?.name && strongerNames.has(node.id.name))
-                    continue;
-                if (t.isVariableDeclaration(node)) {
-                    const keptDecls = node.declarations.filter(d => !(t.isIdentifier(d.id) && strongerNames.has(d.id.name)));
-                    if (!keptDecls.length)
-                        continue;
-                    if (keptDecls.length !== node.declarations.length) {
-                        const cloned = t.cloneNode(node, true);
-                        cloned.declarations = keptDecls.map(d => t.cloneNode(d, true));
-                        filteredBody1.push(cloned);
-                        continue;
-                    }
-                }
-                filteredBody1.push(t.cloneNode(node, true));
-            }
+        const mergedNodes = [
+            ...mergedImports,
+            ...filteredBody1,
+            ...body2.map(n => t.cloneNode(n, true)),
+        ];
 
-            const mergedNodes = [
-                ...mergedImports,
-                ...filteredBody1,
-                ...body2.map(n => t.cloneNode(n, true)),
-            ];
+        // Добавляем объединённый export default
+        let mergedExportDefault = null;
 
-            // Добавляем объединённый export default
-            let mergedExportDefault = null;
+        if (exportDefault1 && exportDefault2) {
+            mergedExportDefault = MERGE.mergeExportDefaults(exportDefault1, exportDefault2);
+        } else if (exportDefault1 || exportDefault2) {
+            // Одиночный экспорт клонируем: AST слоя может лежать в кэше.
+            mergedExportDefault = t.cloneNode(exportDefault1 || exportDefault2, true);
+        }
 
-            if (exportDefault1 && exportDefault2) {
-                mergedExportDefault = MERGE.mergeExportDefaults(exportDefault1, exportDefault2);
-            } else if (exportDefault1 || exportDefault2) {
-                mergedExportDefault = exportDefault1 || exportDefault2;
-            }
+        // export default — всегда в конец: объектный литерал вычисляется на месте,
+        // и ссылки-шортхенды на const слоёв (TDZ) должны идти после их объявлений
+        if (mergedExportDefault)
+            mergedNodes.push(mergedExportDefault);
 
-            // export default — всегда в конец: объектный литерал вычисляется на месте,
-            // и ссылки-шортхенды на const слоёв (TDZ) должны идти после их объявлений
-            if (mergedExportDefault)
-                mergedNodes.push(mergedExportDefault);
+        return t.file(t.program(mergedNodes));
+    },
 
-            const newAST = t.program(mergedNodes);
-            let code = generate.default(newAST);
+    /** Сгенерировать JS-код из уже собранного AST. */
+    generateAst(ast) {
+        return generate.default(ast).code;
+    },
 
-            return code.code;
+    mergeScripts(code1, code2) {
+        try {
+            const ast1 = MERGE.parseScriptAst(code1);
+            const ast2 = MERGE.parseScriptAst(code2);
+            const newAST = MERGE.mergeAsts(ast1, ast2);
+            return MERGE.generateAst(newAST);
         }
         catch(e) {
             console.error('Merge error:', e);
@@ -372,8 +388,8 @@ export const MERGE =
                 t.identifier('mergedDefault'),
                 [],
                 t.blockStatement([
-                    t.expressionStatement(t.callExpression(declaration1, [])),
-                    t.expressionStatement(t.callExpression(declaration2, [])),
+                    t.expressionStatement(t.callExpression(t.cloneNode(declaration1, true), [])),
+                    t.expressionStatement(t.callExpression(t.cloneNode(declaration2, true), [])),
                     t.returnStatement(t.nullLiteral())
                 ])
             );
@@ -400,11 +416,11 @@ export const MERGE =
             t.objectExpression([
                 t.objectProperty(
                     t.identifier('part1'),
-                    declaration1
+                    t.cloneNode(declaration1, true)
                 ),
                 t.objectProperty(
                     t.identifier('part2'),
-                    declaration2
+                    t.cloneNode(declaration2, true)
                 )
             ])
         );

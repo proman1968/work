@@ -81,6 +81,11 @@ export function extractToolWorkPaths(tool, args = {}, ctx = {}) {
         if (typeof v === 'string' && v.trim())
             raw.push(v.trim());
     }
+    if (Array.isArray(args?.paths)) {
+        for (const v of args.paths)
+            if (typeof v === 'string' && v.trim())
+                raw.push(v.trim());
+    }
     if (tool?.name === 'apply_patch' && typeof args?.patch === 'string')
         raw.push(...patchTargetPaths(args.patch));
 
@@ -231,7 +236,8 @@ export async function classifyOutOfScope(tool, args = {}, ctx = {}) {
     if (!paths.length)
         return null;
 
-    const readOnly = await isReadOnlyAction(tool, args, ctx);
+    // analyze_files читает файлы/папки, хотя пишет служебный кэш — для границ конуса это чтение.
+    const readOnly = await isReadOnlyAction(tool, args, ctx) || tool?.scopeReadOnly === true;
     const isDryRunClassOp = (tool.name === 'delete_class' || tool.name === 'move_class') && args?.dry_run === true;
 
     // 2. Изменение ядра, канона или системного типизатора — перенос в `/` (просмотр разрешён на месте)

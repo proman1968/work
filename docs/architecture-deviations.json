@@ -4,7 +4,7 @@
     "1": {
       "invariant": "В ядре нет имён типов, кроме базиса.",
       "measure": "Ядро: имена типов, кроме базиса, в строках, шаблонах, регулярных выражениях и идентификаторах.",
-      "total": 665,
+      "total": 659,
       "files": {
         "run.mjs": {
           "$server": 1
@@ -118,7 +118,7 @@
         },
         "sources/host/watch.js": {
           "$server": 2,
-          "$server (идентификатор)": 7
+          "$server (идентификатор)": 2
         },
         "sources/host/websocket.js": {
           "$server (идентификатор)": 5,
@@ -433,7 +433,7 @@
           "$project": 3,
           "$provider": 2,
           "$server": 3,
-          "$server (идентификатор)": 6,
+          "$server (идентификатор)": 5,
           "$structure": 3,
           "$timer (идентификатор)": 1,
           "$trigger (идентификатор)": 1,
@@ -776,7 +776,7 @@
     "4": {
       "invariant": "Всё наследуемое собирается одной функцией через `~`.",
       "measure": "Ядро вне sources/server/folder.js: обращения к послойным примитивам и собственным сборщикам слоёв.",
-      "total": 23,
+      "total": 22,
       "files": {
         "sources/modules/agent/tools/work/common.js": {
           "type_chain": 1
@@ -789,7 +789,7 @@
           "type_chain": 1
         },
         "sources/server/class.js": {
-          "type_chain": 4
+          "type_chain": 3
         },
         "sources/server/class/security.js": {
           "type_chain": 1

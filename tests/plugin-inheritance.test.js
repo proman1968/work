@@ -16,6 +16,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { $server } from '../sources/server/server.js';
 import { $class } from '../sources/server/class.js';
+import { $folder } from '../sources/server/folder.js';
+import { readMetaClassPropsSync } from '../sources/server/class/scaffold.js';
 import { closeIndexDb } from '../sources/host/index-db.js';
 import { closeDataDb } from '../sources/data/db.js';
 
@@ -211,5 +213,97 @@ describe('слои активных плагинов', () => {
         assert.ok(!dirs.some(d => d.endsWith('/PLUGINS/ActiveP/$plugin/ai')), 'корневой ai/ плагина (эксперт плагина) в агента проекта не подмешивается');
         const agent = await loadAgent(project);
         assert.match(String(agent?.text || ''), /Ты эксперт ActiveP\./, 'инструкция из ai/ плагина наследуется агентом проекта');
+    });
+
+    it('кэш слоёв: без reset() контейнеров и без повторных importScript после паузы > 1.5 с', async () => {
+        const project = await WORK.get_item('/PROJECTS/P');
+        const roleOwn = await WORK.get_item('/PROJECTS/P/RoleOwn');
+        const p = as(ADMIN);
+        // Прогрев
+        await project.handlers({ path: '//form', role: 'BOSS', ...p });
+        await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p });
+
+        const origReset = $folder.prototype.reset;
+        const origImportScript = $class.importScript;
+        let resets = 0;
+        let imports = 0;
+        $folder.prototype.reset = function (...args) {
+            resets += 1;
+            return origReset.apply(this, args);
+        };
+        $class.importScript = function (...args) {
+            imports += 1;
+            return origImportScript.apply(this, args);
+        };
+        try {
+            const activeBefore = await project.getPlugin('OwnP');
+            const propsFile = path.join(tmp, 'PROJECTS/P/RoleOwn/$role/class.js');
+            const propsBefore = readMetaClassPropsSync(path.dirname(propsFile));
+            resets = 0;
+            imports = 0;
+            await project.handlers({ path: '//form', role: 'BOSS', ...p });
+            await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p });
+            const activeAfter = await project.getPlugin('OwnP');
+            assert.equal(resets, 0, 'повторная сборка слоёв не сбрасывает кэши контейнеров');
+            assert.equal(imports, 0, 'LINKS роли не перекомпилируются на тёплом запросе');
+            assert.equal(activeAfter, activeBefore, 'резолвер активных плагинов возвращает закэшированный результат');
+
+            await new Promise(r => setTimeout(r, 1600));
+            const propsAfter = readMetaClassPropsSync(path.dirname(propsFile));
+            assert.equal(propsAfter, propsBefore, 'mtime-кэш class.js не протухает по времени');
+            resets = 0;
+            imports = 0;
+            await project.handlers({ path: '//form', role: 'BOSS', ...p });
+            await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p });
+            assert.equal(resets, 0, 'после паузы > 1.5 с контейнеры по-прежнему не сбрасываются');
+            assert.equal(imports, 0, 'после паузы > 1.5 с LINKS роли берутся из кэша');
+        }
+        finally {
+            $folder.prototype.reset = origReset;
+            $class.importScript = origImportScript;
+        }
+    });
+
+    it('внешние правки на диске (disabled, LINKS, новый плагин) подхватываются без resetMergeCaches()', async () => {
+        const p = as(ADMIN);
+        const activeFile = path.join(tmp, 'PLUGINS/ActiveP/$plugin/class.js');
+        const activeOrig = fs.readFileSync(activeFile, 'utf-8');
+        const roleFile = path.join(tmp, 'PROJECTS/P/RoleOwn/$role/class.js');
+        const roleOrig = fs.readFileSync(roleFile, 'utf-8');
+        try {
+            // 1. Внешнее отключение активного плагина в /PLUGINS
+            assert.ok(findNode(await WORK.handlers({ path: '//form', role: 'BOSS', ...p }), 'active-form'));
+            write('PLUGINS/ActiveP/$plugin/class.js', `export default { label: 'ActiveP', order: 20, disabled: true }`);
+            assert.ok(!findNode(await WORK.handlers({ path: '//form', role: 'BOSS', ...p }), 'active-form'),
+                'disabled: true с диска убирает формы плагина без явного сброса кэшей');
+            fs.writeFileSync(activeFile, activeOrig, 'utf-8');
+            assert.ok(findNode(await WORK.handlers({ path: '//form', role: 'BOSS', ...p }), 'active-form'),
+                'возврат disabled: false с диска снова включает формы плагина');
+
+            // 2. Внешняя правка LINKS роли
+            const roleOwn = await WORK.get_item('/PROJECTS/P/RoleOwn');
+            assert.ok(findNode(await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p }), 'own-form'));
+            write('PROJECTS/P/RoleOwn/$role/class.js', `export default {
+                label: 'RoleOwn',
+                '#security': { USER: '${U1}', LINKS: [] },
+            }`);
+            const roleTree = await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p });
+            assert.ok(!findNode(roleTree, 'own-form'), 'снятый с диска LINKS скрывает плагин проекта у роли');
+            assert.ok(findNode(roleTree, 'public-form'), 'allowAllUsers-плагин остаётся видимым');
+            fs.writeFileSync(roleFile, roleOrig, 'utf-8');
+            assert.ok(findNode(await roleOwn.handlers({ path: '//form', role: 'BOSS', ...p }), 'own-form'),
+                'возвращённый LINKS снова открывает плагин роли');
+
+            // 3. Новый плагин, появившийся на диске после инициализации WORK
+            write('PLUGINS/RuntimeP/$plugin/class.js', `export default { label: 'RuntimeP', order: 15 }`);
+            write('PLUGINS/RuntimeP/$plugin/$folder/$class/$structure/handlers/pages/form/runtime-form/$handler/class.js',
+                formHandler('Форма RuntimeP'));
+            const runtimeTree = await WORK.handlers({ path: '//form', role: 'BOSS', ...p });
+            assert.ok(findNode(runtimeTree, 'runtime-form'), 'новый плагин с диска подхватывается без перезапуска');
+        }
+        finally {
+            fs.writeFileSync(activeFile, activeOrig, 'utf-8');
+            fs.writeFileSync(roleFile, roleOrig, 'utf-8');
+        }
     });
 });

@@ -25,7 +25,7 @@ import { runLoop, maybeCompact, markInterrupted } from './loop.js';
 import { createEnv, shouldEnforceAgentLicense, recordAiRuntimeError, clearAiRuntimeError } from './index.js';
 import { inferInitialGroups } from './tools/tool-groups.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
-import { genId } from './util.js';
+import { genId, isAuthErrorMessage, isRateLimitError, isTransientEngineError } from './util.js';
 import { collectUndo, applyUndo } from './undo.js';
 import { getItem, callAs, writeFile } from './tools/work.js';
 import { resolveTargetPlace, checkTargetMoveAccess } from './scope.js';
@@ -883,7 +883,8 @@ function start(s, session, file, licenseOpts = {}) {
             const errMsg = String(e?.message || e || '');
             if (!s.controller?.signal?.aborted && (
                 e?.code === 'AI_MODEL_NOT_CONFIGURED'
-                || /401|403|429|api.?key|ключ|econnrefused|fetch failed|enotfound|etimedout|socket|network|не подключена|модель не найдена/i.test(errMsg)
+                || isAuthErrorMessage(e) || isRateLimitError(e) || isTransientEngineError(e)
+                || /не подключена|модель не найдена/i.test(errMsg)
             )) {
                 recordAiRuntimeError(body.model || rawModel, errMsg);
             }

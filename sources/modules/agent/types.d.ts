@@ -25,12 +25,16 @@ interface Tool {
     risk?: 'write' | 'danger';
     /** безопасен в режиме «План» */
     planSafe?: boolean;
+    /** требует осмысленный purpose в схеме и подтверждении */
+    needsPurpose?: boolean;
+    /** для проверки границ конуса считается чтением (например, analyze_files) */
+    scopeReadOnly?: boolean;
     /** результат — чужое содержимое (taint.js) */
     untrusted?: boolean;
     /** ОС/сеть — только администратору */
     system?: boolean;
-    /** действие наружу (taint.js): true | (args) => boolean */
-    outbound?: boolean | ((args: object) => boolean);
+    /** действие наружу (taint.js): true | (args, ctx) => boolean */
+    outbound?: boolean | ((args: object, ctx?: ToolCtx) => boolean);
     /** правило инструмента поверх политики (permissions.js) */
     permission?: (args: object, ctx: ToolCtx) => Verdict | null | Promise<Verdict | null>;
     /** WORK-путь цели вызова (для проверки защищённых зон) */
@@ -48,6 +52,10 @@ interface ToolCtx {
     host?: Host;
     /** накопитель хода: snapshot, path, untrusted (undo.js, taint.js) */
     entry?: Entry;
+    /** лента задачи (для анализа вложений и контекстных проверок) */
+    items?: any[];
+    /** Адаптер модели текущего хода */
+    llm?: LLM;
     depth?: number;
     tools?: Tool[];
     /** источники внешнего содержимого в контексте (taint.js) */
@@ -131,13 +139,15 @@ interface LLM {
     /** элемент дерева MODELS (streamChat, generateImage, capabilities…) */
     item?: any;
     contextTokens?: number;
+    /** локальная модель (встроенный движок/локальный HTTP) — для приватности и outbound-политики */
+    local?: boolean;
     vision?: boolean;
     videoInput?: boolean;
     /** 9.2: тарифы модели ($ за миллион токенов) — карточка MODELS pricing: { input, output } */
     pricing?: { input: number, output: number } | null;
     /** 9.1: какая модель реально ответила после переключения на запасную (null — основная) */
     used?: string | null;
-    stream: (req: { messages?: any, tools?: any, signal?: AbortSignal, effort?: string, [key: string]: any }) => AsyncIterable<LLMEvent>;
+    stream: (req: { messages?: any, tools?: any, signal?: AbortSignal, effort?: string, priority?: 'interactive' | 'subagent' | 'batch', [key: string]: any }) => AsyncIterable<LLMEvent>;
 }
 
 /** Итог цикла (loop.js runLoop). */

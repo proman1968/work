@@ -11,8 +11,8 @@ import { DEV_MODE } from '../host/config.js';
 import { assertNotMemory } from './memory-mark.js';
 import { markClassesDirty, classObjectCount } from '../data/api.js';
 import { isModuleType } from './class/module-status.js';
-import { roleMetaNameSync } from './class/scaffold.js';
-import { isInsidePlugin, isPluginItem, isPluginTypeName, isProjectNode, isRoleNode, isServerNode, isUserNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
+import { roleMetaNameSync, readOwnAncestorSync, readMetaClassPropsSync, resetScaffoldCaches } from './class/scaffold.js';
+import { activePluginsStateFor, isInsidePlugin, isPluginItem, isPluginTypeName, isPluginLayersTarget, isProjectNode, isRoleNode, isServerNode, isUserNode, pluginFoldersForLevel, pluginLayersVersion, resetPluginLayersCache } from './class/plugin-layers.js';
 import {
     nextClassVersion,
     inspectTopLevelVersion,
@@ -21,44 +21,8 @@ import {
     findOwningClassForMetaChange,
 } from './class/version.js';
 
-function readOwnAncestorSync(metaRealDir) {
-    if (!metaRealDir)
-        return '';
-    try {
-        const file = String(metaRealDir).replace(/[\\/]+$/, '') + '/class.js';
-        if (!fs.existsSync(file))
-            return '';
-        const src = fs.readFileSync(file, 'utf-8');
-        const m = /\bancestor\s*:\s*(['"])((?:\\.|(?!\1).)*)\1/.exec(src);
-        return m ? m[2].trim() : '';
-    }
-    catch {
-        return '';
-    }
-}
-
 function readOwnTypeRefsSync(metaRealDir) {
-    if (!metaRealDir)
-        return [];
-    try {
-        const file = String(metaRealDir).replace(/[\\/]+$/, '') + '/class.js';
-        if (!fs.existsSync(file))
-            return [];
-        const src = fs.readFileSync(file, 'utf-8');
-        const m = /\b(?:types|TYPES)\s*:\s*\[([^\]]*)\]/.exec(src);
-        if (!m)
-            return [];
-        const out = [];
-        for (const q of m[1].matchAll(/(['"])((?:\\.|(?!\1).)*)\1/g)) {
-            const s = q[2].trim();
-            if (s && !out.includes(s))
-                out.push(s);
-        }
-        return out;
-    }
-    catch {
-        return [];
-    }
+    return readMetaClassPropsSync(metaRealDir).typeRefs || [];
 }
 
 /**
@@ -66,14 +30,22 @@ function readOwnTypeRefsSync(metaRealDir) {
  * Живые инстансы обновляются через reset() в save_file; это — чтобы следующий
  * load/import/tilde собрал слои из новых файлов, а не из закэшированного merge.
  */
-export function resetMergeCaches() {
+export function resetMergeCaches(opts = {}) {
     resetPluginLayersCache();
+    resetScaffoldCaches();
     try {
         const S = globalThis.$server;
         if (S) {
-            S.merges = {};
-            if (S.__merge_pairs__ instanceof Map)
-                S.__merge_pairs__.clear();
+            const files = opts && Object.prototype.hasOwnProperty.call(opts, 'files')
+                ? opts.files
+                : null;
+            if (typeof S.invalidateMergeCaches === 'function')
+                S.invalidateMergeCaches(files);
+            else {
+                S.merges = {};
+                if (S.__merge_pairs__ instanceof Map)
+                    S.__merge_pairs__.clear();
+            }
         }
     }
     catch { /* кэши пересоберутся лениво */ }
@@ -84,27 +56,8 @@ export function resetMergeCaches() {
     catch { /* кэши пересоберутся лениво */ }
     import('./class/create-helpers.js').then(m => m.resetCreateHelpersCache?.()).catch(() => {});
     markClassesDirty();
-    // Смена `disabled`/`LINKS`/состава плагинов меняет слои `~` у потомков: сбрасываем
-    // закэшированные сборки (init/type_chain/_tilde_layers) живого дерева.
-    try {
-        const RSYM = globalThis.R || Symbol.for('R');
-        const seen = new WeakSet();
-        const drop = (node) => {
-            if (!node || typeof node !== 'object' || seen.has(node))
-                return;
-            seen.add(node);
-            const cache = node[RSYM]?.cache;
-            if (cache && typeof cache === 'object') {
-                delete cache._tilde_layers;
-                delete cache._tilde_layersVersion;
-                delete cache.type_chain;
-            }
-            for (const ch of Object.values(node.__items__ || {}))
-                drop(ch);
-        };
-        drop(globalThis.WORK);
-    }
-    catch { /* кэши пересоберутся лениво */ }
+    // `_tilde_layers` и `type_chain` инвалидируются через pluginLayersVersion() за O(1):
+    // рекурсивный обход всего дерева в памяти здесь не нужен.
 }
 
 /**
@@ -501,6 +454,9 @@ export class $folder extends $item{
             p.$context = this;
         try { await this.init; }
         catch { /* ignore */ }
+        // Проверить актуальность слоёв (mtime/версия) до чтения реактивного кэша `~`.
+        try { await this._tilde_layers(); }
+        catch { /* сборка слоёв ниже обработает ошибку */ }
         let tree  = await this.get_item('~/handlers' + p.path);
         if(!Array.isArray(tree))
             tree = [tree]
@@ -1318,15 +1274,30 @@ export class $folder extends $item{
     async _tilde_layers(p = {}){
         const { inherit, _visited } = p;
         const cacheable = !inherit && !_visited && Boolean(this[R]?.cache);
-        let layersVer = 0;
+        const layersVer = pluginLayersVersion();
+        let layersState = null;
+        let cacheKey = '';
         if (cacheable) {
-            layersVer = pluginLayersVersion();
+            const structural = isPluginLayersTarget(this);
+            if (structural)
+                layersState = await activePluginsStateFor(this);
+            cacheKey = `${layersVer}|${layersState?.sig || ''}`;
             const cached = this[R].cache._tilde_layers;
-            if (cached && this[R].cache._tilde_layersVersion === layersVer)
+            if (cached && this[R].cache._tilde_layersKey === cacheKey)
                 return cached;
+            if (cached) {
+                // Слои изменились (версия/внешняя правка на диске): реактивный геттер `~`
+                // и зависимые от него (`lib` и т. п.) не должны отдавать старую сборку.
+                try { globalThis.Reactor?.invalidate?.(this, 'tilde'); }
+                catch { /* ignore */ }
+            }
         }
         const compute = async () => {
             const steps = await this.type_chain;
+            const structuralTarget = isPluginLayersTarget(this);
+            let activeEntries = layersState?.entries;
+            if (structuralTarget && !activeEntries)
+                activeEntries = (await activePluginsStateFor(this)).entries;
             const hasOwnPayload = (dir) => {
                 try {
                     return fs.readdirSync(dir).some(n => n[0] !== '$');
@@ -1492,20 +1463,17 @@ export class $folder extends $item{
             //    Действуют только для структурных точек (корень, проект, роль, пользователь и их потомки),
             //    но не для разделов-контейнеров (`/PLUGINS`, `/PROJECTS`).
             const chainPre = parentChain(this);
-            const isStructuralTarget = !isInsidePlugin(this) && (
-                isServerNode(this) || isProjectNode(this) || isRoleNode(this) || isUserNode(this)
-                || chainPre.some(p => isProjectNode(p) || isRoleNode(p) || isUserNode(p))
-            );
+            const structural = structuralTarget || isPluginLayersTarget(this);
             for (const par of chainPre) {
                 const isServerLevel = par === globalThis.WORK || !par.path || isServerNode(par);
                 const isProjectLevel = !isServerLevel && isProjectNode(par);
                 for (const parAnc of await resolveAncChain(par))
                     folders.push(...await collectOwnBranch(parAnc, steps));
-                if (isProjectLevel && isStructuralTarget)
-                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch }));
+                if (isProjectLevel && structural)
+                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch, activeEntries }));
                 folders.push(...await collectOwnBranch(par, steps));
-                if (isServerLevel && isStructuralTarget)
-                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch }));
+                if (isServerLevel && structural)
+                    folders.push(...await pluginFoldersForLevel(this, par, steps, { collectOwnBranch, activeEntries }));
             }
 
             // 3. Примеси types (из цепочки ancestor и самого узла)
@@ -1637,11 +1605,12 @@ export class $folder extends $item{
             //    Корень WORK: активные `/PLUGINS` — после `$server/$folder`; сам `$project`: его плагины — до `$project/$folder`.
             if (this === globalThis.WORK) {
                 folders.push(...await collectOwnBranch(this, steps));
-                folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch }));
+                if (structural)
+                    folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch, activeEntries }));
             }
             else {
-                if (!isInsidePlugin(this) && isProjectNode(this))
-                    folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch }));
+                if (!isInsidePlugin(this) && isProjectNode(this) && structural)
+                    folders.push(...await pluginFoldersForLevel(this, this, steps, { collectOwnBranch, activeEntries }));
                 folders.push(...await collectOwnBranch(this, steps));
                 if (isPluginItem(this))
                     folders.push(...await collectPluginOwnBranches(this));
@@ -1652,7 +1621,7 @@ export class $folder extends $item{
         };
         if (cacheable) {
             const cache = this[R].cache;
-            cache._tilde_layersVersion = layersVer;
+            cache._tilde_layersKey = cacheKey;
             cache._tilde_layers = compute();
             return cache._tilde_layers;
         }
@@ -2615,9 +2584,9 @@ export class $folder extends $item{
             markExternal(file.path, 'upload');
         }
         globalThis.WORK_RAG?.invalidate?.(path);
-        // Правка слоя обязана менять поведение без рестарта: сносим кэши сборки class.js
+        // Правка слоя обязана менять поведение без рестарта: сносим только затронутые кэши сборки.
         if (params.filename === 'class.js') {
-            resetMergeCaches();
+            resetMergeCaches({ files: [path] });
             if (directClassJsSave)
                 this.parent?.reset?.();
         }
@@ -2625,7 +2594,7 @@ export class $folder extends $item{
             const ownerForBump = findOwningClassForMetaChange(holder, path);
             if (ownerForBump) {
                 await ownerForBump.bumpClassVersion?.().catch(() => {});
-                resetMergeCaches();
+                resetMergeCaches({ files: [path] });
             }
         }
         return await FS.$file.save_to_history.call(file, params);
@@ -3192,9 +3161,14 @@ export class $folder extends $item{
         if(!(this instanceof FS.$class) && !opts?.selfOnly){
 
             if(this.id === 'class.js'){
-                let keys = Object.keys($server.merges).filter(key=>key.split(';').includes(this.real_dir));
-                for(let key of keys)
-                   $server.merges[key] = undefined;
+                const srv = $server;
+                if (typeof srv.invalidateMergeCaches === 'function')
+                    srv.invalidateMergeCaches([this.real_dir]);
+                else {
+                    const keys = Object.keys(srv.merges || {}).filter(key => key.split(';').includes(this.real_dir));
+                    for (const key of keys)
+                        delete srv.merges[key];
+                }
                 // Типизаторы файлов могли измениться — пересобрать по требованию
                 FS.$file.__ext_scripts__ = Object.create(null);
                 FS.$file.__type_data__ = Object.create(null);

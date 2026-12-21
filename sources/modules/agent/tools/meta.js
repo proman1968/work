@@ -6,6 +6,7 @@ import { genId, stringifyFrontmatter, clip, callSnapshots, snapshotName } from '
 import { absPath, assertContextCone, callAs, getItem, writeBinary, markUntrustedByPaths } from './work.js';
 import { ENGINE_AI } from '../resources.js';
 import { untrustedNames } from '../taint.js';
+import { analyzeFilesTool } from './analyze-files.js';
 
 const TODO_STATUS = ['pending', 'in_progress', 'completed'];
 export const MAX_DEPTH = 2;
@@ -909,6 +910,7 @@ export const metaTools = [
             return out.join('\n');
         },
     },
+    analyzeFilesTool,
 ];
 
 /** Короткий листинг для system: имя — описание. */

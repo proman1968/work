@@ -50,7 +50,8 @@ export function mcpErrorNote(ids) {
 import { loadDocs, loadAgent, loadConfig, loadHooks, isPrivatePlace } from './resources.js';
 import { extractMentionedSkills, formatMentionedSkillsBlock, formatMentionedAgentsAndToolsBlock } from './extensions.js';
 import { auditHook } from './hooks.js';
-import { clip } from './util.js';
+import { clip, isAuthErrorMessage, isLocalBaseUrl } from './util.js';
+export { isLocalBaseUrl } from './util.js';
 import { audit } from '../../server/access/audit.js';
 import { assertAgentSystemLicensed } from '../license/index.js';
 
@@ -95,21 +96,7 @@ export function egressToolName(name) {
         || n.startsWith('mcp_');
 }
 
-/** 9.6: адрес локальный (данные не покидают сервер): нет адреса или localhost/LAN. */
-export function isLocalBaseUrl(url) {
-    const s = String(url || '').trim();
-    if (!s)
-        return true; // встроенная/локальная модель без baseUrl
-    try {
-        const host = new URL(s).hostname.toLowerCase();
-        return host === 'localhost' || host === '::1' || host === '[::1]'
-            || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host)
-            || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^169\.254\./.test(host);
-    }
-    catch {
-        return false; // кривой адрес — не признаём локальным (fail-closed)
-    }
-}
+
 
 /** 9.6: в приватном месте модель обязана быть локальной (нет baseUrl или локальный адрес) —
  *  иначе контекст задачи уходит внешнему провайдеру; запасные модели цепочки — тоже. */
@@ -256,19 +243,22 @@ export async function llmFor(modelPath) {
         efforts,
         maxOutput,
         contextTokens,
+        local: isLocalOrHalogen || isLocalBaseUrl(baseUrlStr),
         vision: caps.includes('vision'),
         videoInput: caps.includes('video_input') || caps.includes('vision_video'),
         fork: caps.includes('fork') || item.protocol === 'halogen',
         // 9.2: тарифы модели ($ за миллион токенов) — карточка модели pricing: { input, output }
         pricing: item.pricing && typeof item.pricing === 'object' ? item.pricing : null,
-        stream({ messages, tools, signal, effort, maxOutput: reqMaxOutput, maxThinkingTokens, halogenKeep, halogenFrom, continueFinalMessage }) {
+        stream({ messages, tools, signal, effort, maxOutput: reqMaxOutput, maxThinkingTokens, halogenKeep, halogenFrom, continueFinalMessage, priority }) {
             const effectiveMaxOut = Number(reqMaxOutput) > 0 ? Number(reqMaxOutput) : maxOutput;
-            /** @type {{ messages: any, temperature?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, maxThinkingTokens?: number, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean }} */
+            /** @type {{ messages: any, temperature?: number, signal?: AbortSignal, tools?: any, maxOutput?: number, effort?: string, maxThinkingTokens?: number, halogenKeep?: string, halogenFrom?: string, continueFinalMessage?: boolean, priority?: string }} */
             const req = {
                 messages,
                 temperature: isLocalOrHalogen ? 0.6 : 0.3,
                 signal,
             };
+            if (priority)
+                req.priority = String(priority);
             if (tools?.length)
                 req.tools = tools;
             if (effectiveMaxOut)
@@ -323,8 +313,10 @@ export async function llmWithFallback(primaryPath, fallbackPaths = []) {
     }
     if (llms.length === 1)
         return primary; // запаса нет — прежнее поведение
+    const allLocal = llms.every(x => x.llm.local === true);
     const adapter = {
         ...primary, // name/item/contextTokens/vision — от основной (её окно и считаем)
+        local: allLocal, // цепочка считается локальной только если ВСЕ её модели локальные (fail-closed)
         used: null, // какая модель реально ответила (после переключения)
         /** 9.6: карточки всех моделей цепочки (в приватном месте каждая обязана быть локальной). */
         fallbackItems: llms.map(x => x.llm.item),
@@ -343,7 +335,7 @@ export async function llmWithFallback(primaryPath, fallbackPaths = []) {
                     catch (e) {
                         if (req.signal?.aborted)
                             throw e;
-                        const auth = /401|403|virtual key|ключ/i.test(String(e?.message || e));
+                        const auth = isAuthErrorMessage(e);
                         if (got || auth || idx + 1 >= llms.length)
                             throw e;
                         // 9.1: сбой до первого токена — резервная модель, запрос заново
@@ -783,7 +775,7 @@ async function findSttModel(config, { privateOnly = false } = {}) {
 
 const ENV_GUIDE = `# Среда WORK
 Инструменты ядра WORK:
-- Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
+- Осмотр и файлы: ls (на .task показывает и его вложения), read (для .task даёт дайджест; raw:true — сырой JSON), analyze_files (пакетный разбор многих вложений/папок: локальный текст + vision батчами по цели, с чекпоинтами и кэшем; используй для десятков/сотен фото и документов вместо чтения по одному), find (в т.ч. в .id.task/), search (RAG по документам и прошлым задачам kinds:"task"), write, append, edit, delete, history, restore; для больших файлов — короткий write и дописывание через append; итог в ленту — publish.
 - Моделирование и структура: create_class, update_class (предпочитай вместо сырой правки class.js), inspect_class_tree, move_class, delete_class, assign (назначения в #security.USER и LINKS), escalate (авто-эскалация дефектов/прав/аномалий/идей вверх по иерархии). Полям задавай точные типы (Password для паролей, токенов и secret-полей; Url для адресов; Text для многострочных сертификатов/текстов; Number, Boolean, Date), а коннекторам — secret-параметры и метод test_connection.
 - Учёт и данные: describe_class, find_objects, register_operation, report (для БД организаций), write_table, read_table, eval_data (точные JS-расчёты/агрегации по таблицам и файлам без счёта в уме), import_objects, create_office_file, export_presentation, render_doc. Суммы, доли, группировки и сверки по таблицам (>5 строк) считай только через eval_data / report / query — не складывай числа в уме и не ставь «✓» без программной проверки.
 - Планирование и оркестрация: todo_write (в т.ч. задаёт effort: off|low|medium|high), set_task_title (короткое осмысленное имя задачи: 3–6 слов по сути дела — задай на первом шаге и обновляй при изменении темы, не копируй реплики вроде «Да, попробую»), task (субагент с effort; не поручай ему повторно читать уже открытый здесь файл), agent_start/status/message/stop, schema → call (прочие методы).
@@ -874,6 +866,23 @@ export async function createEnv({ place, contextPath, session, host, tz, locatio
             if (privatePlace)
                 await assertLocalModel(llm);
             return llm;
+        },
+        /** Модель для пакетного vision-разбора: приоритетно активная локальная vision-модель
+         *  (лёгкая и не нарушает приватность), иначе текущая модель задачи, если у неё есть vision. */
+        visionLlm: async (current) => {
+            try {
+                const m = await findActiveLocalModel({ caps: ['vision'], method: 'streamChat' });
+                if (m?.path) {
+                    const llm = await env.llmFor(m.path);
+                    if (privatePlace)
+                        await assertLocalModel(llm);
+                    return llm;
+                }
+            }
+            catch (err) { log.debug('visionLlm:', err?.message || err); }
+            if (current?.vision)
+                return current;
+            return current || null;
         },
         /** Автовыбор рабочей модели: явные preferredPath / config.model проверяются строго (ошибка настройки не скрывается),
          *  при их отсутствии выбирается первая готовая активная чат-модель из /MODELS. */
